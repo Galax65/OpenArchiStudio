@@ -29,6 +29,22 @@ pub fn is_pln(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pln"))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_sparse_project_checks_the_directory_and_can_cancel() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().set_len((128 << 20) + 1).unwrap();
+        let progress = Progress::new();
+        let error = records(file.path(), &progress).err().unwrap();
+        assert!(error.contains("ROF FDB"), "{error}");
+        progress.cancel();
+        assert_eq!(records(file.path(), &progress).err().unwrap(), crate::progress::CANCELLED);
+    }
+}
+
 pub(crate) struct Imported {
     pub model: Arc<Model>,
     pub proxies: usize,
@@ -36,15 +52,14 @@ pub(crate) struct Imported {
 }
 
 fn records(source: &Path, progress: &Progress) -> Result<Records> {
-    use std::io::Read;
+    records_with_cancel(source, progress, &|| false)
+}
+
+fn records_with_cancel(source: &Path, progress: &Progress, cancelled: &dyn Fn() -> bool) -> Result<Records> {
     progress.check()?;
     progress.stage("Archicad PLN", 0);
-    const LIMIT: u64 = 128 << 20;
     let input = std::fs::File::open(source).map_err(|e| e.to_string())?;
-    let mut bytes = Vec::new();
-    input.take(LIMIT + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    require(bytes.len() as u64 <= LIMIT, "file exceeds 128 MiB")?;
-    rof::decode(Data(&bytes), progress)
+    rof::decode(input, progress, cancelled)
 }
 
 pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
@@ -60,7 +75,7 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
 
 struct Wall {
     id: Value,
-    level: usize,
+    level: i32,
     length: f64,
     surface: usize,
 }
@@ -72,8 +87,8 @@ struct Project<'a> {
     db: &'a Records,
     progress: &'a Progress,
     session: Session,
-    levels: BTreeMap<usize, Level>,
-    databases: HashMap<Id, usize>,
+    levels: BTreeMap<i32, Level>,
+    databases: HashMap<Id, i32>,
     surfaces: HashMap<usize, String>,
     materials: HashMap<usize, usize>,
     types: HashSet<String>,
@@ -102,8 +117,8 @@ fn wall_section(db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
 }
 
 struct Storeys {
-    databases: HashMap<Id, usize>,
-    levels: BTreeMap<usize, Level>,
+    databases: HashMap<Id, i32>,
+    levels: BTreeMap<i32, Level>,
 }
 
 impl Storeys {
@@ -113,7 +128,7 @@ impl Storeys {
         for &id in db.ids("story") {
             let v = db.get(id);
             let database = db.link(v, "database")?;
-            let i = v.short(60)?;
+            let i = i32::from(v.short(60)? as i16);
             let name = v.text(64)?;
             require(
                 name == db.get(database).text(49)? && !levels.contains_key(&i) && databases.insert(database, i).is_none(),
@@ -169,7 +184,7 @@ impl<'a> Project<'a> {
     fn new(db: &'a Records, progress: &'a Progress) -> Result<Self> {
         let Storeys { databases, levels } = Storeys::read(db)?;
         let mut session = Session::new();
-        for (&i, level) in &levels {
+        for (i, level) in levels.values().enumerate() {
             require(level.elevation.is_finite(), "missing storey elevation")?;
             let mut p = json!({"name":level.name,"elevation":level.elevation});
             let cmd = if i < 2 {
@@ -244,7 +259,7 @@ impl<'a> Project<'a> {
     fn finish(&self, i: usize) -> Result<&str> {
         self.surfaces.get(&i).map(String::as_str).ok_or_else(|| "unknown surface".into())
     }
-    fn element(&mut self, kind: &str, id: Id, v: Data<'_>, floor: usize) -> Result<()> {
+    fn element(&mut self, kind: &str, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let db = self.db;
         let level = &self.levels[&floor].name;
         let mut p = json!({"level":level});
@@ -332,7 +347,7 @@ impl<'a> Project<'a> {
         }
         Ok(())
     }
-    fn stair(&mut self, v: Data<'_>, floor: usize) -> Result<()> {
+    fn stair(&mut self, v: Data<'_>, floor: i32) -> Result<()> {
         let count = self.db.many(v, "riser").len();
         require((4..=256).contains(&count) && count.is_multiple_of(2) && count == self.db.many(v, "tread").len(), "stair runs")?;
         let n = count / 2;

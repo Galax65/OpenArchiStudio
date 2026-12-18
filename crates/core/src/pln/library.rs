@@ -138,7 +138,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
     if cancelled() {
         return Err("cancelled".into());
     }
-    let db = records(project, &Progress::new())?;
+    let db = records_with_cancel(project, &Progress::new(), cancelled)?;
     // Release project records before indexing the much larger libraries.
     let hosts = HostIndex::read(&db, cancelled)?;
     let mut openings = BTreeMap::<String, OpeningGroup>::new();

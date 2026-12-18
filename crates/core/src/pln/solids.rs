@@ -150,7 +150,7 @@ impl Solid {
     }
 }
 impl Project<'_> {
-    pub(super) fn solid(&mut self, v: Data<'_>, floor: usize) -> Result<()> {
+    pub(super) fn solid(&mut self, v: Data<'_>, floor: i32) -> Result<()> {
         let solid = Solid::decode(self.db.one(v, "body")?, v)?;
         let centre = |i: usize| (solid.low[i] + solid.high[i]) / 2.;
         let [x, y, z] = [centre(0), centre(1), solid.low[2]];

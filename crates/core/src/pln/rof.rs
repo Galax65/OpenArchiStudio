@@ -121,14 +121,16 @@ fn quicklz(src: Data<'_>, limit: usize, out: &mut Vec<u8>) -> Result<usize> {
     Ok(pos)
 }
 
-fn group(x: Data<'_>, remaining: &mut usize) -> Result<Vec<u8>> {
+fn group(x: Data<'_>, remaining: &mut usize, check: &dyn Fn() -> Result<()>) -> Result<Vec<u8>> {
     require(x.id(0)? == 0x79a8a99645b44af3983833c33a061b06, "group signature")?;
     let (size, count) = (x.long(16)?, x.long(24)?);
-    require((1..=64 << 20).contains(&size) && (1..=256).contains(&count) && size <= *remaining, "group size")?;
+    require((1..=256).contains(&count) && (count..=count * (1 << 20)).contains(&size) && size <= *remaining, "group size")?;
     *remaining -= size;
-    let mut out = Vec::with_capacity(size);
+    let mut out = Vec::new();
+    out.try_reserve_exact(size).map_err(|e| e.to_string())?;
     let mut pos = 32;
     for _ in 0..count {
+        check()?;
         let n = x.int(pos)?;
         pos += 4;
         let used = quicklz(Data(x.bytes(pos, n)?), (size - out.len()).min(1 << 20), &mut out)?;
@@ -139,7 +141,7 @@ fn group(x: Data<'_>, remaining: &mut usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn payload(x: Data<'_>, remaining: &mut usize) -> Result<Vec<u8>> {
+fn payload(x: Data<'_>, remaining: &mut usize, check: &dyn Fn() -> Result<()>) -> Result<Vec<u8>> {
     let kind = x.byte(10)?;
     let (len, start) = if x.byte(9)? & 15 < 7 { (x.short(27)?, 29) } else { (x.int(27)?, 31) };
     let (size, at) = if kind == 132 { (len, start + 4) } else { (x.int(start)?, start + 8) };
@@ -161,6 +163,7 @@ fn payload(x: Data<'_>, remaining: &mut usize) -> Result<Vec<u8>> {
         134 => {
             let mut pos = 0;
             while pos < len {
+                check()?;
                 pos += quicklz(Data(&src[pos..]), (size - out.len()).min(1 << 18), &mut out)?;
             }
         }
@@ -248,68 +251,114 @@ impl Records {
     }
 }
 
-pub(super) fn decode(b: Data<'_>, progress: &Progress) -> Result<Records> {
+// Read the directory first and visit allocations in disk order. Project length
+// bounds addresses, never the number of bytes to allocate at once.
+pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn Fn() -> bool) -> Result<Records> {
+    use crate::memory::Budget;
+    use std::io::{BufReader, Read, Seek, SeekFrom};
+    const MAX_RECORDS: usize = 1_000_000;
+    const MAX_BLOCK: usize = 128 << 20;
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    let budget = Budget::start(0, 1)?.unwrap_or_else(Budget::none);
+    let check = || -> Result<()> {
+        if cancelled() {
+            return Err(crate::progress::CANCELLED.into());
+        }
+        progress.check()?;
+        budget.check()
+    };
+    let mut reader = BufReader::with_capacity(256 << 10, file);
+    let mut position = 0u64;
+    let mut read = |offset: u64, size: usize, buf: &mut Vec<u8>| -> Result<()> {
+        check()?;
+        require(size <= MAX_BLOCK && offset <= length && size as u64 <= length - offset, "allocation extent")?;
+        if offset != position {
+            reader.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+        }
+        buf.clear();
+        buf.try_reserve_exact(size).map_err(|e| e.to_string())?;
+        buf.resize(size, 0);
+        for chunk in buf.chunks_mut(1 << 20) {
+            check()?;
+            reader.read_exact(chunk).map_err(|e| e.to_string())?;
+        }
+        position = offset + size as u64;
+        Ok(())
+    };
+    let mut header = Vec::new();
+    read(0, 67, &mut header)?;
+    let b = Data(&header);
     require(b.0.starts_with(b"ROF FDB ") && b.short(38)? == 65000, "expected an Archicad ROF FDB project")?;
-    let base = b.int(63)?.checked_mul(16).and_then(|n| n.checked_add(32)).ok_or("root extent")?;
-    require(base > 32 && base < b.0.len(), "root extent")?;
-    let mut root = None;
-    let mut classes = None;
-    let mut pos = 32;
-    while pos < base {
-        let x = b.block(pos)?;
-        pos += x.0.len();
-        require(pos <= base, "root block length")?;
-        match x.short(6)? {
-            65001 => {
-                require(classes.is_none(), "duplicate class table")?;
-                classes = Some(Data(x.bytes(31, x.int(27)?)?));
-            }
-            65003 => {
-                let len = x.int(27)?;
-                require(root.is_none() && len >= 40 && (len - 40) % 30 == 0, "directory size")?;
-                root = Some(x.bytes(71, len - 40)?);
-            }
-            _ => {}
-        }
-    }
-    let classes = classes.ok_or("missing class table")?;
+    let base = b.int(63)? as u64 * 16 + 32;
+    require(base > 32 && base < length, "root extent")?;
     let mut rows = Vec::new();
-    for row in root.ok_or("missing directory")?.as_chunks::<30>().0 {
-        let row = Data(row);
-        let tag = row.short(0)?;
-        let units = row.int(10)?;
-        if units == 0 {
-            require(tag == 65502, "directory row")?;
-            continue;
+    let mut class_bytes = None;
+    let mut directory = false;
+    let mut pos = 32;
+    let mut buf = Vec::new();
+    while pos < base {
+        read(pos, 8, &mut header)?;
+        let h = Data(&header);
+        require(h.bytes(0, 2)? == b"BL", "root block")?;
+        let size = h.int(2)? as u64 * 16;
+        require(size > 0 && size <= base - pos, "root block length")?;
+        let tag = h.short(6)?;
+        if matches!(tag, 65001 | 65003) {
+            read(pos, usize::try_from(size).map_err(|_| "directory extent")?, &mut buf)?;
+            let x = Data(&buf).block(0)?;
+            let len = x.int(27)?;
+            if tag == 65001 {
+                require(class_bytes.is_none() && len <= 65536 * 16, "invalid class table")?;
+                class_bytes = Some(x.bytes(31, len)?.to_vec());
+            } else {
+                require(!directory && len >= 40 && (len - 40).is_multiple_of(30), "directory size")?;
+                directory = true;
+                for row in x.bytes(71, len - 40)?.as_chunks::<30>().0 {
+                    let row = Data(row);
+                    let tag = row.short(0)?;
+                    let units = row.int(10)?;
+                    if units == 0 {
+                        require(tag == 65502, "directory row")?;
+                        continue;
+                    }
+                    let start = row.long(2)? as u64;
+                    require(start <= (length - base) / 16, "allocation offset")?;
+                    let i = base + start * 16;
+                    let size = units.checked_mul(16).ok_or("allocation size")?;
+                    require(size as u64 <= length - i && rows.len() < MAX_RECORDS, "allocation outside file or too many records")?;
+                    rows.push((i, size, tag, row.id(14)?));
+                }
+            }
         }
-        let start = row.long(2)?;
-        require(start <= b.0.len() / 16 && units <= b.0.len() / 16, "allocation extent")?;
-        let i = base + start * 16;
-        let end = i + units * 16;
-        require(end <= b.0.len(), "allocation outside file")?;
-        if tag != 65400 {
-            let x = b.block(i)?;
-            require(x.short(6)? == tag && x.0.len() == end - i && x.id(11)? == row.id(14)?, "allocation mismatch")?;
-        }
-        rows.push((i, end, tag));
+        pos += size;
     }
+    let classes = Data(class_bytes.as_deref().ok_or("missing class table")?);
+    require(directory, "missing directory")?;
     rows.sort_unstable();
-    let mut remaining = 256 << 20;
-    let mut expanded = 256 << 20;
+    // Bound cumulative decoding work relative to the actual packed data, not
+    // the length of a possibly sparse file. Retained bytes have a separate cap.
+    let packed = rows.iter().map(|r| r.1).fold(0usize, usize::saturating_add);
+    let mut expanded = packed.saturating_mul(64).max(64 << 20);
+    let mut remaining = expanded;
+    let mut retained = budget.left().unwrap_or(1 << 30);
     let mut seen = HashSet::new();
     let mut db = Records { objects: HashMap::new(), groups: HashMap::new() };
     progress.stage("Reading elements", rows.len() as u64);
-    for (i, end, tag) in rows {
-        progress.check()?;
+    for (i, size, tag, expected) in rows {
         require(i >= pos, "overlapping allocations")?;
-        pos = end;
-        let mut x = Data(&b.0[i..end]);
-        let buf;
+        pos = i + size as u64;
+        read(i, size, &mut buf)?;
+        let mut x = Data(&buf);
+        let unpacked;
         if tag == 65400 {
-            buf = group(x, &mut expanded)?;
-            x = Data(&buf);
+            unpacked = group(x, &mut expanded, &check).map_err(|e| format!("PLN group at {i}: {e}"))?;
+            x = Data(&unpacked);
+        } else {
+            let item = x.block(0)?;
+            require(item.short(6)? == tag && item.0.len() == size && item.id(11)? == expected, "allocation mismatch")?;
         }
         while !x.0.is_empty() {
+            check()?;
             let raw = x.block(0)?;
             x = Data(&x.0[raw.0.len()..]);
             let ty = raw.short(6)?;
@@ -317,11 +366,12 @@ pub(super) fn decode(b: Data<'_>, progress: &Progress) -> Result<Records> {
                 continue;
             }
             let guid = raw.id(11)?;
-            require(seen.len() < 1_000_000 && seen.insert(guid), "invalid or duplicate object id")?;
-            let data = payload(raw, &mut remaining)?;
+            require(seen.len() < MAX_RECORDS && seen.insert(guid), "invalid or duplicate object id")?;
             let class = classes.id(ty * 16)?;
+            let data = payload(raw, &mut remaining, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?;
             require(Data(&data).id(0)? == class, "class mismatch")?;
             if let Some(kind) = role(class) {
+                retained = retained.checked_sub(data.len() as u64).ok_or("PLN: decoded data exceeds available memory")?;
                 db.groups.entry(kind).or_default().push(guid);
                 db.objects.insert(guid, (kind, data));
             }

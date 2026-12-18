@@ -20,7 +20,7 @@ pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
 }
 
 impl Project<'_> {
-    pub(super) fn opening(&mut self, v: Data<'_>, kind: &str, floor: usize) -> Result<()> {
+    pub(super) fn opening(&mut self, v: Data<'_>, kind: &str, floor: i32) -> Result<()> {
         let p = Params::load(self.db, self.db.link(v, "part")?, kind)?;
         let host = self.walls.get(&self.db.link(v, "wall")?).ok_or("missing host wall")?;
         let [width, height] = v.point(123)?;

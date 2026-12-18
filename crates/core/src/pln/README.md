@@ -4,7 +4,7 @@ OpenArchiStudio reads a subset of Archicad 27 project records offline. Use **Ope
 
 ## Compatibility
 
-- `rof.rs` validates the observed ROF FDB root, directory, allocations, class table, GUIDs and nested QuickLZ level 1 blocks. Input is limited to 128 MiB. Group expansion and decoded records each have a 256 MiB budget. Unrecognised classes are skipped. Inconsistent links or unsupported geometry can stop the import.
+- `rof.rs` validates the observed ROF FDB root, directory, allocations, class table, GUIDs and nested QuickLZ level 1 blocks. It reads allocations in disk order without loading the entire file. A single allocation is limited to 128 MiB, a group to 256 chunks of at most 1 MiB and a decoded record to 64 MiB. Both decoding passes have a work budget based on packed data. The reader checks available memory, cancellation and a million-record ceiling. Unrecognised classes are skipped. Inconsistent links or unsupported geometry can stop the import.
 - `mod.rs` resolves storeys and project materials. Supported constructions include axis-aligned walls, slabs with closed holes, vertical columns, beams, four-sided roofs and two-run stairs of the observed layout.
 - `solids.rs` reconstructs convex morphs with the observed vertex and face tables. Matching caps and side faces produce parametric extrusions. Other supported solids retain a triangulated form.
 - `families.rs`, `openings.rs` and `objects.rs` use numeric descriptors, placements and surface references. Frames, leaves, furniture and plumbing fixtures are approximations. Curved openings keep a rectangular wall cut. Unsupported objects can appear as bounding boxes. An unverified placement may contribute only a size type. Stair parts and markers are excluded from free placements.
