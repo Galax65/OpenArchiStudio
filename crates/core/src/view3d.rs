@@ -5611,12 +5611,12 @@ impl Scene {
         let flat = style != VisualStyle::Shaded;
         let plain = look.is_plain();
         let (w, h) = (cam.width.clamp(1, MAX_SIDE) as usize, cam.height.clamp(1, MAX_SIDE) as usize);
-        let (back, right, up) = cam.axes();
+        let (back, _, _) = cam.axes();
         // The side of a face the camera sees: in perspective, the side the eye is on.
         let eye = cam.eye();
         let toward = |p: P3| eye.map_or(back, |e| sub(e, p));
-        // Lit from over the viewer's left shoulder; a face turned away from the light keeps 62%.
-        let light = unit(add(add(mul(right, -0.35), mul(up, 0.55)), mul(back, 0.75)));
+        // In model space, matching the GPU and the shadow projection.
+        let light = look.sun.direction();
         let lit = |n: P3| 0.62 + 0.38 * dot(n, light).max(0.0);
         let paint = |color: Rgb, k: f64| {
             let c = |v: u8| (f64::from(v) * k).round() as u8;

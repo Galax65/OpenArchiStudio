@@ -37,8 +37,8 @@ const TEXTURED: u32 = 1 << 31;
 fn look(color: u32, tex: u32) -> u32 {
     if tex == 0 { color & !TEXTURED } else { TEXTURED | tex }
 }
-/// The view's 11 vec4s, and its two marks' 7 each.
-const GLOBALS: u64 = (11 + MARKS as u64 * 7) * 16;
+/// The view's 12 vec4s, and its two marks' 7 each.
+const GLOBALS: u64 = (12 + MARKS as u64 * 7) * 16;
 /// How many marks a picture has room for: the work plane and its patch.
 pub(crate) const MARKS: usize = 2;
 /// A section box: its least corner and its greatest, in the model.
@@ -2054,6 +2054,8 @@ impl Gpu {
         put(&mut globals, &[lo[0], lo[1], lo[2], if cut.is_some() { 1.0 } else { 0.0 }]);
         // The nearest depth in the picture, which eye-dome lighting in a parallel view finds on the card (`cs_near`).
         put(&mut globals, &[hi[0], hi[1], hi[2], 0.0]);
+        let [x, y, z] = mesh.sunlight;
+        put(&mut globals, &[x, y, z, 0.0]);
         // The marks, from the mesh's origin; a mark not there is drawn nowhere.
         for k in 0..MARKS {
             match self.marks.get(k) {

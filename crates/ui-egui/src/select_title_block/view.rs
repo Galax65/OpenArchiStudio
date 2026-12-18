@@ -163,7 +163,7 @@ impl SelectTitleBlock {
                             });
                         }
                     });
-                    if let Some((frame, selected)) = &self.projection {
+                    if let Some((frame, selected, _)) = &self.projection {
                         ui.checkbox(&mut entry.replace, t(msg!("Redefine projection and visible elements from the 3D window")));
                         if entry.replace {
                             ui.horizontal(|ui| {
@@ -242,7 +242,25 @@ impl SelectTitleBlock {
                         ui.separator();
                     }
                 }
-                ui.add_enabled_ui(entry.style != graphics::VisualStyle::Wireframe, |ui| crate::display::solar(ui, &mut entry.sun));
+                if matches!(m.elements.get(id), Some(Element::View3D(_))) {
+                    let source =
+                        self.projection.as_ref().and_then(|(frame, _, sun)| (frame["view"].as_u64() != Some(id)).then_some(*sun)).or_else(
+                            || {
+                                let window = m.default_3d().filter(|v| *v != id)?;
+                                Some(graphics::graphics_of(m, window)?.sun)
+                            },
+                        );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(t(msg!("Sun position saved with this view")));
+                        if let Some(sun) = source
+                            && ui.small_button(t(msg!("Copy sun position from the 3D window"))).clicked()
+                        {
+                            entry.sun.azimuth = sun.azimuth;
+                            entry.sun.altitude = sun.altitude;
+                        }
+                    });
+                }
+                crate::display::solar(ui, &mut entry.sun);
             });
             section(ui, msg!("General"), document.is_none(), |ui| {
                 ui.horizontal(|ui| {
@@ -324,7 +342,7 @@ impl SelectTitleBlock {
         for (&id, entry) in &self.view_edits {
             if let Some(g) = graphics::graphics_of(m, id) {
                 if entry.replace
-                    && let Some((frame, selected)) = &self.projection
+                    && let Some((frame, selected, _)) = &self.projection
                 {
                     let mut capture = frame.clone();
                     capture["replace"] = json!(id);

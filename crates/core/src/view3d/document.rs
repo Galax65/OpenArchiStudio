@@ -670,9 +670,16 @@ mod tests {
         )
         .unwrap();
         let walls: Vec<_> = s.model.elements.iter().filter_map(|(&k, e)| matches!(e, Element::Wall(_)).then_some(k)).collect();
+        s.execute("camera", &json!({"view":"{3D}","sun":{"azimuth":90.,"altitude":32.}})).unwrap();
         let args = json!({"name":"Assembly","target":[1500,0,1000],"width":6000,"height":4500,"ids":[walls[0]],"scale":50});
         let reply = s.execute("document_3d", &args).unwrap();
         let id = reply["id"].as_u64().unwrap();
+        let camera = s.execute("camera", &json!({"eye":[2000,-5000,3500],"target":[0,0,0]})).unwrap();
+        s.execute("camera", &json!({"view":"{3D}","sun":{"azimuth":210.,"altitude":60.}})).unwrap();
+        for view in [id, camera["view"].as_u64().unwrap()] {
+            let sun = crate::graphics::graphics_of(&s.model, view).unwrap().sun;
+            assert_eq!([sun.azimuth, sun.altitude], [90., 32.]);
+        }
         let dim = s.execute("dimension_3d", &json!({"view":id,"refs":[{"at":[0,0,0]},{"at":[3000,0,0]}],"at":[0,-500,0]})).unwrap()["id"]
             .as_u64()
             .unwrap();
@@ -701,7 +708,15 @@ mod tests {
         assert!(next.owners.contains(&Some(dim)));
         let sun = crate::graphics::graphics_of(&m, id).unwrap().sun;
         assert!(sun.shadows && sun.contours && sun.azimuth == 305.);
-        assert!(!crate::graphics::graphics_of(&m, second).unwrap().sun.shadows);
+        let other = crate::graphics::graphics_of(&m, second).unwrap().sun;
+        assert!(!other.shadows && other.azimuth == 90. && other.altitude == 32.);
+        let changed = s.execute("document_3d", &json!({"view":id,"replace":id,"sun":{"azimuth":210.}})).unwrap();
+        assert_eq!(changed["sun"]["azimuth"], 210.);
+        let own = crate::graphics::graphics_of(&s.model, id).unwrap().sun;
+        assert!(own.shadows && own.contours && own.altitude == 50.);
+        assert_eq!(crate::graphics::graphics_of(&s.model, second).unwrap().sun, other);
+        assert!(s.execute("camera", &json!({"view":id,"sun":{"altitude":91.}})).is_err());
+        assert_eq!(crate::graphics::graphics_of(&s.model, id).unwrap().sun, own);
         let copy = crate::sheet::draw_view(&m, second, 50.).unwrap();
         assert!(copy.owners.contains(&Some(walls[0])) && !copy.owners.contains(&Some(walls[1])) && !copy.owners.contains(&Some(dim)));
     }

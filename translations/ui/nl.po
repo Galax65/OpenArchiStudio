@@ -35731,3 +35731,11 @@ msgstr ""
 #: crates/ui-egui/src/objects.rs
 msgid "Values at import · read only"
 msgstr ""
+
+#: crates/ui-egui/src/document_3d.rs crates/ui-egui/src/select_title_block/view.rs
+msgid "Sun position saved with this view"
+msgstr ""
+
+#: crates/ui-egui/src/document_3d.rs crates/ui-egui/src/select_title_block/view.rs
+msgid "Copy sun position from the 3D window"
+msgstr ""

@@ -3797,7 +3797,7 @@ pub static ALL: &[Command] = &[
         schedule,
         Files::Write,
     ),
-    edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?}. Capture a live vector projection, optionally restricted to ids. Replace keeps the document's views, dimensions and drawings.",document_3d),
+    edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
     edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key} reads or changes project layers and saved view settings. Layouts share one independent combination.",project_layers),
     edit(
@@ -3929,7 +3929,7 @@ pub static ALL: &[Command] = &[
         "camera",
         ui_msg!("Camera"),
         &[],
-        "{eye?: [x, y, z], target?: [x, y, z], lens?: mm, view?: a 3D view's name or id, name?} a 3D camera. \
+        "{eye?: [x, y, z], target?: [x, y, z], lens?: mm, view?: a 3D view's name or id, name?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}} a 3D camera with independent lighting copied from the 3D window. \
          With `eye` (where the camera stands, mm) and `target` (what it looks at, mm) it makes a new \
          named perspective 3D view looking from `eye` at `target` through `lens` (35 mm unless given, 10 to 600), named \
          `name` or by number (\"Camera 1\", \"Camera 2\"…). With `view` too, it gives that 3D view the camera instead (its \
@@ -7844,6 +7844,21 @@ fn merged_override(c: &str, what: &str, from: Option<&Override>, patch: &Value) 
     serde_json::from_value(now).map_err(|e| bad(c, format!("{what}: {e}")))
 }
 
+/// A view owns its sun. An explicit patch may copy only the angles while keeping
+/// the target's shadow visibility, strength and outline.
+fn edited_sun(c: &str, p: &Value, mut sun: graphics::Sun) -> Result<graphics::Sun, String> {
+    if let Some(patch) = p.get("sun") {
+        if patch.is_null() {
+            return Ok(Default::default());
+        }
+        let mut now = json!(sun);
+        merge(&mut now, patch);
+        sun = serde_json::from_value(now).map_err(|e| bad(c, format!("sun: {e}")))?;
+        sun.check().map_err(|e| bad(c, e))?;
+    }
+    Ok(sun)
+}
+
 /// The changes `p` asks of graphics `g`, made: hiding and showing categories and elements,
 /// overrides, filters and the template to follow. Whether it changed any. A template's are its
 /// categories' and its filters' alone.
@@ -7900,15 +7915,7 @@ fn edit_graphics(c: &str, m: &Model, p: &Value, g: &mut Graphics, of_template: b
             g.projection = serde_json::from_value(now).map_err(|e| bad(c, format!("projection: {e}")))?;
         }
     }
-    if let Some(patch) = p.get("sun") {
-        if patch.is_null() {
-            g.sun = Default::default();
-        } else {
-            let mut now = json!(g.sun);
-            merge(&mut now, patch);
-            g.sun = serde_json::from_value(now).map_err(|e| bad(c, format!("sun: {e}")))?;
-        }
-    }
+    g.sun = edited_sun(c, p, g.sun)?;
     if let Some(patch) = p.get("background_grid") {
         if patch.is_null() {
             g.background_grid = Default::default();
@@ -8098,6 +8105,7 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
             "lens",
             "section_box",
             "sheet",
+            "sun",
         ],
     )?;
     let m = &s.model;
@@ -8193,6 +8201,8 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
         v.camera = prior.camera;
         v.perspective = prior.perspective;
     }
+    let sun = previous.map_or(v.graphics.sun, |(_, old)| old.graphics.sun);
+    v.graphics.sun = edited_sun(c, p, sun)?;
     v.document = Some(Box::new(Document { source, reference, members, axes, bounds, paper_offsets: Default::default() }));
     v.name = name;
     let scale = num(c, p, "scale")?;
@@ -8229,6 +8239,7 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
                 old.section_box = v.section_box;
                 old.scope_box = v.scope_box;
                 if key == id {
+                    old.graphics.sun = v.graphics.sun;
                     old.name = v.name.clone();
                     if let Some(sc) = scale {
                         old.graphics.scale = Some(sc);
@@ -8261,7 +8272,7 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
         }
         id
     };
-    let mut result = json!({"id":id,"source":source,"bounds":bounds});
+    let mut result = json!({"id":id,"source":source,"bounds":bounds,"sun":graphics::graphics_of(&s.model,id).map(|g|g.sun)});
     if let Some(sheet) = p.get("sheet") {
         result["placement"] = place(s, &json!({"view":id,"sheet":sheet}))?;
     }
@@ -8867,6 +8878,8 @@ fn camera(s: &mut Session, p: &Value) -> R {
         Some(_) if named_view && default_3d => m.default_3d(),
         _ => None,
     };
+    let base = v.or_else(|| m.default_3d()).and_then(|id| graphics::graphics_of(m, id)).map(|g| g.sun).unwrap_or_default();
+    let sun = edited_sun(c, p, base)?;
     let reading = named_view && !eye_given && !target_given && absent(p.get("lens"));
     // A point given must be a point, by its name; one left out stays as the view has it (below).
     let eye = if eye_given { Some(point3_req(c, p, "eye")?) } else { None };
@@ -8884,8 +8897,17 @@ fn camera(s: &mut Session, p: &Value) -> R {
             _ => (None, None, "{3D}".to_string()),
         };
         let (on, lens) = pers.unwrap_or((false, lens.unwrap_or(view3d::LENS)));
+        let v = if sun != base {
+            let id = v.unwrap_or_else(|| s.model_mut().insert(Element::View3D(View3D::default_view())));
+            if let Some(Element::View3D(v3)) = s.model_mut().elements.get_mut(id) {
+                v3.graphics.sun = sun;
+            }
+            Some(id)
+        } else {
+            v
+        };
         return Ok(
-            json!({"view": v, "name": name, "eye": cam.map(|c| c.eye), "target": cam.map(|c| c.target), "lens": lens, "perspective": on}),
+            json!({"view": v, "name": name, "eye": cam.map(|c| c.eye), "target": cam.map(|c| c.target), "lens": lens, "perspective": on, "sun":sun}),
         );
     }
     // Set: the points kept from the camera the view has when they are not given, so a lens alone (or one point) changes
@@ -8922,9 +8944,12 @@ fn camera(s: &mut Session, p: &Value) -> R {
     };
     if let Some(Element::View3D(v3)) = s.model_mut().elements.get_mut(id) {
         v3.camera = Some(set);
+        v3.graphics.sun = sun;
         v3.perspective = Some(Perspective { lens, on: true });
     }
-    Ok(json!({"view": id, "id": id, "name": s.model.view_name(id), "eye": eye, "target": target, "lens": lens, "perspective": true}))
+    Ok(
+        json!({"view": id, "id": id, "name": s.model.view_name(id), "eye": eye, "target": target, "lens": lens, "perspective": true,"sun":sun}),
+    )
 }
 
 fn work_plane(s: &mut Session, p: &Value) -> R {

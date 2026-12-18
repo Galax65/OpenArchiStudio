@@ -6,6 +6,12 @@ use crate::{
     model::{Element, PlanView, Viewport},
 };
 
+fn saved_projection<'a>(db: &'a Records, id: Id) -> Result<Data<'a>> {
+    let source = db.one(db.get(id), "view-source")?;
+    let options = db.one(source, "view-options")?;
+    db.one(options, "view-projection")
+}
+
 fn projection_axes(settings: Data<'_>, origin: usize) -> Result<[[f64; 3]; 2]> {
     let mut r = [0.; 3];
     let mut u = [0.; 3];
@@ -514,6 +520,16 @@ impl Project<'_> {
                 } else {
                     self.report.partial(id, "saved view settings retained without a live projection");
                 }
+                // The saved view can have a different sun from its source document.
+                // Keep the document's settings if the optional snapshot is absent.
+                if let Ok(p) = saved_projection(db, id)
+                    && let (Ok(azimuth), Ok(altitude)) = (p.number(51), p.number(59))
+                    && let Some(view) = self.session.model_mut().elements.get_mut(data.id)
+                    && let Some(g) = crate::graphics::graphics_mut(view)
+                {
+                    g.sun.azimuth = azimuth.rem_euclid(360.);
+                    g.sun.altitude = altitude.clamp(0.1, 90.);
+                }
                 sources.push(data);
             }
             if !rows.is_empty() && !folder.trim().is_empty() {
@@ -609,10 +625,7 @@ impl Project<'_> {
 
     fn axonometry(&mut self, id: Id, src: &SourceView) -> Result<()> {
         use crate::view3d::{cross, dot, unit};
-        let db = self.db;
-        let source = db.one(db.get(id), "view-source")?;
-        let options = db.one(source, "view-options")?;
-        let settings = db.one(options, "view-projection")?;
+        let settings = saved_projection(self.db, id)?;
         require(settings.byte(90)? == 0, "perspective camera in axonometry")?;
         let [r, u] = projection_axes(settings, 158)?;
         let back = cross(r, u);
@@ -627,8 +640,6 @@ impl Project<'_> {
         v.azimuth = (-r[0]).atan2(r[1]).to_degrees();
         v.elevation = unit(back)[2].clamp(-1., 1.).asin().to_degrees().clamp(-89., 89.);
         v.graphics.scale = Some(src.scale);
-        v.graphics.sun.azimuth = settings.number(51)?.rem_euclid(360.);
-        v.graphics.sun.altitude = settings.number(59)?.clamp(0.1, 90.);
         self.add_paper_element(id, Element::View3D(v))
     }
 
@@ -710,6 +721,9 @@ impl Project<'_> {
         doc.check()?;
         let mut v = View3D::default_view();
         v.section_box = clip;
+        // Interior elevations use the paint colour directly. A 3D document's
+        // own surface mode is restored from its projection record below.
+        v.graphics.projection.shaded_fill = src.kind != "interior-source";
         v.name = if src.kind == "worksheet" || clip.is_some() { format!("{} {}", src.code, src.name) } else { src.name.clone() };
         let mut n = 1;
         while self.session.model.view_named(&v.name).is_some() {

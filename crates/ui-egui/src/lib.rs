@@ -7418,13 +7418,9 @@ impl BimApp {
             if let Some(name) = self.context()
                 && self.selection.is_empty()
                 && self.target().is_none()
-                && ui.available_width() > 760.
             {
-                // Painted: the tab already names it for screen readers.
-                let font = FontId::proportional(13.0);
-                let size = ui.painter().layout_no_wrap(name.clone(), font.clone(), pal().text).size();
-                let (r, _) = ui.allocate_exact_size(size, Sense::hover());
-                ui.painter().text(r.left_center(), Align2::LEFT_CENTER, name, font, pal().text);
+                // The information strip is the only persistent name for the active tool.
+                ui.add(egui::Label::new(egui::RichText::new(name).size(13.0).color(pal().text)).extend());
                 ui.separator();
             }
             if self.note_edit.is_some() {

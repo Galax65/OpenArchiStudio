@@ -725,6 +725,18 @@ impl Sun {
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
+    /// Unit vector from the model towards the sun in world coordinates.
+    pub fn direction(self) -> [f64; 3] {
+        let (y, x) = self.azimuth.to_radians().sin_cos();
+        let (z, horizontal) = self.altitude.to_radians().sin_cos();
+        [x * horizontal, y * horizontal, z]
+    }
+    pub(crate) fn check(self) -> Result<(), String> {
+        if !(0.0..=360.0).contains(&self.azimuth) || !(0.1..=90.0).contains(&self.altitude) || self.strength > 100 {
+            return Err("sun azimuth, altitude or shadow strength out of range".into());
+        }
+        Ok(())
+    }
     pub fn enabled(self) -> bool {
         self.shadows && self.strength != 0
     }
@@ -956,9 +968,7 @@ impl Graphics {
     /// there are.
     pub fn check(&self, m: &Model) -> Result<(), String> {
         self.background_grid.check()?;
-        if !(0.0..=360.0).contains(&self.sun.azimuth) || !(0.1..=90.0).contains(&self.sun.altitude) || self.sun.strength > 100 {
-            return Err("sun azimuth, altitude or shadow strength out of range".into());
-        }
+        self.sun.check()?;
         let projection = &self.projection;
         if projection.hidden_pen == 0 || projection.outline_pen == Some(0) || projection.cut_pen == Some(0) {
             return Err("a projection pen must be in 1..255".into());

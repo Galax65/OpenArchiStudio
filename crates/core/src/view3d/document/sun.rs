@@ -29,11 +29,10 @@ impl Map {
         if !settings.enabled() {
             return None;
         }
-        let (s, c) = settings.azimuth.to_radians().sin_cos();
-        let cot = 1. / settings.altitude.to_radians().tan();
+        let [x, y, z] = settings.direction();
         let mut map = Self {
             settings,
-            ray: [c * cot, s * cot, 0.],
+            ray: [x / z, y / z, 0.],
             min: [f64::INFINITY; 3],
             cell: [1.; 3],
             faces: Vec::new(),
@@ -86,6 +85,9 @@ impl Map {
             }
         }
         Some(map)
+    }
+    pub(super) fn direction(&self) -> P3 {
+        [self.ray[0], self.ray[1], 1.]
     }
     pub(super) fn project(&self, p: P3) -> P3 {
         sub(p, mul(self.ray, p[2]))

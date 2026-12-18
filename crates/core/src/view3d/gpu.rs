@@ -401,6 +401,8 @@ pub struct Mesh {
     pub texels: Vec<u32>,
     /// The view's edges, silhouettes and ambient shadows, which the card draws as the processor does.
     pub display: super::DisplayOptions,
+    /// World-space direction to the sun saved in this view.
+    pub sunlight: [f32; 3],
     /// The triangles drawn of their own, in runs a view can leave out.
     pub groups: Vec<Group>,
     /// Each group's and each copy's middle, from the origin, and how far from it it reaches (a copy's shape as the card places
@@ -718,6 +720,7 @@ impl Mesh {
             skins: vec![Skin::default(); scene.skins.len()],
             texels: Vec::new(),
             display: look.display(),
+            sunlight: look.sun.direction().map(|v| v as f32),
             groups: Vec::new(),
             cube: 0..0,
             cube_planes: 0,

@@ -50,6 +50,7 @@ struct Globals {
     // opaque depth in the picture, which cs_near finds for eye-dome lighting in a parallel view).
     cut_lo: vec4<f32>,
     cut_hi: vec4<f32>,
+    sunlight: vec4<f32>,
     // The work plane and its patch, drawn over the picture (pass 5).
     marks: array<Mark, 2>,
 }
@@ -122,10 +123,9 @@ struct Seg {
 @group(2) @binding(0) var clear_color: texture_2d<f32>;
 @group(2) @binding(1) var clear_ids: texture_2d<u32>;
 
-// Lit from over the viewer's left shoulder; a face turned away from the light keeps 62%.
+// The light stays fixed in the model as the camera moves.
 fn lit(n: vec3<f32>) -> f32 {
-    let v = vec3<f32>(dot(n, g.right.xyz), dot(n, g.up.xyz), dot(n, g.back.xyz));
-    return 0.62 + 0.38 * max(dot(v, normalize(vec3<f32>(-0.35, 0.55, 0.75))), 0.0);
+    return 0.62 + 0.38 * max(dot(n, g.sunlight.xyz), 0.0);
 }
 
 fn texel(s: Skin, x: i32, y: i32) -> vec3<f32> {

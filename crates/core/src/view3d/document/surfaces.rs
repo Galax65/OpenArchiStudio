@@ -95,12 +95,6 @@ impl Curves {
         if !shaded {
             return ink;
         }
-        // A straight-on elevation takes its tone from the surface, even
-        // when neither side nor top lighting reaches that face.
-        if k.eye.is_none() && k.up[0].abs() + k.up[1].abs() < 1e-8 {
-            ink.light = [1.; 3];
-            return ink;
-        }
         let n = normal(t);
         let sign = if dot(n, towards(k, t.p[0])) < 0. { -1. } else { 1. };
         let normals = t.p.map(|p| {
@@ -115,13 +109,21 @@ impl Curves {
             }
             if dot(n, sum) > 0. { unit(sum) } else { n }
         });
+        // Use the same world direction as cast shadows. A material on
+        // a particular side of a cabinet must keep its tone as we orbit it.
+        let sun = look.sun.direction();
         // Interpolate at new vertices created by the near plane and the cut box.
         let light = |p: P3| {
             let [a, b, c] = t.p;
             let bary = |a, b| dot(cross(sub(a, p), sub(b, p)), n);
             let dir = mul(unit(add(add(mul(normals[0], bary(b, c)), mul(normals[1], bary(c, a))), mul(normals[2], bary(a, b)))), sign);
-            let side = dot(dir, unit(k.right)).max(0.);
-            ((side * std::f64::consts::SQRT_2).min(1.) + 2. * dir[2].max(0.)).min(2.)
+            // A grazing ray leaves ambient light alone. Account for weaker
+            // reflected illumination on the opposite side of the solid.
+            let incidence = dot(dir, sun);
+            let direct = incidence.max(0.);
+            let reflected = (-incidence).max(0.);
+            let sky = dir[2].max(0.);
+            0.58 + 0.64 * direct + reflected * (0.17 + 0.18 * reflected) + 0.055 * sky
         };
         ink.light = points.map(light);
         ink
@@ -174,20 +176,13 @@ impl Ink {
             let channel = |c: u8| (f64::from(c) * (1. - shadow)).round() as u8;
             return Rgb(channel(r), channel(g), channel(b));
         }
-        let intensity = f64::from(r.max(g).max(b)) / 255.;
-        // Compress bright highlights on upright surfaces. Paper glass takes
-        // a light tint rather than the specular highlight of an opaque face.
-        let peak = 255. * intensity.powf(0.8);
-        let shade = (0.62 - (peak - 210.).max(0.) * 0.001).min(1.);
-        let mid = 0.91f64.min(195. / peak.max(1.));
-        let luminance = if v <= 1. { shade + (mid - shade) * v } else { mid + (1.115 - mid) * (v - 1.) };
-        // A surface facing away from the light has only ambient colour
-        // left. Do not remove direct illumination a second time.
-        let luminance = luminance * (1. - shadow * v.clamp(0., 1.));
+        // Only a surface facing the sun receives a shadow. Preserve the
+        // ambient term at grazing angles and at maximum shadow strength.
+        let luminance = v - (v * shadow).min((v - 0.58).max(0.));
         let alpha = f64::from(self.alpha) / 100.;
         let channel = |c: u8| {
             let base = 255. * (f64::from(c) / 255.).powf(0.8);
-            let tint = base * 0.92;
+            let tint = base * 0.87;
             (base * luminance * (1. - alpha) + tint * alpha).round() as u8
         };
         Rgb(channel(r), channel(g), channel(b))
@@ -200,7 +195,7 @@ impl Ink {
         }
         let lo = self.light.into_iter().fold(f64::INFINITY, f64::min);
         let hi = self.light.into_iter().fold(f64::NEG_INFINITY, f64::max);
-        let levels = ((hi - lo) * 24.).ceil().clamp(1., 16.) as usize;
+        let levels = ((hi - lo) * 125.).ceil().clamp(1., 16.) as usize;
         let [a, b, c] = std::array::from_fn(|i| [face.p[i][0], face.p[i][1], self.light[i]]);
         let n = cross(sub(b, a), sub(c, a));
         let sample = |p: P3| a[2] - (n[0] * (p[0] - a[0]) + n[1] * (p[1] - a[1])) / n[2];
@@ -419,6 +414,13 @@ struct Cast {
 impl Cast {
     fn receive(&mut self, map: &super::sun::Map, k: &Projector, face: &Face, pieces: &[Ring], ink: &Ink, shaded: bool) -> bool {
         if pieces.is_empty() {
+            return true;
+        }
+        // A back-facing receiver has no direct light. Otherwise the face
+        // on the far side of the solid would shadow the entire elevation.
+        let [a, b, c] = face.p.map(|p| super::sun::unproject(k, p));
+        let n = cross(sub(b, a), sub(c, a));
+        if dot(n, towards(k, a)) * dot(n, map.direction()) <= 0. {
             return true;
         }
         let light = |p| map.project(super::sun::unproject(k, p));

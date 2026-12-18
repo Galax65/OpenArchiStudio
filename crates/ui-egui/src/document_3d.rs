@@ -17,12 +17,14 @@ pub(crate) struct Draft {
     scale: f64,
     selected: Vec<Id>,
     selection_only: bool,
+    sun: graphics::Sun,
+    copy_angles: bool,
     sheet: Option<Id>,
     error: Option<String>,
 }
 
 impl BimApp {
-    pub(crate) fn projection_from_window(&mut self) -> Option<(Value, Vec<Id>)> {
+    pub(crate) fn projection_from_window(&mut self) -> Option<(Value, Vec<Id>, graphics::Sun)> {
         let camera = self.orbit.camera?;
         let source = self.active_3d();
         let working = self.view_model();
@@ -51,11 +53,11 @@ impl BimApp {
             .copied()
             .filter(|&key| m.elements.get(key).is_some_and(|e| graphics::is_model(graphics::category_of(m, e)) && look.shows(key)))
             .collect::<Vec<_>>();
-        Some((frame, selected))
+        Some((frame, selected, look.sun))
     }
 
     pub(crate) fn document_from_window(&mut self, replace: bool) {
-        let Some((frame, selected)) = self.projection_from_window() else {
+        let Some((frame, selected, sun)) = self.projection_from_window() else {
             return;
         };
         let source = self.active_3d();
@@ -86,6 +88,8 @@ impl BimApp {
             documents,
             frame,
             scale,
+            sun,
+            copy_angles: replace.is_none(),
             selection_only: !selected.is_empty(),
             selected,
             sheet: None,
@@ -115,6 +119,17 @@ impl BimApp {
                         ui.horizontal(|ui| {
                             ui.label(t("Scale"));
                             ui.add(DragValue::new(&mut d.scale).prefix("1:").range(1.0..=100000.));
+                        });
+                    }
+                    if d.replace.is_some() {
+                        ui.checkbox(&mut d.copy_angles, t(msg!("Copy sun position from the 3D window")));
+                    } else {
+                        ui.label(t(msg!("Sun position saved with this view")));
+                    }
+                    if d.copy_angles {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("{}  {:.1}°", t("Sun azimuth"), d.sun.azimuth));
+                            ui.label(format!("{}  {:.1}°", t("Altitude"), d.sun.altitude));
                         });
                     }
                     if !d.selected.is_empty() {
@@ -161,7 +176,11 @@ impl BimApp {
             let mut args = d.frame.clone();
             if let Some(id) = d.replace {
                 args["replace"] = json!(id);
+                if d.copy_angles {
+                    args["sun"] = json!({"azimuth":d.sun.azimuth,"altitude":d.sun.altitude});
+                }
             } else {
+                args["sun"] = json!(d.sun);
                 args["name"] = json!(d.name);
                 args["scale"] = json!(d.scale);
             }

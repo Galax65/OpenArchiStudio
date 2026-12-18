@@ -37,7 +37,7 @@ pub(crate) struct SelectTitleBlock {
     drawing: Option<Id>,
     only_drawing: bool,
     source: Option<openarchistudio_core::ids::Guid>,
-    projection: Option<(serde_json::Value, Vec<Id>)>,
+    projection: Option<(serde_json::Value, Vec<Id>, openarchistudio_core::graphics::Sun)>,
     view_edits: std::collections::BTreeMap<Id, view::Edit>,
     pictures: std::collections::BTreeMap<Id, picture::Picture>,
     placements: std::collections::BTreeMap<Id, drawing::Placement>,
