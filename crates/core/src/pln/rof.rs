@@ -267,6 +267,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xeafd54c11685674797edc1d7538a339d => "elevation-item",
         0xf7e137d2bc4d544e8cce9f1c3c7d2a8c => "interior-elevation",
         0xdb598755ea6a804bb47ffcd070b825cd => "picture",
+        0x93a4ef5691439649a0561f18c2e4efdf => "library-entry",
         0xe02affd5ddebb549a850b5cfe9e0b438 => "surface",
         0x9b5e0c2b5e608f4baaaecc166f03bee5 => "building",
         0x057dc524136d20458ffae7542785ab12 => "photo",

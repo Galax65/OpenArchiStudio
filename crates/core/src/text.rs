@@ -200,6 +200,9 @@ pub struct TextType {
     pub underline: bool,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub width_factor: f64,
+    /// Line width ratio obtained by distributing extra space between letters.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub tracking: f64,
     #[serde(default)]
     pub color: [u8; 3],
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -248,6 +251,7 @@ impl Default for TextType {
             italic: false,
             underline: false,
             width_factor: 1.0,
+            tracking: 1.0,
             color: [0, 0, 0],
             border: false,
             border_offset: default_offset(),
@@ -275,6 +279,9 @@ impl TextType {
         }
         if !(0.5..=10.).contains(&self.line_spacing) {
             return Err(format!("{who}: the line spacing must be between 0.5 and 10"));
+        }
+        if !(0.1..=10.).contains(&self.tracking) {
+            return Err(format!("{who}: the letter spacing factor must be between 0.1 and 10"));
         }
         if !(0.1..=10.0).contains(&self.width_factor) {
             return Err(format!("{who}: its width factor, {}, isn't from 0.1 to 10", self.width_factor));
@@ -661,6 +668,20 @@ pub fn layout(t: &TextType, text: &str, styles: &[Style]) -> Layout {
             chars.push(Placed { index, text_range, shape, slant: face.slant, ch, x, advance, style });
             x += advance;
             index += 1;
+        }
+        // Tracking changes pen positions, never the outlines or the last
+        // glyph's width. Keep even very narrow advances monotone for carets.
+        if t.tracking != 1. && chars.len() > 1 {
+            let gaps = chars.len() - 1;
+            let space = x * (t.tracking - 1.) / gaps as f64;
+            x = 0.;
+            for (j, c) in chars.iter_mut().enumerate() {
+                c.x = x;
+                if j < gaps {
+                    c.advance = (c.advance + space).max(0.1 * c.advance);
+                }
+                x += c.advance;
+            }
         }
         lines.push(Line { start: index - chars.len(), end: index, top, baseline: top + size, width: x, chars });
         index += 1;

@@ -33840,3 +33840,7 @@ msgstr ""
 #: crates/ui-egui/src/fillpatterns.rs
 msgid "Radial gradient"
 msgstr ""
+
+#: crates/ui-egui/src/notes.rs
+msgid "Letter spacing"
+msgstr ""

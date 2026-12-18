@@ -566,7 +566,7 @@ impl TextTypeDialog {
     fn params(&self, name: &str) -> Value {
         let t = &self.t;
         json!({"name": name, "like": self.name, "font": t.font, "size": t.size, "bold": t.bold, "italic": t.italic,
-               "underline": t.underline, "width_factor": t.width_factor, "line_spacing":t.line_spacing, "color": t.color, "border": t.border,
+               "underline": t.underline, "width_factor": t.width_factor, "tracking":t.tracking, "line_spacing":t.line_spacing, "color": t.color, "border": t.border,
                "border_offset": t.border_offset, "border_pen": t.border_pen.0, "border_size": t.border_size})
     }
 }
@@ -664,6 +664,7 @@ impl BimApp {
                         tb.check(t("Italic"), &mut d.t.italic);
                         tb.check(t("Underline"), &mut d.t.underline);
                         tb.drag(t("Width Factor"), DragValue::new(&mut d.t.width_factor).range(0.1..=10.0).speed(0.01).max_decimals(2));
+                        tb.drag(t("Letter spacing"), DragValue::new(&mut d.t.tracking).range(0.1..=10.).speed(0.01).max_decimals(3));
                         tb.drag(t("Line spacing"), DragValue::new(&mut d.t.line_spacing).range(0.5..=10.).speed(0.01).max_decimals(3));
                     });
                 });

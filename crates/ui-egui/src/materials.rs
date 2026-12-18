@@ -552,7 +552,12 @@ fn texture(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, as
             asked.picture = true;
         }
     });
-    let Some(x) = &m.texture else { return };
+    let Some(x) = &m.texture else {
+        if let Some(r) = &m.texture_reference {
+            ui.label(RichText::new(format!("{} · {} × {} mm · {}°", r.name, r.size[0], r.size[1], r.angle)).color(pal().muted));
+        }
+        return;
+    };
     if let Some(p) = model.images.get(&x.image).filter(|_| x.kind == TextureKind::Image) {
         let (w, h) = p.size();
         ui.label(RichText::new(format!("{} ({w} × {h} px)", p.name())).color(pal().muted));

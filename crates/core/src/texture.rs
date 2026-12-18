@@ -29,6 +29,25 @@ pub const FILL_MAX_SIDE: usize = 512;
 pub const FILL_MAX_BYTES: usize = 8 << 20;
 /// The side of a pattern drawn in code, px.
 const SIDE: usize = 256;
+/// A named picture in an imported library. This is a label, never a path
+/// to open. Keep it even if the image has to be located after import.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TileReference {
+    pub name: String,
+    pub size: [f64; 2],
+    pub angle: f64,
+}
+
+impl TileReference {
+    pub(crate) fn valid(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.name.len() <= 4096
+            && self.size.iter().all(|n| (SHORTEST..=LONGEST).contains(n))
+            && self.angle.is_finite()
+            && self.angle.abs() <= 1e6
+    }
+}
 /// The longest a tile of a texture may be, mm, and the shortest.
 const LONGEST: f64 = 1e6;
 const SHORTEST: f64 = 1.0;

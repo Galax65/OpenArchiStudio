@@ -1845,13 +1845,13 @@ pub static ALL: &[Command] = &[
         "text_type",
         ui_msg!("Text Types"),
         &[],
-        "{name?, font?, size?, bold?, italic?, underline?, width_factor?, line_spacing?, color?, border?, border_offset?, border_pen?, border_size?: [width_mm,height_mm] or null, \
+        "{name?, font?, size?, bold?, italic?, underline?, width_factor?, tracking?, line_spacing?, color?, border?, border_offset?, border_pen?, border_size?: [width_mm,height_mm] or null, \
          like?, rename?, delete?: true} a text type of the project's: its `font`, any the system has, or one OpenArchiStudio carries \
          (IBM Plex Sans, IBM Plex Mono, OpenArchiStudio Lettering: single-stroke capitals); Arial, the default, letters on any system \
          (where it isn't installed, Liberation Sans, Arimo, Helvetica or the like stands in, else IBM Plex Sans), and a font a \
          file names that this system hasn't is stood in for likewise. Its capitals' height on paper (`size`, mm, 2.5 for a new \
          one), bold, italic and underlined or not (an object's own bold and italic faces where it has them), `width_factor` (1: \
-         as the font draws it), its colour (\"#rrggbb\" or [r, g, b], black unless told), and whether a border is drawn round \
+         as the font draws it), `tracking` (letter spacing factor, 0.1 to 10, normally 1), its colour (\"#rrggbb\" or [r, g, b], black unless told), and whether a border is drawn round \
          its notes, `border_offset` mm on paper out from their text (where a leader starts too; 1), in pen `border_pen` (0 to \
          16; 1). A new one starts as `like` says, or as 2.5mm Arial. A project starts with 2.5mm, 3.5mm and 5mm. `rename` \
          renames it, its notes following; `delete` takes it away while no note is of it. Without `name`, it lists every type, \
@@ -18065,6 +18065,7 @@ fn text_type(s: &mut Session, p: &Value) -> R {
         "italic",
         "underline",
         "width_factor",
+        "tracking",
         "line_spacing",
         "color",
         "border",
@@ -18128,6 +18129,7 @@ fn text_type(s: &mut Session, p: &Value) -> R {
     for (key, slot) in [
         ("size", &mut t.size),
         ("width_factor", &mut t.width_factor),
+        ("tracking", &mut t.tracking),
         ("line_spacing", &mut t.line_spacing),
         ("border_offset", &mut t.border_offset),
     ] {
@@ -22838,7 +22840,21 @@ fn material(s: &mut Session, p: &Value) -> R {
     match p.get("texture") {
         None => {}
         Some(Value::Null) => mat.texture = None,
-        Some(Value::Object(o)) => mat.texture = Some(texture_param(c, m, o, mat.texture.take(), "texture")?),
+        Some(Value::Object(o)) => {
+            let mut t = texture_param(c, m, o, mat.texture.clone(), "texture")?;
+            if t.kind == texture::Kind::Image
+                && mat.texture.is_none()
+                && let Some(reference) = &mat.texture_reference
+            {
+                if o.get("size").is_none_or(Value::is_null) {
+                    t.size = reference.size;
+                }
+                if o.get("angle").is_none_or(Value::is_null) {
+                    t.angle = reference.angle;
+                }
+            }
+            mat.texture = Some(t);
+        }
         Some(v) => return Err(bad(c, format!("`texture` is {{kind, size?, angle?, offset?, path?}} or null, not {v}"))),
     }
     // A picture in place of the patterns: a texture of kind `image`, from a smaller file.

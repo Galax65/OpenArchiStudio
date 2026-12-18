@@ -331,16 +331,52 @@ impl Project<'_> {
         }
         let snaps: BTreeMap<_, _> = db.ids("witness").iter().map(|&w| (w, snap(db, w))).collect();
         let m = &self.session.model;
-        let hosts = snaps
+        let mut hosts: std::collections::BTreeSet<_> = snaps
             .values()
             .filter_map(|s| match *s {
                 Snap::Model(g) => m.elements.id(g),
                 _ => None,
             })
             .collect();
+        // In an interior elevation the marker and its offset line can both
+        // be in front of the furniture. The linked, visible model parts in
+        // the elevation database define the occupied depth beyond them.
+        // Gather their bounds once, together with the dimension witnesses.
+        let mut interiors = Vec::new();
+        for src in m.browser.sources.iter().filter(|s| s.kind == "interior-source") {
+            if let Some(Element::View3D(v)) = m.elements.get(src.id)
+                && let Some(doc) = &v.document
+                && let (Some(members), Some([right, _])) = (&doc.members, doc.axes)
+            {
+                let ids: Vec<_> = members.iter().filter_map(|&g| m.elements.id(g)).collect();
+                hosts.extend(ids.iter().copied());
+                interiors.push((src.id, right, ids));
+            }
+        }
         let boxes = crate::view3d::bounds_among(m, &hosts);
         let anchors: BTreeMap<_, _> =
             boxes.iter().map(|(&id, &bounds)| (m.guid(id), crate::model::DimensionHost { element: m.guid(id), bounds })).collect();
+        for (view, right, members) in interiors {
+            self.progress.check()?;
+            if let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(view)
+                && let Some(clip) = &mut v.section_box
+            {
+                // Grow only away from the viewer. Keep the two lateral
+                // planes, the near plane and the original height limits.
+                for [lo, hi] in members.iter().filter_map(|id| boxes.get(id)) {
+                    if hi[2] < clip.min[2] || lo[2] > clip.max[2] {
+                        continue;
+                    }
+                    for (axis, sign) in [-right[1], right[0]].into_iter().enumerate() {
+                        if sign > 1e-6 {
+                            clip.max[axis] = clip.max[axis].max(hi[axis] + 0.05);
+                        } else if sign < -1e-6 {
+                            clip.min[axis] = clip.min[axis].min(lo[axis] - 0.05);
+                        }
+                    }
+                }
+            }
+        }
         for &id in db.ids("dimension") {
             self.progress.check()?;
             let record = db.get(id);

@@ -155,8 +155,25 @@ fn picture_sources(source: &Path) -> Vec<std::path::PathBuf> {
     files
 }
 
+use crate::texture::{Kind, Texture, TileReference};
+pub(super) type SurfacePictures = BTreeMap<Id, (TileReference, Option<Texture>)>;
+
+fn surface_picture(v: Data<'_>) -> Result<Option<TileReference>> {
+    let at = 59 + 2 * v.int(55)? + 77;
+    let n = v.int(at)?;
+    if n == 0 {
+        return Ok(None);
+    }
+    require(n <= 4096, "surface texture name")?;
+    let pos = at + 8 + n * 2;
+    // Unlike the fill definition the surface stores the rotation in degrees.
+    let r = TileReference { name: v.text(at)?, size: [v.mm(pos)?, v.mm(pos + 8)?], angle: v.number(pos + 16)? };
+    require(r.valid(), "invalid surface texture")?;
+    Ok(Some(r))
+}
+
 impl Project<'_> {
-    pub(super) fn fill_attributes(&mut self, source: &Path) -> Result<()> {
+    pub(super) fn fill_attributes(&mut self, source: &Path) -> Result<SurfacePictures> {
         let mut requests: BTreeMap<String, Vec<(Id, String)>> = BTreeMap::new();
         for &id in self.db.ids("fill-definition") {
             self.progress.check()?;
@@ -184,26 +201,67 @@ impl Project<'_> {
                 Err(reason) => self.report.skip("fill definition", id, &reason),
             }
         }
+        let mut surfaces = SurfacePictures::new();
+        let mut linked: BTreeMap<String, Vec<Id>> = BTreeMap::new();
+        for &id in self.db.ids("surface") {
+            self.progress.check()?;
+            match surface_picture(self.db.get(id)) {
+                Ok(Some(r)) => {
+                    let key = r.name.to_lowercase();
+                    requests.entry(key.clone()).or_default();
+                    linked.entry(key).or_default().push(id);
+                    surfaces.insert(id, (r, None));
+                }
+                Ok(None) => {}
+                Err(why) => self.report.partial(id, &why),
+            }
+        }
         if !requests.is_empty() {
-            let bytes = match self.session.picture_reader {
-                Some(read) => read(&picture_sources(source), &requests.keys().cloned().collect(), &|| self.progress.cancelled())?,
+            let mut local = BTreeMap::new();
+            for &id in self.db.ids("library-entry") {
+                self.progress.check()?;
+                match embedded::file(self.db.get(id)) {
+                    Ok(Some((leaf, payload))) => {
+                        if let Some((name, ext)) = leaf.rsplit_once('.')
+                            && matches!(ext.to_ascii_lowercase().as_str(), "tif" | "tiff" | "jpg" | "jpeg" | "png")
+                            && requests.contains_key(&name.to_lowercase())
+                        {
+                            local.entry(name.to_lowercase()).or_insert(payload);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(why) => self.report.partial(id, &why),
+                }
+            }
+            let missing: std::collections::BTreeSet<_> = requests.keys().filter(|s| !local.contains_key(*s)).cloned().collect();
+            let bytes = match self.session.picture_reader.filter(|_| !missing.is_empty()) {
+                Some(read) => read(&picture_sources(source), &missing, &|| self.progress.cancelled())?,
                 None => BTreeMap::new(),
             };
-            let mut pixels = 0usize;
+            // Share the decode budget between unique tiles, reserving room
+            // for the project artwork and avoiding a cutoff by name order.
+            let side = (64 * 1024 * 1024 / (bytes.len() + local.len()).max(1)).isqrt().min(crate::texture::MAX_SIDE);
             for (resource, patterns) in requests {
                 self.progress.check()?;
                 let m = self.session.model_mut();
-                let picture = bytes
-                    .get(&resource)
-                    .filter(|_| m.images.len() < crate::texture::MAX_IMAGES && pixels < 64 * 1024 * 1024)
-                    .and_then(|b| crate::texture::Picture::import(&resource, b).ok())
+                let picture = local
+                    .remove(&resource)
+                    .or_else(|| bytes.get(&resource).map(Vec::as_slice))
+                    .filter(|_| m.images.len() < crate::texture::MAX_IMAGES && side > 0)
+                    .and_then(|b| embedded::picture(&resource, b, side).ok())
                     .map(|pic| {
-                        let (w, h) = pic.size();
-                        pixels += w * h;
                         let key = pic.id();
                         m.images.entry(key.clone()).or_insert(pic);
                         key
                     });
+                for id in linked.remove(&resource).into_iter().flatten() {
+                    let Some((r, slot)) = surfaces.get_mut(&id) else { continue };
+                    if let Some(image) = &picture {
+                        *slot = Some(Texture { kind: Kind::Image, size: r.size, angle: r.angle, offset: [0.; 2], image: image.clone() });
+                    } else {
+                        self.report.partial(id, "surface retains dimensions and name without its library picture");
+                    }
+                }
                 for (id, name) in patterns {
                     if let Some(Paint::Image { picture: slot, .. }) = m.fill_patterns.get_mut(&name).and_then(|p| p.paint.as_mut()) {
                         *slot = picture.clone();
@@ -214,7 +272,7 @@ impl Project<'_> {
                 }
             }
         }
-        Ok(())
+        Ok(surfaces)
     }
 }
 

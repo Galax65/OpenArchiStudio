@@ -26,6 +26,7 @@ struct TextBox {
     height: f64,
     justify: usize,
     factor: f64,
+    tracking: f64,
     bold: bool,
     horizontal: usize,
     vertical: usize,
@@ -129,17 +130,44 @@ impl TextBox {
                     .then_some(value)
             })
             .ok_or("text font")?;
-        let factor = round(v.number(118)? * v.number(126)?);
+        let factor = round(v.number(118)?);
+        let tracking = round(v.number(126)?);
         let pen = u8::try_from(v.short(at + 8)?).ok().filter(|n| *n != 0);
         let border = v.byte(i + 77)? == 1;
-        Ok(Self { border, pen, text, font, size, angle, justify, factor, bold, at: P2(x, y), width, height, horizontal, vertical })
+        Ok(Self {
+            border,
+            pen,
+            text,
+            font,
+            size,
+            angle,
+            justify,
+            factor,
+            tracking,
+            bold,
+            at: P2(x, y),
+            width,
+            height,
+            horizontal,
+            vertical,
+        })
     }
 }
 
 impl Project<'_> {
     fn text_style(&mut self, t: &TextBox) -> Result<String> {
         let mut name = format!("PLN · {} · {} · {}{}", t.font, t.size, t.factor, if t.bold { " B" } else { "" });
-        let mut style = TextType { font: t.font.clone(), size: t.size, width_factor: t.factor, bold: t.bold, ..TextType::default() };
+        if t.tracking != 1. {
+            name.push_str(&format!(" · ↔ {}", t.tracking));
+        }
+        let mut style = TextType {
+            font: t.font.clone(),
+            size: t.size,
+            width_factor: t.factor,
+            tracking: t.tracking,
+            bold: t.bold,
+            ..TextType::default()
+        };
         if t.border {
             let size = [round(t.width), round(t.height)];
             name.push_str(&format!(" · □ {}×{}", size[0], size[1]));

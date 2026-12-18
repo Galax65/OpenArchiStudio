@@ -836,6 +836,7 @@ impl Material {
         self.color = finish.color;
         self.transparency = finish.transparency;
         self.texture = finish.texture.clone();
+        self.texture_reference = finish.texture_reference.clone();
         self.surface = finish.surface;
         self.surface_pattern.clone_from(&finish.surface_pattern);
         self.surface_color = finish.surface_color;
@@ -882,6 +883,8 @@ pub struct Material {
     /// What its surfaces look like in the 3D view, over its colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub texture: Option<Texture>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture_reference: Option<crate::texture::TileReference>,
     /// How much of what lies behind its surfaces shows through them in the 3D view, percent: 0 (opaque) to 100.
     #[serde(default, skip_serializing_if = "is_clear")]
     pub transparency: u8,
@@ -930,6 +933,7 @@ impl Default for Material {
             cut_image: None,
             surface_image: None,
             texture: None,
+            texture_reference: None,
             transparency: 0,
             density: 0.0,
             mass_per_m2: 0.0,
@@ -12866,6 +12870,9 @@ impl Model {
             }
             if x.transparency > 100 {
                 return Err(format!("material `{n}`: transparency is a percent, 0 to 100, not {}", x.transparency));
+            }
+            if x.texture_reference.as_ref().is_some_and(|r| !r.valid()) {
+                return Err(format!("material `{n}`: invalid image reference"));
             }
             if let Some(t) = &x.texture {
                 t.check(&self.images).map_err(|e| format!("material `{n}`: texture: {e}"))?;

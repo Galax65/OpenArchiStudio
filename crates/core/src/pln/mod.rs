@@ -2,6 +2,7 @@
 //! The decoder only produces data. Commands are chosen here and executed on a
 //! private session, never parsed from file text or run against the live model.
 mod content;
+mod embedded;
 mod hatch;
 mod layers;
 mod library;
@@ -519,8 +520,8 @@ impl<'a> Project<'a> {
             ["wall", "floor", "stair", "railing", "roof", "multi-roof", "column", "morph", "shell", "beam", "window", "door", "opening"];
         let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
-        self.fill_attributes(source)?;
-        self.attributes()?;
+        let pictures = self.fill_attributes(source)?;
+        self.attributes(pictures)?;
         self.line_types()?;
         self.objects()?;
         for kind in ["elevation", "interior-elevation"] {
@@ -562,7 +563,7 @@ impl<'a> Project<'a> {
         }
         self.project_layers()
     }
-    fn attributes(&mut self) -> Result<()> {
+    fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {
             for &id in self.db.ids(role) {
                 self.progress.check()?;
@@ -573,14 +574,22 @@ impl<'a> Project<'a> {
                 require(!name.trim().is_empty(), "empty material name")?;
                 if role == "surface" {
                     let channel = |i| v.short(start + i).map(|x| (x + 128) / 257);
-                    let color = format!("#{:02x}{:02x}{:02x}", channel(37)?, channel(39)?, channel(41)?);
+                    let color = [channel(37)? as u8, channel(39)? as u8, channel(41)? as u8];
                     let alpha = v.short(start + 49)?;
                     require(alpha <= 100 && self.surfaces.insert(index, name.clone()).is_none(), "invalid surface")?;
-                    construct(&mut self.session, "material", &json!({"name":name,"color":color,"transparency":alpha}))?;
+                    // Install the complete attribute before pruning orphan pictures.
+                    // An individual material edit would drop tiles needed by later surfaces.
+                    let mat = self.session.model_mut().materials.entry(name.clone()).or_default();
+                    mat.color = color;
+                    mat.transparency = alpha as u8;
+                    if let Some((reference, texture)) = pictures.remove(&id) {
+                        mat.texture_reference = Some(reference);
+                        mat.texture = texture;
+                    }
                     if let Ok(key) = v.int(start + 71)
                         && let Some(fill) = self.fill_names.get(&key)
                     {
-                        self.session.model_mut().materials.get_mut(&name).unwrap().surface_pattern = Some(fill.clone());
+                        mat.surface_pattern = Some(fill.clone());
                     }
                     self.progress.step(1);
                 } else {
