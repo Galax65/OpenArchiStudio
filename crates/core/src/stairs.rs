@@ -2720,7 +2720,7 @@ pub fn railing(m: &Model, rl: &Railing) -> Vec<(P2, f64)> {
         }
         _ => {
             let z = m.elevation(rl.level) + rl.base_offset;
-            rl.path.iter().map(|p| (*p, z)).collect()
+            rl.path.iter().enumerate().map(|(i, p)| (*p, z + rl.node_offsets.get(i).copied().unwrap_or_default())).collect()
         }
     };
     if rl.hosts.is_empty() && rl.host.is_none() {

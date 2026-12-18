@@ -115,7 +115,45 @@ impl Project<'_> {
         let mut masters = HashMap::new();
         let mut stored = stored::Stored::new()?;
         let mut ink = hatch::Ink::read(db, &self.session.model.pen_sets);
+        // AC27 stores a variable run table between the edge material
+        // and the cover fill. Read graphic attributes separately from
+        // construction so a missing pattern never drops the slab.
+        for &id in db.ids("floor") {
+            let guid = native_guid(id);
+            if self.session.model.elements.get(guid).is_none() {
+                continue;
+            }
+            let v = db.get(id);
+            let parse = || -> Result<_> {
+                let (shift, side) = self.floor_styles.get(&id).copied().ok_or("missing floor styles")?;
+                let count = v.int(side + 10)?;
+                require(count <= 100000, "floor edge attributes")?;
+                let at = side + 26 + 8 * count;
+                let contour = u8::try_from(v.short(at)?).ok().filter(|n| *n > 0);
+                let fill = if v.byte(shift + 383)? == 1 { ink.slab_pen(v, at)? } else { None };
+                Ok((contour, fill))
+            };
+            match parse() {
+                Ok((contour, fill)) => {
+                    let book = &mut self.session.model_mut().pen_sets;
+                    if let Some(n) = contour {
+                        book.outlines.insert(guid, n);
+                    }
+                    if let Some(n) = fill {
+                        book.numbers.insert(guid, n);
+                    }
+                }
+                Err(e) => self.report.partial(id, &e),
+            }
+        }
         self.plan_annotations(&mut ink)?;
+        for &key in db.ids("elevation-db") {
+            if let Ok(id) = self.elevation_key(key)
+                && self.session.model.elements.get(native_guid(id)).is_some()
+            {
+                self.fills_on(key, native_guid(id), &mut ink, None)?;
+            }
+        }
         for &base in db.ids("document-3d").iter().chain(db.ids("interior-source")).chain(db.ids("worksheet")) {
             if let Ok(key) = views::projection_owner(db, db.get(base))
                 && let Some(view) = self
@@ -180,7 +218,7 @@ impl Project<'_> {
             construct(
                 &mut self.session,
                 "master_layout",
-                &json!({"name":master,"definition":{"size":format!("{w}x{h}"),"orientation":"landscape","title_block":format!("{name}: PLN"),"settings":{"margins":margins}}}),
+                &json!({"name":master,"definition":{"size":format!("{w}x{h}"),"orientation":"landscape","title_block":format!("{name}: PLN"),"settings":{"margins":margins,"rounded_print_origin":true}}}),
             )?;
             for key in db.many(v, "drawref") {
                 match self.stored_drawing(&mut stored, id, Some(&master), key) {

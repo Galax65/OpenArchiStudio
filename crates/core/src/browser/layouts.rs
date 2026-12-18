@@ -79,6 +79,10 @@ pub struct Settings {
     pub columns: u8,
     pub rows: u8,
     pub default_master: bool,
+    /// Centre the paper artwork on a whole-point print canvas, retaining
+    /// the specified physical page size and the model's exact coordinates.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rounded_print_origin: bool,
     /// Shared, embedded artwork in paper coordinates. Each placement's
     /// level field identifies its source master database.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -86,7 +90,17 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { margins: [5.; 4], anchor: 8, above: false, grid: false, columns: 2, rows: 2, default_master: false, pictures: Vec::new() }
+        Self {
+            margins: [5.; 4],
+            anchor: 8,
+            above: false,
+            grid: false,
+            columns: 2,
+            rows: 2,
+            default_master: false,
+            rounded_print_origin: false,
+            pictures: Vec::new(),
+        }
     }
 }
 impl Settings {

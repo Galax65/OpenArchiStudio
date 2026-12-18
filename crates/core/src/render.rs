@@ -417,6 +417,7 @@ impl View {
 
 pub struct Drawing {
     pub view: View,
+    pub(crate) rounded_print_origin: bool,
     pub prims: Vec<Prim>,
     /// The element each primitive draws, for picking and highlighting.
     pub owners: Vec<Option<Id>>,
@@ -475,6 +476,7 @@ impl Drawing {
     /// colours or other lines. For lettering, `f` sees its fallback paint; placement and layout are kept.
     pub fn restyled(&self, f: impl Fn(&Prim) -> Prim) -> Drawing {
         let mut d = Drawing::new(self.view);
+        d.rounded_print_origin = self.rounded_print_origin;
         d.prims = self.prims.iter().map(|p| p.restyled(&f)).collect();
         d.owners = self.owners.clone();
         d.parts = self.parts.clone();
@@ -504,6 +506,7 @@ impl Drawing {
     pub fn new(view: View) -> Drawing {
         Drawing {
             view,
+            rounded_print_origin: false,
             prims: Vec::new(),
             owners: Vec::new(),
             parts: Vec::new(),
@@ -534,6 +537,7 @@ impl Drawing {
     pub(crate) fn copy(&self) -> Drawing {
         use rayon::prelude::*;
         let mut d = Drawing::new(self.view);
+        d.rounded_print_origin = self.rounded_print_origin;
         // Each primitive cloned on its own, on every core: a storey's plan holds seventy thousand.
         d.prims = self.prims.par_iter().with_min_len(4096).cloned().collect();
         d.owners = self.owners.clone();
@@ -3335,6 +3339,7 @@ impl SectionOverlay {
         }
         let b = &self.base;
         let mut d = Drawing {
+            rounded_print_origin: b.rounded_print_origin,
             view: b.view,
             prims: b.prims.clone(),
             owners: b.owners.clone(),
@@ -5229,7 +5234,11 @@ pub(crate) fn plan_raw(
             for (face, rise) in m.floor_slabs(f) {
                 for piece in less_holes(m.less_shafts(&face, rise).0, &cut_by) {
                     let replaced = override_patterns(&mut d, m, std::slice::from_ref(&piece), false, (f.pattern_origin, f.pattern_angle));
-                    if !replaced
+                    if !replaced && let Some(pen) = m.element_pen(id) {
+                        let prev = std::mem::replace(&mut d.part, Part::IndexedPen(pen));
+                        d.fill(std::slice::from_ref(&piece), PAPER);
+                        d.part = prev;
+                    } else if !replaced
                         && d.detail == Detail::Fine
                         && let Some(x) = material
                     {

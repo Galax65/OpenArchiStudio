@@ -78,6 +78,20 @@ impl Project<'_> {
     }
 }
 impl Ink {
+    // A solid foreground or background fill follows its own indexed
+    // pen in every drawing, independent of the contour and 3D surface.
+    pub(super) fn slab_pen(&self, v: Data<'_>, at: usize) -> Result<Option<u8>> {
+        let pattern = v.int(at + 6)?;
+        let front = v.short(at + 2)?;
+        let back = v.short(at + 10)?;
+        let pen = match self.patterns.get(&pattern) {
+            _ if front == back => front,
+            Some(bits) if *bits == [255; 8] => front,
+            Some(bits) if *bits == [0; 8] => back,
+            _ => return Err("non-solid floor cover fill".into()),
+        };
+        Ok(u8::try_from(pen).ok().filter(|n| *n > 0))
+    }
     pub(super) fn read(db: &Records, book: &crate::pen_sets::Book) -> Self {
         let mut ink = Self::default();
         for &id in db.ids("fill-definition") {

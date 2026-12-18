@@ -272,7 +272,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let settings = &v.graphics.projection;
     let show_hidden = settings.hidden_edges && look.style() != VisualStyle::Wireframe;
     let caps = if bx.is_some() && look.style() != VisualStyle::Wireframe {
-        super::CapSource::new(m).caps_in(m, Some(id), look)
+        super::CapSource::among(m, members.as_ref(), &|| false)?.caps_in(m, Some(id), look)
     } else {
         super::Caps::default()
     };

@@ -667,7 +667,15 @@ fn table_size(name: &str, t: &Table) -> (u32, u32) {
 
 /// Continue a sheet index across the width of its paper frame and repeat
 /// the title and headings at each column break.
-fn sheet_index(d: &mut Drawing, m: &Model, id: Option<Id>, sc: &Schedule, index: &schedule::SheetIndex, (x, y): (f32, f32), [lo, hi]: [P2; 2]) {
+fn sheet_index(
+    d: &mut Drawing,
+    m: &Model,
+    id: Option<Id>,
+    sc: &Schedule,
+    index: &schedule::SheetIndex,
+    (x, y): (f32, f32),
+    [lo, hi]: [P2; 2],
+) {
     let t = table_of(m, id, sc);
     let k = DENSITY as f32;
     let row = index.row as f32 * k;
@@ -677,13 +685,17 @@ fn sheet_index(d: &mut Drawing, m: &Model, id: Option<Id>, sc: &Schedule, index:
     let width = ((hi.0 - lo.0) * DENSITY) as f32;
     let across = ((width + 0.5) / (a + b)).floor().max(1.) as usize;
     let per_column = (((hi.1 - lo.1) / index.row + 1e-8).floor() as usize).saturating_sub(2).max(1);
-    let gap = (width - (a + b) * across as f32) / (across.saturating_sub(1).max(1) as f32);
+    // A wider crop reveals unused paper. It must not move any existing
+    // column. The template's gutter is 2 mm, limited by available space.
+    let gap = ((width - (a + b) * across as f32) / across.saturating_sub(1).max(1) as f32).clamp(0., 2. * k);
+    let ink = crate::render::Rgb(0, 0, 0);
     let style = crate::text::TextType { font: index.font.clone(), size: index.size, ..Default::default() };
     let write = |d: &mut Drawing, text: &str, cx: f32, cy: f32, room: f32| {
         let layout = crate::text::layout(&style, text, &[]);
         let k = k.min((room - 2.).max(1.) / (layout.width as f32).max(0.01));
-        let at = (cx - k * layout.width as f32 * 0.5, cy - k * layout.height as f32 * 0.5);
-        render::lettering(d, &layout, render::NoteFrame { at, k, angle: 0. }, INK);
+        // Centre capital letters in the cell, excluding the descender space.
+        let at = (cx - k * layout.width as f32 * 0.5, cy - k * (layout.height - 0.3 * layout.size) as f32 * 0.5);
+        render::lettering(d, &layout, render::NoteFrame { at, k, angle: 0. }, ink);
     };
     if t.rows.len() > across.saturating_mul(per_column) {
         d.notes.push(format!("{}: sheet index exceeds its drawing frame", sc.name));
@@ -692,7 +704,7 @@ fn sheet_index(d: &mut Drawing, m: &Model, id: Option<Id>, sc: &Schedule, index:
         let left = x + i as f32 * (a + b + gap);
         let rule = |d: &mut Drawing, r: usize| {
             let top = y + r as f32 * row;
-            d.stroke(vec![(left, top), (left + a + b, top)], Pen::FINE, INK, None, false);
+            d.stroke(vec![(left, top), (left + a + b, top)], Pen::FINE, ink, None, false);
         };
         rule(d, 0);
         write(d, &index.title, left + (a + b) * 0.5, y + 0.5 * row, a + b);
@@ -818,7 +830,11 @@ fn view_into(
                 && sc.fields.len() == 2
                 && let Some(crop) = placement.and_then(|(_, v)| v.crop)
             {
-                sheet_index(d, m, m.elements.id(id), sc, index, (ox, oy), crop);
+                // The raster extent is rounded to pixels. A vector schedule
+                // has an exact corner given by the saved clipping rectangle.
+                let P2(w, h) = (crop[1] - crop[0]) * view.scale;
+                let origin = (ox + (view.width as f32 - w as f32) * 0.5, oy + (view.height as f32 - h as f32) * 0.5);
+                sheet_index(d, m, m.elements.id(id), sc, index, origin, crop);
                 return Some(false);
             }
             table(d, m, m.elements.id(id), sc, (ox, oy));
@@ -951,6 +967,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
     // The paper's own lines (the title block, the views' titles, schedules' rules) are annotation; its views come sized.
     d.weights = m.line_weights().at(m.units.default_scale());
     let master = crate::browser::layouts::settings(m, id);
+    d.rounded_print_origin = master.is_some_and(|s| s.rounded_print_origin);
     let stamp = m.title_block_on(id).map(|(i, _)| i);
     let under = master.is_some_and(|s| !s.above);
     if under

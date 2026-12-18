@@ -1650,10 +1650,10 @@ pub static ALL: &[Command] = &[
         "railing",
         ui_msg!("Railing"),
         &[],
-        "{host: a stair or a ramp, side?: left|right, type?} | {path: [[x,y],…], level?, base_offset?, hosts?: [id,…], type?} a \
+        "{host: a stair or a ramp, side?: left|right, type?} | {path: [[x,y],…], level?, base_offset?, node_offsets?: [mm,…], hosts?: [id,…], type?} a \
          railing along the stair's or the ramp's sides (both, or the one going up it on `side`), 50 mm in from its edges and \
          climbing with it, going where it goes; or along `path`, `base_offset` mm above the level, or above the stairs, ramps \
-         and floors in `hosts` where it passes over them (see `railing_hosts`). Its type stacks its rails, posts, balusters and \
+         and floors in `hosts` where it passes over them (see `railing_hosts`). An unhosted path accepts one node offset above its base per point. Its type stacks its rails, posts, balusters and \
          panel over what it runs along",
         railing,
     )
@@ -1845,7 +1845,7 @@ pub static ALL: &[Command] = &[
         "text_type",
         ui_msg!("Text Types"),
         &[],
-        "{name?, font?, size?, bold?, italic?, underline?, width_factor?, color?, border?, border_offset?, border_pen?, \
+        "{name?, font?, size?, bold?, italic?, underline?, width_factor?, line_spacing?, color?, border?, border_offset?, border_pen?, \
          like?, rename?, delete?: true} a text type of the project's: its `font`, any the system has, or one OpenArchiStudio carries \
          (IBM Plex Sans, IBM Plex Mono, OpenArchiStudio Lettering: single-stroke capitals); Arial, the default, letters on any system \
          (where it isn't installed, Liberation Sans, Arimo, Helvetica or the like stands in, else IBM Plex Sans), and a font a \
@@ -17971,7 +17971,8 @@ fn refresh_table(s: &mut Session, p: &Value) -> R {
 
 fn text_type(s: &mut Session, p: &Value) -> R {
     let c = "text_type";
-    let keys = ["font", "size", "bold", "italic", "underline", "width_factor", "color", "border", "border_offset", "border_pen"];
+    let keys =
+        ["font", "size", "bold", "italic", "underline", "width_factor", "line_spacing", "color", "border", "border_offset", "border_pen"];
     only(c, p, &[&["name", "like", "rename", "delete"][..], &keys[..]].concat())?;
     let Some(name) = name_param(c, p, "name")? else {
         // What letters each type here: its font, or what stands in for it.
@@ -18025,7 +18026,12 @@ fn text_type(s: &mut Session, p: &Value) -> R {
             })?;
         }
     }
-    for (key, slot) in [("size", &mut t.size), ("width_factor", &mut t.width_factor), ("border_offset", &mut t.border_offset)] {
+    for (key, slot) in [
+        ("size", &mut t.size),
+        ("width_factor", &mut t.width_factor),
+        ("line_spacing", &mut t.line_spacing),
+        ("border_offset", &mut t.border_offset),
+    ] {
         if let Some(x) = num(c, p, key)? {
             *slot = x;
         }
@@ -20207,6 +20213,7 @@ fn sides(c: &str, s: &mut Session, p: &Value, id: Id, level: Guid) -> Result<Vec
     let m = s.model_mut();
     let host = m.guid(id);
     let railing = |side| Railing {
+        node_offsets: Vec::new(),
         params: Default::default(),
         type_name: type_name.clone(),
         level,
@@ -20302,6 +20309,7 @@ fn railing(s: &mut Session, p: &Value) -> R {
     let m = &s.model;
     let type_name = type_param(c, p, m, "railing")?;
     let base = |level, path, host, side| Railing {
+        node_offsets: Vec::new(),
         params: Default::default(),
         type_name: type_name.clone(),
         level,
@@ -20315,6 +20323,7 @@ fn railing(s: &mut Session, p: &Value) -> R {
     };
     let made: Vec<Railing> = match id_opt(c, p, "host")? {
         // Along a stair's or a ramp's sides.
+        Some(_) if p.get("node_offsets").is_some() => return Err(bad(c, "node_offsets requires an unhosted path")),
         Some(host) => {
             let level = m.elements.get(host).and_then(|e| m.level_of(e)).ok_or_else(|| bad(c, format!("no stair or ramp {host}")))?;
             let sides = match string(c, p, "side")?.as_deref() {
@@ -20328,6 +20337,9 @@ fn railing(s: &mut Session, p: &Value) -> R {
         None => {
             let mut r = base(level_param(c, m, p, "level")?, points(c, p, "path")?, None, None);
             r.base_offset = num(c, p, "base_offset")?.unwrap_or(0.0);
+            if let Some(a) = p.get("node_offsets") {
+                r.node_offsets = serde_json::from_value(a.clone()).map_err(|_| bad(c, "node_offsets must be a list of heights in mm"))?;
+            }
             if let Some(Value::Array(a)) = p.get("hosts") {
                 r.hosts = a.iter().take(MAX_POINTS + 1).map(|v| element_id(c, m, v).map(|id| m.guid(id))).collect::<Result<_, _>>()?;
             }

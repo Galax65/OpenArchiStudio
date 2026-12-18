@@ -62,7 +62,17 @@ impl Params {
                 continue;
             }
             let value = match code {
-                0 | 9 | 11 | 13 => v.int(at - 8)? as f64,
+                0 | 9 | 10 | 11 | 13 => v.int(at - 8)? as f64,
+                // Plain openings store explicit empty text attributes, unlike
+                // a missing frame attribute or a non-empty frame name.
+                15 if matches!(key.as_str(), "gs_window_frame" | "gs_window_sash" | "gs_door_frame" | "gs_door_panel") => {
+                    let start = 57 + v.int(at + 32)?;
+                    let size = v.int(at + 36)?;
+                    if start < end || size < 2 || start + size > v.0.len() {
+                        continue;
+                    }
+                    f64::from(u8::from(v.short(start)? != 0))
+                }
                 2 | 4 => {
                     let x = v.real(at - 8)?;
                     if !(0.0..1e5).contains(&x) {
@@ -132,7 +142,11 @@ impl ObjectDefinitions {
                 schema.push((key, kind));
             }
         }
-        let structure = json!([source, category, label, schema, forms, symbols]);
+        let on_face = instance.as_ref().is_some_and(|(_, p)| p["host"]["face"].is_object());
+        let mut structure = json!([source, category, label, schema, forms, symbols]);
+        if on_face {
+            structure.as_array_mut().unwrap().push(json!("face"));
+        }
         let key = structure.to_string();
         let index = *self.shapes.entry(key).or_insert_with(|| {
             let mut name = format!("PLN · {label}");
@@ -142,6 +156,9 @@ impl ObjectDefinitions {
                 name = format!("PLN · {label} · {n}");
             }
             let mut def = json!({"name":name,"category":category,"parameters":parameters,"types":{},"forms":forms,"symbols":symbols});
+            if on_face {
+                def["options"] = json!({"work_plane_based":true,"always_vertical":true});
+            }
             if let Some(guid) = source {
                 // Keep the reconstructed object separate from an editable source.
                 // Two unrelated parts with the same shape must never be merged.

@@ -128,8 +128,31 @@ impl Project<'_> {
                 }
             }
         }
+        // A chain is one source record but every native segment is
+        // independently visible, pickable and editable in a plan.
+        for (id, element) in m.elements.iter() {
+            if let crate::model::Element::Dimension3D(d) = element
+                && let Some(chain) = &d.chain
+            {
+                let source = native_guid(chain.source.as_u128()).as_u128();
+                if db.is(source, "dimension")
+                    && let Ok(layer) = db.get(source).int(98)
+                    && let Some(&key) = keys.get(&(layer as u32))
+                {
+                    let guid = m.guid(id);
+                    m.project_layers.members.insert(guid, key);
+                }
+            }
+        }
         for (role, at) in [
             ("wall", 90),
+            ("shell", 98),
+            ("stair", 94),
+            ("roof", 102),
+            ("multi-roof", 102),
+            ("railing", 90),
+            ("opening", 90),
+            ("label", 86),
             ("floor", 90),
             ("beam", 630),
             ("morph", 96),

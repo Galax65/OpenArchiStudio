@@ -136,8 +136,14 @@ impl TextBox {
 
 impl Project<'_> {
     fn text_style(&mut self, t: &TextBox) -> Result<String> {
-        let name = format!("PLN · {} · {} · {}{}", t.font, t.size, t.factor, if t.bold { " B" } else { "" });
-        let style = TextType { font: t.font.clone(), size: t.size, width_factor: t.factor, bold: t.bold, ..TextType::default() };
+        let mut name = format!("PLN · {} · {} · {}{}", t.font, t.size, t.factor, if t.bold { " B" } else { "" });
+        let mut style = TextType { font: t.font.clone(), size: t.size, width_factor: t.factor, bold: t.bold, ..TextType::default() };
+        let lines = t.text.split('\n').count();
+        let pitch = round(t.height / lines as f64 / t.size);
+        if lines > 1 && (0.5..=10.).contains(&pitch) {
+            style.line_spacing = pitch;
+            name.push_str(&format!(" · {pitch}"));
+        }
         style.check(&name)?;
         if !self.session.model.text_types.contains_key(&name) {
             require(self.session.model.text_types.len() < 4096, "text types limit")?;
@@ -184,7 +190,16 @@ impl Project<'_> {
     }
 
     fn add_note(&mut self, id: Id, sheet: Id, scale: f64) -> Result<()> {
-        let t = TextBox::read(self.db.get(id))?;
+        let v = self.db.get(id);
+        let t = if self.db.is(id, "label") {
+            let mut t = TextBox::read(self.db.one(v, "note")?)?;
+            let start = v.0.len().checked_sub(180).ok_or("label position")?;
+            let [x, y] = v.point(start)?;
+            t.at = P2(x, y);
+            t
+        } else {
+            TextBox::read(v)?
+        };
         let name = self.text_style(&t)?;
         let style = &self.session.model.text_types[&name];
         let layout = crate::text::layout(style, &t.text, &crate::text::styles(style, &t.text, false, &[]));
@@ -373,7 +388,7 @@ impl Project<'_> {
             self.progress.check()?;
             self.detail_line(id, native_guid(sheet));
         }
-        for id in self.db.many(v, "note") {
+        for id in self.db.many(v, "note").into_iter().chain(self.db.many(v, "label")) {
             self.progress.check()?;
             if let Err(e) = self.add_note(id, sheet, scale) {
                 self.report.skip("text note", id, &e);

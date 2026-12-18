@@ -407,6 +407,19 @@ pub fn build(t: &RailingType, line: Vec<(P2, f64)>, ground: &Ground, flip: bool)
         }
     }
     let top = height(t);
+    // Post stations are measured in plan. Preserve both ends of a
+    // vertical step in the 3D rail even though its plan length is zero.
+    let mut jumps = Vec::new();
+    let mut station = 0;
+    for w in line.windows(2) {
+        if w[0].0.dist(w[1].0) < 1e-6 {
+            if (w[0].1 - w[1].1).abs() > 1e-6 {
+                jumps.push((station, w[1].1));
+            }
+        } else {
+            station += 1;
+        }
+    }
     let line = Line::new(line);
     if line.length() <= 1e-6 {
         return Vec::new();
@@ -416,7 +429,19 @@ pub fn build(t: &RailingType, line: Vec<(P2, f64)>, ground: &Ground, flip: bool)
         let d = rail_depth(r);
         let round = r.shape == PartShape::Circle;
         // The solver makes its centre line from the railing's, moved across; the sweeper its surface.
-        let moved = crate::stairs::offset(&line.pts, r.offset);
+        let mut moved = crate::stairs::offset(&line.pts, r.offset);
+        if !jumps.is_empty() {
+            let mut steps = jumps.iter().peekable();
+            let mut full = Vec::with_capacity(moved.len() + jumps.len());
+            for (i, &(p, z)) in moved.iter().enumerate() {
+                full.push((p, z));
+                while let Some(&&(_, h)) = steps.peek().filter(|s| s.0 == i) {
+                    full.push((p, h));
+                    steps.next();
+                }
+            }
+            moved = full;
+        }
         let profile = if round { circle(r.width / 2.0) } else { rectangle(r.width, d) };
         // Rails apart where the line steps: each a sweep of its own, the higher running on over the lower.
         let pieces = path::rails(&moved, r, t.transition == Transition::Separate);

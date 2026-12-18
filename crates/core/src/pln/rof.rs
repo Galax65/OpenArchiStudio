@@ -121,13 +121,29 @@ fn quicklz(src: Data<'_>, limit: usize, out: &mut Vec<u8>) -> Result<usize> {
     Ok(pos)
 }
 
-fn group(x: Data<'_>, remaining: &mut usize, check: &dyn Fn() -> Result<()>) -> Result<Vec<u8>> {
+// Large resources can span many chunks. Check actual headroom before
+// allocating and bound decompression work independently of file length.
+fn reserve(out: &mut Vec<u8>, size: usize, budget: &crate::memory::Budget) -> Result<()> {
+    let extra = size.saturating_sub(out.capacity());
+    if extra > 0 && budget.left().is_some_and(|room| extra as u64 > room) {
+        return Err(format!("PLN: insufficient available memory for {} more bytes", extra));
+    }
+    out.try_reserve_exact(size.saturating_sub(out.len())).map_err(|e| e.to_string())
+}
+
+fn group(x: Data<'_>, remaining: &mut usize, budget: &crate::memory::Budget, check: &dyn Fn() -> Result<()>) -> Result<Vec<u8>> {
     require(x.id(0)? == 0x79a8a99645b44af3983833c33a061b06, "group signature")?;
     let (size, count) = (x.long(16)?, x.long(24)?);
-    require((1..=256).contains(&count) && (count..=count * (1 << 20)).contains(&size) && size <= *remaining, "group size")?;
+    require(
+        count > 0
+            && count <= x.0.len().saturating_sub(32) / 7
+            && (count..=count.saturating_mul(1 << 20)).contains(&size)
+            && size <= *remaining,
+        "group size",
+    )?;
     *remaining -= size;
     let mut out = Vec::new();
-    out.try_reserve_exact(size).map_err(|e| e.to_string())?;
+    reserve(&mut out, size, budget)?;
     let mut pos = 32;
     for _ in 0..count {
         check()?;
@@ -141,19 +157,32 @@ fn group(x: Data<'_>, remaining: &mut usize, check: &dyn Fn() -> Result<()>) -> 
     Ok(out)
 }
 
-fn payload(x: Data<'_>, remaining: &mut usize, check: &dyn Fn() -> Result<()>) -> Result<Vec<u8>> {
+fn payload(x: Data<'_>, remaining: &mut usize, budget: &crate::memory::Budget, check: &dyn Fn() -> Result<()>) -> Result<Vec<u8>> {
     let kind = x.byte(10)?;
     let (len, start) = if x.byte(9)? & 15 < 7 { (x.short(27)?, 29) } else { (x.int(27)?, 31) };
     let (size, at) = if kind == 132 { (len, start + 4) } else { (x.int(start)?, start + 8) };
-    require(size <= 64 << 20 && size <= *remaining, "payload limit")?;
+    require(size <= *remaining, "payload exceeds decompression work budget")?;
+    require(
+        match kind {
+            132 => size == len,
+            133 => size <= len.saturating_mul(8),
+            134 => size <= len.saturating_mul(256),
+            _ => false,
+        },
+        "invalid payload encoding or expansion",
+    )?;
     *remaining -= size;
     let src = x.bytes(at, len)?;
-    let mut out = Vec::with_capacity(size);
+    let mut out = Vec::new();
+    reserve(&mut out, size, budget)?;
     match kind {
         132 => out.extend_from_slice(src),
         133 => {
             let mut input = src.iter().copied();
             while let Some(mask) = input.next() {
+                if out.len().is_multiple_of(1 << 20) {
+                    check()?;
+                }
                 require(out.len() < size, "trailing mask")?;
                 for bit in 0..8.min(size - out.len()) {
                     out.push(if mask & (1 << bit) != 0 { input.next().ok_or("short mask")? } else { 0 });
@@ -217,8 +246,11 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x77c780f02e1ddf4091b4c6169b14e516 => "navigator-data",
         0xb6524e7ff2b9c541866844dc0c515ad9 => "shell",
         0x79aa46679874ea4bbad8191cdad31d05 => "opening",
+        0xbae7ba61e451214c83c91d52c0d9c3b9 => "wall-frame",
         0x99090647a4070c4a9ce88f5ec70d87fb => "multi-roof",
         0x1ae65a4c17af854b93e0005c987d5f5b => "railing",
+        0xd5d14bf595714e4e8833f307fef2e569 => "railing-node",
+        0x14178fd9926df640b37cc63ba2c145b1 => "railing-point",
         0xe5385d96ad0ce44bb5024f5e907815dc => "dimension",
         0xcbee9357e232dd4fb216739ff6c806c4 => "witness",
         0x631df7a4b4c2e44bb7bd8b0a57651b73 => "witness-position",
@@ -227,6 +259,9 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x346130666af70f41991dc9ee97b541ec => "hatch",
         0x2b7b49f3fc11ae498424d933780bacce => "arc",
         0x968caa7416467747bdeb2f1b056d78cd => "elevation",
+        0x10b74ffbc8089546a420a4c142e04d33 => "elevation-db",
+        0x4ffc827e1f9320499e4dfccc8e879ac9 => "elevation-source",
+        0xeafd54c11685674797edc1d7538a339d => "elevation-item",
         0xf7e137d2bc4d544e8cce9f1c3c7d2a8c => "interior-elevation",
         0xdb598755ea6a804bb47ffcd070b825cd => "picture",
         0xe02affd5ddebb549a850b5cfe9e0b438 => "surface",
@@ -319,8 +354,6 @@ impl Records {
 pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn Fn() -> bool) -> Result<Records> {
     use crate::memory::Budget;
     use std::io::{BufReader, Read, Seek, SeekFrom};
-    const MAX_RECORDS: usize = 1_000_000;
-    const MAX_BLOCK: usize = 128 << 20;
     let length = file.metadata().map_err(|e| e.to_string())?.len();
     let budget = Budget::start(0, 1)?.unwrap_or_else(Budget::none);
     let check = || -> Result<()> {
@@ -334,12 +367,12 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
     let mut position = 0u64;
     let mut read = |offset: u64, size: usize, buf: &mut Vec<u8>| -> Result<()> {
         check()?;
-        require(size <= MAX_BLOCK && offset <= length && size as u64 <= length - offset, "allocation extent")?;
+        require(offset <= length && size as u64 <= length - offset, "allocation extent")?;
         if offset != position {
             reader.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
         }
         buf.clear();
-        buf.try_reserve_exact(size).map_err(|e| e.to_string())?;
+        reserve(buf, size, &budget)?;
         buf.resize(size, 0);
         for chunk in buf.chunks_mut(1 << 20) {
             check()?;
@@ -388,7 +421,11 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
                     require(start <= (length - base) / 16, "allocation offset")?;
                     let i = base + start * 16;
                     let size = units.checked_mul(16).ok_or("allocation size")?;
-                    require(size as u64 <= length - i && rows.len() < MAX_RECORDS, "allocation outside file or too many records")?;
+                    require(size as u64 <= length - i, "allocation outside file")?;
+                    if rows.len().is_multiple_of(8192) {
+                        check()?;
+                        rows.try_reserve(1).map_err(|e| e.to_string())?;
+                    }
                     rows.push((i, size, tag, row.id(14)?));
                 }
             }
@@ -403,7 +440,7 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
     let packed = rows.iter().map(|r| r.1).fold(0usize, usize::saturating_add);
     let mut expanded = packed.saturating_mul(64).max(64 << 20);
     let mut remaining = expanded;
-    let mut retained = budget.left().unwrap_or(1 << 30);
+    let mut retained = budget.left().unwrap_or(u64::MAX);
     let mut seen = HashSet::new();
     let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
     progress.stage("Reading elements", rows.len() as u64);
@@ -414,7 +451,7 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
         let mut x = Data(&buf);
         let unpacked;
         if tag == 65400 {
-            unpacked = group(x, &mut expanded, &check).map_err(|e| format!("PLN group at {i}: {e}"))?;
+            unpacked = group(x, &mut expanded, &budget, &check).map_err(|e| format!("PLN group at {i}: {e}"))?;
             x = Data(&unpacked);
         } else {
             let item = x.block(0)?;
@@ -429,9 +466,9 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
                 continue;
             }
             let guid = raw.id(11)?;
-            require(seen.len() < MAX_RECORDS && seen.insert(guid), "invalid or duplicate object id")?;
+            require(seen.insert(guid), "invalid or duplicate object id")?;
             let class = classes.id(ty * 16)?;
-            let data = payload(raw, &mut remaining, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?;
+            let data = payload(raw, &mut remaining, &budget, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?;
             require(Data(&data).id(0)? == class, "class mismatch")?;
             *db.classes.entry(class).or_default() += 1;
             if let Some(kind) = role(class) {

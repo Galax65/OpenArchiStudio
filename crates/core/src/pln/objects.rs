@@ -288,8 +288,102 @@ impl Object<'_> {
             }
         }
     }
+    // A return stair supplied as a library object has its own local axes,
+    // height and materials. Keep it editable as a single object. The first
+    // flight climbs along X, with a landing at its far end and an open well.
+    fn return_stair(&mut self) -> bool {
+        let p = self.p;
+        let n = p.get("nrisers1strun") as usize;
+        let m = p.get("nrisers2ndrun") as usize;
+        if !(2..=64).contains(&n) || n != m || p.get("nrisers") != (n + m) as f64 {
+            return false;
+        }
+        let run = p.get("treaddepth") * n as f64 / self.w;
+        let flight = p.get("flightwidth") / self.d;
+        let rise = 1. / (n + m) as f64;
+        let slab = p.get("stairslabthk") / self.h;
+        if !(0.1..0.99).contains(&run)
+            || !(0.05..=0.5).contains(&flight)
+            || !(rise..0.4).contains(&slab)
+            || (p.get("treadheight") - rise * self.h).abs() > 1.
+        {
+            return false;
+        }
+        let base = self.finish("StructureFinish", &["matbase"]);
+        let tread = self.finish("TreadFinish", &["mattread", "matbase"]);
+        let metal = self.finish("RailFinish", &["mathandrail", "matpost"]);
+        let thickness = (p.get("treadthickness") / self.h).clamp(0.001 * rise, 0.9 * rise);
+        let going = run / n as f64;
+        let nose = (p.get("nosing") / self.w).min(going * 0.4);
+        self.block([run, 1., 0., 1.], 0.5 - slab, 0.5 - thickness, base);
+        self.block([run, 1., 0., 1.], 0.5 - thickness, 0.5, tread);
+        let tube = p.get("rightrailpostsize").clamp(10., self.d.min(self.w).max(100.) / 10.);
+        let (dx, dy, dz) = (tube / self.w, tube / self.d, tube / self.h);
+        let mut outside = None;
+        for returning in [false, true] {
+            let (y, z) = if returning { (1. - flight, 0.5) } else { (0., 0.) };
+            let x = |t: f64| if returning { run - t } else { t };
+            let mut profile = Vec::with_capacity(n * 2 + 3);
+            for j in 0..n {
+                let a = going * j as f64;
+                let b = going * (j + 1) as f64;
+                let top = z + rise * (j + 1) as f64;
+                profile.extend([[x(a), top - thickness], [x(b), top - thickness]]);
+                let (l, r) = if returning { (x(b), x(a - nose)) } else { (x(a - nose), x(b)) };
+                self.block([l, r, y, y + flight], top - thickness, top, tread);
+            }
+            profile.extend([[x(run), z + 0.5 - slab], [x(2. * run * slab), z]]);
+            profile.push([x(0.), z]);
+            self.side_profile(&profile, [y, y + flight], base);
+            for inner in [false, true] {
+                let side = if inner { "left" } else { "right" };
+                if p.get(&format!("b{side}rail")) == 0. {
+                    continue;
+                }
+                let h = (if p.get("bsamerails") != 0. { p.get("rightrailheight") } else { p.get(&format!("{side}railheight")) }) / self.h;
+                if h <= dz || dy >= flight || dx >= going {
+                    continue;
+                }
+                let yy = if returning ^ inner { y + flight - dy } else { y };
+                let section = [yy, yy + dy];
+                let rail = z + h + rise;
+                let end = rail + 0.5;
+                self.side_profile(&[[x(0.), rail - dz], [x(run), end - dz], [x(run), end], [x(0.), rail]], section, metal);
+                for i in (0..n).step_by(2) {
+                    let s = (i as f64 + 0.5) * going;
+                    let a = x(s);
+                    self.block([a - dx * 0.5, a + dx * 0.5, yy, yy + dy], z + (i + 1) as f64 * rise, rail + s / (run * 2.), metal);
+                }
+                if !inner {
+                    outside = Some(0.5 + h + rise);
+                }
+            }
+        }
+        if let Some(top) = outside {
+            for y in [0., 1. - dy] {
+                self.block([run, 1., y, y + dy], top - dz, top, metal);
+            }
+            self.block([1. - dx, 1., dy, 1. - dy], top - dz, top, metal);
+            for i in 0..=6 {
+                let y = (1. - dy) * f64::from(i) / 6.;
+                self.block([1. - dx, 1., y, y + dy], 0.5, top - dz, metal);
+            }
+        }
+        true
+    }
+    fn side_profile(&mut self, pts: &[[f64; 2]], [a, b]: [f64; 2], mat: &str) {
+        let profile: Vec<_> = pts.iter().map(|&[x, z]| [coord("Width", x), coord("Height", z)]).collect();
+        let mut form = json!({"plane":"xz","profile":profile,"from":coord("Depth",a),"to":coord("Depth",b)});
+        if !mat.is_empty() {
+            form["material"] = json!(mat);
+        }
+        self.shape.forms.push(form);
+    }
     fn assemble(&mut self, span: f64) -> (&'static str, &'static str) {
         let p = self.p;
+        if p.has("nrisers2ndrun") && self.return_stair() {
+            return ("generic", "Лестница с площадкой");
+        }
         let code = p.get("ifc_predefinedtype") as u32;
         if p.get("ifc_subtype") == 33. && matches!(code, 1 | 2 | 4 | 5 | 8 | 9 | 10) {
             return ("plumbing", self.plumbing(code, span));

@@ -16,6 +16,7 @@ mod shells;
 mod solids;
 mod stored;
 mod views;
+mod wall_cuts;
 
 use crate::{engine::Session, model::Model, progress::Progress};
 use object_definitions::{ObjectDefinitions, Params};
@@ -142,6 +143,7 @@ struct Project<'a> {
     materials: HashMap<usize, usize>,
     types: HashSet<String>,
     walls: HashMap<Id, Wall>,
+    floor_styles: HashMap<Id, (usize, usize)>,
     objects: ObjectDefinitions,
     skipped_drawings: usize,
     report: Compatibility,
@@ -178,6 +180,8 @@ fn construct(s: &mut Session, name: &'static str, p: &Value) -> Result<Value> {
             "type"
                 | "material"
                 | "wall"
+                | "stair"
+                | "railing"
                 | "floor"
                 | "roof"
                 | "column"
@@ -496,6 +500,7 @@ impl<'a> Project<'a> {
             materials: HashMap::new(),
             types: HashSet::new(),
             walls: HashMap::new(),
+            floor_styles: HashMap::new(),
             objects: ObjectDefinitions::default(),
             skipped_drawings: 0,
             report: Compatibility::default(),
@@ -503,15 +508,16 @@ impl<'a> Project<'a> {
     }
     fn build(&mut self) -> Result<()> {
         let db = self.db;
-        let kinds = ["wall", "floor", "stair", "roof", "column", "morph", "shell", "beam", "window", "door"];
+        let kinds =
+            ["wall", "floor", "stair", "railing", "roof", "multi-roof", "column", "morph", "shell", "beam", "window", "door", "opening"];
         let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
         self.attributes()?;
         self.line_types()?;
         self.objects()?;
-        for kind in ["opening", "multi-roof", "railing", "label", "elevation", "interior-elevation"] {
+        for kind in ["elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
-                if kind == "interior-elevation" && db.link(db.get(id), "interior-plane").is_ok() {
+                if db.link(db.get(id), "interior-plane").is_ok() {
                     continue;
                 }
                 self.report.skip(kind, id, "unsupported class");
@@ -521,8 +527,13 @@ impl<'a> Project<'a> {
             for &id in db.ids(kind) {
                 self.progress.check()?;
                 let v = db.get(id);
-                let floor = *self.databases.get(&db.link(v, "database")?).ok_or("unknown storey")?;
-                if let Err(e) = self.element(kind, id, v, floor) {
+                let result = if kind == "opening" {
+                    self.wall_cut(id, v)
+                } else {
+                    let floor = *self.databases.get(&db.link(v, "database")?).ok_or("unknown storey")?;
+                    self.element(kind, id, v, floor)
+                };
+                if let Err(e) = result {
                     self.report.skip(kind, id, &e);
                 }
                 self.progress.step(1);
@@ -632,6 +643,7 @@ impl<'a> Project<'a> {
             }
             "floor" => {
                 let (shift, thickness, side) = slab(v, &mut p)?;
+                self.floor_styles.insert(id, (shift, side));
                 for (face, at) in [("top", shift + 144), ("bottom", shift + 153), ("sides", side)] {
                     if v.byte(at - 3) == Ok(1)
                         && let Ok(i) = v.int(at)
@@ -641,11 +653,45 @@ impl<'a> Project<'a> {
                 }
                 (self.base(v, shift + 187)?, vec![thickness])
             }
+            "multi-roof" => {
+                require(v.int(390)? == 5 && v.int(398)? == 1, "multi-roof contour")?;
+                let pts = (0..5).map(|i| v.point::<2>(418 + i * 16)).collect::<Result<Vec<_>>>()?;
+                require(pts[0] == pts[4], "open roof contour")?;
+                let mut gables = Vec::new();
+                let mut slopes = [0.; 4];
+                let mut pitch = None;
+                for (i, slope) in slopes.iter_mut().enumerate() {
+                    let at = 626 + 712 * i;
+                    require(v.short(at - 2)? == 5, "multi-roof edge block")?;
+                    let angle = v.number(at)?;
+                    if (angle - 90.).abs() < 1e-6 {
+                        gables.push(i);
+                    } else {
+                        require(angle > 0. && angle < 90., "unsupported roof pitch")?;
+                        *slope = angle;
+                        pitch = Some(angle);
+                    }
+                }
+                let pitch = pitch.ok_or("missing pitched roof edge")?;
+                p = json!({"level":level,"boundary":pts[..4],"offset":v.mm(340)?,"slope":pitch,"slopes":slopes,"gables":gables});
+                self.report.partial(id, "individual pitches without eave extensions or junction cuts");
+                (self.base(v, 189)?, vec![v.mm(141)?])
+            }
             "roof" => {
                 let pts = (0..5).map(|i| v.point::<2>(462 + i * 16)).collect::<Result<Vec<_>>>()?;
                 require(pts[0] == pts[4], "roof contour")?;
                 let axis = [v.point::<2>(357)?, v.point(373)?];
-                let side = pts.windows(2).position(|pair| pair == axis).ok_or("roof axis")?;
+                // The eave is clipped by the end walls. Its reference line
+                // can extend beyond either corner of the actual footprint.
+                let origin = crate::geom::P2(axis[0][0], axis[0][1]);
+                let end = crate::geom::P2(axis[1][0], axis[1][1]);
+                require(origin.dist(end) > 0.001, "roof axis length")?;
+                let dir = (end - origin).unit();
+                let side = pts
+                    .windows(2)
+                    .position(|pair| pair.iter().all(|&[x, y]| dir.cross(crate::geom::P2(x, y) - origin).abs() < 0.01))
+                    .ok_or("roof axis")?;
+                self.report.partial(id, "pitched roof with vertical end cuts");
                 let gables: Vec<_> = (0..4).filter(|&j| j != side).collect();
                 p = json!({"level":level,"boundary":pts[..4],"offset":v.mm(340)?,"slope":v.number(349)?,"gables":gables});
                 (self.base(v, 189)?, vec![v.mm(141)?])
@@ -681,9 +727,12 @@ impl<'a> Project<'a> {
             "window" | "door" => return self.opening(id, v, kind, floor),
             "morph" => return self.solid(id, v, floor),
             "shell" => return self.shell(id, v, floor),
-            "stair" => return self.stair(v, floor),
+            "stair" if v.int(6128).is_ok_and(|n| (2..=256).contains(&n)) => return self.straight_stair(id, v, floor),
+            "stair" => return self.stair(id, v, floor),
+            "railing" => return self.railing(id, v, floor),
             _ => return Err("unsupported element".into()),
         };
+        let kind = if kind == "multi-roof" { "roof" } else { kind };
         let size = dims.iter().map(f64::to_string).collect::<Vec<_>>().join("x");
         let section = if circular { "Ø" } else { "" };
         let name = format!("PLN {kind} {section}{size} · {base}");
@@ -748,7 +797,71 @@ impl<'a> Project<'a> {
         }
         Ok(())
     }
-    fn stair(&mut self, v: Data<'_>, floor: i32) -> Result<()> {
+    // The local baseline belongs to the walking line. The plane origin
+    // can lie well inside the flight and is not the first riser.
+    fn straight_stair(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
+        let n = v.int(6128)?;
+        let width = v.mm(6099)?;
+        let rise = v.mm(6107)?;
+        let tread = v.mm(6140)?;
+        let [x, y, z] = v.point(6161)?;
+        let [u, w, a, b] = v.point(2989)?;
+        let (xx, xy, yx, yy) = (v.number(6185)?, v.number(6193)?, v.number(6209)?, v.number(6217)?);
+        require(
+            (2..=256).contains(&n)
+                && rise > 0.
+                && tread > 0.
+                && (v.mm(6132)? * n as f64 - rise).abs() < 0.5
+                && (a - u).abs() < 0.1
+                && (b - w - tread * n as f64).abs() < 0.5
+                && (xx.hypot(xy) - 1.).abs() < 1e-6
+                && (yx.hypot(yy) - 1.).abs() < 1e-6
+                && (xx * yy - xy * yx - 1.).abs() < 1e-6,
+            "unsupported stair baseline",
+        )?;
+        let start = [x + u * xx + w * yx, y + u * xy + w * yy];
+        let angle = yy.atan2(yx).to_degrees();
+        let reply = construct(
+            &mut self.session,
+            "stair",
+            &json!({
+                "level":self.levels[&floor].name,"base_offset":-z,"height":rise,"width":width,
+                "riser":rise/n as f64,"tread":tread,"start":start,"angle":angle,"railings":false
+            }),
+        )?;
+        identify(&mut self.session, &reply, id)?;
+        self.report.partial(id, "straight flight, standard supports and nosings");
+        Ok(())
+    }
+
+    fn railing(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
+        let mut path = Vec::new();
+        let mut offsets = Vec::new();
+        // The prototype node precedes the counted list of actual nodes.
+        let nodes = self.db.many(v, "railing-node");
+        let list = nodes.get(1..).filter(|s| s.len() >= 2).ok_or("missing railing nodes")?;
+        let at = v.0.windows(16).position(|a| a == list[0].to_be_bytes()).ok_or("missing node list")?;
+        require(at >= 4 && v.int(at - 4)? == list.len(), "inconsistent railing node count")?;
+        for (i, &node) in list.iter().enumerate() {
+            require(v.id(at + i * 16)? == node, "unordered railing nodes")?;
+            let key = self.db.link(self.db.get(node), "railing-point")?;
+            let [x, y, z] = self.db.get(key).point(49)?;
+            path.push([x, y]);
+            offsets.push(z);
+        }
+        require(path.len() >= 2, "missing railing path")?;
+        let reply = construct(
+            &mut self.session,
+            "railing",
+            &json!({
+                "level":self.levels[&floor].name,"path":path,"node_offsets":offsets
+            }),
+        )?;
+        identify(&mut self.session, &reply, id)?;
+        self.report.partial(id, "original reference line with standard posts and handrails");
+        Ok(())
+    }
+    fn stair(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let count = self.db.many(v, "riser").len();
         require((4..=256).contains(&count) && count.is_multiple_of(2) && count == self.db.many(v, "tread").len(), "stair runs")?;
         let n = count / 2;
@@ -767,8 +880,11 @@ impl<'a> Project<'a> {
         }
         sketch[n - 1]["outline"] = json!([[x1, y1], [x2 + width, y1], [x2 + width, yl], [x1, yl]]);
         let top = &self.levels.get(&(floor + 1)).ok_or("missing upper storey")?.name;
-        self.session
-            .execute("stair", &json!({"level":self.levels[&floor].name,"top_level":top,"sketch":sketch,"width":width,"railings":false}))?;
-        Ok(())
+        let reply = construct(
+            &mut self.session,
+            "stair",
+            &json!({"level":self.levels[&floor].name,"top_level":top,"sketch":sketch,"width":width,"railings":false}),
+        )?;
+        identify(&mut self.session, &reply, id)
     }
 }

@@ -242,6 +242,48 @@ fn split_ring(ring: Ring, distance: impl Fn(P3) -> f64) -> (Ring, Ring) {
     (positive, negative)
 }
 
+// Work on smaller convex portions of a large face when many fine
+// details project in front of it. One small object must not split the
+// uncovered half of a wall into thousands of slivers. The final fill
+// regroups the pieces, so the splits never add outline edges.
+fn portions(points: Ring, candidates: &[usize], faces: &[Face], depth: u8, paint: &mut impl FnMut(Ring, &[usize])) {
+    if candidates.len() < 128 || depth == 0 {
+        return paint(points, candidates);
+    }
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for p in &points {
+        for j in 0..2 {
+            lo[j] = lo[j].min(p[j]);
+            hi[j] = hi[j].max(p[j]);
+        }
+    }
+    let a = usize::from(hi[1] - lo[1] > hi[0] - lo[0]);
+    if hi[a] - lo[a] < 1. {
+        return paint(points, candidates);
+    }
+    let mid = (lo[a] + hi[a]) * 0.5;
+    let (right, left) = split_ring(points, |p| p[a] - mid);
+    for (ring, sign) in [(left, -1.), (right, 1.)] {
+        if ring.len() < 3 {
+            continue;
+        }
+        let near: Vec<_> = candidates.iter().copied().filter(|&j| faces[j].p.iter().any(|p| (p[a] - mid) * sign > 0.)).collect();
+        portions(ring, &near, faces, depth - 1, paint);
+    }
+}
+
+fn extent(r: &[P3]) -> [P3; 2] {
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in r {
+        for i in 0..3 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
+        }
+    }
+    [lo, hi]
+}
+
 fn clip_to_page(mut p: Ring, size: P2) -> Ring {
     for i in [0, 1] {
         let extent = if i == 0 { size.0 } else { size.1 };
@@ -291,6 +333,13 @@ impl Face {
     }
 
     fn subtract(&self, mut ring: Ring, out: &mut Vec<Ring>, bias: f64) -> Option<Ring> {
+        // Most fragments no longer meet this occluder. Reject them
+        // before cutting by its three infinite edge lines.
+        let [lo, hi] = extent(&ring);
+        if (0..2).any(|i| self.p.iter().all(|p| p[i] <= lo[i]) || self.p.iter().all(|p| p[i] >= hi[i])) {
+            out.push(ring);
+            return None;
+        }
         let depth = |p| dot(self.normal, sub(self.p[0], p)) + bias;
         if ring.iter().all(|&p| depth(p) <= 0.) {
             out.push(ring);
@@ -369,13 +418,27 @@ impl Cast {
         let Some(receiver) = Face::new(face.p.map(light)) else {
             return true;
         };
-        map.candidates(&receiver.p, &mut self.ids);
-        if self.ids.is_empty() {
-            return true;
-        }
         self.shade.clear();
         self.lit.clear();
         self.lit.extend(pieces.iter().map(|r| r.iter().copied().map(light).collect()));
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for r in &self.lit {
+            let [a, b] = extent(r);
+            for j in 0..3 {
+                lo[j] = lo[j].min(a[j]);
+                hi[j] = hi[j].max(b[j]);
+            }
+        }
+        map.candidates(&[lo, hi], &mut self.ids);
+        self.ids.retain(|&i| {
+            let other = &map.faces[i];
+            !other.p.iter().all(|&q| dot(receiver.normal, sub(q, receiver.p[0])) <= 0.01)
+                && !receiver.p.iter().all(|&p| dot(other.normal, sub(other.p[0], p)) <= 0.01)
+        });
+        if self.ids.is_empty() {
+            return true;
+        }
         for &i in &self.ids {
             self.next.clear();
             for ring in self.lit.drain(..) {
@@ -457,6 +520,7 @@ pub(super) fn paint_faces(
     let mut contacts = Vec::new();
     let mut surfaces = Surfaces::default();
     let mut seen = vec![usize::MAX; faces.len()];
+    let areas: Vec<_> = faces.iter().map(|f| cross(sub(f.p[1], f.p[0]), sub(f.p[2], f.p[0]))[2].abs()).collect();
     let mut pieces = Vec::new();
     let mut next = Vec::new();
     let mut candidates = Vec::new();
@@ -508,37 +572,35 @@ pub(super) fn paint_faces(
         if !paint {
             continue;
         }
-        // Large nearby occluders usually eliminate the face immediately.
-        candidates.sort_unstable_by(|&a, &b| {
-            let depth = |j: usize| faces[j].p.iter().map(|p| p[2]).sum::<f64>();
-            depth(b).total_cmp(&depth(a))
+        // Subtract broad occluders before the small details they
+        // hide. The depth test and coplanar winner use the original IDs.
+        candidates.sort_unstable_by(|&a, &b| areas[b].total_cmp(&areas[a]).then(a.cmp(&b)));
+        portions(points, &candidates, faces, 7, &mut |part, near| {
+            pieces.clear();
+            pieces.push(part);
+            for &j in near {
+                next.clear();
+                for ring in pieces.drain(..) {
+                    let _ = faces[j].subtract(ring, &mut next, if j < i { 1e-6 } else { -1e-6 });
+                }
+                std::mem::swap(&mut pieces, &mut next);
+                if pieces.is_empty() {
+                    return;
+                }
+                if pieces.len() > 4096 {
+                    d.notes.push("Surface fragmentation limit exceeded in a 3D document".into());
+                    return;
+                }
+            }
+            if let Some(map) = &sun
+                && !cast.receive(map, k, f, &pieces, &inks[i], shaded)
+            {
+                d.notes.push("Shadow fragmentation limit exceeded in a 3D document".into());
+            }
+            if shaded {
+                inks[i].paint(&mut surfaces, f, &mut pieces, 0.);
+            }
         });
-        pieces.clear();
-        pieces.push(points);
-        for &j in &candidates {
-            next.clear();
-            for ring in pieces.drain(..) {
-                let _ = faces[j].subtract(ring, &mut next, if j < i { 1e-6 } else { -1e-6 });
-            }
-            std::mem::swap(&mut pieces, &mut next);
-            if pieces.is_empty() {
-                break;
-            }
-            if pieces.len() > 4096 {
-                // Preserve a bounded export for pathological coplanar meshes.
-                d.notes.push("Surface fragmentation limit exceeded in a 3D document".into());
-                pieces.clear();
-                break;
-            }
-        }
-        if let Some(map) = &sun
-            && !cast.receive(map, k, f, &pieces, &inks[i], shaded)
-        {
-            d.notes.push("Shadow fragmentation limit exceeded in a 3D document".into());
-        }
-        if shaded {
-            inks[i].paint(&mut surfaces, f, &mut pieces, 0.);
-        }
     }
     surfaces.draw(d);
     if sun.is_some() {

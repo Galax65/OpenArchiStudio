@@ -185,6 +185,9 @@ pub fn families() -> Vec<String> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextType {
+    /// Distance between baselines in multiples of the nominal cap height.
+    #[serde(default = "default_pitch", skip_serializing_if = "is_default_pitch")]
+    pub line_spacing: f64,
     #[serde(default = "sans")]
     pub font: String,
     #[serde(default = "default_size")]
@@ -207,6 +210,12 @@ pub struct TextType {
     pub border_pen: crate::pen::Pen,
 }
 
+fn default_pitch() -> f64 {
+    LINE_PITCH
+}
+fn is_default_pitch(p: &f64) -> bool {
+    *p == LINE_PITCH
+}
 fn sans() -> String {
     ARIAL.into()
 }
@@ -229,6 +238,7 @@ fn default_pen() -> crate::pen::Pen {
 impl Default for TextType {
     fn default() -> TextType {
         TextType {
+            line_spacing: LINE_PITCH,
             font: sans(),
             size: DEFAULT_SIZE,
             bold: false,
@@ -258,6 +268,9 @@ impl TextType {
         }
         if !(self.size > 0.0 && self.size <= 100.0) {
             return Err(format!("{who}: its size, {} mm, isn't above 0 and at most 100", self.size));
+        }
+        if !(0.5..=10.).contains(&self.line_spacing) {
+            return Err(format!("{who}: the line spacing must be between 0.5 and 10"));
         }
         if !(0.1..=10.0).contains(&self.width_factor) {
             return Err(format!("{who}: its width factor, {}, isn't from 0.1 to 10", self.width_factor));
@@ -629,7 +642,7 @@ pub fn layout(t: &TextType, text: &str, styles: &[Style]) -> Layout {
     let mut index = 0;
     let mut byte_start = 0;
     for (i, line) in text.split('\n').enumerate() {
-        let top = i as f64 * LINE_PITCH * size;
+        let top = i as f64 * t.line_spacing * size;
         let mut x = 0.0;
         let mut chars = Vec::new();
         for (byte, ch) in line.char_indices() {
@@ -668,7 +681,7 @@ impl Layout {
     /// The caret place nearest point `(x, y)` mm: on the line it's level with (the first above, the last below), before
     /// the character whose middle is past it.
     pub fn index_at(&self, (x, y): (f64, f64)) -> usize {
-        let pitch = LINE_PITCH * self.size;
+        let pitch = self.lines.get(1).map_or(LINE_PITCH * self.size, |line| line.top);
         let n = self.lines.len();
         let i = if y.is_finite() { ((y + 0.3 * self.size) / pitch).floor().clamp(0.0, n.saturating_sub(1) as f64) as usize } else { 0 };
         let Some(l) = self.lines.get(i) else { return 0 };

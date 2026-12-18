@@ -111,6 +111,9 @@ impl Elevation {
         let [x, y, a, z] = b.point(390)?;
         let [p, q, c, d] = b.point(466)?;
         let [lo, hi] = b.point(297)?;
+        Self::from_planes([x, y, a, z], [p, q, c, d], [lo, hi])
+    }
+    fn from_planes([x, y, a, z]: [f64; 4], [p, q, c, d]: [f64; 4], [lo, hi]: [f64; 2]) -> Result<Self> {
         let delta = P2(p - x, q - y);
         let width = (a - x).hypot(z - y);
         let depth = delta.0.hypot(delta.1);
@@ -136,14 +139,34 @@ impl Elevation {
 }
 
 pub(super) fn projection_owner(db: &Records, v: Data<'_>) -> Result<Id> {
-    db.link(v, "document-db").or_else(|_| db.link(v, "interior-db")).or_else(|_| db.link(v, "worksheet-db"))
+    db.link(v, "document-db")
+        .or_else(|_| db.link(v, "interior-db"))
+        .or_else(|_| db.link(v, "elevation-db"))
+        .or_else(|_| db.link(v, "worksheet-db"))
 }
 
 fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid> {
     for back in [149, 116, 17] {
         if let Some(i) = r.0.len().checked_sub(back)
             && let Ok(id) = r.id(i)
-            && ["floor", "object", "wall", "column", "beam", "roof", "window", "door", "morph", "stair"].iter().any(|k| db.is(id, k))
+            && [
+                "floor",
+                "object",
+                "wall",
+                "column",
+                "beam",
+                "roof",
+                "window",
+                "door",
+                "morph",
+                "stair",
+                "shell",
+                "railing",
+                "multi-roof",
+                "opening",
+            ]
+            .iter()
+            .any(|k| db.is(id, k))
         {
             return Some(native_guid(id));
         }
@@ -163,7 +186,9 @@ fn snap(db: &Records, w: Id) -> Snap {
     if let Some(g) = linked_model(db, r) {
         return Snap::Model(g);
     }
-    if r.0.len() >= 116 && r.id(r.0.len() - 17).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db")) {
+    if r.0.len() >= 116
+        && r.id(r.0.len() - 17).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
+    {
         Snap::Lost
     } else {
         Snap::Fixed
@@ -216,6 +241,51 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
 }
 
 impl Project<'_> {
+    // A project-map elevation can own drawings even when the user has
+    // never saved a view of it. Keep the navigator identity separate from
+    // the database and from the marker on the floor plan.
+    pub(super) fn elevation_key(&self, owner: Id) -> Result<Id> {
+        let rec = self.db.one(self.db.get(owner), "elevation-source")?;
+        self.db.link(rec, "elevation-item")
+    }
+    fn project_elevation(&mut self, owner: Id) -> Result<(crate::ids::Guid, f64, Elevation)> {
+        let db = self.db;
+        let v = db.get(owner);
+        let id = self.elevation_key(owner)?;
+        let plane = db.one(v, "interior-plane")?;
+        let marker = db.link(plane, "elevation")?;
+        let name = v.text(63)?;
+        let code = v.text(69 + 2 * name.encode_utf16().count())?;
+        let [x, y, a, z] = plane.point(310)?;
+        let [p, q, c, d] = plane.point(348)?;
+        let [hi, lo] = plane.point(209)?;
+        let elevation = Elevation::from_planes([x, y, a, z], [p, q, c, d], [lo, hi])?;
+        let members: std::collections::BTreeSet<_> =
+            db.many(v, "document-element").into_iter().filter_map(|id| linked_model(db, db.get(id))).collect();
+        require(!members.is_empty(), "no elevation elements")?;
+        let [rx, ry, _] = elevation.right;
+        let (left, right) = (x * rx + y * ry, a * rx + z * ry);
+        let src = SourceView {
+            id: native_guid(id),
+            source: native_guid(marker),
+            folder: String::new(),
+            name,
+            code,
+            kind: "elevation".into(),
+            scale: 100.,
+            zoom: Some([P2(left.min(right), lo), P2(left.max(right), hi)]),
+            layers: String::new(),
+            pens: String::new(),
+            model_options: String::new(),
+            overrides: String::new(),
+            dimensions: String::new(),
+            renovation: String::new(),
+            placements: Vec::new(),
+        };
+        self.projected_view(id, &src, [elevation.right, [0., 0., 1.]], Some(members), Some(elevation.clip))?;
+        self.report.partial(marker, "live elevation with fitted frame and default scale");
+        Ok((src.id, src.scale, elevation))
+    }
     pub(super) fn document_dimensions(&mut self) -> Result<()> {
         use crate::model::{DimKind, Dimension3D, DimensionChain3D, Ref3};
         let db = self.db;
@@ -234,6 +304,14 @@ impl Project<'_> {
             {
                 let plane = db.one(db.get(base), "interior-plane").ok().and_then(|b| Elevation::read(b).ok());
                 owners.insert(key, (src.id, src.scale, plane));
+            }
+        }
+        for &key in db.ids("elevation-db") {
+            match self.project_elevation(key) {
+                Ok((id, scale, plane)) => {
+                    owners.insert(key, (id, scale, Some(plane)));
+                }
+                Err(e) => self.report.skip("elevation database", key, &e),
             }
         }
         for (&owner, &(view, scale, _)) in &owners {

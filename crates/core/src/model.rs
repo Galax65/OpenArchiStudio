@@ -2847,6 +2847,9 @@ pub enum Side {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Railing {
+    /// Elevation at each path point above the railing base, in mm.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub node_offsets: Vec<f64>,
     #[serde(rename = "type")]
     pub type_name: String,
     pub level: Guid,
@@ -14781,6 +14784,15 @@ impl Model {
                 let t = known(&who, &rl.type_name, &self.types.railing)?;
                 level_ok(rl.level)?;
                 coord(&format!("{who} base_offset"), rl.base_offset)?;
+                if !rl.node_offsets.is_empty() {
+                    if rl.node_offsets.len() != rl.path.len() || rl.host.is_some() || !rl.hosts.is_empty() {
+                        return Err(format!("{who}: node_offsets requires one height per point of an unhosted path"));
+                    }
+                    for z in &rl.node_offsets {
+                        coord(&format!("{who} node_offset"), *z)?;
+                        coord(&who, rl.base_offset + *z)?;
+                    }
+                }
                 match (rl.host, rl.side) {
                     (Some(h), Some(_)) => {
                         if !matches!(self.elements.get(h), Some(Element::Stair(_) | Element::Ramp(_))) {

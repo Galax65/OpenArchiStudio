@@ -385,7 +385,18 @@ fn document_with(pages: &[Page], settings: &Settings, compress: bool) -> Result<
                     surface.draw_image(img, size);
                 }
             }
-            None => draw(&mut surface, page.drawing, page.place, opaque),
+            None => {
+                // Some imported masters have a print driver origin centred
+                // on a whole number of typographical points. Preserve it for
+                // actual-size publication, never for a user-defined placement.
+                let place = page.place.or_else(|| {
+                    page.drawing.rounded_print_origin.then(|| {
+                        let delta = |mm: f64| ((mm * PT).round() - mm * PT) / (2. * PT);
+                        Place { k: 1. / page.drawing.view.scale, at: P2(delta(page.paper.0), delta(page.paper.1)), clip: None }
+                    })
+                });
+                draw(&mut surface, page.drawing, place, opaque)
+            }
         }
         marks(&mut surface, &page.marks);
         surface.finish();

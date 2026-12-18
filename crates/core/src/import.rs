@@ -4506,6 +4506,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             Some(&host) => {
                 let level = m.elements.get(host).and_then(|h| m.level_of(h)).unwrap_or_default();
                 let on = |side| Railing {
+                    node_offsets: Vec::new(),
                     params: Default::default(),
                     type_name: String::new(),
                     level,
@@ -4558,6 +4559,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 let path = axis.iter().map(|p| micron(r.flat(*p))).collect();
                 let base_offset = ((first[2] - h - elevation(level)) * 1000.0).round() / 1000.0 + 0.0;
                 Railing {
+                    node_offsets: Vec::new(),
                     params: Default::default(),
                     type_name,
                     level,
