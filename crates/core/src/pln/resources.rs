@@ -17,6 +17,8 @@ fn report(db: &Records, id: Id, list: bool) -> Result<SourceReport> {
         name: String::new(),
         library: String::new(),
         subject: Elements,
+        title: String::new(),
+        columns: Vec::new(),
         list,
         text: false,
     };
@@ -70,22 +72,26 @@ impl Project<'_> {
             for &id in self.db.ids(role) {
                 self.progress.check()?;
                 match report(self.db, id, list) {
-                    Ok(item) => {
+                    Ok(mut item) => {
                         let m = &self.session.model;
                         let live = m.browser.sources.iter().any(|s| {
                             s.source == item.definition && matches!(m.elements.get(s.id), Some(crate::model::Element::Schedule(_)))
                         });
+                        let scheme = (!list && item.subject != ReportSubject::ProjectIndex)
+                            .then(|| super::schedules::definition(self.db, id, &schemes, &mut item, m, &self.levels));
                         if !live {
-                            let installed = !list
-                                && super::schedules::definition(self.db, id, &schemes, &item, m, &self.levels)
-                                    .and_then(|(key, e)| self.add_paper_element(key, e))
-                                    .is_ok();
+                            let installed = scheme.and_then(Result::ok)
+                                .is_some_and(|(key, e)| self.add_paper_element(key, e).is_ok());
                             self.report.partial(
                                 id,
                                 if installed {
                                     "live schedule, source page formatting incomplete"
                                 } else {
-                                    "source report index without calculated fields or criteria"
+                                    if item.columns.is_empty() {
+                                        "source report index without calculated fields or criteria"
+                                    } else {
+                                        "source columns preserved, calculation unavailable"
+                                    }
                                 },
                             );
                         }

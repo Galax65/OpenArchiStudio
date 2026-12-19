@@ -5,16 +5,19 @@ use super::{Data, Id, Records, Result, marks::ELEMENT_ID, native_guid, require};
 use crate::{
     browser::SourceReport,
     model::{Element, Model, Schedule},
-    schedule::{Field, Filter, MAX_FIELDS, Op, Sort},
+    schedule::{Field, Filter, Op, Sort},
 };
 use std::collections::BTreeMap;
 
 pub(super) fn schemes(db: &Records) -> BTreeMap<Id, Data<'_>> {
-    db.ids("schedule-scheme")
-        .iter()
+    ["schedule-scheme", "component-scheme", "surface-scheme"]
+        .into_iter()
+        .flat_map(|role| db.ids(role))
         .filter_map(|&id| {
             let b = db.get(id);
-            Some((b.id(91 + 2 * b.int(81).ok()?).ok()?, b))
+            let code = 87 + 2 * b.int(81).ok()?;
+            let key = b.id(49).ok()?;
+            (b.id(code + 4 + 2 * b.int(code).ok()?).ok()? == key).then_some((key, b))
         })
         .collect()
 }
@@ -36,7 +39,7 @@ fn column(key: Id) -> Result<&'static str> {
     })
 }
 
-pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>) -> Result<Element> {
+fn read(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fields::Columns) -> Result<Element> {
     const TYPE: Id = 0x7e33bfe0c240c44386e5fb8f2186d7f1;
     const CODE: Id = 0x4f5a48b0a8f79847a06a8efa6ec97e59;
     let p = 433 + 2 * b.int(81)?;
@@ -59,33 +62,31 @@ pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>) -> Result<Elemen
         _ => return Err("unsupported schedule category".into()),
     };
     let title = q + 1714;
-    let mut at = title + 144 + 2 * b.int(title)?;
-    let count = b.short(at + 228)?;
-    require(count > 0 && count <= MAX_FIELDS, "invalid schedule field count")?;
+    require(title == columns.title_at, "inconsistent schedule title")?;
     let mut sc = Schedule {
         name: item.name.clone(),
         of: of.into(),
         filters: vec![Filter { field: ELEMENT_ID.into(), op: Op::Contains, value: value.into() }],
         ..Default::default()
     };
-    for _ in 0..count {
-        let heading = at + 282 + 2 * b.int(at)?;
-        at = heading + 144 + 2 * b.int(heading)?;
-        require(b.short(at - 22)? == 0x204 && b.int(at - 20)? == 185 + 2 * b.int(at)?, "unsupported schedule field encoding")?;
-        let name = column(b.id(at + 115 + 2 * b.int(at)?)?)?;
-        let total = b.byte(at - 62)? == 1 && !matches!(name, ELEMENT_ID | "All Surfaces");
-        let heading = b.text(heading)?;
+    for (key, field) in &columns.fields {
+        let name = column(*key)?;
+        let total = field.total && !matches!(name, ELEMENT_ID | "All Surfaces");
         let precision = match name {
             ELEMENT_ID | "All Surfaces" => None,
             "Gross Volume" | "Net Volume" => Some(4),
             _ => Some(2),
         };
-        let subtotal = b.byte(at - 27)? == 1;
+        let subtotal = field.subtotal;
         sc.fields.push(Field {
-            name: name.into(), heading: Some(if heading.is_empty() { b.text(at)? } else { heading }),
-            total, subtotal, precision, ..Default::default()
+            name: name.into(),
+            heading: Some(if field.heading.is_empty() { &field.name } else { &field.heading }.clone()),
+            total,
+            subtotal,
+            precision,
+            ..Default::default()
         });
-        if b.byte(at - 66)? == 1 {
+        if field.sorted {
             sc.sort.push(Sort { field: name.into(), descending: false });
         }
     }
@@ -94,15 +95,24 @@ pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>) -> Result<Elemen
 }
 
 pub(super) fn definition(
-    db: &Records, id: Id, schemes: &BTreeMap<Id, Data<'_>>, item: &SourceReport, m: &Model, levels: &BTreeMap<i32, super::Level>,
+    db: &Records,
+    id: Id,
+    schemes: &BTreeMap<Id, Data<'_>>,
+    item: &mut SourceReport,
+    m: &Model,
+    levels: &BTreeMap<i32, super::Level>,
 ) -> Result<(Id, Element)> {
     let key = db.link(db.get(id), "sheet-index")?;
     let scheme = schemes.get(&db.get(key).id(56)?).ok_or("no schedule scheme")?;
     require(native_guid(key) == item.definition, "schedule identity")?;
-    let table = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. && scheme.int(140 + 2 * scheme.int(81)?)? == 3 {
-        read(m, item, *scheme)?
+    let table = super::report_fields::read(*scheme)?;
+    item.title = table.title.clone();
+    item.columns = table.fields.iter().map(|(_, f)| f.clone()).collect();
+    require(item.subject == crate::browser::ReportSubject::Elements, "unsupported material schedule")?;
+    let result = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. && scheme.int(140 + 2 * scheme.int(81)?)? == 3 {
+        read(m, item, *scheme, &table)?
     } else {
-        super::catalogues::read(db, m, item, *scheme, levels)?
+        super::catalogues::read(db, m, item, *scheme, levels, &table)?
     };
-    Ok((key, table))
+    Ok((key, result))
 }

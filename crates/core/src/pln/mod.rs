@@ -19,6 +19,7 @@ mod overrides;
 mod paper;
 mod publishers;
 mod resources;
+mod report_fields;
 mod rof;
 mod schedules;
 mod catalogues;

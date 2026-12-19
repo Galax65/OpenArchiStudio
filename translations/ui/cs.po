@@ -36310,3 +36310,7 @@ msgstr "Strana otevírání"
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr "Pohled zezadu"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr "Pole původního výkazu"

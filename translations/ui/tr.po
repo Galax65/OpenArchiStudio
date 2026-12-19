@@ -35786,3 +35786,7 @@ msgstr "Açılma yönü"
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr "Arka görünüş"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr "Kaynak çizelge alanları"

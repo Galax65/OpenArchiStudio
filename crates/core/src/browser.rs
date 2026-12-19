@@ -315,6 +315,26 @@ pub struct SourceReport {
     pub subject: ReportSubject,
     pub list: bool,
     pub text: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<SourceColumn>,
+}
+
+/// Imported field identities and labels in source order. A group caption
+/// has no property, name or computed field code. Keep computed columns even
+/// when their calculation is not available in a native schedule yet.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceColumn {
+    pub name: String,
+    pub heading: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub property: Option<Guid>,
+    pub code: i16,
+    pub sorted: bool,
+    pub total: bool,
+    pub subtotal: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

@@ -36310,3 +36310,7 @@ msgstr "Anschlagseite"
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr "Rückansicht"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr "Felder der ursprünglichen Bauteilliste"

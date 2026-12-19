@@ -36305,3 +36305,7 @@ msgstr "Hướng mở"
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr "Hình chiếu sau"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr "Các trường của bảng thống kê gốc"

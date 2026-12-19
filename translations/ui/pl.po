@@ -36305,3 +36305,7 @@ msgstr "Strona otwierania"
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr "Widok z tyłu"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr "Pola źródłowego zestawienia"

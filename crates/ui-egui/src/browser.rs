@@ -230,6 +230,63 @@ enum BrowserDelete {
     ObjectVariant { object: String, name: String },
 }
 
+fn report_fields(ctx: &egui::Context, report: &org::SourceReport, live: bool) -> bool {
+    let mut open = true;
+    egui::Window::new(t(msg!("Source schedule fields")))
+        .id(egui::Id::new(("source-report", report.id)))
+        .default_size(vec2(770., 430.))
+        .open(&mut open)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(&report.name);
+                ui.weak(&report.code);
+            });
+            if !report.title.is_empty() && report.title != report.name {
+                ui.label(&report.title);
+            }
+            if !live {
+                ui.label(t(msg!("Source definition only. Calculation rules are unavailable.")));
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.weak("ID");
+                ui.monospace(report.definition.to_string());
+            });
+            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                egui::Grid::new(("column-list", report.id)).striped(true).spacing(vec2(15., 7.)).show(ui, |ui| {
+                    for title in ["№", t(msg!("Heading")), t(msg!("Name")), t(msg!("Sorting/Grouping")), t(msg!("Total")), "ID"] {
+                        ui.strong(title);
+                    }
+                    ui.end_row();
+                    let mut n = 0;
+                    for col in &report.columns {
+                        if col.property.is_none() && col.code == 0 && col.name.is_empty() {
+                            ui.label("");
+                            ui.strong(&col.heading);
+                            ui.end_row();
+                            continue;
+                        }
+                        n += 1;
+                        ui.weak(n.to_string());
+                        ui.label(&col.heading);
+                        ui.label(&col.name);
+                        ui.label(if col.subtotal { "↳" } else if col.sorted { "↑" } else { "" });
+                        ui.label(if col.total { "Σ" } else { "" });
+                        if let Some(key) = col.property {
+                            ui.monospace(key.to_string());
+                        } else if col.code != 0 {
+                            ui.monospace(col.code.to_string());
+                        } else {
+                            ui.weak("—");
+                        }
+                        ui.end_row();
+                    }
+                });
+            });
+        });
+    open
+}
+
 /// What a click on an entry does.
 #[derive(Clone, Debug, PartialEq)]
 enum Act {
@@ -892,6 +949,13 @@ impl BimApp {
 
     /// The tree: what the tab keeps to, as far as it matches the search.
     fn browser(&mut self, ui: &mut Ui) {
+        let report_key = egui::Id::new("source-report-fields");
+        if let Some((id, live)) = ui.data(|d| d.get_temp::<(Guid, bool)>(report_key)) {
+            let item = self.session.model.browser.source_reports.iter().find(|r| r.id == id);
+            if !item.is_some_and(|r| report_fields(ui.ctx(), r, live)) {
+                ui.data_mut(|d| d.remove::<(Guid, bool)>(report_key));
+            }
+        }
         let tree = self.browser_tree();
         let words = words(&self.browser_find);
         // A target that undo, a delete or closing the project took away is no longer picked or edited.
@@ -972,6 +1036,12 @@ impl BimApp {
             Some(Act::ViewSettings(source)) => self.edit_source_view(source),
             Some(Act::ReportInfo(id)) => {
                 if let Some(r) = self.session.model.browser.source_reports.iter().find(|r| r.id == id) {
+                    if !r.columns.is_empty() {
+                        let m = &self.session.model;
+                        let live = m.elements.id(r.definition).is_some_and(|key| matches!(m.elements.get(key), Some(Element::Schedule(_))));
+                        ui.data_mut(|d| d.insert_temp(report_key, (id, live)));
+                        return;
+                    }
                     self.status = crate::Status {
                         text: format!("{} · {} · {}", r.name, t(msg!("Source definition only. Calculation rules are unavailable.")), r.id),
                         error: false,
@@ -1942,6 +2012,9 @@ impl BimApp {
                             .filter(|&id| matches!(m.elements.get(id), Some(Element::Schedule(_))));
                         let act = live.map_or(Act::ReportInfo(entry.id), |id| Act::Open(Sheet::Table(id)));
                         let mut row = Node::leaf(&title, act, false).not_deletable();
+                        if !entry.columns.is_empty() {
+                            row.menu.push((msg!("Source schedule fields"), Act::ReportInfo(entry.id)));
+                        }
                         row.icon = Some((if live.is_some() { Icon::Schedule } else { Icon::Parameters }, false));
                         kids.push(row);
                     }

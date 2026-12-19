@@ -36311,3 +36311,7 @@ msgstr "開啟方向"
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr "後視圖"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr "來源明細表欄位"

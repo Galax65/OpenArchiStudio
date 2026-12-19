@@ -36311,3 +36311,7 @@ msgstr "Lado de abertura"
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr "Vista posterior"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr "Campos da tabela de origem"

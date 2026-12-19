@@ -36311,3 +36311,7 @@ msgstr "Sens d’ouverture"
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr "Vue arrière"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr "Champs de la nomenclature source"

@@ -34340,3 +34340,7 @@ msgstr ""
 #: crates/core/src/schedule.rs
 msgid "Rear Preview"
 msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedule fields"
+msgstr ""

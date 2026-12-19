@@ -4,13 +4,12 @@ use super::{Data, Id, Level, Result, require};
 use crate::{
     browser::SourceReport,
     model::{Element, Model, Schedule},
-    schedule::{Field, Filter, MAX_FIELDS, Op, Sort},
+    schedule::{Field, Filter, Op, Sort},
 };
 use std::collections::BTreeMap;
 
-fn property(b: Data<'_>, at: usize, category: &str) -> Result<&'static str> {
-    let code = b.short(at - 14)? as i16;
-    Ok(match (b.id(at + 115 + b.int(at)? * 2)?, code) {
+fn property(key: Id, code: i16, category: &str) -> Result<&'static str> {
+    Ok(match (key, code) {
         (0x807936775a3d2b459900d88c53e82176, _) => "Number",
         (0xebd1f8caad0bde48aea49932eca3d913, _) => "Name",
         (0xfa3d8b9fd7392d47a258b988427c7ef9, _) => "Area",
@@ -44,7 +43,14 @@ fn property(b: Data<'_>, at: usize, category: &str) -> Result<&'static str> {
     })
 }
 
-pub(super) fn read(db: &super::Records, m: &Model, item: &SourceReport, b: Data<'_>, levels: &BTreeMap<i32, Level>) -> Result<Element> {
+pub(super) fn read(
+    db: &super::Records,
+    m: &Model,
+    item: &SourceReport,
+    b: Data<'_>,
+    levels: &BTreeMap<i32, Level>,
+    columns: &super::report_fields::Columns,
+) -> Result<Element> {
     const TYPE: Id = 0x7e33bfe0c240c44386e5fb8f2186d7f1;
     let offset = 2 * b.int(81)?;
     let count = b.int(offset + 140)?;
@@ -126,24 +132,14 @@ pub(super) fn read(db: &super::Records, m: &Model, item: &SourceReport, b: Data<
         require(b.id(p)? == TYPE && b.number(p + 24)? == value, "unsupported catalogue exclusions")?;
     }
     require(if blank_title { b.int(title)? == 0 } else { b.text(title)? == b.text(81)? }, "inconsistent catalogue title")?;
-    let mut at = title + 144 + 2 * b.int(title)?;
-    // The empty field preceding the column table declares the record size.
-    // Short fields occur in both surface-area and region schedules.
-    let size = b.int(at - 20)?;
-    require(b.short(at - 22)? == 0x204 && b.int(at)? == 0 && matches!(size, 185 | 215), "unsupported catalogue layout")?;
-    let columns = b.short(at + size + 43)?;
-    require(columns > 0 && columns <= MAX_FIELDS, "invalid catalogue field count")?;
-    for _ in 0..columns {
-        let heading = at + size + 97 + 2 * b.int(at)?;
-        at = heading + 144 + 2 * b.int(heading)?;
-        require(b.short(at - 22)? == 0x204 && b.int(at - 20)? == size + 2 * b.int(at)?, "unsupported catalogue field")?;
-        let name = property(b, at, category)?;
-        let caption = b.text(heading)?;
+    require(title == columns.title_at, "inconsistent catalogue columns")?;
+    for (key, field) in &columns.fields {
+        let name = property(*key, field.code, category)?;
         let preview = crate::schedule::is_preview(name);
         sc.fields.push(Field {
             name: name.into(),
-            heading: Some(if caption.is_empty() { b.text(at)? } else { caption }),
-            total: b.byte(at - 62)? == 1,
+            heading: Some(if field.heading.is_empty() { &field.name } else { &field.heading }.clone()),
+            total: field.total,
             precision: match name {
                 "Area" | "Plan Area" | "Top Surface Area" => Some(2),
                 "Net Volume" => Some(4),
@@ -152,7 +148,7 @@ pub(super) fn read(db: &super::Records, m: &Model, item: &SourceReport, b: Data<
             },
             ..Default::default()
         });
-        if !preview && b.byte(at - 66)? == 1 {
+        if !preview && field.sorted {
             sc.sort.push(Sort { field: name.into(), descending: false });
         }
     }
