@@ -617,74 +617,12 @@ fn cut(prim: &Prim, view: View, keep: &impl Keep) -> Vec<Prim> {
     runs.into_iter()
         .flat_map(|(run, at)| {
             let pts = run.into_iter().map(|p| view.px(p)).collect();
-            phased(pts, at * view.scale, (*width, *color), dash.as_deref())
+            super::crop::phased(pts, at * view.scale, (*width, *color), dash.as_deref())
         })
         .collect()
 }
 
 /// A run of a line, `at` px along the line it was cut from, drawn as the line's dashes (`dash`: on, off, on, ...) have it there.
-/// A dashed line's dashes start with it, so the run's own would start where it does: the dashes of the cycle it begins in are
-/// drawn as lines of their own, solid, and the rest of it is a dashed line that begins a cycle.
-fn phased(pts: Vec<(f32, f32)>, at: f64, (width, color): (f32, Rgb), dash: Option<&[f32]>) -> Vec<Prim> {
-    let line = |pts, dash: Option<&[f32]>| Prim::Line { pts, width, color, dash: dash.map(<[f32]>::to_vec), closed: false };
-    let Some(base) = dash else { return vec![line(pts, None)] };
-    // As SVG has it, an odd list goes round twice.
-    let d: Vec<f32> = if base.len() % 2 == 1 { base.iter().chain(base).copied().collect() } else { base.to_vec() };
-    let cycle: f32 = d.iter().sum();
-    if !(cycle > 0.0 && cycle.is_finite() && d.iter().all(|x| x.is_finite() && *x >= 0.0)) {
-        return vec![line(pts, dash)];
-    }
-    let phase = (at as f32).rem_euclid(cycle);
-    if phase < 1e-3 || cycle - phase < 1e-3 {
-        return vec![line(pts, dash)];
-    }
-    let total: f32 = pts.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();
-    let head = (cycle - phase).min(total);
-    let mut out = Vec::new();
-    let mut pos = -phase;
-    for (i, len) in d.iter().enumerate() {
-        let (from, to) = (pos, pos + len);
-        pos = to;
-        if to < 0.0 || (to == 0.0 && *len > 0.0) {
-            continue;
-        }
-        if from >= head {
-            break;
-        }
-        if i % 2 == 0 {
-            out.push(line(along(&pts, from.max(0.0), to.min(head)), None));
-        }
-    }
-    if total > head + 1e-3 {
-        out.push(line(along(&pts, head, total), dash));
-    }
-    out
-}
-
-/// The part of the polyline `pts` from `from` to `to` px along it.
-fn along(pts: &[(f32, f32)], from: f32, to: f32) -> Vec<(f32, f32)> {
-    let mut out: Vec<(f32, f32)> = Vec::new();
-    let mut at = 0.0;
-    for w in pts.windows(2) {
-        let ((ax, ay), (bx, by)) = (w[0], w[1]);
-        let len = (bx - ax).hypot(by - ay);
-        if len > 0.0 && at + len >= from && at <= to {
-            let at_t = |t: f32| (ax + (bx - ax) * t, ay + (by - ay) * t);
-            let (t0, t1) = (((from - at) / len).clamp(0.0, 1.0), ((to - at) / len).clamp(0.0, 1.0));
-            if out.is_empty() {
-                out.push(at_t(t0));
-            }
-            out.push(at_t(t1));
-        }
-        at += len;
-    }
-    if out.len() < 2 {
-        let p = out.first().copied().or_else(|| pts.first().copied()).unwrap_or_default();
-        out = vec![p, p];
-    }
-    out
-}
-
 /// The box `prim` reaches as [`Area::clip`] asks, mm: a line's grown by half its `stroke`, a fill's; none for a picture,
 /// which no area keeps.
 fn reach(prim: &Prim, view: View, stroke: f32) -> Option<Extent> {

@@ -2,7 +2,7 @@
 //! are clipped to it and pictures cut to its pixels, and the view moves with it, so a pixel of what is left is still where
 //! it was in the model.
 
-use super::{Drawing, Prim, View};
+use super::{Drawing, Prim, Rgb, View};
 
 /// A convex drawing frame expressed in fractions of the placed rectangle.
 /// The frame follows the placement on resize and rotates with its border.
@@ -87,26 +87,12 @@ impl FrameMask {
                         }
                     }
                     if lo < hi {
-                        if let Some(&[on, off]) = dash.as_deref()
-                            && on > 0.
-                            && off > 0.
-                        {
-                            parts.extend(dash_fragment(
-                                [at(pair[0], pair[1], lo), at(pair[0], pair[1], hi)],
-                                start + lo * length,
-                                [on, off],
-                                width,
-                                color,
-                            ));
-                            continue;
-                        }
-                        parts.push(Prim::Line {
-                            pts: vec![at(pair[0], pair[1], lo), at(pair[0], pair[1], hi)],
-                            width,
-                            color,
-                            dash: dash.clone(),
-                            closed: false,
-                        });
+                        parts.extend(phased(
+                            vec![at(pair[0], pair[1], lo), at(pair[0], pair[1], hi)],
+                            f64::from(start + lo * length),
+                            (width, color),
+                            dash.as_deref(),
+                        ));
                     }
                 }
                 parts
@@ -141,27 +127,66 @@ fn clip_segment(a: (f32, f32), b: (f32, f32), lo: (f32, f32), hi: (f32, f32)) ->
     Some((t0, t1))
 }
 
-/// A view crop must not restart a pattern at the frame. Only the leading
-/// partial dash needs its own primitive. The rest can still use a compact
-/// dash command even for a very long line at a small scale.
-fn dash_fragment([a, b]: [(f32, f32); 2], start: f32, [on, off]: [f32; 2], width: f32, color: super::Rgb) -> Vec<Prim> {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len = dx.hypot(dy);
-    let period = on + off;
-    let phase = start.rem_euclid(period);
-    let at = |s: f32| (a.0 + dx * (s / len), a.1 + dy * (s / len));
-    let mut parts = Vec::new();
-    if len <= 0. {
-        return parts;
+/// A dashed line's dashes start with it, so the run's own would start where it does: the dashes of the cycle it begins in are
+/// drawn as lines of their own, solid, and the rest of it is a dashed line that begins a cycle.
+pub(super) fn phased(pts: Vec<(f32, f32)>, at: f64, (width, color): (f32, Rgb), dash: Option<&[f32]>) -> Vec<Prim> {
+    let line = |pts, dash: Option<&[f32]>| Prim::Line { pts, width, color, dash: dash.map(<[f32]>::to_vec), closed: false };
+    let Some(base) = dash else { return vec![line(pts, None)] };
+    // As SVG has it, an odd list goes round twice.
+    let d: Vec<f32> = if base.len() % 2 == 1 { base.iter().chain(base).copied().collect() } else { base.to_vec() };
+    let cycle: f32 = d.iter().sum();
+    if !(cycle > 0.0 && cycle.is_finite() && d.iter().all(|x| x.is_finite() && *x >= 0.0)) {
+        return vec![line(pts, dash)];
     }
-    if phase > 0. && phase < on {
-        parts.push(Prim::Line { pts: vec![a, at((on - phase).min(len))], width, color, dash: None, closed: false });
+    let phase = (at as f32).rem_euclid(cycle);
+    if phase < 1e-3 || cycle - phase < 1e-3 {
+        return vec![line(pts, dash)];
     }
-    let next = if phase == 0. { 0. } else { period - phase };
-    if next < len {
-        parts.push(Prim::Line { pts: vec![at(next), b], width, color, dash: Some(vec![on, off]), closed: false });
+    let total: f32 = pts.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();
+    let head = (cycle - phase).min(total);
+    let mut out = Vec::new();
+    let mut pos = -phase;
+    for (i, len) in d.iter().enumerate() {
+        let (from, to) = (pos, pos + len);
+        pos = to;
+        if to < 0.0 || (to == 0.0 && *len > 0.0) {
+            continue;
+        }
+        if from >= head {
+            break;
+        }
+        if i % 2 == 0 {
+            out.push(line(along(&pts, from.max(0.0), to.min(head)), None));
+        }
     }
-    parts
+    if total > head + 1e-3 {
+        out.push(line(along(&pts, head, total), dash));
+    }
+    out
+}
+
+/// The part of the polyline `pts` from `from` to `to` px along it.
+fn along(pts: &[(f32, f32)], from: f32, to: f32) -> Vec<(f32, f32)> {
+    let mut out: Vec<(f32, f32)> = Vec::new();
+    let mut at = 0.0;
+    for w in pts.windows(2) {
+        let ((ax, ay), (bx, by)) = (w[0], w[1]);
+        let len = (bx - ax).hypot(by - ay);
+        if len > 0.0 && at + len >= from && at <= to {
+            let at_t = |t: f32| (ax + (bx - ax) * t, ay + (by - ay) * t);
+            let (t0, t1) = (((from - at) / len).clamp(0.0, 1.0), ((to - at) / len).clamp(0.0, 1.0));
+            if out.is_empty() {
+                out.push(at_t(t0));
+            }
+            out.push(at_t(t1));
+        }
+        at += len;
+    }
+    if out.len() < 2 {
+        let p = out.first().copied().or_else(|| pts.first().copied()).unwrap_or_default();
+        out = vec![p, p];
+    }
+    out
 }
 
 pub(super) fn clipped_dash(
@@ -173,10 +198,7 @@ pub(super) fn clipped_dash(
     lo: (f32, f32),
     hi: (f32, f32),
 ) -> Option<Vec<Prim>> {
-    let &[on, off] = dash? else { return None };
-    if !(on > 0. && off > 0.) {
-        return None;
-    }
+    let dash = dash?;
     let mut out = Vec::new();
     let mut station = 0.;
     for (a, b) in pts.iter().zip(pts.iter().cycle().skip(1)).take(pts.len().saturating_sub(usize::from(!closed))) {
@@ -184,7 +206,7 @@ pub(super) fn clipped_dash(
         let length = dx.hypot(dy);
         if let Some((l, r)) = clip_segment(*a, *b, lo, hi) {
             let at = |t: f32| (a.0 + t * dx, a.1 + t * dy);
-            out.extend(dash_fragment([at(l), at(r)], station + l * length, [on, off], width, color));
+            out.extend(phased(vec![at(l), at(r)], f64::from(station + l * length), (width, color), Some(dash)));
         }
         station += length;
     }
@@ -370,7 +392,24 @@ impl View {
 mod tests {
     use super::*;
     use crate::geom::P2;
-    use crate::render::Rgb;
+    #[test]
+    fn centre_line_balances_long_ends_and_keeps_the_short_dash_at_a_crop() {
+        let mut d = Drawing::new(View { width: 120, height: 20, scale: 1., cx: 0., cy: 0., angle: 0. });
+        let ink = Rgb(0, 0, 0);
+        let dash = [12., 3., 2., 3.];
+        assert!(d.balanced_dashes(&[(0., 0.), (78., 0.)], Some(&dash), 1., ink, None));
+        let spans: Vec<_> = d
+            .prims
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Line { pts, .. } => Some((pts[0].0.round(), pts[1].0.round())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spans, [(0., 5.), (8., 10.), (13., 70.), (73., 78.)]);
+        let parts = clipped_dash(&[(0., 0.), (80., 0.)], false, Some(&dash), 1., ink, (16., -1.), (40., 1.)).unwrap();
+        assert!(matches!(&parts[0], Prim::Line { pts, dash: None, .. } if pts == &[(16., 0.), (17., 0.)]));
+    }
 
     #[test]
     fn a_crop_cuts_lines_and_fills_at_its_edge_and_keeps_the_model_where_it_was() {

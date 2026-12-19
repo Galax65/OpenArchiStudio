@@ -705,15 +705,37 @@ impl Drawing {
     /// stays a single dashed path even on very long lines. Do this before
     /// clipping or masking the line so a crop never resets its phase.
     pub(crate) fn balanced_dashes(&mut self, pts: &[(f32, f32)], dash: Option<&[f32]>, width: f32, color: Rgb, pen: Option<Pen>) -> bool {
-        let (&[a, b], Some(&[on, off])) = (pts, dash) else { return false };
-        let period = on + off;
-        if !(on > 0. && off > 0.) {
+        let (&[a, b], Some(pattern @ &[on, off, ..])) = (pts, dash) else { return false };
+        let period = pattern.iter().sum::<f32>();
+        if !period.is_finite() || pattern.len() % 2 != 0 || !pattern.iter().all(|v| *v > 0.) {
             return false;
         }
         let (x, y) = (b.0 - a.0, b.1 - a.1);
         let length = x.hypot(y);
-        if !length.is_finite() {
+        if !length.is_finite() || length <= 0. {
             return false;
+        }
+        let at = |s: f32| (a.0 + x * (s / length), a.1 + y * (s / length));
+        if pattern.len() > 2 {
+            // A centre line starts and ends with a long dash. Leave
+            // the dots, shorter dashes and spaces at their paper lengths.
+            if pattern.iter().step_by(2).any(|&v| v > on) {
+                return false;
+            }
+            let cycles = (length / period).round().min(((length + on * 0.5) / period).floor());
+            if cycles < 1. {
+                self.push_pen(Prim::Line { pts: vec![a, b], width, color, dash: None, closed: false }, pen);
+                return true;
+            }
+            let end = (length - cycles * period + on) * 0.5;
+            let (left, right) = (at(end), at(length - end));
+            self.push_pen(Prim::Line { pts: vec![a, left], width, color, dash: None, closed: false }, pen);
+            let last = at(length - end - pattern[pattern.len() - 1]);
+            for part in crop::phased(vec![left, last], f64::from(on), (width, color), Some(pattern)) {
+                self.push_pen(part, pen);
+            }
+            self.push_pen(Prim::Line { pts: vec![right, b], width, color, dash: None, closed: false }, pen);
+            return true;
         }
         let count = (length / period + 1e-5).floor();
         let mut line = |p, q, dash| {
@@ -730,7 +752,6 @@ impl Drawing {
                 end -= period * 0.5;
             }
             let tip = end.max(on * 0.5);
-            let at = |s: f32| (a.0 + x * (s / length), a.1 + y * (s / length));
             line(a, at(tip), None);
             if length > 2. * (end + off) {
                 line(at(end + off), at(length - end - off), Some(vec![on, off]));
@@ -10427,7 +10448,9 @@ fn grid(d: &mut Drawing, m: &Model, g: &Grid, start: P2, end: P2, view: Option<G
     let px_per_mm = sheet::DENSITY as f32 * d.paper;
     let (a, b) = (d.view.px(start), d.view.px(end));
     let dash = t.line_pattern.as_ref().and_then(|n| m.line_patterns.get(n)).and_then(|p| grid_dash(p, p.density(px_per_mm, d.view.scale)));
-    d.stroke(vec![a, b], t.line_pen, color, dash, false);
+    if !d.balanced_dashes(&[a, b], dash.as_deref(), d.width(t.line_pen), color, Some(t.line_pen)) {
+        d.stroke(vec![a, b], t.line_pen, color, dash, false);
+    }
     let len = (b.0 - a.0).hypot(b.1 - a.1).max(1e-3);
     let dir = ((b.0 - a.0) / len, (b.1 - a.1) / len);
     let layout = crate::text::layout(&t.text_type(), &g.name, &[]);
