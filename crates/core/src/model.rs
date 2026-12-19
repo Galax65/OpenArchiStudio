@@ -13900,12 +13900,8 @@ impl Model {
                 if !(w.arc.is_finite() && w.arc.abs() < 360.0 && reach) {
                     return Err(format!("{who}: arc {}° isn't between -360° and 360°, reaching no farther than 1000 km", w.arc));
                 }
-                for &g in &w.solid_cuts {
-                    if self.elements.id(g) == Some(id)
-                        || !matches!(self.elements.get(g), Some(Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_)))
-                    {
-                        return Err(format!("{who}: invalid wall cutter {}", self.shown(g)));
-                    }
+                if !w.solid_cuts.is_empty() {
+                    walls::wall_cut_order(self, id)?;
                 }
                 for (what, at) in [("attach_top", w.attach_top), ("attach_base", w.attach_base)] {
                     if what == "attach_top" && w.trim_top && let Some(a) = at {

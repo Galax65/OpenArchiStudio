@@ -149,7 +149,19 @@ impl Project<'_> {
                 continue;
             };
             let (target, operator) = (native_guid(a), native_guid(b));
-            if let Some(key) = m.elements.id(target)
+            if target != operator && m.wall(operator).is_some() && m.can_cut_wall(operator)
+                && let Some(key) = m.elements.id(target) && let Some(Element::Wall(w)) = m.elements.get_mut(target)
+            {
+                if !w.solid_cuts.contains(&operator) {
+                    w.solid_cuts.push(operator);
+                    if let Err(why) = crate::walls::wall_cut_order(m, key) {
+                        if let Some(Element::Wall(w)) = m.elements.get_mut(key) {
+                            w.solid_cuts.retain(|&g| g != operator);
+                        }
+                        self.report.partial(id, &why);
+                    }
+                }
+            } else if let Some(key) = m.elements.id(target)
                 && target != operator
                 && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)
                 && let Some(Element::Component(c)) = m.elements.get_mut(target)

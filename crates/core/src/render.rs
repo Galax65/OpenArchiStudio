@@ -5834,6 +5834,11 @@ pub(crate) fn plan_raw(
             && shown(id)
             && m.spans(w, range.cut)
         {
+            let cuts = walls::wall_operations(m, id, None);
+            if !cuts.is_empty() {
+                d.owner = Some(id);
+                wall_voids(&mut d, &Axis::of(w), walls::faces_at(m, w, Some(range.cut)), past, &cuts, range.cut, !look.no_fill(id, true));
+            }
             for (by, voids) in m.hosted_voids(id) {
                 d.owner = Some(by).filter(|c| shown(*c));
                 wall_voids(&mut d, &Axis::of(w), walls::faces_at(m, w, Some(range.cut)), past, &voids, range.cut, !look.no_fill(id, true));
@@ -7541,7 +7546,9 @@ fn outline_gaps(
                 (host, w, voids)
             }
             Element::Wall(w) if look.no_fill(id, true) && look.shows(id) && m.spans(w, cut) => {
-                (id, w, m.hosted_voids(id).into_iter().flat_map(|(_, voids)| voids).collect())
+                let mut cuts = walls::wall_operations(m, id, None);
+                cuts.extend(m.hosted_voids(id).into_iter().flat_map(|(_, voids)| voids));
+                (id, w, cuts)
             }
             _ => continue,
         };

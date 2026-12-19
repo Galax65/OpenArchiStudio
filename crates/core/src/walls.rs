@@ -1496,9 +1496,77 @@ fn openings_of<'a>(m: &'a Model, id: Id, index: Option<&'a Index>) -> Box<dyn It
 /// openings whose objects have their own, which cut the wall in their shape in place of a rectangle; and those of the
 /// components on its faces ([`Model::hosted_voids`]).
 pub(crate) fn host_voids_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
+    let mut out = opening_cuts(m, id, index);
+    out.extend(wall_operations(m, id, index));
+    out
+}
+
+/// Operating walls may themselves have hosted openings and other
+/// subtractions. Use their finished bodies, starting at the leaves.
+fn shaped_cutter(m: &Model, g: Guid) -> bool {
+    let Some(w) = m.wall(g) else { return false };
+    w.solid_cuts.iter().any(|&v| m.wall(v).is_some())
+        || m.lookup().referrers(&g).any(|id| match m.elements.get(id) {
+            Some(Element::Door(o) | Element::Window(o)) => o.host == g,
+            Some(Element::Component(c)) => c.host.is_some(),
+            _ => false,
+        })
+}
+
+pub(crate) fn wall_cut_order(m: &Model, id: Id) -> Result<Vec<Id>, String> {
+    use std::collections::BTreeSet;
+    fn visit(m: &Model, id: Id, path: &mut BTreeSet<Id>, done: &mut BTreeSet<Id>, order: &mut Vec<Id>) -> Result<(), String> {
+        if path.len() >= 32 || !path.insert(id) {
+            return Err(format!("circular or too deeply nested wall subtraction at {id}"));
+        }
+        let w = m.wall(id).ok_or("missing wall")?;
+        let mut unique = BTreeSet::new();
+        for &g in &w.solid_cuts {
+            let key = m.elements.id(g).ok_or("missing wall cutter")?;
+            if !unique.insert(key) {
+                return Err(format!("duplicate wall cutter {key}"));
+            }
+            match m.elements.get(key) {
+                Some(Element::Wall(_)) => {
+                    if !done.contains(&key) { visit(m, key, path, done, order)?; }
+                }
+                Some(Element::Column(_) | Element::StructuralColumn(_)) => (),
+                _ => return Err(format!("invalid wall cutter {key}")),
+            }
+        }
+        path.remove(&id);
+        done.insert(id);
+        order.push(id);
+        Ok(())
+    }
+    let mut order = Vec::new();
+    visit(m, id, &mut BTreeSet::new(), &mut BTreeSet::new(), &mut order)?;
+    Ok(order)
+}
+
+fn opening_cuts(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
     let mut out: Vec<_> = openings_of(m, id, index).flat_map(|e| m.opening_voids(e)).collect();
     out.extend(m.hosted_voids(id).into_iter().flat_map(|(_, v)| v));
     out
+}
+
+pub(crate) fn wall_operations(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
+    if !m.wall(id).is_some_and(|w| w.solid_cuts.iter().any(|&g| shaped_cutter(m, g))) {
+        return Vec::new();
+    }
+    let Ok(order) = wall_cut_order(m, id) else { return Vec::new() };
+    let mut bodies = std::collections::BTreeMap::<Guid, Vec<Vec<[crate::view3d::P3; 3]>>>::new();
+    for key in order {
+        let Some(w) = m.wall(key) else { continue };
+        let mut cuts: Vec<_> = w.solid_cuts.iter().filter_map(|g| bodies.get(g)).flatten().cloned().collect();
+        if key == id { return cuts }
+        if shaped_cutter(m, m.guid(key)) {
+            cuts.extend(opening_cuts(m, key, index));
+            let parts = crate::view3d::cut_wall_body(m, key, index, &cuts, false);
+            bodies.insert(m.guid(key), parts.iter().map(|s| s.triangles()).filter(|t| !t.is_empty()).collect());
+        }
+    }
+    Vec::new()
 }
 
 fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&Index>) -> Vec<Prism> {
@@ -1707,6 +1775,7 @@ impl Model {
 /// roofs. The same prisms feed the model, sections and quantity takeoff.
 fn cut_joins(m: &Model, w: &Wall, mut parts: Vec<Prism>) -> Vec<Prism> {
     for &id in &w.solid_cuts {
+        if shaped_cutter(m, id) { continue }
         let Some((ring, lo, hi)) = cutter(m, id) else { continue };
         if hi <= lo { continue }
         for mask in convex_pieces(&ring) {
