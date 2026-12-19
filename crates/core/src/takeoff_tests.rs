@@ -50,6 +50,15 @@ fn a_materials_density_comes_by_its_name_in_any_language() {
     assert_eq!(density_of("Membrane"), crate::takeoff::Mass { density: 0.0, per_area: 1.0 });
     assert_eq!(density_of("Минвата"), crate::takeoff::Mass { density: 35.0, per_area: 0.0 });
     assert_eq!(density_of("Неизвестный материал"), crate::takeoff::Mass::default());
+
+    let mut s = Session::new();
+    s.execute("material", &serde_json::json!({"name":"Timber","density":0.0,"mass_per_m2":0.0})).unwrap();
+    let mut m = (*s.model).clone();
+    for (format, expected) in [(crate::model::FORMAT, 0.0), (21, 0.0), (20, 500.0)] {
+        m.format = format;
+        m.migrate();
+        assert_eq!(m.materials["Timber"].density, expected);
+    }
 }
 
 #[test]
