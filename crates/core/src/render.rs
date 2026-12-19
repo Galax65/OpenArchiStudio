@@ -744,15 +744,46 @@ impl Drawing {
         for i in start..n {
             while target[i - start] != i {
                 let j = target[i - start];
-                self.prims.swap(i, j);
-                self.owners.swap(i, j);
-                self.parts.swap(i, j);
-                self.pens.swap(i, j);
-                self.subs.swap(i, j);
-                self.stages.swap(i, j);
-                self.drawers.swap(i, j);
+                self.swap_ink(i, j);
                 target.swap(i - start, j - start);
             }
+        }
+    }
+
+    fn swap_ink(&mut self, i: usize, j: usize) {
+        self.prims.swap(i, j);
+        self.owners.swap(i, j);
+        self.parts.swap(i, j);
+        self.pens.swap(i, j);
+        self.subs.swap(i, j);
+        self.stages.swap(i, j);
+        self.drawers.swap(i, j);
+    }
+
+    /// Opaque horizontal slabs at the same display level obscure lower
+    /// ones. Keep each slab's fill and outline together, including after
+    /// an incremental redraw. Sloping faces need a local depth test.
+    fn stack_floor_covers(&mut self, heights: &std::collections::HashMap<Id, (u8, f64)>) {
+        if heights.len() < 2 {
+            return;
+        }
+        let slots: Vec<_> = self.owners.iter().enumerate().filter_map(|(i, owner)| Some((i, *heights.get(&(*owner)?)?))).collect();
+        let mut order: Vec<_> = (0..slots.len()).collect();
+        order.sort_by(|&a, &b| {
+            let (_, (level_a, top_a)) = slots[a];
+            let (_, (level_b, top_b)) = slots[b];
+            level_a.cmp(&level_b).then_with(|| top_a.total_cmp(&top_b))
+        });
+        self.subs.resize(self.prims.len(), None);
+        for i in 0..slots.len() {
+            let mut j = i;
+            while order[j] != i {
+                let next = order[j];
+                self.swap_ink(slots[j].0, slots[next].0);
+                order[j] = j;
+                j = next;
+            }
+            order[j] = j;
         }
     }
 
@@ -6318,12 +6349,27 @@ pub(crate) fn plan_finish(
     d.apply_graphics(m, m.guid(key));
     if !m.project_layers.display_order.is_empty() {
         let mut ranks = std::collections::HashMap::new();
+        let mut heights = std::collections::HashMap::new();
         d.reorder(|id, pass| {
             if let Some(id) = id {
                 if crate::link::is_linked(id) || underlay.contains(&id) {
                     return 0;
                 }
-                if let Some(k) = *ranks.entry(id).or_insert_with(|| m.draw_key(id)) {
+                if let Some(k) = *ranks.entry(id).or_insert_with(|| {
+                    let k = m.draw_key(id)?;
+                    match m.elements.get(id)? {
+                        Element::Floor(f) if !up && f.slope == 0. && f.shape.is_empty() && m.element_pen(id).is_some() => {
+                            heights.insert(id, (k, m.elevation(f.level) + f.offset));
+                        }
+                        // Column sections remain visible through a coincident cover
+                        // at the same level. An explicitly higher mask still wins.
+                        Element::Column(_) | Element::StructuralColumn(_) if !up => {
+                            return Some(crate::display_order::sort_key(m.display_level(id)?, 7));
+                        }
+                        _ => {}
+                    }
+                    Some(k)
+                }) {
                     return k;
                 }
             }
@@ -6335,6 +6381,7 @@ pub(crate) fn plan_finish(
                 crate::display_order::sort_key(7, 3)
             }
         });
+        d.stack_floor_covers(&heights);
     }
     if titled {
         let mut title = m.view_name(key).map_or_else(String::new, str::to_string);
