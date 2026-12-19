@@ -90,6 +90,8 @@ const SHIFT: u32 = 10;
 /// behind `Arc`s with the index it came from, so an edit copies what it touched.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Index {
+    /// Set only on a view's private index. The shared index follows the model.
+    pub(super) combination: u32,
     /// What each wall, run and opening put in it, by chunk of ids.
     placed: BTreeMap<Id, Arc<BTreeMap<Id, Placed>>>,
     /// Each wall's doors and windows, by id.
@@ -322,6 +324,11 @@ impl Index {
 
     /// The walls that may meet wall `id` at `node`, one of its ends: those that overlap it in height and whose bodies reach
     /// the node's tile, by id. Every wall that ends there or that the node lies in is among them.
+    pub(crate) fn for_layers(mut self, combination: u32) -> Self {
+        self.combination = combination;
+        self
+    }
+
     pub(crate) fn isolate_wall(&mut self, id: Id) {
         self.take(id);
     }

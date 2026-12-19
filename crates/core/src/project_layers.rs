@@ -11,6 +11,24 @@ pub struct Combination {
     pub name: String,
     pub hidden: BTreeSet<u32>,
     pub locked: BTreeSet<u32>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub wireframe: BTreeSet<u32>,
+    /// Group one is implicit. Group zero disables automatic joins, even
+    /// between two walls on the same layer. Combination zero is the model.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub intersection_groups: BTreeMap<u32, u32>,
+}
+impl Combination {
+    pub fn intersection_group(&self, layer: u32) -> u32 {
+        self.intersection_groups.get(&layer).copied().unwrap_or(1)
+    }
+    pub fn set_intersection_group(&mut self, layer: u32, group: u32) {
+        if group == 1 {
+            self.intersection_groups.remove(&layer);
+        } else {
+            self.intersection_groups.insert(layer, group);
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,7 +69,7 @@ impl Default for Catalogue {
             (4, ui_msg!("Presentation"), vec![8, 11]),
         ]
         .into_iter()
-        .map(|(id, name, hidden)| (id, Combination { name: name.into(), hidden: hidden.into_iter().collect(), locked: BTreeSet::new() }))
+        .map(|(id, name, hidden)| (id, Combination { name: name.into(), hidden: hidden.into_iter().collect(), ..Combination::default() }))
         .collect();
         Self { layers, combinations }
     }
@@ -170,8 +188,9 @@ impl Book {
             || c.combinations.iter().any(|(id, v)| {
                 v.name.trim().is_empty()
                     || !names.insert(v.name.trim().to_lowercase())
-                    || (*id == 0 && (!v.hidden.is_empty() || !v.locked.is_empty()))
-                    || v.hidden.iter().chain(v.locked.iter()).any(|l| *l == 0 || !c.layers.contains_key(l))
+                    || (*id == 0 && (!v.hidden.is_empty() || !v.locked.is_empty() || !v.wireframe.is_empty()))
+                    || v.hidden.iter().chain(&v.locked).chain(&v.wireframe).chain(v.intersection_groups.keys())
+                        .any(|l| *l == 0 || !c.layers.contains_key(l))
             })
         {
             return Err("Invalid layer combination or duplicate name".into());
@@ -284,6 +303,12 @@ impl Model {
         } else {
             crate::graphics::graphics_of(self, view).map_or(0, |g| g.layer_combination)
         }
+    }
+    pub(crate) fn layers_join(&self, combination: u32, a: Id, b: Id) -> bool {
+        let Some(c) = self.project_layers.catalogue.combinations.get(&combination) else { return true };
+        if c.intersection_groups.is_empty() { return true; }
+        let group = c.intersection_group(self.project_layer(a));
+        group != 0 && group == c.intersection_group(self.project_layer(b))
     }
     pub fn layer_state(&self, view: Id) -> Option<&Combination> {
         self.project_layers.catalogue.combinations.get(&self.layer_combination(view))

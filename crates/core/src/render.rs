@@ -2139,9 +2139,10 @@ fn plan_shows_among(m: &Model, key: Guid, n: f64, among: bool) -> (Vec<P2>, Vec<
     let level = m.plan_level(key).map_or(key, |l| m.guid(l));
     let r = m.shown_range(key);
     let look = Look::of(m, key);
+    let combination = crate::graphics::graphics_of(m, key).map_or(0, |g| g.resolved(m).layer_combination);
     let index = match m.derived.made(&m.elements) {
-        Some(_) if among => None,
-        _ => Some(walls::Index::new(m)),
+        Some(_) if among && combination == 0 => None,
+        _ => Some(walls::Index::new(m).for_layers(combination)),
     };
     let index = index.as_ref();
     let mut components = crate::component_geometry::Components::new(m);
@@ -5266,8 +5267,8 @@ pub(crate) fn plan_raw(
                 .any(|&s| f.flags(s) & crate::renovation::NO_JOIN != 0 || f.of(s) == crate::phasing::Presentation::NotDisplayed)
         });
     let mut index = match m.derived.made(&m.elements) {
-        Some(_) if among && !isolated => None,
-        _ => Some(walls::Index::new(m)),
+        Some(_) if among && !isolated && graphics.layer_combination == 0 => None,
+        _ => Some(walls::Index::new(m).for_layers(graphics.layer_combination)),
     };
     let at = graphics.phase.as_deref().and_then(|n| crate::phasing::index(m, n)).unwrap_or(m.phases.len().saturating_sub(1));
     let absent = |id: Id, e: &Element| {

@@ -29,7 +29,7 @@ impl Project<'_> {
         let mut used: HashSet<_> = c.layers.values().map(|l| l.name.trim().to_lowercase()).collect();
         for &id in db.ids("layer") {
             self.progress.check()?;
-            let Ok((name, key, _)) = attribute(db.get(id), 55) else {
+            let Ok((name, key, index)) = attribute(db.get(id), 55) else {
                 self.report.skip("layer", id, "attribute");
                 continue;
             };
@@ -43,6 +43,11 @@ impl Project<'_> {
             }
             // The product's always available layer has a control character as its stored name.
             let name = if name.trim().is_empty() || name.chars().any(char::is_control) { format!("Layer {key}") } else { name };
+            if let Ok(group) = db.get(id).int(index + 33)
+                && let Some(base) = c.combinations.get_mut(&0)
+            {
+                base.set_intersection_group(target, group as u32);
+            }
             c.layers.insert(target, Layer { name: unique(name, &mut used), folder: "PLN".into() });
         }
         let mut used: HashSet<_> = c.combinations.values().map(|l| l.name.trim().to_lowercase()).collect();
@@ -93,7 +98,12 @@ impl Project<'_> {
                     if v.byte(p + 5)? == 1 {
                         combo.locked.insert(k);
                     }
-                    partial |= v.byte(p + 6)? != 0 || v.int(p + 7)? != 1;
+                    match v.byte(p + 6)? {
+                        1 => { combo.wireframe.insert(k); }
+                        0 => {}
+                        _ => partial = true,
+                    }
+                    combo.set_intersection_group(k, v.int(p + 7)? as u32);
                 }
                 Ok((name, key, combo, partial, local, owner))
             };
@@ -109,7 +119,7 @@ impl Project<'_> {
                     combo.name = unique(name, &mut used);
                     c.combinations.insert(key, combo);
                     if partial {
-                        self.report.partial(id, "layer wireframe, intersection group or missing layer");
+                        self.report.partial(id, "invalid layer display mode or missing layer");
                     }
                 }
                 Ok(_) => self.report.skip("layer combination", id, "duplicate index"),

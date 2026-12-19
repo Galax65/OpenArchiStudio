@@ -1371,6 +1371,7 @@ pub fn graphics_of(m: &Model, view: impl Key) -> Option<&Graphics> {
 pub struct Look {
     pub sun: Sun,
     hidden: Arc<BTreeSet<Id>>,
+    pub(crate) wire: Arc<BTreeSet<Id>>,
     /// The layers of each CAD drawing it hides, by the drawing's name.
     layers: BTreeMap<String, BTreeSet<String>>,
     paint: Arc<BTreeMap<Id, Override>>,
@@ -1708,7 +1709,7 @@ impl Look {
         }
         let each = Each::of(m, &g);
         let (mut hidden, mut paint, mut sub_paint, mut plain) = (BTreeSet::new(), BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
-        let mut into = Into { hidden: &mut hidden, paint: &mut paint, sub_paint: &mut sub_paint, plain: &mut plain };
+        let mut into = Into { hidden: &mut hidden, wire: Arc::make_mut(&mut look.wire), paint: &mut paint, sub_paint: &mut sub_paint, plain: &mut plain };
         for (&id, e) in &m.elements {
             each.put(m, &g, id, e, &mut into);
         }
@@ -1739,7 +1740,9 @@ impl Look {
             Arc::make_mut(&mut look.sub_paint),
             Arc::make_mut(&mut look.plain),
         );
+        let wire = Arc::make_mut(&mut look.wire);
         for &id in ids {
+            wire.remove(&id);
             hidden.remove(&id);
             paint.remove(&id);
             plain.remove(&id);
@@ -1747,7 +1750,7 @@ impl Look {
         if !sub_paint.is_empty() {
             sub_paint.retain(|(owner, _), _| !ids.contains(owner));
         }
-        let mut into = Into { hidden, paint, sub_paint, plain };
+        let mut into = Into { hidden, wire, paint, sub_paint, plain };
         for &id in ids {
             if let Some(e) = m.elements.get(id) {
                 each.put(m, &g, id, e, &mut into);
@@ -1755,6 +1758,10 @@ impl Look {
         }
         look.linked = m.elements.keys().next_back().is_some_and(|id| crate::link::is_linked(*id));
         Some(look)
+    }
+
+    pub(crate) fn wire(&self, id: Id) -> bool {
+        !self.wire.is_empty() && self.wire.contains(&id)
     }
 
     /// How the view draws surfaces in 3D.
@@ -1839,6 +1846,7 @@ impl Look {
     /// Whether it changes anything.
     pub fn is_plain(&self) -> bool {
         self.hidden.is_empty()
+            && self.wire.is_empty()
             && self.paint.is_empty()
             && !self.linked
             && self.parts_hidden.unwrap_or_else(|| parts_mask(None)) == 0
@@ -1940,6 +1948,7 @@ impl Look {
 /// What a look writes of each element into.
 struct Into<'a> {
     hidden: &'a mut BTreeSet<Id>,
+    wire: &'a mut BTreeSet<Id>,
     paint: &'a mut BTreeMap<Id, Override>,
     sub_paint: &'a mut BTreeMap<(Id, &'static str), Override>,
     plain: &'a mut BTreeSet<Id>,
@@ -1971,14 +1980,17 @@ impl<'a> Each<'a> {
             return;
         }
         if g.layer_combination != 0
-            && m.project_layers
-                .catalogue
-                .combinations
-                .get(&g.layer_combination)
-                .is_some_and(|c| !c.hidden.is_empty() && c.hidden.contains(&m.project_layer(id)))
+            && let Some(state) = m.project_layers.catalogue.combinations.get(&g.layer_combination)
+            && (!state.hidden.is_empty() || !state.wireframe.is_empty())
         {
-            look.hidden.insert(id);
-            return;
+            let layer = m.project_layer(id);
+            if state.hidden.contains(&layer) {
+                look.hidden.insert(id);
+                return;
+            }
+            if state.wireframe.contains(&layer) {
+                look.wire.insert(id);
+            }
         }
         let linked = crate::link::is_linked(id);
         let cat = category_of(m, e);

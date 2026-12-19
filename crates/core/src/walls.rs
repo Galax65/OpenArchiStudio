@@ -443,7 +443,7 @@ pub(crate) fn joined_perpendicular_in(m: &Model, id: Id, at_end: bool, index: Op
     };
     near.into_iter()
         .filter_map(|other| Some((other, m.wall(other)?)))
-        .filter(|(other, o)| *other != id && o.join && stacked(m, w, o))
+        .filter(|(other, o)| *other != id && o.join && m.layers_join(index.map_or(0, |i| i.combination), id, *other) && stacked(m, w, o))
         .filter(|(_, o)| u.dot((o.end - o.start).unit()).abs() <= 0.05)
         // Its own end must meet this wall's end: a wall merely running near the free end is no join.
         .filter(|(_, o)| o.start.dist(node) <= TOL || o.end.dist(node) <= TOL)
@@ -581,7 +581,7 @@ fn arms(
     // Where they meet is asked first: whether they overlap in height takes both walls' heights, under any roof or floor
     // they're attached to.
     for (other, o) in candidates {
-        if other == id || !keep(o) || o.panel_of.is_some() {
+        if other == id || !keep(o) || o.panel_of.is_some() || !m.layers_join(index.map_or(0, |i| i.combination), id, other) {
             continue;
         }
         if ends_meet(m, w, at_end, o, false) {

@@ -5596,7 +5596,7 @@ impl Scene {
                     continue;
                 };
                 let color = tints.get(&t.owner).copied().unwrap_or_else(|| t.edge(look, EDGE));
-                if let Some((p, q)) = wire_line(cam, look.section_box(), [a, b], (w, h)) {
+                if let Some((p, q, _, _)) = wire_line(cam, look.section_box(), [a, b], (w, h)) {
                     strokes.push((i as u32, color, p, q));
                 }
             }
@@ -5785,7 +5785,7 @@ impl Scene {
         // nearest of them at each pixel, where nothing opaque is nearer. (Not in a section's hidden line.)
         let see_through = |t: &Tri| !flat && t.alpha(look) > 0;
         let shown =
-            |t: &Tri| ((plain || t.seen_in(look)) && look.forms_show(t.vis, false)) && !(clip.is_some() && self.masses.contains(&t.owner));
+            |t: &Tri| ((plain || t.seen_in(look)) && look.forms_show(t.vis, false)) && (clip.is_some() || !look.wire(t.owner)) && !(clip.is_some() && self.masses.contains(&t.owner));
         let mut depth = vec![f32::NEG_INFINITY; w * h];
         let mut hit = vec![u32::MAX; w * h];
         let mut curve_lit = vec![0.0; w * h];
@@ -6013,6 +6013,30 @@ impl Scene {
         // What a pixel shows, for picking: a surface seen through is the one in front.
         if through_any {
             hit = hit.iter().zip(&seen).map(|(h, s)| if *s == u32::MAX { *h } else { *s }).collect();
+        }
+        // Layer wireframes show their back edges, but nearer solid walls
+        // still mask them. Use the same projected depth for picking.
+        if clip.is_none() && !look.wire.is_empty() {
+            let Some(edges) = self.edges_cancellable(cancelled) else { return Image::empty() };
+            for (n, &(i, line)) in edges.iter().enumerate() {
+                if n % 4096 == 0 && cancelled() { return Image::empty(); }
+                let Some(t) = self.tris.get(i).filter(|t| look.wire(t.owner) && t.seen_in(look) && look.forms_show(t.vis, false)) else {
+                    continue;
+                };
+                let Some((p, q, a, b)) = wire_line(cam, look.section_box(), line, (w, h)) else { continue };
+                let Rgb(r, g, blue) = tints.get(&t.owner).copied().unwrap_or_else(|| t.edge(look, EDGE));
+                let steps = p.dist(q).ceil().max(1.);
+                for (s, (x, y)) in wire_pixels(p, q).enumerate() {
+                    if !(0..w as i64).contains(&x) || !(0..h as i64).contains(&y) { continue; }
+                    let at = y as usize * w + x as usize;
+                    let z = (a + (b - a) * s as f64 / steps) as f32;
+                    if z >= depth[at] {
+                        depth[at] = z;
+                        hit[at] = i as u32;
+                        rgba[at * 4..at * 4 + 3].copy_from_slice(&[r, g, blue]);
+                    }
+                }
+            }
         }
         let mut owners: Vec<Id> = self.tris.par_map_unplaced(|_, t| t.owner);
         owners.extend(self.scans.iter().map(|s| s.owner));
@@ -6373,14 +6397,18 @@ pub fn move_box_face((mut lo, mut hi): (P3, P3), k: usize, by: f64) -> (P3, P3) 
 
 /// What a wireframe draws of the edge from `a` to `b` in a picture of `(w, h)` pixels: its ends in the picture, what lies
 /// outside the section box, behind the eye and off the picture cut away.
-fn wire_line(cam: &Camera, section_box: Option<(P3, P3)>, [a, b]: [P3; 2], (w, h): (usize, usize)) -> Option<(P2, P2)> {
+fn wire_line(cam: &Camera, section_box: Option<(P3, P3)>, [a, b]: [P3; 2], (w, h): (usize, usize)) -> Option<(P2, P2, f64, f64)> {
     let [a, b] = section_box.map_or(Some([a, b]), |bx| within(a, b, bx))?;
     let [a, b] = cam.in_front(a, b)?;
     let (pa, pb) = (cam.project(a), cam.project(b));
     if ![pa.0, pa.1, pb.0, pb.1].iter().all(|x| x.is_finite()) {
         return None;
     }
-    clip(P2(pa.0, pa.1), P2(pb.0, pb.1), P2(0.0, 0.0), P2(w as f64, h as f64))
+    let (a, b) = (P2(pa.0, pa.1), P2(pb.0, pb.1));
+    let (p, q) = clip(a, b, P2(0.0, 0.0), P2(w as f64, h as f64))?;
+    let d = b - a;
+    let z = |point: P2| pa.2 + (pb.2 - pa.2) * ((point - a).dot(d) / d.dot(d).max(1e-20)).clamp(0., 1.);
+    Some((p, q, z(p), z(q)))
 }
 
 /// The pixels a wireframe's line from `p` to `q` steps through, a step no longer than a pixel. The card's `fs_wire` takes the

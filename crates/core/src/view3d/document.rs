@@ -367,7 +367,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         };
         let mut prev = None;
         let mut joinable = false;
-        for tri in scene.tris.iter().filter(|t| t.seen_in(look) && (!settings.transparency || t.alpha(look) < 100)) {
+        for tri in scene.tris.iter().filter(|t| t.seen_in(look) && !look.wire(t.owner) && (!settings.transparency || t.alpha(look) < 100)) {
             if prev != Some(tri.owner) {
                 prev = Some(tri.owner);
                 joinable = matches!(
@@ -389,7 +389,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             }
         }
     }
-    for cap in &caps.tris {
+    for cap in caps.tris.iter().filter(|cap| !look.wire(cap.owner)) {
         cut(cap.p, None, &k, |p| {
             let pts = p.map(project);
             if let Some(face) = Face::new(pts) {

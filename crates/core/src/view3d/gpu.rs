@@ -1532,7 +1532,7 @@ impl Mesh {
             if best.is_some_and(|b| b >= key) {
                 return;
             }
-            let Some((p, q)) = super::wire_line(cam, cut, wire.ends, size) else { return };
+            let Some((p, q, _, _)) = super::wire_line(cam, cut, wire.ends, size) else { return };
             if super::wire_pixels(p, q).any(|(px, py)| (px - at.0).abs() <= 2 && (py - at.1).abs() <= 2) {
                 best = Some(key);
             }

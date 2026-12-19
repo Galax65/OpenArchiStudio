@@ -29872,6 +29872,10 @@ msgid "Wire type:"
 msgstr "Тип провода:"
 
 #: crates/core/src/graphics.rs:395
+#: crates/ui-egui/src/project_layers.rs
+msgid "Intersection group (0 disables wall joins)"
+msgstr "Группа пересечения (0 отключает сопряжение стен)"
+
 #: crates/core/src/shortcuts.rs:67
 msgid "Wireframe"
 msgstr "Каркас"

@@ -234,24 +234,24 @@ impl BimApp {
         let layout = d.view.as_u64().is_some_and(|id| m.sheet(id).is_some());
         let title = if layout { msg!("Layers (Layout Book)") } else { msg!("Layers (Model Views)") };
         let (mut ok, mut cancel) = (false, false);
-        let response = popup::Modal::new(UiId::new("layer-settings"), t(title)).width(854.).show(ctx, |ui| {
+        let response = popup::Modal::new(UiId::new("layer-settings"), t(title)).width(936.).show(ctx, |ui| {
             popup::body(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(287.);
+                        ui.set_width(351.);
                         ui.strong(t(msg!("Layer Combinations")));
                         ui.label(format!("{} · {}", t(msg!("Layer")), t(&d.catalogue.layers[&d.layer].name)));
                         controls::well().show(ui, |ui| {
-                            ui.set_width(281.);
+                            ui.set_width(345.);
                             ui.spacing_mut().item_spacing = vec2(2., 0.);
                             ui.horizontal(|ui| {
                                 header(ui, t("Name"), 213.);
-                                header(ui, t(msg!("State")), 58.);
+                                header(ui, t(msg!("State")), 115.);
                             });
                             ui.separator();
                             ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(421.).show(ui, |ui| {
                                 for (&key, c) in &mut d.catalogue.combinations {
-                                    layer_row(ui, 277., key == d.current, |ui| {
+                                    layer_row(ui, 341., key == d.current, |ui| {
                                         if cell(ui, t(&c.name), 213.) {
                                             d.current = key;
                                             d.edit = None;
@@ -285,7 +285,7 @@ impl BimApp {
                     });
                     controls::divider(ui, 496.);
                     ui.vertical(|ui| {
-                        ui.set_width(515.);
+                        ui.set_width(533.);
                         ui.strong(t(msg!("Layers")));
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 3.;
@@ -300,7 +300,7 @@ impl BimApp {
                         });
                         if d.tree {
                             controls::well().show(ui, |ui| {
-                                ui.set_width(509.);
+                                ui.set_width(527.);
                                 ui.spacing_mut().item_spacing.y = 0.;
                                 ScrollArea::vertical().id_salt("layer-folders").auto_shrink([false, false]).max_height(102.).show(
                                     ui,
@@ -329,17 +329,17 @@ impl BimApp {
                             });
                         }
                         controls::well().show(ui, |ui| {
-                            ui.set_width(509.);
+                            ui.set_width(527.);
                             ui.spacing_mut().item_spacing = vec2(2., 0.);
                             ui.horizontal(|ui| {
                                 header(ui, "", 24.);
-                                if cell(ui, t("Name"), 242.) {
+                                if cell(ui, t("Name"), 225.) {
                                     d.sort = if d.sort == 1 { -1 } else { 1 };
                                 }
-                                if cell(ui, t("Folder"), 148.) {
+                                if cell(ui, t("Folder"), 131.) {
                                     d.sort = if d.sort == 2 { -2 } else { 2 };
                                 }
-                                let a = pos2(ui.min_rect().left() + if d.sort.abs() == 2 { 394. } else { 245. }, ui.min_rect().center().y);
+                                let a = pos2(ui.min_rect().left() + if d.sort.abs() == 2 { 360. } else { 228. }, ui.min_rect().center().y);
                                 if d.sort != 0 {
                                     let sign = if d.sort > 0 { 1. } else { -1. };
                                     ui.painter().line(
@@ -347,7 +347,7 @@ impl BimApp {
                                         Stroke::new(1.2, pal().text),
                                     );
                                 }
-                                header(ui, t(msg!("State")), 62.);
+                                header(ui, t(msg!("State")), 121.);
                             });
                             ui.separator();
                             let mut draft = d.catalogue.combinations[&d.current].clone();
@@ -384,11 +384,11 @@ impl BimApp {
                                         ui.weak(t(msg!("No matching layers")));
                                     }
                                     for (&key, l) in rows {
-                                        layer_row(ui, 502., key == d.layer, |ui| {
+                                        layer_row(ui, 521., key == d.layer, |ui| {
                                             let (r, icon) = ui.allocate_exact_size(vec2(24., 22.), Sense::click());
                                             controls::picture(ui, Icon::LayerStack, r.center(), 15., ui.visuals().text_color());
-                                            let name = cell(ui, t(&l.name), 242.);
-                                            let folder = cell(ui, t(&l.folder), 148.);
+                                            let name = cell(ui, t(&l.name), 225.);
+                                            let folder = cell(ui, t(&l.folder), 131.);
                                             if icon.clicked() || name || folder {
                                                 d.layer = key;
                                                 d.edit = None;
@@ -400,7 +400,7 @@ impl BimApp {
                                 });
 
                             if draft != d.catalogue.combinations[&d.current] {
-                                if d.current == 0 {
+                                if d.current == 0 && !(draft.hidden.is_empty() && draft.locked.is_empty() && draft.wireframe.is_empty()) {
                                     d.current = next(d.catalogue.combinations.keys());
                                     draft.name = format!("{} {}", t(msg!("Combination")), d.current);
                                 }
@@ -433,7 +433,8 @@ impl BimApp {
                                 d.folder = copy.folder.clone();
                                 d.catalogue.layers.insert(key, copy);
                                 for combo in d.catalogue.combinations.values_mut() {
-                                    for states in [&mut combo.hidden, &mut combo.locked] {
+                                    combo.set_intersection_group(key, combo.intersection_group(d.layer));
+                                    for states in [&mut combo.hidden, &mut combo.locked, &mut combo.wireframe] {
                                         if states.contains(&d.layer) {
                                             states.insert(key);
                                         }
@@ -462,6 +463,8 @@ impl BimApp {
                                     for c in d.catalogue.combinations.values_mut() {
                                         c.hidden.remove(&d.layer);
                                         c.locked.remove(&d.layer);
+                                c.wireframe.remove(&d.layer);
+                                c.intersection_groups.remove(&d.layer);
                                     }
                                     d.layer = 0;
                                     d.folder.clear();
@@ -636,6 +639,35 @@ fn switches(ui: &mut Ui, c: &mut openarchistudio_core::project_layers::Combinati
             {
                 set.insert(key);
             }
+        }
+        let wire = c.wireframe.contains(&key);
+        let (r, response) = ui.allocate_exact_size(vec2(22., 20.), Sense::click());
+        let ink = ui.visuals().text_color();
+        if response.hovered() {
+            ui.painter().rect_filled(r, 1., ink.gamma_multiply(0.18));
+        }
+        if wire {
+            let at = r.center();
+            let corners = [vec2(-7., -4.), vec2(3., -4.), vec2(3., 6.), vec2(-7., 6.)];
+            for i in 0..4 {
+                let (a, b) = (at + corners[i], at + corners[(i + 1) % 4]);
+                let d = vec2(4., -3.);
+                for segment in [[a, b], [a + d, b + d], [a, a + d]] {
+                    ui.painter().line_segment(segment, Stroke::new(1., ink));
+                }
+            }
+        } else {
+            controls::picture(ui, Icon::View3D, r.center(), 17., ink);
+        }
+        if response.on_hover_text(t(if wire { "Shaded" } else { "Wireframe" })).clicked() && !c.wireframe.remove(&key) {
+            c.wireframe.insert(key);
+        }
+        let mut group = c.intersection_group(key);
+        ui.spacing_mut().interact_size.x = 39.;
+        if ui.add(egui::DragValue::new(&mut group).speed(0.1))
+            .on_hover_text(t(msg!("Intersection group (0 disables wall joins)"))).changed()
+        {
+            c.set_intersection_group(key, group);
         }
     });
 }

@@ -45,7 +45,7 @@ impl Map {
             if i % 2048 == 0 && cancelled() {
                 return None;
             }
-            if !t.seen_in(look) || t.alpha(look) > 0 || !look.forms_show(t.vis, false) {
+            if !t.seen_in(look) || look.wire(t.owner) || t.alpha(look) > 0 || !look.forms_show(t.vis, false) {
                 continue;
             }
             let mut add_face = |points: [P3; 3]| {
