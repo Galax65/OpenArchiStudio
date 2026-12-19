@@ -55,10 +55,11 @@ impl Model {
 
     pub(crate) fn draw_key(&self, id: Id) -> Option<u8> {
         let element = self.elements.get(id)?;
-        // A cover or mask is painted over linework at the same level.
-        // This includes opaque marker discs at the tips of leader lines.
-        // Its text remains legible. A higher level always wins.
+        // A cover masks plain linework at the same level. Keep a leader
+        // and its attached markers together with the annotations above
+        // that cover, without changing its level or overriding a higher one.
         let kind = match element {
+            Element::DetailLine(l) if l.start_marker.is_some() || l.end_marker.is_some() => 7,
             // A page hatch and its boundary precede page linework at
             // the same level. A leader's marker on the model plane
             // still covers its shaft.
