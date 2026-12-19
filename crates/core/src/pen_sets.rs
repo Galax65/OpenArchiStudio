@@ -148,7 +148,7 @@ impl Drawing {
                 });
                 viewport = layout && owner.is_some_and(|id| matches!(m.elements.get(id), Some(Element::Viewport(_))));
             }
-            if viewport {
+            if viewport || self.parts.get(i) == Some(&crate::render::Part::Paper) {
                 continue;
             }
             if let Some(crate::render::Part::IndexedPen(index)) = self.parts.get(i) {

@@ -6,7 +6,7 @@
 use crate::popup::Modal;
 
 use egui::{ComboBox, Context, DragValue, Grid, Id as UiId, RichText, TextEdit};
-use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, Tick, Witness};
+use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, TextPosition, Tick, Witness};
 use openarchistudio_core::model::{DimKind, Element, Id, Model};
 use openarchistudio_core::units::Units;
 use openarchistudio_i18n::msg;
@@ -55,7 +55,51 @@ impl DimensionTypeDialog {
 
 /// Lengths on paper, from 0 to 50 mm.
 fn mm(x: &mut f64) -> DragValue<'_> {
-    DragValue::new(x).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm")
+    DragValue::new(x).range(0.0..=50.0).speed(0.05).max_decimals(4).suffix(" mm")
+}
+
+pub(crate) const WITNESSES: &[(Witness, &str)] = &[
+    (Witness::Hidden, msg!("None")),
+    (Witness::Short, msg!("Short witness line")),
+    (Witness::Fixed, msg!("Fixed to Dimension Line")),
+    (Witness::GapToElement, msg!("Gap to Element")),
+];
+
+pub(crate) const POSITIONS: &[(TextPosition, &str)] =
+    &[(TextPosition::Above, msg!("Above line")), (TextPosition::Inline, msg!("On line")), (TextPosition::Below, msg!("Below line"))];
+
+pub(crate) fn numbers(t: &mut DimensionType) -> [(&'static str, &mut u8); 3] {
+    [
+        (msg!("Dimension line pen"), &mut t.line_number),
+        (msg!("Dimension marker pen"), &mut t.marker_number),
+        (msg!("Dimension text pen"), &mut t.text_number),
+    ]
+}
+
+pub(crate) fn pen_field(n: &mut u8) -> DragValue<'_> {
+    DragValue::new(n).range(0..=255).custom_formatter(|n, _| if n == 0. { t(msg!("Inherit pen")).to_string() } else { format!("{n:.0}") })
+}
+
+/// Keep only the latest sample while dragging a value. The source of
+/// the image is the same dimension renderer used on the printed page.
+pub(crate) fn preview(ui: &mut egui::Ui, m: &Model, dim: &DimensionType, set: u32) {
+    use openarchistudio_core::render;
+    let id = ui.id().with("dimension-sample");
+    let pens = [dim.line_number, dim.marker_number, dim.text_number].map(|n| m.pen_sets.sets.get(&set)?.entry(n));
+    let key = format!("{dim:?} {:?} {:?} {pens:?} {:?}", m.units, m.decimals, m.line_weights().at(50.));
+    let cached = ui.data(|d| d.get_temp::<(String, egui::TextureHandle)>(id));
+    let texture = if let Some((_, texture)) = cached.filter(|(k, _)| k == &key) {
+        texture
+    } else {
+        let drawing = render::dimension_preview(m, dim, set);
+        let Ok(pixels) = render::raster(&drawing, 720, 200, 2., (0., 0.), None) else { return };
+        let sample = egui::ColorImage::from_rgba_unmultiplied([720, 200], &pixels);
+        let texture = ui.ctx().load_texture("dimension-sample", sample, egui::TextureOptions::LINEAR);
+        ui.data_mut(|d| d.insert_temp(id, (key, texture.clone())));
+        texture
+    };
+    let width = ui.available_width().min(360.);
+    ui.vertical_centered(|ui| ui.image((texture.id(), egui::vec2(width, width / 3.6))));
 }
 
 /// A row choosing one of `options`, each a value and its label.
@@ -107,10 +151,19 @@ impl BimApp {
                     !locked,
                     !locked,
                 );
+                let set = self.layer_id().map_or(model.pen_sets.model, |v| model.pen_set(v));
+                let mut sample = d.t.clone();
+                if let Some(number) = d.elements.first().and_then(|id| model.element_pen(*id)) {
+                    for (_, pen) in numbers(&mut sample) {
+                        if *pen == 0 { *pen = number; }
+                    }
+                }
+                preview(ui, &model, &sample, set);
                 let below = typeprops::foot_height(ui, d.error.is_some());
                 ui.add_enabled_ui(!locked, |ui| {
                     typeprops::table(ui, "dimension-type", below, |tb| {
                     tb.group("Graphics");
+                    tb.check(t(msg!("Show dimension text only")), &mut d.t.text_only);
                     choice(
                         tb,
                         t("Dimension String Type"),
@@ -121,6 +174,7 @@ impl BimApp {
                             (DimString::Ordinate, msg!("Ordinate")),
                         ],
                     );
+                    if !d.t.text_only {
                     choice(
                         tb,
                         t("Tick Mark"),
@@ -134,6 +188,11 @@ impl BimApp {
                         ],
                     );
                     tb.drag(t("Tick Mark Size"), mm(&mut d.t.tick_size));
+                    if model.pen_sets.sets.contains_key(&set) {
+                        for (label, pen) in numbers(&mut d.t).into_iter().take(2) {
+                            tb.drag(t(label), pen_field(pen));
+                        }
+                    }
                     tb.drag(t("Line Weight"), DragValue::new(&mut d.t.line_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
                     tb.drag(t("Tick Mark Line Weight"), DragValue::new(&mut d.t.tick_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
                     tb.drag(t("Dimension Line Extension"), mm(&mut d.t.line_extension));
@@ -141,15 +200,25 @@ impl BimApp {
                         tb,
                         t("Witness Line Control"),
                         &mut d.t.witness,
-                        &[(Witness::GapToElement, msg!("Gap to Element")), (Witness::Fixed, msg!("Fixed to Dimension Line"))],
+                        WITNESSES,
                     );
-                    tb.drag(t("Witness Line Length"), mm(&mut d.t.witness_length));
-                    tb.drag(t("Witness Line Gap to Element"), mm(&mut d.t.witness_gap));
-                    tb.drag(t("Witness Line Extension"), mm(&mut d.t.witness_extension));
-                    tb.drag(t("Baseline Spacing"), mm(&mut d.t.baseline_spacing));
+                    if d.t.witness == Witness::Fixed {
+                        tb.drag(t("Witness Line Length"), mm(&mut d.t.witness_length));
+                    }
+                    if d.t.witness == Witness::GapToElement {
+                        tb.drag(t("Witness Line Gap to Element"), mm(&mut d.t.witness_gap));
+                    }
+                    if d.t.witness != Witness::Hidden {
+                        tb.drag(t("Witness Line Extension"), mm(&mut d.t.witness_extension));
+                    }
                     tb.check(t("Center Marks"), &mut d.t.centre_mark);
+                    }
+                    tb.drag(t("Baseline Spacing"), mm(&mut d.t.baseline_spacing));
                     tb.color(t("Color"), &mut d.t.color);
                     tb.group("Text");
+                    if model.pen_sets.sets.contains_key(&set) {
+                        tb.drag(t(msg!("Dimension text pen")), pen_field(&mut d.t.text_number));
+                    }
                     let font = &mut d.t.font;
                     let find = &mut d.find;
                     tb.row(t("Text Font"), |ui, l| {
@@ -168,7 +237,10 @@ impl BimApp {
                             .labelled_by(l)
                     });
                     tb.drag(t("Text Size"), DragValue::new(&mut d.t.text_size).range(0.1..=100.0).speed(0.1).max_decimals(2).suffix(" mm"));
-                    tb.drag(t("Text Offset"), mm(&mut d.t.text_offset));
+                    choice(tb, t(msg!("Text position")), &mut d.t.text_position, POSITIONS);
+                    if d.t.text_position != TextPosition::Inline {
+                        tb.drag(t("Text Offset"), mm(&mut d.t.text_offset));
+                    }
                     tb.check(t("Bold"), &mut d.t.bold);
                     tb.check(t("Italic"), &mut d.t.italic);
                     tb.check(t("Underline"), &mut d.t.underline);
@@ -236,13 +308,22 @@ impl BimApp {
                 .elements
                 .iter()
                 .copied()
-                .filter(|id| matches!(self.session.model.elements.get(*id), Some(Element::Dimension(x)) if x.type_name != d.name))
+                .filter(|id| match self.session.model.elements.get(*id) {
+                    Some(Element::Dimension(x)) => x.type_name != d.name,
+                    Some(Element::Dimension3D(x)) => x.type_name != d.name,
+                    _ => false,
+                })
                 .collect();
-            if ok && result.is_ok() && !moved.is_empty() {
+            if result.is_ok() && !moved.is_empty() {
                 result = self.exec("modify", &json!({"ids": moved, "type": d.name})).map(|_| ());
             }
             match result {
-                Ok(()) if ok => return,
+                Ok(()) if ok => {
+                    if d.elements.is_empty() {
+                        self.types.insert("dimension", d.name);
+                    }
+                    return;
+                }
                 Ok(()) => d.error = None,
                 Err(e) => d.error = Some(e),
             }
@@ -256,6 +337,9 @@ impl BimApp {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DimensionTextDialog {
     id: Id,
+    projected: bool,
+    movable: bool,
+    offset: Option<[f64; 2]>,
     /// Which number, when the dimension has several.
     segment: Option<usize>,
     /// Prefix, suffix, above, below and the replacement, as typed.
@@ -288,7 +372,20 @@ impl DimensionTextDialog {
             }
             _ => (None, Default::default()),
         };
-        DimensionTextDialog { id, segment, typed, error: None }
+        let (projected, movable, offset) = match m.elements.get(id) {
+            Some(Element::Dimension(d)) => (
+                false,
+                matches!(d.kind, DimKind::Aligned | DimKind::Linear),
+                d.texts.iter().find(|t| t.segment == segment.unwrap_or(0)).and_then(|t| t.offset),
+            ),
+            Some(Element::Dimension3D(d)) => (true, d.chain.is_some(), d.chain.as_ref().and_then(|c| c.label)),
+            _ => (false, false, None),
+        };
+        let mut typed = typed;
+        if let Some(Element::Dimension3D(d)) = m.elements.get(id) {
+            typed[4] = d.chain.as_ref().and_then(|c| c.value.clone()).unwrap_or_default();
+        }
+        DimensionTextDialog { id, segment, typed, projected, movable, offset, error: None }
     }
 
     /// The `dimension_text` command for what is typed.
@@ -298,7 +395,12 @@ impl DimensionTextDialog {
             p["segment"] = json!(i);
         }
         for ((f, _), t) in FIELDS.iter().zip(&self.typed) {
-            p[*f] = json!(t);
+            if !self.projected || *f == "replace" {
+                p[*f] = json!(t);
+            }
+        }
+        if self.movable {
+            p["offset"] = json!(self.offset);
         }
         p
     }
@@ -315,10 +417,28 @@ impl BimApp {
                     ui.label(tf("Segment {}", &[&(i + 1).to_string()]));
                 }
                 Grid::new("dimension-text-fields").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-                    for ((_, label), typed) in FIELDS.iter().zip(d.typed.iter_mut()) {
+                    for ((field, label), typed) in FIELDS.iter().zip(d.typed.iter_mut()) {
+                        if d.projected && *field != "replace" {
+                            continue;
+                        }
                         let l = ui.label(t(label));
                         ui.add_sized([260.0, ui.spacing().interact_size.y], TextEdit::singleline(typed)).labelled_by(l.id);
                         ui.end_row();
+                    }
+                    if d.movable {
+                        let mut automatic = d.offset.is_none();
+                        ui.label(t(msg!("Text position")));
+                        if ui.checkbox(&mut automatic, t(msg!("Automatic placement"))).changed() {
+                            d.offset = (!automatic).then_some([0., 0.]);
+                        }
+                        ui.end_row();
+                        if let Some(offset) = &mut d.offset {
+                            for (label, distance) in [msg!("Along dimension line"), msg!("Above dimension line")].into_iter().zip(offset) {
+                                ui.label(t(label));
+                                ui.add(DragValue::new(distance).speed(0.5).max_decimals(4).suffix(" mm"));
+                                ui.end_row();
+                            }
+                        }
                     }
                 });
                 if let Some(e) = &d.error {

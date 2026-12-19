@@ -29925,6 +29925,62 @@ msgstr "С текстурами"
 msgid "Without the code: the host lets you in"
 msgstr "Вход без кода подтверждает организатор"
 
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Short witness line"
+msgstr "Короткая выносная линия"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Dimension line pen"
+msgstr "Перо размерной и выносных линий"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Dimension marker pen"
+msgstr "Перо маркеров размера"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Dimension text pen"
+msgstr "Перо размерного текста"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Inherit pen"
+msgstr "По элементу"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Text position"
+msgstr "Положение текста"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Automatic placement"
+msgstr "Автоматическое размещение"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Along dimension line"
+msgstr "Вдоль размерной линии"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Above dimension line"
+msgstr "Над размерной линией"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Drag to move the dimension text"
+msgstr "Перетащите размерный текст для перемещения"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Show dimension text only"
+msgstr "Только размерный текст"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Above line"
+msgstr "Над линией"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "On line"
+msgstr "На линии"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Below line"
+msgstr "Под линией"
+
 #: crates/ui-egui/src/dimtypes.rs:142
 msgid "Witness Line Control"
 msgstr "Управление выносными линиями"

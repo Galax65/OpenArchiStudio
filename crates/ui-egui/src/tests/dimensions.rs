@@ -4,6 +4,15 @@
 
 use super::*;
 
+fn document_tool(h: &mut Harness<BimApp>, name: &str) {
+    // Use the Document menu above the toolbox and reveal scrolled tools.
+    h.get_all_by_label("Document").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, name).scroll_to_me();
+    h.run();
+    pick(h, Role::Button, name);
+}
+
 fn dimension(h: &Harness<BimApp>, id: Id) -> openarchistudio_core::model::Dimension {
     match h.state().session.model.elements.get(id) {
         Some(Element::Dimension(d)) => d.clone(),
@@ -14,8 +23,11 @@ fn dimension(h: &Harness<BimApp>, id: Id) -> openarchistudio_core::model::Dimens
 #[test]
 fn linear_dimensions_pick_two_endpoints_and_run_as_the_cursor_lies_or_the_options_bar_says() {
     let mut h = app(BOX);
-    press(&mut h, "Annotate");
-    press(&mut h, "Linear");
+    // Leave room outside the wall bounds for both placement clicks.
+    let plan = h.state().layer_id().unwrap();
+    h.state_mut().canvas.zoom(plan, 0.8);
+    h.run();
+    document_tool(&mut h, "Linear");
     assert_eq!(h.state().tool, Tool::Dimension(DimMode::Auto, Vec::new()));
     // The south-west corner's outer face end, and the north-east's: endpoints, not the walls' lines.
     click(&mut h, P2(-95.0, -95.0));
@@ -24,6 +36,7 @@ fn linear_dimensions_pick_two_endpoints_and_run_as_the_cursor_lies_or_the_option
     // Below them: horizontal.
     click(&mut h, P2(4000.0, -1000.0));
     let dims = ids(&h, "dimension");
+    assert_eq!(dims.len(), 1, "{:?}: {}", h.state().tool, h.state().status.text);
     assert_eq!(field(&h, dims[0], "values"), json!([8200.0]));
     assert_eq!(dimension(&h, dims[0]).orient, Some(openarchistudio_core::model::Orient::Horizontal));
     // East of them: vertical.
@@ -60,19 +73,13 @@ fn diameter_and_arc_length_dimensions_pick_what_is_round_then_where_they_go() {
         "{BOX}\ncolumn {{\"at\": [2000, 3000], \"type\": \"Round 300\"}}\nwall {{\"points\": [[8000, 6000], [14000, 6000]], \"arc\": -120}}"
     );
     let mut h = app(&script);
-    press(&mut h, "Annotate");
-    press(&mut h, "Diameter");
+    document_tool(&mut h, "Diameter");
     click(&mut h, P2(2150.0, 3000.0));
     click(&mut h, P2(2600.0, 3600.0));
     let dims = ids(&h, "dimension");
     assert_eq!((dims.len(), field(&h, dims[0], "values")), (1, json!([300.0])));
     assert_eq!(field(&h, dims[0], "labels"), json!(["Ø 300"]));
-    // What the panel has no room for, its list under its name has.
-    press(&mut h, "Annotate");
-    if h.query_by_label("Arc Length").is_none() {
-        press(&mut h, "Dimension ▾");
-    }
-    press(&mut h, "Arc Length");
+    document_tool(&mut h, "Arc Length");
     // The top of the curved wall: it turns 120° clockwise, so bulges north.
     let wall = ids(&h, "wall").into_iter().max().unwrap_or_default();
     let mid = match h.state().session.model.elements.get(wall) {
@@ -122,11 +129,7 @@ fn arc_length_picks_an_arc_then_two_points_on_it_to_measure_between() {
         a.0, a.1, b.0, b.1
     );
     let mut h = app(&script);
-    press(&mut h, "Annotate");
-    if h.query_by_label("Arc Length").is_none() {
-        press(&mut h, "Dimension ▾");
-    }
-    press(&mut h, "Arc Length");
+    document_tool(&mut h, "Arc Length");
     click(&mut h, on(45.0));
     click(&mut h, a);
     click(&mut h, b);
@@ -146,7 +149,13 @@ fn a_double_click_on_a_dimension_s_number_opens_dimension_text_for_that_segment(
     let id = ids(&h, "dimension")[0];
     // On the line, over the second segment.
     double_click(&mut h, P2(5000.0, 3000.0));
-    assert!(h.state().dimension_text_dialog.is_some());
+    assert!(
+        h.state().dimension_text_dialog.is_some(),
+        "selection {:?}, edit {:?}, {}",
+        h.state().selection,
+        h.state().dim_edit,
+        h.state().status.text
+    );
     type_into(&mut h, "Below:", "CLEAR");
     press(&mut h, "OK");
     assert!(h.state().dimension_text_dialog.is_none(), "{}", h.state().status.text);
@@ -252,8 +261,7 @@ fn aligned_dimensions_pick_structural_column_faces_and_centre_lines() {
          structural_column {{\"at\": [8000, 5000], \"type\": \"Big\"}}"
     );
     let mut h = app(&script);
-    press(&mut h, "Annotate");
-    press(&mut h, "Aligned");
+    document_tool(&mut h, "Aligned");
     // Their east and west faces: 2000.
     click(&mut h, P2(4500.0, 3750.0));
     click(&mut h, P2(6500.0, 5750.0));
@@ -281,11 +289,7 @@ wall {"points": [[5000, 0], [5000, 4000]]}
 dimension {"refs": [[0, 2000], [2000, 2000], [5000, 2000]], "at": [2500, -1000]}"#;
 
 fn pick_dimension_tool(h: &mut Harness<BimApp>) {
-    press(h, "Annotate");
-    if h.query_by_label("Linear").is_none() {
-        press(h, "Dimension ▾");
-    }
-    press(h, "Linear");
+    document_tool(h, "Linear");
 }
 
 #[test]
@@ -402,6 +406,25 @@ fn typing_a_value_on_an_equal_chain_updates_every_number() {
     let walls = ids(&h, "wall");
     assert_eq!(field(&h, walls[0], "start")[0].as_f64(), Some(0.0));
     assert_eq!(field(&h, walls[2], "start")[0].as_f64(), Some(8000.0));
+}
+
+#[test]
+fn dragging_a_number_moves_its_text_only_and_automatic_placement_resets_it() {
+    let (mut h, id) = two_walls_selected();
+    let before = dimension(&h, id);
+    let start = h.get_by_label("Dimension 2000").rect().center();
+    let end = start + egui::vec2(57., -31.);
+    flick(&mut h, start, end, Modifiers::NONE);
+    h.run();
+    let after = dimension(&h, id);
+    assert_eq!(after.at, before.at);
+    assert_eq!(after.refs, before.refs);
+    assert!(after.texts.first().is_some_and(|s| s.offset.is_some()), "{}", h.state().status.text);
+    assert!(h.get_by_label("Dimension 2000").rect().center().distance(end) < 2.);
+    press(&mut h, "Dimension text");
+    press(&mut h, "Automatic placement");
+    press(&mut h, "OK");
+    assert_eq!(dimension(&h, id), before);
 }
 
 #[test]
@@ -627,13 +650,16 @@ dimension {"refs": [[0, 2000], [2000, 2000], [5000, 2000], [9000, 2000]], "at": 
 }
 
 #[test]
-fn the_modify_tab_edits_a_selected_dimensions_references() {
+fn the_edit_menu_edits_a_selected_dimensions_references() {
     let mut h = app(THREE_WALLS);
     let id = ids(&h, "dimension")[0];
-    // A click on its line selects the dimension and brings the Modify tab up.
+    // Select its line, then open the Edit menu for the selected dimension.
     click(&mut h, P2(2500.0, -1000.0));
     assert_eq!(h.state().selection, vec![id]);
-    assert!(h.query_by_label("Edit Dimension References").is_some(), "the Modify tab offers it");
+    h.get_all_by_label("Edit").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
+    h.get_by_label("Edit Dimension References").scroll_to_me();
+    h.run();
     press(&mut h, "Edit Dimension References");
     assert!(h.state().dimension_refs_edit.is_some());
     // A click on a wall already measured to takes its reference out; Enter confirms.
@@ -713,8 +739,7 @@ fn the_aligned_dimension_takes_a_components_centre_lines_where_it_is_clicked() {
     );
     let mut h = app(&script);
     let boxes = ids(&h, "component");
-    press(&mut h, "Annotate");
-    press(&mut h, "Aligned");
+    document_tool(&mut h, "Aligned");
     // On each box, by its line across it: Center (Left/Right), through its middle.
     click(&mut h, P2(1000.0, 1050.0));
     click(&mut h, P2(3000.0, 1550.0));

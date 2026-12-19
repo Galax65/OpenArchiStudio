@@ -546,6 +546,8 @@ fn merge(mut old: Old, old_raw: Raw, new: Raw) -> Option<Raw> {
     let rooms = rooms.into_iter().filter(|(id, _)| !only.contains(id)).chain(new_rooms).collect();
     let coloured = coloured.into_iter().filter(|id| !only.contains(id)).chain(new_coloured).collect();
     splice(&mut old, &mut b, u16::MAX, false)?;
+    b.dimension_labels.extend(old.d.dimension_labels.into_iter().filter(|label| !old.only.contains(&label.owner)));
+    b.dimension_labels.sort_by_key(|label| (label.owner, label.segment));
     if !old.under {
         b.pictured = old.d.pictured;
     }

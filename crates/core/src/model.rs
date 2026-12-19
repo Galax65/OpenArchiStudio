@@ -1835,6 +1835,9 @@ pub struct Lock {
 #[serde(deny_unknown_fields)]
 pub struct SegmentText {
     pub segment: usize,
+    /// Centre relative to the segment station, along and above the line (model mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub prefix: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1854,7 +1857,7 @@ impl SegmentText {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.fields().iter().all(|(_, t)| t.is_empty())
+        self.offset.is_none() && self.fields().iter().all(|(_, t)| t.is_empty())
     }
 }
 
@@ -9037,7 +9040,7 @@ impl Model {
         match crate::commands::category(category).as_str() {
             "region" => names(&self.region_types),
             "text" => names(&self.text_types),
-            "dimension" => names(&self.dimension_types),
+            "dimension" | "dimension3d" => names(&self.dimension_types),
             "spotcoordinate" => names(&self.spot_coordinate_types),
             "spot" => names(&self.spot_elevation_types),
             "level" => names(&self.level_types),
@@ -9074,7 +9077,7 @@ impl Model {
         let preferred = match crate::commands::category(category).as_str() {
             "region" => return fills::default_region_type(&self.region_types, self.language).map(String::as_str),
             "text" => return crate::text::default_type(&self.text_types).map(String::as_str),
-            "dimension" => return crate::dims::default_type(&self.dimension_types, DimKind::Aligned).map(String::as_str),
+            "dimension" | "dimension3d" => return crate::dims::default_type(&self.dimension_types, DimKind::Aligned).map(String::as_str),
             "spotcoordinate" => {
                 return crate::spots::default_type(&self.spot_coordinate_types, crate::coordinates::Origin::Survey).map(String::as_str);
             }
@@ -14343,7 +14346,7 @@ impl Model {
                     {
                         return Err(format!("{who}: invalid dimension chain direction"));
                     }
-                    if c.retained_measure.is_some_and(|n| !n.is_finite() || n <= 0. || n > MAX_COORD || c.value.is_some())
+                    if c.retained_measure.is_some_and(|n| !n.is_finite() || n <= 0. || n > MAX_COORD)
                         || c.label.is_some_and(|p| p.iter().any(|x| !x.is_finite() || x.abs() > MAX_COORD))
                         || c.value.as_ref().is_some_and(|s| s.chars().count() > crate::dims::MAX_DIM_TEXT)
                     {
@@ -14423,6 +14426,12 @@ impl Model {
                 }
                 let mut segments = BTreeSet::new();
                 for st in &d.texts {
+                    if let Some([along, above]) = st.offset {
+                        point(&who, P2(along, above))?;
+                        if !matches!(d.kind, DimKind::Aligned | DimKind::Linear) {
+                            return Err(format!("{who}: only a linear or aligned label can be moved"));
+                        }
+                    }
                     if st.segment >= MAX_POINTS || !segments.insert(st.segment) {
                         return Err(format!("{who}: segment {}'s text is given twice, or there's no such segment", st.segment));
                     }

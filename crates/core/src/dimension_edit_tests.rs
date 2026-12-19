@@ -269,6 +269,74 @@ fn editing_refs_keeps_equal_and_its_segments() {
 }
 
 #[test]
+fn the_dimension_preview_uses_the_printed_witness_modes_and_independent_pens() {
+    use crate::dims::{DimensionType, Witness};
+    use crate::render::{Part, Prim, dimension_preview};
+    let s = Session::new();
+    let mut t = DimensionType {
+        witness_extension: 1.,
+        witness_gap: 2.,
+        witness_length: 3.,
+        line_number: 4,
+        marker_number: 6,
+        text_number: 8,
+        ..Default::default()
+    };
+    for (mode, extent) in
+        [(Witness::Hidden, None), (Witness::Short, Some(2.)), (Witness::Fixed, Some(4.)), (Witness::GapToElement, Some(7.4))]
+    {
+        t.witness = mode;
+        let d = dimension_preview(&s.model, &t, s.model.pen_sets.model);
+        let lengths: Vec<_> = d
+            .prims
+            .iter()
+            .zip(&d.parts)
+            .filter_map(|(p, part)| match p {
+                Prim::Line { pts, .. } if *part == Part::IndexedPen(4) && pts.len() == 2 && pts[0].0 == pts[1].0 => {
+                    Some((pts[0].1 - pts[1].1).abs() / crate::sheet::DENSITY as f32)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lengths.len(), if extent.is_some() { 3 } else { 0 });
+        assert!(lengths.iter().all(|l| (*l - extent.unwrap_or_default()).abs() < 0.001));
+        assert!(d.parts.contains(&Part::IndexedPen(6)) && d.parts.contains(&Part::IndexedPen(8)));
+    }
+    t.text_only = true;
+    for (position, sign) in
+        [(crate::dims::TextPosition::Above, -1.0), (crate::dims::TextPosition::Inline, 0.0), (crate::dims::TextPosition::Below, 1.0)]
+    {
+        t.text_position = position;
+        let d = dimension_preview(&s.model, &t, s.model.pen_sets.model);
+        assert!(d.parts.iter().all(|p| matches!(p, Part::IndexedPen(8) | Part::Paper)));
+        let Some(Prim::Text { frame, layout, .. }) = d.prims.iter().find(|p| matches!(p, Prim::Text { .. })) else {
+            panic!("the dimension preview must include a number");
+        };
+        let [_, top, _, bottom] = layout.frame(0.);
+        let y = frame.px((0., (top + bottom) / 2.)).1;
+        assert!((y - (50. + sign * (t.text_offset + 0.5 * t.text_size) as f32 * crate::sheet::DENSITY as f32)).abs() < 0.001);
+    }
+}
+
+#[test]
+fn a_manual_number_follows_its_segment_without_replacing_the_measurement() {
+    let mut s = Session::new();
+    let (_, d) = chain(&mut s, &[0.0, 2000.0, 5000.0]);
+    let original = dim_of(&s, d);
+    let out = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"offset":[-80.,35.]}));
+    assert_eq!(out["labels"], json!(["2000", "3000"]));
+    assert_eq!(dim_of(&s, d).refs, original.refs);
+    run(&mut s, "undo", json!({}));
+    assert_eq!(dim_of(&s, d), original);
+    run(&mut s, "redo", json!({}));
+    run(&mut s, "dimension_value", json!({"id":d,"segment":1,"value":3100.}));
+    assert_eq!(dim_of(&s, d).texts[0].offset, Some([-80., 35.]));
+    let out = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"offset":null}));
+    assert_eq!(out["labels"], json!(["2000", "3100"]));
+    assert!(dim_of(&s, d).texts.is_empty());
+}
+
+#[test]
 fn a_segment_text_override_replaces_the_number() {
     let mut s = Session::new();
     let (_, d) = chain(&mut s, &[0.0, 2000.0, 5000.0]);

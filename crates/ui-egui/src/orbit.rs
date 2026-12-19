@@ -2707,10 +2707,13 @@ impl BimApp {
         let on_view = |(x, y): (f32, f32)| rect.min + vec2(x / ppp, y / ppp);
         let draw_marks = |marks: &[dims3d::Mark], ink: &dyn Fn(Id, Rgb) -> Color32| {
             for mk in marks {
-                p.add(egui::Shape::line(
-                    mk.pts.iter().copied().map(on_view).collect(),
-                    Stroke::new(mk.width / ppp, ink(mk.owner, mk.color)),
-                ));
+                let points = mk.pts.iter().copied().map(on_view).collect();
+                let color = ink(mk.owner, mk.color);
+                if mk.filled {
+                    p.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+                } else {
+                    p.add(egui::Shape::line(points, Stroke::new(mk.width / ppp, color)));
+                }
             }
         };
         if cycling && let Some(at) = hover {

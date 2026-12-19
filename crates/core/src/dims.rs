@@ -119,14 +119,17 @@ pub enum Tick {
     None,
 }
 
-/// Where a witness line starts: Revit's Witness Line Control.
+/// How far each witness line reaches on paper.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Witness {
+    Hidden,
+    /// A short stroke normal to the dimension line, centred on the station.
+    Short,
     /// `witness_gap` off what it measures.
     #[default]
     GapToElement,
-    /// `witness_length` long, whatever it measures, from past the dimension line back toward it.
+    /// Extend a fixed distance towards the measured element.
     Fixed,
 }
 
@@ -137,6 +140,16 @@ pub enum Background {
     #[default]
     Opaque,
     Transparent,
+}
+
+/// Location of an automatic number relative to the dimension line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextPosition {
+    #[default]
+    Above,
+    Inline,
+    Below,
 }
 
 /// Which way the numbers of a dimension running up the page read: Revit's Read Convention. Up, then left: from the
@@ -162,6 +175,14 @@ pub struct DimensionType {
     pub line_pen: Pen,
     #[serde(default = "tick_pen")]
     pub tick_pen: Pen,
+    /// Optional indices in the pen set of the view or placed drawing.
+    /// Zero inherits the element pen or the type's own colour and weight.
+    #[serde(default)]
+    pub line_number: u8,
+    #[serde(default)]
+    pub marker_number: u8,
+    #[serde(default)]
+    pub text_number: u8,
     #[serde(default)]
     pub color: [u8; 3],
     /// How far the dimension line runs past its outermost witness lines.
@@ -197,6 +218,10 @@ pub struct DimensionType {
     /// How far its numbers stand off the dimension line.
     #[serde(default = "text_offset")]
     pub text_offset: f64,
+    #[serde(default)]
+    pub text_position: TextPosition,
+    #[serde(default)]
+    pub text_only: bool,
     #[serde(default)]
     pub background: Background,
     #[serde(default)]
@@ -269,6 +294,9 @@ impl Default for DimensionType {
             tick_size: tick_size(),
             line_pen: line_pen(),
             tick_pen: tick_pen(),
+            line_number: 0,
+            marker_number: 0,
+            text_number: 0,
             color: [0, 0, 0],
             line_extension: extension(),
             witness: Witness::GapToElement,
@@ -284,6 +312,8 @@ impl Default for DimensionType {
             underline: false,
             width_factor: 1.0,
             text_offset: text_offset(),
+            text_position: TextPosition::Above,
+            text_only: false,
             background: Background::Opaque,
             read: Read::UpThenLeft,
             units: None,
@@ -296,6 +326,29 @@ impl Default for DimensionType {
 }
 
 impl DimensionType {
+    pub(crate) fn label_height(&self) -> f64 {
+        let h = self.text_offset + self.text_size * 0.5;
+        match self.text_position {
+            TextPosition::Above => h,
+            TextPosition::Inline => 0.,
+            TextPosition::Below => -h,
+        }
+    }
+
+    /// Signed limits along the normal pointing from the dimension line
+    /// towards the reference. All three distances are in paper millimetres.
+    pub(crate) fn witness_span(&self, distance: f64) -> Option<(f64, f64)> {
+        let ext = self.witness_extension;
+        let reach = match self.witness {
+            Witness::Hidden => return None,
+            Witness::Short => ext,
+            Witness::Fixed => self.witness_length,
+            Witness::GapToElement if distance <= self.witness_gap => ext,
+            Witness::GapToElement => distance - self.witness_gap,
+        };
+        (reach + ext > 0.).then_some((-ext, reach))
+    }
+
     /// An error saying what to fix, unless it is one a dimension can be drawn in.
     pub fn check(&self, name: &str) -> Result<(), String> {
         let who = format!("dimension type `{name}`");

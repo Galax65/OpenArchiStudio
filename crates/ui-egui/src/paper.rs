@@ -182,6 +182,7 @@ impl BimApp {
         p.rect_filled(rect, 0., Color32::WHITE);
         let hovered = local.and_then(|(u, v)| d.pick(((u - x) / at.k, (v - y) / at.k), PICK / at.k));
         paint(&p, at, &d, &self.selection, hovered, self.thin, &[]);
+        self.dimension_numbers(ui, &model, rect, &d, at);
         if let Tool::DetailLine(path) = &self.tool {
             if let Some((u, v)) = local {
                 let cursor = rect.min + vec2(u, v);
@@ -193,7 +194,7 @@ impl BimApp {
                     self.place_detail_line(id, d.view.mm(((u - x) / at.k, (v - y) / at.k)));
                 }
             }
-        } else if response.clicked() {
+        } else if response.clicked() && !self.over_dimension_control {
             self.pick_up(hovered.into_iter().collect(), click_modifiers(ui));
         }
         self.nav_bar(ui, rect, id);

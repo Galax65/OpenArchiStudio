@@ -475,28 +475,38 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.label("Dimension Line Extension");
         ui.add(DragValue::new(&mut dim.line_extension).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm"));
         ui.end_row();
-        ui.label("Witness Line Control");
+        for (label, pen) in crate::dimtypes::numbers(dim) {
+            ui.label(t(label));
+            ui.add(crate::dimtypes::pen_field(pen));
+            ui.end_row();
+        }
+        ui.label(t(openarchistudio_i18n::msg!("Show dimension text only")));
+        ui.checkbox(&mut dim.text_only, "");
+        ui.end_row();
+        ui.label(t("Witness Line Control"));
         let mut witness = dim.witness;
+        let modes = crate::dimtypes::WITNESSES;
         ComboBox::from_id_salt((name, "dim-witness"))
-            .selected_text(match witness {
-                Witness::GapToElement => t("Gap to Element"),
-                Witness::Fixed => t("Fixed to Dimension Line"),
-            })
+            .selected_text(modes.iter().find(|(w, _)| *w == witness).map_or("", |(_, label)| t(label)))
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut witness, Witness::GapToElement, t("Gap to Element"));
-                ui.selectable_value(&mut witness, Witness::Fixed, t("Fixed to Dimension Line"));
+                for &(value, label) in modes {
+                    ui.selectable_value(&mut witness, value, t(label));
+                }
             });
         dim.witness = witness;
         ui.end_row();
-        for (label, value) in [
-            ("Witness Line Length", &mut dim.witness_length),
-            ("Witness Line Gap to Element", &mut dim.witness_gap),
-            ("Witness Line Extension", &mut dim.witness_extension),
-            ("Baseline Spacing", &mut dim.baseline_spacing),
-            ("Text Offset", &mut dim.text_offset),
+        for (label, value, show) in [
+            ("Witness Line Length", &mut dim.witness_length, witness == Witness::Fixed),
+            ("Witness Line Gap to Element", &mut dim.witness_gap, witness == Witness::GapToElement),
+            ("Witness Line Extension", &mut dim.witness_extension, witness != Witness::Hidden),
+            ("Baseline Spacing", &mut dim.baseline_spacing, true),
+            ("Text Offset", &mut dim.text_offset, dim.text_position != openarchistudio_core::dims::TextPosition::Inline),
         ] {
-            ui.label(label);
-            ui.add(DragValue::new(value).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm"));
+            if !show {
+                continue;
+            }
+            ui.label(t(label));
+            ui.add(DragValue::new(value).range(0.0..=50.0).speed(0.05).max_decimals(4).suffix(" mm"));
             ui.end_row();
         }
         ui.label("Center Marks");
@@ -528,6 +538,16 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.end_row();
         ui.label("Width Factor");
         ui.add(DragValue::new(&mut dim.width_factor).range(0.1..=10.0).speed(0.01).max_decimals(2));
+        ui.end_row();
+        ui.label(t(openarchistudio_i18n::msg!("Text position")));
+        let positions = crate::dimtypes::POSITIONS;
+        ComboBox::from_id_salt((name, "dim-position"))
+            .selected_text(positions.iter().find(|(pos, _)| *pos == dim.text_position).map_or("", |(_, label)| t(label)))
+            .show_ui(ui, |ui| {
+                for &(value, label) in positions {
+                    ui.selectable_value(&mut dim.text_position, value, t(label));
+                }
+            });
         ui.end_row();
         ui.label("Text Background");
         let mut background = dim.background;
@@ -573,11 +593,6 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
     });
 }
 
-fn dimension_preview(ui: &mut Ui, m: &Model, _dim: &DimensionType) {
-    let values = [-2500.0, 0.0, 3600.0].map(|mm| m.length(mm)).join("   ");
-    ui.label(tf("Preview: {}", &[&values]));
-}
-
 fn dimensions_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, m: &Model, fonts: &[String]) {
     ui.label(t("The dimension type this standard owns: every setting a project dimension type has."));
     ui.add_space(4.0);
@@ -594,7 +609,7 @@ fn dimensions_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, m: 
         ui.collapsing(type_name, |ui| dimension_type_fields(ui, "standard-dimension", &mut dimension_type, fonts));
     });
     def.dimension_type = Some(dimension_type.clone());
-    dimension_preview(ui, m, &dimension_type);
+    crate::dimtypes::preview(ui, m, &dimension_type, m.pen_sets.model);
     ui.add_space(8.0);
     ui.label(RichText::new(t("Level heads owned by this standard")).strong());
     ui.label(t("Their units, precision, marker and lettering are edited here; Save writes them into the standard and the project."));

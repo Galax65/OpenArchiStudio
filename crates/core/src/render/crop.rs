@@ -208,6 +208,15 @@ impl Drawing {
         d.k = self.k;
         let mut from = Vec::new();
         let shift = |p: (f32, f32)| (p.0 - lo.0, p.1 - lo.1);
+        for label in &self.dimension_labels {
+            let (x, y) = label.centre;
+            if x >= lo.0 && x <= hi.0 && y >= lo.1 && y <= hi.1 {
+                let mut label = label.clone();
+                label.centre = shift(label.centre);
+                label.station = shift(label.station);
+                d.dimension_labels.push(label);
+            }
+        }
         let mut keep = |d: &mut Drawing, i: usize, p: Prim| {
             d.prims.push(p);
             d.owners.push(self.owners.get(i).copied().flatten());

@@ -42,6 +42,7 @@ pub(crate) use crop::FrameMask;
 mod dimensions;
 mod pick;
 use dimensions::dimension;
+pub use dimensions::dimension_preview;
 mod regions;
 mod section_again;
 mod spots;
@@ -86,6 +87,8 @@ pub enum Part {
     LinePattern,
     /// A marker or projection stroke with its own index, including on a placed drawing.
     IndexedPen(u8),
+    /// Opaque paper under a label, independent of the pen used for its glyphs.
+    Paper,
     /// What a placed image or PDF draws: its fills by the non-zero rule (a letter's counters and a frame's opening stay open),
     /// and kept in their own colours when it is selected or hovered, which a front end shows over the whole of it.
     Picture,
@@ -417,7 +420,32 @@ impl View {
     }
 }
 
+/// The printed centre and the two local axes of an editable dimension
+/// number. Axes are pixels per model millimetre in this particular view.
+#[derive(Clone, Debug)]
+pub struct DimensionLabel {
+    pub owner: Id,
+    pub segment: usize,
+    pub text: String,
+    pub centre: (f32, f32),
+    pub station: (f32, f32),
+    pub along: (f64, f64),
+    pub above: (f64, f64),
+}
+
+impl DimensionLabel {
+    /// Convert a new centre back to model distances without changing a reference.
+    pub fn offset(&self, centre: (f32, f32)) -> Option<[f64; 2]> {
+        let dx = f64::from(centre.0 - self.station.0);
+        let dy = f64::from(centre.1 - self.station.1);
+        let project = |(x, y): (f64, f64)| (dx * x + dy * y) / (x * x + y * y);
+        let result = [project(self.along), project(self.above)];
+        result.iter().all(|n| n.is_finite()).then_some(result)
+    }
+}
+
 pub struct Drawing {
+    pub dimension_labels: Vec<DimensionLabel>,
     pub view: View,
     pub(crate) rounded_print_origin: bool,
     pub prims: Vec<Prim>,
@@ -488,6 +516,7 @@ impl Drawing {
         d.pens = self.pens.clone();
         d.apertures = self.apertures.clone();
         d.notes = self.notes.clone();
+        d.dimension_labels = self.dimension_labels.clone();
         d
     }
 
@@ -513,6 +542,7 @@ impl Drawing {
         Drawing {
             view,
             rounded_print_origin: false,
+            dimension_labels: Vec::new(),
             prims: Vec::new(),
             owners: Vec::new(),
             parts: Vec::new(),
@@ -552,6 +582,7 @@ impl Drawing {
         d.pens = self.pens.clone();
         d.subs = self.subs.clone();
         d.notes = self.notes.clone();
+        d.dimension_labels = self.dimension_labels.clone();
         (d.weights, d.part, d.k, d.paper, d.detail) = (self.weights, self.part, self.k, self.paper, self.detail);
         d.pattern_styles = self.pattern_styles.clone();
         d.on_top = self.on_top.clone();
@@ -3489,6 +3520,7 @@ impl SectionOverlay {
         let b = &self.base;
         let mut d = Drawing {
             rounded_print_origin: b.rounded_print_origin,
+            dimension_labels: b.dimension_labels.clone(),
             view: b.view,
             prims: b.prims.clone(),
             owners: b.owners.clone(),
@@ -6296,7 +6328,7 @@ pub(crate) fn plan_finish(
         let k = Camera {
             width: view.width,
             height: view.height,
-            azimuth: -90.,
+            azimuth: -90. - view.angle,
             elevation: 90.,
             target: [view.cx, view.cy, 0.],
             scale: view.scale,
@@ -6304,10 +6336,7 @@ pub(crate) fn plan_finish(
         }
         .projector();
         let mm = f64::from(d.paper_density());
-        for mk in crate::dims3d::projected_marks(m, level, &k, &look, mm, Some(&mut d)) {
-            d.own(Some(mk.owner));
-            d.push(Prim::Line { pts: mk.pts, width: mk.width, color: mk.color, dash: None, closed: false });
-        }
+        crate::dims3d::draw_projected(m, level, &k, &look, mm, &mut d);
         d.own(None);
     }
     let crop = Crop::of(m, key).filter(|_| !up);
@@ -9653,6 +9682,27 @@ fn wrap_text(t: &crate::text::TextType, text: &str, width: f64) -> String {
 fn note_once(d: &mut Drawing, note: String) {
     if d.notes.len() < 32 && !d.notes.contains(&note) {
         d.notes.push(note);
+    }
+}
+
+pub(crate) fn dimension_lettering(
+    d: &mut Drawing,
+    style: &crate::dims::DimensionType,
+    layout: &crate::text::Layout,
+    frame: NoteFrame,
+    color: Rgb,
+) {
+    if style.background == crate::dims::Background::Opaque {
+        let [l, t, r, b] = layout.frame(0.3);
+        let ring = [(l, t), (r, t), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect();
+        let prev = std::mem::replace(&mut d.part, Part::Paper);
+        d.push(Prim::Fill { rings: vec![ring], color: PAPER, alpha: 255 });
+        d.part = prev;
+    }
+    let begin = d.parts.len();
+    lettering(d, layout, frame, color);
+    if style.text_number != 0 {
+        d.parts[begin..].fill(Part::IndexedPen(style.text_number));
     }
 }
 

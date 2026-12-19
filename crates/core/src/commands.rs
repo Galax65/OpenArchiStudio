@@ -1886,10 +1886,11 @@ pub static ALL: &[Command] = &[
         "dimension_text",
         ui_msg!("Dimension Text"),
         &[],
-        "{id, segment?, prefix?, suffix?, above?, below?, replace?} a dimension's text: what goes \
+        "{id, segment?, prefix?, suffix?, above?, below?, replace?, offset?} a dimension's text: what goes \
          before and after its numbers, over and under them, or in place of them. With `segment` (its numbers counted from 0, \
          west to east or south to north, as `labels` lists them), that one's own, over the dimension's where it says \
-         something; an empty text clears it, and a segment with none left goes back to the dimension's",
+         something. An empty text clears it. Move a linear number independently with offset [along, above] in model mm \
+         from the midpoint of the segment, or null for automatic placement. Projected chain spans accept offset and replace.",
         dimension_text,
     ),
     edit(
@@ -1900,10 +1901,13 @@ pub static ALL: &[Command] = &[
          lengths mm on paper. Graphics: `string` continuous|baseline|ordinate (Dimension String Type; baseline lines \
          `baseline_spacing` apart, 7), `tick` diagonal|arrow|open_arrow|dot|none, `tick_size` (2), `line_pen` and `tick_pen` \
          (0 to 16; 4 and 7), `color` (\"#rrggbb\" or [r, g, b]), `line_extension` past the outer witness lines (0.8), `witness` \
-         gap_to_element|fixed (Witness Line Control), `witness_length` when fixed (5), `witness_gap` off what it measures \
+         hidden|short|gap_to_element|fixed (short extends by `witness_extension` on both sides), \
+         `line_number`, `marker_number`, `text_number` (1 to 255 in the active pen set, 0 to inherit), \
+         `witness_length` when fixed (5), `witness_gap` off what it measures \
          (0.6), `witness_extension` past the dimension line (0.8), `centre_mark` on radial and diameter ones. Text: `font` (as \
          text types take; Arial), `text_size` (2.5), `bold`, `italic`, `underline`, `width_factor` (1), `text_offset` off \
-         the line (1), `background` opaque|transparent, `read` up_then_left|up_then_right (Read Convention), `units` (mm, cm, \
+         the line (1), `text_position` above|inline|below, `text_only` hides the dimension line, witnesses and markers, \
+         `background` opaque|transparent, `read` up_then_left|up_then_right (Read Convention), `units` (mm, cm, \
          m, in, ft, ft-in; null for the project's) and `decimals` (0 to 6; null as the units show), `radius_symbol` (R), \
          `diameter_symbol` (Ø), `equality_text` (EQ). A new one starts as `like` says, else as the default. A project starts \
          with `Diagonal - 2.5mm Arial` (aligned, linear, angular and arc length dimensions start in it) and `Arrow - 2.5mm \
@@ -18481,15 +18485,58 @@ fn dimension_constraint(s: &mut Session, p: &Value) -> R {
 fn dimension_text(s: &mut Session, p: &Value) -> R {
     use crate::model::SegmentText;
     let c = "dimension_text";
-    only(c, p, &["id", "segment", "prefix", "suffix", "above", "below", "replace"])?;
+    only(c, p, &["id", "segment", "prefix", "suffix", "above", "below", "replace", "offset"])?;
     let id = element_id(c, &s.model, p.get("id").unwrap_or(&Value::Null))?;
+    let offset = match p.get("offset") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => {
+            let P2(x, y) = point(v).ok_or_else(|| bad(c, "offset needs [along, above] in mm, or null for automatic placement"))?;
+            Some(Some([x, y]))
+        }
+    };
+    let segment = num(c, p, "segment")?;
+    if let Some(Element::Dimension3D(d)) = s.model.elements.get(id) {
+        only(c, p, &["id", "segment", "replace", "offset"])?;
+        if segment.is_some_and(|i| i != 0.) {
+            return Err(bad(c, "a projected dimension has one segment"));
+        }
+        let mut d = d.clone();
+        let chain = d.chain.as_mut().ok_or_else(|| bad(c, "expected a projected dimension chain"))?;
+        if let Some(value) = string(c, p, "replace")? {
+            chain.value = (!value.is_empty()).then_some(value);
+        }
+        if let Some(at) = offset {
+            chain.label = at;
+        }
+        let result = json!({"id":id, "offset":chain.label, "replace":chain.value});
+        s.model_mut().elements.insert(id, Element::Dimension3D(d));
+        return Ok(result);
+    }
     let Some(Element::Dimension(d)) = s.model.elements.get(id) else {
         return Err(bad(c, format!("{} {id} isn't a dimension", s.model.elements.get(id).map_or("nothing", |e| e.category()))));
     };
     let mut d = d.clone();
     let count = s.model.dimension_labels(&d).len();
+    if let Some(at) = offset {
+        if !matches!(d.kind, DimKind::Aligned | DimKind::Linear) {
+            return Err(bad(c, "only linear and aligned dimension numbers can be moved"));
+        }
+        let i = match segment {
+            None if count == 1 => 0,
+            Some(i) if i.fract() == 0. && i >= 0. && (i as usize) < count => i as usize,
+            _ => return Err(bad(c, "choose a segment to move its number")),
+        };
+        if let Some(st) = d.texts.iter_mut().find(|t| t.segment == i) {
+            st.offset = at;
+            d.texts.retain(|t| !t.is_empty());
+        } else if at.is_some() {
+            d.texts.push(SegmentText { segment: i, offset: at, ..Default::default() });
+            d.texts.sort_by_key(|t| t.segment);
+        }
+    }
     let given = |key: &str| string(c, p, key);
-    match num(c, p, "segment")? {
+    match segment {
         None => {
             for (key, slot) in [
                 ("prefix", &mut d.prefix),
@@ -18555,7 +18602,11 @@ fn dimension_type(s: &mut Session, p: &Value) -> R {
     }
     let m = s.model_mut();
     if flag(c, p, "delete")? {
-        if let Some((id, _)) = m.elements.iter().find(|(_, e)| matches!(e, Element::Dimension(d) if d.type_name == name)) {
+        if let Some((id, _)) = m.elements.iter().find(|(_, e)| match e {
+            Element::Dimension(d) => d.type_name == name,
+            Element::Dimension3D(d) => d.type_name == name,
+            _ => false,
+        }) {
             return Err(bad(c, format!("dimension {id} is of `{name}`; give it another type first")));
         }
         if m.dimension_types.remove(&name).is_none() {

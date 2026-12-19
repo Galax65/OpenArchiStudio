@@ -915,8 +915,7 @@ fn view_into(
             // Its dimensions, over the picture: lines of the sheet's, at paper size.
             let mut inner = Drawing::new(view);
             for mk in crate::dims3d::marks(m, id, &cam, &look, DENSITY) {
-                inner.own(Some(mk.owner));
-                inner.push(Prim::Line { pts: mk.pts, width: mk.width, color: mk.color, dash: None, closed: false });
+                mk.draw(&mut inner);
             }
             inner
         }

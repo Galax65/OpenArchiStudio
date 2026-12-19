@@ -559,10 +559,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         }
     }
     drawing.weigh(|_| true);
-    for mk in crate::dims3d::projected_marks(m, id, &k, look, crate::sheet::DENSITY, Some(&mut drawing)) {
-        drawing.own(Some(mk.owner));
-        drawing.push(Prim::Line { pts: mk.pts, width: mk.width, color: mk.color, dash: None, closed: false });
-    }
+    crate::dims3d::draw_projected(m, id, &k, look, crate::sheet::DENSITY, &mut drawing);
     drawing.apply_set(m, m.pen_set(id), false);
     drawing.apply_graphics(m, m.guid(id));
     drawing.stack_projection(m, model_end);

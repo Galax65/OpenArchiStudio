@@ -10,7 +10,7 @@ use crate::font;
 use crate::graphics::Look;
 use crate::ids::Key;
 use crate::model::{Dimension3D, Element, Id, Model, Ref3};
-use crate::render::Rgb;
+use crate::render::{Drawing, Part, Prim, Rgb};
 use crate::view3d::{Camera, Image, P3, add, dot, mul, sub, unit};
 
 /// Pixels a millimetre of paper takes on a screen of 96 dots an inch: how big a dimension's ticks and number are on screen.
@@ -23,6 +23,22 @@ pub struct Mark {
     pub pts: Vec<(f32, f32)>,
     pub width: f32,
     pub color: Rgb,
+    pub number: u8,
+    pub filled: bool,
+}
+
+impl Mark {
+    pub(crate) fn draw(self, drawing: &mut Drawing) {
+        drawing.own(Some(self.owner));
+        let part = if self.number == 0 { Part::Projection } else { Part::IndexedPen(self.number) };
+        let prev = std::mem::replace(&mut drawing.part, part);
+        if self.filled {
+            drawing.push(Prim::Fill { rings: vec![self.pts], color: self.color, alpha: 255 });
+        } else {
+            drawing.push(Prim::Line { pts: self.pts, width: self.width, color: self.color, dash: None, closed: false });
+        }
+        drawing.part = prev;
+    }
 }
 
 /// The foot of the square from `p` to the line through edge `e`.
@@ -336,7 +352,11 @@ pub fn marks(m: &Model, view: impl Key, cam: &Camera, look: &Look, mm: f64) -> V
     projected_marks(m, view, &cam.projector(), look, mm, None)
 }
 
-pub(crate) fn projected_marks(
+pub(crate) fn draw_projected(m: &Model, view: impl Key, cam: &crate::view3d::Projector, look: &Look, mm: f64, paper: &mut Drawing) {
+    projected_marks(m, view, cam, look, mm, Some(paper));
+}
+
+fn projected_marks(
     m: &Model,
     view: impl Key,
     cam: &crate::view3d::Projector,
@@ -425,11 +445,18 @@ fn projected(
     paper: Option<&mut crate::render::Drawing>,
 ) -> Vec<Mark> {
     let t = m.dimension_types.get(&d.type_name).cloned().unwrap_or_default();
-    let ink = d.chain.as_ref().and_then(|_| m.element_pen(owner)).and_then(|i| m.pen_sets.sets.get(&m.pen_set(d.view))?.entry(i));
-    let [r, g, b] = ink.map_or(t.color, |s| s.rgb);
-    let color = Rgb(r, g, b);
+    let set = m.pen_sets.sets.get(&m.pen_set(d.view));
+    let inherited = d.chain.as_ref().and_then(|_| m.element_pen(owner));
     let weights = m.line_weights().at(m.units.default_scale());
-    let pen = |p| (ink.map_or_else(|| weights.mm(p, true), |s| s.mm) * mm).max(if paper.is_some() { 0.05 } else { 1. }) as f32;
+    let pen = |p, number: u8| {
+        let ink = set.and_then(|s| s.entry(if number == 0 { inherited? } else { number }));
+        let [r, g, b] = ink.map_or(t.color, |s| s.rgb);
+        let width = ink.map_or_else(|| weights.mm(p, true), |s| s.mm) * mm;
+        (width.max(if paper.is_some() { 0.05 } else { 1. }) as f32, Rgb(r, g, b), number)
+    };
+    let line_pen = pen(t.line_pen, t.line_number);
+    let marker_pen = pen(t.tick_pen, t.marker_number);
+    let text_pen = pen(t.tick_pen, t.text_number);
     let (p, q) = measured(d);
     let (a, b) = line(d);
     let at = |x: P3| -> Option<(f64, f64)> {
@@ -449,10 +476,10 @@ fn projected(
     let along = norm(v2(sa, sb), (1.0, 0.0));
     let across = (-along.1, along.0);
     let mut out = Vec::new();
-    let mut put = |pts: Vec<(f64, f64)>, width: f32| {
+    let mut put = |pts: Vec<(f64, f64)>, (width, color, number), filled| {
         let pts: Vec<(f32, f32)> = pts.into_iter().map(|(x, y)| (x as f32, y as f32)).collect();
         if pts.iter().all(|(x, y)| x.is_finite() && y.is_finite()) {
-            out.push(Mark { owner, pts, width, color });
+            out.push(Mark { owner, pts, width, color, number, filled });
         }
     };
     let plus = |a: (f64, f64), v: (f64, f64), k: f64| (a.0 + v.0 * k, a.1 + v.1 * k);
@@ -463,28 +490,33 @@ fn projected(
     let stop = retained.filter(|n| *n < dist(p, q)).and_then(|n| at(add(a, mul(unit(sub(b, a)), n)))).unwrap_or(sb);
     let witness = plus(sq, v2(sb, stop), 1.);
     // Witness lines, from a gap off what it measures to past its line; across it where the line runs over what it measures.
-    let (gap, ext) = (t.witness_gap * mm, t.witness_extension * mm);
-    for (from, to) in [(sp, sa), (witness, stop)] {
-        let off = v2(from, to);
-        if t.witness == crate::dims::Witness::Fixed {
-            if t.witness_length + t.witness_extension > 0. {
-                let w = norm(off, across);
-                put(vec![plus(to, w, -t.witness_length * mm), plus(to, w, ext)], pen(t.line_pen));
-            }
-        } else if len(off) > gap + 1.0 {
-            let w = norm(off, across);
-            put(vec![plus(from, w, gap), plus(to, w, ext)], pen(t.line_pen));
-        } else {
-            put(vec![plus(to, across, -ext), plus(to, across, ext)], pen(t.line_pen));
+    for (i, (from, to)) in [(sp, sa), (witness, stop)].into_iter().enumerate() {
+        if t.text_only {
+            break;
+        }
+        if i == 0 && neighbours[0] {
+            continue;
+        }
+        let off = v2(to, from);
+        // The short stroke is square to the printed line even on an
+        // axonometric view, independent of the depth of the measured point.
+        let dir = if t.witness == crate::dims::Witness::Short { across } else { norm(off, across) };
+        if let Some((lo, hi)) = t.witness_span(len(off) / mm) {
+            put(vec![plus(to, dir, lo * mm), plus(to, dir, hi * mm)], line_pen, false);
         }
     }
     let line_ext = t.line_extension * mm;
     let left = if neighbours[0] { sa } else { plus(sa, along, -line_ext) };
     let right = if neighbours[1] && retained.is_none() { stop } else { plus(stop, along, line_ext) };
-    put(vec![left, right], pen(t.line_pen));
+    if !t.text_only {
+        put(vec![left, right], line_pen, false);
+    }
     // A tick at each end, as the type's.
     let size = t.tick_size * mm;
     for (i, (end, inward)) in [(sa, along), (stop, (-along.0, -along.1))].into_iter().enumerate() {
+        if t.text_only {
+            break;
+        }
         if i == 0 && neighbours[0] && matches!(t.tick, Tick::Diagonal | Tick::Dot) {
             continue;
         }
@@ -492,17 +524,17 @@ fn projected(
             Tick::None => {}
             Tick::Diagonal => {
                 let k = norm((along.0 - across.0, along.1 - across.1), along);
-                put(vec![plus(end, k, -size / 2.0), plus(end, k, size / 2.0)], pen(t.tick_pen));
+                put(vec![plus(end, k, -size / 2.0), plus(end, k, size / 2.0)], marker_pen, false);
             }
             Tick::Dot => {
                 let r = size / 4.0;
                 let ring = (0..=16).map(|i| f64::from(i) * std::f64::consts::PI / 8.0).map(|a| (end.0 + r * a.cos(), end.1 + r * a.sin()));
-                put(ring.collect(), pen(t.tick_pen));
+                put(ring.collect(), marker_pen, true);
             }
             Tick::Arrow | Tick::OpenArrow => {
                 let back = plus(end, inward, size);
                 let wide = size * 0.268;
-                put(vec![plus(back, across, wide), end, plus(back, across, -wide)], pen(t.tick_pen));
+                put(vec![plus(back, across, wide), end, plus(back, across, -wide)], marker_pen, t.tick == Tick::Arrow);
             }
         }
     }
@@ -523,7 +555,8 @@ fn projected(
     let up = (read.1, -read.0);
     let away = norm(v2(sp, sa), (0.0, -1.0));
     let middle = ((sa.0 + sb.0) / 2.0, (sa.1 + sb.1) / 2.0);
-    let off = t.text_offset * mm;
+    let centre_height = t.label_height() * mm;
+    let off = centre_height - h * 0.5;
     let base = if away.0 * up.0 + away.1 * up.1 >= 0.0 { plus(middle, up, off) } else { plus(middle, up, -(off + h)) };
     // Move a short, automatic number outside its ticks. Between two
     // neighbours it occupies the opposite row, after the second tick in
@@ -543,23 +576,36 @@ fn projected(
     };
     // The longitudinal coordinate follows the witness order. Only the
     // normal follows the readable text, also on right-to-left chains.
-    let manual = d.chain.as_ref().and_then(|c| c.label).map(|[distance, above]| {
-        let scale = cam.scale_at(mul(add(a, b), 0.5));
-        plus(plus(middle, along, distance * scale), up, above * scale)
-    });
+    let scale = cam.scale_at(mul(add(a, b), 0.5));
+    let manual =
+        d.chain.as_ref().and_then(|c| c.label).map(|[distance, above]| plus(plus(middle, along, distance * scale), up, above * scale));
     if let Some(drawing) = paper {
         let ty = t.lettering();
         let layout = crate::text::layout(&ty, &text, &crate::text::styles(&ty, &text, false, &[]));
-        let at = if let Some(center) = manual {
-            plus(center, up, layout.height * mm * 0.5)
-        } else {
-            let baseline = layout.lines.first().map_or(t.text_size, |line| line.baseline);
-            plus(automatic(layout.width * mm), up, baseline * mm)
-        };
+        // The stored centre is halfway up the printed capitals. Leading
+        // and descenders belong to the layout box, not the dimension.
+        let baseline = layout.lines.first().map_or(t.text_size, |line| line.baseline);
+        let origin = manual.map_or_else(|| automatic(layout.width * mm), |center| plus(center, up, -0.5 * h));
+        if d.chain.is_some() {
+            let point = |(x, y): (f64, f64)| (x as f32, y as f32);
+            drawing.dimension_labels.push(crate::render::DimensionLabel {
+                owner,
+                segment: 0,
+                text: text.clone(),
+                centre: point(plus(origin, up, 0.5 * h)),
+                station: point(middle),
+                along: (along.0 * scale, along.1 * scale),
+                above: (up.0 * scale, up.1 * scale),
+            });
+        }
+        let at = plus(origin, up, baseline * mm);
         let (x, y) = plus(at, read, -layout.width * mm * 0.5);
         let frame = crate::render::NoteFrame { at: (x as f32, y as f32), k: mm as f32, angle: read.1.atan2(read.0) as f32 };
         drawing.own(Some(owner));
-        crate::render::lettering(drawing, &layout, frame, color);
+        for mark in out.drain(..) {
+            mark.draw(drawing);
+        }
+        crate::render::dimension_lettering(drawing, &t, &layout, frame, text_pen.1);
         return out;
     }
     let w = f64::from(font::width(&text, h as f32));
@@ -569,7 +615,7 @@ fn projected(
             let (x, y) = (f64::from(x), f64::from(y));
             (base.0 + read.0 * x - up.0 * y, base.1 + read.1 * x - up.1 * y)
         });
-        put(pts.collect(), pen(t.tick_pen).min(pen(t.line_pen) + 1.0));
+        put(pts.collect(), (text_pen.0.min(line_pen.0 + 1.0), text_pen.1, text_pen.2), false);
     }
     out
 }

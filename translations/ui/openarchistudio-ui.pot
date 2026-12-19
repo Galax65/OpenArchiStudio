@@ -29889,6 +29889,62 @@ msgstr ""
 msgid "Without the code: the host lets you in"
 msgstr ""
 
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Short witness line"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Dimension line pen"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Dimension marker pen"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Dimension text pen"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Inherit pen"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Text position"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Automatic placement"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Along dimension line"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Above dimension line"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Drag to move the dimension text"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Show dimension text only"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Above line"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "On line"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Below line"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs:142
 msgid "Witness Line Control"
 msgstr ""

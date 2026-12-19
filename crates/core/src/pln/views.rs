@@ -266,20 +266,53 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
     let literal = t.text(at)?;
     require(literal.chars().count() <= crate::dims::MAX_DIM_TEXT, "dimension text length")?;
     let i = at + 4 + 2 * t.int(at)?;
-    let pen = u8::try_from(t.short(i)?).ok().filter(|&p| p != 0);
+    let number = |n| u8::try_from(n).ok().filter(|&p| p != 0);
+    let pen = number(record.short(162)?);
+    let marker = number(record.short(220)?);
+    let text = number(t.short(i)?);
     let label = if t.byte(i + 3)? == 1 { Some(t.point(i + 30)?) } else { None };
-    let tick_size = round(record.number(149)?);
-    let name = format!("PLN · {font} · {size} · {tick_size}");
+    // AC27 stores 1.25 for a 1 mm slash. Its size in the tool is
+    // the height, whereas a native diagonal is measured along the stroke.
+    let height = round(record.number(149)? * 0.8);
+    let w = db.get(last);
+    let mode = w.byte(156)?;
+    let distance = w.mm(148)?;
+    use crate::dims::Witness;
+    let witness = match mode {
+        0 => Witness::Hidden,
+        1 => Witness::Short,
+        2 => Witness::GapToElement,
+        3 => Witness::Fixed,
+        _ => return Err(format!("unknown dimension witness mode {mode}")),
+    };
+    let marker_number = marker.filter(|p| Some(*p) != pen).unwrap_or_default();
+    let text_number = text.filter(|p| Some(*p) != pen).unwrap_or_default();
+    let position = record.byte(222)?;
+    let text_only = record.byte(116)? == 1;
+    let text_position = match position {
+        1 => crate::dims::TextPosition::Inline,
+        2 => crate::dims::TextPosition::Below,
+        _ => crate::dims::TextPosition::Above,
+    };
+    let name = format!(
+        "PLN · {font} · {size} · {height} · {mode}/{distance} · {marker_number}/{text_number} · {position}/{}",
+        u8::from(text_only)
+    );
     if !m.dimension_types.contains_key(&name) {
         require(m.dimension_types.len() < 4096, "dimension types limit")?;
         let style = crate::dims::DimensionType {
             font,
             text_size: size,
-            tick_size,
-            line_extension: 1.,
-            witness: crate::dims::Witness::Fixed,
-            witness_length: 0.,
-            witness_extension: 0.,
+            tick_size: height * std::f64::consts::SQRT_2,
+            line_extension: height * 0.75,
+            marker_number,
+            text_number,
+            text_position,
+            text_only,
+            witness,
+            witness_length: if witness == Witness::Fixed { distance } else { 5. },
+            witness_gap: if witness == Witness::GapToElement { distance } else { 0. },
+            witness_extension: height * 0.9375,
             text_offset: 0.4,
             background: crate::dims::Background::Transparent,
             ..Default::default()

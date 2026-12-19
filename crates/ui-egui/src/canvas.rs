@@ -3580,6 +3580,7 @@ impl BimApp {
         self.scope_box_grip_overlay(ui, &ui.painter_at(rect), rect, &view, level);
         self.shape_overlay(ui, &model, &view, rect, level);
         self.temporary_dimension(ui, &model, &view, rect);
+        self.dimension_numbers(ui, &model, rect, &d, place);
         self.dimension_overlays(ui, &model, &view, rect, key);
         self.locks(ui, &model, &view, rect, key);
         // A right click on Tab's chain takes it before the menu opens, as a click does.
@@ -6110,13 +6111,22 @@ impl BimApp {
     /// the field is left (None inside it for Esc). `key` is the element and which of its dimensions.
     fn dimension_number(&mut self, ui: &mut Ui, at: Rect, key: (Id, usize), text: &str) -> Option<Option<String>> {
         let look = NumberInk { size: 12.0, color: pal().accent };
-        self.number_field(ui, at, key, text, openarchistudio_i18n::msg!("Temporary dimension {}"), look)
+        self.number_field(ui, at, key, text, openarchistudio_i18n::msg!("Temporary dimension {}"), look, None)
     }
 
     /// A dimension's number at `at`, as [`dimension_number`](Self::dimension_number) shows one, named `name` (with the number
     /// in it) for the screen reader. A field opens empty: what was typed once it is left (None for Esc, an empty one, or a
     /// click elsewhere), and a null for a number left empty.
-    fn number_field(&mut self, ui: &mut Ui, at: Rect, key: (Id, usize), text: &str, name: &str, look: NumberInk) -> Option<Option<String>> {
+    fn number_field(
+        &mut self,
+        ui: &mut Ui,
+        at: Rect,
+        key: (Id, usize),
+        text: &str,
+        name: &str,
+        look: NumberInk,
+        movable: Option<(&render::DimensionLabel, Place, bool)>,
+    ) -> Option<Option<String>> {
         let font = FontId::proportional(look.size);
         let field = ui.id().with(("temporary dimension", key));
         let (mut done, mut start, mut escaped) = (None, false, false);
@@ -6133,11 +6143,42 @@ impl BimApp {
                 }
             }
             _ => {
-                let r = ui.interact(at, field.with("number"), Sense::click());
-                if r.hovered() {
+                let r = ui.interact(at, field.with("number"), if movable.is_some() { Sense::click_and_drag() } else { Sense::click() });
+                if r.hovered() || r.dragged() || r.drag_stopped() {
                     self.over_dimension_control = true;
                 }
                 r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, tf(name, &[text])));
+                let mut at = at;
+                if let Some((number, place, edit_text)) = movable {
+                    if r.double_clicked() || (r.clicked() && edit_text) {
+                        self.dim_edit = None;
+                        self.dimension_text_dialog = Some(crate::dimtypes::DimensionTextDialog::new(&self.session.model, key.0, key.1));
+                        return None;
+                    }
+                    let drag = field.with("label drag");
+                    if r.is_pointer_button_down_on()
+                        && let Some(start) = ui.input(|i| i.pointer.press_origin())
+                    {
+                        ui.data_mut(|d| d.insert_temp(drag, start));
+                    }
+                    if (r.dragged_by(PointerButton::Primary) || r.drag_stopped_by(PointerButton::Primary))
+                        && let Some(start) = ui.data(|d| d.get_temp::<Pos2>(drag))
+                        && let Some(cursor) = ui.input(|i| i.pointer.latest_pos())
+                    {
+                        let delta = cursor - start;
+                        at = at.translate(delta);
+                        if r.drag_stopped_by(PointerButton::Primary) {
+                            ui.data_mut(|d| d.remove::<Pos2>(drag));
+                            let q = (at.center() - place.origin) / place.k;
+                            if delta.length() > 0.5
+                                && let Some(offset) = number.offset((q.x, q.y))
+                            {
+                                self.run("dimension_text", json!({"id":key.0,"segment":key.1,"offset":offset}));
+                            }
+                        }
+                    }
+                    r.clone().on_hover_text(t(openarchistudio_i18n::msg!("Drag to move the dimension text")));
+                }
                 ui.painter().rect_filled(at, 2.0, pal().surface);
                 let ink = if r.hovered() { pal().hover } else { look.color };
                 ui.painter().text(at.center(), Align2::CENTER_CENTER, text, font, ink);
@@ -6203,37 +6244,63 @@ impl BimApp {
                 self.run("dimension_constraint", json!({"id": id, "locked": segments}));
             }
         }
-        // Each segment's number, which a click turns into a field: a length typed there moves what the segment ends at
-        // (`dimension_value`), as a temporary dimension's does; under it, a small T opens the number's Dimension Text.
-        if m.dimension_type(d).string == openarchistudio_core::dims::DimString::Continuous {
-            for (i, (pair, label)) in cross.windows(2).zip(m.dimension_labels(d)).enumerate() {
-                let [(s0, _), (s1, _)] = pair else { continue };
-                let size = p.layout_no_wrap(label.clone(), FontId::proportional(12.0), pal().accent).size() + vec2(10.0, 4.0);
-                let at = Rect::from_center_size(on((s0 + s1) / 2.0) - side * 12.0, size);
-                // A larger button over the number, which opens the same Dimension Text the double click does.
-                let icon = Rect::from_center_size(at.center() - vec2(0.0, at.height() / 2.0 + 12.0), vec2(24.0, 20.0));
-                let r = ui.interact(icon, ui.id().with(("dimension text", id, i)), Sense::click());
-                if r.hovered() {
-                    self.over_dimension_control = true;
+    }
+
+    /// Hit the actual number in the drawing, including automatic end shifts,
+    /// turned views and manual positions. A drag edits only its own segment.
+    pub(crate) fn dimension_numbers(&mut self, ui: &mut Ui, m: &Model, rect: Rect, drawing: &Drawing, place: Place) {
+        if place.paper {
+            self.over_dimension_control = false;
+        }
+        let &[id] = self.selection.as_slice() else { return };
+        if self.tool != Tool::Modify || self.canvas.drag.is_some() || self.canvas.grip.is_some() || self.drawing.grip.is_some() {
+            return;
+        }
+        let edit_text = match m.elements.get(id) {
+            Some(Element::Dimension(d)) => m.dimension_type(d).string != openarchistudio_core::dims::DimString::Continuous,
+            Some(Element::Dimension3D(d)) if d.chain.is_some() => true,
+            _ => return,
+        };
+        let p = ui.painter_at(rect);
+        for number in drawing.dimension_labels.iter().filter(|x| x.owner == id) {
+            let i = number.segment;
+            let label = &number.text;
+            let size = p.layout_no_wrap(label.clone(), FontId::proportional(12.0), pal().accent).size() + vec2(10.0, 4.0);
+            let at = Rect::from_center_size(place.pos(number.centre), size);
+            if !rect.intersects(at) {
+                continue;
+            }
+            // A larger button over the number, which opens the same Dimension Text the double click does.
+            let icon = Rect::from_center_size(at.center() - vec2(0.0, at.height() / 2.0 + 12.0), vec2(24.0, 20.0));
+            let r = ui.interact(icon, ui.id().with(("dimension text", id, i)), Sense::click());
+            if r.hovered() {
+                self.over_dimension_control = true;
+            }
+            r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, t("Dimension text")));
+            let ink = if r.hovered() { pal().hover } else { pal().accent_ink };
+            p.rect_filled(icon, 3.0, pal().surface);
+            p.rect_stroke(icon, 3.0, Stroke::new(1.0, ink), StrokeKind::Inside);
+            p.text(icon.center(), Align2::CENTER_CENTER, "Aa", FontId::proportional(12.0), ink);
+            if r.clicked() {
+                self.dimension_text_dialog = Some(crate::dimtypes::DimensionTextDialog::new(m, id, i));
+            }
+            let look = NumberInk { size: 12.0, color: pal().accent };
+            let Some(Some(typed)) = self.number_field(
+                ui,
+                at,
+                (id, i),
+                label,
+                openarchistudio_i18n::msg!("Dimension {}"),
+                look,
+                Some((number, place, edit_text)),
+            ) else {
+                continue;
+            };
+            match m.units.parse(&typed) {
+                Some(value) => {
+                    self.run("dimension_value", json!({"id": id, "segment": i, "value": value}));
                 }
-                r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, t("Dimension text")));
-                let ink = if r.hovered() { pal().hover } else { pal().accent_ink };
-                p.rect_filled(icon, 3.0, pal().surface);
-                p.rect_stroke(icon, 3.0, Stroke::new(1.0, ink), StrokeKind::Inside);
-                p.text(icon.center(), Align2::CENTER_CENTER, "Aa", FontId::proportional(12.0), ink);
-                if r.clicked() {
-                    self.dimension_text_dialog = Some(crate::dimtypes::DimensionTextDialog::new(m, id, i));
-                }
-                let look = NumberInk { size: 12.0, color: pal().accent };
-                let Some(Some(typed)) = self.number_field(ui, at, (id, i), &label, openarchistudio_i18n::msg!("Dimension {}"), look) else {
-                    continue;
-                };
-                match m.units.parse(&typed) {
-                    Some(value) => {
-                        self.run("dimension_value", json!({"id": id, "segment": i, "value": value}));
-                    }
-                    None => self.status = Status { text: tf("`{}` is not a length", &[typed.trim()]), error: true },
-                }
+                None => self.status = Status { text: tf("`{}` is not a length", &[typed.trim()]), error: true },
             }
         }
     }
@@ -6281,13 +6348,19 @@ impl BimApp {
             for (i, (pair, label)) in cross.windows(2).zip(labels).enumerate() {
                 let [(s0, _), (s1, _)] = pair else { continue };
                 let size = p.layout_no_wrap(label.clone(), FontId::proportional(11.0), pal().accent_ink).size() + vec2(10.0, 4.0);
-                let at = Rect::from_center_size(on((s0 + s1) / 2.0) - side * 12.0, size);
+                let station = (s0 + s1) / 2.;
+                let centre = match d.texts.iter().find(|t| t.segment == i).and_then(|t| t.offset) {
+                    Some([x, y]) => screen(d.at + n * (station + x) + n.perp() * y),
+                    None => on(station) - side * 12.,
+                };
+                let at = Rect::from_center_size(centre, size);
                 let editing = matches!(&self.dim_edit, Some((eid, ei, _)) if (*eid, *ei) == (id, i));
                 if pointer.is_some_and(|q| at.expand2(vec2(18.0, 2.0)).contains(q)) || editing {
                     self.over_dimension_control = true;
                 }
                 let look = NumberInk { size: 11.0, color: pal().accent_ink };
-                let Some(Some(typed)) = self.number_field(ui, at, (id, i), &label, openarchistudio_i18n::msg!("Dimension {}"), look) else {
+                let Some(Some(typed)) = self.number_field(ui, at, (id, i), &label, openarchistudio_i18n::msg!("Dimension {}"), look, None)
+                else {
                     continue;
                 };
                 let Some(value) = m.units.parse(&typed) else {

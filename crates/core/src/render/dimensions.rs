@@ -4,7 +4,7 @@
 //! paper, so a dimension reads the same at any scale.
 
 use super::*;
-use crate::dims::{Background, DimString, DimensionType, Read, Tick, Witness};
+use crate::dims::{DimString, DimensionType, Read, Tick};
 
 /// A dimension, of its kind.
 pub(super) fn dimension(d: &mut Drawing, m: &Model, dim: &Dimension) {
@@ -32,18 +32,32 @@ struct Ink {
 
 impl Ink {
     fn line(&self, d: &mut Drawing, pts: &[P2]) {
+        if self.t.text_only {
+            return;
+        }
+        let prev = d.part;
+        if self.t.line_number != 0 {
+            d.part = Part::IndexedPen(self.t.line_number);
+        }
         d.line(pts, self.t.line_pen, self.color, false);
+        d.part = prev;
     }
 
     /// Where a witness line along `u` meets the dimension line at `p`, the mark there: a diagonal stroke across, or an
     /// arrowhead pointing at `p` along each of `toward` (the way the dimension line comes to it, from each side it does).
     fn tick(&self, d: &mut Drawing, p: P2, u: P2, toward: &[P2]) {
+        if self.t.text_only {
+            return;
+        }
         let size = self.t.tick_size * self.mm;
+        let prev = d.part;
+        if self.t.marker_number != 0 {
+            d.part = Part::IndexedPen(self.t.marker_number);
+        }
         match self.t.tick {
             Tick::None => {}
             Tick::Diagonal => {
-                let Some(&along) = toward.first() else { return };
-                let k = (u + along).unit() * (size / 2.0);
+                let k = (u - u.perp()).unit() * (size / 2.0);
                 d.line(&[p - k, p + k], self.t.tick_pen, self.color, false);
             }
             Tick::Dot => {
@@ -63,22 +77,17 @@ impl Ink {
                 }
             }
         }
+        d.part = prev;
     }
 
     /// A witness line along `u` from what it measures, which spans `ta` to `tb` along `u` from the dimension line's point
     /// `c`, to the dimension line and past it; across it when what it measures crosses the dimension line.
     fn witness(&self, d: &mut Drawing, c: P2, u: P2, ta: f64, tb: f64) {
-        let (gap, ext) = (self.t.witness_gap * self.mm, self.t.witness_extension * self.mm);
         let (lo, hi) = (ta.min(tb), ta.max(tb));
-        let (from, to) = match (lo > 0.0, hi < 0.0, self.t.witness) {
-            (false, false, _) => (-ext, ext),
-            (true, _, Witness::GapToElement) => (lo - gap, -ext),
-            (_, true, Witness::GapToElement) => (hi + gap, ext),
-            (true, _, Witness::Fixed) => (self.t.witness_length * self.mm - ext, -ext),
-            (_, true, Witness::Fixed) => (ext - self.t.witness_length * self.mm, ext),
-        };
-        if (to - from).abs() > 1e-9 {
-            self.line(d, &[c + u * from, c + u * to]);
+        let distance = 0_f64.clamp(lo, hi);
+        if let Some((from, to)) = self.t.witness_span(distance.abs() / self.mm) {
+            let direction = u * (self.mm * distance.signum());
+            self.line(d, &[c + direction * from, c + direction * to]);
         }
     }
 
@@ -103,51 +112,25 @@ impl Ink {
         let origin = NoteFrame { at: (0.0, 0.0), k, angle }.px(centre);
         let c = d.view.px(at);
         let frame = NoteFrame { at: (c.0 - origin.0, c.1 - origin.1), k, angle };
-        if self.t.background == Background::Opaque {
-            let pad = 0.3;
-            let ring: Vec<P2> = [(l - pad, top - pad), (r + pad, top - pad), (r + pad, b + pad), (l - pad, b + pad)]
-                .into_iter()
-                .map(|p| d.view.mm(frame.px(p)))
-                .collect();
-            d.fill(&[ring], PAPER);
-        }
-        let f = |(x, y): (f32, f32)| frame.px((f64::from(x), f64::from(y)));
-        let part = std::mem::replace(&mut d.part, Part::Text);
-        let drawn = layout.drawn();
-        for letter in &drawn.fill {
-            d.push(Prim::Fill {
-                alpha: 255,
-                rings: letter.iter().map(|r| r.iter().copied().map(f).collect()).collect(),
-                color: self.color,
-            });
-        }
-        for (pts, width) in drawn.strokes {
-            d.push(Prim::Line {
-                pts: pts.into_iter().map(f).collect(),
-                width: (width * k).max(1.0),
-                color: self.color,
-                dash: None,
-                closed: false,
-            });
-        }
-        for (a, b) in drawn.underlines {
-            let width = (drawn.underline_width * k).max(1.0);
-            d.push(Prim::Line { pts: vec![frame.px(a), frame.px(b)], width, color: self.color, dash: None, closed: false });
-        }
-        d.part = part;
+        dimension_lettering(d, &self.t, &layout, frame, self.color);
     }
 
     /// A number `label` beside the line at `at` running along `along`, on its `up` side, with the dimension's text above
     /// and below it: what reads the way the type's read convention says.
     fn label(&self, d: &mut Drawing, (above, below): &(String, String), label: &str, at: P2, along: P2, up: P2) {
-        let (size, off) = (self.t.text_size * self.mm, self.t.text_offset * self.mm);
+        let size = self.t.text_size * self.mm;
         // A line running up the page reads from its foot, or with up then right from its head.
         let along = if self.t.read == Read::UpThenRight && along.1.abs() > along.0.abs() { along * -1.0 } else { along };
-        let mid = at + up * (off + size / 2.0);
+        let mid = at + up * (self.t.label_height() * self.mm);
         self.letter(d, label, mid, along);
         let step = up * (size * 1.5);
         self.letter(d, above, mid + step, along);
-        self.letter(d, below, at - up * (off + size / 2.0), along);
+        let lower = if self.t.text_position == crate::dims::TextPosition::Above {
+            at - up * (self.t.label_height() * self.mm)
+        } else {
+            mid - step
+        };
+        self.letter(d, below, lower, along);
     }
 }
 
@@ -159,9 +142,45 @@ fn aligned(d: &mut Drawing, m: &Model, dim: &Dimension, ink: &Ink) {
         return;
     }
     let labels = m.dimension_labels(dim);
+    string(d, ink, dim.at, n, &cross, &labels, |i| {
+        (m.dimension_extra(dim, i), dim.texts.iter().find(|t| t.segment == i).and_then(|t| t.offset))
+    });
+}
+
+/// A small two-interval sample rendered with the same strokes, type,
+/// lettering, units and palette as a dimension on the plan.
+pub fn dimension_preview(m: &Model, t: &DimensionType, set: u32) -> Drawing {
+    let view = View { width: 360, height: 100, cx: 0., cy: 0., scale: sheet::DENSITY / 50., angle: 0. };
+    let mut d = Drawing::new(view);
+    d.weights = m.line_weights().at(50.);
+    let [r, g, b] = t.color;
+    let ink = Ink { t: t.clone(), color: Rgb(r, g, b), mm: 50. };
+    let y = if t.string == DimString::Baseline { -125. } else { 0. };
+    let points = [-1400., -200., 1400.].map(|x| (x, (P2(x, -420.), P2(x, -420.))));
+    let sizes: &[f64] = match t.string {
+        DimString::Continuous => &[1200., 1600.],
+        DimString::Baseline => &[1200., 2800.],
+        DimString::Ordinate => &[0., 1200., 2800.],
+    };
+    let labels: Vec<_> = sizes.iter().map(|&x| t.length(m.units, m.decimals, x)).collect();
+    string(&mut d, &ink, P2(0., y), P2(1., 0.), &points, &labels, |_| Default::default());
+    d.weigh(|_| true);
+    d.apply_set(m, set, false);
+    d
+}
+
+fn string(
+    d: &mut Drawing,
+    ink: &Ink,
+    at: P2,
+    n: P2,
+    cross: &[(f64, (P2, P2))],
+    labels: &[String],
+    extra: impl Fn(usize) -> ((String, String), Option<[f64; 2]>),
+) {
     // Along the references, the side the text goes; a baseline string's lines step away from what it measures.
     let u = n.perp();
-    let on = |s: f64, w: f64| dim.at + n * s + u * w;
+    let on = |s: f64, w: f64| at + n * s + u * w;
     let mean = cross.iter().map(|(s, (a, b))| ((*a + *b) * 0.5 - on(*s, 0.0)).dot(u)).sum::<f64>() / cross.len() as f64;
     let away = if mean > 0.0 { -1.0 } else { 1.0 };
     let ext = ink.t.line_extension * ink.mm;
@@ -197,23 +216,41 @@ fn aligned(d: &mut Drawing, m: &Model, dim: &Dimension, ink: &Ink) {
             ink.tick(d, on(s, lw), u, &toward);
         }
     }
+    let mut number = |i, label: &str, station: P2| {
+        let (extra, offset) = extra(i);
+        let usual = ink.t.label_height() * ink.mm;
+        let [x, y] = offset.unwrap_or([0., usual]);
+        let centre = station + n * x + u * y;
+        if let Some(owner) = d.owner {
+            d.dimension_labels.push(DimensionLabel {
+                owner,
+                segment: i,
+                text: label.to_owned(),
+                centre: d.view.px(centre),
+                station: d.view.px(station),
+                along: d.view.along(n),
+                above: d.view.along(u),
+            });
+        }
+        ink.label(d, &extra, label, centre - u * usual, n, u);
+    };
     match ink.t.string {
         DimString::Continuous => {
-            for (i, (pair, label)) in cross.windows(2).zip(&labels).enumerate() {
+            for (i, (pair, label)) in cross.windows(2).zip(labels).enumerate() {
                 let [(s0, _), (s1, _)] = pair else { continue };
-                ink.label(d, &m.dimension_extra(dim, i), label, on((s0 + s1) / 2.0, 0.0), n, u);
+                number(i, label, on((s0 + s1) / 2.0, 0.0));
             }
         }
         DimString::Baseline => {
-            for (k, (&(w, i, j), label)) in lines.iter().zip(&labels).enumerate() {
+            for (k, (&(w, i, j), label)) in lines.iter().zip(labels).enumerate() {
                 let (Some(&(s0, _)), Some(&(s1, _))) = (cross.get(i), cross.get(j)) else { continue };
                 let prev = cross.get(j.saturating_sub(1)).map_or(s0, |c| c.0);
-                ink.label(d, &m.dimension_extra(dim, k), label, on((prev + s1) / 2.0, w), n, u);
+                number(k, label, on((prev + s1) / 2.0, w));
             }
         }
         DimString::Ordinate => {
-            for (i, (&(s, _), label)) in cross.iter().zip(&labels).enumerate() {
-                ink.label(d, &m.dimension_extra(dim, i), label, on(s, 0.0), n, u);
+            for (i, (&(s, _), label)) in cross.iter().zip(labels).enumerate() {
+                number(i, label, on(s, 0.0));
             }
         }
     }

@@ -323,6 +323,7 @@ fn rows(category: &str) -> &'static [Row] {
             ("Dimensions", "turn", msg!("Rotation"), Shown),
             ("Other", "followed_by", msg!("Followed By"), Shown),
         ],
+        "dimension3d" => &[("Dimensions", "length", "Value", LengthShown)],
         "dimension" => &[
             ("Dimensions", "values", "Value", Values),
             ("Text", "prefix", msg!("Prefix"), Text),
@@ -829,7 +830,7 @@ pub(crate) fn icon(category: &str) -> Icon {
         "room" => Icon::Room,
         "level" => Icon::Level,
         "grid" => Icon::Grid,
-        "dimension" => Icon::Dimension,
+        "dimension" | "dimension3d" => Icon::Dimension,
         "section" => Icon::Section,
         "sheet" => Icon::Sheet,
         "viewport" => Icon::PlaceView,
@@ -2586,7 +2587,7 @@ impl BimApp {
                 self.text_type_dialog = Some(crate::notes::TextTypeDialog::new(&self.session.model, name, elements));
                 return;
             }
-            if category == "dimension" {
+            if matches!(category, "dimension" | "dimension3d") {
                 self.dimension_type_dialog = Some(crate::dimtypes::DimensionTypeDialog::new(&self.session.model, name, elements));
                 return;
             }
