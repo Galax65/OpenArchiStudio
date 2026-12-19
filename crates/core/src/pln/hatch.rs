@@ -351,7 +351,13 @@ impl Project<'_> {
                     }
                     "column" if v.short(785) == Ok(1) && v.short(795) == Ok(1) => (793, Some(783)),
                     "column" => continue,
-                    _ => (177 + 2 * v.int(110)?, None),
+                    _ => {
+                        // The slab's projected edge precedes the cut pen.
+                        // The cover-fill contour follows the polygon and
+                        // is only used for the plan representation.
+                        let at = 177 + 2 * v.int(110)?;
+                        (at, Some(at - 8))
+                    }
                 };
                 let pen = |at| v.short(at).ok().and_then(|n| u8::try_from(n).ok()).filter(|n| *n != 0);
                 if let Some(n) = pen(cut) {

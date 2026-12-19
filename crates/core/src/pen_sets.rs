@@ -49,7 +49,7 @@ pub struct Book {
     /// A filled region can stroke its boundary independently of its fill.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub outlines: BTreeMap<Guid, u8>,
-    /// Contours seen below a plan cut. A cut through the same element uses its section pen.
+    /// Uncut contours in plan and projection. A section uses its own pen.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub projected: BTreeMap<Guid, u8>,
 }

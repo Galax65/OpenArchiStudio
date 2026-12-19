@@ -622,7 +622,8 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 if show_hidden {
                     hidden_lines.record(None, [a, b], start, end);
                 }
-                visible.push((owner, pts, color, if section { settings.cut_pen } else { settings.outline_pen }));
+                let pen = if section { settings.cut_pen } else { settings.outline_pen.or_else(|| m.projection_pen(owner)) };
+                visible.push((owner, pts, color, pen));
             }
             start = start.max(next);
             if start >= t[1] {
