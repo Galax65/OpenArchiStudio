@@ -292,6 +292,17 @@ pub fn subtract(solid: &[[P3; 3]], void: &[[P3; 3]], meter: &mut Meter) -> Resul
 /// The common volume of two closed, outward-facing meshes, as a surface. Coordinates are translated
 /// close to the origin by the caller for stable plane arithmetic.
 pub(crate) fn intersect(a: &[[P3; 3]], b: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
+    intersection(a, b, meter, |_| {})
+}
+
+/// Also visit the portion of the second surface lying inside the first.
+/// A through opening contributes its reveals, but no caps on the wall faces.
+pub(crate) fn intersection(
+    a: &[[P3; 3]],
+    b: &[[P3; 3]],
+    meter: &mut Meter,
+    mut inside: impl FnMut([P3; 3]),
+) -> Result<Vec<[P3; 3]>, String> {
     if a.len().max(b.len()) > MAX_TRIANGLES {
         return Err(TOO_MUCH.to_string());
     }
@@ -301,7 +312,11 @@ pub(crate) fn intersect(a: &[[P3; 3]], b: &[[P3; 3]], meter: &mut Meter) -> Resu
     b.invert();
     a.clip_to(&b, meter)?;
     b.clip_to(&a, meter)?;
-    a.build(b.polygons(), meter)?;
+    let faces = b.polygons();
+    for triangle in faces.iter().flat_map(Poly::triangles) {
+        inside(triangle);
+    }
+    a.build(faces, meter)?;
     a.invert();
     Ok(a.polygons().iter().flat_map(Poly::triangles).collect())
 }

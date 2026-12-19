@@ -128,8 +128,47 @@ fn material(m: &Model, e: &Element) -> Value {
     if name.is_empty() { Value::Null } else { Value::String(name.into()) }
 }
 
+/// The editable cutter may start outside the host. Measure only its
+/// contact with the wall, including the back of a recess.
+fn opening_measures(m: &Model, c: &crate::model::Component) -> Option<(f64, f64)> {
+    use crate::hosting::HostRef;
+    use crate::view3d::{cross, dot, sub};
+    let HostRef::Face { element, .. } = c.host.as_ref()?.host else { return None };
+    let id = m.elements.id(element)?;
+    m.wall(id)?;
+    let voids = m.face_voids(c);
+    // Each imported rectangular opening has one void. Do not double
+    // count a custom object's overlapping voids.
+    let [cut] = voids.as_slice() else { return None };
+    let origin = cut.first()?[0];
+    let local = |tri: &[crate::view3d::P3; 3]| tri.map(|p| sub(p, origin));
+    let cut = cut.iter().map(local).collect::<Vec<_>>();
+    let mut meter = crate::csg::Meter::default();
+    let (mut area, mut volume) = (0., 0.);
+    for body in crate::view3d::cut_wall_body(m, id, None, &[], false) {
+        let solid = body.triangles().iter().map(local).collect::<Vec<_>>();
+        let mut contact = 0.;
+        let inside = crate::csg::intersection(&solid, &cut, &mut meter, |[a, b, c]| {
+            let n = cross(sub(b, a), sub(c, a));
+            contact += dot(n, n).sqrt() / 2.;
+        }).ok()?;
+        let (_, v, _) = shell_measures(&inside, None);
+        if v > 1e-6 {
+            area += contact;
+            volume += v;
+        }
+    }
+    Some((area / 1e6, volume / 1e9))
+}
+
 fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
     match e {
+        Element::Component(c) if role(e) == "void" => {
+            if let Some((area, volume)) = opening_measures(m, c) {
+                j["area"] = json!(area);
+                j["volume"] = json!(volume);
+            }
+        }
         Element::Component(_) | Element::Floor(_) | Element::Toposolid(_) => {
             let faces = Faces::of(m, e);
             if let Element::Toposolid(t) = e {
@@ -137,9 +176,7 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
             } else {
                 j["volume"] = faces.value(m, "Net Volume");
             }
-            if role(e) != "void" {
-                j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
-            }
+            j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
         }
         Element::Roof(_) | Element::Wall(_) => {
             if let Some(q) = m.quantities(id) {
@@ -212,6 +249,13 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
                     for (axis, k) in ["length", "width", "height"].into_iter().enumerate() {
                         j[k] = super::nominal(m, Some(id), &values, axis);
                     }
+                }
+            }
+            "void" => {
+                if let Some(v) = m.objects.get(&c.object).and_then(|o| o.values(&c.type_name, &c.params).ok()) {
+                    let values = crate::commands::values_json(v);
+                    j["width"] = values["Width"].clone();
+                    j["height"] = values["Height"].clone();
                 }
             }
             "shell" => j["thickness"] = c.params.get(GAUGE).cloned().unwrap_or_default(),
