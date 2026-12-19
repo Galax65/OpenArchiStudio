@@ -200,6 +200,33 @@ fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Opti
     Some((area / 1e6, volume / 1e9))
 }
 
+/// The inventory asks for the area of one reference surface. For a
+/// planar sheet the net solid already accounts for holes and operators.
+/// For a folded sheet the mitres add material on the outside of a bend:
+/// measure the actual generator, including arcs, after parameter edits.
+fn shell_area(m: &Model, c: &crate::model::Component, faces: &Faces) -> Option<f64> {
+    use crate::object::{Val, worth};
+    let obj = m.objects.get(&c.object)?;
+    let [form] = obj.forms.as_slice() else { return None };
+    let values = obj.values(&c.type_name, &c.params).ok()?;
+    let depth = (worth(&form.to, &values).ok()? - worth(&form.from, &values).ok()?).abs();
+    if depth <= 1e-8 { return None; }
+    let Some(Val::Number(n)) = values.get("Reference Edges") else {
+        return Some(faces.values.get("Net Volume")? * 1e3 / depth);
+    };
+    if !c.solid_cuts.is_empty() {
+        let gauge = c.params.get(GAUGE)?.as_f64()?;
+        return (gauge > 0.).then_some(faces.values.get("Net Volume")? * 1e3 / gauge);
+    }
+    let lines = form.sketch.get(..*n as usize)?;
+    if lines.is_empty() { return None; }
+    let mut length = 0.;
+    for line in lines {
+        length += line.curve(&mut |expr| worth(expr, &values)).ok()?.curve.length();
+    }
+    Some(length * depth / 1e6)
+}
+
 fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
     match e {
         Element::Component(c) if role(e) == "void" => {
@@ -215,7 +242,11 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
             } else {
                 j["volume"] = faces.value(m, "Net Volume");
             }
-            j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
+            if let Element::Component(c) = e && role(e) == "shell" {
+                j["area"] = json!(shell_area(m, c, &faces));
+            } else {
+                j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
+            }
         }
         Element::Roof(_) | Element::Wall(_) => {
             if let Some(q) = m.quantities(id) {

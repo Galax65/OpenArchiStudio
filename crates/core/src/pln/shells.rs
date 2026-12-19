@@ -85,6 +85,9 @@ fn boundary(v: Data<'_>, at: usize, matrix: usize, axis: usize, flip: f64, edges
 
 struct Extrusion {
     edges: Vec<Edge>,
+    /// Count of edges on the reference side of a folded sheet. Zero
+    /// means the sketch itself is the reference surface.
+    reference_edges: usize,
     offset: P2,
     xz: bool,
     depth: f64,
@@ -145,7 +148,7 @@ fn folded(v: Data<'_>, tail: usize, thickness: f64) -> Result<Extrusion> {
         p.1 = round(p.1 - low);
     }
     let edges = geom::ring_edges(&ring).map(|(a, b)| Edge { a, b, turn: 0. }).collect();
-    Ok(Extrusion { edges, offset: normal * (dx / 2.), xz, depth: dx, height: round(top - low), base: low })
+    Ok(Extrusion { edges, reference_edges: path.len() - 1, offset: normal * (dx / 2.), xz, depth: dx, height: round(top - low), base: low })
 }
 
 /// Sweep a straight or circular profile lying in a vertical plane. The
@@ -192,7 +195,7 @@ fn vaulted(v: Data<'_>, tail: usize, thickness: f64, arcs: usize) -> Result<(Ext
     }
     let offset = vector(P2(x, y) + sweep * 0.5)?;
     let angle = axis.1.atan2(axis.0).to_degrees();
-    Ok((Extrusion { edges, offset, xz: true, depth: sweep.length(), height, base: z + base }, angle))
+    Ok((Extrusion { edges, reference_edges: 1, offset, xz: true, depth: sweep.length(), height, base: z + base }, angle))
 }
 
 impl Project<'_> {
@@ -257,11 +260,11 @@ impl Project<'_> {
         }
         let edges = stitch(&edges)?;
         let offset = vector(normal * (thickness / 2.))? + if xz { P2(0., vector(p)?.1) } else { P2(vector(p)?.0, 0.) };
-        self.extrusion(id, v, floor, Extrusion { edges, offset, xz, depth: thickness, height, base: 0. }, 0.)
+        self.extrusion(id, v, floor, Extrusion { edges, reference_edges: 0, offset, xz, depth: thickness, height, base: 0. }, 0.)
     }
 
     fn extrusion(&mut self, id: Id, v: Data<'_>, floor: i32, section: Extrusion, angle: f64) -> Result<()> {
-        let Extrusion { edges, offset, xz, depth: thickness, height, base } = section;
+        let Extrusion { edges, reference_edges, offset, xz, depth: thickness, height, base } = section;
         require(height > JOIN, "shell height")?;
         let curves: Vec<_> = edges
             .iter()
@@ -295,8 +298,12 @@ impl Project<'_> {
             + offset
             + if xz { P2(centre * angle.to_radians().cos(), centre * angle.to_radians().sin()) } else { P2(0., centre) };
         let mat = self.finish(v.int(148)?)?;
+        let mut dims = json!({(span):round(hi-lo),(depth):thickness,"Height":height,"Finish":mat});
+        if reference_edges != 0 {
+            dims["Reference Edges"] = json!(reference_edges);
+        }
         let shape = Shape {
-            dims: json!({(span):round(hi-lo),(depth):thickness,"Height":height,"Finish":mat}),
+            dims,
             forms: vec![
                 json!({"plane":if xz{"xz"}else{"yz"},"sketch":sketch,"from":format!("-{depth} / 2"),"to":format!("{depth} / 2"),"material":"Finish"}),
             ],
