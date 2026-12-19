@@ -225,7 +225,18 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
         }
         _ => {
             let triangles: Vec<_> = construction_faces(m, id, e).into_iter().map(|(_, tri)| tri).collect();
-            if !triangles.is_empty() {
+            if triangles.is_empty()
+                && let Element::Door(o) | Element::Window(o) = e
+                && let Some(wall) = m.wall(o.host)
+                && let Some(object) = o.object.as_ref().and_then(|name| m.objects.get(name))
+                && let Ok(values) = object.values_in(&o.type_name, &o.params, m.thickness(wall))
+                && let Some(crate::object::Val::Number(reveals)) = values.get("Measure Reveals")
+                && let Ok(d) = m.opening_dims(e)
+            {
+                let area = if *reveals != 0. { 2. * (d.width + d.height) * m.thickness(wall) } else { 0. };
+                j["area"] = json!(area / 1e6);
+                j["volume"] = json!(0.);
+            } else if !triangles.is_empty() {
                 let (mut area, volume, _) = shell_measures(&triangles, None);
                 if matches!(e, Element::Column(_) | Element::StructuralColumn(_)) {
                     // Column cladding wraps the shaft. End faces contribute

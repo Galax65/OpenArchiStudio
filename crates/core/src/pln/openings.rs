@@ -178,6 +178,9 @@ fn opening_cut(s: &mut Shape, p: &Params, height: f64) -> Option<String> {
         return None;
     }
     let rise = p.get("openingarchheight").min(height);
+    // A plain wall opening reports the four reveals. Library niches and
+    // cut-only symbols have no body or scheduled finishing surface.
+    s.dims["Measure Reveals"] = json!(!niche && rise <= 0.01 && p.has("gs_wcont_line_int"));
     let mut profile = Vec::new();
     if rise < height - 0.01 {
         profile.extend([json!([L, 0]), json!([R, 0])]);

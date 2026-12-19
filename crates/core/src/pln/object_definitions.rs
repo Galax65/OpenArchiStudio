@@ -149,6 +149,8 @@ impl ObjectDefinitions {
                 }
                 let kind = if value.is_string() {
                     "material"
+                } else if value.is_boolean() {
+                    "yesno"
                 } else if key.starts_with("Ratio") {
                     "number"
                 } else {
