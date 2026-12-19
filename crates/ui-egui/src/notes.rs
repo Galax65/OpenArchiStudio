@@ -63,6 +63,7 @@ impl NoteEdit {
             angle: 0.0,
             leader: None,
             leader_kind: LeaderKind::Straight,
+            align: Default::default(),
             override_format: false,
             runs: Vec::new(),
         };
@@ -82,6 +83,7 @@ impl NoteEdit {
             angle: 0.0,
             leader: None,
             leader_kind: LeaderKind::Straight,
+            align: Default::default(),
             override_format: false,
             runs: Vec::new(),
         };
@@ -246,7 +248,7 @@ impl NoteEdit {
         }
         let runs = serde_json::to_value(&n.runs).unwrap_or_default();
         let mut p = json!({"text": n.text, "at": [n.at.0, n.at.1], "type": n.type_name,
-                           "override_format": n.override_format, "runs": runs, "leader_kind": n.leader_kind.name()});
+                           "override_format": n.override_format, "runs": runs, "align": n.align, "leader_kind": n.leader_kind.name()});
         if let Some(l) = n.leader {
             p["leader"] = json!([l.0, l.1]);
         }
@@ -332,7 +334,8 @@ impl BimApp {
     pub(crate) fn note_keys(&mut self, ctx: &Context) {
         let Some(mut e) = self.note_edit.take() else { return };
         let base = self.edited_type(&e).style();
-        let layout = text::note_layout(&self.edited_type(&e), &e.text(), e.note.override_format, &text::runs(&e.formats));
+        let mut layout = text::note_layout(&self.edited_type(&e), &e.text(), e.note.override_format, &text::runs(&e.formats));
+        render::align_lines(&mut layout, e.note.align);
         let events = ctx.input_mut(|i| {
             let (mine, rest): (Vec<Event>, Vec<Event>) = std::mem::take(&mut i.events)
                 .into_iter()
@@ -461,6 +464,14 @@ impl BimApp {
             })
             .response
             .labelled_by(l.id);
+        use openarchistudio_core::object::Align;
+        let alignments = [(Align::Left, t("Left")), (Align::Center, t("Centre")), (Align::Right, t("Right"))];
+        let current = alignments.iter().find(|(a, _)| *a == e.note.align).map_or("", |v| v.1);
+        ComboBox::from_id_salt("note-alignment").selected_text(current).width(92.).show_ui(ui, |ui| {
+            for (alignment, label) in alignments {
+                ui.selectable_value(&mut e.note.align, alignment, label);
+            }
+        });
         ui.checkbox(&mut e.note.override_format, t("Override Formatting"));
         // A note that has a leader may have it run a different way, as Revit's Properties does.
         if e.note.leader.is_some() {

@@ -656,6 +656,8 @@ pub struct Placed {
 /// down from the note's top left.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
+    /// Offset of the first character, including a caret on an empty line.
+    pub left: f64,
     pub start: usize,
     pub end: usize,
     pub top: f64,
@@ -728,7 +730,7 @@ fn layout_spans(t: &TextType, text: &str, styles: &[Style], mut runs: &[Run]) ->
                 x += c.advance;
             }
         }
-        lines.push(Line { start: index - chars.len(), end: index, top, baseline: top + line_size, width: x, chars });
+        lines.push(Line { left: 0., start: index - chars.len(), end: index, top, baseline: top + line_size, width: x, chars });
         top += t.line_spacing * line_size;
         index += 1;
         byte_start += line.len() + 1;
@@ -743,7 +745,7 @@ impl Layout {
     pub fn caret(&self, index: usize) -> (f64, f64, f64) {
         let line = self.lines.iter().find(|l| index <= l.end).or(self.lines.last());
         let Some(l) = line else { return (0.0, 0.0, self.size) };
-        let x = l.chars.iter().find(|c| c.index >= index).map_or(l.width, |c| c.x);
+        let x = l.chars.iter().find(|c| c.index >= index).map_or(l.left + l.width, |c| c.x);
         (x, l.top - 0.2 * self.size, l.baseline + 0.3 * self.size)
     }
 
@@ -768,7 +770,7 @@ impl Layout {
             if to <= l.start && !(from == to && from == l.start) || from > l.end {
                 continue;
             }
-            let x = |i: usize| l.chars.iter().find(|c| c.index >= i).map_or(l.width, |c| c.x);
+            let x = |i: usize| l.chars.iter().find(|c| c.index >= i).map_or(l.left + l.width, |c| c.x);
             let (a, b) = (x(from.max(l.start)), x(to.min(l.end)));
             // A line break taken in shows as a sliver past its line's end.
             let b = if to > l.end && from <= l.end { b + 0.3 * self.size } else { b };

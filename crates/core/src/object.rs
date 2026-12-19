@@ -791,7 +791,7 @@ pub enum Align {
 }
 
 impl Align {
-    fn is_left(&self) -> bool {
+    pub(crate) fn is_left(&self) -> bool {
         *self == Align::Left
     }
 }

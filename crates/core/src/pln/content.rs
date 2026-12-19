@@ -427,6 +427,7 @@ impl Project<'_> {
         let offset = P2(dx * cos - dy * sin, dx * sin + dy * cos);
         let at = if document { t.at } else { t.at + offset * scale };
         let note = Note {
+            align: [crate::object::Align::Left, crate::object::Align::Center, crate::object::Align::Right][t.justify],
             view: native_guid(sheet),
             ceiling: false,
             at,

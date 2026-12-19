@@ -1778,7 +1778,7 @@ pub static ALL: &[Command] = &[
         "text",
         ui_msg!("Text"),
         &["TX"],
-        "{text, at: [x, y], view?, ceiling?, type?, angle?, leader?: [x, y], leader_kind?, override_format?, runs?: [{from, to, \
+        "{text, at: [x, y], view?, ceiling?, type?, angle?, align?: left | center | right, leader?: [x, y], leader_kind?, override_format?, runs?: [{from, to, \
          bold?, italic?, underline?, font?, size?}, …]} a text note, its first line's top left at `at`, in a view by name or id: a level's \
          plan (the lowest by default; `at` in plan mm; `ceiling: true`, its reflected ceiling plan), a section or an elevation (`at` along its line from its start, and \
          up), or a sheet by number (`at` in paper mm). Lettered as its text `type` says (2.5mm unless told; `text_type` \
@@ -17897,7 +17897,7 @@ fn text_note(s: &mut Session, p: &Value) -> R {
     if p.get("size").is_some() {
         return Err(bad(c, "a note's size is its text type's: give `type` (`text_type` lists them, and makes one of a size)"));
     }
-    only(c, p, &["text", "at", "view", "ceiling", "type", "angle", "leader", "leader_kind", "override_format", "runs"])?;
+    only(c, p, &["text", "at", "view", "ceiling", "type", "angle", "align", "leader", "leader_kind", "override_format", "runs"])?;
     let m = &s.model;
     let text = note_text(c, p)?.ok_or_else(|| bad(c, "`text` is required"))?;
     let at = point_req(c, p, "at")?;
@@ -17917,6 +17917,10 @@ fn text_note(s: &mut Session, p: &Value) -> R {
         None => Vec::new(),
     };
     let n = Note {
+        align: match name_param(c, p, "align")? {
+            None => Default::default(),
+            Some(v) => serde_json::from_value(Value::String(v)).map_err(|_| bad(c, "align must be left, center or right"))?,
+        },
         view: m.guid(view),
         ceiling: ceiling_param(c, m, p, view)?,
         at,

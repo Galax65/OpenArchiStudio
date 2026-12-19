@@ -9042,7 +9042,9 @@ pub(crate) fn detail_members(d: &mut Drawing, m: &Model, members: &[Element]) {
 /// A text note's type, laid out: what its drawing and a front end's editor read.
 pub fn note_layout(m: &Model, n: &Note) -> crate::text::Layout {
     let t = m.text_types.get(&n.type_name).cloned().unwrap_or_default();
-    crate::text::note_layout(&t, &n.text, n.override_format, &n.runs)
+    let mut layout = crate::text::note_layout(&t, &n.text, n.override_format, &n.runs);
+    align_lines(&mut layout, n.align);
+    layout
 }
 
 /// Where a note's layout lands in a drawing: the pixel of its top left, the pixels a mm of paper is, and how far it is
@@ -9553,7 +9555,7 @@ fn annotation_corners(m: &Model, a: &Annotation, n: f64) -> Vec<P2> {
 /// `text` broken into lines no wider than `width` in the object's millimetres, keeping the lines it has.
 /// Each line of `layout` moved along its widest as `align` says (a centred line in the middle of it, a right-aligned one at
 /// its end), and how far along the widest line the text's point is: 0, the middle or the end.
-fn align_lines(layout: &mut crate::text::Layout, align: crate::object::Align) -> f64 {
+pub fn align_lines(layout: &mut crate::text::Layout, align: crate::object::Align) -> f64 {
     let share = match align {
         crate::object::Align::Left => 0.0,
         crate::object::Align::Center => 0.5,
@@ -9561,7 +9563,9 @@ fn align_lines(layout: &mut crate::text::Layout, align: crate::object::Align) ->
     };
     let wide = layout.width;
     for line in &mut layout.lines {
-        let by = (wide - line.width) * share;
+        let offset = (wide - line.width) * share;
+        let by = offset - line.left;
+        line.left = offset;
         for c in &mut line.chars {
             c.x += by;
         }

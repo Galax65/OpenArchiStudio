@@ -1937,6 +1937,9 @@ impl Orient {
 #[serde(deny_unknown_fields)]
 pub struct Note {
     pub view: Guid,
+    /// Justify individual lines within the widest line of the note.
+    #[serde(default, skip_serializing_if = "crate::object::Align::is_left")]
+    pub align: crate::object::Align,
     /// In its plan's reflected ceiling plan rather than its floor plan.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ceiling: bool,
