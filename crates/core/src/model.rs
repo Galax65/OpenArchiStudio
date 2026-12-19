@@ -2619,6 +2619,9 @@ impl Justify {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
+    /// Signed rise of the vertical circular arc, normal to the chord. Zero is straight.
+    #[serde(default)]
+    pub rise: f64,
     /// Linked operators cut the completed sweep after end joins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub solid_cuts: Vec<Guid>,
@@ -15052,7 +15055,20 @@ impl Model {
                     coord(&format!("{who} end_offset"), o)?;
                 }
                 text(&who, "system", &r.system)?;
-                crate::runs::check(&who, category, &crate::runs::Geom::of(self, r, t))?;
+                coord(&format!("{who} rise"), r.rise)?;
+                let geometry = crate::runs::Geom::of(self, r, t);
+                if r.rise != 0.0 {
+                    if !matches!(e, Element::Beam(_)) || r.imported.is_some() || t.profile.is_some() {
+                        return Err(format!("{who}: an arc requires a native rectangular or round beam"));
+                    }
+                    let chord = r.start.dist(r.end).hypot(r.end_offset.unwrap_or(r.offset) - r.offset);
+                    let h = r.rise.abs();
+                    let radius = chord * chord / (8.0 * h) + h / 2.0;
+                    if radius <= geometry.depth || h > chord / 2.0 + 1e-5 {
+                        return Err(format!("{who}: the arc must fit the section and span at most half a circle"));
+                    }
+                }
+                crate::runs::check(&who, category, &geometry)?;
             }
             Element::Stair(st) => {
                 if !st.type_name.is_empty() {

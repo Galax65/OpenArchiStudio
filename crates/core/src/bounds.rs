@@ -206,6 +206,9 @@ pub(crate) fn primitive(m: &Model, id: Id) -> Bounds {
         if g.width <= 0.0 || g.depth <= 0.0 {
             return Bounds::Unknown;
         }
+        if g.half_angle != 0.0 {
+            return padded(g.arc_bounds().into_iter());
+        }
         // Steel sections have upright ends, enclosed by prism(); plain round runs use tube().
         if g.round && m.run_type(e).is_some_and(|t| t.profile.is_none()) {
             // The exact same basis as tube(), but bound all angles without triangles.
@@ -323,6 +326,7 @@ mod tests {
                         m.elements.insert(
                             id,
                             Element::Pipe(Run {
+                                rise: 0.0,
                                 solid_cuts: Vec::new(),
                                 imported: None,
                                 type_name: "Probe".into(),

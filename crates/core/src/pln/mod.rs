@@ -882,7 +882,8 @@ impl<'a> Project<'a> {
                     require(x == u && y == w, "sloping column")?;
                     p = json!({"level":level,"at":[x,y],"height":h-z,"base_offset":z});
                 } else {
-                    p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"justify":"top"});
+                    let rise = if v.short(821) == Ok(2) { v.mm(823)? } else { 0.0 };
+                    p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"rise":rise,"justify":"top"});
                 }
                 if col
                     && segment.byte(137) == Ok(1)

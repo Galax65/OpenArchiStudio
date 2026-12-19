@@ -2305,7 +2305,10 @@ fn solids_in_with(
                         let [start, end] = [false, true].map(|at_end| crate::runs::joined_cap(m, id, at_end, &g, index));
                         g.swept(&p.pieces(t.width, t.depth), [start.as_deref(), end.as_deref()])
                     });
-                    if !swept.is_empty() {
+                    if g.half_angle != 0.0 {
+                        let (tris, caps) = g.arc_mesh();
+                        out.push(Solid::Mesh { owner: id, color, tex, tris, caps, round: g.round, shared: false, cut: true, vis: 0, part: 0 });
+                    } else if !swept.is_empty() {
                         for piece in swept {
                             out.push(match piece {
                                 crate::runs::Swept::Prism(ring, bottom, top) => {
@@ -9098,7 +9101,7 @@ mod tests {
     fn a_section_cuts_a_tube_in_its_ring_an_oblique_one_in_an_ellipse_and_leaves_other_meshes_whole() {
         use crate::runs::Geom;
         // A pipe 200 across along east at 500 up, from x = 0 to 4000, and a section 2000 along it, level and then at 45°.
-        let g = Geom { a: [0.0, 0.0, 500.0], b: [4000.0, 0.0, 500.0], width: 200.0, depth: 200.0, round: true };
+        let g = Geom { half_angle: 0.0, a: [0.0, 0.0, 500.0], b: [4000.0, 0.0, 500.0], width: 200.0, depth: 200.0, round: true };
         let (tris, caps) = g.tube();
         let tube =
             |cut| Solid::Mesh { owner: 1, color: EDGE, tex: 0, tris: tris.clone(), caps, round: true, shared: false, cut, vis: 0, part: 0 };

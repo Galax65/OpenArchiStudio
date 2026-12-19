@@ -137,6 +137,7 @@ impl Project<'_> {
         let db = self.db;
         let m = self.session.model_mut();
         let mut targets = std::collections::BTreeMap::new();
+        let mut beams = std::collections::BTreeMap::new();
         for &id in db.ids("solid-operation") {
             self.progress.check()?;
             let link = db.get(id);
@@ -178,10 +179,12 @@ impl Project<'_> {
                     }
                 }
             } else if target != operator && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)
-                && let Some(Element::Beam(r)) = m.elements.get_mut(target)
+                && let Some(key) = m.elements.id(target)
+                && let Some(Element::Beam(r)) = m.elements.get_mut(key)
             {
                 if !r.solid_cuts.contains(&operator) {
                     r.solid_cuts.push(operator);
+                    beams.entry(key).or_insert_with(Vec::new).push(id);
                 }
             } else if let Some(key) = m.elements.id(target)
                 && target != operator
@@ -207,6 +210,24 @@ impl Project<'_> {
                 }
                 if let Some(Element::Component(c)) = m.elements.get_mut(key) {
                     c.solid_cuts.clear();
+                }
+            }
+        }
+        // A beam's cutters can include any of the components above.
+        // Keep links on failure, but never report untrimmed geometry as verified.
+        for (key, links) in beams {
+            self.progress.check()?;
+            let Some(Element::Beam(r)) = m.elements.get(key) else { continue };
+            let mut plain = r.clone();
+            plain.solid_cuts.clear();
+            let mut parts = crate::component_geometry::Components::new(m);
+            let solids = crate::view3d::lazy_solids(m, key, &Element::Beam(plain), &mut parts);
+            let checked = solids.iter().try_for_each(|body| {
+                crate::solid_cuts::world(m, &r.solid_cuts, body.triangles()).map(|_| ())
+            });
+            if let Err(why) = checked {
+                for id in links {
+                    self.report.partial(id, &format!("beam subtraction: {why}"));
                 }
             }
         }

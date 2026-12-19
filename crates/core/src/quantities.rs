@@ -148,7 +148,7 @@ fn run_take(m: &Model, ix: &Index, e: &Element) -> Option<Take> {
     }
     let (area, perimeter) = section(g.width, g.depth, g.round, t.profile.as_ref());
     let rect = !g.round && t.profile.is_none();
-    let counted = matches!(e, Element::Beam(_)) && !g.vertical();
+    let counted = matches!(e, Element::Beam(_)) && !g.vertical() && g.half_angle == 0.0;
     let parts = if counted { clear_parts(&g, ix) } else { Vec::new() };
     let slope = if g.vertical() { 1.0 } else { g.length() / g.plan_length() };
     let length = if counted { parts.iter().map(|(p, q)| p.dist(*q)).sum::<f64>() * slope } else { g.length() };

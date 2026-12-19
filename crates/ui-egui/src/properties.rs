@@ -162,6 +162,7 @@ fn relevant(e: &Value, key: &str) -> bool {
         (_, "values.Opening Area") => !e["values"]["Opening Area"].is_null(),
         // An extrusion roof takes its pitch from its profile, not the footprint's slope.
         (_, "slope") => e["extrusion"].is_null(),
+        (_, "rise") => e["category"] == "beam" && e["imported"].is_null(),
         // A floor's joists run some way only once it's framed.
         (_, "framing_angle") => !e["framing"].is_null(),
         // A datum's offsets are from its scope box's boundary: none without one.
@@ -471,6 +472,7 @@ fn rows(category: &str) -> &'static [Row] {
             ("Constraints", "level", msg!("Reference Level"), Level),
             ("Constraints", "offset", msg!("Start Level Offset"), Length),
             ("Constraints", "end_offset", msg!("End Level Offset"), Limit(msg!("Same as start"))),
+            ("Constraints", "rise", msg!("Vertical Arc Rise"), Length),
             ("Constraints", "justify", msg!("Z Justification"), Justification),
             ("Dimensions", "length", "Length", LengthShown),
             ("Identity Data", "system", "System", Text),

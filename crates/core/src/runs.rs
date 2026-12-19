@@ -85,6 +85,8 @@ pub struct Geom {
     pub width: f64,
     pub depth: f64,
     pub round: bool,
+    /// Signed half of the vertical arc's central angle, radians.
+    pub half_angle: f64,
 }
 
 impl Geom {
@@ -94,7 +96,18 @@ impl Geom {
         let base = m.elevation(r.level);
         let (z0, z1) = (base + r.offset, base + r.end_offset.unwrap_or(r.offset));
         let depth = if t.round { t.width } else { t.depth };
-        let g = Geom { a: [r.start.0, r.start.1, z0], b: [r.end.0, r.end.1, z1], width: t.width, depth, round: t.round };
+        let g = Geom { a: [r.start.0, r.start.1, z0], b: [r.end.0, r.end.1, z1], width: t.width, depth, round: t.round, half_angle: 0.0 };
+        if r.rise != 0.0 && !g.vertical() {
+            let angle = 2.0 * (2.0 * r.rise).atan2(g.chord());
+            let shift = match r.justify {
+                Justify::Top => -depth / 2.0,
+                Justify::Centre => 0.0,
+                Justify::Bottom => depth / 2.0,
+            };
+            let [d, _, up] = g.basis();
+            let at = |p, t: f64| add(p, add(mul(d, shift * t.sin()), mul(up, shift * t.cos())));
+            return Geom { a: at(g.a, -angle), b: at(g.b, angle), half_angle: angle, ..g };
+        }
         // Upright, it has no top or bottom to be the line.
         let shift = match r.justify {
             Justify::Top => -g.half(),
@@ -105,8 +118,91 @@ impl Geom {
     }
 
     /// Along the centre line: its true length.
-    pub fn length(&self) -> f64 {
+    fn chord(&self) -> f64 {
         self.plan_length().hypot(self.b[2] - self.a[2])
+    }
+
+    pub fn length(&self) -> f64 {
+        if self.half_angle == 0.0 { return self.chord() }
+        self.chord() * self.half_angle / self.half_angle.sin()
+    }
+
+    /// The frame at the crown. The chord itself can be sloping.
+    fn basis(&self) -> [P3; 3] {
+        let d = unit(sub(self.b, self.a));
+        let n = self.along().perp();
+        let side = [n.0, n.1, 0.0];
+        [d, side, cross(d, side)]
+    }
+
+    /// A signed circular arc in the vertical plane. Compute the normal
+    /// displacement from the chord, without subtracting two large radii.
+    fn station(&self, t: f64) -> [P3; 3] {
+        let [d, side, up] = self.basis();
+        let h = self.half_angle;
+        let radius = self.chord() / (2.0 * h.sin());
+        let x = radius * t.sin();
+        let z = 2.0 * radius * ((h + t) / 2.0).sin() * ((h - t) / 2.0).sin();
+        let p = add(mul(add(self.a, self.b), 0.5), add(mul(d, x), mul(up, z)));
+        [p, side, add(mul(d, t.sin()), mul(up, t.cos()))]
+    }
+
+    /// One closed sweep. Its shared rings are not end caps or separate beams.
+    pub(crate) fn arc_mesh(&self) -> (Vec<[P3; 3]>, usize) {
+        let h = self.half_angle;
+        let radius = (self.chord() / (2.0 * h.sin())).abs() + self.depth / 2.0;
+        // Limit chord error to 0.2 mm and include the crown exactly.
+        let step = (8.0 * 0.2 / radius).sqrt().min(0.08);
+        let count = 2 * (h.abs() / step).ceil().clamp(1.0, 512.0) as usize;
+        let section = if self.round {
+            (0..SIDES).map(|k| heading(360.0 * k as f64 / SIDES as f64) * (self.width / 2.0)).collect::<Vec<_>>()
+        } else {
+            let (w, d) = (self.width / 2.0, self.depth / 2.0);
+            vec![P2(-w, -d), P2(w, -d), P2(w, d), P2(-w, d)]
+        };
+        let n = section.len();
+        let ring = |i: usize| {
+            let [p, side, up] = self.station(h * (2.0 * i as f64 / count as f64 - 1.0));
+            section.iter().map(|q| add(p, add(mul(side, q.0), mul(up, q.1)))).collect::<Vec<_>>()
+        };
+        let mut a = ring(0);
+        let last = ring(count);
+        let mut tris = Vec::with_capacity(2 * (n * count + n - 2));
+        for j in 1..n - 1 {
+            tris.push([a[0], a[j + 1], a[j]]);
+            tris.push([last[0], last[j], last[j + 1]]);
+        }
+        let caps = tris.len();
+        for i in 1..=count {
+            let b = ring(i);
+            for j in 0..n {
+                let k = (j + 1) % n;
+                tris.push([a[j], a[k], b[k]]);
+                tris.push([a[j], b[k], b[j]]);
+            }
+            a = b;
+        }
+        (tris, caps)
+    }
+
+    /// End sections and the interior cardinal point of each coordinate
+    /// bound the entire sweep. No triangles are needed for culling.
+    pub(crate) fn arc_bounds(&self) -> [P3; 2] {
+        let [d, _, up] = self.basis();
+        let h = self.half_angle.abs();
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for i in 0..3 {
+            let peak = (d[i] / up[i]).atan();
+            for t in [-h, h, peak] {
+                if !t.is_finite() || t.abs() > h { continue }
+                let [at, side, normal] = self.station(t);
+                let reach = (side[i].abs() * self.width + normal[i].abs() * self.depth) / 2.0;
+                lo[i] = lo[i].min(at[i] - reach);
+                hi[i] = hi[i].max(at[i] + reach);
+            }
+        }
+        [lo, hi]
     }
 
     /// Its length in plan.
@@ -122,7 +218,7 @@ impl Geom {
     /// Half the section's depth, taken straight up: more than half of it, square to the line, where the line slopes.
     pub fn half(&self) -> f64 {
         let plan = self.plan_length();
-        if plan > TOL { self.depth / 2.0 * self.length() / plan } else { 0.0 }
+        if plan > TOL { self.depth / 2.0 * self.chord() / plan } else { 0.0 }
     }
 
     /// Along it in plan: east when upright.
@@ -147,6 +243,10 @@ impl Geom {
 
     /// The lowest and the highest it reaches.
     pub fn z_span(&self) -> (f64, f64) {
+        if self.half_angle != 0.0 {
+            let [lo, hi] = self.arc_bounds();
+            return (lo[2], hi[2]);
+        }
         let h = self.half();
         (self.a[2].min(self.b[2]) - h, self.a[2].max(self.b[2]) + h)
     }
@@ -249,14 +349,14 @@ fn overlapped(a: (f64, f64), b: (f64, f64)) -> bool {
 /// Whether a run lies flat along the plan — from the run itself, what [`joinable`] says of its worked-out
 /// geometry: upright it would be a column's stance and `end_offset` would make it slope.
 pub(crate) fn flat(r: &Run) -> bool {
-    r.start.dist(r.end) > TOL && (r.end_offset.unwrap_or(r.offset) - r.offset).abs() <= TOL
+    r.rise == 0.0 && r.start.dist(r.end) > TOL && (r.end_offset.unwrap_or(r.offset) - r.offset).abs() <= TOL
 }
 
 /// Whether `g` lies flat along the plan: upright it is a column's section, and with an `end_offset` its heights
 /// change along it, so neither can mitre against anything (they draw as they did). A round run joins as its plan
 /// outline shows it — its body is cut by the same planes as the outline (see [`tube_at`]).
 pub(crate) fn joinable(g: &Geom) -> bool {
-    !g.vertical() && (g.b[2] - g.a[2]).abs() <= TOL
+    g.half_angle == 0.0 && !g.vertical() && (g.b[2] - g.a[2]).abs() <= TOL
 }
 
 /// Run `g`'s arm leaving the node at its start (or with `at_end`, at its end): [`run_arm_at`] from that end.
@@ -703,6 +803,7 @@ mod tests {
 
     fn run(level: crate::model::Guid, a: P2, b: P2, offset: f64, end_offset: Option<f64>, justify: Justify) -> Run {
         Run {
+            rise: 0.0,
             solid_cuts: Vec::new(),
             imported: None,
             type_name: "t".into(),

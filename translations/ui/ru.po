@@ -35577,6 +35577,9 @@ msgid "Surface Area"
 msgstr "Площадь поверхности"
 
 #: crates/ui-egui/src/context.rs
+msgid "Vertical Arc Rise"
+msgstr "Стрела подъёма дуги"
+
 msgid "Subtract selection from slab"
 msgstr "Вычесть выбранное из перекрытия"
 

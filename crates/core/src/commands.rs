@@ -1489,7 +1489,7 @@ pub static ALL: &[Command] = &[
         "beam",
         ui_msg!("Beam"),
         &["BM"],
-        "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} a beam for each \
+        "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, rise?, justify?: top|centre|bottom, system?} signed rise in mm for a single vertical arc, zero for straight. A beam for each \
          segment of the points: its section the type's (category beam: `width` across, `depth` deep, or round), its `justify` \
          line (top by default) `offset` mm over the level at its start (0: at the level, so it hangs below) and `end_offset` at \
          its end (the same: level), for a single segment; `system` names the system it belongs to. It slopes up to 75°",
@@ -20407,6 +20407,10 @@ pub fn runs_of(m: &Model, p: &Value, category: &str) -> Result<Vec<Element>, Str
     let type_name = type_param(c, p, m, category)?;
     let offset = num(c, p, "offset")?.unwrap_or(0.0);
     let end_offset = num(c, p, "end_offset")?;
+    let rise = num(c, p, "rise")?.unwrap_or_default();
+    if rise != 0.0 && (category != "beam" || pts.len() != 2) {
+        return Err(bad(c, "rise requires one beam with two points"));
+    }
     if end_offset.is_some() && pts.len() != 2 {
         return Err(bad(c, "`end_offset` is the height of one run's end: give 2 points"));
     }
@@ -20421,6 +20425,7 @@ pub fn runs_of(m: &Model, p: &Value, category: &str) -> Result<Vec<Element>, Str
             [a, b] => Element::of_run(
                 category,
                 crate::model::Run {
+                    rise,
                     solid_cuts: Vec::new(),
                     imported: None,
                     type_name: type_name.clone(),

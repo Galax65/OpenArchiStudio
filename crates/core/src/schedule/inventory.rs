@@ -193,7 +193,7 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
                 j["height"] = json!(t.depth);
                 let length = g.length();
                 j["length"] = json!(length);
-                if length > 0. {
+                if length > 0. && g.half_angle == 0.0 {
                     j["inclination"] = json!(((g.b[2] - g.a[2]) / length).clamp(-1., 1.).asin().to_degrees());
                 }
             }

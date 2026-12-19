@@ -36417,6 +36417,9 @@ msgid "Surface Area"
 msgstr ""
 
 #: crates/ui-egui/src/context.rs
+msgid "Vertical Arc Rise"
+msgstr ""
+
 msgid "Subtract selection from slab"
 msgstr ""
 
