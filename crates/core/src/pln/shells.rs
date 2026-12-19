@@ -306,7 +306,7 @@ impl Project<'_> {
             "generic",
             "Оболочка",
             shape,
-            Some((id, json!({"level":self.levels[&floor].name,"at":at,"angle":angle,"offset":v.mm(424)?+base}))),
+            Some((id, json!({"level":super::native_guid(self.levels[&floor].source),"at":at,"angle":angle,"offset":v.mm(424)?+base}))),
         );
         self.report.partial(id, "shell converted to an editable profile and extrusion");
         Ok(())

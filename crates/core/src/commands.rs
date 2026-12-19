@@ -4709,18 +4709,19 @@ pub(crate) fn level_param(c: &str, m: &Model, p: &Value, key: &str) -> Result<Gu
 /// The plan `key` names, by name, id or GUID: a level's own plan (the lowest level's when not given), or a plan view of one. It
 /// gives the level's GUID, and the plan view's when it is one: what an annotation says it is in.
 fn plan_param(c: &str, m: &Model, p: &Value, key: &str) -> Result<(Guid, Option<Guid>), String> {
-    let levels = m.levels();
     let id = match p.get(key) {
-        v if absent(v) => levels.first().map(|(id, _)| *id).ok_or_else(|| bad(c, "the model has no levels"))?,
-        Some(Value::String(n)) if Guid::parse(n).is_none() => levels
-            .iter()
+        v if absent(v) => m.levels().first().map(|(id, _)| *id).ok_or_else(|| bad(c, "the model has no levels"))?,
+        Some(Value::String(n)) if Guid::parse(n).is_none() => {
+            let levels = m.levels();
+            levels.iter()
             .find(|(_, l)| l.name == *n)
             .map(|(id, _)| *id)
             .or_else(|| m.elements.iter().find_map(|(id, e)| matches!(e, Element::PlanView(v) if v.name == *n).then_some(*id)))
             .ok_or_else(|| {
                 let names: Vec<&str> = levels.iter().map(|(_, l)| l.name.as_str()).collect();
                 bad(c, format!("no level or plan view named `{n}` (the levels are: {})", names.join(", ")))
-            })?,
+            })?
+        }
         Some(v) => serde_json::from_value::<Guid>(v.clone())
             .ok()
             .and_then(|g| m.elements.id(g))

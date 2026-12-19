@@ -77,7 +77,7 @@ impl Project<'_> {
             ],
             ..Default::default()
         };
-        let item = json!({"at":[centre.0,centre.1,round(bottom)],"angle":angle,"offset":round(offset),"level":level.name,
+        let item = json!({"at":[centre.0,centre.1,round(bottom)],"angle":angle,"offset":round(offset),"level":native_guid(level.source),
             "host":{"face":{"element":host.id,"face":"interior"}}});
         self.objects.register("generic", "Отверстие в стене", shape, Some((id, item)));
         self.report.partial(id, "wall opening with rectangular profile and editable cut depth");

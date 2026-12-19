@@ -347,14 +347,35 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
     })
 }
 
+/// Most candidate links in an unaligned scan are coordinates or strings.
+/// Reject absent prefixes cheaply, then check the full GUID and record kind.
+struct Group {
+    ids: Vec<Id>,
+    prefixes: Box<[u64; 1024]>,
+}
+
+impl Default for Group {
+    fn default() -> Self {
+        Self { ids: Vec::new(), prefixes: Box::new([0; 1024]) }
+    }
+}
+
+impl Group {
+    fn push(&mut self, id: Id) {
+        let prefix = (id >> 112) as usize;
+        self.prefixes[prefix >> 6] |= 1u64 << (prefix & 63);
+        self.ids.push(id);
+    }
+}
+
 pub(super) struct Records {
     objects: HashMap<Id, (&'static str, Vec<u8>)>,
-    groups: HashMap<&'static str, Vec<Id>>,
+    groups: HashMap<&'static str, Group>,
     pub classes: std::collections::BTreeMap<Id, usize>,
 }
 impl Records {
     pub fn ids(&self, kind: &str) -> &[Id] {
-        self.groups.get(kind).map_or(&[], Vec::as_slice)
+        self.groups.get(kind).map_or(&[], |group| group.ids.as_slice())
     }
     pub fn get(&self, id: Id) -> Data<'_> {
         Data(&self.objects[&id].1)
@@ -368,11 +389,13 @@ impl Records {
     pub fn many(&self, v: Data<'_>, kind: &str) -> Vec<Id> {
         // Preserve the order of the links in the owner, ignoring repeated ids.
         let mut seen = HashSet::new();
-        if self.ids(kind).is_empty() {
-            return Vec::new();
-        }
+        let Some(group) = self.groups.get(kind) else { return Vec::new() };
         v.0.windows(16)
             .filter_map(|s| {
+                let prefix = u16::from_be_bytes([s[0], s[1]]) as usize;
+                if group.prefixes[prefix >> 6] & (1u64 << (prefix & 63)) == 0 {
+                    return None;
+                }
                 let id = Id::from_be_bytes(s.try_into().ok()?);
                 (self.objects.get(&id)?.0 == kind && seen.insert(id)).then_some(id)
             })

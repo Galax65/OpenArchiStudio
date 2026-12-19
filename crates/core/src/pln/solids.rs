@@ -185,7 +185,7 @@ impl Project<'_> {
         let [x, y, z] = [centre(0), centre(1), solid.low[2]];
         let surface = v.int(v.0.len().checked_sub(193).ok_or("morph surface")?)?;
         let (label, shape) = solid.shape(self.finish(surface)?, [x, y, z])?;
-        self.objects.register("generic", &label, shape, Some((id, json!({"level":self.levels[&floor].name,"at":[x,y],"offset":z}))));
+        self.objects.register("generic", &label, shape, Some((id, json!({"level":native_guid(self.levels[&floor].source),"at":[x,y],"offset":z}))));
         Ok(())
     }
 }

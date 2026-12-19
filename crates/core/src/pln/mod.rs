@@ -191,10 +191,16 @@ fn native_guid(id: Id) -> crate::ids::Guid {
 }
 
 fn identify(session: &mut Session, reply: &Value, id: Id) -> Result<()> {
+    identify_checked(session, reply, id, |m, key| m.check_import_element(key))
+}
+
+fn identify_checked(
+    session: &mut Session, reply: &Value, id: Id, check: impl FnOnce(&mut Model, u64) -> Result<()>,
+) -> Result<()> {
     let key = reply["id"].as_u64().or_else(|| reply["ids"][0].as_u64()).ok_or("PLN: no created element")?;
     let elements = &mut session.model_mut().elements;
     let element = elements.get(key).cloned().ok_or("PLN: missing created element")?;
-    let result = elements.insert_as(key, native_guid(id), element).and_then(|()| session.model.check_import_element(key));
+    let result = elements.insert_as(key, native_guid(id), element).and_then(|()| check(session.model_mut(), key));
     if result.is_err() {
         session.model_mut().elements.remove(key);
     }
@@ -736,7 +742,7 @@ impl<'a> Project<'a> {
     }
     fn element(&mut self, kind: &'static str, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let db = self.db;
-        let level = &self.levels[&floor].name;
+        let level = native_guid(self.levels[&floor].source);
         let mut p = json!({"level":level});
         let mut circular = false;
         let mut finishes = Vec::new();
@@ -1003,7 +1009,7 @@ impl<'a> Project<'a> {
             &mut self.session,
             "stair",
             &json!({
-                "level":self.levels[&floor].name,"base_offset":-z,"height":rise,"width":width,
+                "level":native_guid(self.levels[&floor].source),"base_offset":-z,"height":rise,"width":width,
                 "riser":rise/n as f64,"tread":tread,"start":start,"angle":angle,"railings":false
             }),
         )?;
@@ -1032,7 +1038,7 @@ impl<'a> Project<'a> {
             &mut self.session,
             "railing",
             &json!({
-                "level":self.levels[&floor].name,"path":path,"node_offsets":offsets
+                "level":native_guid(self.levels[&floor].source),"path":path,"node_offsets":offsets
             }),
         )?;
         identify(&mut self.session, &reply, id)?;
@@ -1061,7 +1067,7 @@ impl<'a> Project<'a> {
         let reply = construct(
             &mut self.session,
             "stair",
-            &json!({"level":self.levels[&floor].name,"top_level":top,"sketch":sketch,"width":width,"railings":false}),
+            &json!({"level":native_guid(self.levels[&floor].source),"top_level":top,"sketch":sketch,"width":width,"railings":false}),
         )?;
         identify(&mut self.session, &reply, id)
     }

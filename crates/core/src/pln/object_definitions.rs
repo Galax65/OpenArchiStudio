@@ -232,22 +232,33 @@ impl ObjectDefinitions {
             construct(session, "object", &object).map_err(|e| format!("{}: {e}", object["name"]))?;
             progress.step(1);
         }
+        use crate::model::Element;
+        let mut by_host = HashMap::<_, Vec<u64>>::new();
+        for (&key, element) in &session.model.elements {
+            if let Element::Door(o) | Element::Window(o) = element {
+                by_host.entry(o.host).or_default().push(key);
+            }
+        }
         for (cmd, id, item) in self.instances.drain(..) {
             progress.check()?;
             let inserted = construct(session, cmd, &item).and_then(|reply| {
-                if matches!(cmd, "door" | "window")
-                    && let Some(key) = reply["id"].as_u64()
-                    && session.model.check_import_element(key).is_err()
-                    && let Some(crate::model::Element::Door(o) | crate::model::Element::Window(o)) =
-                        session.model_mut().elements.get_mut(key)
-                {
-                    // Across split hosts the same insert can project outside
-                    // one segment or overlap a second cut. Retain the station
-                    // and check the complete geometry again with coincident cuts joined.
-                    o.merge_cut = true;
-                    report.partial(id, "opening merged with another cut in its host");
-                }
-                identify(session, &reply, id)
+                identify_checked(session, &reply, id, |m, key| {
+                    let Some(Element::Door(o) | Element::Window(o)) = m.elements.get(key) else {
+                        return m.check_import_element(key);
+                    };
+                    let siblings = by_host.entry(o.host).or_default();
+                    if m.check_import_with_inserts(key, siblings.iter().copied()).is_err() {
+                        // Split hosts can have coincident cuts. Keep the station
+                        // and recheck all openings together before accepting it.
+                        if let Some(Element::Door(o) | Element::Window(o)) = m.elements.get_mut(key) {
+                            o.merge_cut = true;
+                        }
+                        m.check_import_with_inserts(key, siblings.iter().copied())?;
+                        report.partial(id, "opening merged with another cut in its host");
+                    }
+                    siblings.push(key);
+                    Ok(())
+                })
             });
             if let Err(e) = inserted {
                 report.skip(cmd, id, &e);

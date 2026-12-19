@@ -39,7 +39,7 @@ impl Project<'_> {
         require(width > 0. && height > 0., "opening size")?;
         let window = kind == "window";
         let level = &self.levels[&host.level];
-        let mut item = json!({"wall":host.id,"offset":offset,"level":level.name});
+        let mut item = json!({"wall":host.id,"offset":offset,"level":native_guid(level.source)});
         let mut dims = json!({"Width":width,"Height":height});
         let z = sill(v, self.levels[&floor].elevation, level.elevation + host.base_offset)?;
         item["sill"] = json!(z);

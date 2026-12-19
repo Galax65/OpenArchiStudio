@@ -13730,11 +13730,21 @@ impl Model {
     /// Validate one newly imported element before accepting dependent records.
     /// Cross-element constraints still run in the final whole-model check.
     pub(crate) fn check_import_element(&self, id: Id) -> Result<(), String> {
+        if let Some(Element::Door(o) | Element::Window(o)) = self.elements.get(id) {
+            self.check_import_with_inserts(id, self.lookup().referrers(&o.host))
+        } else {
+            self.check_import_with_inserts(id, std::iter::empty())
+        }
+    }
+
+    /// During bulk construction the caller already knows the inserts sharing
+    /// this host. Building the entire spatial index per opening is quadratic.
+    pub(crate) fn check_import_with_inserts(&self, id: Id, related: impl Iterator<Item = Id>) -> Result<(), String> {
         let element = self.elements.get(id).ok_or("missing import element")?;
         let mut tally = Tally::default();
         self.check_element(id, element, &mut tally)?;
-        if let Element::Door(o) | Element::Window(o) = element {
-            for other in self.lookup().referrers(&o.host) {
+        if matches!(element, Element::Door(_) | Element::Window(_)) {
+            for other in related {
                 if other != id
                     && let Some(e @ (Element::Door(_) | Element::Window(_))) = self.elements.get(other)
                 {

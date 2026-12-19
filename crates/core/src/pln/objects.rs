@@ -140,7 +140,7 @@ impl Project<'_> {
                         _ => {}
                     }
                 }
-                let item = json!({"at":centre.map(round),"level":self.levels[level].name,"offset":round(offset),"angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
+                let item = json!({"at":centre.map(round),"level":native_guid(self.levels[level].source),"offset":round(offset),"angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
                 let span = if angle == 0. && !mirrored { (y - b) * 1000. } else { 0. };
                 Ok((item, round(w * 1000.), round(d * 1000.), h, span))
             };
