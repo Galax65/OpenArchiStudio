@@ -207,10 +207,22 @@ impl Cuts {
         let frame = m.component_placement(c);
         let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
         let mut bounds: Vec<_> = pieces.iter().map(|p| span(&p.tris)).collect();
+        let mut trees: Vec<Option<csg::Difference>> = (0..pieces.len()).map(|_| None).collect();
         self.visit(m, &c.solid_cuts, depth, |mesh, meter| {
             let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
-            for (p, b) in pieces.iter_mut().zip(&mut bounds) {
-                if trim(&mut p.tris, b, &cutter, meter)? {
+            let [lo, hi] = span(&cutter);
+            for ((p, b), tree) in pieces.iter_mut().zip(&mut bounds).zip(&mut trees) {
+                if separated(lo, hi, b) { continue }
+                // A detailed body (e.g. an extruded grille) can be crossed by
+                // dozens of prisms from one wall following a curved roof.
+                if p.tris.len() >= 1024 {
+                    if tree.is_none() {
+                        *tree = Some(csg::Difference::new(&p.tris, meter)?);
+                    }
+                    if let Some(tree) = tree {
+                        tree.remove(&aligned(&cutter, b), meter)?;
+                    }
+                } else if trim_overlapping(&mut p.tris, b, &cutter, meter)? {
                     p.bottom = b[0][2];
                     p.top = b[1][2];
                     p.caps = p.tris.len();
@@ -219,17 +231,30 @@ impl Cuts {
             }
             Ok(())
         })?;
+        for (p, tree) in pieces.iter_mut().zip(trees) {
+            if let Some(cut) = tree {
+                let tris = cut.finish();
+                if tris != p.tris {
+                    let [lo, hi] = span(&tris);
+                    p.bottom = lo[2];
+                    p.top = hi[2];
+                    p.caps = tris.len();
+                    p.round = false;
+                    p.tris = tris;
+                }
+            }
+        }
         pieces.retain(|p| !p.tris.is_empty());
         Ok(())
     }
 }
 
-fn trim(triangles: &mut Mesh, bounds: &mut [P3; 2], cutter: &Mesh, meter: &mut csg::Meter) -> Result<bool, String> {
-    let [lo, hi] = span(cutter);
-    // Ignore contact. Splitting at a tangent creates spurious seams.
-    if (0..3).any(|k| lo[k] >= bounds[1][k] - 1e-6 || hi[k] <= bounds[0][k] + 1e-6) {
-        return Ok(false);
-    }
+// Ignore contact. Splitting at a tangent creates spurious seams.
+fn separated(lo: P3, hi: P3, bounds: &[P3; 2]) -> bool {
+    (0..3).any(|k| lo[k] >= bounds[1][k] - 1e-6 || hi[k] <= bounds[0][k] + 1e-6)
+}
+
+fn trim_overlapping(triangles: &mut Mesh, bounds: &mut [P3; 2], cutter: &Mesh, meter: &mut csg::Meter) -> Result<bool, String> {
     let cut = csg::subtract(triangles, &aligned(cutter, bounds), meter)?;
     if cut == *triangles {
         return Ok(false);
@@ -245,7 +270,10 @@ pub(crate) fn world(m: &Model, operators: &[Guid], mut triangles: Mesh) -> Resul
     let mut bounds = span(&triangles);
     let mut changed = false;
     Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.visit(m, operators, 0, |mesh, meter| {
-        changed |= trim(&mut triangles, &mut bounds, mesh, meter)?;
+        let [lo, hi] = span(mesh);
+        if !separated(lo, hi, &bounds) {
+            changed |= trim_overlapping(&mut triangles, &mut bounds, mesh, meter)?;
+        }
         Ok(())
     })?;
     Ok(changed.then_some(triangles))

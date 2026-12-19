@@ -210,6 +210,7 @@ impl Bsp {
         let mut kept = Vec::new();
         let mut stack = vec![(0, polys)];
         while let Some((i, polys)) = stack.pop() {
+            if polys.is_empty() { continue; }
             let Some(node) = self.nodes.get(i) else { continue };
             let (mut front, mut back) = (Vec::new(), Vec::new());
             for p in polys {
@@ -277,16 +278,63 @@ pub fn subtract(solid: &[[P3; 3]], void: &[[P3; 3]], meter: &mut Meter) -> Resul
     if (0..3).any(|k| lo_v[k] > hi_s[k] + EPS || hi_v[k] < lo_s[k] - EPS) {
         return Ok(solid.to_vec());
     }
-    let (mut a, mut b) = (Bsp::of(solid, meter)?, Bsp::of(void, meter)?);
-    a.invert();
-    a.clip_to(&b, meter)?;
-    b.clip_to(&a, meter)?;
-    b.invert();
-    b.clip_to(&a, meter)?;
-    b.invert();
-    a.build(b.polygons(), meter)?;
-    a.invert();
-    Ok(a.polygons().iter().flat_map(Poly::triangles).collect())
+    let mut cut = Difference::new(solid, meter)?;
+    cut.remove(void, meter)?;
+    Ok(cut.finish())
+}
+
+/// Keep the complement between cuts. Each operator adds to the complement,
+/// so no intermediate triangulation, coplanar subdivision or rebuild of the
+/// target is needed. The work meter is shared over the complete operation.
+pub(crate) struct Difference {
+    outside: Bsp,
+    detailed: bool,
+}
+
+impl Difference {
+    pub(crate) fn new(solid: &[[P3; 3]], meter: &mut Meter) -> Result<Self, String> {
+        if solid.len() > MAX_TRIANGLES { return Err(TOO_MUCH.into()) }
+        let mut a = Bsp::of(solid, meter)?;
+        a.invert();
+        Ok(Self { outside: a, detailed: solid.len() >= 1024 })
+    }
+
+    pub(crate) fn remove(&mut self, void: &[[P3; 3]], meter: &mut Meter) -> Result<(), String> {
+        if void.len() > MAX_TRIANGLES { return Err(TOO_MUCH.into()) }
+        let a = &mut self.outside;
+        let mut b = Bsp::of(void, meter)?;
+        if self.detailed {
+            // A cutter's infinite partition planes must not split distant
+            // bars. Only a polygon overlapping its bounds can lose area.
+            let (lo, hi) = bounds(void);
+            for node in &mut a.nodes {
+                let mut near = Vec::new();
+                meter.work(node.polys.len())?;
+                for p in std::mem::take(&mut node.polys) {
+                    if (0..3).any(|k| p.v.iter().all(|q| q[k] > hi[k] + EPS) || p.v.iter().all(|q| q[k] < lo[k] - EPS)) {
+                        node.polys.push(p);
+                    } else {
+                        near.push(p);
+                    }
+                }
+                if !near.is_empty() {
+                    node.polys.extend(b.clip(near, meter)?);
+                }
+            }
+        } else {
+            a.clip_to(&b, meter)?;
+        }
+        b.clip_to(a, meter)?;
+        b.invert();
+        b.clip_to(a, meter)?;
+        b.invert();
+        a.build(b.polygons(), meter)
+    }
+
+    pub(crate) fn finish(mut self) -> Vec<[P3; 3]> {
+        self.outside.invert();
+        self.outside.nodes.iter().flat_map(|node| &node.polys).flat_map(Poly::triangles).collect()
+    }
 }
 
 /// The common volume of two closed, outward-facing meshes, as a surface. Coordinates are translated
