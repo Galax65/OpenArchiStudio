@@ -9354,6 +9354,12 @@ fn typed_label(
     if !letter_spacing.is_empty() && wrap.is_none() {
         for (line, spacing) in layout.lines.iter_mut().zip(letter_spacing) {
             let gaps = line.chars.len().saturating_sub(1);
+            // Paper labels specify tracking to the end of the last cell.
+            // Keep the trailing space in the alignment box. No glyph moves
+            // relative to the first, and editable auto-text has no fixed box.
+            let trailing = if gaps == 0 { 0. } else {
+                line.width * (1. - 1. / t.tracking) / gaps as f64 + spacing * t.size
+            };
             let mut x = 0.;
             for (i, glyph) in line.chars.iter_mut().enumerate() {
                 glyph.x = x;
@@ -9362,7 +9368,7 @@ fn typed_label(
                 }
                 x += glyph.advance;
             }
-            line.width = x;
+            line.width = (x + trailing).max(0.);
         }
         layout.width = layout.lines.iter().map(|l| l.width).fold(0., f64::max);
     }

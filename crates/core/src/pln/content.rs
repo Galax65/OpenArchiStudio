@@ -212,6 +212,24 @@ fn paragraphs(v: Data<'_>, raw: &str) -> Result<Paragraphs> {
 }
 
 impl TextBox {
+    /// Match the source line height against the font's integer metrics.
+    /// Use the measured ascent only on agreement: font substitution,
+    /// mixed sizes and custom leading can all invalidate that assumption.
+    fn master_baseline(&self) -> Option<f64> {
+        let face = crate::text::resolve(&self.font, self.bold, false);
+        if !face.family().eq_ignore_ascii_case(&self.font) { return None; }
+        let crate::text::Source::File { path, index, .. } = &face.source else { return None };
+        let bytes = crate::text::system::load(path)?;
+        let font = ttf_parser::Face::parse(&bytes, *index).ok()?;
+        let metric = |v: i16| (48. * f64::from(v) / f64::from(font.units_per_em())).round();
+        let cap = metric(font.capital_height()?);
+        let (asc, desc) = (metric(font.ascender()), metric(font.descender()).abs());
+        if cap <= 0. || asc < cap || desc > cap { return None; }
+        let unit = self.size / cap;
+        let pitch = self.height / self.text.split('\n').count() as f64;
+        ((pitch - (asc + desc) * unit).abs() <= 0.001).then_some((asc - desc) * 0.5 * unit)
+    }
+
     fn read(v: Data<'_>) -> Result<Self> {
         let raw = v.text(141)?;
         let parts = paragraphs(v, &raw)
@@ -336,8 +354,10 @@ impl Project<'_> {
         let name = self.text_style(&t)?;
         let dx = t.width * (t.justify as f64 - t.horizontal as f64) * 0.5;
         // Native middle alignment includes a descender allowance below
-        // the last baseline. The source centres the capital-height block.
-        let dy = (t.height * (1. - t.vertical as f64) - 0.3 * t.size) * 0.5;
+        // the last baseline. A measured line box can be asymmetric about
+        // the capitals, especially on large centred titles.
+        let baseline = t.master_baseline().unwrap_or(t.size * 0.5);
+        let dy = t.height * (1. - t.vertical as f64) * 0.5 + 0.35 * t.size - baseline;
         let (sin, cos) = t.angle.sin_cos();
         let P2(x, y) = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos);
         let mut label = json!({"at":[x,y],"height":t.size,"angle":t.angle.to_degrees(),"align":(["left","center","right"][t.justify]),"valign":"middle","text_type":name,"value":t.text});
