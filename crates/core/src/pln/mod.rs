@@ -915,7 +915,7 @@ impl<'a> Project<'a> {
                 if circular {
                     ty["round"] = json!(true);
                 }
-                if kind == "beam" {
+                if matches!(kind, "beam" | "column") {
                     ty["material"] = json!(mat);
                 }
             }

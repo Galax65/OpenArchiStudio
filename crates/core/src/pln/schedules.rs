@@ -94,6 +94,61 @@ fn read(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fie
     Ok(Element::Schedule(sc))
 }
 
+/// A component scheme addresses the construction layers, not a library
+/// object. Blank records in the field tree are spanning column headings.
+fn materials(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fields::Columns) -> Result<Element> {
+    let mut sc = Schedule { name: item.name.clone(), of: "buildingmaterial".into(), ..Default::default() };
+    let offset = 2 * b.int(81)?;
+    let count = b.int(140 + offset)?;
+    if count != 0 {
+        require(count == 7, "unsupported material filter")?;
+        for (i, kind) in [1., 2., 3., 8., 9., 71., 70.].into_iter().enumerate() {
+            let at = offset + 153 + i * 254;
+            require(
+                b.id(at)? == 0x7e33bfe0c240c44386e5fb8f2186d7f1 && b.number(at + 24)? == kind && b.byte(at + 50)? == usize::from(i >= 4),
+                "unsupported material criterion",
+            )?;
+        }
+        // Wall, column, beam, slab and roof. The last two exclusions are
+        // non-physical items, absent from a material breakdown.
+        for value in ["ceiling", "footing"] {
+            sc.filters.push(Filter { field: "Category".into(), op: Op::NotEquals, value: value.into() });
+        }
+    }
+    require(columns.title_at == offset + 1327 + count * 254, "unsupported material header")?;
+    for (key, f) in &columns.fields {
+        let name = match *key {
+            0 if f.code == 0 && f.name.is_empty() => continue,
+            0x6f8fa5693bdd8d47b5ef09a16bd0c548 => "Mark",
+            0x53628225f226304dbe1b0ffbb1314903 => "Layer",
+            0xce6c902e429a494eae45193d0d709cc4 => "Cut Pattern",
+            0xa0562790d1712b40b639640ba5837a95 => "ID",
+            0xcbc536a926513541bd87d2a46aef5a07 => "Material",
+            0x3403ff88b9fa104b936133d4b6903b91 => "Thickness",
+            0xfa71a3b532fd8746adad6dde020cce0a => "Volume",
+            0xd219a7a603c31d4e8c29c33b6d03e2a5 => "Area",
+            _ => return Err("unsupported construction field".into()),
+        };
+        let label = if f.heading.is_empty() { &f.name } else { &f.heading };
+        let heading = if name == "Thickness" {
+            // Thickness is a length in the project's display units.
+            label.split('[').next().unwrap_or(label).trim_end().to_owned()
+        } else {
+            label.clone()
+        };
+        sc.fields.push(Field {
+            name: name.into(),
+            heading: Some(heading),
+            total: f.total,
+            precision: match name { "Volume" => Some(4), "Area" => Some(2), _ => None },
+            ..Default::default()
+        });
+        if f.sorted { sc.sort.push(Sort { field: name.into(), descending: false }); }
+    }
+    crate::schedule::check(m, &sc)?;
+    Ok(Element::Schedule(sc))
+}
+
 pub(super) fn definition(
     db: &Records,
     id: Id,
@@ -108,7 +163,10 @@ pub(super) fn definition(
     let table = super::report_fields::read(*scheme)?;
     item.title = table.title.clone();
     item.columns = table.fields.iter().map(|(_, f)| f.clone()).collect();
-    require(item.subject == crate::browser::ReportSubject::Elements, "unsupported material schedule")?;
+    if item.subject == crate::browser::ReportSubject::Components {
+        return Ok((key, materials(m, item, *scheme, &table)?));
+    }
+    require(item.subject == crate::browser::ReportSubject::Elements, "unsupported surface schedule")?;
     let result = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. && scheme.int(140 + 2 * scheme.int(81)?)? == 3 {
         read(m, item, *scheme, &table)?
     } else {

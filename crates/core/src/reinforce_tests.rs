@@ -483,7 +483,7 @@ fn hostile_parameters_for_every_kind_of_host_are_refused_or_made_never_a_crash()
     s.model_mut()
         .types
         .footing
-        .insert("Round 1000".into(), crate::model::ColumnType { width: 1000.0, depth: 1000.0, round: true, profile: None });
+        .insert("Round 1000".into(), crate::model::ColumnType { material: String::new(), width: 1000.0, depth: 1000.0, round: true, profile: None });
     let round_column =
         run(&mut s, "structural_column", json!({"at": [9000, 0], "type": "Concrete Round 400", "height": 3000}))["id"].as_u64().unwrap();
     let round_footing = run(&mut s, "footing", json!({"at": [9000, 5000], "type": "Round 1000"}))["id"].as_u64().unwrap();
@@ -898,7 +898,7 @@ fn a_round_footing_gets_a_mesh_whose_bars_stop_at_its_circle() {
     s.model_mut()
         .types
         .footing
-        .insert("Round 1000".into(), crate::model::ColumnType { width: 1000.0, depth: 1000.0, round: true, profile: None });
+        .insert("Round 1000".into(), crate::model::ColumnType { material: String::new(), width: 1000.0, depth: 1000.0, round: true, profile: None });
     let host = run(&mut s, "footing", json!({"at": [3000, 3000], "type": "Round 1000"}))["id"].as_u64().unwrap();
     run(
         &mut s,

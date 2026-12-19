@@ -1897,6 +1897,11 @@ impl Model {
         for l in layers.filter(|l| !l.material.is_empty()) {
             f(&Kind::Material, &mut l.material);
         }
+        for types in [&mut t.column, &mut t.structural_column, &mut t.footing] {
+            for c in types.values_mut().filter(|c| !c.material.is_empty()) {
+                f(&Kind::Material, &mut c.material);
+            }
+        }
         for r in t.runs.values_mut().flat_map(|x| x.values_mut()).filter(|r| !r.material.is_empty()) {
             f(&Kind::Material, &mut r.material);
         }

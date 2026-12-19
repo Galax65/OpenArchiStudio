@@ -23,6 +23,7 @@ use crate::phasing;
 use crate::rooms::Rooms;
 use crate::units::Units;
 
+mod materials;
 mod preview;
 pub use preview::{is_preview, preview};
 
@@ -403,6 +404,13 @@ const SHARED: (&str, usize, &[Own]) = (
 /// chooses.
 const OWN: &[(&str, usize, &[Own])] = &[
     ("region", 4, &[TYPE, LEVEL, AREA, (msg!("Perimeter"), Kind::Length, From::Key("perimeter")), COUNT, ("Line Style", Kind::Text, From::Key("line_style"))]),
+    ("buildingmaterial", 4, &[
+        ("ID", Kind::Text, From::Key("code")),
+        (msg!("Material"), Kind::Text, From::Key("material")), VOLUME, AREA, THICKNESS, MARK, LEVEL,
+        (ui_msg!("Layer"), Kind::Text, From::Key("layer")),
+        (ui_msg!("Cut Pattern"), Kind::Text, From::Key("cut_pattern")),
+        (msg!("Category"), Kind::Text, From::Key("category")), COUNT,
+    ]),
     ("opening", 6, &[
         MARK, TYPE, WIDTH, HEIGHT, LEVEL, HOST, OPENING_AREA, OBJECT, OPERATION, COUNT, PHASE_CREATED, PHASE_DEMOLISHED,
         DESIGN_OPTION, LIBRARY_PART, NOMINAL_SIZE, (msg!("Sill"), Kind::Length, From::Key("sill")), HEAD, HANDING, FROM_ROOM, TO_ROOM,
@@ -920,7 +928,7 @@ pub fn all_categories() -> Vec<&'static str> {
 pub fn built() -> Vec<&'static str> {
     categories()
         .into_iter()
-        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet" | "region" | "opening"))
+        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet" | "region" | "opening" | "buildingmaterial"))
         .collect()
 }
 
@@ -1599,6 +1607,9 @@ fn fine(x: f64) -> f64 {
 /// a multi-category one lists. Of mass floors, a mass at each level it crosses, with its floor area there, its perimeter
 /// and the volume up to the next such level or its top.
 fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, Value)> {
+    if cat == "buildingmaterial" {
+        return materials::sources(m);
+    }
     if matches!(cat, "curtainpanel" | "mullion") {
         return curtain_parts(m, cat);
     }

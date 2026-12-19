@@ -2245,7 +2245,11 @@ fn solids_in_with(
             Element::Ceiling(_) => out.extend(host_slab_solids(m, id, e)),
             Element::Toposolid(_) => out.extend(host_slab_solids(m, id, e)),
             Element::Column(_) | Element::StructuralColumn(_) | Element::Footing(_) => {
-                let color = if matches!(e, Element::Column(_)) { WALL } else { STRUCTURE };
+                let base = if matches!(e, Element::Column(_)) { WALL } else { STRUCTURE };
+                let material = m.column_type(e).map_or("", |t| t.material.as_str());
+                let color = m.materials.get(material).map_or(base, |x| Rgb(x.color[0], x.color[1], x.color[2]));
+                let tex = skin(m, material);
+                let from = out.len();
                 // Attached, its top follows what's over it, however that slopes: prisms, as a wall's.
                 let parts = walls::column_prisms(m, e);
                 if parts.is_empty() {
@@ -2256,10 +2260,15 @@ fn solids_in_with(
                         _ => out.extend(m.column_pieces(e).iter().map(|ring| slab(id, color, ring, span))),
                     }
                 }
+                for solid in &mut out[from..] {
+                    if let Solid::Prism { tex: skin, .. } = solid {
+                        *skin = tex;
+                    }
+                }
                 out.extend(parts.into_iter().map(|p| Solid::Prism {
                     owner: id,
                     color,
-                    tex: 0,
+                    tex,
                     ring: p.ring,
                     bottom: p.bottom,
                     top: p.top,

@@ -20338,7 +20338,7 @@ fn from_catalogue(s: &mut Session, p: &Value, category: &str) {
         let t = crate::model::RunType { width, depth, round: false, material, profile: Some(profile), clear_section: None };
         m.types.runs.entry("beam".into()).or_default().insert(name.to_string(), t);
     } else {
-        m.types.structural_column.insert(name.to_string(), ColumnType { width, depth, round: false, profile: Some(profile) });
+        m.types.structural_column.insert(name.to_string(), ColumnType { material: String::new(), width, depth, round: false, profile: Some(profile) });
     }
 }
 
@@ -25717,7 +25717,8 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
             };
             let depth = if round { width } else { depth.or(old.as_ref().map(|t| t.depth)).unwrap_or(width) };
             let profile = section.profile(old.as_ref().map(|t| (t.width, t.depth)), (width, depth));
-            let t = ColumnType { width, depth, round, profile };
+            let material = string(c, p, "material")?.or(old.map(|t| t.material)).unwrap_or_default();
+            let t = ColumnType { width, depth, round, profile, material };
             types.insert(name.clone(), t.clone());
             json!(t)
         }

@@ -5402,6 +5402,8 @@ pub struct CeilingType {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ColumnType {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub material: String,
     pub width: f64,
     pub depth: f64,
     #[serde(default)]
@@ -7039,18 +7041,18 @@ impl Model {
         for (n, w, h, s) in [("Fixed 1200 x 1500", 1200.0, 1500.0, 900.0), ("Fixed 600 x 900", 600.0, 900.0, 1100.0)] {
             m.types.window.insert(n.into(), OpeningType { width: w, height: h, sill: s, operation: None });
         }
-        m.types.column.insert("Rectangular 400 x 400".into(), ColumnType { width: 400.0, depth: 400.0, round: false, profile: None });
-        m.types.column.insert("Round 300".into(), ColumnType { width: 300.0, depth: 300.0, round: true, profile: None });
+        m.types.column.insert("Rectangular 400 x 400".into(), ColumnType { material: String::new(), width: 400.0, depth: 400.0, round: false, profile: None });
+        m.types.column.insert("Round 300".into(), ColumnType { material: String::new(), width: 300.0, depth: 300.0, round: true, profile: None });
         // The structure's: concrete columns, footings, beams and strip footings.
         for (n, w, d, round) in [
             ("Concrete 300 x 300", 300.0, 300.0, false),
             ("Concrete 200 x 500", 200.0, 500.0, false),
             ("Concrete Round 400", 400.0, 400.0, true),
         ] {
-            m.types.structural_column.insert(n.into(), ColumnType { width: w, depth: d, round, profile: None });
+            m.types.structural_column.insert(n.into(), ColumnType { material: String::new(), width: w, depth: d, round, profile: None });
         }
         for (n, w) in [("Footing 1200 x 1200", 1200.0), ("Footing 1500 x 1500", 1500.0)] {
-            m.types.footing.insert(n.into(), ColumnType { width: w, depth: w, round: false, profile: None });
+            m.types.footing.insert(n.into(), ColumnType { material: String::new(), width: w, depth: w, round: false, profile: None });
         }
         let run = |width, depth, round, material: &str| RunType {
             width,
@@ -7198,6 +7200,9 @@ impl Model {
     pub fn adopt_materials(&mut self) {
         let mut named: Vec<String> = self.layered_types().flat_map(|(.., l)| l.iter().map(|l| l.material.clone())).collect();
         named.extend(self.objects.values().flat_map(|f| f.materials()).map(String::from));
+        for types in [&self.types.column, &self.types.structural_column, &self.types.footing] {
+            named.extend(types.values().map(|t| t.material.clone()));
+        }
         named.extend(self.types.runs.values().flat_map(|t| t.values().map(|t| t.material.clone())));
         for t in self.types.railing.values() {
             named.extend(t.rails.iter().map(|r| r.material.clone()));
@@ -13191,6 +13196,10 @@ impl Model {
             for (n, t) in types {
                 size(&format!("{cat} type `{n}` width"), t.width)?;
                 size(&format!("{cat} type `{n}` depth"), t.depth)?;
+                text(&format!("{cat} type `{n}`"), "material", &t.material)?;
+                if !t.material.is_empty() && !self.materials.contains_key(&t.material) {
+                    return Err(format!("{cat} type `{n}` references missing material `{}`", t.material));
+                }
                 if let Some(p) = &t.profile {
                     if cat != "structural column" {
                         return Err(format!("{cat} type `{n}`: a steel section is a structural column's or a beam's, not a {cat}'s"));

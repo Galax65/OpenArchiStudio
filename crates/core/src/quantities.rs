@@ -113,7 +113,7 @@ pub fn is_steel(m: &Model, t: &RunType) -> bool {
 }
 
 /// A section's area and perimeter (mm² and mm): a profile's own, a circle, or a rectangle.
-fn section(width: f64, depth: f64, round: bool, profile: Option<&Profile>) -> (f64, f64) {
+pub(crate) fn section(width: f64, depth: f64, round: bool, profile: Option<&Profile>) -> (f64, f64) {
     if let Some(p) = profile {
         (p.area(width, depth), p.perimeter(width, depth))
     } else if round {

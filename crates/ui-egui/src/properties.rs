@@ -2166,6 +2166,9 @@ impl TypeDialog {
             (t.is_some_and(|t| t.round), t.map(|t| t.material.clone()).unwrap_or_default())
         });
         let shape = match category {
+            "column" => m.types.column.get(&name).map(|t| (t.round, t.material.clone())),
+            "structuralcolumn" => m.types.structural_column.get(&name).map(|t| (t.round, t.material.clone())),
+            "footing" => m.types.footing.get(&name).map(|t| (t.round, t.material.clone())),
             "curtainpanel" => m.types.curtain_panel.get(&name).map(|t| (false, t.material.clone())),
             "mullion" => m.types.mullion.get(&name).map(|t| (false, t.material.clone())),
             "cornermullion" => m.types.corner_mullion.get(&name).map(|t| (false, t.material.clone())),
