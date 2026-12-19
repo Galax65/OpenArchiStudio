@@ -106,7 +106,7 @@ enum Snap {
 /// line, and the lower and upper limits. The view's x is the coordinate
 /// along the right vector in project space, not distance from the left end.
 #[derive(Clone, Copy)]
-struct Elevation {
+pub(super) struct Elevation {
     right: [f64; 3],
     near: P2,
     clip: crate::model::SectionBox,
@@ -292,14 +292,12 @@ impl Project<'_> {
         self.report.partial(marker, "live elevation with fitted frame and default scale");
         Ok((src.id, src.scale, elevation))
     }
-    pub(super) fn document_dimensions(&mut self) -> Result<()> {
-        use crate::model::{DimKind, Dimension3D, DimensionChain3D, Ref3};
+    pub(super) fn dimension_sources(&mut self) -> Result<BTreeMap<Id, (crate::ids::Guid, f64, Option<Elevation>)>> {
         let db = self.db;
         // A chain is owned by a document, including when several views of it
         // have different scale, zoom and layers. Store its geometry once.
         let mut owners = BTreeMap::new();
         let m = &self.session.model;
-        let type_name = m.dimension_type_for_new(DimKind::Aligned);
         for &base in db.ids("document-3d").iter().chain(db.ids("interior-source")).chain(db.ids("worksheet")) {
             if let Ok(key) = projection_owner(db, db.get(base))
                 && let Some(src) = m
@@ -329,6 +327,13 @@ impl Project<'_> {
                 owners.insert(db_id, (m.guid(level), 1., None));
             }
         }
+        Ok(owners)
+    }
+
+    pub(super) fn document_dimensions(&mut self, owners: BTreeMap<Id, (crate::ids::Guid, f64, Option<Elevation>)>) -> Result<()> {
+        use crate::model::{DimKind, Dimension3D, DimensionChain3D, Ref3};
+        let db = self.db;
+        let type_name = self.session.model.dimension_type_for_new(DimKind::Aligned);
         let snaps: BTreeMap<_, _> = db.ids("witness").iter().map(|&w| (w, snap(db, w))).collect();
         let m = &self.session.model;
         let mut hosts: std::collections::BTreeSet<_> = snaps

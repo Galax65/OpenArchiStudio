@@ -619,9 +619,13 @@ impl<'a> Project<'a> {
         self.category_values()?;
         self.column_joins()?;
         self.saved_views()?;
-        self.document_dimensions()?;
+        // A witness can snap to a plan line or the edge of a fill in
+        // an elevation. Install these hosts before binding any chain.
+        let owners = self.dimension_sources()?;
         self.palettes()?;
-        self.book()?;
+        let ink = self.model_graphics()?;
+        self.document_dimensions(owners)?;
+        self.book(ink)?;
         self.publishers()?;
         self.graphic_attributes()?;
         self.project_resources()?;

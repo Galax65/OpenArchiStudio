@@ -109,11 +109,8 @@ impl BookOrder {
 }
 
 impl Project<'_> {
-    pub(super) fn book(&mut self) -> Result<()> {
+    pub(super) fn model_graphics(&mut self) -> Result<hatch::Ink> {
         let db = self.db;
-        let mut skipped = 0;
-        let mut masters = HashMap::new();
-        let mut stored = stored::Stored::new()?;
         let mut ink = hatch::Ink::read(db, &self.session.model.pen_sets);
         // AC27 stores a variable run table between the edge material
         // and the cover fill. Read graphic attributes separately from
@@ -168,6 +165,14 @@ impl Project<'_> {
                 self.fills_on(key, view, &mut ink, None)?;
             }
         }
+        Ok(ink)
+    }
+
+    pub(super) fn book(&mut self, mut ink: hatch::Ink) -> Result<()> {
+        let db = self.db;
+        let mut skipped = 0;
+        let mut masters = HashMap::new();
+        let mut stored = stored::Stored::new()?;
         self.progress.stage("Archicad PLN", (db.ids("master").len() + db.ids("layout").len()) as u64);
         for &id in db.ids("master") {
             self.progress.check()?;
