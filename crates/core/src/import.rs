@@ -3552,7 +3552,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         } else {
             &mut m.types.column
         };
-        let type_name = kind(types, &base, same, ColumnType { material: String::new(), width: w, depth: d, round, profile: profile.clone() });
+        let type_name = kind(types, &base, same, ColumnType { sides: None, material: String::new(), width: w, depth: d, round, profile: profile.clone() });
         let level = level_for(id, z0);
         let (top_level, height) = if footing { (None, z1 - z0) } else { topped(level, z0, z1) };
         let angle = if round && profile.is_none() { 0.0 } else { (u.1.atan2(u.0).to_degrees() * 1e6).round() / 1e6 };

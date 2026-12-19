@@ -2260,7 +2260,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Edit Type"),
         &[],
         "{category: wall|floor|ceiling|door|window|column|structuralcolumn|footing|roof|railing|room|toposolid|framing|beam|stripfooting|pipe|duct|conduit|\
-         cabletray|wire|downconductor|groundconductor|cable|curtainpanel|mullion|cornermullion, name, thickness? | width?, height?, sill?, operation? | width?, depth?, round?, \
+         cabletray|wire|downconductor|groundconductor|cable|curtainpanel|mullion|cornermullion, name, thickness? | width?, height?, sill?, operation? | width?, depth?, round?, sides? (round columns, 8 to 256), \
          material?, profile?, shape?, web?, flange?, radius?, clear_section? | height?, spacing?, rails?, posts?, panel?, transition?, extra?, extension?, plan?, line_visible?, line_hidden? | floor?, floor_offset?, ceiling?, ceiling_offset?, colour?\
          | spacing?, layout?, thickness?, depth?, material?, bottom_plates?, top_plates?, kings?, jacks?, window_rough?, door_rough?, headers?, \
          sill_plates?, corner?, tee?, blocking?, stock?, rim?, lap?, bridging?, trimmers?, under_partitions?, ridge?} creates the type, or \
@@ -20365,7 +20365,7 @@ fn from_catalogue(s: &mut Session, p: &Value, category: &str) {
         let t = crate::model::RunType { width, depth, round: false, material, profile: Some(profile), clear_section: None };
         m.types.runs.entry("beam".into()).or_default().insert(name.to_string(), t);
     } else {
-        m.types.structural_column.insert(name.to_string(), ColumnType { material: String::new(), width, depth, round: false, profile: Some(profile) });
+        m.types.structural_column.insert(name.to_string(), ColumnType { sides: None, material: String::new(), width, depth, round: false, profile: Some(profile) });
     }
 }
 
@@ -25754,8 +25754,13 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
             };
             let depth = if round { width } else { depth.or(old.as_ref().map(|t| t.depth)).unwrap_or(width) };
             let profile = section.profile(old.as_ref().map(|t| (t.width, t.depth)), (width, depth));
+            let sides = match p.get("sides") {
+                Some(Value::Null) => None,
+                Some(v) => Some(serde_json::from_value::<u16>(v.clone()).map_err(|_| bad(c, "sides must be an integer"))?),
+                None => old.as_ref().and_then(|t| t.sides).filter(|_| round),
+            };
             let material = string(c, p, "material")?.or(old.map(|t| t.material)).unwrap_or_default();
-            let t = ColumnType { width, depth, round, profile, material };
+            let t = ColumnType { width, depth, round, sides, profile, material };
             types.insert(name.clone(), t.clone());
             json!(t)
         }

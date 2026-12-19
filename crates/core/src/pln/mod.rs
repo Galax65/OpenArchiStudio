@@ -943,6 +943,9 @@ impl<'a> Project<'a> {
                 ty["depth"] = json!(dims[1]);
                 if circular {
                     ty["round"] = json!(true);
+                    // The AC27 circular section is measured on its chords,
+                    // including in net volume and subtractions from slabs.
+                    ty["sides"] = json!(28);
                 }
                 if matches!(kind, "beam" | "column") {
                     ty["material"] = json!(mat);

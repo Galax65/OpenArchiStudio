@@ -226,7 +226,17 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
         _ => {
             let triangles: Vec<_> = construction_faces(m, id, e).into_iter().map(|(_, tri)| tri).collect();
             if !triangles.is_empty() {
-                let (area, volume, _) = shell_measures(&triangles, None);
+                let (mut area, volume, _) = shell_measures(&triangles, None);
+                if matches!(e, Element::Column(_) | Element::StructuralColumn(_)) {
+                    // Column cladding wraps the shaft. End faces contribute
+                    // to the enclosed volume but not the lateral area.
+                    use crate::view3d::{cross, dot, sub};
+                    area = triangles.iter().map(|&[a, b, c]| {
+                        let n = cross(sub(b, a), sub(c, a));
+                        let len = dot(n, n).sqrt();
+                        if n[2].abs() <= 1e-8 * len { len / 2. } else { 0. }
+                    }).sum();
+                }
                 if !matches!(e, Element::Stair(_) | Element::Railing(_)) {
                     j["area"] = json!(area / 1e6);
                 }

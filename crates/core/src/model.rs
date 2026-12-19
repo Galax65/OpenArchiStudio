@@ -5436,6 +5436,9 @@ pub struct CeilingType {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ColumnType {
+    /// Chord count used consistently in the plan, solids, cuts and takeoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sides: Option<u16>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub material: String,
     pub width: f64,
@@ -7107,18 +7110,18 @@ impl Model {
         for (n, w, h, s) in [("Fixed 1200 x 1500", 1200.0, 1500.0, 900.0), ("Fixed 600 x 900", 600.0, 900.0, 1100.0)] {
             m.types.window.insert(n.into(), OpeningType { width: w, height: h, sill: s, operation: None });
         }
-        m.types.column.insert("Rectangular 400 x 400".into(), ColumnType { material: String::new(), width: 400.0, depth: 400.0, round: false, profile: None });
-        m.types.column.insert("Round 300".into(), ColumnType { material: String::new(), width: 300.0, depth: 300.0, round: true, profile: None });
+        m.types.column.insert("Rectangular 400 x 400".into(), ColumnType { sides: None, material: String::new(), width: 400.0, depth: 400.0, round: false, profile: None });
+        m.types.column.insert("Round 300".into(), ColumnType { sides: None, material: String::new(), width: 300.0, depth: 300.0, round: true, profile: None });
         // The structure's: concrete columns, footings, beams and strip footings.
         for (n, w, d, round) in [
             ("Concrete 300 x 300", 300.0, 300.0, false),
             ("Concrete 200 x 500", 200.0, 500.0, false),
             ("Concrete Round 400", 400.0, 400.0, true),
         ] {
-            m.types.structural_column.insert(n.into(), ColumnType { material: String::new(), width: w, depth: d, round, profile: None });
+            m.types.structural_column.insert(n.into(), ColumnType { sides: None, material: String::new(), width: w, depth: d, round, profile: None });
         }
         for (n, w) in [("Footing 1200 x 1200", 1200.0), ("Footing 1500 x 1500", 1500.0)] {
-            m.types.footing.insert(n.into(), ColumnType { material: String::new(), width: w, depth: w, round: false, profile: None });
+            m.types.footing.insert(n.into(), ColumnType { sides: None, material: String::new(), width: w, depth: w, round: false, profile: None });
         }
         let run = |width, depth, round, material: &str| RunType {
             width,
@@ -10907,14 +10910,15 @@ impl Model {
     }
 
     /// A column's outline in plan (a structural column's, a footing's): its rectangle turned to its angle, or a round one's
-    /// 24-sided polygon, or a steel section's outer edge. Nothing for another element, or an unknown type.
+    /// faceted circle, or a steel section's outer edge. Nothing for another element, or an unknown type.
     pub fn column_outline(&self, e: &Element) -> Vec<P2> {
         let (Some(col), Some(t)) = (e.column(), self.column_type(e)) else { return Vec::new() };
         if let Some(p) = &t.profile {
             return p.rings(t.width, t.depth).into_iter().next().map(|r| self.column_placed(col, &r)).unwrap_or_default();
         }
         if t.round {
-            return (0..24).map(|i| col.at + heading(f64::from(i) * 15.0) * (t.width / 2.0)).collect();
+            let sides = t.sides.unwrap_or(24).clamp(8, 256);
+            return (0..sides).map(|i| col.at + heading(f64::from(i) * 360. / f64::from(sides)) * (t.width / 2.0)).collect();
         }
         let (u, w, d) = (heading(col.angle), t.width / 2.0, t.depth / 2.0);
         [(-w, -d), (w, -d), (w, d), (-w, d)].into_iter().map(|(a, c)| col.at + u * a + u.perp() * c).collect()
@@ -13424,6 +13428,9 @@ impl Model {
                 text(&format!("{cat} type `{n}`"), "material", &t.material)?;
                 if !t.material.is_empty() && !self.materials.contains_key(&t.material) {
                     return Err(format!("{cat} type `{n}` references missing material `{}`", t.material));
+                }
+                if t.sides.is_some_and(|n| !t.round || !(8..=256).contains(&n)) {
+                    return Err(format!("{cat} type `{n}`: sides must be 8 to 256 on a round section"));
                 }
                 if let Some(p) = &t.profile {
                     if cat != "structural column" {
