@@ -18,11 +18,19 @@ mod surfaces;
 // Restarting the dash phase at every occluder makes a dashed line solid.
 #[derive(Default)]
 struct HiddenEdges {
-    runs: BTreeMap<(i32, i64), Vec<(f64, f64, Id, [(f32, f32); 2])>>,
+    runs: BTreeMap<(i32, i64), Vec<Endpoint>>,
+}
+
+struct Endpoint {
+    station: f64,
+    point: ScreenPoint,
+    // Visible contours mask the hidden runs on this axis.
+    owner: Option<Id>,
+    start: bool,
 }
 
 impl HiddenEdges {
-    fn record(&mut self, owner: Id, [a, b]: [P3; 2], start: f64, end: f64) {
+    fn record(&mut self, owner: Option<Id>, [a, b]: [P3; 2], start: f64, end: f64) {
         let [dx, dy, _] = sub(b, a);
         let len = dx.hypot(dy);
         if len * (end - start) <= 1e-4 {
@@ -32,37 +40,138 @@ impl HiddenEdges {
         let flip = if dx.abs() >= dy.abs() { dx < 0. } else { dy > 0. };
         let m = if flip { -len } else { len };
         let (x, y) = (dx / m, dy / m);
-        let key = ((y.atan2(x) * 1e7).round() as i32, ((a[1] * x - a[0] * y) * 1000.).round() as i64);
-        let station = a[0] * x + a[1] * y;
+        // A tiny tilt between nominally parallel parts must not change
+        // the distance key by the tilt times the distance to the origin.
+        // Use the common direction of the bin, and measure at the midpoint.
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let angle = (y.atan2(x) / quarter * 200_000.).round() as i32;
+        let (sin, cos) = (f64::from(angle) * quarter / 200_000.).sin_cos();
+        let offset = ((a[1] + b[1]) * cos - (a[0] + b[0]) * sin) * 0.5;
+        let key = (angle, (offset * 100.).round() as i64);
+        let station = a[0] * cos + a[1] * sin;
         let (l, r) = if flip { (end, start) } else { (start, end) };
-        let line = [l, r].map(|u| ((a[0] + u * dx) as f32, (a[1] + u * dy) as f32));
-        self.runs.entry(key).or_default().push((station + l * m, station + r * m, owner, line));
-    }
-    fn draw(self, drawing: &mut Drawing, dash: Option<Vec<f32>>, density: f32, dotted: bool) {
-        let paint = |drawing: &mut Drawing, owner: Id, pts: [(f32, f32); 2]| {
-            drawing.own(Some(owner));
-            let width = 0.1 * density;
-            let color = Rgb(0, 0, 0);
-            if dotted || !drawing.balanced_dashes(&pts, dash.as_deref(), width, color, None) {
-                drawing.push(Prim::Line { pts: pts.to_vec(), width, color, dash: dash.clone(), closed: false });
-            }
-        };
-        for mut spans in self.runs.into_values() {
-            spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
-            let mut rows = spans.into_iter();
-            let Some((_, mut right, mut owner, mut pts)) = rows.next() else { continue };
-            for (lo, hi, id, pair) in rows {
-                if lo > right + 1e-4 {
-                    paint(drawing, owner, pts);
-                    (right, owner, pts) = (hi, id, pair);
-                } else if hi > right {
-                    right = hi;
-                    pts[1] = pair[1];
-                }
-            }
-            paint(drawing, owner, pts);
+        let ends = self.runs.entry(key).or_default();
+        for (u, start) in [(l, true), (r, false)] {
+            ends.push(Endpoint {
+                station: station + u * (dx * cos + dy * sin),
+                point: ((a[0] + u * dx) as f32, (a[1] + u * dy) as f32),
+                owner,
+                start,
+            });
         }
     }
+
+    fn lines(self) -> Vec<(Id, [ScreenPoint; 2])> {
+        let mut lines = Vec::new();
+        for mut ends in self.runs.into_values() {
+            // Sweep coincident strokes once. A visible interval breaks
+            // the pattern, changes of hidden depth or multiplicity do not.
+            ends.sort_unstable_by(|a, b| a.station.total_cmp(&b.station).then(a.owner.cmp(&b.owner)));
+            let mut visible = 0;
+            let mut hidden = BTreeMap::<Id, i32>::new();
+            let mut first = None;
+            for group in ends.chunk_by(|a, b| b.station - a.station <= 1e-4) {
+                for e in group {
+                    let delta = if e.start { 1 } else { -1 };
+                    if let Some(owner) = e.owner {
+                        let count = hidden.entry(owner).or_default();
+                        *count += delta;
+                        if *count == 0 {
+                            hidden.remove(&owner);
+                        }
+                    } else {
+                        visible += delta;
+                    }
+                }
+                if visible == 0
+                    && let Some(&owner) = hidden.keys().next()
+                {
+                    first.get_or_insert((owner, group[0].point));
+                } else if let Some((owner, point)) = first.take() {
+                    lines.push((owner, [point, group[0].point]));
+                }
+            }
+        }
+        lines
+    }
+
+    fn draw(self, drawing: &mut Drawing, dash: Option<Vec<f32>>, density: f32, dotted: bool) {
+        let lines = self.lines();
+        let width = 0.1 * density;
+        let color = Rgb(0, 0, 0);
+        for (owner, mut pts) in hidden_paths(&lines, dash.is_some()) {
+            drawing.own(Some(owner));
+            if !dotted && drawing.balanced_dashes(&pts, dash.as_deref(), width, color, None) {
+                continue;
+            }
+            let closed = pts.len() > 3 && pts.first() == pts.last();
+            let mut pattern = dash.clone();
+            if closed {
+                // Fit a whole number of periods around the ring. Leave
+                // the ink length alone and distribute the residual over gaps.
+                if let Some([on, off]) = pattern.as_deref_mut() {
+                    let length: f32 = pts.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum();
+                    let count = (length / (*on + *off)).round();
+                    if count >= 2. && length > count * *on {
+                        *off = length / count - *on;
+                    }
+                }
+                pts.pop();
+            }
+            drawing.push(Prim::Line { pts, width, color, dash: pattern, closed });
+        }
+    }
+}
+
+// The chords of a projected curve can each be shorter than a dash.
+// Link only unambiguous, nearly tangent neighbours of the same element
+// after coincident runs have been merged. Corners keep their own end dashes.
+type ScreenPoint = (f32, f32);
+fn hidden_paths(lines: &[(Id, [ScreenPoint; 2])], dashed: bool) -> Vec<(Id, Vec<ScreenPoint>)> {
+    let mut next = vec![None; 2 * lines.len()];
+    if dashed {
+        let mut ends = BTreeMap::new();
+        for (i, &(owner, points)) in lines.iter().enumerate() {
+            for (end, (x, y)) in points.into_iter().enumerate() {
+                let key = (owner, (x * 1000.).round() as i64, (y * 1000.).round() as i64);
+                ends.entry(key).or_insert_with(Vec::new).push(2 * i + end);
+            }
+        }
+        let dir = |end: usize| {
+            let p = lines[end / 2].1;
+            let (a, b) = (p[end % 2], p[1 - end % 2]);
+            (b.0 - a.0, b.1 - a.1)
+        };
+        for group in ends.values() {
+            let &[a, b] = group.as_slice() else { continue };
+            let ((x, y), (u, v)) = (dir(a), dir(b));
+            if a / 2 != b / 2 && x * u + y * v < -0.93969 * x.hypot(y) * u.hypot(v) {
+                next[a] = Some(b);
+                next[b] = Some(a);
+            }
+        }
+    }
+    let mut used = vec![false; lines.len()];
+    let mut paths = Vec::new();
+    // Open chains start at a free end. Only loops remain on the second pass.
+    for start in (0..next.len()).filter(|&i| next[i].is_none()).chain((0..next.len()).step_by(2)) {
+        if used[start / 2] {
+            continue;
+        }
+        let (owner, p) = lines[start / 2];
+        let mut pts = vec![p[start % 2]];
+        let mut end = start;
+        loop {
+            used[end / 2] = true;
+            let other = end ^ 1;
+            let to = next[other];
+            pts.push(if to == Some(start) { pts[0] } else { lines[end / 2].1[other % 2] });
+            let Some(i) = to.filter(|&i| !used[i / 2]) else { break };
+            end = i;
+        }
+        paths.push((owner, pts));
+    }
+    paths
 }
 
 /// A sample of the diffuse response at a signed angle of incidence.
@@ -153,6 +262,9 @@ fn keep(range: &mut [f64; 2], a: f64, b: f64) -> bool {
 struct Face {
     p: [P3; 3],
     normal: P3,
+    // Dividing by the depth component loses which way the face points.
+    // Preserve it to distinguish two sides of a contact from a flush join.
+    forward: bool,
 }
 impl Face {
     fn new(p: [P3; 3]) -> Option<Self> {
@@ -160,21 +272,25 @@ impl Face {
         if normal[2].abs() < 1e-9 {
             return None;
         }
+        let forward = normal[2] > 0.;
         normal = mul(normal, 1. / normal[2]);
-        Some(Self { p, normal })
+        Some(Self { p, normal, forward })
     }
-    fn covers(&self, [a, b]: [P3; 2], mut t: [f64; 2]) -> Option<[f64; 2]> {
+    fn covers(&self, [a, b]: [P3; 2], mut t: [f64; 2], margin: f64) -> Option<[f64; 2]> {
         let depth = |p| dot(self.normal, sub(self.p[0], p)) - 0.001;
         if !keep(&mut t, depth(a), depth(b)) {
             return None;
         }
-        self.inside([a, b], t)
+        // Keep rear edges from leaking through submicron cracks.
+        // Limit extrapolated depth on steep faces.
+        let slope = self.normal[0].abs() + self.normal[1].abs();
+        self.inside_with_margin([a, b], t, margin.min(0.0005 / slope))
     }
     fn inside(&self, line: [P3; 2], t: [f64; 2]) -> Option<[f64; 2]> {
         self.inside_with_margin(line, t, 0.)
     }
     fn inside_with_margin(&self, [a, b]: [P3; 2], mut t: [f64; 2], margin: f64) -> Option<[f64; 2]> {
-        let sign = cross(sub(self.p[1], self.p[0]), sub(self.p[2], self.p[0]))[2].signum();
+        let sign = if self.forward { 1. } else { -1. };
         for j in 0..3 {
             let o = self.p[j];
             let v = sub(self.p[(j + 1) % 3], o);
@@ -414,10 +530,9 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let mut seen = vec![usize::MAX; faces.len()];
     let mut spans = Vec::new();
     let mut joins = surfaces::Joins::default();
-    // Submicron differences between the extents of neighbouring solids
-    // should not turn into a stroke. Only apply the model-space tolerance
-    // to join candidates in parallel views, never to the occlusion test.
-    let join_margin = if k.eye.is_none() { 0.0001 * k.scale } else { 0. };
+    // Independently placed parts can differ by a few microns.
+    // Expand only in parallel views, in model millimetres.
+    let micron = if k.eye.is_none() { 0.001 * k.scale } else { 0. };
     let edges = scene.edges();
     let projected = edges.iter().chain(&curves.silhouettes).filter_map(|&(i, [a, b])| {
         let tri = scene.tris.get(i)?;
@@ -455,10 +570,10 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 }
                 seen[j] = serial;
                 if mesh {
-                    joins.collect(j, &faces[j], [a, b], t, join_margin);
+                    joins.collect(j, &faces[j], [a, b], t, 5. * micron);
                 }
                 if !inks[j].transparent()
-                    && let Some(s) = faces[j].covers([a, b], t)
+                    && let Some(s) = faces[j].covers([a, b], t, micron)
                 {
                     spans.push(s);
                 }
@@ -489,12 +604,12 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                         break;
                     }
                     if from < lo {
-                        hidden_lines.record(owner, [a, b], from, lo);
+                        hidden_lines.record(Some(owner), [a, b], from, lo);
                     }
                     from = from.max(hi);
                 }
                 if from < y {
-                    hidden_lines.record(owner, [a, b], from, y);
+                    hidden_lines.record(Some(owner), [a, b], from, y);
                 }
             }
         }
@@ -504,6 +619,9 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             if end > start
                 && let Some(pts) = edge(start, end)
             {
+                if show_hidden {
+                    hidden_lines.record(None, [a, b], start, end);
+                }
                 visible.push((owner, pts, color, if section { settings.cut_pen } else { settings.outline_pen }));
             }
             start = start.max(next);
@@ -675,12 +793,38 @@ mod tests {
     use crate::{engine::Session, model::Element};
     use serde_json::json;
     #[test]
+    fn coincident_hidden_depths_share_one_run_and_stop_at_visible_contours() {
+        let mut edges = HiddenEdges::default();
+        let line = [[0., 0., 1.], [10., 0., 1.]];
+        edges.record(Some(1), line, 0., 0.6);
+        edges.record(Some(2), [[10., 0., -1.], [0., 0., -1.]], 0., 0.7);
+        edges.record(None, line, 0.7, 0.8);
+        assert_eq!(edges.lines(), [(1, [(0., 0.), (7., 0.)]), (2, [(8., 0.), (10., 0.)])]);
+    }
+
+    #[test]
+    fn hidden_chords_share_a_dash_path_without_rounding_corners_or_connecting_owners() {
+        let circle: Vec<_> = (0..64)
+            .map(|i| {
+                let at = |i: usize| (std::f32::consts::TAU * (i % 64) as f32 / 64.).sin_cos();
+                (1, if i % 2 == 0 { [at(i), at(i + 1)] } else { [at(i + 1), at(i)] })
+            })
+            .collect();
+        let paths = hidden_paths(&circle, true);
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0].1.len(), 65);
+        assert_eq!(paths[0].1.first(), paths[0].1.last());
+        let lines = [(1, [(0., 0.), (1., 0.)]), (1, [(2., 0.1), (1., 0.)]), (1, [(2., 0.1), (2., 1.)]), (2, [(2., 1.), (2., 2.)])];
+        assert_eq!(hidden_paths(&lines, true).len(), 3);
+    }
+
+    #[test]
     fn visibility_splits_edges_at_silhouettes_and_depth_crossings() {
         let face = Face::new([[0., 0., 1.], [4., 0., 1.], [0., 4., 1.]]).unwrap();
-        assert_eq!(face.covers([[0., 1., 2.], [3., 1., 2.]], [0., 1.]), None);
-        let [a, b] = face.covers([[-1., 1., 0.], [4., 1., 0.]], [0., 1.]).unwrap();
+        assert_eq!(face.covers([[0., 1., 2.], [3., 1., 2.]], [0., 1.], 0.), None);
+        let [a, b] = face.covers([[-1., 1., 0.], [4., 1., 0.]], [0., 1.], 0.).unwrap();
         assert!((a - 0.2).abs() < 1e-6 && (b - 0.8).abs() < 1e-6);
-        let [a, b] = face.covers([[0., 1., 0.], [3., 1., 2.]], [0., 1.]).unwrap();
+        let [a, b] = face.covers([[0., 1., 0.], [3., 1., 2.]], [0., 1.], 0.).unwrap();
         assert!(a == 0. && (b - 0.4995).abs() < 1e-6);
         let side = Face::new([[0., 0., 0.], [4., 0., 2.], [0., 4., 0.]]).unwrap();
         let [p, q] = face.crossing(&side).unwrap();
@@ -689,6 +833,9 @@ mod tests {
         assert!(face.crossing(&face).is_none());
         let near = [[0.5, -0.00001, 1.], [2.5, -0.00001, 1.]];
         assert!(face.inside(near, [0., 1.]).is_none());
+        assert!(face.covers(near, [0., 1.], 0.0001).is_none());
+        let behind = near.map(|[x, y, _]| [x, y, 0.]);
+        assert_eq!(face.covers(behind, [0., 1.], 0.0001), Some([0., 1.]));
         assert_eq!(face.inside_with_margin(near, [0., 1.], 0.0001), Some([0., 1.]));
         let reveal = near.map(|p| [p[0], -0.01, p[2]]);
         assert!(face.inside_with_margin(reveal, [0., 1.], 0.0001).is_none());

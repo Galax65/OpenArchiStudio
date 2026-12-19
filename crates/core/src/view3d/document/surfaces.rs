@@ -717,14 +717,34 @@ impl Joins {
                     front[side] = Some((i, slope));
                 }
             }
-            let [Some((i, _)), Some((j, _))] = front else {
+            // A shelf end pressed against a panel faces the other way
+            // and still has a perimeter. A flush join faces the same way.
+            let Some((side, i)) = front.iter().enumerate().find_map(|(side, &f)| {
+                let (i, _) = f?;
+                (inks[i].owner == owner).then_some((side, i))
+            }) else {
                 continue;
             };
-            if (inks[i].owner != owner && inks[j].owner != owner) || !inks[i].joins(&inks[j]) {
+            let matches_plane = |j: usize| {
+                let plane = sub(faces[i].normal, faces[j].normal);
+                dot(plane, plane) <= 1e-10 * dot(faces[i].normal, faces[i].normal)
+            };
+            let across = front[1 - side];
+            if across.is_some_and(|(j, _)| !matches_plane(j)) {
                 continue;
             }
-            let plane = sub(faces[i].normal, faces[j].normal);
-            if dot(plane, plane) <= 1e-10 * dot(faces[i].normal, faces[i].normal) {
+            // Several faces can tie for the front plane. At a cross
+            // junction a continuing panel can share it with another end.
+            // If both parts terminate together instead, their opposed
+            // sides touch and the shared segment is inside the assembly.
+            if self.spans.iter().any(|&(j, [lo, hi], s, _)| {
+                let contact = if across.is_some() {
+                    s != side && faces[i].forward == faces[j].forward
+                } else {
+                    s == side && inks[j].owner != owner && faces[i].forward != faces[j].forward
+                };
+                contact && lo <= mid && mid <= hi && matches_plane(j) && inks[i].joins(&inks[j])
+            }) {
                 hidden.push([pair[0], pair[1]]);
             }
         }
