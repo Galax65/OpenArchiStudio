@@ -11,7 +11,6 @@ use crate::{
 #[derive(Default)]
 pub(super) struct Resources {
     pictures: HashMap<Id, String>,
-    pixels: usize,
 }
 
 struct TextBox {
@@ -478,15 +477,12 @@ impl Project<'_> {
         } else {
             let photo = self.db.get(key);
             let bytes = photo.bytes(48, photo.int(44)?)?;
-            require(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "picture encoding")?;
-            let dim =
-                |p| -> Result<usize> { Ok(u32::from_be_bytes(Data(bytes).bytes(p, 4)?.try_into().map_err(|_| "PNG header")?) as usize) };
-            let pixels = dim(16)?.checked_mul(dim(20)?).ok_or("picture size")?;
-            resources.pixels = resources.pixels.checked_add(pixels).ok_or("picture size")?;
-            require(resources.pixels <= 64_000_000, "picture pixel budget")?;
+            self.progress.check()?;
             let img = Picture::import_at(&format!("PLN {}", native_guid(key)), bytes, crate::texture::MAX_PLACED_SIDE)?;
             let name = img.id();
-            self.session.model_mut().images.entry(name.clone()).or_insert(img);
+            let images = &mut self.session.model_mut().images;
+            require(images.contains_key(&name) || images.len() < crate::texture::MAX_IMAGES, "picture count")?;
+            images.entry(name.clone()).or_insert(img);
             resources.pictures.insert(key, name.clone());
             name
         };

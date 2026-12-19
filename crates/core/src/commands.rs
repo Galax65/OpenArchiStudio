@@ -13229,10 +13229,12 @@ fn read_picture(
     let mut sources = crate::central::folder::files::ImportSources::default();
     let full = if s.central_root.is_some() { sources.source(s, path)? } else { beside(s, path) };
     let pdf = ext(&full) == "pdf";
-    let most = if pdf { crate::pdf_in::MAX_BYTES } else { texture::MAX_BYTES as u64 };
     let size = std::fs::metadata(&full).map_err(|e| bad(c, format!("{}: {e}", full.display())))?.len();
-    if size > most {
-        return Err(bad(c, format!("{} is {size} bytes; a file to place is up to {most}", full.display())));
+    if pdf && size > crate::pdf_in::MAX_BYTES {
+        return Err(bad(c, format!("{} is {size} bytes; a PDF to place is up to {}", full.display(), crate::pdf_in::MAX_BYTES)));
+    }
+    if !pdf && size > texture::MAX_BYTES as u64 {
+        crate::memory::Budget::start(size, 1).map_err(|e| bad(c, format!("{}: {e}", full.display())))?;
     }
     if page.is_some() && !pdf {
         return Err(bad(c, "`page` is a PDF's: give a .pdf, or no `page`"));

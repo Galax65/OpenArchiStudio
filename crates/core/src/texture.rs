@@ -20,7 +20,7 @@ pub const MAX_IMAGES: usize = 1024;
 pub const MAX_SIDE: usize = 1024;
 /// The longest side a picture placed in a view is kept at, px: a drawing needs more than a texture does.
 pub const MAX_PLACED_SIDE: usize = 4096;
-/// What a file may be before it's refused: bytes, and pixels.
+/// Limits on a stored picture. A larger placement is reduced on import.
 pub const MAX_BYTES: usize = 32 << 20;
 const MAX_PIXELS: u64 = 16_000_000;
 /// A picture an image fill is made of, smaller than a texture's, since a plan draws it pixel by pixel: the longest side it is
@@ -305,20 +305,34 @@ impl Picture {
     /// [`Picture::import`], kept at most `side` px a side. A file that fits is kept as it came, byte for byte: a JPEG stays
     /// a JPEG, as small as it was. One halved to fit is written again as what it was, a JPEG (at quality 90) or a PNG.
     pub fn import_at(name: &str, bytes: &[u8], side: usize) -> Result<Picture, String> {
-        let full = decode(bytes)?;
-        let whole = full.w.max(full.h) <= side;
-        let base = shrunk_to(full, side);
-        let file = if whole {
-            bytes.to_vec()
-        } else if is_jpeg(bytes) {
-            let (w, h) = (u16::try_from(base.w).map_err(|_| "it's too wide")?, u16::try_from(base.h).map_err(|_| "it's too tall")?);
-            let mut out = Vec::new();
-            jpeg_encoder::Encoder::new(&mut out, 90).encode(&base.rgb, w, h, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())?;
-            out
-        } else {
-            let rgba: Vec<u8> = base.rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
-            let size = tiny_skia::IntSize::from_wh(base.w as u32, base.h as u32).ok_or("it has no size")?;
-            tiny_skia::Pixmap::from_vec(rgba, size).ok_or("it has no size")?.encode_png().map_err(|e| e.to_string())?
+        let side = side.clamp(1, MAX_PLACED_SIDE);
+        let full = decode_source(bytes, side == MAX_PLACED_SIDE)?;
+        let reduced_png = png_size(bytes).is_some_and(|(w, h)| w != full.w as u64 || h != full.h as u64);
+        let mut whole = !reduced_png && full.w.max(full.h) <= side && bytes.len() <= MAX_BYTES;
+        let mut base = shrunk_to(full, side);
+        // Keep the same constraints on the stored picture and on reopening.
+        let file = loop {
+            if base.w as u64 * base.h as u64 <= MAX_PIXELS {
+                let encoded = if whole {
+                    bytes.to_vec()
+                } else if is_jpeg(bytes) {
+                    let mut out = Vec::new();
+                    jpeg_encoder::Encoder::new(&mut out, 90)
+                        .encode(&base.rgb, base.w as u16, base.h as u16, jpeg_encoder::ColorType::Rgb)
+                        .map_err(|e| e.to_string())?;
+                    out
+                } else {
+                    let mut out = Vec::new();
+                    let mut enc = png::Encoder::new(&mut out, base.w as u32, base.h as u32);
+                    enc.set_color(png::ColorType::Rgb);
+                    enc.set_depth(png::BitDepth::Eight);
+                    enc.write_header().and_then(|mut w| w.write_image_data(&base.rgb)).map_err(|e| e.to_string())?;
+                    out
+                };
+                if encoded.len() <= MAX_BYTES { break encoded }
+            }
+            whole = false;
+            base = base.halved();
         };
         Ok(Picture { name: name.chars().take(MAX_TEXT).collect(), png: Arc::new(file), levels: Arc::new(chain(base)) })
     }
@@ -454,17 +468,113 @@ fn too_big(w: u64, h: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Read a placed PNG directly into a reduced image. For normal scans only
+/// one band of sums is live. Adam7 revisits rows, so it needs the reduced
+/// grid, still independent of the total pixel count of the source.
+fn reduce_png(bytes: &[u8], side: usize) -> Result<Level, String> {
+    let bad = |e: png::DecodingError| format!("cannot read placed PNG: {e}");
+    let mut decoder = png::Decoder::new(bytes);
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    let mut reader = decoder.read_info().map_err(bad)?;
+    let (width, height) = reader.info().size();
+    let (w, h) = (width as usize, height as usize);
+    let (color, bits) = reader.output_color_type();
+    let channels = color.samples();
+    if w == 0 || h == 0 || bits != png::BitDepth::Eight || color == png::ColorType::Indexed {
+        return Err("invalid placed PNG format".into());
+    }
+    // Even a single-bit image needs this many scanline bytes. A DEFLATE
+    // length-distance pair emits at most 258 bytes per two bits.
+    let samples = u64::from(width) * u64::from(height);
+    if samples.div_ceil(8) > (bytes.len() as u64).saturating_mul(1032) {
+        return Err("PNG dimensions exceed compressed data".into());
+    }
+    let interlaced = reader.info().interlaced;
+    let mut step = 1usize;
+    while w.max(h).div_ceil(step) > side || w.div_ceil(step) as u64 * h.div_ceil(step) as u64 > MAX_PIXELS {
+        step *= 2;
+    }
+    let (cols, rows) = (w.div_ceil(step), h.div_ceil(step));
+    let n = if interlaced { cols * rows } else { cols };
+    let need = (n as u64 * 24 + (cols * rows) as u64 * 3).saturating_add(u64::from(width) * 32);
+    let budget = crate::memory::Budget::start(need, 1)?;
+    let mut sums = vec![[0u64; 3]; n];
+    let mut rgb = Vec::with_capacity(cols * rows * 3);
+    let passes: &[(usize, usize, usize, usize)] = if interlaced {
+        &[(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+    } else {
+        &[(0, 0, 1, 1)]
+    };
+    let flush = |rgb: &mut Vec<u8>, row: &mut [[u64; 3]], y: usize| {
+        let dy = step.min(h - y * step);
+        for (x, cell) in row.iter_mut().enumerate() {
+            let count = step.min(w - x * step) as u64 * dy as u64;
+            rgb.extend(cell.map(|sum| ((sum + count / 2) / count) as u8));
+            *cell = [0; 3];
+        }
+    };
+    for &(x0, y0, dx, dy) in passes {
+        if x0 >= w { continue }
+        for y in (y0..h).step_by(dy) {
+            if y % 256 == 0 && let Some(budget) = &budget {
+                budget.check()?;
+            }
+            let row = reader.next_row().map_err(bad)?.ok_or("incomplete PNG")?;
+            if row.data().len() != (w - x0).div_ceil(dx) * channels {
+                return Err("inconsistent PNG scanline".into());
+            }
+            let offset = if interlaced { y / step * cols } else { 0 };
+            for (i, p) in row.data().chunks_exact(channels).enumerate() {
+                let (r, g, b, a) = match *p {
+                    [v] => (v, v, v, 255),
+                    [v, a] => (v, v, v, a),
+                    [r, g, b] => (r, g, b, 255),
+                    [r, g, b, a] => (r, g, b, a),
+                    _ => return Err("invalid PNG sample".into()),
+                };
+                let cell = &mut sums[offset + (x0 + i * dx) / step];
+                for (sum, c) in cell.iter_mut().zip([r, g, b]) {
+                    *sum += 255 - ((255 - u64::from(c)) * u64::from(a) + 127) / 255;
+                }
+            }
+            if !interlaced && ((y + 1) % step == 0 || y + 1 == h) {
+                flush(&mut rgb, &mut sums, y / step);
+            }
+        }
+    }
+    if reader.next_row().map_err(bad)?.is_some() { return Err("unexpected PNG scanlines".into()) }
+    reader.finish().map_err(bad)?;
+    if interlaced {
+        for (y, row) in sums.chunks_exact_mut(cols).enumerate() {
+            flush(&mut rgb, row, y);
+        }
+    }
+    Ok(Level { w: cols, h: rows, rgb })
+}
+
+fn png_size(bytes: &[u8]) -> Option<(u64, u64)> {
+    let size = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n")?.get(8..16)?;
+    let word = |i: usize| u64::from(u32::from_be_bytes([size[i], size[i + 1], size[i + 2], size[i + 3]]));
+    Some((word(0), word(4)))
+}
+
 /// The pixels of a PNG or a JPEG, as RGB.
 fn decode(bytes: &[u8]) -> Result<Level, String> {
-    if bytes.len() > MAX_BYTES {
+    decode_source(bytes, false)
+}
+
+fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
+    if !placed && bytes.len() > MAX_BYTES {
         return Err(format!("it's {} bytes; up to {MAX_BYTES}", bytes.len()));
     }
-    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
-        // The size is in the header, right after the signature and the chunk's length and name: checked before
-        // the decoder makes room for it.
-        let size = bytes.get(16..24).ok_or("it's cut short")?;
-        let word = |i: usize| u64::from(u32::from_be_bytes([size[i], size[i + 1], size[i + 2], size[i + 3]]));
-        too_big(word(0), word(4))?;
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let (w, h) = png_size(bytes).ok_or("it's cut short")?;
+        if placed && (w * h > MAX_PIXELS || bytes.len() > MAX_BYTES) {
+            return reduce_png(bytes, MAX_PLACED_SIDE);
+        }
+        too_big(w, h)?;
         let pixmap = tiny_skia::Pixmap::decode_png(bytes).map_err(|e| format!("it isn't a PNG OpenArchiStudio can read: {e}"))?;
         // Over white where it lets it through: its pixels are premultiplied.
         let rgb = pixmap
@@ -479,11 +589,21 @@ fn decode(bytes: &[u8]) -> Result<Level, String> {
             .collect();
         Ok(Level { w: pixmap.width() as usize, h: pixmap.height() as usize, rgb })
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        let options = DecoderOptions::default().set_max_width(8192).set_max_height(8192);
+        let edge = if placed { 65535 } else { 8192 };
+        let options = DecoderOptions::default().set_max_width(edge).set_max_height(edge);
         let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
         decoder.decode_headers().map_err(|e| format!("it isn't a JPEG OpenArchiStudio can read: {e:?}"))?;
         let (w, h) = decoder.dimensions().ok_or("it has no size")?;
-        too_big(w as u64, h as u64)?;
+        if placed && w as u64 * h as u64 > MAX_PIXELS {
+            // JPEG decoding needs a full frame. Reserve headroom for
+            // coefficients, RGB output and the first reduced level.
+            let count = w as u64 * h as u64;
+            if crate::memory::Budget::start(count, 12)?.is_none() && count > 128_000_000 {
+                return Err("cannot determine available memory for large JPEG".into());
+            }
+        } else {
+            too_big(w as u64, h as u64)?;
+        }
         let rgb = decoder.decode().map_err(|e| format!("it isn't a JPEG OpenArchiStudio can read: {e:?}"))?;
         if rgb.len() != w * h * 3 {
             return Err("it isn't a JPEG of colour OpenArchiStudio can read".into());

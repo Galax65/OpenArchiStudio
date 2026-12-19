@@ -2648,6 +2648,7 @@ dependencies = [
  "laz",
  "openarchistudio-i18n",
  "openarchistudio-oas",
+ "png 0.17.16",
  "proj4rs",
  "quick-xml",
  "rayon",

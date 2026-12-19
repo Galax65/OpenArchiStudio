@@ -20,6 +20,8 @@ openarchistudio-i18n = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 tiny-skia = { workspace = true }
+# Already linked by tiny-skia. Read oversized PNGs a row at a time.
+png = { workspace = true }
 roxmltree = { workspace = true }
 flate2 = { workspace = true }
 krilla = { workspace = true }

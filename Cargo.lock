@@ -3112,6 +3112,7 @@ dependencies = [
  "openarchistudio-i18n",
  "openarchistudio-oas",
  "openarchistudio-objects",
+ "png 0.17.16",
  "proj4rs",
  "quick-xml",
  "rayon",
