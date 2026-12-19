@@ -109,6 +109,23 @@ impl Drawing {
     }
 }
 
+/// The full picture for vector output, separate from the preview's pixel grid.
+/// Signed extents preserve mirroring. The origin is relative to the preview
+/// so moving and rotating the primitive also moves and rotates its source.
+#[derive(Clone, PartialEq)]
+pub struct PictureSource {
+    pub(crate) data: std::sync::Arc<Vec<u8>>,
+    pub(crate) rect: [f32; 4],
+}
+
+impl PictureSource {
+    fn cropped(mut self: Box<Self>, x: u32, y: u32) -> Box<Self> {
+        self.rect[0] -= x as f32;
+        self.rect[1] -= y as f32;
+        self
+    }
+}
+
 #[derive(Clone)]
 pub enum Prim {
     /// Notes and title-block lettering: layout in paper mm, placement in pixels, and the exact paint it replaces.
@@ -141,6 +158,7 @@ pub enum Prim {
         width: u32,
         height: u32,
         rgba: Vec<u8>,
+        source: Option<Box<PictureSource>>,
         ink: bool,
         angle: f32,
     },
@@ -192,9 +210,9 @@ impl Prim {
                 Prim::Line { pts: q, width: v, color: e, dash: y, closed: l },
             ) => pts(p, q) && w.to_bits() == v.to_bits() && c == e && k == l && bits(x, y),
             (
-                Prim::Image { at: p, width: w, height: h, rgba: r, ink: i, angle: a },
-                Prim::Image { at: q, width: v, height: g, rgba: s, ink: j, angle: b },
-            ) => pts(&[*p], &[*q]) && w == v && h == g && i == j && a.to_bits() == b.to_bits() && r == s,
+                Prim::Image { at: p, width: w, height: h, rgba: r, ink: i, angle: a, source: u },
+                Prim::Image { at: q, width: v, height: g, rgba: s, ink: j, angle: b, source: z },
+            ) => pts(&[*p], &[*q]) && w == v && h == g && i == j && a.to_bits() == b.to_bits() && r == s && u == z,
             _ => false,
         }
     }
@@ -253,8 +271,8 @@ impl Prim {
             }
             Prim::Fill { alpha, rings, color } => Prim::Fill { alpha, rings: rings.into_iter().map(mv).collect(), color },
             Prim::Line { pts, width, color, dash, closed } => Prim::Line { pts: mv(pts), width, color, dash, closed },
-            Prim::Image { at, width, height, rgba, ink, angle } => {
-                Prim::Image { at: (at.0 + dx, at.1 + dy), width, height, rgba, ink, angle }
+            Prim::Image { at, width, height, rgba, ink, angle, source } => {
+                Prim::Image { at: (at.0 + dx, at.1 + dy), width, height, rgba, ink, angle, source }
             }
         }
     }
@@ -279,10 +297,10 @@ impl Prim {
                 Prim::Fill { alpha, rings: rings.into_iter().map(|r| r.into_iter().map(&at).collect()).collect(), color }
             }
             Prim::Line { pts: line, width, color, dash, closed } => Prim::Line { pts: pts(line), width, color, dash, closed },
-            Prim::Image { at: corner, width, height, rgba, ink, angle: turn } => {
+            Prim::Image { at: corner, width, height, rgba, ink, angle: turn, source } => {
                 let (w, h) = (width as f32 / 2.0, height as f32 / 2.0);
                 let middle = at((corner.0 + w, corner.1 + h));
-                Prim::Image { at: (middle.0 - w, middle.1 - h), width, height, rgba, ink, angle: turn + angle }
+                Prim::Image { at: (middle.0 - w, middle.1 - h), width, height, rgba, ink, angle: turn + angle, source }
             }
         }
     }
@@ -344,7 +362,7 @@ impl Prim {
                 }
                 runs.into_iter().map(|pts| Prim::Line { pts, width, color, dash: dash.clone(), closed: false }).collect()
             }
-            Prim::Image { at, width, height, rgba, ink, angle } => {
+            Prim::Image { at, width, height, rgba, ink, angle, source } => {
                 let side = |lo: f32, hi: f32, from: f32, n: u32| {
                     let first = (lo - from).ceil().clamp(0.0, n as f32) as u32;
                     (first, ((hi - from).floor().clamp(0.0, n as f32) as u32).max(first))
@@ -359,7 +377,16 @@ impl Prim {
                     let from = (y as usize * width as usize + x0 as usize) * 4;
                     kept.extend_from_slice(rgba.get(from..from + row).unwrap_or_default());
                 }
-                vec![Prim::Image { at: (at.0 + x0 as f32, at.1 + y0 as f32), width: x1 - x0, height: y1 - y0, rgba: kept, ink, angle }]
+                let source = source.map(|s| s.cropped(x0, y0));
+                vec![Prim::Image {
+                    at: (at.0 + x0 as f32, at.1 + y0 as f32),
+                    width: x1 - x0,
+                    height: y1 - y0,
+                    rgba: kept,
+                    ink,
+                    angle,
+                    source,
+                }]
             }
         }
     }
@@ -5013,7 +5040,15 @@ fn scans(d: &mut Drawing, m: &Model, range: &PlanRange, look: &Look) {
             }
         }
         d.own(Some(id));
-        d.push(Prim::Image { at: (lo.0 as f32, lo.1 as f32), width: pw as u32, height: ph as u32, rgba, ink: look.filled(id), angle: 0.0 });
+        d.push(Prim::Image {
+            at: (lo.0 as f32, lo.1 as f32),
+            width: pw as u32,
+            height: ph as u32,
+            rgba,
+            ink: look.filled(id),
+            angle: 0.0,
+            source: None,
+        });
     }
     d.own(None);
 }
@@ -5109,7 +5144,13 @@ fn picture_image(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage, h: 
             rgba.extend([rgb[i], rgb[i + 1], rgb[i + 2], if inside { 255 } else { 0 }]);
         }
     }
-    d.push(Prim::Image { at: (a as f32, b as f32), width: cols as u32, height: rows as u32, rgba, ink: false, angle: 0.0 });
+    let axis = |origin: f64, length: f64, flip: bool| {
+        if flip { ((origin + length) as f32, -length as f32) } else { (origin as f32, length as f32) }
+    };
+    let (left, w) = axis(x0 - a, w_px, im.flip_x);
+    let (top, h) = axis(y0 - b, h_px, im.flip_y);
+    let source = Some(Box::new(PictureSource { data: picture.shared_file(), rect: [left, top, w, h] }));
+    d.push(Prim::Image { at: (a as f32, b as f32), width: cols as u32, height: rows as u32, rgba, ink: false, angle: 0.0, source });
 }
 
 /// A PDF's page placed: its fills, its lines (as wide as they print, scaled with the page, a pixel at least) and the pictures
@@ -5198,7 +5239,15 @@ fn pdf_picture(d: &mut Drawing, at: &dyn Fn(&[f32; 2]) -> (f32, f32), w: u32, h:
             out[(r * cols + c) * 4..(r * cols + c) * 4 + 4].copy_from_slice(p);
         }
     }
-    d.push(Prim::Image { at: (x0 as f32, y0 as f32), width: cols as u32, height: rows as u32, rgba: out, ink: false, angle: 0.0 });
+    d.push(Prim::Image {
+        at: (x0 as f32, y0 as f32),
+        width: cols as u32,
+        height: rows as u32,
+        rgba: out,
+        ink: false,
+        angle: 0.0,
+        source: None,
+    });
 }
 
 /// The CAD drawings a plan shows, under all the rest but its scans, as Revit draws an import in the background: those placed on
@@ -7167,7 +7216,7 @@ fn image_fill(d: &mut Drawing, s: &Sampler, ring: &[P2], placed: (P2, f64)) {
             }
         }
     }
-    d.push(Prim::Image { at: (x0 as f32, y0 as f32), width: w as u32, height: h as u32, rgba, ink: false, angle: 0.0 });
+    d.push(Prim::Image { at: (x0 as f32, y0 as f32), width: w as u32, height: h as u32, rgba, ink: false, angle: 0.0, source: None });
     d.part = part;
 }
 
@@ -10869,8 +10918,15 @@ mod tests {
 
     #[test]
     fn a_turned_picture_keeps_its_middle() {
-        let p =
-            Prim::Image { at: (10.0, 20.0), width: 4, height: 2, rgba: vec![0; 4 * 2 * 4], ink: false, angle: std::f32::consts::FRAC_PI_2 };
+        let p = Prim::Image {
+            at: (10.0, 20.0),
+            width: 4,
+            height: 2,
+            rgba: vec![0; 4 * 2 * 4],
+            ink: false,
+            angle: std::f32::consts::FRAC_PI_2,
+            source: None,
+        };
         let mut pts = p.points();
         pts.sort_by(|a, b| a.partial_cmp(b).unwrap());
         // The plain corners (10,20), (14,20), (14,22), (10,22) turned a quarter about (12,21).

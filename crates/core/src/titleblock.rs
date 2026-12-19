@@ -850,6 +850,7 @@ pub fn draw(
         let (width, height) = (side(l.width), side(l.height));
         let (x, y) = d.view.px(P2(l.at.0 + at.0, l.at.1 + l.height + at.1));
         d.push(crate::render::Prim::Image {
+            source: None,
             at: (x.round(), y.round()),
             width,
             height,

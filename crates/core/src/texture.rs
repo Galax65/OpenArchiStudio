@@ -380,6 +380,10 @@ impl Picture {
         &self.png
     }
 
+    pub(crate) fn shared_file(&self) -> Arc<Vec<u8>> {
+        Arc::clone(&self.png)
+    }
+
     /// A picture OpenArchiStudio ships with, named `name`: its file's bytes kept as they are (a JPEG stays one, smaller in a project
     /// than a PNG of it would be; a file reads either), read once however many projects are made.
     pub(crate) fn bundled(name: &'static str, bytes: &'static [u8]) -> Option<Picture> {

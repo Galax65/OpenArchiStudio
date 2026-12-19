@@ -127,7 +127,8 @@ pub fn styled(d: &Drawing, setup: &PageSetup) -> Option<Drawing> {
                 dash: dash.clone(),
                 closed: *closed,
             },
-            Prim::Image { at, width, height, rgba, ink: is_ink, angle } => Prim::Image {
+            Prim::Image { at, width, height, rgba, ink: is_ink, angle, source } => Prim::Image {
+                source: if matches!(colour, Colour::Colour) { source.clone() } else { None },
                 at: *at,
                 width: *width,
                 height: *height,

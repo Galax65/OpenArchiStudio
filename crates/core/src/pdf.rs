@@ -254,6 +254,28 @@ fn path(rings: &[&[(f32, f32)]], closed: bool) -> Option<krilla::geom::Path> {
     pb.finish()
 }
 
+/// Preserve the placed file in a vector PDF. In particular a JPEG must
+/// never make a round trip through preview pixels or a second encoder.
+fn placed_picture(surface: &mut Surface, src: &crate::render::PictureSource, clip: Size, opaque: bool) -> Option<()> {
+    let [x, y, w, h] = src.rect;
+    let size = Size::from_wh(w.abs(), h.abs())?;
+    let image = if src.data.starts_with(&[0xff, 0xd8, 0xff]) {
+        Image::from_jpeg(src.data.clone().into(), true).ok()?
+    } else if !opaque && src.data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Image::from_png(src.data.clone().into(), true).ok()?
+    } else {
+        return None;
+    };
+    let mut path = PathBuilder::new();
+    path.push_rect(Rect::from_xywh(0., 0., clip.width(), clip.height())?);
+    surface.push_clip_path(&path.finish()?, &FillRule::NonZero);
+    surface.push_transform(&Transform::from_row(w.signum(), 0., 0., h.signum(), x, y));
+    surface.draw_image(image, size);
+    surface.pop();
+    surface.pop();
+    Some(())
+}
+
 /// Draws the drawing of a page on `surface`, in points from the paper's top left.
 fn draw(surface: &mut Surface, d: &Drawing, place: Option<Place>, opaque: bool) {
     let Place { k, at, clip } = place.unwrap_or(Place { k: 1.0 / d.view.scale, at: P2(0.0, 0.0), clip: None });
@@ -310,15 +332,19 @@ fn draw(surface: &mut Surface, d: &Drawing, place: Option<Place>, opaque: bool) 
                 }));
                 surface.draw_path(&path);
             }
-            Prim::Image { at, width, height, rgba, angle, .. } => {
-                let (Some(img), Some(size)) = (image(*width, *height, rgba, opaque), Size::from_wh(*width as f32, *height as f32)) else {
+            Prim::Image { at, width, height, rgba, angle, source, .. } => {
+                let Some(size) = Size::from_wh(*width as f32, *height as f32) else {
                     continue;
                 };
                 surface.push_transform(&Transform::from_translate(at.0, at.1));
                 if angle.is_finite() && *angle != 0.0 {
                     surface.push_transform(&Transform::from_rotate_at(angle.to_degrees(), *width as f32 / 2.0, *height as f32 / 2.0));
                 }
-                surface.draw_image(img, size);
+                if source.as_deref().and_then(|src| placed_picture(surface, src, size, opaque)).is_none()
+                    && let Some(img) = image(*width, *height, rgba, opaque)
+                {
+                    surface.draw_image(img, size);
+                }
                 if angle.is_finite() && *angle != 0.0 {
                     surface.pop();
                 }
@@ -600,7 +626,15 @@ mod tests {
     #[test]
     fn a_picture_with_clear_parts_keeps_its_mask_but_not_in_pdf_a_1() {
         let mut d = Drawing::new(crate::render::View { angle: 0.0, scale: 1.0, cx: 0.0, cy: 0.0, width: 10, height: 10 });
-        d.push(Prim::Image { at: (0.0, 0.0), width: 2, height: 1, rgba: vec![255, 0, 0, 255, 0, 0, 0, 0], ink: false, angle: 0.0 });
+        d.push(Prim::Image {
+            at: (0.0, 0.0),
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 255, 0, 0, 0, 0],
+            ink: false,
+            angle: 0.0,
+            source: None,
+        });
         let mask = |archive| {
             let bytes = document(&[Page::new(&d, P2(10.0, 10.0))], &Settings { archive, ..Settings::default() }).unwrap();
             bytes.windows(6).any(|w| w == b"/SMask")

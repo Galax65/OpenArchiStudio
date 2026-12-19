@@ -856,7 +856,15 @@ fn view_into(
                 None => render::section_at(m, id, view, 1.0),
             };
             if let Some(img) = img {
-                d.push(Prim::Image { at: (ox, oy), width: img.width, height: img.height, rgba: img.rgba, ink: false, angle: 0.0 });
+                d.push(Prim::Image {
+                    at: (ox, oy),
+                    width: img.width,
+                    height: img.height,
+                    rgba: img.rgba,
+                    ink: false,
+                    angle: 0.0,
+                    source: None,
+                });
             }
             drawing
         }
@@ -871,7 +879,15 @@ fn view_into(
                 None => render::section_at(m, id, view, 1.0),
             };
             if let Some(img) = img {
-                d.push(Prim::Image { at: (ox, oy), width: img.width, height: img.height, rgba: img.rgba, ink: false, angle: 0.0 });
+                d.push(Prim::Image {
+                    at: (ox, oy),
+                    width: img.width,
+                    height: img.height,
+                    rgba: img.rgba,
+                    ink: false,
+                    angle: 0.0,
+                    source: None,
+                });
             }
             drawing
         }
@@ -911,7 +927,15 @@ fn view_into(
             if look.section_box().is_some() {
                 img.capped(&cam, &view3d::CapSource::new(m).caps_in(m, m.elements.id(id), &look), &[], &look);
             }
-            d.push(Prim::Image { at: (ox, oy), width: img.width, height: img.height, rgba: img.rgba, ink: false, angle: 0.0 });
+            d.push(Prim::Image {
+                at: (ox, oy),
+                width: img.width,
+                height: img.height,
+                rgba: img.rgba,
+                ink: false,
+                angle: 0.0,
+                source: None,
+            });
             // Its dimensions, over the picture: lines of the sheet's, at paper size.
             let mut inner = Drawing::new(view);
             for mk in crate::dims3d::marks(m, id, &cam, &look, DENSITY) {
