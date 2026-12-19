@@ -69,13 +69,25 @@ pub(super) fn show(
     format: impl Fn(usize, &Column, &Value) -> String,
     mut pick: impl FnMut(&mut Ui, usize, Rect),
 ) -> Rect {
-    let widths: Vec<_> = (0..table.columns.len()).map(|i| width(fields.get(i).map_or("", |f| &f.name))).collect();
+    // Respect individual words in translated headers. Limit long strings
+    // without spaces to leave the remaining columns reachable.
+    let font = FontId::proportional(11.);
+    let ink = ui.visuals().text_color();
+    let widths: Vec<_> = headings.iter().enumerate().map(|(i, label)| {
+        let minimum = width(fields.get(i).map_or("", |f| &f.name));
+        label.split_whitespace().map(|word| {
+            (ui.painter().layout_no_wrap(word.into(), font.clone(), ink).size().x.ceil() + 9.).min(146.)
+        }).fold(minimum, f32::max)
+    }).collect();
     let total = widths.iter().sum::<f32>();
     let scale = ((ui.available_width() - 12.) / total.max(1.)).clamp(1., 1.8);
     let layout = Layout { widths: widths.iter().map(|w| w * scale).collect(), width: total * scale };
     let area = ScrollArea::horizontal().id_salt("catalogue columns").show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.;
-        let header = layout.row(ui, 60., ui.visuals().widgets.inactive.bg_fill, |ui, i, rect| {
+        let height = headings.iter().zip(&layout.widths).map(|(label, w)| {
+            ui.painter().layout(label.clone(), font.clone(), ink, *w - 8.).size().y + 6.
+        }).fold(60., f32::max).min(100.);
+        let header = layout.row(ui, height, ui.visuals().widgets.inactive.bg_fill, |ui, i, rect| {
             label(ui, rect, headings[i].clone(), true, false);
         });
         let count = table.rows.len() + usize::from(table.totals.is_some());

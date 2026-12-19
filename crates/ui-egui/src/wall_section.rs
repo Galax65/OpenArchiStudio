@@ -142,9 +142,16 @@ pub fn paint(ui: &Ui, rect: Rect, model: &Model, section: &Section, selected: Op
             let [r, g, b] = mat.color;
             Color32::from_rgb(r, g, b)
         });
-        for tri in geom::triangulate(&s.outline) {
-            painter.add(Shape::convex_polygon(tri.map(|v| points[v]).to_vec(), fill, Stroke::NONE));
+        // Thin skins contain very acute triangles. Antialias only the
+        // final outline, never the interior edges of the triangulation.
+        let mut mesh = egui::Mesh::default();
+        for &p in &points {
+            mesh.colored_vertex(p, fill);
         }
+        for [a, b, c] in geom::triangulate(&s.outline) {
+            mesh.add_triangle(a as u32, b as u32, c as u32);
+        }
+        painter.add(Shape::mesh(mesh));
         if let Some((k, v)) = selected
             && k == i
         {
