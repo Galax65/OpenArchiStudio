@@ -35647,3 +35647,7 @@ msgstr "Отметка верха"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "Сторона открывания"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "Вид сзади"

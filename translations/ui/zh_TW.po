@@ -36307,3 +36307,7 @@ msgstr "開口頂部標高"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "開啟方向"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "後視圖"

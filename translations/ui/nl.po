@@ -36487,3 +36487,7 @@ msgstr "Hoogte bovendorpel"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "Draairichting"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "Achteraanzicht"

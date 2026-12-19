@@ -36301,3 +36301,7 @@ msgstr "Cao độ đỉnh cửa"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "Hướng mở"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "Hình chiếu sau"

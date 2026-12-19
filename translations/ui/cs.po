@@ -36306,3 +36306,7 @@ msgstr "Výška nadpraží"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "Strana otevírání"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "Pohled zezadu"

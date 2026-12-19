@@ -823,7 +823,11 @@ pub(crate) fn cap_heights(m: &Model, id: Id, index: Option<&Index>) -> Vec<f64> 
 /// leaves it only some stretches at that height.
 pub(crate) fn plan_cut(m: &Model, id: Id, index: Option<&Index>, z: f64) -> Vec<Vec<P2>> {
     let Some(w) = m.wall(id) else { return Vec::new() };
-    profile::clip(w, z - m.own_base(w), &outline_at_in(m, id, index, z))
+    let parts = profile::clip(w, z - m.own_base(w), &outline_at_in(m, id, index, z));
+    match m.types.wall.get(&w.type_name).and_then(|ty| ty.wall_section.as_ref()) {
+        Some(section) => section.at_height(m, w, z, parts),
+        None => parts,
+    }
 }
 
 /// Wall `id`'s outline at height `z`: [`outline`], its caps as [`cap_at`] has them there.

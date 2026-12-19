@@ -291,6 +291,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x057dc524136d20458ffae7542785ab12 => "photo",
         0xcde72b806ce1004bbcc54bdc0d287cc6 => "current-inputs",
         0x14321661fac7a841bbe6817da0323144 => "program-inputs",
+        0x97dffdeb793c604ca20f21869b0857f0 => "category-value",
         0x274c0f42b870c2439d9df74ef1ee9b47 => "classification-system",
         0xd1f9e19bd913ff45813e01c7846cd0c2 => "classification-item",
         0x7d22db11e4dbaf4588b66fddea993f71 => "params",

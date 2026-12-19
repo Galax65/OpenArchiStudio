@@ -36301,3 +36301,7 @@ msgstr "Wysokość nadproża"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "Strona otwierania"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "Widok z tyłu"

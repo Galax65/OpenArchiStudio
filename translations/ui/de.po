@@ -36306,3 +36306,7 @@ msgstr "Sturzhöhe"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "Anschlagseite"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "Rückansicht"

@@ -5,7 +5,7 @@ use crate::view3d::{cross, dot, sub, unit};
 use std::collections::BTreeMap;
 
 pub fn is_preview(name: &str) -> bool {
-    matches!(name, "Plan Symbol" | "Front Preview" | "Axonometric Preview")
+    matches!(name, "Plan Symbol" | "Front Preview" | "Rear Preview" | "Axonometric Preview")
 }
 
 pub type Segment = [(f32, f32); 2];
@@ -44,6 +44,7 @@ pub fn preview(m: &Model, id: Id, name: &str, width: f32, height: f32) -> Vec<Se
     let (u, v) = match name {
         "Plan Symbol" => ([1., 0., 0.], [0., 1., 0.]),
         "Front Preview" => ([1., 0., 0.], [0., 0., 1.]),
+        "Rear Preview" => ([-1., 0., 0.], [0., 0., 1.]),
         "Axonometric Preview" => (unit([1., 1., 0.]), unit([-1., 1., 2.])),
         _ => return Vec::new(),
     };

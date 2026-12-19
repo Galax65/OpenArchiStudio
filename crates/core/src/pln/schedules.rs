@@ -99,10 +99,10 @@ pub(super) fn definition(
     let key = db.link(db.get(id), "sheet-index")?;
     let scheme = schemes.get(&db.get(key).id(56)?).ok_or("no schedule scheme")?;
     require(native_guid(key) == item.definition, "schedule identity")?;
-    let table = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. {
+    let table = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. && scheme.int(140 + 2 * scheme.int(81)?)? == 3 {
         read(m, item, *scheme)?
     } else {
-        super::catalogues::read(m, item, *scheme, levels)?
+        super::catalogues::read(db, m, item, *scheme, levels)?
     };
     Ok((key, table))
 }

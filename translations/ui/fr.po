@@ -36307,3 +36307,7 @@ msgstr "Hauteur du linteau"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "Sens d’ouverture"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "Vue arrière"

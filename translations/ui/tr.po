@@ -35782,3 +35782,7 @@ msgstr "Lento yüksekliği"
 #: crates/core/src/schedule.rs
 msgid "Handing"
 msgstr "Açılma yönü"
+
+#: crates/core/src/schedule.rs
+msgid "Rear Preview"
+msgstr "Arka görünüş"

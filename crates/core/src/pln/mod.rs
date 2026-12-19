@@ -12,6 +12,7 @@ mod marks;
 mod object_definitions;
 pub use library::source_report;
 mod classifications;
+mod categories;
 mod objects;
 mod openings;
 mod overrides;
@@ -613,6 +614,7 @@ impl<'a> Project<'a> {
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
         self.source_parameters()?;
         self.element_marks()?;
+        self.category_values()?;
         self.column_joins()?;
         self.saved_views()?;
         self.document_dimensions()?;

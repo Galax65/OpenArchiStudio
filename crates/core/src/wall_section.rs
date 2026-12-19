@@ -53,6 +53,55 @@ impl Section {
         Ok(())
     }
 
+    /// Cut the transverse profile at plan height. Merge adjacent strips
+    /// before clipping the plan, so separate skins share one outer contour.
+    pub(crate) fn at_height(&self, m: &Model, w: &Wall, z: f64, parts: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
+        let (lo, hi) = self.bounds();
+        let base = m.base_z(w);
+        let rise = m.top_z(w) - base;
+        if rise <= 0. || z < base || z > base + rise {
+            return Vec::new();
+        }
+        let y = lo.1 + ((z - base) / rise).min(1. - 1e-10) * (hi.1 - lo.1);
+        let (outer, inner) = faces(m, w);
+        let offset = |x: f64| inner + (x - lo.0) * (outer - inner) / (hi.0 - lo.0);
+        let mut spans = Vec::new();
+        for skin in &self.skins {
+            let mut xs = Vec::new();
+            for (&p, &q) in skin.outline.iter().zip(skin.outline.iter().cycle().skip(1)) {
+                if (p.1 <= y) != (q.1 <= y) {
+                    xs.push(offset(p.0 + (q.0 - p.0) * (y - p.1) / (q.1 - p.1)));
+                }
+            }
+            xs.sort_by(f64::total_cmp);
+            spans.extend(xs.chunks_exact(2).map(|p| (p[0], p[1])));
+        }
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, f64)> = Vec::new();
+        for (start, end) in spans {
+            if let Some(last) = merged.last_mut()
+                && last.1 >= start - 1e-6
+            {
+                last.1 = last.1.max(end);
+            } else {
+                merged.push((start, end));
+            }
+        }
+        let normal = (w.end - w.start).unit().perp();
+        let x = |p: P2| (p - w.start).dot(normal);
+        let mut out = Vec::new();
+        for (a, b) in merged {
+            for part in &parts {
+                let r = geom::clip(part, |p| x(p) - a);
+                let r = geom::clip(&r, |p| b - x(p));
+                if r.len() >= 3 && geom::area(&r).abs() > 1e-6 {
+                    out.push(r);
+                }
+            }
+        }
+        out
+    }
+
     /// Divide a non-convex section into strips where both outline edges are
     /// linear. Split at every X vertex, pairing crossings by the even-odd rule.
     pub(crate) fn sweep(&self, m: &Model, w: &Wall, body: Vec<Prism>) -> Vec<Prism> {

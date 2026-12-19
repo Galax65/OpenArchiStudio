@@ -402,6 +402,12 @@ const SHARED: (&str, usize, &[Own]) = (
 /// Each category's own fields, and how many of them, from the first, its schedule shows unless it
 /// chooses.
 const OWN: &[(&str, usize, &[Own])] = &[
+    ("region", 4, &[TYPE, LEVEL, AREA, (msg!("Perimeter"), Kind::Length, From::Key("perimeter")), COUNT, ("Line Style", Kind::Text, From::Key("line_style"))]),
+    ("opening", 6, &[
+        MARK, TYPE, WIDTH, HEIGHT, LEVEL, HOST, OPENING_AREA, OBJECT, OPERATION, COUNT, PHASE_CREATED, PHASE_DEMOLISHED,
+        DESIGN_OPTION, LIBRARY_PART, NOMINAL_SIZE, (msg!("Sill"), Kind::Length, From::Key("sill")), HEAD, HANDING, FROM_ROOM, TO_ROOM,
+        ROOM_NUMBER, PLAN_SYMBOL, FRONT, (msg!("Rear Preview"), Kind::Text, From::Key("preview_rear")),
+    ]),
     ("propertyline", 4, &[NAME, LEVEL, AREA, (msg!("Perimeter"), Kind::Length, From::Metres("perimeter_m")), COUNT]),
     (
         "room",
@@ -888,7 +894,6 @@ const OWN: &[(&str, usize, &[Own])] = &[
 /// (`selection::common`) and a tag may show. Each one's count is 0: no schedule shows them.
 const MORE: &[(&str, usize, &[Own])] = &[
     ("line", 0, &[("Line Style", Kind::Text, From::Key("style")), LENGTH]),
-    ("region", 0, &[TYPE, ("Line Style", Kind::Text, From::Key("line_style"))]),
     ("detailgroup", 0, &[TYPE]),
     ("repeatingdetail", 0, &[TYPE, LENGTH]),
     ("text", 0, &[("Text", Kind::Text, From::Key("text"))]),
@@ -915,7 +920,7 @@ pub fn all_categories() -> Vec<&'static str> {
 pub fn built() -> Vec<&'static str> {
     categories()
         .into_iter()
-        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet"))
+        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet" | "region" | "opening"))
         .collect()
 }
 
@@ -947,7 +952,7 @@ pub fn fields(m: &Model, cat: &str) -> Vec<(String, Kind)> {
             out.push((n.to_string(), k));
         }
     };
-    for (n, p) in m.parameters.iter().filter(|(_, p)| p.categories.iter().any(|c| c == cat)) {
+    for (n, p) in m.parameters.iter().filter(|(_, p)| p.categories.iter().any(|c| c == cat || cat == "opening" && matches!(c.as_str(), "door" | "window"))) {
         add(
             n,
             match p.kind {
@@ -1527,7 +1532,8 @@ impl Row<'_> {
             return serde_json::json!(fine(x / 1e6));
         }
         let cat = self.cat;
-        if let Some(p) = m.parameters.get(name).filter(|p| p.categories.iter().any(|c| c == cat)) {
+        let category = if cat == "opening" { self.e.category() } else { cat };
+        if let Some(p) = m.parameters.get(name).filter(|p| p.categories.iter().any(|c| c == category)) {
             return match crate::parameters::value_of(m, self.e, name, p) {
                 Some(v) => v.clone(),
                 // Unset, a yes or no is no, as the palette shows it.
@@ -1653,7 +1659,9 @@ fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, 
     }
     if cat != "massfloor" {
         let rooms = Rooms::new(m);
-        return m.elements.iter().filter(|(_, e)| e.category() == cat).map(|(id, e)| (*id, e, element_json_with(m, *id, &rooms))).collect();
+        return m.elements.iter()
+            .filter(|(_, e)| e.category() == cat || cat == "opening" && matches!(e, Element::Door(_) | Element::Window(_)))
+            .map(|(id, e)| (*id, e, element_json_with(m, *id, &rooms))).collect();
     }
     let mut out = Vec::new();
     for (&id, e) in &m.elements {

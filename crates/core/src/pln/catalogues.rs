@@ -1,5 +1,5 @@
-//! Scheme variants with typed columns and a single category, optionally
-//! restricted to one home storey. Never copy cached table cell contents.
+//! Catalogue columns and predicates. Resolve references to editable category
+//! values, stories and opening types without copying cached table cells.
 use super::{Data, Id, Level, Result, require};
 use crate::{
     browser::SourceReport,
@@ -14,7 +14,7 @@ fn property(b: Data<'_>, at: usize, category: &str) -> Result<&'static str> {
         (0x807936775a3d2b459900d88c53e82176, _) => "Number",
         (0xebd1f8caad0bde48aea49932eca3d913, _) => "Name",
         (0xfa3d8b9fd7392d47a258b988427c7ef9, _) => "Area",
-        (0x6f8fa5693bdd8d47b5ef09a16bd0c548, _) if matches!(category, "door" | "window") => "Mark",
+        (0x6f8fa5693bdd8d47b5ef09a16bd0c548, _) if matches!(category, "door" | "window" | "opening") => "Mark",
         (0x6f8fa5693bdd8d47b5ef09a16bd0c548, _) => super::marks::ELEMENT_ID,
         (0x90c5cfb8a358cf43a1591b23bd3e8596, _) => "Library Part Name",
         (0x424b7c5604497248bdfd8bab914989bc, _) => "Length A",
@@ -37,26 +37,76 @@ fn property(b: Data<'_>, at: usize, category: &str) -> Result<&'static str> {
         (0, -1599) => "Plan Symbol",
         (0, -1046) => "Axonometric Preview",
         (0, -1032) => "Front Preview",
+        (0, -1033) => "Rear Preview",
+        (0x27ab0c14cf7c6f40b714049ffb4b4d16, _) => "Room Number",
+        (0xbaa90b8c3f7be611b8e2ac87a323bd0c, _) if category == "region" => "Perimeter",
         _ => return Err("unsupported catalogue property".into()),
     })
 }
 
-pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>, levels: &BTreeMap<i32, Level>) -> Result<Element> {
+pub(super) fn read(db: &super::Records, m: &Model, item: &SourceReport, b: Data<'_>, levels: &BTreeMap<i32, Level>) -> Result<Element> {
     const TYPE: Id = 0x7e33bfe0c240c44386e5fb8f2186d7f1;
     let offset = 2 * b.int(81)?;
     let count = b.int(offset + 140)?;
     let first = offset + 153;
-    require(b.id(first)? == TYPE && matches!(count, 3 | 4), "unsupported catalogue predicate")?;
-    let category = match b.number(first + 24)? {
-        1. => "wall",
-        10. => "toposolid",
-        17. => "room",
-        6. => "component",
-        4. => "window",
-        5. => "door",
-        _ => return Err("unsupported catalogue category".into()),
+    require(b.id(first)? == TYPE && (3..=5).contains(&count), "unsupported catalogue predicate")?;
+    let kind = b.number(first + 24)?;
+    let mut sc = Schedule { name: item.name.clone(), ..Default::default() };
+    let mut exclude = first + (count - 2) * 254;
+    let mut title = offset + 2089 + (count - 3) * 254;
+    let mut blank_title = false;
+    let category = if count == 5 {
+        let second = first + 254;
+        let third = second + 254;
+        require(b.id(second)? == TYPE, "unsupported mixed catalogue")?;
+        match (kind, b.number(second + 24)?, b.id(third)?) {
+            // Door OR Window OR Corner Window. The latter is a window
+            // subtype, not another instance of a matching window.
+            (5., 4., TYPE)
+                if b.number(third + 24)? == 4.
+                    && b.byte(first + 50)? == 0
+                    && b.byte(second + 50)? == 0
+                    && b.id(third + 55)? == 0xc49dde7dbd66c841837646d0b352f69b =>
+            {
+                title = offset + 2645;
+                "opening"
+            }
+            // (Window OR Door) AND a project category value.
+            (4., 5., 0x5ba38b7f11ed5247aff1d4bcf0a0317d) if b.byte(first + 50)? == 0 && b.byte(second + 50)? == 1 => {
+                let key = b.id(third + 24)?;
+                require(db.is(key, "category-value"), "missing schedule category")?;
+                let (field, literal) = super::categories::value(db.get(key)).ok_or("unknown schedule category")?;
+                sc.filters.push(Filter { field: field.into(), op: Op::Equals, value: literal.into() });
+                exclude = third + 262;
+                title = offset + 2605;
+                blank_title = true;
+                "opening"
+            }
+            (0., 18., 0x23c3a7befbace44d83fa22f8439fb713) if b.short(third + 28)? == 0 => {
+                let floor = b.int(third + 24)? as i32;
+                let name = &levels.get(&floor).ok_or("missing region storey")?.name;
+                sc.filters.push(Filter { field: "Level".into(), op: Op::Equals, value: name.clone().into() });
+                exclude = third + 282;
+                title = offset + 2751;
+                "region"
+            }
+            _ => return Err("unsupported mixed catalogue".into()),
+        }
+    } else {
+        match kind {
+            1. => "wall",
+            10. => "toposolid",
+            17. => "room",
+            6. => "component",
+            4. => "window",
+            5. => {
+                title += 234;
+                "door"
+            }
+            _ => return Err("unsupported catalogue category".into()),
+        }
     };
-    let mut sc = Schedule { name: item.name.clone(), of: category.into(), ..Default::default() };
+    sc.of = category.into();
     if category == "component" {
         // Imported shells, voids and free-form bodies are also components.
         // They are not placed library parts.
@@ -72,12 +122,10 @@ pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>, levels: &BTreeMa
         let name = &levels.get(&floor).ok_or("missing catalogue storey")?.name;
         sc.filters.push(Filter { field: "Level".into(), op: Op::Equals, value: name.clone().into() });
     }
-    let exclude = first + (count - 2) * 254;
     for (p, value) in [(exclude, 71.), (exclude + 254, 70.)] {
         require(b.id(p)? == TYPE && b.number(p + 24)? == value, "unsupported catalogue exclusions")?;
     }
-    let title = offset + 2089 + (count - 3) * 254 + if category == "door" { 234 } else { 0 };
-    require(b.text(title)? == b.text(81)?, "inconsistent catalogue title")?;
+    require(if blank_title { b.int(title)? == 0 } else { b.text(title)? == b.text(81)? }, "inconsistent catalogue title")?;
     let mut at = title + 144 + 2 * b.int(title)?;
     // The empty field preceding the column table declares the record size.
     // Short fields occur in both surface-area and region schedules.

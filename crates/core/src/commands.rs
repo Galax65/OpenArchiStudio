@@ -5486,6 +5486,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
                             && let Some(Element::Room(r)) = m.elements.get(room)
                         {
                             extra.insert(field.into(), json!(r.number));
+                            extra.entry("room_number").or_insert_with(|| json!(r.number));
                         }
                     }
                 }
@@ -5815,8 +5816,11 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             extra.insert("level".into(), json!(m.level_of(e)));
         }
         Element::FilledRegion(r) => {
-            let area = sketch::solve_region(&r.sketch).map_or(0.0, |p| p.area());
-            extra.insert("area_m2".into(), json!(m2(area)));
+            if let Ok(profile) = sketch::solve_region(&r.sketch) {
+                let perimeter = profile.regions.iter().map(geom::Region::perimeter).sum::<f64>();
+                extra.insert("area_m2".into(), json!(m2(profile.area())));
+                extra.insert("perimeter".into(), json!(perimeter));
+            }
             extra.insert("level".into(), json!(m.level_of(e)));
             extra.insert("pattern_origin".into(), json!(r.pattern_origin));
             extra.insert("pattern_angle".into(), json!(r.pattern_angle));
