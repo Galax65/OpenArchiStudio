@@ -246,7 +246,8 @@ impl BimApp {
                             ui.spacing_mut().item_spacing = vec2(2., 0.);
                             ui.horizontal(|ui| {
                                 header(ui, t("Name"), 213.);
-                                header(ui, t(msg!("State")), 115.);
+                                header(ui, t(msg!("State")), 68.);
+                                header(ui, t(msg!("Group")), 49.);
                             });
                             ui.separator();
                             ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(421.).show(ui, |ui| {
@@ -347,7 +348,8 @@ impl BimApp {
                                         Stroke::new(1.2, pal().text),
                                     );
                                 }
-                                header(ui, t(msg!("State")), 121.);
+                                header(ui, t(msg!("State")), 68.);
+                                header(ui, t(msg!("Group")), 49.);
                             });
                             ui.separator();
                             let mut draft = d.catalogue.combinations[&d.current].clone();
@@ -662,6 +664,9 @@ fn switches(ui: &mut Ui, c: &mut openarchistudio_core::project_layers::Combinati
         if response.on_hover_text(t(if wire { "Shaded" } else { "Wireframe" })).clicked() && !c.wireframe.remove(&key) {
             c.wireframe.insert(key);
         }
+        // The row tint is for the transparent cells. The number field
+        // has its own background in both themes.
+        ui.visuals_mut().override_text_color = None;
         let mut group = c.intersection_group(key);
         ui.spacing_mut().interact_size.x = 39.;
         if ui.add(egui::DragValue::new(&mut group).speed(0.1))

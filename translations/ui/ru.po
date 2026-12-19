@@ -29872,6 +29872,34 @@ msgid "Wire type:"
 msgstr "Тип провода:"
 
 #: crates/core/src/graphics.rs:395
+#: crates/core/src/project_layers.rs
+msgid "Building"
+msgstr "Здание"
+
+#: crates/core/src/project_layers.rs
+msgid "Documentation"
+msgstr "Документация"
+
+#: crates/core/src/project_layers.rs
+msgid "Interior"
+msgstr "Интерьер"
+
+#: crates/core/src/project_layers.rs
+msgid "Site"
+msgstr "Генплан"
+
+#: crates/core/src/project_layers.rs
+msgid "Equipment"
+msgstr "Оборудование"
+
+#: crates/core/src/project_layers.rs
+msgid "Drawings"
+msgstr "Чертежи"
+
+#: crates/core/src/project_layers.rs
+msgid "Zones"
+msgstr "Зоны"
+
 #: crates/ui-egui/src/project_layers.rs
 msgid "Intersection group (0 disables wall joins)"
 msgstr "Группа пересечения (0 отключает сопряжение стен)"

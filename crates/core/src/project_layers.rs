@@ -46,17 +46,17 @@ impl Default for Catalogue {
     fn default() -> Self {
         let layers = [
             (0, "General", ""),
-            (1, "Walls", "Building"),
-            (2, "Floors", "Building"),
-            (3, "Roofs", "Building"),
-            (4, "Stairs", "Building"),
-            (5, "Structure", "Building"),
-            (6, "Furniture", "Interior"),
-            (7, "Equipment", "Interior"),
-            (8, "Annotations", "Documentation"),
-            (9, "Drawings", "Documentation"),
-            (10, "Site", "Site"),
-            (11, "Zones", "Documentation"),
+            (1, "Walls", ui_msg!("Building")),
+            (2, "Floors", ui_msg!("Building")),
+            (3, "Roofs", ui_msg!("Building")),
+            (4, "Stairs", ui_msg!("Building")),
+            (5, "Structure", ui_msg!("Building")),
+            (6, "Furniture", ui_msg!("Interior")),
+            (7, ui_msg!("Equipment"), ui_msg!("Interior")),
+            (8, "Annotations", ui_msg!("Documentation")),
+            (9, ui_msg!("Drawings"), ui_msg!("Documentation")),
+            (10, ui_msg!("Site"), ui_msg!("Site")),
+            (11, ui_msg!("Zones"), ui_msg!("Documentation")),
         ]
         .into_iter()
         .map(|(id, name, folder)| (id, Layer { name: name.into(), folder: folder.into() }))
