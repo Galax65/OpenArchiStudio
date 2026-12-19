@@ -456,9 +456,15 @@ fn projected(
         }
     };
     let plus = |a: (f64, f64), v: (f64, f64), k: f64| (a.0 + v.0 * k, a.1 + v.1 * k);
+    // On a recovered chain the readout stays centred between the
+    // surviving references. Archival ticks start at the first witness.
+    // Once a host changes the span, resolved() clears the retained value.
+    let retained = d.chain.as_ref().and_then(|c| c.retained_measure);
+    let stop = retained.filter(|n| *n < dist(p, q)).and_then(|n| at(add(a, mul(unit(sub(b, a)), n)))).unwrap_or(sb);
+    let witness = plus(sq, v2(sb, stop), 1.);
     // Witness lines, from a gap off what it measures to past its line; across it where the line runs over what it measures.
     let (gap, ext) = (t.witness_gap * mm, t.witness_extension * mm);
-    for (from, to) in [(sp, sa), (sq, sb)] {
+    for (from, to) in [(sp, sa), (witness, stop)] {
         let off = v2(from, to);
         if t.witness == crate::dims::Witness::Fixed {
             if t.witness_length + t.witness_extension > 0. {
@@ -474,11 +480,11 @@ fn projected(
     }
     let line_ext = t.line_extension * mm;
     let left = if neighbours[0] { sa } else { plus(sa, along, -line_ext) };
-    let right = if neighbours[1] { sb } else { plus(sb, along, line_ext) };
+    let right = if neighbours[1] && retained.is_none() { stop } else { plus(stop, along, line_ext) };
     put(vec![left, right], pen(t.line_pen));
     // A tick at each end, as the type's.
     let size = t.tick_size * mm;
-    for (i, (end, inward)) in [(sa, along), (sb, (-along.0, -along.1))].into_iter().enumerate() {
+    for (i, (end, inward)) in [(sa, along), (stop, (-along.0, -along.1))].into_iter().enumerate() {
         if i == 0 && neighbours[0] && matches!(t.tick, Tick::Diagonal | Tick::Dot) {
             continue;
         }
@@ -501,7 +507,7 @@ fn projected(
         }
     }
     // Its number, along the line, on the side of it away from what it measures, reading from the left.
-    let readout = d.chain.as_ref().and_then(|c| c.retained_measure).unwrap_or_else(|| dist(p, q));
+    let readout = retained.unwrap_or_else(|| dist(p, q));
     let mut text = t.length(m.units, m.decimals, readout);
     if let Some(c) = &d.chain {
         if let Some(value) = &c.value {
