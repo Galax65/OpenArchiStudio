@@ -39,13 +39,23 @@ struct TextBox {
 struct Span {
     start: usize,
     end: usize,
+    justify: usize,
     face: std::sync::Arc<str>,
     size: f64,
     bits: usize,
     pen: usize,
 }
 
+fn justification(v: Data<'_>, p: usize) -> Result<usize> {
+    Ok(match v.byte(p + 18)? {
+        1 => 1,
+        255 => 2,
+        _ => 0,
+    })
+}
+
 fn paragraph_runs(v: Data<'_>, p: usize, start: usize, len: usize, lines: usize, spans: &mut Vec<Span>) -> Result<()> {
+    let justify = justification(v, p)?;
     let end = p + 10 + v.int(p + 6)?;
     let mut at = p + 58 + 4 * lines;
     let count = v.int(at)?;
@@ -78,7 +88,7 @@ fn paragraph_runs(v: Data<'_>, p: usize, start: usize, len: usize, lines: usize,
         let pen = v.short(at + 8)?;
         require(size > 0. && size <= 100. && at + 12 <= end, "text run height")?;
         if from < to {
-            spans.push(Span { start: start + from, end: start + to, bits, pen, face: name.into(), size });
+            spans.push(Span { start: start + from, end: start + to, justify, bits, pen, face: name.into(), size });
         }
         at += 12;
     }
@@ -110,6 +120,10 @@ impl Paragraphs {
             let run = crate::text::Run {
                 from: s.start,
                 to: s.end,
+                align: (s.justify != self.justify).then(|| {
+                    use crate::object::Align;
+                    [Align::Left, Align::Center, Align::Right][s.justify]
+                }),
                 bold: ((s.bits & 1 != 0) != self.bold).then_some(!self.bold),
                 italic: (s.bits & 2 != 0).then_some(true),
                 underline: (s.bits & 4 != 0).then_some(true),
@@ -134,11 +148,7 @@ fn paragraphs(v: Data<'_>, raw: &str) -> Result<Paragraphs> {
     let mut valid = true;
     let n = v.int(141)?;
     let mut p = 145 + 2 * n;
-    let justify = match v.byte(p + 18)? {
-        1 => 1,
-        255 => 2,
-        _ => 0,
-    };
+    let justify = justification(v, p)?;
     let mut breaks = Vec::new();
     let mut line_widths = Vec::new();
     let mut bold = false;
@@ -439,13 +449,18 @@ impl Project<'_> {
         let flip = t.angle.cos() < -1e-8;
         let angle = if flip { t.angle - std::f64::consts::PI } else { t.angle };
         let anchor = |x: usize| if flip { (2 - x) as f64 } else { x as f64 };
-        let dx = ((t.width - layout.width) * t.justify as f64 - t.width * anchor(t.horizontal)) * 0.5;
+        // The first line need not be the widest. A paragraph centred in a
+        // left-anchored box uses the box width, even if no line fills it.
+        let alignment_width = t.runs.iter().any(|r| r.align.is_some()).then_some(t.width);
+        let width = alignment_width.unwrap_or_default().max(layout.width);
+        let dx = ((t.width - width) * t.justify as f64 - t.width * anchor(t.horizontal)) * 0.5;
         let caps = layout.height - 0.3 * t.size;
         let dy = (caps + t.height * (1. - anchor(t.vertical))) * 0.5;
         let (sin, cos) = angle.sin_cos();
         let offset = P2(dx * cos - dy * sin, dx * sin + dy * cos);
         let at = if document { t.at } else { t.at + offset * scale };
         let note = Note {
+            alignment_width,
             align: [crate::object::Align::Left, crate::object::Align::Center, crate::object::Align::Right][t.justify],
             view: native_guid(sheet),
             ceiling: false,

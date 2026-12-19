@@ -64,6 +64,7 @@ impl NoteEdit {
             leader: None,
             leader_kind: LeaderKind::Straight,
             align: Default::default(),
+            alignment_width: None,
             override_format: false,
             runs: Vec::new(),
         };
@@ -84,6 +85,7 @@ impl NoteEdit {
             leader: None,
             leader_kind: LeaderKind::Straight,
             align: Default::default(),
+            alignment_width: None,
             override_format: false,
             runs: Vec::new(),
         };
@@ -249,6 +251,9 @@ impl NoteEdit {
         let runs = serde_json::to_value(&n.runs).unwrap_or_default();
         let mut p = json!({"text": n.text, "at": [n.at.0, n.at.1], "type": n.type_name,
                            "override_format": n.override_format, "runs": runs, "align": n.align, "leader_kind": n.leader_kind.name()});
+        if let Some(width) = n.alignment_width {
+            p["alignment_width"] = json!(width);
+        }
         if let Some(l) = n.leader {
             p["leader"] = json!([l.0, l.1]);
         }
@@ -334,8 +339,10 @@ impl BimApp {
     pub(crate) fn note_keys(&mut self, ctx: &Context) {
         let Some(mut e) = self.note_edit.take() else { return };
         let base = self.edited_type(&e).style();
-        let mut layout = text::note_layout(&self.edited_type(&e), &e.text(), e.note.override_format, &text::runs(&e.formats));
-        render::align_lines(&mut layout, e.note.align);
+        let runs = if e.note.override_format { text::runs(&e.formats) } else { Vec::new() };
+        let mut layout = text::note_layout(&self.edited_type(&e), &e.text(), e.note.override_format, &runs);
+        layout.width = layout.width.max(e.note.alignment_width.unwrap_or_default());
+        render::align_paragraphs(&mut layout, e.note.align, &runs);
         let events = ctx.input_mut(|i| {
             let (mine, rest): (Vec<Event>, Vec<Event>) = std::mem::take(&mut i.events)
                 .into_iter()
@@ -466,12 +473,36 @@ impl BimApp {
             .labelled_by(l.id);
         use openarchistudio_core::object::Align;
         let alignments = [(Align::Left, t("Left")), (Align::Center, t("Centre")), (Align::Right, t("Right"))];
-        let current = alignments.iter().find(|(a, _)| *a == e.note.align).map_or("", |v| v.1);
+        let (a, b) = e.range();
+        let first = e.chars[..a].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1);
+        let last =
+            e.chars[b.saturating_sub(1).max(a)..].iter().position(|c| *c == '\n').map_or(e.chars.len(), |i| i + b.saturating_sub(1).max(a));
+        let local = e.note.override_format
+            && !e.chars.is_empty()
+            && (first > 0 || last < e.chars.len())
+            && (a != b || e.formats.iter().any(|f| f.align.is_some()));
+        let selected = if local { e.formats[first..last].iter().find_map(|f| f.align).unwrap_or(e.note.align) } else { e.note.align };
+        let current = alignments.iter().find(|(a, _)| *a == selected).map_or("", |v| v.1);
         ComboBox::from_id_salt("note-alignment").selected_text(current).width(92.).show_ui(ui, |ui| {
             for (alignment, label) in alignments {
-                ui.selectable_value(&mut e.note.align, alignment, label);
+                if ui.selectable_label(selected == alignment, label).clicked() {
+                    if local {
+                        for f in &mut e.formats[first..last] {
+                            f.align = (alignment != e.note.align).then_some(alignment);
+                        }
+                    } else {
+                        e.note.align = alignment;
+                        for f in &mut e.formats {
+                            f.align = None;
+                        }
+                    }
+                }
             }
         });
+        if let Some(w) = e.note.alignment_width.as_mut() {
+            ui.label(t("Width"));
+            ui.add(egui::DragValue::new(w).speed(0.1).range(0.01..=20000.).suffix(" mm"));
+        }
         ui.checkbox(&mut e.note.override_format, t("Override Formatting"));
         // A note that has a leader may have it run a different way, as Revit's Properties does.
         if e.note.leader.is_some() {

@@ -350,6 +350,9 @@ pub struct Style {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Format {
+    /// Justification of the containing line, or the note's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<crate::object::Align>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -385,6 +388,8 @@ pub struct Run {
     pub from: usize,
     pub to: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<crate::object::Align>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub italic: Option<bool>,
@@ -398,7 +403,14 @@ pub struct Run {
 
 impl Run {
     pub fn format(&self) -> Format {
-        Format { bold: self.bold, italic: self.italic, underline: self.underline, font: self.font.clone(), size: self.size }
+        Format {
+            align: self.align,
+            bold: self.bold,
+            italic: self.italic,
+            underline: self.underline,
+            font: self.font.clone(),
+            size: self.size,
+        }
     }
 }
 
@@ -417,7 +429,7 @@ pub fn check_runs(who: &str, runs: &[Run], len: usize) -> Result<(), String> {
             return Err(format!("{who}: run {i} starts at {}, inside the run before it; give them in order, apart", r.from));
         }
         if r.format().is_empty() {
-            return Err(format!("{who}: run {i} overrides nothing; give it `bold`, `italic`, `underline`, `font` or `size`"));
+            return Err(format!("{who}: run {i} overrides nothing; give it `align`, `bold`, `italic`, `underline`, `font` or `size`"));
         }
         if r.size.is_some_and(|s| !(s > 0. && s <= 100.)) {
             return Err(format!("{who}: run {i} needs a positive height up to 100 mm"));
@@ -456,6 +468,7 @@ pub fn runs(formats: &[Format]) -> Vec<Run> {
             _ => out.push(Run {
                 from: i,
                 to: i + 1,
+                align: f.align,
                 bold: f.bold,
                 italic: f.italic,
                 underline: f.underline,

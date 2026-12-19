@@ -1950,6 +1950,10 @@ pub struct Note {
     /// Justify individual lines within the widest line of the note.
     #[serde(default, skip_serializing_if = "crate::object::Align::is_left")]
     pub align: crate::object::Align,
+    /// Minimum width for paragraph alignment in mm on paper. Does not
+    /// insert breaks or stretch glyphs when the text is edited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alignment_width: Option<f64>,
     /// In its plan's reflected ceiling plan rather than its floor plan.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ceiling: bool,
@@ -12614,6 +12618,9 @@ impl Model {
                     return Err(format!("{who}: there's no text type `{}` (there are: {})", n.type_name, there.join(", ")));
                 }
                 crate::text::check_runs(who, &n.runs, len)?;
+                if n.alignment_width.is_some_and(|w| !(w > 0. && w <= MAX_COORD)) {
+                    return Err(format!("{who}: the text alignment width must be positive and within the drawing"));
+                }
                 coord(&format!("{who} angle"), n.angle)?;
                 if let Some(l) = n.leader {
                     point(&format!("{who} leader"), l)?;
