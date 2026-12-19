@@ -76,6 +76,22 @@ impl Section {
             xs.sort_by(f64::total_cmp);
             spans.extend(xs.chunks_exact(2).map(|p| (p[0], p[1])));
         }
+        Self::clip_spans(w, spans, parts)
+    }
+
+    pub(crate) fn projected(&self, m: &Model, w: &Wall, parts: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
+        let (lo, hi) = self.bounds();
+        let (outer, inner) = faces(m, w);
+        let x = |p: &P2| inner + (p.0 - lo.0) * (outer - inner) / (hi.0 - lo.0);
+        let spans = self.skins.iter().map(|skin| {
+            let start = skin.outline.iter().map(x).fold(f64::INFINITY, f64::min);
+            let end = skin.outline.iter().map(x).fold(f64::NEG_INFINITY, f64::max);
+            (start, end)
+        }).collect();
+        Self::clip_spans(w, spans, parts)
+    }
+
+    fn clip_spans(w: &Wall, mut spans: Vec<(f64, f64)>, parts: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut merged: Vec<(f64, f64)> = Vec::new();
         for (start, end) in spans {

@@ -10055,17 +10055,33 @@ impl Model {
             return None;
         }
         let gross = walls::prisms(self, id, false).iter().map(walls::prism_volume).sum::<f64>();
-        let body = walls::prisms(self, id, true);
-        let net = body.iter().map(walls::prism_volume).sum::<f64>();
-        // Measure the horizontal section between the base and head. At a
-        // shared horizontal boundary count a prism on only one side.
         let (lo, hi) = (self.base_z(w), self.top_z(w));
-        let z = self.plan_range(w.level).cut.max(lo).min(hi - 1e-6);
-        let plan = body.iter().map(|prism| {
-            if !prism.ring.iter().any(|&p| prism.top.at(p) > z) { return 0.; }
-            let r = geom::clip(&prism.ring, |p| z - prism.bottom.at(p));
-            geom::area(&geom::clip(&r, |p| prism.top.at(p) - z)).abs()
-        }).sum();
+        let cut = self.plan_range(w.level).cut;
+        let z = cut.max(lo).min(hi - 1e-6);
+        let voids = walls::host_voids_in(self, id, None);
+        let (net, mut plan): (f64, f64) = if voids.is_empty() {
+            let body = walls::prisms(self, id, true);
+            let volume = body.iter().map(walls::prism_volume).sum();
+            // Count a shared horizontal boundary on only one side.
+            let area = body.iter().map(|prism| {
+                if !prism.ring.iter().any(|&p| prism.top.at(p) > z) { return 0.; }
+                let r = geom::clip(&prism.ring, |p| z - prism.bottom.at(p));
+                geom::area(&geom::clip(&r, |p| prism.top.at(p) - z)).abs()
+            }).sum();
+            (volume, area)
+        } else {
+            // Hosted objects with shaped voids deliberately leave the wall
+            // prisms intact. Measure the same difference as the model view.
+            crate::view3d::cut_wall_body(self, id, None, &voids, false).iter().map(|part| {
+                let (_, vol, area) = crate::view3d::shell_measures(&part.triangles(), Some(z));
+                (vol, area)
+            }).fold((0., 0.), |(v, a), (dv, da)| (v + dv, a + da))
+        };
+        // A low profiled wall is viewed from above. Its topmost section
+        // alone can be a single point on a curved surface.
+        if cut >= hi && voids.is_empty() && let Some(section) = self.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref()) {
+            plan = section.projected(self, w, vec![walls::outline(self, id)]).iter().map(|r| geom::area(r).abs()).sum();
+        }
         Some(Quantities { areas: Areas { net: net / thickness, openings: ((gross - net) / thickness).max(0.0) }, plan: Some(plan), volume: net })
     }
 

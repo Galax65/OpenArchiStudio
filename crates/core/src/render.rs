@@ -1300,6 +1300,13 @@ fn seen_below(m: &Model, elements: &[(Id, &Element)], r: &PlanRange, look: &Look
             };
             (r.depth - flush < top && top <= r.cut).then_some((id, outline, top))
         })
+        .flat_map_iter(|(id, outline, top)| {
+            let parts = match m.wall(id).and_then(|w| Some((w, m.types.wall.get(&w.type_name)?.wall_section.as_ref()?))) {
+                Some((w, section)) => section.projected(m, w, vec![outline]),
+                None => vec![outline],
+            };
+            parts.into_iter().map(move |part| (id, part, top))
+        })
         .collect()
 }
 

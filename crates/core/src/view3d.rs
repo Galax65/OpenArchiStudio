@@ -1557,7 +1557,49 @@ fn imported_color(e: &Element) -> Rgb {
     }
 }
 
+/// Surface area, enclosed volume and area on an optional horizontal cut.
+/// Sum each closed shell separately, keeping all inner faces signed. The
+/// projection of the faces below the cut balances its missing horizontal
+/// cap, even with multiple openings or disconnected pieces. A partially
+/// submerged triangle contributes the corresponding fraction of its area.
+pub(crate) fn shell_measures(tris: &[[P3; 3]], cut: Option<f64>) -> (f64, f64, f64) {
+    let Some(&[origin, ..]) = tris.first() else { return (0., 0., 0.) };
+    let (mut surface, mut volume, mut plan) = (0., 0., 0.);
+    for &[a, b, c] in tris {
+        let n = cross(sub(b, a), sub(c, a));
+        surface += dot(n, n).sqrt() / 2.;
+        volume += dot(sub(a, origin), n) / 6.;
+        if let Some(z) = cut {
+            let mut heights = [a[2], b[2], c[2]];
+            heights.sort_by(f64::total_cmp);
+            let [lo, mid, hi] = heights;
+            let fraction = if z < lo {
+                0.
+            } else if z >= hi {
+                1.
+            } else if z < mid {
+                (z - lo) / (mid - lo) * ((z - lo) / (hi - lo))
+            } else {
+                1. - (hi - z) / (hi - mid) * ((hi - z) / (hi - lo))
+            };
+            plan += n[2] * fraction / 2.;
+        }
+    }
+    (surface, volume.abs(), plan.abs())
+}
+
 fn wall_solids(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec<Solid> {
+    let voids = walls::host_voids_in(m, id, index);
+    cut_wall_body(m, id, index, &voids, true)
+}
+
+pub(crate) fn cut_wall_body(
+    m: &Model,
+    id: Id,
+    index: Option<&walls::Index>,
+    voids: &[Vec<[P3; 3]>],
+    frame: bool,
+) -> Vec<Solid> {
     let section = m.wall(id).and_then(|w| m.types.wall.get(&w.type_name)).and_then(|t| t.wall_section.as_ref());
     let prism = |p: walls::Prism| {
         let material = p.section_skin.and_then(|k| section?.skins.get(k)?.material.as_deref());
@@ -1574,7 +1616,6 @@ fn wall_solids(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec<Solid> {
             vis: 0,
         }
     };
-    let voids = walls::host_voids_in(m, id, index);
     // Lofted pieces, cut as a section cuts any mesh.
     let leaning = |voided: bool| -> Vec<Solid> {
         let pieces = if voided { walls::slant::pieces(m, id, true, index) } else { walls::slant::pieces_rect(m, id, index) };
@@ -1597,16 +1638,16 @@ fn wall_solids(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec<Solid> {
     // Slanted, or joined to a slanted wall at an end: its ends move as it rises.
     if walls::slant::lofted(m, id, index) {
         let solids = leaning(true);
-        let solids = if voids.is_empty() { solids } else { cut_by_voids(id, WALL, solids, &voids).unwrap_or_else(|| leaning(false)) };
+        let solids = if voids.is_empty() { solids } else { cut_by_voids(id, WALL, solids, voids).unwrap_or_else(|| leaning(false)) };
         return solids.into_iter().map(|s| shared_faces(m, s)).collect();
     }
     let prisms = walls::prisms_in(m, id, true, index).into_iter().map(prism).collect();
     let body = if voids.is_empty() {
         prisms
     } else {
-        cut_by_voids(id, WALL, prisms, &voids).unwrap_or_else(|| walls::prisms_rect_in(m, id, index).into_iter().map(prism).collect())
+        cut_by_voids(id, WALL, prisms, voids).unwrap_or_else(|| walls::prisms_rect_in(m, id, index).into_iter().map(prism).collect())
     };
-    framed(m, id, body)
+    if frame { framed(m, id, body) } else { body }
 }
 
 /// A framed wall's solids ([`crate::framing`]): its `body` with its structure layer split off (`FRAMED`, drawn only where a

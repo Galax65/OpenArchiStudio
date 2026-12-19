@@ -759,6 +759,14 @@ fn end_geometry(m: &Model, id: Id, at_end: bool, index: Option<&Index>, keep: &i
             .unwrap_or(face)
     };
     let (cw, ccw) = (meet(me.cw, prev.ccw, prev.way), meet(me.ccw, next.cw, next.way));
+    // Two offset reference lines may meet on a face outside the mitre
+    // even when both walls use the same location setting. Turning the cap
+    // through that point creates a spur or a V-shaped cut in its neighbour.
+    let hub = if n == 2 && !through && !leaning && !apart && arms.iter().any(|a| a.centre.dist(node) > TOL) {
+        (cw + ccw) * 0.5
+    } else {
+        hub
+    };
     WallEnd::plain(if through { vec![cw, ccw] } else { vec![cw, hub, ccw] })
 }
 

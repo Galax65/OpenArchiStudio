@@ -63,7 +63,7 @@ pub(super) fn read(db: &Records, wall: Data<'_>, materials: &HashMap<usize, Stri
         for i in 0..n - 2 {
             let a = pt(i)?;
             if let Some(&angle) = sweeps.get(&(i + 1)) {
-                let arc = Curve::arc(a, pt(i + 1)?, angle).samples();
+                let arc = Curve::arc(a, pt(i + 1)?, angle.to_degrees()).samples();
                 outline.extend(arc.iter().take(arc.len().saturating_sub(1)).map(|&(_, p)| p));
             } else {
                 outline.push(a);

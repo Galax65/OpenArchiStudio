@@ -1303,7 +1303,6 @@ struct Faces {
 }
 impl Faces {
     fn of(m: &Model, e: &Element) -> Self {
-        use crate::view3d::{cross, dot, sub};
         let mut out = Self::default();
         match e {
             Element::Toposolid(t) => {
@@ -1367,16 +1366,9 @@ impl Faces {
                         continue;
                     }
                     out.names.insert(part.material.clone());
-                    // Sum signed tetrahedra per solid. Translate to a
-                    // nearby origin before multiplying world coordinates.
-                    let origin = part.tris[0][0];
-                    let mut signed = 0.;
-                    for [p, q, r] in &part.tris {
-                        let n = cross(sub(*q, *p), sub(*r, *p));
-                        area += dot(n, n).sqrt() / 2.;
-                        signed += dot(sub(*p, origin), n) / 6.;
-                    }
-                    volume += signed.abs();
+                    let (surface, net, _) = crate::view3d::shell_measures(&part.tris, None);
+                    area += surface;
+                    volume += net;
                 }
                 if area > 0. {
                     out.values.extend([("Surface Area", area / 1e6), ("Net Volume", volume / 1e9)]);
