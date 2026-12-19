@@ -266,6 +266,7 @@ impl Compatibility {
                 let link = match a {
                     None => "without_model_host",
                     Some(a) => match a.attachment {
+                        Some(WitnessAttachment::Drawing { .. }) => "drawing_curve",
                         Some(WitnessAttachment::Boundary { .. }) => "sketch_vertex",
                         Some(WitnessAttachment::Object { .. }) => "object_axes",
                         None => "host_bounds",

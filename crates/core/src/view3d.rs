@@ -1304,7 +1304,7 @@ pub(crate) fn witness_geometry(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, 
         return BTreeMap::new();
     }
     let (_, placed, boxes) = solids_and_extremes_among(m, Some(among), &|| false).unwrap_or_default();
-    placed
+    let mut result: BTreeMap<_,_> = placed
         .into_iter()
         .zip(boxes)
         .filter_map(|((id, points), bounds)| {
@@ -1315,7 +1315,16 @@ pub(crate) fn witness_geometry(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, 
             };
             Some((id, crate::dims3d::HostGeometry { bounds, frame }))
         })
-        .collect()
+        .collect();
+    for &id in among {
+        if let std::collections::btree_map::Entry::Vacant(slot) = result.entry(id)
+            && let Some(e) = m.elements.get(id)
+            && let Some(geom) = crate::dims3d::HostGeometry::without_solid(m, e)
+        {
+            slot.insert(geom);
+        }
+    }
+    result
 }
 
 fn solids_and_extremes_among(m: &Model, among: Option<&BTreeSet<Id>>, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Made> {

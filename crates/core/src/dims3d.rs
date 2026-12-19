@@ -90,6 +90,85 @@ pub(crate) struct HostGeometry {
 
 type Bounds = std::collections::BTreeMap<Id, HostGeometry>;
 
+/// A line or a fill is drawn in the axes of its view. Elevation values
+/// are already in model millimetres, not coordinates on the layout.
+fn drawing_axes(m: &Model, view: crate::ids::Guid) -> [P3; 2] {
+    if let Some(Element::View3D(v)) = m.elements.get(view)
+        && let Some(axes) = v.document.as_ref().and_then(|d| d.axes)
+    {
+        return axes;
+    }
+    [[1., 0., 0.], [0., 1., 0.]]
+}
+
+fn drawn_curve<'a>(e: &'a Element, key: crate::ids::Guid) -> Option<(crate::ids::Guid, &'a crate::curves::Curve)> {
+    match e {
+        Element::DetailLine(l) => Some((l.view, &l.curve)),
+        Element::FilledRegion(r) => Some((r.view, &r.sketch.iter().find(|s| s.guid == key)?.curve)),
+        _ => None,
+    }
+}
+
+fn drawing_snap(m: &Model, e: &Element, owner: crate::ids::Guid, p: P3) -> Option<crate::model::WitnessAttachment> {
+    let candidate = |view, line: crate::ids::Guid, curve: &crate::curves::Curve| {
+        let [u, v] = drawing_axes(m, view);
+        let q = crate::geom::P2(dot(p, u), dot(p, v));
+        let (parameter, distance) = curve.nearest(q);
+        let point = curve.at(parameter);
+        (!line.is_nil() && distance <= 0.05 && point.dist(q) <= 0.05).then_some(crate::model::WitnessAttachment::Drawing {
+            line,
+            parameter,
+            point,
+        })
+    };
+    match e {
+        Element::DetailLine(l) => candidate(l.view, owner, &l.curve),
+        Element::FilledRegion(r) => r.sketch.iter().find_map(|s| candidate(r.view, s.guid, &s.curve)),
+        _ => None,
+    }
+}
+
+impl HostGeometry {
+    // Voids have no visible solid. A dimension can still refer to the
+    // opening itself, including an arch without a frame or door leaf.
+    pub(crate) fn without_solid(m: &Model, e: &Element) -> Option<Self> {
+        let mut frame = None;
+        let points: Vec<P3> = match e {
+            Element::DetailLine(l) => [l.curve.start(), l.curve.end()].map(|p| [p.0, p.1, 0.]).to_vec(),
+            Element::FilledRegion(r) => r.sketch.iter().flat_map(|s| [s.start(), s.end()]).map(|p| [p.0, p.1, 0.]).collect(),
+            Element::Component(c) => {
+                let points: Vec<_> = m.face_voids(c).into_iter().flatten().flatten().collect();
+                frame = ObjectFrame::new(m, c, &points);
+                points
+            }
+            Element::Window(o) | Element::Door(o) => {
+                let placed = m.opening_placement(o)?;
+                let mut points: Vec<_> = m.opening_voids(e).into_iter().flatten().flatten().collect();
+                if points.is_empty() {
+                    let dims = m.opening_type(e)?;
+                    let depth = m.thickness(m.wall(o.host)?);
+                    for sx in [-0.5, 0.5] {
+                        for sy in [-0.5, 0.5] {
+                            for z in [0., dims.height] {
+                                points.push(placed.place([sx * dims.width, sy * depth, z]));
+                            }
+                        }
+                    }
+                }
+                let mut local = ObjectFrame { origin: placed.origin, axes: placed.axes, extent: [[0.; 3]; 2] };
+                if local.axes[2][0].abs() < 1e-8 && local.axes[2][1].abs() < 1e-8 {
+                    local.extent = crate::view3d::bounds(points.iter().map(|&p| local.local(p)))?;
+                    frame = Some(local);
+                }
+                points
+            }
+            _ => return None,
+        };
+        let bounds = crate::view3d::bounds(points.into_iter())?;
+        Some(Self { bounds, frame })
+    }
+}
+
 impl HostGeometry {
     pub(crate) fn anchor(&self, m: &Model, element: crate::ids::Guid, p: P3) -> crate::model::DimensionHost {
         use crate::model::WitnessAttachment;
@@ -107,7 +186,10 @@ impl HostGeometry {
                     })
                 })
             }
-            Some(Element::Component(_)) => self.frame.map(|frame| WitnessAttachment::Object { at: frame.local(p), extent: frame.extent }),
+            Some(e @ (Element::DetailLine(_) | Element::FilledRegion(_))) => drawing_snap(m, e, element, p),
+            Some(Element::Component(_) | Element::Door(_) | Element::Window(_)) => {
+                self.frame.map(|frame| WitnessAttachment::Object { at: frame.local(p), extent: frame.extent })
+            }
             _ => None,
         };
         crate::model::DimensionHost { element, bounds: self.bounds, attachment }
@@ -142,6 +224,12 @@ fn resolved(m: &Model, d: &Dimension3D, boxes: &Bounds) -> Dimension3D {
             let point = chain.origins[i];
             let mut delta = extent_delta(point, a.bounds, h.bounds);
             match a.attachment {
+                Some(WitnessAttachment::Drawing { line, parameter, point: before }) => {
+                    let Some((view, curve)) = m.elements.get(k).and_then(|e| drawn_curve(e, line)) else { continue };
+                    let q = curve.at(parameter) - before;
+                    let [u, v] = drawing_axes(m, view);
+                    delta = add(mul(u, q.0), mul(v, q.1));
+                }
                 Some(WitnessAttachment::Boundary { line, end, vertex }) => {
                     if let Some(Element::Floor(f)) = m.elements.get(k)
                         && let Some(s) = f.sketch.iter().find(|s| s.guid == line)
@@ -290,21 +378,26 @@ pub(crate) fn projected_marks(
     // coincident pair can change which end is free.
     let mut starts = std::collections::BTreeSet::new();
     let mut ends = std::collections::BTreeSet::new();
-    let spans: Vec<_> = dims.into_iter().filter_map(|(id, d)| {
-        let live = resolved(m, d, &boxes);
-        if let Some(chain) = &live.chain {
-            if length(&live) <= 1e-5 { return None }
-            starts.insert((chain.source, chain.witnesses[0]));
-            ends.insert((chain.source, chain.witnesses[1]));
-        }
-        Some((id, live))
-    }).collect();
+    let spans: Vec<_> = dims
+        .into_iter()
+        .filter_map(|(id, d)| {
+            let live = resolved(m, d, &boxes);
+            if let Some(chain) = &live.chain {
+                if length(&live) <= 1e-5 {
+                    return None;
+                }
+                starts.insert((chain.source, chain.witnesses[0]));
+                ends.insert((chain.source, chain.witnesses[1]));
+            }
+            Some((id, live))
+        })
+        .collect();
     let mut out = Vec::new();
     for (id, live) in spans {
-        let neighbours = live.chain.as_ref().map_or([false; 2], |c| [
-            ends.contains(&(c.source, c.witnesses[0])),
-            starts.contains(&(c.source, c.witnesses[1])),
-        ]);
+        let neighbours = live
+            .chain
+            .as_ref()
+            .map_or([false; 2], |c| [ends.contains(&(c.source, c.witnesses[0])), starts.contains(&(c.source, c.witnesses[1]))]);
         out.extend(projected(m, id, &live, cam, mm, neighbours, paper.as_deref_mut()));
     }
     out
@@ -380,7 +473,9 @@ fn projected(
     // A tick at each end, as the type's.
     let size = t.tick_size * mm;
     for (i, (end, inward)) in [(sa, along), (sb, (-along.0, -along.1))].into_iter().enumerate() {
-        if i == 0 && neighbours[0] && matches!(t.tick, Tick::Diagonal | Tick::Dot) { continue }
+        if i == 0 && neighbours[0] && matches!(t.tick, Tick::Diagonal | Tick::Dot) {
+            continue;
+        }
         match t.tick {
             Tick::None => {}
             Tick::Diagonal => {
@@ -421,10 +516,14 @@ fn projected(
     // neighbours it occupies the opposite row, after the second tick in
     // chain order, even when the text itself reads in the other direction.
     let automatic = |width: f64| {
-        if d.chain.is_none() { return base }
+        if d.chain.is_none() {
+            return base;
+        }
         let span = len(v2(sa, sb));
         let gap = size * 0.4;
-        if width + 2. * gap <= span { return plus(middle, up, off) }
+        if width + 2. * gap <= span {
+            return plus(middle, up, off);
+        }
         let side = if !neighbours[0] && neighbours[1] { -1. } else { 1. };
         let row = if neighbours == [true, true] { -(off + h) } else { off };
         plus(plus(middle, along, side * ((span + width) / 2. + gap)), up, row)

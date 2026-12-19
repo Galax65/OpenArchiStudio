@@ -1775,6 +1775,7 @@ pub struct DimensionHost {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WitnessAttachment {
+    Drawing { line: Guid, parameter: f64, point: P2 },
     Boundary { line: Guid, end: bool, vertex: P2 },
     Object { at: [f64; 3], extent: [[f64; 3]; 2] },
 }
@@ -1782,6 +1783,9 @@ pub enum WitnessAttachment {
 impl WitnessAttachment {
     fn valid(self) -> bool {
         match self {
+            Self::Drawing { line, parameter, point: P2(x, y) } => {
+                !line.is_nil() && parameter.is_finite() && x.abs() <= MAX_COORD && y.abs() <= MAX_COORD
+            }
             Self::Boundary { line, vertex: P2(x, y), .. } => !line.is_nil() && x.abs() <= MAX_COORD && y.abs() <= MAX_COORD,
             Self::Object { at, extent } => {
                 at.iter().chain(extent.iter().flatten()).all(|v| v.abs() <= 4. * MAX_COORD) && (0..3).all(|j| extent[0][j] <= extent[1][j])

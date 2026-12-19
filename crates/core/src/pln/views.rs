@@ -182,7 +182,7 @@ pub(super) fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid
 
 fn snap(db: &Records, w: Id) -> Snap {
     let Ok(r) = db.one(db.get(w), "document-element") else {
-        for kind in ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair"] {
+        for kind in ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair", "opening", "hatch", "line", "arc"] {
             if let Ok(id) = db.link(db.get(w), kind) {
                 return Snap::Model(native_guid(id));
             }
@@ -435,7 +435,11 @@ impl Project<'_> {
                     let m = &self.session.model;
                     let hosts = std::array::from_fn(|i| {
                         let Snap::Model(g) = *snaps.get(&pair[i])? else { return None };
-                        Some(boxes.get(&m.elements.id(g)?)?.anchor(m, g, origins[i]))
+                        let anchor = boxes.get(&m.elements.id(g)?)?.anchor(m, g, origins[i]);
+                        if anchor.attachment.is_none() && matches!(m.elements.get(g), Some(Element::DetailLine(_) | Element::FilledRegion(_))) {
+                            return None;
+                        }
+                        Some(anchor)
                     });
                     // Distinct snaps can lie at the same station. Retain the axis
                     // of their chain so moving one host can separate them again.
