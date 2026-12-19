@@ -29945,6 +29945,90 @@ msgstr ""
 msgid "Below line"
 msgstr ""
 
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Keep numbers horizontal"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Number tracking"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Number background pen"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Frame numbers"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Number frame pen"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Wide open arrow"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Wide hollow arrow"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Wide filled arrow"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Hollow arrow"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Open arrow with returns"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Hollow notched arrow"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Filled notched arrow"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Half diagonal"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Corner mark"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Hollow circle"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Circle with cross"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Circle with dot"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Perpendicular bar"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Chevron mark"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Measured value"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Insert value"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs:142
 msgid "Witness Line Control"
 msgstr ""

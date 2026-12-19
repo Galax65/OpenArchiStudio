@@ -654,19 +654,23 @@ pub(super) struct Joins {
 }
 
 impl Joins {
-    pub(super) fn collect(&mut self, j: usize, f: &Face, [a, b]: [P3; 2], range: [f64; 2]) {
+    pub(super) fn collect(&mut self, j: usize, f: &Face, [a, b]: [P3; 2], range: [f64; 2], margin: f64) {
         if [a, b].iter().any(|&p| dot(f.normal, sub(f.p[0], p)).abs() > 0.002) {
             return;
         }
-        let Some(t) = f.inside([a, b], range) else { return };
+        let Some(t) = f.inside_with_margin([a, b], range, margin) else { return };
         let along = sub(b, a);
+        // A point a rounding unit across the line is not a second face.
+        // The signed cross product has units of area, so scale its bound
+        // with the projected edge length.
+        let band = 1e-7 + margin * along[0].hypot(along[1]);
         let side = f.p.map(|p| cross(along, sub(p, a))[2]);
         let slope = along[1] * f.normal[0] - along[0] * f.normal[1];
         self.cuts.extend(t);
-        if side.iter().any(|&d| d > 1e-7) {
+        if side.iter().any(|&d| d > band) {
             self.spans.push((j, t, 0, slope));
         }
-        if side.iter().any(|&d| d < -1e-7) {
+        if side.iter().any(|&d| d < -band) {
             self.spans.push((j, t, 1, -slope));
         }
     }

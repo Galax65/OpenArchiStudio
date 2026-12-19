@@ -4,7 +4,7 @@
 //! paper, so a dimension reads the same at any scale.
 
 use super::*;
-use crate::dims::{DimString, DimensionType, Read, Tick};
+use crate::dims::{DimString, DimensionType, Read};
 
 /// A dimension, of its kind.
 pub(super) fn dimension(d: &mut Drawing, m: &Model, dim: &Dimension) {
@@ -54,28 +54,22 @@ impl Ink {
         if self.t.marker_number != 0 {
             d.part = Part::IndexedPen(self.t.marker_number);
         }
-        match self.t.tick {
-            Tick::None => {}
-            Tick::Diagonal => {
-                let k = (u - u.perp()).unit() * (size / 2.0);
-                d.line(&[p - k, p + k], self.t.tick_pen, self.color, false);
-            }
-            Tick::Dot => {
-                let r = size / 4.0;
-                let ring: Vec<P2> = (0..16).map(|i| p + P2((f64::from(i) * PI / 8.0).cos(), (f64::from(i) * PI / 8.0).sin()) * r).collect();
-                d.fill(&[ring], self.color);
-            }
-            Tick::Arrow | Tick::OpenArrow => {
-                for &dir in toward {
-                    // 15° either side of the line.
-                    let (back, wide) = (p - dir * size, dir.perp() * (size * 0.268));
-                    if self.t.tick == Tick::Arrow {
-                        d.fill(&[vec![p, back + wide, back - wide]], self.color);
-                    } else {
-                        d.line(&[back + wide, p, back - wide], self.t.tick_pen, self.color, false);
-                    }
+        let mut marker = |x: P2| {
+            self.t.tick.paths(size, |path, filled| {
+                let pts = path.into_iter().map(|[a, b]| p + x * a + u * b).collect::<Vec<_>>();
+                if filled {
+                    d.fill(&[pts], self.color);
+                } else {
+                    d.line(&pts, self.t.tick_pen, self.color, false);
                 }
+            });
+        };
+        if self.t.tick.directional() {
+            for &dir in toward {
+                marker(dir * -1.);
             }
+        } else {
+            marker(u.perp() * -1.);
         }
         d.part = prev;
     }
@@ -105,7 +99,7 @@ impl Ink {
         if x < -1e-9 * x.abs().max(y.abs()).max(1.0) && d.view.angle != 0.0 {
             (x, y) = (-x, -y);
         }
-        let angle = y.atan2(x) as f32;
+        let angle = if self.t.horizontal_text { 0. } else { y.atan2(x) as f32 };
         let k = d.px(sheet::DENSITY as f32);
         let [l, top, r, b] = layout.frame(0.0);
         let centre = ((l + r) / 2.0, (top + b) / 2.0);

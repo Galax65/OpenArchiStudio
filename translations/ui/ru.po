@@ -29981,6 +29981,90 @@ msgstr "На линии"
 msgid "Below line"
 msgstr "Под линией"
 
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Keep numbers horizontal"
+msgstr "Горизонтальный размерный текст"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Number tracking"
+msgstr "Межсимвольный интервал"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Number background pen"
+msgstr "Перо фона текста"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Frame numbers"
+msgstr "Рамка размерного текста"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Number frame pen"
+msgstr "Перо рамки текста"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Wide open arrow"
+msgstr "Широкая открытая стрелка"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Wide hollow arrow"
+msgstr "Широкая контурная стрелка"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Wide filled arrow"
+msgstr "Широкая закрашенная стрелка"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Hollow arrow"
+msgstr "Контурная стрелка"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Open arrow with returns"
+msgstr "Открытая стрелка с загибами"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Hollow notched arrow"
+msgstr "Контурная стрелка с вырезом"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Filled notched arrow"
+msgstr "Закрашенная стрелка с вырезом"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Half diagonal"
+msgstr "Половинная засечка"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Corner mark"
+msgstr "Уголок"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Hollow circle"
+msgstr "Окружность без заливки"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Circle with cross"
+msgstr "Круг с крестом"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Circle with dot"
+msgstr "Круг с точкой"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Perpendicular bar"
+msgstr "Поперечная черта"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Chevron mark"
+msgstr "Шеврон"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Measured value"
+msgstr "Измеренное значение"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Insert value"
+msgstr "Вставить значение"
+
 #: crates/ui-egui/src/dimtypes.rs:142
 msgid "Witness Line Control"
 msgstr "Управление выносными линиями"

@@ -91,6 +91,14 @@ pub const ARROW: &str = "Arrow - 2.5mm Arial";
 /// Characters a prefix, suffix, symbol or any of a dimension's own texts may have.
 pub const MAX_DIM_TEXT: usize = 200;
 
+/// A custom label may keep its live measurement between literal words.
+/// This is the only substitution, independent of the source file format.
+pub const MEASURED_VALUE: &str = "{value}";
+
+pub(crate) fn custom_label(template: &str, measured: &str) -> String {
+    template.replace(MEASURED_VALUE, measured)
+}
+
 /// How a dimension of several segments is drawn: Revit's Dimension String Type.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -114,9 +122,112 @@ pub enum Tick {
     Arrow,
     /// An arrowhead of two strokes.
     OpenArrow,
+    HollowArrow,
+    WideArrow,
+    WideOpenArrow,
+    WideHollowArrow,
+    NotchedArrow,
+    NotchedOpenArrow,
+    NotchedHollowArrow,
     /// A filled dot.
     Dot,
+    Ring,
+    CrossedRing,
+    Target,
+    HalfDiagonal,
+    RightAngle,
+    Crossbar,
+    Chevron,
     None,
+}
+
+impl Tick {
+    /// Arrowheads belong to each adjacent span. A slash or circle is
+    /// centred on the witness shared by the two spans and painted once.
+    pub(crate) fn directional(self) -> bool {
+        use Tick::*;
+        matches!(
+            self,
+            Arrow
+                | OpenArrow
+                | HollowArrow
+                | WideArrow
+                | WideOpenArrow
+                | WideHollowArrow
+                | NotchedArrow
+                | NotchedOpenArrow
+                | NotchedHollowArrow
+                | RightAngle
+                | Chevron
+        )
+    }
+
+    /// Marker coordinates in the dimension line's local frame, with x
+    /// pointing into the measured interval and y across it. Paper and
+    /// model projections supply their own transform and pen.
+    pub(crate) fn paths(self, size: f64, mut emit: impl FnMut(Vec<[f64; 2]>, bool)) {
+        use Tick::*;
+        if size <= 0. {
+            return;
+        }
+        let half = size * 0.5;
+        let radius = half * 0.5;
+        let circle = |r: f64| {
+            (0..=24)
+                .map(|i| {
+                    let a = std::f64::consts::TAU * f64::from(i) / 24.;
+                    [r * a.cos(), r * a.sin()]
+                })
+                .collect::<Vec<_>>()
+        };
+        match self {
+            None => {}
+            Diagonal | HalfDiagonal => {
+                let d = half * std::f64::consts::FRAC_1_SQRT_2;
+                let end = if self == Diagonal { d } else { 0. };
+                emit(vec![[-d, -d], [end, end]], false);
+            }
+            Dot | Ring | CrossedRing | Target => {
+                emit(circle(radius), self == Dot);
+                if self == CrossedRing {
+                    emit(vec![[0., -radius], [0., radius]], false);
+                } else if self == Target {
+                    emit(circle(radius * 0.5), true);
+                }
+            }
+            Crossbar => emit(vec![[0., -half], [0., half]], false),
+            RightAngle => emit(vec![[0., -half], [0., 0.], [half, 0.]], false),
+            Chevron => emit(vec![[size, half], [radius, half], [0., 0.], [radius, -half], [size, -half]], false),
+            _ => {
+                let wide = matches!(self, WideArrow | WideHollowArrow | WideOpenArrow);
+                let notched = matches!(self, NotchedArrow | NotchedHollowArrow | NotchedOpenArrow);
+                let fill = matches!(self, Arrow | WideArrow | NotchedArrow);
+                let closed = matches!(self, HollowArrow | WideHollowArrow | NotchedHollowArrow);
+                let y = if wide { size * std::f64::consts::FRAC_1_SQRT_2 } else { size * 0.268 };
+                let x = if wide { y } else { size };
+                let a = [x, y];
+                let b = [x, -y];
+                let tip = [0., 0.];
+                let notch = [0.72 * x, 0.];
+                if notched && fill {
+                    emit(vec![a, tip, notch], true);
+                    emit(vec![b, tip, notch], true);
+                } else {
+                    let mut path = vec![a, tip, b];
+                    if closed {
+                        if notched {
+                            path.push(notch);
+                        }
+                        path.push(a);
+                    } else if notched {
+                        path.insert(0, [0.84 * x, 0.44 * y]);
+                        path.push([0.84 * x, -0.44 * y]);
+                    }
+                    emit(path, fill);
+                }
+            }
+        }
+    }
 }
 
 /// How far each witness line reaches on paper.
@@ -215,6 +326,11 @@ pub struct DimensionType {
     pub underline: bool,
     #[serde(default = "one")]
     pub width_factor: f64,
+    /// Scale the spacing between successive glyphs without stretching the glyphs.
+    #[serde(default = "one")]
+    pub tracking: f64,
+    #[serde(default)]
+    pub horizontal_text: bool,
     /// How far its numbers stand off the dimension line.
     #[serde(default = "text_offset")]
     pub text_offset: f64,
@@ -224,6 +340,13 @@ pub struct DimensionType {
     pub text_only: bool,
     #[serde(default)]
     pub background: Background,
+    /// Zero uses unprinted paper, independent of the dimension's own pen.
+    #[serde(default)]
+    pub background_number: u8,
+    #[serde(default)]
+    pub framed: bool,
+    #[serde(default)]
+    pub frame_number: u8,
     #[serde(default)]
     pub read: Read,
     /// Its own units, else the project's.
@@ -311,10 +434,15 @@ impl Default for DimensionType {
             italic: false,
             underline: false,
             width_factor: 1.0,
+            tracking: 1.0,
+            horizontal_text: false,
             text_offset: text_offset(),
             text_position: TextPosition::Above,
             text_only: false,
             background: Background::Opaque,
+            background_number: 0,
+            framed: false,
+            frame_number: 0,
             read: Read::UpThenLeft,
             units: None,
             decimals: None,
@@ -362,6 +490,9 @@ impl DimensionType {
         if !(0.1..=10.0).contains(&self.width_factor) {
             return Err(format!("{who}: its width factor, {}, isn't from 0.1 to 10", self.width_factor));
         }
+        if !(0.1..=10.0).contains(&self.tracking) {
+            return Err(format!("{who}: its tracking, {}, isn't from 0.1 to 10", self.tracking));
+        }
         for (what, x) in [
             ("tick size", self.tick_size),
             ("dimension line extension", self.line_extension),
@@ -395,6 +526,7 @@ impl DimensionType {
             italic: self.italic,
             underline: self.underline,
             width_factor: self.width_factor,
+            tracking: self.tracking,
             color: self.color,
             ..TextType::default()
         }

@@ -662,6 +662,39 @@ impl Drawing {
         let width = self.width(pen);
         self.push_pen(Prim::Line { pts, width, color, dash, closed }, Some(pen));
     }
+    /// Keep a full gap at each end of a regular dash pattern. Share the
+    /// remaining ink equally between the terminal strokes. The inner run
+    /// stays a single dashed path even on very long lines. Do this before
+    /// clipping or masking the line so a crop never resets its phase.
+    pub(crate) fn balanced_dashes(&mut self, pts: &[(f32, f32)], dash: Option<&[f32]>, width: f32, color: Rgb, pen: Option<Pen>) -> bool {
+        let (&[a, b], Some(&[on, off])) = (pts, dash) else { return false };
+        let period = on + off;
+        if !(on > 0. && off > 0.) {
+            return false;
+        }
+        let (x, y) = (b.0 - a.0, b.1 - a.1);
+        let length = x.hypot(y);
+        if !length.is_finite() {
+            return false;
+        }
+        let count = (length / period + 1e-5).floor();
+        let mut line = |p, q, dash| {
+            self.push_pen(Prim::Line { pts: vec![p, q], width, color, dash, closed: false }, pen);
+        };
+        if count < 1. {
+            line(a, b, None);
+        } else {
+            let end = (length - count * period + on) * 0.5;
+            let at = |s: f32| (a.0 + x * (s / length), a.1 + y * (s / length));
+            line(a, at(end), None);
+            if count > 1. {
+                line(at(end + off), at(length - end - off), Some(vec![on, off]));
+            }
+            line(at(length - end), b, None);
+        }
+        true
+    }
+
     /// One shared path for detail lines and region boundaries, in paper units.
     fn styled(&mut self, m: &Model, st: &crate::lines::LineStyle, mut pts: Vec<(f32, f32)>, closed: bool) {
         let k = sheet::DENSITY as f32 * self.paper;
@@ -678,7 +711,11 @@ impl Drawing {
             }
             self.part = part;
         } else {
-            self.stroke(pts, st.pen, color, pattern.and_then(|p| p.dash(k)), closed);
+            let dash = pattern.and_then(|p| p.dash(k));
+            let dotted = pattern.is_some_and(|p| matches!(p.segments.first(), Some(crate::lines::Segment::Dot)));
+            if closed || dotted || !self.balanced_dashes(&pts, dash.as_deref(), self.width(st.pen), color, Some(st.pen)) {
+                self.stroke(pts, st.pen, color, dash, closed);
+            }
         }
     }
 
@@ -9692,11 +9729,19 @@ pub(crate) fn dimension_lettering(
     frame: NoteFrame,
     color: Rgb,
 ) {
-    if style.background == crate::dims::Background::Opaque {
+    let opaque = style.background == crate::dims::Background::Opaque;
+    if opaque || style.framed {
         let [l, t, r, b] = layout.frame(0.3);
-        let ring = [(l, t), (r, t), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect();
-        let prev = std::mem::replace(&mut d.part, Part::Paper);
-        d.push(Prim::Fill { rings: vec![ring], color: PAPER, alpha: 255 });
+        let ring: Vec<_> = [(l, t), (r, t), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect();
+        let prev = d.part;
+        if opaque {
+            d.part = if style.background_number == 0 { Part::Paper } else { Part::IndexedPen(style.background_number) };
+            d.push(Prim::Fill { rings: vec![ring.clone()], color: PAPER, alpha: 255 });
+        }
+        if style.framed {
+            d.part = if style.frame_number == 0 { prev } else { Part::IndexedPen(style.frame_number) };
+            d.stroke(ring, style.line_pen, color, None, true);
+        }
         d.part = prev;
     }
     let begin = d.parts.len();

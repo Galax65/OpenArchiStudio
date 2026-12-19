@@ -1890,7 +1890,8 @@ pub static ALL: &[Command] = &[
          before and after its numbers, over and under them, or in place of them. With `segment` (its numbers counted from 0, \
          west to east or south to north, as `labels` lists them), that one's own, over the dimension's where it says \
          something. An empty text clears it. Move a linear number independently with offset [along, above] in model mm \
-         from the midpoint of the segment, or null for automatic placement. Projected chain spans accept offset and replace.",
+         from the midpoint of the segment, or null for automatic placement. Projected chain spans accept offset and replace. \
+         A replacement can include {value} for the current measurement.",
         dimension_text,
     ),
     edit(
@@ -1899,7 +1900,8 @@ pub static ALL: &[Command] = &[
         &[],
         "{name?, like?, rename?, delete?: true, …values} a project dimension type, \
          lengths mm on paper. Graphics: `string` continuous|baseline|ordinate (Dimension String Type; baseline lines \
-         `baseline_spacing` apart, 7), `tick` diagonal|arrow|open_arrow|dot|none, `tick_size` (2), `line_pen` and `tick_pen` \
+         `baseline_spacing` apart, 7), `tick` diagonal|half_diagonal|right_angle|crossbar|chevron|ring|crossed_ring|target|dot|none or \
+         arrow|open_arrow|hollow_arrow (also with wide_ or notched_ prefix), `tick_size` (2), `line_pen` and `tick_pen` \
          (0 to 16; 4 and 7), `color` (\"#rrggbb\" or [r, g, b]), `line_extension` past the outer witness lines (0.8), `witness` \
          hidden|short|gap_to_element|fixed (short extends by `witness_extension` on both sides), \
          `line_number`, `marker_number`, `text_number` (1 to 255 in the active pen set, 0 to inherit), \
@@ -1907,7 +1909,8 @@ pub static ALL: &[Command] = &[
          (0.6), `witness_extension` past the dimension line (0.8), `centre_mark` on radial and diameter ones. Text: `font` (as \
          text types take; Arial), `text_size` (2.5), `bold`, `italic`, `underline`, `width_factor` (1), `text_offset` off \
          the line (1), `text_position` above|inline|below, `text_only` hides the dimension line, witnesses and markers, \
-         `background` opaque|transparent, `read` up_then_left|up_then_right (Read Convention), `units` (mm, cm, \
+         `background` opaque|transparent, `background_number` (0 for paper), `framed`, `frame_number`, `horizontal_text`, \
+         `tracking` (1), `read` up_then_left|up_then_right (Read Convention), `units` (mm, cm, \
          m, in, ft, ft-in; null for the project's) and `decimals` (0 to 6; null as the units show), `radius_symbol` (R), \
          `diameter_symbol` (Ø), `equality_text` (EQ). A new one starts as `like` says, else as the default. A project starts \
          with `Diagonal - 2.5mm Arial` (aligned, linear, angular and arc length dimensions start in it) and `Arrow - 2.5mm \

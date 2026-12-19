@@ -271,9 +271,42 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
     let marker = number(record.short(220)?);
     let text = number(t.short(i)?);
     let label = if t.byte(i + 3)? == 1 { Some(t.point(i + 30)?) } else { None };
-    // AC27 stores 1.25 for a 1 mm slash. Its size in the tool is
-    // the height, whereas a native diagonal is measured along the stroke.
+    // The local placement block is optional and can include a leader.
+    // Font metrics, frame and background are in the fixed tail after it.
+    let tail = t.0.len().checked_sub(162).filter(|&start| start >= i).ok_or("short dimension lettering")?;
+    let face = t.byte(108)?;
+    let framed = t.byte(tail + 7)? == 1;
+    let opaque = t.byte(tail + 8)? == 1;
+    let frame_number = if framed { number(t.short(tail + 9)?).unwrap_or_default() } else { 0 };
+    let background_number = if opaque { number(t.short(tail + 11)?).unwrap_or_default() } else { 0 };
+    let width_factor = round(t.number(tail + 69)?);
+    let tracking = round(t.number(tail + 77)?);
+    let horizontal_text = record.byte(223)? == 1;
+    // AC27 stores 1.25 for a 1 mm slash and 2.5 for a 1 mm dot.
+    // A native diagonal is measured along the stroke.
     let height = round(record.number(149)? * 0.8);
+    use crate::dims::Tick;
+    let (tick, tick_size) = match record.byte(161)? {
+        0 => (Tick::Crossbar, height),
+        1 => (Tick::Ring, height),
+        2 => (Tick::HalfDiagonal, height * std::f64::consts::SQRT_2),
+        3 => (Tick::NotchedOpenArrow, height),
+        4 => (Tick::NotchedHollowArrow, height),
+        5 => (Tick::NotchedArrow, height),
+        6 => (Tick::Diagonal, height * std::f64::consts::SQRT_2),
+        7 => (Tick::CrossedRing, height),
+        8 => (Tick::WideOpenArrow, height),
+        9 => (Tick::WideHollowArrow, height),
+        10 => (Tick::WideArrow, height),
+        11 => (Tick::Dot, height),
+        12 => (Tick::Target, height),
+        13 => (Tick::Chevron, height),
+        14 => (Tick::OpenArrow, height),
+        15 => (Tick::HollowArrow, height),
+        16 => (Tick::Arrow, height),
+        17 => (Tick::RightAngle, height),
+        code => return Err(format!("unknown dimension marker {code}")),
+    };
     let w = db.get(last);
     let mode = w.byte(156)?;
     let distance = w.mm(148)?;
@@ -294,16 +327,35 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
         2 => crate::dims::TextPosition::Below,
         _ => crate::dims::TextPosition::Above,
     };
-    let name = format!(
+    let mut name = format!(
         "PLN · {font} · {size} · {height} · {mode}/{distance} · {marker_number}/{text_number} · {position}/{}",
         u8::from(text_only)
     );
+    if tick != Tick::Diagonal {
+        name.push_str(&format!(" · {tick:?}"));
+    }
+    if framed || opaque {
+        name.push_str(&format!(" · {}/{frame_number} · {}/{background_number}", u8::from(framed), u8::from(opaque)));
+    }
+    if face != 0 || horizontal_text || width_factor != 1. || tracking != 1. {
+        name.push_str(&format!(" · {face}/{}/{width_factor}/{tracking}", u8::from(horizontal_text)));
+    }
     if !m.dimension_types.contains_key(&name) {
         require(m.dimension_types.len() < 4096, "dimension types limit")?;
         let style = crate::dims::DimensionType {
             font,
             text_size: size,
-            tick_size: height * std::f64::consts::SQRT_2,
+            tick,
+            tick_size,
+            bold: face & 1 != 0,
+            italic: face & 2 != 0,
+            underline: face & 4 != 0,
+            width_factor,
+            tracking,
+            horizontal_text,
+            framed,
+            frame_number,
+            background_number,
             line_extension: height * 0.75,
             marker_number,
             text_number,
@@ -314,7 +366,7 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
             witness_gap: if witness == Witness::GapToElement { distance } else { 0. },
             witness_extension: height * 0.9375,
             text_offset: 0.4,
-            background: crate::dims::Background::Transparent,
+            background: if opaque { crate::dims::Background::Opaque } else { crate::dims::Background::Transparent },
             ..Default::default()
         };
         style.check(&name)?;
@@ -627,6 +679,10 @@ impl Project<'_> {
                     } else {
                         None
                     };
+                    // A planar drawing has a zero normal. Spatial dimensions
+                    // keep the sign, including those on an inverted plane.
+                    let normal = [record.number(325)?, record.number(333)?, record.number(341)?];
+                    let plane_normal = ((dot(normal, normal) - 1.).abs() < 1e-5).then(|| unit(normal));
                     let d = Dimension3D {
                         view,
                         at: ends[0],
@@ -634,6 +690,7 @@ impl Project<'_> {
                         refs: ends.map(|at| Ref3 { at, edge: None }),
                         chain: Some(Box::new(DimensionChain3D {
                             axis,
+                            plane_normal,
                             source: native_guid(id),
                             witnesses: [native_guid(first), native_guid(last)],
                             origins,

@@ -3,7 +3,7 @@
 //! elevations it owns. Duplicate starts a copy from the project's current settings, so the drawing doesn't change.
 
 use egui::{Align, ComboBox, Context, DragValue, Grid, Id as UiId, Key, Layout, RichText, ScrollArea, TextEdit, Ui};
-use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, Tick, Witness};
+use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, Witness};
 use openarchistudio_core::elevation_types::{LevelSymbol, LevelType, SpotElevationSymbol, SpotElevationType};
 use openarchistudio_core::model::Model;
 use openarchistudio_core::standards::{ProjectionMethod, StandardDefinition, TechnicalStandard};
@@ -441,27 +441,14 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.end_row();
 
         ui.label("Tick Mark");
-        let mut tick = dim.tick;
+        let markers = crate::dimtypes::MARKERS;
         ComboBox::from_id_salt((name, "dim-tick"))
-            .selected_text(match tick {
-                Tick::Diagonal => t("Diagonal"),
-                Tick::Arrow => t("Arrow"),
-                Tick::OpenArrow => t("Open Arrow"),
-                Tick::Dot => t("Dot"),
-                Tick::None => t("None"),
-            })
+            .selected_text(markers.iter().find(|(value, _)| *value == dim.tick).map_or("", |(_, label)| t(label)))
             .show_ui(ui, |ui| {
-                for (value, label) in [
-                    (Tick::Diagonal, "Diagonal"),
-                    (Tick::Arrow, "Arrow"),
-                    (Tick::OpenArrow, "Open Arrow"),
-                    (Tick::Dot, "Dot"),
-                    (Tick::None, "None"),
-                ] {
-                    ui.selectable_value(&mut tick, value, t(label));
+                for &(value, label) in markers {
+                    ui.selectable_value(&mut dim.tick, value, t(label));
                 }
             });
-        dim.tick = tick;
         ui.end_row();
         ui.label("Tick Mark Size");
         ui.add(DragValue::new(&mut dim.tick_size).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm"));
@@ -536,6 +523,12 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.label("Underline");
         ui.checkbox(&mut dim.underline, "");
         ui.end_row();
+        ui.label(t(openarchistudio_i18n::msg!("Keep numbers horizontal")));
+        ui.checkbox(&mut dim.horizontal_text, "");
+        ui.end_row();
+        ui.label(t(openarchistudio_i18n::msg!("Number tracking")));
+        ui.add(DragValue::new(&mut dim.tracking).range(0.1..=10.).speed(0.01).max_decimals(2));
+        ui.end_row();
         ui.label("Width Factor");
         ui.add(DragValue::new(&mut dim.width_factor).range(0.1..=10.0).speed(0.01).max_decimals(2));
         ui.end_row();
@@ -562,6 +555,19 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
             });
         dim.background = background;
         ui.end_row();
+        if dim.background == Background::Opaque {
+            ui.label(t(openarchistudio_i18n::msg!("Number background pen")));
+            ui.add(crate::dimtypes::pen_field(&mut dim.background_number));
+            ui.end_row();
+        }
+        ui.label(t(openarchistudio_i18n::msg!("Frame numbers")));
+        ui.checkbox(&mut dim.framed, "");
+        ui.end_row();
+        if dim.framed {
+            ui.label(t(openarchistudio_i18n::msg!("Number frame pen")));
+            ui.add(crate::dimtypes::pen_field(&mut dim.frame_number));
+            ui.end_row();
+        }
         ui.label("Read Convention");
         let mut read = dim.read;
         ComboBox::from_id_salt((name, "dim-read"))

@@ -38,10 +38,14 @@ impl HiddenEdges {
         let line = [l, r].map(|u| ((a[0] + u * dx) as f32, (a[1] + u * dy) as f32));
         self.runs.entry(key).or_default().push((station + l * m, station + r * m, owner, line));
     }
-    fn draw(self, drawing: &mut Drawing, dash: Option<Vec<f32>>, density: f32) {
+    fn draw(self, drawing: &mut Drawing, dash: Option<Vec<f32>>, density: f32, dotted: bool) {
         let paint = |drawing: &mut Drawing, owner: Id, pts: [(f32, f32); 2]| {
             drawing.own(Some(owner));
-            drawing.push(Prim::Line { pts: pts.to_vec(), width: 0.1 * density, color: Rgb(0, 0, 0), dash: dash.clone(), closed: false });
+            let width = 0.1 * density;
+            let color = Rgb(0, 0, 0);
+            if dotted || !drawing.balanced_dashes(&pts, dash.as_deref(), width, color, None) {
+                drawing.push(Prim::Line { pts: pts.to_vec(), width, color, dash: dash.clone(), closed: false });
+            }
         };
         for mut spans in self.runs.into_values() {
             spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
@@ -166,12 +170,16 @@ impl Face {
         }
         self.inside([a, b], t)
     }
-    fn inside(&self, [a, b]: [P3; 2], mut t: [f64; 2]) -> Option<[f64; 2]> {
+    fn inside(&self, line: [P3; 2], t: [f64; 2]) -> Option<[f64; 2]> {
+        self.inside_with_margin(line, t, 0.)
+    }
+    fn inside_with_margin(&self, [a, b]: [P3; 2], mut t: [f64; 2], margin: f64) -> Option<[f64; 2]> {
         let sign = cross(sub(self.p[1], self.p[0]), sub(self.p[2], self.p[0]))[2].signum();
         for j in 0..3 {
             let o = self.p[j];
             let v = sub(self.p[(j + 1) % 3], o);
-            let side = |p| sign * cross(v, sub(p, o))[2] + 1e-9;
+            let bias = if margin > 0. { margin * v[0].hypot(v[1]) + 1e-9 } else { 1e-9 };
+            let side = |p| sign * cross(v, sub(p, o))[2] + bias;
             if !keep(&mut t, side(a), side(b)) {
                 return None;
             }
@@ -406,6 +414,10 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let mut seen = vec![usize::MAX; faces.len()];
     let mut spans = Vec::new();
     let mut joins = surfaces::Joins::default();
+    // Submicron differences between the extents of neighbouring solids
+    // should not turn into a stroke. Only apply the model-space tolerance
+    // to join candidates in parallel views, never to the occlusion test.
+    let join_margin = if k.eye.is_none() { 0.0001 * k.scale } else { 0. };
     let edges = scene.edges();
     let projected = edges.iter().chain(&curves.silhouettes).filter_map(|&(i, [a, b])| {
         let tri = scene.tris.get(i)?;
@@ -443,7 +455,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 }
                 seen[j] = serial;
                 if mesh {
-                    joins.collect(j, &faces[j], [a, b], t);
+                    joins.collect(j, &faces[j], [a, b], t, join_margin);
                 }
                 if !inks[j].transparent()
                     && let Some(s) = faces[j].covers([a, b], t)
@@ -515,7 +527,8 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             None if settings.hidden_style.is_none() => Some(vec![density * 2., density]),
             None => None,
         };
-        hidden_lines.draw(&mut drawing, dash, density);
+        let dotted = pattern.is_some_and(|p| matches!(p.segments.first(), Some(crate::lines::Segment::Dot)));
+        hidden_lines.draw(&mut drawing, dash, density, dotted);
     }
     for (owner, pts, color, pen) in visible {
         drawing.own(Some(owner));
@@ -674,6 +687,11 @@ mod tests {
         assert_eq!([p[0], q[0], p[2], q[2]], [2., 2., 1., 1.]);
         assert!(((p[1] - q[1]).abs() - 2.).abs() < 1e-6);
         assert!(face.crossing(&face).is_none());
+        let near = [[0.5, -0.00001, 1.], [2.5, -0.00001, 1.]];
+        assert!(face.inside(near, [0., 1.]).is_none());
+        assert_eq!(face.inside_with_margin(near, [0., 1.], 0.0001), Some([0., 1.]));
+        let reveal = near.map(|p| [p[0], -0.01, p[2]]);
+        assert!(face.inside_with_margin(reveal, [0., 1.], 0.0001).is_none());
         assert!(face.crossing(&Face::new([[5., 0., 0.], [9., 0., 2.], [5., 4., 0.]]).unwrap()).is_none());
     }
     #[test]

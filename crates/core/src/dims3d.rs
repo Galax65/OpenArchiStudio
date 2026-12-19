@@ -5,7 +5,6 @@
 //! in pixels through a camera, as [`Mark`]s: painted into the processor's picture ([`paint`]), lines on a sheet, and what a
 //! front end draws over the graphics card's picture; a front end only picks ([`pick`], [`line_through`]).
 
-use crate::dims::Tick;
 use crate::font;
 use crate::graphics::Look;
 use crate::ids::Key;
@@ -475,6 +474,18 @@ fn projected(
     // Along the line on screen, and square to it.
     let along = norm(v2(sa, sb), (1.0, 0.0));
     let across = (-along.1, along.0);
+    // Project the plane's transverse axis independently. A screen-space
+    // right angle would make an isometric slash point along the wrong axis.
+    let transverse = d
+        .chain
+        .as_ref()
+        .and_then(|chain| {
+            let axis = chain.axis.unwrap_or_else(|| unit(sub(b, a)));
+            let v = crate::view3d::cross(axis, chain.plane_normal?);
+            let dir = norm(v2(sa, at(add(a, v))?), across);
+            ((dir.0 * along.1 - dir.1 * along.0).abs() > 1e-6).then_some(dir)
+        })
+        .unwrap_or(across);
     let mut out = Vec::new();
     let mut put = |pts: Vec<(f64, f64)>, (width, color, number), filled| {
         let pts: Vec<(f32, f32)> = pts.into_iter().map(|(x, y)| (x as f32, y as f32)).collect();
@@ -498,9 +509,7 @@ fn projected(
             continue;
         }
         let off = v2(to, from);
-        // The short stroke is square to the printed line even on an
-        // axonometric view, independent of the depth of the measured point.
-        let dir = if t.witness == crate::dims::Witness::Short { across } else { norm(off, across) };
+        let dir = if t.witness == crate::dims::Witness::Short { transverse } else { norm(off, transverse) };
         if let Some((lo, hi)) = t.witness_span(len(off) / mm) {
             put(vec![plus(to, dir, lo * mm), plus(to, dir, hi * mm)], line_pen, false);
         }
@@ -517,42 +526,42 @@ fn projected(
         if t.text_only {
             break;
         }
-        if i == 0 && neighbours[0] && matches!(t.tick, Tick::Diagonal | Tick::Dot) {
+        if i == 0 && neighbours[0] && !t.tick.directional() {
             continue;
         }
-        match t.tick {
-            Tick::None => {}
-            Tick::Diagonal => {
-                let k = norm((along.0 - across.0, along.1 - across.1), along);
-                put(vec![plus(end, k, -size / 2.0), plus(end, k, size / 2.0)], marker_pen, false);
-            }
-            Tick::Dot => {
-                let r = size / 4.0;
-                let ring = (0..=16).map(|i| f64::from(i) * std::f64::consts::PI / 8.0).map(|a| (end.0 + r * a.cos(), end.1 + r * a.sin()));
-                put(ring.collect(), marker_pen, true);
-            }
-            Tick::Arrow | Tick::OpenArrow => {
-                let back = plus(end, inward, size);
-                let wide = size * 0.268;
-                put(vec![plus(back, across, wide), end, plus(back, across, -wide)], marker_pen, t.tick == Tick::Arrow);
-            }
-        }
+        let axis = if t.tick.directional() { inward } else { along };
+        let normal = if matches!(t.tick, crate::dims::Tick::Diagonal | crate::dims::Tick::HalfDiagonal) { transverse } else { across };
+        t.tick.paths(size, |path, filled| {
+            let pts = path.into_iter().map(|[x, y]| plus(plus(end, axis, x), normal, -y)).collect();
+            put(pts, marker_pen, filled);
+        });
     }
     // Its number, along the line, on the side of it away from what it measures, reading from the left.
     let readout = retained.unwrap_or_else(|| dist(p, q));
     let mut text = t.length(m.units, m.decimals, readout);
     if let Some(c) = &d.chain {
-        if let Some(value) = &c.value {
-            text.clone_from(value);
-        } else if text.len() > 3 && text.bytes().all(|v| v.is_ascii_digit()) {
+        if text.len() > 3 && text.bytes().all(|v| v.is_ascii_digit()) {
             for i in (1..=(text.len() - 1) / 3).rev() {
                 text.insert(text.len() - i * 3, '\u{00a0}');
             }
+        }
+        if let Some(value) = &c.value {
+            text = crate::dims::custom_label(value, &text);
         }
     }
     let h = t.text_size * mm;
     let read = if along.0 < -1e-9 || (along.0.abs() <= 1e-9 && along.1 > 0.0) { (-along.0, -along.1) } else { along };
     let up = (read.1, -read.0);
+    // Keep the frame of the stored offset tied to the measured span.
+    // A change of reading direction only rotates the lettering about its centre.
+    let text_dir = if t.horizontal_text {
+        (1., 0.)
+    } else if t.read == crate::dims::Read::UpThenRight && read.1.abs() > read.0.abs() {
+        (-read.0, -read.1)
+    } else {
+        read
+    };
+    let text_up = (text_dir.1, -text_dir.0);
     let away = norm(v2(sp, sa), (0.0, -1.0));
     let middle = ((sa.0 + sb.0) / 2.0, (sa.1 + sb.1) / 2.0);
     let centre_height = t.label_height() * mm;
@@ -585,22 +594,22 @@ fn projected(
         // The stored centre is halfway up the printed capitals. Leading
         // and descenders belong to the layout box, not the dimension.
         let baseline = layout.lines.first().map_or(t.text_size, |line| line.baseline);
-        let origin = manual.map_or_else(|| automatic(layout.width * mm), |center| plus(center, up, -0.5 * h));
+        let centre = manual.unwrap_or_else(|| plus(automatic(layout.width * mm), up, 0.5 * h));
         if d.chain.is_some() {
             let point = |(x, y): (f64, f64)| (x as f32, y as f32);
             drawing.dimension_labels.push(crate::render::DimensionLabel {
                 owner,
                 segment: 0,
                 text: text.clone(),
-                centre: point(plus(origin, up, 0.5 * h)),
+                centre: point(centre),
                 station: point(middle),
                 along: (along.0 * scale, along.1 * scale),
                 above: (up.0 * scale, up.1 * scale),
             });
         }
-        let at = plus(origin, up, baseline * mm);
-        let (x, y) = plus(at, read, -layout.width * mm * 0.5);
-        let frame = crate::render::NoteFrame { at: (x as f32, y as f32), k: mm as f32, angle: read.1.atan2(read.0) as f32 };
+        let at = plus(centre, text_up, baseline * mm - 0.5 * h);
+        let (x, y) = plus(at, text_dir, -layout.width * mm * 0.5);
+        let frame = crate::render::NoteFrame { at: (x as f32, y as f32), k: mm as f32, angle: text_dir.1.atan2(text_dir.0) as f32 };
         drawing.own(Some(owner));
         for mark in out.drain(..) {
             mark.draw(drawing);
@@ -609,11 +618,12 @@ fn projected(
         return out;
     }
     let w = f64::from(font::width(&text, h as f32));
-    let base = manual.map_or_else(|| automatic(w), |center| plus(center, up, -0.5 * h));
+    let centre = manual.unwrap_or_else(|| plus(automatic(w), up, 0.5 * h));
+    let base = plus(centre, text_up, -0.5 * h);
     for stroke in font::strokes(&text, (-w / 2.0) as f32, 0.0, h as f32) {
         let pts = stroke.into_iter().map(|(x, y)| {
             let (x, y) = (f64::from(x), f64::from(y));
-            (base.0 + read.0 * x - up.0 * y, base.1 + read.1 * x - up.1 * y)
+            (base.0 + text_dir.0 * x - text_up.0 * y, base.1 + text_dir.1 * x - text_up.1 * y)
         });
         put(pts.collect(), (text_pen.0.min(line_pen.0 + 1.0), text_pen.1, text_pen.2), false);
     }
@@ -624,6 +634,33 @@ fn projected(
 pub fn paint(image: &mut Image, marks: &[Mark]) {
     let (w, h) = (image.width as i64, image.height as i64);
     for mk in marks {
+        // Dots and filled arrowheads are convex. Intersect the closed
+        // outline with each pixel row, including the final return edge.
+        if mk.filled && mk.pts.len() >= 3 {
+            let y0 = mk.pts.iter().map(|p| p.1).fold(f32::INFINITY, f32::min).floor() as i64;
+            let y1 = mk.pts.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
+            for row in y0.max(0)..y1.min(h) {
+                let y = row as f32 + 0.5;
+                let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+                for (&(a, b), &(c, d)) in mk.pts.iter().zip(mk.pts.iter().cycle().skip(1)) {
+                    if (b <= y) != (d <= y) {
+                        let x = a + (c - a) * ((y - b) / (d - b));
+                        lo = lo.min(x);
+                        hi = hi.max(x);
+                    }
+                }
+                let start = ((lo - 0.5).ceil() as i64).clamp(0, w);
+                let stop = ((hi - 0.5).ceil() as i64).clamp(0, w);
+                if start < stop
+                    && let Some(pixels) = image.rgba.get_mut((4 * (row * w + start)) as usize..(4 * (row * w + stop)) as usize)
+                {
+                    for pixel in pixels.chunks_exact_mut(4) {
+                        pixel[..3].copy_from_slice(&[mk.color.0, mk.color.1, mk.color.2]);
+                    }
+                }
+            }
+            continue;
+        }
         let r = (f64::from(mk.width) / 2.0).max(0.5);
         let reach = r.ceil() as i64;
         for seg in mk.pts.windows(2) {

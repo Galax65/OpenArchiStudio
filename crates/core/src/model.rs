@@ -1758,6 +1758,10 @@ pub struct DimensionChain3D {
     /// points currently coincide. Moving one host can expose the span.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis: Option<[f64; 3]>,
+    /// Oriented normal of the measurement plane. In an axonometric view
+    /// its projected witness is generally oblique to the measured span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plane_normal: Option<[f64; 3]>,
     pub source: Guid,
     pub witnesses: [Guid; 2],
     pub origins: [[f64; 3]; 2],
@@ -11839,7 +11843,7 @@ impl Model {
             .enumerate()
             .map(|(i, v)| match d.text(i, "replace") {
                 _ if equal => t.equality_text.clone(),
-                r if !r.is_empty() => r.to_string(),
+                r if !r.is_empty() => crate::dims::custom_label(r, &v),
                 _ => format!("{}{v}{}", d.text(i, "prefix"), d.text(i, "suffix")),
             })
             .collect()
@@ -14345,6 +14349,11 @@ impl Model {
                         && (!axis.iter().all(|v| v.is_finite()) || (crate::view3d::dot(axis, axis) - 1.).abs() > 1e-6)
                     {
                         return Err(format!("{who}: invalid dimension chain direction"));
+                    }
+                    if let Some(n) = c.plane_normal
+                        && (!n.iter().all(|v| v.is_finite()) || (crate::view3d::dot(n, n) - 1.).abs() > 1e-6)
+                    {
+                        return Err(format!("{who}: invalid dimension plane normal"));
                     }
                     if c.retained_measure.is_some_and(|n| !n.is_finite() || n <= 0. || n > MAX_COORD)
                         || c.label.is_some_and(|p| p.iter().any(|x| !x.is_finite() || x.abs() > MAX_COORD))

@@ -329,9 +329,13 @@ fn a_manual_number_follows_its_segment_without_replacing_the_measurement() {
     run(&mut s, "undo", json!({}));
     assert_eq!(dim_of(&s, d), original);
     run(&mut s, "redo", json!({}));
+    let text = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"replace":"L = {value}"}));
+    assert_eq!(text["labels"], json!(["2000", "L = 3000"]));
     run(&mut s, "dimension_value", json!({"id":d,"segment":1,"value":3100.}));
     assert_eq!(dim_of(&s, d).texts[0].offset, Some([-80., 35.]));
     let out = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"offset":null}));
+    assert_eq!(out["labels"], json!(["2000", "L = 3100"]));
+    let out = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"replace":""}));
     assert_eq!(out["labels"], json!(["2000", "3100"]));
     assert!(dim_of(&s, d).texts.is_empty());
 }

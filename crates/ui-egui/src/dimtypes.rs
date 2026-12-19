@@ -48,6 +48,11 @@ impl DimensionTypeDialog {
             // What isn't set is set back to the project's: null.
             o.entry("units").or_insert(Value::Null);
             o.entry("decimals").or_insert(Value::Null);
+            // False flags are omitted in saved project data. The command
+            // patches an existing type and needs the explicit off state.
+            o.insert("bold".into(), json!(self.t.bold));
+            o.insert("italic".into(), json!(self.t.italic));
+            o.insert("underline".into(), json!(self.t.underline));
         }
         p
     }
@@ -57,6 +62,28 @@ impl DimensionTypeDialog {
 fn mm(x: &mut f64) -> DragValue<'_> {
     DragValue::new(x).range(0.0..=50.0).speed(0.05).max_decimals(4).suffix(" mm")
 }
+
+pub(crate) const MARKERS: &[(Tick, &str)] = &[
+    (Tick::WideOpenArrow, msg!("Wide open arrow")),
+    (Tick::WideHollowArrow, msg!("Wide hollow arrow")),
+    (Tick::WideArrow, msg!("Wide filled arrow")),
+    (Tick::OpenArrow, msg!("Open Arrow")),
+    (Tick::HollowArrow, msg!("Hollow arrow")),
+    (Tick::Arrow, msg!("Arrow")),
+    (Tick::NotchedOpenArrow, msg!("Open arrow with returns")),
+    (Tick::NotchedHollowArrow, msg!("Hollow notched arrow")),
+    (Tick::NotchedArrow, msg!("Filled notched arrow")),
+    (Tick::Diagonal, msg!("Diagonal")),
+    (Tick::HalfDiagonal, msg!("Half diagonal")),
+    (Tick::RightAngle, msg!("Corner mark")),
+    (Tick::Ring, msg!("Hollow circle")),
+    (Tick::Dot, msg!("Dot")),
+    (Tick::CrossedRing, msg!("Circle with cross")),
+    (Tick::Target, msg!("Circle with dot")),
+    (Tick::Crossbar, msg!("Perpendicular bar")),
+    (Tick::Chevron, msg!("Chevron mark")),
+    (Tick::None, msg!("None")),
+];
 
 pub(crate) const WITNESSES: &[(Witness, &str)] = &[
     (Witness::Hidden, msg!("None")),
@@ -175,18 +202,7 @@ impl BimApp {
                         ],
                     );
                     if !d.t.text_only {
-                    choice(
-                        tb,
-                        t("Tick Mark"),
-                        &mut d.t.tick,
-                        &[
-                            (Tick::Diagonal, msg!("Diagonal")),
-                            (Tick::Arrow, msg!("Arrow")),
-                            (Tick::OpenArrow, msg!("Open Arrow")),
-                            (Tick::Dot, msg!("Dot")),
-                            (Tick::None, msg!("None")),
-                        ],
-                    );
+                    choice(tb, t("Tick Mark"), &mut d.t.tick, MARKERS);
                     tb.drag(t("Tick Mark Size"), mm(&mut d.t.tick_size));
                     if model.pen_sets.sets.contains_key(&set) {
                         for (label, pen) in numbers(&mut d.t).into_iter().take(2) {
@@ -244,13 +260,22 @@ impl BimApp {
                     tb.check(t("Bold"), &mut d.t.bold);
                     tb.check(t("Italic"), &mut d.t.italic);
                     tb.check(t("Underline"), &mut d.t.underline);
+                    tb.check(t(msg!("Keep numbers horizontal")), &mut d.t.horizontal_text);
                     tb.drag(t("Width Factor"), DragValue::new(&mut d.t.width_factor).range(0.1..=10.0).speed(0.01).max_decimals(2));
+                    tb.drag(t(msg!("Number tracking")), DragValue::new(&mut d.t.tracking).range(0.1..=10.0).speed(0.01).max_decimals(2));
                     choice(
                         tb,
                         t("Text Background"),
                         &mut d.t.background,
                         &[(Background::Opaque, msg!("Opaque")), (Background::Transparent, msg!("Transparent"))],
                     );
+                    if d.t.background == Background::Opaque && model.pen_sets.sets.contains_key(&set) {
+                        tb.drag(t(msg!("Number background pen")), pen_field(&mut d.t.background_number));
+                    }
+                    tb.check(t(msg!("Frame numbers")), &mut d.t.framed);
+                    if d.t.framed && model.pen_sets.sets.contains_key(&set) {
+                        tb.drag(t(msg!("Number frame pen")), pen_field(&mut d.t.frame_number));
+                    }
                     choice(
                         tb,
                         t("Read Convention"),
@@ -422,7 +447,23 @@ impl BimApp {
                             continue;
                         }
                         let l = ui.label(t(label));
-                        ui.add_sized([260.0, ui.spacing().interact_size.y], TextEdit::singleline(typed)).labelled_by(l.id);
+                        if *field == "replace" {
+                            ui.horizontal(|ui| {
+                                ui.add_sized(
+                                    [210.0, ui.spacing().interact_size.y],
+                                    TextEdit::singleline(typed).hint_text(t(msg!("Measured value"))),
+                                )
+                                .labelled_by(l.id);
+                                if ui.small_button(t(msg!("Insert value"))).clicked() {
+                                    typed.push_str(openarchistudio_core::dims::MEASURED_VALUE);
+                                }
+                                if ui.small_button(t(msg!("Clear"))).clicked() {
+                                    typed.clear();
+                                }
+                            });
+                        } else {
+                            ui.add_sized([260.0, ui.spacing().interact_size.y], TextEdit::singleline(typed)).labelled_by(l.id);
+                        }
                         ui.end_row();
                     }
                     if d.movable {
