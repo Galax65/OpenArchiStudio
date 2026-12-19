@@ -622,7 +622,16 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 if show_hidden {
                     hidden_lines.record(None, [a, b], start, end);
                 }
-                let pen = if section { settings.cut_pen } else { settings.outline_pen.or_else(|| m.projection_pen(owner)) };
+                // In a sectioned view the uncut edges beyond the cut use the
+                // element's projection pen. In a whole-model view, leave the
+                // contour to the element unless this view overrides it.
+                let pen = if section {
+                    settings.cut_pen
+                } else if bx.is_some() {
+                    settings.outline_pen.or_else(|| m.projection_pen(owner))
+                } else {
+                    settings.outline_pen
+                };
                 visible.push((owner, pts, color, pen));
             }
             start = start.max(next);
