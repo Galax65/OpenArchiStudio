@@ -32,6 +32,12 @@ impl Meter {
         Ok(())
     }
 
+    /// Rebuilding the BSP preserves exact local subdivisions between sparse
+    /// cuts. Reserve most of the budget for batched cuts in dense clusters.
+    pub(crate) fn batch(&self) -> bool {
+        self.work < Self::default().work * 9 / 10 || self.splits < Self::default().splits * 9 / 10
+    }
+
     fn split(&mut self) -> Result<(), String> {
         self.splits = self.splits.checked_sub(1).ok_or(TOO_MUCH)?;
         Ok(())
@@ -279,6 +285,7 @@ pub fn subtract(solid: &[[P3; 3]], void: &[[P3; 3]], meter: &mut Meter) -> Resul
         return Ok(solid.to_vec());
     }
     let mut cut = Difference::new(solid, meter)?;
+    cut.detailed = false;
     cut.remove(void, meter)?;
     Ok(cut.finish())
 }

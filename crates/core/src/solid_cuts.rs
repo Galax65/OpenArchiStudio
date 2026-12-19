@@ -215,7 +215,7 @@ impl Cuts {
                 if separated(lo, hi, b) { continue }
                 // A detailed body (e.g. an extruded grille) can be crossed by
                 // dozens of prisms from one wall following a curved roof.
-                if p.tris.len() >= 1024 {
+                if tree.is_some() || (p.tris.len() >= 1024 && meter.batch()) {
                     if tree.is_none() {
                         *tree = Some(csg::Difference::new(&p.tris, meter)?);
                     }
