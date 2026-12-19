@@ -407,17 +407,21 @@ impl Project<'_> {
                 continue;
             }
             let chain_axis = std::cell::OnceCell::new();
-            for pair in witnesses.windows(2) {
+            // The archive may still contain deleted intermediate snaps.
+            // Retain their segments for inspection. The next surviving
+            // witness measures from the previous surviving one.
+            let mut start = 0;
+            for (i, pair) in witnesses.windows(2).enumerate() {
                 let [first, last] = [pair[0], pair[1]];
+                if !matches!(snaps.get(&first), Some(Snap::Lost)) {
+                    start = i;
+                }
                 let number = read_number(db, record, last, self.session.model_mut()).unwrap_or_else(|e| {
                     self.report.partial(last, &e);
                     Number { name: type_name.clone(), ..Number::default() }
                 });
-                let detached = pair.iter().any(|key| matches!(snaps.get(key), Some(Snap::Lost)));
-                if detached {
-                    self.report.partial(last, "missing model reference, segment retained but hidden");
-                }
                 let segment = || -> Result<Dimension3D> {
+                    let mut detached = pair.iter().any(|key| matches!(snaps.get(key), Some(Snap::Lost)));
                     let a = db.one(db.get(first), "witness-position")?;
                     let b = db.one(db.get(last), "witness-position")?;
                     let pt = |v: Data, origin| -> Result<[f64; 3]> {
@@ -430,11 +434,44 @@ impl Project<'_> {
                             None => v.point(if origin { 103 } else { 127 }),
                         }
                     };
-                    let ends = [pt(a, false)?, pt(b, false)?];
-                    let origins = [pt(a, true)?, pt(b, true)?];
+                    let mut ends = [pt(a, false)?, pt(b, false)?];
+                    let mut origins = [pt(a, true)?, pt(b, true)?];
+                    let mut expected = b.mm(151)?;
+                    let mut first = first;
+                    let mut label = number.label;
+                    // Accept a continuous, collinear run only. A missing
+                    // terminal point never extrapolates the chain.
+                    let attached = |w: Id| match snaps.get(&w) {
+                        Some(Snap::Model(g)) => self.session.model.elements.id(*g).is_some_and(|id| boxes.contains_key(&id)),
+                        _ => false,
+                    };
+                    if i > start && attached(witnesses[start]) && attached(last) {
+                        let linked = || -> Result<_> {
+                            let old = db.one(db.get(witnesses[start]), "witness-position")?;
+                            let p = pt(old, false)?;
+                            let mut total = expected;
+                            for &w in &witnesses[start + 1..=i] {
+                                total += db.one(db.get(w), "witness-position")?.mm(151)?;
+                            }
+                            let diff = crate::view3d::sub(ends[1], p);
+                            let length = crate::view3d::dot(diff, diff).sqrt();
+                            require(length > 0.001 && (length - total).abs() < 0.001, "discontinuous dimension gap")?;
+                            Ok((p, pt(old, true)?, length))
+                        };
+                        if let Ok((p, origin, length)) = linked() {
+                            if let Some(pos) = &mut label {
+                                pos[0] += (length - expected) * 0.5;
+                            }
+                            ends[0] = p;
+                            origins[0] = origin;
+                            expected = length;
+                            first = witnesses[start];
+                            detached = false;
+                        }
+                    }
                     let m = &self.session.model;
                     let hosts = std::array::from_fn(|i| {
-                        let Snap::Model(g) = *snaps.get(&pair[i])? else { return None };
+                        let Snap::Model(g) = *snaps.get(&[first, last][i])? else { return None };
                         let anchor = boxes.get(&m.elements.id(g)?)?.anchor(m, g, origins[i]);
                         if anchor.attachment.is_none() && matches!(m.elements.get(g), Some(Element::DetailLine(_) | Element::FilledRegion(_))) {
                             return None;
@@ -470,15 +507,23 @@ impl Project<'_> {
                             anchors: hosts,
                             detached,
                             value: number.value,
-                            label: number.label,
+                            label,
                         })),
                     };
                     let len = crate::dims3d::length(&d);
                     require(len > 1e-5 || axis.is_some(), "coincident 3D witnesses")?;
-                    require((len - b.mm(151)?).abs() < 0.001, "inconsistent 3D dimension value")?;
+                    require((len - expected).abs() < 0.001, "inconsistent 3D dimension value")?;
                     Ok(d)
                 };
-                if let Err(e) = segment().and_then(|d| self.add_paper_element(last, Element::Dimension3D(d))) {
+                let built = segment();
+                if let Ok(d) = &built && let Some(c) = d.chain.as_deref() {
+                    if c.detached {
+                        self.report.partial(last, "missing model reference, segment retained but hidden");
+                    } else if c.witnesses[0] != native_guid(first) {
+                        self.report.partial(last, "dimension continued between surviving witnesses");
+                    }
+                }
+                if let Err(e) = built.and_then(|d| self.add_paper_element(last, Element::Dimension3D(d))) {
                     self.report.skip("3D dimension segment", last, &e);
                 } else if let Some(pen) =
                     number.pen.or_else(|| record.short(162).ok().and_then(|n| u8::try_from(n).ok()).filter(|&n| n > 0))
