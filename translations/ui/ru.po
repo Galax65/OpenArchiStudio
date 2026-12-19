@@ -30065,6 +30065,38 @@ msgstr "Измеренное значение"
 msgid "Insert value"
 msgstr "Вставить значение"
 
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Short intervals"
+msgstr "Короткие интервалы"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Classic placement"
+msgstr "Классическое размещение"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Flexible placement"
+msgstr "Гибкое размещение"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Centred placement"
+msgstr "По центру"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "No adjustment"
+msgstr "Без смещения"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Allow the opposite side"
+msgstr "Разрешить перенос на другую сторону"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Shift adjacent numbers"
+msgstr "Сдвигать соседние числа"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Allow numbers over markers"
+msgstr "Разрешить наложение на маркеры"
+
 #: crates/ui-egui/src/dimtypes.rs:142
 msgid "Witness Line Control"
 msgstr "Управление выносными линиями"

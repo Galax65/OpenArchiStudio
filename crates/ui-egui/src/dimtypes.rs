@@ -6,7 +6,7 @@
 use crate::popup::Modal;
 
 use egui::{ComboBox, Context, DragValue, Grid, Id as UiId, RichText, TextEdit};
-use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, TextPosition, Tick, Witness};
+use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, TextFit, TextPosition, Tick, Witness};
 use openarchistudio_core::model::{DimKind, Element, Id, Model};
 use openarchistudio_core::units::Units;
 use openarchistudio_i18n::msg;
@@ -256,6 +256,22 @@ impl BimApp {
                     choice(tb, t(msg!("Text position")), &mut d.t.text_position, POSITIONS);
                     if d.t.text_position != TextPosition::Inline {
                         tb.drag(t("Text Offset"), mm(&mut d.t.text_offset));
+                    }
+                    if d.t.string == DimString::Continuous {
+                        choice(tb, t(msg!("Short intervals")), &mut d.t.text_fit, &[
+                            (TextFit::Classic, msg!("Classic placement")),
+                            (TextFit::Flexible, msg!("Flexible placement")),
+                            (TextFit::Centred, msg!("Centred placement")),
+                            (TextFit::None, msg!("No adjustment")),
+                        ]);
+                        if matches!(d.t.text_fit, TextFit::Flexible | TextFit::Centred) {
+                            tb.check(t(msg!("Allow the opposite side")), &mut d.t.allow_below);
+                        }
+                        if d.t.text_fit == TextFit::Flexible {
+                            tb.check(t(msg!("Shift adjacent numbers")), &mut d.t.shift_neighbours);
+                        } else if d.t.text_fit == TextFit::Centred {
+                            tb.check(t(msg!("Allow numbers over markers")), &mut d.t.overlap_markers);
+                        }
                     }
                     tb.check(t("Bold"), &mut d.t.bold);
                     tb.check(t("Italic"), &mut d.t.italic);

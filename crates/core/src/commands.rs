@@ -1909,6 +1909,7 @@ pub static ALL: &[Command] = &[
          (0.6), `witness_extension` past the dimension line (0.8), `centre_mark` on radial and diameter ones. Text: `font` (as \
          text types take; Arial), `text_size` (2.5), `bold`, `italic`, `underline`, `width_factor` (1), `text_offset` off \
          the line (1), `text_position` above|inline|below, `text_only` hides the dimension line, witnesses and markers, \
+         `text_fit` classic|flexible|centred|none on short intervals, `allow_below`, `shift_neighbours`, `overlap_markers`, \
          `background` opaque|transparent, `background_number` (0 for paper), `framed`, `frame_number`, `horizontal_text`, \
          `tracking` (1), `read` up_then_left|up_then_right (Read Convention), `units` (mm, cm, \
          m, in, ft, ft-in; null for the project's) and `decimals` (0 to 6; null as the units show), `radius_symbol` (R), \

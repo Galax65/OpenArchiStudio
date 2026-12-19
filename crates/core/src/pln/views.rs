@@ -343,12 +343,28 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
         2 => crate::dims::TextPosition::Below,
         _ => crate::dims::TextPosition::Above,
     };
+    use crate::dims::TextFit;
+    let text_fit = match record.int(349)? {
+        0 => TextFit::Classic,
+        1 => TextFit::Flexible,
+        2 => TextFit::Centred,
+        10 => TextFit::None,
+        _ => TextFit::Flexible,
+    };
+    let shift_neighbours = record.byte(353)? == 1;
+    let allow_below = record.byte(354)? == 1;
+    let overlap_markers = record.byte(355)? == 1;
+    let extend = record.byte(356)? == 0;
     let mut name = format!(
         "PLN · {font} · {size} · {height} · {mode}/{distance} · {marker_number}/{text_number} · {position}/{}",
         u8::from(text_only)
     );
     if tick != Tick::Diagonal {
         name.push_str(&format!(" · {tick:?}"));
+    }
+    if text_fit != TextFit::Flexible || shift_neighbours || !allow_below || overlap_markers || !extend {
+        let flags = [shift_neighbours, allow_below, overlap_markers, extend].map(u8::from);
+        name.push_str(&format!(" · {text_fit:?} {}{}{}{}", flags[0], flags[1], flags[2], flags[3]));
     }
     if framed || opaque {
         name.push_str(&format!(" · {}/{frame_number} · {}/{background_number}", u8::from(framed), u8::from(opaque)));
@@ -372,7 +388,11 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
             framed,
             frame_number,
             background_number,
-            line_extension: height * 0.75,
+            line_extension: if extend { height * 0.75 } else { 0. },
+            text_fit,
+            shift_neighbours,
+            allow_below,
+            overlap_markers,
             marker_number,
             text_number,
             text_position,

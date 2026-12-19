@@ -87,9 +87,9 @@ impl Ink {
 
     /// `text` centred on `at`, its lines running along `along`, a model direction; over the paper when the type's
     /// background is opaque.
-    fn letter(&self, d: &mut Drawing, text: &str, at: P2, along: P2) {
+    fn letter(&self, d: &mut Drawing, text: &str, at: P2, along: P2) -> (f32, f32) {
         if text.is_empty() {
-            return;
+            return (0., 0.);
         }
         let tt = self.t.lettering();
         let layout = crate::text::layout(&tt, text, &crate::text::styles(&tt, text, false, &[]));
@@ -107,16 +107,17 @@ impl Ink {
         let c = d.view.px(at);
         let frame = NoteFrame { at: (c.0 - origin.0, c.1 - origin.1), k, angle };
         dimension_lettering(d, &self.t, &layout, frame, self.color);
+        DimensionLabel::size(r - l, b - top, k, angle)
     }
 
     /// A number `label` beside the line at `at` running along `along`, on its `up` side, with the dimension's text above
     /// and below it: what reads the way the type's read convention says.
-    fn label(&self, d: &mut Drawing, (above, below): &(String, String), label: &str, at: P2, along: P2, up: P2) {
+    fn label(&self, d: &mut Drawing, (above, below): &(String, String), label: &str, at: P2, along: P2, up: P2) -> (f32, f32) {
         let size = self.t.text_size * self.mm;
         // A line running up the page reads from its foot, or with up then right from its head.
         let along = if self.t.read == Read::UpThenRight && along.1.abs() > along.0.abs() { along * -1.0 } else { along };
         let mid = at + up * (self.t.label_height() * self.mm);
-        self.letter(d, label, mid, along);
+        let extent = self.letter(d, label, mid, along);
         let step = up * (size * 1.5);
         self.letter(d, above, mid + step, along);
         let lower = if self.t.text_position == crate::dims::TextPosition::Above {
@@ -125,6 +126,7 @@ impl Ink {
             mid - step
         };
         self.letter(d, below, lower, along);
+        extent
     }
 }
 
@@ -141,7 +143,7 @@ fn aligned(d: &mut Drawing, m: &Model, dim: &Dimension, ink: &Ink) {
     });
 }
 
-/// A small two-interval sample rendered with the same strokes, type,
+/// A small sample including a tight interval rendered with the same strokes, type,
 /// lettering, units and palette as a dimension on the plan.
 pub fn dimension_preview(m: &Model, t: &DimensionType, set: u32) -> Drawing {
     let view = View { width: 360, height: 100, cx: 0., cy: 0., scale: sheet::DENSITY / 50., angle: 0. };
@@ -150,9 +152,10 @@ pub fn dimension_preview(m: &Model, t: &DimensionType, set: u32) -> Drawing {
     let [r, g, b] = t.color;
     let ink = Ink { t: t.clone(), color: Rgb(r, g, b), mm: 50. };
     let y = if t.string == DimString::Baseline { -125. } else { 0. };
-    let points = [-1400., -200., 1400.].map(|x| (x, (P2(x, -420.), P2(x, -420.))));
+    let positions: &[f64] = if t.string == DimString::Continuous { &[-1400., -200., -125., 1400.] } else { &[-1400., -200., 1400.] };
+    let points: Vec<_> = positions.iter().map(|&x| (x, (P2(x, -420.), P2(x, -420.)))).collect();
     let sizes: &[f64] = match t.string {
-        DimString::Continuous => &[1200., 1600.],
+        DimString::Continuous => &[1200., 75., 1525.],
         DimString::Baseline => &[1200., 2800.],
         DimString::Ordinate => &[0., 1200., 2800.],
     };
@@ -210,13 +213,29 @@ fn string(
             ink.tick(d, on(s, lw), u, &toward);
         }
     }
+    let mut space = Vec::new();
+    if ink.t.string == DimString::Continuous {
+        let (x, y) = d.view.along(n);
+        let len = x.hypot(y).max(1e-10);
+        for (i, (pair, label)) in cross.windows(2).zip(labels).enumerate() {
+            let span = (pair[1].0 - pair[0].0).abs() / ink.mm;
+            let manual = extra(i).1.map(|p| p.map(|x| x / ink.mm));
+            let mut slot = crate::dims::NumberSpace::new(&ink.t, label, span, (x / len, y / len), manual);
+            slot.adjacent = [i.checked_sub(1), (i + 1 < labels.len().min(cross.len() - 1)).then_some(i + 1)];
+            space.push(slot);
+        }
+        crate::dims::NumberSpace::arrange(&mut space);
+    }
     let mut number = |i, label: &str, station: P2| {
         let (extra, offset) = extra(i);
+        let offset = offset.or_else(|| space.get(i).map(|s| s.offset.map(|p| p * ink.mm)));
         let usual = ink.t.label_height() * ink.mm;
         let [x, y] = offset.unwrap_or([0., usual]);
         let centre = station + n * x + u * y;
+        let size = ink.label(d, &extra, label, centre - u * usual, n, u);
         if let Some(owner) = d.owner {
             d.dimension_labels.push(DimensionLabel {
+                size,
                 owner,
                 segment: i,
                 text: label.to_owned(),
@@ -226,7 +245,6 @@ fn string(
                 above: d.view.along(u),
             });
         }
-        ink.label(d, &extra, label, centre - u * usual, n, u);
     };
     match ink.t.string {
         DimString::Continuous => {

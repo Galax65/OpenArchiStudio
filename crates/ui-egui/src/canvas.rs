@@ -6179,9 +6179,15 @@ impl BimApp {
                     }
                     r.clone().on_hover_text(t(openarchistudio_i18n::msg!("Drag to move the dimension text")));
                 }
-                ui.painter().rect_filled(at, 2.0, pal().surface);
-                let ink = if r.hovered() { pal().hover } else { look.color };
-                ui.painter().text(at.center(), Align2::CENTER_CENTER, text, font, ink);
+                // Selected permanent dimensions already have their own lettering in the drawing.
+                if movable.is_none() || r.dragged() {
+                    ui.painter().rect_filled(at, 2.0, pal().surface);
+                    let ink = if r.hovered() { pal().hover } else { look.color };
+                    ui.painter().text(at.center(), Align2::CENTER_CENTER, text, font, ink);
+                } else if r.hovered() {
+                    ui.painter().rect_stroke(at, 2.0, Stroke::new(1.0, pal().hover), StrokeKind::Outside);
+                    r.clone().on_hover_cursor(egui::CursorIcon::Grab);
+                }
                 start = r.clicked();
             }
         }
@@ -6265,7 +6271,7 @@ impl BimApp {
         for number in drawing.dimension_labels.iter().filter(|x| x.owner == id) {
             let i = number.segment;
             let label = &number.text;
-            let size = p.layout_no_wrap(label.clone(), FontId::proportional(12.0), pal().accent).size() + vec2(10.0, 4.0);
+            let size = (vec2(number.size.0, number.size.1) * place.k + vec2(6.0, 6.0)).max(vec2(18., 18.));
             let at = Rect::from_center_size(place.pos(number.centre), size);
             if !rect.intersects(at) {
                 continue;

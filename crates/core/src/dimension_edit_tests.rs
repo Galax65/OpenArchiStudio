@@ -298,7 +298,8 @@ fn the_dimension_preview_uses_the_printed_witness_modes_and_independent_pens() {
                 _ => None,
             })
             .collect();
-        assert_eq!(lengths.len(), if extent.is_some() { 3 } else { 0 });
+        // The continuous preview includes a tight interval between two long ones.
+        assert_eq!(lengths.len(), if extent.is_some() { 4 } else { 0 });
         assert!(lengths.iter().all(|l| (*l - extent.unwrap_or_default()).abs() < 0.001));
         assert!(d.parts.contains(&Part::IndexedPen(6)) && d.parts.contains(&Part::IndexedPen(8)));
     }

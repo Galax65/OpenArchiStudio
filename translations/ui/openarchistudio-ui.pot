@@ -30029,6 +30029,38 @@ msgstr ""
 msgid "Insert value"
 msgstr ""
 
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Short intervals"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Classic placement"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Flexible placement"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Centred placement"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "No adjustment"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Allow the opposite side"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Shift adjacent numbers"
+msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Allow numbers over markers"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs:142
 msgid "Witness Line Control"
 msgstr ""

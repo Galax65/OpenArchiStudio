@@ -401,8 +401,9 @@ fn projected_marks(
     // A witness shared with the next visible span has just one slash and
     // no line extension. Derive this at view time so filtering and moving a
     // coincident pair can change which end is free.
-    let mut starts = std::collections::BTreeSet::new();
-    let mut ends = std::collections::BTreeSet::new();
+    let mut starts = std::collections::BTreeMap::new();
+    let mut ends = std::collections::BTreeMap::new();
+    let mut space = Vec::new();
     let spans: Vec<_> = dims
         .into_iter()
         .filter_map(|(id, d)| {
@@ -411,19 +412,29 @@ fn projected_marks(
                 if length(&live) <= 1e-5 {
                     return None;
                 }
-                starts.insert((chain.source, chain.witnesses[0]));
-                ends.insert((chain.source, chain.witnesses[1]));
+                starts.insert((chain.source, chain.witnesses[0]), space.len());
+                ends.insert((chain.source, chain.witnesses[1]), space.len());
             }
+            let t = m.dimension_types.get(&live.type_name).cloned().unwrap_or_default();
+            let (a, b) = line(&live);
+            let ((x, y, _), (u, v, _)) = (cam.at(a), cam.at(b));
+            let span = (x - u).hypot(y - v).max(1e-10);
+            let direction = ((u - x) / span, (v - y) / span);
+            let scale = cam.scale_at(mul(add(a, b), 0.5)) / mm;
+            let manual = live.chain.as_ref().and_then(|c| c.label).map(|p| p.map(|n| n * scale));
+            space.push(crate::dims::NumberSpace::new(&t, &number(m, &live, &t), span / mm, direction, manual));
             Some((id, live))
         })
         .collect();
+    for ((_, live), slot) in spans.iter().zip(&mut space) {
+        if let Some(c) = &live.chain {
+            slot.adjacent = [ends.get(&(c.source, c.witnesses[0])).copied(), starts.get(&(c.source, c.witnesses[1])).copied()];
+        }
+    }
+    crate::dims::NumberSpace::arrange(&mut space);
     let mut out = Vec::new();
-    for (id, live) in spans {
-        let neighbours = live
-            .chain
-            .as_ref()
-            .map_or([false; 2], |c| [ends.contains(&(c.source, c.witnesses[0])), starts.contains(&(c.source, c.witnesses[1]))]);
-        out.extend(projected(m, id, &live, cam, mm, neighbours, paper.as_deref_mut()));
+    for ((id, live), slot) in spans.into_iter().zip(&space) {
+        out.extend(projected(m, id, &live, cam, mm, Some(slot), paper.as_deref_mut()));
     }
     out
 }
@@ -431,7 +442,23 @@ fn projected_marks(
 /// What dimension `d` (element `owner`, or one being placed) draws through `cam`, `mm` pixels to a millimetre of paper: its
 /// witness lines, its line, its ticks and its number, as its type says. Nothing where an end of it is behind the eye.
 pub fn marks_of(m: &Model, owner: Id, d: &Dimension3D, cam: &Camera, mm: f64) -> Vec<Mark> {
-    projected(m, owner, d, &cam.projector(), mm, [false; 2], None)
+    projected(m, owner, d, &cam.projector(), mm, None, None)
+}
+
+fn number(m: &Model, d: &Dimension3D, t: &crate::dims::DimensionType) -> String {
+    let readout = d.chain.as_ref().and_then(|c| c.retained_measure).unwrap_or_else(|| length(d));
+    let mut text = t.length(m.units, m.decimals, readout);
+    if let Some(c) = &d.chain {
+        if text.len() > 3 && text.bytes().all(|v| v.is_ascii_digit()) {
+            for i in (1..=(text.len() - 1) / 3).rev() {
+                text.insert(text.len() - i * 3, '\u{00a0}');
+            }
+        }
+        if let Some(value) = &c.value {
+            text = crate::dims::custom_label(value, &text);
+        }
+    }
+    text
 }
 
 fn projected(
@@ -440,9 +467,10 @@ fn projected(
     d: &Dimension3D,
     cam: &crate::view3d::Projector,
     mm: f64,
-    neighbours: [bool; 2],
+    slot: Option<&crate::dims::NumberSpace>,
     paper: Option<&mut crate::render::Drawing>,
 ) -> Vec<Mark> {
+    let neighbours = slot.map_or([false; 2], |s| s.adjacent.map(|a| a.is_some()));
     let t = m.dimension_types.get(&d.type_name).cloned().unwrap_or_default();
     let set = m.pen_sets.sets.get(&m.pen_set(d.view));
     let inherited = d.chain.as_ref().and_then(|_| m.element_pen(owner));
@@ -537,18 +565,7 @@ fn projected(
         });
     }
     // Its number, along the line, on the side of it away from what it measures, reading from the left.
-    let readout = retained.unwrap_or_else(|| dist(p, q));
-    let mut text = t.length(m.units, m.decimals, readout);
-    if let Some(c) = &d.chain {
-        if text.len() > 3 && text.bytes().all(|v| v.is_ascii_digit()) {
-            for i in (1..=(text.len() - 1) / 3).rev() {
-                text.insert(text.len() - i * 3, '\u{00a0}');
-            }
-        }
-        if let Some(value) = &c.value {
-            text = crate::dims::custom_label(value, &text);
-        }
-    }
+    let text = number(m, d, &t);
     let h = t.text_size * mm;
     let read = if along.0 < -1e-9 || (along.0.abs() <= 1e-9 && along.1 > 0.0) { (-along.0, -along.1) } else { along };
     let up = (read.1, -read.0);
@@ -567,37 +584,23 @@ fn projected(
     let centre_height = t.label_height() * mm;
     let off = centre_height - h * 0.5;
     let base = if away.0 * up.0 + away.1 * up.1 >= 0.0 { plus(middle, up, off) } else { plus(middle, up, -(off + h)) };
-    // Move a short, automatic number outside its ticks. Between two
-    // neighbours it occupies the opposite row, after the second tick in
-    // chain order, even when the text itself reads in the other direction.
-    let automatic = |width: f64| {
-        if d.chain.is_none() {
-            return base;
-        }
-        let span = len(v2(sa, sb));
-        let gap = size * 0.4;
-        if width + 2. * gap <= span {
-            return plus(middle, up, off);
-        }
-        let side = if !neighbours[0] && neighbours[1] { -1. } else { 1. };
-        let row = if neighbours == [true, true] { -(off + h) } else { off };
-        plus(plus(middle, along, side * ((span + width) / 2. + gap)), up, row)
+    let centre = if let Some(space) = slot.filter(|_| d.chain.is_some()) {
+        let [x, y] = space.offset;
+        plus(plus(middle, along, x * mm), up, y * mm)
+    } else {
+        plus(base, up, 0.5 * h)
     };
-    // The longitudinal coordinate follows the witness order. Only the
-    // normal follows the readable text, also on right-to-left chains.
     let scale = cam.scale_at(mul(add(a, b), 0.5));
-    let manual =
-        d.chain.as_ref().and_then(|c| c.label).map(|[distance, above]| plus(plus(middle, along, distance * scale), up, above * scale));
     if let Some(drawing) = paper {
         let ty = t.lettering();
         let layout = crate::text::layout(&ty, &text, &crate::text::styles(&ty, &text, false, &[]));
         // The stored centre is halfway up the printed capitals. Leading
         // and descenders belong to the layout box, not the dimension.
         let baseline = layout.lines.first().map_or(t.text_size, |line| line.baseline);
-        let centre = manual.unwrap_or_else(|| plus(automatic(layout.width * mm), up, 0.5 * h));
         if d.chain.is_some() {
             let point = |(x, y): (f64, f64)| (x as f32, y as f32);
             drawing.dimension_labels.push(crate::render::DimensionLabel {
+                size: crate::render::DimensionLabel::size(layout.width, t.text_size, mm as f32, text_dir.1.atan2(text_dir.0) as f32),
                 owner,
                 segment: 0,
                 text: text.clone(),
@@ -618,7 +621,6 @@ fn projected(
         return out;
     }
     let w = f64::from(font::width(&text, h as f32));
-    let centre = manual.unwrap_or_else(|| plus(automatic(w), up, 0.5 * h));
     let base = plus(centre, text_up, -0.5 * h);
     for stroke in font::strokes(&text, (-w / 2.0) as f32, 0.0, h as f32) {
         let pts = stroke.into_iter().map(|(x, y)| {

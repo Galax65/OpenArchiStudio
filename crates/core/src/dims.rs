@@ -263,6 +263,114 @@ pub enum TextPosition {
     Below,
 }
 
+/// How automatically positioned numbers share space on a dimension chain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextFit {
+    Classic,
+    #[default]
+    Flexible,
+    Centred,
+    None,
+}
+
+/// One measured interval in paper mm. All offsets are relative to its
+/// midpoint in witness order. Manual numbers occupy space but never move.
+pub(crate) struct NumberSpace {
+    pub adjacent: [Option<usize>; 2],
+    pub offset: [f64; 2],
+    fit: TextFit,
+    below: bool,
+    shift: bool,
+    fixed: bool,
+    span: f64,
+    width: f64,
+    gap: f64,
+    reverse: f64,
+}
+
+impl NumberSpace {
+    pub fn new(t: &DimensionType, text: &str, span: f64, direction: (f64, f64), manual: Option<[f64; 2]>) -> Self {
+        let ty = t.lettering();
+        let layout = crate::text::layout(&ty, text, &crate::text::styles(&ty, text, false, &[]));
+        let (cos, sin) = if t.horizontal_text { direction } else { (1., 0.) };
+        let width = cos.abs() * layout.width + sin.abs() * t.text_size;
+        let height = cos.abs() * t.text_size + sin.abs() * layout.width;
+        let gap = if t.text_fit == TextFit::Centred && t.overlap_markers || t.text_only { 0. } else { t.tick_size * 0.4 };
+        let above = t.label_height();
+        Self {
+            adjacent: [None, None],
+            offset: manual.unwrap_or([0., above]),
+            fit: t.text_fit,
+            below: t.allow_below,
+            shift: t.shift_neighbours,
+            fixed: manual.is_some(),
+            span,
+            width,
+            gap,
+            reverse: if above == 0. { -height - t.text_offset } else { -above },
+        }
+    }
+
+    fn fits(&self) -> bool {
+        self.width + 2. * self.gap <= self.span
+    }
+
+    pub fn arrange(numbers: &mut [Self]) {
+        for i in 0..numbers.len() {
+            let current = &numbers[i];
+            if current.fixed || current.fit == TextFit::None || current.fits() {
+                continue;
+            }
+            let [left, right] = current.adjacent;
+            let outside = (current.span + current.width) * 0.5 + current.gap;
+            let reverse = current.reverse;
+            if current.fit == TextFit::Centred {
+                if current.below {
+                    numbers[i].offset[1] = reverse;
+                }
+                continue;
+            }
+            // A free end needs no second row. Prefer the larger gap beside
+            // an adjacent number over putting two short labels in one gap.
+            if left.is_none() || right.is_none() {
+                numbers[i].offset[0] = if left.is_none() && right.is_some() { -outside } else { outside };
+                continue;
+            }
+            if current.fit == TextFit::Flexible {
+                let mut best = None;
+                let mut room = f64::NEG_INFINITY;
+                for (other, side) in [(left, -1.), (right, 1.)] {
+                    let Some(j) = other else { continue };
+                    let next = &numbers[j];
+                    if !next.fixed && !next.fits() {
+                        continue;
+                    }
+                    let free = (next.span - next.width) * 0.5;
+                    let available = free + side * next.offset[0];
+                    let needed = current.width + current.gap + next.gap;
+                    let shift = (needed - available).max(0.);
+                    if shift > 0. && (!current.shift || next.fixed || shift > free - side * next.offset[0] - next.gap) {
+                        continue;
+                    }
+                    if available > room {
+                        best = Some((j, side, shift));
+                        room = available;
+                    }
+                }
+                if let Some((j, side, shift)) = best {
+                    numbers[j].offset[0] += side * shift;
+                    numbers[i].offset[0] = side * outside;
+                    continue;
+                }
+            }
+            if current.fit == TextFit::Classic || current.below {
+                numbers[i].offset = [outside, reverse];
+            }
+        }
+    }
+}
+
 /// Which way the numbers of a dimension running up the page read: Revit's Read Convention. Up, then left: from the
 /// bottom up, read from the right of the page; up, then right: from the top down, read from the left.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -336,6 +444,14 @@ pub struct DimensionType {
     pub text_offset: f64,
     #[serde(default)]
     pub text_position: TextPosition,
+    #[serde(default)]
+    pub text_fit: TextFit,
+    #[serde(default = "yes")]
+    pub allow_below: bool,
+    #[serde(default)]
+    pub shift_neighbours: bool,
+    #[serde(default)]
+    pub overlap_markers: bool,
     #[serde(default)]
     pub text_only: bool,
     #[serde(default)]
@@ -438,6 +554,10 @@ impl Default for DimensionType {
             horizontal_text: false,
             text_offset: text_offset(),
             text_position: TextPosition::Above,
+            text_fit: TextFit::Flexible,
+            allow_below: true,
+            shift_neighbours: false,
+            overlap_markers: false,
             text_only: false,
             background: Background::Opaque,
             background_number: 0,

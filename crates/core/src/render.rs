@@ -430,6 +430,8 @@ pub struct DimensionLabel {
     pub owner: Id,
     pub segment: usize,
     pub text: String,
+    /// Axis-aligned extent of the rotated lettering in drawing pixels.
+    pub size: (f32, f32),
     pub centre: (f32, f32),
     pub station: (f32, f32),
     pub along: (f64, f64),
@@ -437,6 +439,12 @@ pub struct DimensionLabel {
 }
 
 impl DimensionLabel {
+    pub(crate) fn size(width: f64, height: f64, scale: f32, angle: f32) -> (f32, f32) {
+        let (s, c) = angle.sin_cos();
+        let (w, h) = (width as f32 * scale, height as f32 * scale);
+        (w * c.abs() + h * s.abs(), w * s.abs() + h * c.abs())
+    }
+
     /// Convert a new centre back to model distances without changing a reference.
     pub fn offset(&self, centre: (f32, f32)) -> Option<[f64; 2]> {
         let dx = f64::from(centre.0 - self.station.0);
