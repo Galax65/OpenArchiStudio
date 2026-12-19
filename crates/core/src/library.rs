@@ -1868,6 +1868,9 @@ impl Model {
         }
         self.classification.lib_refs_mut(f);
         for layout in self.browser.masters.values_mut() {
+            for image in &mut layout.settings.pictures {
+                f(&Kind::Picture, &mut image.picture);
+            }
             if let Some(block) = &mut layout.title_block
                 && !block.is_empty()
             {

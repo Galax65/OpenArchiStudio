@@ -102,8 +102,17 @@ fn material_edits_keep_placed_pictures_and_pdf_pages() {
     assert!(s.model.images.contains_key(page_picture));
     assert!(s.model.pdfs.contains_key(page_picture));
 
+    // A master can be the sole remaining owner of the source and page.
+    let Some(crate::model::Element::Image(placed)) = s.model.elements.get(page["id"].as_u64().unwrap()) else { panic!() };
+    let mut placed = placed.clone();
+    placed.path = None;
+    s.model_mut().browser.masters.values_mut().next().unwrap().settings.pictures.push(placed);
     run(&mut s, "delete", json!({"ids": [page["id"]]}));
     run(&mut s, "material", json!({"name": "Brick", "transparency": 40}));
+    assert!(s.model.images.contains_key(page_picture));
+    assert!(s.model.pdfs.contains_key(page_picture));
+    s.model_mut().browser.masters.values_mut().next().unwrap().settings.pictures.clear();
+    run(&mut s, "material", json!({"name": "Brick", "transparency": 50}));
     assert!(s.model.images.contains_key(raster_picture));
     assert!(!s.model.images.contains_key(page_picture));
     assert!(!s.model.pdfs.contains_key(page_picture));
