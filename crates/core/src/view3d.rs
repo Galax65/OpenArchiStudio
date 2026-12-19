@@ -3266,14 +3266,21 @@ fn exterior_slab_faces(tris: &mut Vec<Tri>) {
     tris.retain(|_| !hidden.next().unwrap_or_default());
 }
 
+/// Apply the same topology and paint operations to complete and incremental scenes.
+/// Neighbours must only be invalidated if these final triangles differ.
+fn prepare_triangles(m: &Model, rules: &HashMap<Id, Rule>, id: Id, own: &mut Vec<Tri>) -> Vec<&'static str> {
+    if matches!(m.elements.get(id), Some(Element::Floor(_))) {
+        exterior_slab_faces(own);
+    }
+    local_surfaces(own);
+    let faces: Vec<&'static str> = own.iter().map(|t| rules.get(&t.owner).map_or("", |r| r.face(&t.p))).collect();
+    painted(m, own, &faces);
+    faces
+}
+
 /// [`Ready`] of an element's triangles `own`, whose owner is `id`.
 fn ready(m: &Model, rules: &HashMap<Id, Rule>, id: Id, mut own: Vec<Tri>) -> Ready {
-    if matches!(m.elements.get(id), Some(Element::Floor(_))) {
-        exterior_slab_faces(&mut own);
-    }
-    local_surfaces(&mut own);
-    let faces: Vec<&'static str> = own.iter().map(|t| rules.get(&t.owner).map_or("", |r| r.face(&t.p))).collect();
-    painted(m, &mut own, &faces);
+    let faces = prepare_triangles(m, rules, id, &mut own);
     let normals = corner_normal_values(&own);
     let bounds = bounds(own.iter().flat_map(|t| t.p)).unwrap_or_default();
     let textures = textures(&own);

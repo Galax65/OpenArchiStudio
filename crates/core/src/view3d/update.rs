@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use super::tris::Tris;
 use super::{
-    Faces, P3, Scene, ShapeKey, Span, Tri, bounds, corner_normals, layered, local_surfaces, painted, pattern_frames, plane_number,
+    Faces, P3, Scene, ShapeKey, Span, Tri, bounds, corner_normals, layered, pattern_frames, plane_number, prepare_triangles,
     rules_of, skins_for, solids_in, whole_model,
 };
 use crate::component_geometry::ComponentInstance;
@@ -392,15 +392,12 @@ fn element_tris(m: &Model, elements: &[(Id, &Element)], index: &crate::walls::In
         None => made(elements),
     };
     let rules = rules_of(m, elements.iter().map(|(id, _)| *id));
-    let mut tris = tris;
-    let faces: Vec<&'static str> = tris.iter().map(|t| rules.get(&t.owner).map_or("", |r| r.face(&t.p))).collect();
-    painted(m, &mut tris, &faces);
     let mut out: HashMap<Id, Vec<Tri>> = HashMap::new();
     for t in tris {
         out.entry(t.owner).or_default().push(t);
     }
-    for own in out.values_mut() {
-        local_surfaces(own);
+    for (&id, own) in &mut out {
+        prepare_triangles(m, &rules, id, own);
     }
     out
 }
