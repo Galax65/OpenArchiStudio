@@ -12,6 +12,7 @@ mod marks;
 mod object_definitions;
 pub use library::source_report;
 mod classifications;
+mod properties;
 mod categories;
 mod objects;
 mod openings;
@@ -637,6 +638,7 @@ impl<'a> Project<'a> {
         self.project_layers()?;
         self.selection_groups()?;
         self.classifications()?;
+        self.project_properties()?;
         self.wall_trims()?;
         self.wall_joins()?;
         self.solid_joins()

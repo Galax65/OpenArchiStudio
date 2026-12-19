@@ -137,10 +137,21 @@ pub fn type_guid(m: &Model, e: &Element) -> Option<Guid> {
 
 /// What `e` reads of project parameter `name`, which is `p`: its own, or its type's.
 pub fn value_of<'a>(m: &Model, e: &'a Element, name: &str, p: &'a ProjectParameter) -> Option<&'a serde_json::Value> {
+    if !p.available_for.is_empty() && !p.applies_to(m, e) {
+        return None;
+    }
     match p.scope {
-        Scope::Instance => e.params()?.get(name),
+        Scope::Instance => e.params()?.get(name).or(p.default_value.as_ref()),
         Scope::Type => p.type_values.get(&type_guid(m, e)?),
     }
+}
+
+/// Classification properties are addressed by their full name and GUID.
+/// A hyphen in a property label does not change the object formula grammar.
+pub(crate) fn property_name(name: &str) -> bool {
+    crate::object::nameable(name) || (name.contains('-')
+        && !name.starts_with('-') && !name.ends_with('-')
+        && crate::object::nameable(&name.replace('-', "_")))
 }
 
 /// The category of parameters the library's type entry `kind` and `name` is for.

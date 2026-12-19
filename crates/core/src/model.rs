@@ -5712,6 +5712,13 @@ impl Scope {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectParameter {
+    /// Restricted to elements classified by one of these rows. An empty
+    /// list leaves only the ordinary category restriction in force.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub available_for: Vec<Guid>,
+    /// Effective when an instance has no explicit override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_value: Option<serde_json::Value>,
     #[serde(default)]
     pub kind: ParameterKind,
     pub categories: Vec<String>,
@@ -5803,6 +5810,31 @@ pub const PARAMETER_CATEGORIES: [&str; 34] = [
 ];
 
 impl ProjectParameter {
+    pub fn applies_to(&self, m: &Model, e: &Element) -> bool {
+        if !self.categories.iter().any(|c| c == m.parameter_category(e)) {
+            return false;
+        }
+        if self.available_for.is_empty() {
+            return true;
+        }
+        let Some(params) = e.params() else { return false };
+        m.classification.bindings.iter().any(|binding| {
+            let Some(code) = params.get(&binding.parameter).and_then(|v| v.as_str()) else { return false };
+            let Some(table) = m.classification.tables.get(&binding.table) else { return false };
+            let mut at = code;
+            for _ in 0..=table.items.len() {
+                if table.item_ids.get(at).is_some_and(|id| self.available_for.contains(id)) {
+                    return true;
+                }
+                let Some(parent) = table.items.iter().find(|row| row.code == at).and_then(|row| row.parent.as_deref()) else {
+                    break;
+                };
+                at = parent;
+            }
+            false
+        })
+    }
+
     /// Whether `v` is a value it holds.
     pub fn holds(&self, v: &serde_json::Value) -> bool {
         match self.kind {
@@ -13104,7 +13136,8 @@ impl Model {
         }
         for (n, p) in &self.parameters {
             let who = format!("parameter `{n}`");
-            if !crate::object::nameable(n) {
+            let valid_name = if p.available_for.is_empty() { crate::object::nameable(n) } else { crate::parameters::property_name(n) };
+            if !valid_name {
                 return Err(format!("{who}: a name starts with a letter and holds letters, digits, `_` and spaces, up to {MAX_TEXT}"));
             }
             if crate::paint::reserved(n) || phasing::reserved(n) || crate::massing::reserved(n) {
@@ -13142,6 +13175,10 @@ impl Model {
                 && let Some(f) = crate::parameters::object_clash(self, n, p)
             {
                 return Err(format!("{who}: object `{f}` has a parameter of that name; name it otherwise"));
+            }
+            if p.available_for.len() > crate::classification::MAX_ITEMS
+                || p.default_value.as_ref().is_some_and(|v| !p.holds(v)) {
+                return Err(format!("{who}: invalid availability or default value"));
             }
             p.check_ifc().map_err(|e| format!("{who}: {e}"))?;
             if p.scope == Scope::Type {

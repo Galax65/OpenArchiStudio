@@ -5269,6 +5269,15 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
     {
         extra.insert("library_part_name".into(), json!(origin.name));
     }
+    if e.params().is_some() && m.classification.bindings.iter().any(|b| e.params().is_some_and(|v| v.contains_key(&b.parameter))) {
+        let properties: Map<_, _> = m.parameters.iter()
+            .filter(|(_, p)| !p.available_for.is_empty() && p.applies_to(m, e))
+            .map(|(name, p)| (name.clone(), crate::parameters::value_of(m, e, name, p).cloned().unwrap_or(Value::Null)))
+            .collect();
+        if !properties.is_empty() {
+            extra.insert("classified_properties".into(), Value::Object(properties));
+        }
+    }
     // Crop Region Visible, which a file leaves out while it is on.
     if let Element::Level(Level { crop_visible, .. })
     | Element::PlanView(PlanView { crop_visible, .. })

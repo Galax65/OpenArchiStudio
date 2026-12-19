@@ -4844,7 +4844,9 @@ impl BimApp {
         let (Some(&id), Some(&cat)) = (ids.first(), cats.first()) else { return };
         // Blank across a selection may be values that differ, not none.
         let value = |name: &str| -> Value {
-            let of = |i: &Id| model.elements.get(i).and_then(Element::params).and_then(|p| p.get(name)).cloned().unwrap_or(Value::Null);
+            let of = |i: &Id| model.elements.get(i)
+                .and_then(|e| openarchistudio_core::parameters::value_of(model, e, name, model.parameters.get(name)?))
+                .cloned().unwrap_or(Value::Null);
             let first = of(&id);
             if ids.iter().all(|i| of(i) == first) { first } else { Value::Null }
         };
@@ -4858,7 +4860,8 @@ impl BimApp {
         };
         let mut groups: BTreeMap<&str, Vec<(&String, &ProjectParameter)>> = BTreeMap::new();
         for (n, p) in &model.parameters {
-            if cats.len() == 1 && p.categories.iter().any(|c| c == cat) && p.scope == Scope::Instance && !objects(n) {
+            if cats.len() == 1 && p.categories.iter().any(|c| c == cat) && p.scope == Scope::Instance && !objects(n)
+                && (p.available_for.is_empty() || ids.iter().all(|i| model.elements.get(i).is_some_and(|e| p.applies_to(model, e)))) {
                 groups.entry(p.group.as_ref().map_or("Project Parameters", |u| u.label())).or_default().push((n, p));
             }
         }
