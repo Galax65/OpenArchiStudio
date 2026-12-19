@@ -190,7 +190,11 @@ pub(super) fn show(
                             t("Total").to_string()
                         } else {
                             let s = format(i, &table.columns[i], v);
-                            if field == "Handing" { t(&s).to_string() } else { s }
+                            match field {
+                                "Handing" => t(&s).to_string(),
+                                "Category" if !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase()) => crate::lang::category(&s, false),
+                                _ => s,
+                            }
                         };
                         label(ui, rect, value, false, matches!(field, "Library Part Name" | "Material" | "Surface" | "Layer"));
                     }

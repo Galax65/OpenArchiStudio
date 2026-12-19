@@ -233,8 +233,11 @@ fn snap(db: &Records, w: Id) -> Snap {
     if let Some(g) = linked_model(db, r) {
         return Snap::Model(g);
     }
-    if r.0.len() >= 116
-        && r.id(r.0.len() - 17).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
+    // With no remaining group link, the document index can be the
+    // last record and the database moves one or two links to the left.
+    if r.0.len() >= 116 && [17, 50, 83].into_iter().any(|back| {
+        r.id(r.0.len() - back).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
+    })
     {
         Snap::Lost
     } else {
