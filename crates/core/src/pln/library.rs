@@ -98,7 +98,7 @@ impl HostIndex {
             }
         }
         let Ok(wall) = db.one(owner, "wall") else { return data };
-        if let Ok((thickness, height)) = wall_section(db, wall)
+        if let Ok((thickness, height)) = wall_dimensions(db, wall)
             && thickness > 0.
         {
             data["wall_thickness_mm"] = json!(thickness);

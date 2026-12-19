@@ -312,6 +312,8 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x3fbb701cc400ba49bcfd07204ae33d7a => "line-marker",
         0x6ee7b99d473f6a4182d9f63a9de807e7 => "line-type",
         0x228bdcb06dadf14b97335077b6588fc4 => "border",
+        0x98652b46f057a541ae81739c8f487e04 => "wall-section",
+        0x3151ab31ae818141a7147e4d3dd1a91d => "section-attribute",
         0x8245654faf33524eabfcc35d46765ec4 => "wall",
         0x0d9d7c5f4ba84042a67df1458abafd0e => "foot",
         0xff774432267a534da38e8f39f678c2b8 => "vertical",

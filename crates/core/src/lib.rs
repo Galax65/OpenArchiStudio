@@ -408,6 +408,7 @@ mod view_range_tests;
 mod wall_mitre_tests;
 #[cfg(test)]
 mod wall_top_offset_tests;
+pub mod wall_section;
 pub mod walls;
 pub mod water;
 #[cfg(test)]

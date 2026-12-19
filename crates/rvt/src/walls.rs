@@ -354,7 +354,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                         &mut cx.model.types.wall,
                         &base,
                         |k| (k.thickness - typ.thickness).abs() < 0.05 && k.layers == typ.layers && k.curtain.is_none(),
-                        WallType { thickness: typ.thickness, layers: typ.layers.clone(), curtain: None, framing: None },
+                        WallType { wall_section: None, thickness: typ.thickness, layers: typ.layers.clone(), curtain: None, framing: None },
                     );
                     made.insert(key, n.clone());
                     n
@@ -366,7 +366,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                         &mut cx.model.types.wall,
                         &base,
                         |k| k.curtain.as_ref() == Some(&empty) && k.layers.is_empty(),
-                        WallType { thickness: 0.0, layers: Vec::new(), curtain: Some(empty.clone()), framing: None },
+                        WallType { wall_section: None, thickness: 0.0, layers: Vec::new(), curtain: Some(empty.clone()), framing: None },
                     );
                     made.insert(key, n.clone());
                     n
@@ -395,6 +395,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                 curtain: None,
                 panel_of: None,
                 plan_profile: Vec::new(),
+                opening_depth: None,
                 slant: 0.0,
                 profile: Vec::new(),
                 framing_edits: Vec::new(),

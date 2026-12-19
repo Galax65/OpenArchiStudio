@@ -728,7 +728,9 @@ fn type_sample(ui: &Ui, rect: Rect, model: &Model, category: &str, name: &str) {
 fn wall_type_sample(ui: &Ui, rect: Rect, model: &Model, name: &str) {
     let p = ui.painter();
     let line = Stroke::new(1.0, pal().muted);
-    if curtain_type(model, name) {
+    if let Some(section) = model.types.wall.get(name).and_then(|ty| ty.wall_section.as_ref()) {
+        crate::wall_section::paint(ui, rect, model, section, None);
+    } else if curtain_type(model, name) {
         p.rect_filled(rect, 0.0, pal().select_fill);
         for f in [1.0 / 3.0, 2.0 / 3.0] {
             let x = rect.left() + rect.width() * f;
@@ -1562,6 +1564,7 @@ pub(crate) struct TypeDialog {
     /// A layered type's layers, exterior or top first, as typed, and as they were: changed, they
     /// make it.
     layers: Vec<LayerRow>,
+    section: Option<crate::wall_section::Draft>,
     layers_were: Vec<LayerRow>,
     /// A run type's section: whether it is round (then it has a diameter and no depth) and what it is made of ("" for nothing).
     /// A curtain panel's or a mullion's too, which is never round.
@@ -2185,6 +2188,7 @@ impl TypeDialog {
             fields,
             naming: Naming::None,
             error: None,
+            section: (category == "wall" && curtain.is_none()).then(|| crate::wall_section::Draft::new(m, &name_of)),
             layers_were: layers.clone(),
             layers,
             shape,
@@ -2289,6 +2293,9 @@ impl TypeDialog {
     /// layers make the type, and how thick it is; `copy` sends them anyway, as a duplicate has them.
     fn params(&self, name: &str, units: Units, copy: bool) -> Result<Value, String> {
         let mut p = json!({"category": self.category, "name": name});
+        if let Some(draft) = &self.section {
+            p["wall_section"] = json!(draft.section);
+        }
         if let Some(on) = self.auto_rotation {
             p["auto_rotation"] = json!(on);
         }
@@ -5210,9 +5217,16 @@ impl BimApp {
                         if let Some(system) = &mut d.system {
                             system.rows(tb, g, &model, &materials);
                         }
+                        if g == "Construction" && let Some(section) = &mut d.section {
+                            let available = d.wall_framing.as_ref().is_none_or(|(now, _)| now.is_empty());
+                            tb.full(|ui| {
+                                ui.add_enabled_ui(available, |ui| section.show(ui, &model, &materials));
+                            });
+                        }
+                        let profiled = d.section.as_ref().is_some_and(|s| s.section.is_some());
                         // A wall's, floor's or roof's framing: every element of the type framed with the type picked, in the
                         // layer marked Framed (a wall's must be marked; a floor's and a roof's fall back to the thickest).
-                        if g == "Construction"
+                        if g == "Construction" && !profiled
                             && let Some((now, _)) = &mut d.wall_framing
                         {
                             let marked = d.layers.iter().any(|l| l.4 && l.0 == Function::Structure);
@@ -5258,7 +5272,7 @@ impl BimApp {
                         if let Some(rows) = &mut d.railing_rows {
                             rows.rows(tb, g, &model);
                         }
-                        if g == "Construction" && layered {
+                        if g == "Construction" && layered && !profiled {
                             let (out, inward) = if d.category == "wall" { (msg!("Out"), msg!("In")) } else { ("Up", "Down") };
                             let variable = matches!(d.category, "floor" | "roof");
                             let framed = matches!(d.category, "wall" | "floor" | "roof");

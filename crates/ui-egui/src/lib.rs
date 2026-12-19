@@ -118,6 +118,7 @@ pub mod project_templates;
 mod project_units;
 mod projectinfo;
 mod properties;
+mod wall_section;
 mod purge;
 mod pyaddins;
 mod rebar_detail;

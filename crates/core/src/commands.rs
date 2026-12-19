@@ -2264,6 +2264,8 @@ pub static ALL: &[Command] = &[
          | spacing?, layout?, thickness?, depth?, material?, bottom_plates?, top_plates?, kings?, jacks?, window_rough?, door_rough?, headers?, \
          sill_plates?, corner?, tee?, blocking?, stock?, rim?, lap?, bridging?, trimmers?, under_partitions?, ridge?} creates the type, or \
          changes it everywhere it's used. \
+         A straight wall's `wall_section` ({name, skins: [{outline: [[x,z], ...], material?}]}, null to remove) sweeps a section in mm \
+         from the inside face towards the outside face, scaled to the type thickness and wall height. \
          A wall type's `framing` (a framing type's name, null for none) frames every wall of it: one of its structure layers \
          must be marked `framed` (its layers' `framed: true`, one at most), and that layer is kept as thick as the framing \
          type's `depth`. A framing type (see `frame`; all mm, every field optional, a new one starting from 2x4 at 16\" for a bearing wall) has \
@@ -4817,6 +4819,11 @@ fn runs(extra: &mut Map<String, Value>, l: &stairs::Layout) {
 /// `plan_area_m2` where it has a plan, and `volume_m3` (net).
 fn planar_quantities(m: &Model, id: Id, extra: &mut Map<String, Value>) {
     let Some(q) = m.quantities(id) else { return };
+    if m.wall(id).is_some() {
+        let footprint = walls::outline(m, id);
+        extra.insert("plan_perimeter".into(), json!(geom::perimeter(&footprint)));
+        extra.insert("net_volume_m3".into(), json!(q.volume / 1e9));
+    }
     extra.insert("area_m2".into(), json!(m2(q.areas.net)));
     extra.insert("openings_area_m2".into(), json!(m2(q.areas.openings)));
     if let Some(plan) = q.plan {
@@ -5455,7 +5462,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             let axis = Axis::of(w);
             extra.insert("length".into(), json!(hundredth(axis.length() * 1e4) / 1e4));
             extra.insert("height".into(), json!(hundredth(m.top_z(w) - m.base_z(w))));
-            extra.insert("thickness".into(), json!(m.thickness(w)));
+            extra.insert("thickness".into(), json!(m.types.wall.get(&w.type_name).map_or(0., |t| t.thickness)));
             // Whether its type is a curtain wall's, worked out for agents and plugins: read, never saved, never modified.
             extra.insert("curtain_wall".into(), json!(m.types.wall.get(&w.type_name).is_some_and(|t| t.curtain.is_some())));
             if let Some(r) = axis.radius() {
@@ -15228,6 +15235,7 @@ fn convert_coordinates(s: &mut Session, p: &Value) -> R {
 fn wall(s: &mut Session, p: &Value) -> R {
     let c = "wall";
     let mut pts = points(c, p, "points")?;
+    let opening_depth = num(c, p, "opening_depth")?;
     let plan_profile = if p.get("plan_profile").is_some() { points(c, p, "plan_profile")? } else { Vec::new() };
     if !plan_profile.is_empty() && (pts.len() != 2 || flag(c, p, "closed")?) {
         return Err(bad(c, "a wall with a plan profile needs one location line"));
@@ -15319,6 +15327,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
                 curtain: None,
                 panel_of: None,
                 plan_profile: plan_profile.clone(),
+                opening_depth,
                 slant,
                 profile: Vec::new(),
                 framing_edits: Vec::new(),
@@ -16312,6 +16321,7 @@ fn curtain_panel_wall(s: &mut Session, p: &Value) -> R {
         type_name,
         panel_of,
         plan_profile: Vec::new(),
+        opening_depth: None,
         curtain: None,
         room_bounding: false,
         location: Location::Centre,
@@ -21025,6 +21035,7 @@ fn dormer(s: &mut Session, p: &Value) -> R {
             curtain: None,
             panel_of: None,
             plan_profile: Vec::new(),
+        opening_depth: None,
             slant: 0.0,
             profile: Vec::new(),
             framing_edits: Vec::new(),
@@ -25552,6 +25563,13 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
     let m = s.model_mut();
     let t = match cat.as_str() {
         "wall" => {
+            let wall_section: Option<crate::wall_section::Section> = match p.get("wall_section") {
+                None => m.types.wall.get(&name).and_then(|t| t.wall_section.clone()),
+                Some(value) => serde_json::from_value(value.clone()).map_err(|e| bad(c, e.to_string()))?,
+            };
+            if let Some(section) = &wall_section {
+                section.check().map_err(|e| bad(c, e))?;
+            }
             let given = p.get("curtain").filter(|v| !v.is_null());
             let was = m.types.wall.get(&name).and_then(|t| t.curtain.clone());
             let t = if given.is_some() || was.is_some() {
@@ -25566,7 +25584,7 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
                     None => was.unwrap_or_default(),
                 };
                 let thickness = crate::curtain::envelope(m, &curtain).map_or(0.0, |(front, back)| front + back);
-                WallType { thickness, layers: Vec::new(), curtain: Some(curtain), framing: None }
+                WallType { wall_section, thickness, layers: Vec::new(), curtain: Some(curtain), framing: None }
             } else {
                 let (thickness, layers) =
                     layered(c, p, m.types.wall.get(&name).map(|t| (t.thickness, t.layers.as_slice())), thickness, &need)?;
@@ -25584,7 +25602,7 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
                     }
                     Some(_) => return Err(bad(c, "`framing` is a framing type's name, or null for none")),
                 };
-                WallType { thickness, layers, curtain: None, framing }
+                WallType { wall_section, thickness, layers, curtain: None, framing }
             };
             m.types.wall.insert(name.clone(), t.clone());
             if t.framing.is_some() {

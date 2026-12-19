@@ -452,7 +452,11 @@ const OWN: &[(&str, usize, &[Own])] = &[
     (
         "wall",
         6,
-        &[ID, TYPE, LEVEL, LENGTH, HEIGHT, THICKNESS, AREA, OPENINGS_AREA, VOLUME, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION],
+        &[
+            ID, TYPE, LEVEL, LENGTH, HEIGHT, THICKNESS, AREA, OPENINGS_AREA, VOLUME, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION,
+            PLAN_AREA, (msg!("Perimeter"), Kind::Length, From::Key("plan_perimeter")),
+            (msg!("Net Volume"), Kind::Volume, From::Key("net_volume_m3")), (msg!("Material"), Kind::Text, From::Material),
+        ],
     ),
     // A curtain wall's parts have no ids of their own: `host` is its wall, what picking a row selects.
     ("curtainpanel", 5, &[TYPE, WIDTH, HEIGHT, AREA, HOST_WALL, THICKNESS, COUNT]),
@@ -494,7 +498,11 @@ const OWN: &[(&str, usize, &[Own])] = &[
         5,
         &[ID, TYPE, LEVEL, OFFSET, AREA, THICKNESS, OPENINGS_AREA, VOLUME, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION],
     ),
-    ("toposolid", 5, &[NAME, LEVEL, AREA, VOLUME, THICKNESS, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION]),
+    (
+        "toposolid", 5,
+        &[NAME, LEVEL, AREA, VOLUME, THICKNESS, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION,
+            (msg!("Top Surface Area"), Kind::Area, From::Faces)],
+    ),
     (
         "roof",
         4,
@@ -1293,6 +1301,11 @@ impl Faces {
         use crate::view3d::{cross, dot, sub};
         let mut out = Self::default();
         match e {
+            Element::Toposolid(t) => {
+                let area = m.toposolid_faces(t).into_iter()
+                    .map(|(r, plane)| crate::geom::area(&r).abs() * (1. + plane.g.dot(plane.g)).sqrt()).sum::<f64>();
+                out.values.insert("Top Surface Area", area / 1e6);
+            }
             Element::Floor(f) => {
                 let mut whole = f.clone();
                 whole.column_cuts.clear();

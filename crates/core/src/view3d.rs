@@ -1549,16 +1549,21 @@ fn imported_color(e: &Element) -> Rgb {
 }
 
 fn wall_solids(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec<Solid> {
-    let prism = |p: walls::Prism| Solid::Prism {
-        owner: id,
-        color: WALL,
-        tex: 0,
-        ring: p.ring,
-        bottom: p.bottom,
-        top: p.top,
-        curve: p.curve,
-        part: 0,
-        vis: 0,
+    let section = m.wall(id).and_then(|w| m.types.wall.get(&w.type_name)).and_then(|t| t.wall_section.as_ref());
+    let prism = |p: walls::Prism| {
+        let material = p.section_skin.and_then(|k| section?.skins.get(k)?.material.as_deref());
+        let color = material.and_then(|name| m.materials.get(name)).map_or(WALL, |mat| Rgb(mat.color[0], mat.color[1], mat.color[2]));
+        Solid::Prism {
+            owner: id,
+            color,
+            tex: material.map_or(0, |name| skin(m, name)),
+            ring: p.ring,
+            bottom: p.bottom,
+            top: p.top,
+            curve: p.curve,
+            part: 0,
+            vis: 0,
+        }
     };
     let voids = walls::host_voids_in(m, id, index);
     // Lofted pieces, cut as a section cuts any mesh.
@@ -2812,6 +2817,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
     let layers = match m.elements.get(s.owner()) {
         // A wall drawn in its imported shape is in that shape's materials already.
         Some(e) if e.imported().is_some() && crate::imported::live(m, s.owner()).is_some() => &[],
+        Some(Element::Wall(w)) if m.types.wall.get(&w.type_name).is_some_and(|ty| ty.wall_section.is_some()) => &[],
         Some(Element::Wall(w)) => m.type_layers("wall", &w.type_name),
         Some(Element::Floor(f)) => m.type_layers("floor", &f.type_name),
         Some(Element::Roof(r)) => m.type_layers("roof", &r.type_name),

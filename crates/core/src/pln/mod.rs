@@ -28,6 +28,7 @@ mod source_parameters;
 mod stored;
 mod views;
 mod wall_cuts;
+mod wall_sections;
 
 use crate::{engine::Session, model::Model, progress::Progress};
 use object_definitions::{ObjectDefinitions, Params};
@@ -382,7 +383,7 @@ fn hosting_axis(db: &Records, v: Data<'_>, at: usize) -> Result<HostingAxis> {
     Ok(HostingAxis { ends, profile, thickness: round(depth), offsets })
 }
 
-fn wall_section(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
+fn wall_dimensions(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
     let i = wall_start(v)?;
     let [t, other] = v.point(i + 77)?;
     let height = v.mm(i + 153)?;
@@ -390,11 +391,8 @@ fn wall_section(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
     require(matches!(v.short(fields + 225)?, 1 | 3) && v.int(fields + 215)? <= 65535, "wall structure")?;
     if fields != i {
         let ring = wall_outline(v, i)?;
-        // The reference thickness for inserts and schedules is the mean
-        // section. The body itself always uses the actual polygon.
-        let thickness = round(crate::geom::area(&ring).abs());
-        require(thickness > 0. && height > 0., "degenerate polygonal wall")?;
-        return Ok((thickness, height));
+        require(crate::geom::area(&ring).abs() > 0. && t > 0. && height > 0., "degenerate polygonal wall")?;
+        return Ok((t, height));
     }
     require(matches!(v.int(i + 40)?, 1 | 3), "wall axis")?;
     require(t > 0. && t == other && height > 0., "wall section")?;
@@ -730,26 +728,34 @@ impl<'a> Project<'a> {
         let mut circular = false;
         let mut finishes = Vec::new();
         let mut hosting = None;
+        let mut wall_section = None;
         let (base, dims) = match kind {
             "wall" => {
                 let at = wall_start(v)?;
                 let [x, y, u, w] = v.point(at)?;
-                let (mut t, height) = wall_section(db, v)?;
+                let (mut t, height) = wall_dimensions(db, v)?;
                 require((x - u).hypot(y - w) > 0.001, "wall length")?;
                 let fields = wall_fields(v, at)?;
                 let reversed = fields == at && v.int(at + 40)? == 1;
                 if fields != at {
                     hosting = hosting_axis(db, v, at).ok();
                     if let Some(axis) = &hosting {
-                        t = axis.thickness;
+                        p["opening_depth"] = json!(axis.thickness);
                         p["plan_profile"] = json!(axis.profile);
                         self.report.partial(id, "polygonal wall with opening-aligned reference axis");
                     } else {
                         p["plan_profile"] = json!(wall_outline(v, at)?);
-                        self.report.partial(id, "polygonal wall with mean nominal thickness");
                     }
                 } else if v.short(fields + 225)? == 3 {
-                    self.report.partial(id, "profiled wall approximated by rectangular section");
+                    match wall_sections::read(db, v, &self.building_names) {
+                        Ok(profile) => {
+                            let (lo, hi) = profile.bounds();
+                            t = round(hi.0 - lo.0);
+                            wall_section = Some(profile);
+                            self.report.partial(id, "wall section with skin materials, no profile modifiers");
+                        }
+                        Err(_) => self.report.partial(id, "profiled wall approximated by rectangular section"),
+                    }
                 }
                 p["location"] = json!(match v.byte(fields + 245)? {
                     0 => "exterior-finish",
@@ -758,6 +764,16 @@ impl<'a> Project<'a> {
                     _ => return Err("wall reference".into()),
                 });
                 p["points"] = if reversed { json!([[u, w], [x, y]]) } else { json!([[x, y], [u, w]]) };
+                if let Some(profile) = &wall_section {
+                    let (lo, hi) = profile.bounds();
+                    p["location"] = json!(if lo.0.abs() < 0.001 {
+                        "interior-finish"
+                    } else if hi.0.abs() < 0.001 {
+                        "exterior-finish"
+                    } else {
+                        "centre"
+                    });
+                }
                 if let Some(axis) = &hosting {
                     p["points"] = json!(axis.ends);
                     p["location"] = json!("centre");
@@ -877,10 +893,16 @@ impl<'a> Project<'a> {
         let kind = if kind == "multi-roof" { "roof" } else { kind };
         let size = dims.iter().map(f64::to_string).collect::<Vec<_>>().join("x");
         let section = if circular { "Ø" } else { "" };
-        let name = format!("PLN {kind} {section}{size} · {base}");
+        let name = match &wall_section {
+            Some(profile) => format!("PLN {kind} {} · {size} · {base}", profile.name),
+            None => format!("PLN {kind} {section}{size} · {base}"),
+        };
         if !self.types.contains(&name) {
             let mat = self.building_names.get(&base).map(String::as_str).unwrap_or(self.finish(self.materials[&base])?);
             let mut ty = json!({"category":kind,"name":name});
+            if let Some(profile) = wall_section {
+                ty["wall_section"] = json!(profile);
+            }
             if dims.len() == 1 {
                 ty["layers"] = json!([{"function":"structure","material":mat,"thickness":dims[0]}]);
             } else {

@@ -1331,7 +1331,7 @@ pub fn column_prisms(m: &Model, e: &Element) -> Vec<Prism> {
     for outline in pieces {
         for (part, bottom) in base.parts(outline) {
             for (ring, up) in top.parts(part) {
-                out.push(Prism { ring, bottom, top: up, curve: None });
+                out.push(Prism { ring, bottom, top: up, curve: None, section_skin: None });
             }
         }
     }
@@ -1361,6 +1361,8 @@ pub fn notches(m: &Model, id: Id) -> Vec<[P2; 2]> {
 /// with its centre and its centre line's radius.
 #[derive(Debug, PartialEq)]
 pub struct Prism {
+    /// Contour in the swept type section, for its building material.
+    pub section_skin: Option<usize>,
     pub ring: Vec<P2>,
     pub bottom: Plane,
     pub top: Plane,
@@ -1530,6 +1532,7 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
                         bottom,
                         top,
                         curve,
+                        section_skin: None,
                     }));
                 }
             }
@@ -1572,12 +1575,16 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
                         }
                         let part = geom::clip(&part, height);
                         if part.len() >= 3 && geom::area(&part).abs() > 1.0 {
-                            out.push(Prism { ring: part, bottom, top, curve });
+                            out.push(Prism { ring: part, bottom, top, curve, section_skin: None });
                         }
                     }
                 }
             }
         }
+    }
+    if w.plan_profile.is_empty() && w.arc == 0. &&
+        let Some(section) = m.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref()) {
+        return section.sweep(m, w, out);
     }
     out
 }

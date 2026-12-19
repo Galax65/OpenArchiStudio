@@ -494,6 +494,10 @@ pub struct Wall {
     /// location line and Y is the signed distance to its left in mm.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plan_profile: Vec<P2>,
+    /// Depth through a polygon at the opening reference line. Its nominal
+    /// type thickness is independent of the local distance between faces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_depth: Option<f64>,
     /// Top constraint: a level, or none for an unconnected wall `height` tall.
     #[serde(default)]
     pub top_level: Option<Guid>,
@@ -4413,6 +4417,8 @@ impl Element {
 #[serde(deny_unknown_fields)]
 pub struct WallType {
     pub thickness: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_section: Option<crate::wall_section::Section>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<Layer>,
     /// A curtain wall's pattern: its panels and mullions make it up, and its `thickness` is theirs, worked out.
@@ -6974,7 +6980,7 @@ impl Model {
         }
         m.objects = crate::library::starter_catalog(language).objects.clone();
         for (n, t) in [("Generic - 200mm", 200.0), ("Interior - 100mm", 100.0)] {
-            m.types.wall.insert(n.into(), WallType { thickness: t, layers: Vec::new(), curtain: None, framing: None });
+            m.types.wall.insert(n.into(), WallType { wall_section: None, thickness: t, layers: Vec::new(), curtain: None, framing: None });
         }
         // An exterior wall's layers, outside in: brick, insulation, a block core, plaster.
         let layer = |function, material: &str, thickness| Layer {
@@ -6989,7 +6995,7 @@ impl Model {
             layer(Function::Structure, "Concrete block", 140.0),
             layer(Function::Finish, "Plaster", 10.0),
         ];
-        m.types.wall.insert("Exterior - 300mm".into(), WallType { thickness: 300.0, layers, curtain: None, framing: None });
+        m.types.wall.insert("Exterior - 300mm".into(), WallType { wall_section: None, thickness: 300.0, layers, curtain: None, framing: None });
         // Timber frame walls, siding outside, gypsum board each side of a stud layer of pine, framed: 89 mm of 2x4s, 160 of
         // KVH 60x160.
         let pine = language.word(msg!("Pine")).to_string();
@@ -7003,7 +7009,7 @@ impl Model {
                 layer(Function::Finish, msg!("Gypsum board"), 12.5),
             ];
             let thickness = SIDING + studs + 25.0;
-            m.types.wall.insert(name.into(), WallType { thickness, layers, curtain: None, framing: Some(framing.into()) });
+            m.types.wall.insert(name.into(), WallType { wall_section: None, thickness, layers, curtain: None, framing: Some(framing.into()) });
         }
         // A framed exterior wall, outside in: siding on rigid insulation over OSB sheathing on 2x6 studs, gypsum board inside.
         let exterior = vec![
@@ -7016,7 +7022,7 @@ impl Model {
         let framing = Some(crate::framing::EXTERIOR_TYPE.into());
         m.types
             .wall
-            .insert("Timber Frame Exterior - 235mm".into(), WallType { thickness: 235.0, layers: exterior, curtain: None, framing });
+            .insert("Timber Frame Exterior - 235mm".into(), WallType { wall_section: None, thickness: 235.0, layers: exterior, curtain: None, framing });
         // The framing types a new project starts with: North American 2x4s and 2x6s 16" on centre, and German KVH 60x160 at 625.
         m.types.framing.insert(crate::framing::DEFAULT_TYPE.into(), crate::framing::FramingType::american(Some(pine.clone())));
         m.types.framing.insert(crate::framing::EXTERIOR_TYPE.into(), crate::framing::FramingType::exterior(Some(pine.clone())));
@@ -8657,7 +8663,7 @@ impl Model {
     }
 
     pub fn thickness(&self, w: &Wall) -> f64 {
-        self.types.wall.get(&w.type_name).map_or(0.0, |t| t.thickness)
+        self.types.wall.get(&w.type_name).map_or(0.0, |t| w.opening_depth.unwrap_or(t.thickness))
     }
 
     /// Its base by its level and offset, whatever it's attached to: where its doors' and windows'
@@ -10044,9 +10050,19 @@ impl Model {
         if thickness <= 0.0 {
             return None;
         }
-        let volume = |openings| walls::prisms(self, id, openings).iter().map(walls::prism_volume).sum::<f64>();
-        let (gross, net) = (volume(false), volume(true));
-        Some(Quantities { areas: Areas { net: net / thickness, openings: ((gross - net) / thickness).max(0.0) }, plan: None, volume: net })
+        let gross = walls::prisms(self, id, false).iter().map(walls::prism_volume).sum::<f64>();
+        let body = walls::prisms(self, id, true);
+        let net = body.iter().map(walls::prism_volume).sum::<f64>();
+        // Measure the horizontal section between the base and head. At a
+        // shared horizontal boundary count a prism on only one side.
+        let (lo, hi) = (self.base_z(w), self.top_z(w));
+        let z = self.plan_range(w.level).cut.max(lo).min(hi - 1e-6);
+        let plan = body.iter().map(|prism| {
+            if !prism.ring.iter().any(|&p| prism.top.at(p) > z) { return 0.; }
+            let r = geom::clip(&prism.ring, |p| z - prism.bottom.at(p));
+            geom::area(&geom::clip(&r, |p| prism.top.at(p) - z)).abs()
+        }).sum();
+        Some(Quantities { areas: Areas { net: net / thickness, openings: ((gross - net) / thickness).max(0.0) }, plan: Some(plan), volume: net })
     }
 
     /// A floor's net areas and volume: its prisms less its shafts, by its slope, and its plan; its
@@ -13199,6 +13215,17 @@ impl Model {
             crate::framing::check_type(self, n, t)?;
         }
         for (n, t) in self.types.wall.iter() {
+            if let Some(section) = &t.wall_section {
+                section.check()?;
+                for material in section.skins.iter().filter_map(|s| s.material.as_ref()) {
+                    if !self.materials.contains_key(material) {
+                        return Err(format!("wall type `{n}` has unknown section material `{material}`"));
+                    }
+                }
+                if t.framing.is_some() || t.curtain.is_some() {
+                    return Err(format!("wall type `{n}` cannot combine a wall section and framing or curtain panels"));
+                }
+            }
             crate::framing::check_wall_type(self, n, t)?;
         }
         for (n, t) in &self.types.room {
@@ -13771,6 +13798,12 @@ impl Model {
                 known(&who, &w.type_name, &self.types.wall)?;
                 level_ok(w.level)?;
                 line(&who, w.start, w.end)?;
+                if w.opening_depth.is_some_and(|depth| w.plan_profile.is_empty() || !(0.0 < depth && depth <= 1e6)) {
+                    return Err(format!("{who}: opening depth needs a polygonal wall and a positive depth"));
+                }
+                if self.types.wall[&w.type_name].wall_section.is_some() && (w.arc != 0. || w.slant != 0. || !w.plan_profile.is_empty()) {
+                    return Err(format!("{who}: wall sections need a straight upright wall"));
+                }
                 if !w.plan_profile.is_empty() {
                     if w.arc != 0. || w.slant != 0. || self.types.wall[&w.type_name].curtain.is_some() {
                         return Err(format!("{who}: a plan profile needs a straight upright basic wall"));
@@ -16251,6 +16284,7 @@ mod tests {
             curtain: None,
             panel_of: None,
             plan_profile: Vec::new(),
+            opening_depth: None,
             slant: 0.0,
             profile: Vec::new(),
             framing_edits: Vec::new(),

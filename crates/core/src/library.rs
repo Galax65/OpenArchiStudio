@@ -1930,6 +1930,10 @@ impl Model {
             l.names_mut(f);
         }
         // A wall type's framing type, and a floor's or a roof's.
+        for material in t.wall.values_mut().filter_map(|x| x.wall_section.as_mut())
+            .flat_map(|section| &mut section.skins).filter_map(|s| s.material.as_mut()) {
+            f(&Kind::Material, material);
+        }
         for framing in t.wall.values_mut().filter_map(|x| x.framing.as_mut()) {
             f(&Kind::Type("framing".into()), framing);
         }

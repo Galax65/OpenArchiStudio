@@ -416,7 +416,7 @@ impl Framing {
             let g = x * k;
             Plane { z: z[0] - k * m.s[0] - g.dot(origin), g }
         };
-        Prism { ring: self.ring(m), bottom: plane(m.bottom), top: plane(m.top), curve: None }
+        Prism { ring: self.ring(m), bottom: plane(m.bottom), top: plane(m.top), curve: None, section_skin: None }
     }
 
     /// The members alike by role, section, plies and length to the millimetre, each with the stock length it is cut from.

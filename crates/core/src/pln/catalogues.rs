@@ -26,6 +26,13 @@ fn property(b: Data<'_>, at: usize, category: &str) -> Result<&'static str> {
         (0xc46b5e3ce9e8344baac4637532d440eb, _) => "Handing",
         (0x40b310f155cf3446ade1352093207c7a, _) => "Sill",
         (0x3ed95c94c4f41d4fb97af50c23b101f9, _) => "Head Height",
+        (0x6cdc35f14b61894099ff2bde127af250, _) if category == "wall" => "Material",
+        (0x0bb1b630edb0ea468ba004230bf038d0, _) if category == "wall" => "Net Volume",
+        (0x521bc0db19b14e4e91f04721ec8b6920, _) if category == "wall" => "Thickness",
+        (0x1676c4c1dd2bbf4992fbcac1206bf171, _) if category == "wall" => "Height",
+        (0x9bffdc3a07ff11418540d2f733aa9a84, _) if category == "wall" => "Plan Area",
+        (0x32a839d84778f24fa0e01063d358a953, _) if category == "wall" => "Perimeter",
+        (0xde233605d509544a854d19a083c1c58f, _) if category == "toposolid" => "Top Surface Area",
         (0, -1003) => "Count",
         (0, -1599) => "Plan Symbol",
         (0, -1046) => "Axonometric Preview",
@@ -41,6 +48,8 @@ pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>, levels: &BTreeMa
     let first = offset + 153;
     require(b.id(first)? == TYPE && matches!(count, 3 | 4), "unsupported catalogue predicate")?;
     let category = match b.number(first + 24)? {
+        1. => "wall",
+        10. => "toposolid",
         17. => "room",
         6. => "component",
         4. => "window",
@@ -70,12 +79,16 @@ pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>, levels: &BTreeMa
     let title = offset + 2089 + (count - 3) * 254 + if category == "door" { 234 } else { 0 };
     require(b.text(title)? == b.text(81)?, "inconsistent catalogue title")?;
     let mut at = title + 144 + 2 * b.int(title)?;
-    let columns = b.short(at + 258)?;
+    // The empty field preceding the column table declares the record size.
+    // Short fields occur in both surface-area and region schedules.
+    let size = b.int(at - 20)?;
+    require(b.short(at - 22)? == 0x204 && b.int(at)? == 0 && matches!(size, 185 | 215), "unsupported catalogue layout")?;
+    let columns = b.short(at + size + 43)?;
     require(columns > 0 && columns <= MAX_FIELDS, "invalid catalogue field count")?;
     for _ in 0..columns {
-        let heading = at + 312 + 2 * b.int(at)?;
+        let heading = at + size + 97 + 2 * b.int(at)?;
         at = heading + 144 + 2 * b.int(heading)?;
-        require(b.short(at - 22)? == 0x204 && b.int(at - 20)? == 215 + 2 * b.int(at)?, "unsupported catalogue field")?;
+        require(b.short(at - 22)? == 0x204 && b.int(at - 20)? == size + 2 * b.int(at)?, "unsupported catalogue field")?;
         let name = property(b, at, category)?;
         let caption = b.text(heading)?;
         let preview = crate::schedule::is_preview(name);
@@ -83,7 +96,12 @@ pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>, levels: &BTreeMa
             name: name.into(),
             heading: Some(if caption.is_empty() { b.text(at)? } else { caption }),
             total: b.byte(at - 62)? == 1,
-            precision: (name == "Area").then_some(2),
+            precision: match name {
+                "Area" | "Plan Area" | "Top Surface Area" => Some(2),
+                "Net Volume" => Some(4),
+                "Thickness" | "Height" | "Perimeter" => Some(0),
+                _ => None,
+            },
             ..Default::default()
         });
         if !preview && b.byte(at - 66)? == 1 {
