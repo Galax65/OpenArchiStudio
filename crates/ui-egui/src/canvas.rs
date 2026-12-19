@@ -944,17 +944,37 @@ pub(crate) fn color(c: Rgb) -> Color32 {
     Color32::from_rgb(over(r), over(g), over(b))
 }
 
-/// Whether a ring turns one way all round.
-fn convex(r: &[(f32, f32)]) -> bool {
-    let n = r.len();
-    let turns: Vec<f32> = (0..n)
-        .map(|i| {
-            let (a, b, c) = (r[i], r[(i + 1) % n], r[(i + 2) % n]);
-            (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0)
-        })
-        .filter(|t| t.abs() > 1e-3)
-        .collect();
-    turns.iter().all(|t| *t > 0.0) || turns.iter().all(|t| *t < 0.0)
+/// egui feathers a convex fill by extending the bisector at each corner.
+/// On a sliver of a projected face this can run far outside the sheet.
+/// Keep the half-pixel feather within the four-pixel fill margin used by
+/// `outside`. Sharper corners use the same mesh path as concave rings.
+fn featherable(r: &[(f32, f32)], at: Place) -> bool {
+    if r.len() < 3 {
+        return false;
+    }
+    // Miter length = 0.5 / sin(angle / 2). Compare squared dot products.
+    const COS_LIMIT: f32 = 1.0 - 2.0 * (0.5 / 4.0) * (0.5 / 4.0);
+    let mut sign = 0.0;
+    let mut b = at.pos(r[r.len() - 1]);
+    let mut incoming = b - at.pos(r[r.len() - 2]);
+    for &p in r {
+        let c = at.pos(p);
+        let outgoing = c - b;
+        let dot = -incoming.dot(outgoing);
+        if dot >= 0.0 && dot * dot >= COS_LIMIT * COS_LIMIT * incoming.length_sq() * outgoing.length_sq() {
+            return false;
+        }
+        let cross = incoming.x * outgoing.y - incoming.y * outgoing.x;
+        if cross * sign < 0.0 {
+            return false;
+        }
+        if cross != 0.0 {
+            sign = cross.signum();
+        }
+        b = c;
+        incoming = outgoing;
+    }
+    sign != 0.0
 }
 
 pub(crate) fn pos(origin: Pos2, (x, y): (f32, f32)) -> Pos2 {
@@ -1120,7 +1140,7 @@ pub(crate) fn paint_prim(
         Prim::Fill { alpha, rings, color: c } => {
             let fill = accent.map_or_else(|| color(*c).gamma_multiply(f32::from(*alpha) / 255.), |a| a.1);
             match rings.as_slice() {
-                [r] if convex(r) => {
+                [r] if featherable(r, at) => {
                     out(Shape::convex_polygon(r.iter().map(|q| at.pos(*q)).collect(), fill, Stroke::NONE));
                 }
                 _ => {
