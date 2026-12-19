@@ -4,7 +4,7 @@ use super::{Data, Records};
 use crate::{
     geom::P2,
     model::{Element, Model},
-    view3d::{P3, cross, document::LightSample, unit},
+    view3d::{P3, cross, document::LightSample, dot, unit},
 };
 use std::collections::BTreeMap;
 
@@ -75,29 +75,56 @@ fn fills(r: Data<'_>, axes: [P2; 3], mut keep: impl FnMut(usize, Colour, f64)) {
 
 pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2], sun: P3) -> Vec<LightSample> {
     let back = unit(cross(r, u));
-    let axes = std::array::from_fn(|j| {
-        let len = r[j].hypot(u[j]).max(1e-10);
-        P2(r[j] / len, u[j] / len)
-    });
-    let mut weights = BTreeMap::<(Colour, usize), BTreeMap<Colour, f64>>::new();
+    // Resolve each surface in its own frame. A cabinet and the pieces
+    // inside it can have slightly different rotations in the same view.
+    let mut weights = BTreeMap::<(Colour, i32, bool), BTreeMap<Colour, f64>>::new();
     for key in db.many(owner, "document-element") {
         let record = db.get(key);
-        let Some(Element::Floor(f)) = super::views::linked_model(db, record).and_then(|g| m.elements.get(g)) else { continue };
-        let Some(paint) = f.params.get(crate::paint::KEY) else { continue };
+        let Some(element) = super::views::linked_model(db, record).and_then(|g| m.elements.get(g)) else { continue };
+        let (basis, paint) = match element {
+            Element::Floor(f) if f.shape.is_empty() => {
+                let Some(paint) = f.params.get(crate::paint::KEY) else { continue };
+                let Some(edge) = crate::geom::ring_edges(&f.boundary).map(|(a, b)| b - a)
+                    .max_by(|a, b| a.length().total_cmp(&b.length())) else { continue };
+                if edge.length() < 1e-5 { continue }
+                let P2(x, y) = edge.unit();
+                ([[x, y, 0.], [-y, x, 0.], [0., 0., 1.]], Some(paint))
+            }
+            Element::Component(c) if c.host.is_none() && m.objects.get(&c.object).is_some_and(|o| o.forms.len() == 1) => {
+                (m.component_placement(c).axes, None)
+            }
+            _ => continue,
+        };
+        if basis[2][2] < 1. - 1e-8 { continue }
+        let axes = basis.map(|axis| {
+            let (x, y) = (dot(r, axis), dot(u, axis));
+            let len = x.hypot(y).max(1e-10);
+            P2(x / len, y / len)
+        });
+        let single = std::cell::OnceCell::new();
         fills(record, axes, |j, target, area| {
-            let side = if j != 2 {
-                "sides"
-            } else if back[2] > 0. {
-                "top"
+            let facing = dot(back, basis[j]);
+            if facing.abs() < 1e-8 { return }
+            let up = j == 2 && facing > 0.;
+            let color = if let Some(paint) = paint {
+                let side = if j != 2 { "sides" } else if up { "top" } else { "bottom" };
+                paint.get(side).and_then(|n| n.as_str()).and_then(|n| m.materials.get(n)).map(|mat| mat.color)
             } else {
-                "bottom"
+                *single.get_or_init(|| {
+                    let Element::Component(c) = element else { return None };
+                    let bodies = m.uncut_pieces(c);
+                    let [body] = bodies.as_slice() else { return None };
+                    if body.round { return None }
+                    m.materials.get(&body.material).map(|mat| mat.color)
+                })
             };
-            let Some(mat) = paint.get(side).and_then(|n| n.as_str()).and_then(|n| m.materials.get(n)) else { return };
-            *weights.entry((mat.color, j)).or_default().entry(target).or_default() += area;
+            let Some(color) = color else { return };
+            let incidence = (facing.signum() * dot(basis[j], sun) * 100_000.).round() as i32;
+            *weights.entry((color, incidence, up)).or_default().entry(target).or_default() += area;
         });
     }
     let mut out = Vec::new();
-    for ((base, j), tones) in weights {
+    for ((base, incidence, up), tones) in weights {
         // Prefer the darker sample for two superimposed rings of equal
         // area. Ignore clipped channels and avoid coloured graphic overrides.
         let Some((&tone, _)) = tones.iter().rev().max_by(|a, b| a.1.total_cmp(b.1)) else { continue };
@@ -110,7 +137,7 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
         if !(0.43..=1.45).contains(&gain) || gains.any(|v| (v - gain).abs() > 0.05) {
             continue;
         }
-        out.push(LightSample { base, incidence: back[j].signum() * sun[j], up: j == 2 && back[j] > 0., gain });
+        out.push(LightSample { base, incidence: f64::from(incidence) / 100_000., up, gain });
     }
     out
 }
