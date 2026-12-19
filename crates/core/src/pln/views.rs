@@ -180,6 +180,47 @@ pub(super) fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid
     None
 }
 
+// The AC27 polygon keeps vertex identities after the contour end indices.
+// A slab can be cut into several pieces without changing its element GUID.
+// Reusing the nearest corner then silently dimensions the wrong piece.
+fn slab_vertices(v: Data<'_>) -> Option<BTreeMap<usize, P2>> {
+    let shift = 2 * v.int(110).ok()?;
+    let read = |at: usize| -> Result<BTreeMap<usize, P2>> {
+        let (n, arcs, k) = (v.int(at)?, v.int(at + 4)?, v.int(at + 8)?);
+        require((4..=65536).contains(&n) && arcs <= n && (1..=n / 4).contains(&k), "slab contours")?;
+        let points = at + 28;
+        let ends = points + 16 * n + if arcs == 0 { 0 } else { 16 * (arcs + 1) };
+        let ids = ends + 4 * k + 14;
+        require(v.int(ends)? == 0 && v.int(ids - 8)? == n + 1 && v.int(ids - 4)? == 0, "slab vertex table")?;
+        let mut start = 0;
+        let mut vertices = BTreeMap::new();
+        for j in 1..=k {
+            let end = v.int(ends + 4 * j)?;
+            require(end >= start + 4 && end <= n, "slab contour")?;
+            require(v.int(ids + start * 4)? == v.int(ids + (end - 1) * 4)?, "slab vertex closure")?;
+            for i in start..end - 1 {
+                let key = v.int(ids + 4 * i)?;
+                let [x, y] = v.point(points + 16 * i)?;
+                require(key != 0 && vertices.insert(key, P2(x, y)).is_none(), "slab vertex identity")?;
+            }
+            start = end;
+        }
+        require(start == n, "slab vertex count")?;
+        Ok(vertices)
+    };
+    read(shift + 323).or_else(|_| read(shift + 427)).ok()
+}
+
+// This witness variant names a 3D vertex. Projected sections and arbitrary
+// points on faces use other reference systems and must not be discarded.
+fn vertex_key(w: Data<'_>) -> Option<usize> {
+    let at = w.0.len().checked_sub(143)?;
+    if at < 2 || w.short(at - 2).ok()? != 1 || w.short(at + 4).ok()? != 135 {
+        return None;
+    }
+    w.int(at).ok().filter(|&key| key != 0)
+}
+
 fn snap(db: &Records, w: Id) -> Snap {
     let Ok(r) = db.one(db.get(w), "document-element") else {
         for kind in ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair", "opening", "hatch", "line", "arc"] {
@@ -334,9 +375,9 @@ impl Project<'_> {
         use crate::model::{DimKind, Dimension3D, DimensionChain3D, Ref3};
         let db = self.db;
         let type_name = self.session.model.dimension_type_for_new(DimKind::Aligned);
-        let snaps: BTreeMap<_, _> = db.ids("witness").iter().map(|&w| (w, snap(db, w))).collect();
+        let base_snaps: BTreeMap<_, _> = db.ids("witness").iter().map(|&w| (w, snap(db, w))).collect();
         let m = &self.session.model;
-        let mut hosts: std::collections::BTreeSet<_> = snaps
+        let mut hosts: std::collections::BTreeSet<_> = base_snaps
             .values()
             .filter_map(|s| match *s {
                 Snap::Model(g) => m.elements.id(g),
@@ -395,6 +436,8 @@ impl Project<'_> {
                 }
             }
         }
+        let mut slabs = HashMap::new();
+        let slab_ids: HashMap<_, _> = db.ids("floor").iter().map(|&id| (native_guid(id), id)).collect();
         for &id in db.ids("dimension") {
             self.progress.check()?;
             let record = db.get(id);
@@ -410,6 +453,24 @@ impl Project<'_> {
             if witnesses.len() < 2 {
                 self.report.skip("3D dimension", id, "missing witnesses");
                 continue;
+            }
+            let mut snaps = BTreeMap::new();
+            let mut vertices = BTreeMap::new();
+            for &w in &witnesses {
+                let mut reference = base_snaps[&w];
+                if db.is(key, "document-db")
+                    && let Snap::Model(g) = reference
+                    && let Some(&slab) = slab_ids.get(&g)
+                    && let Some(index) = vertex_key(db.get(w))
+                    && let Some(points) = slabs.entry(slab).or_insert_with(|| slab_vertices(db.get(slab)))
+                {
+                    if let Some(&point) = points.get(&index) {
+                        vertices.insert(w, point);
+                    } else {
+                        reference = Snap::Lost;
+                    }
+                }
+                snaps.insert(w, reference);
             }
             let chain_axis = std::cell::OnceCell::new();
             // The archive may still contain deleted intermediate snaps.
@@ -480,7 +541,16 @@ impl Project<'_> {
                     let m = &self.session.model;
                     let hosts = std::array::from_fn(|i| {
                         let Snap::Model(g) = *snaps.get(&[first, last][i])? else { return None };
-                        let anchor = boxes.get(&m.elements.id(g)?)?.anchor(m, g, origins[i]);
+                        let mut point = origins[i];
+                        if let Some(&P2(x, y)) = vertices.get(&[first, last][i]) {
+                            point = [x, y, point[2]];
+                        }
+                        let mut anchor = boxes.get(&m.elements.id(g)?)?.anchor(m, g, point);
+                        // Preserve the saved station as the measurement baseline.
+                        // Resolution applies the shift to the current corner exactly once.
+                        if let Some(crate::model::WitnessAttachment::Boundary { vertex, .. }) = &mut anchor.attachment {
+                            *vertex = P2(origins[i][0], origins[i][1]);
+                        }
                         if anchor.attachment.is_none() && matches!(m.elements.get(g), Some(Element::DetailLine(_) | Element::FilledRegion(_))) {
                             return None;
                         }
