@@ -335,16 +335,30 @@ impl Project<'_> {
                 self.report.partial(id, "default model and layout pen set inferred from views");
             }
         }
-        for (role, at) in [("wall", 107), ("floor", 177)] {
+        for role in ["wall", "column", "floor"] {
             for &id in db.ids(role) {
                 let guid = native_guid(id);
                 if m.elements.get(guid).is_none() {
                     continue;
                 }
                 let v = db.get(id);
-                let shift = if role == "floor" { 2 * v.int(110)? } else { wall_start(v)? };
-                if let Some(n) = v.short(at + shift).ok().and_then(|n| u8::try_from(n).ok()).filter(|n| *n != 0) {
+                // AC27 stores a separate contour for the uncut portion.
+                // The column pair follows the profile axes in reverse order.
+                let (cut, projection) = match role {
+                    "wall" => {
+                        let at = wall_start(v)?;
+                        (at + 107, Some(at + 115))
+                    }
+                    "column" if v.short(785) == Ok(1) && v.short(795) == Ok(1) => (793, Some(783)),
+                    "column" => continue,
+                    _ => (177 + 2 * v.int(110)?, None),
+                };
+                let pen = |at| v.short(at).ok().and_then(|n| u8::try_from(n).ok()).filter(|n| *n != 0);
+                if let Some(n) = pen(cut) {
                     book.numbers.insert(guid, n);
+                }
+                if let Some(n) = projection.and_then(pen) {
+                    book.projected.insert(guid, n);
                 }
             }
         }

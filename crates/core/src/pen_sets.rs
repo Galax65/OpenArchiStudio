@@ -49,6 +49,9 @@ pub struct Book {
     /// A filled region can stroke its boundary independently of its fill.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub outlines: BTreeMap<Guid, u8>,
+    /// Contours seen below a plan cut. A cut through the same element uses its section pen.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub projected: BTreeMap<Guid, u8>,
 }
 
 impl Book {
@@ -59,6 +62,7 @@ impl Book {
             && self.assigned.is_empty()
             && self.numbers.is_empty()
             && self.outlines.is_empty()
+            && self.projected.is_empty()
     }
     pub fn validate(&self) -> Result<(), String> {
         let mut names = BTreeSet::new();
@@ -74,7 +78,7 @@ impl Book {
         }
         if [self.model, self.layout].into_iter().any(|key| key != 0 && !self.sets.contains_key(&key))
             || self.assigned.values().any(|key| !self.sets.contains_key(key))
-            || self.numbers.values().chain(self.outlines.values()).any(|n| *n == 0)
+            || self.numbers.values().chain(self.outlines.values()).chain(self.projected.values()).any(|n| *n == 0)
         {
             return Err("Unknown pen or pen set in use".into());
         }
@@ -106,6 +110,9 @@ impl Model {
     }
     pub fn element_pen(&self, id: Id) -> Option<u8> {
         self.pen_sets.numbers.get(&self.guid(id)).copied()
+    }
+    pub fn projection_pen(&self, id: Id) -> Option<u8> {
+        self.pen_sets.projected.get(&self.guid(id)).copied()
     }
 }
 

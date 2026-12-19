@@ -1409,6 +1409,37 @@ fn seen_below(m: &Model, elements: &[(Id, &Element)], r: &PlanRange, look: &Look
         .collect()
 }
 
+/// Joined wall tops hide their mitres just as walls cut in plan do. Keep the
+/// edge at a step, a layer separation, or a change of finish or drawing pen.
+fn wall_top_edges(
+    m: &Model,
+    layers: Option<&crate::project_layers::Combination>,
+    look: &Look,
+    seen: &[(Id, Vec<P2>, f64)],
+    reach: f64,
+    drawn: &dyn Fn(Id) -> bool,
+) -> std::collections::HashMap<Id, Vec<Vec<P2>>> {
+    let mut groups = std::collections::BTreeMap::new();
+    for (id, outline, top) in seen {
+        let Some(Element::Wall(w)) = m.elements.get(*id) else { continue };
+        let Some(pen) = m.projection_pen(*id) else { continue };
+        let group = layers.map_or(1, |c| c.intersection_group(m.project_layer(*id)));
+        if !w.join || group == 0 || look.no_fill(*id, false) {
+            continue;
+        }
+        let key = (
+            group,
+            m.display_level(*id),
+            &w.type_name,
+            (top * 1000.).round() as i64,
+            pen,
+            w.params.get(crate::paint::KEY).map(|v| v.to_string()),
+        );
+        groups.entry(key).or_insert_with(Vec::new).push((*id, outline.clone()));
+    }
+    groups.values().filter(|g| g.len() > 1).flat_map(|g| cut_edges(g, reach, drawn)).collect()
+}
+
 /// What a floor plan's passes look at, in order of id: every element but those of the kinds below that can't show in it,
 /// by what each pass asks of them (a superset of what the passes draw, which is all their filters need): walls, columns
 /// and runs that don't reach from its view depth up to its cut plane (runs: its top), doors and windows in walls it doesn't
@@ -5602,24 +5633,51 @@ pub(crate) fn plan_raw(
     }
     // Walls and columns below the cut plane, as seen from it; past the bottom, faint.
     d.stage(stage::SEEN);
-    for (id, o, top) in seen_below(m, mine, &range, &look, index).into_iter().filter(|_| !up) {
+    let join_tops = !up
+        && !m.pen_sets.projected.is_empty()
+        && mine.iter().any(|(id, e)| matches!(e, Element::Wall(w) if m.top_z(w) <= range.cut) && m.projection_pen(*id).is_some());
+    let seen = if up { Vec::new() } else { seen_below(m, if join_tops { &elements } else { mine }, &range, &look, index) };
+    let tops = if join_tops {
+        let layers = m.project_layers.catalogue.combinations.get(&graphics.layer_combination);
+        wall_top_edges(m, layers, &look, &seen, 1.0 / d.view.scale, &drawn)
+    } else {
+        Default::default()
+    };
+    for (id, o, top) in seen.into_iter().filter(|(id, _, _)| drawn(*id)) {
         d.drawing(Some(id));
         d.owner = Some(id);
+        let pen = m.projection_pen(id);
+        let wall = matches!(m.elements.get(id), Some(Element::Wall(_)));
+        let saved = d.part;
         if !look.no_fill(id, false) {
+            if wall && pen.is_some() && !range.under(top) {
+                d.part = Part::Paper;
+                d.fill(std::slice::from_ref(&o), PAPER);
+                d.part = saved;
+            }
             override_patterns(&mut d, m, std::slice::from_ref(&o), false, (P2(0.0, 0.0), 0.0));
         }
         // Past the bottom, in the underlay: lightened with the rest of it.
         if range.under(top) {
             underlay.insert(id);
         }
-        let ink = INK;
-        d.line(&o, BY_CATEGORY, ink, true);
+        if let Some(pen) = pen {
+            d.part = Part::IndexedPen(pen);
+        }
+        if let Some(runs) = tops.get(&id) {
+            for run in runs {
+                ink_cut(&mut d, run);
+            }
+        } else {
+            d.line(&o, BY_CATEGORY, INK, true);
+        }
         // A door or window rising past a wall's top notches it: the notch's sides, seen from above.
-        if matches!(m.elements.get(id), Some(Element::Wall(_))) {
+        if wall {
             for side in walls::notches(m, id) {
-                d.line(&side, BY_CATEGORY, ink, false);
+                d.line(&side, BY_CATEGORY, INK, false);
             }
         }
+        d.part = saved;
     }
     // A slanted wall leans across the plan: below the cut plane the plan sees its foot, and the top of one that stops under the
     // plane, in projection, but where what is cut covers them.
