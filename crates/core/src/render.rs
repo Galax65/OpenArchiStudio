@@ -4949,12 +4949,14 @@ fn picture_image(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage, h: 
                 u = 1.0 - u;
             }
             let u = (u * pw as f64).floor();
-            if u < 0.0 || v < 0.0 || u >= pw as f64 || v >= ph as f64 {
-                rgba.extend([0, 0, 0, 0]);
-                continue;
-            }
-            let i = (v as usize * pw + u as usize) * 3;
-            rgba.extend([rgb[i], rgb[i + 1], rgb[i + 2], 255]);
+            // PDF interpolates colour and soft mask separately. Extend
+            // the nearest texel under the transparent half-pixel margin
+            // so filtering cannot mix black into the edge of a picture.
+            let inside = u >= 0.0 && v >= 0.0 && u < pw as f64 && v < ph as f64;
+            let col = (u as usize).min(pw - 1);
+            let row = (v as usize).min(ph - 1);
+            let i = (row * pw + col) * 3;
+            rgba.extend([rgb[i], rgb[i + 1], rgb[i + 2], if inside { 255 } else { 0 }]);
         }
     }
     d.push(Prim::Image { at: (a as f32, b as f32), width: cols as u32, height: rows as u32, rgba, ink: false, angle: 0.0 });

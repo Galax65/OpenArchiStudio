@@ -504,7 +504,25 @@ impl Project<'_> {
                         }
                     };
                     let mut ends = [pt(a, false)?, pt(b, false)?];
-                    let mut origins = [pt(a, true)?, pt(b, true)?];
+                    // An independent point in a 3D document carries its own
+                    // model coordinates. The position block can still name
+                    // the first point of the old chain after hosts were deleted.
+                    let fixed = |w: Id| -> Option<[f64; 3]> {
+                        let data = db.get(w);
+                        if !db.is(key, "document-db")
+                            || !matches!(snaps.get(&w), Some(Snap::Fixed))
+                            || data.0.len() != 304
+                            || data.short(163).ok()? != 7
+                        {
+                            return None;
+                        }
+                        let point = data.point(124).ok()?;
+                        let pos = pt(db.one(data, "witness-position").ok()?, false).ok()?;
+                        let axis = unit(sub(pt(b, false).ok()?, pt(a, false).ok()?));
+                        (dot(sub(point, pos), axis).abs() < 0.001).then_some(point)
+                    };
+                    let origin = |w, v| fixed(w).map_or_else(|| pt(v, true), Ok);
+                    let mut origins = [origin(first, a)?, origin(last, b)?];
                     let mut expected = b.mm(151)?;
                     let mut first = first;
                     let mut retained_measure = None;
@@ -512,6 +530,7 @@ impl Project<'_> {
                     // terminal point never extrapolates the chain.
                     let attached = |w: Id| match snaps.get(&w) {
                         Some(Snap::Model(g)) => self.session.model.elements.id(*g).is_some_and(|id| boxes.contains_key(&id)),
+                        Some(Snap::Fixed) => fixed(w).is_some(),
                         _ => false,
                     };
                     if i > start && attached(witnesses[start]) && attached(last) {
@@ -525,7 +544,7 @@ impl Project<'_> {
                             let diff = crate::view3d::sub(ends[1], p);
                             let length = crate::view3d::dot(diff, diff).sqrt();
                             require(length > 0.001 && (length - total).abs() < 0.001, "discontinuous dimension gap")?;
-                            Ok((p, pt(old, true)?, length))
+                            Ok((p, origin(witnesses[start], old)?, length))
                         };
                         if let Ok((p, origin, length)) = linked() {
                             // The last witness retains the original readout, even
