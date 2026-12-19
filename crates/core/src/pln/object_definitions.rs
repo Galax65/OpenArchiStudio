@@ -1,7 +1,7 @@
 //! Project parameter tables and reuse of native objects and variants.
 use super::*;
 
-pub(super) const MAX_BARS: usize = 64;
+pub(super) use crate::object::lattice::MAX_BARS;
 
 #[derive(Default)]
 pub(super) struct Params {

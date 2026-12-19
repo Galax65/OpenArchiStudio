@@ -27,6 +27,7 @@ pub mod forms;
 pub mod grips;
 pub mod handles;
 mod kernel;
+pub(crate) mod lattice;
 #[cfg(test)]
 mod kernel_tests;
 pub mod nested;
@@ -1298,6 +1299,9 @@ pub struct Form {
     /// `circle` and `axis`, which are read as such lines.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sketch: Vec<sketch::FormLine>,
+    /// Rectangular grid of bars. Counts on the two sketch axes and their common width in millimetres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lattice: Option<[Expr; 3]>,
     /// Its start and end along its plane's normal; a revolve's, the angles it turns from and to, right-handed from its
     /// axis' first point toward its second, a full turn at most.
     #[serde(default)]
@@ -1388,6 +1392,8 @@ struct FormIn {
     #[serde(default)]
     profile: Vec<[Expr; 2]>,
     #[serde(default)]
+    lattice: Option<[Expr; 3]>,
+    #[serde(default)]
     circle: Option<Circle>,
     #[serde(default)]
     from: Expr,
@@ -1451,6 +1457,7 @@ impl TryFrom<FormIn> for Form {
             guid: f.guid,
             host,
             sketch: lines,
+            lattice: f.lattice,
             from,
             to,
             void: f.void,
@@ -2405,6 +2412,7 @@ impl ObjectDefinition {
             form.all_lines_mut().flat_map(sketch::FormLine::exprs_mut).for_each(&mut expr);
             [&mut form.from, &mut form.to].into_iter().for_each(&mut expr);
             form.visible.iter_mut().for_each(&mut expr);
+            form.lattice.iter_mut().flatten().for_each(&mut expr);
             if form.material == old {
                 form.material = new.to_string();
             }
@@ -2872,7 +2880,10 @@ impl ObjectDefinition {
             if !self.parameters.iter().any(|p| p.name == form.material && p.kind == Kind::Material) {
                 material_ok(&who, &form.material)?;
             }
-            let mut exprs = form.all_lines().flat_map(sketch::FormLine::exprs).chain([&form.from, &form.to]).chain(&form.visible);
+            if form.lattice.is_some() && (form.kind() != forms::FormKind::Extrusion || form.void || !form.mesh.is_empty()) {
+                return Err(format!("{who}: a lattice needs a solid extrusion"));
+            }
+            let mut exprs = form.sketch_exprs().chain([&form.from, &form.to]).chain(&form.visible);
             if exprs.any(|e| matches!(e, Expr::Formula(f) if long(f))) {
                 return Err(format!("{who}: a formula of it is longer than {MAX_FORMULA} characters"));
             }
@@ -3420,7 +3431,7 @@ impl ObjectDefinition {
                 plan.unwrap_or_else(|| (crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect()), Vec::new()));
             Piece { caps: tris.len(), tris, outline, holes, bottom, top, material, round: false, vis: None }
         } else {
-            let regions = form.loops(&mut num)?;
+            let (regions, lattice_cap) = form.profile_with_cap(&mut num)?;
             let (from, to) = (num(&form.from)?, num(&form.to)?);
             if to <= from {
                 let unit = if form.revolves() { " degrees" } else { "" };
@@ -3438,7 +3449,10 @@ impl ObjectDefinition {
                     Piece { caps: tris.len(), tris, outline, holes: Vec::new(), bottom, top, material, round: false, vis: None }
                 }
                 None => {
-                    let (tris, caps) = sweep(&regions, from, to, &frame)?;
+                    let (tris, caps) = match lattice_cap {
+                        Some(capped) => sweep_capped(&regions, from, to, &frame, &[capped])?,
+                        None => sweep(&regions, from, to, &frame)?,
+                    };
                     let (bottom, top) = heights(&tris);
                     // Seen from above: on a level plane, the profile where it lies (one loop); else the hull of what it sweeps.
                     let outline = match regions.as_slice() {
@@ -3451,7 +3465,19 @@ impl ObjectDefinition {
                         }
                         _ => crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect()),
                     };
-                    Piece { tris, caps, outline, holes: Vec::new(), bottom, top, material, round: form.circle().is_some(), vis: None }
+                    let mut holes = Vec::new();
+                    if let [one] = regions.as_slice()
+                        && frame.z[0].abs() < 1e-12 && frame.z[1].abs() < 1e-12
+                    {
+                        for h in &one.holes {
+                            let mut ring: Vec<P2> = h.iter().map(|p| frame.point(*p, 0.)).map(|p| P2(p[0], p[1])).collect();
+                            if crate::geom::area(&ring) > 0. {
+                                ring.reverse();
+                            }
+                            holes.push(ring);
+                        }
+                    }
+                    Piece { tris, caps, outline, holes, bottom, top, material, round: form.circle().is_some(), vis: None }
                 }
             }
         };
@@ -3793,14 +3819,17 @@ fn rings(regions: &[crate::geom::Region]) -> impl Iterator<Item = &Vec<P2>> {
 /// `regions`, each outline counter-clockwise and its holes clockwise in `frame`'s plane, swept along its normal from `from`
 /// to `to`: their caps, then their sides, every triangle turned out; and how many the caps take.
 pub(crate) fn sweep(regions: &[crate::geom::Region], from: f64, to: f64, frame: &Frame) -> Result<(Vec<[P3; 3]>, usize), String> {
+    sweep_capped(regions, from, to, frame, &caps(regions)?)
+}
+
+fn sweep_capped(regions: &[crate::geom::Region], from: f64, to: f64, frame: &Frame, capped: &[Capped]) -> Result<(Vec<[P3; 3]>, usize), String> {
     // A normal that points down the object's axis it lies most along (Center (Front/Back)'s, -y) is swept the axis' own way,
     // in the frame mirrored: the same solid, its triangles as they were when such a form named `xz`.
     let k = (1..3).fold(0, |k, i| if frame.z[i].abs() > frame.z[k].abs() { i } else { k });
     let (frame, from, to) = if frame.z[k] < 0.0 { (Frame { z: frame.z.map(|x| -x), ..*frame }, -to, -from) } else { (*frame, from, to) };
     let at = |p: P2, t: f64| frame.point(p, t);
-    let capped = caps(regions)?;
     let mut tris = Vec::new();
-    for (points, caps) in &capped {
+    for (points, caps) in capped {
         let pt = |i: usize| points.get(i).copied().unwrap_or_default();
         for &[a, b, c] in caps {
             tris.push([at(pt(a), to), at(pt(b), to), at(pt(c), to)]);

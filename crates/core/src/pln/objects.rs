@@ -290,27 +290,18 @@ impl Object<'_> {
         self.shape.dims["BarsAcross"] = json!(a);
         self.shape.dims["BarsAlong"] = json!(b);
         let mat = self.finish("Finish", &["gs_frame_mat"]);
-        // Both directions use the same end-to-end rule. A count edit moves
-        // all the intermediate bars and keeps the two outer faces flush.
-        for (axis, count) in [("Width", "BarsAcross"), (if vertical { "Height" } else { "Depth" }, "BarsAlong")] {
-            let base = if axis == "Height" { "0".into() } else { format!("-{axis} / 2") };
-            for i in 0..object_definitions::MAX_BARS {
-                let x = format!("{base} + ({axis} - BarWidth) * {i} / ({count} - 1)");
-                let y = format!("{x} + BarWidth");
-                let bar = [x.as_str(), y.as_str()];
-                let width = ["-Width / 2", "Width / 2"];
-                let height = ["0", "Height"];
-                let depth = ["-Depth / 2", "Depth / 2"];
-                match axis {
-                    "Width" => self.shape.block(bar, height, depth, mat),
-                    "Height" => self.shape.block(width, bar, depth, mat),
-                    _ => self.shape.block(width, height, bar, mat),
-                }
-                if i >= 2 {
-                    self.shape.forms.last_mut().unwrap()["visible"] = json!(format!("{count} > {i}"));
-                }
-            }
-        }
+        // One perforated extrusion. Bars meet without hidden contact
+        // faces, so a cut operator sees the same volume as the schedule.
+        let (plane, v0, v1, from, to) = if vertical {
+            ("xz", "0", "Height", "-Depth / 2", "Depth / 2")
+        } else {
+            ("xy", "-Depth / 2", "Depth / 2", "0", "Height")
+        };
+        self.shape.forms.push(json!({
+            "plane":plane, "material":mat, "from":from, "to":to,
+            "profile":[["-Width / 2",v0],["Width / 2",v0],["Width / 2",v1],["-Width / 2",v1]],
+            "lattice":["BarsAcross","BarsAlong","BarWidth"]
+        }));
         true
     }
     fn finish(&mut self, name: &'static str, keys: &[&str]) -> &'static str {
@@ -497,10 +488,17 @@ impl Object<'_> {
             return "Круглый стол";
         }
         self.block([0., 1., 0., 1.], z, 1, top);
-        self.shape.dims["LegWidth"] = json!((0.14 * self.w.min(self.d)).min(p.first(&["legwidth", "gs_leg_width"], 42.)));
-        for x in ["-Width * 0.43", "Width * 0.43 - LegWidth"] {
-            for y in ["-Depth * 0.43", "Depth * 0.43 - LegWidth"] {
-                self.shape.block([x, &format!("{x} + LegWidth")], ["0", z], [y, &format!("{y} + LegWidth")], leg);
+        let leg_x = p.first(&["legwidth", "gs_leg_width"], (self.w.min(self.d) * 0.14).min(42.));
+        let leg_y = p.first(&["legthickness"], leg_x);
+        self.shape.dims["LegWidth"] = json!(leg_x);
+        self.shape.dims["LegDepth"] = json!(leg_y);
+        // Zero is a specified overhang. The outer faces of the supports
+        // then coincide with the edge of the top even after resizing.
+        let overhang = if p.has("widthoverhang") { p.get("widthoverhang") } else { self.w.min(self.d) * 0.07 };
+        self.shape.dims["Overhang"] = json!(overhang);
+        for x in ["-Width / 2 + Overhang", "Width / 2 - Overhang - LegWidth"] {
+            for y in ["-Depth / 2 + Overhang", "Depth / 2 - Overhang - LegDepth"] {
+                self.shape.block([x, &format!("{x} + LegWidth")], ["0", z], [y, &format!("{y} + LegDepth")], leg);
             }
         }
         "Стол"

@@ -395,13 +395,26 @@ impl Form {
 
     /// Its sketch's numbers, each once, and its top's and profiles' (F6).
     pub fn sketch_exprs(&self) -> impl Iterator<Item = &Expr> {
-        self.all_lines().flat_map(FormLine::exprs)
+        self.all_lines().flat_map(FormLine::exprs).chain(self.lattice.iter().flatten())
     }
 
     /// The loops its profile makes, read by `num` for a type: each outline counter-clockwise with its holes clockwise, the
     /// first drawn first; an arc cut into chords. Refused, saying why: a number it can't read, more lines than it may have,
     /// and the problems [`crate::sketch::solve`] names (lines that don't close, cross or overlap), each line by its id.
     pub fn loops<'a>(&'a self, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<Region>, String> {
+        self.profile_with_cap(num).map(|(regions, _)| regions)
+    }
+
+    pub(super) fn profile_with_cap<'a>(
+        &'a self, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
+    ) -> Result<(Vec<Region>, Option<super::Capped>), String> {
+        let outline = self.drawn_loops(num)?;
+        let Some(pattern) = &self.lattice else { return Ok((outline, None)) };
+        let (region, cap) = super::lattice::build(&outline, pattern, num)?;
+        Ok((vec![region], Some(cap)))
+    }
+
+    fn drawn_loops<'a>(&'a self, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<Region>, String> {
         let lines: Vec<&'a FormLine> = self.boundary().collect();
         if self.sketch.len() > MAX_SKETCH {
             return Err(format!("its sketch has {} lines, more than {MAX_SKETCH}", self.sketch.len()));
