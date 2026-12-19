@@ -2270,6 +2270,9 @@ pub struct Placed {
 pub struct Schedule {
     pub name: String,
     pub of: String,
+    /// Display state of the schedule window, independent of its row criteria.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_combination: Option<u32>,
     /// Layer combination selecting the elements which cover finishes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact_layers: Option<u32>,

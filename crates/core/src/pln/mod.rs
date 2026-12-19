@@ -653,11 +653,11 @@ impl<'a> Project<'a> {
                 self.report.skip("arc", id, "unresolved drawing or curve");
             }
         }
-        self.project_layers()?;
+        let schedule_layers = self.project_layers()?;
         self.selection_groups()?;
         self.classifications()?;
         self.project_properties()?;
-        self.project_resources()?;
+        self.project_resources(&schedule_layers)?;
         self.wall_trims()?;
         self.wall_joins()?;
         self.solid_joins()

@@ -208,6 +208,8 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x1abab22742def348ae17b16c0dccab32 => "pen-set",
         0xe23fda6f758e3f4eb8c0d0c4777e5d4d => "layer",
         0x078cd82d1a67eb4a94f13b18279b5d63 => "layer-combination",
+        0xc00e9f19182f2e49801d10870b49baae => "window-state",
+        0x623bfe0d0da5434fb05cc99ed9f5aeed => "schedule-db",
         0x0a5253b81fb0b440ad9c8e855cb09a72 => "saved-view",
         0xb5c95d947a054447be31aeafc88d4820 => "view-folder",
         0x918a8d050b97e54eb8082c7aaae75328 => "view-source",

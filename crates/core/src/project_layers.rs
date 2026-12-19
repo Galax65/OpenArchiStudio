@@ -200,6 +200,9 @@ impl Book {
                 .values()
                 .filter_map(crate::graphics::graphics_of_element)
                 .any(|g| !c.combinations.contains_key(&g.layer_combination))
+            || m.elements.values().any(|e| {
+                matches!(e, Element::Schedule(sc) if sc.layer_combination.is_some_and(|k| !c.combinations.contains_key(&k)))
+            })
         {
             return Err("This layer or combination is in use".into());
         }
@@ -300,6 +303,8 @@ impl Model {
     pub fn layer_combination(&self, view: Id) -> u32 {
         if self.sheet(view).is_some() {
             self.project_layers.layout
+        } else if let Some(Element::Schedule(sc)) = self.elements.get(view) {
+            sc.layer_combination.unwrap_or(0)
         } else {
             crate::graphics::graphics_of(self, view).map_or(0, |g| g.layer_combination)
         }

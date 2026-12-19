@@ -21,7 +21,7 @@ fn unique(mut name: String, used: &mut HashSet<String>) -> String {
 }
 
 impl Project<'_> {
-    pub(super) fn project_layers(&mut self) -> Result<()> {
+    pub(super) fn project_layers(&mut self) -> Result<HashMap<Id, u32>> {
         let db = self.db;
         let m = self.session.model_mut();
         let c = &mut m.project_layers.catalogue;
@@ -53,6 +53,7 @@ impl Project<'_> {
         let mut used: HashSet<_> = c.combinations.values().map(|l| l.name.trim().to_lowercase()).collect();
         let mut names = HashMap::new();
         let mut custom = HashMap::new();
+        let mut tables = HashMap::new();
         let mut combinations = db.ids("layer-combination").to_vec();
         // Resolve named attributes first. Local snapshots have neither a
         // public name nor an attribute index and refer to a single view.
@@ -62,17 +63,29 @@ impl Project<'_> {
             let v = db.get(id);
             let parse = || -> Result<_> {
                 let local = v.int(59)? == 0 && v.int(65)? == 0;
+                let mut table = None;
                 let (name, key, index, owner) = if local {
                     let settings = db.one(v, "view-layers")?;
                     let options = db.one(settings, "view-options")?;
                     let view = db.one(options, "view-source")?;
                     let owner = db.link(view, "saved-view").ok().map(native_guid);
+                    if owner.is_none() {
+                        // A report window points to a scheme through its database.
+                        // Match the scheme's internal ID, independent of title or row order.
+                        table = db.one(view, "window-state").ok()
+                            .and_then(|state| db.one(state, "schedule-db").ok())
+                            .and_then(|table| ["schedule-scheme", "component-scheme", "surface-scheme"]
+                                .into_iter().find_map(|role| db.one(table, role).ok()))
+                            .and_then(|scheme| Some((scheme.id(49).ok()?, scheme.text(81).ok()?)));
+                    }
                     let label = m
                         .browser
                         .sources
                         .iter()
                         .find(|s| Some(s.id) == owner)
-                        .map_or_else(|| format!("{:08x}", id >> 96), |s| s.name.clone());
+                        .map(|s| s.name.clone())
+                        .or_else(|| table.as_ref().map(|(_, label)| label.clone()))
+                        .unwrap_or_else(|| format!("{:08x}", id >> 96));
                     let next =
                         c.combinations.keys().next_back().copied().unwrap_or_default().checked_add(1).ok_or("combination overflow")?;
                     (format!("PLN · {label}"), next, 65, owner)
@@ -105,12 +118,14 @@ impl Project<'_> {
                     }
                     combo.set_intersection_group(k, v.int(p + 7)? as u32);
                 }
-                Ok((name, key, combo, partial, local, owner))
+                Ok((name, key, combo, partial, local, owner, table))
             };
             match parse() {
-                Ok((name, key, mut combo, partial, local, owner)) if !c.combinations.contains_key(&key) => {
+                Ok((name, key, mut combo, partial, local, owner, table)) if !c.combinations.contains_key(&key) => {
                     if let Some(view) = owner {
                         custom.insert(view, key);
+                    } else if let Some((scheme, _)) = table {
+                        tables.insert(scheme, key);
                     } else if local {
                         self.report.partial(id, "layer snapshot without a public view");
                     } else {
@@ -242,6 +257,6 @@ impl Project<'_> {
                 }
             }
         }
-        Ok(())
+        Ok(tables)
     }
 }

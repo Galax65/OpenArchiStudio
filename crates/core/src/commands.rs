@@ -8603,6 +8603,8 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
         }
         if s.model.sheet(id).is_some() {
             s.model_mut().project_layers.layout = key;
+        } else if let Some(Element::Schedule(sc)) = s.model_mut().elements.get_mut(id) {
+            sc.layer_combination = (key != 0).then_some(key);
         } else {
             let source = s.model.plan_source(id);
             let mut g = graphics::graphics_of(&s.model, source).cloned().ok_or_else(|| bad(c, "not a graphical view"))?;

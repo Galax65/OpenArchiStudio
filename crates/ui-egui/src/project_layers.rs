@@ -27,14 +27,16 @@ pub(crate) fn label(m: &Model, key: u32) -> String {
 impl BimApp {
     pub(crate) fn layer_view(&self) -> Option<Value> {
         match self.sheet {
-            Sheet::Paper(id) => Some(json!(id)),
+            Sheet::Paper(id) | Sheet::Table(id) => Some(json!(id)),
+            Sheet::Schedule(_) => self.layer_id().map(|id| json!(id)),
             Sheet::Plan(id) | Sheet::Ceiling(id) => Some(json!(id)),
             _ => self.graphic_view(),
         }
     }
     pub(crate) fn layer_id(&self) -> Option<Id> {
         match self.sheet {
-            Sheet::Paper(id) | Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) => Some(id),
+            Sheet::Paper(id) | Sheet::Table(id) | Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) => Some(id),
+            Sheet::Schedule(category) => openarchistudio_core::schedule::standard(&self.session.model, category).0,
             Sheet::View3D => self.active_3d().or_else(|| self.session.model.default_3d()),
             _ => None,
         }
