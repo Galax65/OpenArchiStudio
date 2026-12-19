@@ -106,7 +106,9 @@ pub(super) fn show(
                 let rect = layout.row(ui, 64., color, |ui, i, rect| {
                     let Some(v) = row.get(i) else { return };
                     let field = fields.get(i).filter(|f| f.formula.is_none()).map_or("", |f| f.name.as_str());
-                    if let Some(&id) = ids.first()
+                    if field == "Color" && let Some(rgb) = v.as_str().and_then(schedule::swatch) {
+                        ui.painter_at(rect).rect_filled(rect.shrink(5.), 1., egui::Color32::from_rgb(rgb.0, rgb.1, rgb.2));
+                    } else if let Some(&id) = ids.first()
                         && schedule::is_preview(field)
                     {
                         let box_ = rect.shrink2(vec2(5., 5.));

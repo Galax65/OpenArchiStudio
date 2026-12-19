@@ -35791,6 +35791,14 @@ msgstr "Arka görünüş"
 msgid "Source schedule fields"
 msgstr "Kaynak çizelge alanları"
 
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Finishes"
+msgstr "Yüzey kaplamaları"
+
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Override"
+msgstr "Yüzey değişimi"
+
 #: crates/ui-egui/src/lib.rs
 msgid "Trim top to surface"
 msgstr "Üst kenarı yüzeye göre kırp"

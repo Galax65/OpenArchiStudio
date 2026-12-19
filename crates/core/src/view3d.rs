@@ -1506,6 +1506,21 @@ pub(crate) fn lazy_solids(m: &Model, id: Id, e: &Element, components: &mut crate
     solids_in_with(m, &[(id, e)], None, components)
 }
 
+/// Surface quantities share the visible model's face names. Suppress the
+/// two sides of a slab tessellation seam before assigning any paint.
+pub(crate) fn construction_faces(m: &Model, id: Id, e: &Element) -> Vec<(&'static str, [P3; 3])> {
+    let mut tris = Vec::new();
+    for solid in solids_in(m, &[(id, e)], None) {
+        solid.tris(&mut tris);
+    }
+    if matches!(e, Element::Floor(_)) {
+        exterior_slab_faces(&mut tris);
+    }
+    let rules = rules_of(m, std::iter::once(id));
+    let rule = rules.get(&id);
+    tris.into_iter().filter(|t| t.owner == id).map(|t| (rule.map_or("", |r| r.face(&t.p)), t.p)).collect()
+}
+
 /// The points that may be farthest of an element whose preparation was deferred, as preparing it would have found them.
 pub(crate) fn lazy_points(m: &Model, id: Id, e: &Element, components: &mut crate::component_geometry::Components) -> Vec<P3> {
     match e {

@@ -36310,6 +36310,14 @@ msgstr "Widok z tyłu"
 msgid "Source schedule fields"
 msgstr "Pola źródłowego zestawienia"
 
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Finishes"
+msgstr "Wykończenia powierzchni"
+
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Override"
+msgstr "Zastąpienie powierzchni"
+
 #: crates/ui-egui/src/lib.rs
 msgid "Trim top to surface"
 msgstr "Przytnij górę do powierzchni"

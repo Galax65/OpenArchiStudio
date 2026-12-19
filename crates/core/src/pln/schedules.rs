@@ -149,6 +149,89 @@ fn materials(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::repor
     Ok(Element::Schedule(sc))
 }
 
+/// Surface schemes carry a second, independent condition block for the
+/// elements which cover the measured finish.
+fn surfaces(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fields::Columns) -> Result<Element> {
+    let mut sc = Schedule { name: item.name.clone(), of: "finish".into(), ..Default::default() };
+    let offset = 2 * b.int(81)?;
+    let count = b.int(140 + offset)?;
+    let start = 153 + offset;
+    let category = |pos, value: f64, end: bool| -> Result<()> {
+        require(
+            b.id(pos)? == 0x7e33bfe0c240c44386e5fb8f2186d7f1 && b.number(pos + 24)? == value && b.byte(pos + 50)? == usize::from(end),
+            "unsupported finish category",
+        )
+    };
+    let last = match count {
+        3 => {
+            category(start, 0., true)?;
+            start + 254
+        }
+        7 => {
+            // Window, door, skylight or corner window. The following
+            // predicate excludes a substring in the finish name.
+            for (i, n) in [4., 5., 44., 4.].into_iter().enumerate() {
+                category(start + 254 * i, n, i == 3)?;
+            }
+            let p = start + 4 * 254;
+            require(b.id(p)? == 0x4f5a48b0a8f79847a06a8efa6ec97e59 && b.byte(p + 24)? == 1, "unsupported finish predicate")?;
+            let text = b.text(p + 26)?;
+            require(!text.is_empty(), "empty finish condition")?;
+            sc.filters.push(Filter { field: "Opening".into(), op: Op::Equals, value: true.into() });
+            sc.filters.push(Filter { field: "Surface".into(), op: Op::NotContains, value: text.into() });
+            p + 252 + 2 * b.int(p + 26)?
+        }
+        9 => {
+            for (i, n) in [1., 2., 3., 8., 9.].into_iter().enumerate() {
+                category(start + 254 * i, n, false)?;
+            }
+            let p = start + 5 * 254;
+            require(b.id(p)? == 0xb925cea2602c52488ac062fefe90d34f && b.byte(p + 27)? == 1, "unsupported stair predicate")?;
+            category(p + 247, 43., true)?;
+            sc.filters.push(Filter { field: "Construction".into(), op: Op::Equals, value: true.into() });
+            p + 247 + 254
+        }
+        _ => return Err("unsupported surface criteria".into()),
+    };
+    category(last, 71., true)?;
+    category(last + 254, 70., true)?;
+    require(columns.title_at == last + 2 * 254 + 1174, "unsupported surface header")?;
+    if let Some(at) = b.0.len().checked_sub(4676)
+        && b.id(at)? == 0x992035b625bdba45bfbebcb486224a5d
+    {
+        require(b.int(at - 13)? == 18, "unsupported contact group")?;
+        let key = b.int(at + 26)?.checked_add(5).ok_or("invalid contact layer combination")?;
+        sc.contact_layers = Some(u32::try_from(key).map_err(|_| "invalid contact layers")?);
+    }
+    for (key, f) in &columns.fields {
+        let name = match (*key, f.code) {
+            (0x00a26ba1c1271a4d9c7f4f2f9c5c6e21, _) => "Category",
+            (0x6f8fa5693bdd8d47b5ef09a16bd0c548, _) => "Mark",
+            (0xc98b270d5c6cc848a339ee710606e848, _) => "Surface",
+            (0x5ebe1845efaa034ab77f64d95f7ac219, _) => "Surface Override",
+            (0x9f74e505e2a8a845bc4dcef89b76b079, _) => "RGB",
+            (0x42f22a8fb9a6bf468b3aa9ae5a9d0eac, _) => "Surface Pattern",
+            (0, -1600) => "Axonometric Preview",
+            (0, -1596) => "Color",
+            (0, -1592) => "Area",
+            _ => return Err("unsupported finish field".into()),
+        };
+        let label = if f.heading.is_empty() { &f.name } else { &f.heading };
+        sc.fields.push(Field {
+            name: name.into(),
+            heading: Some(label.clone()),
+            total: f.total && name == "Area",
+            precision: (name == "Area").then_some(2),
+            ..Default::default()
+        });
+        if f.sorted && !crate::schedule::is_preview(name) {
+            sc.sort.push(Sort { field: name.into(), descending: false });
+        }
+    }
+    crate::schedule::check(m, &sc)?;
+    Ok(Element::Schedule(sc))
+}
+
 pub(super) fn definition(
     db: &Records,
     id: Id,
@@ -166,7 +249,10 @@ pub(super) fn definition(
     if item.subject == crate::browser::ReportSubject::Components {
         return Ok((key, materials(m, item, *scheme, &table)?));
     }
-    require(item.subject == crate::browser::ReportSubject::Elements, "unsupported surface schedule")?;
+    if item.subject == crate::browser::ReportSubject::Surfaces {
+        return Ok((key, surfaces(m, item, *scheme, &table)?));
+    }
+    require(item.subject == crate::browser::ReportSubject::Elements, "unsupported schedule type")?;
     let result = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. && scheme.int(140 + 2 * scheme.int(81)?)? == 3 {
         read(m, item, *scheme, &table)?
     } else {

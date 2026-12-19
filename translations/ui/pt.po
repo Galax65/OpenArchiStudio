@@ -36316,6 +36316,14 @@ msgstr "Vista posterior"
 msgid "Source schedule fields"
 msgstr "Campos da tabela de origem"
 
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Finishes"
+msgstr "Acabamentos de superfície"
+
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Override"
+msgstr "Substituição de superfície"
+
 #: crates/ui-egui/src/lib.rs
 msgid "Trim top to surface"
 msgstr "Cortar o topo pela superfície"

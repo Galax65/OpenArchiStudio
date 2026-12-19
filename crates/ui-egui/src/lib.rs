@@ -8639,7 +8639,7 @@ impl BimApp {
                         context::menu(&row, &groups, &levels, &mut chosen);
                         self.schedule_rows.push((self.sheet, rect, ids));
                     };
-                    let table_rect = if sc.fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name)) {
+                    let table_rect = if sc.of == "finish" || sc.fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name)) {
                         let headings: Vec<_> = table.columns.iter().map(|c| {
                             let heading = schedule::Column { heading: t(&c.heading).to_string(), kind: c.kind };
                             schedule::heading_shown(units, &self.session.model.display, show_units, &heading)

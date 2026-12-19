@@ -756,7 +756,12 @@ fn table(d: &mut Drawing, m: &Model, view: Option<Id>, sc: &Schedule, (x, y): (f
         }
         let mut left = x;
         for (col, (text, width)) in cells.iter().zip(&t.widths).enumerate() {
-            if let Some(Some(id)) = i.checked_sub(1).and_then(|i| t.previews.get(i))
+            if i > 0 && sc.of == "finish" && sc.fields.get(col).is_some_and(|f| f.name == "Color" && f.formula.is_none())
+                && let Some(rgb) = schedule::swatch(text)
+            {
+                let (l, r, a, b) = (left + PAD, left + width - PAD, row + PAD, row + row_height - PAD);
+                d.push(Prim::Fill { alpha: 255, rings: vec![vec![(l, a), (r, a), (r, b), (l, b)]], color: rgb });
+            } else if let Some(Some(id)) = i.checked_sub(1).and_then(|i| t.previews.get(i))
                 && let Some(field) = sc.fields.get(col)
                 && field.formula.is_none() && schedule::is_preview(&field.name)
             {

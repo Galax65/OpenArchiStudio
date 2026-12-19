@@ -36496,6 +36496,14 @@ msgstr "Achteraanzicht"
 msgid "Source schedule fields"
 msgstr "Velden van de oorspronkelijke meetstaat"
 
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Finishes"
+msgstr "Oppervlakteafwerkingen"
+
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Override"
+msgstr "Oppervlak overschrijven"
+
 #: crates/ui-egui/src/lib.rs
 msgid "Trim top to surface"
 msgstr "Bovenkant bijsnijden op oppervlak"

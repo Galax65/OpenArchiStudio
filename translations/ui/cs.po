@@ -36315,6 +36315,14 @@ msgstr "Pohled zezadu"
 msgid "Source schedule fields"
 msgstr "Pole původního výkazu"
 
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Finishes"
+msgstr "Povrchové úpravy"
+
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Override"
+msgstr "Přepsání povrchu"
+
 #: crates/ui-egui/src/lib.rs
 msgid "Trim top to surface"
 msgstr "Oříznout horní hranu podle povrchu"

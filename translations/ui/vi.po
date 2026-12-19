@@ -36310,6 +36310,14 @@ msgstr "Hình chiếu sau"
 msgid "Source schedule fields"
 msgstr "Các trường của bảng thống kê gốc"
 
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Finishes"
+msgstr "Lớp hoàn thiện bề mặt"
+
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Override"
+msgstr "Thay thế bề mặt"
+
 #: crates/ui-egui/src/lib.rs
 msgid "Trim top to surface"
 msgstr "Cắt đỉnh theo bề mặt"

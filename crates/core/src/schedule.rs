@@ -23,6 +23,20 @@ use crate::phasing;
 use crate::rooms::Rooms;
 use crate::units::Units;
 
+/// Parse only a complete six-digit surface swatch. On sheets and in the
+/// editor the text representation remains available for spreadsheet export.
+pub fn swatch(s: &str) -> Option<crate::render::Rgb> {
+    let v = s.strip_prefix('#')?;
+    if v.len() != 6 || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [_, r, g, b] = u32::from_str_radix(v, 16).ok()?.to_be_bytes();
+    Some(crate::render::Rgb(r, g, b))
+}
+
+mod contacts;
+mod finishes;
+pub(crate) use finishes::SHELL;
 mod materials;
 mod preview;
 pub use preview::{is_preview, preview};
@@ -404,6 +418,15 @@ const SHARED: (&str, usize, &[Own]) = (
 /// chooses.
 const OWN: &[(&str, usize, &[Own])] = &[
     ("region", 4, &[TYPE, LEVEL, AREA, (msg!("Perimeter"), Kind::Length, From::Key("perimeter")), COUNT, ("Line Style", Kind::Text, From::Key("line_style"))]),
+    ("finish", 4, &[
+        (ui_msg!("Surface"), Kind::Text, From::Key("finish")), AREA,
+        (ui_msg!("Color"), Kind::Text, From::Key("swatch")), ("RGB", Kind::Text, From::Key("rgb")),
+        (ui_msg!("Surface Override"), Kind::YesNo, From::Flag("changed")),
+        (ui_msg!("Surface Pattern"), Kind::Text, From::Key("pattern")),
+        (msg!("Category"), Kind::Text, From::Key("category")), MARK, LEVEL,
+        (msg!("Axonometric Preview"), Kind::Text, From::Key("preview_axo")),
+        (ui_msg!("Opening"), Kind::YesNo, From::Flag("opening")), (ui_msg!("Construction"), Kind::YesNo, From::Flag("construction")), COUNT,
+    ]),
     ("buildingmaterial", 4, &[
         ("ID", Kind::Text, From::Key("code")),
         (msg!("Material"), Kind::Text, From::Key("material")), VOLUME, AREA, THICKNESS, MARK, LEVEL,
@@ -928,7 +951,7 @@ pub fn all_categories() -> Vec<&'static str> {
 pub fn built() -> Vec<&'static str> {
     categories()
         .into_iter()
-        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet" | "region" | "opening" | "buildingmaterial"))
+        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet" | "region" | "opening" | "buildingmaterial" | "finish"))
         .collect()
 }
 
@@ -1073,6 +1096,9 @@ pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
     let cat = category(&sc.of);
     if own(&cat).1.is_empty() {
         return Err(format!("there's no schedule of `{}`; there are schedules of: {}, {MULTI}", sc.of, categories().join(", ")));
+    }
+    if cat != "finish" && sc.contact_layers.is_some() {
+        return Err("only a surface schedule can select contact layers".into());
     }
     if cat != MULTI && !sc.categories.is_empty() {
         return Err(format!("a schedule of {cat}s lists no categories; only a multi-category one (`{MULTI}`) does"));
@@ -1607,6 +1633,9 @@ fn fine(x: f64) -> f64 {
 /// a multi-category one lists. Of mass floors, a mass at each level it crosses, with its floor area there, its perimeter
 /// and the volume up to the next such level or its top.
 fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, Value)> {
+    if cat == "finish" {
+        return finishes::sources(m, sc);
+    }
     if cat == "buildingmaterial" {
         return materials::sources(m);
     }

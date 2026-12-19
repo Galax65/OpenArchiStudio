@@ -35656,6 +35656,14 @@ msgstr "Вид сзади"
 msgid "Source schedule fields"
 msgstr "Поля исходной ведомости"
 
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Finishes"
+msgstr "Отделка поверхностей"
+
+#: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
+msgid "Surface Override"
+msgstr "Замена покрытия"
+
 #: crates/ui-egui/src/lib.rs
 msgid "Trim top to surface"
 msgstr "Подрезать верх по поверхности"

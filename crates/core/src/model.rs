@@ -2258,6 +2258,9 @@ pub struct Placed {
 pub struct Schedule {
     pub name: String,
     pub of: String,
+    /// Layer combination selecting the elements which cover finishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_layers: Option<u32>,
     /// Ordered live sheets and the paper formatting of a layout index.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheet_index: Option<crate::schedule::SheetIndex>,

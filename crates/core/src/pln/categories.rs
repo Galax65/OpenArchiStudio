@@ -53,6 +53,24 @@ impl Project<'_> {
                 }
             }
         }
+        // An extruded shell remains a component with editable geometry.
+        // Expose its role to construction schedules independently of its name.
+        let mut shells = false;
+        for &id in db.ids("shell") {
+            if let Some(e @ crate::model::Element::Component(_)) = m.elements.get_mut(native_guid(id))
+                && let Some(params) = e.params_mut()
+            {
+                params.insert(crate::schedule::SHELL.into(), true.into());
+                shells = true;
+            }
+        }
+        if shells {
+            m.parameters.insert(crate::schedule::SHELL.into(), ProjectParameter {
+                kind: crate::model::ParameterKind::YesNo,
+                categories: vec!["component".into()],
+                ..Default::default()
+            });
+        }
         for (field, group) in categories {
             m.parameters.insert(field.to_owned(), ProjectParameter { categories: group.into_iter().collect(), ..Default::default() });
         }
