@@ -6539,6 +6539,7 @@ pub(crate) fn plan_finish(
     d.apply_set(m, m.pen_set(key), false);
     d.apply_graphics(m, m.guid(key));
     if !m.project_layers.display_order.is_empty() {
+        let cut = plan_range_of(m, key, level, up).cut;
         let mut ranks = std::collections::HashMap::new();
         let mut heights = std::collections::HashMap::new();
         d.reorder(|id, pass| {
@@ -6550,7 +6551,16 @@ pub(crate) fn plan_finish(
                     let k = m.draw_key(id)?;
                     match m.elements.get(id)? {
                         Element::Floor(f) if !up && f.slope == 0. && f.shape.is_empty() && m.element_pen(id).is_some() => {
-                            heights.insert(id, (k, m.elevation(f.level) + f.offset));
+                            let top = m.elevation(f.level) + f.offset;
+                            // A solid crossing the plan cut has a section contour,
+                            // like a column. A surface below it stays below masks.
+                            let rank = if top > cut + TOL && top - m.floor_depth(f) < cut - TOL {
+                                crate::display_order::sort_key(m.display_level(id)?, 7)
+                            } else {
+                                k
+                            };
+                            heights.insert(id, (rank, top));
+                            return Some(rank);
                         }
                         // Column sections remain visible through a coincident cover
                         // at the same level. An explicitly higher mask still wins.
