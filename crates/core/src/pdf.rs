@@ -181,6 +181,7 @@ struct Pixels {
     size: (u32, u32),
     rgb: Arc<Vec<u8>>,
     alpha: Option<Arc<Vec<u8>>>,
+    profile: Option<Arc<Vec<u8>>>,
     hash: u64,
 }
 
@@ -204,7 +205,7 @@ impl CustomImage for Pixels {
         self.size
     }
     fn icc_profile(&self) -> Option<&[u8]> {
-        None
+        self.profile.as_deref().map(Vec::as_slice)
     }
     fn color_space(&self) -> ImageColorspace {
         ImageColorspace::Rgb
@@ -213,7 +214,7 @@ impl CustomImage for Pixels {
 
 /// RGBA pixels as an image: their alpha kept where any isn't opaque, unless `opaque` asks it laid on white (PDF/A-1 has
 /// nothing see-through). None when the pixels aren't as many as the size says.
-fn image(width: u32, height: u32, rgba: &[u8], opaque: bool) -> Option<Image> {
+fn image(width: u32, height: u32, rgba: &[u8], opaque: bool, interpolate: bool, profile: Option<Vec<u8>>) -> Option<Image> {
     let n = (width as usize).checked_mul(height as usize)?;
     if width == 0 || height == 0 || rgba.len() != n.checked_mul(4)? {
         return None;
@@ -221,16 +222,60 @@ fn image(width: u32, height: u32, rgba: &[u8], opaque: bool) -> Option<Image> {
     let pixels = rgba.as_chunks::<4>().0;
     let clear = pixels.iter().any(|[.., a]| *a < 255);
     let over_white = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 255 * (255 - u16::from(a))) / 255) as u8;
-    let rgb: Vec<u8> = if clear && opaque {
+    let mut rgb: Vec<u8> = if clear && opaque {
         pixels.iter().flat_map(|[r, g, b, a]| [over_white(*r, *a), over_white(*g, *a), over_white(*b, *a)]).collect()
     } else {
         pixels.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect()
     };
     let alpha = (clear && !opaque).then(|| pixels.iter().map(|[.., a]| *a).collect::<Vec<u8>>());
+    if let Some(mask) = &alpha {
+        extend_under_mask(width as usize, &mut rgb, mask);
+    }
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (width, height, &rgb, &alpha).hash(&mut h);
-    let pixels = Pixels { size: (width, height), rgb: Arc::new(rgb), alpha: alpha.map(Arc::new), hash: h.finish() };
-    Image::from_custom(pixels, false).ok()
+    (width, height, &rgb, &alpha, &profile, interpolate).hash(&mut h);
+    let pixels =
+        Pixels { size: (width, height), rgb: Arc::new(rgb), alpha: alpha.map(Arc::new), profile: profile.map(Arc::new), hash: h.finish() };
+    Image::from_custom(pixels, interpolate).ok()
+}
+
+// PDF readers filter colour and the soft mask independently. A clear
+// black texel next to white then shows as a grey fringe. Extend colour
+// underneath zero alpha only. Two distance sweeps cover both directions
+// without changing the source, the mask or any partly visible pixel.
+fn extend_under_mask(width: usize, rgb: &mut [u8], alpha: &[u8]) {
+    if !alpha.contains(&0) {
+        return;
+    }
+    let mut distance: Vec<u8> = alpha.iter().map(|&a| if a == 0 { u8::MAX } else { 0 }).collect();
+    let mut extend = |i: usize, from: usize| {
+        let d = distance[from].saturating_add(1);
+        if d < distance[i] {
+            distance[i] = d;
+            rgb.copy_within(3 * from..3 * from + 3, 3 * i);
+        }
+    };
+    for i in 0..alpha.len() {
+        if alpha[i] != 0 {
+            continue;
+        }
+        if i >= width {
+            extend(i, i - width);
+        }
+        if i % width != 0 {
+            extend(i, i - 1);
+        }
+    }
+    for i in (0..alpha.len()).rev() {
+        if alpha[i] != 0 {
+            continue;
+        }
+        if i + width < alpha.len() {
+            extend(i, i + width);
+        }
+        if (i + 1) % width != 0 {
+            extend(i, i + 1);
+        }
+    }
 }
 
 fn colour(c: Rgb) -> krilla::color::rgb::Color {
@@ -262,7 +307,13 @@ fn placed_picture(surface: &mut Surface, src: &crate::render::PictureSource, cli
     let image = if src.data.starts_with(&[0xff, 0xd8, 0xff]) {
         Image::from_jpeg(src.data.clone().into(), true).ok()?
     } else if !opaque && src.data.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Image::from_png(src.data.clone().into(), true).ok()?
+        // Keep the original depth and colour space for other PNGs.
+        if src.data.get(24..26) == Some(&[8, 6]) {
+            let (frame, rgba, profile) = crate::texture::png_frame(&src.data, true).ok()?;
+            image(frame.width, frame.height, &rgba, false, true, profile)?
+        } else {
+            Image::from_png(src.data.clone().into(), true).ok()?
+        }
     } else {
         return None;
     };
@@ -341,7 +392,7 @@ fn draw(surface: &mut Surface, d: &Drawing, place: Option<Place>, opaque: bool) 
                     surface.push_transform(&Transform::from_rotate_at(angle.to_degrees(), *width as f32 / 2.0, *height as f32 / 2.0));
                 }
                 if source.as_deref().and_then(|src| placed_picture(surface, src, size, opaque)).is_none()
-                    && let Some(img) = image(*width, *height, rgba, opaque)
+                    && let Some(img) = image(*width, *height, rgba, opaque, false, None)
                 {
                     surface.draw_image(img, size);
                 }
@@ -415,7 +466,7 @@ fn document_with(pages: &[Page], settings: &Settings, compress: bool) -> Result<
         let mut surface = p.surface();
         match &page.picture {
             Some((pw, ph, rgba)) => {
-                if let (Some(img), Some(size)) = (image(*pw, *ph, rgba, true), Size::from_wh(w, h)) {
+                if let (Some(img), Some(size)) = (image(*pw, *ph, rgba, true, false, None), Size::from_wh(w, h)) {
                     surface.draw_image(img, size);
                 }
             }
@@ -625,6 +676,11 @@ mod tests {
 
     #[test]
     fn a_picture_with_clear_parts_keeps_its_mask_but_not_in_pdf_a_1() {
+        let mut pixels = [0, 0, 0, 20, 40, 60, 0, 0, 0, 140, 180, 190, 0, 0, 0, 0, 0, 0];
+        extend_under_mask(3, &mut pixels, &[0, 128, 0, 255, 0, 0]);
+        assert_eq!(&pixels[3..9], &[20, 40, 60, 20, 40, 60]);
+        assert_eq!(&pixels[9..12], &[140, 180, 190]);
+        assert!(pixels.iter().all(|&x| x != 0));
         let mut d = Drawing::new(crate::render::View { angle: 0.0, scale: 1.0, cx: 0.0, cy: 0.0, width: 10, height: 10 });
         d.push(Prim::Image {
             at: (0.0, 0.0),

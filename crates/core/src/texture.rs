@@ -574,6 +574,25 @@ fn decode(bytes: &[u8]) -> Result<Level, String> {
     decode_source(bytes, false)
 }
 
+/// Read a bounded full-size PNG frame for the texture and print paths.
+pub(crate) fn png_frame(bytes: &[u8], keep_profile: bool) -> Result<(png::OutputInfo, Vec<u8>, Option<Vec<u8>>), String> {
+    let (w, h) = png_size(bytes).ok_or("it's cut short")?;
+    too_big(w, h)?;
+    let bad = |e: png::DecodingError| format!("it isn't a PNG OpenArchiStudio can read: {e}");
+    let mut decoder = png::Decoder::new(bytes);
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(!keep_profile);
+    let mut reader = decoder.read_info().map_err(bad)?;
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    let frame = reader.next_frame(&mut pixels).map_err(bad)?;
+    if frame.bit_depth != png::BitDepth::Eight || frame.width as u64 != w || frame.height as u64 != h {
+        return Err("invalid PNG frame".into());
+    }
+    let profile = reader.info().icc_profile.as_deref().map(<[u8]>::to_vec);
+    Ok((frame, pixels, profile))
+}
+
 fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
     if !placed && bytes.len() > MAX_BYTES {
         return Err(format!("it's {} bytes; up to {MAX_BYTES}", bytes.len()));
@@ -583,18 +602,7 @@ fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
         if placed && (w * h > MAX_PIXELS || bytes.len() > MAX_BYTES) {
             return reduce_png(bytes, MAX_PLACED_SIDE);
         }
-        too_big(w, h)?;
-        let bad = |e: png::DecodingError| format!("it isn't a PNG OpenArchiStudio can read: {e}");
-        let mut decoder = png::Decoder::new(bytes);
-        decoder.set_transformations(png::Transformations::normalize_to_color8());
-        decoder.set_ignore_text_chunk(true);
-        decoder.set_ignore_iccp_chunk(true);
-        let mut reader = decoder.read_info().map_err(bad)?;
-        let mut pixels = vec![0; reader.output_buffer_size()];
-        let frame = reader.next_frame(&mut pixels).map_err(bad)?;
-        if frame.bit_depth != png::BitDepth::Eight || frame.width as u64 != w || frame.height as u64 != h {
-            return Err("invalid PNG frame".into());
-        }
+        let (frame, pixels, _) = png_frame(bytes, false)?;
         let (w, h) = (w as usize, h as usize);
         // Keep RGB scanlines directly. Composite alpha over white only for
         // images which carry it. This avoids an intermediate RGBA pixmap.
