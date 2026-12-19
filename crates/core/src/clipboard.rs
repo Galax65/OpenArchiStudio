@@ -781,6 +781,7 @@ fn paste_one(to: &mut Model, clip: &Clip, t: &Target, models: bool) -> Result<Pa
                 }
             }
             Element::Beam(r) => r.solid_cuts.retain(|g| copied(g) || here(g)),
+            Element::Floor(f) => f.solid_cuts.retain(|g| copied(g) || here(g)),
             Element::Component(c) => {
                 c.solid_cuts.retain(|g| copied(g) || here(g));
                 if let Some(p) = &mut c.panel {

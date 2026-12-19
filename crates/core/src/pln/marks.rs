@@ -161,6 +161,22 @@ impl Project<'_> {
                         self.report.partial(id, &why);
                     }
                 }
+            } else if target != operator
+                && matches!(m.elements.get(operator), Some(Element::Wall(_) | Element::Floor(_) | Element::Column(_) | Element::StructuralColumn(_)))
+                && let Some(key) = m.elements.id(target)
+                && let Some(Element::Floor(f)) = m.elements.get_mut(key)
+            {
+                if !f.solid_cuts.contains(&operator) {
+                    f.solid_cuts.push(operator);
+                    if let Some(Element::Floor(f)) = m.elements.get(key)
+                        && let Err(why) = m.floor_cut_order(f)
+                    {
+                        if let Some(Element::Floor(f)) = m.elements.get_mut(key) {
+                            f.solid_cuts.retain(|&g| g != operator);
+                        }
+                        self.report.partial(id, &why);
+                    }
+                }
             } else if target != operator && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)
                 && let Some(Element::Beam(r)) = m.elements.get_mut(target)
             {
@@ -211,8 +227,8 @@ impl Project<'_> {
                 && matches!(m.elements.get(col), Some(Element::Column(_) | Element::StructuralColumn(_)))
                 && let Some(Element::Floor(f)) = m.elements.get_mut(slab)
             {
-                if !f.column_cuts.contains(&col) {
-                    f.column_cuts.push(col);
+                if !f.solid_cuts.contains(&col) {
+                    f.solid_cuts.push(col);
                 }
             } else {
                 self.report.partial(id, "unresolved slab-column connection");

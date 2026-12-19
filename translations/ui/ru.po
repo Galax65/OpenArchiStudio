@@ -35577,12 +35577,12 @@ msgid "Surface Area"
 msgstr "Площадь поверхности"
 
 #: crates/ui-egui/src/context.rs
-msgid "Cut slab with columns"
-msgstr "Вырезать проёмы в перекрытии по колоннам"
+msgid "Subtract selection from slab"
+msgstr "Вычесть выбранное из перекрытия"
 
 #: crates/ui-egui/src/context.rs
-msgid "Remove column cuts"
-msgstr "Убрать проёмы от колонн"
+msgid "Remove cuts from slab"
+msgstr "Убрать вырезы из перекрытия"
 
 #: crates/ui-egui/src/properties.rs
 msgid "Subtotals by this field"

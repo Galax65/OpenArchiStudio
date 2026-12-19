@@ -15787,7 +15787,7 @@ pub(crate) fn floor_with_vertices(s: &mut Session, p: &Value, exact: bool) -> R 
         shape: Default::default(),
         framing: None,
         framing_angle: None,
-        column_cuts: Vec::new(),
+        solid_cuts: Vec::new(),
         pattern_origin: P2(0.0, 0.0),
         pattern_angle: 0.0,
     }));
@@ -26485,15 +26485,10 @@ fn modify(s: &mut Session, p: &Value) -> R {
         for (k, val) in fields {
             let val = match k.as_str() {
                 "id" | "ids" | "roof_slope_mode" | "allow_eave_change" => continue,
-                "solid_cuts" if matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_)) => {
+                "solid_cuts" if matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_) | Element::Floor(_)) => {
                     let cuts = val.as_array().ok_or_else(|| bad(c, "solid_cuts requires a list of cutting elements"))?;
                     let references = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
                     json!(references)
-                }
-                "column_cuts" if matches!(e, Element::Floor(_)) => {
-                    let cuts = val.as_array().ok_or_else(|| bad(c, "column_cuts requires a list of columns"))?;
-                    let columns = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
-                    json!(columns)
                 }
                 // A wall put on another of its lines: what stays where it is ([`modify`]'s notes).
                 "keep" if matches!(e, Element::Wall(_)) => match val.as_str() {
@@ -30193,7 +30188,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
             }
             Some(Element::Roof(r)) => r.join.is_some_and(|g| gone.contains(&g)),
             Some(Element::Beam(r)) => r.solid_cuts.iter().any(|g| gone.contains(g)),
-            Some(Element::Floor(f)) => f.column_cuts.iter().any(|g| gone.contains(g)),
+            Some(Element::Floor(f)) => f.solid_cuts.iter().any(|g| gone.contains(g)),
             // A railing loses the hosts that go, beyond the one it is made along.
             Some(Element::Railing(r)) => r.hosts.iter().any(|g| gone.contains(g)),
             // A 3D view whose work plane's level goes sketches on the lowest level again.
@@ -30264,7 +30259,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
     for id in ties {
         match m.elements.get_mut(id) {
             Some(Element::Beam(r)) => r.solid_cuts.retain(|g| !gone.contains(g)),
-            Some(Element::Floor(f)) => f.column_cuts.retain(|g| !gone.contains(g)),
+            Some(Element::Floor(f)) => f.solid_cuts.retain(|g| !gone.contains(g)),
             Some(Element::Wall(w)) => {
                 w.solid_cuts.retain(|g| !gone.contains(g));
                 if w.attach_top.is_some_and(|g| gone.contains(&g)) {
@@ -30484,7 +30479,7 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
                 Vec::new()
             }
             Element::Floor(f) => {
-                f.column_cuts.retain(|g| !gone.contains(g));
+                f.solid_cuts.retain(|g| !gone.contains(g));
                 Vec::new()
             }
             Element::Railing(r) => {

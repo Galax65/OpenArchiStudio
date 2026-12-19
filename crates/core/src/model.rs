@@ -1036,10 +1036,10 @@ pub struct Floor {
     /// The way its joists run, degrees from +x; none, square to its outline's longest edge (spanning the short way).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub framing_angle: Option<f64>,
-    /// Columns joined through this slab. Moving a column moves its cut;
+    /// Through cuts by columns, slabs and walls. Moving an operator moves its cut;
     /// changing the editable slab outline neither bakes nor erases the join.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub column_cuts: Vec<Guid>,
+    pub solid_cuts: Vec<Guid>,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, serde_json::Value>,
@@ -3603,9 +3603,9 @@ macro_rules! visit_refs {
                 for g in & $($m)? w.solid_cuts { f(g); }
                 if let Some(p) = & $($m)? w.panel_of { f(& $($m)? p.host) }
             }
-            Element::Floor(Floor { level,column_cuts, .. }) => {
+            Element::Floor(Floor { level, solid_cuts, .. }) => {
                 f(level);
-                for g in column_cuts { f(g); }
+                for g in solid_cuts { f(g); }
             }
             Element::Ceiling(Ceiling { level, .. }) => f(level),
             Element::Room(Room { level, top_level, floor, ceiling, .. }) => {
@@ -9782,7 +9782,7 @@ impl Model {
             shape: r.shape.clone(),
             framing: None,
             framing_angle: None,
-            column_cuts: Vec::new(),
+            solid_cuts: Vec::new(),
             params: BTreeMap::new(),
         }
     }
@@ -9808,7 +9808,7 @@ impl Model {
             shape: t.shape.clone(),
             framing: None,
             framing_angle: None,
-            column_cuts: Vec::new(),
+            solid_cuts: Vec::new(),
             params: BTreeMap::new(),
         }
     }
@@ -10171,7 +10171,7 @@ impl Model {
         }
         let mut whole = f.clone();
         whole.openings.clear();
-        whole.column_cuts.clear();
+        whole.solid_cuts.clear();
         let gross: f64 =
             self.floor_prisms(&whole).into_iter().map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt()).sum();
         Quantities { areas: Areas { net, openings: (gross - net).max(0.0) }, plan: Some(plan), volume }
@@ -10301,10 +10301,55 @@ impl Model {
         Some((walls::Plane { z: top.z - self.floor_depth(f), ..top }, v))
     }
 
+    /// Order linked slab operators before the floors they cut. A model
+    /// loaded from disk can contain a cycle even before it is validated.
+    pub(crate) fn floor_cut_order(&self, f: &Floor) -> Result<Vec<Guid>, String> {
+        fn visit(m: &Model, f: &Floor, path: &mut std::collections::BTreeSet<Guid>,
+                 done: &mut std::collections::BTreeSet<Guid>, order: &mut Vec<Guid>) -> Result<(), String> {
+            let mut local = std::collections::BTreeSet::new();
+            for &g in &f.solid_cuts {
+                if !local.insert(g) {
+                    return Err("duplicate slab cutter".into());
+                }
+                match m.elements.get(g) {
+                    Some(Element::Floor(other)) => {
+                        if done.contains(&g) { continue }
+                        if path.len() >= 32 || !path.insert(g) {
+                            return Err("circular or too deeply nested slab subtraction".into());
+                        }
+                        visit(m, other, path, done, order)?;
+                        path.remove(&g);
+                        done.insert(g);
+                        order.push(g);
+                    }
+                    Some(Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_)) => (),
+                    _ => return Err("slab cutters must be slabs, walls or columns".into()),
+                }
+            }
+            Ok(())
+        }
+        let mut order = Vec::new();
+        visit(self, f, &mut Default::default(), &mut Default::default(), &mut order)?;
+        Ok(order)
+    }
+
     /// A floor's top in pieces, less its openings, each counter-clockwise with the plane it lies in: its outline over
     /// `floor_top` (in convex pieces once an opening cuts it), or a shaped floor's planes (`shape_planes`), each in convex
     /// pieces. A shape that doesn't triangulate (a file's; a command's is checked) leaves the floor as it would be without.
     pub fn floor_faces(&self, f: &Floor) -> Vec<(Vec<P2>, walls::Plane)> {
+        let mut faces = BTreeMap::new();
+        if !f.solid_cuts.is_empty() {
+            for g in self.floor_cut_order(f).unwrap_or_default() {
+                if let Some(Element::Floor(other)) = self.elements.get(g) {
+                    let pieces = self.trimmed_floor(other, &faces);
+                    faces.insert(g, pieces);
+                }
+            }
+        }
+        self.trimmed_floor(f, &faces)
+    }
+
+    fn trimmed_floor(&self, f: &Floor, faces: &BTreeMap<Guid, Vec<(Vec<P2>, walls::Plane)>>) -> Vec<(Vec<P2>, walls::Plane)> {
         if !f.shape.is_empty()
             && let Ok(planes) = self.shape_planes(f)
         {
@@ -10312,7 +10357,7 @@ impl Model {
         }
         let top = self.floor_top(f);
         let outline = ccw(&f.boundary);
-        if f.column_cuts.is_empty() {
+        if f.solid_cuts.is_empty() {
             return solid(&[outline], &f.openings).into_iter().map(|ring| (ring, top)).collect();
         }
         let mut holes = f.openings.clone();
@@ -10327,6 +10372,35 @@ impl Model {
         let make = || solid(std::slice::from_ref(&outline), &holes);
         let mut parts = if holes.len() >= 4 { self.derived.pierced_slab(&outline, &holes, make) } else { make() };
         for trim in trims { parts = walls::minus(&parts, &trim); }
+        // Only the part which reaches through both faces makes a hole.
+        // Cut with the finished operator, preserving its own openings.
+        let depth = self.floor_depth(f);
+        let mut subtract = |ring: &[P2], low: walls::Plane, high: walls::Plane| {
+            let through = geom::clip(ring, |p| top.at(p) - depth - low.at(p) + 1e-5);
+            let through = geom::clip(&through, |p| high.at(p) - top.at(p) + 1e-5);
+            if through.len() >= 3 && geom::area(&through).abs() > 1e-6 {
+                parts = walls::minus(&parts, &through);
+            }
+        };
+        for &g in &f.solid_cuts {
+            match self.elements.get(g) {
+                Some(Element::Floor(other)) => {
+                    let thickness = self.floor_depth(other);
+                    let under = self.floor_under(other).map(|(p, _)| p);
+                    for (ring, high) in faces.get(&g).into_iter().flatten() {
+                        subtract(ring, under.unwrap_or(walls::Plane { z: high.z - thickness, ..*high }), *high);
+                    }
+                }
+                Some(Element::Wall(_)) => {
+                    if let Some(id) = self.elements.id(g) {
+                        for prism in walls::prisms(self, id, true) {
+                            subtract(&prism.ring, prism.bottom, prism.top);
+                        }
+                    }
+                }
+                _ => (),
+            }
+        }
         parts.into_iter().map(|ring| (ring, top)).collect()
     }
 
@@ -10334,10 +10408,10 @@ impl Model {
     /// The flag distinguishes a trim across an edge from a hole inside the outline.
     pub(crate) fn floor_column_cuts(&self, f: &Floor) -> Vec<(Vec<P2>, bool)> {
         let mut cuts = Vec::new();
-        if f.column_cuts.is_empty() || !f.shape.is_empty() { return cuts }
+        if f.solid_cuts.is_empty() || !f.shape.is_empty() { return cuts }
         let depth = self.floor_depth(f);
         let top = self.floor_top(f);
-        for &g in &f.column_cuts {
+        for &g in &f.solid_cuts {
             let Some(e) = self.elements.get(g) else { continue };
             let Some(c) = e.column() else { continue };
             // Attached columns can stop at the very face being evaluated.
@@ -14000,11 +14074,8 @@ impl Model {
                 coord(&format!("{who} pattern angle"), f.pattern_angle)?;
                 known(&who, &f.type_name, &self.types.floor)?;
                 level_ok(f.level)?;
-                let mut cuts = std::collections::BTreeSet::new();
-                for &g in &f.column_cuts {
-                    if !matches!(self.elements.get(g), Some(Element::Column(_) | Element::StructuralColumn(_))) || !cuts.insert(g) {
-                        return Err(format!("{who}: each column cut must refer to a different column"));
-                    }
+                if !f.solid_cuts.is_empty() {
+                    self.floor_cut_order(f).map_err(|why| format!("{who}: {why}"))?;
                 }
                 boundary(&who, &f.boundary)?;
                 openings(&who, &f.boundary, &f.openings)?;

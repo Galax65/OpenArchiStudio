@@ -36231,11 +36231,11 @@ msgid "Surface Area"
 msgstr ""
 
 #: crates/ui-egui/src/context.rs
-msgid "Cut slab with columns"
+msgid "Subtract selection from slab"
 msgstr ""
 
 #: crates/ui-egui/src/context.rs
-msgid "Remove column cuts"
+msgid "Remove cuts from slab"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
