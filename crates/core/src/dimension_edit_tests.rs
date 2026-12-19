@@ -324,7 +324,7 @@ fn a_manual_number_follows_its_segment_without_replacing_the_measurement() {
     let mut s = Session::new();
     let (_, d) = chain(&mut s, &[0.0, 2000.0, 5000.0]);
     let original = dim_of(&s, d);
-    let out = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"offset":[-80.,35.]}));
+    let out = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"offset":[-80.,35.],"lettering":{"text_size":3.5,"bold":true}}));
     assert_eq!(out["labels"], json!(["2000", "3000"]));
     assert_eq!(dim_of(&s, d).refs, original.refs);
     run(&mut s, "undo", json!({}));
@@ -334,10 +334,15 @@ fn a_manual_number_follows_its_segment_without_replacing_the_measurement() {
     assert_eq!(text["labels"], json!(["2000", "L = 3000"]));
     run(&mut s, "dimension_value", json!({"id":d,"segment":1,"value":3100.}));
     assert_eq!(dim_of(&s, d).texts[0].offset, Some([-80., 35.]));
+    let changed = dim_of(&s, d);
+    let st = changed.texts[0].lettering.as_ref().unwrap();
+    assert!(st.bold && st.text_size == 3.5 && changed.texts[0].segment == 1);
     let out = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"offset":null}));
     assert_eq!(out["labels"], json!(["2000", "L = 3100"]));
     let out = run(&mut s, "dimension_text", json!({"id":d,"segment":1,"replace":""}));
     assert_eq!(out["labels"], json!(["2000", "3100"]));
+    assert_eq!(dim_of(&s, d).texts[0].lettering.as_deref(), Some(st.as_ref()));
+    run(&mut s, "dimension_text", json!({"id":d,"segment":1,"lettering":null}));
     assert!(dim_of(&s, d).texts.is_empty());
 }
 

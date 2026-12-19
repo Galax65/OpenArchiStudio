@@ -957,6 +957,15 @@ fn view_into(
     } else {
         inner
     };
+    // The standalone document owns the editable numbers. On a sheet it is
+    // the viewport that is selected, even if it shows the same drawing twice.
+    if placement.is_none() {
+        d.dimension_labels.extend(inner.dimension_labels.into_iter().map(|mut label| {
+            label.centre = (label.centre.0 + ox, label.centre.1 + oy);
+            label.station = (label.station.0 + ox, label.station.1 + oy);
+            label
+        }));
+    }
     for note in inner.notes {
         if d.notes.len() < 32 && !d.notes.contains(&note) {
             d.notes.push(note);

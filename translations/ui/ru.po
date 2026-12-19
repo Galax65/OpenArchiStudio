@@ -35904,3 +35904,7 @@ msgstr "Вычесть выделенное из балки"
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from beam"
 msgstr "Убрать вырезы в балке"
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Custom lettering for this number"
+msgstr "Своё оформление для этого числа"

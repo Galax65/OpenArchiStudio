@@ -381,6 +381,70 @@ pub enum Read {
     UpThenRight,
 }
 
+/// Local lettering for a single number. Markers, units, witness lines and
+/// placement rules always belong to the dimension type.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NumberStyle {
+    pub font: String,
+    pub text_size: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub width_factor: f64,
+    pub tracking: f64,
+    pub horizontal_text: bool,
+    pub text_number: u8,
+    pub background: Background,
+    pub background_number: u8,
+    pub framed: bool,
+    pub frame_number: u8,
+}
+
+impl From<&DimensionType> for NumberStyle {
+    fn from(t: &DimensionType) -> Self {
+        Self {
+            font: t.font.clone(),
+            text_size: t.text_size,
+            bold: t.bold,
+            italic: t.italic,
+            underline: t.underline,
+            width_factor: t.width_factor,
+            tracking: t.tracking,
+            horizontal_text: t.horizontal_text,
+            text_number: t.text_number,
+            background: t.background,
+            background_number: t.background_number,
+            framed: t.framed,
+            frame_number: t.frame_number,
+        }
+    }
+}
+
+impl NumberStyle {
+    pub fn apply(&self, t: &mut DimensionType) {
+        t.font = self.font.clone();
+        t.text_size = self.text_size;
+        t.bold = self.bold;
+        t.italic = self.italic;
+        t.underline = self.underline;
+        t.width_factor = self.width_factor;
+        t.tracking = self.tracking;
+        t.horizontal_text = self.horizontal_text;
+        t.text_number = self.text_number;
+        t.background = self.background;
+        t.background_number = self.background_number;
+        t.framed = self.framed;
+        t.frame_number = self.frame_number;
+    }
+
+    pub(crate) fn check(&self, name: &str) -> Result<(), String> {
+        let mut t = DimensionType::default();
+        self.apply(&mut t);
+        t.check(name)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DimensionType {

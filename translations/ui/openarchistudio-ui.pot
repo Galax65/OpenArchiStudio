@@ -34525,3 +34525,7 @@ msgstr ""
 #: crates/ui-egui/src/browser.rs
 msgid "Source schedule fields"
 msgstr ""
+
+#: crates/ui-egui/src/dimtypes.rs
+msgid "Custom lettering for this number"
+msgstr ""

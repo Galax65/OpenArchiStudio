@@ -31,6 +31,13 @@ struct Ink {
 }
 
 impl Ink {
+    fn styled(&self, text: Option<&crate::model::SegmentText>) -> Option<Self> {
+        let style = text?.lettering.as_ref()?;
+        let mut t = self.t.clone();
+        style.apply(&mut t);
+        Some(Self { t, color: self.color, mm: self.mm })
+    }
+
     fn line(&self, d: &mut Drawing, pts: &[P2]) {
         if self.t.text_only {
             return;
@@ -138,9 +145,7 @@ fn aligned(d: &mut Drawing, m: &Model, dim: &Dimension, ink: &Ink) {
         return;
     }
     let labels = m.dimension_labels(dim);
-    string(d, ink, dim.at, n, &cross, &labels, |i| {
-        (m.dimension_extra(dim, i), dim.texts.iter().find(|t| t.segment == i).and_then(|t| t.offset))
-    });
+    string(d, ink, dim.at, n, &cross, &labels, |i| (m.dimension_extra(dim, i), dim.texts.iter().find(|t| t.segment == i)));
 }
 
 /// A small sample including a tight interval rendered with the same strokes, type,
@@ -166,14 +171,14 @@ pub fn dimension_preview(m: &Model, t: &DimensionType, set: u32) -> Drawing {
     d
 }
 
-fn string(
+fn string<'a>(
     d: &mut Drawing,
     ink: &Ink,
     at: P2,
     n: P2,
     cross: &[(f64, (P2, P2))],
     labels: &[String],
-    extra: impl Fn(usize) -> ((String, String), Option<[f64; 2]>),
+    extra: impl Fn(usize) -> ((String, String), Option<&'a crate::model::SegmentText>),
 ) {
     // Along the references, the side the text goes; a baseline string's lines step away from what it measures.
     let u = n.perp();
@@ -219,7 +224,10 @@ fn string(
         let len = x.hypot(y).max(1e-10);
         for (i, (pair, label)) in cross.windows(2).zip(labels).enumerate() {
             let span = (pair[1].0 - pair[0].0).abs() / ink.mm;
-            let manual = extra(i).1.map(|p| p.map(|x| x / ink.mm));
+            let text = extra(i).1;
+            let styled = ink.styled(text);
+            let ink = styled.as_ref().unwrap_or(ink);
+            let manual = text.and_then(|t| t.offset).map(|p| p.map(|x| x / ink.mm));
             let mut slot = crate::dims::NumberSpace::new(&ink.t, label, span, (x / len, y / len), manual);
             slot.adjacent = [i.checked_sub(1), (i + 1 < labels.len().min(cross.len() - 1)).then_some(i + 1)];
             space.push(slot);
@@ -227,7 +235,10 @@ fn string(
         crate::dims::NumberSpace::arrange(&mut space);
     }
     let mut number = |i, label: &str, station: P2| {
-        let (extra, offset) = extra(i);
+        let (extra, text) = extra(i);
+        let styled = ink.styled(text);
+        let ink = styled.as_ref().unwrap_or(ink);
+        let offset = text.and_then(|t| t.offset);
         let offset = offset.or_else(|| space.get(i).map(|s| s.offset.map(|p| p * ink.mm)));
         let usual = ink.t.label_height() * ink.mm;
         let [x, y] = offset.unwrap_or([0., usual]);

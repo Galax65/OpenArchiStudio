@@ -415,7 +415,7 @@ fn projected_marks(
                 starts.insert((chain.source, chain.witnesses[0]), space.len());
                 ends.insert((chain.source, chain.witnesses[1]), space.len());
             }
-            let t = m.dimension_types.get(&live.type_name).cloned().unwrap_or_default();
+            let t = number_type(m, &live);
             let (a, b) = line(&live);
             let ((x, y, _), (u, v, _)) = (cam.at(a), cam.at(b));
             let span = (x - u).hypot(y - v).max(1e-10);
@@ -445,6 +445,14 @@ pub fn marks_of(m: &Model, owner: Id, d: &Dimension3D, cam: &Camera, mm: f64) ->
     projected(m, owner, d, &cam.projector(), mm, None, None)
 }
 
+fn number_type(m: &Model, d: &Dimension3D) -> crate::dims::DimensionType {
+    let mut t = m.dimension_types.get(&d.type_name).cloned().unwrap_or_default();
+    if let Some(style) = d.chain.as_ref().and_then(|c| c.lettering.as_ref()) {
+        style.apply(&mut t);
+    }
+    t
+}
+
 fn number(m: &Model, d: &Dimension3D, t: &crate::dims::DimensionType) -> String {
     let readout = d.chain.as_ref().and_then(|c| c.retained_measure).unwrap_or_else(|| length(d));
     let mut text = t.length(m.units, m.decimals, readout);
@@ -471,7 +479,7 @@ fn projected(
     paper: Option<&mut crate::render::Drawing>,
 ) -> Vec<Mark> {
     let neighbours = slot.map_or([false; 2], |s| s.adjacent.map(|a| a.is_some()));
-    let t = m.dimension_types.get(&d.type_name).cloned().unwrap_or_default();
+    let t = number_type(m, d);
     let set = m.pen_sets.sets.get(&m.pen_set(d.view));
     let inherited = d.chain.as_ref().and_then(|_| m.element_pen(owner));
     let weights = m.line_weights().at(m.units.default_scale());

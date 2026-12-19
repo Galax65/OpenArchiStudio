@@ -6,7 +6,7 @@
 use crate::popup::Modal;
 
 use egui::{ComboBox, Context, DragValue, Grid, Id as UiId, RichText, TextEdit};
-use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, TextFit, TextPosition, Tick, Witness};
+use openarchistudio_core::dims::{Background, DimString, DimensionType, NumberStyle, Read, TextFit, TextPosition, Tick, Witness};
 use openarchistudio_core::model::{DimKind, Element, Id, Model};
 use openarchistudio_core::units::Units;
 use openarchistudio_i18n::msg;
@@ -159,7 +159,6 @@ impl BimApp {
         let Some(mut d) = self.dimension_type_dialog.take() else { return };
         let model = std::sync::Arc::clone(&self.session.model);
         let names: Vec<String> = model.dimension_types.keys().cloned().collect();
-        let fonts = openarchistudio_core::text::families();
         let locked = model.adopt_dimension_types;
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let r = Modal::new(UiId::new("dimension-type-properties"), t("Type Properties")).width(crate::typeprops::WIDTH).show(ctx, |ui| {
@@ -232,27 +231,7 @@ impl BimApp {
                     tb.drag(t("Baseline Spacing"), mm(&mut d.t.baseline_spacing));
                     tb.color(t("Color"), &mut d.t.color);
                     tb.group("Text");
-                    if model.pen_sets.sets.contains_key(&set) {
-                        tb.drag(t(msg!("Dimension text pen")), pen_field(&mut d.t.text_number));
-                    }
-                    let font = &mut d.t.font;
-                    let find = &mut d.find;
-                    tb.row(t("Text Font"), |ui, l| {
-                        ComboBox::from_id_salt("dimension-type-font")
-                            .selected_text(font.as_str())
-                            .width(ui.available_width())
-                            .height(320.0)
-                            .show_ui(ui, |ui| {
-                                ui.add(TextEdit::singleline(find).hint_text(t("Search fonts")).desired_width(180.0));
-                                let find = find.trim().to_lowercase();
-                                for f in fonts.iter().filter(|f| f.to_lowercase().contains(&find)) {
-                                    ui.selectable_value(font, f.clone(), f);
-                                }
-                            })
-                            .response
-                            .labelled_by(l)
-                    });
-                    tb.drag(t("Text Size"), DragValue::new(&mut d.t.text_size).range(0.1..=100.0).speed(0.1).max_decimals(2).suffix(" mm"));
+                    lettering_fields(tb, &mut d.t, model.pen_sets.sets.contains_key(&set), &mut d.find);
                     choice(tb, t(msg!("Text position")), &mut d.t.text_position, POSITIONS);
                     if d.t.text_position != TextPosition::Inline {
                         tb.drag(t("Text Offset"), mm(&mut d.t.text_offset));
@@ -272,25 +251,6 @@ impl BimApp {
                         } else if d.t.text_fit == TextFit::Centred {
                             tb.check(t(msg!("Allow numbers over markers")), &mut d.t.overlap_markers);
                         }
-                    }
-                    tb.check(t("Bold"), &mut d.t.bold);
-                    tb.check(t("Italic"), &mut d.t.italic);
-                    tb.check(t("Underline"), &mut d.t.underline);
-                    tb.check(t(msg!("Keep numbers horizontal")), &mut d.t.horizontal_text);
-                    tb.drag(t("Width Factor"), DragValue::new(&mut d.t.width_factor).range(0.1..=10.0).speed(0.01).max_decimals(2));
-                    tb.drag(t(msg!("Number tracking")), DragValue::new(&mut d.t.tracking).range(0.1..=10.0).speed(0.01).max_decimals(2));
-                    choice(
-                        tb,
-                        t("Text Background"),
-                        &mut d.t.background,
-                        &[(Background::Opaque, msg!("Opaque")), (Background::Transparent, msg!("Transparent"))],
-                    );
-                    if d.t.background == Background::Opaque && model.pen_sets.sets.contains_key(&set) {
-                        tb.drag(t(msg!("Number background pen")), pen_field(&mut d.t.background_number));
-                    }
-                    tb.check(t(msg!("Frame numbers")), &mut d.t.framed);
-                    if d.t.framed && model.pen_sets.sets.contains_key(&set) {
-                        tb.drag(t(msg!("Number frame pen")), pen_field(&mut d.t.frame_number));
                     }
                     choice(
                         tb,
@@ -373,13 +333,59 @@ impl BimApp {
     }
 }
 
-/// Dimension Text, as Revit's: what one number of a dimension has before and after it, over and under it, or in its place.
+fn lettering_fields(tb: &mut Table, ty: &mut DimensionType, pens: bool, find: &mut String) {
+    let fonts = openarchistudio_core::text::families();
+    if pens {
+        tb.drag(t(msg!("Dimension text pen")), pen_field(&mut ty.text_number));
+    }
+    let font = &mut ty.font;
+    tb.row(t("Text Font"), |ui, l| {
+        ComboBox::from_id_salt("dimension-type-font")
+            .selected_text(font.as_str())
+            .width(ui.available_width())
+            .height(320.0)
+            .show_ui(ui, |ui| {
+                ui.add(TextEdit::singleline(find).hint_text(t("Search fonts")).desired_width(180.0));
+                let find = find.trim().to_lowercase();
+                for f in fonts.iter().filter(|f| f.to_lowercase().contains(&find)) {
+                    ui.selectable_value(font, f.clone(), f);
+                }
+            })
+            .response
+            .labelled_by(l)
+    });
+    tb.drag(t("Text Size"), DragValue::new(&mut ty.text_size).range(0.1..=100.0).speed(0.1).max_decimals(2).suffix(" mm"));
+    tb.check(t("Bold"), &mut ty.bold);
+    tb.check(t("Italic"), &mut ty.italic);
+    tb.check(t("Underline"), &mut ty.underline);
+    tb.check(t(msg!("Keep numbers horizontal")), &mut ty.horizontal_text);
+    tb.drag(t("Width Factor"), DragValue::new(&mut ty.width_factor).range(0.1..=10.0).speed(0.01).max_decimals(2));
+    tb.drag(t(msg!("Number tracking")), DragValue::new(&mut ty.tracking).range(0.1..=10.0).speed(0.01).max_decimals(2));
+    choice(
+        tb,
+        t("Text Background"),
+        &mut ty.background,
+        &[(Background::Opaque, msg!("Opaque")), (Background::Transparent, msg!("Transparent"))],
+    );
+    if ty.background == Background::Opaque && pens {
+        tb.drag(t(msg!("Number background pen")), pen_field(&mut ty.background_number));
+    }
+    tb.check(t(msg!("Frame numbers")), &mut ty.framed);
+    if ty.framed && pens {
+        tb.drag(t(msg!("Number frame pen")), pen_field(&mut ty.frame_number));
+    }
+}
+
+/// Text, location and optional lettering for one dimension number.
 /// A dimension of one number edits its own text; of several, the number double-clicked's.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DimensionTextDialog {
     id: Id,
     projected: bool,
     movable: bool,
+    customised: bool,
+    lettering: DimensionType,
+    find: String,
     offset: Option<[f64; 2]>,
     /// Which number, when the dimension has several.
     segment: Option<usize>,
@@ -426,7 +432,30 @@ impl DimensionTextDialog {
         if let Some(Element::Dimension3D(d)) = m.elements.get(id) {
             typed[4] = d.chain.as_ref().and_then(|c| c.value.clone()).unwrap_or_default();
         }
-        DimensionTextDialog { id, segment, typed, projected, movable, offset, error: None }
+        let (mut lettering, style) = match m.elements.get(id) {
+            Some(Element::Dimension(d)) => {
+                (m.dimension_type(d), d.texts.iter().find(|t| t.segment == segment.unwrap_or(0)).and_then(|t| t.lettering.as_ref()))
+            }
+            Some(Element::Dimension3D(d)) => {
+                (m.dimension_types.get(&d.type_name).cloned().unwrap_or_default(), d.chain.as_ref().and_then(|c| c.lettering.as_ref()))
+            }
+            _ => (DimensionType::default(), None),
+        };
+        if let Some(style) = style {
+            style.apply(&mut lettering);
+        }
+        DimensionTextDialog {
+            id,
+            segment,
+            typed,
+            projected,
+            movable,
+            offset,
+            lettering,
+            customised: style.is_some(),
+            find: String::new(),
+            error: None,
+        }
     }
 
     /// The `dimension_text` command for what is typed.
@@ -442,6 +471,7 @@ impl DimensionTextDialog {
         }
         if self.movable {
             p["offset"] = json!(self.offset);
+            p["lettering"] = json!(self.customised.then(|| NumberStyle::from(&self.lettering)));
         }
         p
     }
@@ -498,6 +528,17 @@ impl BimApp {
                         }
                     }
                 });
+                if d.movable {
+                    ui.checkbox(&mut d.customised, t(msg!("Custom lettering for this number")));
+                    if d.customised {
+                        let model = &self.session.model;
+                        let set = self.layer_id().map_or(model.pen_sets.model, |v| model.pen_set(v));
+                        let below = typeprops::foot_height(ui, d.error.is_some());
+                        typeprops::table(ui, "number-lettering", below, |tb| {
+                            lettering_fields(tb, &mut d.lettering, model.pen_sets.sets.contains_key(&set), &mut d.find);
+                        });
+                    }
+                }
                 if let Some(e) = &d.error {
                     ui.colored_label(crate::style::pal().error, e);
                 }

@@ -338,7 +338,7 @@ pub fn category(category: &str, several: bool) -> String {
         "room" => (msg!("category", "Room"), msg!("category-plural", "Rooms")),
         "level" => (msg!("category", "Level"), msg!("category-plural", "Levels")),
         "grid" => (msg!("category", "Grid"), msg!("category-plural", "Grids")),
-        "dimension" => (msg!("category", "Dimension"), msg!("category-plural", "Dimensions")),
+        "dimension" | "dimension3d" => (msg!("category", "Dimension"), msg!("category-plural", "Dimensions")),
         "tag" => (msg!("category", "Tag"), msg!("category-plural", "Tags")),
         "section" => (msg!("category", "Section"), msg!("category-plural", "Sections")),
         "elevation" => (msg!("category", "Elevation"), msg!("category-plural", "Elevations")),
@@ -462,7 +462,8 @@ mod tests {
         );
         assert_eq!(tf("Save changes to {}?", &["house"]), "是否将更改保存到 house？");
         assert_eq!((category("wall", true), category("wall", false), category("spot", false)), ("墙".into(), "墙".into(), "高程点".into()));
-        assert_eq!(category("dimension3d", true), "dimension3d", "a category without a name is its key, as in the other languages");
+        assert_eq!(category("dimension3d", true), category("dimension", true));
+        assert_eq!(category("unknown", true), "unknown", "a category without a name is its key, as in the other languages");
         assert_eq!((Lang::Chinese.label(), Lang::Portuguese.label()), ("简体中文", "Português (Brasil)"));
         set(Lang::English);
         assert_eq!(

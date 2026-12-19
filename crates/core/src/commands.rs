@@ -1887,11 +1887,13 @@ pub static ALL: &[Command] = &[
         "dimension_text",
         ui_msg!("Dimension Text"),
         &[],
-        "{id, segment?, prefix?, suffix?, above?, below?, replace?, offset?} a dimension's text: what goes \
+        "{id, segment?, prefix?, suffix?, above?, below?, replace?, offset?, lettering?} a dimension's text: what goes \
          before and after its numbers, over and under them, or in place of them. With `segment` (its numbers counted from 0, \
          west to east or south to north, as `labels` lists them), that one's own, over the dimension's where it says \
          something. An empty text clears it. Move a linear number independently with offset [along, above] in model mm \
-         from the midpoint of the segment, or null for automatic placement. Projected chain spans accept offset and replace. \
+         from the midpoint of the segment, or null for automatic placement. Projected chain spans accept offset, lettering and replace. \
+         Set lettering for one linear number (font, text_size, text_number, bold, italic, underline, tracking, width_factor, \
+         horizontal_text, background, background_number, framed, frame_number). Null restores the type. \
          A replacement can include {value} for the current measurement.",
         dimension_text,
     ),
@@ -18495,7 +18497,7 @@ fn dimension_constraint(s: &mut Session, p: &Value) -> R {
 fn dimension_text(s: &mut Session, p: &Value) -> R {
     use crate::model::SegmentText;
     let c = "dimension_text";
-    only(c, p, &["id", "segment", "prefix", "suffix", "above", "below", "replace", "offset"])?;
+    only(c, p, &["id", "segment", "prefix", "suffix", "above", "below", "replace", "offset", "lettering"])?;
     let id = element_id(c, &s.model, p.get("id").unwrap_or(&Value::Null))?;
     let offset = match p.get("offset") {
         None => None,
@@ -18505,9 +18507,26 @@ fn dimension_text(s: &mut Session, p: &Value) -> R {
             Some(Some([x, y]))
         }
     };
+    let lettering = |name: &str, style: &mut Option<Box<crate::dims::NumberStyle>>| -> Result<(), String> {
+        let Some(patch) = p.get("lettering") else { return Ok(()) };
+        if patch.is_null() {
+            *style = None;
+            return Ok(());
+        }
+        let fields = patch.as_object().ok_or_else(|| bad(c, "lettering needs an object or null"))?;
+        let base = s.model.dimension_types.get(name).cloned().unwrap_or_default();
+        let mut values = json!(style.as_deref().cloned().unwrap_or_else(|| crate::dims::NumberStyle::from(&base)));
+        for (k, v) in fields {
+            values[k] = v.clone();
+        }
+        let next: crate::dims::NumberStyle = serde_json::from_value(values).map_err(|e| bad(c, e.to_string()))?;
+        next.check(name)?;
+        *style = Some(Box::new(next));
+        Ok(())
+    };
     let segment = num(c, p, "segment")?;
     if let Some(Element::Dimension3D(d)) = s.model.elements.get(id) {
-        only(c, p, &["id", "segment", "replace", "offset"])?;
+        only(c, p, &["id", "segment", "replace", "offset", "lettering"])?;
         if segment.is_some_and(|i| i != 0.) {
             return Err(bad(c, "a projected dimension has one segment"));
         }
@@ -18519,7 +18538,8 @@ fn dimension_text(s: &mut Session, p: &Value) -> R {
         if let Some(at) = offset {
             chain.label = at;
         }
-        let result = json!({"id":id, "offset":chain.label, "replace":chain.value});
+        lettering(&d.type_name, &mut chain.lettering)?;
+        let result = json!({"id":id, "offset":chain.label, "replace":chain.value, "lettering":chain.lettering});
         s.model_mut().elements.insert(id, Element::Dimension3D(d));
         return Ok(result);
     }
@@ -18528,20 +18548,23 @@ fn dimension_text(s: &mut Session, p: &Value) -> R {
     };
     let mut d = d.clone();
     let count = s.model.dimension_labels(&d).len();
-    if let Some(at) = offset {
+    if offset.is_some() || p.get("lettering").is_some() {
         if !matches!(d.kind, DimKind::Aligned | DimKind::Linear) {
-            return Err(bad(c, "only linear and aligned dimension numbers can be moved"));
+            return Err(bad(c, "individual position and lettering require a linear or aligned dimension"));
         }
         let i = match segment {
             None if count == 1 => 0,
             Some(i) if i.fract() == 0. && i >= 0. && (i as usize) < count => i as usize,
-            _ => return Err(bad(c, "choose a segment to move its number")),
+            _ => return Err(bad(c, "choose a segment to edit its number")),
         };
-        if let Some(st) = d.texts.iter_mut().find(|t| t.segment == i) {
+        let mut st = d.texts.iter().find(|t| t.segment == i).cloned().unwrap_or(SegmentText { segment: i, ..Default::default() });
+        if let Some(at) = offset {
             st.offset = at;
-            d.texts.retain(|t| !t.is_empty());
-        } else if at.is_some() {
-            d.texts.push(SegmentText { segment: i, offset: at, ..Default::default() });
+        }
+        lettering(&d.type_name, &mut st.lettering)?;
+        d.texts.retain(|t| t.segment != i);
+        if !st.is_empty() {
+            d.texts.push(st);
             d.texts.sort_by_key(|t| t.segment);
         }
     }

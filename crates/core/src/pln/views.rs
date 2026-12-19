@@ -735,6 +735,7 @@ impl Project<'_> {
                             value: number.value,
                             retained_measure,
                             label: number.label,
+                            lettering: None,
                         })),
                     };
                     let len = crate::dims3d::length(&d);
