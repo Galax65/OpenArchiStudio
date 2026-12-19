@@ -141,7 +141,8 @@ impl Project<'_> {
         for &id in db.ids("solid-operation") {
             self.progress.check()?;
             let link = db.get(id);
-            if link.int(52).ok() != Some(1) || link.int(56).ok() != Some(1) {
+            let mode = link.int(52).ok();
+            if !matches!(mode, Some(1 | 3)) || link.int(56).ok() != Some(1) {
                 self.report.partial(id, "unsupported solid operation mode");
                 continue;
             }
@@ -150,7 +151,16 @@ impl Project<'_> {
                 continue;
             };
             let (target, operator) = (native_guid(a), native_guid(b));
-            if target != operator && m.wall(operator).is_some() && m.can_cut_wall(operator)
+            if mode == Some(3) {
+                if matches!(m.elements.get(operator), Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none())
+                    && let Some(Element::Floor(f)) = m.elements.get_mut(target)
+                    && f.imported.is_none() && f.shape.is_empty()
+                {
+                    if !f.upward_cuts.contains(&operator) { f.upward_cuts.push(operator) }
+                } else {
+                    self.report.partial(id, "unsupported upward extrusion");
+                }
+            } else if target != operator && m.wall(operator).is_some() && m.can_cut_wall(operator)
                 && let Some(key) = m.elements.id(target) && let Some(Element::Wall(w)) = m.elements.get_mut(target)
             {
                 if !w.solid_cuts.contains(&operator) {

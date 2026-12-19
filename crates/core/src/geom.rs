@@ -246,6 +246,11 @@ fn convex_sides(hole: &[P2]) -> Vec<(P2, P2)> {
 /// `ring` less the convex ring `hole`, as convex pieces if `ring` is, side by side (each clipped to outside one of the hole's edges
 /// and inside those before it): none when the hole covers it, itself when the hole misses it.
 pub fn subtract_convex(ring: &[P2], hole: &[P2]) -> Vec<Vec<P2>> {
+    partition_convex(ring, hole).0
+}
+
+/// Disjoint outside parts and the common part, with shared intersections.
+pub(crate) fn partition_convex(ring: &[P2], hole: &[P2]) -> (Vec<Vec<P2>>, Option<Vec<P2>>) {
     let sides = convex_sides(hole);
     let mut pieces = Vec::new();
     // What lies inside the sides before this one, narrowing as the sides go.
@@ -263,9 +268,9 @@ pub fn subtract_convex(ring: &[P2], hole: &[P2]) -> Vec<Vec<P2>> {
     }
     // A hole that misses the ring cut nothing out of it: the first side took it all as outside, or the pieces are the ring in two.
     if inside.len() < 3 || area(&inside).abs() <= 0.0 {
-        return vec![ring.to_vec()];
+        return (vec![ring.to_vec()], None);
     }
-    pieces
+    (pieces, Some(inside))
 }
 
 /// The parts of the polyline `line` outside the convex ring `hole`, each a polyline: a line the hole cuts is two, one it

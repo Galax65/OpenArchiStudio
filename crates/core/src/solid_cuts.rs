@@ -88,6 +88,9 @@ pub(crate) fn check_target(m: &Model, id: Id, operators: &[Guid]) -> Result<(), 
                 let e = m.elements.get(id).filter(|e| operator(e)).ok_or_else(|| format!("invalid cutting element {id}"))?;
                 if let Element::Component(other) = e {
                     visit(m, &other.solid_cuts, path, seen)?;
+                } else if let Element::Floor(f) = e {
+                    visit(m, &f.solid_cuts, path, seen)?;
+                    visit(m, &f.upward_cuts, path, seen)?;
                 }
             }
             path.remove(&id);

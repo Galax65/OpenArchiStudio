@@ -1934,7 +1934,7 @@ fn slab_solids(m: &Model, id: Id, e: &Element) -> Vec<Solid> {
     let mut out = Vec::new();
     match e {
         // Under a variable layer, a shaped floor's underside is level: each piece a prism from it up to its top.
-        Element::Floor(f) if m.floor_under(f).is_some() => {
+        Element::Floor(f) if m.floor_under(f).is_some() || !f.upward_cuts.is_empty() => {
             for (ring, bottom, top) in m.floor_prisms(f) {
                 let rise = ring.iter().map(|q| top.at(*q) - bottom.at(*q)).fold(0.0, f64::max);
                 for piece in m.less_shafts(&bottom.lift(&ring), rise).0 {

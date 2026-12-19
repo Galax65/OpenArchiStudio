@@ -1040,6 +1040,9 @@ pub struct Floor {
     /// changing the editable slab outline neither bakes nor erases the join.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub solid_cuts: Vec<Guid>,
+    /// Object undersides extended upward to form pockets in the slab.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upward_cuts: Vec<Guid>,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, serde_json::Value>,
@@ -3606,9 +3609,10 @@ macro_rules! visit_refs {
                 for g in & $($m)? w.solid_cuts { f(g); }
                 if let Some(p) = & $($m)? w.panel_of { f(& $($m)? p.host) }
             }
-            Element::Floor(Floor { level, solid_cuts, .. }) => {
+            Element::Floor(Floor { level, solid_cuts, upward_cuts, .. }) => {
                 f(level);
                 for g in solid_cuts { f(g); }
+                for g in upward_cuts { f(g); }
             }
             Element::Ceiling(Ceiling { level, .. }) => f(level),
             Element::Room(Room { level, top_level, floor, ceiling, .. }) => {
@@ -9786,6 +9790,7 @@ impl Model {
             framing: None,
             framing_angle: None,
             solid_cuts: Vec::new(),
+            upward_cuts: Vec::new(),
             params: BTreeMap::new(),
         }
     }
@@ -9812,6 +9817,7 @@ impl Model {
             framing: None,
             framing_angle: None,
             solid_cuts: Vec::new(),
+            upward_cuts: Vec::new(),
             params: BTreeMap::new(),
         }
     }
@@ -10175,6 +10181,7 @@ impl Model {
         let mut whole = f.clone();
         whole.openings.clear();
         whole.solid_cuts.clear();
+        whole.upward_cuts.clear();
         let gross: f64 =
             self.floor_prisms(&whole).into_iter().map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt()).sum();
         Quantities { areas: Areas { net, openings: (gross - net).max(0.0) }, plan: Some(plan), volume }
@@ -10304,6 +10311,15 @@ impl Model {
         Some((walls::Plane { z: top.z - self.floor_depth(f), ..top }, v))
     }
 
+    fn slab_underside(&self, f: &Floor) -> Option<walls::Plane> {
+        if f.shape.is_empty() && !f.upward_cuts.is_empty() {
+            let p = self.floor_top(f);
+            Some(walls::Plane { z: p.z - self.floor_depth(f), ..p })
+        } else {
+            self.floor_under(f).map(|(p, _)| p)
+        }
+    }
+
     /// Order linked slab operators before the floors they cut. A model
     /// loaded from disk can contain a cycle even before it is validated.
     pub(crate) fn floor_cut_order(&self, f: &Floor) -> Result<Vec<Guid>, String> {
@@ -10360,7 +10376,7 @@ impl Model {
         }
         let top = self.floor_top(f);
         let outline = ccw(&f.boundary);
-        if f.solid_cuts.is_empty() {
+        if f.solid_cuts.is_empty() && f.upward_cuts.is_empty() {
             return solid(&[outline], &f.openings).into_iter().map(|ring| (ring, top)).collect();
         }
         let mut holes = f.openings.clone();
@@ -10389,7 +10405,7 @@ impl Model {
             match self.elements.get(g) {
                 Some(Element::Floor(other)) => {
                     let thickness = self.floor_depth(other);
-                    let under = self.floor_under(other).map(|(p, _)| p);
+                    let under = self.slab_underside(other);
                     for (ring, high) in faces.get(&g).into_iter().flatten() {
                         subtract(ring, under.unwrap_or(walls::Plane { z: high.z - thickness, ..*high }), *high);
                     }
@@ -10404,7 +10420,52 @@ impl Model {
                 _ => (),
             }
         }
+        if !f.upward_cuts.is_empty() {
+            return self.recessed_floor(f, parts, top);
+        }
         parts.into_iter().map(|ring| (ring, top)).collect()
+    }
+
+    /// Extend the lower envelope of each operator upwards. Each exposed
+    /// underside triangle partitions the current top into an unchanged
+    /// region and a pocket, or cuts through to the bottom of the slab.
+    fn recessed_floor(&self, f: &Floor, pieces: Vec<Vec<P2>>, top: walls::Plane) -> Vec<(Vec<P2>, walls::Plane)> {
+        let mut parts = pieces.into_iter().flat_map(|ring| walls::convex_pieces(&ring))
+            .map(|r| (r, top)).collect::<Vec<_>>();
+        let depth = self.floor_depth(f);
+        for &g in &f.upward_cuts {
+            let Some(Element::Component(c)) = self.elements.get(g) else { continue };
+            if c.host.is_some() || c.adaptive.is_some() { continue }
+            let Ok(forms) = self.cached_pieces(c, &self.shape_key(c)) else { continue };
+            let frame = self.component_placement(c);
+            for form in forms.iter() {
+                for [a, b, d] in frame.solid(form).tris {
+                    let n = crate::view3d::cross(crate::view3d::sub(b, a), crate::view3d::sub(d, a));
+                    if n[2] >= -1e-8 { continue }
+                    let face = [a, d, b].map(|p| P2(p[0], p[1]));
+                    let slope = P2(-n[0] / n[2], -n[1] / n[2]);
+                    let limit = walls::Plane { z: a[2] - slope.dot(face[0]), g: slope };
+                    let mut next = Vec::new();
+                    for (ring, over) in parts {
+                        let cut = geom::clip(&face, |q| over.at(q) - limit.at(q) - 1e-6);
+                        if cut.len() < 3 || geom::area(&cut).abs() < 1e-6 {
+                            next.push((ring, over));
+                            continue;
+                        }
+                        let (outside, inside) = geom::partition_convex(&ring, &cut);
+                        next.extend(outside.into_iter().map(|p| (p, over)));
+                        if let Some(inside) = inside {
+                            let pocket = geom::clip(&inside, |q| limit.at(q) - (top.at(q) - depth) - 1e-6);
+                            if pocket.len() >= 3 && geom::area(&pocket).abs() > 1e-6 {
+                                next.push((pocket, limit));
+                            }
+                        }
+                    }
+                    parts = next;
+                }
+            }
+        }
+        parts
     }
 
     /// Through columns meeting the current slab footprint, including ones whose axis falls outside it.
@@ -10704,7 +10765,7 @@ impl Model {
     /// top's. The underside is the top `floor_depth` down, or level under a variable layer (`floor_under`).
     pub fn floor_prisms(&self, f: &Floor) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
         let depth = self.floor_depth(f);
-        let under = self.floor_under(f).map(|(p, _)| p);
+        let under = self.slab_underside(f);
         self.floor_faces(f).into_iter().map(|(ring, top)| (ring, under.unwrap_or(walls::Plane { z: top.z - depth, ..top }), top)).collect()
     }
 
@@ -14079,6 +14140,14 @@ impl Model {
                 level_ok(f.level)?;
                 if !f.solid_cuts.is_empty() {
                     self.floor_cut_order(f).map_err(|why| format!("{who}: {why}"))?;
+                }
+                if !f.upward_cuts.is_empty() {
+                    if !f.shape.is_empty() || f.imported.is_some() || !f.upward_cuts.iter().all(|&g| {
+                        matches!(self.elements.get(g), Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none())
+                    }) {
+                        return Err(format!("{who}: upward cuts need a plain slab and independent objects"));
+                    }
+                    crate::solid_cuts::check_target(self, id, &f.upward_cuts)?;
                 }
                 boundary(&who, &f.boundary)?;
                 openings(&who, &f.boundary, &f.openings)?;

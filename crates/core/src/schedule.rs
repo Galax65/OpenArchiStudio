@@ -1350,6 +1350,7 @@ impl Faces {
             Element::Floor(f) => {
                 let mut whole = f.clone();
                 whole.solid_cuts.clear();
+                whole.upward_cuts.clear();
                 whole.openings.clear();
                 for (gross, slab, upper, lower, side, vol) in [
                     (false, f, "Top Surface Area", "Bottom Surface Area", "Edge Surface Area", "Net Volume"),
@@ -1362,7 +1363,9 @@ impl Faces {
                         for part in pieces {
                             let a = crate::geom::area(&part).abs();
                             let p = crate::geom::centroid(&part);
-                            top += a * (1. + over.g.dot(over.g)).sqrt();
+                            if slab.upward_cuts.is_empty() || (m.floor_top(slab).at(p) - over.at(p)).abs() < 1e-5 {
+                        top += a * (1. + over.g.dot(over.g)).sqrt();
+                    }
                             bottom += a * (1. + under.g.dot(under.g)).sqrt();
                             volume += a * (over.at(p) - under.at(p));
                         }
@@ -1385,7 +1388,7 @@ impl Faces {
                 }
                 // The joined column exposes the building material of the cut.
                 // Its finish is independent of the paint on the original rim.
-                if (out.names.is_empty() || !f.solid_cuts.is_empty())
+                if (out.names.is_empty() || !f.solid_cuts.is_empty() || !f.upward_cuts.is_empty())
                     && let Some(t) = m.types.floor.get(&f.type_name)
                 {
                     for layer in &t.layers {

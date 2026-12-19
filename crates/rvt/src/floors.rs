@@ -366,6 +366,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                         framing: None,
                         framing_angle: None,
                         solid_cuts: Vec::new(),
+                        upward_cuts: Vec::new(),
                         pattern_origin: Default::default(),
                         pattern_angle: 0.0,
                     };

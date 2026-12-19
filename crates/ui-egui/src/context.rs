@@ -99,21 +99,28 @@ impl BimApp {
     }
     // With several objects the first selected one is the target. Name its ID
     // in the menu so the direction of subtraction is visible before applying.
-    fn solid_cut(&self) -> Option<(u64, Vec<u64>, bool, CutTarget)> {
+    fn solid_cut(&self, upwards: bool) -> Option<(u64, Vec<u64>, bool, CutTarget)> {
         use openarchistudio_core::model::Element;
         let m = &self.session.model;
         // A beam can be cut by a component or wall, a component by a
         // wall. Give the least ambiguous target priority in a mixed selection.
-        let (&id, target, kind) = self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-            Element::Beam(r) if r.imported.is_none() => Some((id, &r.solid_cuts, CutTarget::Beam)),
-            _ => None,
-        }).or_else(|| self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-            Element::Component(c) => Some((id, &c.solid_cuts, CutTarget::Object)),
-            _ => None,
-        })).or_else(|| self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-            Element::Floor(f) if f.imported.is_none() && f.shape.is_empty() => Some((id, &f.solid_cuts, CutTarget::Slab)),
-            _ => None,
-        })).or_else(|| self.selection.iter().find_map(|id| Some((id, &m.wall(*id)?.solid_cuts, CutTarget::Wall))))?;
+        let (&id, target, kind) = if upwards {
+            self.selection.iter().find_map(|id| match m.elements.get(*id)? {
+                Element::Floor(f) if f.imported.is_none() && f.shape.is_empty() => Some((id, &f.upward_cuts, CutTarget::Upward)),
+                _ => None,
+            })
+        } else {
+            self.selection.iter().find_map(|id| match m.elements.get(*id)? {
+                Element::Beam(r) if r.imported.is_none() => Some((id, &r.solid_cuts, CutTarget::Beam)),
+                _ => None,
+            }).or_else(|| self.selection.iter().find_map(|id| match m.elements.get(*id)? {
+                Element::Component(c) => Some((id, &c.solid_cuts, CutTarget::Object)),
+                _ => None,
+            })).or_else(|| self.selection.iter().find_map(|id| match m.elements.get(*id)? {
+                Element::Floor(f) if f.imported.is_none() && f.shape.is_empty() => Some((id, &f.solid_cuts, CutTarget::Slab)),
+                _ => None,
+            })).or_else(|| self.selection.iter().find_map(|id| Some((id, &m.wall(*id)?.solid_cuts, CutTarget::Wall))))
+        }?;
         if m.is_pinned(id) || self.layer_id().is_some_and(|view| {
             m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id)))
         }) {
@@ -131,6 +138,7 @@ impl BimApp {
             if !cuts.contains(&other) {
                 let allowed = match kind {
                     CutTarget::Wall => m.can_cut_wall(m.guid(other)),
+                    CutTarget::Upward => matches!(m.elements.get(other)?, Element::Component(c) if c.host.is_none() && c.adaptive.is_none()),
                     CutTarget::Slab => matches!(m.elements.get(other)?, Element::Floor(_) | Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_)),
                     _ => m.elements.get(other)?.can_cut_object(),
                 };
@@ -164,6 +172,7 @@ pub(crate) enum CutTarget {
     Wall,
     Beam,
     Slab,
+    Upward,
 }
 
 /// What an item of the menu does.
@@ -265,6 +274,8 @@ impl Action {
             Action::SolidCut(_, false, CutTarget::Object) => msg!("Remove cuts from object"),
             Action::SolidCut(_, true, CutTarget::Slab) => msg!("Subtract selection from slab"),
             Action::SolidCut(_, false, CutTarget::Slab) => msg!("Remove cuts from slab"),
+            Action::SolidCut(_, true, CutTarget::Upward) => msg!("Subtract from slab with upward extrusion"),
+            Action::SolidCut(_, false, CutTarget::Upward) => msg!("Remove upward cuts from slab"),
             Action::GroupSelection => msg!("Group selection"),
             Action::UngroupSelection => msg!("Ungroup selection"),
             Action::SuspendGroups => msg!("Suspend groups"),
@@ -454,8 +465,10 @@ impl BimApp {
                     !split.model.is_empty() || !split.detail.is_empty()
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
-                if let Some((id, _, add, kind)) = self.solid_cut() {
-                    groups.push(vec![Item::new(Action::SolidCut(id, add, kind), true)]);
+                for upwards in [false, true] {
+                    if let Some((id, _, add, kind)) = self.solid_cut(upwards) {
+                        groups.push(vec![Item::new(Action::SolidCut(id, add, kind), true)]);
+                    }
                 }
                 if self.order_available() {
                     groups.push(vec![Item::new(Action::Order(None), true)]);
@@ -585,11 +598,13 @@ impl BimApp {
             Action::HideElement => self.hide_selection(false),
             Action::HideCategory => self.hide_selection(true),
             Action::OverrideGraphics => self.override_selection(),
-            Action::SolidCut(target, add, _) => {
-                if let Some((id, cuts, active, _)) = self.solid_cut()
+            Action::SolidCut(target, add, kind) => {
+                let upwards = matches!(kind, CutTarget::Upward);
+                if let Some((id, cuts, active, _)) = self.solid_cut(upwards)
                     && target == id && add == active
                 {
-                    self.run("modify", serde_json::json!({"id": id, "solid_cuts": cuts}));
+                    let field = if upwards { "upward_cuts" } else { "solid_cuts" };
+                    self.run("modify", serde_json::json!({"id": id, (field): cuts}));
                 }
             }
             Action::Order(op) => {

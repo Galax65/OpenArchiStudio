@@ -35712,6 +35712,12 @@ msgid "Surface Area"
 msgstr ""
 
 #: crates/ui-egui/src/context.rs
+msgid "Subtract from slab with upward extrusion"
+msgstr ""
+
+msgid "Remove upward cuts from slab"
+msgstr ""
+
 msgid "Vertical Arc Rise"
 msgstr ""
 

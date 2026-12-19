@@ -464,6 +464,7 @@ fn made(r: &Room, part: Part, ty: &str, offset: f64, boundary: Vec<P2>, openings
             framing: None,
             framing_angle: None,
             solid_cuts: Vec::new(),
+            upward_cuts: Vec::new(),
             params,
         }),
         Part::Ceiling => Element::Ceiling(Ceiling {
