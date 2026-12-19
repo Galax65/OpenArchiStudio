@@ -250,6 +250,12 @@ fn resolved(m: &Model, d: &Dimension3D, boxes: &Bounds) -> Dimension3D {
             live.refs[i].at = add(d.refs[i].at, mul(direction, dot(delta, direction)));
         }
     }
+    if let Some(c) = &mut live.chain
+        && c.retained_measure.is_some()
+        && (dist(live.refs[0].at, live.refs[1].at) - length(d)).abs() > 0.001
+    {
+        c.retained_measure = None;
+    }
     live
 }
 
@@ -495,7 +501,8 @@ fn projected(
         }
     }
     // Its number, along the line, on the side of it away from what it measures, reading from the left.
-    let mut text = t.length(m.units, m.decimals, dist(p, q));
+    let readout = d.chain.as_ref().and_then(|c| c.retained_measure).unwrap_or_else(|| dist(p, q));
+    let mut text = t.length(m.units, m.decimals, readout);
     if let Some(c) = &d.chain {
         if let Some(value) = &c.value {
             text.clone_from(value);

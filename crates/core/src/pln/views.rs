@@ -443,7 +443,7 @@ impl Project<'_> {
                     let mut origins = [pt(a, true)?, pt(b, true)?];
                     let mut expected = b.mm(151)?;
                     let mut first = first;
-                    let mut label = number.label;
+                    let mut retained_measure = None;
                     // Accept a continuous, collinear run only. A missing
                     // terminal point never extrapolates the chain.
                     let attached = |w: Id| match snaps.get(&w) {
@@ -464,8 +464,11 @@ impl Project<'_> {
                             Ok((p, pt(old, true)?, length))
                         };
                         if let Ok((p, origin, length)) = linked() {
-                            if let Some(pos) = &mut label {
-                                pos[0] += (length - expected) * 0.5;
+                            // The last witness retains the original readout, even
+                            // when a missing neighbour lengthens the visible line.
+                            // Its manual offset already refers to the visible span.
+                            if number.value.is_none() && expected > 0.001 {
+                                retained_measure = Some(expected);
                             }
                             ends[0] = p;
                             origins[0] = origin;
@@ -512,7 +515,8 @@ impl Project<'_> {
                             anchors: hosts,
                             detached,
                             value: number.value,
-                            label,
+                            retained_measure,
+                            label: number.label,
                         })),
                     };
                     let len = crate::dims3d::length(&d);
@@ -525,7 +529,7 @@ impl Project<'_> {
                     if c.detached {
                         self.report.partial(last, "missing model reference, segment retained but hidden");
                     } else if c.witnesses[0] != native_guid(first) {
-                        self.report.partial(last, "dimension continued between surviving witnesses");
+                        self.report.partial(last, "dimension continued between surviving witnesses, check original label against measured length");
                     }
                 }
                 if let Err(e) = built.and_then(|d| self.add_paper_element(last, Element::Dimension3D(d))) {

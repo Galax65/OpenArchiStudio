@@ -5877,7 +5877,12 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             );
         }
         Element::Dimension3D(d) => {
-            extra.insert("length".into(), json!(hundredth(crate::dims3d::live_length(m, d))));
+            let measured = crate::dims3d::live_length(m, d);
+            extra.insert("length".into(), json!(hundredth(measured)));
+            if let Some(original) = d.chain.as_ref().and_then(|c| c.retained_measure) {
+                extra.insert("original_label_mm".into(), json!(hundredth(original)));
+                extra.insert("original_label_active".into(), json!((measured - crate::dims3d::length(d)).abs() <= 0.001));
+            }
         }
         Element::Circuit(c) => {
             extra.insert("panel_id".into(), json!(m.elements.id(c.panel)));

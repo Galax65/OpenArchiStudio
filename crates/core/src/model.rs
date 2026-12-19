@@ -1757,6 +1757,11 @@ pub struct DimensionChain3D {
     pub detached: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// Number saved at the end of a broken dimension chain. It describes
+    /// the last subspan, not the live length across the missing witnesses.
+    /// A change to the measured span makes the live length take precedence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retained_measure: Option<f64>,
     /// Manual label centre relative to the midpoint along / above the line, mm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<[f64; 2]>,
@@ -14084,7 +14089,8 @@ impl Model {
                     {
                         return Err(format!("{who}: invalid dimension chain direction"));
                     }
-                    if c.label.is_some_and(|p| p.iter().any(|x| !x.is_finite() || x.abs() > MAX_COORD))
+                    if c.retained_measure.is_some_and(|n| !n.is_finite() || n <= 0. || n > MAX_COORD || c.value.is_some())
+                        || c.label.is_some_and(|p| p.iter().any(|x| !x.is_finite() || x.abs() > MAX_COORD))
                         || c.value.as_ref().is_some_and(|s| s.chars().count() > crate::dims::MAX_DIM_TEXT)
                     {
                         return Err(format!("{who}: invalid dimension label"));
