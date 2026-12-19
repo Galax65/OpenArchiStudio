@@ -11076,9 +11076,30 @@ impl Model {
         self.lookup().rare("sheet").collect()
     }
 
-    /// The sheet numbered `n`, or else named `n` (the first, by id).
+    /// A subset with independent numbering reserves its own sheet numbers.
+    pub(crate) fn sheet_scope(&self, id: Id) -> Option<Guid> {
+        if self.browser.book.linear {
+            return None;
+        }
+        let item = crate::browser::Item::View(self.guid(id));
+        self.browser.folders(crate::browser::Tree::Sheets).into_iter()
+            .find(|f| f.subset.as_ref().is_some_and(|s| s.separate) && f.items.contains(&item))
+            .map(|f| f.guid)
+    }
+
+    /// Resolve a unique book number first, then a unique name. Duplicate
+    /// numbers in independent subsets require an element ID or GUID.
     pub fn sheet_numbered(&self, n: &str) -> Option<Id> {
-        self.sheets().into_iter().find(|id| self.sheet(*id).is_some_and(|sh| sh.number == n || sh.name == n))
+        let ids = self.sheets();
+        for number in [true, false] {
+            let mut matching = ids.iter().copied().filter(|&id| {
+                self.sheet(id).is_some_and(|sh| if number { sh.number == n } else { sh.name == n })
+            });
+            if let Some(id) = matching.next() {
+                return matching.next().is_none().then_some(id);
+            }
+        }
+        None
     }
 
     /// What is on sheet `sheet`, by id: its viewports, and the notes, lines, regions and details drawn on it.
@@ -15440,7 +15461,7 @@ impl Model {
                 if sh.number.trim().is_empty() {
                     return Err(format!("{who}: a sheet needs a number"));
                 }
-                if !sheet_numbers.insert(sh.number.as_str()) {
+                if !sheet_numbers.insert((self.sheet_scope(id), sh.number.as_str())) {
                     return Err(format!("{who}: another sheet is already numbered `{}`", sh.number));
                 }
                 let Some(P2(_, _)) = sh.paper() else {
@@ -15980,7 +16001,7 @@ struct Tally<'a> {
     primary_plans: BTreeSet<(Guid, bool)>,
     /// A primary plan's name, and the name of its level: the one name a view may share with a level is its own.
     primary_names: BTreeMap<&'a str, &'a str>,
-    sheet_numbers: BTreeSet<&'a str>,
+    sheet_numbers: BTreeSet<(Option<Guid>, &'a str)>,
     /// The sheets a title block stands on: one each.
     title_blocks: BTreeSet<Guid>,
     /// Each view on a sheet: the sheet.
@@ -16014,7 +16035,7 @@ thread_local! {
 impl<'a> Tally<'a> {
     /// `other`, of the elements after these, added to this; none where the two hold what the whole may hold once.
     fn join(&mut self, other: Tally<'a>) -> Option<()> {
-        fn once<'a>(into: &mut BTreeSet<&'a str>, from: BTreeSet<&'a str>) -> Option<()> {
+        fn once<T: Ord>(into: &mut BTreeSet<T>, from: BTreeSet<T>) -> Option<()> {
             for n in from {
                 into.insert(n).then_some(())?;
             }

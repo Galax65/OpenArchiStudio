@@ -39,7 +39,7 @@ fn paper(db: &Records, v: Data<'_>) -> Result<([f64; 2], [f64; 4])> {
 }
 
 struct BookOrder {
-    folders: Vec<(String, Option<String>)>,
+    folders: Vec<(String, Option<String>, Id, String)>,
     sheets: Vec<(Id, Option<String>)>,
     seen: HashSet<Id>,
 }
@@ -73,13 +73,13 @@ impl BookOrder {
             if kind == "subset" {
                 let code = node.text(58)?;
                 let name = node.text(65 + 2 * node.int(58)?)?;
-                let label = if name.is_empty() { code } else { name };
+                let label = if name.is_empty() { code.clone() } else { name };
                 let label = label.replace('/', "∕");
                 if label.trim().is_empty() {
                     continue;
                 }
                 let path = folder.map_or_else(|| label.clone(), |p| format!("{p}/{label}"));
-                self.folders.push((label, folder.map(str::to_owned)));
+                self.folders.push((label, folder.map(str::to_owned), child, code));
                 self.visit(db, child, Some(&path), depth + 1)?;
             } else {
                 self.seen.insert(child);
@@ -243,10 +243,36 @@ impl Project<'_> {
             self.progress.step(1);
         }
         let order = BookOrder::read(db)?;
-        for (name, parent) in order.folders {
-            construct(&mut self.session, "browser_folder", &json!({"name":name,"tree":"sheets","in":parent}))?;
+        // A repeated number across two subsets is evidence of independent
+        // numbering. Preserve the actual number in every view of the book.
+        let mut assigned = HashMap::new();
+        let mut independent = HashSet::new();
+        for (id, folder) in &order.sheets {
+            let v = db.get(*id);
+            let number = v.text(65 + 2 * v.int(59)?)?;
+            if !number.is_empty() && let Some(previous) = assigned.insert(number, folder) && previous != folder {
+                independent.extend(previous.iter().chain(folder.iter()).cloned());
+            }
         }
-        // browser_move resolves the destination by its durable library GUID.
+        for (name, parent, source, code) in order.folders {
+            let result = construct(&mut self.session, "browser_folder", &json!({"name":name,"tree":"sheets","in":parent}))?;
+            let path = result["folder"].as_str().ok_or("missing subset path")?;
+            let mut list = &mut self.session.model_mut().browser.sheets.folders;
+            let mut parts = path.split('/').peekable();
+            while let Some(label) = parts.next() {
+                let folder = list.iter_mut().find(|f| f.name == label).ok_or("missing subset")?;
+                if parts.peek().is_none() {
+                    folder.guid = native_guid(source);
+                    folder.subset = Some(crate::browser::layouts::Subset {
+                        separate: independent.contains(path),
+                        custom_id: (!code.is_empty()).then_some(code),
+                        ..Default::default()
+                    });
+                    break;
+                }
+                list = &mut folder.folders;
+            }
+        }
         super::sync_attributes(self.session.model_mut());
         let mut numbers = HashSet::new();
         let mut sheets = Vec::new();
@@ -255,25 +281,26 @@ impl Project<'_> {
             let source = v.text(65 + 2 * v.int(59)?)?;
             let mut number = if source.is_empty() { (sheets.len() + 1).to_string() } else { source.clone() };
             let mut n = 1;
-            while !numbers.insert(number.clone()) {
+            let scope = folder.as_ref().filter(|name| independent.contains(*name)).cloned();
+            while !numbers.insert((scope.clone(), number.clone())) {
                 n += 1;
                 number = format!("{source} ({n})");
             }
             if number != source {
-                self.report.partial(id, "sheet number made unique");
+                self.report.partial(id, "missing or repeated sheet number in the same subset");
             }
-            sheets.push((folder, number, id, source));
+            sheets.push((folder, number, id));
         }
         let mut views = HashSet::new();
         let mut resources = content::Resources::default();
-        for (folder, number, id, source) in sheets {
+        for (folder, number, id) in sheets {
             self.progress.check()?;
             let v = db.get(id);
             let master = masters.get(&db.link(v, "master")?).ok_or("missing sheet master")?;
             self.report.partial(id, "incomplete sheet graphics");
             crate::commands::sheet_with_guid(
                 &mut self.session,
-                &json!({"number":number,"name":v.text(59)?,"master":master,"subset":folder,"info":{"values":{"Source Number":source}}}),
+                &json!({"number":number,"name":v.text(59)?,"master":master,"subset":folder,"info":{}}),
                 Some(native_guid(id)),
             )?;
             // The master is shared. Its title block instance belongs to
@@ -337,7 +364,7 @@ impl Project<'_> {
                     }
                     views.insert(name.clone());
                 }
-                if let Err(e) = construct(&mut self.session, "place", &json!({"sheet":number,"view":name,"at":at,"scale":scale})) {
+                if let Err(e) = construct(&mut self.session, "place", &json!({"sheet":native_guid(id),"view":name,"at":at,"scale":scale})) {
                     self.report.partial(key, &e);
                     skipped += 1;
                 }

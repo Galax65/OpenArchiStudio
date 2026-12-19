@@ -762,10 +762,10 @@ pub fn values(m: &Model, id: impl Key, scale: &str) -> BTreeMap<String, String> 
     let mut out = BTreeMap::new();
     let Some(sheet) = m.sheet(id) else { return out };
     let guid = m.guid(id);
-    let mut numbers: Vec<&str> =
-        m.elements.values().filter_map(|e| if let Element::Sheet(s) = e { Some(s.number.as_str()) } else { None }).collect();
-    numbers.sort_by(|a, b| natural(a, b));
-    let index = numbers.iter().position(|n| *n == sheet.number).map_or(0, |i| i + 1);
+    let mut numbers: Vec<_> = m.sheets().into_iter()
+        .filter_map(|key| m.sheet(key).map(|sh| (key, sh.number.as_str()))).collect();
+    numbers.sort_by(|a, b| natural(a.1, b.1));
+    let index = numbers.iter().position(|(key, _)| m.guid(*key) == guid).map_or(0, |i| i + 1);
     // Its views', and its own: the clouds on it and on what it shows.
     let views: BTreeSet<crate::ids::Guid> = m
         .on_sheet(id)
@@ -783,24 +783,7 @@ pub fn values(m: &Model, id: impl Key, scale: &str) -> BTreeMap<String, String> 
     for (k, v) in [
         ("PROJECT", m.name.clone()),
         ("SHEET_NAME", sheet.name.clone()),
-        (
-            "SHEET_NUMBER",
-            sheet
-                .info
-                .as_ref()
-                .and_then(|i| i.values.get("Source Number"))
-                .filter(|s| {
-                    !s.is_empty()
-                        && sheet
-                            .number
-                            .strip_prefix(s.as_str())
-                            .and_then(|x| x.strip_prefix(" ("))
-                            .and_then(|x| x.strip_suffix(')'))
-                            .is_some_and(|x| x.parse::<usize>().is_ok())
-                })
-                .unwrap_or(&sheet.number)
-                .clone(),
-        ),
+        ("SHEET_NUMBER", sheet.number.clone()),
         ("SCALE", scale.to_string()),
         ("PAPER", crate::model::paper_name(&sheet.size)),
         ("DATE", today(m.language)),

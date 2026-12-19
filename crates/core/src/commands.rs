@@ -4764,7 +4764,7 @@ pub(crate) fn view_param(c: &str, m: &Model, p: &Value, sheets: bool) -> Result<
     match p.get("view") {
         v if absent(v) => plan(),
         Some(Value::String(n)) if Guid::parse(n).is_none() => {
-            let sheet = || m.sheets().into_iter().find(|id| m.sheet(*id).is_some_and(|sh| sh.number == *n));
+            let sheet = || m.sheet_numbered(n).filter(|id| m.sheet(*id).is_some_and(|sh| sh.number == *n));
             // The first by id, a view or (with `sheets`) a sheet.
             let found = match (m.view_named(n), if sheets { sheet() } else { None }) {
                 (Some(a), Some(b)) => Some(a.min(b)),
@@ -7503,13 +7503,12 @@ fn render_view(s: &mut Session, p: &Value) -> R {
         Some(Value::String(n)) => m.levels().iter().any(|(_, l)| l.name == *n),
         Some(v) => v.as_u64().is_some_and(|id| m.level(id).is_some()),
     };
-    let named = |id: &Id, sh: &Sheet| {
-        view.and_then(Value::as_str).is_some_and(|n| n == sh.number || n == sh.name) || view.and_then(Value::as_u64) == Some(*id)
+    let paper_of = if level { None } else {
+        view.and_then(|v| v.as_u64().or_else(|| m.sheet_numbered(v.as_str()?))).and_then(|id| {
+            let sh = m.sheet(id)?;
+            Some((id, sh.number.clone(), sh.paper()?))
+        })
     };
-    let paper_of = m.elements.iter().find_map(|(id, e)| match e {
-        Element::Sheet(sh) if !level && named(id, sh) => Some((*id, sh.number.clone(), sh.paper()?)),
-        _ => None,
-    });
     if let Some((id, number, size)) = paper_of {
         let d = sheet::draw(m, id).ok_or_else(|| bad(c, format!("sheet {number} can't be drawn")))?;
         let info = with_notes(json!({"width": d.view.width, "height": d.view.height, "view": number, "kind": "sheet"}), &d.notes);
@@ -22921,8 +22920,10 @@ fn place(s: &mut Session, p: &Value) -> R {
         .transpose()?;
     let m = &s.model;
     let sheet = match p.get("sheet") {
-        Some(Value::String(n)) => m.sheet_numbered(n).ok_or_else(|| bad(c, format!("no sheet numbered `{n}`")))?,
-        Some(v) => v.as_u64().filter(|id| m.sheet(*id).is_some()).ok_or_else(|| bad(c, format!("`sheet`: {v} is not a sheet")))?,
+        Some(Value::String(n)) if Guid::parse(n).is_none() => m.sheet_numbered(n)
+            .ok_or_else(|| bad(c, format!("no unique sheet `{n}`; use the sheet ID or GUID")))?,
+        Some(v) => serde_json::from_value::<Guid>(v.clone()).ok().and_then(|g| m.elements.id(g))
+            .filter(|id| m.sheet(*id).is_some()).ok_or_else(|| bad(c, format!("`sheet`: {v} is not a sheet")))?,
         None => return Err(bad(c, "`sheet`, a sheet's number or id, is required")),
     };
     let scale = num(c, p, "scale")?;

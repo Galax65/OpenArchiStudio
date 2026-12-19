@@ -139,7 +139,7 @@ pub fn renumber(m: &mut Model) {
     for &id in &ids {
         if let Some(sh) = m.sheet(id) {
             if !sh.info.as_ref().is_some_and(|s| s.automatic && !s.excluded) {
-                reserved.insert(sh.number.clone());
+                reserved.insert((m.sheet_scope(id), sh.number.clone()));
             }
             unfiled.insert(id);
         }
@@ -160,7 +160,7 @@ pub fn renumber(m: &mut Model) {
     }
     struct Plan<'a> {
         m: &'a Model,
-        reserved: BTreeSet<String>,
+        reserved: BTreeSet<(Option<crate::ids::Guid>, String)>,
         changes: Vec<(Id, String)>,
         members: BTreeMap<crate::ids::Guid, Vec<Id>>,
     }
@@ -173,7 +173,8 @@ pub fn renumber(m: &mut Model) {
                 }
                 if info.is_some_and(|i| i.automatic) {
                     let mut label = seq.label(*index);
-                    while !self.reserved.insert(label.clone()) {
+                    let scope = self.m.sheet_scope(id);
+                    while !self.reserved.insert((scope, label.clone())) {
                         *index += 1;
                         label = seq.label(*index);
                     }

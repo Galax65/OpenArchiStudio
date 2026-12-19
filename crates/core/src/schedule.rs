@@ -1857,25 +1857,9 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
     // Each element its filters keep: its cells, its sort fields' values, and itself.
     let mut rows: Vec<(Vec<Value>, Vec<Value>, Id)> = Vec::new();
     let order = sc.sheet_index.as_ref().map(|i| i.order(m));
-    for (id, e, mut json) in sources(m, sc, &cat) {
-        if let Some(index) = &order {
-            if !index.contains_key(&id) {
-                continue;
-            }
-            // Drop only the disambiguator introduced for the global number.
-            if let Element::Sheet(sheet) = e
-                && let Some(local) = sheet.info.as_ref().and_then(|i| i.values.get("Source Number"))
-                && !local.is_empty()
-                && sheet
-                    .number
-                    .strip_prefix(local)
-                    .and_then(|s| s.strip_prefix(" ("))
-                    .and_then(|s| s.strip_suffix(')'))
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .is_some()
-            {
-                json["number"] = Value::String(local.clone());
-            }
+    for (id, e, json) in sources(m, sc, &cat) {
+        if order.as_ref().is_some_and(|index| !index.contains_key(&id)) {
+            continue;
         }
         let mut row = Row { m, e, cat: &cat, json, formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
         if sc.filters.iter().all(|f| keeps(f, &row.get(&f.field), kind_of(&f.field), m.units)) {
