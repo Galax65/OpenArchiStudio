@@ -36316,6 +36316,14 @@ msgstr "后视图"
 msgid "Source schedule fields"
 msgstr "源明细表字段"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "从墙中减去选定项"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "移除墙体切口"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "表面饰面"

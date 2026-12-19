@@ -2901,6 +2901,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             arc: w.arc,
             location: w.location.unwrap_or_default(),
             trim_top: false,
+            solid_cuts: Vec::new(),
             attach_top: None,
             attach_base: None,
             room_bounding: true,

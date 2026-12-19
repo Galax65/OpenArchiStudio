@@ -36315,6 +36315,14 @@ msgstr "Rückansicht"
 msgid "Source schedule fields"
 msgstr "Felder der ursprünglichen Bauteilliste"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Auswahl von Wand abziehen"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Aussparungen aus Wand entfernen"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Oberflächen"

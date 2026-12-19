@@ -36496,6 +36496,14 @@ msgstr "Achteraanzicht"
 msgid "Source schedule fields"
 msgstr "Velden van de oorspronkelijke meetstaat"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Selectie van wand aftrekken"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Uitsparingen in wand verwijderen"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Oppervlakteafwerkingen"

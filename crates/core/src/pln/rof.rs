@@ -283,6 +283,8 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x3095068add4e554b9534e87158a7c2d0 => "surface-scheme",
         0x67a3ba1d3d55e64c947c8c24a18df8da => "wall-trim",
         0x238ba24755f6fa49b2191511ca52c49a => "solid-operation",
+        0xf5dae0a932095440b976d8f207bb865a => "wall-column",
+        0x4926126852d146408c2d8880dfd880bf => "wall-junction",
         0x831738d5196ae84d9e522e04a3978db0 => "slab-column",
         0xd45234e2b28afa47b6f198c2e65722ee => "list-item",
         0x0e4ce346847e0d49adcfbc13605e2224 => "list-definition",

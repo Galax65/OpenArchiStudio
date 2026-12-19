@@ -762,6 +762,7 @@ fn paste_one(to: &mut Model, clip: &Clip, t: &Target, models: bool) -> Result<Pa
                     *at = at.filter(|g| copied(g) || here(g));
                 }
                 w.trim_top &= w.attach_top.is_some();
+                w.solid_cuts.retain(|g| copied(g) || here(g));
             }
             Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => {
                 for at in [&mut c.attach_top, &mut c.attach_base] {

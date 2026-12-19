@@ -57,6 +57,56 @@ impl Project<'_> {
         Ok(())
     }
 
+    /// Vertical intersections. A pair of shared end nodes also occurs
+    /// on stacked walls with coincident axes underneath a trimming body.
+    /// Record the lower envelope only when both junctions agree.
+    pub(super) fn wall_joins(&mut self) -> Result<()> {
+        let db = self.db;
+        let m = self.session.model_mut();
+        for &id in db.ids("wall-column") {
+            self.progress.check()?;
+            let junction = db.get(id);
+            if let Ok(wall) = db.link(junction, "wall")
+                && let Ok(segment) = db.one(junction, "colseg")
+                && let Ok(column) = db.link(segment, "column")
+                && let col = native_guid(column)
+                && m.can_cut_wall(col)
+                && let Some(Element::Wall(w)) = m.elements.get_mut(native_guid(wall))
+            {
+                if !w.solid_cuts.contains(&col) {
+                    w.solid_cuts.push(col);
+                }
+            } else {
+                self.report.partial(id, "unresolved wall-column connection or unsupported column section");
+            }
+        }
+        let mut nodes = std::collections::BTreeMap::new();
+        for &id in db.ids("wall-junction") {
+            self.progress.check()?;
+            let link = db.get(id);
+            if link.int(85).ok() != Some(2) { continue }
+            let (Ok(a), Ok(b), Ok(node)) = (link.id(89), link.id(105), link.id(138)) else { continue };
+            if a != b && db.is(a, "wall") && db.is(b, "wall") {
+                nodes.entry((a.min(b), a.max(b))).or_insert_with(std::collections::BTreeSet::new).insert(node);
+            }
+        }
+        for ((a, b), ends) in nodes {
+            if ends.len() != 2 { continue }
+            for (base, target) in [(native_guid(a), native_guid(b)), (native_guid(b), native_guid(a))] {
+                if let (Some(low), Some(high)) = (m.wall(base), m.wall(target))
+                    && high.trim_top && high.level == low.level && high.type_name == low.type_name
+                    && high.location == low.location && high.start.dist(low.start) < 0.001 && high.end.dist(low.end) < 0.001
+                    && (m.own_base(high) - m.own_base(low)).abs() < 0.001 && m.own_top(high) > m.own_top(low)
+                    && m.can_cut_wall(base)
+                    && let Some(Element::Wall(w)) = m.elements.get_mut(target)
+                {
+                    w.solid_cuts.push(base);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Every link identifies one wall and the top surface that trims it.
     /// Keep a live reference. A trim can only remove material.
     pub(super) fn wall_trims(&mut self) -> Result<()> {

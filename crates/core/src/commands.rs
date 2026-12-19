@@ -15331,6 +15331,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
                 arc,
                 location,
                 trim_top,
+                solid_cuts: Vec::new(),
                 attach_top,
                 attach_base,
                 room_bounding,
@@ -16339,6 +16340,7 @@ fn curtain_panel_wall(s: &mut Session, p: &Value) -> R {
         location: Location::Centre,
         profile: Vec::new(),
         trim_top: false,
+        solid_cuts: Vec::new(),
         attach_top: None,
         attach_base: None,
         slant: 0.0,
@@ -21041,6 +21043,7 @@ fn dormer(s: &mut Session, p: &Value) -> R {
             arc: 0.0,
             location: Location::Centre,
             trim_top: false,
+            solid_cuts: Vec::new(),
             attach_top: Some(roof_guid),
             attach_base: Some(host),
             room_bounding: true,
@@ -26468,7 +26471,7 @@ fn modify(s: &mut Session, p: &Value) -> R {
         for (k, val) in fields {
             let val = match k.as_str() {
                 "id" | "ids" | "roof_slope_mode" | "allow_eave_change" => continue,
-                "solid_cuts" if matches!(e, Element::Component(_)) => {
+                "solid_cuts" if matches!(e, Element::Component(_) | Element::Wall(_)) => {
                     let cuts = val.as_array().ok_or_else(|| bad(c, "solid_cuts requires a list of cutting elements"))?;
                     let references = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
                     json!(references)
@@ -30169,7 +30172,8 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
         .iter()
         .flat_map(|g| lookup.referrers(g))
         .filter(|id| match m.elements.get(*id) {
-            Some(Element::Wall(w)) => w.attach_top.is_some_and(|g| gone.contains(&g)) || w.attach_base.is_some_and(|g| gone.contains(&g)),
+            Some(Element::Wall(w)) => w.attach_top.is_some_and(|g| gone.contains(&g)) || w.attach_base.is_some_and(|g| gone.contains(&g))
+                || w.solid_cuts.iter().any(|g| gone.contains(g)),
             Some(Element::Column(col) | Element::StructuralColumn(col)) => {
                 col.attach_top.is_some_and(|g| gone.contains(&g)) || col.attach_base.is_some_and(|g| gone.contains(&g))
             }
@@ -30246,6 +30250,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
         match m.elements.get_mut(id) {
             Some(Element::Floor(f)) => f.column_cuts.retain(|g| !gone.contains(g)),
             Some(Element::Wall(w)) => {
+                w.solid_cuts.retain(|g| !gone.contains(g));
                 if w.attach_top.is_some_and(|g| gone.contains(&g)) {
                     w.trim_top = false;
                     w.attach_top = None;
@@ -30446,6 +30451,7 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
     for e in m.elements.values_mut() {
         let ties = match e {
             Element::Wall(w) => {
+                w.solid_cuts.retain(|g| !gone.contains(g));
                 if w.attach_top.is_some_and(|g| gone.contains(&g)) {
                     w.trim_top = false;
                 }

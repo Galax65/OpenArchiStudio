@@ -36310,6 +36310,14 @@ msgstr "Hình chiếu sau"
 msgid "Source schedule fields"
 msgstr "Các trường của bảng thống kê gốc"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Trừ phần đã chọn khỏi tường"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Xóa các phần cắt trên tường"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Lớp hoàn thiện bề mặt"

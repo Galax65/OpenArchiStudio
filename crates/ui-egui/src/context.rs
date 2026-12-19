@@ -99,19 +99,22 @@ impl BimApp {
     }
     // With several objects the first selected one is the target. Name its ID
     // in the menu so the direction of subtraction is visible before applying.
-    fn object_cut(&self) -> Option<(u64, Vec<u64>, bool)> {
+    fn solid_cut(&self) -> Option<(u64, Vec<u64>, bool)> {
         use openarchistudio_core::model::Element;
         let m = &self.session.model;
+        // A selected component can itself be cut by a wall. With only
+        // walls and columns the first selected wall is the receiving one.
         let (&id, target) = self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-            Element::Component(c) => Some((id, c)),
+            Element::Component(c) => Some((id, &c.solid_cuts)),
             _ => None,
-        })?;
+        }).or_else(|| self.selection.iter().find_map(|id| Some((id, &m.wall(*id)?.solid_cuts))))?;
+        let wall = m.wall(id).is_some();
         if m.is_pinned(id) || self.layer_id().is_some_and(|view| {
             m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id)))
         }) {
             return None;
         }
-        let mut cuts: Vec<_> = target.solid_cuts.iter().filter_map(|&g| m.elements.id(g)).collect();
+        let mut cuts: Vec<_> = target.iter().filter_map(|&g| m.elements.id(g)).collect();
         if self.selection.len() == 1 {
             return (!cuts.is_empty()).then_some((id, Vec::new(), false));
         }
@@ -120,10 +123,10 @@ impl BimApp {
             if other == id {
                 continue;
             }
-            if !m.elements.get(other)?.can_cut_object() {
-                return None;
-            }
             if !cuts.contains(&other) {
+                if wall && !m.can_cut_wall(m.guid(other)) || !wall && !m.elements.get(other)?.can_cut_object() {
+                    return None;
+                }
                 cuts.push(other);
                 add = true;
             }
@@ -207,7 +210,7 @@ pub(crate) enum Action {
     CreateGroup,
     Order(Option<&'static str>),
     ColumnCut(bool),
-    SolidCut(u64, bool),
+    SolidCut(u64, bool, bool),
     GroupSelection,
     UngroupSelection,
     SuspendGroups,
@@ -269,8 +272,10 @@ impl Action {
             Action::HideCategory => "Hide Category",
             Action::OverrideGraphics => "Override Graphics",
             Action::Order(_) => msg!("Display order"),
-            Action::SolidCut(_, true) => msg!("Subtract selection from object"),
-            Action::SolidCut(_, false) => msg!("Remove cuts from object"),
+            Action::SolidCut(_, true, true) => msg!("Subtract selection from wall"),
+            Action::SolidCut(_, false, true) => msg!("Remove cuts from wall"),
+            Action::SolidCut(_, true, false) => msg!("Subtract selection from object"),
+            Action::SolidCut(_, false, false) => msg!("Remove cuts from object"),
             Action::ColumnCut(true) => msg!("Cut slab with columns"),
             Action::ColumnCut(false) => msg!("Remove column cuts"),
             Action::GroupSelection => msg!("Group selection"),
@@ -383,7 +388,7 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
                     continue;
                 }
                 let label = t(item.action.label());
-                let mut button = if let Action::SolidCut(id, _) = item.action {
+                let mut button = if let Action::SolidCut(id, ..) = item.action {
                     Button::new(format!("{label}  #{id}"))
                 } else {
                     Button::new(label)
@@ -462,8 +467,8 @@ impl BimApp {
                     !split.model.is_empty() || !split.detail.is_empty()
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
-                if let Some((id, _, add)) = self.object_cut() {
-                    groups.push(vec![Item::new(Action::SolidCut(id, add), true)]);
+                if let Some((id, _, add)) = self.solid_cut() {
+                    groups.push(vec![Item::new(Action::SolidCut(id, add, self.session.model.wall(id).is_some()), true)]);
                 }
                 if let Some((_, _, join)) = self.column_join() {
                     groups.push(vec![Item::new(Action::ColumnCut(join), true)]);
@@ -596,8 +601,8 @@ impl BimApp {
             Action::HideElement => self.hide_selection(false),
             Action::HideCategory => self.hide_selection(true),
             Action::OverrideGraphics => self.override_selection(),
-            Action::SolidCut(target, add) => {
-                if let Some((id, cuts, active)) = self.object_cut()
+            Action::SolidCut(target, add, _) => {
+                if let Some((id, cuts, active)) = self.solid_cut()
                     && target == id && add == active
                 {
                     self.run("modify", serde_json::json!({"id": id, "solid_cuts": cuts}));

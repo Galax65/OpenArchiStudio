@@ -638,6 +638,7 @@ impl<'a> Project<'a> {
         self.selection_groups()?;
         self.classifications()?;
         self.wall_trims()?;
+        self.wall_joins()?;
         self.solid_joins()
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {

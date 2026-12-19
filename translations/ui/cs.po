@@ -36315,6 +36315,14 @@ msgstr "Pohled zezadu"
 msgid "Source schedule fields"
 msgstr "Pole původního výkazu"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Odečíst výběr od stěny"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Odebrat výřezy ze stěny"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Povrchové úpravy"

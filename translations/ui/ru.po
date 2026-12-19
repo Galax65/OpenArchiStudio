@@ -35656,6 +35656,14 @@ msgstr "Вид сзади"
 msgid "Source schedule fields"
 msgstr "Поля исходной ведомости"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Вычесть выбранное из стены"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Убрать вырезы в стене"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Отделка поверхностей"

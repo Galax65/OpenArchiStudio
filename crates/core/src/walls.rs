@@ -1665,9 +1665,95 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
     }
     if w.plan_profile.is_empty() && w.arc == 0. &&
         let Some(section) = m.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref()) {
-        return section.sweep(m, w, out);
+        out = section.sweep(m, w, out);
     }
-    out
+    cut_joins(m, w, out)
+}
+
+/// A straight wall's construction envelope or a vertical column. Use only
+/// the source axes, type and constraints here. Following resolved bodies
+/// would recurse through reciprocal connections at shared wall ends.
+fn cutter(m: &Model, id: Guid) -> Option<(Vec<P2>, f64, f64)> {
+    let e = m.elements.get(id)?;
+    if let Some(c) = e.column() {
+        if c.attach_top.is_some() || c.attach_base.is_some() || m.column_type(e)?.profile.is_some() {
+            return None;
+        }
+        return Some((m.column_outline(e), m.column_own_base(c), m.column_own_top(c)));
+    }
+    let Element::Wall(w) = e else { return None };
+    if w.arc != 0. || w.slant != 0. || !w.profile.is_empty() || w.attach_base.is_some() || w.attach_top.is_some()
+        || m.types.wall.get(&w.type_name)?.wall_section.is_some() {
+        return None;
+    }
+    let ring = if w.plan_profile.is_empty() {
+        let axis = Axis::of(w);
+        let (ext, int) = faces(m, w);
+        vec![axis.at(0., ext), axis.at(0., int), axis.at(axis.length(), int), axis.at(axis.length(), ext)]
+    } else {
+        footprint(w)
+    };
+    Some((ring, m.own_base(w), m.own_top(w)))
+}
+
+impl Model {
+    pub fn can_cut_wall(&self, id: Guid) -> bool {
+        cutter(self, id).is_some()
+    }
+}
+
+/// Remove only the part between the cutter's two horizontal planes.
+/// Preserve the portions underneath and above, including under sloping
+/// roofs. The same prisms feed the model, sections and quantity takeoff.
+fn cut_joins(m: &Model, w: &Wall, mut parts: Vec<Prism>) -> Vec<Prism> {
+    for &id in &w.solid_cuts {
+        let Some((ring, lo, hi)) = cutter(m, id) else { continue };
+        if hi <= lo { continue }
+        for mask in convex_pieces(&ring) {
+            let mut next = Vec::new();
+            for p in parts {
+                if p.ring.iter().all(|&q| p.bottom.at(q) >= hi - 1e-7)
+                    || p.ring.iter().all(|&q| p.top.at(q) <= lo + 1e-7) {
+                    next.push(p);
+                    continue;
+                }
+                let make = |ring, bottom, top| Prism { ring, bottom, top, curve: p.curve, section_skin: p.section_skin };
+                for face in convex_pieces(&p.ring) {
+                    let (inside, outside) = split(face.clone(), &mask);
+                    let Some(hit) = inside else {
+                        next.push(make(face, p.bottom, p.top));
+                        continue;
+                    };
+                    next.extend(outside.into_iter().map(|r| make(r, p.bottom, p.top)));
+                    // A mask touching an entire horizontal face contributes
+                    // no cut, and a coplanar split would repeat that face.
+                    if hit.iter().all(|&q| p.top.at(q) <= lo + 1e-7)
+                        || hit.iter().all(|&q| p.bottom.at(q) >= hi - 1e-7) {
+                        next.push(make(hit, p.bottom, p.top));
+                        continue;
+                    }
+                    if hit.iter().any(|&q| p.bottom.at(q) < lo - 1e-7) {
+                        let r = geom::clip(&hit, |q| lo - p.bottom.at(q));
+                        for (r, t) in profile::split(r, p.top, lo, true) {
+                            if r.iter().any(|&q| t.at(q) > p.bottom.at(q) + 1e-7) {
+                                next.push(make(r, p.bottom, t));
+                            }
+                        }
+                    }
+                    if hit.iter().any(|&q| p.top.at(q) > hi + 1e-7) {
+                        let r = geom::clip(&hit, |q| p.top.at(q) - hi);
+                        for (r, b) in profile::split(r, p.bottom, hi, false) {
+                            if r.iter().any(|&q| p.top.at(q) > b.at(q) + 1e-7) {
+                                next.push(make(r, b, p.top));
+                            }
+                        }
+                    }
+                }
+            }
+            parts = next;
+        }
+    }
+    parts
 }
 
 /// `ring` under the level `z`, but where `top` is lower: the parts, each with the plane over it, `top`'s or the level's.

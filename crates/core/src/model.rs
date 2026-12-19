@@ -522,6 +522,9 @@ pub struct Wall {
     /// With a top attachment, trim to its exterior without increasing the height.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trim_top: bool,
+    /// Linked construction envelopes to subtract from this wall.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub solid_cuts: Vec<Guid>,
     /// The roof or floor its top follows, from below, instead of its top constraint; and the one its
     /// base stands on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3588,6 +3591,7 @@ macro_rules! visit_refs {
                 if let Some(g) = & $($m)? w.top_level { f(g) }
                 if let Some(g) = & $($m)? w.attach_top { f(g) }
                 if let Some(g) = & $($m)? w.attach_base { f(g) }
+                for g in & $($m)? w.solid_cuts { f(g); }
                 if let Some(p) = & $($m)? w.panel_of { f(& $($m)? p.host) }
             }
             Element::Floor(Floor { level,column_cuts, .. }) => {
@@ -10073,8 +10077,10 @@ impl Model {
         let gross = walls::prisms(self, id, false).iter().map(walls::prism_volume).sum::<f64>();
         let (lo, hi) = (self.base_z(w), self.top_z(w));
         let cut = self.plan_range(w.level).cut;
-        let z = cut.max(lo).min(hi - 1e-6);
         let voids = walls::host_voids_in(self, id, None);
+        // A hosted sill above the wall's foot does not remove any of its
+        // footprint. The view cut plane still controls the drawn symbol.
+        let z = if voids.is_empty() { cut.max(lo) } else { lo + 0.001 }.min(hi - 1e-6);
         let (net, mut plan): (f64, f64) = if voids.is_empty() {
             let body = walls::prisms(self, id, true);
             let volume = body.iter().map(walls::prism_volume).sum();
@@ -13857,6 +13863,13 @@ impl Model {
                 if !(w.arc.is_finite() && w.arc.abs() < 360.0 && reach) {
                     return Err(format!("{who}: arc {}° isn't between -360° and 360°, reaching no farther than 1000 km", w.arc));
                 }
+                for &g in &w.solid_cuts {
+                    if self.elements.id(g) == Some(id)
+                        || !matches!(self.elements.get(g), Some(Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_)))
+                    {
+                        return Err(format!("{who}: invalid wall cutter {}", self.shown(g)));
+                    }
+                }
                 for (what, at) in [("attach_top", w.attach_top), ("attach_base", w.attach_base)] {
                     if what == "attach_top" && w.trim_top && let Some(a) = at {
                         if !self.elements.id(a).is_some_and(|id| self.can_trim_wall(id)) {
@@ -16324,6 +16337,7 @@ mod tests {
             arc: 0.0,
             location: Location::Centre,
             trim_top: false,
+            solid_cuts: Vec::new(),
             attach_top: None,
             attach_base: None,
             room_bounding: true,

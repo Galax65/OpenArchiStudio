@@ -36316,6 +36316,14 @@ msgstr "Vue arrière"
 msgid "Source schedule fields"
 msgstr "Champs de la nomenclature source"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Soustraire la sélection du mur"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Supprimer les découpes du mur"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Finitions de surface"

@@ -36310,6 +36310,14 @@ msgstr "Widok z tyłu"
 msgid "Source schedule fields"
 msgstr "Pola źródłowego zestawienia"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Odejmij zaznaczenie od ściany"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Usuń wycięcia w ścianie"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Wykończenia powierzchni"

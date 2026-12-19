@@ -36316,6 +36316,14 @@ msgstr "Vista posterior"
 msgid "Source schedule fields"
 msgstr "Campos de la tabla de origen"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Restar selección del muro"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Quitar cortes del muro"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Acabados de superficie"

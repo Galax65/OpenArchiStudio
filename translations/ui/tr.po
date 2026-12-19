@@ -35791,6 +35791,14 @@ msgstr "Arka görünüş"
 msgid "Source schedule fields"
 msgstr "Kaynak çizelge alanları"
 
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from wall"
+msgstr "Seçimi duvardan çıkar"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from wall"
+msgstr "Duvardaki kesimleri kaldır"
+
 #: crates/core/src/schedule.rs crates/ui-egui/src/lang.rs
 msgid "Surface Finishes"
 msgstr "Yüzey kaplamaları"
