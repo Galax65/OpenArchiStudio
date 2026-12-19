@@ -105,18 +105,7 @@ impl Curves {
         }
         let n = normal(t);
         let sign = if dot(n, towards(k, t.p[0])) < 0. { -1. } else { 1. };
-        let normals = t.p.map(|p| {
-            let Some(fan) = self.corners.get(&(t.owner, corner(p))) else {
-                return n;
-            };
-            let mut sum = [0.; 3];
-            for &(s, c) in fan {
-                if c == t.color && dot(s, n) > 0.5 {
-                    sum = add(sum, s);
-                }
-            }
-            if dot(n, sum) > 0. { unit(sum) } else { n }
-        });
+        let fans = t.p.map(|p| self.corners.get(&(t.owner, corner(p))));
         // Use the same world direction as cast shadows. A material on
         // a particular side of a cabinet must keep its tone as we orbit it.
         let sun = look.sun.direction();
@@ -126,12 +115,9 @@ impl Curves {
         let white = (f64::from(r.min(g).min(b)) / 255. - 0.8).max(0.) * 5.;
         let diffuse = 0.57 - 0.23 * white;
         let response = self.samples.get(&[r, g, b]);
+        let calibrated = response.is_some_and(|samples| samples.len() > 2) && n[2].abs() < 1e-8 && fans.iter().any(Option::is_some);
         let base = |cos: f64, up: f64| AMBIENT + diffuse * cos.max(0.) + 0.065 * up;
-        // Interpolate at new vertices created by the near plane and the cut box.
-        let light = |p: P3| {
-            let [a, b, c] = t.p;
-            let bary = |a, b| dot(cross(sub(a, p), sub(b, p)), n);
-            let dir = mul(unit(add(add(mul(normals[0], bary(b, c)), mul(normals[1], bary(c, a))), mul(normals[2], bary(a, b)))), sign);
+        let light = |dir: P3| {
             let cos = dot(dir, sun);
             let sky = dir[2].max(0.);
             let fallback = base(cos, sky);
@@ -142,6 +128,9 @@ impl Curves {
                 let mut low: Option<&super::LightSample> = None;
                 let mut high: Option<&super::LightSample> = None;
                 for s in samples.iter().filter(|s| !s.up) {
+                    if calibrated && (s.incidence - cos).abs() <= 0.000005 {
+                        return s.gain;
+                    }
                     if s.incidence <= cos && low.is_none_or(|a| a.incidence < s.incidence) {
                         low = Some(s);
                     }
@@ -168,7 +157,41 @@ impl Curves {
             }
             fallback + correction / weight.max(1.)
         };
-        ink.light = points.map(light);
+        // For a calibrated curved side, evaluate the actual neighbouring
+        // facets first. An interpolated normal can match an unrelated
+        // planar sample of the same colour. Interpolate the light across
+        // each facet instead, sharing one value at each smooth corner.
+        let corners = fans.map(|fan| {
+            let Some(fan) = fan else { return light(mul(n, sign)) };
+            let mut sum = [0.; 3];
+            let mut gain = 0.;
+            let mut count = 0;
+            for &(s, c) in fan {
+                if c != t.color || dot(s, n) <= 0.5 {
+                    continue;
+                }
+                if calibrated {
+                    gain += light(mul(s, sign));
+                    count += 1;
+                } else {
+                    sum = add(sum, s);
+                }
+            }
+            if count > 0 { gain / f64::from(count) } else { light(mul(if dot(n, sum) > 0. { unit(sum) } else { n }, sign)) }
+        });
+        // Vertices introduced by clipping must stay on the original
+        // triangle's light field, including along a shared side.
+        ink.light = if points == t.p {
+            corners
+        } else {
+            let [a, b, c] = t.p;
+            let area = dot(cross(sub(b, a), sub(c, a)), n);
+            points.map(|p| {
+                let u = dot(cross(sub(b, p), sub(c, p)), n) / area;
+                let v = dot(cross(sub(c, p), sub(a, p)), n) / area;
+                corners[0] * u + corners[1] * v + corners[2] * (1. - u - v)
+            })
+        };
         ink
     }
 }
