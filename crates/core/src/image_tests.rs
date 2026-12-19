@@ -341,6 +341,30 @@ fn a_pdfs_pages_are_counted_and_any_of_them_placed() {
     let id = run(&mut s, "image", json!({"path": file.to_string_lossy(), "page": 2}))["id"].as_u64().unwrap();
     let Some(crate::model::Element::Image(im)) = s.model.elements.get(id) else { panic!() };
     assert_eq!((im.page, s.model.pdfs[&im.picture].page()), (Some(2), 2));
+    let key = im.picture.clone();
+    let width = im.width;
+    let copy = run(&mut s, "image", json!({"picture": key}));
+    assert_eq!(copy["picture"], key);
+    assert_eq!(copy["width"], width);
+    assert!(s.execute("image", &json!({"picture": key, "page": 1})).is_err());
+    let first = run(&mut s, "image", json!({"path": file, "page": 1}));
+    assert_ne!(first["picture"], key);
+
+    // A changed source with an identical preview must not replace the first PDF.
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes.extend_from_slice(b"\n% second source\n");
+    std::fs::write(&file, bytes).unwrap();
+    let other = run(&mut s, "image", json!({"path": file, "page": 2, "link": true}));
+    let other_key = other["picture"].as_str().unwrap();
+    assert_ne!(other_key, key);
+    assert_eq!(s.model.images[other_key].id(), s.model.images[&key].id());
+    assert_eq!(s.model.pdfs.len(), 3);
+    let reloaded = run(&mut s, "reload_image", json!({"id": other["id"], "page": 1}));
+    assert_eq!(reloaded["images"], json!([other["id"]]));
+    assert_ne!(reloaded["picture"], first["picture"]);
+    assert_eq!(s.model.pdfs[&key].page(), 2);
+    let Some(crate::model::Element::Image(placed)) = s.model.elements.get(copy["id"].as_u64().unwrap()) else { panic!() };
+    assert_eq!(placed.page, Some(2));
 }
 
 #[test]

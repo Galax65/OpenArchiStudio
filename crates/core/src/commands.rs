@@ -13227,9 +13227,6 @@ fn reload_mesh(s: &mut Session, p: &Value) -> R {
     Ok(json!({"path": kept, "reloaded": reloaded, "missing": missing}))
 }
 
-/// A PDF's page read: its drawing, and its size on paper, mm.
-type PdfRead = (crate::pdf_in::PdfDoc, [f64; 2]);
-
 /// The picture of the PNG or JPEG file at `path`, as the project would hold it; of a PDF, a picture of its page `page` (the
 /// first unless given), and the page read as a drawing.
 fn read_picture(
@@ -13238,7 +13235,7 @@ fn read_picture(
     path: &str,
     page: Option<u32>,
     stem: Option<&str>,
-) -> Result<(crate::texture::Picture, Option<PdfRead>), String> {
+) -> Result<(crate::texture::Picture, Option<crate::pdf_in::PdfDoc>), String> {
     let mut sources = crate::central::folder::files::ImportSources::default();
     let full = if s.central_root.is_some() { sources.source(s, path)? } else { beside(s, path) };
     let pdf = ext(&full) == "pdf";
@@ -13260,9 +13257,9 @@ fn read_picture(
     let at = |e: String| bad(c, format!("{}: {e}", full.display()));
     if pdf {
         let n = usize::try_from(page.unwrap_or(1)).unwrap_or(usize::MAX);
-        let (picture, mm, _) = crate::pdf_in::page(&name, bytes.clone(), n).map_err(at)?;
+        let (picture, _, _) = crate::pdf_in::page(&name, bytes.clone(), n).map_err(at)?;
         let doc = crate::pdf_in::PdfDoc::new(&name, bytes, page.unwrap_or(1)).map_err(at)?;
-        return Ok((picture, Some((doc, mm))));
+        return Ok((picture, Some(doc)));
     }
     Ok((Picture::import_at(&name, &bytes, texture::MAX_PLACED_SIDE).map_err(at)?, None))
 }
@@ -13300,7 +13297,7 @@ fn image(s: &mut Session, p: &Value) -> R {
     let link = flag(c, p, "link")?;
     let at = point_opt(c, p, "at")?.unwrap_or(P2(0.0, 0.0));
     let page = page_param(c, p)?;
-    let (picture, path, paper) = match (string(c, p, "path")?, string(c, p, "picture")?) {
+    let (id, picture, path, pdf) = match (string(c, p, "path")?, string(c, p, "picture")?) {
         (Some(_), Some(_)) => return Err(bad(c, "give `path`, a PNG or JPEG file, or `picture`, one the project holds; not both")),
         (None, None) => return Err(bad(c, "give `path`, a PNG or JPEG file, or `picture`, the id of one the project holds")),
         (None, Some(id)) => {
@@ -13308,17 +13305,19 @@ fn image(s: &mut Session, p: &Value) -> R {
                 return Err(bad(c, "`link` keeps the file a picture comes from: give `path`"));
             }
             let held = m.images.get(&id).cloned().ok_or_else(|| bad(c, format!("the project holds no picture `{id}`")))?;
-            (held, None, None)
+            let pdf = m.pdfs.get(&id).cloned();
+            if page.is_some() && page != pdf.as_ref().map(crate::pdf_in::PdfDoc::page) {
+                return Err(bad(c, "a held picture identifies a single page; give a PDF path to choose another page"));
+            }
+            (id, held, None, pdf)
         }
         (Some(path), None) => {
             let (picture, pdf) = read_picture(c, s, &path, page, string(c, p, "name")?.as_deref())?;
-            (picture, link.then_some(path), pdf)
+            let id = pdf.as_ref().map_or_else(|| picture.id(), crate::pdf_in::PdfDoc::picture_id);
+            (id, picture, link.then_some(path), pdf)
         }
     };
-    let (pdf, paper) = match paper {
-        Some((doc, mm)) => (Some(doc), Some(mm)),
-        None => (None, None),
-    };
+    let paper = pdf.as_ref().map(crate::pdf_in::PdfDoc::paper);
     let (w, h) = picture.size();
     // A PDF's page at its paper's size at the plan's scale, so a drawing made at that scale lies true; a picture, 10 mm a pixel.
     let width = match (num(c, p, "width")?, paper) {
@@ -13327,8 +13326,7 @@ fn image(s: &mut Session, p: &Value) -> R {
         (None, Some([mm, _])) => mm * crate::graphics::scale_of(&s.model, view.unwrap_or(level)),
         (None, None) => w as f64 * 10.0,
     };
-    let page = paper.map(|_| page.unwrap_or(1));
-    let id = picture.id();
+    let page = pdf.as_ref().map(crate::pdf_in::PdfDoc::page);
     let front = flag(c, p, "front")?;
     let snaps = flag(c, p, "snaps")?;
     let m = s.model_mut();
@@ -13390,15 +13388,19 @@ fn reload_image(s: &mut Session, p: &Value) -> R {
     let pdf = ext(Path::new(&path)) == "pdf";
     let page = if pdf { page_param(c, p)?.or(was_page).or(Some(1)) } else { page_param(c, p)? };
     let (picture, pdf) = read_picture(c, s, &path, page, None)?;
-    let new = picture.id();
+    let new = pdf.as_ref().map_or_else(|| picture.id(), crate::pdf_in::PdfDoc::picture_id);
     let m = s.model_mut();
     m.images.entry(new.clone()).or_insert(picture);
-    if let Some((doc, _)) = pdf {
-        m.pdfs.insert(new.clone(), doc);
+    if let Some(doc) = pdf {
+        m.pdfs.entry(new.clone()).or_insert(doc);
     }
-    // Every image of the same picture and file reads it: Revit reloads a linked image's type, its instances with it.
-    let of_it: Vec<Id> =
-        m.elements.iter().filter(|(_, e)| matches!(e, Element::Image(x) if x.picture == old && x.path == was)).map(|(id, _)| *id).collect();
+    // Reload all instances of this picture from the same file and page.
+    let of_it: Vec<Id> = m
+        .elements
+        .iter()
+        .filter(|(_, e)| matches!(e, Element::Image(x) if x.picture == old && x.path == was && x.page == was_page))
+        .map(|(id, _)| *id)
+        .collect();
     for i in &of_it {
         if let Some(Element::Image(x)) = m.elements.get_mut(*i) {
             x.picture.clone_from(&new);

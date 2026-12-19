@@ -104,8 +104,8 @@ impl Project<'_> {
         } else {
             (Picture::import_at(&title, file, MAX_PLACED_SIDE)?, None)
         };
-        let page = doc.as_ref().map(|_| 1);
-        let picture = pic.id();
+        let page = doc.as_ref().map(PdfDoc::page);
+        let picture = doc.as_ref().map_or_else(|| pic.id(), PdfDoc::picture_id);
         let m = self.session.model_mut();
         if !m.images.contains_key(&picture) {
             require(m.images.len() < crate::texture::MAX_IMAGES, "picture count")?;

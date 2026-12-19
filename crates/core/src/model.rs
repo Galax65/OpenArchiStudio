@@ -2121,8 +2121,7 @@ impl PlacedImage {
 
     /// Its PDF page's size on paper, mm, when it is one the project holds as a drawing.
     pub fn paper(&self, m: &Model) -> Option<[f64; 2]> {
-        let d = m.pdfs.get(&self.picture)?.drawing();
-        Some([d.size[0] * 25.4 / 72.0, d.size[1] * 25.4 / 72.0])
+        Some(m.pdfs.get(&self.picture)?.paper())
     }
 
     /// How tall it stands, mm: its width over its paper's aspect when it's a PDF's page (exact, so a drawing to scale lies
