@@ -723,10 +723,10 @@ impl Drawing {
             line(a, b, None);
         } else {
             let mut end = (length - count * period + on) * 0.5;
-            // Once the two caps would be longer than a dash and a
-            // quarter, fit one extra cycle in the middle. Preserve its
-            // phase but keep at least half a dash visible at either tip.
-            if end > 1.25 * on + 1e-5 * period {
+            // Share up to half of a gap between the two outside dashes.
+            // Beyond that, fit one extra cycle, keeping the interior phase
+            // symmetric and at least half a dash visible at either tip.
+            if end > on + 0.25 * off + 1e-5 * period {
                 end -= period * 0.5;
             }
             let tip = end.max(on * 0.5);
@@ -8994,7 +8994,17 @@ pub(crate) fn detail_line(d: &mut Drawing, m: &Model, l: &DetailLine) {
         pts.pop();
     }
     let [r, g, b] = st.color;
-    d.styled(m, st, pts, closed);
+    if !closed {
+        if let Some(marker) = l.start_marker {
+            marker.trim(&mut pts, d.paper_density(), true);
+        }
+        if let Some(marker) = l.end_marker {
+            marker.trim(&mut pts, d.paper_density(), false);
+        }
+    }
+    if pts.len() >= 2 {
+        d.styled(m, st, pts, closed);
+    }
     if !closed && (l.start_marker.is_some() || l.end_marker.is_some()) {
         let (first, last) = l.curve.domain();
         for (marker, t) in [(l.start_marker, first), (l.end_marker, last)] {

@@ -55,6 +55,37 @@ impl Default for Marker {
 }
 
 impl Marker {
+    /// Stop the shaft at the rim or base of a closed head. Only the
+    /// displayed path is trimmed. The editable curve still ends at its tip.
+    pub(crate) fn trim(self, points: &mut Vec<(f32, f32)>, scale: f32, start: bool) {
+        use MarkerShape::*;
+        let half = self.size as f32 * scale * 0.5;
+        let mut left = match self.shape {
+            Circle | Disc | CrossCircle | Target | Closed45 | Filled45 => half,
+            Closed15 | Filled15 => half / 15_f32.to_radians().tan(),
+            Closed30 | Filled30 => half / 30_f32.to_radians().tan(),
+            Closed60 | Filled60 => half / 60_f32.to_radians().tan(),
+            _ => return,
+        };
+        if start {
+            points.reverse();
+        }
+        while let [.., a, b] = points.as_mut_slice() {
+            let (dx, dy) = (a.0 - b.0, a.1 - b.1);
+            let len = dx.hypot(dy);
+            if len > left {
+                b.0 += dx * (left / len);
+                b.1 += dy * (left / len);
+                break;
+            }
+            left -= len;
+            points.pop();
+        }
+        if start {
+            points.reverse();
+        }
+    }
+
     pub fn check(&self) -> Result<(), String> {
         if self.pen == 0 || !(0.01..=1000.).contains(&self.size) {
             return Err("a line marker needs a pen from 1 to 255 and a size from 0.01 to 1000 mm".into());
@@ -82,9 +113,9 @@ impl MarkerShape {
                     let t = std::f32::consts::TAU * i as f32 / 64.;
                     point(t.cos(), t.sin())
                 };
-                let ring = (0..64).map(arc).collect();
+                let ring: Vec<_> = (0..64).map(arc).collect();
                 if self == Disc {
-                    return vec![fill(ring)];
+                    return vec![fill(ring.clone()), line(ring, true)];
                 }
                 let mut out = vec![line(ring, true)];
                 if self == CrossCircle {
@@ -112,7 +143,7 @@ impl MarkerShape {
         match self {
             Open15 | Open30 | Open45 | Open60 => vec![line(vec![a, tip, b], false)],
             Closed15 | Closed30 | Closed45 | Closed60 => vec![line(vec![a, tip, b], true)],
-            Filled15 | Filled30 | Filled45 | Filled60 => vec![fill(vec![a, tip, b])],
+            Filled15 | Filled30 | Filled45 | Filled60 => vec![fill(vec![a, tip, b]), line(vec![a, tip, b], true)],
             Left15 | Left30 | Left45 | Left60 => vec![line(vec![a, tip], false)],
             Right15 | Right30 | Right45 | Right60 => vec![line(vec![b, tip], false)],
             _ => vec![line(vec![point(-angle.cos(), -angle.sin()), point(angle.cos(), angle.sin())], false)],
