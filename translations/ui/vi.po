@@ -36333,3 +36333,7 @@ msgstr "Cắt đỉnh theo bề mặt"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "Chọn mái, sàn hoặc vỏ độc lập để cắt tường."
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "Thống kê phần tử"

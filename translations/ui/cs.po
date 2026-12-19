@@ -36338,3 +36338,7 @@ msgstr "Oříznout horní hranu podle povrchu"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "Vyberte střechu, desku nebo samostatnou skořepinu pro oříznutí stěny."
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "Přehled prvků"

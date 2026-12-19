@@ -36,7 +36,8 @@ pub fn swatch(s: &str) -> Option<crate::render::Rgb> {
 
 mod contacts;
 mod finishes;
-pub(crate) use finishes::SHELL;
+mod inventory;
+pub(crate) use inventory::{CORE_MATERIAL, GAUGE, ROLE};
 mod materials;
 mod preview;
 pub use preview::{is_preview, preview};
@@ -247,6 +248,7 @@ pub fn standard(m: &Model, cat: &str) -> (Option<Id>, Schedule) {
 /// 1, to count it.
 #[derive(Clone, Copy)]
 enum From {
+    Inventory(&'static str, &'static str),
     Faces,
     Key(&'static str),
     /// The id of the element it points at under a key (by GUID in its JSON).
@@ -418,6 +420,7 @@ const SHARED: (&str, usize, &[Own]) = (
 /// chooses.
 const OWN: &[(&str, usize, &[Own])] = &[
     ("region", 4, &[TYPE, LEVEL, AREA, (msg!("Perimeter"), Kind::Length, From::Key("perimeter")), COUNT, ("Line Style", Kind::Text, From::Key("line_style"))]),
+    ("inventory", 4, inventory::FIELDS),
     ("finish", 4, &[
         (ui_msg!("Surface"), Kind::Text, From::Key("finish")), AREA,
         (ui_msg!("Color"), Kind::Text, From::Key("swatch")), ("RGB", Kind::Text, From::Key("rgb")),
@@ -951,7 +954,7 @@ pub fn all_categories() -> Vec<&'static str> {
 pub fn built() -> Vec<&'static str> {
     categories()
         .into_iter()
-        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet" | "region" | "opening" | "buildingmaterial" | "finish"))
+        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet" | "region" | "opening" | "buildingmaterial" | "finish" | "inventory"))
         .collect()
 }
 
@@ -983,7 +986,7 @@ pub fn fields(m: &Model, cat: &str) -> Vec<(String, Kind)> {
             out.push((n.to_string(), k));
         }
     };
-    for (n, p) in m.parameters.iter().filter(|(_, p)| p.categories.iter().any(|c| c == cat || cat == "opening" && matches!(c.as_str(), "door" | "window"))) {
+    for (n, p) in m.parameters.iter().filter(|(_, p)| cat == "inventory" || p.categories.iter().any(|c| c == cat || cat == "opening" && matches!(c.as_str(), "door" | "window"))) {
         add(
             n,
             match p.kind {
@@ -1428,6 +1431,20 @@ impl Faces {
     }
 }
 
+fn nominal(m: &Model, id: Option<Id>, v: &Value, axis: usize) -> Value {
+    if let Some(d) = v.get("Diameter").and_then(Value::as_f64)
+        && let Some(length) = v.get("Length").and_then(Value::as_f64)
+    {
+        let horizontal = id
+            .and_then(|id| m.source_parameters(id))
+            .and_then(|(_, inputs)| inputs.iter().find(|f| f.name.eq_ignore_ascii_case("zzyzx")))
+            .and_then(|f| f.value.as_f64()).is_some_and(|h| h.abs() < 1e-6);
+        let axes = if horizontal { [length, d, 0.] } else { [0., d, length] };
+        return serde_json::json!(axes[axis]);
+    }
+    v.get(["Width", "Depth", "Height"][axis]).cloned().unwrap_or(Value::Null)
+}
+
 impl Row<'_> {
     /// Field `name`'s value; `null` where it has none.
     fn get(&mut self, name: &str) -> Value {
@@ -1500,19 +1517,13 @@ impl Row<'_> {
                     let hand = if o.flip_hand { "Left" } else { "Right" };
                     Value::String(m.language.word(hand).to_string())
                 }
-                From::Nominal(axis) => {
-                    let Some(v) = j.get("values") else { return Value::Null };
-                    if let Some(d) = v.get("Diameter").and_then(Value::as_f64)
-                        && let Some(length) = v.get("Length").and_then(Value::as_f64)
-                    {
-                        let horizontal = j.get("id").and_then(Value::as_u64)
-                            .and_then(|id| m.source_parameters(id))
-                            .and_then(|(_, inputs)| inputs.iter().find(|f| f.name.eq_ignore_ascii_case("zzyzx")))
-                            .and_then(|f| f.value.as_f64()).is_some_and(|h| h.abs() < 1e-6);
-                        let axes = if horizontal { [length, d, 0.] } else { [0., d, length] };
-                        return serde_json::json!(axes[axis]);
+                From::Nominal(axis) => nominal(m, j.get("id").and_then(Value::as_u64), &j["values"], axis),
+                From::Inventory(scope, key) => {
+                    if scope.is_empty() || inventory::role(self.e) == scope {
+                        j.get(key).cloned().unwrap_or_default()
+                    } else {
+                        Value::Null
                     }
-                    v.get(["Width", "Depth", "Height"][axis]).cloned().unwrap_or(Value::Null)
                 }
                 From::Flag(k) => Value::Bool(j.get(k).and_then(Value::as_bool).unwrap_or(false)),
                 From::Operation => j
@@ -1535,6 +1546,9 @@ impl Row<'_> {
                 }
                 From::Shared => self.shared(name, *kind),
             };
+        }
+        if cat == "inventory" {
+            return m.parameters.get(name).and_then(|p| crate::parameters::value_of(m, self.e, name, p)).cloned().unwrap_or_default();
         }
         // An object's own first: where a project parameter has the name too, the object's is tied to it, and is its value here.
         if let Some((object, _)) = self.e.object_ref()
@@ -1633,6 +1647,9 @@ fn fine(x: f64) -> f64 {
 /// a multi-category one lists. Of mass floors, a mass at each level it crosses, with its floor area there, its perimeter
 /// and the volume up to the next such level or its top.
 fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, Value)> {
+    if cat == "inventory" {
+        return inventory::sources(m, sc);
+    }
     if cat == "finish" {
         return finishes::sources(m, sc);
     }

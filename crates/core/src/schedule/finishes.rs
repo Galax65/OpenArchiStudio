@@ -8,14 +8,12 @@ use crate::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-pub(crate) const SHELL: &str = "Shell";
-
 fn finish<'a>(m: &'a Model, name: &'a str) -> &'a str {
     m.materials.get(name).and_then(|v| v.building.as_ref())
         .map(|b| b.finish.as_str()).filter(|v| !v.is_empty()).unwrap_or(name)
 }
 
-fn base<'a>(m: &'a Model, e: &'a Element, face: &str) -> &'a str {
+pub(super) fn base<'a>(m: &'a Model, e: &'a Element, face: &str) -> &'a str {
     if let Some(t) = m.column_type(e) {
         return &t.material;
     }
@@ -40,7 +38,7 @@ type Rows = BTreeMap<(String, bool), f64>;
 fn construction(e: &Element) -> bool {
     matches!(e, Element::Wall(_) | Element::Roof(_) | Element::Floor(_) | Element::Column(_)
         | Element::StructuralColumn(_) | Element::Beam(_))
-        || matches!(e, Element::Component(_) if e.params().and_then(|p| p.get(SHELL)).is_some_and(|v| v == true))
+        || super::inventory::role(e) == "shell"
 }
 
 fn surfaces(m: &Model, id: Id, e: &Element, mut push: impl FnMut(&str, bool, [P3; 3])) {
@@ -114,7 +112,7 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
     let mut out = Vec::new();
     for (id, rows) in areas {
         let Some(e) = m.elements.get(id) else { continue };
-        let mark = e.params().and_then(|p| p.get("Element ID"));
+        let mark = super::inventory::mark(e);
         for ((name, changed), area) in rows {
             if area <= 1e-6 { continue; }
             let mat = m.materials.get(&name);

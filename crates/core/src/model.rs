@@ -815,6 +815,9 @@ pub const WATER_TRANSPARENCY: u8 = 50;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct BuildingMaterial {
+    /// Index in the imported building-material table, independent of the finish index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_index: Option<usize>,
     pub code: String,
     pub finish: String,
     pub priority: u16,

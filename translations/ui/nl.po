@@ -36519,3 +36519,7 @@ msgstr "Bovenkant bijsnijden op oppervlak"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "Kies een dak, vloer of vrijstaande schaal om de wand bij te snijden."
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "Elementenoverzicht"

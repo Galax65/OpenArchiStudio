@@ -35814,3 +35814,7 @@ msgstr "Üst kenarı yüzeye göre kırp"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "Duvarı kırpmak için bir çatı, döşeme veya bağımsız kabuk seçin."
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "Eleman envanteri"

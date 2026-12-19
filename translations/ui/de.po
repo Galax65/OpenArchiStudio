@@ -36338,3 +36338,7 @@ msgstr "Oberkante an Fläche beschneiden"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "Dach, Decke oder freistehende Schale zum Beschneiden der Wand wählen."
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "Bauteilübersicht"

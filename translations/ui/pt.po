@@ -36339,3 +36339,7 @@ msgstr "Cortar o topo pela superfície"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "Selecione uma cobertura, laje ou casca independente para cortar a parede."
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "Inventário de elementos"

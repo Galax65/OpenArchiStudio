@@ -629,7 +629,6 @@ impl<'a> Project<'a> {
         self.book(ink)?;
         self.publishers()?;
         self.graphic_attributes()?;
-        self.project_resources()?;
         for &id in db.ids("arc") {
             if self.session.model.elements.get(native_guid(id)).is_none() {
                 self.report.skip("arc", id, "unresolved drawing or curve");
@@ -639,6 +638,7 @@ impl<'a> Project<'a> {
         self.selection_groups()?;
         self.classifications()?;
         self.project_properties()?;
+        self.project_resources()?;
         self.wall_trims()?;
         self.wall_joins()?;
         self.solid_joins()
@@ -701,6 +701,7 @@ impl<'a> Project<'a> {
             "building properties",
         )?;
         mat.building = Some(crate::model::BuildingMaterial {
+            source_index: Some(index),
             code: v.text(start + 37)?,
             finish,
             priority,

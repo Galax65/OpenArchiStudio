@@ -317,6 +317,9 @@ fn fold_latin(c: char) -> char {
 
 /// An element category's name, of one (`Wall`) or of several (`Walls`).
 pub fn category(category: &str, several: bool) -> String {
+    if category == "inventory" {
+        return t("Element Inventory").to_owned();
+    }
     if category == "finish" {
         return t("Surface Finishes").to_owned();
     }

@@ -232,6 +232,105 @@ fn surfaces(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report
     Ok(Element::Schedule(sc))
 }
 
+// The subject is a model element, with category-specific cells left
+// empty on other kinds of elements. Both scheme headers store a second
+// counted string (the optional code) after the title.
+fn inventory(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fields::Columns) -> Result<Element> {
+    let title = 2 * b.int(81)?;
+    let offset = title + 2 * b.int(87 + title)?;
+    let excluded: &[u8] = match b.int(140 + offset)? {
+        3 => &[71, 70],
+        24 => &[39, 40, 41, 42, 48, 49, 50, 52, 53, 54, 55, 56, 57, 58, 59, 63, 64, 65, 66, 67, 68, 71, 70],
+        _ => return Err("unsupported inventory predicate count".into()),
+    };
+    for (i, code) in std::iter::once(0).chain(excluded.iter().copied()).enumerate() {
+        let p = 153 + offset + i * 254;
+        require(
+            b.id(p)? == 0x7e33bfe0c240c44386e5fb8f2186d7f1 && b.number(p + 24)? == f64::from(code)
+                && b.byte(p + 50)? == 1 && b.short(p - 7)? == if i == 0 { 1 } else { 6 },
+            "unsupported inventory condition",
+        )?;
+    }
+    let mut sc = Schedule { name: item.name.clone(), of: "inventory".into(), ..Default::default() };
+    for (key, f) in &columns.fields {
+        let (name, precision) = match (*key, f.code) {
+            (0x00a26ba1c1271a4d9c7f4f2f9c5c6e21, -1604) => ("Category", None),
+            (0x6f8fa5693bdd8d47b5ef09a16bd0c548, -1604) => ("Mark", None),
+            (0x5723b6c48912434da3f6ab02b192864c, -1604) => ("Height", None),
+            (0x0ab19937c5616645bf9ceaa9ce49196e, -1604) => ("Width", None),
+            (0x435eb5a7567c9e4c836d7a56f1d9d760, -1604) => ("Thickness", None),
+            (0xcc76627325083847a2e8cdd740c7f635, -1604) => ("Wall Reference Length", None),
+            (0x40b310f155cf3446ade1352093207c7a, -1604) => ("Sill", None),
+            (0xeb95a75ca3230f4495ef72839a12bfd0, -1604) => ("Wall Inside Angle", None),
+            (0xc220597d66fceb41baec54b9bfc47f73, -1604) => ("Roof Pitch", None),
+            (0xa29a4c8cdc5d1240b41867d53674ba53, -1604) => ("Roof Top Area", Some(2)),
+            (0x6a0d75bfd39fab4884be1b1a9d621448, -1604) => ("Shell Reference Area", Some(2)),
+            (0x2087d752c62bc542beafd620b361b697, -1604) => ("Core Width", None),
+            (0xe760350178ed8243993732dcb47ee13a, -1604) => ("Core Depth", None),
+            (0x364efc3304a0fe46a8c7acc1792f2b49, -1604) => ("Column Angle", None),
+            (0x424b7c5604497248bdfd8bab914989bc, -1604) => ("Object Length", None),
+            (0x4cdb0d64dfb4174fbfa8fe8df46a2bf9, -1604) => ("Curtain Wall Angle", None),
+            (0xfa3d8b9fd7392d47a258b988427c7ef9, -1604) => ("Room Area", Some(2)),
+            (0x2e7c872ae6d0424487338ed7cb6e2b60, -1604) => ("Beam Left Length", None),
+            (0x1eedc9ccd6320c419928ef4c629afafb, -1604) => ("Beam Angle", None),
+            (0x8aa5a46a2fd3ab4abd84e881f55d4122, -1604) => ("Surface Area", Some(2)),
+            (0x98158bfc3b3e4f4abbce277f83bc8598, -1604) => ("Net Volume", Some(4)),
+            (0x2da0edc93aea04469e25dd597361f472, -1604) => ("Material Reference", None),
+            (0xcec95286777397439fa3bd507cb057de, -1604) => ("Opening Height", None),
+            (0xc825baf3b9caa342a7f19241809243c5, -1604) => ("Opening Width", None),
+            (0x1676c4c1dd2bbf4992fbcac1206bf171, -1604) => ("Wall Height", None),
+            (0x521bc0db19b14e4e91f04721ec8b6920, -1604) => ("Wall Thickness", None),
+            (0x6cdc35f14b61894099ff2bde127af250, -1604) => ("Wall Material", None),
+            (0xd6fac594561c7e4abb276ad6ad5dca07, -1604) => ("Skylight Height", None),
+            (0x470175b688b74e40b1a7bf7e0f3791ca, -1604) => ("Skylight Width", None),
+            (0xb06e70482a15a0478963ad00aa7cc11d, -1604) => ("Roof Thickness", None),
+            (0x896c2aef0c0e5746bd6d9c0cbf673d8e, -1604) => ("Roof Material", None),
+            (0xdafad511f1517c449955e1520b146d71, -1604) => ("Shell Thickness", None),
+            (0xc20051d354ffbd4a8444cb8db843e697, -1604) => ("Conditional Shell Volume", Some(4)),
+            (0x2ad5825f97be8b41876478c12c5da2d1, -1604) => ("Shell Material", None),
+            (0x1fa356fe4bcfa744abe0da22a895845e, -1604) => ("Column Material", None),
+            (0xf5faebc468d04643ba880fc86121c741, -1604) => ("Column Height", None),
+            (0x45a024a8d7803d4e82a8c82bd15ef0e5, -1604) => ("Floor Thickness", None),
+            (0x2e4c1003ccdf8b42860d81afeb331ac0, -1604) => ("Floor Material", None),
+            (0x1fd1324b2a5da246b611372a1672a517, -1604) => ("Floor Volume", Some(4)),
+            (0x695d7e9235fdc04d8cfc5a92aa497741, -1604) => ("Floor Top Area", Some(2)),
+            (0xde233605d509544a854d19a083c1c58f, -1604) => ("Terrain Top Area", Some(2)),
+            (0xa4f83669bcdba944be7655ba94ec9ae5, -1604) => ("Terrain Volume", Some(4)),
+            (0x6fd3753cf7ca2b48a3c2cf0b46d2ef83, -1604) => ("Curtain Wall Height", None),
+            (0xcae1f1fc1fe8aa4a906618ebd54d05bd, -1604) => ("Curtain Wall Thickness", None),
+            (0x76bcce0990394a499f855b5dfd6b16fe, -1604) => ("Room Height", None),
+            (0xcf0eb85c73690c439c7b7dd0e7378f44, -1604) => ("Room Volume", Some(4)),
+            (0x1ee6e916d3e84e4f8c559192febde605, -1604) => ("Object Height", None),
+            (0x78769a12d552a84581f15d860585ceef, -1604) => ("Object Width", None),
+            (0x8e7e973e025adc429dd57eefa631539d, -1604) => ("Freeform Surface Area", Some(2)),
+            (0xa246aab07a809248bae541fe932d98bc, -1604) => ("Freeform Plan Area", Some(2)),
+            (0xfc1c8c8085345947933337debbb7df7f, -1604) => ("Freeform Volume", Some(4)),
+            (0xc6dfdcdaff3a5b4198edfdf9ef4b1807, -1604) => ("Beam Height", None),
+            (0xa8267bd05ddcce4eb09a0125be66bc9a, -1604) => ("Beam Material", None),
+            (0x5a1a92c92cbc9e4fb8a8e240c495f56d, -1604) => ("Frame Length", None),
+            (0x703856bad84a4f40a5dd1164f372c39c, -1604) => ("Frame Width", None),
+            (0x206b8fc436e2e0428a4b4fa6642f10fa, -1604) => ("Frame Depth", None),
+            (0x41f9ba6c6475a24ca28b0183c8f184d6, -1604) => ("Frame Angle", None),
+            (0x555a98fddcc81c4ab5b07cf71673e281, -1604) => ("Panel Height", None),
+            (0x8e98deb8e65600459599f0b161192081, -1604) => ("Panel Width", None),
+            (0xe8cd72df51e2ad46805d7fd1e53d65a5, -1604) => ("Panel Thickness", None),
+            (0x69e56765ee9ff14caa72d8ce22a2c38b, -1604) => ("Panel Angle", None),
+            // Some project templates refer to an optional property by
+            // name alone. Do not invent a binding for a missing definition.
+            (0, 0) if m.parameters.contains_key(&f.name) => (f.name.as_str(), None),
+            (0, 0) => continue,
+            _ => return Err("unsupported inventory property".into()),
+        };
+        let label = if f.heading.is_empty() { &f.name } else { &f.heading };
+        sc.fields.push(Field { name: name.into(), heading: Some(label.clone()), precision, ..Default::default() });
+        if f.sorted {
+            sc.sort.push(Sort { field: name.into(), descending: false });
+        }
+    }
+    crate::schedule::check(m, &sc)?;
+    Ok(Element::Schedule(sc))
+}
+
 pub(super) fn definition(
     db: &Records,
     id: Id,
@@ -253,6 +352,11 @@ pub(super) fn definition(
         return Ok((key, surfaces(m, item, *scheme, &table)?));
     }
     require(item.subject == crate::browser::ReportSubject::Elements, "unsupported schedule type")?;
+    if table.fields.first().is_some_and(|(key, _)| *key == 0x00a26ba1c1271a4d9c7f4f2f9c5c6e21)
+        && table.fields.iter().any(|(key, _)| *key == 0x424b7c5604497248bdfd8bab914989bc)
+    {
+        return Ok((key, inventory(m, item, *scheme, &table)?));
+    }
     let result = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. && scheme.int(140 + 2 * scheme.int(81)?)? == 3 {
         read(m, item, *scheme, &table)?
     } else {

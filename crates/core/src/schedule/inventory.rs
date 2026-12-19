@@ -1,0 +1,256 @@
+//! A mixed inventory uses the same units as single-category schedules.
+//! A blank cell is not a measured zero. Category-specific properties can
+//! be repeated alongside common ones without reevaluating the geometry.
+use super::{Faces, From, Kind, Own};
+use crate::{
+    model::{Element, Id, Model, Schedule},
+    view3d::{construction_faces, shell_measures},
+};
+use serde_json::{Value, json};
+
+pub(crate) const ROLE: &str = "Component Role";
+pub(crate) const CORE_MATERIAL: &str = "Body Material";
+pub(crate) const GAUGE: &str = "Shell Thickness";
+
+pub(super) const FIELDS: &[Own] = &[
+    ("Category", Kind::Text, From::Inventory("", "category")),
+    ("Mark", Kind::Text, From::Inventory("", "mark")),
+    ("Height", Kind::Length, From::Inventory("", "height")),
+    ("Width", Kind::Length, From::Inventory("", "width")),
+    ("Thickness", Kind::Length, From::Inventory("", "thickness")),
+    ("Wall Reference Length", Kind::Length, From::Inventory("wall", "length")),
+    ("Sill", Kind::Length, From::Inventory("insert", "sill")),
+    ("Wall Inside Angle", Kind::Number, From::Inventory("wall", "inclination")),
+    ("Roof Pitch", Kind::Number, From::Inventory("roof", "inclination")),
+    ("Roof Top Area", Kind::Area, From::Inventory("roof", "area")),
+    ("Shell Reference Area", Kind::Area, From::Inventory("shell", "reference")),
+    ("Core Width", Kind::Length, From::Inventory("column", "width")),
+    ("Core Depth", Kind::Length, From::Inventory("column", "depth")),
+    ("Column Angle", Kind::Number, From::Inventory("column", "inclination")),
+    ("Object Length", Kind::Length, From::Inventory("object", "length")),
+    ("Curtain Wall Angle", Kind::Number, From::Inventory("curtain", "inclination")),
+    ("Room Area", Kind::Area, From::Inventory("room", "area")),
+    ("Beam Left Length", Kind::Length, From::Inventory("beam", "length")),
+    ("Beam Angle", Kind::Number, From::Inventory("beam", "inclination")),
+    ("Surface Area", Kind::Area, From::Inventory("", "area")),
+    ("Net Volume", Kind::Volume, From::Inventory("", "volume")),
+    ("Material Reference", Kind::Text, From::Inventory("", "material")),
+    ("Opening Height", Kind::Length, From::Inventory("insert", "height")),
+    ("Opening Width", Kind::Length, From::Inventory("insert", "width")),
+    ("Wall Height", Kind::Length, From::Inventory("wall", "height")),
+    ("Wall Thickness", Kind::Length, From::Inventory("wall", "thickness")),
+    ("Wall Material", Kind::Text, From::Inventory("wall", "material")),
+    ("Skylight Height", Kind::Length, From::Inventory("skylight", "height")),
+    ("Skylight Width", Kind::Length, From::Inventory("skylight", "width")),
+    ("Roof Thickness", Kind::Length, From::Inventory("roof", "thickness")),
+    ("Roof Material", Kind::Text, From::Inventory("roof", "material")),
+    ("Shell Thickness", Kind::Length, From::Inventory("shell", "thickness")),
+    ("Conditional Shell Volume", Kind::Volume, From::Inventory("shell", "conditional")),
+    ("Shell Material", Kind::Text, From::Inventory("shell", "material")),
+    ("Column Material", Kind::Text, From::Inventory("column", "material")),
+    ("Column Height", Kind::Length, From::Inventory("column", "height")),
+    ("Floor Thickness", Kind::Length, From::Inventory("floor", "thickness")),
+    ("Floor Material", Kind::Text, From::Inventory("floor", "material")),
+    ("Floor Volume", Kind::Volume, From::Inventory("floor", "volume")),
+    ("Floor Top Area", Kind::Area, From::Inventory("floor", "area")),
+    ("Terrain Top Area", Kind::Area, From::Inventory("toposolid", "area")),
+    ("Terrain Volume", Kind::Volume, From::Inventory("toposolid", "volume")),
+    ("Curtain Wall Height", Kind::Length, From::Inventory("curtain", "height")),
+    ("Curtain Wall Thickness", Kind::Length, From::Inventory("curtain", "thickness")),
+    ("Room Height", Kind::Length, From::Inventory("room", "height")),
+    ("Room Volume", Kind::Volume, From::Inventory("room", "volume")),
+    ("Object Height", Kind::Length, From::Inventory("object", "height")),
+    ("Object Width", Kind::Length, From::Inventory("object", "width")),
+    ("Freeform Surface Area", Kind::Area, From::Inventory("morph", "area")),
+    ("Freeform Plan Area", Kind::Area, From::Inventory("morph", "plan")),
+    ("Freeform Volume", Kind::Volume, From::Inventory("morph", "volume")),
+    ("Beam Height", Kind::Length, From::Inventory("beam", "height")),
+    ("Beam Material", Kind::Text, From::Inventory("beam", "material")),
+    ("Frame Length", Kind::Length, From::Inventory("mullion", "length")),
+    ("Frame Width", Kind::Length, From::Inventory("mullion", "width")),
+    ("Frame Depth", Kind::Length, From::Inventory("mullion", "depth")),
+    ("Frame Angle", Kind::Number, From::Inventory("mullion", "inclination")),
+    ("Panel Height", Kind::Length, From::Inventory("curtainpanel", "height")),
+    ("Panel Width", Kind::Length, From::Inventory("curtainpanel", "width")),
+    ("Panel Thickness", Kind::Length, From::Inventory("curtainpanel", "thickness")),
+    ("Panel Angle", Kind::Number, From::Inventory("curtainpanel", "inclination")),
+    super::LEVEL,
+    super::COUNT,
+];
+
+pub(super) fn role(e: &Element) -> &str {
+    match e {
+        Element::Component(_) => e.params().and_then(|p| p.get(ROLE)).and_then(Value::as_str).unwrap_or("object"),
+        Element::Door(_) | Element::Window(_) => "insert",
+        Element::StructuralColumn(_) => "column",
+        _ => e.category(),
+    }
+}
+
+pub(super) fn mark(e: &Element) -> Value {
+    match e {
+        Element::Door(o) | Element::Window(o) if !o.mark.is_empty() => Value::String(o.mark.clone()),
+        _ => e.params().and_then(|p| p.get("Element ID")).cloned().unwrap_or(Value::Null),
+    }
+}
+
+fn category(e: &Element) -> &'static str {
+    match e {
+        Element::Wall(_) => "Wall",
+        Element::Column(_) | Element::StructuralColumn(_) => "Column",
+        Element::Beam(_) => "Beam",
+        Element::Floor(_) => "Floor",
+        Element::Roof(_) => "Roof",
+        Element::Window(_) => "Window",
+        Element::Door(_) => "Door",
+        Element::Stair(_) => "Stair",
+        Element::Railing(_) => "Railing",
+        Element::Ceiling(_) => "Ceiling",
+        Element::Ramp(_) => "Ramp",
+        Element::Footing(_) => "Footing",
+        Element::Toposolid(_) => "Toposolid",
+        Element::Room(_) => "Room",
+        _ => match role(e) {
+            "shell" => "Shell",
+            "morph" => "Freeform",
+            "void" => "Opening",
+            _ => "Object",
+        },
+    }
+}
+
+fn material(m: &Model, e: &Element) -> Value {
+    let name = e.params().and_then(|p| p.get(CORE_MATERIAL)).and_then(Value::as_str)
+        .unwrap_or_else(|| super::finishes::base(m, e, ""));
+    if let Some(index) = m.materials.get(name).and_then(|mat| mat.building.as_ref()).and_then(|b| b.source_index) {
+        return Value::String(index.to_string());
+    }
+    if name.is_empty() { Value::Null } else { Value::String(name.into()) }
+}
+
+fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
+    match e {
+        Element::Component(_) | Element::Floor(_) | Element::Toposolid(_) => {
+            let faces = Faces::of(m, e);
+            if let Element::Toposolid(t) = e {
+                j["volume"] = json!(m.toposolid_volume(t) / 1e9);
+            } else {
+                j["volume"] = faces.value(m, "Net Volume");
+            }
+            if role(e) != "void" {
+                j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
+            }
+        }
+        Element::Roof(_) | Element::Wall(_) => {
+            if let Some(q) = m.quantities(id) {
+                j["area"] = json!(q.areas.net / 1e6);
+                j["volume"] = json!(q.volume / 1e9);
+            }
+        }
+        _ => {
+            let triangles: Vec<_> = construction_faces(m, id, e).into_iter().map(|(_, tri)| tri).collect();
+            if !triangles.is_empty() {
+                let (area, volume, _) = shell_measures(&triangles, None);
+                if !matches!(e, Element::Stair(_) | Element::Railing(_)) {
+                    j["area"] = json!(area / 1e6);
+                }
+                j["volume"] = json!(volume / 1e9);
+            }
+        }
+    }
+}
+
+fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
+    match e {
+        Element::Wall(w) => {
+            j["height"] = json!(m.top_z(w) - m.base_z(w));
+            j["length"] = json!(crate::walls::Axis::of(w).length());
+            if let Some(t) = m.types.wall.get(&w.type_name) {
+                j["thickness"] = json!(t.thickness);
+                j["width"] = json!(t.thickness);
+            }
+            j["inclination"] = json!(90.);
+        }
+        Element::Floor(f) => j["thickness"] = json!(m.floor_depth(f)),
+        Element::Roof(r) => {
+            j["inclination"] = json!(r.slope);
+            if let Some(t) = m.types.roof.get(&r.type_name) {
+                j["thickness"] = json!(t.thickness);
+            }
+        }
+        Element::Column(_) | Element::StructuralColumn(_) => {
+            let (low, high) = m.column_span(e);
+            j["height"] = json!(high - low);
+            if let Some(t) = m.column_type(e) {
+                j["width"] = json!(t.width);
+                j["depth"] = json!(t.depth);
+            }
+            j["inclination"] = json!(90.);
+        }
+        Element::Beam(_) => {
+            if let (Some(t), Some(g)) = (m.run_type(e), m.run_geom(e)) {
+                j["width"] = json!(t.width);
+                j["height"] = json!(t.depth);
+                let length = g.length();
+                j["length"] = json!(length);
+                if length > 0. {
+                    j["inclination"] = json!(((g.b[2] - g.a[2]) / length).clamp(-1., 1.).asin().to_degrees());
+                }
+            }
+        }
+        Element::Door(o) | Element::Window(o) => {
+            if let Ok(t) = m.opening_dims(e) {
+                j["width"] = json!(t.width);
+                j["height"] = json!(t.height);
+                j["sill"] = json!(o.sill);
+            }
+        }
+        Element::Component(c) => match role(e) {
+            "object" => {
+                if let Some(v) = m.objects.get(&c.object).and_then(|o| o.values(&c.type_name, &c.params).ok()) {
+                    let values = crate::commands::values_json(v);
+                    for (axis, k) in ["length", "width", "height"].into_iter().enumerate() {
+                        j[k] = super::nominal(m, Some(id), &values, axis);
+                    }
+                }
+            }
+            "shell" => j["thickness"] = c.params.get(GAUGE).cloned().unwrap_or_default(),
+            _ => (),
+        },
+        Element::Stair(s) => {
+            let (lo, hi) = m.stair_span(s);
+            j["height"] = json!(hi - lo);
+        }
+        Element::Railing(r) => j["height"] = json!(m.types.railing.get(&r.type_name).map(crate::railings::height)),
+        _ => (),
+    }
+    if j["height"].is_null() && !j["thickness"].is_null() {
+        j["height"] = j["thickness"].clone();
+    }
+}
+
+pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, Value)> {
+    let names = sc.fields.iter().map(|f| &f.name)
+        .chain(sc.filters.iter().map(|f| &f.field))
+        .chain(sc.sort.iter().map(|s| &s.field));
+    let measure = sc.fields.iter().any(|f| f.formula.is_some()) || names.into_iter().any(|n| {
+        FIELDS.iter().any(|(name, _, from)| n == name && matches!(from, From::Inventory(_, "area" | "volume")))
+    });
+    let mut out = Vec::new();
+    for (&id, e) in m.elements.iter() {
+        if !matches!(e, Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_) | Element::Beam(_)
+            | Element::Floor(_) | Element::Roof(_) | Element::Component(_) | Element::Window(_) | Element::Door(_)
+            | Element::Stair(_) | Element::Railing(_) | Element::Ceiling(_) | Element::Ramp(_) | Element::Footing(_)
+            | Element::Toposolid(_) | Element::Room(_)) {
+            continue;
+        }
+        let mut j = json!({"id": id, "mark": mark(e), "level": m.level_of(e), "category": m.language.word(category(e)),
+            "material": material(m, e)});
+        dimensions(m, id, e, &mut j);
+        if measure {
+            measures(m, id, e, &mut j);
+        }
+        out.push((id, e, j));
+    }
+    out
+}

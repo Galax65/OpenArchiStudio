@@ -36339,3 +36339,7 @@ msgstr "依表面修剪頂部"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "選取屋頂、樓板或獨立殼體以修剪牆體。"
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "構件清單"

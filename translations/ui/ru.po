@@ -35679,3 +35679,7 @@ msgstr "Подрезать верх по поверхности"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "Выберите крышу, перекрытие или отдельную оболочку для подрезки стены."
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "Каталог элементов"

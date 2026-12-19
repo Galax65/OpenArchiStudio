@@ -36333,3 +36333,7 @@ msgstr "Przytnij górę do powierzchni"
 #: crates/ui-egui/src/lib.rs
 msgid "Pick a roof, floor or freestanding canopy to trim the wall."
 msgstr "Wybierz dach, strop lub niezależną powłokę, aby przyciąć ścianę."
+
+#: crates/ui-egui/src/lang.rs
+msgid "Element Inventory"
+msgstr "Zestawienie elementów"
