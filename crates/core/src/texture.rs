@@ -219,11 +219,16 @@ impl Level {
         let mut rgb = Vec::with_capacity(w * h * 3);
         for y in 0..h {
             for x in 0..w {
-                let sum = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().fold([0.0; 3], |s, (dx, dy)| {
-                    let p = self.at((2 * x + dx) as i64, (2 * y + dy) as i64);
-                    [s[0] + p[0], s[1] + p[1], s[2] + p[2]]
-                });
-                rgb.extend(sum.map(|v| (v / 4.0).round() as u8));
+                // A one-pixel row or column wraps onto itself. For odd
+                // dimensions only full pairs contributed to the old level.
+                let a = 6 * (y * self.w + x);
+                let b = a + if self.h == 1 { 0 } else { 3 * self.w };
+                let dx = if self.w == 1 { 0 } else { 3 };
+                for k in 0..3 {
+                    let sum = u16::from(self.rgb[a + k]) + u16::from(self.rgb[a + dx + k])
+                        + u16::from(self.rgb[b + k]) + u16::from(self.rgb[b + dx + k]);
+                    rgb.push(((sum + 2) / 4) as u8);
+                }
             }
         }
         Level { w, h, rgb }
@@ -575,19 +580,38 @@ fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
             return reduce_png(bytes, MAX_PLACED_SIDE);
         }
         too_big(w, h)?;
-        let pixmap = tiny_skia::Pixmap::decode_png(bytes).map_err(|e| format!("it isn't a PNG OpenArchiStudio can read: {e}"))?;
-        // Over white where it lets it through: its pixels are premultiplied.
-        let rgb = pixmap
-            .data()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|p| {
-                let clear = 255 - p[3];
-                [p[0].saturating_add(clear), p[1].saturating_add(clear), p[2].saturating_add(clear)]
-            })
-            .collect();
-        Ok(Level { w: pixmap.width() as usize, h: pixmap.height() as usize, rgb })
+        let bad = |e: png::DecodingError| format!("it isn't a PNG OpenArchiStudio can read: {e}");
+        let mut decoder = png::Decoder::new(bytes);
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        decoder.set_ignore_text_chunk(true);
+        decoder.set_ignore_iccp_chunk(true);
+        let mut reader = decoder.read_info().map_err(bad)?;
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        let frame = reader.next_frame(&mut pixels).map_err(bad)?;
+        if frame.bit_depth != png::BitDepth::Eight || frame.width as u64 != w || frame.height as u64 != h {
+            return Err("invalid PNG frame".into());
+        }
+        let (w, h) = (w as usize, h as usize);
+        // Keep RGB scanlines directly. Composite alpha over white only for
+        // images which carry it. This avoids an intermediate RGBA pixmap.
+        if frame.color_type == png::ColorType::Rgb {
+            return Ok(Level { w, h, rgb: pixels });
+        }
+        let white = |c: u8, a: u8| 255 - (((255 - u16::from(c)) * u16::from(a) + 127) / 255) as u8;
+        let mut rgb = Vec::with_capacity(w * h * 3);
+        match frame.color_type {
+            png::ColorType::Rgba => for &[r, g, b, a] in pixels.as_chunks::<4>().0 {
+                rgb.extend_from_slice(&[white(r, a), white(g, a), white(b, a)]);
+            },
+            png::ColorType::Grayscale => for c in pixels {
+                rgb.extend_from_slice(&[c; 3]);
+            },
+            png::ColorType::GrayscaleAlpha => for &[c, a] in pixels.as_chunks::<2>().0 {
+                rgb.extend_from_slice(&[white(c, a); 3]);
+            },
+            _ => return Err("unsupported PNG colour".into()),
+        }
+        Ok(Level { w, h, rgb })
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         let edge = if placed { 65535 } else { 8192 };
         let options = DecoderOptions::default().set_max_width(edge).set_max_height(edge);
