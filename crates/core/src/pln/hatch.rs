@@ -425,7 +425,13 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
         require(j > 0 && j < n && v.int(p + 4)? == j + 1, "fill arc indices")?;
         sweeps.insert(j, v.number(p + 8)?.to_degrees());
     }
-    let outline = u8::try_from(v.short(style - 18)?).ok().filter(|n| *n > 0);
+    // Disabling the contour retains its previous pen and line type in
+    // the record. Only a visible boundary should create a stroked edge.
+    let outline = if v.byte(style + 17)? != 0 {
+        u8::try_from(v.short(style - 18)?).ok().filter(|n| *n > 0)
+    } else {
+        None
+    };
     let mut area = Area {
         pattern,
         bits: *bits,
