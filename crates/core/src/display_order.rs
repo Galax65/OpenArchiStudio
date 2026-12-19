@@ -59,6 +59,10 @@ impl Model {
         // This includes opaque marker discs at the tips of leader lines.
         // Its text remains legible. A higher level always wins.
         let kind = match element {
+            // A page hatch and its boundary precede page linework at
+            // the same level. A leader's marker on the model plane
+            // still covers its shaft.
+            Element::FilledRegion(r) if matches!(self.elements.get(r.view), Some(Element::Sheet(_))) => class(element),
             Element::FilledRegion(r) if r.overlay || self.region_types.get(&r.type_name).is_some_and(|t| t.masking) => 6,
             _ => class(element),
         };

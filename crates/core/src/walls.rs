@@ -1190,6 +1190,12 @@ pub(crate) fn split(ring: Vec<P2>, piece: &[P2]) -> (Option<Vec<P2>>, Vec<Vec<P2
 
 /// What's left of `rings` outside `hole`: convex pieces, counter-clockwise.
 pub(crate) fn minus(rings: &[Vec<P2>], hole: &[P2]) -> Vec<Vec<P2>> {
+    subtract_hole(rings, hole, false)
+}
+
+/// Detail fills can be only a few millimetres wide. Discarding a square
+/// millimetre of every clipped triangle can remove entire corners.
+pub(crate) fn subtract_hole(rings: &[Vec<P2>], hole: &[P2], paper: bool) -> Vec<Vec<P2>> {
     // The box round a ring: a piece clear of the hole's piece's box is left whole, without cutting it (a big concave ring and
     // a big concave hole make hundreds of pieces each, and cutting each by each is cubic).
     let extent = |ring: &[P2]| {
@@ -1207,7 +1213,9 @@ pub(crate) fn minus(rings: &[Vec<P2>], hole: &[P2]) -> Vec<Vec<P2>> {
                     .flat_map(|p| {
                         let (a, b) = extent(&p);
                         if b.0 < lo.0 || a.0 > hi.0 || b.1 < lo.1 || a.1 > hi.1 {
-                            Some(p).filter(|p| p.len() >= 3 && geom::area(p).abs() > 1.0).into_iter().collect::<Vec<_>>()
+                            Some(p).filter(|p| p.len() >= 3 && (paper || geom::area(p).abs() > 1.0)).into_iter().collect::<Vec<_>>()
+                        } else if paper {
+                            geom::subtract_convex(&p, piece)
                         } else {
                             split(p, piece).1
                         }

@@ -8700,7 +8700,8 @@ pub(crate) fn filled_region(d: &mut Drawing, m: &Model, r: &FilledRegion) {
         // Its outline less its holes, as convex pieces: a solid fill and a mask need them, and they cost more than a
         // pattern's lines do, which run through the rings as they are.
         let pieces = if t.masking || r.background_pen.is_some() || layers.iter().any(|(p, _, _)| p.is_solid() || p.paint.is_some()) {
-            region.holes.iter().fold(vec![region.outer.clone()], |ps, hole| walls::minus(&ps, hole))
+            let paper = matches!(m.elements.get(r.view), Some(Element::Sheet(_)));
+            region.holes.iter().fold(vec![region.outer.clone()], |ps, hole| walls::subtract_hole(&ps, hole, paper))
         } else {
             Vec::new()
         };

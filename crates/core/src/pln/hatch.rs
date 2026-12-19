@@ -513,9 +513,7 @@ impl Project<'_> {
                     }
                     m.region_types.entry(name.clone()).or_insert(crate::fills::FilledRegionType { foreground_color: a.color, ..base });
                     let view = m.elements.id(target).ok_or("missing drawing plane")?;
-                    let border = a.outline.filter(|_| {
-                        matches!(m.elements.get(target), Some(crate::model::Element::View3D(_) | crate::model::Element::Level(_)))
-                    });
+                    let border = a.outline;
                     let style = border.and_then(|_| {
                         self.line_types.get(&a.outline_style).or_else(|| crate::lines::default_style(&m.line_styles, m.language))
                     });
