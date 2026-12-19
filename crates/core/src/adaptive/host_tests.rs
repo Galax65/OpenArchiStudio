@@ -89,7 +89,7 @@ fn a_host_on_an_adaptive_component_is_refused() {
     // And a file that holds one is refused by the check.
     let mut m = (*s.model).clone();
     if let Some(Element::Component(c)) = m.elements.get_mut(framed) {
-        c.host = Some(Hosted { host: HostRef::Plane(s.model.guid(plane)), uv: [3000.0, 0.0], offset: 0.0 });
+        c.host = Some(Hosted { cut_order: None, host: HostRef::Plane(s.model.guid(plane)), uv: [3000.0, 0.0], offset: 0.0 });
     }
     let e = m.check().unwrap_err();
     assert!(e.contains("adaptive components take their place from their points"), "{e}");
@@ -108,7 +108,7 @@ fn adaptive_components_are_placed_by_their_points_as_before() {
         assert_eq!(got, placed_as_before(&s, c), "component {id} builds where the adaptive objects built it");
         // A host it could only be given past the check changes neither where it is nor what it builds.
         let mut hosted = c.clone();
-        hosted.host = Some(Hosted { host: HostRef::Plane(s.model.guid(plane)), uv: [0.0, 0.0], offset: 0.0 });
+        hosted.host = Some(Hosted { cut_order: None, host: HostRef::Plane(s.model.guid(plane)), uv: [0.0, 0.0], offset: 0.0 });
         assert_eq!(s.model.component_placement(&hosted), placed);
         assert_eq!(points(&s, &hosted), got);
     }
@@ -129,7 +129,7 @@ fn settling_hosts_leaves_adaptive_components_where_they_are() {
     let mut m = (*s.model).clone();
     for id in [preview, framed] {
         if let Some(Element::Component(c)) = m.elements.get_mut(id) {
-            c.host = Some(Hosted { host: HostRef::Plane(guid), uv: [5000.0, 5000.0], offset: 300.0 });
+            c.host = Some(Hosted { cut_order: None, host: HostRef::Plane(guid), uv: [5000.0, 5000.0], offset: 300.0 });
         }
     }
     let kept: Vec<Component> = [preview, framed].iter().map(|id| component(&s, *id).clone()).collect();

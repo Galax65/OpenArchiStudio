@@ -1410,7 +1410,7 @@ impl Faces {
                     area += surface;
                     volume += net;
                 }
-                if area > 0. {
+                if area > 0. || (!c.solid_cuts.is_empty() && m.cached_pieces(c, &m.shape_key(c)).is_ok_and(|p| p.is_empty())) {
                     out.values.extend([("Surface Area", area / 1e6), ("Net Volume", volume / 1e9)]);
                 }
             }
@@ -1873,7 +1873,12 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
                     _ => return v,
                 };
                 let scale = unit * 10_f64.powi(i32::from(places.min(6)));
-                serde_json::json!((x * scale).round() / scale)
+                // Mesh integration can place an exact half just below the
+                // decimal tie. Snap only at the precision of the calculation.
+                let scaled = x * scale;
+                let half = scaled.trunc() + scaled.signum() * 0.5;
+                let value = if (scaled - half).abs() <= 1e-10 * scaled.abs().clamp(1., 1e4) { half } else { scaled };
+                serde_json::json!(value.round() / scale)
             }).collect();
             rows.push((cells, sort.iter().map(|(n, _)| sorts_as(m, &cat, n, row.get(n))).collect(), id));
         }

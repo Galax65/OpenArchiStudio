@@ -621,6 +621,19 @@ impl<'a> Project<'a> {
         }
         require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
+        // A wall lists its independent openings in evaluation order. The
+        // physical order of their records in the archive is unrelated.
+        for &wall in db.ids("wall") {
+            let links = db.many(db.get(wall), "opening");
+            for (position, id) in links.into_iter().enumerate() {
+                if let Some(crate::model::Element::Component(c)) = self.session.model_mut().elements.get_mut(native_guid(id))
+                    && let Some(h) = c.host.as_mut()
+                    && matches!(h.host, crate::hosting::HostRef::Face { element, .. } if element == native_guid(wall))
+                {
+                    h.cut_order = Some(u32::try_from(position).map_err(|_| "opening order overflow")?);
+                }
+            }
+        }
         self.source_parameters()?;
         self.element_marks()?;
         self.category_values()?;

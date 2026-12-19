@@ -211,6 +211,10 @@ impl HostAt {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hosted {
+    /// Earlier cutters take precedence for overlapping quantities. New
+    /// placements without an explicit order follow in creation order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_order: Option<u32>,
     pub host: HostRef,
     pub uv: [f64; 2],
     #[serde(default)]
@@ -601,7 +605,13 @@ impl Model {
         }
         let lookup = self.lookup();
         let mut ids: Vec<Id> = lookup.referrers(&g).collect();
-        ids.sort_unstable();
+        ids.sort_unstable_by_key(|&id| {
+            let priority = match self.elements.get(id) {
+                Some(Element::Component(c)) => c.host.and_then(|h| h.cut_order),
+                _ => None,
+            };
+            (priority.unwrap_or(u32::MAX), id)
+        });
         ids.dedup();
         ids.into_iter()
             .filter_map(|id| match self.elements.get(id) {

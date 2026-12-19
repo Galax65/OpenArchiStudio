@@ -130,7 +130,7 @@ fn material(m: &Model, e: &Element) -> Value {
 
 /// The editable cutter may start outside the host. Measure only its
 /// contact with the wall, including the back of a recess.
-fn opening_measures(m: &Model, c: &crate::model::Component) -> Option<(f64, f64)> {
+fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Option<(f64, f64)> {
     use crate::hosting::HostRef;
     use crate::view3d::{cross, dot, sub};
     let HostRef::Face { element, .. } = c.host.as_ref()?.host else { return None };
@@ -145,13 +145,18 @@ fn opening_measures(m: &Model, c: &crate::model::Component) -> Option<(f64, f64)
     let cut = cut.iter().map(local).collect::<Vec<_>>();
     let mut meter = crate::csg::Meter::default();
     let (mut area, mut volume) = (0., 0.);
+    let siblings = m.hosted_voids(id);
+    let at = siblings.iter().position(|(key, _)| *key == opening)?;
+    let others: Vec<_> = siblings.iter().enumerate().filter(|(i, _)| *i != at)
+        .flat_map(|(i, (_, voids))| voids.iter().map(move |v| (i < at, v.iter().map(local).collect::<Vec<_>>())))
+        .collect();
     // Each opening is measured against its unperforated host. Another
     // door in the same position must not consume this opening's volume.
     for prism in crate::walls::prisms(m, id, false) {
         let body = crate::view3d::wall_prism(m, id, prism);
         let solid = body.triangles().iter().map(local).collect::<Vec<_>>();
-        let mut contact = 0.;
-        let inside = crate::csg::intersection(&solid, &cut, &mut meter, |[a, b, c]| {
+        let mut contact = Vec::new();
+        let mut inside = crate::csg::intersection(&solid, &cut, &mut meter, |[a, b, c]| {
             let n = cross(sub(b, a), sub(c, a));
             // A cutter may end flush with a face. Coplanar outer wall
             // triangles contribute no new reveal to the opening.
@@ -164,13 +169,33 @@ fn opening_measures(m: &Model, c: &crate::model::Component) -> Option<(f64, f64)
                 { return false }
                 [(x, y), (y, z), (z, x)].iter().all(|&(i, j)| dot(v, cross(sub(j, i), sub(p, i))) >= -1e-8 * norm)
             });
-            if !flush { contact += dot(n, n).sqrt() / 2. }
+            if !flush { contact.push([a, b, c]); }
         }).ok()?;
+        if inside.is_empty() { continue; }
+        // A crossing opening interrupts the reveal on both sides, but the
+        // common volume belongs to the first cut only.
+        for (prior, cutter) in &others {
+            if *prior {
+                inside = crate::csg::subtract(&inside, cutter, &mut meter).ok()?;
+                if inside.is_empty() { break; }
+            }
+            contact = crate::csg::exposed(contact, cutter, &mut meter).ok()?;
+        }
         let (_, v, _) = shell_measures(&inside, None);
         if v > 1e-6 {
-            area += contact;
+            area += contact.iter().map(|&[a,b,c]| {
+                let n = cross(sub(b, a), sub(c, a));
+                dot(n, n).sqrt() / 2.
+            }).sum::<f64>();
             volume += v;
         }
+    }
+    // A flush void can lose a thin film where the host's local frame
+    // and the sketch were rounded independently. Keep the nominal volume
+    // if the discrepancy is below 0.0001 mm over a face of the opening.
+    let (surface, nominal, _) = shell_measures(&cut, None);
+    if volume > 0. && (volume - nominal).abs() <= surface * 0.00005 {
+        volume = nominal;
     }
     Some((area / 1e6, volume / 1e9))
 }
@@ -178,7 +203,7 @@ fn opening_measures(m: &Model, c: &crate::model::Component) -> Option<(f64, f64)
 fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
     match e {
         Element::Component(c) if role(e) == "void" => {
-            if let Some((area, volume)) = opening_measures(m, c) {
+            if let Some((area, volume)) = opening_measures(m, id, c) {
                 j["area"] = json!(area);
                 j["volume"] = json!(volume);
             }

@@ -337,6 +337,17 @@ impl Difference {
     }
 }
 
+/// The portions of the supplied faces which remain exposed after another
+/// opening. Unlike a solid subtraction, this must not add closing faces.
+pub(crate) fn exposed(surface: Vec<[P3; 3]>, cutter: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
+    if surface.is_empty() || cutter.is_empty() { return Ok(surface); }
+    if surface.len().max(cutter.len()) > MAX_TRIANGLES { return Err(TOO_MUCH.into()); }
+    let ((lo, hi), (a, b)) = (bounds(&surface), bounds(cutter));
+    if (0..3).any(|k| a[k] > hi[k] + EPS || b[k] < lo[k] - EPS) { return Ok(surface); }
+    let outside = Bsp::of(cutter, meter)?.clip(surface.iter().filter_map(Poly::of).collect(), meter)?;
+    Ok(outside.iter().flat_map(Poly::triangles).collect())
+}
+
 /// The common volume of two closed, outward-facing meshes, as a surface. Coordinates are translated
 /// close to the origin by the caller for stable plane arithmetic.
 pub(crate) fn intersect(a: &[[P3; 3]], b: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {

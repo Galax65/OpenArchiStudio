@@ -187,7 +187,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
             let host = HostRef::Plane(g);
             let frame = m.host_frame(&host).ok_or_else(|| bad(c, "`host`: no such reference plane"))?;
             let given = point2or3(c, p, "at", 0.0)?.ok_or_else(|| bad(c, "`at` [x, y] or [x, y, z] is required"))?;
-            let hosted = Hosted { host, uv: on_plane(c, &frame, given)?, offset: offset.unwrap_or(0.0) };
+            let hosted = Hosted { cut_order: None, host, uv: on_plane(c, &frame, given)?, offset: offset.unwrap_or(0.0) };
             let w = Model::hosted_point(&frame, hosted.uv, hosted.offset);
             let level = match p.get("level") {
                 v if absent(v) => level_under(m, w[2]).ok_or_else(|| bad(c, "the model has no levels"))?,
@@ -212,7 +212,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
         Some(Given::Face(element, face)) => {
             let given = point2or3(c, p, "at", 0.0)?.ok_or_else(|| bad(c, "`at` [x, y] or [x, y, z] is required"))?;
             let host = HostRef::Face { element, face };
-            let hosted = Hosted { host, uv: on_face(c, m, element, face, given)?, offset: offset.unwrap_or(0.0) };
+            let hosted = Hosted { cut_order: None, host, uv: on_face(c, m, element, face, given)?, offset: offset.unwrap_or(0.0) };
             let w = m.host_at(&hosted).ok_or_else(|| bad(c, "`host`: no such face"))?.lifted(hosted.offset);
             let level = match p.get("level") {
                 v if absent(v) => level_under(m, w[2]).ok_or_else(|| bad(c, "the model has no levels"))?,
@@ -301,14 +301,14 @@ fn components_work_plane(s: &mut Session, p: &Value) -> R {
                 let offset = old.host.map_or(0.0, |h| h.offset);
                 let upright = frame.z[2].abs() < 1e-9;
                 let uv = Model::hosted_uv(&frame, if upright { w } else { [w[0], w[1], 0.0] }, if upright { offset } else { 0.0 });
-                let hosted = Hosted { host, uv, offset };
+                let hosted = Hosted { cut_order: None, host, uv, offset };
                 let at = Model::hosted_point(&frame, uv, offset);
                 (cp.at, cp.offset, cp.host) = (P2(at[0], at[1]), at[2] - m.elevation(cp.level), Some(hosted));
             }
             Given::Face(element, face) => {
                 // Taken onto the face (on a wall's side, its nearest point), its Offset from Host kept from a plane or a face.
                 let offset = old.host.map_or(0.0, |h| h.offset);
-                let probe = Hosted { host: HostRef::Face { element, face }, uv: [0.0, 0.0], offset };
+                let probe = Hosted { cut_order: None, host: HostRef::Face { element, face }, uv: [0.0, 0.0], offset };
                 let uv = m.host_uv(&probe, w).ok_or_else(|| bad(c, "`host`: no such face"))?;
                 let hosted = Hosted { uv, ..probe };
                 let at = m.host_at(&hosted).ok_or_else(|| bad(c, "`host`: no such face"))?.lifted(offset);
