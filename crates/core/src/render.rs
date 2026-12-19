@@ -9462,11 +9462,25 @@ pub(crate) fn annotation_marks(
     for (i, mark) in &marks {
         let crate::object::annotation::PaperMark::Fill { rings, type_name } = mark else { continue };
         let rings: Vec<Vec<P2>> = rings.iter().map(|r| r.iter().map(|p| place.point(*p)).collect()).collect();
-        let Some(first) = rings.first() else { continue };
-        let mut pieces = vec![first.clone()];
-        for hole in rings.iter().skip(1) {
-            pieces = walls::minus(&pieces, hole);
-        }
+        // A whole letter on a title block may occupy less than a square millimetre.
+        // Keep paper precision for its strokes, holes and any islands inside them.
+        let pieces = if rings.len() == 1 {
+            rings.clone()
+        } else {
+            let Ok(profile) = crate::sketch::nested_regions(&rings) else {
+                note_once(d, format!("annotation {name}: fill contours nested too deeply"));
+                continue;
+            };
+            let mut pieces = Vec::new();
+            for region in profile.regions {
+                let mut filled = vec![region.outer];
+                for hole in region.holes {
+                    filled = walls::subtract_hole(&filled, &hole, true);
+                }
+                pieces.extend(filled);
+            }
+            pieces
+        };
         let part = std::mem::replace(&mut d.part, Part::Pattern);
         let t = m.region_types.get(type_name.as_deref().unwrap_or(crate::fills::SOLID_BLACK));
         let masking =

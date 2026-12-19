@@ -27,7 +27,7 @@ fn plan(s: &Session) -> Drawing {
 
 fn pixel(d: &Drawing, p: P2) -> Rgb {
     let pm = tiny_skia::Pixmap::decode_png(&render::png(d).unwrap()).unwrap();
-    let (x, y) = view().px(p);
+    let (x, y) = d.view.px(p);
     let c = pm.pixel(x as u32, y as u32).unwrap();
     Rgb(c.red(), c.green(), c.blue())
 }
@@ -328,12 +328,20 @@ fn a_doors_region_in_opening_goes_with_doors_opening() {
 #[test]
 fn an_annotations_fill_draws_in_its_colour_and_each_object_takes_its_own_key() {
     let mut s = Session::new();
-    let ring = json!([[[-2, -2], [2, -2], [2, 2], [-2, 2]]]);
+    // A sub-millimetre paper mark. The hole precedes its outline and contains an island.
+    let square = |r: f64| json!([[-r, -r], [r, -r], [r, r], [-r, r]]);
+    let ring = json!([square(0.2), square(0.4), square(0.1)]);
     let object = |category: &str, fill: Value| json!({"name": category, "category": category, "types": {"A": {}}, "symbols": [{"fill": fill, "color": YELLOW}]});
     run(&mut s, "object", object("annotation", json!({"rings": ring})));
     let placed = run(&mut s, "annotation", json!({"object": "annotation", "view": "Level 1", "at": [1000, 1000]}));
     let id = placed["id"].as_u64().unwrap();
     assert!(owned(&plan(&s), id).iter().any(|p| matches!(p, Prim::Fill { color, .. } if is_yellow(*color))));
+    let mut d = Drawing::new(View { scale: 800.0, cx: 0.0, cy: 0.0, ..view() });
+    let symbol = &s.model.objects["annotation"];
+    render::annotation_marks(&mut d, &s.model, "annotation", symbol, &Default::default(), P2(0., 0.), 0., true, 1.);
+    assert!(is_yellow(pixel(&d, P2(0.3, 0.))), "outer band");
+    assert_eq!(pixel(&d, P2(0.15, 0.)), PAPER, "open hole");
+    assert!(is_yellow(pixel(&d, P2(0., 0.))), "island");
     let e = s.execute("object", &object("annotation", json!({"rings": ring, "pattern": "Diagonal Up"}))).unwrap_err();
     assert!(e.contains("pattern"), "{e}");
     let e = s.execute("object", &object("generic", json!({"rings": ring, "type": "Masking"}))).unwrap_err();

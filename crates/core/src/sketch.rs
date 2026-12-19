@@ -600,7 +600,7 @@ fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64, paper: bool) -> Re
     }
     // Every point has two pieces: each part of the sketch is one loop, walked from its first piece the way it was drawn.
     let mut used = vec![false; pieces.len()];
-    let mut loops: Vec<(Vec<P2>, Vec<usize>)> = Vec::new();
+    let mut loops: Vec<Vec<P2>> = Vec::new();
     for first_piece in 0..pieces.len() {
         if used[first_piece] {
             continue;
@@ -624,13 +624,19 @@ fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64, paper: bool) -> Re
             geom::area(&ring).abs() <= TOL * TOL
         };
         if small {
-            problems.push(Problem::NoArea { lines: members.clone() });
+            problems.push(Problem::NoArea { lines: members });
         }
-        loops.push((ring, members));
+        loops.push(ring);
     }
     if !problems.is_empty() {
         return Err(cap(problems));
     }
+    nested_regions(&loops)
+}
+
+/// Group closed, non-crossing contours by depth without snapping their vertices.
+/// Annotation objects already supply rings, in paper units, rather than sketch lines.
+pub(crate) fn nested_regions(loops: &[Vec<P2>]) -> Result<Profile, Vec<Problem>> {
     // No two loops cross or touch, so a loop is inside another when any of its points is: how many it's inside says
     // whether it's an outline (none, or an even number) or a hole (odd), in the innermost loop around it. Only the loops
     // whose box holds the point are looked into.
@@ -639,15 +645,15 @@ fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64, paper: bool) -> Re
             [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]
         })
     };
-    let nest = Boxes::new(loops.iter().map(|(ring, _)| bounds(ring)).collect());
+    let nest = Boxes::new(loops.iter().map(bounds).collect());
     let mut inside: Vec<Vec<usize>> = vec![Vec::new(); loops.len()];
     let mut steps = 0;
-    for (i, (ring, _)) in loops.iter().enumerate() {
+    for (i, ring) in loops.iter().enumerate() {
         let p = ring[0];
         nest.at(p, |j| {
             if j != i {
-                steps += loops[j].0.len();
-                if steps <= MAX_NEST && geom::contains(&loops[j].0, p) {
+                steps += loops[j].len();
+                if steps <= MAX_NEST && geom::contains(&loops[j], p) {
                     inside[i].push(j);
                 }
             }
@@ -663,13 +669,13 @@ fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64, paper: bool) -> Re
     spent(steps);
     let mut regions: Vec<Region> = Vec::new();
     let mut region_of = vec![usize::MAX; loops.len()];
-    for (i, (ring, _)) in loops.iter().enumerate() {
+    for (i, ring) in loops.iter().enumerate() {
         if inside[i].len().is_multiple_of(2) {
             region_of[i] = regions.len();
             regions.push(Region { outer: wound(ring, true), holes: Vec::new() });
         }
     }
-    for (i, (ring, _)) in loops.iter().enumerate() {
+    for (i, ring) in loops.iter().enumerate() {
         if !inside[i].len().is_multiple_of(2)
             && let Some(&o) = inside[i].iter().find(|&&j| inside[j].len() + 1 == inside[i].len())
             && let Some(r) = regions.get_mut(region_of[o])
