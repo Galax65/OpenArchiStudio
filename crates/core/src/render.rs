@@ -40,6 +40,7 @@ mod again;
 mod crop;
 pub(crate) use crop::FrameMask;
 mod dimensions;
+pub(crate) mod junctions;
 mod pick;
 use dimensions::dimension;
 pub use dimensions::dimension_preview;
@@ -1988,8 +1989,16 @@ impl<'a> BoxGrid<'a> {
 /// runs meet, each carried on `reach` mm round the corner ([`turn_corners`]). Of the outlines `of` takes and those next to them:
 /// a run carried on round a corner reads the runs of what meets it there, and so what lies next to that.
 fn cut_edges(outlines: &[(Id, Vec<P2>)], reach: f64, of: &dyn Fn(Id) -> bool) -> Vec<(Id, Vec<Vec<P2>>)> {
-    // How far past an edge, outward, a point is looked for in another outline: mm.
-    const PAST: f64 = 1.0;
+    cut_edges_by(outlines, reach, of, 1.0, &|_, _| true)
+}
+
+fn cut_edges_by(
+    outlines: &[(Id, Vec<P2>)],
+    reach: f64,
+    of: &dyn Fn(Id) -> bool,
+    past: f64,
+    covers: &dyn Fn(usize, usize) -> bool,
+) -> Vec<(Id, Vec<Vec<P2>>)> {
     let boxes: Vec<(P2, P2)> = outlines
         .iter()
         .map(|(_, o)| {
@@ -2000,9 +2009,9 @@ fn cut_edges(outlines: &[(Id, Vec<P2>)], reach: f64, of: &dyn Fn(Id) -> bool) ->
         .collect();
     let near = |i: usize, j: usize| {
         let ((a, b), (c, d)) = (boxes[i], boxes[j]);
-        i != j && a.0 <= d.0 + PAST && c.0 <= b.0 + PAST && a.1 <= d.1 + PAST && c.1 <= b.1 + PAST
+        i != j && a.0 <= d.0 + past && c.0 <= b.0 + past && a.1 <= d.1 + past && c.1 <= b.1 + past
     };
-    let grid = BoxGrid::new(&boxes, PAST);
+    let grid = BoxGrid::new(&boxes, past);
     // Those asked for, those next to them, whose runs are given too, and those next to those, whose runs' ends theirs may carry
     // on along: all, where all are asked for.
     let asked: Vec<bool> = outlines.iter().map(|(id, _)| of(*id)).collect();
@@ -2033,7 +2042,7 @@ fn cut_edges(outlines: &[(Id, Vec<P2>)], reach: f64, of: &dyn Fn(Id) -> bool) ->
         // Its twin, which tests hold it to: every outline asked.
         #[cfg(test)]
         assert_eq!(found, (0..outlines.len()).filter(|&j| near(i, j)).collect::<Vec<_>>(), "the outlines near outline {i}");
-        let others: Vec<&[P2]> = found.into_iter().filter(|&j| near(i, j)).map(|j| outlines[j].1.as_slice()).collect();
+        let others: Vec<&[P2]> = found.into_iter().filter(|&j| near(i, j) && covers(i, j)).map(|j| outlines[j].1.as_slice()).collect();
         if others.is_empty() {
             let mut ring = o.clone();
             ring.extend(o.first().copied());
@@ -2060,7 +2069,7 @@ fn cut_edges(outlines: &[(Id, Vec<P2>)], reach: f64, of: &dyn Fn(Id) -> bool) ->
             }
             ts.sort_by(f64::total_cmp);
             ts.dedup_by(|x, y| (*x - *y) * len < 1e-6);
-            let out_of = ((b - a).perp() * if ccw { -1.0 } else { 1.0 }).unit() * PAST;
+            let out_of = ((b - a).perp() * if ccw { -1.0 } else { 1.0 }).unit() * past;
             for w in ts.windows(2) {
                 let (p, q) = (a + (b - a) * w[0], a + (b - a) * w[1]);
                 let probe = (p + q) * 0.5 + out_of;
@@ -2084,7 +2093,9 @@ fn cut_edges(outlines: &[(Id, Vec<P2>)], reach: f64, of: &dyn Fn(Id) -> bool) ->
         }
         out.push((*id, runs));
     }
-    turn_corners(&mut out, reach);
+    if reach > 0. {
+        turn_corners(&mut out, reach);
+    }
     out.into_iter().zip(kept).filter_map(|(run, kept)| kept.then_some(run)).collect()
 }
 
@@ -3847,6 +3858,13 @@ fn section_base_cancellable(
             }
         }
     }
+    let section = junctions::resolve(m, &look, m.pen_set(id), cuts.into_iter().flat_map(|(id, rings)| {
+        rings.into_iter().map(move |ring| (id, None, ring))
+    }), 1.0 / d.view.scale);
+    let mut cuts = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
+    for (owner, _, ring) in section.pieces {
+        cuts.entry(owner).or_default().push(ring);
+    }
     // Poché, then the edge of what is cut over it: joined walls show their union, as in plan, filled
     // as one first so no seam shows where pieces meet.
     d.owner = None;
@@ -3879,8 +3897,7 @@ fn section_base_cancellable(
             d.fill(rings, POCHE);
         }
     }
-    let pieces: Vec<(Id, Vec<P2>)> = cuts.iter().flat_map(|(owner, rings)| rings.iter().map(|r| (*owner, r.clone()))).collect();
-    for (owner, runs) in cut_edges(&pieces, 1.0 / d.view.scale, &|_| true) {
+    for (owner, runs) in section.edges {
         if cancelled() {
             return None;
         }

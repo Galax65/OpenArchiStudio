@@ -18,6 +18,7 @@ mod surfaces;
 // Restarting the dash phase at every occluder makes a dashed line solid.
 #[derive(Default)]
 struct HiddenEdges {
+    axis_tolerance: f64,
     runs: BTreeMap<(i32, i64), Vec<Endpoint>>,
 }
 
@@ -47,7 +48,7 @@ impl HiddenEdges {
         let angle = (y.atan2(x) / quarter * 200_000.).round() as i32;
         let (sin, cos) = (f64::from(angle) * quarter / 200_000.).sin_cos();
         let offset = ((a[1] + b[1]) * cos - (a[0] + b[0]) * sin) * 0.5;
-        let key = (angle, (offset * 100.).round() as i64);
+        let key = (angle, (offset / self.axis_tolerance.max(1e-4)).round() as i64);
         let station = a[0] * cos + a[1] * sin;
         let (l, r) = if flip { (end, start) } else { (start, end) };
         let ends = self.runs.entry(key).or_default();
@@ -96,11 +97,24 @@ impl HiddenEdges {
     }
 
     fn draw(self, drawing: &mut Drawing, dash: Option<Vec<f32>>, density: f32, dotted: bool) {
-        let lines = self.lines();
+        let mut lines = self.lines();
+        // Keep nominally axial runs axial. A microscopic slope switches
+        // PDF viewers from a crisp hairline to subpixel coverage.
+        for (_, [a, b]) in &mut lines {
+            let fuzz = 0.001 * density;
+            if (a.0 - b.0).abs() < fuzz { a.0 = (a.0 + b.0) * 0.5; b.0 = a.0; }
+            if (a.1 - b.1).abs() < fuzz { a.1 = (a.1 + b.1) * 0.5; b.1 = a.1; }
+        }
         let width = 0.1 * density;
         let color = Rgb(0, 0, 0);
         for (owner, mut pts) in hidden_paths(&lines, dash.is_some()) {
             drawing.own(Some(owner));
+            if !dotted && pts.len() > 2
+                && let Some(&[on, off]) = dash.as_deref()
+                && dash_curve(drawing, &pts, on, off, width, color)
+            {
+                continue;
+            }
             if !dotted && drawing.balanced_dashes(&pts, dash.as_deref(), width, color, None) {
                 continue;
             }
@@ -121,6 +135,40 @@ impl HiddenEdges {
             drawing.push(Prim::Line { pts, width, color, dash: pattern, closed });
         }
     }
+}
+
+// Walk the full polyline in paper units, even across a chord shorter
+// than a dash. Centre the end dashes on open arcs and close loops in a gap.
+fn dash_curve(d: &mut Drawing, pts: &[ScreenPoint], on: f32, off: f32, width: f32, color: Rgb) -> bool {
+    let len = |a: ScreenPoint, b: ScreenPoint| f64::from((b.0 - a.0).hypot(b.1 - a.1));
+    let total: f64 = pts.windows(2).map(|p| len(p[0], p[1])).sum();
+    let (on, off) = (f64::from(on), f64::from(off));
+    let count = (total / (on + off)).round();
+    if !(1.0..=100_000.).contains(&count) || on <= 0. || off <= 0. { return false; }
+    let period = total / count;
+    let dash = on * period / (on + off);
+    let looped = pts.first() == pts.last();
+    let mut start = if looped { (period - dash) * 0.5 } else { -dash * 0.5 };
+    let mut at = 0.;
+    let mut stroke = Vec::new();
+    for pair in pts.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let length = len(a, b);
+        if length == 0. { continue; }
+        let point = |s: f64| {
+            let t = ((s - at) / length).clamp(0., 1.) as f32;
+            (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1))
+        };
+        while start < at + length {
+            if stroke.is_empty() { stroke.push(point(start)); }
+            stroke.push(point(start + dash));
+            if start + dash > at + length && at + length < total { break; }
+            d.push(Prim::Line { pts: std::mem::take(&mut stroke), width, color, dash: None, closed: false });
+            start += period;
+        }
+        at += length;
+    }
+    true
 }
 
 // The chords of a projected curve can each be shorter than a dash.
@@ -494,17 +542,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         for tri in scene.tris.iter().filter(|t| t.seen_in(look) && !look.wire(t.owner) && (!settings.transparency || t.alpha(look) < 100)) {
             if prev != Some(tri.owner) {
                 prev = Some(tri.owner);
-                joinable = matches!(
-                    m.elements.get(tri.owner),
-                    Some(
-                        Element::Floor(_)
-                            | Element::Wall(_)
-                            | Element::Beam(_)
-                            | Element::Column(_)
-                            | Element::Roof(_)
-                            | Element::Ceiling(_)
-                    )
-                );
+                joinable = super::construction(m, tri.owner);
             }
             if bx.is_none() && k.eye.is_none() {
                 insert(tri.p, &tri, joinable);
@@ -533,12 +571,8 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     // Independently placed parts can differ by a few microns.
     // Expand only in parallel views, in model millimetres.
     let micron = if k.eye.is_none() { 0.001 * k.scale } else { 0. };
-    let edges = scene.edges();
-    let projected = edges.iter().chain(&curves.silhouettes).filter_map(|&(i, [a, b])| {
+    let projected = curves.edges.iter().filter_map(|&(i, [a, b])| {
         let tri = scene.tris.get(i)?;
-        if !tri.seen_in(look) || curves.hidden(i, a, b) {
-            return None;
-        }
         let [a, b] = bx.map_or(Some([a, b]), |bx| within(a, b, bx))?;
         let line = k.line_in_front(a, b)?;
         Some((tri.owner, tri.edge(look, Rgb(0, 0, 0)), line.map(project), true, false))
@@ -548,7 +582,12 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let contacts = contacts.into_iter().map(|(id, ink, line)| (id, ink, line, false, false));
     let cut_lines =
         caps.lines.iter().filter_map(|&([a, b], ink, owner)| Some((owner, ink, k.line_in_front(a, b)?.map(project), false, true)));
-    let mut hidden_lines = HiddenEdges::default();
+    // Separate genuinely offset hidden ends at the same model tolerance
+    // as visible joins, independently of the scale of the drawing.
+    let mut hidden_lines = HiddenEdges {
+        axis_tolerance: if k.eye.is_none() { super::FLUSH * k.scale } else { 0.01 },
+        ..HiddenEdges::default()
+    };
     let mut visible = Vec::new();
     let show_edges = look.display().edges || !shaded;
     let model = projected.chain(contacts).filter(|_| show_edges);
@@ -570,7 +609,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 }
                 seen[j] = serial;
                 if mesh {
-                    joins.collect(j, &faces[j], [a, b], t, 5. * micron);
+                    joins.collect(j, &faces[j], [a, b], t, super::FLUSH * 1000. * micron);
                 }
                 if !inks[j].transparent()
                     && let Some(s) = faces[j].covers([a, b], t, micron)
@@ -626,11 +665,15 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 // element's projection pen. In a whole-model view, leave the
                 // contour to the element unless this view overrides it.
                 let pen = if section {
-                    settings.cut_pen
-                } else if bx.is_some() {
-                    settings.outline_pen.or_else(|| m.projection_pen(owner))
+                    settings.cut_pen.or_else(|| match m.elements.get(owner) {
+                        Some(Element::Floor(_) | Element::Ceiling(_)) => m.element_pen(owner),
+                        _ => m.projection_pen(owner),
+                    })
                 } else {
-                    settings.outline_pen
+                    settings.outline_pen.or_else(|| {
+                        let outline = m.pen_sets.outlines.get(&m.guid(owner)).copied();
+                        if bx.is_none() && outline.is_some() { outline } else { m.projection_pen(owner) }
+                    })
                 };
                 visible.push((owner, pts, color, pen));
             }
@@ -658,7 +701,17 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         let dotted = pattern.is_some_and(|p| matches!(p.segments.first(), Some(crate::lines::Segment::Dot)));
         hidden_lines.draw(&mut drawing, dash, density, dotted);
     }
+    // Coincident edges can have different occluders. Only consolidate
+    // equal strokes after both owners have been tested for visibility.
+    let mut drawn = std::collections::HashSet::new();
     for (owner, pts, color, pen) in visible {
+        let endpoint = |(x, y): ScreenPoint| ((x * 1000.).round() as i64, (y * 1000.).round() as i64);
+        let (a, b) = (endpoint(pts[0]), endpoint(pts[1]));
+        if let Some(number) = pen
+            && !drawn.insert((a.min(b), a.max(b), number, color.0, color.1, color.2))
+        {
+            continue;
+        }
         drawing.own(Some(owner));
         drawing.part(pen.map_or(Part::Projection, Part::IndexedPen));
         drawing.push(Prim::Line { pts, width: 0.13 * crate::sheet::DENSITY as f32, color, dash: None, closed: false });

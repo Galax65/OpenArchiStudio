@@ -209,11 +209,15 @@ impl CapSource {
     pub fn caps_in(&self, m: &Model, view: Option<Id>, look: &Look) -> Caps {
         let n = view.map_or_else(|| m.units.default_scale(), |v| crate::graphics::scale_of(m, v));
         let detail = view.and_then(|v| crate::graphics::graphics_of(m, v)).map_or_else(Detail::default, |g| g.resolved(m).detail);
-        self.caps(m, look, (n, detail))
+        self.resolve(m, look, (n, detail), view.map_or(m.pen_sets.model, |v| m.pen_set(v)))
     }
 
     /// The caps of `look`'s section box, filled as a section at 1 : `n` and `detail` fills what it cuts; none without a box.
     pub fn caps(&self, m: &Model, look: &Look, (n, detail): (f64, Detail)) -> Caps {
+        self.resolve(m, look, (n, detail), m.pen_sets.model)
+    }
+
+    fn resolve(&self, m: &Model, look: &Look, (n, detail): (f64, Detail), pens: u32) -> Caps {
         let mut out = Caps::default();
         let Some((lo, hi)) = look.section_box() else { return out };
         if look.style() == VisualStyle::Wireframe {
@@ -225,12 +229,12 @@ impl CapSource {
             for (at, out_of_box) in [(lo[axis], -1.0), (hi[axis], 1.0)] {
                 let mut normal = [0.0; 3];
                 normal[axis] = out_of_box;
+                let mut pieces = Vec::new();
                 for (i, ring) in self.face(axis, at).iter() {
                     let Some(p) = self.pieces.get(*i) else { continue };
                     let owner = p.solid.owner();
                     // A framing member, or a wall's layer of a function the view hides (Walls > Finish), as the view shows it.
                     let vis = p.solid.vis();
-                    let member = crate::object::visibility::framing(vis);
                     let tagged = crate::object::visibility::framing(vis).is_some() || crate::object::visibility::layer(vis).is_some();
                     if (!plain && !look.shows(owner)) || (tagged && !look.forms_show(vis, true)) {
                         continue;
@@ -242,6 +246,19 @@ impl CapSource {
                         continue;
                     }
                     let ring: Vec<P2> = if geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
+                    pieces.push((owner, Some((*i, p.layer)), ring));
+                }
+                let section = crate::render::junctions::resolve(m, look, pens, pieces, 0.);
+                let at3 = |q: P2| lift(axis, at, q);
+                for (owner, runs) in section.edges {
+                    let edge = if plain { EDGE } else { look.edge(owner, EDGE) };
+                    for run in runs {
+                        out.lines.extend(run.windows(2).map(|p| ([at3(p[0]), at3(p[1])], edge, owner)));
+                    }
+                }
+                for (owner, source, ring) in section.pieces {
+                    let Some(p) = source.and_then(|i| self.pieces.get(i)) else { continue };
+                    let member = crate::object::visibility::framing(p.solid.vis());
                     let layer: Option<&Layer> = p.layer.and_then(|k| layers_of(m, owner).get(k));
                     // A framing member's in the framing type's material, where it has one of its own.
                     let framing = member.filter(|m| *m).and(layer).zip(crate::framing::material_of(m, owner));
@@ -251,7 +268,6 @@ impl CapSource {
                     let (base, strokes) = crate::render::cap_fill(m, look, (owner, layer), &ring, u, (n, detail));
                     let color = base.unwrap_or_else(|| if plain { p.solid_color() } else { look.cut_fill(owner, p.solid_color()) });
                     let cap = out.tris.len() as u32;
-                    let at3 = |q: P2| lift(axis, at, q);
                     for [x, y, z] in geom::triangulate(&ring) {
                         let (Some(x), Some(y), Some(z)) = (ring.get(x), ring.get(y), ring.get(z)) else { continue };
                         // Wound so that its face turns out of the box, as a card tells its front by.
@@ -259,8 +275,6 @@ impl CapSource {
                         let p = if dot(cross(sub(y, x), sub(z, x)), normal) < 0.0 { [x, z, y] } else { [x, y, z] };
                         out.tris.push(CapTri { p, owner, color, normal, cap });
                     }
-                    let edge = if plain { EDGE } else { look.edge(owner, EDGE) };
-                    out.lines.extend(geom::ring_edges(&ring).map(|(x, y)| ([at3(x), at3(y)], edge, owner)));
                     out.lines.extend(strokes.into_iter().map(|([x, y], c)| ([at3(x), at3(y)], c, owner)));
                 }
             }

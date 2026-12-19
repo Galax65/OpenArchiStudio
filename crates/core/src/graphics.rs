@@ -1372,6 +1372,8 @@ pub struct Look {
     pub sun: Sun,
     hidden: Arc<BTreeSet<Id>>,
     pub(crate) wire: Arc<BTreeSet<Id>>,
+    /// Only exceptions to intersection group one in this view.
+    pub(crate) intersection_groups: Arc<BTreeMap<Id, u32>>,
     /// The layers of each CAD drawing it hides, by the drawing's name.
     layers: BTreeMap<String, BTreeSet<String>>,
     paint: Arc<BTreeMap<Id, Override>>,
@@ -1679,6 +1681,15 @@ impl Look {
         !(own.layer_combination == 0 && own.draws_as_is() && !linked && !crate::phasing::any(m) && m.rare("mass").is_empty())
     }
 
+    fn intersection_groups(m: &Model, g: &Graphics) -> Arc<BTreeMap<Id, u32>> {
+        let Some(c) = m.project_layers.catalogue.combinations.get(&g.layer_combination)
+            .filter(|c| !c.intersection_groups.is_empty()) else { return Arc::default() };
+        Arc::new(m.elements.keys().filter_map(|&id| {
+            let group = c.intersection_group(m.project_layer(id));
+            (group != 1).then_some((id, group))
+        }).collect())
+    }
+
     /// What [`Look::with`] starts from: the view's own, before any element.
     fn bare(m: &Model, own: &Graphics, g: &Graphics) -> Look {
         let forms = crate::object::visibility::FormView { detail: g.detail, ..Default::default() };
@@ -1686,6 +1697,7 @@ impl Look {
             style: g.style,
             sun: g.sun,
             layers: own.layers.clone(),
+            intersection_groups: Self::intersection_groups(m, own),
             forms,
             parts_hidden: Some(parts_mask(Some(g))),
             fade: Fade::of(m),
@@ -1726,7 +1738,7 @@ impl Look {
             return None;
         }
         if !looked {
-            return Some(self.clone());
+            return Some(Self { intersection_groups: Self::intersection_groups(m, own), ..self.clone() });
         }
         let g = own.resolved(m);
         if !g.filters.is_empty() {
@@ -1734,6 +1746,7 @@ impl Look {
         }
         let each = Each::of(m, &g);
         let mut look = self.clone();
+        look.intersection_groups = Self::intersection_groups(m, own);
         let (hidden, paint, sub_paint, plain) = (
             Arc::make_mut(&mut look.hidden),
             Arc::make_mut(&mut look.paint),

@@ -198,7 +198,7 @@ pub(crate) struct Tri {
     pub(crate) p: [P3; 3],
     owner: Id,
     color: Rgb,
-    /// The skin of its material ([`skin`]): in the low 22 bits the texture over its colour, one more than where the material
+    /// The skin of its material ([`skin`]): in the low 22 bits the surface, one more than where the material
     /// is in the library, 0 for none; in the next 2 the part of a curtain wall it is of ([`part_of`]), 0 for none; in the high
     /// 8, how see-through the material is, percent.
     tex: u32,
@@ -221,7 +221,7 @@ impl Default for Tri {
     }
 }
 
-/// The bits of a skin that hold the texture.
+/// The bits of a skin that select the material and its optional texture.
 const TEXTURE: u32 = 0x003f_ffff;
 /// The bits of a skin that say which part of a curtain wall it is on, so a view hides and paints panels and mullions apart
 /// though the triangle's owner is their wall, at no cost to a triangle's size.
@@ -239,7 +239,7 @@ fn part_of(tex: u32) -> Option<crate::curtain::PartKind> {
 }
 
 impl Tri {
-    /// The texture over its colour, 0 for none.
+    /// The material slot, shared with the texture sampler. Untextured surfaces have an empty sampler.
     fn texture(&self) -> u32 {
         self.tex & TEXTURE
     }
@@ -2278,7 +2278,7 @@ fn solids_in_with(
                     }
                 }
                 for solid in &mut out[from..] {
-                    if let Solid::Prism { tex: skin, .. } = solid {
+                    if let Solid::Slab { tex: skin, .. } = solid {
                         *skin = tex;
                     }
                 }
@@ -2748,13 +2748,34 @@ impl std::hash::Hasher for Quick {
     }
 }
 
+/// In model millimetres. Independently placed parts may miss their
+/// intended plane by a few microns after a round trip through a CAD file.
+const FLUSH: f64 = 0.01;
+
+/// Automatic junctions are confined to construction elements. A library
+/// instance, a separate frame or an unconnected roof keeps its own perimeter.
+pub(crate) fn construction(m: &Model, id: Id) -> bool {
+    match m.elements.get(id) {
+        Some(Element::Wall(w)) => w.join && w.panel_of.is_none(),
+        Some(Element::Beam(b)) => b.join,
+        Some(Element::Floor(_) | Element::Ceiling(_) | Element::Column(_) | Element::StructuralColumn(_)) => true,
+        _ => false,
+    }
+}
+
+/// A zero group is private even between elements on the same layer.
+pub(crate) fn junction(look: &Look, owner: Id, automatic: bool) -> (Id, u32) {
+    let group = look.intersection_groups.get(&owner).copied().unwrap_or(1);
+    if automatic && group != 0 { (0, group) } else { (owner, 0) }
+}
+
 /// What numbers a triangle's surface: the flat face of its element's mesh it belongs to, else the curved surface it is a
 /// facet of, else its plane. Kept with a scene so the triangles an edit makes are numbered among those it keeps.
 #[derive(Clone, Default)]
 struct PlaneTable {
     /// Planes by their normal, in cells wider than the tolerance, and a millimetre's slab of distance: each plane's normal,
     /// distance and number.
-    found: QuickMap<[i64; 4], Vec<(P3, f64, usize)>>,
+    found: QuickMap<([i64; 4], Id, u32), Vec<(P3, f64, usize)>>,
     curves: QuickMap<(Id, usize), usize>,
     /// The flat faces a mesh's triangles were grouped into, by the face [`Tri::face`] names.
     faces: QuickMap<(Id, u32), usize>,
@@ -2769,6 +2790,10 @@ impl PlaneTable {
     /// The number of `t`'s surface: a curtain wall part's own, else its face's, else its curve's, else that of a plane found before within the tolerance,
     /// else a new one.
     fn assign(&mut self, t: &Tri) -> usize {
+        self.assign_face(t, false)
+    }
+
+    fn assign_face(&mut self, t: &Tri, automatic: bool) -> usize {
         // A curtain wall's pieces are each their own: the joint between two in one plane shows, as a mitre from a butt. So is
         // each framing member: a king and its jack, a stud on its plate, never run together. A curtain piece cut to its own face
         // (a shaped wall's, a turned pattern's) is a mesh, whose faces are its own already. A piece's triangles come together,
@@ -2797,7 +2822,7 @@ impl PlaneTable {
             return number;
         }
         // A mesh's own face next: two faces in one plane are two.
-        if let Some(f) = t.face {
+        if let Some(f) = t.face.filter(|_| !automatic) {
             let next = &mut self.next;
             return *self.faces.entry((t.owner, f)).or_insert_with(|| {
                 *next += 1;
@@ -2826,6 +2851,7 @@ impl PlaneTable {
         let cell = n.map(|x| x * 1e4);
         let q = cell.map(|x| x.round() as i64);
         let near = |k: usize| [q[k], q[k] + if cell[k] < q[k] as f64 { -1 } else { 1 }];
+        let owner = if automatic { 0 } else { t.owner };
         let slab = d.floor() as i64;
         for a in near(0) {
             for b in near(1) {
@@ -2833,8 +2859,12 @@ impl PlaneTable {
                     for s in slab - 1..=slab + 1 {
                         let same = self
                             .found
-                            .get(&[a, b, c, s])
-                            .and_then(|v| v.iter().find(|(m, e, _)| dot(*m, n) > 1.0 - 1e-9 && (e - d).abs() < 0.5));
+                            .get(&([a, b, c, s], owner, t.tex))
+                            .and_then(|v| v.iter().find(|(m, e, _)| {
+                                // Test at the actual face. A minute tilt far from the
+                                // origin can shift the intercept by several millimetres.
+                                dot(*m, n) > 1.0 - 1e-9 && t.p.iter().all(|p| (dot(*m, *p) - e).abs() < FLUSH)
+                            }));
                         if let Some(&(_, _, id)) = same {
                             self.next -= 1;
                             return id;
@@ -2843,7 +2873,7 @@ impl PlaneTable {
                 }
             }
         }
-        self.found.entry([q[0], q[1], q[2], slab]).or_default().push((n, d, made));
+        self.found.entry(([q[0], q[1], q[2], slab], owner, t.tex)).or_default().push((n, d, made));
         made
     }
 }
@@ -2865,12 +2895,14 @@ fn local_surfaces(tris: &mut [Tri]) {
     }
 }
 
-/// What a library material gives what is made of it: in the low 24 bits the texture id, one more than where it is in the
+/// What a library material gives what is made of it: in the low 22 bits the surface id, one more than where it is in the
 /// library's order (0 for none), and in the high 8 how see-through it is, percent.
 fn skin(m: &Model, name: &str) -> u32 {
     let Some((i, x)) = m.materials.iter().enumerate().find_map(|(i, (k, x))| (k == name).then_some((i, x))) else { return 0 };
-    let texture = if x.texture.is_some() { i as u32 + 1 } else { 0 };
-    (texture & TEXTURE) | u32::from(x.transparency.min(100)) << 24
+    // A flat finish has an identity too. Colour overrides, lighting and
+    // equal RGB values must never erase the boundary between two finishes.
+    let surface = i as u32 + 1;
+    (surface & TEXTURE) | u32::from(x.transparency.min(100)) << 24
 }
 
 /// A layer's skin, or its element's where the layer has none.
@@ -3307,7 +3339,8 @@ impl Making {
         tris::room_for(&mut self.planes, own.len());
         tris::room_for(&mut self.smooth, own.len());
         tris::room_for(&mut self.faces.0, own.len());
-        self.planes.extend(own.iter().map(|t| plane_number(self.table.assign(t))));
+        let automatic = construction(m, id);
+        self.planes.extend(own.iter().map(|t| plane_number(self.table.assign_face(t, automatic))));
         let shared = &mut self.shared;
         self.smooth.extend(normals.into_iter().map(|n| shared.normal_values(n)));
         self.faces.extend_codes(&faces);
@@ -3910,6 +3943,32 @@ impl Scene {
         out
     }
 
+    // The scene is shared by views. Only split its construction planes
+    // when the current layer combination actually separates their owners.
+    fn display_planes(&self, look: &Look) -> std::borrow::Cow<'_, [u32]> {
+        if look.intersection_groups.is_empty() {
+            return (&self.planes[..]).into();
+        }
+        let mut groups = QuickMap::default();
+        let mut planes = self.planes.clone();
+        let mut next = self.table.next.max(planes.len());
+        let mut prev = None;
+        let mut key = (0, 1);
+        for (t, p) in self.tris.iter().zip(&mut planes) {
+            if prev != Some(t.owner) {
+                prev = Some(t.owner);
+                key = junction(look, t.owner, true);
+            }
+            if key != (0, 1) {
+                *p = *groups.entry((*p, key)).or_insert_with(|| {
+                    next += 1;
+                    plane_number(next)
+                });
+            }
+        }
+        planes.into()
+    }
+
     pub fn new(m: &Model) -> Scene {
         Self::new_cancellable(m, &|| false).unwrap_or_else(|| Scene {
             tris: Vec::new().into(),
@@ -4213,7 +4272,10 @@ impl Scene {
         if cancelled() {
             return None;
         }
-        let planes = planes(&tris).into_iter().map(plane_number).collect();
+        let mut tris = tris;
+        painted(m, &mut tris, &faces);
+        let mut table = PlaneTable::default();
+        let planes = tris.iter().map(|t| plane_number(table.assign_face(t, construction(m, t.owner)))).collect();
         if cancelled() {
             return None;
         }
@@ -5121,7 +5183,7 @@ impl Scene {
         let (back, ..) = cam.axes();
         let normal = if dot(n, back) < 0.0 { mul(n, -1.0) } else { n };
         let plane = self.planes.get(i).copied();
-        let tris = self.tris.iter().zip(&self.planes).filter(|(o, k)| o.owner == t.owner && Some(**k) == plane).map(|(o, _)| o.p).collect();
+        let tris = self.tris.iter().zip(&self.planes).filter(|(o, k)| o.owner == t.owner && o.face == t.face && Some(**k) == plane).map(|(o, _)| o.p).collect();
         Some(Face { at: cam.at_depth(at, z), normal, owner: t.owner, tris })
     }
 
@@ -5819,8 +5881,9 @@ impl Scene {
         } else {
             None
         };
+        let planes = self.display_planes(look);
         let outlined = (display.silhouette > 0).then(|| {
-            let plane = |k: usize| hit.get(k).and_then(|t| self.planes.get(*t as usize)).map(|p| *p as usize);
+            let plane = |k: usize| hit.get(k).and_then(|t| planes.get(*t as usize)).map(|p| *p as usize);
             outlines(&depth, &plane, (w, h), cam, display.silhouette.min(MAX_SILHOUETTE), cancelled)
         });
         if cancelled() {
@@ -5922,7 +5985,7 @@ impl Scene {
         let tints: BTreeMap<Id, Rgb> = tints.iter().copied().collect();
         let tri = |k: usize| hit.get(k).map(|&t| t as usize).filter(|t| *t < self.tris.len());
         let through = |k: usize| seen.get(k).map(|&t| t as usize).filter(|t| *t < self.tris.len());
-        let plane = |k: usize| tri(k).and_then(|t| self.planes.get(t)).map(|p| *p as usize);
+        let plane = |k: usize| tri(k).and_then(|t| planes.get(t)).map(|p| *p as usize);
         // The scan a point at pixel `k` is of, and its colour.
         let dot = |k: usize| {
             let scan = self.scans.get((*hit.get(k)? as usize).checked_sub(first)?)?;

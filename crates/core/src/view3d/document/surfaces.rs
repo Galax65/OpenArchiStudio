@@ -1,8 +1,8 @@
 //! Vector surfaces for live documents. Work in projected coordinates all
 //! the way through clipping so a cropped drawing still contains geometry.
-use super::super::Tri;
+use super::super::{FLUSH, Tri};
 use super::{Drawing, Face, Id, Look, P2, P3, Prim, Projector, Rgb, Scene, add, cells, cross, dot, mul, sub, unit};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 type Corner = [i64; 3];
 fn corner(p: P3) -> Corner {
@@ -19,15 +19,10 @@ fn towards(k: &Projector, p: P3) -> P3 {
 pub(super) struct Curves {
     samples: HashMap<[u8; 3], Vec<super::LightSample>>,
     corners: HashMap<(Id, Corner), Vec<(P3, Rgb)>>,
-    omit: HashSet<(usize, Corner, Corner)>,
-    pub(super) silhouettes: Vec<(usize, [P3; 2])>,
+    pub(super) edges: Vec<(usize, [P3; 2])>,
 }
 
 impl Curves {
-    pub(super) fn hidden(&self, i: usize, a: P3, b: P3) -> bool {
-        let (x, y) = (corner(a), corner(b));
-        self.omit.contains(&(i, x.min(y), x.max(y)))
-    }
     pub(super) fn new(scene: &Scene, look: &Look, k: &Projector, samples: &[super::LightSample]) -> Self {
         let mut out = Self::default();
         for &s in samples {
@@ -44,16 +39,27 @@ impl Curves {
             for j in 0..3 {
                 let (a, b) = (p[j], p[(j + 1) % 3]);
                 if a != b {
-                    sides.push((a.min(b), a.max(b), i * 3 + j));
+                    sides.push((a.min(b), a.max(b), t.owner, i * 3 + j));
                 }
             }
         }
         sides.sort_unstable();
-        for group in sides.chunk_by(|x, y| (x.0, x.1) == (y.0, y.1)) {
-            let &[(x, y, j), (_, _, l)] = group else { continue };
-            let (i, h) = (j / 3, l / 3);
-            let (Some(a), Some(b)) = (scene.tris.get(i), scene.tris.get(h)) else { continue };
-            if a.owner != b.owner || a.color != b.color || a.tex != b.tex {
+        // A diagonal of a cover can be the rim of a different solid.
+        // Keep each candidate until its own visibility and join are known.
+        for group in sides.chunk_by(|x, y| (x.0, x.1, x.2) == (y.0, y.1, y.2)) {
+            let (x, y, _, j) = group[0];
+            let i = j / 3;
+            let Some(a) = scene.tris.get(i) else { continue };
+            let edge = (i, [a.p[j % 3], a.p[(j + 1) % 3]]);
+            let &[_, (_, _, _, l)] = group else {
+                out.edges.push(edge);
+                continue;
+            };
+            let h = l / 3;
+            let Some(b) = scene.tris.get(h) else { continue };
+            let same = scene.planes.get(i) == scene.planes.get(h) && a.tex == b.tex;
+            if a.tex != b.tex {
+                out.edges.push(edge);
                 continue;
             }
             let (n, m) = (normal(&a), normal(&b));
@@ -61,21 +67,17 @@ impl Curves {
             let curve = a.curve.is_some() && a.curve == b.curve;
             // Smooth fine polygonal approximations of round profiles too.
             if cosine > 0.99999999 || cosine < if curve { 0.5 } else { 0.93969 } {
+                if !same { out.edges.push(edge); }
                 continue;
             }
             let p = a.p[j % 3];
-            let q = a.p[(j + 1) % 3];
             let eye = towards(k, p);
             // A facet viewed exactly edge-on has two candidate edges.
             // Keep both and let the visible faces clip the rear one.
             // The sign of a rounding residual must not pick the silhouette.
             let (left, right) = (dot(n, eye), dot(m, eye));
             if left * right <= 0. || left.abs().min(right.abs()) < 1e-9 {
-                if scene.planes.get(i) == scene.planes.get(h) {
-                    out.silhouettes.push((i, [p, q]));
-                }
-            } else {
-                out.omit.insert((i, x, y));
+                out.edges.push(edge);
             }
             for v in [x, y] {
                 let ns = out.corners.entry((a.owner, v)).or_default();
@@ -86,6 +88,7 @@ impl Curves {
                 }
             }
         }
+        out.edges.sort_by_key(|e| e.0);
         out
     }
 
@@ -96,9 +99,10 @@ impl Curves {
             color: t.surface(look),
             light: [0.; 3],
             unlit: false,
+            shaded_side: false,
             alpha: t.alpha(look),
             tex: t.tex,
-            joinable,
+            domain: super::super::junction(look, t.owner, joinable),
         };
         if !shaded {
             return ink;
@@ -116,6 +120,7 @@ impl Curves {
         let diffuse = 0.57 - 0.23 * white;
         let response = self.samples.get(&[r, g, b]);
         let calibrated = response.is_some_and(|samples| samples.len() > 2) && n[2].abs() < 1e-8 && fans.iter().any(Option::is_some);
+        ink.shaded_side = calibrated && dot(mul(n, sign), sun) <= 0.;
         let base = |cos: f64, up: f64| AMBIENT + diffuse * cos.max(0.) + 0.065 * up;
         let light = |dir: P3| {
             let cos = dot(dir, sun);
@@ -140,7 +145,9 @@ impl Curves {
                 }
                 if let (Some(a), Some(b)) = (low, high) {
                     let span = b.incidence - a.incidence;
-                    if span < 0.16 {
+                    // A missing sample between two shaded facets must not
+                    // fall through to the direct-light curve.
+                    if span < 0.16 || (calibrated && b.incidence <= 0.) {
                         return a.gain + (b.gain - a.gain) * (cos - a.incidence) / span;
                     }
                 }
@@ -202,9 +209,10 @@ pub(super) struct Ink {
     color: Rgb,
     light: P3,
     unlit: bool,
+    shaded_side: bool,
     alpha: u8,
     tex: u32,
-    joinable: bool,
+    domain: (Id, u32),
 }
 
 // Ambient floor in display space, also used in cast shadows.
@@ -218,9 +226,10 @@ impl Ink {
             color: if filled { t.color } else { Rgb(255, 255, 255) },
             light: [1.; 3],
             unlit: true,
+            shaded_side: false,
             alpha: 0,
             tex: 0,
-            joinable: false,
+            domain: (t.owner, 0),
         }
     }
     pub(super) fn surface_colour(&mut self) {
@@ -234,10 +243,7 @@ impl Ink {
         self.alpha > 0
     }
     fn joins(&self, other: &Self) -> bool {
-        (self.owner == other.owner || self.joinable && other.joinable)
-            && self.color == other.color
-            && self.tex == other.tex
-            && self.alpha == other.alpha
+        self.domain == other.domain && self.tex == other.tex && self.alpha == other.alpha
     }
     fn color_at(&self, v: f64, shadow: f64) -> Rgb {
         let Rgb(r, g, b) = self.color;
@@ -269,10 +275,16 @@ impl Ink {
         let n = cross(sub(b, a), sub(c, a));
         let sample = |p: P3| a[2] - (n[0] * (p[0] - a[0]) + n[1] * (p[1] - a[1])) / n[2];
         let step = (hi - lo) / levels as f64;
-        let base = self.color_at((lo + hi) * 0.5, shadow);
+        // Neighbouring facets need one continuous undercoat. Otherwise
+        // antialiasing reveals the paper between two different midtones.
+        let mid = self.color_at((lo + hi) * 0.5, shadow);
+        let base = if self.shaded_side { self.color_at(AMBIENT, shadow) } else { mid };
         for mut ring in pieces.drain(..) {
             d.add(self.owner, false, &ring, base);
             if levels == 1 {
+                if base != mid {
+                    d.add(self.owner, true, &ring, mid);
+                }
                 continue;
             }
             for i in 1..levels {
@@ -378,12 +390,12 @@ impl Face {
     // Shared mesh edges and coplanar faces belong to the regular edge pass.
     pub(super) fn crossing(&self, other: &Self) -> Option<[P3; 2]> {
         let distances = |a: &Self, b: &Self| a.p.map(|p| dot(b.normal, sub(p, b.p[0])));
-        let straddles = |d: [f64; 3]| d.iter().any(|&v| v < -1e-5) && d.iter().any(|&v| v > 1e-5);
+        let straddles = |d: [f64; 3]| d.iter().any(|&v| v < -FLUSH) && d.iter().any(|&v| v > FLUSH);
         let d = distances(self, other);
         let e = distances(other, self);
         // A seam can be visible only if each face emerges in front of the
         // other. A vertical end underneath a flush worktop fails this test.
-        if !d.iter().any(|&v| v > 1e-5) || !e.iter().any(|&v| v > 1e-5) {
+        if !d.iter().any(|&v| v > FLUSH) || !e.iter().any(|&v| v > FLUSH) {
             return None;
         }
         let (a, b, d) = if straddles(d) {
@@ -702,7 +714,7 @@ pub(super) struct Joins {
 
 impl Joins {
     pub(super) fn collect(&mut self, j: usize, f: &Face, [a, b]: [P3; 2], range: [f64; 2], margin: f64) {
-        if [a, b].iter().any(|&p| dot(f.normal, sub(f.p[0], p)).abs() > 0.002) {
+        if [a, b].iter().any(|&p| dot(f.normal, sub(f.p[0], p)).abs() > FLUSH) {
             return;
         }
         let Some(t) = f.inside_with_margin([a, b], range, margin) else { return };
@@ -745,6 +757,14 @@ impl Joins {
             let Some((side, i)) = front.iter().enumerate().find_map(|(side, &f)| {
                 let (i, _) = f?;
                 (inks[i].owner == owner).then_some((side, i))
+            }).or_else(|| {
+                // A third edge ending exactly under a continuous face
+                // belongs to neither of the frontmost triangles.
+                let (i, _) = front[0]?;
+                let (j, _) = front[1]?;
+                (inks[i].joins(&inks[j]) && self.spans.iter().any(|&(k, [lo, hi], _, _)| {
+                    lo <= mid && mid <= hi && inks[k].owner == owner && inks[k].joins(&inks[i])
+                })).then_some((0, i))
             }) else {
                 continue;
             };
