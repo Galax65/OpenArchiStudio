@@ -68,7 +68,11 @@ impl FrameMask {
                     pts.push(a);
                 }
                 let mut parts = Vec::new();
+                let mut station = 0.;
                 'edge: for pair in pts.windows(2) {
+                    let start = station;
+                    let length = (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1);
+                    station += length;
                     let (mut lo, mut hi) = (0f32, 1f32);
                     for side in self.sides() {
                         let (x, y) = (side(pair[0]), side(pair[1]));
@@ -83,6 +87,19 @@ impl FrameMask {
                         }
                     }
                     if lo < hi {
+                        if let Some(&[on, off]) = dash.as_deref()
+                            && on > 0.
+                            && off > 0.
+                        {
+                            parts.extend(dash_fragment(
+                                [at(pair[0], pair[1], lo), at(pair[0], pair[1], hi)],
+                                start + lo * length,
+                                [on, off],
+                                width,
+                                color,
+                            ));
+                            continue;
+                        }
                         parts.push(Prim::Line {
                             pts: vec![at(pair[0], pair[1], lo), at(pair[0], pair[1], hi)],
                             width,
@@ -122,6 +139,56 @@ fn clip_segment(a: (f32, f32), b: (f32, f32), lo: (f32, f32), hi: (f32, f32)) ->
         }
     }
     Some((t0, t1))
+}
+
+/// A view crop must not restart a pattern at the frame. Only the leading
+/// partial dash needs its own primitive. The rest can still use a compact
+/// dash command even for a very long line at a small scale.
+fn dash_fragment([a, b]: [(f32, f32); 2], start: f32, [on, off]: [f32; 2], width: f32, color: super::Rgb) -> Vec<Prim> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx.hypot(dy);
+    let period = on + off;
+    let phase = start.rem_euclid(period);
+    let at = |s: f32| (a.0 + dx * (s / len), a.1 + dy * (s / len));
+    let mut parts = Vec::new();
+    if len <= 0. {
+        return parts;
+    }
+    if phase > 0. && phase < on {
+        parts.push(Prim::Line { pts: vec![a, at((on - phase).min(len))], width, color, dash: None, closed: false });
+    }
+    let next = if phase == 0. { 0. } else { period - phase };
+    if next < len {
+        parts.push(Prim::Line { pts: vec![at(next), b], width, color, dash: Some(vec![on, off]), closed: false });
+    }
+    parts
+}
+
+pub(super) fn clipped_dash(
+    pts: &[(f32, f32)],
+    closed: bool,
+    dash: Option<&[f32]>,
+    width: f32,
+    color: super::Rgb,
+    lo: (f32, f32),
+    hi: (f32, f32),
+) -> Option<Vec<Prim>> {
+    let &[on, off] = dash? else { return None };
+    if !(on > 0. && off > 0.) {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut station = 0.;
+    for (a, b) in pts.iter().zip(pts.iter().cycle().skip(1)).take(pts.len().saturating_sub(usize::from(!closed))) {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let length = dx.hypot(dy);
+        if let Some((l, r)) = clip_segment(*a, *b, lo, hi) {
+            let at = |t: f32| (a.0 + t * dx, a.1 + t * dy);
+            out.extend(dash_fragment([at(l), at(r)], station + l * length, [on, off], width, color));
+        }
+        station += length;
+    }
+    Some(out)
 }
 
 /// The pieces of a polyline inside the box, each a run of points.
@@ -240,6 +307,12 @@ impl Drawing {
                     if inside {
                         let pts = pts.iter().map(|q| shift(*q)).collect();
                         keep(&mut d, i, Prim::Line { pts, width: *width, color: *color, dash: dash.clone(), closed: *closed });
+                        continue;
+                    }
+                    if let Some(parts) = clipped_dash(pts, *closed, dash.as_deref(), *width, *color, lo, hi) {
+                        for part in parts {
+                            keep(&mut d, i, part.moved(-lo.0, -lo.1));
+                        }
                         continue;
                     }
                     for piece in clip_line(pts, *closed, lo, hi) {

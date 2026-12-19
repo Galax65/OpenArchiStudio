@@ -329,6 +329,9 @@ impl Prim {
                 if pts.iter().all(inside) {
                     return vec![Prim::Line { pts, width, color, dash, closed }];
                 }
+                if let Some(parts) = crop::clipped_dash(&pts, closed, dash.as_deref(), width, color, lo, hi) {
+                    return parts;
+                }
                 let close = closed.then(|| pts.last().copied().zip(pts.first().copied())).flatten();
                 let mut runs: Vec<Vec<(f32, f32)>> = Vec::new();
                 for (a, b) in pts.iter().copied().zip(pts.iter().copied().skip(1)).chain(close) {
@@ -684,13 +687,20 @@ impl Drawing {
         if count < 1. {
             line(a, b, None);
         } else {
-            let end = (length - count * period + on) * 0.5;
+            let mut end = (length - count * period + on) * 0.5;
+            // Once the two caps would be longer than a dash and a
+            // quarter, fit one extra cycle in the middle. Preserve its
+            // phase but keep at least half a dash visible at either tip.
+            if end > 1.25 * on + 1e-5 * period {
+                end -= period * 0.5;
+            }
+            let tip = end.max(on * 0.5);
             let at = |s: f32| (a.0 + x * (s / length), a.1 + y * (s / length));
-            line(a, at(end), None);
-            if count > 1. {
+            line(a, at(tip), None);
+            if length > 2. * (end + off) {
                 line(at(end + off), at(length - end - off), Some(vec![on, off]));
             }
-            line(at(length - end), b, None);
+            line(at(length - tip), b, None);
         }
         true
     }
