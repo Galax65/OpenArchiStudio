@@ -30,7 +30,8 @@ fn every_kind_of_type_opens_in_one_dialog_of_one_size_with_object_type_duplicate
         h.state_mut().select_and_edit_type(of);
         h.run();
         for label in ["Type Properties", "Object", "Type Parameters", "OK", "Cancel"] {
-            assert!(h.query_by_label(label).is_some(), "{id}: no `{label}`");
+            let dialog = area(&h, id);
+            assert!(h.query_all_by_label(label).any(|n| dialog.contains(n.rect().center())), "{id}: no `{label}`");
         }
         for label in ["Duplicate…", "Rename…"] {
             assert!(h.query_by_role_and_label(Role::Button, label).is_some(), "{id}: no `{label}`");
@@ -74,7 +75,7 @@ fn rename_in_type_properties_renames_a_wall_type_and_an_object_type_and_what_is_
     type_into(&mut h, "New name", "Child");
     press(&mut h, "Rename");
     press(&mut h, "OK");
-    assert_eq!(field(&h, chair, "type"), json!("Child"));
+    assert_eq!(field(&h, chair, "variant"), json!("Child"));
     // A name another type has is said in the dialog, which stays open.
     h.state_mut().select_and_edit_type(chair);
     h.run();

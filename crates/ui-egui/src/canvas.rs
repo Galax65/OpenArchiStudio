@@ -837,6 +837,13 @@ impl Canvas {
         id: Id,
         fit: impl FnOnce(u32, u32) -> View,
     ) -> Option<(View, Option<(f32, f32)>)> {
+        // A label in a floating status panel can retain its selection when
+        // the next primary click lands on the drawing on another UI layer.
+        if (response.clicked_by(PointerButton::Primary) || response.drag_started_by(PointerButton::Primary))
+            && let Some(state) = ui.ctx().plugin_opt::<egui::text_selection::LabelSelectionState>()
+        {
+            state.lock().clear_selection();
+        }
         self.track(ui, response);
         self.rect = rect;
         self.level = Some(id);

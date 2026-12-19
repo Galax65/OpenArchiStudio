@@ -1,5 +1,5 @@
 //! Copy to Clipboard, Cut and Paste in the window: Ctrl+C, Ctrl+X and Ctrl+V as the window's system hands them over, the
-//! paste following the cursor, the Aligned options from the ribbon, and a paste of what another window copied.
+//! paste following the cursor, the Aligned options from the Edit menu, and a paste of what another window copied.
 
 use super::*;
 
@@ -12,6 +12,13 @@ fn ctrl_c(h: &mut Harness<BimApp>) -> String {
     h.event(Event::Copy);
     h.run();
     h.state().copied.clone().unwrap_or_default()
+}
+
+fn open_paste(h: &mut Harness<BimApp>) {
+    press(h, "Edit");
+    let r = h.get_by_label("Paste").rect();
+    h.hover_at(r.center());
+    h.run();
 }
 
 fn ctrl_v(h: &mut Harness<BimApp>, text: &str) {
@@ -92,11 +99,13 @@ fn after_the_error_text_is_deselected_ctrl_c_copies_the_model_again() {
     h.step();
     assert_eq!(copied_text(&h).as_deref(), Some(message.as_str()), "the text first");
 
-    // A click in the view clears the label's selection; the next Ctrl+C is the model's again.
+    // The error panel floats over the bottom of the view. Pick the
+    // left wall, outside the panel, after deselecting the message.
     click(&mut h, P2(4000.0, 3000.0));
-    click(&mut h, P2(4000.0, 0.0));
+    click(&mut h, P2(0.0, 3000.0));
+    assert_eq!(h.state().selection.len(), 1, "the wall is selected before copying");
     let copied = ctrl_c(&mut h);
-    assert!(openarchistudio_core::clipboard::is_clipboard(&copied), "the model's clipboard text");
+    assert!(openarchistudio_core::clipboard::is_clipboard(&copied), "expected the selected wall, got {:?}, {}", h.state().selection, h.state().status.text);
     assert!(!h.state().status.error, "{}", h.state().status.text);
     assert_eq!(walls(&h), 4);
 }
@@ -229,11 +238,9 @@ fn aligned_to_selected_levels_pastes_onto_each_level_ticked() {
     let mut h = app(BOX);
     click(&mut h, P2(4000.0, 0.0));
     let text = ctrl_c(&mut h);
-    h.state_mut().tab = crate::Tab::Modify;
-    h.run();
-    press(&mut h, "Paste");
+    open_paste(&mut h);
     press(&mut h, "Aligned to Selected Levels");
-    // The system clipboard's answer to the ribbon's request.
+    // The system clipboard's answer to the menu's request.
     ctrl_v(&mut h, &text);
     pick(&mut h, Role::CheckBox, "Level 2");
     press(&mut h, "OK");
@@ -276,9 +283,7 @@ fn clipboard_screenshots() {
         click(&mut h, P2(4000.0, 0.0));
         click_with(&mut h, P2(8000.0, 3000.0), Modifiers::COMMAND);
         let text = ctrl_c(&mut h);
-        h.state_mut().tab = crate::Tab::Modify;
-        h.run();
-        press(&mut h, "Paste");
+        open_paste(&mut h);
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("clipboard-{look}-menu.png"))).unwrap();
         key(&mut h, Key::Escape);
         ctrl_v(&mut h, &text);
@@ -287,11 +292,11 @@ fn clipboard_screenshots() {
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("clipboard-{look}-paste.png"))).unwrap();
         key(&mut h, Key::Escape);
-        press(&mut h, "Clipboard ▾");
+        press(&mut h, "Edit");
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("clipboard-{look}-list.png"))).unwrap();
         key(&mut h, Key::Escape);
-        press(&mut h, "Default 3D View");
+        press(&mut h, "3D View");
         ctrl_v(&mut h, &text);
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("clipboard-{look}-3d-ask.png"))).unwrap();
         press(&mut h, "Position on Work Plane");
@@ -306,14 +311,12 @@ fn clipboard_screenshots() {
 fn the_clipboard_panels_list_is_as_narrow_as_a_list_and_stays_in_the_window() {
     let mut h = app(BOX);
     click(&mut h, P2(4000.0, 0.0));
-    h.state_mut().tab = crate::Tab::Modify;
-    h.run();
-    press(&mut h, "Clipboard ▾");
+    press(&mut h, "Edit");
     for _ in 0..5 {
         h.run();
     }
     let window = h.ctx.content_rect().right();
-    let under = h.get_by_label("Clipboard ▾").rect().bottom();
+    let under = h.get_by_label("Edit").rect().bottom();
     let rows: Vec<egui::Rect> = ["Paste", "Cut to Clipboard", "Copy to Clipboard"]
         .iter()
         .filter_map(|l| h.get_all_by_label(l).map(|n| n.rect()).find(|r| r.top() >= under))
@@ -329,7 +332,7 @@ fn the_clipboard_panels_list_is_as_narrow_as_a_list_and_stays_in_the_window() {
 fn copied_into_3d(h: &mut Harness<BimApp>) -> String {
     click(h, P2(4000.0, 0.0));
     let text = ctrl_c(h);
-    press(h, "Default 3D View");
+    press(h, "3D View");
     assert_eq!(h.state().sheet, Sheet::View3D);
     text
 }
@@ -382,11 +385,9 @@ fn aligned_to_picked_level_lights_the_level_under_the_cursor() {
     click(&mut h, P2(4000.0, 0.0));
     let text = ctrl_c(&mut h);
     browse(&mut h, "Section 1");
-    h.state_mut().tab = crate::Tab::Modify;
-    h.run();
-    press(&mut h, "Paste");
+    open_paste(&mut h);
     press(&mut h, "Aligned to Picked Level");
-    // The system clipboard's answer to the ribbon's request, unless the section's frames outlasted the wait for it and the
+    // The system clipboard's answer to the menu's request, unless the section's frames outlasted the wait for it and the
     // window's own copy was taken.
     if h.state().paste_asked.is_some() {
         ctrl_v(&mut h, &text);
@@ -426,6 +427,6 @@ fn an_objects_copy_on_the_system_clipboard_isnt_pasted_as_the_projects_older_one
         openarchistudio_core::object::clipboard::text(&source, openarchistudio_core::object::clipboard::Copied::Elements(&clip)).unwrap();
     ctrl_v(&mut h, &text);
     assert_ne!(h.state().tool, Tool::Paste, "nothing follows the cursor");
-    assert!(h.state().status.error && h.state().status.text.contains("object's copy"), "{}", h.state().status.text);
+    assert!(h.state().status.error && h.state().status.text == "Paste this copy in an object tab.", "{}", h.state().status.text);
     assert_eq!(walls(&h), 4);
 }
