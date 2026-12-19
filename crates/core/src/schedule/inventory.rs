@@ -145,12 +145,26 @@ fn opening_measures(m: &Model, c: &crate::model::Component) -> Option<(f64, f64)
     let cut = cut.iter().map(local).collect::<Vec<_>>();
     let mut meter = crate::csg::Meter::default();
     let (mut area, mut volume) = (0., 0.);
-    for body in crate::view3d::cut_wall_body(m, id, None, &[], false) {
+    // Each opening is measured against its unperforated host. Another
+    // door in the same position must not consume this opening's volume.
+    for prism in crate::walls::prisms(m, id, false) {
+        let body = crate::view3d::wall_prism(m, id, prism);
         let solid = body.triangles().iter().map(local).collect::<Vec<_>>();
         let mut contact = 0.;
         let inside = crate::csg::intersection(&solid, &cut, &mut meter, |[a, b, c]| {
             let n = cross(sub(b, a), sub(c, a));
-            contact += dot(n, n).sqrt() / 2.;
+            // A cutter may end flush with a face. Coplanar outer wall
+            // triangles contribute no new reveal to the opening.
+            let p = crate::view3d::mul(crate::view3d::add(crate::view3d::add(a, b), c), 1. / 3.);
+            let flush = solid.iter().any(|&[x, y, z]| {
+                let v = cross(sub(y, x), sub(z, x));
+                let norm = dot(v, v);
+                if norm < 1e-14 || dot(sub(p, x), v).powi(2) > 1e-8 * norm
+                    || dot(n, v).powi(2) < (1. - 1e-9) * norm * dot(n, n)
+                { return false }
+                [(x, y), (y, z), (z, x)].iter().all(|&(i, j)| dot(v, cross(sub(j, i), sub(p, i))) >= -1e-8 * norm)
+            });
+            if !flush { contact += dot(n, n).sqrt() / 2. }
         }).ok()?;
         let (_, v, _) = shell_measures(&inside, None);
         if v > 1e-6 {

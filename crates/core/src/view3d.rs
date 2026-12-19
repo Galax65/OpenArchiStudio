@@ -1608,6 +1608,23 @@ fn wall_solids(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec<Solid> {
     cut_wall_body(m, id, index, &voids, true)
 }
 
+pub(crate) fn wall_prism(m: &Model, id: Id, p: walls::Prism) -> Solid {
+    let section = m.wall(id).and_then(|w| m.types.wall.get(&w.type_name)).and_then(|t| t.wall_section.as_ref());
+    let material = p.section_skin.and_then(|k| section?.skins.get(k)?.material.as_deref());
+    let color = material.and_then(|name| m.materials.get(name)).map_or(WALL, |mat| Rgb(mat.color[0], mat.color[1], mat.color[2]));
+    Solid::Prism {
+        owner: id,
+        color,
+        tex: material.map_or(0, |name| skin(m, name)),
+        ring: p.ring,
+        bottom: p.bottom,
+        top: p.top,
+        curve: p.curve,
+        part: 0,
+        vis: 0,
+    }
+}
+
 pub(crate) fn cut_wall_body(
     m: &Model,
     id: Id,
@@ -1615,22 +1632,7 @@ pub(crate) fn cut_wall_body(
     voids: &[Vec<[P3; 3]>],
     frame: bool,
 ) -> Vec<Solid> {
-    let section = m.wall(id).and_then(|w| m.types.wall.get(&w.type_name)).and_then(|t| t.wall_section.as_ref());
-    let prism = |p: walls::Prism| {
-        let material = p.section_skin.and_then(|k| section?.skins.get(k)?.material.as_deref());
-        let color = material.and_then(|name| m.materials.get(name)).map_or(WALL, |mat| Rgb(mat.color[0], mat.color[1], mat.color[2]));
-        Solid::Prism {
-            owner: id,
-            color,
-            tex: material.map_or(0, |name| skin(m, name)),
-            ring: p.ring,
-            bottom: p.bottom,
-            top: p.top,
-            curve: p.curve,
-            part: 0,
-            vis: 0,
-        }
-    };
+    let prism = |p| wall_prism(m, id, p);
     // Lofted pieces, cut as a section cuts any mesh.
     let leaning = |voided: bool| -> Vec<Solid> {
         let pieces = if voided { walls::slant::pieces(m, id, true, index) } else { walls::slant::pieces_rect(m, id, index) };
