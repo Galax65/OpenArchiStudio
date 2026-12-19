@@ -109,15 +109,35 @@ fn criteria(b: Data<'_>) -> Result<Vec<Criterion>> {
     let count = b.int(129)?;
     require((1..=64).contains(&count), "graphic criteria count")?;
     let mut out = Vec::new();
-    for i in 0..count {
-        let start = 133 + 60 * i;
-        require(b.bytes(start, 8)? == [88, 106, 53, 93, 23, 185, 30, 160] && b.int(start + 14)? == 42, "unsupported graphic criterion")?;
-        let exclude = match b.int(start + 56)? {
+    let mut start = 133;
+    for _ in 0..count {
+        let size = b.int(start + 14)?;
+        require(b.bytes(start, 8)? == [88, 106, 53, 93, 23, 185, 30, 160] && matches!(size, 42 | 60), "unsupported graphic criterion")?;
+        let exclude = match b.int(start + 14 + size)? {
             1 => false,
             2 => true,
             _ => return Err("unsupported graphic comparison".into()),
         };
-        let name = match b.bytes(start + 20, 4)? {
+        let record = start;
+        start += 18 + size;
+        // Revision 131 uses class GUIDs in place of four-byte tool codes.
+        let code: &[u8] = if size == 60 {
+            require(b.short(record + 18)? == 2 && b.short(record + 20)? == 1, "graphic class format")?;
+            match b.id(record + 22)? {
+                0 => &[0; 4],
+                0x2e33d03ae2ef1a4992a65b14bfdd7229 => b"MOOR",
+                0x8c19202117d3ea4cab4ec7b6ceb5156e | 0xfa7808691fb1c946953c3864d85bdee6 | 0x42d63899afad7144944d1801372afe10 => b"MIDA",
+                id => match super::rof::role(id) {
+                    Some("label") => b"LBAL",
+                    Some("note") => b"DROW",
+                    Some("dimension") => b"_MID",
+                    _ => return Err("unsupported graphic class".into()),
+                },
+            }
+        } else {
+            b.bytes(record + 20, 4)?
+        };
+        let name = match code {
             [0, 0, 0, 0] if !exclude => continue,
             b"MOOR" => "room",
             b"LBAL" => "tag",
@@ -160,14 +180,18 @@ impl Project<'_> {
             Ok(Some(map.get(&b.int(pos)?).ok_or("unresolved graphic attribute")?.clone()))
         };
         let tests = criteria(b);
-        let renovation =
-            b.int(103)? == 2 && b.0.get(235..251) == Some(&[97, 64, 241, 156, 156, 110, 190, 69, 189, 143, 211, 188, 245, 157, 33, 142]);
+        let status_at = match b.int(147) {
+            Ok(42) => 235,
+            Ok(60) => 253,
+            _ => 0,
+        };
+        let renovation = status_at != 0 && b.int(103)? == 2 && b.id(status_at) == Ok(0x6140f19c9c6ebe45bd8fd3bcf59d218e);
         // Resolve the project's own enumeration. Do not equate an
         // unassigned source element with an existing native element.
         let mut criteria = tests.clone().unwrap_or_default();
         if renovation {
             use crate::phasing::Status;
-            let option = b.id(286)?;
+            let option = b.id(status_at + 51)?;
             if self.db.is(option, "status-option")
                 && let Ok(owner) = self.db.link(self.db.get(option), "status-enumeration")
             {

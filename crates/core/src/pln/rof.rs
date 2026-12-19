@@ -1,4 +1,4 @@
-//! Archicad 27 ROF FDB containers. All offsets are relative to a checked
+//! Archicad 27 and 30 ROF FDB containers. All offsets are relative to a checked
 //! block. Never follow references outside the file or execute library code.
 //! Format notes: https://www.innerscene.com/tools/pln-file-format
 //! QuickLZ level 1: https://github.com/ReSpeak/quicklz/blob/master/Format.md
@@ -414,6 +414,66 @@ impl Records {
     }
 }
 
+// The file signature is identical in AC27 and AC30. In revision 131 the
+// repeated class id and its version list are followed by section lengths.
+// Keep the field offsets used by the typed readers independent of this
+// directory. Only consume known layouts, never scan a payload for a version.
+fn element_fields(kind: &str, data: &mut Vec<u8>) -> Result<()> {
+    // (revision offset, version count, directory words, contains model data)
+    let (at, count, words, spatial) = match kind {
+        "profile" | "circle-profile" => (39, 5, 3, false),
+        "line-marker" | "witness-position" => (41, 3, 3, false),
+        "selection-group" | "interior-plane" => (43, 4, 4, false),
+        "interior-elevation" | "elevation" => (45, 5, 5, false),
+        "drawing" | "hatch" | "document-element" | "witness-text" | "note" | "label" | "picture" => (47, 6, 6, false),
+        "dimension" => (49, 7, 6, false),
+        "border" | "arc" => (49, 7, 7, false),
+        "witness" => (51, 6, 6, false),
+        "line" => (53, 7, 7, false),
+        "beamseg" | "colseg" => (45, 7, 5, true),
+        "wall" | "morph" | "railing" => (47, 6, 6, true),
+        "column" => (49, 7, 5, true),
+        "floor" | "stair" | "opening" => (51, 6, 6, true),
+        "beam" => (53, 7, 5, true),
+        "object" | "tread" | "riser" | "railing-node" => (53, 7, 7, true),
+        "door" | "window" | "shell" | "stair-member" => (55, 8, 8, true),
+        "roof" | "multi-roof" => (59, 8, 8, true),
+        _ => return Ok(()),
+    };
+    let v = Data(data);
+    if v.short(at) != Ok(131) || v.short(at + 2) != Ok(3) || v.id(at + 6)? != v.id(0)? {
+        return Ok(());
+    }
+    require(v.short(at + 22)? == count, "element version table")?;
+    let start = at + 24 + count * 2;
+    let mut end = start + words * 4;
+    if spatial {
+        let extra = v.int(start + 16)?;
+        require(extra == 98, "model field directory")?;
+        end += extra;
+    }
+    // The wall header itself lost a word. Keep the revision and the full
+    // repeated class id for consumers that need a revision-specific field.
+    let first = start + if kind == "wall" { 4 } else { 0 };
+    require(end <= data.len(), "short element directory")?;
+    data.drain(first..end);
+    // A few sections have a second length word or new flags before the
+    // placement, attachment or reference fields.
+    let (offset, len) = match kind {
+        "beam" => (627, 4),
+        "column" => (623, 4),
+        "colseg" => (164, 4),
+        "opening" => (170, 4),
+        "door" | "window" => (348, 4),
+        "witness" => (158, 18),
+        "dimension" => (357, 1),
+        _ => return Ok(()),
+    };
+    require(offset + len <= data.len(), "short element section")?;
+    data.drain(offset..offset + len);
+    Ok(())
+}
+
 // Read the directory first and visit allocations in disk order. Project length
 // bounds addresses, never the number of bytes to allocate at once.
 pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn Fn() -> bool) -> Result<Records> {
@@ -533,11 +593,12 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
             let guid = raw.id(11)?;
             require(seen.insert(guid), "invalid or duplicate object id")?;
             let class = classes.id(ty * 16)?;
-            let data = payload(raw, &mut remaining, &budget, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?;
+            let mut data = payload(raw, &mut remaining, &budget, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?;
             require(Data(&data).id(0)? == class, "class mismatch")?;
             *db.classes.entry(class).or_default() += 1;
             if let Some(kind) = role(class) {
                 retained = retained.checked_sub(data.len() as u64).ok_or("PLN: decoded data exceeds available memory")?;
+                element_fields(kind, &mut data)?;
                 db.groups.entry(kind).or_default().push(guid);
                 db.objects.insert(guid, (kind, data));
             }

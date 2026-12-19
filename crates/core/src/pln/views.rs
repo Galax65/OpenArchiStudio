@@ -1,4 +1,4 @@
-//! AC27 public view definitions and references from live paper drawings.
+//! AC27 and AC30 public view definitions and references from live paper drawings.
 use super::*;
 use crate::{
     browser::{Folder, Item, SourcePlacement, SourceView},
@@ -114,8 +114,9 @@ pub(super) struct Elevation {
 
 impl Elevation {
     fn read(b: Data<'_>) -> Result<Self> {
-        let [x, y, a, z] = b.point(390)?;
-        let [p, q, c, d] = b.point(466)?;
+        let extra = if b.short(43)? == 131 { 4 } else { 0 };
+        let [x, y, a, z] = b.point(390 + extra)?;
+        let [p, q, c, d] = b.point(466 + extra)?;
         let [lo, hi] = b.point(297)?;
         Self::from_planes([x, y, a, z], [p, q, c, d], [lo, hi])
     }
@@ -427,8 +428,9 @@ impl Project<'_> {
         let marker = db.link(plane, "elevation")?;
         let name = v.text(63)?;
         let code = v.text(69 + 2 * name.encode_utf16().count())?;
-        let [x, y, a, z] = plane.point(310)?;
-        let [p, q, c, d] = plane.point(348)?;
+        let extra = if plane.short(43)? == 131 { 4 } else { 0 };
+        let [x, y, a, z] = plane.point(310 + extra)?;
+        let [p, q, c, d] = plane.point(348 + extra)?;
         let [hi, lo] = plane.point(209)?;
         let elevation = Elevation::from_planes([x, y, a, z], [p, q, c, d], [lo, hi])?;
         let members: std::collections::BTreeSet<_> =
@@ -887,7 +889,8 @@ impl Project<'_> {
             db.ids("index-definition").iter().map(|&g| db.get(g)).filter(|v| v.text(81).as_deref() == Ok(source.name.as_str()));
         let v = choices.next().ok_or("missing index definition")?;
         require(choices.next().is_none(), "ambiguous index definition")?;
-        let shift = 2 * v.int(81)?;
+        let current = v.short(43)? == 131;
+        let shift = 2 * v.int(81)? + if current { 10 } else { 0 };
         let mut font = v.text(shift + 494)?;
         let font_units = v.int(shift + 494)?;
         if let Some((name, _)) = font.split_once(" Кириллический") {
@@ -895,16 +898,18 @@ impl Project<'_> {
         }
         let row = v.number(shift + 500 + 2 * font_units)?;
         let size = v.number(shift + 484)?;
-        let title_at = shift + 2009;
+        let title_at = shift + if current { 2013 } else { 2009 };
         let title = v.text(title_at)?;
-        let number = title_at + 456 + 2 * v.int(title_at)?;
-        let first_source = number + 144 + 2 * v.int(number)?;
-        let name = first_source + 312 + 2 * v.int(first_source)?;
+        let header = if current { 160 } else { 144 };
+        let next = if current { 367 } else { 312 };
+        let number = title_at + header + next + 2 * v.int(title_at)?;
+        let first_source = number + header + 2 * v.int(number)?;
+        let name = first_source + next + 2 * v.int(first_source)?;
         let heading = |at| v.text(at);
         let width = |at| v.number(at + 12 + 2 * v.int(at)?);
         let widths = [width(number)?, width(name)?];
         let sheets: Vec<_> = db.many(v, "layout").into_iter().map(native_guid).collect();
-        let count_at = name + 451 + 2 * v.int(name)?;
+        let count_at = name + 2 * v.int(name)? + if current { 518 } else { 451 };
         require(!sheets.is_empty() && sheets.len() == v.int(count_at)?, "unsupported project index columns or selection")?;
         let fields = vec![
             Field { name: "Number".into(), heading: Some(heading(number)?), ..Default::default() },
@@ -978,7 +983,16 @@ impl Project<'_> {
         let settings = db.one(owner, "document-settings")?;
         let count = settings.int(510)?;
         let length = count.checked_mul(16).ok_or("selection size")?;
-        require(settings.0.len().checked_sub(1031) == Some(length), "unknown projection layout")?;
+        require(length <= settings.0.len(), "selection extent")?;
+        let origin = 726 + length;
+        // The visibility options have their own version. Both extra words
+        // are after the camera, so do not shift axes or lighting calibration.
+        let extra = match settings.short(origin + 134)? {
+            3 => 0,
+            4 => 4,
+            _ => return Err("unsupported projection options".into()),
+        };
+        require(settings.0.len() == origin + 305 + extra, "unknown projection layout")?;
         let members = if settings.byte(508)? == 1 {
             let mut ids = std::collections::BTreeSet::new();
             for i in 0..count {
@@ -988,7 +1002,6 @@ impl Project<'_> {
         } else {
             None
         };
-        let origin = settings.0.len() - 305;
         let [r, u] = projection_axes(settings, origin)?;
         let azimuth = settings.number(origin - 107)?;
         let altitude = settings.number(origin - 99)?;
@@ -1005,11 +1018,11 @@ impl Project<'_> {
             projection.shaded_fill = settings.byte(origin + 146)? != 3;
             projection.cut_pen = Some(1);
             projection.outline_pen = (settings.byte(origin + 150)? == 1).then_some(settings.byte(origin + 151)?.max(1) as u8);
-            projection.hidden_edges = settings.byte(origin + 163)? == 1;
-            projection.hidden_style = self.line_types.get(&settings.short(origin + 167)?).cloned();
-            projection.hidden_pen = settings.byte(origin + 171)?.max(1) as u8;
+            projection.hidden_edges = settings.byte(origin + 163 + extra / 2)? == 1;
+            projection.hidden_style = self.line_types.get(&settings.short(origin + 167 + extra)?).cloned();
+            projection.hidden_pen = settings.byte(origin + 171 + extra)?.max(1) as u8;
             v.graphics.sun =
-                crate::graphics::Sun { shadows: settings.byte(origin + 178)? == 1, contours: settings.byte(origin + 179)? == 1, ..sun };
+                crate::graphics::Sun { shadows: settings.byte(origin + 178 + extra)? == 1, contours: settings.byte(origin + 179 + extra)? == 1, ..sun };
             if let Some(doc) = &mut v.document {
                 doc.lighting = lighting;
             }
@@ -1083,7 +1096,8 @@ impl Project<'_> {
         let id = db.link(db.get(key), "drawing")?;
         let v = db.get(id);
         let Ok(link) = db.one(v, "linked-drawing") else { return Ok(false) };
-        let source = native_guid(db.one(link, "drawing-source")?.id(50)?);
+        let reference = db.one(link, "drawing-source")?;
+        let source = native_guid(reference.id(if reference.byte(44)? == 4 { 46 } else { 50 })?);
         let m = self.session.model_mut();
         let Some(info) = m.browser.sources.iter_mut().find(|r| r.id == source) else { return Ok(false) };
         let frame = pair(v, 145)?;
@@ -1092,7 +1106,8 @@ impl Project<'_> {
         let extra = v.int(181)?.checked_mul(20).ok_or("drawing polygon length")?;
         v.bytes(185, extra)?;
         let angle = crate::model::normalize_angle(v.number(440 + extra)?.to_degrees());
-        let scale = 1. / (v.number(652 + extra)? * v.number(432 + extra)?);
+        let ratio = if v.short(47)? == 131 { 648 } else { 652 };
+        let scale = 1. / (v.number(ratio + extra)? * v.number(432 + extra)?);
         require((1.0..=100000.).contains(&scale), "source scale")?;
         let sheet = native_guid(sheet);
         info.placements.push(SourcePlacement { id: native_guid(id), sheet, origin, frame, scale, angle });

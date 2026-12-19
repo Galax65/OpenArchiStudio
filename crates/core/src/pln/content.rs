@@ -246,9 +246,11 @@ impl TextBox {
             .unwrap_or_else(|_| Paragraphs { text: raw.replace("\r\n", "\n").replace('\r', "\n"), ..Default::default() });
         let text = &parts.text;
         require(!text.trim().is_empty() && text.chars().count() <= crate::text::MAX_NOTE, "empty or oversized text")?;
+        // Revision 131 stores a 23-byte frame descriptor before the links.
+        let frame = if v.short(47)? == 131 { 23 } else { 0 };
         let i = [148, 181, 214, 247, 280]
             .into_iter()
-            .filter_map(|len| v.0.len().checked_sub(len))
+            .filter_map(|len| v.0.len().checked_sub(len + frame))
             .find(|&at| {
                 at > 181
                     && v.real(at - 8).is_ok_and(|s| (s - 1.).abs() < 1e-8)
@@ -423,7 +425,8 @@ impl Project<'_> {
         let v = self.db.get(id);
         let t = if self.db.is(id, "label") {
             let mut t = TextBox::read(self.db.one(v, "note")?)?;
-            let start = v.0.len().checked_sub(180).ok_or("label position")?;
+            let tail = if v.short(47)? == 131 { 203 } else { 180 };
+            let start = v.0.len().checked_sub(tail).ok_or("label position")?;
             let [x, y] = v.point(start)?;
             t.at = P2(x, y);
             t

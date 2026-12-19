@@ -1,4 +1,4 @@
-//! Experimental, read-only import of the observed Archicad 27 project layout.
+//! Experimental, read-only import of the observed Archicad 27 and 30 project layouts.
 //! The decoder only produces data. Commands are chosen here and executed on a
 //! private session, never parsed from file text or run against the live model.
 mod content;
@@ -806,7 +806,8 @@ impl<'a> Project<'a> {
                         Err(_) => self.report.partial(id, "profiled wall approximated by rectangular section"),
                     }
                 }
-                p["location"] = json!(match v.byte(fields + 245)? {
+                let reference = if v.short(47)? == 131 { 239 } else { 245 };
+                p["location"] = json!(match v.byte(fields + reference)? {
                     0 => "exterior-finish",
                     1 => "centre",
                     2 => "interior-finish",

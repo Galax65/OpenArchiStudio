@@ -14,6 +14,7 @@ fn selection(db: &Records, root: Data<'_>, m: &Model, progress: &Progress) -> Re
     pending.reverse();
     let mut seen = HashSet::new();
     let mut set = PrintSet::default();
+    let mut referenced = HashSet::new();
     while let Some(id) = pending.pop() {
         progress.check()?;
         require(seen.insert(id), "cycle in publisher tree")?;
@@ -25,24 +26,27 @@ fn selection(db: &Records, root: Data<'_>, m: &Model, progress: &Progress) -> Re
             db.link(db.one(link, "layout-info")?, "layout")?
         } else {
             // The order marker also precedes a leaf's parent reference.
-            // Accept only a permutation of this folder's children.
+            // The order list is authoritative. AC30 can link all nested
+            // leaves here as well. Check reachability after visiting them.
             let at = v.0.windows(16).position(|s| s == ORDER).ok_or("missing publisher order")? + 16;
             let n = v.int(at)?;
             require(n <= v.0.len().saturating_sub(at + 4) / 16 && n <= db.ids("publisher-item").len(), "publisher sequence length")?;
             let children = db.many(v, "publisher-item");
             let mut expected: HashSet<_> = children.into_iter().filter(|k| !seen.contains(k)).collect();
-            require(expected.len() == n, "publisher member count")?;
+            require(n <= expected.len(), "publisher member count")?;
             for i in (0..n).rev() {
                 let child = v.id(at + 4 + 16 * i)?;
                 require(expected.remove(&child), "unexpected publisher member")?;
                 pending.push(child);
             }
+            referenced.extend(expected);
             continue;
         };
         let guid = native_guid(source);
         require(crate::printset::printable(m, guid), "unavailable publishing source")?;
         set.views.push(guid);
     }
+    require(referenced.is_subset(&seen), "unreachable publisher member")?;
     Ok(set)
 }
 

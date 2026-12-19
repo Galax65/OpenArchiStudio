@@ -65,6 +65,34 @@ fn fields(v: Data<'_>, pos: &mut usize) -> Result<Vec<(String, String)>> {
     (0..n).map(|_| Ok((text()?, text()?))).collect()
 }
 
+// AC30 groups project fields by section. A field can own other fields,
+// e.g. component lines of an address. Read the preorder stream without
+// recursing into project-controlled nesting.
+fn grouped_fields(data: Data<'_>) -> Result<Vec<(String, String)>> {
+    let sections = data.int(108)?;
+    require(sections <= 4096, "project field sections")?;
+    let mut pos = 112;
+    let mut values = Vec::new();
+    for _ in 0..sections {
+        require(data.short(pos)? == 2, "project field section")?;
+        let _title = data.text(pos + 22)?;
+        pos += 26 + 2 * data.int(pos + 22)?;
+        let mut pending = data.int(pos + 2)?;
+        pos += 6;
+        while pending != 0 {
+            require(pending <= 4096 - values.len() && data.short(pos)? == 1, "project field count")?;
+            let key = data.text(pos + 4)?;
+            pos += 8 + 2 * data.int(pos + 4)?;
+            let value = data.text(pos + 2)?;
+            pos += 6 + 2 * data.int(pos + 2)?;
+            values.push((key, value));
+            pending = (pending - 1).checked_add(data.int(pos + 10)?).ok_or("project field overflow")?;
+            pos += 14;
+        }
+    }
+    Ok(values)
+}
+
 impl Project<'_> {
     pub(super) fn project_resources(&mut self, schedule_layers: &HashMap<Id, u32>) -> Result<()> {
         let schemes = super::schedules::schemes(self.db);
@@ -122,10 +150,14 @@ impl Project<'_> {
     }
 
     fn project_fields(&mut self, data: Data<'_>) -> Result<()> {
-        let mut p = 116;
-        let names = fields(data, &mut p)?;
-        p += 2;
-        let values = fields(data, &mut p)?;
+        let (names, values) = if data.short(39)? == 7 {
+            (Vec::new(), grouped_fields(data)?)
+        } else {
+            let mut p = 116;
+            let names = fields(data, &mut p)?;
+            p += 2;
+            (names, fields(data, &mut p)?)
+        };
         let labels: BTreeMap<_, _> = names.into_iter().map(|(name, key)| (key, name)).collect();
         let m = self.session.model_mut();
         let mut native = ProjectInfo::default();

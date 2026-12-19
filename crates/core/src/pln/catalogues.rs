@@ -51,40 +51,39 @@ pub(super) fn read(
     levels: &BTreeMap<i32, Level>,
     columns: &super::report_fields::Columns,
 ) -> Result<Element> {
-    const TYPE: Id = 0x7e33bfe0c240c44386e5fb8f2186d7f1;
+    let c = super::schedules::Criteria::new(b)?;
     let offset = 2 * b.int(81)?;
     let count = b.int(offset + 140)?;
     let first = offset + 153;
-    require(b.id(first)? == TYPE && (3..=5).contains(&count), "unsupported catalogue predicate")?;
-    let kind = b.number(first + 24)?;
+    require((3..=5).contains(&count), "unsupported catalogue predicate")?;
+    let kind = c.element(first)?;
     let mut sc = Schedule { name: item.name.clone(), ..Default::default() };
-    let mut exclude = first + (count - 2) * 254;
-    let mut title = offset + 2089 + (count - 3) * 254;
+    let mut exclude = first + (count - 2) * c.stride;
+    let mut title = offset + 1327 + c.header + count * c.stride;
     let mut blank_title = false;
     let category = if count == 5 {
-        let second = first + 254;
-        let third = second + 254;
-        require(b.id(second)? == TYPE, "unsupported mixed catalogue")?;
-        match (kind, b.number(second + 24)?, b.id(third)?) {
+        let second = first + c.stride;
+        let third = second + c.stride;
+        match (kind, c.element(second)?, b.id(third)?) {
             // Door OR Window OR Corner Window. The latter is a window
             // subtype, not another instance of a matching window.
-            (5., 4., TYPE)
-                if b.number(third + 24)? == 4.
-                    && b.byte(first + 50)? == 0
-                    && b.byte(second + 50)? == 0
-                    && b.id(third + 55)? == 0xc49dde7dbd66c841837646d0b352f69b =>
+            (5., 4., _)
+                if c.element(third)? == 4.
+                    && c.flag(first)? == 0
+                    && c.flag(second)? == 0
+                    && b.id(third + if c.header == 0 { 55 } else { 77 })? == 0xc49dde7dbd66c841837646d0b352f69b =>
             {
-                title = offset + 2645;
+                title += 48;
                 "opening"
             }
             // (Window OR Door) AND a project category value.
-            (4., 5., 0x5ba38b7f11ed5247aff1d4bcf0a0317d) if b.byte(first + 50)? == 0 && b.byte(second + 50)? == 1 => {
+            (4., 5., 0x5ba38b7f11ed5247aff1d4bcf0a0317d) if c.flag(first)? == 0 && c.flag(second)? == 1 => {
                 let key = b.id(third + 24)?;
                 require(db.is(key, "category-value"), "missing schedule category")?;
                 let (field, literal) = super::categories::value(db.get(key)).ok_or("unknown schedule category")?;
                 sc.filters.push(Filter { field: field.into(), op: Op::Equals, value: literal.into() });
-                exclude = third + 262;
-                title = offset + 2605;
+                exclude = third + 262 + c.extra;
+                title = exclude + 2 * c.stride + 1174 + c.header;
                 blank_title = true;
                 "opening"
             }
@@ -92,8 +91,8 @@ pub(super) fn read(
                 let floor = b.int(third + 24)? as i32;
                 let name = &levels.get(&floor).ok_or("missing region storey")?.name;
                 sc.filters.push(Filter { field: "Level".into(), op: Op::Equals, value: name.clone().into() });
-                exclude = third + 282;
-                title = offset + 2751;
+                exclude = third + 282 + c.extra;
+                title = exclude + 2 * c.stride + 1300 + c.header;
                 "region"
             }
             _ => return Err("unsupported mixed catalogue".into()),
@@ -119,7 +118,9 @@ pub(super) fn read(
         sc.filters.push(Filter { field: "Library Part Name".into(), op: Op::HasValue, value: serde_json::Value::Null });
     }
     if count == 4 {
-        let at = first + 254;
+        let at = first + c.stride;
+        exclude = at + 254 + c.extra;
+        title = exclude + 2 * c.stride + 1174 + c.header;
         require(
             b.id(at)? == 0x4f5a48b0a8f79847a06a8efa6ec97e59 && b.short(at + 24)? == 1 && b.byte(at + 46)? == 0,
             "unsupported storey predicate",
@@ -128,8 +129,8 @@ pub(super) fn read(
         let name = &levels.get(&floor).ok_or("missing catalogue storey")?.name;
         sc.filters.push(Filter { field: "Level".into(), op: Op::Equals, value: name.clone().into() });
     }
-    for (p, value) in [(exclude, 71.), (exclude + 254, 70.)] {
-        require(b.id(p)? == TYPE && b.number(p + 24)? == value, "unsupported catalogue exclusions")?;
+    for (p, value) in [(exclude, 71.), (exclude + c.stride, 70.)] {
+        require(c.element(p)? == value, "unsupported catalogue exclusions")?;
     }
     require(if blank_title { b.int(title)? == 0 } else { b.text(title)? == b.text(81)? }, "inconsistent catalogue title")?;
     require(title == columns.title_at, "inconsistent catalogue columns")?;

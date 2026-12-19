@@ -9,6 +9,81 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+// AC27 stores a numeric element type, AC30 stores the ROF class GUID.
+// Category-value filters in AC30 share the field tag but do not name a
+// class. Keep those separate and reject unknown classes in live schedules.
+pub(super) struct Criteria<'a> {
+    data: Data<'a>,
+    pub stride: usize,
+    pub extra: usize,
+    pub header: usize,
+}
+
+impl<'a> Criteria<'a> {
+    pub fn new(data: Data<'a>) -> Result<Self> {
+        Ok(match data.short(43)? {
+            130 => Self { data, stride: 254, extra: 0, header: 0 },
+            131 => Self { data, stride: 272, extra: 10, header: 4 },
+            _ => return Err("unsupported criteria format".into()),
+        })
+    }
+
+    pub fn element(&self, at: usize) -> Result<f64> {
+        if self.header == 0 {
+            require(self.data.id(at)? == 0x7e33bfe0c240c44386e5fb8f2186d7f1, "element criterion")?;
+            return self.data.number(at + 24);
+        }
+        require(self.data.id(at)? == 0x5ba38b7f11ed5247aff1d4bcf0a0317d, "element class criterion")?;
+        let code = match self.data.id(at + 24)? {
+            0 => 0,
+            0xea1de36e221d7b489464ebef72c2c497 => 9,
+            0x46ee2f8f3f6aac41a32b69e44dc6276d => 10,
+            0x2e33d03ae2ef1a4992a65b14bfdd7229 => 17,
+            0xbd19ff350a0a374289b8536f4b5d0d75 => 39,
+            0x3d2db16730c3d1408c43887d5c5e2b01 => 40,
+            0x71414c8354966046aaed05b2bf046e2a => 41,
+            0xe535c29ba97b154db825d0a898b5c21b => 42,
+            0x8870694e21d97044b8d350425e05eaa5 => 43,
+            0x6ef0a954293e304888803cf85eb0ad27 => 44,
+            0x7c7cb8797a604d4daf57d57c7e92c8de => 50,
+            0x9756eb59ba837848bdd460e7a3ffc9f5 => 52,
+            0x9e6a18376e8a0044b0efc0545e4ac3bf => 53,
+            0xf9501618bec1cc4f8581f4f4f756d906 => 54,
+            0x1fe1c6a6774fb147a328f7ac3fa37a5f => 55,
+            0x9933f3121b116241ad9934ccf0713f46 => 56,
+            0x9a13a3f44455cf4fb9d4bd231992da4b => 57,
+            0x62125bbd6c31d24f8eff64f58d76308f => 58,
+            0x9995f52972f9f744af1d1f24770725c3 => 59,
+            0x9d98dc1d6d8d8642ad6bcf46e9d7cb3a => 63,
+            0xd1d5ae0cec97134d85a3bc42ec49c354 => 64,
+            0x529622de07a5084ca81e536f20ad1660 => 65,
+            0xed10259d1b36774fbadff6af6008b907 => 66,
+            0xd4c915efc6a0c04b868eeb4b2625f50d => 67,
+            0x793053542b888547b6b247054ed0b0ff => 68,
+            class => match super::rof::role(class) {
+                Some("wall") => 1,
+                Some("column") => 2,
+                Some("beam") => 3,
+                Some("window") => 4,
+                Some("door") => 5,
+                Some("object") => 6,
+                Some("floor") => 8,
+                Some("hatch") => 18,
+                Some("riser") => 48,
+                Some("tread") => 49,
+                Some("colseg") => 70,
+                Some("beamseg") => 71,
+                _ => return Err("unknown element class in schedule".into()),
+            },
+        };
+        Ok(f64::from(code))
+    }
+
+    pub fn flag(&self, at: usize) -> Result<usize> {
+        self.data.byte(at + if self.header == 0 { 50 } else { 58 })
+    }
+}
+
 pub(super) fn schemes(db: &Records) -> BTreeMap<Id, Data<'_>> {
     ["schedule-scheme", "component-scheme", "surface-scheme"]
         .into_iter()
@@ -40,13 +115,13 @@ fn column(key: Id) -> Result<&'static str> {
 }
 
 fn read(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fields::Columns) -> Result<Element> {
-    const TYPE: Id = 0x7e33bfe0c240c44386e5fb8f2186d7f1;
+    let c = Criteria::new(b)?;
     const CODE: Id = 0x4f5a48b0a8f79847a06a8efa6ec97e59;
-    let p = 433 + 2 * b.int(81)?;
+    let first = 153 + 2 * b.int(81)?;
+    let p = first + c.stride + 26;
     require(
-        b.int(p - 293)? == 3
-            && b.id(p - 280)? == TYPE
-            && b.number(p - 256)? == 0.
+        b.int(first - 13)? == 3
+            && c.element(first)? == 0.
             && b.id(p - 26)? == CODE
             && b.bytes(p - 10, 10)? == [2, 0, 2, 0, 0, 0, 0, 0, 1, 0],
         "unsupported schedule conditions",
@@ -55,13 +130,13 @@ fn read(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fie
     let op = p + 2 * b.int(p)?;
     require(!value.is_empty() && b.bytes(op + 4, 10)? == [0, 0, 1, 0, 0, 0, 0, 0, 1, 0], "unsupported element ID operator")?;
     let q = op + 2 * b.int(op + 14)?;
-    require(b.id(q + 226)? == TYPE, "unsupported element constraint")?;
-    let of = match b.number(q + 250)? {
+    let last = q + 226 + c.extra;
+    let of = match c.element(last)? {
         8. => "floor",
         6. => "component",
         _ => return Err("unsupported schedule category".into()),
     };
-    let title = q + 1714;
+    let title = last + c.stride + 1234 + c.header;
     require(title == columns.title_at, "inconsistent schedule title")?;
     let mut sc = Schedule {
         name: item.name.clone(),
@@ -99,13 +174,14 @@ fn read(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fie
 fn materials(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fields::Columns) -> Result<Element> {
     let mut sc = Schedule { name: item.name.clone(), of: "buildingmaterial".into(), ..Default::default() };
     let offset = 2 * b.int(81)?;
+    let c = Criteria::new(b)?;
     let count = b.int(140 + offset)?;
     if count != 0 {
         require(count == 7, "unsupported material filter")?;
         for (i, kind) in [1., 2., 3., 8., 9., 71., 70.].into_iter().enumerate() {
-            let at = offset + 153 + i * 254;
+            let at = offset + 153 + i * c.stride;
             require(
-                b.id(at)? == 0x7e33bfe0c240c44386e5fb8f2186d7f1 && b.number(at + 24)? == kind && b.byte(at + 50)? == usize::from(i >= 4),
+                c.element(at)? == kind && c.flag(at)? == usize::from(i >= 4),
                 "unsupported material criterion",
             )?;
         }
@@ -115,7 +191,7 @@ fn materials(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::repor
             sc.filters.push(Filter { field: "Category".into(), op: Op::NotEquals, value: value.into() });
         }
     }
-    require(columns.title_at == offset + 1327 + count * 254, "unsupported material header")?;
+    require(columns.title_at == offset + 1327 + c.header + count * c.stride, "unsupported material header")?;
     for (key, f) in &columns.fields {
         let name = match *key {
             0 if f.code == 0 && f.name.is_empty() => continue,
@@ -155,48 +231,49 @@ fn surfaces(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report
     let mut sc = Schedule { name: item.name.clone(), of: "finish".into(), ..Default::default() };
     let offset = 2 * b.int(81)?;
     let count = b.int(140 + offset)?;
+    let c = Criteria::new(b)?;
     let start = 153 + offset;
     let category = |pos, value: f64, end: bool| -> Result<()> {
         require(
-            b.id(pos)? == 0x7e33bfe0c240c44386e5fb8f2186d7f1 && b.number(pos + 24)? == value && b.byte(pos + 50)? == usize::from(end),
+            c.element(pos)? == value && c.flag(pos)? == usize::from(end),
             "unsupported finish category",
         )
     };
     let last = match count {
         3 => {
             category(start, 0., true)?;
-            start + 254
+            start + c.stride
         }
         7 => {
             // Window, door, skylight or corner window. The following
             // predicate excludes a substring in the finish name.
             for (i, n) in [4., 5., 44., 4.].into_iter().enumerate() {
-                category(start + 254 * i, n, i == 3)?;
+                category(start + c.stride * i, n, i == 3)?;
             }
-            let p = start + 4 * 254;
+            let p = start + 4 * c.stride;
             require(b.id(p)? == 0x4f5a48b0a8f79847a06a8efa6ec97e59 && b.byte(p + 24)? == 1, "unsupported finish predicate")?;
             let text = b.text(p + 26)?;
             require(!text.is_empty(), "empty finish condition")?;
             sc.filters.push(Filter { field: "Opening".into(), op: Op::Equals, value: true.into() });
             sc.filters.push(Filter { field: "Surface".into(), op: Op::NotContains, value: text.into() });
-            p + 252 + 2 * b.int(p + 26)?
+            p + 252 + c.extra + 2 * b.int(p + 26)?
         }
         9 => {
             for (i, n) in [1., 2., 3., 8., 9.].into_iter().enumerate() {
-                category(start + 254 * i, n, false)?;
+                category(start + c.stride * i, n, false)?;
             }
-            let p = start + 5 * 254;
+            let p = start + 5 * c.stride;
             require(b.id(p)? == 0xb925cea2602c52488ac062fefe90d34f && b.byte(p + 27)? == 1, "unsupported stair predicate")?;
-            category(p + 247, 43., true)?;
+            category(p + 247 + c.extra, 43., true)?;
             sc.filters.push(Filter { field: "Construction".into(), op: Op::Equals, value: true.into() });
-            p + 247 + 254
+            p + 247 + c.extra + c.stride
         }
         _ => return Err("unsupported surface criteria".into()),
     };
     category(last, 71., true)?;
-    category(last + 254, 70., true)?;
-    require(columns.title_at == last + 2 * 254 + 1174, "unsupported surface header")?;
-    if let Some(at) = b.0.len().checked_sub(4676)
+    category(last + c.stride, 70., true)?;
+    require(columns.title_at == last + 2 * c.stride + 1174 + c.header, "unsupported surface header")?;
+    if let Some(at) = b.0.len().checked_sub(if c.header == 0 { 4676 } else { 4984 })
         && b.id(at)? == 0x992035b625bdba45bfbebcb486224a5d
     {
         require(b.int(at - 13)? == 18, "unsupported contact group")?;
@@ -238,16 +315,17 @@ fn surfaces(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report
 fn inventory(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fields::Columns) -> Result<Element> {
     let title = 2 * b.int(81)?;
     let offset = title + 2 * b.int(87 + title)?;
+    let c = Criteria::new(b)?;
     let excluded: &[u8] = match b.int(140 + offset)? {
         3 => &[71, 70],
         24 => &[39, 40, 41, 42, 48, 49, 50, 52, 53, 54, 55, 56, 57, 58, 59, 63, 64, 65, 66, 67, 68, 71, 70],
         _ => return Err("unsupported inventory predicate count".into()),
     };
     for (i, code) in std::iter::once(0).chain(excluded.iter().copied()).enumerate() {
-        let p = 153 + offset + i * 254;
+        let p = 153 + offset + i * c.stride;
         require(
-            b.id(p)? == 0x7e33bfe0c240c44386e5fb8f2186d7f1 && b.number(p + 24)? == f64::from(code)
-                && b.byte(p + 50)? == 1 && b.short(p - 7)? == if i == 0 { 1 } else { 6 },
+            c.element(p)? == f64::from(code)
+                && c.flag(p)? == 1 && b.short(p - 7)? == if i == 0 { 1 } else { 6 },
             "unsupported inventory condition",
         )?;
     }
@@ -357,7 +435,7 @@ pub(super) fn definition(
     {
         return Ok((key, inventory(m, item, *scheme, &table)?));
     }
-    let result = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. && scheme.int(140 + 2 * scheme.int(81)?)? == 3 {
+    let result = if scheme.int(140 + 2 * scheme.int(81)?)? == 3 && Criteria::new(*scheme)?.element(153 + 2 * scheme.int(81)?)? == 0. {
         read(m, item, *scheme, &table)?
     } else {
         super::catalogues::read(db, m, item, *scheme, levels, &table)?
