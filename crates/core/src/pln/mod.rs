@@ -20,6 +20,7 @@ mod publishers;
 mod resources;
 mod rof;
 mod schedules;
+mod catalogues;
 mod selection_groups;
 mod shells;
 mod solids;

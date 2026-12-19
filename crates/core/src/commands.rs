@@ -5256,6 +5256,11 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
     let mut extra = Map::new();
     extra.insert("id".into(), json!(id));
     extra.insert("guid".into(), json!(m.guid(id)));
+    if let Some(origin) = m.source_inputs.placements.get(&m.guid(id))
+        && !origin.name.is_empty()
+    {
+        extra.insert("library_part_name".into(), json!(origin.name));
+    }
     // Crop Region Visible, which a file leaves out while it is on.
     if let Element::Level(Level { crop_visible, .. })
     | Element::PlanView(PlanView { crop_visible, .. })
@@ -5462,6 +5467,21 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             if let (Some(t), Some(w)) = (m.opening_type(e), m.wall(o.host)) {
                 extra.insert("width".into(), json!(t.width));
                 extra.insert("height".into(), json!(t.height));
+                extra.insert("head_height".into(), json!(hundredth(o.sill + t.height)));
+                extra.insert("nominal_size".into(), json!(format!("{} × {}", hundredth(t.width), hundredth(t.height))));
+                if let Some(plane) = m.opening_placement(o) {
+                    let dir = crate::geom::P2(plane.axes[1][0], plane.axes[1][1]);
+                    let center = crate::geom::P2(plane.insertion[0], plane.insertion[1]);
+                    for (field, sign) in [("from_room_number", -1.), ("to_room_number", 1.)] {
+                        let sign = if o.flip_facing { -sign } else { sign };
+                        let point = center + dir * (sign * (0.5 * m.thickness(w) + 1.));
+                        if let Some(room) = rooms.room_at(w.level, point)
+                            && let Some(Element::Room(r)) = m.elements.get(room)
+                        {
+                            extra.insert(field.into(), json!(r.number));
+                        }
+                    }
+                }
                 if let Some(op) = t.operation {
                     extra.insert("operation".into(), json!(op.name()));
                 }
@@ -25484,7 +25504,7 @@ fn object_index(m: &Model) -> Value {
 }
 
 /// An object's parameters' values, worked out, as JSON.
-fn values_json(v: BTreeMap<String, crate::object::Val>) -> Value {
+pub(crate) fn values_json(v: BTreeMap<String, crate::object::Val>) -> Value {
     Value::Object(
         v.into_iter()
             .map(|(k, v)| match v {

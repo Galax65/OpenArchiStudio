@@ -28,6 +28,11 @@ pub struct TableRef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Origin {
+    /// Name and revision stored in the placement, and those resolved by
+    /// its library when the project was last updated.
+    pub original_name: String,
+    pub name: String,
+    pub resolved_revision: Guid,
     pub object: Guid,
     pub revision: Guid,
     pub user: TableRef,

@@ -609,6 +609,7 @@ struct Table {
     headings: Vec<String>,
     rows: Vec<Vec<String>>,
     widths: Vec<f32>,
+    previews: Vec<Option<Id>>,
     totals: bool,
 }
 
@@ -658,12 +659,23 @@ fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
             rows.iter().filter_map(|r| r.get(i)).map(|c| font::width(c, CELL_TEXT)).fold(widest, f32::max) + 2.0 * PAD
         })
         .collect();
-    Table { headings, rows, widths, totals: t.totals.is_some() }
+    let previews = if sc.fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name)) {
+        t.ids.iter().map(|ids| ids.first().copied()).collect()
+    } else {
+        Vec::new()
+    };
+    Table { headings, rows, widths, previews, totals: t.totals.is_some() }
+}
+
+impl Table {
+    fn row_height(&self) -> f32 {
+        if self.previews.is_empty() { ROW } else { 3. * ROW }
+    }
 }
 
 fn table_size(name: &str, t: &Table) -> (u32, u32) {
     let width = t.widths.iter().sum::<f32>().max(2.0 * PAD + font::width(name, TITLE_TEXT));
-    (width.ceil() as u32, (TITLE_ROW + ROW * (t.rows.len() + 1) as f32).ceil() as u32)
+    (width.ceil() as u32, (TITLE_ROW + ROW + t.row_height() * t.rows.len() as f32).ceil() as u32)
 }
 
 /// Continue a sheet index across the width of its paper frame and repeat
@@ -737,13 +749,24 @@ fn table(d: &mut Drawing, m: &Model, view: Option<Id>, sc: &Schedule, (x, y): (f
     rule(d, (x, top), (x + w, top), Pen::PROJECTION);
     let last = t.rows.len();
     for (i, cells) in std::iter::once(&t.headings).chain(&t.rows).enumerate() {
-        let row = top + ROW * i as f32;
+        let row = if i == 0 { top } else { top + ROW + t.row_height() * (i - 1) as f32 };
+        let row_height = if i == 0 { ROW } else { t.row_height() };
         if i > 0 {
             rule(d, (x, row), (x + w, row), if i == 1 || (t.totals && i == last) { Pen::MEDIUM } else { Pen::FINE });
         }
         let mut left = x;
-        for (text, width) in cells.iter().zip(&t.widths) {
-            d.text(text, (left + PAD + font::width(text, CELL_TEXT) / 2.0, row + ROW / 2.0), CELL_TEXT, INK);
+        for (col, (text, width)) in cells.iter().zip(&t.widths).enumerate() {
+            if let Some(Some(id)) = i.checked_sub(1).and_then(|i| t.previews.get(i))
+                && let Some(field) = sc.fields.get(col)
+                && field.formula.is_none() && schedule::is_preview(&field.name)
+            {
+                for edge in schedule::preview(m, *id, &field.name, width - 2. * PAD, row_height - 2. * PAD) {
+                    let [p, q] = edge.map(|(u, v)| (left + PAD + u, row + PAD + v));
+                    rule(d, p, q, Pen::FINE);
+                }
+            } else {
+                d.text(text, (left + PAD + font::width(text, CELL_TEXT) / 2.0, row + row_height / 2.0), CELL_TEXT, INK);
+            }
             left += width;
         }
     }

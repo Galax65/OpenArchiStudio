@@ -2185,6 +2185,20 @@ impl BimApp {
         node
     }
 
+    /// Follow the same target as double-clicking a project item or placed drawing.
+    pub(crate) fn open_project_view(&mut self, id: Id) -> bool {
+        if matches!(self.session.model.elements.get(id), Some(Element::Sheet(_))) {
+            self.open_sheet(Sheet::Paper(id));
+        } else {
+            match self.placed_leaf(id).map(|node| node.act) {
+                Some(Act::Open(sheet)) => self.open_sheet(sheet),
+                Some(Act::Open3D(view)) => self.open_3d(view),
+                _ => return false,
+            }
+        }
+        true
+    }
+
     /// A view or a schedule placed on a sheet, listed under it: a double click opens the view itself.
     fn placed_leaf(&self, id: Id) -> Option<Node> {
         let m = &self.session.model;

@@ -143,9 +143,26 @@ impl Project<'_> {
                             None
                         }
                     };
+                    let object = part.id(51)?;
+                    let revision = native_guid(part.id(67)?);
+                    let label = |record: Data<'_>, file| -> Option<String> {
+                        let name = record.text(file + 6 + 2 * record.int(file).ok()?).ok()?;
+                        (!name.is_empty() && !name.chars().any(char::is_control) && name.chars().count() <= crate::model::MAX_TEXT)
+                            .then_some(name)
+                    };
+                    let original_name = label(part, 85).unwrap_or_default();
+                    // The marker points at the loaded revision. A project can
+                    // contain placements from several releases of the same object.
+                    let resolved = self.db.one(self.db.get(id), "marker").ok()
+                        .filter(|r| r.id(46) == Ok(object))
+                        .and_then(|r| Some((label(r, 80)?, native_guid(r.id(62).ok()?))));
+                    let (name, resolved_revision) = resolved.unwrap_or_else(|| (original_name.clone(), revision));
                     Ok(Origin {
-                        object: native_guid(part.id(51)?),
-                        revision: native_guid(part.id(67)?),
+                        original_name,
+                        name,
+                        resolved_revision,
+                        object: native_guid(object),
+                        revision,
                         user,
                         current: valid(current),
                         program: valid(program),

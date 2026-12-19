@@ -19,6 +19,7 @@
 //! key WA                       a shortcut's letters typed (`key Escape`, `key Ctrl+Shift+G` for a chord)
 //! click                        the primary button pressed and let go where the pointer is
 //! idle 2                       two seconds of frames with nothing asked
+//! view 100018                  open a specific saved view, sheet or schedule by project id
 //! select wall                  every element of a category selected (`select 100003 100004` those ids)
 //! keys HH                      the letters typed, as a keyboard shortcut is
 //! click 640 520                a primary click at that point of the window, in points (`rclick` the secondary button)
@@ -66,6 +67,7 @@ pub enum Step {
     ViewPlan,
     /// The plan of the level of this name.
     ViewLevel(String),
+    ViewId(u64),
     /// The first section (or elevation, with `true`) in id order.
     ViewSection(bool),
     Orbit(u32),
@@ -149,6 +151,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             "view" if rest == "section" => Step::ViewSection(false),
             "view" if rest == "elevation" => Step::ViewSection(true),
             "view" if rest.starts_with("level ") => Step::ViewLevel(rest["level ".len()..].trim().to_string()),
+            "view" => Step::ViewId(rest.parse().map_err(|_| bad("a view id expected"))?),
             "hover" if rest.split_whitespace().count() != 2 => {
                 let v = numbers(3)?;
                 Step::Hover { dx: v[0] as f32, dy: v[1] as f32, frames: count(v[2])? }
@@ -377,6 +380,10 @@ impl Bench {
             Step::ViewPlan => {
                 app.open_first_plan();
                 self.finish(None);
+            }
+            Step::ViewId(id) => {
+                let opened = app.open_project_view(id);
+                self.finish((!opened).then(|| format!("no view {id}")));
             }
             Step::ViewLevel(name) => {
                 let opened = app.open_level_plan(&name);

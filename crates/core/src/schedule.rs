@@ -23,6 +23,9 @@ use crate::phasing;
 use crate::rooms::Rooms;
 use crate::units::Units;
 
+mod preview;
+pub use preview::{is_preview, preview};
+
 /// What a field holds, and so how a schedule shows it and a formula reads it: text, a number, a
 /// length (mm), an area (m²), a volume (m³), or yes or no (1 or 0 to a formula).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +240,8 @@ enum From {
     Metres(&'static str),
     PathLength,
     Count,
+    Handing,
+    Nominal(usize),
     /// A yes or no in the element's JSON under a key (no where it has none).
     Flag(&'static str),
     /// A value among the element's parameters, under the field's own name (its phases, its design option).
@@ -329,6 +334,14 @@ const OPERATION: Own = (msg!("Operation"), Kind::Text, From::Operation);
 const NAME: Own = ("Name", Kind::Text, From::Key("name"));
 const HOST: Own = ("Wall", Kind::Number, From::Ref("host"));
 const HOST_WALL: Own = ("Wall", Kind::Number, From::Key("host"));
+const LIBRARY_PART: Own = (msg!("Library Part Name"), Kind::Text, From::Key("library_part_name"));
+const PLAN_SYMBOL: Own = (msg!("Plan Symbol"), Kind::Text, From::Key("preview_plan"));
+const FRONT: Own = (msg!("Front Preview"), Kind::Text, From::Key("preview_front"));
+const NOMINAL_SIZE: Own = (msg!("Nominal Size"), Kind::Text, From::Key("nominal_size"));
+const FROM_ROOM: Own = (msg!("From Room Number"), Kind::Text, From::Key("from_room_number"));
+const TO_ROOM: Own = (msg!("To Room Number"), Kind::Text, From::Key("to_room_number"));
+const HEAD: Own = (msg!("Head Height"), Kind::Length, From::Key("head_height"));
+const HANDING: Own = (msg!("Handing"), Kind::Text, From::Handing);
 const COUNT: Own = (msg!("Count"), Kind::Number, From::Count);
 const PHASE_CREATED: Own = ("Phase Created", Kind::Text, From::Param);
 const PHASE_DEMOLISHED: Own = ("Phase Demolished", Kind::Text, From::Param);
@@ -410,7 +423,10 @@ const OWN: &[(&str, usize, &[Own])] = &[
     (
         "door",
         6,
-        &[MARK, TYPE, WIDTH, HEIGHT, LEVEL, HOST, OPENING_AREA, OBJECT, OPERATION, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION],
+        &[
+            MARK, TYPE, WIDTH, HEIGHT, LEVEL, HOST, OPENING_AREA, OBJECT, OPERATION, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION,
+            LIBRARY_PART, NOMINAL_SIZE, (msg!("Sill"), Kind::Length, From::Key("sill")), HEAD, HANDING, FROM_ROOM, TO_ROOM, PLAN_SYMBOL, FRONT,
+        ],
     ),
     (
         "window",
@@ -430,6 +446,7 @@ const OWN: &[(&str, usize, &[Own])] = &[
             PHASE_CREATED,
             PHASE_DEMOLISHED,
             DESIGN_OPTION,
+            LIBRARY_PART, NOMINAL_SIZE, HEAD, HANDING, FROM_ROOM, TO_ROOM, PLAN_SYMBOL, FRONT,
         ],
     ),
     (
@@ -733,6 +750,11 @@ const OWN: &[(&str, usize, &[Own])] = &[
             DESIGN_OPTION,
             ROOM_NUMBER,
             ROOM_NAME,
+            LIBRARY_PART, PLAN_SYMBOL, FRONT,
+            (msg!("Axonometric Preview"), Kind::Text, From::Key("preview_axo")),
+            (msg!("Length A"), Kind::Length, From::Nominal(0)),
+            (msg!("Width B"), Kind::Length, From::Nominal(1)),
+            (msg!("Height Z"), Kind::Length, From::Nominal(2)),
             (msg!("All Surfaces"), Kind::Text, From::Faces),
             (msg!("Surface Area"), Kind::Area, From::Faces),
             (msg!("Net Volume"), Kind::Volume, From::Faces),
@@ -1429,6 +1451,25 @@ impl Row<'_> {
                     serde_json::json!(fine(path.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>()))
                 }
                 From::Count => serde_json::json!(1.0),
+                From::Handing => {
+                    let (Element::Door(o) | Element::Window(o)) = self.e else { return Value::Null };
+                    let hand = if o.flip_hand { "Left" } else { "Right" };
+                    Value::String(m.language.word(hand).to_string())
+                }
+                From::Nominal(axis) => {
+                    let Some(v) = j.get("values") else { return Value::Null };
+                    if let Some(d) = v.get("Diameter").and_then(Value::as_f64)
+                        && let Some(length) = v.get("Length").and_then(Value::as_f64)
+                    {
+                        let horizontal = j.get("id").and_then(Value::as_u64)
+                            .and_then(|id| m.source_parameters(id))
+                            .and_then(|(_, inputs)| inputs.iter().find(|f| f.name.eq_ignore_ascii_case("zzyzx")))
+                            .and_then(|f| f.value.as_f64()).is_some_and(|h| h.abs() < 1e-6);
+                        let axes = if horizontal { [length, d, 0.] } else { [0., d, length] };
+                        return serde_json::json!(axes[axis]);
+                    }
+                    v.get(["Width", "Depth", "Height"][axis]).cloned().unwrap_or(Value::Null)
+                }
                 From::Flag(k) => Value::Bool(j.get(k).and_then(Value::as_bool).unwrap_or(false)),
                 From::Operation => j
                     .get("operation")
@@ -1562,6 +1603,40 @@ fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, 
     }
     if cat == "framingmember" {
         return framing_members(m);
+    }
+    // Quantities, source names and input values do not require a fully
+    // expanded element response. In particular do not tessellate every object
+    // in the project just to reject most of them by an ID filter.
+    if matches!(cat, "component" | "floor") && !sc.fields.is_empty() && sc.fields.iter().all(|f| f.formula.is_none()) {
+        let names = sc.fields.iter().map(|f| &f.name)
+            .chain(sc.filters.iter().map(|f| &f.field))
+            .chain(sc.sort.iter().map(|s| &s.field));
+        let mut values = false;
+        let mut simple = true;
+        for name in names {
+            match own(cat).1.iter().find(|(n, _, _)| *n == name).map(|(_, _, from)| from) {
+                Some(From::Faces | From::Count | From::Key("library_part_name" | "preview_plan" | "preview_front" | "preview_axo")) => (),
+                Some(From::Nominal(_)) => values = true,
+                None if m.parameters.contains_key(name) => {
+                    values |= cat == "component" && m.objects.values().any(|o| o.parameters.iter().any(|p| p.name == *name));
+                }
+                _ => { simple = false; break; }
+            }
+        }
+        if simple {
+            return m.elements.iter().filter(|(_, e)| e.category() == cat).map(|(&id, e)| {
+                let mut row = serde_json::json!({"id": id});
+                if let Some(origin) = m.source_inputs.placements.get(&m.guid(id)) {
+                    row["library_part_name"] = Value::String(origin.name.clone());
+                }
+                if values && let Element::Component(c) = e
+                    && let Some(v) = m.objects.get(&c.object).and_then(|o| o.values(&c.type_name, &c.params).ok())
+                {
+                    row["values"] = crate::commands::values_json(v);
+                }
+                (id, e, row)
+            }).collect();
+        }
     }
     if cat != "massfloor" {
         let rooms = Rooms::new(m);

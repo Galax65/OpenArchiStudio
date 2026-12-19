@@ -35734,3 +35734,51 @@ msgstr "Seçimi nesneden çıkar"
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from object"
 msgstr "Nesnedeki kesimleri kaldır"
+
+#: crates/core/src/schedule.rs
+msgid "Library Part Name"
+msgstr "Kütüphane nesnesi adı"
+
+#: crates/core/src/schedule.rs
+msgid "Length A"
+msgstr "Uzunluk A"
+
+#: crates/core/src/schedule.rs
+msgid "Width B"
+msgstr "Genişlik B"
+
+#: crates/core/src/schedule.rs
+msgid "Height Z"
+msgstr "Yükseklik Z"
+
+#: crates/core/src/schedule.rs
+msgid "Plan Symbol"
+msgstr "Plan simgesi"
+
+#: crates/core/src/schedule.rs
+msgid "Front Preview"
+msgstr "Ön görünüş"
+
+#: crates/core/src/schedule.rs
+msgid "Axonometric Preview"
+msgstr "Aksonometri"
+
+#: crates/core/src/schedule.rs
+msgid "Nominal Size"
+msgstr "Nominal boyut"
+
+#: crates/core/src/schedule.rs
+msgid "From Room Number"
+msgstr "Başlangıç odası numarası"
+
+#: crates/core/src/schedule.rs
+msgid "To Room Number"
+msgstr "Hedef oda numarası"
+
+#: crates/core/src/schedule.rs
+msgid "Head Height"
+msgstr "Lento yüksekliği"
+
+#: crates/core/src/schedule.rs
+msgid "Handing"
+msgstr "Açılma yönü"

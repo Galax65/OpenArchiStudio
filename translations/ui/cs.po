@@ -36258,3 +36258,51 @@ msgstr "Odečíst výběr od objektu"
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from object"
 msgstr "Odstranit výřezy z objektu"
+
+#: crates/core/src/schedule.rs
+msgid "Library Part Name"
+msgstr "Název knihovního prvku"
+
+#: crates/core/src/schedule.rs
+msgid "Length A"
+msgstr "Délka A"
+
+#: crates/core/src/schedule.rs
+msgid "Width B"
+msgstr "Šířka B"
+
+#: crates/core/src/schedule.rs
+msgid "Height Z"
+msgstr "Výška Z"
+
+#: crates/core/src/schedule.rs
+msgid "Plan Symbol"
+msgstr "Půdorysný symbol"
+
+#: crates/core/src/schedule.rs
+msgid "Front Preview"
+msgstr "Čelní pohled"
+
+#: crates/core/src/schedule.rs
+msgid "Axonometric Preview"
+msgstr "Axonometrie"
+
+#: crates/core/src/schedule.rs
+msgid "Nominal Size"
+msgstr "Jmenovitá velikost"
+
+#: crates/core/src/schedule.rs
+msgid "From Room Number"
+msgstr "Číslo výchozí místnosti"
+
+#: crates/core/src/schedule.rs
+msgid "To Room Number"
+msgstr "Číslo cílové místnosti"
+
+#: crates/core/src/schedule.rs
+msgid "Head Height"
+msgstr "Výška nadpraží"
+
+#: crates/core/src/schedule.rs
+msgid "Handing"
+msgstr "Strana otevírání"

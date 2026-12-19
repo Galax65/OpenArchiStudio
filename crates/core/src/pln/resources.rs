@@ -77,13 +77,13 @@ impl Project<'_> {
                         });
                         if !live {
                             let installed = !list
-                                && super::schedules::definition(self.db, id, &schemes, &item, m)
+                                && super::schedules::definition(self.db, id, &schemes, &item, m, &self.levels)
                                     .and_then(|(key, e)| self.add_paper_element(key, e))
                                     .is_ok();
                             self.report.partial(
                                 id,
                                 if installed {
-                                    "live element schedule, subtotals and page formatting incomplete"
+                                    "live schedule, source page formatting incomplete"
                                 } else {
                                     "source report index without calculated fields or criteria"
                                 },

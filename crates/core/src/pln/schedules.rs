@@ -93,9 +93,16 @@ pub(super) fn read(m: &Model, item: &SourceReport, b: Data<'_>) -> Result<Elemen
     Ok(Element::Schedule(sc))
 }
 
-pub(super) fn definition(db: &Records, id: Id, schemes: &BTreeMap<Id, Data<'_>>, item: &SourceReport, m: &Model) -> Result<(Id, Element)> {
+pub(super) fn definition(
+    db: &Records, id: Id, schemes: &BTreeMap<Id, Data<'_>>, item: &SourceReport, m: &Model, levels: &BTreeMap<i32, super::Level>,
+) -> Result<(Id, Element)> {
     let key = db.link(db.get(id), "sheet-index")?;
     let scheme = schemes.get(&db.get(key).id(56)?).ok_or("no schedule scheme")?;
     require(native_guid(key) == item.definition, "schedule identity")?;
-    Ok((key, read(m, item, *scheme)?))
+    let table = if scheme.number(177 + 2 * scheme.int(81)?)? == 0. {
+        read(m, item, *scheme)?
+    } else {
+        super::catalogues::read(m, item, *scheme, levels)?
+    };
+    Ok((key, table))
 }

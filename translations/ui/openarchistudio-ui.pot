@@ -34288,3 +34288,51 @@ msgstr ""
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from object"
 msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Library Part Name"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Length A"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Width B"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Height Z"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Plan Symbol"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Front Preview"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Axonometric Preview"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Nominal Size"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "From Room Number"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "To Room Number"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Head Height"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Handing"
+msgstr ""

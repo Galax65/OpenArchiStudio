@@ -36439,3 +36439,51 @@ msgstr "Selectie van object aftrekken"
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from object"
 msgstr "Uitsparingen uit object verwijderen"
+
+#: crates/core/src/schedule.rs
+msgid "Library Part Name"
+msgstr "Naam bibliotheekelement"
+
+#: crates/core/src/schedule.rs
+msgid "Length A"
+msgstr "Lengte A"
+
+#: crates/core/src/schedule.rs
+msgid "Width B"
+msgstr "Breedte B"
+
+#: crates/core/src/schedule.rs
+msgid "Height Z"
+msgstr "Hoogte Z"
+
+#: crates/core/src/schedule.rs
+msgid "Plan Symbol"
+msgstr "Plattegrondsymbool"
+
+#: crates/core/src/schedule.rs
+msgid "Front Preview"
+msgstr "Vooraanzicht"
+
+#: crates/core/src/schedule.rs
+msgid "Axonometric Preview"
+msgstr "Axonometrie"
+
+#: crates/core/src/schedule.rs
+msgid "Nominal Size"
+msgstr "Nominale maat"
+
+#: crates/core/src/schedule.rs
+msgid "From Room Number"
+msgstr "Kamernummer van"
+
+#: crates/core/src/schedule.rs
+msgid "To Room Number"
+msgstr "Kamernummer naar"
+
+#: crates/core/src/schedule.rs
+msgid "Head Height"
+msgstr "Hoogte bovendorpel"
+
+#: crates/core/src/schedule.rs
+msgid "Handing"
+msgstr "Draairichting"

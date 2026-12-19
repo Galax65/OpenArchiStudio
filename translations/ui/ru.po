@@ -35599,3 +35599,51 @@ msgstr "Вычесть выделенные элементы из объекта
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from object"
 msgstr "Убрать вырезы из объекта"
+
+#: crates/core/src/schedule.rs
+msgid "Library Part Name"
+msgstr "Имя библиотечного элемента"
+
+#: crates/core/src/schedule.rs
+msgid "Length A"
+msgstr "Длина (A)"
+
+#: crates/core/src/schedule.rs
+msgid "Width B"
+msgstr "Ширина (B)"
+
+#: crates/core/src/schedule.rs
+msgid "Height Z"
+msgstr "Высота (Z)"
+
+#: crates/core/src/schedule.rs
+msgid "Plan Symbol"
+msgstr "2D-символ"
+
+#: crates/core/src/schedule.rs
+msgid "Front Preview"
+msgstr "Вид спереди"
+
+#: crates/core/src/schedule.rs
+msgid "Axonometric Preview"
+msgstr "Аксонометрия"
+
+#: crates/core/src/schedule.rs
+msgid "Nominal Size"
+msgstr "Номинальный размер"
+
+#: crates/core/src/schedule.rs
+msgid "From Room Number"
+msgstr "Номер исходного помещения"
+
+#: crates/core/src/schedule.rs
+msgid "To Room Number"
+msgstr "Номер целевого помещения"
+
+#: crates/core/src/schedule.rs
+msgid "Head Height"
+msgstr "Отметка верха"
+
+#: crates/core/src/schedule.rs
+msgid "Handing"
+msgstr "Сторона открывания"

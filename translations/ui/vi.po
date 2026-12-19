@@ -36253,3 +36253,51 @@ msgstr "Trừ phần đã chọn khỏi đối tượng"
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from object"
 msgstr "Xóa các phần cắt khỏi đối tượng"
+
+#: crates/core/src/schedule.rs
+msgid "Library Part Name"
+msgstr "Tên đối tượng thư viện"
+
+#: crates/core/src/schedule.rs
+msgid "Length A"
+msgstr "Chiều dài A"
+
+#: crates/core/src/schedule.rs
+msgid "Width B"
+msgstr "Chiều rộng B"
+
+#: crates/core/src/schedule.rs
+msgid "Height Z"
+msgstr "Chiều cao Z"
+
+#: crates/core/src/schedule.rs
+msgid "Plan Symbol"
+msgstr "Ký hiệu mặt bằng"
+
+#: crates/core/src/schedule.rs
+msgid "Front Preview"
+msgstr "Mặt đứng trước"
+
+#: crates/core/src/schedule.rs
+msgid "Axonometric Preview"
+msgstr "Hình chiếu trục đo"
+
+#: crates/core/src/schedule.rs
+msgid "Nominal Size"
+msgstr "Kích thước danh nghĩa"
+
+#: crates/core/src/schedule.rs
+msgid "From Room Number"
+msgstr "Số phòng đi"
+
+#: crates/core/src/schedule.rs
+msgid "To Room Number"
+msgstr "Số phòng đến"
+
+#: crates/core/src/schedule.rs
+msgid "Head Height"
+msgstr "Cao độ đỉnh cửa"
+
+#: crates/core/src/schedule.rs
+msgid "Handing"
+msgstr "Hướng mở"

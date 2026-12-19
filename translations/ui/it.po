@@ -36259,3 +36259,51 @@ msgstr "Sottrai la selezione dall’oggetto"
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from object"
 msgstr "Rimuovi i tagli dall’oggetto"
+
+#: crates/core/src/schedule.rs
+msgid "Library Part Name"
+msgstr "Nome elemento di libreria"
+
+#: crates/core/src/schedule.rs
+msgid "Length A"
+msgstr "Lunghezza A"
+
+#: crates/core/src/schedule.rs
+msgid "Width B"
+msgstr "Larghezza B"
+
+#: crates/core/src/schedule.rs
+msgid "Height Z"
+msgstr "Altezza Z"
+
+#: crates/core/src/schedule.rs
+msgid "Plan Symbol"
+msgstr "Simbolo in pianta"
+
+#: crates/core/src/schedule.rs
+msgid "Front Preview"
+msgstr "Vista frontale"
+
+#: crates/core/src/schedule.rs
+msgid "Axonometric Preview"
+msgstr "Assonometria"
+
+#: crates/core/src/schedule.rs
+msgid "Nominal Size"
+msgstr "Dimensioni nominali"
+
+#: crates/core/src/schedule.rs
+msgid "From Room Number"
+msgstr "Numero locale di origine"
+
+#: crates/core/src/schedule.rs
+msgid "To Room Number"
+msgstr "Numero locale di destinazione"
+
+#: crates/core/src/schedule.rs
+msgid "Head Height"
+msgstr "Altezza architrave"
+
+#: crates/core/src/schedule.rs
+msgid "Handing"
+msgstr "Lato di apertura"

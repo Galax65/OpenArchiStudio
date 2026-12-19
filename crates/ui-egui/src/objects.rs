@@ -1531,6 +1531,15 @@ fn source_parameters(ui: &mut Ui, m: &Model, d: &mut Dialog) {
     let [id] = d.ids.as_slice() else { return };
     let Some((origin, fields)) = m.source_parameters(*id) else { return };
     section(ui, msg!("Original parameters"), false, |ui| {
+        if !origin.name.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                if !origin.original_name.is_empty() && origin.original_name != origin.name {
+                    ui.weak(&origin.original_name).on_hover_text(origin.revision.to_string());
+                    ui.label("→");
+                }
+                ui.strong(&origin.name).on_hover_text(origin.resolved_revision.to_string());
+            });
+        }
         ui.weak(t(msg!("Values at import · read only")));
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut d.source_table, 0, t(msg!("User inputs")));

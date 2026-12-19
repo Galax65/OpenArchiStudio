@@ -429,12 +429,16 @@ fn projected(
         let row = if neighbours == [true, true] { -(off + h) } else { off };
         plus(plus(middle, along, side * ((span + width) / 2. + gap)), up, row)
     };
+    // The longitudinal coordinate follows the witness order. Only the
+    // normal follows the readable text, also on right-to-left chains.
+    let manual = d.chain.as_ref().and_then(|c| c.label).map(|[distance, above]| {
+        let scale = cam.scale_at(mul(add(a, b), 0.5));
+        plus(plus(middle, along, distance * scale), up, above * scale)
+    });
     if let Some(drawing) = paper {
         let ty = t.lettering();
         let layout = crate::text::layout(&ty, &text, &crate::text::styles(&ty, &text, false, &[]));
-        let at = if let Some([along_mm, above_mm]) = d.chain.as_ref().and_then(|c| c.label) {
-            let ratio = drawing.view.scale;
-            let center = plus(plus(middle, read, along_mm * ratio), up, above_mm * ratio);
+        let at = if let Some(center) = manual {
             plus(center, up, layout.height * mm * 0.5)
         } else {
             let baseline = layout.lines.first().map_or(t.text_size, |line| line.baseline);
@@ -447,7 +451,7 @@ fn projected(
         return out;
     }
     let w = f64::from(font::width(&text, h as f32));
-    let base = if d.chain.as_ref().is_some_and(|c| c.label.is_some()) { base } else { automatic(w) };
+    let base = manual.map_or_else(|| automatic(w), |center| plus(center, up, -0.5 * h));
     for stroke in font::strokes(&text, (-w / 2.0) as f32, 0.0, h as f32) {
         let pts = stroke.into_iter().map(|(x, y)| {
             let (x, y) = (f64::from(x), f64::from(y));

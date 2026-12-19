@@ -36259,3 +36259,51 @@ msgstr "从对象中减去选定元素"
 #: crates/ui-egui/src/context.rs
 msgid "Remove cuts from object"
 msgstr "移除对象中的切口"
+
+#: crates/core/src/schedule.rs
+msgid "Library Part Name"
+msgstr "库对象名称"
+
+#: crates/core/src/schedule.rs
+msgid "Length A"
+msgstr "长度 A"
+
+#: crates/core/src/schedule.rs
+msgid "Width B"
+msgstr "宽度 B"
+
+#: crates/core/src/schedule.rs
+msgid "Height Z"
+msgstr "高度 Z"
+
+#: crates/core/src/schedule.rs
+msgid "Plan Symbol"
+msgstr "平面符号"
+
+#: crates/core/src/schedule.rs
+msgid "Front Preview"
+msgstr "正视图"
+
+#: crates/core/src/schedule.rs
+msgid "Axonometric Preview"
+msgstr "轴测图"
+
+#: crates/core/src/schedule.rs
+msgid "Nominal Size"
+msgstr "公称尺寸"
+
+#: crates/core/src/schedule.rs
+msgid "From Room Number"
+msgstr "起始房间编号"
+
+#: crates/core/src/schedule.rs
+msgid "To Room Number"
+msgstr "目标房间编号"
+
+#: crates/core/src/schedule.rs
+msgid "Head Height"
+msgstr "洞口顶标高"
+
+#: crates/core/src/schedule.rs
+msgid "Handing"
+msgstr "开启方向"

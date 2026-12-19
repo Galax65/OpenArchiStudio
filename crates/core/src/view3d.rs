@@ -6589,6 +6589,10 @@ impl Projector {
         }
     }
 
+    pub(crate) fn scale_at(&self, p: P3) -> f64 {
+        self.px_per_mm(self.ahead(p))
+    }
+
     /// How far in front of the eye `p` is, mm; infinitely, in a parallel view.
     fn ahead(&self, p: P3) -> f64 {
         self.eye.map_or(f64::INFINITY, |(_, e)| e - dot(sub(p, self.target), self.back))
