@@ -69,6 +69,7 @@ mod cowork_tests;
 pub mod crosscheck;
 pub mod crs;
 mod csg;
+mod solid_cuts;
 pub mod curtain;
 #[cfg(test)]
 mod curtain_grid_tests;

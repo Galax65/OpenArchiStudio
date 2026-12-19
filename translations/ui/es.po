@@ -36251,3 +36251,11 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 msgid "Round before summing"
 msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from object"
+msgstr "Restar la selección del objeto"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from object"
+msgstr "Eliminar los recortes del objeto"

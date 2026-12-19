@@ -636,7 +636,6 @@ impl Solid {
     }
 
     /// Its triangles, as the scene would take them.
-    #[cfg(test)]
     pub(crate) fn triangles(&self) -> Vec<[P3; 3]> {
         let mut made = Vec::new();
         self.tris(&mut made);

@@ -629,7 +629,8 @@ impl<'a> Project<'a> {
         }
         self.project_layers()?;
         self.selection_groups()?;
-        self.classifications()
+        self.classifications()?;
+        self.solid_joins()
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {

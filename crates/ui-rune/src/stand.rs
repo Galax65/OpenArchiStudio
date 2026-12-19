@@ -71,6 +71,7 @@ pub fn element(m: &Model, s: &Settings, tool: &str, level: Id, at: P2, near: f64
             let picked = params["object"].as_str().zip(params["variant"].as_str()).map(|(f, t)| (f.to_string(), t.to_string()));
             let (object, type_name) = picked.or_else(|| tooling::object_of(m, kinds))?;
             Some(Element::Component(Component {
+                solid_cuts: Vec::new(),
                 tilt: None,
                 adaptive: None,
                 object,

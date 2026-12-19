@@ -13101,6 +13101,7 @@ fn import_mesh(s: &mut Session, p: &Value) -> R {
         }
         m.objects.insert(name.clone(), object);
         let id = m.insert(Element::Component(Component {
+            solid_cuts: Vec::new(),
             tilt: None,
             adaptive: None,
             object: name.clone(),
@@ -26413,6 +26414,11 @@ fn modify(s: &mut Session, p: &Value) -> R {
         for (k, val) in fields {
             let val = match k.as_str() {
                 "id" | "ids" | "roof_slope_mode" | "allow_eave_change" => continue,
+                "solid_cuts" if matches!(e, Element::Component(_)) => {
+                    let cuts = val.as_array().ok_or_else(|| bad(c, "solid_cuts requires a list of cutting elements"))?;
+                    let references = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
+                    json!(references)
+                }
                 "column_cuts" if matches!(e, Element::Floor(_)) => {
                     let cuts = val.as_array().ok_or_else(|| bad(c, "column_cuts requires a list of columns"))?;
                     let columns = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
@@ -30115,7 +30121,8 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
             // A 3D view whose work plane's level goes sketches on the lowest level again.
             Some(Element::View3D(v)) => v.work_plane.as_ref().is_some_and(|wp| wp.level.is_some_and(|l| gone.contains(&l))),
             // A board supplied by one that goes is left without a supply.
-            Some(Element::Component(c)) => c.panel.as_ref().and_then(|p| p.supply_from).is_some_and(|up| gone.contains(&up)),
+            Some(Element::Component(c)) => c.solid_cuts.iter().any(|g| gone.contains(g))
+                || c.panel.as_ref().and_then(|p| p.supply_from).is_some_and(|up| gone.contains(&up)),
             // A circuit loses the devices that go, and stays, a spare, when none is left.
             Some(Element::Circuit(x)) => x.devices.iter().any(|d| gone.contains(d)),
             // A framing system loses the members that go; a member gone directly leaves its system.
@@ -30200,6 +30207,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
                 v.work_plane = None
             }
             Some(Element::Component(c)) => {
+                c.solid_cuts.retain(|g| !gone.contains(g));
                 if let Some(p) = &mut c.panel
                     && p.supply_from.is_some_and(|up| gone.contains(&up))
                 {
@@ -30380,6 +30388,10 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
             Element::Wall(w) => vec![&mut w.attach_top, &mut w.attach_base],
             Element::Column(col) | Element::StructuralColumn(col) => vec![&mut col.attach_top, &mut col.attach_base],
             Element::Roof(r) => vec![&mut r.join],
+            Element::Component(c) => {
+                c.solid_cuts.retain(|g| !gone.contains(g));
+                Vec::new()
+            }
             Element::Floor(f) => {
                 f.column_cuts.retain(|g| !gone.contains(g));
                 Vec::new()

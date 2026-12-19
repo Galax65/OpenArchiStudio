@@ -194,6 +194,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
                 _ => level_param(c, m, p, "level")?,
             };
             Component {
+                solid_cuts: Vec::new(),
                 tilt: None,
                 adaptive,
                 object,
@@ -218,6 +219,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
                 _ => level_param(c, m, p, "level")?,
             };
             Component {
+                solid_cuts: Vec::new(),
                 tilt: None,
                 adaptive,
                 object,
@@ -241,6 +243,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
             // and an adaptive one (`Model::placed_by_points`) where its points put it, as Revit places it by its points alone.
             let at = point_req(c, p, "at")?;
             let mut comp = Component {
+                solid_cuts: Vec::new(),
                 tilt: None,
                 adaptive,
                 object,

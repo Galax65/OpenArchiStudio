@@ -864,6 +864,7 @@ fn boxes(
                 params.insert(name.to_string(), micron(length).into());
             }
             Ok(Component {
+                solid_cuts: Vec::new(),
                 tilt,
                 object: family.clone(),
                 type_name: type_name.clone(),

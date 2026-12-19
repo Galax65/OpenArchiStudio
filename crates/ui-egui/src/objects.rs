@@ -122,6 +122,7 @@ impl BimApp {
         let regular = self.tool == Tool::Component;
         let params = if regular { options.inputs("component", &object, &type_name).cloned().unwrap_or_default() } else { BTreeMap::new() };
         let mut c = Component {
+            solid_cuts: Vec::new(),
             at,
             level: m.guid(level),
             angle: self.component_angle,

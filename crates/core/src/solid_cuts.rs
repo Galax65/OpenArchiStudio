@@ -1,0 +1,223 @@
+//! Associative subtraction on placed objects. Operators are ordinary model
+//! elements. Their visibility on the current view has no effect on a cut.
+//! Work in the target frame, including for mirrored and tilted placements.
+use crate::{
+    csg,
+    model::{Component, Element, Id, Model},
+    object::Piece,
+    view3d::{P3, dot, sub},
+};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+type Mesh = Vec<[P3; 3]>;
+type Placed = std::sync::Arc<Vec<Mesh>>;
+
+// Each view may reuse the same cutting wall or object hundreds of times.
+// This cache belongs to one model snapshot. Drop it on the next change,
+// including type edits whose effects do not touch an element directly.
+#[derive(Default)]
+pub(crate) struct Operators {
+    state: (u64, u64),
+    types: Option<crate::shared::Identity<crate::model::Types>>,
+    objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
+    meshes: HashMap<Id, Placed>,
+    triangles: usize,
+}
+
+impl Operators {
+    fn current(&self, m: &Model) -> bool {
+        self.state == m.elements.state()
+            && self.types.as_ref().is_some_and(|key| key.is_of(&m.types))
+            && self.objects.as_ref().is_some_and(|key| key.is_of(&m.objects))
+    }
+
+    fn keep(&mut self, m: &Model, id: Id, meshes: &Placed) {
+        if !self.current(m) {
+            *self = Self {
+                state: m.elements.state(),
+                types: Some(m.types.identity()),
+                objects: Some(m.objects.identity()),
+                ..Default::default()
+            };
+        }
+        let count = meshes.iter().map(Vec::len).sum::<usize>();
+        if count + self.triangles <= 400_000 && !self.meshes.contains_key(&id) {
+            self.triangles += count;
+            self.meshes.insert(id, meshes.clone());
+        }
+    }
+}
+
+impl Element {
+    /// Can this element be used as an operator in a solid subtraction?
+    pub fn can_cut_object(&self) -> bool {
+        operator(self)
+    }
+}
+
+pub(crate) fn operator(e: &Element) -> bool {
+    matches!(
+        e,
+        Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_) | Element::Floor(_) | Element::Roof(_) | Element::Component(_)
+    )
+}
+
+const MAX_DEPTH: usize = 32;
+
+pub(crate) fn check(m: &Model, id: Id, c: &Component) -> Result<(), String> {
+    if c.solid_cuts.is_empty() {
+        return Ok(());
+    }
+    let mut path = BTreeSet::from([id]);
+    let mut seen = BTreeSet::new();
+    fn visit(m: &Model, c: &Component, path: &mut BTreeSet<Id>, seen: &mut BTreeSet<Id>) -> Result<(), String> {
+        let mut unique = BTreeSet::new();
+        for &g in &c.solid_cuts {
+            let id = m.elements.id(g).ok_or("missing cutting element")?;
+            if !unique.insert(id) {
+                return Err(format!("repeated cutting element {id}"));
+            }
+            if !path.insert(id) || path.len() > MAX_DEPTH {
+                return Err(format!("circular or too deeply nested cut at {id}"));
+            }
+            if seen.insert(id) {
+                let e = m.elements.get(id).filter(|e| operator(e)).ok_or_else(|| format!("invalid cutting element {id}"))?;
+                if let Element::Component(other) = e {
+                    visit(m, other, path, seen)?;
+                }
+            }
+            path.remove(&id);
+        }
+        Ok(())
+    }
+    visit(m, c, &mut path, &mut seen).map_err(|why| format!("component {id}: {why}"))
+}
+
+fn span(tris: &[[P3; 3]]) -> [P3; 2] {
+    let mut b = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+    for p in tris.iter().flatten() {
+        for k in 0..3 {
+            b[0][k] = b[0][k].min(p[k]);
+            b[1][k] = b[1][k].max(p[k]);
+        }
+    }
+    b
+}
+
+/// Two placements may disagree by micrometres where their faces should
+/// coincide. Classifying each vertex with a looser BSP tolerance is unsafe:
+/// a long wall can straddle the tolerance far outside the object. Only snap
+/// planar faces parallel to a local box face and close over the whole part.
+/// Move shared vertices together, including on adjacent triangles.
+fn aligned<'a>(mesh: &'a Mesh, bounds: &[P3; 2]) -> std::borrow::Cow<'a, Mesh> {
+    use crate::view3d::{cross, unit};
+    let mut fixes: HashMap<[u64; 3], P3> = HashMap::new();
+    if mesh.len() <= 4096 {
+        let centre: P3 = std::array::from_fn(|k| (bounds[0][k] + bounds[1][k]) * 0.5);
+        for &[a, b, c] in mesh {
+            let normal = unit(cross(sub(b, a), sub(c, a)));
+            for k in 0..3 {
+                if normal[k].abs() < 1. - 1e-10 { continue; }
+                let radius: f64 = (0..3).filter(|&j| j != k)
+                    .map(|j| normal[j].abs() * (bounds[1][j] - bounds[0][j]) * 0.5).sum();
+                for face in bounds {
+                    let mut p = centre;
+                    p[k] = face[k];
+                    if dot(normal, sub(p, a)).abs() + radius > 0.005
+                        || [a, b, c].iter().any(|q| (q[k] - p[k]).abs() > 0.05)
+                        || [a, b, c].iter().all(|q| q[k] == p[k]) {
+                        continue;
+                    }
+                    for q in [a, b, c] {
+                        fixes.entry(q.map(f64::to_bits)).or_insert(q)[k] = p[k];
+                    }
+                }
+            }
+        }
+    }
+    if fixes.is_empty() {
+        std::borrow::Cow::Borrowed(mesh)
+    } else {
+        std::borrow::Cow::Owned(mesh.iter().map(|tri| tri.map(|p| fixes.get(&p.map(f64::to_bits)).copied().unwrap_or(p))).collect())
+    }
+}
+
+/// Use each operator once even in a diamond dependency. Visiting a node
+/// inserts an empty entry first, so even unchecked input cannot recurse forever.
+struct Cuts {
+    placed: HashMap<Id, Placed>,
+    meter: csg::Meter,
+}
+
+impl Cuts {
+    fn apply(&mut self, m: &Model, c: &Component, pieces: &mut Vec<Piece>, depth: usize) -> Result<(), String> {
+        if depth >= MAX_DEPTH {
+            return Err("solid cut depth exceeded".into());
+        }
+        let frame = m.component_placement(c);
+        let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
+        let mut bounds: Vec<_> = pieces.iter().map(|p| span(&p.tris)).collect();
+        for &g in &c.solid_cuts {
+            let Some(id) = m.elements.id(g) else { continue };
+            if !self.placed.contains_key(&id)
+                && let Ok(cache) = m.derived.operators.lock()
+                && cache.current(m)
+                && let Some(hit) = cache.meshes.get(&id)
+            {
+                self.placed.insert(id, hit.clone());
+            }
+            if !self.placed.contains_key(&id) {
+                let Some(e) = m.elements.get(id) else { continue };
+                self.placed.insert(id, Placed::default());
+                let meshes = match e {
+                    Element::Component(other) => {
+                        let mut parts = m.uncut_pieces(other);
+                        if !other.solid_cuts.is_empty() {
+                            self.apply(m, other, &mut parts, depth + 1)?;
+                        }
+                        let placement = m.component_placement(other);
+                        parts.iter().map(|p| placement.solid(p).tris).collect()
+                    }
+                    _ if operator(e) => {
+                        let mut parts = crate::component_geometry::Components::new(m);
+                        crate::view3d::lazy_solids(m, id, e, &mut parts).iter().map(|s| s.triangles()).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                let meshes = Placed::new(meshes);
+                if let Ok(mut cache) = m.derived.operators.lock() {
+                    cache.keep(m, id, &meshes);
+                }
+                self.placed.insert(id, meshes);
+            }
+            for mesh in self.placed[&id].iter() {
+                let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
+                let [lo, hi] = span(&cutter);
+                for (p, b) in pieces.iter_mut().zip(&mut bounds) {
+                    // Ignore contact. Splitting at a tangent creates spurious seams.
+                    if (0..3).any(|k| lo[k] >= b[1][k] - 1e-6 || hi[k] <= b[0][k] + 1e-6) {
+                        continue;
+                    }
+                    let cutter = aligned(&cutter, b);
+                    let tris = csg::subtract(&p.tris, &cutter, &mut self.meter)?;
+                    if tris != p.tris {
+                        *b = span(&tris);
+                        p.bottom = b[0][2];
+                        p.top = b[1][2];
+                        p.caps = tris.len();
+                        p.round = false;
+                        p.tris = tris;
+                    }
+                }
+            }
+        }
+        pieces.retain(|p| !p.tris.is_empty());
+        Ok(())
+    }
+}
+
+pub(crate) fn subtract(m: &Model, c: &Component) -> Result<Vec<Piece>, String> {
+    let mut parts = m.uncut_pieces(c);
+    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.apply(m, c, &mut parts, 0)?;
+    Ok(parts)
+}

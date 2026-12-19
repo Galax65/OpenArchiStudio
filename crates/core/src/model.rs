@@ -2625,6 +2625,9 @@ pub struct Run {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Component {
+    /// Elements subtracted from this instance, independent of layer visibility.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub solid_cuts: Vec<Guid>,
     /// Frames in component-local coordinates; None uses the definition test placement. A component whose frame comes from
     /// its adaptive points (this set, or its object adaptive: `Model::placed_by_points`) takes no `host`: `Model::check`
     /// refuses one, and `Model::component_placement` and `Model::settle_hosts` leave it as its points place it.
@@ -3623,6 +3626,7 @@ macro_rules! visit_refs {
             run_arm!(r) => f(& $($m)? r.level),
             Element::Component(c) => {
                 f(& $($m)? c.level);
+                for g in & $($m)? c.solid_cuts { f(g); }
                 if let Some(Hosted { host: HostRef::Plane(g) | HostRef::Face { element: g, .. }, .. }) = & $($m)? c.host { f(g) }
                 if let Some(p) = & $($m)? c.panel
                     && let Some(g) = & $($m)? p.supply_from
@@ -7354,13 +7358,33 @@ impl Model {
         let params = self.objects.get(&c.object).map(|object| {
             c.params.iter().filter(|(name, _)| object.parameters.iter().any(|p| p.name == **name)).collect::<BTreeMap<_, _>>()
         });
-        (c.object.clone(), c.type_name.clone(), c.mirrored, serde_json::to_string(&(&params, &c.adaptive)).unwrap_or_default())
+        let mut key = serde_json::to_string(&(&params, &c.adaptive)).unwrap_or_default();
+        if !c.solid_cuts.is_empty() {
+            // Operands can depend on neighbours, openings, levels and joins.
+            // Never share a result across placements or different element states.
+            use std::fmt::Write;
+            let _ = write!(key, "|{:?}|{:?}|{:?}", self.elements.state(), c.solid_cuts, self.component_placement(c));
+        }
+        (c.object.clone(), c.type_name.clone(), c.mirrored, key)
     }
 
     /// Component `c`'s solids in its own axes, mirrored if it is: each visible form's triangles, its
     /// outline seen from above, from its bottom to its top over its base, what it's made of; none
     /// for one that doesn't build.
     pub fn component_local_pieces(&self, c: &Component) -> Vec<Piece> {
+        if c.solid_cuts.is_empty() {
+            return self.uncut_pieces(c);
+        }
+        self.cached_pieces(c, &self.shape_key(c)).map(|parts| (*parts).clone()).unwrap_or_else(|_| self.uncut_pieces(c))
+    }
+
+    pub(crate) fn cached_pieces(&self, c: &Component, key: &crate::component_geometry::Key) -> Result<std::sync::Arc<Vec<Piece>>, String> {
+        self.derived.shape(self, key, || {
+            if c.solid_cuts.is_empty() { Ok(self.uncut_pieces(c)) } else { crate::solid_cuts::subtract(self, c) }
+        })
+    }
+
+    pub(crate) fn uncut_pieces(&self, c: &Component) -> Vec<Piece> {
         let Some(f) = self.objects.get(&c.object) else { return Vec::new() };
         let Ok(pieces) = f.values(&c.type_name, &c.params).and_then(|v| f.pieces_at(&v, c.adaptive.as_ref())) else { return Vec::new() };
         if !c.mirrored {
@@ -14661,6 +14685,10 @@ impl Model {
                 }
             }
             Element::Component(c) => {
+                if !c.solid_cuts.is_empty() {
+                    crate::solid_cuts::check(self, id, c)?;
+                    self.cached_pieces(c, &self.shape_key(c)).map_err(|why| format!("{who}: {why}"))?;
+                }
                 let f = self.objects.get(&c.object).ok_or_else(|| {
                     let names: Vec<&str> = self.objects.keys().map(String::as_str).collect();
                     format!("{who}: object `{}` doesn't exist (there are: {})", c.object, names.join(", "))

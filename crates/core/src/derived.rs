@@ -148,7 +148,7 @@ fn banding(elements: &Elements, e: &Element) -> Option<(Group, f64, f64)> {
     }
     if let Element::Component(c) = e {
         // On a plane, it may tilt, and its object says whether it does: not banded, looked at wherever heights are asked.
-        if c.host.is_some() {
+        if c.host.is_some() || !c.solid_cuts.is_empty() {
             return None;
         }
         let params = serde_json::to_string(&(&c.params, &c.adaptive)).unwrap_or_default();
@@ -719,6 +719,7 @@ pub struct Derived {
     /// Each component shape's pieces in its own axes, with the objects they were made of: shared by the model's copies, so a
     /// plan drawn again (a pan, an edit) makes no object's geometry again.
     shapes: Arc<Mutex<KeptShapes>>,
+    pub(crate) operators: Mutex<crate::solid_cuts::Operators>,
     /// Each framed wall's members ([`crate::framing::wall`]), with the token and version of the elements and the types they were
     /// worked out from: a plan redrawn as it pans asks every framed wall on its level again.
     framing: Mutex<Option<KeptFraming>>,
@@ -727,6 +728,7 @@ pub struct Derived {
 /// Component shapes' pieces kept ([`Derived::shape`]), of one state of the objects, within [`SHAPES_BYTES`].
 #[derive(Default)]
 struct KeptShapes {
+    types: Option<crate::shared::Identity<crate::model::Types>>,
     objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
     pieces: HashMap<crate::component_geometry::Key, Arc<Vec<crate::object::Piece>>>,
     bytes: usize,
@@ -1089,20 +1091,28 @@ impl Derived {
     /// The pieces of component shape `key` in its own axes, of objects `objects`: kept, or made by `make` and kept.
     pub(crate) fn shape(
         &self,
-        objects: &crate::shared::Shared<BTreeMap<String, crate::object::ObjectDefinition>>,
+        model: &crate::model::Model,
         key: &crate::component_geometry::Key,
-        make: impl FnOnce() -> Vec<crate::object::Piece>,
-    ) -> Arc<Vec<crate::object::Piece>> {
+        make: impl FnOnce() -> Result<Vec<crate::object::Piece>, String>,
+    ) -> Result<Arc<Vec<crate::object::Piece>>, String> {
+        let current = |state: &KeptShapes| {
+            state.objects.as_ref().is_some_and(|f| f.is_of(&model.objects))
+                && state.types.as_ref().is_some_and(|f| f.is_of(&model.types))
+        };
         if let Ok(kept) = self.shapes.lock()
-            && kept.objects.as_ref().is_some_and(|f| f.is_of(objects))
+            && current(&kept)
             && let Some(pieces) = kept.pieces.get(key)
         {
-            return Arc::clone(pieces);
+            return Ok(Arc::clone(pieces));
         }
-        let made = Arc::new(make());
+        let made = Arc::new(make()?);
         if let Ok(mut kept) = self.shapes.lock() {
-            if !kept.objects.as_ref().is_some_and(|f| f.is_of(objects)) {
-                *kept = KeptShapes { objects: Some(objects.identity()), ..KeptShapes::default() };
+            if !current(&kept) {
+                *kept = KeptShapes {
+                    objects: Some(model.objects.identity()),
+                    types: Some(model.types.identity()),
+                    ..KeptShapes::default()
+                };
             }
             let bytes = made
                 .iter()
@@ -1117,7 +1127,7 @@ impl Derived {
                 kept.pieces.insert(key.clone(), Arc::clone(&made));
             }
         }
-        made
+        Ok(made)
     }
 
     /// The look of model `m` (whose derived results these are) through graphics `own`: kept, brought up to date from the
@@ -1195,6 +1205,7 @@ impl Clone for Derived {
             looks: Mutex::new(Vec::new()),
             parent_looks: self.looks.lock().map(|l| l.clone()).unwrap_or_default(),
             shapes: Arc::clone(&self.shapes),
+            operators: Mutex::default(),
             framing: Mutex::new(None),
         }
     }

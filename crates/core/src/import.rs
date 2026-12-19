@@ -4068,6 +4068,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             let level = level_for(id, z);
             let offset = ((z - elevation(level)) * 1000.0).round() / 1000.0 + 0.0;
             let c = Component {
+                solid_cuts: Vec::new(),
                 adaptive: None,
                 object,
                 type_name,

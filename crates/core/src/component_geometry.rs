@@ -187,7 +187,7 @@ impl<'a> Components<'a> {
 
     /// [`Components::heights`] of a component of the model's.
     pub(crate) fn heights_of(&mut self, c: &'a Component) -> (f64, f64) {
-        if !c.params.is_empty() || c.host.is_some() {
+        if !c.params.is_empty() || c.host.is_some() || !c.solid_cuts.is_empty() {
             return self.heights(c);
         }
         let base = self.model.elevation(c.level) + c.offset;
@@ -210,7 +210,9 @@ impl<'a> Components<'a> {
     /// Its pieces in its own axes: kept with the model's copies ([`crate::derived::Derived::shape`]), made once.
     fn local(&mut self, c: &Component) -> &[Piece] {
         let model = self.model;
-        self.local.entry(self.key(c)).or_insert_with_key(|key| model.derived.shape(&model.objects, key, || model.component_local_pieces(c)))
+        self.local.entry(self.key(c)).or_insert_with_key(|key| {
+            model.cached_pieces(c, key).unwrap_or_else(|_| std::sync::Arc::new(model.uncut_pieces(c)))
+        })
     }
 
     /// The points of its pieces' triangles, where it is placed, that may be the farthest any way: across (along any line

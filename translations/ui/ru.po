@@ -35591,3 +35591,11 @@ msgstr "Промежуточные итоги по полю"
 #: crates/ui-egui/src/properties.rs
 msgid "Round before summing"
 msgstr "Округлять до суммирования"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from object"
+msgstr "Вычесть выделенные элементы из объекта"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from object"
+msgstr "Убрать вырезы из объекта"

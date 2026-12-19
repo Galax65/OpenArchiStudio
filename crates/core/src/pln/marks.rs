@@ -57,6 +57,54 @@ impl Project<'_> {
         Ok(())
     }
 
+    // The pair is directional. The first GUID is the target, the second is
+    // the operator. Other operation codes must not become plain subtraction.
+    pub(super) fn solid_joins(&mut self) -> Result<()> {
+        let db = self.db;
+        let m = self.session.model_mut();
+        let mut targets = std::collections::BTreeMap::new();
+        for &id in db.ids("solid-operation") {
+            self.progress.check()?;
+            let link = db.get(id);
+            if link.int(52).ok() != Some(1) || link.int(56).ok() != Some(1) {
+                self.report.partial(id, "unsupported solid operation mode");
+                continue;
+            }
+            let (Ok(a), Ok(b)) = (link.id(111), link.id(127)) else {
+                self.report.partial(id, "incomplete solid operation");
+                continue;
+            };
+            let (target, operator) = (native_guid(a), native_guid(b));
+            if let Some(key) = m.elements.id(target)
+                && target != operator
+                && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)
+                && let Some(Element::Component(c)) = m.elements.get_mut(target)
+            {
+                if !c.solid_cuts.contains(&operator) {
+                    c.solid_cuts.push(operator);
+                    targets.entry(key).or_insert_with(Vec::new).push(id);
+                }
+            } else {
+                self.report.partial(id, "unsupported target or operator for subtraction");
+            }
+        }
+        // Check the completed graph, including cutters which are themselves cut.
+        for (key, links) in targets {
+            self.progress.check()?;
+            let Some(Element::Component(c)) = m.elements.get(key) else { continue };
+            let result = crate::solid_cuts::check(m, key, c).and_then(|_| m.cached_pieces(c, &m.shape_key(c)));
+            if let Err(why) = result {
+                for id in links {
+                    self.report.partial(id, &why);
+                }
+                if let Some(Element::Component(c)) = m.elements.get_mut(key) {
+                    c.solid_cuts.clear();
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn column_joins(&mut self) -> Result<()> {
         let db = self.db;
         let m = self.session.model_mut();
