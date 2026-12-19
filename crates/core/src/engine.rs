@@ -943,8 +943,11 @@ impl Session {
                         self.model_mut().settle_origins(Some(&before));
                     }
                 }
-                // A hosted component goes where its plane is, or onto its plane where the command moved it.
-                let unsettled = self.model.unsettled(Some(&before));
+                // A replacement project owns its host coordinates. Comparing with the
+                // previous project treats loaded instances as newly placed, projecting
+                // them back onto their hosts and changing the saved local coordinates.
+                let previous: Option<&Model> = if REPLACES.contains(&cmd.id) { None } else { Some(&before) };
+                let unsettled = self.model.unsettled(previous);
                 if !unsettled.is_empty() {
                     self.model_mut().settle(unsettled);
                 }
