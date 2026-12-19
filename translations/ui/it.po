@@ -36315,3 +36315,11 @@ msgstr "Vista posteriore"
 #: crates/ui-egui/src/browser.rs
 msgid "Source schedule fields"
 msgstr "Campi dell’abaco di origine"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Trim top to surface"
+msgstr "Taglia la sommità in base alla superficie"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Pick a roof, floor or freestanding canopy to trim the wall."
+msgstr "Selezionare un tetto, un solaio o un guscio indipendente per tagliare il muro."

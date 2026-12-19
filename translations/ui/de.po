@@ -36314,3 +36314,11 @@ msgstr "Rückansicht"
 #: crates/ui-egui/src/browser.rs
 msgid "Source schedule fields"
 msgstr "Felder der ursprünglichen Bauteilliste"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Trim top to surface"
+msgstr "Oberkante an Fläche beschneiden"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Pick a roof, floor or freestanding canopy to trim the wall."
+msgstr "Dach, Decke oder freistehende Schale zum Beschneiden der Wand wählen."

@@ -36314,3 +36314,11 @@ msgstr "Pohled zezadu"
 #: crates/ui-egui/src/browser.rs
 msgid "Source schedule fields"
 msgstr "Pole původního výkazu"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Trim top to surface"
+msgstr "Oříznout horní hranu podle povrchu"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Pick a roof, floor or freestanding canopy to trim the wall."
+msgstr "Vyberte střechu, desku nebo samostatnou skořepinu pro oříznutí stěny."

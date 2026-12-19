@@ -642,7 +642,8 @@ pub static ALL: &[Command] = &[
         msg!("Wall"),
         &["WA"],
         "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, attach_top?, \
-         attach_base?, room_bounding?, room_area?, plan_profile?} For a straight upright wall, `plan_profile` is an optional unclosed ring \
+         attach_base?, trim_top?, room_bounding?, room_area?, plan_profile?} With trim_top, cut at the outer surface of a roof, floor or \
+         freestanding canopy without extending the wall. For a straight upright wall, `plan_profile` is an optional unclosed ring \
          of [fraction along the location line, mm to its left]. One wall per segment of its location line; up to the next level, or `height` mm tall (unconnected), or up \
          to `top_level`, `top_offset` mm above it (0; negative, below it; the top must stay above the base). `arc`: degrees each turns from its start to its end, counter-clockwise (180, a half circle bulging to \
          its right). `slant`: degrees its faces lean from upright about its location line at its base, \
@@ -15278,6 +15279,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
         None => Location::Centre,
     };
     let (attach_top, attach_base) = (id_opt(c, p, "attach_top")?, id_opt(c, p, "attach_base")?);
+    let trim_top = flag(c, p, "trim_top")?;
     let room_bounding = match p.get("room_bounding") {
         None | Some(Value::Null) => true,
         Some(Value::Bool(b)) => *b,
@@ -15328,6 +15330,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
                 top_offset,
                 arc,
                 location,
+                trim_top,
                 attach_top,
                 attach_base,
                 room_bounding,
@@ -16335,6 +16338,7 @@ fn curtain_panel_wall(s: &mut Session, p: &Value) -> R {
         room_bounding: false,
         location: Location::Centre,
         profile: Vec::new(),
+        trim_top: false,
         attach_top: None,
         attach_base: None,
         slant: 0.0,
@@ -21036,6 +21040,7 @@ fn dormer(s: &mut Session, p: &Value) -> R {
             top_offset: 0.0,
             arc: 0.0,
             location: Location::Centre,
+            trim_top: false,
             attach_top: Some(roof_guid),
             attach_base: Some(host),
             room_bounding: true,
@@ -26291,6 +26296,7 @@ const PLACED_BY: &[&str] = &[
     "join",
     "attach_top",
     "attach_base",
+    "trim_top",
     "base_unlinked",
     "base_offset",
     "top_offset",
@@ -26539,6 +26545,11 @@ fn modify(s: &mut Session, p: &Value) -> R {
             }
         }
         let mut e2 = serde_json::from_value::<Element>(v).map_err(|e| bad(c, format!("element {id}: {e}")))?;
+        if let Element::Wall(w) = &mut e2
+            && fields.contains_key("attach_top") && !fields.contains_key("trim_top")
+        {
+            w.trim_top = false;
+        }
         // Changing the datum alone must not move the wall. A supplied offset
         // is already expressed in the new datum.
         if let (Element::Wall(old), Element::Wall(new)) = (e, &mut e2)
@@ -30236,6 +30247,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
             Some(Element::Floor(f)) => f.column_cuts.retain(|g| !gone.contains(g)),
             Some(Element::Wall(w)) => {
                 if w.attach_top.is_some_and(|g| gone.contains(&g)) {
+                    w.trim_top = false;
                     w.attach_top = None;
                 }
                 if w.attach_base.is_some_and(|g| gone.contains(&g)) {
@@ -30433,7 +30445,12 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
     // Walls attached to a roof or a floor that goes come loose, and roofs running into one end nowhere.
     for e in m.elements.values_mut() {
         let ties = match e {
-            Element::Wall(w) => vec![&mut w.attach_top, &mut w.attach_base],
+            Element::Wall(w) => {
+                if w.attach_top.is_some_and(|g| gone.contains(&g)) {
+                    w.trim_top = false;
+                }
+                vec![&mut w.attach_top, &mut w.attach_base]
+            }
             Element::Column(col) | Element::StructuralColumn(col) => vec![&mut col.attach_top, &mut col.attach_base],
             Element::Roof(r) => vec![&mut r.join],
             Element::Component(c) => {

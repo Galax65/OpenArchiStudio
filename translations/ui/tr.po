@@ -35790,3 +35790,11 @@ msgstr "Arka görünüş"
 #: crates/ui-egui/src/browser.rs
 msgid "Source schedule fields"
 msgstr "Kaynak çizelge alanları"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Trim top to surface"
+msgstr "Üst kenarı yüzeye göre kırp"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Pick a roof, floor or freestanding canopy to trim the wall."
+msgstr "Duvarı kırpmak için bir çatı, döşeme veya bağımsız kabuk seçin."

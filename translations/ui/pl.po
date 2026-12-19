@@ -36309,3 +36309,11 @@ msgstr "Widok z tyłu"
 #: crates/ui-egui/src/browser.rs
 msgid "Source schedule fields"
 msgstr "Pola źródłowego zestawienia"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Trim top to surface"
+msgstr "Przytnij górę do powierzchni"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Pick a roof, floor or freestanding canopy to trim the wall."
+msgstr "Wybierz dach, strop lub niezależną powłokę, aby przyciąć ścianę."

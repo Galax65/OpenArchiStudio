@@ -387,6 +387,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                 top_offset: 0.0,
                 arc,
                 location: if curtain { Location::ExteriorFinish } else { Location::Centre },
+                trim_top: false,
                 attach_top: None,
                 attach_base: None,
                 room_bounding: true,

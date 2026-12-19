@@ -746,11 +746,6 @@ fn dim_ref(scene: &Scene, cam: &Camera, at: (f64, f64), under: Option<Surface>, 
     under.map(|s| Ref3 { at: s.at.map(f64::round), edge: None })
 }
 
-/// Whether Attach Top/Base takes element `id`: a roof or a floor.
-fn attach_target(m: &Model, id: Id) -> bool {
-    matches!(m.elements.get(id), Some(openarchistudio_core::model::Element::Roof(_) | openarchistudio_core::model::Element::Floor(_)))
-}
-
 /// A handle of the wall or column selected, as a section box's are drawn: an arrow up or down the screen for its top or base, a
 /// square for its ends or place. In the accent while held, in the hover colour under the pointer.
 /// Handle `h` at `q`, an arrow along `arrow` (up from a top, down from a base, out of a scope box's side) where it has one,
@@ -2484,7 +2479,7 @@ impl BimApp {
             })
             .and_then(|at| pick(&o.picker, at))
             .map(|h| h.id)
-            .filter(|id| !attaching || attach_target(&model, *id))
+            .filter(|id| !attaching || self.attachment.accepts(&model, *id))
             .filter(|id| !trimming || model.wall(*id).is_some());
         let hovered = overlay.or(hovered);
         // On the selected curtain wall under the cursor, Tab goes through its parts there; on the selected railing, through
@@ -3325,7 +3320,7 @@ impl BimApp {
                 None => self.status = Status { text: self.needs_face(), error: true },
             },
             Some(_) if dimming || measuring || specifying || pasting => {}
-            Some(Some(id)) if attaching && attach_target(&model, id) => self.attach_to(id),
+            Some(Some(id)) if attaching && self.attachment.accepts(&model, id) => self.attach_to(id),
             Some(Some(id)) if trimming && model.wall(id).is_some() => {
                 let on = trim_at.map_or_else(|| model.wall(id).map_or(P2(0.0, 0.0), |w| (w.start + w.end) * 0.5), |q| P2(q[0], q[1]));
                 self.trim_click(Some(id), on);

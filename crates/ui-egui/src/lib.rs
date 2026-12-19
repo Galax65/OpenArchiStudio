@@ -223,6 +223,23 @@ pub enum Sheet {
     Object(editor::tabs::DocId, Option<openarchistudio_core::object::views::Which>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AttachmentMode {
+    Top,
+    Base,
+    Trim,
+}
+
+impl AttachmentMode {
+    fn accepts(self, m: &Model, id: Id) -> bool {
+        if self == AttachmentMode::Trim {
+            m.can_trim_wall(id)
+        } else {
+            matches!(m.elements.get(id), Some(Element::Floor(_) | Element::Roof(_)))
+        }
+    }
+}
+
 /// What clicks on the plan do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tool {
@@ -1048,8 +1065,7 @@ pub struct BimApp {
     chain: bool,
     /// The line the Wall tool's walls stand on.
     wall_location: Location,
-    /// Attach Top/Base attaches bases.
-    attach_base: bool,
+    attachment: AttachmentMode,
     /// Thin Lines: every line one pixel wide.
     thin: bool,
     /// Move and Copy keep to horizontal and vertical.
@@ -2218,7 +2234,7 @@ impl BimApp {
             camera_lens: "35".into(),
             chain: true,
             wall_location: Location::Centre,
-            attach_base: false,
+            attachment: AttachmentMode::Top,
             thin: false,
             constrain: false,
             multiple: false,
@@ -4243,6 +4259,9 @@ impl BimApp {
                 return;
             }
         }
+        if tool == Tool::Attach && self.attachment == AttachmentMode::Trim && !self.trimming_walls() {
+            self.attachment = AttachmentMode::Top;
+        }
         if tool == Tool::Attach && self.selected_attachable().is_empty() {
             self.status = Status { text: t("select the walls or columns to attach first").into(), error: true };
             return;
@@ -4358,12 +4377,19 @@ impl BimApp {
         self.selection.iter().copied().filter(can).collect()
     }
 
+    fn trimming_walls(&self) -> bool {
+        self.selected_attachable().iter().all(|id| matches!(self.session.model.elements.get(*id), Some(Element::Wall(_))))
+    }
+
     /// Attach Top/Base's pick, in a plan or the 3D view: the selected walls and columns onto roof or floor `id`, then Modify, them
     /// still selected.
     pub(crate) fn attach_to(&mut self, id: Id) {
-        let field = if self.attach_base { "attach_base" } else { "attach_top" };
+        let field = if self.attachment == AttachmentMode::Base { "attach_base" } else { "attach_top" };
         let mut p = json!({"ids": self.selected_attachable()});
         p[field] = json!(id);
+        if self.attachment == AttachmentMode::Trim {
+            p["trim_top"] = json!(true);
+        }
         if self.run("modify", p).is_some() {
             self.tool = Tool::Modify;
         }
@@ -7713,11 +7739,10 @@ impl BimApp {
                 }
                 Tool::Attach => {
                     ui.label(t("Attach Wall:"));
-                    if ui.selectable_label(!self.attach_base, t("Top")).clicked() {
-                        self.attach_base = false;
-                    }
-                    if ui.selectable_label(self.attach_base, t("Base")).clicked() {
-                        self.attach_base = true;
+                    ui.selectable_value(&mut self.attachment, AttachmentMode::Top, t("Top"));
+                    ui.selectable_value(&mut self.attachment, AttachmentMode::Base, t("Base"));
+                    if self.trimming_walls() {
+                        ui.selectable_value(&mut self.attachment, AttachmentMode::Trim, t("Trim top to surface"));
                     }
                 }
                 Tool::Offset => self.offset_options(ui),
@@ -8078,7 +8103,8 @@ impl BimApp {
             Tool::Wall(_) => msg!(
                 "Click the next point; Enter or Esc ends the chain, Shift keeps it square. Tab steps length and angle, or the wall's lines; Backspace or Ctrl+Z takes back the last point and wall; Q pins a guide."
             ),
-            Tool::Attach if self.attach_base => msg!("Pick a roof or a floor: the bases of what's selected stand on it."),
+            Tool::Attach if self.attachment == AttachmentMode::Trim => msg!("Pick a roof, floor or freestanding canopy to trim the wall."),
+            Tool::Attach if self.attachment == AttachmentMode::Base => msg!("Pick a roof or a floor: the bases of what's selected stand on it."),
             Tool::Attach => msg!("Pick a roof or a floor: the tops of what's selected follow its underside."),
             Tool::PickNewHost => msg!("Pick another straight wall on the same level and base. Click to place; Esc cancels."),
             Tool::Door if !self.picked_door_swings() => msg!("This door has no swing to flip. Click a wall to place it."),

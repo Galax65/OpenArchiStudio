@@ -3095,6 +3095,7 @@ fn panel_plan(m: &Model) -> PanelPlan {
                         top_offset: 0.0,
                         arc: 0.0,
                         location: Location::Centre,
+                        trim_top: false,
                         attach_top: None,
                         attach_base: None,
                         room_bounding: false,
@@ -3142,6 +3143,7 @@ fn same_fit(a: &Wall, b: &Wall) -> bool {
         && near(a.top_offset, b.top_offset)
         && near(a.arc, b.arc)
         && a.location == b.location
+        && a.trim_top == b.trim_top
         && a.attach_top == b.attach_top
         && a.attach_base == b.attach_base
         && a.room_bounding == b.room_bounding

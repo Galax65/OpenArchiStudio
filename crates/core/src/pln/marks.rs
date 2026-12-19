@@ -57,6 +57,30 @@ impl Project<'_> {
         Ok(())
     }
 
+    /// Every link identifies one wall and the top surface that trims it.
+    /// Keep a live reference. A trim can only remove material.
+    pub(super) fn wall_trims(&mut self) -> Result<()> {
+        let db = self.db;
+        let m = self.session.model_mut();
+        for &id in db.ids("wall-trim") {
+            self.progress.check()?;
+            let link = db.get(id);
+            if let (Ok(a), Ok(b)) = (link.id(91), link.id(107))
+                && db.is(a, "wall") && (db.is(b, "multi-roof") || db.is(b, "roof") || db.is(b, "shell"))
+                && let Some(key) = m.elements.id(native_guid(b))
+                && m.can_trim_wall(key)
+                && let Some(Element::Wall(w)) = m.elements.get_mut(native_guid(a))
+                && w.attach_top.is_none() && w.profile.is_empty()
+            {
+                w.attach_top = Some(native_guid(b));
+                w.trim_top = true;
+            } else {
+                self.report.partial(id, "unresolved wall trim or unsupported cutting surface");
+            }
+        }
+        Ok(())
+    }
+
     // The pair is directional. The first GUID is the target, the second is
     // the operator. Other operation codes must not become plain subtraction.
     pub(super) fn solid_joins(&mut self) -> Result<()> {

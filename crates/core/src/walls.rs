@@ -1223,9 +1223,78 @@ pub fn underside(m: &Model, id: Id, q: P2) -> Option<f64> {
     Bound::of(m, Some(m.guid(id)), false, f64::NAN).over(q).map(|p| p.at(q))
 }
 
+/// Project the upward faces of a freestanding canopy. Its own operands
+/// could depend on the very wall being trimmed. Exclude such placements
+/// before evaluating any geometry, including while checking a new file.
+fn canopy(m: &Model, c: &crate::model::Component) -> Option<Vec<(Vec<P2>, Plane)>> {
+    if c.host.is_some() || c.adaptive.is_some() || !c.solid_cuts.is_empty() {
+        return None;
+    }
+    let parts = m.cached_pieces(c, &m.shape_key(c)).ok()?;
+    let [part] = parts.as_slice() else { return None };
+    let placement = m.component_placement(c);
+    let mut faces: Vec<(Vec<P2>, Plane)> = Vec::new();
+    for tri in &part.tris {
+        let t = tri.map(|q| placement.place(q));
+        let footprint = t.map(|[x, y, _]| P2(x, y));
+        let area = geom::area(&footprint);
+        if area <= 1e-6 {
+            continue;
+        }
+        let Some(p) = Plane::of(&t) else { continue };
+        // Most extruded skins have two triangles per strip. Use the
+        // complete convex face, without extending it across a corner.
+        if let Some((prev, plane)) = faces.last_mut()
+            && prev.len() == 3
+            && t.iter().all(|q| (plane.at(P2(q[0], q[1])) - q[2]).abs() < 1e-5)
+        {
+            let hull = geom::hull(prev.iter().copied().chain(footprint).collect());
+            if hull.len() == 4 && (geom::area(&hull).abs() - geom::area(prev) - area).abs() < 1e-4 {
+                *prev = if geom::area(&hull) < 0. { hull.into_iter().rev().collect() } else { hull };
+                continue;
+            }
+        }
+        // A wall intersection subdivides the footprint on each face.
+        // Keep this operation bounded for complex imported meshes.
+        if faces.len() >= 512 {
+            return None;
+        }
+        faces.push((footprint.to_vec(), p));
+    }
+    (!faces.is_empty()).then_some(faces)
+}
+
+impl Model {
+    /// A top trim stops at the outer surface or the wall's nominal
+    /// height, whichever it encounters first.
+    pub fn can_trim_wall(&self, id: Id) -> bool {
+        match self.elements.get(id) {
+            Some(Element::Roof(_) | Element::Floor(_)) => true,
+            Some(Element::Component(c)) => canopy(self, c).is_some(),
+            _ => false,
+        }
+    }
+}
+
+fn trim_limit(m: &Model, w: &Wall) -> Bound {
+    let own = m.own_top(w);
+    let Some(target) = w.attach_top.filter(|_| w.trim_top) else {
+        return Bound::of(m, w.attach_top, false, own);
+    };
+    let faces = match m.elements.get(target) {
+        Some(Element::Component(c)) => canopy(m, c).unwrap_or_default(),
+        _ => Bound::of(m, Some(target), true, own).regions,
+    };
+    let regions = faces.into_iter().filter_map(|(r, p)| {
+        let part = geom::clip(&r, |q| own - p.at(q));
+        (part.len() >= 3 && geom::area(&part) > 1e-6).then_some((part, p))
+    }).collect();
+    Bound { regions, own }
+}
+
 /// A wall's base and top: what it's attached to, or a level plane.
 fn bounds(m: &Model, w: &Wall) -> (Bound, Bound) {
-    (Bound::of(m, w.attach_base, true, m.own_base(w)), Bound::of(m, w.attach_top, false, m.own_top(w)))
+    (Bound::of(m, w.attach_base, true, m.own_base(w)), trim_limit(m, w))
 }
 
 /// A wall's base under the point `s` mm along its centre line.

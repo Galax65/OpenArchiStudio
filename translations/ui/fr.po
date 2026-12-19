@@ -36315,3 +36315,11 @@ msgstr "Vue arrière"
 #: crates/ui-egui/src/browser.rs
 msgid "Source schedule fields"
 msgstr "Champs de la nomenclature source"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Trim top to surface"
+msgstr "Ajuster le haut à la surface"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Pick a roof, floor or freestanding canopy to trim the wall."
+msgstr "Choisissez une toiture, une dalle ou une coque indépendante pour découper le mur."

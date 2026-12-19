@@ -36315,3 +36315,11 @@ msgstr "後視圖"
 #: crates/ui-egui/src/browser.rs
 msgid "Source schedule fields"
 msgstr "來源明細表欄位"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Trim top to surface"
+msgstr "依表面修剪頂部"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Pick a roof, floor or freestanding canopy to trim the wall."
+msgstr "選取屋頂、樓板或獨立殼體以修剪牆體。"

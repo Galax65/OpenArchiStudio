@@ -2900,6 +2900,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             top_offset: 0.0,
             arc: w.arc,
             location: w.location.unwrap_or_default(),
+            trim_top: false,
             attach_top: None,
             attach_base: None,
             room_bounding: true,

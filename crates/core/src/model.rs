@@ -519,6 +519,9 @@ pub struct Wall {
     pub arc: f64,
     #[serde(default, skip_serializing_if = "is_centre")]
     pub location: Location,
+    /// With a top attachment, trim to its exterior without increasing the height.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trim_top: bool,
     /// The roof or floor its top follows, from below, instead of its top constraint; and the one its
     /// base stands on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -13852,6 +13855,12 @@ impl Model {
                     return Err(format!("{who}: arc {}° isn't between -360° and 360°, reaching no farther than 1000 km", w.arc));
                 }
                 for (what, at) in [("attach_top", w.attach_top), ("attach_base", w.attach_base)] {
+                    if what == "attach_top" && w.trim_top && let Some(a) = at {
+                        if !self.elements.id(a).is_some_and(|id| self.can_trim_wall(id)) {
+                            return Err(format!("{who}: invalid wall trimming surface {}", self.shown(a)));
+                        }
+                        continue;
+                    }
                     if let Some(a) = at
                         && !matches!(self.elements.get(a), Some(Element::Roof(_) | Element::Floor(_)))
                     {
@@ -16311,6 +16320,7 @@ mod tests {
             top_offset: 0.0,
             arc: 0.0,
             location: Location::Centre,
+            trim_top: false,
             attach_top: None,
             attach_base: None,
             room_bounding: true,

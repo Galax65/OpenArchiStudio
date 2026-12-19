@@ -281,6 +281,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x4627086a5fc9eb41bc3dfa877db258d3 => "schedule-scheme",
         0xa3e625c3e26ebe45894b237752936606 => "component-scheme",
         0x3095068add4e554b9534e87158a7c2d0 => "surface-scheme",
+        0x67a3ba1d3d55e64c947c8c24a18df8da => "wall-trim",
         0x238ba24755f6fa49b2191511ca52c49a => "solid-operation",
         0x831738d5196ae84d9e522e04a3978db0 => "slab-column",
         0xd45234e2b28afa47b6f198c2e65722ee => "list-item",
