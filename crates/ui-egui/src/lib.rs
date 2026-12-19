@@ -814,6 +814,7 @@ pub struct BimApp {
     pending_pick: Option<(Vec<Id>, Modifiers)>,
     /// Each schedule row drawn this frame: its rectangle on screen and the elements it lists, so a click in a passive
     /// view can both make it active and pick the row.
+    calculation: catalogue::Calculation,
     schedule_rows: Vec<(Sheet, Rect, Vec<Id>)>,
     /// Where the palettes are, and what is being dragged.
     docking: dock::Docking,
@@ -2092,6 +2093,7 @@ impl BimApp {
             tab_pane: Rect::NOTHING,
             passive: false,
             pending_pick: None,
+            calculation: catalogue::Calculation::default(),
             schedule_rows: Vec::new(),
             docking: dock::Docking::default(),
             ac: archicad::Workspace::default(),
@@ -4989,6 +4991,7 @@ impl BimApp {
             && !(matches!(self.sheet, Sheet::Section(_)) && self.cut.busy())
             // The 3D view's picture is of the model as it is now, with what its links build: its scene made, on the card and drawn.
             && !self.paper.busy()
+            && !self.calculation.pending(&self.session.model, self.sheet)
             && match self.sheet{
                 Sheet::View3D => self.vector_document().map_or_else(||self.orbit.shows(&self.session.model)||self.orbit.shows(&self.session.seen()),|id|self.paper.shows(&self.session.model,id)),
                 Sheet::Paper(id)=>self.paper.shows(&self.session.model,id),
@@ -8592,7 +8595,14 @@ impl BimApp {
             let name = self.view_name(self.sheet);
             ui.label(RichText::new(&name).heading());
             ui.add_space(8.0);
-            match schedule::table_kept(&self.session.model, id, &sc) {
+            let Some(result) = self.calculation.table(ui, &self.session.model, self.sheet, id, &sc) else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(t("Working…"));
+                });
+                return;
+            };
+            match result {
                 Err(e) => {
                     ui.label(e);
                 }
@@ -8639,7 +8649,7 @@ impl BimApp {
                         context::menu(&row, &groups, &levels, &mut chosen);
                         self.schedule_rows.push((self.sheet, rect, ids));
                     };
-                    let table_rect = if sc.of == "finish" || sc.fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name)) {
+                    let table_rect = if table.rows.len() > 200 || sc.of == "finish" || sc.fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name)) {
                         let headings: Vec<_> = table.columns.iter().map(|c| {
                             let heading = schedule::Column { heading: t(&c.heading).to_string(), kind: c.kind };
                             schedule::heading_shown(units, &self.session.model.display, show_units, &heading)

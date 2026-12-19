@@ -7,10 +7,77 @@ use openarchistudio_core::{
     schedule::{self, Column, Field, Table},
 };
 use serde_json::Value;
+use std::sync::{Arc, Weak};
+use openarchistudio_core::model::{Id, Schedule};
+
+type Input = (Arc<Model>, Schedule);
+type Output = Result<Arc<Table>, String>;
+
+/// Keep a single interactive result for the active snapshot. A change to a
+/// material or a layer combination need not change the element revisions.
+#[derive(Default)]
+pub(super) struct Calculation {
+    key: Option<(Weak<Model>, crate::Sheet)>,
+    worker: Option<crate::view_worker::Latest<Input, Output>>,
+    result: Option<Output>,
+}
+
+impl Calculation {
+    pub(super) fn pending(&self, m: &Arc<Model>, sheet: crate::Sheet) -> bool {
+        self.result.is_none() && self.matches(m, sheet)
+    }
+
+    fn matches(&self, m: &Arc<Model>, sheet: crate::Sheet) -> bool {
+        self.key.as_ref().is_some_and(|(active, view)| *view == sheet && active.ptr_eq(&Arc::downgrade(m)))
+    }
+
+    pub(super) fn table(
+        &mut self,
+        ui: &Ui,
+        m: &Arc<Model>,
+        sheet: crate::Sheet,
+        id: Option<Id>,
+        sc: &Schedule,
+    ) -> Option<Output> {
+        if cfg!(target_arch = "wasm32") || m.elements.len() < 256 {
+            return Some(schedule::table_kept(m, id, sc));
+        }
+        let changed = !self.matches(m, sheet);
+        if !changed && self.result.is_some() {
+            return self.result.clone();
+        }
+        let worker = self.worker.get_or_insert_with(|| {
+            let ctx = ui.ctx().clone();
+            crate::view_worker::Latest::new(
+                |(model, spec): Input, cancel| {
+                    if cancel.cancelled() { return None }
+                    let result = schedule::table(&model, &spec).map(Arc::new);
+                    (!cancel.cancelled()).then_some(result)
+                },
+                move || ctx.request_repaint(),
+            )
+        });
+        if changed {
+            self.result = None;
+            self.key = Some((Arc::downgrade(m), sheet));
+            worker.request((Arc::clone(m), sc.clone()));
+        }
+        self.result = if let Some(error) = worker.start().err().or_else(|| worker.take_error()) {
+            Some(Err(error))
+        } else {
+            worker.take()
+        };
+        if self.result.is_none() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(75));
+        }
+        self.result.clone()
+    }
+}
+
 
 fn width(name: &str) -> f32 {
     match name {
-        "Library Part Name" => 137.,
+        "Library Part Name" | "Material" | "Surface" | "Cut Pattern" | "Layer" => 137.,
         "Nominal Size" => 87.,
         "Count" => 50.,
         "From Room Number" | "To Room Number" | "Sill" | "Head Height" => 58.,
@@ -82,6 +149,8 @@ pub(super) fn show(
     let total = widths.iter().sum::<f32>();
     let scale = ((ui.available_width() - 12.) / total.max(1.)).clamp(1., 1.8);
     let layout = Layout { widths: widths.iter().map(|w| w * scale).collect(), width: total * scale };
+    let tall = fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name));
+    let row_height = if tall { 64. } else { 38. };
     let area = ScrollArea::horizontal().id_salt("catalogue columns").show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.;
         let height = headings.iter().zip(&layout.widths).map(|(label, w)| {
@@ -91,7 +160,7 @@ pub(super) fn show(
             label(ui, rect, headings[i].clone(), true, false);
         });
         let count = table.rows.len() + usize::from(table.totals.is_some());
-        let body = ScrollArea::vertical().id_salt("catalogue rows").show_rows(ui, 64., count, |ui, range| {
+        let body = ScrollArea::vertical().id_salt("catalogue rows").show_rows(ui, row_height, count, |ui, range| {
             ui.set_min_width(layout.width);
             for j in range {
                 let Some(row) = table.rows.get(j).or(table.totals.as_ref()) else { continue };
@@ -103,7 +172,7 @@ pub(super) fn show(
                 } else {
                     pal().surface
                 };
-                let rect = layout.row(ui, 64., color, |ui, i, rect| {
+                let rect = layout.row(ui, row_height, color, |ui, i, rect| {
                     let Some(v) = row.get(i) else { return };
                     let field = fields.get(i).filter(|f| f.formula.is_none()).map_or("", |f| f.name.as_str());
                     if field == "Color" && let Some(rgb) = v.as_str().and_then(schedule::swatch) {
@@ -123,7 +192,7 @@ pub(super) fn show(
                             let s = format(i, &table.columns[i], v);
                             if field == "Handing" { t(&s).to_string() } else { s }
                         };
-                        label(ui, rect, value, false, field == "Library Part Name");
+                        label(ui, rect, value, false, matches!(field, "Library Part Name" | "Material" | "Surface" | "Layer"));
                     }
                 });
                 if !ids.is_empty() {
