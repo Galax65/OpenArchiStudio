@@ -1,6 +1,7 @@
 //! Hosted openings. Keep widths, host and sill even without usable panels.
 use super::*;
 use object_definitions::Shape;
+mod arch;
 const L: &str = "-Width / 2";
 const R: &str = "Width / 2";
 const A: &str = "-Width / 2 + Frame";
@@ -136,13 +137,19 @@ impl Project<'_> {
             }
         }
         if circle || arch {
-            s.dims["Surround"] = json!(self.finish(host)?);
             if window {
                 s.dims["Glass"] = json!(p.first(&["gs_glass_thk"], 10.));
             }
             if arch {
                 s.dims["Shoulder"] = json!(spring);
             }
+            if window && arch
+                && let Ok(finish) = mat(&p, &["gs_sash_mat", "gs_frame_mat"])
+                && arch::build(s, &p, frame, depth, finish)
+            {
+                return Ok("Арочное окно".into());
+            }
+            s.dims["Surround"] = json!(self.finish(host)?);
             require(window || !s.dims["Glazing"].is_null(), "arch infill")?;
             return Ok(curved(s, window, circle, arch && spring >= height - frame).into());
         }

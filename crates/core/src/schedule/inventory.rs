@@ -229,6 +229,29 @@ fn shell_area(m: &Model, c: &crate::model::Component, faces: &Faces) -> Option<f
 
 fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
     match e {
+        // Glazing can be specified by area only. Keep both faces and the
+        // edge area in the takeoff, but leave the corresponding volume out.
+        Element::Window(o)
+            if let Some(def) = o.object.as_ref().and_then(|name| m.objects.get(name))
+                && let Some(wall) = m.wall(o.host)
+                && let Ok(values) = def.values_in(&o.type_name, &o.params, m.thickness(wall))
+                && let Some(crate::object::Val::Number(0.)) = values.get("Measure Glass Volume")
+                && let Ok(pieces) = def.pieces(&values)
+                && pieces.len() == def.forms.iter().filter(|f| !f.void).count() =>
+        {
+            let (mut area, mut volume) = (0., 0.);
+            // Use the form's role even when the frame and glazing happen
+            // to have the same finish in a particular variant.
+            for (piece, form) in pieces.iter().zip(def.forms.iter().filter(|f| !f.void)) {
+                let (surface, solid, _) = shell_measures(&piece.tris, None);
+                area += surface;
+                if form.material != "PanelFinish" {
+                    volume += solid;
+                }
+            }
+            j["area"] = json!(area / 1e6);
+            j["volume"] = json!(volume / 1e9);
+        }
         Element::Component(c) if role(e) == "void" => {
             if let Some((area, volume)) = opening_measures(m, id, c) {
                 j["area"] = json!(area);

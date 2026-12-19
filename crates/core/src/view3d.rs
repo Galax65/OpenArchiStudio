@@ -1921,8 +1921,17 @@ fn cut_by_voids(owner: Id, color: Rgb, solids: Vec<Solid>, voids: &[Vec<[P3; 3]>
             out.push(solid);
             continue;
         }
-        for k in reached {
-            tris = crate::csg::subtract(&tris, &voids[k], &mut meter).ok()?;
+        if let [k] = reached.as_slice() {
+            tris = crate::csg::subtract(&tris, &voids[*k], &mut meter).ok()?;
+        } else {
+            // Keep the same solid between openings. Re-triangulating after
+            // every arch multiplies subdivisions and can exhaust the meter,
+            // turning even a shallow reveal into a through opening.
+            let mut wall = crate::csg::Difference::new(&tris, &mut meter).ok()?;
+            for k in reached {
+                wall.remove(&voids[k], &mut meter).ok()?;
+            }
+            tris = wall.finish();
         }
         if !tris.is_empty() {
             out.push(Solid::Mesh { owner, color, tex: 0, caps: 0, round: false, shared: false, cut: true, tris, vis: 0, part: 0 });

@@ -303,7 +303,9 @@ impl Difference {
         if solid.len() > MAX_TRIANGLES { return Err(TOO_MUCH.into()) }
         let mut a = Bsp::of(solid, meter)?;
         a.invert();
-        Ok(Self { outside: a, detailed: solid.len() >= 1024 })
+        // A shared tree can grow detailed even if the original host is a
+        // box. Clip locally for batches. A single cut opts out above.
+        Ok(Self { outside: a, detailed: true })
     }
 
     pub(crate) fn remove(&mut self, void: &[[P3; 3]], meter: &mut Meter) -> Result<(), String> {
