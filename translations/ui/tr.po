@@ -35818,3 +35818,11 @@ msgstr "Duvarı kırpmak için bir çatı, döşeme veya bağımsız kabuk seçi
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Eleman envanteri"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Seçimi kirişten çıkar"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Kirişteki kesimleri kaldır"

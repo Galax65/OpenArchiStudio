@@ -36337,3 +36337,11 @@ msgstr "Chọn mái, sàn hoặc vỏ độc lập để cắt tường."
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Thống kê phần tử"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Trừ phần chọn khỏi dầm"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Xóa các vết cắt trên dầm"

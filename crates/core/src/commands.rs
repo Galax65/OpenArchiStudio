@@ -20417,6 +20417,7 @@ pub fn runs_of(m: &Model, p: &Value, category: &str) -> Result<Vec<Element>, Str
             [a, b] => Element::of_run(
                 category,
                 crate::model::Run {
+                    solid_cuts: Vec::new(),
                     imported: None,
                     type_name: type_name.clone(),
                     level,
@@ -26480,7 +26481,7 @@ fn modify(s: &mut Session, p: &Value) -> R {
         for (k, val) in fields {
             let val = match k.as_str() {
                 "id" | "ids" | "roof_slope_mode" | "allow_eave_change" => continue,
-                "solid_cuts" if matches!(e, Element::Component(_) | Element::Wall(_)) => {
+                "solid_cuts" if matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_)) => {
                     let cuts = val.as_array().ok_or_else(|| bad(c, "solid_cuts requires a list of cutting elements"))?;
                     let references = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
                     json!(references)
@@ -30187,6 +30188,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
                 col.attach_top.is_some_and(|g| gone.contains(&g)) || col.attach_base.is_some_and(|g| gone.contains(&g))
             }
             Some(Element::Roof(r)) => r.join.is_some_and(|g| gone.contains(&g)),
+            Some(Element::Beam(r)) => r.solid_cuts.iter().any(|g| gone.contains(g)),
             Some(Element::Floor(f)) => f.column_cuts.iter().any(|g| gone.contains(g)),
             // A railing loses the hosts that go, beyond the one it is made along.
             Some(Element::Railing(r)) => r.hosts.iter().any(|g| gone.contains(g)),
@@ -30257,6 +30259,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
     }
     for id in ties {
         match m.elements.get_mut(id) {
+            Some(Element::Beam(r)) => r.solid_cuts.retain(|g| !gone.contains(g)),
             Some(Element::Floor(f)) => f.column_cuts.retain(|g| !gone.contains(g)),
             Some(Element::Wall(w)) => {
                 w.solid_cuts.retain(|g| !gone.contains(g));
@@ -30470,6 +30473,10 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
             Element::Roof(r) => vec![&mut r.join],
             Element::Component(c) => {
                 c.solid_cuts.retain(|g| !gone.contains(g));
+                Vec::new()
+            }
+            Element::Beam(r) => {
+                r.solid_cuts.retain(|g| !gone.contains(g));
                 Vec::new()
             }
             Element::Floor(f) => {

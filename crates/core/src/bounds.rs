@@ -323,6 +323,7 @@ mod tests {
                         m.elements.insert(
                             id,
                             Element::Pipe(Run {
+                                solid_cuts: Vec::new(),
                                 imported: None,
                                 type_name: "Probe".into(),
                                 level,

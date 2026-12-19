@@ -36343,3 +36343,11 @@ msgstr "Selecione uma cobertura, laje ou casca independente para cortar a parede
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Inventário de elementos"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Subtrair seleção da viga"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Remover cortes da viga"

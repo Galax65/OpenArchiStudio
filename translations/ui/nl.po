@@ -36523,3 +36523,11 @@ msgstr "Kies een dak, vloer of vrijstaande schaal om de wand bij te snijden."
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Elementenoverzicht"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Selectie van balk aftrekken"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Uitsparingen in balk verwijderen"

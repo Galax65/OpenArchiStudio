@@ -35683,3 +35683,11 @@ msgstr "Выберите крышу, перекрытие или отдельн�
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Каталог элементов"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Вычесть выделенное из балки"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Убрать вырезы в балке"

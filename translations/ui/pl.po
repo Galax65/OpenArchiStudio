@@ -36337,3 +36337,11 @@ msgstr "Wybierz dach, strop lub niezależną powłokę, aby przyciąć ścianę.
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Zestawienie elementów"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Odejmij zaznaczenie od belki"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Usuń wycięcia w belce"

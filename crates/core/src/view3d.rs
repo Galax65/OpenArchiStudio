@@ -2295,8 +2295,9 @@ fn solids_in_with(
             // A rectangular run is a prism of its outline — mitred where it joins, as the plan fills it — which a
             // section cuts; a round one a tube, its ends cut by the same planes, shown beyond its line; a steel
             // section, its pieces swept along it and cut by those planes too, which a section cuts.
-            crate::model::run_arm!(_) => {
+            crate::model::run_arm!(run) => {
                 if let (Some(t), Some(g)) = (m.run_type(e), m.run_geom(e)) {
+                    let first = out.len();
                     let color = m.materials.get(&t.material).map_or(STRUCTURE, |x| Rgb(x.color[0], x.color[1], x.color[2]));
                     let tex = skin(m, &t.material);
                     // A steel section's pieces end where its outline does: cut by the planes of its joints.
@@ -2337,6 +2338,17 @@ fn solids_in_with(
                         let (_, bottom, top) = g.prism();
                         let ring = crate::runs::outline_in(m, id, index);
                         out.push(Solid::Prism { owner: id, color, tex, ring, bottom, top, curve: None, part: 0, vis: 0 });
+                    }
+                    if !run.solid_cuts.is_empty() {
+                        for i in (first..out.len()).rev() {
+                            if let Ok(Some(tris)) = crate::solid_cuts::world(m, &run.solid_cuts, out[i].triangles()) {
+                                if tris.is_empty() {
+                                    out.remove(i);
+                                } else {
+                                    out[i] = Solid::Mesh { owner: id, color, tex, caps: tris.len(), tris, round: false, shared: false, cut: true, vis: 0, part: 0 };
+                                }
+                            }
+                        }
                     }
                 }
             }

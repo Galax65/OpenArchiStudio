@@ -2616,6 +2616,9 @@ impl Justify {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
+    /// Linked operators cut the completed sweep after end joins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub solid_cuts: Vec<Guid>,
     #[serde(rename = "type")]
     pub type_name: String,
     pub level: Guid,
@@ -3649,7 +3652,10 @@ macro_rules! visit_refs {
                 f(& $($m)? v.sheet);
                 f(& $($m)? v.view);
             }
-            run_arm!(r) => f(& $($m)? r.level),
+            run_arm!(r) => {
+                f(& $($m)? r.level);
+                for g in & $($m)? r.solid_cuts { f(g); }
+            }
             Element::Component(c) => {
                 f(& $($m)? c.level);
                 for g in & $($m)? c.solid_cuts { f(g); }
@@ -14956,6 +14962,12 @@ impl Model {
                 }
             }
             run_arm!(r) => {
+                if !r.solid_cuts.is_empty() {
+                    if !matches!(e, Element::Beam(_)) || r.imported.is_some() {
+                        return Err(format!("{who}: solid cuts require a native beam"));
+                    }
+                    crate::solid_cuts::check_target(self, id, &r.solid_cuts)?;
+                }
                 let (category, none) = (e.category(), BTreeMap::new());
                 let t = known(&who, &r.type_name, self.types.runs.get(category).unwrap_or(&none))?;
                 level_ok(r.level)?;

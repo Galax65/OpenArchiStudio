@@ -36342,3 +36342,11 @@ msgstr "Vyberte střechu, desku nebo samostatnou skořepinu pro oříznutí stě
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Přehled prvků"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Odečíst výběr od nosníku"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Odstranit výřezy nosníku"

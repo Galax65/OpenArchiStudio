@@ -36343,3 +36343,11 @@ msgstr "选择屋顶、楼板或独立壳体以修剪墙体。"
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "构件清单"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "从梁中减去所选项"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "移除梁的切口"

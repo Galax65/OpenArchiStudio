@@ -3,7 +3,7 @@
 //! Work in the target frame, including for mirrored and tilted placements.
 use crate::{
     csg,
-    model::{Component, Element, Id, Model},
+    model::{Component, Element, Guid, Id, Model},
     object::Piece,
     view3d::{P3, dot, sub},
 };
@@ -65,14 +65,18 @@ pub(crate) fn operator(e: &Element) -> bool {
 const MAX_DEPTH: usize = 32;
 
 pub(crate) fn check(m: &Model, id: Id, c: &Component) -> Result<(), String> {
-    if c.solid_cuts.is_empty() {
+    check_target(m, id, &c.solid_cuts)
+}
+
+pub(crate) fn check_target(m: &Model, id: Id, operators: &[Guid]) -> Result<(), String> {
+    if operators.is_empty() {
         return Ok(());
     }
     let mut path = BTreeSet::from([id]);
     let mut seen = BTreeSet::new();
-    fn visit(m: &Model, c: &Component, path: &mut BTreeSet<Id>, seen: &mut BTreeSet<Id>) -> Result<(), String> {
+    fn visit(m: &Model, operators: &[Guid], path: &mut BTreeSet<Id>, seen: &mut BTreeSet<Id>) -> Result<(), String> {
         let mut unique = BTreeSet::new();
-        for &g in &c.solid_cuts {
+        for &g in operators {
             let id = m.elements.id(g).ok_or("missing cutting element")?;
             if !unique.insert(id) {
                 return Err(format!("repeated cutting element {id}"));
@@ -83,14 +87,14 @@ pub(crate) fn check(m: &Model, id: Id, c: &Component) -> Result<(), String> {
             if seen.insert(id) {
                 let e = m.elements.get(id).filter(|e| operator(e)).ok_or_else(|| format!("invalid cutting element {id}"))?;
                 if let Element::Component(other) = e {
-                    visit(m, other, path, seen)?;
+                    visit(m, &other.solid_cuts, path, seen)?;
                 }
             }
             path.remove(&id);
         }
         Ok(())
     }
-    visit(m, c, &mut path, &mut seen).map_err(|why| format!("component {id}: {why}"))
+    visit(m, operators, &mut path, &mut seen).map_err(|why| format!("{} {id}: {why}", m.elements.get(id).map_or("element", Element::category)))
 }
 
 fn span(tris: &[[P3; 3]]) -> [P3; 2] {
@@ -150,14 +154,13 @@ struct Cuts {
 }
 
 impl Cuts {
-    fn apply(&mut self, m: &Model, c: &Component, pieces: &mut Vec<Piece>, depth: usize) -> Result<(), String> {
+    fn visit(&mut self, m: &Model, operators: &[Guid], depth: usize,
+        mut cut: impl FnMut(&Mesh, &mut csg::Meter) -> Result<(), String>,
+    ) -> Result<(), String> {
         if depth >= MAX_DEPTH {
             return Err("solid cut depth exceeded".into());
         }
-        let frame = m.component_placement(c);
-        let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
-        let mut bounds: Vec<_> = pieces.iter().map(|p| span(&p.tris)).collect();
-        for &g in &c.solid_cuts {
+        for &g in operators {
             let Some(id) = m.elements.id(g) else { continue };
             if !self.placed.contains_key(&id)
                 && let Ok(cache) = m.derived.operators.lock()
@@ -191,29 +194,58 @@ impl Cuts {
                 self.placed.insert(id, meshes);
             }
             for mesh in self.placed[&id].iter() {
-                let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
-                let [lo, hi] = span(&cutter);
-                for (p, b) in pieces.iter_mut().zip(&mut bounds) {
-                    // Ignore contact. Splitting at a tangent creates spurious seams.
-                    if (0..3).any(|k| lo[k] >= b[1][k] - 1e-6 || hi[k] <= b[0][k] + 1e-6) {
-                        continue;
-                    }
-                    let cutter = aligned(&cutter, b);
-                    let tris = csg::subtract(&p.tris, &cutter, &mut self.meter)?;
-                    if tris != p.tris {
-                        *b = span(&tris);
-                        p.bottom = b[0][2];
-                        p.top = b[1][2];
-                        p.caps = tris.len();
-                        p.round = false;
-                        p.tris = tris;
-                    }
-                }
+                cut(mesh, &mut self.meter)?;
             }
         }
+        Ok(())
+    }
+
+    fn apply(&mut self, m: &Model, c: &Component, pieces: &mut Vec<Piece>, depth: usize) -> Result<(), String> {
+        let frame = m.component_placement(c);
+        let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
+        let mut bounds: Vec<_> = pieces.iter().map(|p| span(&p.tris)).collect();
+        self.visit(m, &c.solid_cuts, depth, |mesh, meter| {
+            let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
+            for (p, b) in pieces.iter_mut().zip(&mut bounds) {
+                if trim(&mut p.tris, b, &cutter, meter)? {
+                    p.bottom = b[0][2];
+                    p.top = b[1][2];
+                    p.caps = p.tris.len();
+                    p.round = false;
+                }
+            }
+            Ok(())
+        })?;
         pieces.retain(|p| !p.tris.is_empty());
         Ok(())
     }
+}
+
+fn trim(triangles: &mut Mesh, bounds: &mut [P3; 2], cutter: &Mesh, meter: &mut csg::Meter) -> Result<bool, String> {
+    let [lo, hi] = span(cutter);
+    // Ignore contact. Splitting at a tangent creates spurious seams.
+    if (0..3).any(|k| lo[k] >= bounds[1][k] - 1e-6 || hi[k] <= bounds[0][k] + 1e-6) {
+        return Ok(false);
+    }
+    let cut = csg::subtract(triangles, &aligned(cutter, bounds), meter)?;
+    if cut == *triangles {
+        return Ok(false);
+    }
+    *bounds = span(&cut);
+    *triangles = cut;
+    Ok(true)
+}
+
+/// A structural sweep is already in world space. Keep the uncut solid
+/// representation when a linked operator has moved clear of the target.
+pub(crate) fn world(m: &Model, operators: &[Guid], mut triangles: Mesh) -> Result<Option<Mesh>, String> {
+    let mut bounds = span(&triangles);
+    let mut changed = false;
+    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.visit(m, operators, 0, |mesh, meter| {
+        changed |= trim(&mut triangles, &mut bounds, mesh, meter)?;
+        Ok(())
+    })?;
+    Ok(changed.then_some(triangles))
 }
 
 pub(crate) fn subtract(m: &Model, c: &Component) -> Result<Vec<Piece>, String> {

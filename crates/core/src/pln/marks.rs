@@ -161,6 +161,12 @@ impl Project<'_> {
                         self.report.partial(id, &why);
                     }
                 }
+            } else if target != operator && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)
+                && let Some(Element::Beam(r)) = m.elements.get_mut(target)
+            {
+                if !r.solid_cuts.contains(&operator) {
+                    r.solid_cuts.push(operator);
+                }
             } else if let Some(key) = m.elements.id(target)
                 && target != operator
                 && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)

@@ -36343,3 +36343,11 @@ msgstr "Elija una cubierta, un forjado o una envolvente independiente para recor
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Inventario de elementos"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Restar selección de la viga"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Eliminar cortes de la viga"

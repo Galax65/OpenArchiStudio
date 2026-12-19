@@ -36343,3 +36343,11 @@ msgstr "Choisissez une toiture, une dalle ou une coque indépendante pour décou
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Inventaire des éléments"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Soustraire la sélection de la poutre"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Supprimer les découpes de la poutre"

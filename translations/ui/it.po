@@ -36343,3 +36343,11 @@ msgstr "Selezionare un tetto, un solaio o un guscio indipendente per tagliare il
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Inventario elementi"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Sottrai selezione dalla trave"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Rimuovi tagli dalla trave"

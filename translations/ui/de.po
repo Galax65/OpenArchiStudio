@@ -36342,3 +36342,11 @@ msgstr "Dach, Decke oder freistehende Schale zum Beschneiden der Wand wählen."
 #: crates/ui-egui/src/lang.rs
 msgid "Element Inventory"
 msgstr "Bauteilübersicht"
+
+#: crates/ui-egui/src/context.rs
+msgid "Subtract selection from beam"
+msgstr "Auswahl vom Träger abziehen"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove cuts from beam"
+msgstr "Ausschnitte am Träger entfernen"

@@ -3677,6 +3677,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             .map(clip)
             .unwrap_or_default();
         let run = Run {
+            solid_cuts: Vec::new(),
             imported: None,
             type_name,
             level,
