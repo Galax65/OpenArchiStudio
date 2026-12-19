@@ -1,6 +1,6 @@
-//! Fly mode (FY, or the wing on the 3D view's control bar): the 3D view flown through as a game's camera is. W and S fly
-//! forward and back where the view looks, A and D to the side, Q rises and E falls; the mouse looks round, the eye standing
-//! still; the wheel sets how fast it flies and Shift flies faster. Esc, FY or the wing again leave it, and so does leaving
+//! Fly mode (E, or the wing on the 3D view's control bar): the 3D view flown through as a game's camera is. W and S fly
+//! forward and back where the view looks, A and D to the side, Space rises and C falls; the mouse looks round, the eye standing
+//! still; the wheel sets how fast it flies and Shift flies faster. Esc or the wing again leave it, and so does leaving
 //! the 3D view or the window. It is the 3D view's only: a parallel view is turned to perspective as it begins, since a
 //! parallel view has no eye to fly.
 //!
@@ -32,11 +32,8 @@ const NOTCH: f64 = 1.25;
 
 /// What the window says while it flies.
 pub(crate) const HINT: &str =
-    msg!("W A S D fly, Q rises, E falls, the mouse looks round, the wheel sets the speed, Shift flies faster; Esc leaves fly mode");
-const TIP: &str = msg!(
-    "Fly Mode (FY): fly through the 3D view: W, A, S and D move, Q and E rise and fall, the mouse looks round, the wheel sets the \
-     speed; Esc leaves it"
-);
+    msg!("WASD or arrows to fly · Space up · C down · Mouse to look · Wheel for speed · Shift to accelerate · Esc leaves fly mode");
+const TIP: &str = msg!("Fly Mode (E) · Explore the model in perspective");
 
 /// The view flying: how fast, mm a second.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,7 +57,7 @@ impl Fly {
     }
 }
 
-/// The keys held in a frame: ahead (W 1, S -1), to the right (D 1, A -1), up (Q 1, E -1), and Shift.
+/// The keys held in a frame: ahead (W 1, S -1), to the right (D 1, A -1), up (Space 1, C -1), and Shift.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Keys {
     pub(crate) ahead: f64,
@@ -81,8 +78,16 @@ impl Keys {
             if m.ctrl || m.command || m.mac_cmd || m.alt {
                 return Keys::default();
             }
-            let axis = |plus: Key, minus: Key| f64::from(i8::from(i.key_down(plus)) - i8::from(i.key_down(minus)));
-            Keys { ahead: axis(Key::W, Key::S), aside: axis(Key::D, Key::A), rise: axis(Key::Q, Key::E), boost: i.modifiers.shift }
+            let axis = |plus: [Key; 2], minus: [Key; 2]| {
+                let held = |keys: [Key; 2]| i8::from(keys.into_iter().any(|key| i.key_down(key)));
+                f64::from(held(plus) - held(minus))
+            };
+            Keys {
+                ahead: axis([Key::W, Key::ArrowUp], [Key::S, Key::ArrowDown]),
+                aside: axis([Key::D, Key::ArrowRight], [Key::A, Key::ArrowLeft]),
+                rise: axis([Key::Space, Key::Q], [Key::C, Key::PageDown]),
+                boost: i.modifiers.shift,
+            }
         })
     }
 
@@ -136,23 +141,19 @@ pub(crate) fn banner(ctx: &Context, rect: Rect, speed: &str) {
 }
 
 impl BimApp {
-    /// Fly Mode (FY, the wing): flies the 3D view, or stops. Elsewhere than the 3D view, says it is the 3D view's.
+    /// Fly Mode (E, the wing): flies the 3D view, or stops. Elsewhere than the 3D view, says it is the 3D view's.
     pub(crate) fn toggle_fly(&mut self) {
         if self.orbit.fly.is_some() {
             self.land();
             self.status = Status { text: t("Fly mode off").into(), error: false };
             return;
         }
-        if self.sheet != Sheet::View3D {
+        if self.sheet != Sheet::View3D || self.vector_document().is_some() {
             self.status = Status { text: t("fly mode is for the 3D view: open it (3D) first").into(), error: true };
             return;
         }
         // A parallel view has no eye: it is seen in perspective first, as Revit's walk is.
-        let parallel = match self.active_3d().and_then(|id| self.session.model.elements.get(id)) {
-            Some(openarchistudio_core::model::Element::View3D(v)) => v.lens().is_none(),
-            _ => true,
-        };
-        if parallel {
+        if !self.perspective_on() {
             let view = self.active_3d().map_or_else(|| json!("{3D}"), |id| json!(id));
             if self.run("perspective", json!({"view": view, "on": true})).is_none() {
                 return;

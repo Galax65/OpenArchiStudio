@@ -5,6 +5,7 @@ use openarchistudio_i18n::msg;
 #[derive(Default)]
 pub(crate) struct Guides {
     pub hidden: bool,
+    pending: Option<(Id, Option<P2>)>,
     lines: BTreeMap<Id, Vec<LineRef>>,
 }
 
@@ -27,6 +28,27 @@ impl LineRef {
 }
 
 impl Guides {
+    pub(crate) fn start(&mut self, key: Id) {
+        self.hidden = false;
+        self.pending = Some((key, None));
+    }
+    pub(crate) fn cancel(&mut self) -> bool {
+        self.pending.take().is_some()
+    }
+    pub(super) fn placing(&self, key: Id) -> bool {
+        self.pending.is_some_and(|(id, _)| id == key)
+    }
+    pub(super) fn pick(&mut self, key: Id, at: P2) -> bool {
+        if let Some((_, Some(start))) = self.pending {
+            if start.dist(at) > TOL {
+                self.lines.entry(key).or_default().push(LineRef { at: start, normal: (at - start).unit().perp() });
+                return self.cancel();
+            }
+        } else {
+            self.pending = Some((key, Some(at)));
+        }
+        false
+    }
     pub(crate) fn clear(&mut self, key: Id) {
         self.lines.remove(&key);
     }
@@ -76,6 +98,15 @@ impl Guides {
             painter.extend(Shape::dashed_line(&[center - d, center + d], Stroke::new(1.0, ink), 8., 4.));
             center
         };
+        if let Some((id, Some(at))) = self.pending
+            && key == id
+            && let Some(pt) = cursor
+        {
+            let d = world(pt) - at;
+            if d.length() > TOL {
+                draw(LineRef { at, normal: d.unit().perp() });
+            }
+        }
         let lines = self.lines.entry(key).or_default();
         let mut remove = None;
         for (i, line) in lines.iter_mut().enumerate() {
@@ -168,6 +199,15 @@ fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
         }
         let c = match m.elements.get(id) {
             Some(Element::Component(c)) if c.adaptive.is_none() => c,
+            Some(Element::Floor(f)) => {
+                let mut seen = HashSet::new();
+                for p in slab::lines(f).iter().flat_map(|l| l.curve.handles()) {
+                    if seen.insert((p.0.to_bits(), p.1.to_bits())) {
+                        out.push((id, p));
+                    }
+                }
+                continue;
+            }
             Some(e) if m.selection_group(id).is_some() && e.sketch().is_some() => {
                 if let Some(lines) = e.sketch() {
                     out.extend(lines.iter().take(128).map(|l| (id, l.start())));

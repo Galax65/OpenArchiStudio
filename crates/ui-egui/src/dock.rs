@@ -878,8 +878,9 @@ impl BimApp {
         if lone {
             let title = self.palette_title(shown);
             back.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &title));
-            let at = rect.left_center() + vec2(12.0, 0.0);
-            ui.painter().text(at, Align2::LEFT_CENTER, title, crate::style::semibold(13.0), pal().text);
+            let buttons = if shown == Palette::Tools { 1. } else { 2. };
+            let caption = rect.with_min_x(rect.left() + 12.).with_max_x(rect.right() - 8. - buttons * 28.);
+            crate::archicad::clipped_label(ui, caption, &title, crate::style::semibold(13.0), pal().text);
         }
         let back = if let Palette::Plugin(i) = shown
             && let Some(panel) = plugin_palette(i)
@@ -906,8 +907,10 @@ impl BimApp {
         ui.scope_builder(UiBuilder::new().max_rect(rect.shrink2(vec2(4.0, 2.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             if !lone {
+                let reserve = if shown == Palette::Tools { 28. } else { 56. };
+                let max_width = ((ui.available_width() - reserve) / stack.tabs.len() as f32 - 2.).max(0.);
                 for tab in &stack.tabs {
-                    let r = palette_tab(ui, &tab.title(), *tab == shown);
+                    let r = palette_tab(ui, &tab.title(), *tab == shown, max_width);
                     if r.clicked() {
                         self.docking.activate(*tab);
                     }
@@ -1455,7 +1458,11 @@ impl BimApp {
         p.rect_filled(rect, CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 }, if active { pal().select_fill } else { pal().bar });
         p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().border));
         let ink = if active { pal().accent_ink } else { pal().text };
-        p.text(rect.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, &title, FontId::proportional(13.0), ink);
+        let buttons = 1
+            + usize::from(dock)
+            + self.floating.iter().find(|w| w.sheet == sheet && w.edge.is_none()).map_or(0, |w| if w.minimized { 1 } else { 2 });
+        let caption = rect.with_min_x(rect.left() + 10.).with_max_x(rect.right() - 8. - buttons as f32 * 28.);
+        crate::archicad::clipped_label(ui, caption, &title, FontId::proportional(13.), ink);
         crate::own_window::drag_by(ui, &back);
         if drag && back.drag_started() {
             self.dragging = Some(Drag::ViewWindow(sheet));
@@ -1734,10 +1741,10 @@ fn palette_menu_id(own: Palette) -> UiId {
     UiId::new(("dock-palette-menu", own.name()))
 }
 
-fn palette_tab(ui: &mut Ui, label: &str, active: bool) -> egui::Response {
+fn palette_tab(ui: &mut Ui, label: &str, active: bool, max_width: f32) -> egui::Response {
     let font = FontId::proportional(12.5);
     let size = ui.painter().layout_no_wrap(label.to_string(), font.clone(), pal().text).size();
-    let (rect, r) = ui.allocate_exact_size(vec2(size.x + 18.0, 22.0), Sense::click_and_drag());
+    let (rect, r) = ui.allocate_exact_size(vec2((size.x + 18.).min(max_width), 22.), Sense::click_and_drag());
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, label));
     let fill = match (active, r.hovered()) {
         (true, _) => pal().panel,
@@ -1755,6 +1762,6 @@ fn palette_tab(ui: &mut Ui, label: &str, active: bool) -> egui::Response {
     if r.has_focus() {
         p.rect_stroke(rect, 4.0, crate::style::focus_ring(), StrokeKind::Inside);
     }
-    p.text(rect.center(), Align2::CENTER_CENTER, label, font, if active { pal().text } else { pal().muted });
+    crate::archicad::clipped_label(ui, rect.shrink2(vec2(9., 0.)), label, font, if active { pal().text } else { pal().muted });
     r
 }

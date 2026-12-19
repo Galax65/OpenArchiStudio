@@ -5,6 +5,7 @@
 
 mod guides;
 mod object_grips;
+mod slab;
 pub(crate) use guides::Guides;
 
 use std::cell::{Cell, RefCell};
@@ -462,6 +463,8 @@ struct AlignmentCache {
 pub struct Canvas {
     pub(crate) drawing: PlanCache,
     cams: BTreeMap<Id, Camera>,
+    zooms: BTreeMap<Id, (Vec<Camera>, Vec<Camera>)>,
+    navigating: bool,
     /// How far each view is turned on screen, degrees counter-clockwise: a plan oriented to true north
     /// (`render::view_angle`); none, not turned.
     turns: BTreeMap<Id, f64>,
@@ -518,6 +521,7 @@ pub struct Canvas {
     framing_grip: Option<(Id, usize)>,
     object_grips: object_grips::Controls,
     selected_nodes: guides::SelectedNodes,
+    slab_drag: Option<slab::DragNode>,
     /// Where the primary button last went down on a view, and when.
     press: Option<(Pos2, f64)>,
     /// The primary button's release this frame: where it went down, and whether it came up within
@@ -569,6 +573,8 @@ impl Default for Canvas {
         Canvas {
             drawing: PlanCache::default(),
             cams: BTreeMap::new(),
+            zooms: BTreeMap::new(),
+            navigating: false,
             turns: BTreeMap::new(),
             rect: Rect::ZERO,
             room: 0.0,
@@ -597,6 +603,7 @@ impl Default for Canvas {
             framing_grip: None,
             object_grips: object_grips::Controls::default(),
             selected_nodes: guides::SelectedNodes::default(),
+            slab_drag: None,
             press: None,
             lifted: None,
             woke: None,
@@ -823,6 +830,7 @@ impl Canvas {
 
     /// Show all of `level` again, the next time it's drawn.
     pub fn fit(&mut self, level: Id) {
+        self.remember_zoom(level);
         self.cams.remove(&level);
     }
 
@@ -861,6 +869,11 @@ impl Canvas {
                 (i.pointer.button_pressed(PointerButton::Middle), i.pointer.button_down(PointerButton::Middle)),
             )
         });
+        let navigating = hover.is_some() && (wheel != 0. || pinch != 1. || middle.1);
+        if navigating && !self.navigating {
+            self.remember_zoom(id);
+        }
+        self.navigating = navigating;
         if let (Some(at), Some(v)) = (hover, self.view(id)) {
             let at = at - rect.min;
             // A wheel notch (about 50 points) zooms by a fifth.
@@ -896,6 +909,7 @@ impl Canvas {
 
     /// Zoom by `factor` about the middle of the view.
     pub(crate) fn zoom(&mut self, level: Id, factor: f64) {
+        self.remember_zoom(level);
         if let Some(v) = self.view(level) {
             let mid = self.rect.size() / 2.0;
             self.hold(level, v.mm(mid.into()), mid, v.scale * factor);
@@ -908,6 +922,27 @@ impl Canvas {
             self.turns.remove(&id);
         } else if angle.is_finite() {
             self.turns.insert(id, angle);
+        }
+    }
+
+    fn remember_zoom(&mut self, level: Id) {
+        if let Some(&v) = self.cams.get(&level) {
+            let (before, after) = self.zooms.entry(level).or_default();
+            if before.len() >= 64 {
+                before.remove(0);
+            }
+            before.push(v);
+            after.clear();
+        }
+    }
+
+    pub(crate) fn zoom_history(&mut self, level: Id, forward: bool) {
+        let Some(&current) = self.cams.get(&level) else { return };
+        let Some((past, future)) = self.zooms.get_mut(&level) else { return };
+        let (from, to) = if forward { (future, past) } else { (past, future) };
+        if let Some(previous) = from.pop() {
+            to.push(current);
+            self.cams.insert(level, previous);
         }
     }
 
@@ -2600,6 +2635,8 @@ impl BimApp {
         self.cowork_seen.pointer = local.map(|q| (key, view.mm(q)));
         // Clicks carry their modifiers even when no key event came with them, as a test's or a synthesized event's do.
         let mods = click_modifiers(ui);
+        let magnet = self.ac.magnet(ui);
+        let temporary = crate::archicad::Workspace::temporary_magnet(ui);
         let shape = self.shape();
         let pipeline = self.card.canvas();
         // The window drawn on the processor moves the last drawing too, while a worker makes the next: making one each frame cost
@@ -2635,7 +2672,41 @@ impl BimApp {
         let scope = self.session.group_scope();
         let pick_mode = self.group_pick.filter(|_| scope.is_some());
         let picks = |ids: &[Id], boxed: bool| crate::groups::picks(&model, ids, scope.as_ref(), pick_mode, boxed);
+        // Quick selection follows the visible drawing. With it off, constrain
+        // Modify to actual model nodes, independent of drafting snap settings.
+        let node_at = |q| {
+            let at = view.mm(q);
+            let reach = Reach { point: 8. / view.scale, line: 0. };
+            let f = snap::snap(&model, key, at, reach, &[], false, &Snaps::only(Kind::Endpoint));
+            let hits = d.pick_all(q, 8.);
+            if let Some(id) = f.source.filter(|id| hits.contains(id)) {
+                return Some(id);
+            }
+            hits.into_iter().find(|&id| {
+                let Some(e) = model.elements.get(id) else { return false };
+                let near = |p: P2| p.dist(at) <= reach.point;
+                match e {
+                    Element::Floor(f) => slab::lines(f).iter().any(|l| l.curve.handles().into_iter().any(near)),
+                    Element::Wall(w) => near(w.start) || near(w.end),
+                    Element::DetailLine(l) => l.curve.handles().into_iter().any(near),
+                    Element::Component(c) => {
+                        near(c.at)
+                            || snap::object_nodes(c, model.component_pieces(c).into_iter().flat_map(|p| p.outline))
+                                .is_some_and(|pts| pts.into_iter().any(near))
+                    }
+                    _ => {
+                        e.sketch().is_some_and(|ls| ls.iter().any(|l| l.curve.handles().into_iter().any(near)))
+                            || model.reference_lines(id).into_iter().any(|(_, (a, b))| near(a) || near(b))
+                    }
+                }
+            })
+        };
+        let node = local.filter(|_| !magnet && self.tool == Tool::Modify && !sketching).and_then(node_at);
+        if node.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         let under = match (&self.tool, local) {
+            (Tool::Modify, Some(_)) if !sketching && !magnet => picks(node.as_slice(), false),
             (Tool::Modify, Some(q)) if !sketching => {
                 let ranked = d.pick_all_ranked(q, PICK);
                 let picked = picks(&ranked.iter().map(|(id, _)| *id).collect::<Vec<_>>(), false);
@@ -2921,6 +2992,7 @@ impl BimApp {
             }
             match &tool {
                 Tool::Modify if sketching => None,
+                Tool::Modify if !magnet => picks(node_at(q).as_slice(), false).first().copied(),
                 Tool::Modify => picks(&d.pick_all(q, PICK), false).first().copied(),
                 Tool::SketchPick => d.pick(q, PICK).filter(|id| model.wall(*id).is_some()),
                 // A line to draw along, or to round.
@@ -3018,7 +3090,8 @@ impl BimApp {
         let chain_members = c.chain_members();
 
         // While a note is written here, the pointer is its editor's.
-        let show_nodes = self.tool == Tool::Modify && !self.ac.marquee && !sketching && !self.outline_pending;
+        let placing_guide = self.ac.guides.placing(key);
+        let show_nodes = !placing_guide && self.tool == Tool::Modify && !self.ac.marquee && !sketching && !self.outline_pending;
         let nodes = self.canvas.selected_nodes.get(&model, &d.drawing, if show_nodes { &self.selection } else { &[] });
         let writing = self.writing_in(key);
         let crop = self.crop_grips(ui, &response, rect, &view, key);
@@ -3041,8 +3114,17 @@ impl BimApp {
             && self.underlay_edit.is_none()
             && self.ac.selection_corner.is_none()
             && !self.passive;
-        let resizing = self.object_grip_drag(ui, &response, rect, &view, key, object_controls);
-        let dragged = resizing || dragged;
+        let slab_edit = !self.passive && self.slab_controls(ui, &response, &view, level, if object_controls { &nodes } else { &[] });
+        let resizing =
+            slab_edit || self.object_grip_drag(ui, &response, rect, &view, key, object_controls && self.selected_floor().is_none());
+        if placing_guide && let Some(p) = self.clicked_at(&response) {
+            let q = (p.x - rect.left(), p.y - rect.top());
+            let at = self.snap_point(&model, level, &view, q, &[], ui.input(|i| i.modifiers.shift));
+            if self.ac.guides.pick(key, at) {
+                self.status = Status::default();
+            }
+        }
+        let dragged = placing_guide || resizing || dragged;
         // A drag from an element moves the selection; from empty floor, it draws a selection box. Walls' Outline's open
         // panel takes every drag as a box over the walls it picks.
         // Underlay Settings' Move or Rotate is picking here: the view's own clicks and drags wait.
@@ -3050,6 +3132,7 @@ impl BimApp {
         if response.drag_started_by(PointerButton::Primary)
             && self.tool == Tool::Modify
             && !resizing
+            && !placing_guide
             && self.canvas.framing_grip.is_none()
             && self.roof_edge_edit.is_none()
             && (!sketching || outline_walls)
@@ -3079,7 +3162,7 @@ impl BimApp {
                     self.grab(id);
                     Drag::Move { base }
                 } else {
-                    match d.pick(o, PICK) {
+                    match if magnet { d.pick(o, PICK) } else { node_at(o) } {
                         Some(id) => {
                             self.grab(id);
                             let base = self.snap_point(&model, level, &view, o, &[], false);
@@ -3247,7 +3330,11 @@ impl BimApp {
                     } else {
                         self.dimension_segment = None;
                         self.dimension_segment_hover = None;
-                        self.click(&model, (level, key), &view, q, found, click_modifiers(ui));
+                        let mut click = click_modifiers(ui);
+                        if temporary && self.tool == Tool::Modify {
+                            click.shift = false;
+                        }
+                        self.click(&model, (level, key), &view, q, found, click);
                     }
                     // A snap override typed was for that point.
                     self.snap_once = None;
@@ -3304,10 +3391,30 @@ impl BimApp {
             draw::Picked::Sketch(_) => None,
         }));
         let sketch_trim = self.sketch.is_some() && matches!(self.tool, Tool::Trim(_) | Tool::TrimTo { .. });
-        let painted_hover = if matches!(self.tool, Tool::Align(_)) || sketch_trim {
+        let contour = if !magnet && mods.shift && self.tool == Tool::Modify {
+            local.and_then(|q| {
+                let reach = Reach { point: 0., line: f64::from(PICK) / view.scale };
+                let f = snap::snap(&model, key, view.mm(q), reach, &[], false, &Snaps::only(Kind::Nearest));
+                let ranked = d.pick_all_ranked(q, PICK);
+                ranked
+                    .into_iter()
+                    .find(|(id, dist)| {
+                        *dist >= 0.
+                            || Some(*id) == f.source
+                            || model
+                                .elements
+                                .get(*id)
+                                .is_some_and(|e| e.sketch().is_some_and(|ls| ls.iter().any(|l| l.dist(view.mm(q)) <= reach.line)))
+                    })
+                    .map(|(id, _)| id)
+            })
+        } else {
+            None
+        };
+        let painted_hover = if matches!(self.tool, Tool::Align(_)) || sketch_trim || (!magnet && !mods.shift) {
             None
         } else {
-            crate::curtain::tinted_hover(&model, &self.selection, hovered)
+            crate::curtain::tinted_hover(&model, &self.selection, hovered.or(contour))
         };
         let place = Place { hide: self.writing(), ..d.place };
         // A sketch is drawn with egui's shapes after the plan: the retained drawing's GPU callback can paint over them,
@@ -3342,7 +3449,7 @@ impl BimApp {
             chain_members.extend(model.selection_members(&[id]));
         }
         let chain: HashSet<Id> = chain_members.into_iter().filter(|id| !marked.contains(id) && Some(*id) != painted_hover).collect();
-        if !chain.is_empty() {
+        if painted_hover.is_some() && !chain.is_empty() {
             paint_hovered(&p, place, &d, &chain, self.thin);
         }
         // The guides' marks and the dwell ring are aids over the plan, not part of it: the retained plan is painted
@@ -3485,9 +3592,9 @@ impl BimApp {
         }
         p.extend(crop);
         p.extend(callout);
-        let lit: Vec<Id> = hovered.iter().chain(&self.selection).copied().collect();
+        let lit: Vec<Id> = painted_hover.iter().chain(&self.selection).copied().collect();
         let outlines = self.canvas.drawing.room_outlines(&model, &lit);
-        let hover_lit = usize::from(hovered.is_some());
+        let hover_lit = usize::from(painted_hover.is_some());
         for (i, id) in lit.iter().enumerate() {
             // An unbounded room: the square it sits as, dashed.
             if let Some((outline, bounded)) = outlines.get(id) {
@@ -3508,6 +3615,10 @@ impl BimApp {
         if self.canvas.drag.is_none() {
             guides::paint_nodes(&p, rect, &nodes, &view, local, (!self.group_suspended).then_some(model.as_ref()));
             self.canvas.object_grips.paint(&p, &view, rect, local, &model);
+            if let Some(drag) = &self.canvas.slab_drag {
+                drag.paint(&p, &view, rect);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
         }
         if let (Some(from), Some(q)) = (self.ac.selection_corner, local) {
             p.extend(box_shapes(rect, from, q));
@@ -3595,7 +3706,7 @@ impl BimApp {
             .and_then(|_| ui.input(|i| i.pointer.latest_pos()))
             .map(|q| self.snap(&model, level, &view, (q.x - rect.min.x, q.y - rect.min.y), &[], false).at);
         self.spot_grip_overlay(&ui.painter_at(rect), rect, &view, spot_cursor);
-        self.image_frames(&ui.painter_at(rect), rect, &view, hovered);
+        self.image_frames(&ui.painter_at(rect), rect, &view, painted_hover);
         self.image_grip_overlay(ui, &ui.painter_at(rect), rect, &view);
         self.scope_box_grip_overlay(ui, &ui.painter_at(rect), rect, &view, level);
         self.shape_overlay(ui, &model, &view, rect, level);
@@ -3610,6 +3721,16 @@ impl BimApp {
                 self.pick_up(chain, Modifiers::NONE);
                 self.canvas.chain_clear();
             }
+        }
+        if self.tool == Tool::Modify
+            && magnet
+            && (temporary || hovered.is_some())
+            && let Some(q) = local
+            && !sketching
+            && !self.passive
+            && !response.dragged()
+        {
+            crate::archicad::Workspace::magnet_cursor(ui, pos(rect.min, q));
         }
         self.context_menu(&response);
         self.nav_bar(ui, rect, key);
@@ -5642,6 +5763,18 @@ impl BimApp {
         let (len, ang) = (self.typed_texts().0.to_string(), self.typed_texts().1.to_string());
         let points = self.points().cloned().unwrap_or_default();
         let end = self.typed_end(&points, at);
+        if self.ac.xy {
+            if [&len, &ang]
+                .iter()
+                .any(|text| !text.is_empty() && self.session.model.units.parse(text).is_none_or(|v| !v.is_finite() || v.abs() > MAX_COORD))
+            {
+                self.status = Status { text: t("Invalid coordinates").into(), error: true };
+                return;
+            }
+            self.clear_typed();
+            self.put(level, micron(end));
+            return;
+        }
         self.clear_typed();
         if !len.is_empty() && self.session.model.units.parse(&len).is_none_or(|l| !(l.is_finite() && l > 0.0 && l <= MAX_COORD)) {
             self.status = Status { text: tf("`{}` is not a length", &[&len]), error: true };
@@ -5688,6 +5821,10 @@ impl BimApp {
             return openarchistudio_core::draw::typed(shape, points, cursor, &values).unwrap_or(cursor);
         }
         let Some(base) = self.base() else { return cursor };
+        if self.ac.xy {
+            let units = self.session.model.units;
+            return base + P2(units.parse(len).unwrap_or(cursor.0 - base.0), units.parse(ang).unwrap_or(cursor.1 - base.1));
+        }
         let toward = match parse_angle(ang) {
             // The four directions the number names are offered, mirrored across the axes (60 is also -60, 120 and -120),
             // and the pointer's nearest wins — but only once the pointer has left the spot the number was typed at, so
@@ -6804,6 +6941,17 @@ impl BimApp {
         let &last = chain.last()?;
         let (len, ang) = self.typed_texts();
         let focus = self.drawing.armed.then_some(self.drawing.field.min(1));
+        if self.ac.xy {
+            let field = |text: &str, v: f64| if text.is_empty() { m.with_unit(v) } else { text.to_owned() };
+            return Some(Reading {
+                len: format!("X  {}", field(len, next.0 - last.0)),
+                ang: format!("Y  {}", field(ang, next.1 - last.1)),
+                focus,
+                caret: self.drawing.armed && !self.drawing.selected,
+                len_locked: !len.is_empty(),
+                ang_locked: !ang.is_empty(),
+            });
+        }
         // The field in hand shows its digits alone, as a text field does; a number that is locked and now out of hand keeps
         // its unit, so a dimmed 1500 cannot be read as the wrong kind of number.
         let len = if len.is_empty() {
@@ -7711,6 +7859,7 @@ impl BimApp {
         // With the angle in hand, the baseline it is read from (east) and the arc it turns through: degrees from east, as
         // the reading and the command say, so the two are never at odds. The arc is `corner_arc`'s 26 px, a screen size.
         if self.drawing.armed
+            && !self.ac.xy
             && self.drawing.field == 1
             && let Some(&base) = chain.last()
         {

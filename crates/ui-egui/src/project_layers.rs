@@ -210,21 +210,75 @@ impl BimApp {
         if response.on_hover_text(format!("{}  Ctrl+L", t(msg!("Layers")))).clicked() {
             self.open_layers(view.clone());
         }
-        ComboBox::from_id_salt("layer-combo")
-            .width(width)
-            .selected_text(label(&m, key))
-            .show_ui(ui, |ui| {
-                for (&k, c) in &m.project_layers.catalogue.combinations {
-                    ui.selectable_value(&mut key, k, t(&c.name));
-                }
-                ui.separator();
-                if ui.button(t(msg!("Layer Settings…"))).clicked() {
-                    self.open_layers(view.clone());
-                    ui.close();
-                }
-            })
-            .response
-            .on_hover_text(t(msg!("Layer Combination")));
+        let current = label(&m, key);
+        let button = ui.add_sized(vec2(width, 22.), egui::Button::new("")).on_hover_text(&current);
+        button.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t(msg!("Layer Combination"))));
+        let r = button.rect;
+        let ink = ui.visuals().text_color();
+        crate::archicad::clipped_label(
+            ui,
+            r.with_min_x(r.left() + 6.).with_max_x(r.right() - 20.),
+            &current,
+            FontId::proportional(13.),
+            ink,
+        );
+        let a = r.right_center() - vec2(10., 0.);
+        ui.painter().add(egui::Shape::convex_polygon(vec![a + vec2(-4., -2.), a + vec2(4., -2.), a + vec2(0., 3.)], ink, Stroke::NONE));
+        let screen = ui.ctx().content_rect();
+        let height = (button.rect.top() - screen.top()).max(screen.bottom() - button.rect.bottom());
+        let room = (height - 56.).clamp(72., 760.);
+        let width = (screen.width() - 36.).clamp(120., 420.);
+        let first = button.clicked();
+        egui::Popup::menu(&button).width(width).show(|ui| {
+            ui.set_width(width);
+            ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+            let mut list = m.project_layers.catalogue.combinations.iter().collect::<Vec<_>>();
+            list.sort_by(|(a, x), (b, y)| {
+                (**a != 0).cmp(&(**b != 0)).then_with(|| openarchistudio_core::browser::numbered_name_cmp(&x.name, &y.name))
+            });
+            ScrollArea::vertical()
+                .id_salt("layer-combinations")
+                .max_height(room)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for (&k, c) in list {
+                        let selected = k == old;
+                        let name = t(&c.name);
+                        let row = ui.add_sized(vec2(ui.available_width(), 26.), egui::Button::selectable(selected, ""));
+                        row.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, name));
+                        let r = row.rect;
+                        if ui.is_rect_visible(r) {
+                            if selected {
+                                let pt = r.left_center() + vec2(13., 0.);
+                                ui.painter().add(egui::Shape::line(
+                                    vec![pt + vec2(-5., 0.), pt + vec2(-1., 4.), pt + vec2(5., -5.)],
+                                    Stroke::new(2., ink),
+                                ));
+                            }
+                            crate::archicad::clipped_label(
+                                ui,
+                                r.with_min_x(r.left() + 28.).with_max_x(r.right() - 6.),
+                                name,
+                                FontId::proportional(14.),
+                                ink,
+                            );
+                        }
+                        if selected && first {
+                            row.scroll_to_me(Some(egui::Align::Center));
+                        }
+                        if row.on_hover_text(t(&c.name)).clicked() {
+                            key = k;
+                            ui.close();
+                        }
+                    }
+                });
+            ui.separator();
+            if ui.button(t(msg!("Layer Settings…"))).clicked() {
+                self.open_layers(view.clone());
+                ui.close();
+            }
+        });
         if key != old {
             self.run("layers", json!({"view":view,"combination":key}));
             self.keep_visible_selection();

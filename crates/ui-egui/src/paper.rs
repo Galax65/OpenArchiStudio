@@ -480,7 +480,7 @@ impl BimApp {
                 let name = self.session.model.view_name(id).unwrap_or_default().to_string();
                 (json!(id), name)
             }
-            DragPlace::Default3D => (json!("{3D}"), "{3D}".to_string()),
+            DragPlace::Default3D => (json!("{3D}"), "3D".to_string()),
         };
         if let Some(reply) = self.run("place", json!({"sheet": sheet, "view": view, "at": [at.0, at.1]})) {
             if let Some(id) = reply["id"].as_u64() {

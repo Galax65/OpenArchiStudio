@@ -2625,7 +2625,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openarchistudio-assistant"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "openarchistudio-core",
  "ring",
@@ -2636,7 +2636,7 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-core"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "crs-definitions",
  "encoding_rs",
@@ -2668,7 +2668,7 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-cowork"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "flate2",
  "openarchistudio-core",
@@ -2678,7 +2678,7 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-dwg"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "acadrust",
  "openarchistudio-core",
@@ -2686,18 +2686,18 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-i18n"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 
 [[package]]
 name = "openarchistudio-oas"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "openarchistudio-objects"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "flate2",
  "openarchistudio-oas",
@@ -2710,7 +2710,7 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-plugin"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "openarchistudio-core",
@@ -2724,7 +2724,7 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-pyaddins"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "openarchistudio-core",
  "serde_json",
@@ -2733,7 +2733,7 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-rvt"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "cfb",
  "flate2",
@@ -2744,7 +2744,7 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-ui-rune"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "cap",
  "openarchistudio-assistant",
@@ -2767,7 +2767,7 @@ dependencies = [
 
 [[package]]
 name = "openarchistudio-update"
-version = "1.0.0-pre.1"
+version = "0.1.0"
 dependencies = [
  "ring",
  "semver",

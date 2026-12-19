@@ -537,7 +537,7 @@ fn clicking_the_plan_selects_the_element_drawn_nearest_the_cursor() {
     click(&mut h, P2(2000.0, 0.0));
     assert_eq!(h.state().selection, [door]);
     assert!(h.query_by_label("Flip Facing").is_some(), "the palette shows the door's properties");
-    assert!(h.query_by_label("Modify | Doors").is_some(), "the selection's contextual tab");
+    assert!(h.query_by_label("Selection Settings").is_some(), "the selection’s settings in the Info Box");
     click(&mut h, P2(3000.0, 1000.0));
     assert!(h.state().selection.is_empty(), "empty floor selects nothing");
 }
@@ -1175,15 +1175,14 @@ fn a_ctrl_chord_runs_at_once_and_ctrl_is_never_part_of_a_sequence() {
 #[test]
 fn a_ctrl_combination_assigned_in_the_dialog_runs_and_one_that_was_never_assigned_does_nothing() {
     let mut h = app(BOX);
-    // Ctrl+J is no action's: it touches nothing, and W after it is no sequence either.
+    // Ctrl+J has no binding.
     h.input_mut().events.push(Event::ModifiersChanged(Modifiers::COMMAND));
     for pressed in [true, false] {
         h.input_mut().events.push(Event::Key { key: Key::J, pressed, modifiers: Modifiers::COMMAND, repeat: false, physical_key: None });
-        h.input_mut().events.push(Event::Key { key: Key::W, pressed, modifiers: Modifiers::COMMAND, repeat: false, physical_key: None });
     }
     h.input_mut().events.push(Event::ModifiersChanged(Modifiers::NONE));
     h.run();
-    assert!(matches!(h.state().tool, Tool::Modify), "Ctrl+J, Ctrl+W is nothing");
+    assert!(matches!(h.state().tool, Tool::Modify), "Ctrl+J is unassigned");
 
     // Assigned in the dialog, the same combination runs: Door on Ctrl+J.
     let door = crate::shortcuts::resolve_action("Door").unwrap();
@@ -1200,16 +1199,17 @@ fn a_ctrl_combination_assigned_in_the_dialog_runs_and_one_that_was_never_assigne
 }
 
 #[test]
-fn a_plain_letter_that_begins_no_sequence_does_nothing() {
+fn a_plain_letter_bound_to_wall_runs_after_an_unmatched_prefix() {
     let mut h = app(BOX);
-    // Q begins no sequence: typed with another key that would make one, it is dropped, so QW is no Wall.
+    // Q can start QT, but must not swallow a separate W when QW has no binding.
     h.input_mut().events.push(Event::Key { key: Key::Q, pressed: true, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
     h.input_mut().events.push(Event::Key { key: Key::Q, pressed: false, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
     h.input_mut().events.push(Event::Key { key: Key::W, pressed: true, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
     h.input_mut().events.push(Event::Key { key: Key::W, pressed: false, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
     h.run();
-    assert!(matches!(h.state().tool, Tool::Modify), "QW is no shortcut");
-    // W alone begins Wall and waits; A completes it.
+    assert!(matches!(h.state().tool, Tool::Wall(_)), "W starts Wall immediately");
+    key(&mut h, Key::Escape);
+    // A configured sequence sent in one input batch still works.
     shortcut(&mut h, "WA");
     assert!(matches!(h.state().tool, Tool::Wall(_)));
 }
@@ -4226,8 +4226,8 @@ fn a_nudge_is_ten_pixels_worth_rounded_down_to_one_two_or_five() {
 }
 
 #[test]
-fn the_arrow_keys_nudge_the_selection_a_step_the_zoom_gives_and_shift_ten() {
-    // Issue 529: as in Revit, the arrow keys move what is selected a little, without Move.
+fn shift_arrows_nudge_the_selection_and_alt_shift_takes_ten_steps() {
+    // Plain arrows scroll. Shift moves the selection.
     let mut h = app(&format!("{BOX}\ncolumn {{\"at\": [4000, 3000]}}"));
     let column = ids(&h, "column")[0];
     let at = |h: &Harness<BimApp>| serde_json::from_value::<[f64; 2]>(field(h, column, "at")).unwrap();
@@ -4239,14 +4239,14 @@ fn the_arrow_keys_nudge_the_selection_a_step_the_zoom_gives_and_shift_ten() {
     let key_of = h.state().plan_key().unwrap();
     let step = crate::nudge_step(h.state().canvas.view(key_of).unwrap().scale);
     assert!(step >= 1.0);
-    key(&mut h, Key::ArrowRight);
+    shift_key(&mut h, Key::ArrowRight);
     assert_eq!(at(&h), [4000.0 + step, 3000.0]);
-    key(&mut h, Key::ArrowUp);
+    shift_key(&mut h, Key::ArrowUp);
     assert_eq!(at(&h), [4000.0 + step, 3000.0 + step]);
-    // Shift: ten steps.
-    shift_key(&mut h, Key::ArrowLeft);
+    h.key_press_modifiers(Modifiers::ALT | Modifiers::SHIFT, Key::ArrowLeft);
+    h.run();
     assert_eq!(at(&h), [4000.0 - 9.0 * step, 3000.0 + step]);
-    key(&mut h, Key::ArrowDown);
+    shift_key(&mut h, Key::ArrowDown);
     assert_eq!(at(&h), [4000.0 - 9.0 * step, 3000.0]);
     // Each press is a Move of its own: Undo takes back the last one alone, and the column stays selected for more.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
@@ -8397,13 +8397,15 @@ fn select_by_id_finds_elements_by_id_guid_or_ifc_globalid_says_what_it_missed_an
 fn ids_of_selection_shows_each_ones_id_guid_and_ifc_globalid_and_copies_them() {
     let mut h = app(BOX);
     let walls = ids(&h, "wall");
-    press(&mut h, "Manage");
+    h.get_all_by_label("Options").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
     // Nothing selected: nothing to show.
-    from_list(&mut h, "Inquiry", "IDs of Selection");
+    assert!(is_disabled(&h, Role::Button, "IDs of Selection"));
+    key(&mut h, Key::Escape);
     assert!(h.query_by_label("Copy All").is_none());
     h.state_mut().selection = vec![walls[0], walls[2]];
     h.run();
-    from_list(&mut h, "Inquiry", "IDs of Selection");
+    options_tool(&mut h, "IDs of Selection");
     let (a, b) = (gid(&h, walls[0]), gid(&h, walls[2]));
     for text in [walls[0].to_string(), a.to_string(), openarchistudio_core::ifc::compress(b.as_u128()), "2 selected.".to_string()] {
         assert!(h.query_by_label(&text).is_some(), "{text}");
@@ -8418,8 +8420,7 @@ fn ids_of_selection_shows_each_ones_id_guid_and_ifc_globalid_and_copies_them() {
     assert_eq!(lines[0], "Category\tName\tID\tGUID\tIFC GlobalId");
     assert!(lines[1].starts_with("wall\tGeneric - 200mm\t") && lines[1].contains(&a.to_string()) && lines.len() == 3, "{all}");
     assert!(h.query_by_label("Copied 2 rows, tab-separated.").is_some());
-    h.get_all_by_label("Copy").next().unwrap().click();
-    h.run();
+    press_near(&mut h, "Copy", &openarchistudio_core::ifc::compress(a.as_u128()));
     assert!(h.state().copied.as_deref().is_some_and(|c| c.starts_with(&format!("{}\t{a}\t", walls[0]))));
     press(&mut h, "Close");
     assert!(h.query_by_label("Copy All").is_none());

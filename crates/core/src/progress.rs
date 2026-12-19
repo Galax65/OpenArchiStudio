@@ -12,10 +12,18 @@ pub const CANCELLED: &str = "cancelled";
 /// A long command's progress: the stage it is at, how much of it is done of how much, and whether to stop.
 #[derive(Debug, Default)]
 pub struct Progress {
-    stage: Mutex<&'static str>,
+    // Publish a stage and its counter reset together. A reader must never see
+    // the previous counter paired with a smaller total from the new stage.
+    stage: Mutex<Stage>,
     done: AtomicU64,
-    total: AtomicU64,
     cancel: AtomicBool,
+}
+
+#[derive(Debug, Default)]
+struct Stage {
+    name: &'static str,
+    total: u64,
+    range: Option<(u8, u8)>,
 }
 
 impl Progress {
@@ -25,11 +33,21 @@ impl Progress {
 
     /// A new stage, `total` steps long (0: not counted).
     pub fn stage(&self, stage: &'static str, total: u64) {
-        if let Ok(mut s) = self.stage.lock() {
-            *s = stage;
+        self.begin(Stage { name: stage, total, range: None });
+    }
+
+    /// The estimated share of a multi-stage job, in percent. Uncounted
+    /// stages hold at their start instead of resetting the whole bar.
+    pub(crate) fn phase(&self, name: &'static str, total: u64, start: u8, end: u8) {
+        debug_assert!(start <= end && end <= 100);
+        self.begin(Stage { name, total, range: Some((start, end)) });
+    }
+
+    fn begin(&self, next: Stage) {
+        if let Ok(mut stage) = self.stage.lock() {
+            self.done.store(0, Ordering::Relaxed);
+            *stage = next;
         }
-        self.done.store(0, Ordering::Relaxed);
-        self.total.store(total, Ordering::Relaxed);
     }
 
     /// `n` more steps of the stage done.
@@ -37,11 +55,15 @@ impl Progress {
         self.done.fetch_add(n, Ordering::Relaxed);
     }
 
-    /// The stage, and how far through it: a fraction from 0 to 1, none where it isn't counted.
+    /// Fraction of the whole job when known, otherwise of the current stage.
     pub fn now(&self) -> (&'static str, Option<f32>) {
-        let stage = self.stage.lock().map_or("", |s| *s);
-        let (done, total) = (self.done.load(Ordering::Relaxed), self.total.load(Ordering::Relaxed));
-        (stage, (total > 0).then(|| (done.min(total) as f64 / total as f64) as f32))
+        let Ok(stage) = self.stage.lock() else { return ("", None) };
+        let done = self.done.load(Ordering::Relaxed).min(stage.total);
+        let fraction = (stage.total > 0).then(|| (done as f64 / stage.total as f64) as f32);
+        let progress = stage
+            .range
+            .map_or(fraction, |(start, end)| Some((f32::from(start) + f32::from(end - start) * fraction.unwrap_or_default()) / 100.));
+        (stage.name, progress)
     }
 
     /// Asks the command to stop at the next place it looks.

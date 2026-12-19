@@ -384,9 +384,9 @@ fn a_view_dragged_onto_a_folder_goes_into_it() {
     h.state_mut().run("browser_folder", serde_json::json!({"tree": "views", "name": "Working"}));
     h.run();
     scrolled_press(&mut h, "Open or close 3D Views");
-    browser_row_node(&h, "{3D}").scroll_to_me();
+    browser_row_node(&h, "3D").scroll_to_me();
     h.run();
-    let from = browser_row(&h, "{3D}");
+    let from = browser_row(&h, "3D");
     let to = h.get_by_label("Working").rect().center();
     drag_screen(&mut h, from, to, PointerButton::Primary);
     let m = &h.state().session.model;
@@ -467,7 +467,7 @@ fn the_hand_shows_only_while_a_row_is_dragged() {
     h.state_mut().run("browser_folder", json!({"tree": "views", "name": "Working"}));
     h.run();
     scrolled_press(&mut h, "Open or close 3D Views");
-    let from = browser_row(&h, "{3D}");
+    let from = browser_row(&h, "3D");
     let to = h.get_by_label("Working").rect().center();
     h.hover_at(from);
     h.run();

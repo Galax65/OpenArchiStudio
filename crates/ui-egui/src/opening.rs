@@ -246,9 +246,9 @@ impl BimApp {
         };
         // A command-line open can start before the main viewport has uploaded its
         // font atlas. Keep progress in that viewport so both paint in one pass.
-        Modal::new(Id::new("opening"), t(title)).width(520.0).closable(false).show_embedded(ctx, |ui| {
+        Modal::new(Id::new("opening"), t(title)).width(440.0).closable(false).show_embedded(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                ui.label(RichText::new(tf(doing, &[&job.file])).strong());
+                ui.add(egui::Label::new(RichText::new(tf(doing, &[&job.file])).strong()).truncate());
                 ui.add_space(6.0);
                 let words = if cancelled {
                     t("Cancelling…").to_string()
@@ -261,7 +261,7 @@ impl BimApp {
                     Some(f) => ProgressBar::new(f).show_percentage(),
                     None => ProgressBar::new(0.0).animate(true),
                 };
-                ui.add(bar.desired_width(480.0));
+                ui.add(bar.desired_width(ui.available_width()));
             });
             crate::popup::footer(ui, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {

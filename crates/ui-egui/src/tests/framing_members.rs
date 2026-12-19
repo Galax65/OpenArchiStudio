@@ -79,7 +79,7 @@ fn properties_doubles_a_picked_stud() {
 #[test]
 fn tab_in_3d_picks_the_member_the_cursors_ray_meets_first() {
     let (mut h, id) = framed();
-    browse(&mut h, "{3D}");
+    browse(&mut h, "3D");
     h.run();
     h.state_mut().selection = vec![id];
     h.run();

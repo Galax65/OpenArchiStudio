@@ -219,9 +219,6 @@ impl BimApp {
                 if controls::tool(ui, Icon::SelectById, "Select by ID", false) {
                     self.open_select_by_id();
                 }
-                if controls::tool(ui, Icon::Snaps, msg!("Snap Guides and Points"), self.snaps.alignment_guides) {
-                    self.toggle_alignment_guides();
-                }
             });
         });
         let (category, title) = match subject {

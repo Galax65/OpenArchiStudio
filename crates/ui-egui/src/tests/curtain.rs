@@ -363,7 +363,7 @@ fn tab_in_3d_reaches_a_part_above_the_plans_cut_plane() {
     use openarchistudio_core::curtain::{self, Address::Cell};
     let mut h = app(TALL);
     let id = tall_wall(&h);
-    browse(&mut h, "{3D}");
+    browse(&mut h, "3D");
     h.run();
     h.state_mut().selection = vec![id];
     h.run();

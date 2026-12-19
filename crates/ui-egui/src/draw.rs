@@ -324,12 +324,11 @@ impl BimApp {
         }
     }
 
-    /// The Draw panel for `target`: a button for each shape it draws, two rows of them as Revit's are.
-    pub(crate) fn draw_panel(&mut self, ui: &mut Ui, target: Target) {
+    fn geometry_shapes(&self, target: Target) -> Vec<Shape> {
         let profile = target == Target::Sketch && self.editing_roof_profile();
         // A curtain wall's profile: straight lines only, as its grid is cut along them.
         let curtain = target == Target::Sketch && self.editing_curtain_profile();
-        let shapes: Vec<Shape> = Shape::ALL
+        Shape::ALL
             .into_iter()
             .filter(|s| !profile || matches!(s, Shape::Line | Shape::Polyline))
             .filter(|s| !curtain || crate::profile::straight(*s))
@@ -337,7 +336,21 @@ impl BimApp {
                 Target::Wall => s.for_walls(),
                 Target::Detail | Target::Sketch => s.for_lines(),
             })
-            .collect();
+            .collect()
+    }
+
+    pub(crate) fn cycle_geometry(&mut self, backwards: bool) {
+        let Some(target) = self.target() else { return };
+        let shapes = self.geometry_shapes(target);
+        let n = shapes.len();
+        if let Some(i) = shapes.iter().position(|s| *s == self.shape()) {
+            self.set_shape(target, shapes[if backwards { (i + n - 1) % n } else { (i + 1) % n }]);
+        }
+    }
+
+    /// The Draw panel for `target`: a button for each shape it draws, two rows of them as Revit's are.
+    pub(crate) fn draw_panel(&mut self, ui: &mut Ui, target: Target) {
+        let shapes = self.geometry_shapes(target);
         let now = match target {
             Target::Detail => self.drawing.detail,
             Target::Sketch => self.drawing.sketch,
@@ -365,7 +378,7 @@ impl BimApp {
                                 self.set_shape(target, s);
                             }
                         }
-                        if target == Target::Sketch && k == 1 && !profile && !curtain {
+                        if target == Target::Sketch && k == 1 && !self.editing_roof_profile() && !self.editing_curtain_profile() {
                             let tip = msg!("Pick Walls: a boundary line along each wall clicked");
                             if small_button(ui, Icon::Wall, "Pick Walls", picking_walls, tip).clicked() {
                                 // Pick Walls is a tool of its own: Walls' Outline's Options Bar closes.
@@ -552,6 +565,7 @@ impl BimApp {
 
     /// What's typed dropped: a length, or a shape's numbers, and the reading back to Idle.
     pub(crate) fn clear_typed(&mut self) {
+        self.ac.xy = false;
         self.typed_length.clear();
         self.drawing.other.clear();
         self.drawing.field = 0;

@@ -1,4 +1,4 @@
-//! Find (Ctrl+K in both profiles, and the Find button on OpenArchiStudio's title bar): every tool and command the window runs by name
+//! Find (Ctrl+F in the Archicad profile, and the Find button on OpenArchiStudio's title bar): every tool and command the window runs by name
 //! (`shortcuts::ACTIONS`, the ones a shortcut can be given) and every view the Project Browser opens, found by the words typed.
 //! Enter takes the first, a click the one clicked; Escape or a click elsewhere closes it. On an object tab it lists what the
 //! object document does and its own views, and runs them on the document (`object_find_actions`): never the project's tools,
@@ -23,6 +23,7 @@ pub(crate) enum Found {
     /// An object document's own command, by its English name.
     ObjectAction(&'static str),
     View(Sheet),
+    Select(String),
     /// A 3D view: the default `{3D}` when none.
     View3D(Option<Id>),
     /// A view of the active object document: none, its {3D}.
@@ -86,7 +87,20 @@ impl BimApp {
                 })
                 .collect::<Vec<_>>()
         });
-        actions
+        // A pasted element ID, GUID or list of IDs is also a direct selection.
+        let select = (!query.trim().is_empty() && query.len() <= 4096)
+            .then(|| {
+                let found = openarchistudio_core::inquiry::find(&self.session.model, query);
+                if found.ids.is_empty() || !found.missing.is_empty() || !found.library.is_empty() {
+                    return None;
+                }
+                let n = found.ids.len();
+                Some((format!("{} · {n}", t("Select by ID")), None, Found::Select(query.into())))
+            })
+            .flatten();
+        select
+            .into_iter()
+            .chain(actions)
             .chain(plugin_commands)
             .chain(views)
             .filter(|(label, keys, found)| {
@@ -96,7 +110,8 @@ impl BimApp {
                     }
                     _ => String::new(),
                 };
-                matches(label, query)
+                matches!(found, Found::Select(_))
+                    || matches(label, query)
                     || matches(keys.as_deref().unwrap_or(""), query)
                     || matches(&all_bindings, query)
                     || matches(
@@ -138,7 +153,7 @@ impl BimApp {
                 ui.set_width(460.0);
                 let field = ui.add(
                     TextEdit::singleline(&mut query)
-                        .hint_text(t("Find a tool, a view or a setting"))
+                        .hint_text(t(openarchistudio_i18n::msg!("Find a command, view or element by ID")))
                         .desired_width(f32::INFINITY)
                         .font(egui::TextStyle::Heading),
                 );
@@ -193,6 +208,7 @@ impl BimApp {
                     ed.views.show(which);
                 }
             }
+            Some(Found::Select(text)) => self.select_named(&text, false, true),
             Some(Found::View(sheet)) => self.open_sheet(sheet),
             Some(Found::View3D(id)) => self.open_3d(id),
             Some(Found::Plugin(id)) => {

@@ -2422,9 +2422,9 @@ impl BimApp {
     }
 
     /// The object document's keys: the chords Keyboard Shortcuts assigned (Ctrl+S saves the object, Ctrl+Shift+S asks where,
-    /// Ctrl+K opens Find, Ctrl+Z and Ctrl+Y undo and redo a step of the document's own), and the two letters of Temporary
+    /// Ctrl+F opens Find, Ctrl+Z and Ctrl+Shift+Z undo and redo a step of the document's own), and the two letters of Temporary
     /// Hide/Isolate (`temp_hide.rs`), unless a field being typed in (whose own they are) or a dialog has them; Ctrl+S and
-    /// Ctrl+K work while a field has the keyboard, as on a project's tab.
+    /// Ctrl+F work while a field has the keyboard, as on a project's tab.
     pub(crate) fn object_keys(&mut self, ctx: &Context) {
         let Some(ed) = self.active_object() else { return };
         // A dialog of the document's, of its views', or of the window's has the keys.

@@ -1945,6 +1945,7 @@ impl BimApp {
         let menu = move || crate::view_house::Menu { gizmo, ..house_menu(&views_model, active) };
         let nav = crate::view_house::Nav { canvas: rect, corner: nav_corner };
         let mut input = self.orbit.input(ui, rect, &response, nav, device, &menu);
+        input.orbit |= self.ac.orbit;
         // The press or the wheel that made a floating 3D view the active one is its own, its widget a frame too new to be hit.
         if input.hover.is_none() && self.canvas.woken(ui) {
             input.hover = ui.input(|i| i.pointer.hover_pos()).filter(|at| rect.contains(*at));
@@ -2469,6 +2470,31 @@ impl BimApp {
         let dim_at = |at: Pos2| dims3d::pick(&marks, px(at), f64::from(PICK) * f64::from(ppp));
         let points: Vec<_> = shown_points.into_iter().map(|(pt, q)| (pt, on_screen(&cam, rect, ppp, q))).collect();
         let point_at = |at: Pos2| points.iter().filter(move |(_, p)| p.distance(at) <= 10.0).filter_map(|(pt, _)| pt.id(&model));
+        let magnet = self.ac.magnet(ui);
+        let temporary = crate::archicad::Workspace::temporary_magnet(ui);
+        // Hit-test at the visible vertex itself. A cursor a few pixels outside the
+        // silhouette may cover the background or an entirely different element.
+        let owner_at = |picker: &Option<Picker>, point| {
+            let (x, y, z) = cam.project(point);
+            let picker = picker.as_ref()?;
+            [(0., 0.), (-1., 0.), (1., 0.), (0., -1.), (0., 1.), (-1., -1.), (1., -1.), (-1., 1.), (1., 1.)].into_iter().find_map(
+                |(dx, dy)| {
+                    let s = picker.surface(fresh.then_some(scene), &cam, (x + dx, y + dy))?;
+                    ((cam.project(s.at).2 - z).abs() <= 1. + cam.slack(3., z)).then_some(s.id)
+                },
+            )
+        };
+        let node_at = |picker: &Option<Picker>, at| {
+            scene.corner_near(&cam, px(at), 8. * f64::from(ppp), &look3).and_then(|point| owner_at(picker, point))
+        };
+        let node = hover.filter(|_| modify && !magnet).and_then(|at| node_at(&o.picker, at));
+        let contour = hover
+            .filter(|_| modify && !magnet && shift && node.is_none())
+            .and_then(|at| scene.edge_near(&cam, px(at), reach, &look3))
+            .and_then(|(_, p)| owner_at(&o.picker, p));
+        if node.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         let overlay = hover
             .filter(|_| modify && o.drag.is_none() && sketch_z.is_none() && self.roof_edge_edit.is_none() && !picking)
             .and_then(|at| point_at(at).next().or_else(|| dim_at(at)));
@@ -2485,7 +2511,16 @@ impl BimApp {
             .map(|h| h.id)
             .filter(|id| !attaching || self.attachment.accepts(&model, *id))
             .filter(|id| !trimming || model.wall(*id).is_some());
-        let hovered = overlay.or(hovered);
+        let hovered = overlay.or(node).or(contour).or(hovered);
+        if modify
+            && magnet
+            && (temporary || hovered.is_some())
+            && !flying
+            && !self.passive
+            && let Some(at) = hover
+        {
+            crate::archicad::Workspace::magnet_cursor(ui, at);
+        }
         // On the selected curtain wall under the cursor, Tab goes through its parts there; on the selected railing, through
         // its rails, posts, balusters and panels there.
         let tab = ui.input(|i| i.key_pressed(egui::Key::Tab));
@@ -2675,6 +2710,9 @@ impl BimApp {
                 hover_lit.push(id);
             }
         }
+        if !magnet && !(shift && (node.is_some() || contour.is_some() || overlay.is_some())) {
+            hover_lit.clear();
+        }
         let tinted = crate::curtain::tinted_selection(&model, &lit_ids);
         let mut tints: Vec<(Id, Rgb)> = tinted
             .iter()
@@ -2722,7 +2760,7 @@ impl BimApp {
         draw_marks(&marks, &|owner, c| {
             if selection.contains(&owner) {
                 canvas_pal().accent
-            } else if hovered == Some(owner) {
+            } else if hovered == Some(owner) && (magnet || shift) {
                 canvas_pal().hover
             } else {
                 color(c)
@@ -3240,7 +3278,7 @@ impl BimApp {
         // A dimension's lines are picked before what the picture shows under them.
         // Site's points the view shows, as marks over the picture; a click on one picks it before what's under it.
         for (pt, c) in &points {
-            let lit = pt.id(&model).is_some_and(|id| lit_ids.contains(&id) || hovered == Some(id));
+            let lit = pt.id(&model).is_some_and(|id| lit_ids.contains(&id) || ((magnet || shift) && hovered == Some(id)));
             crate::coordinates::paint_point(&p, *c, *pt, lit);
         }
         let chooses_owner = cycling && self.project_tab.advancing_owners();
@@ -3248,7 +3286,9 @@ impl BimApp {
             .filter(|_| modify && sketch_z.is_none() && self.roof_edge_edit.is_none() && !picking)
             .and_then(|at| point_at(at).find(|id| !chooses_owner || Some(at) != hover || hovered == Some(*id)));
         let clicked = click.filter(|_| sketch_z.is_none() && !picking && point_hit.is_none()).map(|at| {
-            if chooses_owner && Some(at) == hover {
+            if modify && !magnet && self.roof_edge_edit.is_none() {
+                if Some(at) == hover { node } else { node_at(&o.picker, at) }
+            } else if chooses_owner && Some(at) == hover {
                 hovered
             } else {
                 dim_at(at).filter(|_| modify).or_else(|| pick(&o.picker, at).map(|h| h.id))
@@ -3308,7 +3348,11 @@ impl BimApp {
                 let chain = self.canvas.chain_members();
                 let picked: Vec<Id> = if chain.is_empty() { found.into_iter().collect() } else { chain };
                 let found = self.group_picks(&model, &picked, true);
-                self.pick_up(found, click_modifiers(ui));
+                let mut mods = click_modifiers(ui);
+                if temporary {
+                    mods.shift = false;
+                }
+                self.pick_up(found, mods);
                 self.canvas.chain_clear();
             }
             Some(Some(id)) if demolish => self.demolish(id),

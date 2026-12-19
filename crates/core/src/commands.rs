@@ -1331,7 +1331,8 @@ pub static ALL: &[Command] = &[
         "{views?: [id, GUID, {ceiling: level or plan view}, \"{3D}\", a schedule every project has by name or category, a view's \
          name or a sheet's number, …], folders?: [folder, …], to: folder or null, tree?} puts rows and folders of the Project \
          Browser into folder `to`, or with null at the top of their tree, out of whichever folder held them; a folder takes what \
-         is in it along, and never goes into itself. Each stays in its own tree: views, sheets or schedules",
+         is in it along, and never goes into itself. Each stays in its own tree: views, sheets or schedules. For sheets replace \
+         to with before or after and a layout to reorder in its subset. Use browser_organization {sort_sheets: number} to reset",
         crate::browser::run::browser_move,
     ),
     edit(

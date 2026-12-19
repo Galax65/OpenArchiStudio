@@ -745,6 +745,17 @@ impl BimApp {
     }
 
     fn layout_menu(&self, ui: &mut Ui, node: &Node, act: &mut Option<Act>) {
+        if node.tree == Some(OrgTree::Sheets) {
+            let automatic = self.session.model.browser.sheet_order.is_empty();
+            if ui.selectable_label(automatic, t(msg!("Sort layouts by number"))).clicked() {
+                if !automatic {
+                    *act = Some(Act::Do("browser_organization", serde_json::json!({"sort_sheets":"number"})));
+                }
+                ui.close();
+            }
+            ui.weak(t(msg!("Drag layouts above or below a row to reorder them.")));
+            ui.separator();
+        }
         let Some(Ren::Sheet(id)) = node.rename.as_ref() else { return };
         let m = &self.session.model;
         let current = m.sheet(*id).and_then(|s| s.master.as_ref());
@@ -819,7 +830,7 @@ impl BimApp {
                         if response.clicked() {
                             self.edit_master(Some(name));
                         }
-                        response.on_hover_text(format!("{name} · {}: {count}", t(msg!("Sheets")))).context_menu(|ui| {
+                        response.context_menu(|ui| {
                             if ui.button(t(msg!("New Sheet"))).clicked() {
                                 self.open_select_title_block(None);
                                 if let Some(d) = self.select_title_block.as_mut() {
@@ -1387,6 +1398,22 @@ impl BimApp {
         let icon = node.icon.map(|(icon, placed)| (icon, if placed { pal().accent_ink } else { pal().muted }));
         let width = ui.available_width();
         let r = tree_row(ui, on, icon, text, sense, width);
+        if node.sheet
+            && let Some(target) = &node.moves
+            && let Some(d) = r.dnd_hover_payload::<BrowserDrag>()
+            && d.tree == Some(OrgTree::Sheets)
+            && !d.rows.is_empty()
+            && !d.rows.contains(target)
+        {
+            let below = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.y >= r.rect.center().y);
+            let edge = if below { r.rect.bottom() } else { r.rect.top() };
+            ui.painter().hline(r.rect.x_range(), edge, Stroke::new(2., pal().accent));
+            if r.dnd_release_payload::<BrowserDrag>().is_some() {
+                let mut params = serde_json::json!({"tree":"sheets", "views":d.rows});
+                params[if below { "after" } else { "before" }] = target.clone();
+                *act = Some(Act::Do("browser_move", params));
+            }
+        }
         if draggable && r.drag_started() {
             // A picked row takes the other picked rows of its tree along into a folder; a sheet takes it alone.
             let picked = sel.as_ref().is_some_and(|s| self.browser_sel.contains(s)) && self.browser_sel.len() > 1;
@@ -1730,7 +1757,7 @@ impl BimApp {
             Ren::Level(id) | Ren::View(id) | Ren::CeilingView(id) => m.view_name(*id).unwrap_or_default().to_string(),
             Ren::CeilingLevel(id) => m.ceiling_view_name(*id).unwrap_or_default().to_string(),
             Ren::Sheet(id) => m.sheet(*id).map_or_else(String::new, |s| s.name.clone()),
-            Ren::Default3D => "{3D}".to_string(),
+            Ren::Default3D => "3D".to_string(),
             Ren::BuiltinSchedule(cat) => schedule::standard(m, cat).1.name,
             Ren::Object(name) => name.clone(),
             Ren::Type { name, .. } => name.clone(),
@@ -2194,7 +2221,7 @@ impl BimApp {
             (_, Opens::View3D(view)) => {
                 // The 3D tab is the one on screen: `active_3d` alone names the view it would show, even from a plan.
                 let open = self.sheet == Sheet::View3D && self.active_3d() == view;
-                let leaf = Node::leaf(&r.name, Act::Open3D(view), open);
+                let leaf = Node::leaf(if r.name == org::DEFAULT_3D { "3D" } else { &r.name }, Act::Open3D(view), open);
                 let drag = Some(view.map_or(DragPlace::Default3D, DragPlace::View));
                 match (view, &r.item) {
                     (Some(id), Item::Builtin(_)) => leaf.renamed(Ren::View(id)).not_deletable(),
@@ -2590,15 +2617,16 @@ fn tree_row(
 ) -> egui::Response {
     let pad = ui.spacing().button_padding.x;
     let room = if icon.is_some() { ICON + 4.0 } else { 0.0 };
-    let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, TextStyle::Body);
+    let width = width.max(0.);
+    let label = text.text().to_owned();
+    let galley = text.into_galley(ui, Some(egui::TextWrapMode::Truncate), (width - 2. * pad - room).max(0.), TextStyle::Body);
     // As tall as egui's selectable label was, `interact_size` high, so the tree keeps its density.
     let height = ui.spacing().interact_size.y.max(galley.size().y);
-    let size = vec2((pad * 2.0 + room + galley.size().x).max(width), height);
+    let size = vec2(width, height);
     let (rect, r) = ui.allocate_exact_size(size, sense);
-    let label = galley.text().to_string();
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, ui.is_enabled(), on, &label));
     if ui.is_rect_visible(rect) {
-        let p = ui.painter();
+        let p = &ui.painter_at(rect);
         let hovered = r.hovered() || r.highlighted();
         let fill = if on {
             if ui.visuals().dark_mode { pal().select_fill } else { egui::Color32::from_gray(217) }

@@ -426,6 +426,20 @@ impl BimApp {
                     match (self.graphic_view(), self.sheet == Sheet::View3D) {
                         (Some(view), false) => self.scale_and_detail(ui, &view),
                         (_, true) => {
+                            if self.vector_document().is_none() {
+                                let perspective = self.perspective_on();
+                                let now = if perspective { msg!("3D Perspective") } else { msg!("3D Axonometry") };
+                                let projection = menu_button(ui, "3D View", now, now, None);
+                                Popup::menu(&projection).show(|ui| {
+                                    for (on, label, keys) in [(true, "3D Perspective", "Shift+F3"), (false, "3D Axonometry", "Ctrl+F3")] {
+                                        if ui.selectable_label(perspective == on, format!("{}    {keys}", t(label))).clicked() {
+                                            self.ac_projection(on);
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                                self.fly_button(ui);
+                            }
                             let now = self.graphics_shown().style;
                             let tip = msg!(
                                 "Visual Style: how the 3D view draws surfaces: Shaded, Hidden Line (WF, HL and SD set them) or Wireframe"
@@ -455,7 +469,6 @@ impl BimApp {
                                 }
                             });
                             self.work_plane_button(ui);
-                            self.fly_button(ui);
                             ui.separator();
                         }
                         _ => {}

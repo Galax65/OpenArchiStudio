@@ -518,6 +518,7 @@ enum Pending {
     Open,
     /// A file the system asked to open ([`OsEvent::Open`]).
     OpenPath(PathBuf),
+    CloseProject,
     Close,
     /// Close, so the installer can replace the program, and start it again updated.
     Update,
@@ -2781,7 +2782,7 @@ impl BimApp {
                 name.map_or_else(|| "Ceiling Plan".into(), String::from)
             }
             Sheet::View3D => {
-                self.active_3d().and_then(|id| self.session.model.view_name(id).map(String::from)).unwrap_or_else(|| "{3D}".into())
+                self.active_3d().and_then(|id| self.session.model.view_name(id)).filter(|name| *name != "{3D}").unwrap_or("3D").to_owned()
             }
             Sheet::Section(id) => self.session.model.view_name(id).map_or_else(|| "Section".into(), String::from),
             Sheet::Paper(id) => self.session.model.sheet(id).map_or_else(|| "Sheet".into(), |s| format!("{} - {}", s.number, s.name)),
@@ -2908,8 +2909,28 @@ impl BimApp {
         if self.standards_dialog.is_some() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.standards_dialog = None;
         }
-        self.keys(&ctx);
-        self.object_keys(&ctx);
+        // A project under the start page must not receive editing shortcuts.
+        if self.home.shown {
+            if !self.keys_taken(&ctx) && !ctx.egui_wants_keyboard_input() && self.new_object_dialog.is_none() {
+                let events = ctx.input(|i| i.events.clone());
+                self.allowed_shortcuts(
+                    &ctx,
+                    &events,
+                    &[
+                        "cmd.new",
+                        "cmd.open",
+                        "ui.file.new_defaults",
+                        "ui.file.object",
+                        "ui.file.new_object",
+                        "ui.file.quit",
+                        "ui.view.home",
+                    ],
+                );
+            }
+        } else {
+            self.keys(&ctx);
+            self.object_keys(&ctx);
+        }
         self.os_requests(&ctx);
         self.dialog_answered(&ctx);
         self.watch_window(&ctx);
@@ -3268,7 +3289,7 @@ impl BimApp {
 
     /// Whether a dialog, Find or a menu has the keys: the window's shortcuts wait.
     pub(crate) fn keys_taken(&self, ctx: &Context) -> bool {
-        self.type_dialog.is_some()
+        self.ac.action.is_some() || self.ac.projection_dialog || self.ac.story_dialog || self.type_dialog.is_some()
             || self.text_type_dialog.is_some()
             || self.dimension_type_dialog.is_some()
             || self.spot_type_dialog.is_some()
@@ -3383,7 +3404,7 @@ impl BimApp {
             self.browser_focus = inside && browser_visible;
         }
         // A dialog takes the keys while it's open, and an object document's tab has its own (`object_keys`).
-        if self.keys_taken(ctx) || self.active_object().is_some() {
+        if self.keys_taken(ctx) || self.active_object().is_some() || self.orbit.fly.is_some() {
             return;
         }
         let pressed = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
@@ -3475,6 +3496,13 @@ impl BimApp {
                 handled.push((*key, *physical_key, *modifiers));
                 self.typed.clear();
                 self.unsketch();
+                continue;
+            }
+            // Plain letters are resolved alongside sequences below. Numeric
+            // input owns the sign of a negative angle and its unit suffix.
+            if modifiers.is_none()
+                && (shortcuts::is_sequence_key(physical) || (physical == Key::Minus && (self.rotating() || self.line_angle_field())))
+            {
                 continue;
             }
             let chord = shortcuts::KeyChord::from_event(physical, *modifiers);
@@ -3682,7 +3710,7 @@ impl BimApp {
                 self.delete();
             }
         }
-        // The arrow keys nudge the selection, as Revit's do.
+        // Arrows scroll the drawing, Shift nudges and Alt+Shift takes a larger step.
         self.nudge_keys(ctx);
         // consume_key also matches Alt/Shift and key repeats. Only an unmodified downstroke turns a wall,
         // a door or a window, so holding Shift or Space cannot fill the Undo history.
@@ -3759,10 +3787,6 @@ impl BimApp {
         if matches!(self.tool, Tool::Component | Tool::Fixture(_)) && pressed(Modifiers::NONE, Key::Space) {
             self.component_angle = (self.component_angle + 90.0) % 360.0;
         }
-        // F8 is the one function key for the guides. F11 is free: the system may use it for full screen.
-        if pressed(Modifiers::NONE, Key::F8) {
-            self.toggle_alignment_guides();
-        }
         // Q marks the point or edge under the pointer as a temporary snap reference, before the first point too.
         // Q also starts the Quantities sequence (QT): it joins the sequence buffer, so the pin and the
         // shortcut can share the key.
@@ -3771,11 +3795,13 @@ impl BimApp {
             self.sequence_letter(ctx, 'Q');
             ctx.request_repaint();
         }
+        let tracker_switch =
+            ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { key: Key::X | Key::Y | Key::A | Key::R, pressed: true, .. })));
         let typed: String = ctx.input(|i| {
             i.events
                 .iter()
                 .filter_map(|e| match e {
-                    Event::Text(t) => Some(t.as_str()),
+                    Event::Text(t) if !tracker_switch => Some(t.as_str()),
                     _ => None,
                 })
                 .collect()
@@ -3786,7 +3812,7 @@ impl BimApp {
         for ch in typed.chars() {
             let listening = self.base().is_some() || self.filleting() || self.rotating();
             // A bearing west of east is negative, so the angle field takes its sign; Rotate always has.
-            let negative_angle = self.drawing.field == 1 && self.line_angle_field();
+            let negative_angle = (self.ac.xy || self.drawing.field == 1) && self.line_angle_field();
             let sign = ch == '-' && (self.rotating() || negative_angle) && self.typed_length.is_empty();
             if listening && (ch.is_ascii_digit() || ch == '.' || sign || !self.typed_length.is_empty()) {
                 // The field `Tab` armed holds what is selected, so the first digit replaces it instead of appending.
@@ -3831,7 +3857,7 @@ impl BimApp {
                 };
                 // A digit is a typed length while a tool takes one, and a letter after one is the length's too.
                 let digit = physical.name().chars().next().is_some_and(|c| c.is_ascii_digit());
-                if taking || (listening && digit) {
+                if (taking && !(listening && matches!(physical, Key::X | Key::Y | Key::R | Key::A))) || (listening && digit) {
                     kept.push(event);
                     continue;
                 }
@@ -3840,9 +3866,27 @@ impl BimApp {
             i.events = kept;
             out
         });
-        for physical in letters {
+        let mut keys = letters.into_iter().peekable();
+        while let Some(physical) = keys.next() {
             let Some(letter) = physical.name().chars().next() else { continue };
-            self.sequence_letter(ctx, letter);
+            let chord = shortcuts::KeyChord::new(physical, false, false, false, false);
+            let pair = keys.peek().is_some_and(|next| self.shortcuts.action_for_sequence([physical, *next]).is_some());
+            let pending = !self.typed.is_empty() && {
+                let seq = format!("{}{letter}", self.typed);
+                self.shortcuts.action_for_text(&seq).is_some() || self.shortcuts.text_starts_three(&seq)
+            };
+            if !pending
+                && !pair
+                && let Some(action) = self.shortcuts.action_for_chord(&chord).cloned()
+            {
+                self.typed.clear();
+                self.run_shortcut(ctx, &action);
+                if self.orbit.fly.is_some() {
+                    break;
+                }
+            } else {
+                self.sequence_letter(ctx, letter);
+            }
         }
     }
 
@@ -3897,20 +3941,17 @@ impl BimApp {
         }
     }
 
-    /// The arrow keys move what Modify has selected a step across the view, as Revit's nudge does: right, left, up or down on
+    /// Arrows pan. Shift and the arrows move what Modify has selected across the view, right, left, up or down on
     /// screen in a plan however it is turned, along its line or up in a section or an elevation. A step is [`NUDGE_PX`] pixels
-    /// at the view's zoom ([`nudge_step`]), and Shift makes it ten. Each press is one Move, so Undo takes them back one by one,
+    /// at the view's zoom ([`nudge_step`]), and Alt makes it ten. Each press is one Move, so Undo takes them back one by one,
     /// and Move's rules hold: doors and windows slide along their walls, joined walls stretch, pinned elements stay.
     fn nudge_keys(&mut self, ctx: &Context) {
-        if !matches!(self.tool, Tool::Modify) || self.selection.is_empty() || self.sketch.is_some() {
-            return;
-        }
         let key = match self.sheet {
-            Sheet::Plan(k) | Sheet::Ceiling(k) | Sheet::Section(k) => k,
+            Sheet::Plan(k) | Sheet::Ceiling(k) | Sheet::Section(k) | Sheet::Paper(k) => k,
             _ => return,
         };
         let Some(view) = self.canvas.view(key) else { return };
-        // Steps right and up on screen. Shift's first: a plain arrow's pattern matches one pressed with Shift too.
+        let mut pan = P2(0., 0.);
         let mut steps = P2(0.0, 0.0);
         for (k, dir) in [
             (Key::ArrowRight, P2(1.0, 0.0)),
@@ -3918,12 +3959,19 @@ impl BimApp {
             (Key::ArrowUp, P2(0.0, 1.0)),
             (Key::ArrowDown, P2(0.0, -1.0)),
         ] {
-            for (m, n) in [(Modifiers::SHIFT, 10.0), (Modifiers::NONE, 1.0)] {
+            for (m, n) in [(Modifiers::ALT | Modifiers::SHIFT, 10.0), (Modifiers::SHIFT, 1.0)] {
                 let count = ctx.input_mut(|i| i.count_and_consume_key(m, k));
                 steps = steps + dir * (n * count as f64);
             }
+            if ctx.input(|i| i.modifiers.is_none()) {
+                pan = pan + dir * ctx.input_mut(|i| i.count_and_consume_key(Modifiers::NONE, k)) as f64;
+            }
         }
-        if steps.length() == 0.0 {
+        if pan.length() > 0. {
+            self.canvas
+                .centre(key, view.mm((view.width as f32 * (0.5 + 0.1 * pan.0 as f32), view.height as f32 * (0.5 - 0.1 * pan.1 as f32))));
+        }
+        if steps.length() == 0.0 || self.tool != Tool::Modify || self.selection.is_empty() || self.sketch.is_some() {
             return;
         }
         // Screen right and up as the model's directions: a plan oriented to true north is turned on screen.
@@ -3954,13 +4002,17 @@ impl BimApp {
             "ui.file.export_pdf",
             "ui.palette.properties",
         ];
+        self.allowed_shortcuts(ctx, events, ALLOWED);
+    }
+
+    fn allowed_shortcuts(&mut self, ctx: &Context, events: &[Event], allowed: &[&str]) {
         let mut handled: Vec<(Key, Option<Key>, Modifiers)> = Vec::new();
         for event in events {
             let Event::Key { key, physical_key, pressed: true, repeat: false, modifiers, .. } = event else { continue };
             let physical = physical_key.unwrap_or(*key);
             let chord = shortcuts::KeyChord::from_event(physical, *modifiers);
             let Some(action) = self.shortcuts.action_for_chord(&chord).cloned() else { continue };
-            if !ALLOWED.contains(&action.as_ref()) {
+            if !allowed.contains(&action.as_ref()) {
                 continue;
             }
             handled.push((*key, *physical_key, *modifiers));
@@ -3982,6 +4034,9 @@ impl BimApp {
     /// The snaps in force for the next point picked: Manage > Snaps, unless a shortcut (SE, SM, SI,
     /// SC, SP, SN, SO) has overridden them for it.
     pub(crate) fn snaps_now(&self) -> Snaps {
+        if self.ac.no_snaps && self.snap_once.is_none() {
+            return Snaps::none();
+        }
         self.snap_once.map_or(self.snaps, Once::snaps)
     }
 
@@ -4321,6 +4376,9 @@ impl BimApp {
         self.snap_once = None;
         self.door_flip_hand = false;
         self.window_flip_facing = false;
+        if tool != Tool::Modify && self.sketch.is_none() {
+            self.ac.last_tool = Some(tool.clone());
+        }
         self.tool = tool;
         // Floor, Ceiling, Roof and Shaft sketch their outline at once, as Revit's do (Walls' Outline puts the walls' in a
         // floor's sketch); Properties does not take the place of the contour.
@@ -4724,7 +4782,11 @@ impl BimApp {
     /// Escape: dismiss the error, drop the chain being drawn, else leave the tool, else clear the
     /// selection.
     fn escape(&mut self) {
-        if self.canvas.cancel_object_resize() {
+        if self.ac.orbit {
+            self.ac.orbit = false;
+            return;
+        }
+        if self.ac.guides.cancel() || self.cancel_node_drag() || self.canvas.cancel_object_resize() {
             return;
         }
         if self.ac.leave_boundary.take().is_some() {
@@ -5037,6 +5099,7 @@ impl BimApp {
             return;
         }
         self.ac.selection_corner = None;
+        self.ac.guides.cancel();
         self.ac_remember(self.sheet);
         self.ac_remember(sheet);
         if sheet != self.sheet {
@@ -5181,7 +5244,7 @@ impl BimApp {
         });
         let made = self.schedules().into_iter().map(|(id, name)| (json!(id), tf("Schedule: {}", &[name]), name));
         let boards = self.panel_schedules().into_iter().map(|(id, name)| (json!(id), tf("Panel Schedule: {}", &[name]), name));
-        let others = std::iter::once((json!("{3D}"), t("3D View: {3D}").to_string(), "{3D}")).chain(builtin).chain(made).chain(boards);
+        let others = std::iter::once((json!("{3D}"), format!("{}: 3D", t("3D View")), "{3D}")).chain(builtin).chain(made).chain(boards);
         plans.chain(cuts).chain(others).filter(|(_, _, name)| !placed.contains(name)).map(|(v, label, _)| (v, label)).collect()
     }
 
@@ -5544,6 +5607,13 @@ impl BimApp {
                     app.open_path(&path);
                 });
             }
+            Pending::CloseProject => {
+                if self.run("new", json!({})).is_some() {
+                    self.retire_autosave();
+                    self.reopened();
+                    self.show_start_page();
+                }
+            }
             Pending::Close => {
                 self.retire_autosave();
                 self.closing = true;
@@ -5809,12 +5879,18 @@ impl BimApp {
             .clicked()
         };
         let cmd = |k: Key| Some(KeyboardShortcut::new(Modifiers::COMMAND, k));
-        // As Revit's: New and Open, each of a project or an object.
+        let object_item = |ui: &mut Ui, shortcuts: &shortcuts::Shortcuts, action: &str| {
+            let mut item = egui::Button::new(t(msg!("Object…")));
+            if let Some(binding) = shortcuts.bindings(action).first() {
+                item = item.shortcut_text(shortcuts::display_binding(*binding));
+            }
+            ui.add(item).clicked()
+        };
         SubMenuButton::new(t("New")).ui(ui, |ui| {
             if item(ui, msg!("Project"), cmd(Key::N)) {
                 self.new_project();
             }
-            if item(ui, msg!("Object…"), None) {
+            if object_item(ui, &self.shortcuts, "ui.file.new_object") {
                 self.new_object_dialog = Some(openarchistudio_core::object::Category::Generic);
             }
         });
@@ -5822,7 +5898,7 @@ impl BimApp {
             if item(ui, msg!("Project…"), cmd(Key::O)) {
                 self.guard(Pending::Open, ctx);
             }
-            if item(ui, msg!("Object…"), None) {
+            if object_item(ui, &self.shortcuts, "ui.file.object") {
                 self.open_object(ctx);
             }
         });
@@ -8848,6 +8924,7 @@ impl BimApp {
         self.paste_window(ctx);
         self.scale_window(ctx);
         self.selection_filter_window(ctx);
+        self.ac_navigation_dialogs(ctx);
         self.shortcuts_window(ctx);
         // The preset editor is the dialog on top: Escape closes it alone, leaving the Settings window behind it open.
         if self.preset_editor.is_some() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {

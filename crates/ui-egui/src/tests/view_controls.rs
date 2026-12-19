@@ -153,7 +153,7 @@ fn the_linked_3d_view_keeps_its_own_section_box_and_its_tab_for_when_the_link_en
     assert!(h.state().floats(Sheet::View3D));
     assert_eq!(drawn_box(&mut h).map(|b| b.1[2]), Some(3000.0), "cut to the plan, not to its own box");
     // Closed by its window's close button, the link ends with it.
-    press(&mut h, "Close {3D}");
+    press(&mut h, "Close 3D");
     assert!(h.state().linked_3d.is_none());
     // On again from a tab, and off: back on its tab, its own box as it was.
     h.state_mut().open_sheet(Sheet::View3D);

@@ -86,7 +86,7 @@ fn the_configured_home_shortcut_and_back_arrow_go_between_the_start_page_and_the
     h.run();
     assert!(!h.state().home.shown, "and so does Ctrl+D");
     assert_eq!(walls(&h).len(), 1);
-    // Ctrl+U is free: it does not open the start page any more.
+    // Ctrl+U is Multiply and does not open the start page.
     h.key_press_modifiers(Modifiers::COMMAND, Key::U);
     h.run();
     assert!(!h.state().home.shown, "Ctrl+U is not Home");

@@ -187,8 +187,6 @@ fn ago(when: SystemTime) -> String {
 enum Click {
     New,
     Open,
-    NewObject,
-    OpenObject,
     Recent(PathBuf),
     Forget(PathBuf),
     Back,
@@ -368,8 +366,6 @@ impl BimApp {
         let Some(click) = click else { return };
         match click {
             Click::New => self.new_project(),
-            Click::NewObject => self.new_object_dialog = Some(openarchistudio_core::object::Category::Generic),
-            Click::OpenObject => self.open_object(&ctx),
             Click::Open => self.guard(Pending::Open, &ctx),
             Click::Recent(path) => self.guard(Pending::OpenPath(path), &ctx),
             Click::Forget(path) => {
@@ -426,16 +422,6 @@ impl BimApp {
                 *click = Some(Click::Back);
             }
         }
-        ui.add_space(16.);
-        heading(ui, msg!("Objects"));
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(t(msg!("New Object"))).clicked() {
-                *click = Some(Click::NewObject);
-            }
-            if ui.button(t(msg!("Open Object…"))).clicked() {
-                *click = Some(Click::OpenObject);
-            }
-        });
     }
 
     /// The recent files, as tiles.

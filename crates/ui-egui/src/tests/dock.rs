@@ -69,7 +69,7 @@ fn palettes_dock_left_right_or_bottom_float_and_close_by_their_menus() {
     dock_by_menu(&mut h, "Project Browser", "Float");
     assert!(docking(&h).float_of(Palette::Browser).is_some() && docking(&h).docked(Palette::Browser).is_none());
     // Floating, it works as it did: a view picked in it opens.
-    browse(&mut h, "{3D}");
+    browse(&mut h, "3D");
     assert_eq!(h.state().sheet, Sheet::View3D);
     // Closed, it comes back where it was last docked.
     press(&mut h, "Close Properties");

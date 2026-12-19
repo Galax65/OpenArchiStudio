@@ -507,6 +507,68 @@ const IMMEDIATE_COMMANDS: &[&str] = &[
 
 /// The window's own actions, which are not core commands.
 const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
+    ("ui.file.close_project", msg!("Close project"), Category::File, ActionKind::Immediate, "Close project"),
+    ("ui.file.new_defaults", msg!("New project with defaults"), Category::File, ActionKind::Immediate, "New project with defaults"),
+    ("ui.view.back", msg!("Previous zoom"), Category::View, ActionKind::Immediate, "Previous zoom"),
+    ("ui.view.forward", msg!("Next zoom"), Category::View, ActionKind::Immediate, "Next zoom"),
+    ("ui.view.background", msg!("Drawing background"), Category::View, ActionKind::Immediate, "Drawing background"),
+    ("ui.edit.cartesian", msg!("Show X and Y in tracker"), Category::Edit, ActionKind::Immediate, "Show X and Y in tracker"),
+    ("ui.edit.x", msg!("X coordinate"), Category::Edit, ActionKind::Immediate, "X coordinate"),
+    ("ui.edit.y", msg!("Y coordinate"), Category::Edit, ActionKind::Immediate, "Y coordinate"),
+    ("ui.edit.lock_x", msg!("Lock X coordinate"), Category::Edit, ActionKind::Immediate, "Lock X coordinate"),
+    ("ui.edit.lock_y", msg!("Lock Y coordinate"), Category::Edit, ActionKind::Immediate, "Lock Y coordinate"),
+    ("ui.edit.lock_distance", msg!("Lock distance"), Category::Edit, ActionKind::Immediate, "Lock distance"),
+    ("ui.edit.lock_angle", msg!("Lock angle"), Category::Edit, ActionKind::Immediate, "Lock angle"),
+    ("ui.edit.snap_options", msg!("Snap settings"), Category::Edit, ActionKind::Immediate, "Snap settings"),
+    ("ui.edit.snap_enable", msg!("Toggle snap points"), Category::Edit, ActionKind::Immediate, "Toggle snap points"),
+    ("ui.edit.cycle_construction", msg!("Cycle construction methods"), Category::Edit, ActionKind::Immediate, "Cycle construction methods"),
+    ("ui.edit.next_field", msg!("Next tracker field"), Category::Edit, ActionKind::Immediate, "Next tracker field"),
+    ("ui.edit.prev_field", msg!("Previous tracker field"), Category::Edit, ActionKind::Immediate, "Previous tracker field"),
+    ("ui.file.quit", msg!("Exit"), Category::File, ActionKind::Immediate, "Exit"),
+    ("ui.file.new_object", msg!("New Object"), Category::File, ActionKind::Dialog, "New Object"),
+    ("ui.file.object", msg!("Open Object"), Category::File, ActionKind::Immediate, "Open Object"),
+    ("ui.file.print_settings", msg!("Print Settings"), Category::File, ActionKind::Immediate, "Print Settings"),
+    ("ui.view.next_layout", msg!("Next layout"), Category::View, ActionKind::Immediate, "Next layout"),
+    ("ui.view.previous_layout", msg!("Previous layout"), Category::View, ActionKind::Immediate, "Previous layout"),
+    ("ui.view.zoom_in", msg!("Zoom In"), Category::View, ActionKind::Immediate, "Zoom In"),
+    ("ui.view.zoom_out", msg!("Zoom Out"), Category::View, ActionKind::Immediate, "Zoom Out"),
+    ("ui.view.fullscreen", msg!("Full screen"), Category::View, ActionKind::Immediate, "Full screen"),
+    ("ui.view.orbit", msg!("Orbit"), Category::View, ActionKind::Immediate, "Orbit"),
+    ("ui.view.guides", msg!("Guide Lines"), Category::View, ActionKind::Immediate, "Guide Lines"),
+    ("ui.view.clear_guides", msg!("Remove All Guide Lines"), Category::View, ActionKind::Immediate, "Remove All Guide Lines"),
+    ("ui.view.redraw", msg!("Redraw"), Category::View, ActionKind::Immediate, "Redraw"),
+    ("ui.view.rebuild", msg!("Rebuild view"), Category::View, ActionKind::Immediate, "Rebuild view"),
+    ("ui.view.show_all", msg!("Show all in 3D"), Category::View, ActionKind::Immediate, "Show all in 3D"),
+    ("ui.view.show_selected", msg!("Show selection in 3D"), Category::View, ActionKind::Immediate, "Show selection in 3D"),
+    ("ui.view.hide_selected", msg!("Hide selection in 3D"), Category::View, ActionKind::Immediate, "Hide selection in 3D"),
+    ("ui.view.select_plan", msg!("Select on floor plan"), Category::View, ActionKind::Immediate, "Select on floor plan"),
+    ("ui.view.projection", msg!("3D projection settings"), Category::View, ActionKind::Immediate, "3D projection settings"),
+    ("ui.edit.elevate", msg!("Elevate selection"), Category::Edit, ActionKind::Immediate, "Elevate selection"),
+    ("ui.edit.multiply", msg!("Multiply selection"), Category::Edit, ActionKind::Immediate, "Multiply selection"),
+    ("ui.view.stories", msg!("Story settings"), Category::View, ActionKind::Immediate, "Story settings"),
+    ("ui.view.fit_selection", msg!("Zoom to selection"), Category::View, ActionKind::Immediate, "Zoom to selection"),
+    ("ui.view.underlay", msg!("Toggle trace reference"), Category::View, ActionKind::Immediate, "Toggle trace reference"),
+    ("ui.view.place_sheet", msg!("Place current view on layout"), Category::View, ActionKind::Immediate, "Place current view on layout"),
+    ("ui.view.add_guide", msg!("Create guide line"), Category::View, ActionKind::Immediate, "Create guide line"),
+    ("ui.edit.top_z", msg!("Top elevation"), Category::Edit, ActionKind::Immediate, "Top elevation"),
+    ("ui.edit.bottom_z", msg!("Bottom elevation"), Category::Edit, ActionKind::Immediate, "Bottom elevation"),
+    ("ui.edit.z", msg!("Z coordinate"), Category::Edit, ActionKind::Immediate, "Z coordinate"),
+    ("ui.edit.adjust", msg!("Adjust to boundary"), Category::Edit, ActionKind::Immediate, "Adjust to boundary"),
+    ("ui.edit.trim_roof", msg!("Trim walls to roof"), Category::Edit, ActionKind::Immediate, "Trim walls to roof"),
+    ("ui.view.story", msg!("Go to story"), Category::View, ActionKind::Immediate, "Go to story"),
+    ("ui.view.section_box", msg!("3D cutting box"), Category::View, ActionKind::Immediate, "3D cutting box"),
+    ("ui.view.graphics", msg!("3D visibility settings"), Category::View, ActionKind::Immediate, "3D visibility settings"),
+    ("ui.edit.marquee", msg!("Marquee"), Category::Edit, ActionKind::Immediate, "Marquee"),
+    ("ui.edit.polyline", msg!("Polyline"), Category::Edit, ActionKind::Immediate, "Polyline"),
+    ("ui.edit.line", msg!("Line"), Category::Edit, ActionKind::Immediate, "Line"),
+    ("ui.edit.next_geometry", msg!("Next geometry method"), Category::Edit, ActionKind::Immediate, "Next geometry method"),
+    ("ui.edit.prev_geometry", msg!("Previous geometry method"), Category::Edit, ActionKind::Immediate, "Previous geometry method"),
+    ("ui.edit.next_tool", msg!("Next tool"), Category::Edit, ActionKind::Immediate, "Next tool"),
+    ("ui.edit.prev_tool", msg!("Previous tool"), Category::Edit, ActionKind::Immediate, "Previous tool"),
+    ("ui.edit.repeat_tool", msg!("Repeat last tool"), Category::Edit, ActionKind::Immediate, "Repeat last tool"),
+    ("ui.edit.tracker", msg!("Edit tracker value"), Category::Edit, ActionKind::Immediate, "Edit tracker value"),
+    ("ui.edit.distance", msg!("Distance or radius"), Category::Edit, ActionKind::Immediate, "Distance or radius"),
+    ("ui.edit.angle", msg!("Angle"), Category::Edit, ActionKind::Immediate, "Angle"),
     ("ui.file.save_as", "Save As", Category::File, ActionKind::Immediate, "Save As"),
     ("ui.file.export_pdf", "Export PDF", Category::File, ActionKind::Immediate, "Export PDF"),
     ("ui.settings", "Settings", Category::File, ActionKind::Dialog, "Settings"),
@@ -592,20 +654,17 @@ const DEFAULT_CHORDS: &[(&str, &[&str])] = &[
     ("ui.file.export_pdf", &["Ctrl+P"]),
     ("ui.view.home", &["Ctrl+D"]),
     ("cmd.undo", &["Ctrl+Z"]),
-    ("cmd.redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
+    ("cmd.redo", &["Ctrl+Shift+Z"]),
     ("cmd.delete", &["Delete"]),
     ("cmd.copy", &["Ctrl+Shift+D"]),
-    ("cmd.rotate", &["Ctrl+R"]),
     ("cmd.mirror", &["Ctrl+M"]),
     ("ui.tool.mirror_draw", &["Ctrl+Shift+M"]),
     ("cmd.offset", &["Ctrl+Shift+O"]),
     ("cmd.corner", &["Ctrl+T"]),
     ("cmd.split", &["Ctrl+Shift+T"]),
     ("cmd.align", &["Ctrl+Shift+A"]),
-    ("ui.view.zoom_fit", &["Ctrl+0"]),
     ("ui.view.3d", &["F3"]),
     ("ui.view.plan", &["F2"]),
-    ("ui.view.alignment_guides", &["F8"]),
 ];
 
 /// The Archicad profile's extra chords, and its `Ctrl+D` for Move.
@@ -624,8 +683,80 @@ const ARCHICAD_CHORDS: &[(&str, &[&str])] = &[
     ("ui.view.last_3d", &["F3"]),
     ("ui.view.perspective", &["Shift+F3"]),
     ("ui.view.axonometry", &["Ctrl+F3"]),
-    ("ui.view.last_section", &["F6"]),
-    ("ui.view.last_sheet", &["F7"]),
+    ("ui.view.last_section", &["F7"]),
+    ("ui.view.last_sheet", &["F8"]),
+    ("ui.file.close_project", &["Ctrl+W"]),
+    ("ui.file.new_defaults", &["Ctrl+Alt+N"]),
+    ("ui.view.back", &["Ctrl+OpenBracket"]),
+    ("ui.view.forward", &["Ctrl+CloseBracket"]),
+    ("ui.view.background", &["Shift+F8"]),
+    ("ui.edit.cartesian", &["Slash"]),
+    ("ui.edit.x", &["X", "Shift+X"]),
+    ("ui.edit.y", &["Y", "Shift+Y"]),
+    ("ui.edit.lock_x", &["Alt+X", "Alt+Shift+X"]),
+    ("ui.edit.lock_y", &["Alt+Y", "Alt+Shift+Y"]),
+    ("ui.edit.lock_distance", &["Alt+R", "Alt+Shift+R"]),
+    ("ui.edit.lock_angle", &["Alt+A", "Alt+Shift+A"]),
+    ("ui.edit.snap_options", &["Shift+S"]),
+    ("ui.edit.snap_enable", &["P"]),
+    ("ui.edit.cycle_construction", &["C"]),
+    ("ui.edit.next_field", &["F"]),
+    ("ui.edit.prev_field", &["Alt+F"]),
+    ("ui.file.quit", &["Ctrl+Q"]),
+    ("ui.file.object", &["Ctrl+Shift+O"]),
+    ("ui.file.print_settings", &["Ctrl+Shift+P"]),
+    ("ui.view.next_layout", &["Alt+ArrowRight"]),
+    ("ui.view.previous_layout", &["Alt+ArrowLeft"]),
+    ("ui.view.zoom_in", &["Plus", "Shift+Equals"]),
+    ("ui.view.zoom_out", &["Minus"]),
+    ("ui.view.fullscreen", &["Ctrl+Backslash"]),
+    ("ui.view.orbit", &["O"]),
+    ("ui.view.guides", &["G"]),
+    ("ui.view.clear_guides", &["K"]),
+    ("ui.view.redraw", &["Ctrl+R"]),
+    ("ui.view.rebuild", &["Ctrl+Shift+R", "Ctrl+Alt+Shift+R"]),
+    ("ui.view.show_all", &["Shift+F5"]),
+    ("ui.view.show_selected", &["F4", "F5"]),
+    ("ui.view.hide_selected", &["Alt+F5"]),
+    ("ui.view.select_plan", &["Shift+F2"]),
+    ("ui.view.projection", &["Ctrl+Shift+F3"]),
+    ("ui.edit.elevate", &["Ctrl+9"]),
+    ("ui.edit.multiply", &["Ctrl+U"]),
+    ("ui.view.stories", &["Ctrl+7"]),
+    ("ui.view.fit_selection", &["Ctrl+Shift+Quote"]),
+    ("ui.view.underlay", &["Alt+F2"]),
+    ("ui.view.place_sheet", &["Ctrl+F8"]),
+    ("ui.view.add_guide", &["J"]),
+    ("ui.edit.top_z", &["T", "Shift+T"]),
+    ("ui.edit.bottom_z", &["B", "Shift+B"]),
+    ("ui.edit.z", &["Z", "Shift+Z"]),
+    ("ui.edit.adjust", &["Ctrl+Minus"]),
+    ("ui.edit.trim_roof", &["Ctrl+0"]),
+    ("ui.view.story", &["Ctrl+Shift+F2"]),
+    ("ui.view.section_box", &["Ctrl+Y"]),
+    ("ui.view.graphics", &["Ctrl+Alt+A"]),
+    ("ui.edit.marquee", &["Shift+Q"]),
+    ("ui.edit.polyline", &["Shift+L"]),
+    ("ui.edit.line", &["L"]),
+    ("ui.edit.next_geometry", &["D"]),
+    ("ui.edit.prev_geometry", &["Shift+G"]),
+    ("ui.edit.next_tool", &["PageDown"]),
+    ("ui.edit.prev_tool", &["PageUp"]),
+    ("ui.edit.repeat_tool", &["Ctrl+B"]),
+    ("ui.edit.tracker", &["Backtick", "Shift+8"]),
+    ("ui.edit.distance", &["R", "Shift+R"]),
+    ("ui.edit.angle", &["A", "Shift+A"]),
+    ("Fly Mode", &["E"]),
+    ("Measure", &["M", "Shift+M"]),
+    ("Wall", &["W"]),
+    ("Scale", &["Ctrl+K"]),
+    ("ui.view.zoom_fit", &["Ctrl+Quote"]),
+    ("ui.view.wireframe", &["Shift+F6"]),
+    ("ui.view.hidden_line", &["Alt+Shift+F6"]),
+    ("ui.view.shaded", &["Alt+F6"]),
+    ("ui.view.alignment_guides", &["S"]),
+    ("Explode Polyline", &["Ctrl+Equals"]),
+    ("ui.edit.element_settings", &["Ctrl+Shift+T"]),
     ("ui.view.story_up", &["Ctrl+ArrowUp"]),
     ("ui.view.story_down", &["Ctrl+ArrowDown"]),
 ];
@@ -1463,7 +1594,7 @@ pub fn parse_binding(text: &str) -> Result<Binding, String> {
     ) {
         return Err(t("A modifier alone is not a binding").to_string());
     }
-    if is_sequence_key(key) && modifier_count(KeyChord::new(key, false, false, false, false)) == 0 {
+    if is_sequence_key(key) && key.name().as_bytes()[0].is_ascii_digit() {
         return Err(tf("\"{}\" needs a modifier or a second key", &[text]).to_string());
     }
     Ok(Binding::Chord(KeyChord::new(key, false, false, false, false)))
@@ -1503,7 +1634,7 @@ pub fn check_assignable(b: Binding) -> Result<Option<&'static str>, String> {
         if is_clipboard_chord(&c) {
             return Err(tf("\"{}\" is reserved by the application", &[&display_binding(b)]).to_string());
         }
-        if is_sequence_key(c.key) && bare {
+        if is_sequence_key(c.key) && bare && c.key.name().as_bytes()[0].is_ascii_digit() {
             return Err(t("A letter or digit needs a modifier or a second key").to_string());
         }
         return Ok(system_warning(c));
@@ -2683,6 +2814,302 @@ impl BimApp {
     pub(crate) fn execute_action(&mut self, ctx: &Context, id: &str) -> bool {
         let Some(def) = registry().get(id) else { return false };
         match id {
+            "ui.file.close_project" => {
+                self.guard(Pending::CloseProject, ctx);
+                true
+            }
+            "ui.file.new_defaults" => {
+                {
+                    self.ac.draft = Default::default();
+                    self.guard(Pending::New, ctx);
+                };
+                true
+            }
+            "ui.view.back" => {
+                self.zoom_history(false);
+                true
+            }
+            "ui.view.forward" => {
+                self.zoom_history(true);
+                true
+            }
+            "ui.view.background" => {
+                self.settings_page = Some(crate::settings::Page::Graphics);
+                true
+            }
+            "ui.edit.cartesian" => {
+                self.tracker_mode(!self.ac.xy, 0);
+                true
+            }
+            "ui.edit.x" => {
+                self.tracker_mode(true, 0);
+                true
+            }
+            "ui.edit.y" => {
+                self.tracker_mode(true, 1);
+                true
+            }
+            "ui.edit.lock_x" => {
+                self.lock_tracker(true, 0);
+                true
+            }
+            "ui.edit.lock_y" => {
+                self.lock_tracker(true, 1);
+                true
+            }
+            "ui.edit.lock_distance" => {
+                self.lock_tracker(false, 0);
+                true
+            }
+            "ui.edit.lock_angle" => {
+                self.lock_tracker(false, 1);
+                true
+            }
+            "ui.edit.snap_options" => {
+                self.show_snaps = true;
+                true
+            }
+            "ui.edit.snap_enable" => {
+                self.ac.no_snaps = !self.ac.no_snaps;
+                true
+            }
+            "ui.edit.cycle_construction" => {
+                self.cycle_geometry(false);
+                true
+            }
+            "ui.edit.next_field" => {
+                self.select_tracker(1 - self.drawing.field.min(1));
+                true
+            }
+            "ui.edit.prev_field" => {
+                self.select_tracker(1 - self.drawing.field.min(1));
+                true
+            }
+            "ui.file.quit" => {
+                self.guard(Pending::Close, ctx);
+                true
+            }
+            "ui.file.new_object" => {
+                self.new_object_dialog = Some(openarchistudio_core::object::Category::Generic);
+                true
+            }
+            "ui.file.object" => {
+                self.open_object(ctx);
+                true
+            }
+            "ui.file.print_settings" => {
+                self.open_export(Some("pdf"));
+                true
+            }
+            "ui.view.next_layout" => {
+                self.step_layout(true);
+                true
+            }
+            "ui.view.previous_layout" => {
+                self.step_layout(false);
+                true
+            }
+            "ui.view.zoom_in" => {
+                self.zoom_view(1.25);
+                true
+            }
+            "ui.view.zoom_out" => {
+                self.zoom_view(0.8);
+                true
+            }
+            "ui.view.fullscreen" => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))));
+                true
+            }
+            "ui.view.orbit" => {
+                {
+                    if self.sheet != crate::Sheet::View3D {
+                        self.open_3d(None);
+                    }
+                    self.ac.orbit = !self.ac.orbit;
+                };
+                true
+            }
+            "ui.view.guides" => {
+                self.ac.guides.hidden = !self.ac.guides.hidden;
+                true
+            }
+            "ui.view.clear_guides" => {
+                if let Some(key) = self.plan_key() {
+                    self.ac.guides.clear(key);
+                };
+                true
+            }
+            "ui.view.redraw" => {
+                ctx.request_repaint();
+                true
+            }
+            "ui.view.rebuild" => {
+                {
+                    self.canvas.drawing.suspend();
+                    self.orbit.scene = None;
+                    ctx.request_repaint();
+                };
+                true
+            }
+            "ui.view.show_all" => {
+                self.selection_in_3d(None);
+                true
+            }
+            "ui.view.show_selected" => {
+                self.selection_in_3d(Some(true));
+                true
+            }
+            "ui.view.hide_selected" => {
+                self.selection_in_3d(Some(false));
+                true
+            }
+            "ui.view.select_plan" => {
+                {
+                    let selection = self.selection.clone();
+                    self.ac_recall(0);
+                    self.selection = selection;
+                    self.keep_visible_selection();
+                };
+                true
+            }
+            "ui.view.projection" => {
+                {
+                    if self.sheet != crate::Sheet::View3D {
+                        self.open_3d(None);
+                    }
+                    self.ac.projection_dialog = true;
+                };
+                true
+            }
+            "ui.edit.elevate" => {
+                self.ac_distribute(false);
+                true
+            }
+            "ui.edit.multiply" => {
+                self.ac_distribute(true);
+                true
+            }
+            "ui.view.stories" => {
+                self.ac_stories();
+                true
+            }
+            "ui.view.fit_selection" => {
+                self.ac_fit_selection();
+                true
+            }
+            "ui.view.underlay" => {
+                self.ac_underlay();
+                true
+            }
+            "ui.view.place_sheet" => {
+                self.ac_place_view();
+                true
+            }
+            "ui.view.add_guide" => {
+                self.ac_add_guide();
+                true
+            }
+            "ui.edit.top_z" => {
+                self.ac_elevation(Some(true));
+                true
+            }
+            "ui.edit.bottom_z" => {
+                self.ac_elevation(Some(false));
+                true
+            }
+            "ui.edit.z" => {
+                self.ac_elevation(None);
+                true
+            }
+            "ui.edit.adjust" => {
+                self.set_tool(Tool::TrimTo { boundary: None, many: true });
+                true
+            }
+            "ui.edit.trim_roof" => {
+                self.ac_trim_roof();
+                true
+            }
+            "ui.view.story" => {
+                self.ac.story_dialog = true;
+                true
+            }
+            "ui.view.section_box" => {
+                {
+                    if self.sheet != crate::Sheet::View3D {
+                        self.open_3d(None);
+                    }
+                    self.toggle_section_box();
+                };
+                true
+            }
+            "ui.view.graphics" => {
+                {
+                    if self.sheet != crate::Sheet::View3D {
+                        self.open_3d(None);
+                    }
+                    self.open_graphics(0);
+                };
+                true
+            }
+            "ui.edit.marquee" => {
+                {
+                    self.set_tool(Tool::Modify);
+                    self.ac.marquee = true;
+                };
+                true
+            }
+            "ui.edit.polyline" => {
+                {
+                    self.set_tool(Tool::DetailLine(Vec::new()));
+                    self.set_shape(crate::draw::Target::Detail, crate::draw::Shape::Polyline);
+                };
+                true
+            }
+            "ui.edit.line" => {
+                {
+                    self.set_tool(Tool::DetailLine(Vec::new()));
+                    self.set_shape(crate::draw::Target::Detail, crate::draw::Shape::Line);
+                };
+                true
+            }
+            "ui.edit.next_geometry" => {
+                self.cycle_geometry(false);
+                true
+            }
+            "ui.edit.prev_geometry" => {
+                self.cycle_geometry(true);
+                true
+            }
+            "ui.edit.next_tool" => {
+                self.step_tool(false);
+                true
+            }
+            "ui.edit.prev_tool" => {
+                self.step_tool(true);
+                true
+            }
+            "ui.edit.repeat_tool" => {
+                if let Some(tool) = self.ac.last_tool.clone() {
+                    self.set_tool(tool);
+                };
+                true
+            }
+            "ui.edit.tracker" => {
+                {
+                    self.drawing.armed = true;
+                    self.drawing.selected = true;
+                };
+                true
+            }
+            "ui.edit.distance" => {
+                self.tracker_mode(false, 0);
+                true
+            }
+            "ui.edit.angle" => {
+                self.tracker_mode(false, 1);
+                true
+            }
             "ui.file.save_as" => {
                 self.save_as(ctx, None);
                 true
@@ -3684,6 +4111,11 @@ impl BimApp {
                     capture.error = None;
                     continue;
                 }
+                if *key == Key::Enter && capture.keys.len() == 1 {
+                    let one = capture.keys[0];
+                    self.finish_capture(&mut capture, Binding::Chord(KeyChord::new(one, false, false, false, false)));
+                    continue;
+                }
                 if matches!(*key, Key::Tab | Key::Enter) {
                     continue;
                 }
@@ -3963,7 +4395,7 @@ mod tests {
         assert!(parse_binding("Ctrl++").is_err());
         assert!(parse_binding("Ctrl+").is_err());
         assert!(parse_binding("Ctrl+№").is_err());
-        assert!(parse_binding("D").is_err());
+        assert_eq!(parse_binding("D"), parse_binding("в"));
         assert_eq!(display_binding(ctrl_d), "Ctrl+D");
         let ctrl_z = Binding::Chord(KeyChord::new(Key::Z, true, false, false, false));
         let ctrl_w = Binding::Chord(KeyChord::new(Key::W, true, false, false, false));
@@ -4076,11 +4508,12 @@ mod tests {
     }
 
     #[test]
-    fn the_archicad_profile_has_move_on_ctrl_d_ctrl_u_free_and_f8_for_the_guides() {
+    fn the_archicad_profile_has_move_on_ctrl_d_and_f8_for_layouts() {
         let s = Shortcuts::defaults(Profile::Archicad);
-        assert!(s.binding_owner(parse_binding("Ctrl+U").unwrap()).is_none());
+        assert_eq!(s.binding_owner(parse_binding("Ctrl+U").unwrap()).map(|x| x.as_ref()), Some("ui.edit.multiply"));
         let guides = registry().resolve("ui.view.alignment_guides").unwrap();
-        assert!(s.bindings(&guides).contains(&parse_binding("F8").unwrap()));
+        assert!(s.bindings(&guides).contains(&parse_binding("S").unwrap()));
+        assert_eq!(s.binding_owner(parse_binding("F8").unwrap()).map(|x| x.as_ref()), Some("ui.view.last_sheet"));
         assert!(!s.bindings(&guides).contains(&parse_binding("F11").unwrap()));
         assert_eq!(s.binding_owner(parse_binding("Ctrl+D").unwrap()).map(|x| x.as_ref()), Some("cmd.move"));
     }

@@ -230,7 +230,12 @@ impl ObjectDefinitions {
     }
 
     pub fn install(&mut self, session: &mut Session, progress: &Progress, report: &mut Compatibility) -> Result<()> {
-        progress.stage("OpenArchiStudio", (self.definitions.len() + self.instances.len()) as u64);
+        progress.phase(
+            openarchistudio_i18n::ui_msg!("Placing library objects"),
+            (self.definitions.len() + self.instances.len()) as u64,
+            49,
+            62,
+        );
         for object in self.definitions.drain(..) {
             progress.check()?;
             construct(session, "object", &object).map_err(|e| format!("{}: {e}", object["name"]))?;

@@ -1,6 +1,7 @@
 //! Archicad-style workspace. Menus and toolbox share the desktop's actions, options and palettes.
 
 use super::*;
+mod actions;
 
 #[derive(Default)]
 pub(crate) struct Workspace {
@@ -11,6 +12,14 @@ pub(crate) struct Workspace {
     pub entered: bool,
     pub map_visible: bool,
     pub marquee: bool,
+    pub nodes_only: bool,
+    pub xy: bool,
+    pub no_snaps: bool,
+    pub orbit: bool,
+    pub story_dialog: bool,
+    pub action: Option<actions::Dialog>,
+    pub projection_dialog: bool,
+    pub last_tool: Option<Tool>,
     pub selection_corner: Option<(f32, f32)>,
     pub leave_boundary: Option<crate::sketch::AfterBoundary>,
     pub multiple_loops: bool,
@@ -22,19 +31,30 @@ pub(crate) struct Workspace {
     pub recent: [Option<Sheet>; 3],
 }
 
+impl Workspace {
+    pub(crate) fn temporary_magnet(ui: &Ui) -> bool {
+        ui.input(|i| i.modifiers.shift && i.key_down(Key::Space)) && !ui.ctx().egui_wants_keyboard_input()
+    }
+
+    pub(crate) fn magnet(&self, ui: &Ui) -> bool {
+        !self.nodes_only || Self::temporary_magnet(ui)
+    }
+
+    pub(crate) fn magnet_cursor(ui: &Ui, at: Pos2) {
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("magnet-cursor")));
+        let r = Rect::from_center_size(at + vec2(19., 18.), vec2(18., 18.));
+        painter.rect_filled(r, 4., pal().surface);
+        icons::paint(&painter, Icon::Snaps, r, pal().accent_ink);
+    }
+}
+
 impl BimApp {
     pub(crate) fn ac_title(&mut self, ui: &mut Ui, view: &str) {
         let room = (ui.available_width() - 3. * titlebar::BUTTON_WIDTH).max(0.);
         let (r, _) = ui.allocate_exact_size(vec2(room, 22.), Sense::hover());
         let p = ui.painter_at(r);
         icons::paint(&p, Icon::Home, Rect::from_center_size(r.left_center() + vec2(8., 0.), vec2(16., 16.)), pal().accent);
-        p.text(
-            r.left_center() + vec2(23., 0.),
-            Align2::LEFT_CENTER,
-            self.window_title(view),
-            FontId::proportional(13.),
-            pal().app_bar_text,
-        );
+        clipped_label(ui, r.with_min_x(r.left() + 23.), &self.window_title(view), FontId::proportional(13.), pal().app_bar_text);
     }
 
     pub(crate) fn ac_bars(&mut self, ui: &mut Ui) {
@@ -166,8 +186,9 @@ impl BimApp {
                         self.run("redo", json!({}));
                     }
                     ui.separator();
-                    if mode_button(ui, Icon::Snaps, msg!("Snap Guides and Points"), self.snaps.alignment_guides) {
-                        self.toggle_alignment_guides();
+                    let magnet = self.ac.magnet(ui);
+                    if mode_button(ui, Icon::Snaps, msg!("Quick selection · Hold Shift+Space to select by surface"), magnet) {
+                        self.ac.nodes_only = !self.ac.nodes_only;
                     }
                     if button(ui, Icon::Settings, "Snaps") {
                         self.show_snaps = true;
@@ -177,6 +198,9 @@ impl BimApp {
                     }
                     let options = dropdown(ui, msg!("Quick snap options"));
                     egui::Popup::menu(&options).show(|ui| {
+                        if ui.checkbox(&mut self.snaps.alignment_guides, t("Snap Guides and Points")).changed() {
+                            self.canvas.guides_reset();
+                        }
                         ui.checkbox(&mut self.snaps.mark_on_hover, t("Mark references on hover"));
                         ui.checkbox(&mut self.snaps.endpoint, t("Endpoint"));
                         ui.checkbox(&mut self.snaps.midpoint, t("Midpoint"));
@@ -232,8 +256,8 @@ impl BimApp {
                     if button(ui, Icon::Plan, "Floor Plan") {
                         self.ac_recall(0);
                     }
-                    if button(ui, Icon::View3D, "3D View") {
-                        self.open_sheet(Sheet::View3D);
+                    if button(ui, Icon::View3D, "Default 3D View") {
+                        self.open_3d(None);
                     }
                     if button(ui, Icon::LayerStack, msg!("Layers")) {
                         self.layer_settings();
@@ -503,6 +527,47 @@ impl BimApp {
     }
 
     /// The common design tools in order, followed by the remaining disciplines.
+    fn toolbox_groups() -> (Vec<(Icon, &'static str, Tool)>, Vec<(Icon, &'static str, Tool)>) {
+        let design = vec![
+            (Icon::Wall, "Wall", Tool::Wall(Vec::new())),
+            (Icon::Column, "Column", Tool::Column),
+            (Icon::Beam, "Beam", Tool::Run("beam", None)),
+            (Icon::Floor, "Floor", Tool::Floor),
+            (Icon::Roof, "Roof", Tool::Roof),
+            (Icon::Stair, "Stair", Tool::Stair(Vec::new())),
+            (Icon::Railing, "Railing", Tool::Railing(Vec::new())),
+            (Icon::CurtainGridVertical, CURTAIN_TOOL, Tool::Wall(Vec::new())),
+            (Icon::Door, "Door", Tool::Door),
+            (Icon::Window, "Window", Tool::Window),
+            (Icon::Shaft, "Shaft", Tool::Shaft(None)),
+            (Icon::Room, msg!("Zone"), Tool::Room),
+            (Icon::Mass, "Mass", Tool::Mass(Vec::new())),
+            (Icon::Component, msg!("Object"), Tool::Component),
+            (Icon::Ceiling, "Ceiling", Tool::Ceiling),
+            (Icon::Ramp, "Ramp", Tool::Ramp(Vec::new())),
+        ];
+        let views = vec![
+            (Icon::Section, "Section", Tool::Section(None)),
+            (Icon::Elevation, "Elevation", Tool::Elevation),
+            (Icon::DetailView, "Callout", Tool::DetailView(None)),
+            (Icon::Level, "Level", Tool::Level),
+            (Icon::Grid, "Grid", Tool::Grid(None)),
+        ];
+
+        (design, views)
+    }
+
+    pub(crate) fn step_tool(&mut self, backwards: bool) {
+        let (design, views) = Self::toolbox_groups();
+        let tools: Vec<_> = std::iter::once(Tool::Modify)
+            .chain(design.into_iter().chain(views).filter(|(_, name, _)| *name != CURTAIN_TOOL).map(|(_, _, tool)| tool))
+            .chain([Tool::DetailLine(Vec::new()), Tool::Measure(None), Tool::Text])
+            .collect();
+        let n = tools.len();
+        let i = tools.iter().position(|t| std::mem::discriminant(t) == std::mem::discriminant(&self.tool)).unwrap_or(0);
+        self.set_tool(tools[if backwards { (i + n - 1) % n } else { (i + 1) % n }].clone());
+    }
+
     pub(crate) fn ac_tools(&mut self, ui: &mut Ui) {
         ScrollArea::vertical().id_salt("ac-toolbox").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -532,31 +597,7 @@ impl BimApp {
             if self.sketch.is_some() {
                 ribbon::rows(ui, |ui| self.tab_content(ui, Tab::Modify));
             }
-            let design = [
-                (Icon::Wall, "Wall", Tool::Wall(Vec::new())),
-                (Icon::Column, "Column", Tool::Column),
-                (Icon::Beam, "Beam", Tool::Run("beam", None)),
-                (Icon::Floor, "Floor", Tool::Floor),
-                (Icon::Roof, "Roof", Tool::Roof),
-                (Icon::Stair, "Stair", Tool::Stair(Vec::new())),
-                (Icon::Railing, "Railing", Tool::Railing(Vec::new())),
-                (Icon::CurtainGridVertical, CURTAIN_TOOL, Tool::Wall(Vec::new())),
-                (Icon::Door, "Door", Tool::Door),
-                (Icon::Window, "Window", Tool::Window),
-                (Icon::Shaft, "Shaft", Tool::Shaft(None)),
-                (Icon::Room, msg!("Zone"), Tool::Room),
-                (Icon::Mass, "Mass", Tool::Mass(Vec::new())),
-                (Icon::Component, msg!("Object"), Tool::Component),
-                (Icon::Ceiling, "Ceiling", Tool::Ceiling),
-                (Icon::Ramp, "Ramp", Tool::Ramp(Vec::new())),
-            ];
-            let views = [
-                (Icon::Section, "Section", Tool::Section(None)),
-                (Icon::Elevation, "Elevation", Tool::Elevation),
-                (Icon::DetailView, "Callout", Tool::DetailView(None)),
-                (Icon::Level, "Level", Tool::Level),
-                (Icon::Grid, "Grid", Tool::Grid(None)),
-            ];
+            let (design, views) = Self::toolbox_groups();
             for (name, tools) in [(msg!("Design"), design.as_slice()), (msg!("Projection"), views.as_slice())] {
                 if group(ui, name, name == msg!("Design")) {
                     ribbon::rows(ui, |ui| {
@@ -687,7 +728,7 @@ impl BimApp {
         let sheet = previous.or_else(|| match slot {
             0 => m.levels().first().map(|(id, _)| Sheet::Plan(m.primary_plan(*id, false).unwrap_or(*id))),
             1 => m.rare("section").into_iter().next().or_else(|| m.rare("elevation").into_iter().next()).map(Sheet::Section),
-            _ => m.rare("sheet").into_iter().next().map(Sheet::Paper),
+            _ => self.layout_ids().first().copied().map(Sheet::Paper),
         });
         if let Some(sheet) = sheet {
             self.open_sheet(sheet);
@@ -719,14 +760,160 @@ impl BimApp {
         }
     }
 
-    pub(crate) fn ac_projection(&mut self, perspective: bool) {
-        self.open_3d(None);
-        let m = &self.session.model;
-        let on = m.default_3d().and_then(|id| m.elements.get(id)).is_some_and(|e| matches!(e,Element::View3D(v) if v.lens().is_some()));
-        if on != perspective {
-            self.run("perspective", json!({"on":perspective}));
+    pub(crate) fn ac_navigation_dialogs(&mut self, ctx: &Context) {
+        self.ac_action_dialog(ctx);
+        if (self.ac.story_dialog || self.ac.projection_dialog) && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.ac.story_dialog = false;
+            self.ac.projection_dialog = false;
+        }
+        if self.ac.story_dialog {
+            let mut open = true;
+            egui::Window::new(t(msg!("Go to story"))).collapsible(false).open(&mut open).show(ctx, |ui| {
+                let m = Arc::clone(&self.session.model);
+                egui::ScrollArea::vertical().max_height(420.).show(ui, |ui| {
+                    for (id, level) in m.levels() {
+                        if ui.selectable_label(self.plan_level() == Some(id), &level.name).clicked() {
+                            self.open_sheet(Sheet::Plan(m.primary_plan(id, false).unwrap_or(id)));
+                            self.ac.story_dialog = false;
+                        }
+                    }
+                });
+            });
+            self.ac.story_dialog &= open;
+        }
+        if self.ac.projection_dialog {
+            let mut open = true;
+            egui::Window::new(t(msg!("3D projection settings"))).collapsible(false).open(&mut open).show(ctx, |ui| {
+                self.camera_properties(ui, self.active_3d());
+            });
+            self.ac.projection_dialog = open && self.sheet == Sheet::View3D;
         }
     }
+
+    fn layout_ids(&self) -> Vec<Id> {
+        use openarchistudio_core::browser::{self, Node, Opens, Tree};
+        fn visit(nodes: Vec<Node>, out: &mut Vec<Id>) {
+            for node in nodes {
+                match node {
+                    Node::Group(g) => visit(g.kids, out),
+                    Node::Row(row) => {
+                        if let Opens::Sheet(id) = row.opens {
+                            out.push(id);
+                        }
+                    }
+                }
+            }
+        }
+        let mut pages = Vec::new();
+        visit(browser::organize(&self.session.model, Tree::Sheets), &mut pages);
+        pages
+    }
+
+    pub(crate) fn step_layout(&mut self, next: bool) {
+        let pages: Vec<_> = self.layout_ids().into_iter().map(Sheet::Paper).collect();
+        let at = pages.iter().position(|s| *s == self.sheet);
+        let i = match (at, next) {
+            (Some(i), true) => i + 1,
+            (Some(i), false) => i.saturating_sub(1),
+            (None, true) => 0,
+            (None, false) => pages.len().saturating_sub(1),
+        };
+        if let Some(page) = pages.get(i) {
+            self.open_sheet(*page);
+        }
+    }
+
+    pub(crate) fn selection_in_3d(&mut self, isolate: Option<bool>) {
+        let selection = self.selection.clone();
+        if self.sheet != Sheet::View3D || self.vector_document().is_some() {
+            self.open_3d(None);
+        }
+        self.selection = selection;
+        match isolate {
+            Some(true) => self.temp_isolate(false),
+            Some(false) => self.temp_hide(false),
+            None => self.temp_reset(),
+        }
+    }
+
+    pub(crate) fn zoom_history(&mut self, forward: bool) {
+        if let Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) | Sheet::Paper(id) = self.sheet {
+            self.canvas.zoom_history(id, forward);
+        }
+    }
+
+    pub(crate) fn tracker_mode(&mut self, xy: bool, field: usize) {
+        if !self.line_angle_field() {
+            return;
+        }
+        if self.ac.xy != xy {
+            self.clear_typed();
+            self.ac.xy = xy;
+        }
+        self.select_tracker(field);
+    }
+
+    pub(crate) fn lock_tracker(&mut self, xy: bool, field: usize) {
+        let (Some(base), Some(at)) = (self.base(), self.canvas.cursor) else { return };
+        if !self.line_angle_field() {
+            return;
+        }
+        self.tracker_mode(xy, field);
+        if self.typed_length.is_empty() {
+            let d = at - base;
+            if !xy && field == 1 {
+                self.typed_length = format!("{:.5}", openarchistudio_core::snap::ruler(base, at).angle);
+            } else {
+                let value = if !xy {
+                    d.length()
+                } else if field == 0 {
+                    d.0
+                } else {
+                    d.1
+                };
+                self.typed_length = self.session.model.with_unit(value);
+            }
+        } else {
+            self.typed_length.clear();
+        }
+    }
+
+    pub(crate) fn select_tracker(&mut self, field: usize) {
+        if self.line_angle_field() || self.typed_fields() == 2 {
+            if self.drawing.field != field {
+                std::mem::swap(&mut self.typed_length, &mut self.drawing.other);
+                self.drawing.field = field;
+            }
+            self.drawing.armed = true;
+            self.drawing.selected = true;
+        }
+    }
+
+    pub(crate) fn perspective_on(&self) -> bool {
+        self.active_3d()
+            .and_then(|id| self.session.model.elements.get(id))
+            .is_some_and(|e| matches!(e, Element::View3D(v) if v.lens().is_some()))
+    }
+
+    pub(crate) fn ac_projection(&mut self, perspective: bool) {
+        if self.sheet != Sheet::View3D || self.vector_document().is_some() {
+            self.open_3d(None);
+        }
+        if self.perspective_on() != perspective {
+            let view = self.active_3d().map_or_else(|| json!("{3D}"), |id| json!(id));
+            self.run("perspective", json!({"view":view,"on":perspective}));
+        }
+    }
+}
+
+/// Single-line text in a fixed rectangle, keeping space for adjacent controls.
+pub(crate) fn clipped_label(ui: &Ui, rect: Rect, text: &str, font: FontId, ink: Color32) {
+    if !rect.is_positive() {
+        return;
+    }
+    let label = egui::WidgetText::from(RichText::new(text).font(font));
+    let g = label.into_galley(ui, Some(egui::TextWrapMode::Truncate), rect.width(), egui::TextStyle::Body);
+    ui.painter_at(rect).galley(rect.left_center() - vec2(0., g.size().y * 0.5), g, ink);
 }
 
 pub(crate) fn tab(ui: &mut Ui, sheet: Sheet, name: &str, active: bool, sense: Sense, count: usize) -> Response {
@@ -760,9 +947,9 @@ pub(crate) fn tab(ui: &mut Ui, sheet: Sheet, name: &str, active: bool, sense: Se
     p.vline(rect.right(), rect.y_range(), Stroke::new(1., pal().border));
     icons::paint(p, icon, Rect::from_center_size(rect.left_center() + vec2(14., 0.), vec2(18., 18.)), pal().icon);
     let clip = rect.with_max_x(rect.right() - if many { 28. } else { 4. });
-    p.with_clip_rect(clip.intersect(ui.clip_rect())).text(rect.left_center() + vec2(28., 0.), Align2::LEFT_CENTER, name, font, pal().text);
+    clipped_label(ui, clip.with_min_x(rect.left() + 28.), name, font, pal().text);
     if r.has_focus() {
         p.rect_stroke(rect, 0., style::focus_ring(), StrokeKind::Inside);
     }
-    r.on_hover_text(name)
+    r
 }

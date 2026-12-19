@@ -35908,3 +35908,234 @@ msgstr "Убрать вырезы в балке"
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Custom lettering for this number"
 msgstr "Своё оформление для этого числа"
+
+msgid "Print Settings"
+msgstr "Параметры печати"
+
+msgid "Next layout"
+msgstr "Следующий макет"
+
+msgid "Previous layout"
+msgstr "Предыдущий макет"
+
+msgid "Full screen"
+msgstr "Полноэкранный режим"
+
+msgid "Orbit"
+msgstr "Орбита"
+
+msgid "Redraw"
+msgstr "Обновить экран"
+
+msgid "Rebuild view"
+msgstr "Перестроить вид"
+
+msgid "Show all in 3D"
+msgstr "Показать всё в 3D"
+
+msgid "Show selection in 3D"
+msgstr "Показать выборку в 3D"
+
+msgid "Hide selection in 3D"
+msgstr "Скрыть выборку в 3D"
+
+msgid "Select on floor plan"
+msgstr "Выбрать на плане этажа"
+
+msgid "3D projection settings"
+msgstr "Параметры 3D-проекции"
+
+msgid "Go to story"
+msgstr "Перейти на этаж"
+
+msgid "3D cutting box"
+msgstr "Секущий параллелепипед"
+
+msgid "3D visibility settings"
+msgstr "Настройки видимости в 3D"
+
+msgid "Next geometry method"
+msgstr "Следующий геометрический вариант"
+
+msgid "Previous geometry method"
+msgstr "Предыдущий геометрический вариант"
+
+msgid "Next tool"
+msgstr "Следующий инструмент"
+
+msgid "Previous tool"
+msgstr "Предыдущий инструмент"
+
+msgid "Repeat last tool"
+msgstr "Повторить последний инструмент"
+
+msgid "Edit tracker value"
+msgstr "Редактировать значение в табло слежения"
+
+msgid "Distance or radius"
+msgstr "Расстояние или радиус"
+
+msgid "Building model geometry"
+msgstr "Построение геометрии модели"
+
+msgid "Placing library objects"
+msgstr "Размещение библиотечных объектов"
+
+msgid "Preparing views and attributes"
+msgstr "Подготовка видов и реквизитов"
+
+msgid "Preparing graphics and dimensions"
+msgstr "Подготовка графики и размеров"
+
+msgid "Preparing layouts and drawings"
+msgstr "Подготовка макетов и чертежей"
+
+msgid "Loading layers and project settings"
+msgstr "Загрузка слоёв и параметров проекта"
+
+msgid "Joining model elements"
+msgstr "Сопряжение элементов модели"
+
+msgid "Checking the project"
+msgstr "Проверка проекта"
+
+msgid "Finalizing the project"
+msgstr "Завершение открытия проекта"
+
+msgid "Insert boundary node"
+msgstr "Добавить узел на контур"
+
+msgid "Sort layouts by number"
+msgstr "Сортировать макеты по номеру"
+
+msgid "Drag layouts above or below a row to reorder them."
+msgstr "Чтобы изменить порядок, перетащите макет выше или ниже другого."
+
+msgid "Quick selection · Hold Shift+Space to select by surface"
+msgstr "Быстрое выделение по поверхности · Временно удерживайте Shift+Пробел"
+
+msgid "WASD or arrows to fly · Space up · C down · Mouse to look · Wheel for speed · Shift to accelerate · Esc leaves fly mode"
+msgstr "WASD или стрелки — полёт · Пробел — вверх · C — вниз · Мышь — обзор · Колесо — скорость · Shift — ускорение · Esc — выход"
+
+msgid "Fly Mode (E) · Explore the model in perspective"
+msgstr "Полёт (E) · Обзор модели в перспективе"
+
+msgid "Close project"
+msgstr "Закрыть проект"
+
+msgid "New project with defaults"
+msgstr "Новый проект с настройками по умолчанию"
+
+msgid "Previous zoom"
+msgstr "Предыдущий масштаб"
+
+msgid "Next zoom"
+msgstr "Следующий масштаб"
+
+msgid "Drawing background"
+msgstr "Фон чертежа"
+
+msgid "Show X and Y in tracker"
+msgstr "Показывать X и Y в табло слежения"
+
+msgid "X coordinate"
+msgstr "Координата X"
+
+msgid "Y coordinate"
+msgstr "Координата Y"
+
+msgid "Lock X coordinate"
+msgstr "Зафиксировать X"
+
+msgid "Lock Y coordinate"
+msgstr "Зафиксировать Y"
+
+msgid "Lock distance"
+msgstr "Зафиксировать расстояние"
+
+msgid "Lock angle"
+msgstr "Зафиксировать угол"
+
+msgid "Snap settings"
+msgstr "Настройка привязок"
+
+msgid "Toggle snap points"
+msgstr "Включить или отключить привязки"
+
+msgid "Cycle construction methods"
+msgstr "Переключить метод построения"
+
+msgid "Next tracker field"
+msgstr "Следующее поле табло слежения"
+
+msgid "Previous tracker field"
+msgstr "Предыдущее поле табло слежения"
+
+msgid "Select elements first"
+msgstr "Сначала выберите элементы"
+
+msgid "Choose a layout"
+msgstr "Выберите макет"
+
+msgid "Create a layout first"
+msgstr "Сначала создайте макет"
+
+msgid "Pick two points on the guide line"
+msgstr "Укажите две точки направляющей линии"
+
+msgid "No plan for this selection"
+msgstr "Для выбранных элементов нет плана"
+
+msgid "Elevation (mm)"
+msgstr "Отметка (мм)"
+
+msgid "Step (mm)"
+msgstr "Шаг (мм)"
+
+msgid "No view to place"
+msgstr "Нет вида для размещения"
+
+msgid "Elevate selection"
+msgstr "Сместить по вертикали"
+
+msgid "Multiply selection"
+msgstr "Тиражировать"
+
+msgid "Story settings"
+msgstr "Настроить этажи"
+
+msgid "Zoom to selection"
+msgstr "По размеру выборки"
+
+msgid "Toggle trace reference"
+msgstr "Показать или скрыть фон"
+
+msgid "Place current view on layout"
+msgstr "Разместить текущий вид в макете"
+
+msgid "Create guide line"
+msgstr "Создать направляющую линию"
+
+msgid "Select one slab, level or unattached wall"
+msgstr "Выберите одно перекрытие, этаж или стену без подрезки и привязок"
+
+msgid "Select walls to trim"
+msgstr "Выберите стены для подрезки"
+
+msgid "Top elevation"
+msgstr "Верхняя отметка"
+
+msgid "Bottom elevation"
+msgstr "Нижняя отметка"
+
+msgid "Z coordinate"
+msgstr "Координата Z"
+
+msgid "Adjust to boundary"
+msgstr "Подогнать к границе"
+
+msgid "Trim walls to roof"
+msgstr "Подрезать стены под крышу"
+
+msgid "Find a command, view or element by ID"
+msgstr "Найти команду, вид или элемент по ID"

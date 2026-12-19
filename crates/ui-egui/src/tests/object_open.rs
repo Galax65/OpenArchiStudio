@@ -40,9 +40,13 @@ fn the_start_pages_new_object_picks_a_category_and_closing_it_goes_back_to_the_p
     let mut h = home();
     // Headings, in capitals as the page sets them.
     h.get_by_label("MODELS");
-    h.get_by_label("OBJECTS");
+    assert!(h.query_by_label("OBJECTS").is_none());
     let before = h.state().session.model.to_json().unwrap();
-    press(&mut h, "New Object");
+    assert!(h.query_by_label("New Object").is_none());
+    let binding = crate::shortcuts::parse_binding("Ctrl+Alt+Shift+N").unwrap();
+    h.state_mut().shortcuts.add_binding("ui.file.new_object", binding, true).unwrap();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT, Key::N);
+    h.run();
     press(&mut h, "Casework");
     press_near(&mut h, "OK", "Category:");
     assert!(!h.state().home.shown, "the object document has the window");
@@ -62,7 +66,9 @@ fn the_start_pages_open_object_opens_an_object_file_and_a_project_behind_the_pag
     // The page brought up over a project.
     press(&mut h, "Home");
     assert!(h.state().home.shown && h.state().home.over);
-    press(&mut h, "Open Object…");
+    assert!(h.query_by_label("Open Object…").is_none());
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::O);
+    h.run();
     answer(&mut h, &file);
     assert_eq!(open_object(&h).as_deref(), Some("Reading Stool"));
     assert!(!h.state().home.shown);
@@ -96,7 +102,7 @@ fn file_open_object_opens_an_object_file_that_load_into_project_loads() {
     // Wide enough for the object document's Object Editor panel to show its tools rather than fold them.
     h.set_size(vec2(1600.0, 800.0));
     assert!(!h.state().session.model.objects.contains_key("Reading Stool"));
-    file_menu(&mut h, "Open", "Object…");
+    file_menu(&mut h, "Open", "Object… Ctrl+Shift+O");
     answer(&mut h, &file);
     assert_eq!(open_object(&h).as_deref(), Some("Reading Stool"));
     assert!(!h.state().session.model.objects.contains_key("Reading Stool"), "opened, not loaded");
@@ -111,14 +117,14 @@ fn a_file_that_isnt_an_object_opens_nothing_and_says_why() {
     let file = dir.path().join("notes.json");
     std::fs::write(&file, "[1, 2, 3]").unwrap();
     let mut h = app(BOX);
-    file_menu(&mut h, "Open", "Object…");
+    file_menu(&mut h, "Open", "Object… Ctrl+Shift+O");
     answer(&mut h, &file);
     assert!(h.state().active_object().is_none());
     assert!(h.state().status.error && h.state().status.text.contains("isn't an object"), "{}", h.state().status.text);
 }
 
 #[test]
-fn new_object_is_in_file_and_on_the_start_page() {
+fn new_object_is_in_file_and_not_on_the_start_page() {
     let mut h = app(BOX);
     press(&mut h, "File");
     press(&mut h, "New ⏵");
@@ -126,7 +132,7 @@ fn new_object_is_in_file_and_on_the_start_page() {
     key(&mut h, Key::Escape);
     key(&mut h, Key::Escape);
     press(&mut h, "Home");
-    assert!(h.query_by_label("New Object").is_some());
+    assert!(h.query_by_label("New Object").is_none());
 }
 
 #[test]

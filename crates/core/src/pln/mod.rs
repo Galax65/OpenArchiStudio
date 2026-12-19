@@ -108,7 +108,7 @@ fn records(source: &Path, progress: &Progress) -> Result<Records> {
 
 fn records_with_cancel(source: &Path, progress: &Progress, cancelled: &dyn Fn() -> bool) -> Result<Records> {
     progress.check()?;
-    progress.stage("Archicad PLN", 0);
+    progress.phase(openarchistudio_i18n::ui_msg!("Reading the file"), 0, 0, 3);
     let input = std::fs::File::open(source).map_err(|e| e.to_string())?;
     rof::decode(input, progress, cancelled)
 }
@@ -123,9 +123,13 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>, pictures: Option<crat
     project.build(source)?;
     progress.check()?;
     let model = project.session.model_mut();
+    progress.check()?;
+    progress.phase(openarchistudio_i18n::ui_msg!("Checking the project"), 0, 97, 97);
     model.resolve();
     sync_attributes(model);
     model.check().map_err(|e| format!("PLN: {e}"))?;
+    progress.check()?;
+    progress.phase(openarchistudio_i18n::ui_msg!("Finalizing the project"), 0, 99, 99);
     let compatibility = project.report.report(&db, model);
     Ok(Imported {
         model: project.session.model,
@@ -590,7 +594,12 @@ impl<'a> Project<'a> {
         let kinds =
             ["wall", "floor", "stair", "railing", "roof", "multi-roof", "column", "morph", "shell", "beam", "window", "door", "opening"];
         let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
-        self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
+        self.progress.phase(
+            openarchistudio_i18n::ui_msg!("Building model geometry"),
+            (count + db.ids("surface").len() + db.ids("object").len()) as u64,
+            20,
+            49,
+        );
         let pictures = self.fill_attributes(source)?;
         self.attributes(pictures)?;
         self.line_types()?;
@@ -634,6 +643,8 @@ impl<'a> Project<'a> {
                 }
             }
         }
+        self.progress.check()?;
+        self.progress.phase(openarchistudio_i18n::ui_msg!("Preparing views and attributes"), 0, 62, 62);
         self.source_parameters()?;
         self.element_marks()?;
         self.category_values()?;
@@ -641,11 +652,15 @@ impl<'a> Project<'a> {
         self.saved_views()?;
         // A witness can snap to a plan line or the edge of a fill in
         // an elevation. Install these hosts before binding any chain.
+        self.progress.check()?;
+        self.progress.phase(openarchistudio_i18n::ui_msg!("Preparing graphics and dimensions"), 0, 68, 68);
         let owners = self.dimension_sources()?;
         self.palettes()?;
         let ink = self.model_graphics()?;
         self.document_dimensions(owners)?;
         self.book(ink)?;
+        self.progress.check()?;
+        self.progress.phase(openarchistudio_i18n::ui_msg!("Loading layers and project settings"), 0, 90, 90);
         self.publishers()?;
         self.graphic_attributes()?;
         for &id in db.ids("arc") {
@@ -658,6 +673,8 @@ impl<'a> Project<'a> {
         self.classifications()?;
         self.project_properties()?;
         self.project_resources(&schedule_layers)?;
+        self.progress.check()?;
+        self.progress.phase(openarchistudio_i18n::ui_msg!("Joining model elements"), 0, 94, 94);
         self.wall_trims()?;
         self.wall_joins()?;
         self.solid_joins()

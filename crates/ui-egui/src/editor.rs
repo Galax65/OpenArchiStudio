@@ -1951,7 +1951,7 @@ impl BimApp {
         self.open_object_document(editor, None);
     }
 
-    /// The start page's New Object and Open Object: the document over the page, which comes back when it closes unless a
+    /// An object opened by shortcut or file drop covers the start page. Closing it restores that page unless a
     /// project is behind it (the page brought up over one, or an object loaded into the blank one meanwhile).
     pub(crate) fn object_from_start_page(&mut self) {
         if self.active_object().is_some() {
@@ -1971,8 +1971,7 @@ impl BimApp {
         }
     }
 
-    /// File > Open > Object… and the start page's Open Object: an object file (OpenArchiStudio's own JSON, as Load Object reads it)
-    /// asked for, then opened as its document.
+    /// File > Open > Object… or its keyboard shortcut opens a library object in its own document.
     pub(crate) fn open_object(&mut self, ctx: &Context) {
         let dialog =
             rfd::AsyncFileDialog::new().add_filter(t(msg!("OpenArchiStudio object")), &openarchistudio_core::files::OBJECT_SOURCES);
@@ -2004,7 +2003,7 @@ impl BimApp {
         }
     }
 
-    /// File > New > Object…: the object's category picked, as Revit's New Object picks a template, then its document opens.
+    /// File > New > Object… opens the category picker before creating a document.
     pub(crate) fn new_object_window(&mut self, ctx: &Context) {
         let Some(mut picked) = self.new_object_dialog else { return };
         let (mut ok, mut close) = (false, false);

@@ -201,8 +201,15 @@ pub fn renumber(m: &mut Model) {
             }
         }
     }
+    let mut root: Vec<_> = unfiled.into_iter().collect();
+    if !m.browser.sheet_order.is_empty() {
+        let rank = m.browser.sheet_ranks();
+        for list in in_folder.values_mut().chain(std::iter::once(&mut root)) {
+            list.sort_by_key(|id| rank.get(&m.guid(*id)).copied().unwrap_or(usize::MAX));
+        }
+    }
     let mut plan = Plan { m, reserved, changes: Vec::new(), members: in_folder };
-    plan.walk(&unfiled.into_iter().collect::<Vec<_>>(), &m.browser.sheets.folders, &m.browser.book.ids, &mut 0);
+    plan.walk(&root, &m.browser.sheets.folders, &m.browser.book.ids, &mut 0);
     for (id, label) in plan.changes {
         if let Some(Element::Sheet(sh)) = m.elements.get_mut(id) {
             sh.number = label;

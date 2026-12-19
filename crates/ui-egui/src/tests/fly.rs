@@ -23,11 +23,11 @@ fn flying(h: &Harness<BimApp>) -> bool {
 }
 
 #[test]
-fn fy_flies_the_3d_view_in_perspective_and_esc_lands_it() {
+fn e_flies_the_3d_view_in_perspective_and_esc_lands_it() {
     let mut h = app(BOX);
     press(&mut h, "Default 3D View");
     assert_eq!(h.state().orbit.camera.and_then(|c| c.lens), None, "the default 3D view begins parallel");
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     assert!(flying(&h), "{:?}", h.state().status);
     // A parallel view has no eye to fly: it is seen in perspective.
     h.run();
@@ -49,18 +49,18 @@ fn fy_flies_the_3d_view_in_perspective_and_esc_lands_it() {
     assert!(along > 50.0, "flew {moved:?} looking along {looks:?}");
     assert!((ahead.eye_distance().unwrap() - start.eye_distance().unwrap()).abs() < 1e-6);
     assert_eq!((ahead.azimuth, ahead.elevation), (start.azimuth, start.elevation), "W doesn't turn it");
-    // Q rises, E falls, straight up and down.
+    // Space rises, C falls, straight up and down.
     let z = ahead.eye().unwrap()[2];
-    hold(&mut h, Key::Q, true);
+    hold(&mut h, Key::Space, true);
     frames(&mut h, 5);
-    hold(&mut h, Key::Q, false);
+    hold(&mut h, Key::Space, false);
     h.run();
     let risen = h.state().orbit.camera.unwrap();
     assert!(risen.eye().unwrap()[2] > z + 50.0, "{z} to {:?}", risen.eye());
     assert!(near([risen.eye().unwrap()[0], risen.eye().unwrap()[1], 0.0], [ahead.eye().unwrap()[0], ahead.eye().unwrap()[1], 0.0], 1e-6));
-    hold(&mut h, Key::E, true);
+    hold(&mut h, Key::C, true);
     frames(&mut h, 5);
-    hold(&mut h, Key::E, false);
+    hold(&mut h, Key::C, false);
     h.run();
     assert!(h.state().orbit.camera.unwrap().eye().unwrap()[2] < risen.eye().unwrap()[2] - 50.0);
     // The mouse turns it about the eye, which stays where it is.
@@ -101,13 +101,13 @@ fn the_wing_on_the_3d_views_bar_flies_it_and_lands_it() {
 fn fly_mode_is_the_3d_views_only_and_leaving_the_view_lands_it() {
     let mut h = app(BOX);
     let plan = h.state().sheet;
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     assert!(!flying(&h));
     assert!(h.state().status.error && h.state().status.text.contains("3D view"), "{:?}", h.state().status);
     // The plan has no wing.
     assert!(h.query_by_label("Fly Mode").is_none());
     press(&mut h, "Default 3D View");
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     assert!(flying(&h));
     h.state_mut().open_sheet(plan);
     h.run();
@@ -129,7 +129,7 @@ fn a_camera_view_keeps_where_it_flew_once_it_lands_in_one_step() {
     h.state_mut().open_3d(Some(id));
     h.run();
     let undo = h.state().session.history().len();
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     let lens = field(&h, id, "camera")["lens"].clone();
     hold(&mut h, Key::W, true);
     frames(&mut h, 5);
@@ -155,7 +155,7 @@ fn fly_mode_screenshots() {
         h.set_size(vec2(1400.0, 900.0));
         h.state_mut().open_3d(None);
         h.run();
-        shortcut(&mut h, "FY");
+        key(&mut h, Key::E);
         for (look, theme, light_canvas) in
             [("light", egui::Theme::Light, false), ("dark", egui::Theme::Dark, false), ("dark-light-canvas", egui::Theme::Dark, true)]
         {
@@ -173,7 +173,7 @@ fn fly_mode_screenshots() {
 fn the_wheel_sets_how_fast_it_flies_and_zooms_nothing() {
     let mut h = app(BOX);
     press(&mut h, "Default 3D View");
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     h.run();
     let (speed, cam) = (h.state().orbit.fly.unwrap().speed, h.state().orbit.camera.unwrap());
     let shown = crate::fly::speed_text(h.state().session.model.units, speed);
@@ -196,7 +196,7 @@ fn the_wheel_sets_how_fast_it_flies_and_zooms_nothing() {
 fn a_dialog_opening_lands_it() {
     let mut h = app(BOX);
     press(&mut h, "Default 3D View");
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     assert!(flying(&h));
     // A dialog takes the keys; the mouse must not go on turning the view behind it, the pointer hidden.
     h.state_mut().show_shortcuts = true;
@@ -208,7 +208,7 @@ fn a_dialog_opening_lands_it() {
 fn alt_or_ctrl_with_a_letter_flies_nowhere() {
     let mut h = app(BOX);
     press(&mut h, "Default 3D View");
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     h.run();
     let eye = h.state().orbit.camera.unwrap().eye().unwrap();
     h.event(Event::ModifiersChanged(Modifiers::ALT));
@@ -226,7 +226,7 @@ fn a_click_while_it_flies_reaches_nothing() {
     use eframe::App as _;
     let mut h = app(BOX);
     press(&mut h, "Default 3D View");
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     let click = Event::PointerButton {
         pos: h.state().orbit.rect.center(),
         button: PointerButton::Primary,
@@ -252,7 +252,7 @@ fn a_camera_view_keeps_where_it_flew_when_it_is_left() {
     h.state_mut().open_3d(Some(id));
     h.run();
     let undo = h.state().session.history().len();
-    shortcut(&mut h, "FY");
+    key(&mut h, Key::E);
     hold(&mut h, Key::W, true);
     frames(&mut h, 5);
     hold(&mut h, Key::W, false);

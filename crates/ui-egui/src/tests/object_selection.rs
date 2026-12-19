@@ -701,7 +701,7 @@ fn pr_after_an_undo_brings_back_the_form_that_was_selected_not_the_one_now_in_it
     assert_eq!(selected(&h), vec![Picked::Form(1)], "B, back in the second place");
     // Redo moves it up again, and Select Previous follows it.
     key(&mut h, Key::Escape);
-    h.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     h.run();
     command(&mut h, "Select Previous");
     assert_eq!(selected(&h), vec![Picked::Form(0)], "B, moved up again by Redo");

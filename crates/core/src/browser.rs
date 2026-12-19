@@ -357,6 +357,9 @@ pub struct Organization {
     pub source_reports: Vec<SourceReport>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub source_fields: BTreeMap<String, [String; 2]>,
+    /// Explicit layout order, independent of sheet numbers and subset membership.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sheet_order: Vec<Guid>,
     pub book: layouts::Book,
     pub masters: BTreeMap<String, MasterLayout>,
     #[serde(skip_serializing_if = "Mode::is_parameters")]
@@ -396,6 +399,7 @@ impl Default for Organization {
             }
         }
         Self {
+            sheet_order: Vec::new(),
             book: Default::default(),
             mode: Mode::default(),
             views: Branch::default(),
@@ -410,6 +414,10 @@ impl Default for Organization {
 }
 
 impl Organization {
+    pub(super) fn sheet_ranks(&self) -> HashMap<Guid, usize> {
+        self.sheet_order.iter().copied().enumerate().map(|(i, g)| (g, i)).collect()
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Organization::default()
     }
@@ -686,6 +694,31 @@ impl Row {
     }
 }
 
+/// Compare every digit run, including in compound numbers such as A-2.10.
+/// Ignore padding until the final tie break and avoid bounded integer parsing.
+pub fn numbered_name_cmp(mut a: &str, mut b: &str) -> Ordering {
+    while let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) {
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let end = |c: char| !c.is_ascii_digit();
+            let (x, rest_a) = a.split_at(a.find(end).unwrap_or(a.len()));
+            let (y, rest_b) = b.split_at(b.find(end).unwrap_or(b.len()));
+            let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+            let cmp = x.len().cmp(&y.len()).then_with(|| x.cmp(y));
+            if cmp != Ordering::Equal {
+                return cmp;
+            }
+            (a, b) = (rest_a, rest_b);
+        } else {
+            let cmp = x.to_lowercase().cmp(y.to_lowercase());
+            if cmp != Ordering::Equal {
+                return cmp;
+            }
+            (a, b) = (&a[x.len_utf8()..], &b[y.len_utf8()..]);
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
 /// The rows of `tree`, in the order the browser has always listed them: plans level by level, `{3D}` first, sections and
 /// elevations by name, sheets by number, the schedules every project has before the project's own.
 pub fn rows(m: &Model, tree: Tree) -> Vec<Row> {
@@ -708,7 +741,17 @@ pub fn rows(m: &Model, tree: Tree) -> Vec<Row> {
                     })
                 })
                 .collect();
-            out.sort_by(|a, b| a.name.cmp(&b.name));
+            let rank = m.browser.sheet_ranks();
+            out.sort_by(|a, b| {
+                let key = |r: &Row| match r.item {
+                    Item::View(g) => rank.get(&g).copied().unwrap_or(usize::MAX),
+                    _ => usize::MAX,
+                };
+                key(a).cmp(&key(b)).then_with(|| {
+                    let number = |r: &Row| r.element.and_then(|id| m.sheet(id)).map_or("", |s| s.number.as_str());
+                    numbered_name_cmp(number(a), number(b)).then_with(|| a.name.cmp(&b.name))
+                })
+            });
             out
         }
         Tree::Schedules => schedule_rows(m),

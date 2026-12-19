@@ -508,7 +508,7 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
     let mut retained = budget.left().unwrap_or(u64::MAX);
     let mut seen = HashSet::new();
     let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
-    progress.stage("Reading elements", rows.len() as u64);
+    progress.phase(openarchistudio_i18n::ui_msg!("Reading elements"), rows.len() as u64, 3, 20);
     for (i, size, tag, expected) in rows {
         require(i >= pos, "overlapping allocations")?;
         pos = i + size as u64;

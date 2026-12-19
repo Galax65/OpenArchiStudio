@@ -88,7 +88,7 @@ pub(crate) fn views_facing(m: &Model, id: Id) -> Vec<(Sheet, String)> {
         .filter(|(sheet, _)| faces_wall(m, *sheet, id))
         .collect();
     out.sort_by(|a, b| a.1.cmp(&b.1));
-    out.push((Sheet::View3D, "{3D}".to_string()));
+    out.push((Sheet::View3D, "3D".to_string()));
     out
 }
 

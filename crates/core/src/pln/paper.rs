@@ -173,7 +173,12 @@ impl Project<'_> {
         let mut skipped = 0;
         let mut masters = HashMap::new();
         let mut stored = stored::Stored::new()?;
-        self.progress.stage("Archicad PLN", (db.ids("master").len() + db.ids("layout").len()) as u64);
+        self.progress.phase(
+            openarchistudio_i18n::ui_msg!("Preparing layouts and drawings"),
+            (db.ids("master").len() + db.ids("layout").len()) as u64,
+            75,
+            90,
+        );
         for &id in db.ids("master") {
             self.progress.check()?;
             let v = db.get(id);

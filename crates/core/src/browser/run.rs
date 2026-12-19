@@ -49,7 +49,16 @@ fn tree_param(c: &str, p: &Value) -> Result<Option<Tree>, String> {
 
 pub(crate) fn browser_organization(s: &mut Session, p: &Value) -> R {
     let c = "browser_organization";
-    only(c, p, &["mode", "views", "sheets", "schedules"])?;
+    only(c, p, &["mode", "views", "sheets", "schedules", "sort_sheets"])?;
+    if let Some(sort) = p.get("sort_sheets") {
+        if sort != "number" || p.as_object().is_none_or(|o| o.len() != 1) {
+            return Err(bad(c, "use sort_sheets: number by itself to restore automatic layout order"));
+        }
+        let m = s.model_mut();
+        m.browser.sheet_order.clear();
+        super::layouts::renumber(m);
+        return Ok(state(m));
+    }
     let mode = match p.get("mode") {
         None | Some(Value::Null) => None,
         Some(v) => Some(
@@ -110,7 +119,13 @@ pub(crate) fn browser_organization(s: &mut Session, p: &Value) -> R {
             }
             let sheets =
                 if folders.iter().any(|f| f.subset.is_some()) { std::mem::take(&mut m.browser.sheets) } else { Default::default() };
-            m.browser = Organization { book: std::mem::take(&mut m.browser.book), masters, sheets, ..Organization::default() };
+            m.browser = Organization {
+                sheet_order: std::mem::take(&mut m.browser.sheet_order),
+                book: std::mem::take(&mut m.browser.book),
+                masters,
+                sheets,
+                ..Organization::default()
+            };
             reset = true;
         }
         _ => {}
@@ -379,7 +394,7 @@ pub(crate) fn row_param(c: &str, m: &Model, v: &Value) -> Result<(Tree, Item), S
 
 pub(crate) fn browser_move(s: &mut Session, p: &Value) -> R {
     let c = "browser_move";
-    only(c, p, &["tree", "views", "folders", "to"])?;
+    only(c, p, &["tree", "views", "folders", "to", "before", "after"])?;
     let tree = tree_param(c, p)?;
     if tree != Some(Tree::Sheets) {
         folders_only(c, &s.model)?;
@@ -395,10 +410,44 @@ pub(crate) fn browser_move(s: &mut Session, p: &Value) -> R {
     if views.is_empty() && folders.is_empty() {
         return Err(bad(c, "give the `views` (rows) or `folders` to move"));
     }
-    let to = match p.get("to") {
-        None => return Err(bad(c, "`to` is the folder they go into: its id, GUID or path, or null for the top of the tree")),
-        Some(Value::Null) => None,
-        Some(v) => Some(folder_param(c, &s.model, v, tree)?),
+    // A row drop uses the destination layout's subset. Compute order before
+    // changing membership so the entire operation remains a single undo step.
+    let mut order = None;
+    let to = if let Some(anchor) = p.get("before").or_else(|| p.get("after")) {
+        if tree != Some(Tree::Sheets)
+            || !folders.is_empty()
+            || p.get("to").is_some()
+            || (p.get("before").is_some() && p.get("after").is_some())
+        {
+            return Err(bad(c, "use before or after with layout rows only"));
+        }
+        let m = &s.model;
+        let sheet = |v: &Value| match row_param(c, m, v)? {
+            (Tree::Sheets, Item::View(g)) => Ok(g),
+            _ => Err(bad(c, "expected a layout")),
+        };
+        let target = sheet(anchor)?;
+        let moving = views.iter().map(sheet).collect::<Result<std::collections::HashSet<_>, _>>()?;
+        if moving.contains(&target) {
+            return Err(bad(c, "the destination layout cannot be in the selection"));
+        }
+        let (block, mut rest): (Vec<Guid>, Vec<Guid>) = rows(m, Tree::Sheets)
+            .into_iter()
+            .filter_map(|row| match row.item {
+                Item::View(g) => Some(g),
+                _ => None,
+            })
+            .partition(|g| moving.contains(g));
+        let at = rest.iter().position(|g| *g == target).ok_or_else(|| bad(c, "missing layout"))? + usize::from(p.get("after").is_some());
+        rest.splice(at..at, block);
+        order = Some(rest);
+        m.browser.folders(Tree::Sheets).into_iter().find(|f| f.items.contains(&Item::View(target))).and_then(|f| m.browser.find(f.guid))
+    } else {
+        match p.get("to") {
+            None => return Err(bad(c, "`to` is the folder they go into: its id, GUID or path, or null for the top of the tree")),
+            Some(Value::Null) => None,
+            Some(v) => Some(folder_param(c, &s.model, v, tree)?),
+        }
     };
     let m = &s.model;
     let rows_of: Vec<(Tree, Item)> = views.iter().map(|v| row_param(c, m, v)).collect::<Result<_, _>>()?;
@@ -432,6 +481,9 @@ pub(crate) fn browser_move(s: &mut Session, p: &Value) -> R {
     let to_guid = to.as_ref().and_then(|(t, at)| m.browser.at(*t, at)).map(|f| f.guid);
     let to_tree = to.as_ref().map(|t| t.0);
     let model = s.model_mut();
+    if let Some(order) = order {
+        model.browser.sheet_order = order;
+    }
     // The folders moved: taken out deepest and last first, so the places of the others hold.
     folders_at.sort();
     folders_at.dedup();

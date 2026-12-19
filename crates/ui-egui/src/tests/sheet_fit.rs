@@ -10,7 +10,7 @@ fn place_view_fits_a_large_3d_view_above_the_sheet_title_block() {
     let page = ids(&h, "sheet")[0];
     assert_eq!(h.state().sheet, Sheet::Paper(page));
     sheet_tool(&mut h, "Place View");
-    press(&mut h, "3D View: {3D}");
+    press(&mut h, "3D View: 3D");
     let vp = ids(&h, "viewport");
     assert_eq!(vp.len(), 1);
     assert_eq!(field(&h, vp[0], "scale"), 250.0);
@@ -20,5 +20,5 @@ fn place_view_fits_a_large_3d_view_above_the_sheet_title_block() {
     assert_eq!(h.state().sheet, Sheet::Paper(page));
     // The placed view disappears from the choices, completing the same journey as other views.
     sheet_tool(&mut h, "Place View");
-    assert!(h.query_by_label("3D View: {3D}").is_none());
+    assert!(h.query_by_label("3D View: 3D").is_none());
 }

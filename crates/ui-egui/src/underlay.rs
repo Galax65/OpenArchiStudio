@@ -283,6 +283,24 @@ impl BimApp {
         self.underlay.current(ctx, model, key, view, hold)
     }
 
+    pub(crate) fn ac_underlay(&mut self) {
+        let Some(view) = self.underlay_target() else { return };
+        let on = !core::of(&self.session.model, view).is_some_and(|u| u.on);
+        self.set_underlay_visible(view, on);
+    }
+
+    fn set_underlay_visible(&mut self, view: Id, on: bool) {
+        if core::of(&self.session.model, view).is_some() {
+            self.run("underlay", json!({"view":view,"on":on}));
+        } else if on {
+            if let Some(source) = core::default_source(&self.session.model, view) {
+                self.show_as_underlay(source);
+            } else {
+                self.underlay_dialog = Some(view);
+            }
+        }
+    }
+
     /// Properties' Underlay group, for the view on screen: on or off, of which view, and its settings.
     pub(crate) fn underlay_properties(&mut self, ui: &mut Ui) {
         let Some(view) = self.underlay_target() else { return };
@@ -323,18 +341,8 @@ impl BimApp {
             edit = r.clicked();
             ui.end_row();
         });
-        match (toggle, &u) {
-            (Some(on), Some(_)) => {
-                self.run("underlay", json!({"view": view, "on": on}));
-            }
-            (Some(true), None) => match core::default_source(&model, view) {
-                Some(source) => {
-                    self.run("underlay", json!({"view": view, "source": source}));
-                }
-                // Nothing to start from (a section, or one level): the settings, to pick a view.
-                None => edit = true,
-            },
-            _ => {}
+        if let Some(on) = toggle {
+            self.set_underlay_visible(view, on);
         }
         if edit {
             self.underlay_dialog = Some(view);
