@@ -66,7 +66,11 @@ impl Curves {
             let p = a.p[j % 3];
             let q = a.p[(j + 1) % 3];
             let eye = towards(k, p);
-            if dot(n, eye) * dot(m, eye) <= 0. {
+            // A facet viewed exactly edge-on has two candidate edges.
+            // Keep both and let the visible faces clip the rear one.
+            // The sign of a rounding residual must not pick the silhouette.
+            let (left, right) = (dot(n, eye), dot(m, eye));
+            if left * right <= 0. || left.abs().min(right.abs()) < 1e-9 {
                 if scene.planes.get(i) == scene.planes.get(h) {
                     out.silhouettes.push((i, [p, q]));
                 }
@@ -132,6 +136,26 @@ impl Curves {
             let sky = dir[2].max(0.);
             let fallback = base(cos, sky);
             let Some(samples) = response else { return fallback };
+            // A sequence of measured adjacent sides resolves a steep light
+            // gradient. Interpolate between the bracketing directions only.
+            if sky < 1e-8 && samples.len() > 2 {
+                let mut low: Option<&super::LightSample> = None;
+                let mut high: Option<&super::LightSample> = None;
+                for s in samples.iter().filter(|s| !s.up) {
+                    if s.incidence <= cos && low.is_none_or(|a| a.incidence < s.incidence) {
+                        low = Some(s);
+                    }
+                    if s.incidence > cos && high.is_none_or(|a| a.incidence > s.incidence) {
+                        high = Some(s);
+                    }
+                }
+                if let (Some(a), Some(b)) = (low, high) {
+                    let span = b.incidence - a.incidence;
+                    if span < 0.16 {
+                        return a.gain + (b.gain - a.gain) * (cos - a.incidence) / span;
+                    }
+                }
+            }
             // Blend only the residual around measured incidence angles.
             // Rotating the sun or the surface evaluates the response anew.
             let (mut correction, mut weight) = (0., 0.);

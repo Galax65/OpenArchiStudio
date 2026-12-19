@@ -152,7 +152,7 @@ pub(super) fn projection_owner(db: &Records, v: Data<'_>) -> Result<Id> {
 }
 
 pub(super) fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid> {
-    for back in [149, 116, 17] {
+    for back in [149, 116, 17, 50] {
         if let Some(i) = r.0.len().checked_sub(back)
             && let Ok(id) = r.id(i)
             && [
@@ -176,6 +176,22 @@ pub(super) fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid
         {
             return Some(native_guid(id));
         }
+    }
+    // A segment projection names the segment in the normal link slot.
+    // The parent is in the extended trailer after the drawing data. Check
+    // the reverse link before using it as a witness or elevation member.
+    let tail = r.0.len().checked_sub(361)?;
+    if r.0.get(104..108)? != [1, 0, 9, 1] || 112usize.checked_add(r.int(108).ok()?)? != tail {
+        return None;
+    }
+    let parent = r.id(tail + 16).ok()?;
+    let part = r.id(tail + 245).ok()?;
+    if (db.is(parent, "column") && db.is(part, "colseg")
+        || db.is(parent, "beam") && db.is(part, "beamseg")
+        || db.is(parent, "object") && db.contains_record(part))
+        && db.get(parent).0.windows(16).any(|v| v == part.to_be_bytes())
+    {
+        return Some(native_guid(parent));
     }
     None
 }

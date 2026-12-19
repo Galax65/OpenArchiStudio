@@ -41,7 +41,35 @@ fn face(data: Data<'_>, n: usize, axes: [P2; 3]) -> Option<(usize, f64)> {
     Some(((!mask & 7).trailing_zeros() as usize, area.abs()))
 }
 
-fn fills(r: Data<'_>, axes: [P2; 3], mut keep: impl FnMut(usize, Colour, f64)) {
+/// A cylindrical side is a parallelogram with two vertical generators.
+/// Recover its horizontal tangent from the projected chord. No projected
+/// vertices need to be retained to shade a resized or moved column.
+fn column_side(v: Data<'_>, n: usize, [r, u]: [P3; 2]) -> Option<(P3, f64)> {
+    if n != 6 || r[2].abs() > 1e-8 || u[2].abs() < 1e-8 {
+        return None;
+    }
+    let det = r[0] * u[1] - r[1] * u[0];
+    if det.abs() < 1e-8 {
+        return None;
+    }
+    let at = |i| v.point::<2>(59 + 16 * i).ok().map(|[x, y]| P2(x, y));
+    let [a, b, c, d, e] = [at(1usize)?, at(2)?, at(3)?, at(4)?, at(5)?];
+    if a.dist(e) > 1e-6 || (b - a).dist(c - d) > 1e-6 {
+        return None;
+    }
+    let (mut h, mut w) = (b - a, c - b);
+    if h.0.abs() > w.0.abs() {
+        std::mem::swap(&mut h, &mut w);
+    }
+    if h.0.abs() > 1e-6 || h.1.abs() < 1e-6 || w.0.abs() < 1e-6 {
+        return None;
+    }
+    let x = (w.0 * u[1] - w.1 * r[1]) / det;
+    let y = (w.1 * r[0] - w.0 * u[0]) / det;
+    Some((unit([-y, x, 0.]), (w.0 * h.1).abs()))
+}
+
+fn fills(r: Data<'_>, mut keep: impl FnMut(Data<'_>, usize, Colour)) {
     let Some(header) = r.0.get(79..).and_then(|b| b.windows(4).position(|v| v == [1, 0, 9, 1])).map(|i| i + 79) else { return };
     let Ok(len) = r.int(header + 4) else { return };
     let Ok(image) = r.bytes(header + 8, len) else { return };
@@ -66,9 +94,7 @@ fn fills(r: Data<'_>, axes: [P2; 3], mut keep: impl FnMut(usize, Colour, f64)) {
         {
             continue;
         }
-        if let Some((axis, area)) = face(v, n, axes) {
-            keep(axis, [v.0[38], v.0[40], v.0[42]], area)
-        }
+        keep(v, n, [v.0[38], v.0[40], v.0[42]]);
         i = at + size - 17;
     }
 }
@@ -81,6 +107,22 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
     for key in db.many(owner, "document-element") {
         let record = db.get(key);
         let Some(element) = super::views::linked_model(db, record).and_then(|g| m.elements.get(g)) else { continue };
+        if let Some(col) = element.column()
+            && let Some(t) = m.column_type(element).filter(|t| t.round)
+        {
+            let name = col.params.get(crate::paint::KEY).and_then(|p| p.get("all")).and_then(|s| s.as_str()).unwrap_or(&t.material);
+            let Some(mat) = m.materials.get(name) else { continue };
+            fills(record, |v, n, target| {
+                let Some((normal, area)) = column_side(v, n, [r, u]) else { return };
+                let facing = dot(back, normal);
+                if facing.abs() < 1e-8 {
+                    return;
+                }
+                let incidence = (facing.signum() * dot(normal, sun) * 100_000.).round() as i32;
+                *weights.entry((mat.color, incidence, false)).or_default().entry(target).or_default() += area;
+            });
+            continue;
+        }
         let (basis, paint) = match element {
             Element::Floor(f) if f.shape.is_empty() => {
                 let Some(paint) = f.params.get(crate::paint::KEY) else { continue };
@@ -102,12 +144,21 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
             P2(x / len, y / len)
         });
         let single = std::cell::OnceCell::new();
-        fills(record, axes, |j, target, area| {
+        fills(record, |v, n, target| {
+            let Some((j, area)) = face(v, n, axes) else { return };
             let facing = dot(back, basis[j]);
-            if facing.abs() < 1e-8 { return }
+            if facing.abs() < 1e-8 {
+                return;
+            }
             let up = j == 2 && facing > 0.;
             let color = if let Some(paint) = paint {
-                let side = if j != 2 { "sides" } else if up { "top" } else { "bottom" };
+                let side = if j != 2 {
+                    "sides"
+                } else if up {
+                    "top"
+                } else {
+                    "bottom"
+                };
                 paint.get(side).and_then(|n| n.as_str()).and_then(|n| m.materials.get(n)).map(|mat| mat.color)
             } else {
                 *single.get_or_init(|| {
