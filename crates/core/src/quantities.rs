@@ -306,11 +306,7 @@ fn edges(m: &Model, f: &Floor, carrying: &[&Member]) -> f64 {
         }
         parts.iter().map(|p| p.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>()).sum()
     };
-    let length: f64 = std::iter::once(&f.boundary)
-        .chain(&f.openings)
-        .map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)).map(|(a, b)| free(*a, *b)).sum::<f64>())
-        .sum();
-    length * m.floor_depth(f)
+    m.floor_edge_length(f, free) * m.floor_depth(f)
 }
 
 /// How much of the height from `bottom` to `top` at `at` the structural floors over that point hold: where each lies between its

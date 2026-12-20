@@ -1380,12 +1380,7 @@ impl Faces {
                     }
                     // Sides are the extruded outline and explicit voids.
                     // Faces in contact with joined columns are internal.
-                    let edges = std::iter::once(&slab.boundary)
-                        .chain(&slab.openings)
-                        .flat_map(|r| crate::geom::ring_edges(r))
-                        .map(|(a, b)| a.dist(b))
-                        .sum::<f64>()
-                        * m.floor_depth(slab);
+                    let edges = m.floor_edge_length(slab, crate::geom::P2::dist) * m.floor_depth(slab);
                     out.values.extend([(upper, top / 1e6), (lower, bottom / 1e6), (side, edges / 1e6), (vol, volume / 1e9)]);
                 }
                 let paint = f.params.get(crate::paint::KEY);
@@ -1441,7 +1436,9 @@ impl Faces {
                 Value::String(names.join("; "))
             };
         }
-        self.values.get(field).map_or(Value::Null, |&v| serde_json::json!(fine(v)))
+        // Keep the integrated measure until the column applies its unit
+        // and precision. A preliminary rounding can move it across a tie.
+        self.values.get(field).map_or(Value::Null, |&v| serde_json::json!(v))
     }
 }
 
@@ -1888,7 +1885,15 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
                 // decimal tie. Snap only at the precision of the calculation.
                 let scaled = x * scale;
                 let half = scaled.trunc() + scaled.signum() * 0.5;
-                let value = if (scaled - half).abs() <= 1e-10 * scaled.abs().clamp(1., 1e4) { half } else { scaled };
+                // An outline cut or saved at finite coordinate precision can
+                // lose a fraction of a square millimetre even on small faces.
+                // Bound that allowance to one millionth of the displayed step.
+                let tolerance = if matches!(c.kind, Kind::Area) {
+                    (0.01 * scale / 1e6).min(1e-6)
+                } else {
+                    1e-10 * scaled.abs().clamp(1., 1e4)
+                };
+                let value = if (scaled - half).abs() <= tolerance { half } else { scaled };
                 serde_json::json!(value.round() / scale)
             }).collect();
             rows.push((cells, sort.iter().map(|(n, _)| sorts_as(m, &cat, n, row.get(n))).collect(), id));

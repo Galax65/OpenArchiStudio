@@ -10449,6 +10449,37 @@ impl Model {
         self.trimmed_floor(id, f, &faces, index)
     }
 
+    /// An alternative rim for the physical slab. Keep the source vertices
+    /// and sketch intact for snapping, dimensions and subsequent edits.
+    fn floor_profile(&self, f: &Floor) -> Option<geom::Region> {
+        if !f.shape.is_empty() { return None }
+        if !f.sketch.is_empty() {
+            if !self.types.floor.get(&f.type_name)?.tangent_arcs { return None }
+            let mut r = crate::sketch::tangent_profile(&f.sketch)?;
+            // A gross takeoff fills the holes while retaining the outer arc.
+            if f.openings.is_empty() { r.holes.clear(); }
+            return (r.holes.len() == f.openings.len()).then_some(r);
+        }
+        let outer = straight_rim(&f.boundary);
+        let mut holes = None;
+        for (i, ring) in f.openings.iter().enumerate() {
+            if let Some(hole) = straight_rim(ring) {
+                holes.get_or_insert_with(|| f.openings.clone())[i] = hole;
+            }
+        }
+        if outer.is_none() && holes.is_none() { return None }
+        let lines = crate::sketch::lines_of(outer.as_ref().unwrap_or(&f.boundary), holes.as_ref().unwrap_or(&f.openings));
+        let r = crate::sketch::solve_one(&lines).ok()?;
+        (r.holes.len() == f.openings.len()).then_some(r)
+    }
+
+    /// The same exterior and opening edges as the prisms, before cutting.
+    pub(crate) fn floor_edge_length(&self, f: &Floor, length: impl Fn(P2, P2) -> f64) -> f64 {
+        let body = self.floor_profile(f);
+        let (outer, holes) = body.as_ref().map_or((&f.boundary, &f.openings), |r| (&r.outer, &r.holes));
+        std::iter::once(outer).chain(holes).flat_map(|r| geom::ring_edges(r)).map(|(a, b)| length(a, b)).sum()
+    }
+
     fn trimmed_floor(
         &self, id: Option<Id>, f: &Floor, faces: &BTreeMap<Guid, Vec<(Vec<P2>, walls::Plane)>>, index: Option<&walls::Index>,
     ) -> Vec<(Vec<P2>, walls::Plane)> {
@@ -10458,14 +10489,9 @@ impl Model {
             return planes.into_iter().flat_map(|(loops, plane)| solid(&loops, &[]).into_iter().map(move |r| (r, plane))).collect();
         }
         let top = self.floor_top(f);
-        let body = if !f.sketch.is_empty() && self.types.floor.get(&f.type_name).is_some_and(|t| t.tangent_arcs) {
-            crate::sketch::tangent_profile(&f.sketch)
-        } else {
-            None
-        };
+        let body = self.floor_profile(f);
         let outline = ccw(body.as_ref().map_or(&f.boundary, |r| &r.outer));
-        // A gross takeoff fills the holes while retaining the outer arc.
-        let openings = body.as_ref().filter(|r| r.holes.len() == f.openings.len()).map_or(&f.openings, |r| &r.holes);
+        let openings = body.as_ref().map_or(&f.openings, |r| &r.holes);
         if f.upward_cuts.is_empty() && !self.has_column_cuts(id, f) {
             return solid(&[outline], openings).into_iter().map(|ring| (ring, top)).collect();
         }
@@ -16422,6 +16448,38 @@ fn landings(who: &str, landings: &[Landing], risers: Option<f64>) -> Result<(), 
         last = l.at + wound + into;
     }
     Ok(())
+}
+
+/// Merge straight sides within 0.01 mm, with a separate angular limit
+/// to retain small corners. Charge each move to the same error budget
+/// until the next retained point so long chains cannot drift.
+fn straight_rim(ring: &[P2]) -> Option<Vec<P2>> {
+    let n = ring.len();
+    if n <= 3 { return None }
+    let mut rim = None;
+    let mut a = ring[n - 1];
+    let mut keep_last = false;
+    let mut error = 0.;
+    for (i, &b) in ring.iter().enumerate() {
+        let c = ring[(i + 1) % n];
+        let (u, v) = (b - a, c - b);
+        let dot = u.dot(v);
+        let cross = u.cross(v).abs();
+        if !(keep_last && i == n - 1) && dot > 0. && cross <= 1e-5 * dot {
+            let shift = cross / a.dist(c);
+            if error + shift <= 0.01 {
+                // Removing the first point used the last as a fixed end.
+                keep_last |= i == 0;
+                rim.get_or_insert_with(|| ring[..i].to_vec());
+                error += shift;
+                continue;
+            }
+        }
+        if let Some(out) = &mut rim { out.push(b); }
+        a = b;
+        error = 0.;
+    }
+    rim.filter(|out| out.len() >= 3)
 }
 
 /// `ring` counter-clockwise.
