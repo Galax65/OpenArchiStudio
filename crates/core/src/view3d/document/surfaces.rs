@@ -99,7 +99,6 @@ impl Curves {
             color: t.surface(look),
             light: [0.; 3],
             unlit: false,
-            shaded_side: false,
             alpha: t.alpha(look),
             tex: t.tex,
             domain: super::super::junction(look, t.owner, joinable),
@@ -120,7 +119,6 @@ impl Curves {
         let diffuse = 0.57 - 0.23 * white;
         let response = self.samples.get(&[r, g, b]);
         let calibrated = response.is_some_and(|samples| samples.len() > 2) && n[2].abs() < 1e-8 && fans.iter().any(Option::is_some);
-        ink.shaded_side = calibrated && dot(mul(n, sign), sun) <= 0.;
         let base = |cos: f64, up: f64| AMBIENT + diffuse * cos.max(0.) + 0.065 * up;
         let light = |dir: P3| {
             let cos = dot(dir, sun);
@@ -209,7 +207,6 @@ pub(super) struct Ink {
     color: Rgb,
     light: P3,
     unlit: bool,
-    shaded_side: bool,
     alpha: u8,
     tex: u32,
     domain: (Id, u32),
@@ -226,7 +223,6 @@ impl Ink {
             color: if filled { t.color } else { Rgb(255, 255, 255) },
             light: [1.; 3],
             unlit: true,
-            shaded_side: false,
             alpha: 0,
             tex: 0,
             domain: (t.owner, 0),
@@ -275,14 +271,29 @@ impl Ink {
         let n = cross(sub(b, a), sub(c, a));
         let sample = |p: P3| a[2] - (n[0] * (p[0] - a[0]) + n[1] * (p[1] - a[1])) / n[2];
         let step = (hi - lo) / levels as f64;
-        // Neighbouring facets need one continuous undercoat. Otherwise
-        // antialiasing reveals the paper between two different midtones.
+        // Two separate fills can expose the paper along a perfectly
+        // coincident edge. Underpaint each visible piece in the distinct
+        // colours at its corners. Neighbours then share a non-zero path
+        // across the edge, including where the visible gradient is flat.
+        // Never dilate the silhouette or cross a cut or a cast shadow.
+        let mut coats = [self.color_at(lo, shadow); 3];
+        let mut count = 1;
+        if hi > lo && !self.unlit {
+            for v in self.light {
+                let color = self.color_at(v, shadow);
+                if !coats[..count].contains(&color) {
+                    coats[count] = color;
+                    count += 1;
+                }
+            }
+        }
         let mid = self.color_at((lo + hi) * 0.5, shadow);
-        let base = if self.shaded_side { self.color_at(AMBIENT, shadow) } else { mid };
         for mut ring in pieces.drain(..) {
-            d.add(self.owner, false, &ring, base);
+            for &color in &coats[..count] {
+                d.add(self.owner, false, &ring, color);
+            }
             if levels == 1 {
-                if base != mid {
+                if count > 1 {
                     d.add(self.owner, true, &ring, mid);
                 }
                 continue;

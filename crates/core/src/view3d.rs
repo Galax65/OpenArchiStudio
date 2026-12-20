@@ -8378,6 +8378,15 @@ mod tests {
         assert!(corner_normals(&odd).iter().all(Option::is_none));
     }
 
+    // The post and open tube are side-lit. The default world sun now
+    // faces away from the camera, so both sides would be in ambient light.
+    fn side_lit_post() -> Look {
+        let mut look = Look::default();
+        look.sun.azimuth = 272.;
+        look.sun.altitude = 59.;
+        look
+    }
+
     #[test]
     fn a_curve_shades_smoothly_across_its_facets_and_a_flat_face_in_one_shade() {
         let s = post();
@@ -8385,7 +8394,7 @@ mod tests {
         // Its shading, not the levels' planes.
         scene.levels.clear();
         let cam = scene.fit(AZIMUTH, ELEVATION, 800, 600);
-        let img = scene.render(&cam, &[]);
+        let img = scene.render_in(&cam, &[], &side_lit_post());
         // Across its side, edge to edge: no step between neighbours bigger than a level, though it does change.
         let (x, y) = at(&cam, [0.0, 0.0, 500.0]);
         let reach = (190.0 * cam.scale) as i32;
@@ -8408,7 +8417,8 @@ mod tests {
         let (smooth, mut flat) = (Scene::new(&s.model), Scene::new(&s.model));
         flat.smooth.clear();
         let cam = smooth.fit(AZIMUTH, ELEVATION, 800, 600);
-        let (a, b) = (smooth.render(&cam, &[]), flat.render(&cam, &[]));
+        let look = side_lit_post();
+        let (a, b) = (smooth.render_in(&cam, &[], &look), flat.render_in(&cam, &[], &look));
         let apart: Vec<u8> = a.rgba.iter().zip(&b.rgba).map(|(x, y)| x.abs_diff(*y)).collect();
         assert!(apart.iter().max().is_some_and(|d| (1..=6).contains(d)), "{:?}", apart.iter().max());
     }
