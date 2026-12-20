@@ -53,6 +53,7 @@ struct Member {
 /// A structural floor as a beam's sides meet it: its pieces in plan (less its openings), each between its underside's plane and its
 /// top's, the box round them all and the lowest and highest the floor reaches.
 struct Slab {
+    id: Id,
     pieces: Vec<(Vec<P2>, Plane, Plane)>,
     reach: [f64; 4],
     span: (f64, f64),
@@ -72,7 +73,7 @@ fn meets(a: &[f64; 4], b: &[f64; 4]) -> bool {
 impl Index {
     pub fn new(m: &Model) -> Index {
         let (mut columns, mut beams, mut floors) = (Vec::new(), Vec::new(), Vec::new());
-        for (_, e) in m.elements.iter() {
+        for (&id, e) in m.elements.iter() {
             match e {
                 // A steel column's outline is not convex, and a beam is not cut by it as it is by concrete.
                 Element::Column(_) | Element::StructuralColumn(_) if m.column_type(e).is_some_and(|t| t.profile.is_none()) => {
@@ -88,14 +89,14 @@ impl Index {
                     }
                 }
                 Element::Floor(f) if f.structural => {
-                    let pieces = m.floor_prisms(f);
+                    let pieces = m.floor_prisms_in(Some(id), f, None);
                     let points: Vec<P2> = pieces.iter().flat_map(|(ring, ..)| ring.iter().copied()).collect();
                     let span = pieces
                         .iter()
                         .flat_map(|(ring, under, over)| ring.iter().map(move |q| (under.at(*q), over.at(*q))))
                         .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (u, o)| (low.min(u), high.max(o)));
                     if !points.is_empty() {
-                        floors.push(Slab { reach: reach(&points), span, pieces });
+                        floors.push(Slab { id, reach: reach(&points), span, pieces });
                     }
                 }
                 _ => {}
@@ -249,7 +250,7 @@ fn column_take(m: &Model, ix: &Index, id: Id, e: &Element) -> Option<Take> {
     }
     let held = match e {
         Element::Footing(_) => 0.0,
-        _ => e.column().map_or(0.0, |col| held_by_floors(ix, col.at, bottom, top)),
+        _ => e.column().map_or(0.0, |col| held_by_floors(m, ix, id, col.at, bottom, top)),
     };
     let height = (top - bottom - held).max(0.0);
     let (area, perimeter) = section(t.width, t.depth, t.round, None);
@@ -314,11 +315,11 @@ fn edges(m: &Model, f: &Floor, carrying: &[&Member]) -> f64 {
 
 /// How much of the height from `bottom` to `top` at `at` the structural floors over that point hold: where each lies between its
 /// underside and its top.
-fn held_by_floors(ix: &Index, at: P2, bottom: f64, top: f64) -> f64 {
+fn held_by_floors(m: &Model, ix: &Index, id: Id, at: P2, bottom: f64, top: f64) -> f64 {
     let near = [at.0, at.1, at.0, at.1];
     ix.floors
         .iter()
-        .filter(|s| meets(&s.reach, &near))
+        .filter(|s| meets(&s.reach, &near) && m.layers_join(0, id, s.id))
         .flat_map(|s| &s.pieces)
         .filter(|(ring, ..)| geom::contains(ring, at))
         .map(|(_, under, over)| (top.min(over.at(at)) - bottom.max(under.at(at))).max(0.0))

@@ -705,6 +705,7 @@ pub struct Derived {
     parent: Option<(u64, u64, Arc<Lookup>)>,
     /// What a slab asks of each shaft, with the token and version of the elements it is of.
     shafts: Mutex<Option<KeptShafts>>,
+    columns: Mutex<Option<KeptColumns>>,
     /// The walls' and runs' tile index ([`crate::walls::Index`]), with the token and version of the elements and the types it
     /// was made of: what a run's joins ask of its neighbours, kept so a plan of thousands of runs never scans every element.
     index: Mutex<Option<KeptIndex>>,
@@ -778,6 +779,7 @@ type KeptBox = (
 );
 
 type KeptShafts = (u64, u64, Arc<Vec<ShaftReach>>);
+type KeptColumns = (u64, u64, crate::shared::Identity<crate::model::Types>, Arc<crate::walls::ColumnContacts>);
 type KeptIndex = (u64, u64, crate::shared::Identity<crate::model::Types>, Arc<crate::walls::Index>);
 type KeptPlans = (u64, u64, HashMap<(Guid, crate::model::RoomArea, crate::model::WallArea), Arc<crate::rooms::Plan>>);
 type PiercedSlabs = HashMap<Vec<Vec<[u64; 2]>>, Vec<Vec<crate::geom::P2>>>;
@@ -837,6 +839,22 @@ impl Derived {
         if let Ok(mut now) = self.shafts.lock() {
             *now = Some((token, version, Arc::clone(&made)));
         }
+        made
+    }
+
+    /// Uncut extents depend on elements and types. Views and materials
+    /// are checked after the query, so they cannot make this index stale.
+    pub(crate) fn column_contacts(&self, m: &crate::model::Model) -> Arc<crate::walls::ColumnContacts> {
+        let (token, version) = m.elements.state();
+        let Ok(mut now) = self.columns.lock() else { return Arc::new(crate::walls::ColumnContacts::for_model(m)) };
+        if let Some((t, v, types, pairs)) = now.as_ref()
+            && (*t, *v) == (token, version)
+            && types.is_of(&m.types)
+        {
+            return Arc::clone(pairs);
+        }
+        let made = Arc::new(crate::walls::ColumnContacts::for_model(m));
+        *now = Some((token, version, m.types.identity(), Arc::clone(&made)));
         made
     }
 
@@ -1213,6 +1231,7 @@ impl Clone for Derived {
             now: Mutex::new(None),
             parent: self.current(),
             shafts: Mutex::new(None),
+            columns: Mutex::new(None),
             index: Mutex::new(None),
             parent_index: Mutex::new(self.index.lock().ok().and_then(|i| i.clone())),
             model_box: Mutex::new(None),

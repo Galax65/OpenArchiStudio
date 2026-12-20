@@ -10413,19 +10413,27 @@ impl Model {
     /// `floor_top` (in convex pieces once an opening cuts it), or a shaped floor's planes (`shape_planes`), each in convex
     /// pieces. A shape that doesn't triangulate (a file's; a command's is checked) leaves the floor as it would be without.
     pub fn floor_faces(&self, f: &Floor) -> Vec<(Vec<P2>, walls::Plane)> {
-        self.floor_faces_in(None, f, None)
+        self.floor_faces_in(self.contact_owner(f), f, None)
+    }
+
+    // Only an actual model floor can acquire inferred cuts. A detached
+    // copy used for gross quantities may have the very same outline.
+    fn contact_owner(&self, f: &Floor) -> Option<Id> {
+        if let Some(first) = f.contacts.first() {
+            return self.lookup().referrers(first).find(|&key| matches!(self.elements.get(key), Some(Element::Floor(other)) if std::ptr::eq(f, other)));
+        }
+        self.derived.column_contacts(self).floor_id(self, f)
+    }
+
+    fn has_column_cuts(&self, id: Option<Id>, f: &Floor) -> bool {
+        !f.solid_cuts.is_empty() || !f.contacts.is_empty() || id.is_some_and(|id| !self.derived.column_contacts(self).columns(id).is_empty())
     }
 
     /// The same contact rule for a through hole in a face and a recess ending inside a slab.
     fn floor_operators<'a>(
         &'a self, id: Option<Id>, f: &'a Floor, index: Option<&'a walls::Index>,
     ) -> impl Iterator<Item = Guid> + 'a {
-        // Shape editing also passes a borrowed floor without its element key.
-        let owner = id.or_else(|| {
-            let first = f.contacts.first()?;
-            self.lookup().referrers(first).find(|&key| matches!(self.elements.get(key), Some(Element::Floor(other)) if std::ptr::eq(f, other)))
-        });
-        walls::active_cuts(self, owner.unwrap_or_default(), &f.solid_cuts, &f.contacts, index)
+        walls::cuts_with_columns(self, id.unwrap_or_default(), &f.solid_cuts, &f.contacts, index)
     }
 
     fn floor_faces_in(&self, id: Option<Id>, f: &Floor, index: Option<&walls::Index>) -> Vec<(Vec<P2>, walls::Plane)> {
@@ -10451,7 +10459,7 @@ impl Model {
         }
         let top = self.floor_top(f);
         let outline = ccw(&f.boundary);
-        if f.solid_cuts.is_empty() && f.contacts.is_empty() && f.upward_cuts.is_empty() {
+        if f.upward_cuts.is_empty() && !self.has_column_cuts(id, f) {
             return solid(&[outline], &f.openings).into_iter().map(|ring| (ring, top)).collect();
         }
         let mut holes = f.openings.clone();
@@ -10559,7 +10567,7 @@ impl Model {
     /// The flag distinguishes a trim across an edge from a hole inside the outline.
     fn floor_column_cuts(&self, id: Option<Id>, f: &Floor, index: Option<&walls::Index>) -> Vec<(Vec<P2>, bool)> {
         let mut cuts = Vec::new();
-        if (f.solid_cuts.is_empty() && f.contacts.is_empty()) || !f.shape.is_empty() { return cuts }
+        if !f.shape.is_empty() || !self.has_column_cuts(id, f) { return cuts }
         let depth = self.floor_depth(f);
         let top = self.floor_top(f);
         for g in self.floor_operators(id, f, index) {
@@ -10856,6 +10864,7 @@ impl Model {
     ) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
         let depth = self.floor_depth(f);
         let under = self.slab_underside(f);
+        let id = id.or_else(|| self.contact_owner(f));
         let raw = self.floor_faces_in(id, f, index).into_iter().map(|(ring, top)| (ring, under.unwrap_or(walls::Plane { z: top.z - depth, ..top }), top));
         if !f.shape.is_empty() {
             return raw.collect();

@@ -7,10 +7,12 @@
 
 use std::f64::consts::{PI, TAU};
 
+mod columns;
 mod compound;
 mod index;
 pub(crate) mod profile;
 pub(crate) mod slant;
+pub(crate) use columns::ColumnContacts;
 pub(crate) use index::{Index, RunsNear, reach};
 
 use crate::curves::Curve;
@@ -1723,6 +1725,21 @@ pub(crate) fn active_cuts<'a>(
     }))
 }
 
+/// Inferred pairs contain only new columns. They cannot introduce
+/// dependencies in the ordered evaluation of wall and slab operators.
+pub(crate) fn cuts_with_columns<'a>(
+    m: &'a Model, id: Id, explicit: &'a [Guid], contacts: &'a [Guid], index: Option<&'a Index>,
+) -> impl Iterator<Item = Guid> + 'a {
+    let saved = active_cuts(m, id, explicit, contacts, index);
+    let pairs = m.derived.column_contacts(m);
+    let new = (0..pairs.columns(id).len()).map(move |i| pairs.columns(id)[i]).filter(move |&g| {
+        m.elements.get(id).and_then(|e| construction_priority(m, e)).is_some()
+            && m.elements.get(g).and_then(|e| construction_priority(m, e)).is_some()
+            && contact(m, id, g, index) == Some(true)
+    });
+    saved.chain(new)
+}
+
 /// When a stronger wall or slab takes material from a column, the shared volume
 /// belongs to the host. An empty result means the entire column was consumed.
 pub(crate) fn column_after_contacts(m: &Model, id: Id, e: &Element, index: Option<&Index>) -> Option<Vec<Prism>> {
@@ -1732,14 +1749,18 @@ pub(crate) fn column_after_contacts(m: &Model, id: Id, e: &Element, index: Optio
     }
     let guid = m.guid(id);
     let mut body = None;
-    for host in m.lookup().referrers(&guid) {
+    let pairs = m.derived.column_contacts(m);
+    let db = m.lookup();
+    let inferred = pairs.hosts(id);
+    let recorded = db.referrers(&guid).filter(|host| !inferred.contains(host));
+    for host in recorded.chain(inferred.iter().copied()) {
         let Some(target) = m.elements.get(host) else { continue };
         let (contacts, cuts) = match target {
             Element::Wall(w) => (&w.contacts, &w.solid_cuts),
             Element::Floor(f) if f.shape.is_empty() && f.upward_cuts.is_empty() => (&f.contacts, &f.solid_cuts),
             _ => continue,
         };
-        if !contacts.contains(&guid) || cuts.contains(&guid) || contact(m, host, guid, index) != Some(false) {
+        if (!contacts.contains(&guid) && !inferred.contains(&host)) || cuts.contains(&guid) || contact(m, host, guid, index) != Some(false) {
             continue;
         }
         let mut parts = body.take().unwrap_or_else(|| vec![Prism {
@@ -2262,7 +2283,7 @@ impl Model {
 /// Preserve the portions underneath and above, including under sloping
 /// roofs. The same prisms feed the model, sections and quantity takeoff.
 fn cut_joins(m: &Model, host: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
-    for id in active_cuts(m, host, &w.solid_cuts, &w.contacts, index) {
+    for id in cuts_with_columns(m, host, &w.solid_cuts, &w.contacts, index) {
         if shaped_cutter(m, id) { continue }
         let Some((ring, lo, hi)) = cutter(m, id) else { continue };
         if hi <= lo { continue }
