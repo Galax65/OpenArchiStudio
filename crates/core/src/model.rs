@@ -10240,7 +10240,7 @@ impl Model {
         whole.contacts.clear();
         whole.upward_cuts.clear();
         let gross: f64 =
-            self.floor_prisms(&whole).into_iter().map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt()).sum();
+            self.floor_body(None, &whole, None, false).into_iter().map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt()).sum();
         Quantities { areas: Areas { net, openings: (gross - net).max(0.0) }, plan: Some(plan), volume }
     }
 
@@ -10862,9 +10862,21 @@ impl Model {
     pub(crate) fn floor_prisms_in(
         &self, id: Option<Id>, f: &Floor, index: Option<&walls::Index>,
     ) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
+        let id = id.or_else(|| self.contact_owner(f)).or_else(|| {
+            let bb = walls::plan_box(f.boundary.iter().copied())?;
+            self.lookup().floors_overlapping(bb)
+                .find(|&id| matches!(self.elements.get(id), Some(Element::Floor(other)) if std::ptr::eq(f, other)))
+        });
+        self.floor_body(id, f, index, true)
+    }
+
+    /// The wall side of the junction needs the slab before cuts by
+    /// walls. Column, beam and explicit cuts still apply on both sides.
+    pub(crate) fn floor_body(
+        &self, id: Option<Id>, f: &Floor, index: Option<&walls::Index>, include_walls: bool,
+    ) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
         let depth = self.floor_depth(f);
         let under = self.slab_underside(f);
-        let id = id.or_else(|| self.contact_owner(f));
         let raw = self.floor_faces_in(id, f, index).into_iter().map(|(ring, top)| (ring, under.unwrap_or(walls::Plane { z: top.z - depth, ..top }), top));
         if !f.shape.is_empty() {
             return raw.collect();
@@ -10882,7 +10894,7 @@ impl Model {
             cuts.push((ring, walls::Plane::flat(lo), walls::Plane::flat(hi)));
         }
         if let Some(id) = id {
-            cuts.extend(walls::floor_beam_seats(self, id, f, index));
+            cuts.extend(walls::floor_seats(self, id, f, index, include_walls));
         }
         if cuts.is_empty() {
             return raw.collect();
