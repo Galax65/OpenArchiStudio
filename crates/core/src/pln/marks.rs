@@ -90,6 +90,18 @@ impl Project<'_> {
             let Ok(node) = link.id(link.0.len().saturating_sub(17)) else { continue };
             let walls = db.many(link, "wall");
             if !(2..=4).contains(&walls.len()) { continue }
+            if walls.len() >= 3 {
+                let leader = native_guid(walls[0]);
+                for &other in &walls[1..] {
+                    let target = native_guid(other);
+                    if crate::walls::covers_return(m, leader, target)
+                        && let Some(Element::Wall(current)) = m.elements.get_mut(target)
+                        && !current.contacts.contains(&leader)
+                    {
+                        current.contacts.push(leader);
+                    }
+                }
+            }
             for (i, &a) in walls.iter().enumerate() {
                 for &b in &walls[i + 1..] {
                     if a != b {
@@ -304,8 +316,10 @@ impl Project<'_> {
                 && matches!(m.elements.get(col), Some(Element::Column(_) | Element::StructuralColumn(_)))
                 && let Some(Element::Floor(f)) = m.elements.get_mut(slab)
             {
-                if !f.contacts.contains(&col) {
-                    f.contacts.push(col);
+                // The links form a set. Record enumeration changes between
+                // saves, and must not change the order of geometric clipping.
+                if let Err(at) = f.contacts.binary_search(&col) {
+                    f.contacts.insert(at, col);
                 }
             } else {
                 self.report.partial(id, "unresolved slab-column connection");

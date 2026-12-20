@@ -667,6 +667,88 @@ impl WallEnd {
     }
 }
 
+/// A return no longer than its thickness can fit wholly inside the end of
+/// a perpendicular wall. A mitre across both ends then crosses itself.
+/// Work in the two local axes so rotating or reversing a pair changes nothing.
+fn short_corner(m: &Model, arms: &[Arm], me: &Arm, other: &Arm) -> Option<f64> {
+    if me.way.dot(other.way).abs() > 1e-6 || me.leans || other.leans {
+        return None;
+    }
+    let (a, b) = (m.wall(me.id)?, m.wall(other.id)?);
+    let len = |w: &Wall| w.start.dist(w.end);
+    let (short, long, s, l) = if len(a) <= me.thick + 0.01 { (me, other, a, b) } else { (other, me, b, a) };
+    if len(s) > short.thick + 0.01 || len(l) <= long.thick.max(short.thick) + 0.01 || !square_pair(m, s, l) {
+        return None;
+    }
+    let along = |a: &Arm, b: &Arm| {
+        let d = |p: P2| (p - a.centre).dot(a.way);
+        let (x, y) = (d(b.cw), d(b.ccw));
+        (x.min(y), x.max(y))
+    };
+    let (lo, hi) = along(short, long);
+    let (near, far) = along(long, short);
+    if near > 0.01 || far < -0.01 || far >= len(l) - 0.01 {
+        return None;
+    }
+    let shift = if lo >= -0.01 && hi <= len(s) + 0.01 {
+        0.
+    } else if hi.abs() <= 0.01 && far >= short.thick - 0.01 && short.thick > long.thick + 0.01 {
+        // Only a common reference endpoint can turn the corner. An end
+        // merely touching the opposite side does not extend the return.
+        let node = |arm: &Arm, w: &Wall| if arm.at_end { w.end } else { w.start };
+        if node(short, s).dist(node(long, l)) > 0.01 {
+            return None;
+        }
+        // A continuation already fills the outer corner.
+        if arms.iter().any(|a| a.way.dot(short.way) < -0.999999) {
+            return Some(0.);
+        }
+        lo
+    } else {
+        return None;
+    };
+    if me.id == short.id || s.contacts.contains(&m.guid(long.id)) {
+        Some(shift)
+    } else {
+        Some(far.max(0.))
+    }
+}
+
+fn square_pair(m: &Model, a: &Wall, b: &Wall) -> bool {
+    let plain = |w: &Wall| w.arc == 0. && w.slant == 0. && w.join && w.panel_of.is_none()
+        && w.location == Location::ExteriorFinish && w.plan_profile.is_empty() && w.profile.is_empty()
+        && m.types.wall.get(&w.type_name).is_some_and(|t| t.wall_section.is_none());
+    if !plain(a) || !plain(b) {
+        return false;
+    }
+    let ([x], [y]) = (m.type_layers("wall", &a.type_name), m.type_layers("wall", &b.type_name)) else { return false };
+    x.material == y.material && m.materials.get(&x.material).is_some_and(|v| v.building.is_some())
+}
+
+/// The leading wall at a multi-way junction owns a fully contained square return.
+pub(crate) fn covers_return(m: &Model, leader: Guid, target: Guid) -> bool {
+    let (Some(a), Some(b)) = (m.wall(leader), m.wall(target)) else { return false };
+    if !square_pair(m, a, b) || !m.can_cut_wall(leader) {
+        return false;
+    }
+    let width = m.thickness(a);
+    let axis = Axis::of(a);
+    if axis.length() <= width + 0.01 || (b.start.dist(b.end) - width).abs() > 0.01
+        || (m.thickness(b) - width).abs() > 0.01 || axis.tangent(0.).dot((b.end - b.start).unit()).abs() > 1e-6
+        || ![a.start, a.end].into_iter().any(|p| p.dist(b.start) < 0.01 || p.dist(b.end) < 0.01)
+    {
+        return false;
+    }
+    let (ext, int) = faces(m, a);
+    [false, true].into_iter().all(|end| {
+        let (x, y) = end_across(m, b, end);
+        [x, y].into_iter().all(|p| {
+            let (s, offset) = axis.station(p);
+            s >= -0.01 && s <= axis.length() + 0.01 && offset >= int - 0.01 && offset <= ext + 0.01
+        })
+    })
+}
+
 /// [`cap`] and how a compound corner shares it, joined only to walls `keep` keeps.
 fn end_geometry(m: &Model, id: Id, at_end: bool, index: Option<&Index>, keep: &impl Fn(&Wall) -> bool, z: Option<f64>) -> WallEnd {
     let Some(w) = m.wall(id) else { return WallEnd::default() };
@@ -687,6 +769,13 @@ fn end_geometry(m: &Model, id: Id, at_end: bool, index: Option<&Index>, keep: &i
         };
         let d = against.iter().map(reach).fold(f64::MAX, f64::min);
         return WallEnd::plain(if d < f64::MAX { vec![me.cw + me.way * d, me.ccw + me.way * d] } else { vec![me.cw, me.ccw] });
+    }
+    if !through {
+        let shifts = arms.iter().filter(|a| a.id != id).filter_map(|a| short_corner(m, &arms, me, a));
+        if let Some(distance) = shifts.max_by(|a, b| a.abs().total_cmp(&b.abs())) {
+            let d = me.way * distance;
+            return WallEnd::plain(vec![me.cw + d, me.ccw + d]);
+        }
     }
     // A square compound corner is of upright walls: a slanted one mitres.
     let upright = |id: Id| m.wall(id).is_none_or(|x| x.slant == 0.0);
