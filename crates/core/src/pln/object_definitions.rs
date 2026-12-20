@@ -78,7 +78,7 @@ impl Params {
                     }
                     f64::from(u8::from(v.short(start)? != 0))
                 }
-                2 | 4 => {
+                2..=4 => {
                     let x = v.real(at - 8)?;
                     if !(0.0..1e5).contains(&x) {
                         continue;

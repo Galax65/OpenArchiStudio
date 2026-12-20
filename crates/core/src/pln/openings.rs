@@ -3,7 +3,9 @@ use super::*;
 use object_definitions::Shape;
 mod arch;
 mod divided;
+mod door;
 mod paired;
+mod panelled;
 mod trimmed;
 const L: &str = "-Width / 2";
 const R: &str = "Width / 2";
@@ -106,7 +108,7 @@ impl Project<'_> {
             require(leaf > 0. && depth >= leaf, "glass leaf dimensions")?;
             s.dims["Depth"] = json!(depth);
             s.dims[PANEL] = json!(self.finish(glass as usize)?);
-            leaves(s, &p, frame, depth)?;
+            leaves(s, &p, frame, depth, None)?;
             return Ok(format!("Стеклянная дверь · {}", p.panels.len()));
         }
         require(
@@ -179,8 +181,14 @@ impl Project<'_> {
             }
             return grid(s, &p, depth);
         }
-        leaves(s, &p, frame, depth)?;
-        if p.get("ifc_casingthickness") > 0. && p.get("ifc_casingdepth") > 0. {
+        let rows = mat(&p, &["gs_leaf_grill_mat", "gs_leaf_mat"]).ok().and_then(|finish| door::glazing(s, &p, frame, finish));
+        leaves(s, &p, frame, depth, rows)?;
+        let lined = if let (Ok(outside), Ok(inside)) = (mat(&p, &["gs_trim_out_mat"]), mat(&p, &["gs_trim_in_mat"])) {
+            door::casing(s, &p, outside, inside)
+        } else {
+            false
+        };
+        if !lined && p.get("ifc_casingthickness") > 0. && p.get("ifc_casingdepth") > 0. {
             s.dims["Casing"] = json!(p.get("ifc_casingthickness"));
             s.dims["Trim"] = json!(p.get("ifc_casingdepth"));
             let l = "-Width / 2 - Casing + Frame / 3";
@@ -356,8 +364,10 @@ fn grid(s: &mut Shape, p: &Params, depth: f64) -> Result<String> {
     Ok(if split { "Окно с боковой панелью".into() } else { format!("Окно {cols}×{rows}") })
 }
 
-fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
-    let rebate = p.get("gs_rebate_width");
+fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64, rows: Option<usize>) -> Result<()> {
+    // The width can remain populated on a flat frame or a separate stop.
+    let style = p.get("gs_frame_style_m");
+    let rebate = if style == 1. || style == 2. { 0. } else { p.get("gs_rebate_width") };
     let leaf = if p.panels[0][0] == 0. { p.first(&["gs_leaf_thk", "gs_glass_thk"], 0.) } else { p.panels[0][0] };
     require(
         (rebate == 0. || rebate < frame)
@@ -374,13 +384,32 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
         ("Frame", if frame == 0. { "Height" } else { TOP })
     };
     let joint = "FrameFace - Depth + Leaf";
-    for (y, edge, top) in [([joint, FACE], "Frame", TOP), ([BACK, joint], jamb, head)] {
-        if frame == 0. || (depth == leaf && y[0] == joint) {
-            continue;
+    if frame > 0. {
+        // A jamb has one stepped section. Splitting it at the leaf plane
+        // creates two extra faces along the entire height in the takeoff.
+        if !door::splayed(s, p, frame) {
+            door::frame(s, [L, R], [A, B], "Height", TOP, DEPTH);
         }
-        s.block([L, &format!("{L} + {edge}")], ["0", top], y, FRAME);
-        s.block([&format!("{R} - {edge}"), R], ["0", top], y, FRAME);
-        s.block([L, R], [top, "Height"], y, FRAME);
+        if style == 2. && p.get("gs_ds_thk") > 0. && p.get("gs_ds_w") > 0. && leaf + p.get("gs_ds_thk") <= depth {
+            s.dims["StopDepth"] = json!(p.get("gs_ds_thk"));
+            s.dims["Stop"] = json!(p.get("gs_ds_w"));
+            door::frame(
+                s,
+                [A, B],
+                ["-Width / 2 + Frame + Stop", "Width / 2 - Frame - Stop"],
+                TOP,
+                "Height - Frame - Stop",
+                [joint, "FrameFace - Depth + Leaf + StopDepth"],
+            );
+        } else if rebate > 0. {
+            let left = "-Width / 2 + Frame - Rebate";
+            let right = "Width / 2 - Frame + Rebate";
+            // Stop at the seat. The wall opening and subsequent leaves
+            // must not be affected by this local cut.
+            s.forms.push(json!({"plane":"xz","void":true,"cuts":"forms",
+                "profile":[[left,"-1"],[right,"-1"],[right,head],[left,head]],
+                "from":"FrameFace - Depth - 1","to":joint}));
+        }
     }
     if !s.dims["TransomHeight"].is_null() {
         require(!s.dims["Glazing"].is_null(), "transom glazing")?;
@@ -390,6 +419,7 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
         s.block([A, B], [base, TOP], [BACK, "FrameFace - Depth + Glass"], "Glazing");
     }
     let total: f64 = p.panels.iter().map(|r| r[1]).sum();
+    let panelled = panelled::configure(s, p, frame, leaf);
     let mut cumulative = 0.;
     let start = if frame == 0. { L.to_string() } else { format!("{L} + {jamb}") };
     let mut x = start.clone();
@@ -404,7 +434,11 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
         };
         let panel_start = s.forms.len();
         let y = [BACK, joint];
-        if s.dims["Rail"].is_null() {
+        if panelled {
+            panelled::build(s, [&x, &end], head, y);
+        } else if let Some(rows) = rows {
+            door::lights(s, [&x, &end], head, y, rows);
+        } else if s.dims["Rail"].is_null() {
             s.block([&x, &end], ["0", head], y, PANEL);
         } else {
             let (a, b, t) = (format!("{x} + Rail"), format!("{end} - Rail"), format!("{head} - Rail"));

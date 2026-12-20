@@ -1,7 +1,7 @@
 //! Fixed glazing with an independently sized sill and regularly spaced bars.
 use super::*;
 
-fn divisions(start: &str, end: &str, bar: &str, count: usize) -> Grid {
+pub(super) fn divisions(start: &str, end: &str, bar: &str, count: usize) -> Grid {
     let mut grid = Grid::default();
     let mut left = start.to_owned();
     for i in 1..count {
