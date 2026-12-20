@@ -118,22 +118,57 @@ impl Section {
         out
     }
 
-    /// Divide a non-convex section into strips where both outline edges are
-    /// linear. Split at every X vertex, pairing crossings by the even-odd rule.
-    pub(crate) fn sweep(&self, m: &Model, w: &Wall, body: Vec<Prism>) -> Vec<Prism> {
+    /// Skin contours in the section plane, in transverse offsets and world elevations.
+    fn contours(&self, m: &Model, w: &Wall) -> impl Iterator<Item = Vec<P2>> {
         let (lo, hi) = self.bounds();
         let base = m.base_z(w);
         let up = m.top_z(w) - base;
         let (outer, inner) = faces(m, w);
+        self.skins.iter().map(move |skin| {
+            skin.outline.iter()
+                .map(|p| P2(inner + (p.0 - lo.0) * (outer - inner) / (hi.0 - lo.0), base + (p.1 - lo.1) * up / (hi.1 - lo.1)))
+                .collect()
+        })
+    }
+
+    /// Exterior strips start at rising edges in a counterclockwise
+    /// section. Where skins overlap, only the part outside every other
+    /// skin can reach the finish. Coplanar interfaces cancel when the
+    /// actual triangles are measured after openings and joins.
+    pub(crate) fn exterior(&self, m: &Model, w: &Wall) -> Vec<(P2, P2)> {
+        let mut rings: Vec<_> = self.contours(m, w).collect();
+        for r in &mut rings {
+            if geom::area(r) < 0. { r.reverse() }
+        }
+        let mut edges = Vec::new();
+        for (i, ring) in rings.iter().enumerate() {
+            for (p, q) in geom::ring_edges(ring) {
+                let v = q - p;
+                if v.1 <= 1e-6 { continue }
+                let others = || rings.iter().enumerate().filter_map(|(j, r)| (i != j).then_some(r));
+                let mut ts = vec![0., 1.];
+                for r in others() {
+                    ts.extend(geom::ring_edges(r).filter_map(|(a, b)| geom::crossing(p, q, a, b)));
+                }
+                ts.sort_by(f64::total_cmp);
+                for pair in ts.windows(2) {
+                    let (a, b) = (p + v * pair[0], p + v * pair[1]);
+                    if a.dist(b) > 1e-6 && !others().any(|r| geom::contains(r, (a + b) * 0.5)) {
+                        edges.push((a, b));
+                    }
+                }
+            }
+        }
+        edges
+    }
+
+    /// Divide a non-convex section into strips where both outline edges are
+    /// linear. Split at every X vertex, pairing crossings by the even-odd rule.
+    pub(crate) fn sweep(&self, m: &Model, w: &Wall, body: Vec<Prism>) -> Vec<Prism> {
         let n = (w.end - w.start).unit().perp();
         let x = |p: P2| (p - w.start).dot(n);
         let mut out = Vec::new();
-        for (skin_id, skin) in self.skins.iter().enumerate() {
-            let r: Vec<_> = skin
-                .outline
-                .iter()
-                .map(|p| P2(inner + (p.0 - lo.0) * (outer - inner) / (hi.0 - lo.0), base + (p.1 - lo.1) * up / (hi.1 - lo.1)))
-                .collect();
+        for (skin_id, r) in self.contours(m, w).enumerate() {
             let mut xs: Vec<_> = r.iter().map(|p| p.0).collect();
             xs.sort_by(f64::total_cmp);
             xs.dedup_by(|a, b| (*a - *b).abs() < 1e-7);

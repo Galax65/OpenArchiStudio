@@ -1041,20 +1041,40 @@ pub(crate) fn outline_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<P2> {
     outline_filtered(m, id, index, &|_| true)
 }
 
-/// A straight finish extends over the whole join. Polygon sides stop at
-/// their vertices, even when two consecutive sides are collinear.
+/// A finish is a strip swept along a plan or section edge. Its generators
+/// are vertical on ordinary walls and parallel to the axis on profiled walls.
 pub(crate) struct Finish {
-    origin: P2,
-    along: P2,
+    origin: crate::view3d::P3,
+    along: crate::view3d::P3,
+    across: crate::view3d::P3,
     length: Option<f64>,
 }
 
 pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose) -> Option<Vec<Finish>> {
     let d = w.end - w.start;
-    let left = d.unit().perp();
+    let axis = d.unit();
+    let left = axis.perp();
+    if let Some(section) = m.types.wall.get(&w.type_name)?.wall_section.as_ref() {
+        return Some(section.exterior(m, w).into_iter().map(|(p, q)| {
+            let origin = w.start + left * p.0;
+            let unit = (q - p).unit();
+            Finish {
+                origin: [origin.0, origin.1, p.1],
+                along: [left.0 * unit.0, left.1 * unit.0, unit.1],
+                across: [axis.0, axis.1, 0.],
+                length: Some(p.dist(q)),
+            }
+        }).collect());
+    }
+    let vertical = |p: P2, u: P2, length| Finish {
+        origin: [p.0, p.1, 0.],
+        along: [u.0, u.1, 0.],
+        across: [0., 0., 1.],
+        length,
+    };
     if matches!(purpose, Purpose::Takeoff(_)) {
         let origin = w.start + left * faces(m, w).0;
-        return Some(vec![Finish { origin, along: d.unit(), length: None }]);
+        return Some(vec![vertical(origin, axis, None)]);
     }
     let selected = w.exterior_edges.as_ref()?;
     let at = |q: P2| w.start + d * q.0 + left * q.1;
@@ -1063,20 +1083,22 @@ pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose) -> Option
         .filter(|(i, _)| selected.contains(&(i + 1)))
         .filter_map(|(_, (a, b))| {
             let v = at(b) - at(a);
-            (v.length() >= 1e-6).then(|| Finish { origin: at(a), along: v.unit(), length: Some(v.length()) })
+            (v.length() >= 1e-6).then(|| vertical(at(a), v.unit(), Some(v.length())))
         }).collect())
 }
 
-/// Match the finished triangles to the selected vertical faces. A cut
-/// may split one edge and triangulation may span several collinear ones.
-/// Clip to each finite segment so adjacent finishes never overlap.
+/// Match the finished triangles to the selected faces. A cut may split
+/// one edge and triangulation may span several collinear ones. Clip to
+/// each finite segment so adjacent finishes never overlap.
 pub(crate) fn exterior_area(edges: &[Finish], tris: &[[crate::view3d::P3; 3]]) -> f64 {
+    use crate::view3d::{cross, dot, sub};
     let mut total = 0.;
-    for &Finish { origin, along, length } in edges {
+    for &Finish { origin, along, across, length } in edges {
+        let normal = cross(along, across);
         for tri in tris {
-            let from = tri.map(|p| P2(p[0], p[1]) - origin);
-            if from.iter().any(|q| along.cross(*q).abs() > 0.001) { continue }
-            let side = [0, 1, 2].map(|i| P2(along.dot(from[i]), tri[i][2]));
+            let from = tri.map(|p| sub(p, origin));
+            if from.iter().any(|&q| dot(normal, q).abs() > 0.001) { continue }
+            let side = from.map(|p| P2(dot(along, p), dot(across, p)));
             let Some(length) = length else {
                 total += geom::area(&side);
                 continue;
