@@ -162,15 +162,14 @@ impl ObjectEditor {
         for n in &mut host.nested_instances {
             n.visible = off();
         }
-        let mut s = Session::new();
-        s.model = Arc::new(self.scratch(base, &host)?);
+        let mut model = self.scratch(base, &host)?;
         let name = self.name.trim();
         let type_name = self.types.get(self.picked).map(|(n, _)| n.clone()).unwrap_or_default();
         let mut place = json!({"variant": type_name, "at": [0, 0], "values": self.preview_params});
         let hosted = shown.category.hosted();
         if hosted {
-            let frame = s.model.elements.values().find_map(|e| match e {
-                Element::Door(o) | Element::Window(o) => s.model.opening_frame(o),
+            let frame = model.elements.values().find_map(|e| match e {
+                Element::Door(o) | Element::Window(o) => model.opening_frame(o),
                 _ => None,
             });
             if let Some((p, _, z)) = frame {
@@ -182,24 +181,19 @@ impl ObjectEditor {
             .filter(|i| shown.forms.get(*i).is_some_and(|form| (!form.void || void == Some(*i)) && !hides(&form.visible)))
             .map(Part::Form)
             .chain((0..shown.nested_instances.len()).filter(|k| !hides(&shown.nested_instances[*k].visible)).map(Part::Nested));
-        let mut part = BTreeMap::new();
-        s.model_mut()
+        model
             .materials
             .insert(VOID.into(), openarchistudio_core::model::Material { color: [40, 120, 230], transparency: 55, ..Default::default() });
-        for (k, p) in parts.enumerate() {
+        let parts: Vec<_> = parts.collect();
+        let definitions = parts.iter().enumerate().map(|(k, &p)| {
             let mut g = alone(&shown, p);
             if hosted {
                 generic(&mut g, &values);
             }
-            let own = format!("{name} (part {})", k + 1);
-            s.model_mut().objects.insert(own.clone(), g);
-            let mut at = place.clone();
-            at["object"] = json!(own);
-            let made = s.execute("component", &at)?;
-            if let Some(id) = made["id"].as_u64() {
-                part.insert(id, p);
-            }
-        }
+            (format!("{name} (part {})", k + 1), g)
+        });
+        let (mut model, ids) = model.with_preview_parts(definitions, place)?;
+        let part: BTreeMap<_, _> = ids.into_iter().zip(parts).collect();
         // A part {3D} overrides, or reveals in magenta, drawn so.
         let apart = self.apart_forms(None, f, &values, &by_view);
         let parted: Vec<(openarchistudio_core::ids::Guid, openarchistudio_core::graphics::Override)> = part
@@ -207,10 +201,9 @@ impl ObjectEditor {
             .filter_map(|(id, p)| {
                 let Part::Form(i) = p else { return None };
                 let o = apart.iter().find(|(k, _)| k == i)?.1.clone();
-                Some((s.model.elements.guid(*id)?, o))
+                Some((model.elements.guid(*id)?, o))
             })
             .collect();
-        let m = s.model_mut();
         // The view it is seen in: the document's Detail Level, the scratch project's levels hidden, and the door's or the window's
         // wall while Temporary Hide/Isolate hides it.
         let mut graphics = openarchistudio_core::graphics::Graphics { detail: self.views.detail, ..Default::default() };
@@ -230,7 +223,7 @@ impl ObjectEditor {
         }
         super::view_graphics::lay_over(&mut graphics, &own);
         graphics.elements.extend(parted);
-        m.insert(Element::View3D(View3D {
+        model.insert(Element::View3D(View3D {
             document: None,
             name: "{3D}".into(),
             azimuth: AZIMUTH,
@@ -246,7 +239,7 @@ impl ObjectEditor {
             background: Default::default(),
             scope_box: None,
         }));
-        Ok(ObjectScene { model: Arc::clone(&s.model), part, key })
+        Ok(ObjectScene { model: Arc::new(model), part, key })
     }
 
     /// What {3D} lays over its picture through `cam`: Work Plane > Show's plane, and the reference plane or line selected.

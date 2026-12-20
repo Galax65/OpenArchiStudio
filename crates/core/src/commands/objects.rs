@@ -3,6 +3,34 @@
 use super::*;
 use crate::object::{Category, ObjectDefinition, Parameter};
 
+impl Model {
+    /// Build a disposable object preview with one selectable element per part. Place them
+    /// using the regular component rules, then sync and validate once. No undo history
+    /// or intermediate copies of the growing scratch project are needed.
+    pub fn with_preview_parts(
+        self,
+        definitions: impl IntoIterator<Item = (String, ObjectDefinition)>,
+        mut placement: Value,
+    ) -> Result<(Self, Vec<Id>), String> {
+        let mut scratch = Session::new();
+        scratch.model = std::sync::Arc::new(self);
+        let mut ids = Vec::new();
+        if !placement.is_object() {
+            return Err("expected an object placement".into());
+        }
+        for (name, definition) in definitions {
+            placement["object"] = json!(name);
+            scratch.model_mut().objects.insert(name, definition);
+            let made = work_plane::component(&mut scratch, &placement)?;
+            ids.push(made["id"].as_u64().ok_or("missing preview component")?);
+        }
+        let mut model = std::sync::Arc::unwrap_or_clone(scratch.model);
+        model.sync_library();
+        model.check()?;
+        Ok((model, ids))
+    }
+}
+
 struct Target<'a> {
     id: Option<Id>,
     key: &'a str,

@@ -761,26 +761,24 @@ impl ObjectEditor {
         // opening's frame.
         let mut overrides: Vec<(openarchistudio_core::ids::Guid, Override)> = Vec::new();
         if !extra.is_empty() {
-            let mut s = Session::new();
-            s.model = Arc::new(model);
             let type_name = self.types.get(self.picked).map(|(n, _)| n.clone()).unwrap_or_default();
-            let frame = s.model.elements.values().find_map(|e| match e {
-                Element::Door(o) | Element::Window(o) => s.model.opening_frame(o),
+            let frame = model.elements.values().find_map(|e| match e {
+                Element::Door(o) | Element::Window(o) => model.opening_frame(o),
                 _ => None,
             });
-            for (name, g, o) in extra {
-                let mut place = json!({"object": name, "variant": type_name, "at": [0, 0], "values": self.preview_params});
-                if let Some((p, _, z)) = frame {
-                    (place["at"], place["offset"]) = (json!([p.0, p.1]), json!(z));
-                }
-                super::at_origin(&f, &mut place);
-                s.model_mut().objects.insert(name.clone(), g);
-                let made = s.execute("component", &place)?;
-                if let Some(guid) = made["id"].as_u64().and_then(|id| s.model.elements.guid(id)) {
-                    overrides.push((guid, o));
+            let mut place = json!({"variant": type_name, "at": [0, 0], "values": self.preview_params});
+            if let Some((p, _, z)) = frame {
+                (place["at"], place["offset"]) = (json!([p.0, p.1]), json!(z));
+            }
+            super::at_origin(&f, &mut place);
+            let (definitions, styles): (Vec<_>, Vec<_>) = extra.into_iter().map(|(name, g, o)| ((name, g), o)).unzip();
+            let (staged, ids) = model.with_preview_parts(definitions, place)?;
+            model = staged;
+            for (id, style) in ids.into_iter().zip(styles) {
+                if let Some(guid) = model.elements.guid(id) {
+                    overrides.push((guid, style));
                 }
             }
-            model = Arc::unwrap_or_clone(s.model);
         }
         let host_hidden = self.temp_hidden_host();
         // Its planes where the type's dimensions put them.
