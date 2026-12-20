@@ -4,6 +4,7 @@ use object_definitions::Shape;
 mod arch;
 mod divided;
 mod door;
+mod handle;
 mod paired;
 mod panelled;
 mod trimmed;
@@ -183,6 +184,9 @@ impl Project<'_> {
         }
         let rows = mat(&p, &["gs_leaf_grill_mat", "gs_leaf_mat"]).ok().and_then(|finish| door::glazing(s, &p, frame, finish));
         leaves(s, &p, frame, depth, rows)?;
+        if let Ok(finish) = mat(&p, &["gs_handle_mat"]) {
+            handle::add(s, &p, finish);
+        }
         let lined = if let (Ok(outside), Ok(inside)) = (mat(&p, &["gs_trim_out_mat"]), mat(&p, &["gs_trim_in_mat"])) {
             door::casing(s, &p, outside, inside)
         } else {
@@ -390,7 +394,8 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64, rows: Option<usize>
         if !door::splayed(s, p, frame) {
             door::frame(s, [L, R], [A, B], "Height", TOP, DEPTH);
         }
-        if style == 2. && p.get("gs_ds_thk") > 0. && p.get("gs_ds_w") > 0. && leaf + p.get("gs_ds_thk") <= depth {
+        // A separate stop may project beyond the frame into the reveal.
+        if (style == 2. || (style == 0. && p.get("gs_ds") == 1.)) && p.get("gs_ds_thk") > 0. && p.get("gs_ds_w") > 0. {
             s.dims["StopDepth"] = json!(p.get("gs_ds_thk"));
             s.dims["Stop"] = json!(p.get("gs_ds_w"));
             door::frame(

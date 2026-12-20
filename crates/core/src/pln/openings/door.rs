@@ -43,6 +43,27 @@ pub(super) fn splayed(s: &mut Shape, p: &Params, frame: f64) -> bool {
 /// In a panel with horizontal rails the grid count describes lights,
 /// including both end lights. Leave unsupported patterns on the basic leaf.
 pub(super) fn glazing(s: &mut Shape, p: &Params, frame: f64, finish: &str) -> Option<usize> {
+    // A fully glazed storefront leaf uses a uniform stile and two
+    // independently dimensioned rails. Its takeoff includes glass volume.
+    if p.get("idoorpaneltype") == 39. && !s.dims["Glazing"].is_null() && s.dims["TransomHeight"].is_null() {
+        let side = p.get("leafframewidth");
+        let foot = p.get("gs_fw_lower");
+        let head = p.get("gs_fw_upper");
+        let total: f64 = p.panels.iter().map(|r| r[1]).sum();
+        if side > 0.
+            && foot > 0.
+            && head > 0.
+            && p.get("b") > frame + foot + head
+            && p.get("gs_glass_thk") > 0.
+            && p.panels.iter().all(|r| r[0] >= p.get("gs_glass_thk") && (p.get("a") - 2. * frame) * r[1] > 2. * side * total)
+        {
+            s.dims["Stile"] = json!(side);
+            s.dims["BottomRail"] = json!(foot);
+            s.dims["TopRail"] = json!(head);
+            s.dims.as_object_mut()?.remove("Rail");
+            return Some(1);
+        }
+    }
     let rows = p.get("gs_hor_gnum") as usize;
     let (side, foot, head) = (p.get("gs_fw_side"), p.get("gs_fw_lower"), p.get("gs_fw_upper"));
     let (bar, gauge, glass) = (p.get("gs_grid_w"), p.get("gs_grid_thk"), p.get("gs_glass_thk"));
