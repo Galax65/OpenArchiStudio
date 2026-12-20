@@ -192,7 +192,10 @@ impl CapSource {
             self.pieces
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.lo[axis] <= at && at <= p.hi[axis])
+                // A section plane resting on an outside face does not
+                // expose a cut. Its cut pen would overwrite the projection
+                // pen along the very same edge, even in an elevation.
+                .filter(|(_, p)| p.lo[axis] + 1e-7 < at && at < p.hi[axis] - 1e-7)
                 .flat_map(|(i, p)| cut(p, axis, at).into_iter().map(move |r| (i, r)))
                 .collect(),
         );

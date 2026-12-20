@@ -401,7 +401,6 @@ impl Face {
     // Shared mesh edges and coplanar faces belong to the regular edge pass.
     pub(super) fn crossing(&self, other: &Self) -> Option<[P3; 2]> {
         let distances = |a: &Self, b: &Self| a.p.map(|p| dot(b.normal, sub(p, b.p[0])));
-        let straddles = |d: [f64; 3]| d.iter().any(|&v| v < -FLUSH) && d.iter().any(|&v| v > FLUSH);
         let d = distances(self, other);
         let e = distances(other, self);
         // A seam can be visible only if each face emerges in front of the
@@ -409,10 +408,14 @@ impl Face {
         if !d.iter().any(|&v| v > FLUSH) || !e.iter().any(|&v| v > FLUSH) {
             return None;
         }
-        let (a, b, d) = if straddles(d) {
+        // At a shallow overlap both mesh edges may already be hidden.
+        // Match the depth test in covers() on the obscured side only.
+        // Both exposed sides must still extend beyond the flush tolerance.
+        let obscured = |d: [f64; 3]| d.iter().any(|&v| v < -super::OCCLUSION_DEPTH);
+        let (a, b, d) = if obscured(d) {
             (self, other, d)
         } else {
-            if !straddles(e) {
+            if !obscured(e) {
                 return None;
             }
             (other, self, e)

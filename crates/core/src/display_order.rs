@@ -55,9 +55,8 @@ impl Model {
 
     pub(crate) fn draw_key(&self, id: Id) -> Option<u8> {
         let element = self.elements.get(id)?;
-        // A cover masks plain linework at the same level. Keep a leader
-        // and its attached markers together with the annotations above
-        // that cover, without changing its level or overriding a higher one.
+        // Keep a leader and its attached markers with the annotations
+        // without changing their level or overriding a higher one.
         let kind = match element {
             Element::DetailLine(l) if l.start_marker.is_some() || l.end_marker.is_some() => 7,
             // In plan, covers sit below the drafting strokes at their
@@ -68,7 +67,14 @@ impl Model {
             // the same level. A leader's marker on the model plane
             // still covers its shaft.
             Element::FilledRegion(r) if matches!(self.elements.get(r.view), Some(Element::Sheet(_))) => class(element),
-            Element::FilledRegion(r) if r.overlay || self.region_types.get(&r.type_name).is_some_and(|t| t.masking) => 6,
+            // A projection cover erases the model, including cuts, but
+            // leaves hand-drawn boundaries at the same level visible.
+            Element::FilledRegion(r) if r.overlay || self.region_types.get(&r.type_name).is_some_and(|t| t.masking) => {
+                match self.elements.get(r.view) {
+                    Some(Element::View3D(_) | Element::Section(_) | Element::Elevation(_)) => 4,
+                    _ => 6,
+                }
+            }
             _ => class(element),
         };
         Some(sort_key(self.display_level(id)?, kind))

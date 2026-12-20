@@ -133,9 +133,11 @@ impl Elevation {
         // enclosing box here, with the original element set and projection.
         // The end plane may be drawn directly on a cabinet facade. Rounded
         // insertion points and rotations differ by a few microns.
+        // Keep the specified storey heights exact. A vertical margin
+        // would expose a strip of the back wall above a flush cabinet.
         let tolerance = 0.05;
-        let min = [x.min(a).min(p).min(c) - tolerance, y.min(z).min(q).min(d) - tolerance, lo - tolerance];
-        let max = [x.max(a).max(p).max(c) + tolerance, y.max(z).max(q).max(d) + tolerance, hi + tolerance];
+        let min = [x.min(a).min(p).min(c) - tolerance, y.min(z).min(q).min(d) - tolerance, lo];
+        let max = [x.max(a).max(p).max(c) + tolerance, y.max(z).max(q).max(d) + tolerance, hi];
         Ok(Self { right: [delta.1 / depth, -delta.0 / depth, 0.], near: P2(x, y), clip: crate::model::SectionBox { min, max, on: true } })
     }
     fn project_back(self, [s, h]: [f64; 2]) -> [f64; 3] {

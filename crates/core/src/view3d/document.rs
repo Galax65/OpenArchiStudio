@@ -307,6 +307,10 @@ fn keep(range: &mut [f64; 2], a: f64, b: f64) -> bool {
     range[0] < range[1]
 }
 
+// An edge obscured by more than this depth needs an intersection
+// stroke where the two visible faces cross.
+const OCCLUSION_DEPTH: f64 = 0.001;
+
 struct Face {
     p: [P3; 3],
     normal: P3,
@@ -325,14 +329,14 @@ impl Face {
         Some(Self { p, normal, forward })
     }
     fn covers(&self, [a, b]: [P3; 2], mut t: [f64; 2], margin: f64) -> Option<[f64; 2]> {
-        let depth = |p| dot(self.normal, sub(self.p[0], p)) - 0.001;
+        let depth = |p| dot(self.normal, sub(self.p[0], p)) - OCCLUSION_DEPTH;
         if !keep(&mut t, depth(a), depth(b)) {
             return None;
         }
         // Keep rear edges from leaking through submicron cracks.
         // Limit extrapolated depth on steep faces.
         let slope = self.normal[0].abs() + self.normal[1].abs();
-        self.inside_with_margin([a, b], t, margin.min(0.0005 / slope))
+        self.inside_with_margin([a, b], t, margin.min(0.5 * OCCLUSION_DEPTH / slope))
     }
     fn inside(&self, line: [P3; 2], t: [f64; 2]) -> Option<[f64; 2]> {
         self.inside_with_margin(line, t, 0.)
@@ -455,6 +459,59 @@ pub(crate) fn plan_shadows(m: &Model, members: &BTreeSet<Id>, d: &mut Drawing, l
     for pts in edges {
         d.stroke(pts.to_vec(), crate::pen::Pen::FINE, Rgb(0, 0, 0), None, false);
     }
+}
+
+// A cut and the mesh in front of it, or a new intersection and the
+// existing end of a panel, can produce the same stroke with different
+// endpoints. Suppress only fully covered strokes with the same explicit
+// pen. Keep the surviving strokes in their original display order.
+type Stroke = (Id, Vec<ScreenPoint>, Rgb, Option<u8>);
+
+fn covered_strokes(lines: &[Stroke], tolerance: f64) -> Vec<bool> {
+    let mut skip = vec![false; lines.len()];
+    let mut drawn = std::collections::HashSet::new();
+    let mut order = Vec::new();
+    let endpoint = |x: f32, y: f32| ((x * 1000.).round() as i64, (y * 1000.).round() as i64);
+    for (i, (_, pts, Rgb(r, g, b), pen)) in lines.iter().enumerate() {
+        let Some(pen) = pen else { continue };
+        let [(x, y), (u, v)] = [pts[0], pts[1]];
+        let (start, end) = (endpoint(x, y), endpoint(u, v));
+        if !drawn.insert((start.min(end), start.max(end), *pen, *r, *g, *b)) {
+            skip[i] = true;
+            continue;
+        }
+        let vertical = (v - y).abs() > (u - x).abs();
+        let [a, b0, c, d] = if vertical { [y, x, v, u] } else { [x, y, u, v] }.map(f64::from);
+        if a == c { continue }
+        let slope = ((d - b0) / (c - a) * 100_000.).round() as i32;
+        let offset = ((b0 + d - (a + c) * f64::from(slope) / 100_000.) * 0.5 / tolerance).round() as i64;
+        let key = (*pen, *r, *g, *b, vertical, slope, offset);
+        order.push((key, a.min(c), a.max(c), i));
+    }
+    order.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(b.2.total_cmp(&a.2)).then(a.3.cmp(&b.3)));
+    for group in order.chunk_by(|x, y| x.0 == y.0) {
+        let mut front = &group[0];
+        for line in &group[1..] {
+            if line.2 > front.2 + tolerance {
+                front = line;
+                continue;
+            }
+            // The endpoint test above handles equal extents. A parallel
+            // contour of the same length can be a separate panel edge.
+            if line.1 >= front.2 || (line.1 - front.1 <= tolerance && front.2 - line.2 <= tolerance) {
+                continue;
+            }
+            // The quantised key only finds candidates. Test both endpoints
+            // against the actual supporting segment before discarding ink.
+            let p = &lines[front.3].1;
+            let point = |(x, y): ScreenPoint| P2(f64::from(x), f64::from(y));
+            let (a, b) = (point(p[0]), point(p[1]));
+            let span = b - a;
+            let eps = span.length() * tolerance;
+            skip[line.3] = lines[line.3].1.iter().all(|&q| (point(q) - a).cross(span).abs() <= eps);
+        }
+    }
+    skip
 }
 
 const GRID: usize = 64;
@@ -703,15 +760,9 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     }
     // Coincident edges can have different occluders. Only consolidate
     // equal strokes after both owners have been tested for visibility.
-    let mut drawn = std::collections::HashSet::new();
-    for (owner, pts, color, pen) in visible {
-        let endpoint = |(x, y): ScreenPoint| ((x * 1000.).round() as i64, (y * 1000.).round() as i64);
-        let (a, b) = (endpoint(pts[0]), endpoint(pts[1]));
-        if let Some(number) = pen
-            && !drawn.insert((a.min(b), a.max(b), number, color.0, color.1, color.2))
-        {
-            continue;
-        }
+    let covered = covered_strokes(&visible, (super::FLUSH * 1000. * micron).max(1e-4));
+    for ((owner, pts, color, pen), skip) in visible.into_iter().zip(covered) {
+        if skip { continue }
         drawing.own(Some(owner));
         drawing.part(pen.map_or(Part::Projection, Part::IndexedPen));
         drawing.push(Prim::Line { pts, width: 0.13 * crate::sheet::DENSITY as f32, color, dash: None, closed: false });
