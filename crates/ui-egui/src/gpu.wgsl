@@ -90,6 +90,8 @@ struct Owner {
     tint: vec4<f32>,
     // The element's pattern frame: where its surface pattern starts (x, y, absolute mm) and its turn's sine and cosine.
     frame: vec4<f32>,
+    // x: pane within a glazed door. Each pane has a separate owner slot.
+    pane: f32,
 }
 
 struct Skin {
@@ -307,17 +309,50 @@ fn cut_away(world: vec3<f32>) -> bool {
     return any(world < g.cut_lo.xyz) || any(world > g.cut_hi.xyz);
 }
 
+// At a cut, opposite sides of a wall layer and the back of a flush
+// cabinet can cover exactly the same plane. Fixed-point rasterization
+// snaps different triangles to different subpixels. Evaluate their
+// depths on the same pixel ray so a tie keeps the first visible face.
+fn surface_depth(in: SceneOut) -> f32 {
+    let xy = (in.clip.xy - 0.5 * g.size.xy) * vec2<f32>(1.0, -1.0);
+    let offset = g.right.xyz * xy.x + g.up.xyz * xy.y;
+    let n = in.face;
+    let h = dot(n, in.world - g.aim.xyz);
+    if g.lens.x > 0.0 {
+        let ray = g.back.xyz - offset / g.lens.x;
+        let ahead = (dot(n, g.back.xyz) * g.lens.y - h) / dot(n, ray);
+        if ahead > 0.0 {
+            return clamp(g.lens.z + g.lens.w / ahead, 0.0, 1.0);
+        }
+    } else {
+        let back = dot(n, g.back.xyz);
+        if abs(back) > 1e-6 {
+            let z = (h - dot(n, offset) / g.aim.w) / back;
+            return clamp(0.5 + z * g.back.w, 0.0, 1.0);
+        }
+    }
+    return in.clip.z;
+}
+
+struct CutTargets {
+    @location(0) color: vec4<f32>,
+    @location(1) ids: vec2<u32>,
+    @builtin(frag_depth) depth: f32,
+}
+
 @fragment
-fn fs_scene_cut(in: SceneOut, @builtin(front_facing) front: bool) -> SceneTargets {
+fn fs_scene_cut(in: SceneOut, @builtin(front_facing) front: bool) -> CutTargets {
     if cut_away(in.world) {
         discard;
     }
-    return scene_targets(in, front);
+    let scene = scene_targets(in, front);
+    return CutTargets(scene.color, scene.ids, surface_depth(in));
 }
 
 struct ClearTargets {
     @location(0) color: vec4<f32>,
     @location(1) owner: u32,
+    @builtin(frag_depth) depth: f32,
 }
 
 // Only nearer than what is opaque there: as near is behind it. Two surfaces in one plane, a wall's face and a copy's back flush
@@ -326,12 +361,14 @@ struct ClearTargets {
 @fragment
 fn fs_clear(in: SceneOut, @builtin(front_facing) front: bool) -> ClearTargets {
     let tie = max(fwidth(in.clip.z) / 64.0, 2.5e-7);
-    if in.clip.z <= textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0) + tie || (g.cut_lo.w > 0.5 && cut_away(in.world)) {
+    let depth = select(in.clip.z, surface_depth(in), g.cut_lo.w > 0.5);
+    if depth <= textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0) + tie || (g.cut_lo.w > 0.5 && cut_away(in.world)) {
         discard;
     }
     var out: ClearTargets;
     out.color = vec4<f32>(shaded(in, front) / 255.0, 1.0);
     out.owner = in.ids.y;
+    out.depth = depth;
     return out;
 }
 
@@ -490,6 +527,34 @@ fn plane_same(x: i32, y: i32, here: u32) -> bool {
     return p != DOT_PLANE && p == here;
 }
 
+// Match view3d's pane_edge. A different pane or a background pixel
+// bounds the glass. All faces of one pane use the same owner slot.
+fn pane_edge(x: i32, y: i32, current: u32) -> u32 {
+    let other = textureLoad(clear_ids, vec2<i32>(x, y), 0).x;
+    if current != other {
+        if current != 0u && owners[current - 1u].pane > 0.0 {
+            return current;
+        }
+        if other != 0u && owners[other - 1u].pane > 0.0 {
+            return other;
+        }
+    }
+    return 0u;
+}
+
+fn pane_at_edge(x: i32, y: i32, clear: u32) -> u32 {
+    if x + 1 < i32(g.size.x) {
+        let pane = pane_edge(x + 1, y, clear);
+        if pane != 0u {
+            return pane;
+        }
+    }
+    if y + 1 < i32(g.size.y) {
+        return pane_edge(x, y + 1, clear);
+    }
+    return 0u;
+}
+
 @fragment
 fn fs_post(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let x = i32(frag.x);
@@ -548,6 +613,14 @@ fn fs_post(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
                 weight = max(weight, 0.35);
             }
             rgb = floor(rgb + (s - rgb) * weight + vec3<f32>(0.5));
+        }
+        if g.display.x > 0.5 || lines {
+            let pane = pane_at_edge(x, y, clear);
+            if pane != 0u {
+                let owner = owners[pane - 1u];
+                glass = true;
+                rgb = select(owner.edge.xyz, owner.tint.xyz, owner.tint.w > 0.5);
+            }
         }
     }
     // Nothing here: the view's own background shows, painted under the picture.
@@ -698,6 +771,7 @@ fn fs_dot_clear(in: DotOut) -> ClearTargets {
     var out: ClearTargets;
     out.color = vec4<f32>(in.color / 255.0, 1.0);
     out.owner = in.ids.y;
+    out.depth = in.clip.z;
     return out;
 }
 
@@ -712,7 +786,7 @@ fn vs_node_clear(v: NodeIn, @builtin(vertex_index) i: u32) -> DotOut {
 
 struct LineOut {
     @builtin(position) clip: vec4<f32>,
-    @location(0) @interpolate(flat) color: vec3<f32>,
+    @location(0) @interpolate(flat) color: vec4<f32>,
     @location(1) depth: f32,
 }
 
@@ -754,7 +828,7 @@ fn vs_line(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Li
     let xy = end.xy + select(-along, along, at_b) * 0.5 + vec2<f32>(-along.y, along.x) * (side * s.a.w * 0.5);
     var o: LineOut;
     o.clip = vec4<f32>(xy.x / g.size.x * 2.0 - 1.0, 1.0 - xy.y / g.size.y * 2.0, 0.5, 1.0);
-    o.color = s.color.xyz;
+    o.color = s.color;
     o.depth = end.z;
     return o;
 }
@@ -769,7 +843,14 @@ fn fs_line(in: LineOut) -> @location(0) vec4<f32> {
     if behind > 0.0 && behind > in.depth + slack {
         discard;
     }
-    return vec4<f32>(inked(in.color) / 255.0, 1.0);
+    if in.color.w > 0.5 && g.size.w > 0.5 && (g.display.x > 0.5 || g.ground.w > 0.5) {
+        let xy = vec2<i32>(in.clip.xy);
+        let clear = textureLoad(clear_ids, xy, 0).x;
+        if pane_at_edge(xy.x, xy.y, clear) != 0u {
+            discard;
+        }
+    }
+    return vec4<f32>(inked(in.color.xyz) / 255.0, 1.0);
 }
 
 struct WireIn {

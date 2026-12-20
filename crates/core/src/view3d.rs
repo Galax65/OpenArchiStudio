@@ -210,9 +210,9 @@ pub(crate) struct Tri {
     /// Its form's Visibility Settings, packed with its component's x axis ([`crate::object::visibility::packed`]); 0 for
     /// anything drawn in every view.
     vis: u32,
-    /// What part of its element it is, where the element has parts a view shows apart (a stair's: [`StairPart::tag`]);
-    /// 0, the whole.
-    part: u8,
+    /// Low byte: the visibility tag (stair or railing). The high bits
+    /// identify separate panes of a glazed door. Zero means the whole element.
+    part: u32,
 }
 
 impl Default for Tri {
@@ -239,6 +239,10 @@ fn part_of(tex: u32) -> Option<crate::curtain::PartKind> {
 }
 
 impl Tri {
+    fn pane(&self) -> u32 {
+        self.part >> 8
+    }
+
     /// The material slot, shared with the texture sampler. Untextured surfaces have an empty sampler.
     fn texture(&self) -> u32 {
         self.tex & TEXTURE
@@ -264,7 +268,7 @@ impl Tri {
     /// Whether `look` draws it: its element and the part of it it is (a stair's, by its tag), and if it's a curtain wall's
     /// part, that part.
     fn seen_in(&self, look: &Look) -> bool {
-        look.shows_part(self.owner, self.part)
+        look.shows_part(self.owner, self.part as u8)
             && look.forms_show(self.vis, false)
             && self.curtain_part().is_none_or(|k| look.shows_curtain_part(k))
     }
@@ -324,8 +328,8 @@ impl Frame {
 pub(crate) enum Solid {
     Box { owner: Id, color: Rgb, tex: u32, frame: Frame, a: (f64, f64), c: (f64, f64), z: (f64, f64) },
     Slab { owner: Id, color: Rgb, tex: u32, face: Vec<P3>, rise: f64 },
-    Prism { owner: Id, color: Rgb, tex: u32, ring: Vec<P2>, bottom: Plane, top: Plane, curve: Option<(P2, f64)>, part: u8, vis: u32 },
-    Mesh { owner: Id, color: Rgb, tex: u32, tris: Vec<[P3; 3]>, caps: usize, round: bool, shared: bool, cut: bool, vis: u32, part: u8 },
+    Prism { owner: Id, color: Rgb, tex: u32, ring: Vec<P2>, bottom: Plane, top: Plane, curve: Option<(P2, f64)>, part: u32, vis: u32 },
+    Mesh { owner: Id, color: Rgb, tex: u32, tris: Vec<[P3; 3]>, caps: usize, round: bool, shared: bool, cut: bool, vis: u32, part: u32 },
 }
 
 /// Retained geometry with per-snapshot appearance. Copying prepared work shares
@@ -642,8 +646,12 @@ impl Solid {
         made.into_iter().map(|t| t.p).collect()
     }
 
-    /// What part of its element it is (a stair's, by its tag); 0, the whole.
-    pub(crate) fn part(&self) -> u8 {
+    pub(crate) fn pane(&self) -> u32 {
+        self.part() >> 8
+    }
+
+    /// The low byte holds the view visibility tag.
+    pub(crate) fn part(&self) -> u32 {
         match self {
             Solid::Prism { part, .. } | Solid::Mesh { part, .. } => *part,
             _ => 0,
@@ -653,7 +661,7 @@ impl Solid {
     /// Whether `look` draws it: its element, and if it's a curtain wall's part, that part.
     pub(crate) fn seen_in(&self, look: &Look) -> bool {
         let (Solid::Box { tex, .. } | Solid::Slab { tex, .. } | Solid::Prism { tex, .. } | Solid::Mesh { tex, .. }) = self;
-        look.shows_part(self.owner(), self.part()) && part_of(*tex).is_none_or(|k| look.shows_curtain_part(k))
+        look.shows_part(self.owner(), self.part() as u8) && part_of(*tex).is_none_or(|k| look.shows_curtain_part(k))
     }
 
     #[cfg(test)]
@@ -2522,7 +2530,7 @@ fn solids_in_with(
                                 .fold(0u32, |m, (i, _)| m | (1 << i));
                             (P2(f64::from(inside), 0.0), -1.0)
                         });
-                        Solid::Prism { owner: id, color, tex, ring, bottom, top, curve, part: kind.tag(), vis: 0 }
+                        Solid::Prism { owner: id, color, tex, ring, bottom, top, curve, part: u32::from(kind.tag()), vis: 0 }
                     }));
                 }
                 // Its headroom, the room clear over its treads and landings: hidden unless a view shows it.
@@ -2535,7 +2543,7 @@ fn solids_in_with(
                     bottom,
                     top,
                     curve: None,
-                    part: stairs::PartKind::Headroom.tag(),
+                    part: u32::from(stairs::PartKind::Headroom.tag()),
                     vis: 0,
                 }));
             }
@@ -2649,7 +2657,7 @@ fn solids_in_with(
                     let color = m.materials.get(&part.material).map_or(RAIL, |x| Rgb(x.color[0], x.color[1], x.color[2]));
                     let tex = skin(m, &part.material);
                     // Its category's tag, so a view hides and shows rails, posts, balusters and panels apart.
-                    let tag = crate::graphics::railing_tag(part.at.kind);
+                    let tag = u32::from(crate::graphics::railing_tag(part.at.kind));
                     out.push(match part.piece {
                         crate::railings::Piece::Prism(ring, bottom, top) => {
                             Solid::Prism { owner: id, color, tex, ring, bottom, top, curve: None, part: tag, vis: 0 }
@@ -2672,19 +2680,23 @@ fn solids_in_with(
                     let fallback = if matches!(e, Element::Door(_)) { DOOR } else { GLASS };
                     let cut = o.object.as_ref().and_then(|f| m.objects.get(f)).is_none_or(crate::object::ObjectDefinition::cuts_in_views);
                     let x = m.opening_frame(o).map_or(P2(1.0, 0.0), |(_, u, _)| u);
-                    for piece in pieces {
+                    for (index, piece) in pieces.into_iter().enumerate() {
+                        let tex = skin(m, &piece.material);
+                        // Preserve the part across all faces of each glass
+                        // leaf, including its sides and any cuts.
+                        let pane = if matches!(e, Element::Door(_)) && tex >> 24 != 0 { index as u32 + 1 } else { 0 };
                         let color = m.materials.get(&piece.material).map_or(fallback, |x| Rgb(x.color[0], x.color[1], x.color[2]));
                         out.push(Solid::Mesh {
                             owner: id,
                             color,
-                            tex: skin(m, &piece.material),
+                            tex,
                             tris: piece.tris,
                             caps: piece.caps,
                             round: piece.round,
                             shared: false,
                             cut,
                             vis: crate::object::visibility::packed(piece.vis, x),
-                            part: 0,
+                            part: pane << 8,
                         });
                     }
                 } else if let Some(w) = m.wall(o.host)
@@ -6057,6 +6069,28 @@ impl Scene {
         let tints: BTreeMap<Id, Rgb> = tints.iter().copied().collect();
         let tri = |k: usize| hit.get(k).map(|&t| t as usize).filter(|t| *t < self.tris.len());
         let through = |k: usize| seen.get(k).map(|&t| t as usize).filter(|t| *t < self.tris.len());
+        // Compare the nearest visible pane on either side. Its facing
+        // changes at the rim of a thick leaf, but its identity does not.
+        // The background is a boundary too, including below a glass door.
+        let pane_edge = |k: usize| {
+            let at = through(k);
+            let pane = |i: usize| self.tris.get(i).filter(|t| t.pane() != 0);
+            let between = |n| {
+                let next = through(n);
+                if at == next {
+                    return None;
+                }
+                let (a, b) = (at.and_then(pane), next.and_then(pane));
+                if matches!((&a, &b), (Some(a), Some(b)) if (a.owner, a.pane()) == (b.owner, b.pane())) {
+                    return None;
+                }
+                a.or(b)
+            };
+            if k % w + 1 < w && let Some(t) = between(k + 1) {
+                return Some(t);
+            }
+            if k + w < w * h { between(k + w) } else { None }
+        };
         let plane = |k: usize| tri(k).and_then(|t| planes.get(t)).map(|p| *p as usize);
         // The scan a point at pixel `k` is of, and its colour.
         let dot = |k: usize| {
@@ -6097,6 +6131,10 @@ impl Scene {
                 }
                 (false, _, None) => PAPER,
             };
+            if edges && through_surfaces && let Some(t) = pane_edge(k) {
+                let edge = tints.get(&t.owner).copied().unwrap_or_else(|| t.edge(look, EDGE));
+                return [edge.0, edge.1, edge.2, 255];
+            }
             // Over it, the nearest surface seen through, as much of it as the view lets show (and a
             // tinted one always a little, or selecting it would show nothing).
             let c = match through(k)
@@ -6249,7 +6287,12 @@ impl Scene {
                                         continue;
                                     }
                                     let k = (py as usize - first) * w + px as usize;
-                                    if depth.get(py as usize * w + px as usize).is_some_and(|d| f64::from(*d) <= z + cam.slack(1.5, z)) {
+                                    // Datum lines can show through glass, but must
+                                    // leave the outline and meeting edge legible.
+                                    let pixel = py as usize * w + px as usize;
+                                    if depth.get(pixel).is_some_and(|d| f64::from(*d) <= z + cam.slack(1.5, z))
+                                        && !(edges && through_surfaces && pane_edge(pixel).is_some())
+                                    {
                                         rgba[4 * k..4 * k + 3].copy_from_slice(&[color.0, color.1, color.2]);
                                         hit[k] = *slot;
                                     }

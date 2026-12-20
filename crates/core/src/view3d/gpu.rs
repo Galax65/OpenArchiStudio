@@ -309,6 +309,8 @@ pub struct Owner {
     pub id: Id,
     pub edge: Rgb,
     pub transparency: u8,
+    /// A separate transparent pane of the same element. Zero for ordinary surfaces.
+    pub pane: u32,
     /// The element's pattern frame as the card takes it: where its surface pattern starts (x, y) and its turn's sine and
     /// cosine, so a ground's top is textured on the plan's axes, as the processor draws it ([`crate::view3d::basis`]).
     pub frame: [f32; 4],
@@ -749,13 +751,13 @@ impl Mesh {
         vertices.try_reserve_exact(drawn).map_err(room)?;
         mesh.tris.try_reserve_exact(drawn).map_err(room)?;
         // An element's parts may have edges of their own colours (a curtain wall's): one owner for each.
-        type OwnerKey = (Id, u8, (u8, u8, u8));
+        type OwnerKey = (Id, u8, u32, (u8, u8, u8));
         let mut owners: BTreeMap<OwnerKey, u32> = BTreeMap::new();
         // The last asked: the triangles of an element come together.
         let mut last: Option<(OwnerKey, u32)> = None;
         let frames = &scene.frames;
-        let mut owner_of = |mesh: &mut Mesh, id: Id, alpha: u8, edge: Rgb| {
-            let key = (id, alpha, (edge.0, edge.1, edge.2));
+        let mut owner_of = |mesh: &mut Mesh, id: Id, alpha: u8, pane: u32, edge: Rgb| {
+            let key = (id, alpha, pane, (edge.0, edge.1, edge.2));
             if let Some((was, n)) = last
                 && was == key
             {
@@ -764,20 +766,20 @@ impl Mesh {
             let n = *owners.entry(key).or_insert_with(|| {
                 let [ox, oy, turn] = frames.get(&id).copied().unwrap_or([0.0, 0.0, 0.0]);
                 let (sin, cos) = turn.to_radians().sin_cos();
-                mesh.owners.push(Owner { id, edge, transparency: alpha, frame: [ox as f32, oy as f32, sin as f32, cos as f32] });
+                mesh.owners.push(Owner { id, edge, pane, transparency: alpha, frame: [ox as f32, oy as f32, sin as f32, cos as f32] });
                 mesh.owners.len() as u32
             });
             last = Some((key, n));
             n
         };
         // Each triangle's owner, as `owner_of` is asked: what it is asked is worked out on the render threads.
-        let edge_of = |&i: &u32| scene.tris.get(i as usize).map(|t| (t.owner, alpha_at(i as usize), t.edge(look, EDGE)));
+        let edge_of = |&i: &u32| scene.tris.get(i as usize).map(|t| (t.owner, alpha_at(i as usize), t.pane(), t.edge(look, EDGE)));
         // The owners numbered in the order they are met, a copy's among them; and what is drawn of its own, with its owner.
         let mut own: Vec<(u32, u32)> = Vec::new();
         own.try_reserve_exact(drawn).map_err(room)?;
         // A run at a time, so what is asked of a big scene's triangles is never held for all of them at once.
         for run in shown.chunks(1 << 20) {
-            let asked: Vec<Option<(Id, u8, Rgb)>> = match pool {
+            let asked: Vec<Option<(Id, u8, u32, Rgb)>> = match pool {
                 Some(pool) => pool.install(|| {
                     use rayon::prelude::*;
                     run.par_iter().map(edge_of).collect()
@@ -788,8 +790,8 @@ impl Mesh {
                 return Ok(None);
             }
             for (&i, ask) in run.iter().zip(asked) {
-                let Some((id, alpha, edge)) = ask else { continue };
-                let owner = owner_of(&mut mesh, id, alpha, edge);
+                let Some((id, alpha, pane, edge)) = ask else { continue };
+                let owner = owner_of(&mut mesh, id, alpha, pane, edge);
                 if !is_taken(i as usize) {
                     own.push((i, owner));
                 }
@@ -878,8 +880,8 @@ impl Mesh {
             let first_instance = mesh.instances.len();
             for &&(first, place) in &copies {
                 let edge = scene.tris.get(first).map_or(EDGE, |t| t.edge(look, EDGE));
-                let owner = owner_of(&mut mesh, place.owner, 0, edge);
-                let clear_owner = clear_alpha.map_or(0, |a| owner_of(&mut mesh, place.owner, a, edge));
+                let owner = owner_of(&mut mesh, place.owner, 0, 0, edge);
+                let clear_owner = clear_alpha.map_or(0, |a| owner_of(&mut mesh, place.owner, a, 0, edge));
                 let planes = u32::try_from(mesh.instance_planes.len()).map_err(|_| too_many())?;
                 mesh.instance_planes.try_reserve(local.len()).map_err(room)?;
                 for i in order.iter().map(|k| first + k) {
@@ -912,7 +914,7 @@ impl Mesh {
                     return Ok(None);
                 }
                 let Some(t) = scene.tris.get(i).filter(|t| t.seen_in(look) && look.forms_show(t.vis, false)) else { continue };
-                let owner = owner_of(&mut mesh, t.owner, 0, t.edge(look, EDGE));
+                let owner = owner_of(&mut mesh, t.owner, 0, 0, t.edge(look, EDGE));
                 mesh.wires.push(Wire { ends, owner, face: face_at(i) });
             }
         }
@@ -932,7 +934,7 @@ impl Mesh {
             if alpha > 0 && clear_dots_from.is_none() {
                 clear_dots_from = Some(mesh.dots.len());
             }
-            let owner = owner_of(&mut mesh, scan.owner, alpha, look.edge(scan.owner, EDGE));
+            let owner = owner_of(&mut mesh, scan.owner, alpha, 0, look.edge(scan.owner, EDGE));
             if alpha > 0 && !mesh.clear_owners.contains(&owner) {
                 mesh.clear_owners.push(owner);
             }

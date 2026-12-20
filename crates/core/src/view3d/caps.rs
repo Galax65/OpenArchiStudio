@@ -254,7 +254,7 @@ impl CapSource {
                         continue;
                     }
                     let ring: Vec<P2> = if geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
-                    pieces.push((owner, Some((*i, p.layer)), ring));
+                    pieces.push(crate::render::junctions::Cut { owner, source: Some((*i, p.layer)), pane: p.solid.pane(), ring });
                 }
                 let section = crate::render::junctions::resolve(m, look, pens, pieces, 0.);
                 let at3 = |q: P2| lift(axis, at, q);

@@ -102,6 +102,7 @@ impl Curves {
             alpha: t.alpha(look),
             tex: t.tex,
             domain: super::super::junction(look, t.owner, joinable),
+            pane: t.pane(),
         };
         if !shaded {
             return ink;
@@ -210,6 +211,7 @@ pub(super) struct Ink {
     alpha: u8,
     tex: u32,
     domain: (Id, u32),
+    pane: u32,
 }
 
 // Ambient floor in display space, also used in cast shadows.
@@ -226,6 +228,7 @@ impl Ink {
             alpha: 0,
             tex: 0,
             domain: (t.owner, 0),
+            pane: 0,
         }
     }
     pub(super) fn surface_colour(&mut self) {
@@ -239,7 +242,7 @@ impl Ink {
         self.alpha > 0
     }
     fn joins(&self, other: &Self) -> bool {
-        self.domain == other.domain && self.tex == other.tex && self.alpha == other.alpha
+        self.domain == other.domain && self.pane == other.pane && self.tex == other.tex && self.alpha == other.alpha
     }
     fn color_at(&self, v: f64, shadow: f64) -> Rgb {
         let Rgb(r, g, b) = self.color;

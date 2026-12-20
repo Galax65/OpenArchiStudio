@@ -34,19 +34,21 @@ pub(crate) struct Section {
     pub edges: Vec<(Id, Vec<Vec<P2>>)>,
 }
 
-/// The extra index keeps the source solid of each piece for hatch placement.
-pub(crate) fn resolve(
-    m: &Model,
-    look: &Look,
-    pens: u32,
-    pieces: impl IntoIterator<Item = (Id, Option<(usize, Option<usize>)>, Vec<P2>)>,
-    reach: f64,
-) -> Section {
+/// The source index keeps the solid for hatch placement. Separate
+/// panes can belong to one opening, even in a cut through its leaves.
+pub(crate) struct Cut {
+    pub owner: Id,
+    pub source: Option<(usize, Option<usize>)>,
+    pub pane: u32,
+    pub ring: Vec<P2>,
+}
+
+pub(crate) fn resolve(m: &Model, look: &Look, pens: u32, pieces: impl IntoIterator<Item = Cut>, reach: f64) -> Section {
     let input: Vec<_> = pieces.into_iter().collect();
-    let keys: Vec<_> = input.iter().map(|(id, source, _)| construction(m, look, pens, *id, source.and_then(|s| s.1))).collect();
+    let keys: Vec<_> = input.iter().map(|p| construction(m, look, pens, p.owner, p.source.and_then(|s| s.1))).collect();
     let boxes: Vec<_> = input
         .iter()
-        .map(|(_, _, ring)| {
+        .map(|Cut { ring, .. }| {
             ring.iter().fold((P2(f64::MAX, f64::MAX), P2(f64::MIN, f64::MIN)), |(a, b), p| {
                 (P2(a.0.min(p.0), a.1.min(p.1)), P2(b.0.max(p.0), b.1.max(p.1)))
             })
@@ -55,14 +57,14 @@ pub(crate) fn resolve(
     let grid = BoxGrid::new(&boxes, 0.);
     let mut source = Vec::new();
     let mut outlines = Vec::new();
-    for (i, (owner, _, ring)) in input.iter().enumerate() {
+    for (i, Cut { owner, ring, .. }) in input.iter().enumerate() {
         let mut parts = vec![ring.clone()];
         let a = &keys[i];
         for j in grid.near(i) {
             let b = &keys[j];
             if a.group != b.group
-                || *owner == input[j].0
-                || (a.priority, *owner) >= (b.priority, input[j].0)
+                || *owner == input[j].owner
+                || (a.priority, *owner) >= (b.priority, input[j].owner)
                 || a.material.is_none()
                 || b.material.is_none()
             {
@@ -73,7 +75,7 @@ pub(crate) fn resolve(
                 continue;
             }
             // Existing linked voids have already been applied in model space.
-            parts = walls::subtract_hole(&parts, &input[j].2, true);
+            parts = walls::subtract_hole(&parts, &input[j].ring, true);
             if parts.is_empty() {
                 break;
             }
@@ -89,13 +91,13 @@ pub(crate) fn resolve(
             return false;
         }
         let (id, other) = (outlines[i].0, outlines[j].0);
-        if a.material == b.material && (a.material.is_some() || id == other) {
+        if input[source[i]].pane == input[source[j]].pane && a.material == b.material && (a.material.is_some() || id == other) {
             return true;
         }
         // All boundaries here are solid. Prefer the heavier cut pen,
         // then a stable owner to draw a shared line only once.
         (a.weight, id, source[i]) < (b.weight, other, source[j])
     });
-    let pieces = outlines.into_iter().zip(source).map(|((id, ring), i)| (id, input[i].1.map(|s| s.0), ring)).collect();
+    let pieces = outlines.into_iter().zip(source).map(|((id, ring), i)| (id, input[i].source.map(|s| s.0), ring)).collect();
     Section { pieces, edges }
 }

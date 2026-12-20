@@ -3819,7 +3819,7 @@ fn section_base_cancellable(
     let (first, last) = span(m, work, &v, &look, cancelled)?;
     // Each element's cut pieces, filled as one so where they meet (a roof's slopes at its ridge)
     // leaves no seam.
-    let mut cuts: std::collections::BTreeMap<Id, Vec<Vec<P2>>> = std::collections::BTreeMap::new();
+    let mut cuts: std::collections::BTreeMap<Id, Vec<junctions::Cut>> = std::collections::BTreeMap::new();
     // A framed floor's or roof's members where the line cuts them: filled with the rest, patterned in their own material.
     let mut joists: std::collections::BTreeMap<Id, Vec<Vec<P2>>> = std::collections::BTreeMap::new();
     #[cfg(test)]
@@ -3889,7 +3889,11 @@ fn section_base_cancellable(
             if member {
                 members.push((s.owner(), ring.clone()));
             }
-            if bar { dots.push((s.owner(), ring)) } else { cuts.entry(s.owner()).or_default().push(ring) }
+            if bar {
+                dots.push((s.owner(), ring));
+            } else {
+                cuts.entry(s.owner()).or_default().push(junctions::Cut { owner: s.owner(), source: None, pane: s.pane(), ring });
+            }
         }
     }
     // The round runs not made yet, and the components a section cuts (the work holds none of theirs): only those whose
@@ -3921,13 +3925,12 @@ fn section_base_cancellable(
             #[cfg(test)]
             assert!(!one_side(*id) || rings.is_empty(), "{id} is cut by a line it lies all on one side of");
             for ring in rings {
-                cuts.entry(*id).or_default().push(ring.into_iter().map(|q| P2(q.0 + first, q.1)).collect());
+                let ring = ring.into_iter().map(|q| P2(q.0 + first, q.1)).collect();
+                cuts.entry(*id).or_default().push(junctions::Cut { owner: *id, source: None, pane: 0, ring });
             }
         }
     }
-    let section = junctions::resolve(m, &look, m.pen_set(id), cuts.into_iter().flat_map(|(id, rings)| {
-        rings.into_iter().map(move |ring| (id, None, ring))
-    }), 1.0 / d.view.scale);
+    let section = junctions::resolve(m, &look, m.pen_set(id), cuts.into_values().flatten(), 1.0 / d.view.scale);
     let mut cuts = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
     for (owner, _, ring) in section.pieces {
         cuts.entry(owner).or_default().push(ring);

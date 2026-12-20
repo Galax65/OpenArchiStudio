@@ -43,8 +43,8 @@ const GLOBALS: u64 = (12 + MARKS as u64 * 7) * 16;
 pub(crate) const MARKS: usize = 2;
 /// A section box: its least corner and its greatest, in the model.
 type Cut = Option<([f64; 3], [f64; 3])>;
-/// An owner's edge, tint and pattern frame, a skin's parts and a segment's ends and colour: 3, 3 and 3 vec4s.
-const OWNER: u64 = 48;
+/// Owner (edge, tint, pattern frame and pane), skin and segment sizes in bytes.
+const OWNER: u64 = 64;
 const SKIN: u64 = 48;
 const SEGMENT: u64 = 48;
 /// A copy of a shape (see `Instance`): where it is as three floats, its turn as two, its owner, where its planes are, and its
@@ -1328,7 +1328,7 @@ impl Gpu {
             cache: None,
         });
         let post = pipeline("openarchistudio-3d-post", &picture_layout, "vs_full", "fs_post", &[], &[target(COLOR)], false);
-        let lines = pipeline("openarchistudio-3d-lines", &targets_layout, "vs_line", "fs_line", &[], &[target(COLOR)], false);
+        let lines = pipeline("openarchistudio-3d-lines", &picture_layout, "vs_line", "fs_line", &[], &[target(COLOR)], false);
         let wire_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
         let wire_layout =
             wgpu::VertexBufferLayout { array_stride: WIRE, step_mode: wgpu::VertexStepMode::Instance, attributes: &wire_attributes };
@@ -1978,6 +1978,10 @@ impl Gpu {
                         o.frame[1],
                         o.frame[2],
                         o.frame[3],
+                        o.pane as f32,
+                        0.0,
+                        0.0,
+                        0.0,
                     ],
                 );
             }
@@ -2002,7 +2006,8 @@ impl Gpu {
             for ([a, b], wide) in &marks.lines {
                 let rel = |p: &[f64; 3]| std::array::from_fn::<f32, 3, _>(|i| (p[i] - mesh.origin[i]) as f32);
                 let (a, b) = (rel(a), rel(b));
-                put(&mut lines, &[a[0], a[1], a[2], f32::from(*wide), b[0], b[1], b[2], 0.0, c[0], c[1], c[2], 0.0]);
+                // The colour's last component distinguishes marks from cut outlines.
+                put(&mut lines, &[a[0], a[1], a[2], f32::from(*wide), b[0], b[1], b[2], 0.0, c[0], c[1], c[2], 1.0]);
                 count += 1;
             }
         }
@@ -2523,9 +2528,7 @@ impl Gpu {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind, &[]);
             pass.set_bind_group(1, &targets.bind, &[]);
-            if name == "edges" {
-                pass.set_bind_group(2, &targets.clear_bind, &[]);
-            }
+            pass.set_bind_group(2, &targets.clear_bind, &[]);
             // The edges are one triangle over the whole picture; the levels' lines two to a segment.
             pass.draw(0..if name == "edges" { 3 } else { 6 }, 0..instances);
         }
@@ -4379,6 +4382,56 @@ floor {}"#,
         s.execute("mass", &serde_json::json!({"level": "Level 1", "boundary": [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]], "height": 9000}))
             .unwrap();
         draws_as_the_processor(&mut gpu, &s, &[]);
+    }
+
+    #[test]
+    fn touching_glass_leaves_keep_one_joint_in_both_renderers() {
+        let Some(mut gpu) = headless() else {
+            eprintln!("no graphics adapter here: the card's picture is not compared");
+            return;
+        };
+        let mut s = Session::new();
+        let pane = |a, b, depth: i32| {
+            serde_json::json!({"plane":"xz", "profile":[[a,0],[b,0],[b,2100],[a,2100]],
+                "from":-depth, "to":depth, "material":"Glass", "allow_surface":true})
+        };
+        // One opening, identical glass. The meeting edge is 100 mm off centre.
+        for depth in [0, 4] {
+            let name = format!("Glazed pair {depth}");
+            s.execute(
+                "object",
+                &serde_json::json!({
+                    "name":name, "category":"door", "types":{"Pair":{}},
+                    "parameters":[{"name":"Width","value":1800},{"name":"Height","value":2100}],
+                    "forms":[pane(-900, -100, depth), pane(-100, 900, depth)]
+                }),
+            )
+            .unwrap();
+            let x = depth * 1000;
+            s.execute("wall", &serde_json::json!({"points":[[x-1500,0],[x+1500,0]]})).unwrap();
+            s.execute("door", &serde_json::json!({"at":[x,0],"object":name,"variant":"Pair"})).unwrap();
+            let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
+            let cam =
+                Camera { target: [f64::from(x), 0., 1050.], azimuth: -90., elevation: 0., scale: 0.1, width: 400, height: 300, lens: None };
+            let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
+            let cpu = scene.render_in(&cam, &[], &look);
+            gpu.draw(&mesh, &cam, &[], PAPER).unwrap();
+            for (renderer, image) in [("CPU", &cpu.rgba), ("GPU", &read(&gpu))] {
+                for y in [90, 150, 210] {
+                    let edges: Vec<usize> = (130..270).filter(|x| image[(y * 400 + x) * 4] < 100).collect();
+                    assert!(matches!(edges.as_slice(), [189] | [209]), "depth {depth}, row {y}: {edges:?}");
+                }
+                // The sill is at y=255. A blue level line below it is not the edge.
+                for x in 120..280 {
+                    let i = (254 * 400 + x) * 4;
+                    assert!(
+                        image[i..i + 3].iter().all(|&b| b < 100),
+                        "{renderer} bottom edge at x={x}, depth {depth}: {:?}",
+                        &image[i..i + 3],
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -625,6 +625,16 @@ lookups are written again only when they change. A change to how
 the processor shades, draws an edge or marks a level goes in the shader too: `the_card_draws_what_the_processor_does` and the core's
 `picking_the_mesh_finds_what_the_cpu_picture_shows` compare them (and, seen through,
 `the_card_draws_what_the_view_sees_through_as_the_processor_does` and `picking_through_what_the_view_sees_through_finds_what_the_cpu_picture_shows`), and skip on a machine with no graphics adapter. The card is for Vulkan, Metal and DirectX 12: on OpenGL wgpu panics in the shader compiler for what the shaders read (a depth texture; buffers in a vertex shader), so `Gpu::new` refuses it, and puts whatever else a compiler stops at under `catch_unwind`.
+
+Each transparent form of a door has a pane number within that element. The CPU and GPU compare the two nearest visible panes
+at neighbouring pixels. A change of pane draws the meeting edge in the element's edge colour or selection tint. The transition
+from glass to background also draws a perimeter, including the bottom of a frameless door. A single pane's triangles share
+its number. Level and scope marks leave these edges visible. Clipping and occlusion happen first, so an opaque object interrupts the edge. For vector documents and
+cuts, the pane number also participates in the test for joining coplanar faces. Element IDs, material slots and quantities stay intact.
+
+The card keeps a separate owner slot for each pane. A slot occupies 64 bytes. Inside a section box the shader evaluates depth
+on the camera ray at the pixel centre to keep a consistent winner when opposing layers or flush panels share a plane.
+
 The card is made the first time it is wanted (`Card::ready`: compiling its shaders is not a start's cost), and one that can't be made says why on the Performance page.
 A device error is caught
 in the card's own error scopes, never left to wgpu's handler (which ends the program), and hands the view to the processor for good.

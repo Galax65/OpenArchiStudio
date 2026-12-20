@@ -18,7 +18,7 @@ struct Look {
     /// The curved surface of its element it is a facet of, numbered in its element.
     curve: Option<usize>,
     face: Option<u32>,
-    part: u8,
+    part: u32,
 }
 
 impl Look {

@@ -65,7 +65,7 @@ pub(super) fn patch_fittings(s: &mut Shape, p: &Params, width: f64, height: f64,
     s.dims["PatchFinish"] = json!(finish);
 }
 
-pub(super) const GLASS_AXIS: &str = "FrameFace - SeatDepth / 2";
+const GLASS_AXIS: &str = "FrameFace - SeatDepth / 2";
 
 pub(super) fn glass_leaf(s: &mut Shape, [left, right]: [&str; 2], hinge_right: bool) {
     let mid = GLASS_AXIS;
