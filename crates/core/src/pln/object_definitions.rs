@@ -114,6 +114,8 @@ pub(super) struct ObjectDefinitions {
 pub(super) struct Shape {
     pub source: Option<String>,
     pub dims: Value,
+    /// Derived parameters participate in the revision, not the variant values.
+    pub formulas: Vec<(&'static str, &'static str, &'static str)>,
     pub forms: Vec<Value>,
     pub symbols: Vec<Value>,
 }
@@ -131,7 +133,7 @@ impl ObjectDefinitions {
     // One formula graph can serve many sizes. Do not mix geometries just
     // because their measured dimensions happen to be equal.
     pub fn register(&mut self, category: &str, label: &str, shape: Shape, instance: Option<(Id, Value)>) {
-        let Shape { source, dims, forms, symbols } = shape;
+        let Shape { source, dims, formulas, forms, symbols } = shape;
         let mut parameters = Vec::new();
         let mut schema = Vec::new();
         if let Some(fields) = dims.as_object() {
@@ -179,6 +181,12 @@ impl ObjectDefinitions {
         }
         let on_face = instance.as_ref().is_some_and(|(_, p)| p["host"]["face"].is_object());
         let mut structure = json!([source, category, label, schema, forms, symbols]);
+        if !formulas.is_empty() {
+            structure.as_array_mut().unwrap().push(json!(formulas));
+            for (name, kind, formula) in formulas {
+                parameters.push(json!({"name":name,"kind":kind,"formula":formula}));
+            }
+        }
         if on_face {
             structure.as_array_mut().unwrap().push(json!("face"));
         }

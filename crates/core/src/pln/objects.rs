@@ -4,6 +4,8 @@ use super::*;
 use object_definitions::Shape;
 use std::f64::consts::TAU;
 
+mod folding;
+
 // A save can discard an object's generated bounding rectangle. Recover a
 // placement only when other instances of this very revision agree on its
 // local insertion point. Normalize the reflection before comparing anchors.
@@ -591,6 +593,14 @@ impl Object<'_> {
             return "Угловая скамья";
         }
         self.seat_symbol(p.get("ichairsymboltype") as u8);
+        if p.get("ichairmodelstyle") == 2. && p.get("idetlevel3d") == 1.
+            && self.w > 84. && p.get("gs_seat_height") > 90. && self.h > p.get("gs_seat_height") + 45.
+        {
+            let segments = p.first(&["gs_resol"], 24.) as usize;
+            self.shape.dims["SeatHeight"] = json!(p.get("gs_seat_height"));
+            folding::build(&mut self.shape, segments, frame, seat, back);
+            return "Складной стул";
+        }
         let office = p.has("rollmat");
         let z = "SeatHeight * 0.85";
         if office {
