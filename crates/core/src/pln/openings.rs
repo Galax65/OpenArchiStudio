@@ -2,6 +2,7 @@
 use super::*;
 use object_definitions::Shape;
 mod arch;
+mod paired;
 const L: &str = "-Width / 2";
 const R: &str = "Width / 2";
 const A: &str = "-Width / 2 + Frame";
@@ -68,16 +69,18 @@ impl Project<'_> {
             .project_layers
             .symbols
             .insert(native_guid(id), crate::project_layers::PlanSymbol { display, pen, ..Default::default() });
-        let name =
-            match opening_cut(&mut s, &p, height, width).map(Ok).unwrap_or_else(|| self.panels(&mut s, p, window, width, height, host.surface)) {
-                Ok(label) => label,
-                Err(_) => {
-                    self.objects.proxies += 1;
-                    s = Shape { dims, ..Shape::default() };
-                    s.block([L, R], ["0", "Height"], ["-Wall Thickness / 2", "Wall Thickness / 2"], "");
-                    format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
-                }
-            };
+        let name = match opening_cut(&mut s, &p, height, width)
+            .map(Ok)
+            .unwrap_or_else(|| self.panels(&mut s, p, window, width, height, host.surface))
+        {
+            Ok(label) => label,
+            Err(_) => {
+                self.objects.proxies += 1;
+                s = Shape { dims, ..Shape::default() };
+                s.block([L, R], ["0", "Height"], ["-Wall Thickness / 2", "Wall Thickness / 2"], "");
+                format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
+            }
+        };
         // The seating depth belongs to the frame. The opening, arch infill
         // and casing still span the host, even for an inset outside the wall.
         if s.dims.get("Depth").is_some() && s.dims.get(PANEL).is_some() {
@@ -143,7 +146,8 @@ impl Project<'_> {
             if arch {
                 s.dims["Shoulder"] = json!(spring);
             }
-            if window && arch
+            if window
+                && arch
                 && let Ok(finish) = mat(&p, &["gs_sash_mat", "gs_frame_mat"])
                 && arch::build(s, &p, frame, depth, finish)
             {
@@ -154,6 +158,11 @@ impl Project<'_> {
             return Ok(curved(s, window, circle, arch && spring >= height - frame).into());
         }
         if window {
+            if let (Ok(sash), Ok(grille)) = (mat(&p, &["gs_sash_mat", "gs_frame_mat"]), mat(&p, &["gs_grill_mat", "gs_sash_mat"]))
+                && paired::build(s, &p, frame, depth, sash, grille).is_some()
+            {
+                return Ok("Окно с двойной рамой и фрамугой".into());
+            }
             return grid(s, &p, depth);
         }
         leaves(s, &p, frame, depth)?;
