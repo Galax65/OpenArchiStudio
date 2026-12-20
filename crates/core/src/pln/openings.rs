@@ -2,7 +2,9 @@
 use super::*;
 use object_definitions::Shape;
 mod arch;
+mod divided;
 mod paired;
+mod trimmed;
 const L: &str = "-Width / 2";
 const R: &str = "Width / 2";
 const A: &str = "-Width / 2 + Frame";
@@ -69,10 +71,14 @@ impl Project<'_> {
             .project_layers
             .symbols
             .insert(native_guid(id), crate::project_layers::PlanSymbol { display, pen, ..Default::default() });
-        let name = match opening_cut(&mut s, &p, height, width)
-            .map(Ok)
-            .unwrap_or_else(|| self.panels(&mut s, p, window, width, height, host.surface))
-        {
+        let result = if let Some(label) = opening_cut(&mut s, &p, height, width) {
+            Ok(label)
+        } else {
+            let from_back = v.byte(119)? == v.byte(120)?;
+            s.dims[if from_back { "BackReveal" } else { "Reveal" }] = json!(v.mm(295)?);
+            self.panels(&mut s, p, window, width, height, host.surface)
+        };
+        let name = match result {
             Ok(label) => label,
             Err(_) => {
                 self.objects.proxies += 1;
@@ -84,8 +90,6 @@ impl Project<'_> {
         // The seating depth belongs to the frame. The opening, arch infill
         // and casing still span the host, even for an inset outside the wall.
         if s.dims.get("Depth").is_some() && s.dims.get(PANEL).is_some() {
-            let from_back = v.byte(119)? == v.byte(120)?;
-            s.dims[if from_back { "BackReveal" } else { "Reveal" }] = json!(v.mm(295)?);
             item["flip_facing"] = json!((v.byte(119)? != 0) ^ host.reversed);
         }
         s.source = library::main_guid(self.db.one(v, "part")?);
@@ -162,6 +166,16 @@ impl Project<'_> {
                 && paired::build(s, &p, frame, depth, sash, grille).is_some()
             {
                 return Ok("Окно с двойной рамой и фрамугой".into());
+            }
+            if let (Ok(sash), Ok(trim)) = (mat(&p, &["gs_sash_mat", "gs_frame_mat"]), mat(&p, &["gs_trim_out_mat", "gs_frame_mat"]))
+                && trimmed::build(s, &p, frame, depth, sash, trim).is_some()
+            {
+                return Ok("Створчатое окно с наружным наличником".into());
+            }
+            if let (Ok(vertical), Ok(horizontal)) = (mat(&p, &["gs_vertmull_mat"]), mat(&p, &["gs_midrail_mat"]))
+                && divided::build(s, &p, frame, depth, vertical, horizontal).is_some()
+            {
+                return Ok("Глухое окно с раскладкой".into());
             }
             return grid(s, &p, depth);
         }
@@ -294,6 +308,14 @@ fn spans(s: &mut Shape, p: &Params, vertical: bool) -> Result<Grid> {
     grid.panes.push([start, end.into()]);
     Ok(grid)
 }
+fn frame_rails(s: &mut Shape, bottom: &str) {
+    for edge in [[L, A], [B, R]] {
+        s.block(edge, [bottom, TOP], DEPTH, FRAME);
+    }
+    s.block([L, R], ["0", bottom], DEPTH, FRAME);
+    s.block([L, R], [TOP, "Height"], DEPTH, FRAME);
+}
+
 fn grid(s: &mut Shape, p: &Params, depth: f64) -> Result<String> {
     let x = spans(s, p, true)?;
     let z = spans(s, p, false)?;
@@ -304,14 +326,9 @@ fn grid(s: &mut Shape, p: &Params, depth: f64) -> Result<String> {
     let glass = p.get("gs_glass_thk");
     require((split || p.panels.len() == cols * rows) && glass > 0. && glass <= depth, "window panels")?;
     s.dims["Glass"] = json!(glass);
-    for edge in [[L, A], [B, R]] {
-        s.block(edge, ["Frame", TOP], DEPTH, FRAME);
-    }
+    frame_rails(s, "Frame");
     for [a, b] in &x.bars {
         s.block([a, b], ["Frame", TOP], DEPTH, FRAME);
-    }
-    for edge in [["0", "Frame"], [TOP, "Height"]] {
-        s.block([L, R], edge, DEPTH, FRAME);
     }
     for (col, [a, b]) in x.panes.iter().enumerate() {
         if split && Some(col) == full {
