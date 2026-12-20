@@ -60,6 +60,7 @@ pub enum Field {
     FormFrom,
     FormTo,
     FormDepth,
+    FormAllowSurface,
     FormVisible,
     FormMaterial,
     FormSolid,
@@ -123,7 +124,7 @@ impl Field {
         match self {
             Name | WorkPlaneBased | AlwaysVertical | Shared | RoomPoint | Room(_) | CutInViews | ByCategory | OmniNumber | OmniTitle
             | DefaultElevation => Owner::Object,
-            FormFrom | FormTo | FormDepth | FormVisible | FormMaterial | FormSolid | FormCuts => Owner::Form,
+            FormFrom | FormTo | FormDepth | FormAllowSurface | FormVisible | FormMaterial | FormSolid | FormCuts => Owner::Form,
             SymbolPoints | SymbolCentre(_) | SymbolRadius | SymbolFrom | SymbolTo | SymbolText | SymbolAlign | SymbolVisible
             | SymbolSub => Owner::Symbol,
             PlaneName | DefinesOrigin => Owner::Plane,

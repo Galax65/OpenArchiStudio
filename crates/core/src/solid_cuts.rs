@@ -185,7 +185,8 @@ impl Cuts {
                             self.apply(m, other, &mut parts, depth + 1)?;
                         }
                         let placement = m.component_placement(other);
-                        parts.iter().map(|p| placement.solid(p).tris).collect()
+                        // A sheet may be cut, but cannot enclose a cutting volume.
+                        parts.iter().filter(|p| !p.surface).map(|p| placement.solid(p).tris).collect()
                     }
                     _ if operator(e) => {
                         let mut parts = crate::component_geometry::Components::new(m);
@@ -216,6 +217,16 @@ impl Cuts {
             let [lo, hi] = span(&cutter);
             for ((p, b), tree) in pieces.iter_mut().zip(&mut bounds).zip(&mut trees) {
                 if separated(lo, hi, b) { continue }
+                if p.surface {
+                    let cut = csg::exposed_faces(std::mem::take(&mut p.tris), &aligned(&cutter, b), meter, true)?;
+                    *b = span(&cut);
+                    p.bottom = b[0][2];
+                    p.top = b[1][2];
+                    p.caps = cut.len();
+                    p.round = false;
+                    p.tris = cut;
+                    continue;
+                }
                 // A detailed body (e.g. an extruded grille) can be crossed by
                 // dozens of prisms from one wall following a curved roof.
                 if tree.is_some() || (p.tris.len() >= 1024 && meter.batch()) {

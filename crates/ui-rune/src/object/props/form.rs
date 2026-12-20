@@ -102,6 +102,9 @@ pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
             if matches!(kind, FormKind::Extrusion | FormKind::Blend) {
                 constraints.push(depth(ctx, f, driven));
             }
+            if kind == FormKind::Extrusion && !f.void {
+                constraints.push(Row::check(Field::FormAllowSurface, "Keep surface at zero depth", f.allow_surface));
+            }
         }
         constraints.push(Row::read("Work Plane", host_label(ctx, &f.host)));
     }
@@ -194,7 +197,8 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
             let name = if k == 0 { "" } else { ctx.materials.get(k - 1).map(String::as_str).ok_or_else(stale)? };
             set(json!({"material": name}))
         }
-        (Field::FormSolid, Edit::Choice(k)) => set(json!({"void": k == 1, "cuts": Value::Null})),
+        (Field::FormAllowSurface, Edit::Check(on)) => set(json!({"allow_surface": on})),
+        (Field::FormSolid, Edit::Choice(k)) => set(json!({"void": k == 1, "cuts": Value::Null, "allow_surface": false})),
         (Field::FormCuts, Edit::Choice(k)) => {
             let cuts = match k {
                 0 => Value::Null,

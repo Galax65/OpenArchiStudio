@@ -167,9 +167,9 @@ document (what is selected alone says which rows it has), the window draws it, a
 document's own Undo takes it back. Rune's fields commit on Enter, so none of egui's text drafts (`FormText`, `SymbolText`, `ConnectorText`) is needed.
 
 - **Rows** (`Row`: a label, its text, an `Editor` and the "=" it may have). Nothing selected: the object's own, Identity Data (name, category) and
-  Other (Work Plane-Based, Always Vertical, Cut with Voids When Loaded, Shared, Room Calculation Point and its X, Y, Z, Enable Cutting in Views
+  Other (Work Plane-Based, Always Vertical, Shared, Room Calculation Point and its X, Y, Z, Enable Cutting in Views
   with By Category, OmniClass Number and Title, Default Elevation), each a `rename` or an `options` patch (`own.rs`). A form: Constraints
-  (Extrusion End and Start with "=", a revolve's angles, a blend's two ends, a sweep's path and profiles, Depth, Work Plane), Graphics (Visible
+  (Extrusion End and Start with "=", a revolve's angles, a blend's two ends, a sweep's path and profiles, Depth, Keep surface at zero depth, Work Plane), Graphics (Visible
   with "=", Visibility/Graphics Overrides: Edit... opens slice 5's Visibility Settings), Materials and Finishes (Material with "="), Identity Data
   (Solid/Void, and what a door's or a window's void cuts); a number a dimension sets is shown and takes no typing (`form.rs`). A symbol (its
   points, or centre, radius, angles, text and align, each number with "=", Visible, Subcategory, Detail Levels), a reference plane (its name,
@@ -256,7 +256,7 @@ inside the dialog, which stays open. A dialog starts from a copy of the draft's 
   Reporting, kind, category for an object variant, group or a heading of its own): its OK is the `parameter` patch, which renames wherever the
   parameter is named. The type picked is the one the views preview.
 - **Object Category and Parameters** (`dialogs/category.rs`). The name, the category list under a filter and the options table (Work
-  Plane-Based, Always Vertical, Cut with Voids When Loaded, Shared, Room Calculation Point, Enable Cutting in Views with By Category, OmniClass
+  Plane-Based, Always Vertical, Shared, Room Calculation Point, Enable Cutting in Views with By Category, OmniClass
   Number and Title, Default Elevation, and a door's or a window's Operation). Apply and OK send what differs as one command (`rename`,
   `category`, `operation`, `options`); Cancel changes nothing.
 - **Visibility Settings** (`visibility.rs`) of the form or the symbol selected alone (a symbol takes only the detail levels), **Work Plane**

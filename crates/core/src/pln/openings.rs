@@ -109,6 +109,9 @@ impl Project<'_> {
             require(leaf > 0. && depth >= leaf, "glass leaf dimensions")?;
             s.dims["Depth"] = json!(depth);
             s.dims[PANEL] = json!(self.finish(glass as usize)?);
+            if let Ok(finish) = self.finish(p.get("gs_leaf_mat") as usize) {
+                door::patch_fittings(s, &p, width, height, leaf, finish);
+            }
             leaves(s, &p, frame, depth, None)?;
             return Ok(format!("Стеклянная дверь · {}", p.panels.len()));
         }
@@ -439,7 +442,10 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64, rows: Option<usize>
         };
         let panel_start = s.forms.len();
         let y = [BACK, joint];
-        if panelled {
+        let fittings = s.dims.get("PatchFinish").is_some();
+        if fittings {
+            door::glass_leaf(s, [&x, &end], r[3] == 3.);
+        } else if panelled {
             panelled::build(s, [&x, &end], head, y);
         } else if let Some(rows) = rows {
             door::lights(s, [&x, &end], head, y, rows);
@@ -470,8 +476,9 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64, rows: Option<usize>
             let (x0, x1) = (clear(&x), clear(&end));
             let (hinge, from, to) = if r[3] == 3. { (&x1, 180, 270) } else { (&x0, -90, 0) };
             let radius = format!("({x1}) - ({x0})");
-            s.symbols.push(json!({"line":[[hinge,BACK],[hinge,format!("{BACK} - ({radius})")]],"subcategory":"Opening"}));
-            s.symbols.push(json!({"arc":{"centre":[hinge,BACK],"radius":radius,"from":from,"to":to},"subcategory":"Opening"}));
+            let axis = if fittings { door::GLASS_AXIS } else { BACK };
+            s.symbols.push(json!({"line":[[hinge,axis],[hinge,format!("{axis} - ({radius})")]],"subcategory":"Opening"}));
+            s.symbols.push(json!({"arc":{"centre":[hinge,axis],"radius":radius,"from":from,"to":to},"subcategory":"Opening"}));
         }
         x = end;
     }

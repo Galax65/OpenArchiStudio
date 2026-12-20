@@ -48,7 +48,11 @@ impl FormKernel for MeshKernel {
     }
 
     fn cut(&self, solid: &mut Piece, cutter: &Self::Cutter, budget: &mut csg::Meter) -> Result<(), String> {
-        let tris = csg::subtract(&solid.tris, cutter, budget)?;
+        let tris = if solid.surface {
+            csg::exposed_faces(solid.tris.clone(), cutter, budget, true)?
+        } else {
+            csg::subtract(&solid.tris, cutter, budget)?
+        };
         if tris != solid.tris {
             // The outline seen from above is retained after a cut.
             (solid.bottom, solid.top) = heights(&tris);

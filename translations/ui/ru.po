@@ -9619,6 +9619,11 @@ msgstr "Выдавливание"
 msgid "Extrusion End"
 msgstr "Конец выдавливания"
 
+#: crates/ui-egui/src/editor/extrusion.rs
+#: crates/ui-rune/src/object/props/form.rs
+msgid "Keep surface at zero depth"
+msgstr "Сохранять поверхность при нулевой толщине"
+
 #: crates/ui-egui/src/editor/extrusion.rs:198
 #: crates/ui-egui/src/editor/handles3d.rs:261
 #: crates/ui-egui/src/editor/sketch.rs:2277

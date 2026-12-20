@@ -233,7 +233,24 @@ fn glazed_measures(m: &Model, o: &crate::model::Opening, glass: &str) -> Option<
     use crate::object::{Val, worth};
     let def = m.objects.get(o.object.as_ref()?)?;
     let values = def.values_in(&o.type_name, &o.params, m.thickness(m.wall(o.host)?)).ok()?;
-    if !matches!(values.get("Measure Glass Volume"), Some(Val::Number(0.))) || !def.nested.is_empty() || def.adaptive.is_some() {
+    let exclude_glass = matches!(values.get("Measure Glass Volume"), Some(Val::Number(0.)));
+    if !exclude_glass {
+        // An open pane must not close a volume against another part's
+        // origin. Measure the solids independently, even after a cut.
+        if def.nested.is_empty() && !def.forms.iter().any(|f| f.allow_surface) {
+            return None;
+        }
+        let (mut area, mut volume) = (0., 0.);
+        for part in def.pieces(&values).ok()? {
+            let (surface, solid, _) = shell_measures(&part.tris, None);
+            area += surface;
+            if !part.surface {
+                volume += solid;
+            }
+        }
+        return Some((area / 1e6, volume / 1e9));
+    }
+    if !def.nested.is_empty() || def.adaptive.is_some() {
         return None;
     }
     // Pieces follow the visible solids in source order. A lining can
@@ -244,9 +261,10 @@ fn glazed_measures(m: &Model, o: &crate::model::Opening, glass: &str) -> Option<
         if let Some(visible) = &form.visible && worth(visible, &values).ok()? == 0. {
             continue;
         }
-        let (surface, solid, _) = shell_measures(&pieces.next()?.tris, None);
+        let part = pieces.next()?;
+        let (surface, solid, _) = shell_measures(&part.tris, None);
         area += surface;
-        if form.material != glass {
+        if !part.surface && form.material != glass {
             volume += solid;
         }
     }

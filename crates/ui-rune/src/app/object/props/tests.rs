@@ -32,7 +32,7 @@ fn escape() -> KeyEvent {
 #[test]
 fn an_edit_goes_to_the_draft_in_one_step_and_the_palette_follows_it() {
     let mut a = app(Category::Furniture);
-    assert_eq!(doc(&a).props.panel.heading, "Object: Furniture");
+    assert_eq!(doc(&a).props.panel.heading, "Object · Furniture");
     a.object_browse(Picked::Form(0));
     assert_eq!(doc(&a).props.panel.heading, "Extrusion", "a click on a browser row selects it and the palette shows it");
     assert!(a.object_prop_check(&Field::FormVisible, false));

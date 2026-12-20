@@ -217,6 +217,11 @@ impl BimApp {
             } else {
                 number_row(ui, u, end, &mut f.to, &values, &mut links, ((Field::Form(Slot::To), i), to));
                 number_row(ui, u, start, &mut f.from, &values, &mut links, ((Field::Form(Slot::From), i), from));
+                if kind == FormKind::Extrusion && !f.void && !f.revolve {
+                    let label = ui.label(t(msg!("Keep surface at zero depth")));
+                    ui.checkbox(&mut f.original.allow_surface, "").labelled_by(label.id);
+                    ui.end_row();
+                }
             }
             ui.label(t("Work Plane"));
             ui.label(&host);
@@ -305,9 +310,12 @@ impl BimApp {
         }
         if let Some(v) = void {
             let base = Arc::clone(&self.session.model);
-            if let Err(e) =
-                ed.through(&base, i, "object", |name, guid| json!({"name": name, "form": {"guid": guid, "void": v, "cuts": null}}))
-            {
+            if let Err(e) = ed.through(
+                &base,
+                i,
+                "object",
+                |name, guid| json!({"name": name, "form": {"guid": guid, "void": v, "cuts": null, "allow_surface": false}}),
+            ) {
                 self.status = Status { text: e, error: true };
             }
         }

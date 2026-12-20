@@ -76,6 +76,7 @@ impl Mesh {
         Piece {
             tris: self.triangles(),
             caps: self.faces.len(),
+            surface: false,
             outline: geom::hull(self.vertices.iter().map(|p| P2(p[0], p[1])).collect()),
             holes: Vec::new(),
             bottom: if bottom.is_finite() { bottom } else { 0. },

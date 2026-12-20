@@ -574,6 +574,8 @@ host's through it (`horizontal`), square to that through it (`vertical`), and sq
 origin the line's start (`end`'s its end), so what is drawn on one turns with it when its constraints turn it (F7c, below).
 A line may be drawn on an earlier line's plane, never a later one's.
 
+An extrusion can opt into `allow_surface` (Keep surface at zero depth). Equal start and end values then give a single triangulated face. Positive depth makes a solid again. Negative depth remains invalid. A void needs actual depth to cut. A planar face can be trimmed by a solid cutter and contributes its exposed area once and zero volume to a hosted opening. It cannot remove material from another solid.
+
 A form's `host` is a `PlaneRef`, `{"plane": guid}` or `{"line": guid, "face": …}`, Ref. Level when none: its profile is
 drawn in the host's axes and `from` and `to` run along its normal (Revit's Extrusion Start and End); a revolve turns in it
 (`ObjectDefinition::frame`, `sweep`, `revolve`, whose triangles turn round where a frame is mirrored). `plane` (`xy`, `xz`, `yz`) is the

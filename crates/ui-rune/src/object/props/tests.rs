@@ -51,14 +51,13 @@ fn shown<'a>(p: &'a Panel, key: &str) -> Option<&'a str> {
 fn nothing_selected_shows_the_objects_own_rows() {
     let d = doc(Category::Furniture);
     let p = panel(&d);
-    assert_eq!(p.heading, "Object: Furniture");
+    assert_eq!(p.heading, "Object · Furniture");
     assert_eq!(keys(&p), ["Identity Data", "Other"]);
     assert_eq!(shown(&p, "name"), Some("Object 1"));
     assert!(matches!(p.row("name").map(|r| &r.editor), Some(Editor::Text(Field::Name))));
     for key in [
         "workplanebased",
         "alwaysvertical",
-        "cutwithvoids",
         "shared",
         "roompoint",
         "cutinviews",
@@ -70,6 +69,7 @@ fn nothing_selected_shows_the_objects_own_rows() {
         assert!(p.row(key).is_some(), "{key}");
     }
     assert!(p.row("formto").is_none(), "only what is selected");
+    assert!(p.row("cutwithvoids").is_none(), "the stored flag has no modelling action");
 }
 
 #[test]
@@ -179,6 +179,22 @@ fn a_number_typed_into_a_form_is_one_form_patch_and_depth_moves_the_end() {
         assert!(edit(&mut d, Field::FormDepth, Edit::Text(bad)).is_err(), "{bad:?}");
     }
     assert_eq!(d.object_definition().cloned(), before);
+}
+
+#[test]
+fn an_extrusion_can_switch_between_a_sheet_and_a_solid() {
+    let mut d = doc(Category::Furniture);
+    pick(&mut d, Picked::Form(0));
+    let g = form(&d, 0).guid;
+    d.edit(json!({"form": {"guid": g, "from": 100, "to": 110}})).expect("numbers");
+    edit(&mut d, Field::FormAllowSurface, Edit::Check(true)).expect("allow a sheet");
+    edit(&mut d, Field::FormDepth, Edit::Text("0")).expect("sheet");
+    assert!(form(&d, 0).allow_surface);
+    assert_eq!(shown(&panel(&d), "formdepth"), Some("0"));
+    edit(&mut d, Field::FormDepth, Edit::Text("10")).expect("solid");
+    edit(&mut d, Field::FormSolid, Edit::Choice(1)).expect("void");
+    assert!(!form(&d, 0).allow_surface);
+    assert_eq!(form(&d, 0).guid, g);
 }
 
 #[test]
@@ -541,7 +557,7 @@ fn the_panel_is_made_again_only_when_something_changed_and_a_typed_box_survives_
     let project = project();
     assert!(Props::sync(&mut d, &project), "the first time");
     assert!(!Props::sync(&mut d, &project), "nothing changed");
-    assert_eq!(d.props.panel.heading, "Object: Furniture");
+    assert_eq!(d.props.panel.heading, "Object · Furniture");
     let name = d.props.field("name").expect("the name's box");
     d.props.fields[name].edit = TextEdit::new("Tab");
     // Another row changes: the panel is made again, and what was typed in the name's box stays.

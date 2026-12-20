@@ -1314,6 +1314,9 @@ pub struct Form {
     pub from: Expr,
     #[serde(default)]
     pub to: Expr,
+    /// Keep a single face when both ends of a solid extrusion coincide.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_surface: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub void: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1410,6 +1413,8 @@ struct FormIn {
     #[serde(default)]
     to: Expr,
     #[serde(default)]
+    allow_surface: bool,
+    #[serde(default)]
     axis: Option<[[Expr; 2]; 2]>,
     #[serde(default)]
     void: bool,
@@ -1472,6 +1477,7 @@ impl TryFrom<FormIn> for Form {
             tangent_segments: f.tangent_segments,
             from,
             to,
+            allow_surface: f.allow_surface,
             void: f.void,
             material: f.material,
             visible: f.visible,
@@ -1728,6 +1734,8 @@ pub enum Val {
 pub struct Piece {
     pub tris: Vec<[P3; 3]>,
     pub caps: usize,
+    /// An open face has area but no volume and cannot close a cut.
+    pub surface: bool,
     pub outline: Vec<P2>,
     /// The holes in its outline seen from above (F6: a sweep round a closed path on a level plane), each clockwise.
     pub holes: Vec<Vec<P2>>,
@@ -2904,6 +2912,9 @@ impl ObjectDefinition {
             if form.lattice.is_some() && (form.kind() != forms::FormKind::Extrusion || form.void || !form.mesh.is_empty()) {
                 return Err(format!("{who}: a lattice needs a solid extrusion"));
             }
+            if form.allow_surface && (form.kind() != forms::FormKind::Extrusion || form.void || !form.mesh.is_empty()) {
+                return Err(format!("{who}: allow_surface requires a non-void extrusion"));
+            }
             let mut exprs = form.sketch_exprs().chain([&form.from, &form.to]).chain(&form.visible);
             if exprs.any(|e| matches!(e, Expr::Formula(f) if long(f))) {
                 return Err(format!("{who}: a formula of it is longer than {MAX_FORMULA} characters"));
@@ -3450,11 +3461,12 @@ impl ObjectDefinition {
             // Seen from above: a sweep on a level plane, the band it covers; else the hull of what it builds.
             let (outline, holes) =
                 plan.unwrap_or_else(|| (crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect()), Vec::new()));
-            Piece { caps: tris.len(), tris, outline, holes, bottom, top, material, round: false, vis: None }
+            Piece { caps: tris.len(), tris, outline, holes, bottom, top, material, round: false, surface: false, vis: None }
         } else {
             let (regions, lattice_cap) = form.profile_with_cap(&mut num)?;
             let (from, to) = (num(&form.from)?, num(&form.to)?);
-            if to <= from {
+            let surface = form.allow_surface && !form.void && !form.revolves() && to == from;
+            if to < from || (to == from && !surface) {
                 let unit = if form.revolves() { " degrees" } else { "" };
                 return Err(format!("sweeps nothing: from {from} to {to}{unit}"));
             }
@@ -3467,12 +3479,33 @@ impl ObjectDefinition {
                     let axis = [P2(num(&p[0])?, num(&p[1])?), P2(num(&q[0])?, num(&q[1])?)];
                     let (tris, outline) = revolve(&regions, axis, (from, to), &frame)?;
                     let (bottom, top) = heights(&tris);
-                    Piece { caps: tris.len(), tris, outline, holes: Vec::new(), bottom, top, material, round: false, vis: None }
+                    Piece {
+                        caps: tris.len(),
+                        tris,
+                        outline,
+                        holes: Vec::new(),
+                        bottom,
+                        top,
+                        material,
+                        round: false,
+                        surface: false,
+                        vis: None,
+                    }
                 }
                 None => {
-                    let (tris, caps) = match lattice_cap {
-                        Some(capped) => sweep_capped(&regions, from, to, &frame, &[capped])?,
-                        None => sweep(&regions, from, to, &frame)?,
+                    let capped = match lattice_cap {
+                        Some(cap) => vec![cap],
+                        None => caps(&regions)?,
+                    };
+                    let (tris, caps) = if surface {
+                        let mut tris = Vec::new();
+                        for (points, faces) in capped {
+                            tris.extend(faces.into_iter().map(|face| face.map(|i| frame.point(points[i], from))));
+                        }
+                        let count = tris.len();
+                        (tris, count)
+                    } else {
+                        sweep_capped(&regions, from, to, &frame, &capped)?
                     };
                     let (bottom, top) = heights(&tris);
                     // Seen from above: on a level plane, the profile where it lies (one loop); else the hull of what it sweeps.
@@ -3488,7 +3521,8 @@ impl ObjectDefinition {
                     };
                     let mut holes = Vec::new();
                     if let [one] = regions.as_slice()
-                        && frame.z[0].abs() < 1e-12 && frame.z[1].abs() < 1e-12
+                        && frame.z[0].abs() < 1e-12
+                        && frame.z[1].abs() < 1e-12
                     {
                         for h in &one.holes {
                             let mut ring: Vec<P2> = h.iter().map(|p| frame.point(*p, 0.)).map(|p| P2(p[0], p[1])).collect();
@@ -3498,7 +3532,7 @@ impl ObjectDefinition {
                             holes.push(ring);
                         }
                     }
-                    Piece { tris, caps, outline, holes, bottom, top, material, round: form.circle().is_some(), vis: None }
+                    Piece { tris, caps, outline, holes, bottom, top, material, round: form.circle().is_some(), surface, vis: None }
                 }
             }
         };
@@ -3843,7 +3877,13 @@ pub(crate) fn sweep(regions: &[crate::geom::Region], from: f64, to: f64, frame: 
     sweep_capped(regions, from, to, frame, &caps(regions)?)
 }
 
-fn sweep_capped(regions: &[crate::geom::Region], from: f64, to: f64, frame: &Frame, capped: &[Capped]) -> Result<(Vec<[P3; 3]>, usize), String> {
+fn sweep_capped(
+    regions: &[crate::geom::Region],
+    from: f64,
+    to: f64,
+    frame: &Frame,
+    capped: &[Capped],
+) -> Result<(Vec<[P3; 3]>, usize), String> {
     // A normal that points down the object's axis it lies most along (Center (Front/Back)'s, -y) is swept the axis' own way,
     // in the frame mirrored: the same solid, its triangles as they were when such a form named `xz`.
     let k = (1..3).fold(0, |k, i| if frame.z[i].abs() > frame.z[k].abs() { i } else { k });
@@ -3976,7 +4016,18 @@ fn mesh(tris: &[[P3; 3]], material: String) -> Result<Piece, String> {
     let (bottom, top) = tris.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
     // ponytail: the convex hull stands for its outline; trace its silhouette if hulls mislead.
     let outline = crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect());
-    Ok(Piece { tris: tris.to_vec(), caps: tris.len(), outline, holes: Vec::new(), bottom, top, material, round: false, vis: None })
+    Ok(Piece {
+        tris: tris.to_vec(),
+        caps: tris.len(),
+        outline,
+        holes: Vec::new(),
+        bottom,
+        top,
+        material,
+        round: false,
+        surface: false,
+        vis: None,
+    })
 }
 
 /// The objects a new project starts with, OpenArchiStudio's own: tables, chairs, beds, sofas, desks,
@@ -4959,6 +5010,33 @@ mod tests {
                 .map_err(|e| e.to_string())?;
         f.check(&|_| true)?;
         f.pieces(&f.values("A", &BTreeMap::new())?)
+    }
+
+    #[test]
+    fn extrusion_can_keep_one_surface_at_zero_depth() {
+        let profile = json!([[0, 0], ["R", 0], ["R", 500], [0, 500]]);
+        let mut pane = json!({"plane":"xz", "profile":profile, "from":12, "to":12});
+        assert!(built(json!([pane])).unwrap_err().contains("nothing"));
+        pane["allow_surface"] = json!(true);
+        let pieces = built(json!([pane])).unwrap();
+        let p = &pieces[0];
+        assert!(p.surface);
+        assert_eq!((p.caps, p.tris.len()), (2, 2));
+        assert!(p.tris.iter().flatten().all(|v| v[1] == 12.));
+        let measures = |piece: &Piece| crate::view3d::shell_measures(&piece.tris, None);
+        assert_eq!(measures(p), (150000., 0., 0.));
+        let cut = json!({"profile":[[100,0],[200,0],[200,100],[100,100]], "from":100, "to":200, "void":true});
+        let clipped = built(json!([pane, cut])).unwrap();
+        let (area, volume, _) = measures(&clipped[0]);
+        assert!((area - 140000.).abs() < 1e-6 && volume < 1e-6);
+        pane["to"] = json!(20);
+        let thick = built(json!([pane])).unwrap();
+        assert!(!thick[0].surface);
+        assert!((measures(&thick[0]).1 - 1200000.).abs() < 1e-6);
+        pane["to"] = json!(11);
+        assert!(built(json!([pane])).unwrap_err().contains("nothing"));
+        pane["void"] = json!(true);
+        assert!(built(json!([pane])).unwrap_err().contains("allow_surface"));
     }
 
     #[test]
