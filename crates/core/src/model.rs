@@ -13097,17 +13097,29 @@ impl Model {
     /// goes through them one by one, so what it says is what it always said (`a_check_on_every_core_..` holds the two together).
     fn tally_on_every_core(&self) -> Option<Tally<'_>> {
         use rayon::prelude::*;
-        if self.elements.len() < 20_000 {
+        // Rebuilding a cut component can cost more than checking thousands of
+        // plain members. Such components often have consecutive IDs, so avoid
+        // putting the entire reconstruction on one worker.
+        let expensive = |e: &Element| matches!(e, Element::Component(c) if !c.solid_cuts.is_empty());
+        let many_cuts = self.elements.len() >= 32
+            && self.elements.iter().filter(|(_, e)| expensive(e)).nth(31).is_some();
+        if !many_cuts && self.elements.len() < 20_000 {
             return None;
         }
         let all: Vec<(Id, &Element)> = self.elements.iter().map(|(id, e)| (*id, e)).collect();
-        let parts: Vec<Option<Tally<'_>>> = all
-            .par_chunks(4096)
-            .map(|chunk| {
-                let mut t = Tally::default();
-                chunk.iter().try_for_each(|(id, e)| self.check_element(*id, e, &mut t)).ok().map(|()| t)
-            })
-            .collect();
+        let (mut size, mut cuts) = (0, 0);
+        let batches: Vec<_> = all.split_inclusive(|(_, e)| {
+            size += 1;
+            if many_cuts && expensive(e) { cuts += 1 }
+            if cuts < 4 && size < 4096 { return false }
+            (size, cuts) = (0, 0);
+            true
+        }).collect();
+        let check = || batches.par_iter().map(|chunk| {
+            let mut t = Tally::default();
+            chunk.iter().try_for_each(|(id, e)| self.check_element(*id, e, &mut t)).ok().map(|()| t)
+        }).collect::<Vec<_>>();
+        let parts = if many_cuts { crate::view3d::render_pool()?.install(check) } else { check() };
         let mut whole = Tally::default();
         for part in parts {
             whole.join(part?)?;
