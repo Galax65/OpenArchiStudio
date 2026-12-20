@@ -763,6 +763,7 @@ fn paste_one(to: &mut Model, clip: &Clip, t: &Target, models: bool) -> Result<Pa
                 }
                 w.trim_top &= w.attach_top.is_some();
                 w.solid_cuts.retain(|g| copied(g) || here(g));
+                w.contacts.retain(|g| copied(g) || here(g));
             }
             Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => {
                 for at in [&mut c.attach_top, &mut c.attach_base] {
@@ -783,6 +784,7 @@ fn paste_one(to: &mut Model, clip: &Clip, t: &Target, models: bool) -> Result<Pa
             Element::Beam(r) => r.solid_cuts.retain(|g| copied(g) || here(g)),
             Element::Floor(f) => {
                 f.solid_cuts.retain(|g| copied(g) || here(g));
+                f.contacts.retain(|g| copied(g) || here(g));
                 f.upward_cuts.retain(|g| copied(g) || here(g));
             }
             Element::Component(c) => {

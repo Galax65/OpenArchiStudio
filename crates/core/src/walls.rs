@@ -1545,6 +1545,97 @@ fn openings_of<'a>(m: &'a Model, id: Id, index: Option<&'a Index>) -> Box<dyn It
     }
 }
 
+/// The saved relationship identifies a potential contact. Re-evaluate the winner after
+/// edits to the materials, the layers or the view. A directed subtraction is independent.
+fn construction_priority(m: &Model, e: &Element) -> Option<u16> {
+    let single = |category, name: &str| {
+        let [skin] = m.type_layers(category, name) else { return None };
+        Some(skin.material.as_str())
+    };
+    let material = match e {
+        Element::Wall(w) => single("wall", &w.type_name)?,
+        Element::Floor(f) => single("floor", &f.type_name)?,
+        _ => m.column_type(e)?.material.as_str(),
+    };
+    Some(m.materials.get(material)?.building.as_ref()?.priority)
+}
+
+fn joins_automatically(e: &Element) -> bool {
+    match e {
+        Element::Wall(w) => w.panel_of.is_none() && (w.join || !w.plan_profile.is_empty()),
+        Element::Floor(_) => true,
+        Element::Column(c) | Element::StructuralColumn(c) => c.attach_base.is_none() && c.attach_top.is_none(),
+        _ => false,
+    }
+}
+
+/// Equal priority preserves the saved wall ordering, with columns before slabs and walls.
+fn contact(m: &Model, host: Id, operator: Guid, index: Option<&Index>) -> Option<bool> {
+    let other = m.elements.id(operator)?;
+    let (a, b) = (m.elements.get(host)?, m.elements.get(other)?);
+    if !joins_automatically(a) || !joins_automatically(b) || !m.layers_join(index.map_or(0, |i| i.combination), host, other) {
+        return None;
+    }
+    Some(match (construction_priority(m, a), construction_priority(m, b)) {
+        (Some(left), Some(right)) => right >= left,
+        _ => true,
+    })
+}
+
+pub(crate) fn active_cuts<'a>(
+    m: &'a Model, id: Id, explicit: &'a [Guid], contacts: &'a [Guid], index: Option<&'a Index>,
+) -> impl Iterator<Item = Guid> + 'a {
+    explicit.iter().copied().chain(contacts.iter().copied().filter(move |g| {
+        !explicit.contains(g) && contact(m, id, *g, index) == Some(true)
+    }))
+}
+
+/// When a stronger wall or slab takes material from a column, the shared volume
+/// belongs to the host. An empty result means the entire column was consumed.
+pub(crate) fn column_after_contacts(m: &Model, id: Id, e: &Element, index: Option<&Index>) -> Option<Vec<Prism>> {
+    let col = e.column()?;
+    if m.column_type(e)?.profile.is_some() || !joins_automatically(e) || construction_priority(m, e).is_none() {
+        return None;
+    }
+    let guid = m.guid(id);
+    let mut body = None;
+    for host in m.lookup().referrers(&guid) {
+        let Some(target) = m.elements.get(host) else { continue };
+        let (contacts, cuts) = match target {
+            Element::Wall(w) => (&w.contacts, &w.solid_cuts),
+            Element::Floor(f) if f.shape.is_empty() && f.upward_cuts.is_empty() => (&f.contacts, &f.solid_cuts),
+            _ => continue,
+        };
+        if !contacts.contains(&guid) || cuts.contains(&guid) || contact(m, host, guid, index) != Some(false) {
+            continue;
+        }
+        let mut parts = body.take().unwrap_or_else(|| vec![Prism {
+            ring: m.column_outline(e), bottom: Plane::flat(m.column_own_base(col)), top: Plane::flat(m.column_own_top(col)),
+            curve: None, section_skin: None,
+        }]);
+        match target {
+            Element::Wall(_) => {
+                for p in prisms_in(m, host, true, index) {
+                    parts = subtract_prism(parts, &p.ring, p.bottom, p.top);
+                    if parts.is_empty() { break }
+                }
+            }
+            Element::Floor(f) => {
+                for (ring, bottom, top) in m.floor_prisms_in(Some(host), f, index) {
+                    parts = subtract_prism(parts, &ring, bottom, top);
+                    if parts.is_empty() { break }
+                }
+            }
+            _ => unreachable!(),
+        }
+        if parts.is_empty() {
+            return Some(parts);
+        }
+        body = Some(parts);
+    }
+    body
+}
+
 /// A beam which has already displaced a wall at a priority junction
 /// cannot then be removed by that wall as a solid operator. Keep the
 /// explicit link so it works again in a separate intersection group.
@@ -1664,7 +1755,7 @@ pub(crate) fn host_voids_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec
 /// subtractions. Use their finished bodies, starting at the leaves.
 fn shaped_cutter(m: &Model, g: Guid) -> bool {
     let Some(w) = m.wall(g) else { return false };
-    w.solid_cuts.iter().any(|&v| m.wall(v).is_some())
+    w.solid_cuts.iter().chain(&w.contacts).any(|&v| m.wall(v).is_some())
         || m.lookup().referrers(&g).any(|id| match m.elements.get(id) {
             Some(Element::Door(o) | Element::Window(o)) => o.host == g,
             Some(Element::Component(c)) => c.host.is_some(),
@@ -1680,7 +1771,7 @@ pub(crate) fn wall_cut_order(m: &Model, id: Id) -> Result<Vec<Id>, String> {
         }
         let w = m.wall(id).ok_or("missing wall")?;
         let mut unique = BTreeSet::new();
-        for &g in &w.solid_cuts {
+        for &g in w.solid_cuts.iter().chain(w.contacts.iter().filter(|g| !w.solid_cuts.contains(g))) {
             let key = m.elements.id(g).ok_or("missing wall cutter")?;
             if !unique.insert(key) {
                 return Err(format!("duplicate wall cutter {key}"));
@@ -1710,14 +1801,15 @@ fn opening_cuts(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::vie
 }
 
 pub(crate) fn wall_operations(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
-    if !m.wall(id).is_some_and(|w| w.solid_cuts.iter().any(|&g| shaped_cutter(m, g))) {
+    if !m.wall(id).is_some_and(|w| active_cuts(m, id, &w.solid_cuts, &w.contacts, index).any(|g| shaped_cutter(m, g))) {
         return Vec::new();
     }
     let Ok(order) = wall_cut_order(m, id) else { return Vec::new() };
     let mut bodies = std::collections::BTreeMap::<Guid, Vec<Vec<[crate::view3d::P3; 3]>>>::new();
     for key in order {
         let Some(w) = m.wall(key) else { continue };
-        let mut cuts: Vec<_> = w.solid_cuts.iter().filter_map(|g| bodies.get(g)).flatten().cloned().collect();
+        let mut cuts: Vec<_> = active_cuts(m, key, &w.solid_cuts, &w.contacts, index)
+            .filter_map(|g| bodies.get(&g)).flatten().cloned().collect();
         if key == id { return cuts }
         if shaped_cutter(m, m.guid(key)) {
             cuts.extend(opening_cuts(m, key, index));
@@ -1894,7 +1986,7 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
         let Some(section) = m.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref()) {
         out = section.sweep(m, w, out);
     }
-    cut_joins(m, w, out)
+    cut_joins(m, id, w, out, index)
 }
 
 pub(crate) fn plan_box(mut points: impl Iterator<Item = P2>) -> Option<[f64; 4]> {
@@ -1927,7 +2019,7 @@ fn parallel_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Opt
         if !op.join || !op.plan_profile.is_empty() || op.panel_of.is_some() || op.level != w.level
             || m.own_top(op) <= top + 0.001 || (m.own_base(op) - base).abs() > 0.001
             || !m.layers_join(index.map_or(0, |i| i.combination), id, other)
-            || w.solid_cuts.contains(&m.guid(other))
+            || active_cuts(m, id, &w.solid_cuts, &w.contacts, index).any(|g| g == m.guid(other))
         {
             continue;
         }
@@ -2036,8 +2128,8 @@ impl Model {
 /// Remove only the part between the cutter's two horizontal planes.
 /// Preserve the portions underneath and above, including under sloping
 /// roofs. The same prisms feed the model, sections and quantity takeoff.
-fn cut_joins(m: &Model, w: &Wall, mut parts: Vec<Prism>) -> Vec<Prism> {
-    for &id in &w.solid_cuts {
+fn cut_joins(m: &Model, host: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
+    for id in active_cuts(m, host, &w.solid_cuts, &w.contacts, index) {
         if shaped_cutter(m, id) { continue }
         let Some((ring, lo, hi)) = cutter(m, id) else { continue };
         if hi <= lo { continue }

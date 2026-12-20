@@ -388,6 +388,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                 arc,
                 location: if curtain { Location::ExteriorFinish } else { Location::Centre },
                 trim_top: false,
+                contacts: Vec::new(),
                 solid_cuts: Vec::new(),
                 attach_top: None,
                 attach_base: None,

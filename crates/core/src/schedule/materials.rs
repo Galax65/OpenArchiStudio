@@ -46,8 +46,10 @@ pub(super) fn sources(m: &Model) -> Vec<(Id, &Element, Value)> {
                 let Some(t) = m.column_type(e) else { continue };
                 let (a, _) = section(t.width, t.depth, t.round, t.profile.as_ref());
                 let (lo, hi) = m.column_span(e);
-                let prisms = crate::walls::column_prisms(m, e);
-                let volume = if prisms.is_empty() {
+                let cut = crate::walls::column_after_contacts(m, id, e, None);
+                let uncut = cut.is_none();
+                let prisms = cut.unwrap_or_else(|| crate::walls::column_prisms(m, e));
+                let volume = if uncut && prisms.is_empty() {
                     a * (hi - lo).max(0.)
                 } else {
                     prisms.iter().map(crate::walls::prism_volume).sum()

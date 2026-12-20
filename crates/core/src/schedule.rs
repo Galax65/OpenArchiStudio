@@ -1352,6 +1352,7 @@ impl Faces {
             Element::Floor(f) => {
                 let mut whole = f.clone();
                 whole.solid_cuts.clear();
+                whole.contacts.clear();
                 whole.upward_cuts.clear();
                 whole.openings.clear();
                 for (gross, slab, upper, lower, side, vol) in [
@@ -1395,7 +1396,7 @@ impl Faces {
                 }
                 // The joined column exposes the building material of the cut.
                 // Its finish is independent of the paint on the original rim.
-                if (out.names.is_empty() || !f.solid_cuts.is_empty() || !f.upward_cuts.is_empty())
+                if (out.names.is_empty() || !f.solid_cuts.is_empty() || !f.contacts.is_empty() || !f.upward_cuts.is_empty())
                     && let Some(t) = m.types.floor.get(&f.type_name)
                 {
                     for layer in &t.layers {

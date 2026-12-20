@@ -73,8 +73,8 @@ impl Project<'_> {
                 && m.can_cut_wall(col)
                 && let Some(Element::Wall(w)) = m.elements.get_mut(native_guid(wall))
             {
-                if !w.solid_cuts.contains(&col) {
-                    w.solid_cuts.push(col);
+                if !w.contacts.contains(&col) {
+                    w.contacts.push(col);
                 }
             } else {
                 self.report.partial(id, "unresolved wall-column connection or unsupported column section");
@@ -101,8 +101,7 @@ impl Project<'_> {
         for ((a, b), ends) in nodes {
             for (base, target) in [(native_guid(a), native_guid(b)), (native_guid(b), native_guid(a))] {
                 let (Some(op), Some(w)) = (m.wall(base), m.wall(target)) else { continue };
-                if op.type_name != w.type_name || w.solid_cuts.contains(&base) || !m.can_cut_wall(base)
-                    || !m.elements.id(base).zip(m.elements.id(target)).is_some_and(|(x, y)| m.layers_join(0, x, y))
+                if op.type_name != w.type_name || w.contacts.contains(&base) || !m.can_cut_wall(base)
                 {
                     continue;
                 }
@@ -127,7 +126,7 @@ impl Project<'_> {
                     false
                 };
                 if (stacked || nested) && let Some(Element::Wall(current)) = m.elements.get_mut(target) {
-                    current.solid_cuts.push(base);
+                    current.contacts.push(base);
                 }
             }
         }
@@ -187,10 +186,11 @@ impl Project<'_> {
                 } else {
                     self.report.partial(id, "unsupported upward extrusion");
                 }
-            } else if target != operator && m.wall(operator).is_some() && m.can_cut_wall(operator)
+            } else if target != operator && m.can_cut_wall(operator)
                 && let Some(key) = m.elements.id(target) && let Some(Element::Wall(w)) = m.elements.get_mut(target)
             {
                 if !w.solid_cuts.contains(&operator) {
+                    w.contacts.retain(|&g| g != operator);
                     w.solid_cuts.push(operator);
                     if let Err(why) = crate::walls::wall_cut_order(m, key) {
                         if let Some(Element::Wall(w)) = m.elements.get_mut(key) {
@@ -205,6 +205,7 @@ impl Project<'_> {
                 && let Some(Element::Floor(f)) = m.elements.get_mut(key)
             {
                 if !f.solid_cuts.contains(&operator) {
+                    f.contacts.retain(|&g| g != operator);
                     f.solid_cuts.push(operator);
                     if let Some(Element::Floor(f)) = m.elements.get(key)
                         && let Err(why) = m.floor_cut_order(f)
@@ -303,8 +304,8 @@ impl Project<'_> {
                 && matches!(m.elements.get(col), Some(Element::Column(_) | Element::StructuralColumn(_)))
                 && let Some(Element::Floor(f)) = m.elements.get_mut(slab)
             {
-                if !f.solid_cuts.contains(&col) {
-                    f.solid_cuts.push(col);
+                if !f.contacts.contains(&col) {
+                    f.contacts.push(col);
                 }
             } else {
                 self.report.partial(id, "unresolved slab-column connection");

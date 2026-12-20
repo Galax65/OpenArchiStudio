@@ -15366,6 +15366,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
                 arc,
                 location,
                 trim_top,
+                contacts: Vec::new(),
                 solid_cuts: Vec::new(),
                 attach_top,
                 attach_base,
@@ -15814,6 +15815,7 @@ pub(crate) fn floor_with_vertices(s: &mut Session, p: &Value, exact: bool) -> R 
         shape: Default::default(),
         framing: None,
         framing_angle: None,
+        contacts: Vec::new(),
         solid_cuts: Vec::new(),
         upward_cuts: Vec::new(),
         pattern_origin: P2(0.0, 0.0),
@@ -16378,6 +16380,7 @@ fn curtain_panel_wall(s: &mut Session, p: &Value) -> R {
         location: Location::Centre,
         profile: Vec::new(),
         trim_top: false,
+        contacts: Vec::new(),
         solid_cuts: Vec::new(),
         attach_top: None,
         attach_base: None,
@@ -21174,6 +21177,7 @@ fn dormer(s: &mut Session, p: &Value) -> R {
             arc: 0.0,
             location: Location::Centre,
             trim_top: false,
+            contacts: Vec::new(),
             solid_cuts: Vec::new(),
             attach_top: Some(roof_guid),
             attach_base: Some(host),
@@ -30332,13 +30336,13 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
         .flat_map(|g| lookup.referrers(g))
         .filter(|id| match m.elements.get(*id) {
             Some(Element::Wall(w)) => w.attach_top.is_some_and(|g| gone.contains(&g)) || w.attach_base.is_some_and(|g| gone.contains(&g))
-                || w.solid_cuts.iter().any(|g| gone.contains(g)),
+                || w.solid_cuts.iter().chain(&w.contacts).any(|g| gone.contains(g)),
             Some(Element::Column(col) | Element::StructuralColumn(col)) => {
                 col.attach_top.is_some_and(|g| gone.contains(&g)) || col.attach_base.is_some_and(|g| gone.contains(&g))
             }
             Some(Element::Roof(r)) => r.join.is_some_and(|g| gone.contains(&g)),
             Some(Element::Beam(r)) => r.solid_cuts.iter().any(|g| gone.contains(g)),
-            Some(Element::Floor(f)) => f.solid_cuts.iter().chain(&f.upward_cuts).any(|g| gone.contains(g)),
+            Some(Element::Floor(f)) => f.solid_cuts.iter().chain(&f.contacts).chain(&f.upward_cuts).any(|g| gone.contains(g)),
             // A railing loses the hosts that go, beyond the one it is made along.
             Some(Element::Railing(r)) => r.hosts.iter().any(|g| gone.contains(g)),
             // A 3D view whose work plane's level goes sketches on the lowest level again.
@@ -30411,10 +30415,12 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
             Some(Element::Beam(r)) => r.solid_cuts.retain(|g| !gone.contains(g)),
             Some(Element::Floor(f)) => {
                 f.solid_cuts.retain(|g| !gone.contains(g));
+                f.contacts.retain(|g| !gone.contains(g));
                 f.upward_cuts.retain(|g| !gone.contains(g));
             }
             Some(Element::Wall(w)) => {
                 w.solid_cuts.retain(|g| !gone.contains(g));
+                w.contacts.retain(|g| !gone.contains(g));
                 if w.attach_top.is_some_and(|g| gone.contains(&g)) {
                     w.trim_top = false;
                     w.attach_top = None;
@@ -30616,6 +30622,7 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
         let ties = match e {
             Element::Wall(w) => {
                 w.solid_cuts.retain(|g| !gone.contains(g));
+                w.contacts.retain(|g| !gone.contains(g));
                 if w.attach_top.is_some_and(|g| gone.contains(&g)) {
                     w.trim_top = false;
                 }
@@ -30633,6 +30640,7 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
             }
             Element::Floor(f) => {
                 f.solid_cuts.retain(|g| !gone.contains(g));
+                f.contacts.retain(|g| !gone.contains(g));
                 f.upward_cuts.retain(|g| !gone.contains(g));
                 Vec::new()
             }

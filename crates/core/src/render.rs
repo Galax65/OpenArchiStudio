@@ -1420,6 +1420,9 @@ fn system_outline(m: &Model, sys: &crate::model::FramingSystem, index: Option<&w
 /// wall's is in a plan.
 fn stands(m: &Model, id: Id, e: &Element, index: Option<&walls::Index>) -> Option<(Vec<P2>, f64, f64)> {
     if e.column().is_some() {
+        if walls::column_after_contacts(m, id, e, index).is_some_and(|p| p.is_empty()) {
+            return None;
+        }
         let (bottom, top) = m.column_span(e);
         return Some((m.column_outline(e), bottom, top));
     }

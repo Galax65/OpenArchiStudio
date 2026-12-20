@@ -2304,8 +2304,10 @@ fn solids_in_with(
                 let tex = skin(m, material);
                 let from = out.len();
                 // Attached, its top follows what's over it, however that slopes: prisms, as a wall's.
-                let parts = walls::column_prisms(m, e);
-                if parts.is_empty() {
+                let cut = walls::column_after_contacts(m, id, e, index);
+                let uncut = cut.is_none();
+                let parts = cut.unwrap_or_else(|| walls::column_prisms(m, e));
+                if uncut && parts.is_empty() {
                     let span = m.column_span(e);
                     // A steel section's: its outline up its height, or a tube's pieces round its hole.
                     match e {

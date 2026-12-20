@@ -463,6 +463,7 @@ fn made(r: &Room, part: Part, ty: &str, offset: f64, boundary: Vec<P2>, openings
             shape: Default::default(),
             framing: None,
             framing_angle: None,
+            contacts: Vec::new(),
             solid_cuts: Vec::new(),
             upward_cuts: Vec::new(),
             params,

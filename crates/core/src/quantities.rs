@@ -128,7 +128,7 @@ pub(crate) fn section(width: f64, depth: f64, round: bool, profile: Option<&Prof
 pub fn take(m: &Model, ix: &Index, bars: &Bars, id: Id, e: &Element) -> Option<Take> {
     let mut t = match e {
         Element::Beam(_) | Element::StripFooting(_) => run_take(m, ix, e),
-        Element::Column(_) | Element::StructuralColumn(_) | Element::Footing(_) => column_take(m, ix, e),
+        Element::Column(_) | Element::StructuralColumn(_) | Element::Footing(_) => column_take(m, ix, id, e),
         Element::Floor(f) => Some(floor_take(m, ix, id, f)),
         _ => None,
     }?;
@@ -232,12 +232,21 @@ fn inside(a: P2, b: P2, ring: &[P2]) -> Vec<(f64, f64)> {
 /// column's height is less what the structural floors over its centre take of it: the slab is one piece of concrete across the
 /// column, and rests on its head, so the column's forms stop at the slab's underside. A beam meeting its head is not taken off.
 // shortcut: the beams that meet a column's head are not taken off its forms, which leaves a few percent over.
-fn column_take(m: &Model, ix: &Index, e: &Element) -> Option<Take> {
+fn column_take(m: &Model, ix: &Index, id: Id, e: &Element) -> Option<Take> {
     let t = m.column_type(e)?;
     if t.profile.is_some() {
         return None;
     }
     let (bottom, top) = m.column_span(e);
+    if let Some(parts) = crate::walls::column_after_contacts(m, id, e, None) {
+        let volume_m3 = parts.iter().map(crate::walls::prism_volume).sum::<f64>() / 1e9;
+        let formwork_m2 = crate::view3d::construction_faces(m, id, e).iter().map(|&(_, [a, b, c])| {
+            use crate::view3d::{cross, dot, sub};
+            let n = cross(sub(b, a), sub(c, a));
+            if n[2].abs() < 1e-6 { dot(n, n).sqrt() / 2. } else { 0. }
+        }).sum::<f64>() / 1e6;
+        return Some(Take { volume_m3, formwork_m2, ..Take::default() });
+    }
     let held = match e {
         Element::Footing(_) => 0.0,
         _ => e.column().map_or(0.0, |col| held_by_floors(ix, col.at, bottom, top)),

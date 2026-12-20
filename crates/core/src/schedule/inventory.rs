@@ -290,6 +290,11 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
                 let area = if *reveals != 0. { 2. * (d.width + d.height) * m.thickness(wall) } else { 0. };
                 j["area"] = json!(area / 1e6);
                 j["volume"] = json!(0.);
+            } else if triangles.is_empty() && e.column().is_some()
+                && crate::walls::column_after_contacts(m, id, e, None).is_some_and(|body| body.is_empty())
+            {
+                j["area"] = json!(0.);
+                j["volume"] = json!(0.);
             } else if !triangles.is_empty() {
                 let (mut area, volume, _) = shell_measures(&triangles, None);
                 if matches!(e, Element::Column(_) | Element::StructuralColumn(_)) {
