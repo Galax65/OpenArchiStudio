@@ -2496,16 +2496,7 @@ pub fn ifc(bytes: &[u8], name: &str) -> Result<Imported, String> {
 /// which names the elements the file leaves unnamed.
 /// It stops with an error when the process has allocated past `budget` (`memory.rs`), checked at each element of the kinds a
 /// file holds many of.
-pub(crate) fn from_step(mut file: File, name: &str, seed: u64, budget: &Budget) -> Result<Imported, String> {
-    // Earlier exports use the same private property sets with the original application's prefix.
-    for entity in file.entities.values_mut() {
-        if entity.name == "IFCPROPERTYSET"
-            && let Some(V::Str(label)) = entity.args.get_mut(2)
-            && let Some(suffix) = label.strip_prefix("BIMCraft_")
-        {
-            *label = format!("OpenArchiStudio_{suffix}");
-        }
-    }
+pub(crate) fn from_step(file: File, name: &str, seed: u64, budget: &Budget) -> Result<Imported, String> {
     let read = from_file(&file, name, seed, budget);
     // A big file is millions of entities, and letting them go takes a second: on a thread of its own, the model meanwhile
     // on its way to the window. Here where no thread can be had.

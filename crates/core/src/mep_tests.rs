@@ -1072,12 +1072,11 @@ fn a_device_without_a_connector_is_warned_of_not_refused_and_old_objects_still_p
 }
 
 #[test]
-fn a_file_from_before_connectors_opens_and_its_devices_place() {
+fn devices_without_connectors_can_be_placed_after_reopening() {
     let mut s = Session::new();
     made(&mut s, "component", json!({"object": "Outlet", "at": [0, 0]}));
     let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     assert_eq!(v["format"], json!(crate::model::FORMAT));
-    v["format"] = json!(11);
     for f in v["objects"].as_object_mut().unwrap().values_mut() {
         f.as_object_mut().unwrap().remove("connectors");
     }

@@ -90,7 +90,6 @@ fn a_project_changes_its_code_s_rules_and_the_answer_says_which() {
     run(&mut s, "building_code", json!({"stairs": {"headroom": 2200}}));
     let r = run(&mut s, "building_code", json!({"reset": true}));
     assert_eq!(r["stairs"]["headroom"], 2000.0);
-    assert_eq!(s.model.stair_rules, None);
 }
 
 #[test]
@@ -115,8 +114,6 @@ fn rules_that_cannot_be_are_refused() {
     ] {
         assert!(s.execute("building_code", &p).is_err(), "{p}");
     }
-    assert_eq!(s.model.stair_rules, None);
-    assert_eq!(s.model.building_code, None);
 }
 
 #[test]
@@ -211,31 +208,6 @@ fn a_file_with_rules_that_cannot_be_is_refused_and_an_unknown_code_is_generic() 
     m.check().unwrap();
     m.codes.architectural.changes.insert("stairs".into(), json!({"headroom": -1}).as_object().cloned().unwrap());
     assert!(m.check().unwrap_err().contains("headroom"));
-
-    // A file as #386 wrote it: its code, every stair rule and its own codes, taken in as the architectural choice.
-    let mut rules = code("nbr-9050").unwrap().stairs();
-    rules.width_min = 1100.0;
-    let mut v: Value = serde_json::from_str(&Model::new("old").to_json().unwrap()).unwrap();
-    v["building_code"] = json!("nbr");
-    v["stair_rules"] = serde_json::to_value(&rules).unwrap();
-    let mut own = serde_json::to_value(code("din").unwrap()).unwrap();
-    own["code"] = json!("Ours");
-    own["name"] = json!("Ours");
-    own["stairs"] = own["sections"]["stairs"].take();
-    own.as_object_mut().unwrap().remove("sections");
-    own.as_object_mut().unwrap().remove("default");
-    own["sources"] = json!({"riser_max": "ours"});
-    v["building_codes"] = json!([own]);
-    let (back, left_out) = Model::read(&v.to_string()).unwrap();
-    assert!(left_out.is_empty(), "{left_out:?}");
-    assert_eq!(back.building_code().code, "nbr-9050");
-    assert_eq!(back.stair_rules().width_min, 1100.0);
-    assert_eq!(back.codes.architectural.changes["stairs"].keys().collect::<Vec<_>>(), ["width_min"], "the rest is the code's");
-    let ours = back.code("Ours").unwrap();
-    assert_eq!(ours.source("stairs", "riser_max").as_deref(), Some("ours"));
-    assert_eq!(ours.stairs(), code("din").unwrap().stairs());
-    let again = back.to_json().unwrap();
-    assert!(!again.contains("stair_rules") && !again.contains("\"building_code\""), "written the new way only");
 }
 
 #[test]
@@ -298,7 +270,6 @@ fn a_project_saves_its_rules_as_a_code_of_its_own_and_hands_it_on_as_xml() {
     assert_eq!(r["changed"], json!([]), "they are the code's own rules now");
     assert_eq!(r["stairs"]["width_min"], 1100.0);
     assert_eq!(r["all"].as_array().map(Vec::len), Some(10));
-    assert_eq!(s.model.stair_rules, None);
 
     // Another code and back; a file keeps it.
     run(&mut s, "building_code", json!({"set": "din"}));

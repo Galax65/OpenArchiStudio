@@ -137,7 +137,7 @@ where the room is, which the walls round it, or none in a room model, needn't ag
 they make round its point, at their centre lines or their faces, has the footprint's area to within 0.5%, and no room before it
 has that space), it keeps what the walls make both ways instead, since a file gives one measure (OpenArchiStudio writes the project's)
 and the walls give both. One whose footprint the model can't keep comes in unfrozen, found from the walls. A room has a type (`Room::type_name`, `types.room`, `RoomType`; a new
-project's `Standard`, which a file from before format 20 is given by `Model::migrate`), and a room type may name a floor type and a
+project's `Standard`), and a room type may name a floor type and a
 ceiling type (`type {category: room, floor, floor_offset, ceiling, ceiling_offset}`): each of its rooms then has a floor and a
 ceiling of its own (`Room::floor`, `Room::ceiling`, a `Finish`: none, `Connected` to the element by its GUID, or `Disconnected`),
 ordinary `Floor` and `Ceiling` elements, so plans, sections, the 3D view, schedules and IFC read them with no room found.

@@ -287,18 +287,16 @@ fn settings_are_kept_through_a_file_and_read_back_by_the_object_command() {
 }
 
 #[test]
-fn a_file_of_17_reads_with_no_settings_and_draws_as_it_did() {
-    // The starter door's project written as a file of 17: no `visibility` anywhere, `format` 17.
+fn default_object_visibility_survives_reopening() {
     let mut s = Session::new();
     run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]}));
     run(&mut s, "door", json!({"at": [3000, 0], "object": "Single Door"}));
-    let dir = std::env::temp_dir().join(format!("openarchistudio-f8-17-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-visibility-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("seventeen.arch");
+    let path = dir.join("door.arch");
     run(&mut s, "save", json!({"path": path}));
-    let mut file: Value = serde_json::from_str(&crate::project_file::read_to_string(&path).unwrap()).unwrap();
+    let file: Value = serde_json::from_str(&crate::project_file::read_to_string(&path).unwrap()).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    file["format"] = json!(17);
     assert!(!file.to_string().contains("\"visibility\""));
     let read = crate::model::Model::from_json(&file.to_string()).unwrap();
     assert_eq!(read.format, crate::model::FORMAT);

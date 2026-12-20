@@ -643,7 +643,6 @@ pub struct StandardDefinition {
     /// The annotation objects it owns, by the name of the object in the project: the heads its section, elevation,
     /// level and spot types may draw.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(alias = "annotation_families")]
     pub annotation_objects: BTreeMap<String, crate::object::ObjectDefinition>,
     /// The name of the title block it owns: the basic inscription a sheet draws when it names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

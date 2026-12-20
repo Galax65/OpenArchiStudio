@@ -558,7 +558,7 @@ fn replace_in_one_step_uses_source_identity_and_retains_dimensions() {
 }
 
 #[test]
-fn the_first_save_of_an_old_or_incomplete_project_preserves_the_original() {
+fn saving_an_incomplete_project_preserves_the_original_and_its_object_guids() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = Session::new();
     let id = s.execute("object_place", &json!({"object":"oas.studio-table","at":[0,0],"values":{"width":1660}})).unwrap()["id"].to_string();
@@ -571,48 +571,29 @@ fn the_first_save_of_an_old_or_incomplete_project_preserves_the_original() {
         )
         .unwrap()["id"]
         .to_string();
-    for version in [23, 24] {
-        let path = dir.path().join(format!("old{version}.arch"));
-        let copy = dir.path().join(format!("copy{version}.arch"));
-        let mut data: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-        data["format"] = json!(version);
-        let mut objects = data.as_object_mut().unwrap().remove("objects").unwrap();
-        for object in objects.as_object_mut().unwrap().values_mut() {
-            openarchistudio_oas::decode_fields(object).unwrap();
-        }
-        data["families"] = objects;
-        let table = &mut data["elements"][&schedule];
-        table["fields"][0]["name"] = json!("Family");
-        table["sort"][0]["field"] = json!("Family");
-        table["filters"][0]["field"] = json!("Family");
-        let placement = data["elements"][&id].as_object_mut().unwrap();
-        for (old, key) in [("family", "object"), ("type", "variant"), ("params", "values")] {
-            let value = placement.remove(key).unwrap();
-            placement.insert(old.into(), value);
-        }
-        let guid = placement["guid"].clone();
-        if version == 24 {
-            data["unknown_object_settings"] = json!({"retained_in_original":1});
-        }
-        let bytes = serde_json::to_vec(&data).unwrap();
-        std::fs::write(&path, &bytes).unwrap();
-        let reply = s.execute("open", &json!({"path":path,"discard_current":true})).unwrap();
-        assert_eq!(reply["migration"]["from"], version);
-        assert!(s.execute("save", &json!({})).is_err());
-        assert!(s.execute("save", &json!({"path":path})).is_err());
-        s.execute("save", &json!({"path":copy})).unwrap();
-        s.execute("save", &json!({})).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        assert!(s.execute("open", &json!({"path":copy})).unwrap().get("migration").is_none());
-        let reopened: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-        assert_eq!(reopened["elements"][&id]["guid"], guid);
-        let table = &reopened["elements"][&schedule];
-        assert_eq!(table["fields"][0]["name"], "Object");
-        assert_eq!(table["sort"][0]["field"], "Object");
-        assert_eq!(table["filters"][0]["field"], "Object");
-        assert_eq!(reopened["elements"][&id]["values"], data["elements"][&id]["params"]);
-        assert!(reopened.get("families").is_none());
-    }
+    let path = dir.path().join("source.arch");
+    let copy = dir.path().join("copy.arch");
+    let mut data: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
+    data["unknown_object_settings"] = json!({"retained_in_original":1});
+    let guid = data["elements"][&id]["guid"].clone();
+    let bytes = serde_json::to_vec(&data).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let reply = s.execute("open", &json!({"path":path,"discard_current":true})).unwrap();
+    assert_eq!(reply["left_out_count"], 1);
+    assert!(s.execute("save", &json!({})).is_err());
+    assert!(s.execute("save", &json!({"path":path})).is_err());
+    s.execute("save", &json!({"path":copy})).unwrap();
+    s.execute("save", &json!({})).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(s.execute("open", &json!({"path":copy})).unwrap().get("left_out").is_none());
+    let reopened: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
+    assert_eq!(reopened["elements"][&id]["guid"], guid);
+    let table = &reopened["elements"][&schedule];
+    assert_eq!(table["fields"][0]["name"], "Object");
+    assert_eq!(table["sort"][0]["field"], "Object");
+    assert_eq!(table["filters"][0]["field"], "Object");
+    assert_eq!(reopened["elements"][&id]["values"], data["elements"][&id]["values"]);
+    assert!(reopened.get("families").is_none());
 }
 
 /// An original single-block WW45 part in a single-file GLCF, with no vendor content.

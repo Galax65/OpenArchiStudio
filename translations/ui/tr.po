@@ -20056,10 +20056,6 @@ msgstr "Proje Birimleri: projenin, her değer türünün gösterildiği birimler
 msgid "Project Zero"
 msgstr "Proje Sıfırı"
 
-#: crates/ui-egui/src/lib.rs:5318
-msgid "Project format {} → {}. Save a copy to keep the original."
-msgstr ""
-
 #: crates/ui-egui/src/project_templates.rs:46
 msgid "Project language"
 msgstr ""

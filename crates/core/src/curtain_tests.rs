@@ -112,7 +112,7 @@ fn a_panel_or_mullion_type_counts_as_a_use_of_its_material() {
 }
 
 #[test]
-fn they_go_through_a_file_and_an_older_file_gets_the_starter_set() {
+fn mullion_types_round_trip() {
     let mut s = session();
     run(&mut s, "type", json!({"category": "mullion", "name": "Deep", "width": 60, "depth": 200, "offset_x": 5}));
     let text = s.model.to_json().unwrap();
@@ -120,17 +120,6 @@ fn they_go_through_a_file_and_an_older_file_gets_the_starter_set() {
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(back.types.mullion["Deep"].offset_x, 5.0);
     assert_eq!(back.format, FORMAT);
-
-    let mut old: Value = serde_json::from_str(&text).unwrap();
-    old["format"] = json!(16);
-    let types = old["types"].as_object_mut().unwrap();
-    types.remove("curtain_panel");
-    types.remove("mullion");
-    let (back, _) = Model::read(&old.to_string()).unwrap();
-    assert_eq!(back.format, FORMAT);
-    assert_eq!(back.type_names("curtainpanel"), ["Glazed", "Spandrel"]);
-    assert_eq!(back.type_names("mullion"), ["50 x 150"]);
-    assert!(back.library.guid(&crate::library::Kind::Type("mullion".into()), "50 x 150").is_some());
 }
 
 // ---------- the layout ----------

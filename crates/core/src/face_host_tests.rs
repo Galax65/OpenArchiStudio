@@ -349,7 +349,7 @@ fn edit_work_plane_puts_components_on_a_face_and_back_on_a_level() {
 }
 
 #[test]
-fn a_file_keeps_its_face_hosts_and_a_file_of_17_reads_as_it_did() {
+fn a_file_keeps_its_face_hosts() {
     let mut s = Session::new();
     light(&mut s, false);
     let w = first(&run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]], "height": 3000})));
@@ -366,15 +366,6 @@ fn a_file_keeps_its_face_hosts_and_a_file_of_17_reads_as_it_did() {
     // Schedules: its Host, the wall's id.
     let v = json_of(&mut s, c);
     assert_eq!(v["host_element"], json!(s.model.guid(w)));
-    let mut old: Value = serde_json::from_str(&text).unwrap();
-    old["format"] = json!(17);
-    for e in old["elements"].as_object_mut().unwrap().values_mut() {
-        if let Some(o) = e.as_object_mut() {
-            o.remove("host");
-        }
-    }
-    let (m, left_out) = Model::read(&old.to_string()).unwrap();
-    assert!(left_out.is_empty() && m.format == FORMAT, "{left_out:?}");
 }
 
 /// For the hostile sweep (`tests::hostile_params_never_panic_or_break_the_model`): a floor and a wall with a component on

@@ -505,40 +505,8 @@ fn planes_lines_and_hosts_come_back_from_a_file_and_a_copy_keeps_its_own() {
     assert_eq!(s.model.check(), Ok(()));
 }
 
-/// Every form of an object in a file, as a file of 17 holds it: `plane` where it says `host`, a form on Center (Front/Back)
-/// swept along +y; no `planes`.
-fn as_17(object: &mut Value) {
-    let neg = |e: &Value| match e {
-        Value::String(f) => match f.strip_prefix("-(").and_then(|f| f.strip_suffix(')')) {
-            Some(inner) => json!(inner),
-            None => json!(format!("-({f})")),
-        },
-        Value::Number(_) => json!(if e.as_f64() == Some(0.0) { 0.0 } else { -e.as_f64().unwrap() }),
-        _ => json!(0.0),
-    };
-    let o = object.as_object_mut().unwrap();
-    o.remove("planes");
-    for form in o.get_mut("body").and_then(Value::as_array_mut).into_iter().flatten() {
-        let f = form.as_object_mut().unwrap();
-        let Some(host) = f.remove("host") else { continue };
-        let plane = match host["plane"].as_str().and_then(crate::ids::Guid::parse) {
-            Some(REF_LEVEL) => "xy",
-            Some(CENTER_FRONT_BACK) => "xz",
-            Some(CENTER_LEFT_RIGHT) => "yz",
-            _ => panic!("a starter form on {host}"),
-        };
-        let revolve = f.contains_key("axis") || f.get("sketch").and_then(Value::as_array).into_iter().flatten().any(|l| l["axis"] == true);
-        if plane == "xz" && !revolve {
-            let (from, to) = (f.get("from").cloned().unwrap_or(json!(0.0)), f.get("to").cloned().unwrap_or(json!(0.0)));
-            f.insert("from".into(), neg(&to));
-            f.insert("to".into(), neg(&from));
-        }
-        f.insert("plane".into(), json!(plane));
-    }
-}
-
 #[test]
-fn a_file_of_17_opens_with_its_forms_on_the_datums_building_what_they_built() {
+fn object_planes_and_geometry_round_trip() {
     let mut s = Session::new();
     // An object with forms across xz (numbers and formulas, and a revolve) and yz, as a command of 17 made it.
     run(
@@ -559,13 +527,7 @@ fn a_file_of_17_opens_with_its_forms_on_the_datums_building_what_they_built() {
     let close = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
     assert!(close(boxes[0].min, [0.0, 10.0, 0.0]) && close(boxes[0].max, [100.0, 30.0, 50.0]), "{:?}", boxes[0]);
     assert!(close(boxes[1].min, [5.0, 0.0, 0.0]) && close(boxes[1].max, [25.0, 200.0, 40.0]), "{:?}", boxes[1]);
-    // The whole project written as 17 writes it opens as it is now, every starter object with it.
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    file["format"] = json!(17);
-    for object in file["objects"].as_object_mut().unwrap().values_mut() {
-        as_17(object);
-    }
-    let (opened, left_out) = Model::read(&file.to_string()).unwrap();
+    let (opened, left_out) = Model::read(&s.model.to_json().unwrap()).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(opened.format, crate::model::FORMAT);
     for (name, f) in s.model.objects.iter() {

@@ -28,7 +28,6 @@ pub enum SectionMarker {
     /// A short tick square to the line; its end by default.
     Tick,
     /// The end's annotation object, in `start_object`/`end_object`.
-    #[serde(alias = "annotation_family")]
     AnnotationObject,
     /// Nothing at this end.
     None,
@@ -44,7 +43,6 @@ pub enum ElevationMarker {
     /// An arrow pointing the way it looks.
     Arrow,
     /// The elevation's annotation object, in `heading.object`.
-    #[serde(alias = "annotation_family")]
     AnnotationObject,
     /// Nothing; the name alone.
     None,
@@ -132,17 +130,15 @@ impl Numbering {
 #[serde(deny_unknown_fields)]
 pub struct HeadingObject {
     /// The object's name in the project.
-    #[serde(alias = "family")]
     pub name: String,
     /// If omitted, use the first variant.
-    #[serde(default, alias = "type", skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
     /// How far the object stands from the heading's anchor, mm on paper.
     #[serde(default)]
     pub offset: [f64; 2],
     /// Constant values of the object's instance parameters.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(alias = "params")]
     pub values: BTreeMap<String, String>,
     /// Owner values an object parameter reads: parameter name -> template such as `{name}`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -166,7 +162,6 @@ impl HeadingObject {
 pub struct Heading {
     /// The object that draws this heading; none, the built-in mark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(alias = "family")]
     pub object: Option<HeadingObject>,
     /// How far the built-in text stands from its anchor, mm on paper.
     #[serde(default)]
@@ -279,11 +274,9 @@ pub struct SectionType {
     pub heading: Heading,
     /// The object at the start, when `start_marker` is `annotation_object`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(alias = "start_family")]
     pub start_object: Option<HeadingObject>,
     /// The object at the end, when `end_marker` is `annotation_object`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(alias = "end_family")]
     pub end_object: Option<HeadingObject>,
     #[serde(default)]
     pub numbering: Numbering,

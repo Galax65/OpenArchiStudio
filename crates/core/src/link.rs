@@ -247,10 +247,6 @@ fn patched(before: &Arc<Model>, was: &Arc<Model>, m: &Arc<Model>) -> Option<Arc<
             }
         }
     }
-    // What `same_settings` leaves to the elements' side: the rules, which the views don't draw, but kept as the project has them.
-    out.building_code.clone_from(&m.building_code);
-    out.stair_rules.clone_from(&m.stair_rules);
-    out.building_codes.clone_from(&m.building_codes);
     out.next_id = out.next_id.max(m.next_id);
     Some(Arc::new(out))
 }

@@ -363,11 +363,6 @@ is refused with the region's or the group's name. On the desktop, Annotate > Det
 Create Group, and the right-click menu has Create Group, Ungroup, Pin and Unpin: a pinned element stays where it is, and
 `move`, `rotate`, `mirror`, `align`, `delete` and the drawing tools refuse it until it is unpinned (`pin`, `unpin`).
 
-A project with any of this (line styles and patterns, fill patterns, region types, detail lines, regions, groups, repeating
-details, sketches) needs file format 6, and every file is saved as 6 now, with or without any of it: a build that reads up to 5
-would fail on one with a serde error, so 6 makes it say that the file is from a newer OpenArchiStudio (even for a plain project). Nothing
-in a file of 5 changes, so `Model::migrate` has no step for 5 to 6.
-
 The Options Bar's Offset puts a line, an arc or a polyline beside the points clicked; a rectangle, a polygon or a circle grows
 by it as a whole (`grown`, its corners joined), an ellipse grows or shrinks by it, a partial ellipse is set beside the
 points clicked, and only a spline takes none (`Shape::takes_offset`). While a Draw tool
@@ -1248,13 +1243,6 @@ When no candidate fits, placement continues right of the other views, off the pa
 a position yourself; existing viewports are not rearranged. Whenever a view or its title reaches past the paper, `place` still
 places it and says so in its reply's `warning` (`sheet::off_paper`). A schedule dragged on a sheet snaps to the corners of the
 title block's lines (`sheet::title_corners`).
-
-**Older projects** (FORMAT 21 and before, `title_block::migrate`, FORMAT 22): each title block of the project's own, and its
-standard's, becomes an object of that name (`title_block::from_old`) with a type for each paper of the sheets drawn with it; the
-built-in box becomes the Default Title Block; each sheet gets its title block placed on it, its values of the old sheet fields
-the placed one's, the project's (`title_values`) the project's information or the object's. A field's label becomes a
-parameter's name. A favorite title block becomes an object when loaded (`favorite {kind: "object"}`). Logos aren't carried yet:
-pictures in objects are stage 4 of the [plan](../titleblock-objects-plan.md).
 
 **In the desktop**, New Sheet asks which title block (Select Title Block, `select_title_block.rs`: each title block object's
 types and None, and Load… for an object file), as Revit's does; the Title Block tool (TB) asks again for the open sheet; a

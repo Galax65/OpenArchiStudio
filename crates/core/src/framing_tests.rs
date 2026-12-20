@@ -404,15 +404,6 @@ fn a_framed_wall_is_saved_by_its_types_guid_and_reopens_framed_and_a_file_of_for
     assert_eq!(m.wall(w).and_then(|x| m.wall_framing(x).cloned()).as_deref(), Some("Cabin"));
     assert_eq!(m.types.framing, s.model.types.framing);
     assert_eq!(crate::framing::wall(&m, w), crate::framing::wall(&s.model, w));
-    // A project of 20, framed nowhere, reads as it was.
-    let mut plain = Session::new();
-    stud_wall_type(&mut plain);
-    wall(&mut plain, [0.0, 0.0], [4000.0, 0.0]);
-    let mut v: Value = serde_json::from_str(&plain.model.to_json().unwrap()).unwrap();
-    v["format"] = json!(20);
-    let (m, left_out) = Model::read(&v.to_string()).unwrap();
-    assert!(left_out.is_empty() && m.format == crate::model::FORMAT, "{left_out:?}");
-    assert_eq!(m.to_json().unwrap(), plain.model.to_json().unwrap());
 }
 
 #[test]

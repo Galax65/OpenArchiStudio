@@ -20073,10 +20073,6 @@ msgstr "Единицы проекта, округление и число дес
 msgid "Project Zero"
 msgstr "Ноль проекта"
 
-#: crates/ui-egui/src/lib.rs:5318
-msgid "Project format {} → {}. Save a copy to keep the original."
-msgstr "Формат проекта {} → {}. Сохраните копию, чтобы оставить оригинал без изменений."
-
 #: crates/ui-egui/src/project_templates.rs:46
 msgid "Project language"
 msgstr "Язык проекта"

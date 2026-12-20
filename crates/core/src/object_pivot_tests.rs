@@ -296,7 +296,7 @@ fn pivots_that_repeat_other_constraints_are_named_as_over_constrained() {
 }
 
 #[test]
-fn a_file_keeps_its_pivots_and_a_file_of_28_reads_unchanged() {
+fn a_file_keeps_pivots_and_reports_dangling_references() {
     let mut s = session(swing());
     run(&mut s, "object", panel());
     let text = s.model.to_json().unwrap();
@@ -313,17 +313,6 @@ fn a_file_keeps_its_pivots_and_a_file_of_28_reads_unchanged() {
     assert_eq!((pivot.at, pivot.min, pivot.max), (PivotAt::Start, Some(0.0), Some(90.0)));
     // Read and written again it says the same.
     assert_eq!(back.to_json().unwrap(), text);
-    // A file of 17 (no pivot) reads as it was, its objects unchanged.
-    let mut v: Value = serde_json::from_str(&text).unwrap();
-    v["format"] = json!(17);
-    v["objects"]["Swing"]["lines"][0].as_object_mut().unwrap().remove("pivot");
-    v["objects"]["Panel"]["planes"][4].as_object_mut().unwrap().remove("pivot");
-    let (old, left_out) = Model::read(&v.to_string()).unwrap();
-    assert!(left_out.is_empty(), "{left_out:?}");
-    assert_eq!(old.format, crate::model::FORMAT);
-    let mut want = s.model.objects["Swing"].clone();
-    want.lines[0].pivot = None;
-    assert_eq!(old.objects["Swing"], want);
     // A pivot naming a plane the file hasn't is left out, said.
     let mut v: Value = serde_json::from_str(&text).unwrap();
     v["objects"]["Swing"]["lines"][0]["pivot"]["to"] = json!({"planes": ["88888888-8888-4888-8888-0000000000ff", CENTER_FRONT_BACK]});

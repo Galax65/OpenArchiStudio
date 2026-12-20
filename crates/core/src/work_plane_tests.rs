@@ -435,19 +435,6 @@ fn a_hosted_component_goes_through_a_file_and_ifc_tilted() {
     // IFC: its placement's z axis is the plane's normal.
     let ifc = crate::ifc::export(&s.model);
     assert!(ifc.contains(&format!("IFCDIRECTION((0.,{},{}))", ratio(-SIN30), ratio(COS30))), "no tilted axis");
-    // A file of 17 has no hosts and reads as it did.
-    let mut old: Value = v.clone();
-    old["format"] = json!(17);
-    for e in old["elements"].as_object_mut().unwrap().values_mut() {
-        if let Some(o) = e.as_object_mut() {
-            o.remove("host");
-        }
-    }
-    old["elements"].as_object_mut().unwrap().retain(|_, e| e["category"] != "refplane");
-    let (m, left_out) = Model::read(&old.to_string()).unwrap();
-    assert!(left_out.is_empty() && m.format == FORMAT, "{left_out:?}");
-    let Some(Element::Component(cp)) = m.elements.get(c) else { panic!() };
-    assert!(cp.host.is_none() && close(cp.at.1, component(&s, c).at.1) && close(cp.offset, component(&s, c).offset));
 }
 
 /// For the hostile sweep (`tests::hostile_params_never_panic_or_break_the_model`): a sloped plane `Ramp`, a work plane-based

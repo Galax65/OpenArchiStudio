@@ -2894,42 +2894,6 @@ mod tests {
         assert_eq!(colour(&s), PAPER);
     }
 
-    #[test]
-    fn a_file_from_before_pens_opens_with_each_weight_the_nearest_pen() {
-        let mut s = Session::new();
-        house(&mut s);
-        run(&mut s, "filter", json!({"name": "Long", "categories": ["walls"]}));
-        run(
-            &mut s,
-            "graphics",
-            json!({"view": 100000, "categories": {"walls": {"cut": {"weight": 7}, "projection": {"weight": 3}}},
-                   "filters": [{"filter": "Long", "cut": {"weight": 10}}]}),
-        );
-        let now = s.model.to_json().unwrap();
-        // Saved before pens, the same weights were pixels of a sheet's drawing, 5 to the mm.
-        fn as_pixels(v: &mut Value) {
-            match v {
-                Value::Object(o) => {
-                    for (k, v) in o.iter_mut() {
-                        match (k.as_str(), v.as_u64()) {
-                            ("weight", Some(7)) => *v = json!(1.25),
-                            ("weight", Some(3)) => *v = json!(0.75),
-                            ("weight", Some(10)) => *v = json!(1.75),
-                            _ => as_pixels(v),
-                        }
-                    }
-                }
-                Value::Array(a) => a.iter_mut().for_each(as_pixels),
-                _ => {}
-            }
-        }
-        let mut old: Value = serde_json::from_str(&now).unwrap();
-        old["format"] = json!(3);
-        as_pixels(&mut old);
-        let (m, left_out) = crate::model::Model::read(&old.to_string()).unwrap();
-        assert!(left_out.is_empty(), "{left_out:?}");
-        assert_eq!(m.to_json().unwrap(), now);
-    }
 
     #[test]
     fn graphics_that_make_no_sense_are_refused_saying_what_to_fix() {

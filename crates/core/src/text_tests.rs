@@ -123,36 +123,6 @@ fn a_note_is_of_a_type_and_its_runs_override_its_formatting_where_it_lets_them()
     assert!(e.to_string().contains("Árvíztűrő"), "{e}");
 }
 
-#[test]
-fn a_file_from_before_text_types_gives_each_note_a_type_of_its_size() {
-    let mut s = Session::new();
-    let a = id_of(&run(&mut s, "text", json!({"text": "A", "at": [0, 0]})));
-    let b = id_of(&run(&mut s, "text", json!({"text": "B", "at": [0, 0]})));
-    let c = id_of(&run(&mut s, "text", json!({"text": "C", "at": [0, 0]})));
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    // As 0.9 wrote a project: format 7, no text types, notes with their sizes (one at the default, which a note left out).
-    file["format"] = json!(7);
-    file.as_object_mut().unwrap().remove("text_types");
-    let library = file["library"].as_object_mut().unwrap();
-    library.retain(|_, v| !v.to_string().contains("text-type"));
-    for (id, size) in [(a, None), (b, Some(3.5)), (c, Some(4.0))] {
-        let e = file["elements"][id.to_string()].as_object_mut().unwrap();
-        e.remove("type");
-        if let Some(size) = size {
-            e.insert("size".into(), json!(size));
-        }
-    }
-    let (m, left_out) = Model::read(&file.to_string()).unwrap();
-    assert!(left_out.is_empty(), "{left_out:?}");
-    let kind = |id: Id| match m.elements.get(id) {
-        Some(Element::Text(n)) => (n.type_name.clone(), n.size),
-        _ => panic!(),
-    };
-    assert_eq!([kind(a), kind(b), kind(c)], [("2.5mm".into(), None), ("3.5mm".into(), None), ("4mm".into(), None)]);
-    assert_eq!(m.text_types["4mm"].size, 4.0);
-    assert_eq!(m.check(), Ok(()));
-    assert!(m.library_in_step());
-}
 
 #[test]
 fn a_note_is_drawn_in_its_types_font_size_and_weight_and_its_bold_runs_draw_heavier() {

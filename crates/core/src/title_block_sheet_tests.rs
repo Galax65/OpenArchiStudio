@@ -1,13 +1,12 @@
 //! Sheets use title block objects (stage 2 of `docs/titleblock-objects-plan.md`): a title block object placed on a sheet at
 //! its paper's origin, the sheet's paper its type's; the Default Title Block a project gets; `title_block` placing, changing
 //! and taking one off; labels reading the sheet, the project's information and the project parameters for Sheets and Title
-//! Blocks; and an old project's title blocks turned into objects as it is read.
+//! Blocks.
 
 use serde_json::{Value, json};
 
 use crate::engine::Session;
 use crate::geom::P2;
-use crate::model::Element;
 use crate::object::Category;
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -131,39 +130,6 @@ fn project_parameters_for_sheets_and_title_blocks_are_lettered_by_the_labels_tha
     assert!(e.contains("sheet"), "{e}");
 }
 
-#[test]
-fn an_old_projects_title_blocks_become_objects_placed_on_its_sheets() {
-    let mut s = Session::new();
-    run(&mut s, "sheet", json!({"number": "A1", "name": "Ground"}));
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    // As FORMAT 21 wrote it: no title block object, the sheets naming a title block of the project's, or the built-in one.
-    file["format"] = json!(21);
-    let objects = file["objects"].as_object_mut().unwrap();
-    objects.clear();
-    let elements = file["elements"].as_object_mut().unwrap();
-    elements.retain(|_, e| e["category"] != "annotation");
-    let sheet_key = elements.iter().find(|(_, e)| e["category"] == "sheet").map(|(k, _)| k.clone()).unwrap();
-    elements[&sheet_key]["title_block"] = json!("Stamp");
-    elements[&sheet_key]["fields"] = json!({"DRAWN": "JS"});
-    file["title_blocks"] = json!({"Stamp": {
-        "width": 100, "height": 30, "sizes": ["A3"],
-        "lines": [{"points": [[0, 0], [100, 0], [100, 30], [0, 30]], "closed": true, "pen": 5}],
-        "texts": [{"at": [5, 20], "text": "{SHEET_NUMBER}", "size": 5}, {"at": [5, 10], "text": "By {DRAWN}", "size": 3}],
-        "fields": [{"key": "DRAWN", "scope": "sheet", "label": "Drawn"}],
-    }});
-    let (m, _) = crate::model::Model::read(&file.to_string()).unwrap();
-    let mut s = Session::new();
-    s.model = std::sync::Arc::new(m);
-    let sheet = s.model.elements.iter().find_map(|(id, e)| matches!(e, Element::Sheet(_)).then_some(*id)).unwrap();
-    assert_eq!(placed(&s, sheet).map(|(f, _)| f), Some("Stamp".into()));
-    assert_eq!(s.model.objects["Stamp"].category, Category::TitleBlock);
-    let said = lettered(&s, sheet);
-    assert!(said.iter().any(|t| t == "A1"), "{said:?}");
-    assert!(said.iter().any(|t| t == "By JS"), "the sheet's field, now the title block's: {said:?}");
-    // Written again, it holds no old title block.
-    let again = s.model.to_json().unwrap();
-    assert!(!again.contains("\"title_blocks\""));
-}
 
 /// A sheet with the Default Title Block, to look at: run with `OPENARCHISTUDIO_SHEET_DUMP` a folder.
 #[test]

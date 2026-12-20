@@ -63,10 +63,9 @@ fn the_setting_is_saved_and_a_file_without_it_reads_as_centre() {
     assert_eq!(run(&mut t, "inspect", json!({}))["room_area"], "finish");
     assert_eq!(area(&mut t), 9.99);
     let _ = std::fs::remove_file(path);
-    // A file from before the setting has no such field, and is read with nothing left out.
+    // Omitted settings use the default measurement.
     let mut file = serde_json::to_value(&*s.model).unwrap();
     assert_eq!(file["room_area"], "finish");
-    file["format"] = json!(21);
     file.as_object_mut().unwrap().remove("room_area");
     file.as_object_mut().unwrap().remove("room_area_default");
     let (m, left_out) = Model::read(&file.to_string()).unwrap();
@@ -151,24 +150,6 @@ fn a_walls_room_measurement_is_saved_with_the_project() {
     let _ = std::fs::remove_file(path);
 }
 
-#[test]
-fn an_old_file_gets_the_wall_default_from_its_saved_measure() {
-    let mut s = Session::new();
-    box_with_room(&mut s);
-    run(&mut s, "room_area", json!({"at": "finish"}));
-    let mut file = serde_json::to_value(&*s.model).unwrap();
-    // A file of 21: no per-wall field and no wall default, and the setting at its finish.
-    file["format"] = json!(21);
-    file.as_object_mut().unwrap().remove("room_area_default");
-    for e in file["elements"].as_object_mut().unwrap().values_mut() {
-        if let Some(o) = e.as_object_mut() {
-            o.remove("room_area");
-        }
-    }
-    let (m, left_out) = Model::read(&file.to_string()).unwrap();
-    assert!(left_out.is_empty(), "{left_out:?}");
-    assert_eq!((m.room_area, m.room_area_default), (crate::model::RoomArea::Finish, crate::model::WallArea::Finish));
-}
 
 #[test]
 fn code_check_reports_the_project_against_the_codes_room_area() {

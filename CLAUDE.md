@@ -18,10 +18,9 @@ The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roa
   element holds it. Library entries (`library.rs`: types, materials, objects, phases, …; ids down from 999999) and parts
   (`HasPart`) have both too. Everything new follows this standard: what to register where is in
   [crates/core/CLAUDE.md](crates/core/CLAUDE.md#ids-and-guids).
-- **A file is read kindly, a command strictly.** The model's types keep `deny_unknown_fields`, so a misspelled key in a
-  command's params is an error. `Model::read` leaves out of a file what this version doesn't know (`lenient.rs`) and `open`
-  lists it as `left_out`; a file of a newer `format` is refused. A change an older version would misread bumps `FORMAT` and
-  adds a step to `Model::migrate`.
+- **Use the current native format.** `Model::read` requires `FORMAT` and lists unreadable fields of a current
+  file in `left_out`. Save an incomplete document to a separate file to protect the original.
+  Commands keep `deny_unknown_fields`. Remove superseded prerelease readers and update fixtures with each format change.
 - **Validate in one place.** Commands build elements; `Model::check` validates the whole model after each command and the
   engine rolls back when it fails. New rules go there, with an error that says what to fix.
 - **Documentation is English.** Docs under `docs/`, `README.md` and elsewhere are English; Russian only where asked.

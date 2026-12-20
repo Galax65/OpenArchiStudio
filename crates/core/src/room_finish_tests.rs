@@ -265,29 +265,6 @@ fn a_copied_room_has_finishes_of_its_own_and_a_moved_finish_is_put_back() {
     assert_eq!(element(&mut s, floor)["boundary"][0], json!([100.0, 100.0]));
 }
 
-#[test]
-fn a_file_from_before_room_types_opens_with_its_rooms_on_the_starter_type() {
-    let mut s = Session::new();
-    run(&mut s, "wall", json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "closed": true}));
-    let room = id(&run(&mut s, "room", json!({"point": [2000, 1500]})));
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    file["format"] = json!(19);
-    file["types"].as_object_mut().unwrap().remove("room");
-    let library = file["library"].as_object_mut().unwrap();
-    let entries = library.len();
-    library.retain(|_, e| !(e["name"] == "Standard" && e["kind"].to_string().contains("room")));
-    assert_eq!(library.len(), entries - 1, "{library:?}");
-    for e in file["elements"].as_object_mut().unwrap().values_mut() {
-        if e["category"] == "room" {
-            e.as_object_mut().unwrap().remove("type");
-        }
-    }
-    let (m, left_out) = Model::read(&file.to_string()).unwrap();
-    assert_eq!((m.format, left_out.len()), (crate::model::FORMAT, 0), "{left_out:?}");
-    assert_eq!(m.type_names("room"), ["Standard"]);
-    assert!(matches!(m.elements.get(room), Some(Element::Room(r)) if r.type_name == "Standard"));
-    assert_eq!(m.check(), Ok(()));
-}
 
 #[test]
 fn finishes_survive_a_save_and_a_rename_of_their_types() {
@@ -306,40 +283,4 @@ fn finishes_survive_a_save_and_a_rename_of_their_types() {
     s.reset(m, None);
     run(&mut s, "move", json!({"ids": [walls[1]], "by": [1000, 0]}));
     assert_eq!(area(&mut s, floor), 13.44);
-}
-
-#[test]
-fn a_rooms_own_colour_from_a_file_before_room_types_becomes_a_type_of_that_colour() {
-    let mut s = Session::new();
-    run(&mut s, "wall", json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "closed": true}));
-    run(&mut s, "wall", json!({"points": [[2000, 0], [2000, 3000]]}));
-    let rooms = [500, 1500, 3000].map(|x| id(&run(&mut s, "room", json!({"point": [x, 1500]}))));
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    file["format"] = json!(19);
-    file["types"].as_object_mut().unwrap().remove("room");
-    file["library"].as_object_mut().unwrap().retain(|_, e| !(e["name"] == "Standard" && e["kind"].to_string().contains("room")));
-    // As format 19 wrote them: no type, and two of the three a colour of their own, the same one.
-    for (i, room) in rooms.iter().enumerate() {
-        let e = file["elements"][room.to_string()].as_object_mut().unwrap();
-        e.remove("type");
-        if i < 2 {
-            e.insert("colour".into(), json!([214, 229, 210]));
-        }
-    }
-    let (m, left_out) = Model::read(&file.to_string()).unwrap();
-    assert_eq!(left_out.len(), 0, "{left_out:?}");
-    assert_eq!(m.type_names("room"), ["Standard", "Standard #D6E5D2"]);
-    let of = |room: u64| match m.elements.get(room) {
-        Some(Element::Room(r)) => (r.type_name.clone(), r.colour, m.room_colour(r)),
-        _ => panic!(),
-    };
-    assert_eq!(of(rooms[0]), ("Standard #D6E5D2".to_string(), None, Some([214, 229, 210])));
-    assert_eq!(of(rooms[1]), of(rooms[0]));
-    assert_eq!(of(rooms[2]), ("Standard".to_string(), None, None));
-    assert_eq!(m.check(), Ok(()));
-    // Saved, the colour is the type's alone.
-    let saved = m.to_json().unwrap();
-    let again: Value = serde_json::from_str(&saved).unwrap();
-    assert!(again["elements"][rooms[0].to_string()].get("colour").is_none());
-    assert_eq!(again["types"]["room"]["Standard #D6E5D2"]["colour"], json!([214, 229, 210]));
 }

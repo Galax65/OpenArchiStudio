@@ -34,7 +34,6 @@ pub struct ObjectPart {
     #[serde(default, skip_serializing_if = "Guid::is_nil")]
     pub guid: Guid,
     pub name: String,
-    #[serde(alias = "family")]
     pub object: ObjectDefinition,
 }
 
@@ -49,9 +48,8 @@ pub struct PartPlacement {
     pub id: Id,
     #[serde(default, skip_serializing_if = "Guid::is_nil")]
     pub guid: Guid,
-    #[serde(alias = "family")]
     pub object: String,
-    #[serde(rename = "variant", alias = "type")]
+    #[serde(rename = "variant")]
     pub type_name: String,
     #[serde(default)]
     pub host: PlaneRef,
@@ -64,7 +62,7 @@ pub struct PartPlacement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<Expr>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(rename = "values", alias = "params")]
+    #[serde(rename = "values")]
     pub params: BTreeMap<String, Expr>,
     /// Its Visibility Settings (F8), over those of each of its object's forms and symbols.
     #[serde(default, skip_serializing_if = "Option::is_none")]

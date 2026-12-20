@@ -20055,10 +20055,6 @@ msgstr ""
 msgid "Project Zero"
 msgstr "Projektnullpunkt"
 
-#: crates/ui-egui/src/lib.rs:5318
-msgid "Project format {} → {}. Save a copy to keep the original."
-msgstr ""
-
 #: crates/ui-egui/src/project_templates.rs:46
 msgid "Project language"
 msgstr ""

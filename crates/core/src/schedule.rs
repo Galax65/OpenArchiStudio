@@ -283,57 +283,6 @@ const ID: Own = ("Id", Kind::Number, From::Key("id"));
 const TYPE: Own = ("Type", Kind::Text, From::Key("type"));
 const OBJECT: Own = (msg!("Object"), Kind::Text, From::Key("object"));
 
-/// Older files store the built-in column by name. Project parameters are
-/// still GUIDs here. Only change references where this column is defined.
-pub(crate) fn migrate_object_column(m: &mut Model) {
-    let has_column = |cat: &str| own_field(cat, OBJECT.0);
-    let update = |s: &mut String| {
-        if s == "Family" {
-            *s = OBJECT.0.to_owned();
-        }
-    };
-    let affected: Vec<_> = m
-        .elements
-        .iter()
-        .filter_map(|(id, e)| match e {
-            Element::Schedule(sc) if has_column(&sc.category()) => Some(*id),
-            Element::Tag(tag)
-                if tag.label.as_deref() == Some("Family") && m.elements.get(tag.host).is_some_and(|host| has_column(host.category())) =>
-            {
-                Some(*id)
-            }
-            _ => None,
-        })
-        .collect();
-    for id in affected {
-        match m.elements.get_mut(id) {
-            Some(Element::Schedule(sc)) => {
-                for field in &mut sc.fields {
-                    if let Some(formula) = &mut field.formula {
-                        *formula = crate::parameters::rename_in_formula(formula, "Family", OBJECT.0);
-                    } else {
-                        update(&mut field.name);
-                    }
-                }
-                for sort in &mut sc.sort {
-                    update(&mut sort.field);
-                }
-                for rule in &mut sc.filters {
-                    update(&mut rule.field);
-                }
-            }
-            Some(Element::Tag(tag)) => tag.label = Some(OBJECT.0.to_owned()),
-            _ => {}
-        }
-    }
-    for filter in m.view_filters.values_mut() {
-        if filter.categories.iter().any(|cat| has_column(&category(cat))) {
-            for rule in &mut filter.rules {
-                update(&mut rule.field);
-            }
-        }
-    }
-}
 const LEVEL: Own = ("Level", Kind::Text, From::Level);
 const AREA: Own = (msg!("Area"), Kind::Area, From::Key("area_m2"));
 const OPENINGS_AREA: Own = (msg!("Openings Area"), Kind::Area, From::Key("openings_area_m2"));

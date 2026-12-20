@@ -356,7 +356,7 @@ fn a_hosted_objects_void_cuts_the_wall_whatever_its_place_in_the_list() {
 }
 
 #[test]
-fn cuts_is_a_voids_and_a_file_of_17_keeps_what_its_voids_cut() {
+fn only_a_void_can_specify_what_it_cuts() {
     let mut s = Session::new();
     let e = s
         .execute(
@@ -367,36 +367,12 @@ fn cuts_is_a_voids_and_a_file_of_17_keeps_what_its_voids_cut() {
         )
         .unwrap_err();
     assert!(e.contains("`cuts` says what a void cuts"), "{e}");
-    // FORMAT 17 to 18: a file of 17 whose void, listed after the member it overlaps, cut the member and not the wall, reads
-    // `cuts: forms` and cuts what it did; one listed first, which cut the wall, reads as it was.
-    framed(&mut s, None);
-    arched(&mut s);
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    file["format"] = json!(17);
-    let dir = std::env::temp_dir().join(format!("openarchistudio-f10d-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("old.arch");
-    std::fs::write(&path, file.to_string()).unwrap();
-    let mut t = Session::new();
-    run(&mut t, "open", json!({"path": path}));
-    let _ = std::fs::remove_dir_all(&dir);
-    let framed = &t.model.objects["Framed"];
-    assert_eq!(framed.forms[1].cuts, Some(crate::object::Cuts::Forms));
-    assert!(framed.host_voids(&framed.values("A", &Default::default()).unwrap()).unwrap().is_empty());
-    let arched = &t.model.objects["Arched"];
-    assert_eq!(arched.forms[0].cuts, None, "the arch's void cut the wall before `cuts` too");
-    assert_eq!(arched.host_voids(&arched.values("A", &Default::default()).unwrap()).unwrap().len(), 1);
-    let saved: Value = serde_json::from_str(&t.model.to_json().unwrap()).unwrap();
-    assert_eq!(saved["format"], json!(crate::model::FORMAT));
 }
 
-/// A file of 17 goes through the Object Editor's step, its connectors untouched: its door's and window's voids pinned as
-/// the old rule cut, its objects given their datums, and its connectors (a place for them is 18's too, and the step leaves
-/// it alone) where they were in the object's axes and so in the project.
 #[test]
-fn a_file_of_17_goes_through_the_object_editors_step_its_connectors_as_they_were() {
+fn an_object_round_trip_preserves_connectors_and_cuts() {
     let mut s = Session::new();
-    framed(&mut s, None);
+    framed(&mut s, Some("forms"));
     run(
         &mut s,
         "object",
@@ -411,13 +387,7 @@ fn a_file_of_17_goes_through_the_object_editors_step_its_connectors_as_they_were
     let crate::model::Element::Component(c) = &s.model.elements[&basin] else { panic!("a component") };
     let placed = s.model.component_connectors(c);
     let connectors = s.model.objects["Basin"].connectors.clone();
-    // As 17 wrote an object: no planes, a form on `plane` with its `profile` (the reader takes both as shorthands).
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    file["format"] = json!(17);
-    for f in file["objects"].as_object_mut().unwrap().values_mut() {
-        f.as_object_mut().unwrap().remove("planes");
-    }
-    let m = crate::model::Model::from_json(&file.to_string()).unwrap();
+    let m = crate::model::Model::from_json(&s.model.to_json().unwrap()).unwrap();
     assert_eq!(m.format, crate::model::FORMAT);
     assert_eq!(m.objects["Framed"].forms[1].cuts, Some(crate::object::Cuts::Forms), "the step ran");
     assert!(m.objects["Basin"].planes.iter().filter(|p| p.datum()).count() == 3, "its datums");
@@ -438,38 +408,4 @@ fn a_file_of_17_goes_through_the_object_editors_step_its_connectors_as_they_were
     let at = at.unwrap();
     assert!((at[0] - 1850.0).abs() < 1e-9 && (at[1] - 1000.0).abs() < 1e-9 && (at[2] - 700.0).abs() < 1e-9, "{at:?}");
     assert!(dir.is_some_and(|d| (d[2] + 1.0).abs() < 1e-9));
-}
-
-/// The 17 to 18 step's limit (`ObjectDefinition::pin_cuts`): one `cuts` is a void's for every type, and the old rule decided by type.
-/// A window whose void overlaps its solid in one type (Overlap) and is clear of it in another (Clear) had the old rule cut
-/// the wall in Clear alone; read from a file of 17, its void says `forms` and neither type cuts the wall, which keeps the
-/// opening's rectangle, as upstream's 17 drew it.
-#[test]
-fn the_step_pins_a_void_that_overlapped_in_any_type_so_no_type_cuts_the_wall() {
-    let mut s = Session::new();
-    run(
-        &mut s,
-        "object",
-        json!({"name": "Shifted", "category": "window", "types": {"Overlap": {"Shift": 0}, "Clear": {"Shift": 300}},
-        "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "value": 1000}, {"name": "Sill Height", "value": 900},
-            {"name": "Shift", "value": 0}],
-        "forms": [
-            {"plane": "xz", "profile": [[-100, 0], [100, 0], [100, 50], [-100, 50]], "from": -40, "to": 40, "material": ""},
-            {"void": true, "plane": "xz", "profile": [["Shift - 50", 0], ["Shift + 50", 0], ["Shift + 50", 1000], ["Shift - 50", 1000]],
-             "from": -300, "to": 300}
-        ]}),
-    );
-    // Today's rule, `cuts` left out (both): each type cuts the wall with it.
-    let f = &s.model.objects["Shifted"];
-    for t in ["Overlap", "Clear"] {
-        assert_eq!(f.host_voids(&f.values(t, &Default::default()).unwrap()).unwrap().len(), 1, "{t}, today");
-    }
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    file["format"] = json!(17);
-    let m = crate::model::Model::from_json(&file.to_string()).unwrap();
-    let f = &m.objects["Shifted"];
-    assert_eq!(f.forms[1].cuts, Some(crate::object::Cuts::Forms), "overlapping in Overlap pins it for both");
-    for t in ["Overlap", "Clear"] {
-        assert!(f.host_voids(&f.values(t, &Default::default()).unwrap()).unwrap().is_empty(), "{t}: no wall cutter");
-    }
 }

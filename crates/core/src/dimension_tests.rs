@@ -331,31 +331,6 @@ fn a_dimension_s_type_draws_its_ticks_its_lines_and_its_strings() {
     assert!(dark(below), "a to c, one baseline spacing out");
 }
 
-#[test]
-fn a_dimension_from_before_dimension_types_opens_in_its_kind_s_type() {
-    let mut s = Session::new();
-    let w = house(&mut s);
-    let d = id_of(&run(&mut s, "dimension", json!({"refs": [{"id": w[1]}, {"id": w[3]}], "at": [4000, 3000]})));
-    let col = id_of(&run(&mut s, "column", json!({"at": [4000, 3000], "type": "Round 300"})));
-    let r = id_of(&run(&mut s, "dimension", json!({"kind": "radial", "refs": [{"id": col}], "at": [4500, 3500]})));
-    let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap_or_default()).unwrap_or_default();
-    v["format"] = json!(9);
-    if let Some(o) = v.as_object_mut() {
-        o.remove("dimension_types");
-    }
-    for e in v["elements"].as_object_mut().into_iter().flat_map(|es| es.values_mut()) {
-        if let Some(o) = e.as_object_mut().filter(|o| o.get("category") == Some(&json!("dimension"))) {
-            o.remove("type");
-        }
-    }
-    let (m, left_out) = Model::read(&v.to_string()).unwrap_or_else(|e| panic!("{e}"));
-    assert!(left_out.is_empty(), "{left_out:?}");
-    let ty = |id: Id| match m.elements.get(id) {
-        Some(crate::model::Element::Dimension(d)) => d.type_name.clone(),
-        _ => String::new(),
-    };
-    assert_eq!((ty(d), ty(r)), (crate::dims::DIAGONAL.to_string(), crate::dims::ARROW.to_string()));
-}
 
 #[test]
 fn an_arc_length_dimension_measures_between_two_points_on_its_arc() {

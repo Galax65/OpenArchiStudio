@@ -11,7 +11,6 @@ use crate::fills::{FillPattern, Paint};
 use crate::model::{MAX_TEXT, Material, Model};
 use crate::object::ObjectDefinition;
 use crate::texture::{MAX_IMAGES, Picture};
-use crate::titleblock::TitleBlock;
 
 /// Favorites of each kind one file may hold, and how large the file may be, bytes.
 pub const MAX_FAVORITES: usize = 500;
@@ -32,7 +31,7 @@ pub struct MaterialEntry {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectEntry {
-    #[serde(alias = "family", serialize_with = "write_object")]
+    #[serde(serialize_with = "write_object")]
     pub object: ObjectDefinition,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, MaterialEntry>,
@@ -45,30 +44,21 @@ fn write_object<S: serde::Serializer>(object: &ObjectDefinition, writer: S) -> R
     source.serialize(writer)
 }
 
-/// A favorite title block: itself, and the pictures its logos are, by id.
+/// What a favorites file holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TitleBlockEntry {
-    pub title_block: TitleBlock,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub images: BTreeMap<String, Picture>,
-}
-
-/// What a favorites file holds.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Favorites {
-    #[serde(default)]
     pub version: u32,
     #[serde(default)]
     pub materials: BTreeMap<String, MaterialEntry>,
-    #[serde(default, alias = "families")]
+    #[serde(default)]
     pub objects: BTreeMap<String, ObjectEntry>,
-    /// Title blocks an older version kept, from before title blocks were objects: each loads as a title block object, and
-    /// one saved again is kept as an object. Left out of a file that has none, so a file of materials and objects is still one
-    /// an older version reads.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub title_blocks: BTreeMap<String, TitleBlockEntry>,
+}
+
+impl Default for Favorites {
+    fn default() -> Self {
+        Self { version: 2, materials: BTreeMap::new(), objects: BTreeMap::new() }
+    }
 }
 
 /// Where the user's favorites are kept: where `OPENARCHISTUDIO_FAVORITES` says, else in the user's own configuration folder.
@@ -110,10 +100,10 @@ impl Favorites {
 
     /// Whether it's sound: not more than a file may hold, names that are names, textures of pictures that are there.
     pub fn check(&self) -> Result<(), String> {
-        if self.version > 2 {
+        if self.version != 2 {
             return Err(format!("unsupported favorites version {}", self.version));
         }
-        if self.materials.len().max(self.objects.len()).max(self.title_blocks.len()) > MAX_FAVORITES {
+        if self.materials.len().max(self.objects.len()) > MAX_FAVORITES {
             return Err(format!("it holds more than {MAX_FAVORITES} favorites of a kind"));
         }
         let entry = |who: &str, name: &str, e: &MaterialEntry| -> Result<(), String> {
@@ -142,18 +132,6 @@ impl Favorites {
             f.object.check(&|m| f.materials.contains_key(m) || !m.is_empty()).map_err(|e| format!("object `{name}`: {e}"))?;
             for (n, m) in &f.materials {
                 entry("material", n, m)?;
-            }
-        }
-        for (name, e) in &self.title_blocks {
-            if name.trim().is_empty() || name.chars().count() > MAX_TEXT {
-                return Err(format!("title block `{name}`: a name is up to {MAX_TEXT} characters, and not empty"));
-            }
-            e.title_block.check(name)?;
-            if e.images.len() > MAX_IMAGES {
-                return Err(format!("title block `{name}`: it holds more than {MAX_IMAGES} pictures"));
-            }
-            if let Some(l) = e.title_block.logos.iter().find(|l| !e.images.contains_key(&l.image)) {
-                return Err(format!("title block `{name}`: a logo is of picture `{}`, which the file doesn't hold", l.image));
             }
         }
         Ok(())
@@ -256,7 +234,7 @@ mod tests {
         let path = scratch("rw").join("deep").join("favorites.json");
         assert_eq!(Favorites::read(&path), Ok(Favorites::default()));
         let m = Model::new("x");
-        let mut f = Favorites { version: 2, ..Favorites::default() };
+        let mut f = Favorites::default();
         f.materials.insert("Mine".into(), MaterialEntry::of(&m, "Brick").unwrap());
         f.objects.insert("Table".into(), ObjectEntry::of(&m, "Table").unwrap());
         f.write(&path).unwrap();
@@ -277,14 +255,14 @@ mod tests {
         let file = path.join("favorites.json");
         for (text, says) in [
             ("not json", "isn't a favorites file"),
-            (r#"{"materials": {"": {"material": {"color": [1, 2, 3]}}}}"#, "name"),
+            (r#"{"version": 2, "materials": {"": {"material": {"color": [1, 2, 3]}}}}"#, "name"),
             (
-                r#"{"materials": {"X": {"material": {"color": [1, 2, 3], "texture": {"kind": "image", "size": [10, 10], "image": "nope"}}}}}"#,
+                r#"{"version": 2, "materials": {"X": {"material": {"color": [1, 2, 3], "texture": {"kind": "image", "size": [10, 10], "image": "nope"}}}}}"#,
                 "picture",
             ),
-            (r#"{"materials": {"X": {"material": {"color": [1, 2, 3], "texture": {"kind": "brick", "size": [0, 10]}}}}}"#, "tile"),
+            (r#"{"version": 2, "materials": {"X": {"material": {"color": [1, 2, 3], "texture": {"kind": "brick", "size": [0, 10]}}}}}"#, "tile"),
             (r#"{"extra": 1}"#, "unknown field"),
-            (r#"{"families": {"F": {"family": {"types": {}}}}}"#, "type"),
+            (r#"{"version": 0}"#, "unsupported favorites version"),
         ] {
             std::fs::write(&file, text).unwrap();
             let e = Favorites::read(&file).unwrap_err();

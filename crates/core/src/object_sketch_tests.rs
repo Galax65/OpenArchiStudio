@@ -1,8 +1,4 @@
-//! F5: a form's sketch. Files of 17 and before (a form's `profile`, `circle` and `axis`) read as sketches, building the same
-//! triangles and the same IFC as they did (`testdata/object_profiles.golden.json`, written by the last build before
-//! sketches), and saved and read again unchanged, each line keeping its id and GUID; sketches of several loops, holes
-//! and arcs; what's wrong with one, named; a revolve's axis line; formulas in a sketch renamed and moved with its
-//! plane.
+//! Form sketches, their geometry, editable references and persisted IDs.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -119,19 +115,9 @@ fn golden() -> Value {
     serde_json::from_str(include_str!("../testdata/object_profiles.golden.json")).unwrap()
 }
 
-/// The legacy project as a file of 17 holds it: its forms as profiles, circles and axes.
-fn file_of_17() -> String {
-    let s = legacy_project();
-    let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    file["format"] = json!(17);
-    file["objects"]["Legacy"]["body"] = legacy_forms();
-    file["objects"]["Turned"]["body"] = turned_forms();
-    file.to_string()
-}
-
 #[test]
-fn a_file_of_17_reads_as_sketches_and_builds_the_same_triangles_and_ifc() {
-    let (m, left_out) = Model::read(&file_of_17()).unwrap();
+fn sketches_match_the_original_triangles_and_ifc() {
+    let (m, left_out) = Model::read(&legacy_project().model.to_json().unwrap()).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(m.format, FORMAT);
     let g = golden();
@@ -154,7 +140,7 @@ fn a_file_of_17_reads_as_sketches_and_builds_the_same_triangles_and_ifc() {
 
 #[test]
 fn a_sketch_saved_and_read_again_is_the_same_each_line_keeping_its_id_and_guid() {
-    let (m, _) = Model::read(&file_of_17()).unwrap();
+    let (m, _) = Model::read(&legacy_project().model.to_json().unwrap()).unwrap();
     let text = m.to_json().unwrap();
     // The objects' forms, that is: a mullion type has a profile of its own.
     let objects = serde_json::from_str::<Value>(&text).unwrap()["objects"].to_string();

@@ -196,7 +196,7 @@ fn an_object_style_draws_a_luminaire_in_its_object_categorys_pens() {
 
 /// A project as `main` wrote one before the rows were split: format 12, a `component` row in an object style, a view's graphics,
 /// a view template and a view filter, and no starter templates.
-fn saved_before_the_split() -> (String, [u64; 3]) {
+fn saved_component_overrides() -> (String, [u64; 3]) {
     let mut s = Session::new();
     house(&mut s);
     let ids = [
@@ -212,14 +212,12 @@ fn saved_before_the_split() -> (String, [u64; 3]) {
     run(&mut s, "filter", json!({"name": "All Fixtures", "categories": ["component"]}));
     run(&mut s, "graphics", json!({"view": 100000, "categories": {"component": {"projection": {"color": [200, 0, 0]}}}}));
     run(&mut s, "graphics", json!({"view": 100001, "template": "Old"}));
-    let mut v: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    v["format"] = json!(12);
-    (v.to_string(), ids)
+    (s.model.to_json().unwrap(), ids)
 }
 
 #[test]
-fn a_project_saved_before_the_split_opens_and_draws_unchanged() {
-    let (text, ids) = saved_before_the_split();
+fn component_graphics_survive_reopening() {
+    let (text, ids) = saved_component_overrides();
     let (m, left_out) = Model::read(&text).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(m.check(), Ok(()));

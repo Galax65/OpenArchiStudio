@@ -20056,10 +20056,6 @@ msgstr "Jednostki projektu: jednostki, zaokrąglenia i precyzja wyświetlania po
 msgid "Project Zero"
 msgstr "Punkt zerowy projektu"
 
-#: crates/ui-egui/src/lib.rs:5318
-msgid "Project format {} → {}. Save a copy to keep the original."
-msgstr ""
-
 #: crates/ui-egui/src/project_templates.rs:46
 msgid "Project language"
 msgstr ""

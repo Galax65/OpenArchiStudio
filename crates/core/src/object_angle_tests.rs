@@ -358,12 +358,6 @@ fn a_file_keeps_its_angles_and_a_command_names_a_lines_end_by_its_id() {
     let (back, left_out) = Model::read(&text).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(back.objects["Rig"].dimensions, s.model.objects["Rig"].dimensions);
-    // A file of 17 holds none of them: read and written as it was.
-    let mut v: Value = serde_json::from_str(&text).unwrap();
-    v["format"] = json!(17);
-    v["objects"]["Rig"]["dimensions"] = json!([]);
-    let (old, left_out) = Model::read(&v.to_string()).unwrap();
-    assert!(left_out.is_empty() && old.objects["Rig"].dimensions.is_empty());
     // A line's end given by the line's id.
     let mut s = rig();
     let id = s.model.objects["Rig"].lines[0].id;

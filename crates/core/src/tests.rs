@@ -7335,7 +7335,7 @@ fn a_file_from_before_guids_opens_with_guids_and_six_digit_ids() {
 
 #[test]
 fn a_file_of_the_object_editors_unreleased_formats_past_this_one_up_to_32_is_refused_as_newer() {
-    // Files above the supported project format are refused before migration.
+    // Unsupported project versions are refused before reading elements.
     use crate::model::{FORMAT, Model};
     // 25 uses the OAS vocabulary in the project and its library index.
     assert_eq!(FORMAT, 25);
@@ -7356,7 +7356,7 @@ fn a_file_of_the_object_editors_unreleased_formats_past_this_one_up_to_32_is_ref
 }
 
 #[test]
-fn a_project_is_saved_in_the_current_format_and_one_of_format_4_up_opens_as_it_is_and_a_newer_one_is_refused() {
+fn a_project_uses_only_the_current_format_and_reports_unreadable_fields() {
     use crate::model::{FORMAT, Model};
     // 5 added the scans a project holds and the point clouds that place them; 6 added detailing (lines, regions, groups,
     // repeating details, line and fill styles); 7 its CAD drawings and the imports that place them; 8 text types; 9 graphic line patterns; 10 dimensions to points and linear ones; 11 and 12 the project languages Swedish, Czech and French, and Dutch;
@@ -7371,12 +7371,11 @@ fn a_project_is_saved_in_the_current_format_and_one_of_format_4_up_opens_as_it_i
     let full = serde_json::to_value(&*s.model).unwrap();
     for v in [&empty, &full] {
         assert_eq!(v["format"], FORMAT, "a project is saved as the current format");
-        for old in 4..FORMAT {
-            let mut was = v.clone();
-            was["format"] = json!(old);
-            let (m, left_out) = Model::read(&was.to_string()).unwrap();
-            assert_eq!((m.format, left_out.len(), m.elements.len()), (FORMAT, 0, v["elements"].as_object().unwrap().len()));
-        }
+        let (m, left_out) = Model::read(&v.to_string()).unwrap();
+        assert_eq!((m.format, left_out.len(), m.elements.len()), (FORMAT, 0, v["elements"].as_object().unwrap().len()));
+        let mut unsupported = v.clone();
+        unsupported["format"] = json!(FORMAT - 1);
+        assert!(Model::read(&unsupported.to_string()).unwrap_err().contains("unsupported project format"));
     }
     assert!(full["elements"].as_object().unwrap().len() > 5);
     // A project in Dutch is saved in the current format, newer than 12, which added Dutch, which is what tells a build that doesn't know `nl` to refuse it.
@@ -7403,13 +7402,12 @@ fn a_project_is_saved_in_the_current_format_and_one_of_format_4_up_opens_as_it_i
 }
 
 #[test]
-fn a_format_17_file_without_join_opens_with_every_element_joining_and_a_refusal_survives_a_reread() {
+fn default_joins_and_an_explicit_refusal_survive_a_reread() {
     use crate::model::{Element, FORMAT, Model};
     let mut s = Session::new();
     house(&mut s);
     let mut v = serde_json::to_value(&*s.model).unwrap();
     // A file of 17 holds no `join`: it reads as the default, joining, for walls and runs alike.
-    v["format"] = json!(17);
     for e in v["elements"].as_object_mut().unwrap().values_mut() {
         if let Some(o) = e.as_object_mut() {
             o.remove("join");
@@ -7442,25 +7440,20 @@ fn a_format_17_file_without_join_opens_with_every_element_joining_and_a_refusal_
 }
 
 #[test]
-fn a_format_5_file_that_holds_elements_and_scans_migrates_to_the_current_format_and_keeps_both() {
+fn a_project_round_trip_keeps_elements_and_scans() {
     use crate::model::{FORMAT, Model};
     let mut s = Session::new();
     house(&mut s);
     run(&mut s, "detail_line", json!({"start": [0, 0], "end": [1000, 0]}));
-    let scan = std::env::temp_dir().join(format!("openarchistudio-format5-{}.xyz", std::process::id()));
+    let scan = std::env::temp_dir().join(format!("openarchistudio-scans-{}.xyz", std::process::id()));
     std::fs::write(&scan, "0 0 0\n1 0 0\n").unwrap();
     run(&mut s, "point_cloud", json!({"path": scan.to_str().unwrap(), "name": "dot"}));
     let _ = std::fs::remove_file(&scan);
-    let mut file: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    file["format"] = json!(5);
+    let file: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     let (m, left_out) = Model::read(&file.to_string()).unwrap();
     assert_eq!((m.format, m.clouds.len(), left_out.len(), m.elements.len()), (FORMAT, 1, 0, s.model.elements.len()));
     // Written again, it says the current format.
     assert_eq!(serde_json::from_str::<serde_json::Value>(&m.to_json().unwrap()).unwrap()["format"], FORMAT);
-    // A file of 6 (detailing, no CAD drawings) opens as the current format likewise.
-    file["format"] = json!(6);
-    let (m, left_out) = Model::read(&file.to_string()).unwrap();
-    assert_eq!((m.format, left_out.len(), m.elements.len()), (FORMAT, 0, s.model.elements.len()));
 }
 
 #[test]
@@ -8412,18 +8405,6 @@ fn the_exit_tests_window_flexes_as_built_schedules_and_goes_to_ifc() {
     let n = |class: &str| ifc.lines().filter(|l| l.contains(&format!("={class}("))).count();
     assert_eq!((n("IFCWINDOW"), n("IFCOPENINGELEMENT"), n("IFCRELVOIDSELEMENT"), n("IFCRELFILLSELEMENT")), (2, 2, 2, 2));
     assert!(ifc.contains("'Exit Window:1200 x 1500',#") && ifc.contains(",1500.,1200.,.WINDOW."), "the window's OverallHeight and Width");
-}
-
-#[test]
-fn a_file_from_before_toposolids_gets_the_type_a_new_one_is_made_of() {
-    // 0.12 writes a 20 file, and it holds no toposolid; a 19 file is older still.
-    for format in [19, 20] {
-        let mut m = Model::new("test");
-        m.format = format;
-        m.types.toposolid.clear();
-        m.migrate();
-        assert_eq!(m.types.toposolid.keys().collect::<Vec<_>>(), ["Generic - 300mm"], "a file of {format}");
-    }
 }
 
 /// A 10 m square at the origin, the same in every toposolid test.

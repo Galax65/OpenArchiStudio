@@ -24,9 +24,9 @@ is in the root `CLAUDE.md`; the write-ups by area are in `docs/areas/`, which th
   Expansion charges 128 bytes per value plus UTF-8 string/key bytes against 16 MiB per line before cloning, and limits
   depth to 128, including external replies. Keep reference diagnostics bounded; never print an entire earlier reply.
 - **References hold GUIDs**, never ids (`ids.rs`, the root rules); library entries are named in memory and held by GUID in a file. The detail is in *Ids and GUIDs* below.
-- **A change to what a file holds** that an older version would misread (not just a field it can do without) bumps `FORMAT` and
-  adds its step to `Model::migrate`. `Model::read` leaves out what this version doesn't know (`lenient.rs` walks a file as the
-  types would read it); a new element category goes in `lenient::element` too (a test names any missing).
+- **Native project versions.** Both project readers require the current `FORMAT`. `lenient.rs` reports unknown
+  fields within this format. Register each new element category in `lenient::element`. Preserve the original
+  on partial reads and keep the same checks in the CLI and the desktop.
 - **A session may only read** (`Session::read_only`: the agents a window lets only read, `mcp --read-only`). `execute` refuses there what
   replaces the project (`REPLACES`), undo and redo, and a command given the project's own file as `path` or `save`; whatever else
   changed the project, its history or the phase and option it makes things in is taken back and refused. So a new command needs

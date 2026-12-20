@@ -38,7 +38,6 @@ pub enum GridSymbol {
     #[default]
     Bubble,
     /// The grid's annotation object, in `heading.object`.
-    #[serde(alias = "annotation_family")]
     AnnotationObject,
     /// Nothing.
     None,

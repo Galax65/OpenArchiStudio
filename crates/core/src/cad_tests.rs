@@ -268,16 +268,9 @@ fn a_drawing_is_saved_with_the_project_and_opens_as_it_was_and_insert_brings_it(
 }
 
 #[test]
-fn a_file_of_5_opens_and_what_a_file_holds_of_a_drawing_is_checked_as_it_is_read() {
-    // A file of 5 or 6 holds no drawing: it opens, and is this build's format once read.
+fn drawings_in_project_files_are_checked() {
     let mut s = Session::new();
     run(&mut s, "wall", json!({"points": [[0, 0], [4000, 0]]}));
-    let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    for older in [5, 6] {
-        v["format"] = json!(older);
-        let (m, left_out) = Model::read(&v.to_string()).unwrap();
-        assert_eq!((m.format, left_out.len()), (crate::model::FORMAT, 0));
-    }
     // A drawing whose data isn't base64, isn't zlib, or isn't a DXF is refused, saying whose it is.
     run(&mut s, "import_cad", json!({"path": file("read", "plan.dxf", &plan())}));
     let good: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();

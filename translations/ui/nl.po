@@ -20056,10 +20056,6 @@ msgstr "Projecteenheden: de eenheden, afronding en decimalen waarin elk soort wa
 msgid "Project Zero"
 msgstr "Projectnul"
 
-#: crates/ui-egui/src/lib.rs:5318
-msgid "Project format {} → {}. Save a copy to keep the original."
-msgstr ""
-
 #: crates/ui-egui/src/project_templates.rs:46
 msgid "Project language"
 msgstr ""

@@ -4,7 +4,7 @@ The editor, CLI and MCP share the object command. Read the [object and package g
 
 In Rust, `ObjectDefinition` describes a library object. `Element::object_ref` returns the object key and the chosen variant. A placement keeps its own values separately from the computed result. Use `object_place` to place a variant, `object_edit` to change it, and `object_export` to save one definition as `.oas` or a package as `.oaslib`.
 
-The current commands take `object`, `variant` and `values`. The project reader converts stored data from older files. Update automation to use the current commands.
+The editor, CLI and MCP use `object`, `variant` and `values`. Projects require the current ARCH format.
 
 Each definition in `Model::objects` contains parameters, variants and forms in local coordinates. The x axis follows a
 component's angle, y to its left, z up from its base; a form is a profile drawn on one of its reference planes or a reference
@@ -72,17 +72,6 @@ nothing" warning reads it (a void of `host` in a generic object cuts nothing); a
 the same rule as a door's wall: a `both` or a `host` void whatever it overlaps and wherever it is listed, never a `forms`
 one (`ObjectDefinition::face_voids`). In the object document, a void's Properties
 (Identity Data) has Cuts (Forms and Host, Host, Forms) in a door's or a window's object.
-`Model::migrate` takes a file of 17 to 18 (`ObjectDefinition::pin_cuts`): each void of a door's or a window's object that the old rule didn't cut the wall with, though it reaches into
-it (it overlapped a solid listed before it in any of the object's types), says `forms`, so it cuts what it did; one that cut
-the wall cut none of the forms, and reads as it did. The old rule was only ever in unreleased builds of the Object Editor:
-17 never cut a wall with an object's void, only with the opening's rectangle. Its limit: one `cuts` is a
-void's for every type, and the old rule decided type by type. Where the types differ (a Window whose `Shift` puts its void
-over its sill in one type and clear of it in another), or an instance parameter moves the void onto a solid or off it, the
-union wins: overlapping in any type, as the type's values and the instance parameters' defaults have it, the void says
-`forms` for all of them, so a type whose void was clear and cut the wall cuts it no more and keeps the opening's rectangle,
-as 17 drew it (`host_void_tests`' Shift window). Pick `both` or `host` on that void to cut the wall again. A build
-that reads up to 17 would leave `cuts` out and cut the wall with a `host` void listed after its frame no more. An object file
-carries no FORMAT, so it is read as 18 reads it.
 
 How a door or a window opens is its object's `operation` (`model::Operation`: swing, double-swing, sliding, double-sliding,
 folding, fixed, sectional, roller), or for one of the project's own types the type's (`OpeningType::operation`); none, a door swings. IFC writes
@@ -98,8 +87,7 @@ a closed curtain, guides and a 450 mm coil box (`doors.rs`). These reuse `openin
 cut equipment solid and overhead equipment dashed, including it in Zoom to Fit. The equipment follows Facing Flip; Hand Flip keeps
 its mirrored faces outward. Quantities and the wall cut remain the clear opening size, excluding the equipment. IFC4 writes a sectional
 operation as `USERDEFINED` with `UserDefinedOperationType` `SECTIONAL` on both the door and its type; a roller is `ROLLINGUP`.
-The import reads both, including type fallback, and recovers the equipment's facing from its body. Native format 18 and old-file defaults
-are unchanged: unknown operation enum variants are refused by older readers, rather than being left out and interpreted as swing.
+The import reads both, including type fallback, and recovers the equipment’s facing from its body.
 What OpenArchiStudio has no element for comes in from IFC as a component of a generic object that remembers the class it came in as
 (`ObjectDefinition::ifc`, an `IfcClass`: `{"class": "IFCPLATE", "predefined": "CURTAIN_PANEL"}`): a covering that is no ceiling, a curtain
 wall's panels and mullions, members that don't frame as a beam ([IFC import](ifc-import.md)), plates, duct fittings, terrain (`IfcGeographicElement`), a lift, anything the file builds
@@ -336,8 +324,7 @@ values: a new part that holds a formula adds its arm there), with `Library::rena
 values following. `instance` switched moves values, not loses them (`patch_parameter` in `commands.rs`): to instance, each
 component takes its type's value (a type with nothing placed loses it, as Revit's does); to type, each type takes the value its
 components agree on, refused naming the components where they don't. `delete_parameter` takes parameters away with their
-values; whatever still names one is `ObjectDefinition::problems`'s to refuse. A file of 17 reads unchanged (every parameter the object's,
-grouped by its kind); FORMAT 18 says an older build can't read the new kinds and fields.
+values. `ObjectDefinition::problems` reports remaining references to a deleted parameter.
 
 ### Formulas
 
@@ -563,7 +550,7 @@ An extrusion can opt into `allow_surface` (Keep surface at zero depth). Equal st
 A form's `host` is a `PlaneRef`, `{"plane": guid}` or `{"line": guid, "face": …}`, Ref. Level when none: its profile is
 drawn in the host's axes and `from` and `to` run along its normal (Revit's Extrusion Start and End); a revolve turns in it
 (`ObjectDefinition::frame`, `sweep`, `revolve`, whose triangles turn round where a frame is mirrored). `plane` (`xy`, `xz`, `yz`) is the
-shorthand from before (`object::Plane`), read as it always was by the command and by a file of 17 (`FormIn`): `xy` and `yz`
+shorthand accepted by `FormIn` for command inputs. `xy` and `yz`
 are Ref. Level and Center (Left/Right) as they were; `xz` swept along +y and Center (Front/Back)'s normal is -y, so its
 `from` and `to` are negated and swap places (a formula wrapped as `-(…)`), a revolve's angles kept. The starter objects
 still say `plane`, and build the same triangles (`object_plane_tests`); FORMAT 18 holds this change. The `object` command
@@ -1232,7 +1219,7 @@ F5, part of FORMAT 18. A form's profile is its `sketch` (`object/sketch.rs`): li
 counter-clockwise from start to end) and whole circles (`centre`, `radius`) in its host plane's own axes, each number a number or a
 formula, each line a part of the object (an id and a GUID, `parts_now`'s "sketch line", kept by place when a form is given again,
 `Form::keep_lines`) so F7 can dimension and lock it. A revolve's axis is a line of its sketch with `axis: true`, one at most. The
-shorthands from before, `profile` (corners in turn), `circle` and `axis`, are read as such lines (`FormIn`), by a file of 17 or a
+shorthands `profile` (corners in turn), `circle` and `axis`, are read as such lines (`FormIn`) by a
 command, and never written; a `form` patch giving one replaces what it stands for. Built (`Form::loops`), a sketch that is one
 loop of straight lines in order, or one circle, is built as a profile always was (the same triangles and IFC:
 `object_sketch_tests` against `testdata/object_profiles.golden.json`, which the last build before sketches wrote); any other is solved as the
@@ -1383,8 +1370,7 @@ Twist) moves the top's, or the second profile's, first vertex on. `ObjectDefinit
 a `sweep`, either with an axis or a mesh, a twist on anything but a blend or a swept blend or past `MAX_TWIST`, and a swept
 blend's path of more than one line. Every line of `top`, `sweep.profile` and `sweep.end` is a part ("sketch line"), kept by
 place within its group (`Form::keep_lines`); `rename_parameter`, `every_formula` and the formula checks reach them
-(`Form::all_lines`). A build that reads up to 17 would drop the three fields and build a Blend as an extrusion of its base, so it
-must refuse 18 as newer; a file of 17 holds none, and the step to 18 has nothing to do for them.
+(`Form::all_lines`).
 
 Built (`forms::build`, from `ObjectDefinition::solid`): a Blend's ends and a Swept Blend's profiles are one loop each (several, or a
 hole, refused, as Revit's); a Sweep's profile may have several loops and holes. `forms::mapped` pairs two rings: each starts

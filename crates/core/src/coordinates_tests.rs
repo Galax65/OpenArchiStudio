@@ -322,12 +322,10 @@ fn a_georeference_needs_no_coordinate_reference_system() {
 }
 
 #[test]
-fn coordinates_share_0_12s_format_20_and_a_file_of_19_needs_no_step() {
-    const { assert!(crate::model::FORMAT >= 20) };
+fn the_default_coordinate_frame_preserves_georeferencing() {
     let mut s = Session::new();
     run(&mut s, "georeference", json!({"crs": "EPSG:31983", "eastings": 1000.0}));
     let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    v["format"] = json!(19);
     v.as_object_mut().unwrap().remove("coordinates");
     let (m, left_out) = Model::read(&v.to_string()).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
@@ -337,11 +335,9 @@ fn coordinates_share_0_12s_format_20_and_a_file_of_19_needs_no_step() {
 }
 
 #[test]
-fn a_file_of_284s_coordinates_lists_them_as_left_out() {
-    // #284 was never released: its locations and map system (FORMAT 19's builds of that branch) aren't read, and say so.
+fn unknown_coordinate_properties_are_reported() {
     let s = Session::new();
     let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    v["format"] = json!(19);
     v["coordinates"] = json!({
         "base": [1.0, 2.0, 3.0], "survey": [4.0, 5.0, 6.0], "active": "Internal",
         "locations": {"Internal": {"east": 7.0, "north": 8.0, "elevation": 9.0, "angle": 10.0}}, "crs": 31983

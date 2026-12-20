@@ -972,7 +972,7 @@ impl App {
 
     /// Whether the project has a file to save to.
     pub fn has_file(&self) -> bool {
-        self.session.path.is_some() && self.session.migration_source.is_none()
+        self.session.path.is_some() && self.session.incomplete_source.is_none()
     }
 
     pub fn save(&mut self) -> bool {

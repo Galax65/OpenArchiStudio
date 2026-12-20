@@ -84,7 +84,6 @@ pub enum SpotElevationSymbol {
     /// Its value in a rectangular frame on the shelf, as Ukrainian drawings mark a level.
     Rectangle,
     /// The spot's annotation object, in `heading.object`.
-    #[serde(alias = "annotation_family")]
     AnnotationObject,
 }
 
@@ -99,7 +98,6 @@ pub enum LevelSymbol {
     /// A circle on the line's end.
     Circle,
     /// The level's annotation object, in `heading.object`.
-    #[serde(alias = "annotation_family")]
     AnnotationObject,
 }
 

@@ -5336,7 +5336,7 @@ impl BimApp {
     /// Saves to the project's file, or asks where first. `then` is done once it is saved.
     fn save(&mut self, ctx: &Context, then: Option<Pending>) {
         match self.session.path.clone() {
-            Some(p) if self.session.migration_source.is_none() => {
+            Some(p) if self.session.incomplete_source.is_none() => {
                 if self.save_to(&p)
                     && let Some(then) = then
                 {
@@ -5450,13 +5450,6 @@ impl BimApp {
             let text =
                 tf("{} opened without {} fields this version doesn't know; saving it leaves them out.", &[&name, &count.to_string()]);
             self.status = Status { text, error: false };
-        }
-        if let Some(migration) = reply.get("migration") {
-            let note = tf(
-                msg!("Project format {} → {}. Save a copy to keep the original."),
-                &[&migration["from"].to_string(), &migration["to"].to_string()],
-            );
-            if self.status.text.is_empty() { self.status.text = note } else { self.status.text.push_str(&format!("\n{note}")) }
         }
     }
 

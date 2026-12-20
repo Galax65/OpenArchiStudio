@@ -73,220 +73,8 @@ pub const CEILING_CUT: f64 = 2300.0;
 pub const CEILING_HEIGHT: f64 = 2600.0;
 /// The steepest slope a floor or a roof may have, degrees.
 pub const MAX_SLOPE: f64 = 75.0;
-/// The version of the project file this build writes, and the newest it reads. 22: a viewport may be turned on its
-/// sheet (`angle`, degrees counter-clockwise about its `at`); a build that reads up to 20 would leave `angle` out as a
-/// field it doesn't know and draw the view straight, not say "saved by a newer OpenArchiStudio". Nothing in a file of 21
-/// changes, its viewports all being at 0°. 19: a schedule may be of sheets, the
-/// sheet list (`of: "sheet"`, as the Room or Level Schedule is); nothing in a file of 18 changes, but a build that reads
-/// up to 18 holds `sheet` as a category schedules aren't of, and would draw its sheet list with no columns, not say
-/// "saved by a newer OpenArchiStudio". 18: a beam's or a structural column's type may
-/// have a steel section (`profile`), which a build that reads up to 17 would leave out as a field it doesn't know, drawing and
-/// scheduling the member as the solid rectangle or circle round its section; an object's connector may be a `pipe`,
-/// `data` or `earthing` one, with no `system` (a pipe's `domain`, `flow`, `size`), and any may have a place (`at`, `direction`);
-/// the starter fixtures and fittings have them; a project may hold title blocks of its own (`title_blocks`, library entries of
-/// kind `title-block`; one may give the paper rectangle views are placed in by default, `drawing_area`, and draw the
-/// sheet's border itself, `template_border`) and its values of their fields (`title_values`), and a sheet may name one
-/// (`title_block`) and hold its values of its fields (`fields`), or name `none` to have no title block at all (no border,
-/// title box or folding marks); a viewport may keep a scale of its own as its view's changes (`follow_scale: false`,
-/// written only then); a wall or a run may refuse to join its neighbours (`join: false`, written only then); a dimension
-/// may measure to the line across a column, square to its angle (`across`); a door's type or object may open as a gate
-/// (`operation`: `sectional` or `roller`); a project may hold property lines (the `propertyline` category, a row of
-/// `graphics::MODEL` that views' graphics and Object Styles may name); it may pin elements where they are (`pinned`, their
-/// GUIDs); an elevation may keep the line it looks at (`reference`) and stand its mark apart from its line (`mark`); a
-/// project's language may be Polish (`pl`) or Vietnamese (`vi`); a distribution board may hold its electrical data (a component's `panel`: its
-/// distribution system, mains, slots and the board that supplies it); and a project may hold circuits (the `circuit`
-/// category, each on its board's slots from its `number`), panel schedules (`panelschedule`) and demand factors by
-/// classification (`demand_factors`). Nothing in a file of 17 changes, but a build that reads up to 17 would answer such a
-/// connector, dimension, operation, property line, circuit or panel schedule, or Polish or Vietnamese, with a serde error ("unknown
-/// variant", "missing field `system`") and graphics or a style of `propertyline` as a category it doesn't have, would leave
-/// the title blocks and a viewport's `follow_scale` out as fields it doesn't know, drawing every sheet with the built-in
-/// title box, and would silently drop `join: false` and join the element again, and the pins, letting what was pinned move,
-/// and would drop an elevation's reference and mark, drawing the mark back on its line, and would leave a board's `panel`
-/// and the `demand_factors` out as fields it doesn't know, a board's supply tree with them, not say "saved by a newer
-/// OpenArchiStudio". 18 also holds the Object Editor's objects and what places them in a project, which a build that reads up to
-/// 17 would leave out as fields it doesn't know, drawing an object without them or failing to build it and losing them on
-/// saving, or refuse on opening ("unknown variant", "isn't a category views draw"), not say "saved by a newer OpenArchiStudio"; a
-/// file of 17 is brought up to 18 by [`Model::migrate`]:
-///
-/// - Object parameters: text, whole numbers, areas, volumes, URLs and object types, grouped (`group`), shared (`shared`, a
-///   GUID) or reporting (`reporting`); a variant parameter names its category (`of`).
-/// - Reference planes and lines (F2): an object has reference planes (its three datums and its own, `planes`) and reference
-///   lines (`lines`), and a form is drawn on a `host`, one of them, where it named a `plane` (`xy`, `xz` or `yz`). A form on
-///   `xz` swept along +y and its host, Center (Front/Back), has its normal toward -y, so such a form's `from` and `to` are
-///   read negated and swapped.
-/// - Sketches (F5): a form is drawn by its `sketch`, lines and arcs on its host plane, each with an id and a GUID, a revolve's
-///   axis one of them; its `profile`, `circle` and `axis` are read as such lines and no longer written.
-/// - Blends and sweeps (F6): a form may be a Blend (`top`, its top's sketch), a Sweep (`sweep.profile`, its `sketch` the
-///   path) or a Swept Blend (`sweep.profile` and `sweep.end`), and twist (`twist`).
-/// - Constraints (F7): an object's `dimensions`, with labels, locks, EQ and Align's locks, solved as a type flexes. They may
-///   measure to its forms' sketch lines, their ends, circles' and arcs' centres, and to its reference lines' faces, starts and
-///   ends and the forms drawn on them; measure a circle's or an arc's radius or diameter; and be angular, between reference
-///   lines, reference planes and straight sketch lines, the reference lines turning and moving with them.
-/// - Pivots (F7d): a reference line or a reference plane may carry a `pivot`, a point it is pinned to and turns about, its
-///   swing an Angle parameter or a number of its own, within limits.
-/// - Nested objects (T6a): an object may nest objects (`nested`, each its whole definition) and place their instances
-///   (`nested_instances`).
-/// - Visibility (F8): an object's forms, symbols and nested instances may carry Visibility Settings (`visibility`): the views
-///   they are drawn in by the way those look, and their detail level.
-/// - Void cuts (F10d): a void's `cuts` says whether it cuts the object's forms, the wall or both, and a door's or a window's
-///   void cuts its wall wherever it reaches into it, whatever its place in the object's list.
-/// - Subcategories: a view's graphics, a view template and the object styles may name `dooropening` and `windowopening`
-///   (Doors > Opening, Windows > Opening), and an object's symbol the subcategory it is drawn in (`subcategory`).
-/// - Adaptive objects: an object may be adaptive (`adaptive`: its points, lines and forms), and a component may hold its
-///   adaptive points' frames (`adaptive`).
-/// - Work planes and hosts (T4, T16): the project has reference planes (`refplane`); a work plane-based component may be
-///   hosted on one (`host`), its `at` and `offset` following the plane and its object's axes tilted with it, or on a face of a
-///   wall, a floor, a ceiling or a roof (`host` `{"face": {"element", "face"}}`, Place on Face), its `uv` that face's own.
-///
-/// 22: a sheet or a view may hold a table, a legend or a note block (the `table` category, its
-/// `kind` saying which), which a build that reads up to 21 doesn't know and would refuse. Nothing
-/// in a file of 21 changes. 17: a schedule may list several categories
-/// (`multicategory`, with `categories`) and a project's language may be Italian (`it`); nothing in a file of 16 changes, but a
-/// build that reads up to 16 would refuse either on opening (no schedule of that category, an unknown variant), not say
-/// "saved by a newer OpenArchiStudio". 16: a 3D view may hold dimensions (the
-/// `dimension3d` category), which a build that reads up to 15 doesn't know and would refuse, and Align may leave a lock,
-/// which it would read as a dimension of nothing; nothing in a file of 15 changes. 15: a roof may have a slope for each edge of its
-/// footprint (`slopes`) and a wall a top offset from its top constraint (`top_offset`); nothing in a file of 14 changes, but a
-/// build that reads up to 14 would leave either out as a field it doesn't know, drawing the roof at one slope and the wall short
-/// of its offset, not "saved by a newer OpenArchiStudio". 14: a view's graphics, a view template and the
-/// object styles may name the categories of object components (`lighting`, `outlet`, `switch`…, `graphics::COMPONENTS`) as well as
-/// `component`, which names them all, and a new project starts with three view templates (Electrical Power, Lighting and Ceiling)
-/// that do; nothing in a file of 13 changes, but a build that reads up to 13 would refuse one of 14 on opening ("isn't a category
-/// views draw"), not say "saved by a newer OpenArchiStudio". 13: a floor or a flat roof may have a shape
-/// (`shape`: points and split lines on its top, parts), a floor's or roof's type a `variable` layer, and a spot a `slope`;
-/// nothing in a file of 12 changes, but a build that reads up to 12 would answer a spot slope or a variable layer with a
-/// serde error and leave a shape out as a field it doesn't know, drawing the floor flat, not "saved by a newer OpenArchiStudio".
-/// 12: a project's language may be German (`de`) or
-/// Dutch (`nl`), a wall may bound no rooms (`room_bounding: false`, written only then) and an object holds `connectors` (an
-/// electrical device's load, a switch); nothing in a file of 11 changes, but a build that reads up to 11 would answer one of 12
-/// with a serde error ("unknown variant") or, for such a wall, leave the setting out and bound rooms by it again, and for such a
-/// object drop the connectors and place the device as a load of zero, not "saved by a newer OpenArchiStudio". 11: a project's language may be Swedish,
-/// Czech or French (`sv`, `cs`, `fr`); nothing in a file of 10 changes, but a build that reads up to 10 would answer one of
-/// 11 with a serde error ("unknown variant"), not "saved by a newer OpenArchiStudio". 8: text types (`text_types`, library
-/// entries of kind `text-type`); a note names its type, which holds its size, and may override parts of its formatting
-/// (`override_format`, `runs`): a note of 7 has a `size`, which reading it gives a type of. 7: a project holds CAD drawings (`cads`,
-/// library entries of kind `Cad`) and imports place them; nothing in a file of 6 changes, but a build that reads up to 6 would
-/// answer one of 7 with a serde error, not "saved by a newer OpenArchiStudio". 6: a project holds detailing (library kinds
-/// `line-pattern`, `line-style`, `fill-pattern`, `filled-region-type` and `detail-group`; the elements `line`, `region`,
-/// `detailgroup` and `repeatingdetail`; sketch parts; the model keys `line_styles`, `fill_patterns` and `region_types`);
-/// nothing in a file of 5 changes, but a build that reads up to 5 would answer one of 6 with a serde error ("isn't a kind of
-/// library entry", "unknown variant"), not "saved by a newer OpenArchiStudio". 5: a project holds scans (`clouds`, library
-/// entries of kind `Cloud`) and point clouds place them; nothing in a file of 4 changes, but a build that reads up to 4 would
-/// answer one of 5 with a serde error, not "saved by a newer OpenArchiStudio". 4: a line weight is a pen (0 to 16), not
-/// pixels of a sheet's drawing. 3: a type's layers and an object's forms and
-/// symbols hold ids and GUIDs; an object's variants and parameters are library entries, and what uses them names them by GUID.
-/// 2: the library has ids and GUIDs too
-/// (`library`), and what names a library entry holds its GUID. 1: elements have GUIDs, ids six digits, and what points at
-/// an element holds its GUID. None (0): a file from before.
-/// 20 (0.12's, which every change since 19 shares; the Object Editor's unreleased builds wrote 20 to 32 too, and a file of
-/// theirs stamped 20 opens as one of 0.12's, 21 and up as newer): rooms have types (`types.room`), which may name a floor type and a ceiling type, and a room holds the floor and the
-/// ceiling made for it (`floor`, `ceiling`); a build that reads up to 19 would lose the links and leave the finishes behind. And
-/// project parameters may be of kinds 19 doesn't know (`integer`, `area`, `volume`, `angle`), a type's (`scope`, `type_values`),
-/// from a `.oasparams` dictionary (`dictionaries`), grouped under a heading of the project's own, and the project's information
-/// is an element that title blocks read; a build that reads up to 19 would answer such a kind with a serde error. And a column
-/// holds a `top_offset` and the roof or floor its top and its base are attached to (`attach_top`, `attach_base`), as a wall's are;
-/// a build that reads up to 19 would leave them out of a file and stand the column at its own level, not "saved by a newer OpenArchiStudio".
-/// And a project has a Project Base Point, a Survey Point and named sites beside its georeference (`coordinates`), and a
-/// georeference needs no coordinate reference system (`crs` may be left out); a build that reads up to 19 would refuse such a
-/// georeference and lose where the project stands; and it would read spot coordinates (a spot's `coordinate`, `type`, `origin`,
-/// `leader`, `shoulder` and `end`) and a level's `elevation_base` as spot elevations from the Project Base Point. A file of 19
-/// needs no step: its georeference is the active site, both points at the internal origin.
-/// 21 (the next release's, which every change since 0.12 shares): stairs have types (`types.stair`), a building code holds
-/// them to rules (the project's `codes`: the code it chose for each of five disciplines, the amendments over it, the rules it
-/// changed and its own codes; #386's `building_code`, `stair_rules` and `building_codes` are read into it, never written), and
-/// a stair is drawn along a `path`, as
-/// a `spiral` or by hand (`sketch`, `unsketched`), by a location `line` and `offset`, from a `base_offset` to a `top_offset`,
-/// `multistorey`, with its landings' edges moved (`edges`) and its landings turned 5 to 135 degrees, of a `length` and a
-/// `width` of their own, or made of `winders` and `balance`d. A dimension may measure to a stair's edge (`{"edge": n}`), and a
-/// view's graphics, a view template and the object styles may name a stair's subcategories (`stairrun` to `stairheadroom`)
-/// and say how stairs show in a plan (`stairs`), which a view template controls as a setting of its own (`stairs` among its
-/// `controls`). A build that reads up to 20 would refuse the edge ("unknown variant"), the
-/// subcategories ("isn't a category views draw") and the turned landing, and leave the rest out as fields it doesn't know,
-/// drawing such a stair straight, solid, shifted or a storey high, not say "saved by a newer OpenArchiStudio". A file of 20 needs
-/// no step but the stair types a project starts with, which [`Model::migrate`] gives a file without any. And model groups
-/// (`model_groups`, library entries of kind `model-group`, and the `modelgroup` category) and detail groups whose members are
-/// elements of their own (a group's `members`, each a slot of its type's member and the element that is it); a build that
-/// reads up to 20 would leave the members out as a field it doesn't know and draw each detail group's type over its own
-/// elements, twice over, and leave model groups out, not say "saved by a newer OpenArchiStudio"; a file of 20 gets its detail
-/// groups' members made after it is read (`Model::place_old_groups`).
-/// And a wall's type may be a curtain wall's (`curtain`, its pattern), with curtain panel, mullion and corner mullion types
-/// (`curtain_panel`, `mullion`, `corner_mullion`), and a wall may hold its curtain wall's edits (`curtain`: manual grids,
-/// segments, panels and mullions changed) or stand in place of one's panel (`panel_of`); a build that reads up to 20 would read
-/// a curtain wall as a solid wall and drop its edits, not say "saved by a newer OpenArchiStudio". A file of 20 gets the starter
-/// panels, mullions and corner mullions.
-/// And a project holds classification tables and what their parameters take codes from (`classification`, library entries
-/// of kind `classification`); a build that reads up to 20 would answer one with a serde error ("isn't a kind of library
-/// entry"), not "saved by a newer OpenArchiStudio". A file of 20 needs no step for them: it holds no tables.
-/// And a project's `codes` hold the electrical demand's methods too, each utility's or country's an amendment or a code of the
-/// electrical discipline; a build that reads up to 20 would leave `codes` out as a field it doesn't know, and `demand` and
-/// `building_demand` would ask for a method again.
-/// And a PDF publishing entry may set or omit its Creator and Producer (`creator`, `producer`, written only then); a build
-/// that reads up to 20 would leave them out as fields it doesn't know, list them as left out and write its own.
-/// And a note's leader takes a kind (`leader_kind`: two segments or curved); a build that reads up to 20 would leave it out
-/// and draw the leader straight.
-/// And a component may lie tilted on no plane (`tilt`, its object's x and z in the model), as an imported bolt through a brace
-/// does; a build that reads up to 20 would leave it out without a word and stand the component up.
-/// And a plan, a section or an elevation may show another view under or over it (`underlay` on a level, a plan view or a
-/// section); a build that reads up to 20 would leave it out as a field it doesn't know, and draw the view without it. A file
-/// of 20 has none.
-/// And an object's insertion point is where the reference planes that define its origin cross (`defines_origin`), and it holds
-/// the origin its instances were placed against (`placed_origin`, left out while it is the datums'): a door's or a window's
-/// `offset` and `sill` are where that point stands, the middle and the bottom as before while the datums define it. A build that
-/// reads up to 20 places every object by its datums and leaves `placed_origin` out as a field it doesn't know, so a file saved
-/// with a moved origin shows its instances shifted from where they were drawn, and such a door or window moved along and up its
-/// wall. A file of 20 needs no step: it holds no record, which is the datums, so its instances stay where they were drawn.
-/// And a dimension may belong to a section or an elevation (its `view` and `level` both that view), measured between levels,
-/// grids and the view's detail lines in its drawing plane; a build that reads up to 20 would resolve its references in plan or
-/// drop it. A file of 20 needs no step: it holds none.
-/// And the site's ground may be a toposolid (`toposolid`, with types in `types.toposolid`, which a file of 20 is given:
-/// `Generic - 300mm`); a build that reads up to 20 would answer one with a serde error, not "saved by a newer OpenArchiStudio".
-/// And a grid has a type (`type`), and a project holds grid types (`grid_types`, library entries of kind `grid-type`); a grid of
-/// 20 has none, and reading it as 21 gives it the type the standards name; a build that reads up to 20 would leave both out as
-/// fields it doesn't know and draw every grid in the one line it had, not say "saved by a newer OpenArchiStudio".
-/// 21 also: a wall may be framed (`framing`, the name of a framing type, held by its GUID) and a project holds framing types
-/// (`types.framing`, library entries of kind `type:framing`); nothing in a file of 20 changes, but a build that reads up to
-/// 20 would leave a wall's `framing` and the project's framing types out of a file, unframing its walls without a word, not
-/// "saved by a newer OpenArchiStudio".
-/// 21 also: a floor's `framing` and `framing_angle` (its joists worked out as a wall's studs are), and a framing type's `rim`,
-/// `lap`, `bridging`, `trimmers` and `under_partitions`; 21 isn't released, so it holds them with the walls'. And a roof's
-/// `framing` (its rafters worked out as a floor's joists are) and a framing type's `ridge`, held with them. And a wall's
-/// `framing_edits` (its members edited one by one) and a layer's `framed` (the structure layer its type's members stand in),
-/// held with them too: a build that reads up to 20 knows no framing to edit.
-/// And a ramp may be drawn along a line (`path`), sketched (`sketch`, its run lines styled `ramp run`) or `flipped`; a build that
-/// reads up to 20 would leave those out and lay it as one straight run. A file of 20 needs no step: it holds none.
-/// 21 also: a curtain wall may have a profile and be attached at its top or base, and a pattern may be turned (`angle`) or
-/// staggered (its rows' or its columns' `offsets`); curtain walls are 21's, so a file of 20 holds none of them.
-/// 21 also: a section or an elevation may start seeing `near` mm past its line (`Section::near`, its near clip), as `depth` is
-/// where it stops; a build that reads up to 20 would leave `near` out as a field it doesn't know and draw what it cuts away, not
-/// say "saved by a newer OpenArchiStudio". A file of 20 needs no step for it: without `near` a view starts at its line.
-/// 21 also: a plan's annotation (a dimension, a tag, a note, a spot, a detail line, a filled region) may be in its reflected ceiling
-/// plan (`ceiling`); a build that reads up to 20 would leave it out and draw it in the floor plan, as issue 681 found. A
-/// section's or an elevation's dimension may measure to what the view sees edge on of a wall, a floor, a ceiling, a column, a
-/// door or a window, its top and bottom new faces (`Face::Top`, `Face::Bottom`); a build that reads up to 20 would drop it. A file
-/// of 23 needs no step: it holds none of them.
-/// 21 also holds true-north arrows in plans. Older project files have none.
-/// 21 also: a material's `density` (kg/m³) and `mass_per_m2` (kg/m², for a sheet), which a material takeoff weighs it by, and a
-/// schedule's `takeoff` spec (a schedule of `takeoff`, counting layers rather than elements). A file of 20 holds neither, and
-/// its materials are weighed by the densities their names say; a build that reads up to 20 would leave a takeoff out as a field
-/// it doesn't know, not "saved by a newer OpenArchiStudio".
-/// 21 also: a component object's symbol may be a `fill` (filled solid or with a fill `pattern`), and any symbol may draw in a
-/// `color` of its own; a build that reads up to 20 would leave `color` out as a field it doesn't know, drawing the symbol in
-/// the element's colour, and refuse a component's fill. A file of 20 needs no step: it holds neither.
-/// 22: a sheet's title block is a title block object placed on it (an `annotation` of an object of the `title_block`
-/// category, at the paper's origin), and its paper that object type's; a sheet may hold values of project parameters
-/// (`params`), which may be for sheets and title blocks. The project's own title blocks (`title_blocks`), their project
-/// values (`title_values`) and a sheet's `title_block` and `fields` are gone: a file of 21 holding them has each title
-/// block turned into an object of that name and placed on the sheets that named it, the built-in one into the Default Title
-/// Block (`Model::migrate`). A build that reads up to 21 would draw its built-in title box over the object's.
-/// 22 also: a wall may measure rooms at its own centre line or finish face (`Wall::room_area`), and a project may measure
-/// each wall as it says (`RoomArea::Wall`) with the last uniform setting in `Model::room_area_default`; a build that reads up
-/// to 21 would refuse `By Wall` and leave the wall's field out. A file of 21 needs the step in `Model::migrate`.
-/// 23: Russian ("ru") is a project language. Older readers cannot deserialize it.
-/// 24: identified library objects can override variant defaults at a placement.
-/// Older readers would reject these settings or draw the unmodified variant.
-/// 25: object definitions use the same fields as OAS 2. Placements and the
-/// library index use object, variant and input identities. Older names are read
-/// by the field aliases before resolving references and migrating the model.
+/// The native ARCH version. Reject other versions before interpreting the model.
+/// Version 25 uses the OAS 2 fields for objects and their placements.
 pub const FORMAT: u32 = 25;
 /// How far past the model a level reaches without an extent of its own, mm.
 pub const LEVEL_PAST: f64 = 1000.0;
@@ -1320,10 +1108,9 @@ impl Mass {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Opening {
-    #[serde(rename = "variant", alias = "type")]
+    #[serde(rename = "variant")]
     pub type_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(alias = "family")]
     pub object: Option<String>,
     pub host: Guid,
     pub offset: f64,
@@ -1352,7 +1139,7 @@ pub struct Opening {
     pub slanted: bool,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(rename = "values", alias = "params")]
+    #[serde(rename = "values")]
     pub params: BTreeMap<String, serde_json::Value>,
 }
 
@@ -1368,9 +1155,8 @@ pub struct Room {
     pub point: P2,
     pub name: String,
     pub number: String,
-    /// What a file from before format 20 holds, a colour of the room's own on plans: `Model::migrate` moves it to a room
-    /// type (`RoomType::colour`), so a room of the project has none, and `Model::check` refuses one.
-    #[serde(default, skip_serializing)]
+    /// Room colours are defined on the type.
+    #[serde(skip)]
     pub colour: Option<[u8; 3]>,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -2000,9 +1786,8 @@ pub struct Note {
 #[serde(deny_unknown_fields)]
 pub struct Annotation {
     pub view: Guid,
-    #[serde(alias = "family")]
     pub object: String,
-    #[serde(rename = "variant", alias = "type")]
+    #[serde(rename = "variant")]
     pub type_name: String,
     pub at: P2,
     #[serde(default)]
@@ -2010,7 +1795,7 @@ pub struct Annotation {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mirrored: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(rename = "values", alias = "params")]
+    #[serde(rename = "values")]
     pub params: BTreeMap<String, serde_json::Value>,
 }
 
@@ -2708,9 +2493,8 @@ pub struct Component {
     /// refuses one, and `Model::component_placement` and `Model::settle_hosts` leave it as its points place it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<crate::adaptive::Placement>,
-    #[serde(alias = "family")]
     pub object: String,
-    #[serde(rename = "variant", alias = "type")]
+    #[serde(rename = "variant")]
     pub type_name: String,
     pub level: Guid,
     pub at: P2,
@@ -2725,7 +2509,7 @@ pub struct Component {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilt: Option<[[f64; 3]; 2]>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(rename = "values", alias = "params")]
+    #[serde(rename = "values")]
     pub params: BTreeMap<String, serde_json::Value>,
     /// What a work plane-based component stands on, where that isn't its level: its place on a reference plane, which its
     /// `at` and `offset` are worked out from (`crate::hosting`). None, it is on `level`.
@@ -3420,14 +3204,10 @@ pub struct Sheet {
     /// letter.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, serde_json::Value>,
-    /// Read from a file of FORMAT 21 or older only, and never written: the project's title block it was drawn with, by
-    /// name; empty, the built-in title box; `none` ([`crate::titleblock::NONE`]), none at all. `Model::migrate` places the
-    /// title block object it becomes on the sheet.
-    #[serde(default, skip_serializing)]
+    /// Title blocks on disk are placed annotation objects.
+    #[serde(skip)]
     pub title_block: String,
-    /// Read from a file of FORMAT 21 or older only, and never written: its values of its title block's sheet fields, by
-    /// uppercase key, which `Model::migrate` gives the title block placed on it.
-    #[serde(default, skip_serializing)]
+    #[serde(skip)]
     pub fields: BTreeMap<String, String>,
 }
 
@@ -6132,8 +5912,7 @@ impl Georeference {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model {
-    /// Which version of the file this is: [`FORMAT`] when written; none, a file from before GUIDs.
-    #[serde(default)]
+    /// Native file version, required on disk.
     pub format: u32,
     pub name: String,
     /// Seeds the IFC GlobalIds, so every export of this model keeps them.
@@ -6188,8 +5967,8 @@ pub struct Model {
     /// The CAD drawings its imports place, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "crate::cad::deserialize_cads")]
     pub cads: BTreeMap<String, Cad>,
-    /// Project objects keyed by name. The read alias is for projects saved before version 25.
-    #[serde(default, alias = "families", serialize_with = "crate::library::write_objects")]
+    /// Project objects keyed by name.
+    #[serde(default, serialize_with = "crate::library::write_objects")]
     pub objects: Shared<BTreeMap<String, ObjectDefinition>>,
     /// Compact catalog links. Only unavailable revisions remain unresolved in a session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -6243,14 +6022,6 @@ pub struct Model {
     /// own codes, and its site's numbers (`codes.rs`, Manage > Building Codes).
     #[serde(default, skip_serializing_if = "crate::codes::Codes::is_empty")]
     pub codes: crate::shared::Shared<crate::codes::Codes>,
-    /// The building code as #386's files named it, its rules changed and its own codes: read, and taken into `codes`
-    /// by [`Model::migrate`]; never written.
-    #[serde(default, skip_serializing)]
-    pub building_code: Option<String>,
-    #[serde(default, skip_serializing)]
-    pub stair_rules: Option<serde_json::Map<String, serde_json::Value>>,
-    #[serde(default, skip_serializing)]
-    pub building_codes: Vec<crate::codes::BuildingCode>,
     /// The pens each model category draws in, cut and in projection (Manage > Object Styles), by category: only those it
     /// has set apart from what a project starts with ([`Model::object_style`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -6297,13 +6068,9 @@ pub struct Model {
     /// Its model group types, by name: the members each one placed holds.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub model_groups: BTreeMap<String, crate::groups::GroupType>,
-    /// Read from a file of FORMAT 21 or older only, and never written: its own title blocks, by name, which
-    /// `Model::migrate` turns into title block objects.
-    #[serde(default, skip_serializing)]
+    #[serde(skip)]
     pub title_blocks: BTreeMap<String, crate::titleblock::TitleBlock>,
-    /// Read from a file of FORMAT 21 or older only, and never written: its values of its title blocks' project fields, by
-    /// uppercase key, which `Model::migrate` makes the values of the objects' parameters they become.
-    #[serde(default, skip_serializing)]
+    #[serde(skip)]
     pub title_values: BTreeMap<String, String>,
     /// Its reinforcement presets, by name: the parameters `reinforce` takes for a kind of host, kept to arm others alike.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -6954,9 +6721,6 @@ impl Model {
             standards: BTreeMap::new(),
             adopt_dimension_types: false,
             codes: Default::default(),
-            building_code: None,
-            stair_rules: None,
-            building_codes: Vec::new(),
             object_styles: BTreeMap::new(),
             line_patterns: lines::patterns(language),
             line_styles: lines::styles(language),
@@ -7750,14 +7514,14 @@ impl Model {
         Ok(())
     }
 
-    /// A project read from a file: from an older format, brought up to this one; from a newer, refused, saying so.
+    /// Read a native project of the current format.
     pub fn from_json(text: &str) -> Result<Model, String> {
         Model::read(text).map(|(m, _)| m)
     }
 
     /// Read from a project file, with what this OpenArchiStudio doesn't know of it left out: a field a newer one added, or a
     /// misspelled one. The fields left out come back as JSON pointers into the file (`/elements/100004/finish`). A file
-    /// of a newer format is refused whole, since what changed may be more than a field.
+    /// of another format is refused as a whole.
     pub fn read(text: &str) -> Result<(Model, Vec<String>), String> {
         Model::read_within(text, &crate::memory::Budget::none())
     }
@@ -7765,27 +7529,20 @@ impl Model {
     /// [`Model::read`], stopped with an error, before it takes more, when the process has allocated past `budget`
     /// (`memory.rs`): the values, then each element, are checked as they are read.
     pub fn read_within(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
-        Self::read_versioned(text, budget).map(|(model, omitted, _)| (model, omitted))
-    }
-
-    /// Keep the original version for the first-save decision, without parsing a large project twice.
-    pub(crate) fn read_versioned(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>, u32), String> {
         let parts = if let Some(parts) = Self::read_parts(text, budget)? { parts } else { Self::whole_parts(text, budget)? };
-        let version = parts.0.format;
-        Self::after_read(parts, budget).map(|(model, omitted)| (model, omitted, version))
+        Self::after_read(parts, budget)
     }
 
     /// [`Model::read_within`] with the elements read on every core: each one strictly, and only one that fails that looked into
     /// for what this version doesn't know, as [`Model::read_whole`] looks into all of them. None where the file is one the
-    /// whole read must take (from before pens, of a newer format, not an object, or with an element that fails even so), so its
+    /// whole read must take (another format, invalid fields or non-object input), so its
     /// error, and what it leaves out, are what they always were. The other way is the oracle (`a_file_read_on_every_core_..`).
     #[cfg(test)]
     pub(crate) fn read_on_every_core(text: &str, budget: &crate::memory::Budget) -> Result<Option<(Model, Vec<String>)>, String> {
         Self::read_parts(text, budget)?.map(|parts| Self::after_read(parts, budget)).transpose()
     }
 
-    /// The budgeted project reader before migration or repairs. A same-build central
-    /// checkpoint must restore the model exactly, even when a value looks like a legacy default.
+    /// Read the model before validation and repair. Worksharing checkpoints use these values directly.
     pub(crate) fn read_parts(text: &str, budget: &crate::memory::Budget) -> Result<Option<(Model, Vec<String>)>, String> {
         use crate::lenient;
         use rayon::prelude::*;
@@ -7793,14 +7550,7 @@ impl Model {
         use serde_json::value::RawValue;
         // One pass over the text: the elements' map read into its entries' raw text, the rest of the top kept as raw text too.
         let Ok(TopLevel { rest: top, elements }) = serde_json::from_str::<TopLevel>(text) else { return Ok(None) };
-        let format = match top.get("format") {
-            None => 0,
-            Some(raw) => match serde_json::from_str::<u64>(raw.get()) {
-                Ok(f) => f,
-                Err(_) => return Ok(None),
-            },
-        };
-        if !(4..=u64::from(FORMAT)).contains(&format) {
+        if top.get("format").and_then(|raw| serde_json::from_str::<u32>(raw.get()).ok()) != Some(FORMAT) {
             return Ok(None);
         }
         let Some(raw) = elements else { return Ok(None) };
@@ -7881,14 +7631,14 @@ impl Model {
             p.stage(ui_msg!("Reading the project"), 0);
         }
         let mut v: Value = crate::memory::json(text, budget)?;
-        let format = v.get("format").map_or(Some(0), Value::as_u64).ok_or("`format` must be a whole number")?;
+        let format = v.get("format").and_then(Value::as_u64).ok_or("a project needs a whole number in `format`")?;
         if format > u64::from(FORMAT) {
             return Err(format!(
                 "it was saved by a newer OpenArchiStudio (file format {format}; this one reads up to {FORMAT}): update OpenArchiStudio to open it"
             ));
         }
-        if format < 4 {
-            pens_from_pixels(&mut v);
+        if format != u64::from(FORMAT) {
+            return Err(format!("unsupported project format {format}, expected {FORMAT}"));
         }
         let mut left_out = Vec::new();
         // An element is an internally tagged enum, which serde reads whole: each is looked into as its category's struct.
@@ -7962,65 +7712,30 @@ impl Model {
         Ok((m, left_out))
     }
 
-    /// Each detail group with no members (of a file from before FORMAT 21) given its members, made from its type. A file whose
-    /// groups and repeating details would place more than [`crate::groups::MAX_PLACED`] members in one view is refused, as 0.12
-    /// refused it, before any is made; `budget` stops one that would make too many in all.
-    fn place_old_groups(&mut self, budget: &crate::memory::Budget) -> Result<(), String> {
-        let placed: Vec<Id> =
-            self.elements.iter().filter(|(_, e)| matches!(e, Element::DetailGroup(g) if g.members.is_empty())).map(|(id, _)| *id).collect();
-        if placed.is_empty() {
-            return Ok(());
-        }
-        // Counted first, as 0.12 drew them: a few bytes of a group would otherwise make its type's members whatever the view holds.
-        let mut tally = BTreeMap::new();
-        let size = |name: &str| self.detail_groups.get(name).map_or(0, |t| t.members.len());
-        for (id, e) in self.elements.iter() {
-            let (view, n) = match e {
-                Element::DetailGroup(g) if g.members.is_empty() => (g.view, size(&g.type_name)),
-                Element::DetailGroup(g) => (g.view, g.members.len()),
-                Element::RepeatingDetail(r) => (r.view, size(&r.type_name).saturating_mul(r.count())),
-                _ => continue,
-            };
-            placing(&format!("{} {id}", e.category()), &mut tally, view, n)?;
-        }
-        // Its type's members have their GUIDs, which its places in it are kept by: `names_from_file` gave them.
-        for id in placed {
-            budget.check()?;
-            // One whose type is gone is said by the check.
-            let _ = crate::groups::regenerate(self, id);
-        }
-        Ok(())
-    }
-
-    /// A model just read brought up to this version, with what can't stand in it left out.
+    /// Restore the catalogue and validate references after either decoding path.
     fn after_read((mut m, mut left_out): (Model, Vec<String>), budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
-        let was = m.format;
+        budget.check()?;
         m.restore_catalog(&mut left_out)?;
-        m.migrate();
+        crate::materials::tidy(&mut m);
+        m.settle_hosts(None);
         m.names_from_file();
-        // A detail group of a file of 20 had no members of its own, its type's being drawn in its place (FORMAT 21, with model
-        // groups): its members are made, elements of its view where it drew them, once its type is named.
-        if was <= 20 {
-            m.place_old_groups(budget)?;
-        }
-        let dictionary = if was < 25 { "families" } else { "objects" };
         // An object's dimension measuring to something it hasn't is left out, as what this version can't read is: a file is
         // read kindly, and a command that would leave one is refused.
         for (name, f) in m.objects.iter_mut() {
             let gone = f.dangling_dimensions();
             for i in gone.iter().rev() {
                 f.dimensions.remove(*i);
-                left_out.push(format!("/{dictionary}/{}/dimensions/{i}", crate::lenient::escaped(name)));
+                left_out.push(format!("/objects/{}/dimensions/{i}", crate::lenient::escaped(name)));
             }
             // A pivot pinned to, or measured from, what the object hasn't: left out too (F7d).
             for g in f.dangling_pivots() {
                 if let Some(i) = f.lines.iter().position(|l| l.guid == g) {
                     f.lines[i].pivot = None;
-                    left_out.push(format!("/{dictionary}/{}/lines/{i}/pivot", crate::lenient::escaped(name)));
+                    left_out.push(format!("/objects/{}/lines/{i}/pivot", crate::lenient::escaped(name)));
                 }
                 if let Some(i) = f.planes.iter().position(|p| p.guid == g) {
                     f.planes[i].pivot = None;
-                    left_out.push(format!("/{dictionary}/{}/planes/{i}/pivot", crate::lenient::escaped(name)));
+                    left_out.push(format!("/objects/{}/planes/{i}/pivot", crate::lenient::escaped(name)));
                 }
             }
         }
@@ -8030,301 +7745,6 @@ impl Model {
         // datums, whose object had a plane marked as defining the origin) stay where they were drawn (O1).
         m.settle_origins(None);
         Ok((m, left_out))
-    }
-
-    /// The building code as #386's files held it (its name, its stair rules changed, its own codes), taken into
-    /// [`Model::codes`]: the architectural code, the stairs' changes, and the own codes, each architectural.
-    fn codes_from_386(&mut self) {
-        if self.building_code.is_none() && self.stair_rules.is_none() && self.building_codes.is_empty() {
-            return;
-        }
-        let (code, rules, own) = (self.building_code.take(), self.stair_rules.take(), std::mem::take(&mut self.building_codes));
-        let codes = &mut *self.codes;
-        if let Some(code) = code {
-            codes.architectural.code = Some(if code == "nbr" { "nbr-9050".into() } else { code });
-        }
-        for c in own {
-            if !codes.own.iter().any(|o| o.code == c.code && o.discipline == c.discipline) {
-                codes.own.push(c);
-            }
-        }
-        if let Some(rules) = rules {
-            // What #386 kept was every rule; the project's changes are those its code says otherwise.
-            let base = crate::codes::layered(codes, crate::codes::Discipline::Architectural, "stairs").value;
-            let changed: serde_json::Map<String, serde_json::Value> = rules
-                .into_iter()
-                .filter(|(k, v)| base.get(k).is_none_or(|b| b != v && b.as_f64().zip(v.as_f64()).is_none_or(|(x, y)| x != y)))
-                .collect();
-            if !changed.is_empty() {
-                codes.architectural.changes.insert("stairs".into(), changed);
-            }
-        }
-    }
-
-    /// Brought up to [`FORMAT`]. From before pens, see [`pens_from_pixels`]. From before GUIDs: each element was given one as it was read, what points at an element
-    /// (its id, then) points at its GUID, and the ids move up to six digits, by as much as takes the first to [`FIRST_ID`]
-    /// (`1` is `100000`, `7` is `100006`).
-    pub fn migrate(&mut self) {
-        self.migrate_library_names();
-        self.codes_from_386();
-        // A material's patterns behind its foreground and its parameters need no step: a file without them has none. A file
-        // may hold a value of a parameter it doesn't have, which is left out.
-        crate::materials::tidy(self);
-        // Before format 21 materials had no mass properties. From 21
-        // onwards a pair of zeros means the mass is unknown.
-        if self.format < 21 {
-            for (name, material) in self.materials.iter_mut() {
-                if material.density == 0.0 && material.mass_per_m2 == 0.0 {
-                    let mass = crate::takeoff::density_of(name);
-                    (material.density, material.mass_per_m2) = (mass.density, mass.per_area);
-                }
-            }
-        }
-        // A file from before #502 keeps a utility's or a country's changed method among the project's changes: into its layer.
-        if crate::codes::WHOLE.iter().any(|(d, k)| self.codes.choice(*d).changes.contains_key(*k)) {
-            self.codes.methods_into_layers();
-        }
-        if self.format < 1 {
-            self.resolve();
-            if self.elements.keys().next().is_some_and(|&first| first < FIRST_ID) {
-                let shift = FIRST_ID - 1;
-                let low: Vec<Id> = self.elements.keys().copied().filter(|&id| id < FIRST_ID).collect();
-                match self.elements.renumbered(|id| if id < FIRST_ID { id + shift } else { id }) {
-                    Some(es) => {
-                        self.elements = es;
-                        self.next_id = self.next_id.saturating_add(shift);
-                    }
-                    // Some of the ids it would take are taken: those get new ones.
-                    None => {
-                        for old in low {
-                            if let (Some(e), Some(g)) = (self.elements.get(old).cloned(), self.elements.guid(old)) {
-                                self.elements.remove(old);
-                                let id = self.fresh_id();
-                                let _ = self.elements.insert_as(id, g, e);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        self.next_id = self.next_id.max(FIRST_ID);
-        // 20 to 21 (tables, legends and note blocks on sheets and views, a category 20 doesn't know and would refuse) has no
-        // step: a file of 21 holds none.
-        // 20 to 21: a file from before stair types has none: it gets the ones a project starts with. Its stairs stay solid. The
-        // rest of 21 (stairs along a path, spirals, sketches, multistorey, offsets, landing edges and turns, dimensions to a
-        // stair's edge, its subcategories and plan display, the building code and its electrical methods) needs nothing of a
-        // file of 20, which holds none.
-        if self.types.stair.is_empty() {
-            self.types.stair = stair_types();
-        }
-        // A file from before ramp types has none: it gets the ones a project starts with. Its ramps have none, and stay solid.
-        if self.types.ramp.is_empty() {
-            self.types.ramp = ramp_types();
-        }
-        // A file from before line styles leaves the patterns and styles out, so it has the English ones, whatever its
-        // language: named in its language (a file that holds them has them by GUID, never equal to these).
-        if self.language != Language::English
-            && self.line_styles == lines::default_styles()
-            && self.line_patterns == lines::default_patterns()
-        {
-            (self.line_styles, self.line_patterns) = (lines::styles(self.language), lines::patterns(self.language));
-        }
-        // A file from before grid types leaves them out, so it holds the English starter set, whatever its language.
-        if self.language != Language::English && self.grid_types == crate::grids::default_types() {
-            self.grid_types = crate::grids::types(self.language);
-        }
-        // 4 to 5 (scans, and the point clouds that place them) has no step: a file of 4 holds none of it, or holds it as 5 does.
-        // 5 to 6 (detailing: lines, regions, groups, repeating details, line and fill styles) has none either: a file of 5 holds
-        // none of it, so reading it as 6 changes nothing.
-        // 6 to 7 (CAD drawings, and the imports that place them) has none either.
-        // A material's `transparency` (added within 8) has no step: a file without it reads as opaque, as it was.
-        // 7 to 8: a note's size is its text type's. A note of a size gets a type of it.
-        self.typed_notes();
-        // 8 to 9: freely ordered graphic line segments; existing dash/space/dot patterns need no conversion.
-        // 9 to 10: a dimension may measure to a line's end (`point`) and run horizontal or vertical (`linear`), and has a
-        // dimension type; one of 10 read by 9 would measure its points as lines. A dimension of 9 gets its kind's type.
-        self.typed_dimensions();
-        // 20 to 21: a grid has a type, and a project has grid types. A grid of 20 gets the default type, and a project
-        // without grid types gets the starter set.
-        self.typed_grids();
-        // 10 to 11 (Swedish, Czech and French as a project's language) has no step: a file of 10 holds none of them.
-        // 11 to 12 (German and Dutch as a project's language, a wall that bounds no rooms, an object's connectors) has no step either: a
-        // file of 11 holds none. The electrical settings (voltages, distribution systems, wire types) have none within 11 or 12: a file
-        // without them reads with the starter set, and one that has them is read by an older version with them left out.
-        // 12 to 13 (a floor's or flat roof's shape, a variable layer, a spot slope) has none either: a file of 12 holds none.
-        // 13 to 14 (the categories of object components, and the starter view templates) has no step: a file of 13 names
-        // `component` for them all, which still does, and has the templates it was given: none, unless the user made them.
-        // 14 to 15 (a roof's slope for each edge, a wall's top offset) has no step: the new fields default, to every edge at the
-        // roof's `slope` and to a top at its level, which is what a file of 14 holds.
-        // 15 to 16 (dimensions in 3D views, a category 15 doesn't know and would refuse; the locks Align leaves, which 15 would
-        // read as dimensions of nothing) has no step: a file of 15 holds none.
-        // 16 to 17 (multi-category schedules, Italian as a project's language) has none either: a file of 16 holds neither.
-        // 17 to 18, for a type's steel section (`profile`), has none either: a file of 17 holds none, its types keeping the
-        // plain rectangle or circle they had.
-        // 17 to 18 (pipe, data and earthing connectors, a connector's place; title blocks of the project's own, with a
-        // drawing area and a border of their own, their fields' values, and sheets with none; viewports that keep a scale
-        // of their own; walls and runs that refuse to join; a dimension to the line across a column; sectional and roller
-        // doors; property lines; pinned elements; an elevation's reference and mark; Polish or Vietnamese as a project's language; a
-        // distribution board's `panel`; circuits, panel schedules and `demand_factors`) has none either: a file of 17's
-        // connectors are a power or a switch one, each with its system, which 18 reads as they were; a file of 17 holds no
-        // title blocks, its sheets keeping the built-in one, no `follow_scale`, so its viewports follow their views' scales
-        // from then on, as one placed without a scale does, no `join`, which reads as joining, as it always did, none of
-        // its dimensions measures `across`, none of its operations is a gate's, it holds no property line and names no
-        // `propertyline` in its graphics or styles, nothing in it is pinned, its elevations have no reference and their
-        // marks on their lines, its language isn't Polish or Vietnamese, none of its components has a `panel`, and it has no circuits,
-        // panel schedules or `demand_factors`.
-        // The Object Editor's part of 18, and what places its objects, takes
-        // one step, in this order (it leaves the rest of 18 alone: title blocks, `join` and `across` aren't an object's, and a
-        // connector's `at` is in the object's axes, which the datums are whatever plane `defines_origin`, and it has no `host`
-        // that 1 below would move).
-        // 1. A form's `plane` becomes its `host`, a datum: `xy` Ref. Level and `yz` Center (Left/Right) as they were; `xz`
-        //    Center (Front/Back), its `from` and `to` negated and swapped (a formula wrapped as `-(…)`), since it swept along
-        //    +y and the datum's normal is -y, a revolve's angles as they were. Its `profile`, `circle` and `axis` become lines
-        //    of its `sketch`, given their ids and GUIDs by the library's sync as any new part is, building the triangles they
-        //    did. Reading the file does both, as it reads a command's shorthands (`Form`'s `FormIn`), whatever its format,
-        //    and an object read without its datums is given them (`ObjectDefinition::planes`).
-        // 2. Every object's datums are put first and its origin settled, whatever the file held (`ObjectDefinition::settle_planes`).
-        // 3. A door's or a window's void cuts its wall wherever it reaches into it, whatever its place in the object's list,
-        //    unless its `cuts` says `forms`. Before, only one that cut none of the solid forms listed before it cut the
-        //    wall, in its own shape in place of the opening's rectangle (a rule only unreleased builds of the Object Editor
-        //    had: 17 cut the wall with the opening's rectangle alone, and a file of 17 reads by it). Each void that rule didn't
-        //    cut the wall with, though it reaches into it, says `forms`
-        //    (`ObjectDefinition::pin_cuts`), so it cuts what it did. It runs after 2, as it did, the object flexed on its settled planes.
-        //    A limit: one `cuts` is a void's for every type, and the old rule decided type by type. A void that overlapped a
-        //    solid in any type, or by the default of an instance parameter that moves it, says `forms` for all of them, so a
-        //    type whose void was clear of the solids and cut the wall with the old rule cuts it no more. That is the
-        //    conservative side: the wall keeps the opening's rectangle, as 17 drew it, and one value per
-        //    void can't hold both outcomes.
-        // 18 to 19 (a schedule of sheets, the sheet list) has no step either: a file of 18 holds none.
-        // The rest needs nothing of a file of 17, which holds none of it: an adaptive object and a component's
-        // adaptive frames, an object parameter's group, shared GUID and reporting (each defaults to what a file of 17 means:
-        // grouped by its kind, the object's own, set), Doors > Opening and Windows > Opening, the project's reference planes
-        // and components hosted on them or on faces (a hosted component's `at` and `offset` are worked out from its host
-        // whatever the file says), an object's dimensions of every kind, nested objects, Blends and Sweeps (every form of 17
-        // or 18 is an extrusion or a revolve, built as it was), pivots, and Visibility Settings (a part without them draws as it
-        // did, `object::visibility`). An adaptive point's `"datum": "level" | "front_back" | "left_right"`, the name the
-        // Object Editor's first adaptive points gave their work plane, is still read as the datum plane of the same frame
-        // (`Host::World`'s `plane_or_datum`); a file of 17 holds no adaptive object, so it takes no part in this step.
-        if self.format < 18 {
-            self.objects.values_mut().for_each(crate::object::ObjectDefinition::settle_planes);
-            self.objects.values_mut().for_each(crate::object::ObjectDefinition::pin_cuts);
-        }
-        // 20 to 21: a file of 20 or before has no toposolid type, the one a new toposolid is made of, which `default_type` names.
-        if self.format < 21 {
-            self.types.toposolid.entry("Generic - 300mm".into()).or_insert(FloorType { thickness: 300.0, ..Default::default() });
-        }
-        // 20 to 21 (a viewport's `angle`) has no step: a file of 20 holds no turned viewport, so each is at 0°.
-        self.settle_hosts(None);
-        // 19 to 20: rooms have types. A file of 19 has none, so its rooms are of the starter one, with no floor or ceiling.
-        if self.types.room.is_empty() {
-            self.types.room.insert(ROOM_TYPE.into(), RoomType::default());
-        }
-        // And a room's colour on plans is its type's: each room that had one of its own goes on a type of that colour.
-        let coloured: Vec<(Id, String, [u8; 3])> = self
-            .elements
-            .iter()
-            .filter_map(|(id, e)| match e {
-                Element::Room(r) => Some((*id, r.type_name.clone(), r.colour?)),
-                _ => None,
-            })
-            .collect();
-        for (id, like, colour) in coloured {
-            let name = self.coloured_room_type(&like, colour);
-            if let Some(Element::Room(r)) = self.elements.get_mut(id) {
-                (r.type_name, r.colour) = (name, None);
-            }
-        }
-        // A column's `top_offset`, `attach_top` and `attach_base` (FORMAT 20 too) need nothing of a file of 19, which holds none: its
-        // columns keep the top they had, at their top level or their height.
-        // The project parameters' kinds and settings and `.oasparams` dictionaries (FORMAT 20, with the rooms) need nothing of
-        // a file of 19, which holds none of them. The project's information does: a title value under one of its keys
-        // (CLIENT, PROJECT_NUMBER, …) moves onto it, and a title block's field of such a key, which every title block has
-        // now, goes, its project default kept on the information where that says nothing.
-        if self.format < 20 {
-            let keys: Vec<String> = self.title_values.keys().filter(|k| crate::project_info::field_of_key(k).is_some()).cloned().collect();
-            for key in keys {
-                if let (Some(v), Some(field)) = (self.title_values.remove(&key), crate::project_info::field_of_key(&key))
-                    && !v.trim().is_empty()
-                {
-                    self.set_info(field, v);
-                }
-            }
-            let mut defaults = Vec::new();
-            for tb in self.title_blocks.values_mut() {
-                tb.fields.retain(|f| match crate::project_info::field_of_key(&f.key) {
-                    Some(field) => {
-                        if f.scope == crate::titleblock::Scope::Project && !f.default.trim().is_empty() {
-                            defaults.push((field, f.default.clone()));
-                        }
-                        false
-                    }
-                    None => true,
-                });
-            }
-            for (field, v) in defaults {
-                if self.project_info().and_then(|(_, i)| i.get(field)).unwrap_or("").is_empty() {
-                    self.set_info(field, v);
-                }
-            }
-        }
-        // 21 to 22: title blocks are objects placed on sheets (`title_block::migrate`).
-        if self.format < 22 {
-            // A title block that won't be an object (rare: one a file holds broken) leaves its sheets with none.
-            let _ = crate::object::title_block::migrate(self);
-        }
-        // 20 to 21: a detail group's members are elements of its own. Its type names what its members are made of by name,
-        // so they are made once the names are names again, after this (`Model::place_old_groups`, in `after_read`). Model
-        // groups need nothing: a file of 20 has none.
-        // 20 to 21: curtain walls, which 20 would read as solid walls. A file of 20 gets the starter panels, mullions and
-        // corner mullions.
-        if self.format < 21 {
-            crate::curtain::starter_types(self);
-            crate::curtain::corner_types(self);
-        }
-        // 20 to 21: classification tables and their bindings. A file of 20 holds none, so nothing to do.
-        // 20 to 21: a PDF publishing entry's Creator and Producer. A file of 20 sets neither, so nothing to do.
-        // 20 to 21: a component's `tilt`. A file of 20 needs nothing: its components all stand upright or on their plane.
-        // 20 to 21: a view's underlay. It is a field that defaults to none, so a file of 20 needs nothing.
-        // 20 to 21: an object's `placed_origin`, the origin its instances stand against. A file of 20 holds none, which is the datums,
-        // so `settle_origins` on read makes it the object's origin and moves nothing: its instances stay where they were drawn.
-        // 20 to 21: dimensions in sections and elevations. A file of 20 holds none, so nothing to do.
-        // 20 to 21: dimensions measuring to a component's reference planes (`Face::Plane`, and a component's `centre` and
-        // `across`), and to a linked model's elements (`Reference::link`). A file of 20 holds none, so nothing to do.
-        // 20 to 21: the building codes. `codes_from_386` above takes a file's `building_code`, `stair_rules` and `building_codes` into
-        // `codes`; a file of 20 holds none of them, so nothing to do.
-        // 20 to 21 (framed walls and framing types) has no step: a file of 20 holds none.
-        // 20 to 21 (framing members and their systems) has no step: a file of 20 holds none.
-        // 20 to 21 (a framing system's `holes`) has no step: a file of 20 holds none, which is empty.
-        // 20 to 21 (a shaft's `openings`) has no step: a file of 20 holds none, which is empty.
-        // `near` (a section's or an elevation's near clip), also 24's, has no step: without it a view starts at its line, as it did.
-        // 20 to 21 (north arrows) has no step: a file of 20 holds none.
-        // 21 to 22: the project may measure each wall as it says (`By Wall`). A file of 21 measures every wall one way, so
-        // its walls follow that way until one is given its own, and a frozen room keeps the boundary it had as the
-        // boundary of each wall's way too.
-        if self.format < 22 {
-            let old = self.room_area;
-            self.room_area_default = old.uniform().unwrap_or(WallArea::Centre);
-            for e in self.elements.values_mut() {
-                if let Element::Room(r) = e
-                    && let Some(k) = &mut r.kept
-                    && k.each_wall.is_none()
-                {
-                    k.each_wall = match old.uniform() {
-                        Some(WallArea::Centre) => k.centre.clone(),
-                        Some(WallArea::Finish) => k.finish.clone(),
-                        None => k.finish.clone().or_else(|| k.centre.clone()),
-                    };
-                }
-            }
-        }
-        // 22 to 23: no conversion. Existing names and the project's language stay as saved.
-        // 23 to 24: all placements already inherit the variant unless a value is explicitly present.
-        // 24 to 25: the deserializer handles dictionary and placement keys.
-        // Named schedule columns are references inside the project itself.
-        if self.format < 25 {
-            crate::schedule::migrate_object_column(self);
-        }
-        self.format = FORMAT;
     }
 
     /// The room type that is as type `like` and fills its rooms in `colour` on plans: one the project has, or one made,
@@ -8345,75 +7765,6 @@ impl Model {
     /// The colour a room is filled with on plans, its type's; none, no fill.
     pub fn room_colour(&self, r: &Room) -> Option<[u8; 3]> {
         self.types.room.get(&r.type_name).and_then(|t| t.colour)
-    }
-
-    /// Each dimension from before dimension types given the one its kind starts in.
-    fn typed_dimensions(&mut self) {
-        let types = &self.dimension_types;
-        let type_one = |d: &mut Dimension| {
-            if d.type_name.is_empty() {
-                d.type_name = crate::dims::default_type(types, d.kind).cloned().unwrap_or_default();
-            }
-        };
-        for e in self.elements.values_mut() {
-            if let Element::Dimension(d) = e {
-                type_one(d);
-            }
-        }
-        for g in self.detail_groups.values_mut() {
-            for member in &mut g.members {
-                if let Element::Dimension(d) = &mut member.element {
-                    type_one(d);
-                }
-            }
-        }
-    }
-
-    /// Each grid from before grid types given the type the project starts one in, and a project without grid types the
-    /// starter set.
-    fn typed_grids(&mut self) {
-        if self.grid_types.is_empty() {
-            self.grid_types = crate::grids::types(self.language);
-        }
-        // A file from before grid types holds none of the grid line patterns either: those its starter types draw in are
-        // added. Its `grid_types` are filled from the starter set on reading, so it is the format that tells it apart. One
-        // of the same name stays as it is.
-        if self.format < FORMAT {
-            for (name, pattern) in crate::lines::grid_patterns(self.language) {
-                self.line_patterns.entry(name).or_insert(pattern);
-            }
-        }
-        let wanted = crate::grids::default_type(&self.grid_types, self.language).cloned().unwrap_or_default();
-        for e in self.elements.values_mut() {
-            if let Element::Grid(g) = e
-                && g.type_name.is_empty()
-            {
-                g.type_name = wanted.clone();
-            }
-        }
-    }
-
-    /// Each note from before text types (a `size`, or no type) given a text type of its size.
-    fn typed_notes(&mut self) {
-        let mut types = std::mem::take(&mut self.text_types);
-        let mut type_one = |n: &mut Note| {
-            if n.size.is_some() || n.type_name.is_empty() {
-                n.type_name = crate::text::type_for_size(&mut types, n.size.take().unwrap_or(NOTE_SIZE));
-            }
-        };
-        for e in self.elements.values_mut() {
-            if let Element::Text(n) = e {
-                type_one(n);
-            }
-        }
-        for g in self.detail_groups.values_mut() {
-            for member in &mut g.members {
-                if let Element::Text(n) = &mut member.element {
-                    type_one(n);
-                }
-            }
-        }
-        self.text_types = types;
     }
 
     /// What points at an element by its id (as a command gives a reference, or a file from before GUIDs held it) points at
@@ -16109,9 +15460,6 @@ impl Model {
             standards,
             adopt_dimension_types,
             codes,
-            building_code: _,
-            stair_rules: _,
-            building_codes: _,
             object_styles,
             line_patterns,
             line_styles,
@@ -16758,24 +16106,6 @@ impl<'de: 'a, 'a> Deserialize<'de> for TopLevel<'a> {
     }
 }
 
-/// A file from before pens (format 3 and older) as one after: each line weight of a view's, a filter's or a phase's
-/// overrides (the `weight` of a `cut` or `projection` style) was pixels of a sheet's drawing, [`crate::sheet::DENSITY`] to
-/// the mm, and is the pen nearest that wide on paper. A weight that isn't a number is left for reading to refuse.
-fn pens_from_pixels(v: &mut serde_json::Value) {
-    use serde_json::Value;
-    match v {
-        Value::Object(o) => {
-            for (k, v) in o.iter_mut() {
-                if let ("cut" | "projection", Some(px)) = (k.as_str(), v.get("weight").and_then(Value::as_f64)) {
-                    v["weight"] = crate::pen::Pen::nearest(px / crate::sheet::DENSITY).0.into();
-                }
-                pens_from_pixels(v);
-            }
-        }
-        Value::Array(a) => a.iter_mut().for_each(pens_from_pixels),
-        _ => {}
-    }
-}
 /// A door's or a window's place in its wall: how far along it the opening runs, the sill and the head above
 /// the wall's own base, and which opening it is.
 struct OpeningSpan {

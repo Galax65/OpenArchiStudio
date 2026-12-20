@@ -151,20 +151,14 @@ impl BimApp {
                         }
                     }
                     (Ok(f), Tab::Objects) => {
-                        if f.objects.is_empty() && f.title_blocks.is_empty() {
+                        if f.objects.is_empty() {
                             ui.label(RichText::new(t("Add your first favorite in the Object Editor.")).color(pal().muted));
                         }
-                        // A title block an older version kept is a title block object as it comes in, its papers its types.
-                        let old = f
-                            .title_blocks
-                            .iter()
-                            .filter(|(n, _)| !f.objects.contains_key(*n))
-                            .map(|(n, e)| (n, openarchistudio_core::object::Category::TitleBlock, e.title_block.sizes.join(", ")));
                         let listed = f
                             .objects
                             .iter()
                             .map(|(n, e)| (n, e.object.category, e.object.types.keys().cloned().collect::<Vec<_>>().join(", ")));
-                        for (name, category, types) in listed.chain(old) {
+                        for (name, category, types) in listed {
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new(name).strong());

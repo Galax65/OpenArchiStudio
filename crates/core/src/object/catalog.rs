@@ -140,40 +140,6 @@ impl Model {
         }
         Ok(found)
     }
-
-    /// Older projects used only their project-language key. Match the original
-    /// part signature as well, so an unrelated custom object keeps its name.
-    pub(crate) fn migrate_library_names(&mut self) {
-        if !self.objects.iter().any(|(key, f)| {
-            f.library_id.is_empty()
-                && f.localized_names.is_empty()
-                && (PARTS.iter().any(|(_, en)| self.language.word(en) == key || en == key)
-                    || key.starts_with(self.language.word("Divided Window"))
-                    || key.starts_with("Divided Window "))
-        }) {
-            return;
-        }
-        let catalogue = super::library(self.language);
-        let mut used: std::collections::BTreeSet<_> = self.objects.values().map(|f| f.library_id.clone()).collect();
-        for (key, f) in self.objects.iter_mut() {
-            if !f.library_id.is_empty() || !f.localized_names.is_empty() {
-                continue;
-            }
-            let Some(template) = catalogue.get(key).or_else(|| catalogue.values().find(|p| p.localized_names.get("en") == Some(key)))
-            else {
-                continue;
-            };
-            if f.category == template.category
-                && !f.forms.is_empty()
-                && f.types.keys().any(|ty| template.types.contains_key(ty))
-                && template.parameters.iter().take(2).all(|p| f.parameters.iter().any(|q| q.name == p.name && q.kind == p.kind))
-                && used.insert(template.library_id.clone())
-            {
-                f.library_id.clone_from(&template.library_id);
-                f.localized_names.clone_from(&template.localized_names);
-            }
-        }
-    }
 }
 
 impl Model {

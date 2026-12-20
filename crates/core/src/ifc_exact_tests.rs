@@ -419,7 +419,7 @@ fn copies_a_few_hundredths_apart_are_one_type_that_keeps_the_first_ones_exact_si
 }
 
 #[test]
-fn a_file_with_a_tilted_bolt_is_of_a_format_0_12_refuses_as_newer_rather_than_standing_it_up() {
+fn a_tilted_bolt_uses_the_current_format() {
     use crate::model::FORMAT;
     let mut g = G::new();
     let r = rod(&mut g, 8.0, 50.0);
@@ -428,15 +428,9 @@ fn a_file_with_a_tilted_bolt_is_of_a_format_0_12_refuses_as_newer_rather_than_st
     let i = g.import();
     let text = i.model.to_json().unwrap();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
-    // 0.12 reads up to 20 and would leave `tilt` out without a word, standing the bolt up: a file that can hold one is newer.
     assert_eq!(v["format"], FORMAT);
-    const { assert!(FORMAT > 20) };
     let mut newer = v.clone();
     newer["format"] = serde_json::json!(FORMAT + 1);
     let e = Model::read(&newer.to_string()).unwrap_err();
     assert!(e.contains("saved by a newer OpenArchiStudio"), "{e}");
-    // A file of 0.12's still opens.
-    let mut was = v.clone();
-    was["format"] = serde_json::json!(20);
-    assert!(Model::read(&was.to_string()).is_ok());
 }

@@ -8,7 +8,6 @@ pub const BACKUP: &str = "barch";
 pub const TEMPLATE: &str = "tarch";
 pub const OBJECT: &str = "oas";
 pub const PACKAGE: &str = "oaslib";
-/// A project's assets taken out to share: materials, fill types and patterns, line patterns and styles, and pictures
 /// Shared pictures and style definitions.
 pub const ASSETS: &str = "oasassets";
 /// A technical standard of the project's, taken out to share or brought back (`standards.rs`).
@@ -46,6 +45,22 @@ fn has<S: AsRef<str>>(path: &Path, extensions: &[S]) -> bool {
 /// Projects, templates and recovery copies.
 pub fn is_project(path: &Path) -> bool {
     has(path, &PROJECTS)
+}
+
+pub(crate) fn check_model(path: &Path) -> Result<(), String> {
+    if has(path, &MODELS) || crate::pln::is_pln(path) {
+        Ok(())
+    } else {
+        Err(format!("{}: expected .arch, .tarch, .barch, .pln or .ifc", path.display()))
+    }
+}
+
+pub(crate) fn require_extension(path: &Path, extension: &str) -> Result<(), String> {
+    if has(path, &[extension]) {
+        Ok(())
+    } else {
+        Err(format!("{}: expected .{extension}", path.display()))
+    }
 }
 
 /// The file name a dialog offers for `stem`: no path in it, and `.ext`.

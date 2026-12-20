@@ -191,8 +191,8 @@ pub struct Session {
     pub model: Arc<Model>,
     /// Where the model was opened from or last saved to.
     pub path: Option<PathBuf>,
-    /// Original project retained across edits until the upgraded copy has been saved.
-    pub migration_source: Option<PathBuf>,
+    /// Protect a document that contained unreadable fields until a copy is saved.
+    pub incomplete_source: Option<PathBuf>,
     /// The model as it was last opened, created or saved to a project file; a new project starts with its empty model here.
     /// `None` when the model is not what any file holds (a recovered snapshot, [`Session::mark_unsaved`]), so [`Session::dirty`]
     /// stays true.
@@ -464,7 +464,7 @@ impl Session {
             saved: Some(Arc::clone(&model)),
             model,
             path: None,
-            migration_source: None,
+            incomplete_source: None,
             layer_context: Default::default(),
             auto_group: false,
             phase: None,
@@ -541,7 +541,7 @@ impl Session {
         self.saved = Some(Arc::clone(&model));
         self.model = model;
         self.path = path;
-        self.migration_source = None;
+        self.incomplete_source = None;
         (self.phase, self.option, self.demolish) = (None, None, None);
         self.resets += 1;
         self.undo.clear();
@@ -592,7 +592,7 @@ impl Session {
         self.verified = Some(Arc::clone(&model));
         self.model = model;
         self.path = path;
-        self.migration_source = None;
+        self.incomplete_source = None;
         (self.phase, self.option, self.demolish) = (None, None, None);
         self.resets += 1;
         self.undo.clear();
@@ -1712,6 +1712,7 @@ fn check_parent(command: &str, path: &Path) -> Result<(), String> {
 
 /// Whether `path` is a file this version can read.
 fn check_open_path(path: &Path) -> Result<(), String> {
+    crate::files::check_model(path).map_err(|e| format!("open: {e}"))?;
     let meta = std::fs::metadata(path).map_err(|e| format!("open: {}: {e}", path.display()))?;
     if !meta.is_file() {
         return Err(format!("open: {}: not a file", path.display()));

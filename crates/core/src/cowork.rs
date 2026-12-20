@@ -46,9 +46,8 @@ pub enum Delta {
     Whole { model: String, links: BTreeMap<String, String> },
 }
 
-/// The model's settings: every field of [`Model`] but the elements, what the engine works out, and what a file of #386 held
-/// (`building_code`, `stair_rules`, `building_codes`, read into `codes`, never written). Each is compared, sent whole when it
-/// changed, and taken in by its name. A field added to `Model` fails to build here until it is listed, as a setting or not.
+/// Each persisted setting is compared and sent whole when changed.
+/// New fields must be classified as settings or explicitly excluded.
 macro_rules! settings {
     ([$($f:ident),* $(,)?], heavy [$($h:ident),* $(,)?], not [$($n:ident),* $(,)?]) => {
         /// The heavy settings, which travel by entry.
@@ -128,7 +127,7 @@ settings!(
         spot_elevation_types, level_types, section_types, elevation_types,
     ],
     heavy [images, pdfs, clouds, cads, objects],
-    not [next_id, building_code, stair_rules, building_codes, elements, loaded, derived, code_cache, catalog_refs]
+    not [next_id, elements, loaded, derived, code_cache, catalog_refs]
 );
 
 /// Whether what `s`'s last command changed from `before` is anyone else's for the moment: an element another person is editing

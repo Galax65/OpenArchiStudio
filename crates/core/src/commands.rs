@@ -6243,10 +6243,8 @@ fn ifc_survey(_s: &mut Session, p: &Value) -> R {
 fn open_file(s: &mut Session, p: &Value) -> R {
     let c = "open";
     let path = PathBuf::from(string(c, p, "path")?.ok_or_else(|| bad(c, "`path` is required"))?);
-    // A template's content comes in as a new project: the file is let go once it is read.
-    if !crate::files::is_project(&path) && !crate::pln::is_pln(&path) && ext(&path) != "ifc" {
-        return Err(bad(c, format!("{}: expected .arch, .tarch, .barch, .pln or .ifc", path.display())));
-    }
+    crate::files::check_model(&path).map_err(|e| bad(c, e))?;
+    // A template opens as a new project without a path.
     let template = match p.get("as_template") {
         v if absent(v) => false,
         Some(Value::Bool(b)) => *b,
@@ -6333,7 +6331,7 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     stage(ui_msg!("Unpacking the project"));
     let text = crate::project_file::unpack(bytes, most)
         .map_err(|e| bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())))?;
-    let (mut m, left_out, version) = Model::read_versioned(&text, &budget).map_err(|e| match budget.check() {
+    let (mut m, left_out) = Model::read_within(&text, &budget).map_err(|e| match budget.check() {
         Ok(()) => bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())),
         Err(_) => bad(c, format!("{}: {e}", path.display())),
     })?;
@@ -6369,10 +6367,8 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     let name = m.name.clone();
     s.reset(m, (!template).then(|| path.clone()));
     let mut reply = json!({"path": path, "name": name});
-    if version < crate::model::FORMAT || !left_out.is_empty() {
-        s.migration_source = Some(path.clone());
-        reply["migration"] = json!({"from":version,"to":crate::model::FORMAT,"save_copy":true,"objects":s.model.objects.len(),
-            "omitted_fields":left_out.len(),"individual_values":version<24});
+    if !left_out.is_empty() {
+        s.incomplete_source = Some(path.clone());
     }
     if template {
         reply["template"] = json!(true);
@@ -6835,6 +6831,7 @@ fn delete_assets(s: &mut Session, p: &Value) -> R {
 fn export_assets(s: &mut Session, p: &Value) -> R {
     let c = "export_assets";
     let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .oasassets file to write, is required"))?;
+    crate::files::require_extension(Path::new(&path), crate::files::ASSETS).map_err(|e| bad(c, e))?;
     let sel = asset_selection(c, p)?;
     for (kind, names) in &sel {
         let have = crate::assets::names(&s.model, kind);
@@ -6855,6 +6852,7 @@ fn export_assets(s: &mut Session, p: &Value) -> R {
 fn import_assets(s: &mut Session, p: &Value) -> R {
     let c = "import_assets";
     let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .oasassets file to read, is required"))?;
+    crate::files::require_extension(Path::new(&path), crate::files::ASSETS).map_err(|e| bad(c, e))?;
     let sel = asset_selection(c, p)?;
     let existing = match string(c, p, "existing")? {
         None => crate::assets_file::Existing::Skip,
@@ -6897,8 +6895,8 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
         Some(file) => file.to_path_buf(),
         None => s.path.clone().ok_or_else(|| bad(c, "`path` is required: this project hasn't been saved yet"))?,
     };
-    if s.migration_source.as_deref().is_some_and(|source| same_file(source, &path)) {
-        return Err(bad(c, "Save the migrated project as a new .arch file to keep the original."));
+    if s.incomplete_source.as_deref().is_some_and(|source| same_file(source, &path)) {
+        return Err(bad(c, "Some project data could not be read. Save a new .arch file to keep the original."));
     }
     // A copy written as another file leaves the session with its own file; read-only agents may write that copy, never this one.
     if let Some(how) = s.read_only {
@@ -6959,7 +6957,7 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
     // A read-only session writes a copy: the file it writes is not the project's own, and its own stays unsaved.
     if s.read_only.is_none() {
         s.path = Some(path.clone());
-        s.migration_source = None;
+        s.incomplete_source = None;
         s.mark_saved();
     }
     Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed, "saved": true}))
@@ -25498,12 +25496,6 @@ fn favorite(s: &mut Session, p: &Value) -> R {
                 .objects
                 .iter()
                 .map(|(n, e)| json!({"name": n, "category": e.object.category, "variants": e.object.types.keys().collect::<Vec<_>>()}))
-                .chain(
-                    kept.title_blocks
-                        .iter()
-                        .filter(|(n, _)| !kept.objects.contains_key(*n))
-                        .map(|(n, e)| json!({"name": n, "category": "title_block", "variants": e.title_block.sizes})),
-                )
                 .collect();
             Ok(json!({"path": path, "materials": materials, "objects":objects}))
         }
@@ -25517,11 +25509,9 @@ fn favorite(s: &mut Session, p: &Value) -> R {
                 }
                 _ => {
                     let entry = ObjectEntry::of(&s.model, &name).ok_or_else(|| bad(c, format!("the project has no object `{name}`")))?;
-                    kept.title_blocks.remove(&kept_as);
                     kept.objects.insert(kept_as.clone(), entry);
                 }
             }
-            kept.version = 2;
             kept.check().and_then(|()| kept.write(&path)).map_err(|e| bad(c, e))?;
             Ok(json!({"saved": kept_as, "kind": kind, "path": path}))
         }
@@ -25529,12 +25519,11 @@ fn favorite(s: &mut Session, p: &Value) -> R {
             let name = need()?;
             let gone = match kind.as_str() {
                 "material" => kept.materials.remove(&name).is_some(),
-                _ => kept.objects.remove(&name).is_some() | kept.title_blocks.remove(&name).is_some(),
+                _ => kept.objects.remove(&name).is_some(),
             };
             if !gone {
                 return Err(bad(c, format!("there's no favorite {} `{name}`", kind.replace('_', " "))));
             }
-            kept.version = 2;
             kept.write(&path).map_err(|e| bad(c, e))?;
             Ok(json!({"deleted": name, "kind": kind}))
         }
@@ -25550,25 +25539,6 @@ fn favorite(s: &mut Session, p: &Value) -> R {
                 }
                 entry.bring_into(m, &as_name).map_err(|e| bad(c, e))?;
                 prune_images(m);
-            } else if !kept.objects.contains_key(&name)
-                && let Some(entry) = kept.title_blocks.get(&name)
-            {
-                // A title block an older version kept, made a title block object as it comes in, a type for each of its papers.
-                if m.objects.contains_key(&as_name) && !replace {
-                    return Err(bad(c, format!("the project has object `{as_name}` already: load it `as` another name, or `replace` it")));
-                }
-                let sizes = &entry.title_block.sizes;
-                let sizes: Vec<&str> = if sizes.is_empty() { vec!["A3"] } else { sizes.iter().map(String::as_str).collect() };
-                let mut papers: Vec<(String, P2)> = Vec::new();
-                for z in sizes.into_iter().take(crate::titleblock::MAX_SIZES) {
-                    if let Some(paper) = crate::model::paper(z)
-                        && papers.iter().all(|(_, p)| *p != paper)
-                    {
-                        papers.push((crate::object::title_block::type_name(z, paper), paper));
-                    }
-                }
-                let f = crate::object::title_block::from_old(m, &entry.title_block, &papers, &BTreeMap::new()).map_err(|e| bad(c, e))?;
-                m.objects.insert(as_name.clone(), f);
             } else {
                 let entry = kept.objects.get(&name).ok_or_else(|| bad(c, format!("there's no favorite object `{name}`")))?;
                 if m.objects.contains_key(&as_name) && !replace {
@@ -31199,20 +31169,16 @@ fn custom_standard_import(s: &mut Session, p: &Value) -> R {
     let c = "custom_standard_import";
     only(c, p, &["path", "name", "set", "replace"])?;
     let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, a .oasstd file, is required"))?;
+    crate::files::require_extension(Path::new(&path), crate::files::STANDARD).map_err(|e| bad(c, e))?;
     let text = std::fs::read_to_string(&path).map_err(|e| bad(c, format!("reading {path}: {e}")))?;
     if text.len() > MAX_STANDARD_FILE {
         return Err(bad(c, format!("{path} is larger than a standard's file holds, {MAX_STANDARD_FILE} bytes")));
     }
-    let value: Value = serde_json::from_str(&text).map_err(|e| bad(c, format!("{path} isn't a .oasstd file: {e}")))?;
-    let mut definition: crate::standards::StandardDefinition = if value.get("standard").is_some() {
-        let format = value.get("format").and_then(Value::as_str).unwrap_or_default();
-        if format != "openarchistudio-standard" {
-            return Err(bad(c, format!("{path} isn't an OpenArchiStudio standard file: its format is `{format}`")));
-        }
-        serde_json::from_value(value.get("standard").cloned().unwrap_or_default()).map_err(|e| bad(c, format!("{path}: {e}")))?
-    } else {
-        serde_json::from_value(value).map_err(|e| bad(c, format!("{path}: {e}")))?
-    };
+    let file: StandardFile = serde_json::from_str(&text).map_err(|e| bad(c, format!("{path} isn't a .oasstd file: {e}")))?;
+    if file.format != "openarchistudio-standard" || file.version != 1 {
+        return Err(bad(c, format!("{path}: unsupported standard format {} version {}", file.format, file.version)));
+    }
+    let mut definition = file.standard;
     let name = name_param(c, p, "name")?.unwrap_or_else(|| definition.name.clone());
     if TechnicalStandard::from_code(&name).is_some() {
         return Err(bad(c, format!("`{name}` is a code or name of a built-in standard; name it another way")));

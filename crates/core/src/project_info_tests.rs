@@ -209,17 +209,3 @@ fn title_blocks_read_the_projects_information() {
     let said = crate::object::title_block::lettered(&s.model, sheet).unwrap();
     assert!(said.iter().any(|t| t == "Other"), "{said:?}");
 }
-
-#[test]
-fn a_file_of_19_moves_its_title_values_of_the_projects_information_onto_it() {
-    let s = Session::new();
-    let mut v = serde_json::to_value(&*s.model).unwrap();
-    v["format"] = json!(19);
-    v["title_values"] = json!({"CLIENT": "ACME", "PROJECT_STATUS": "Draft", "ARCHITECT": "Me"});
-    let (m, _) = crate::model::Model::read(&v.to_string()).unwrap();
-    let info = m.project_info().map(|(_, i)| (i.client.as_str(), i.status.as_str()));
-    assert_eq!(info, Some(("ACME", "Draft")));
-    // The rest was no title block's: a file of 22 holds no title values.
-    assert!(m.title_values.is_empty());
-    m.check().unwrap();
-}

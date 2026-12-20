@@ -367,20 +367,6 @@ fn a_deleted_parameter_takes_its_values_and_is_refused_while_named() {
     assert!(crate::element_json(&s.model, id)["local"].get("Note").is_none());
 }
 
-#[test]
-fn a_file_of_the_format_before_reads_every_parameter_as_an_object_one() {
-    let mut s = Session::new();
-    cabinet(&mut s);
-    let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap_or_default()).unwrap_or_default();
-    v["format"] = json!(17);
-    let (m, left_out) = crate::model::Model::read(&v.to_string()).unwrap_or_else(|e| panic!("{e}"));
-    assert!(left_out.is_empty(), "{left_out:?}");
-    assert_eq!(m.format, crate::model::FORMAT);
-    let f = &m.objects["Cabinet"];
-    assert!(f.parameters.iter().all(|p| p.shared.is_none() && !p.reporting && p.group.is_none()));
-    assert_eq!(f.parameters.iter().find(|p| p.name == "Height").map(|p| p.group()), Some(Under::Group(Group::Dimensions)));
-    const { assert!(crate::model::FORMAT >= 18) };
-}
 
 #[test]
 fn a_group_is_one_of_revits_by_its_name_or_heading_or_a_heading_of_its_own() {

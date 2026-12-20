@@ -53,12 +53,8 @@ fn a_materials_density_comes_by_its_name_in_any_language() {
 
     let mut s = Session::new();
     s.execute("material", &serde_json::json!({"name":"Timber","density":0.0,"mass_per_m2":0.0})).unwrap();
-    let mut m = (*s.model).clone();
-    for (format, expected) in [(crate::model::FORMAT, 0.0), (21, 0.0), (20, 500.0)] {
-        m.format = format;
-        m.migrate();
-        assert_eq!(m.materials["Timber"].density, expected);
-    }
+    let m = crate::model::Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    assert_eq!(m.materials["Timber"].density, 0.0);
 }
 
 #[test]

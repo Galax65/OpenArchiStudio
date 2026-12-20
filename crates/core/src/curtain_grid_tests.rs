@@ -482,17 +482,6 @@ fn a_file_keeps_grids_and_corners_and_reads_them_back() {
     assert_eq!(back.types.corner_mullion, s.model.types.corner_mullion);
 }
 
-#[test]
-fn a_file_of_the_format_before_gets_the_corner_mullions() {
-    let mut s = Session::new();
-    facade(&mut s, json!({"corner": null}));
-    let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    v["format"] = json!(18);
-    v["types"].as_object_mut().unwrap().remove("corner_mullion");
-    let back = crate::model::Model::read(&v.to_string()).unwrap().0;
-    assert_eq!(back.type_names("cornermullion"), [curtain::SQUARE_CORNER, curtain::RECTANGULAR_CORNER]);
-    assert_eq!(back.types.wall["CW"].curtain.as_ref().unwrap().corner, None, "a corner it didn't have stays as it was");
-}
 
 #[test]
 fn along_a_grid_gives_every_mullion_on_its_line() {
