@@ -192,7 +192,8 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     let path = dir.path().join("Studio.oaslib");
     let source = dir.path().join("Shelf.oas");
     let mut s = Session::new();
-    s.execute("material", &json!({"name":"Studio ash","color":"#bba084"})).unwrap();
+    s.execute("fill_pattern", &json!({"name":"Studio grain","lines":[{"angle":30,"spacing":2}]})).unwrap();
+    s.execute("material", &json!({"name":"Studio ash","color":"#bba084","cut_background":"Studio grain"})).unwrap();
     s.execute(
         "object",
         &json!({"name":"Shelf","id":"studio.shelf","category":"furniture","variants":{"90":{}},
@@ -247,9 +248,16 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     let response = other.execute("library_import", &params).unwrap();
     assert_eq!(response["loaded"], json!(["Shelf"]));
     assert_eq!(other.model.materials["Studio ash"], s.model.materials["Studio ash"]);
+    assert_eq!(other.model.fill_patterns["Studio grain"], s.model.fill_patterns["Studio grain"]);
+    other.execute("render", &json!({"object":"Shelf","width":200,"height":200})).unwrap();
     assert_eq!(other.model.objects["Shelf"], s.model.objects["Shelf"]);
     other.execute("undo", &json!({})).unwrap();
     assert!(!other.model.materials.contains_key("Studio ash"));
+    assert!(!other.model.fill_patterns.contains_key("Studio grain"));
+    other.execute("fill_pattern", &json!({"name":"Studio grain","lines":[{"angle":45,"spacing":3}]})).unwrap();
+    assert!(other.execute("library_import", &params).unwrap_err().contains("conflicting fill pattern"));
+    assert!(!other.model.materials.contains_key("Studio ash"));
+    other.execute("undo", &json!({})).unwrap();
     assert!(!other.model.objects.contains_key("Shelf"));
     other.execute("material", &json!({"name":"Studio ash","color":"#889977"})).unwrap();
     assert!(other.execute("library_import", &params).unwrap_err().contains("conflicting material"));

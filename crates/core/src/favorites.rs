@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::fills::{FillPattern, Paint};
 use crate::model::{MAX_TEXT, Material, Model};
 use crate::object::ObjectDefinition;
 use crate::texture::{MAX_IMAGES, Picture};
@@ -16,11 +17,13 @@ use crate::titleblock::TitleBlock;
 pub const MAX_FAVORITES: usize = 500;
 const MAX_FILE: u64 = 256 << 20;
 
-/// A favorite material: itself, and the pictures its texture is made of, by id.
+/// A material with its named fills and all pictures used directly or through a fill.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MaterialEntry {
     pub material: Material,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fill_patterns: BTreeMap<String, FillPattern>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub images: BTreeMap<String, Picture>,
 }
@@ -120,6 +123,7 @@ impl Favorites {
             if e.images.len() > MAX_IMAGES {
                 return Err(format!("{who} `{name}`: it holds more than {MAX_IMAGES} pictures"));
             }
+            e.check_fills().map_err(|er| format!("{who} `{name}`: {er}"))?;
             if let Some(t) = &e.material.texture {
                 t.check(&e.images).map_err(|er| format!("{who} `{name}`: texture: {er}"))?;
             }
@@ -168,16 +172,50 @@ impl Favorites {
 }
 
 impl MaterialEntry {
-    /// Material `name` of `m`'s library, with the picture its texture is made of.
     pub fn of(m: &Model, name: &str) -> Option<MaterialEntry> {
         let material = m.materials.get(name)?.clone();
-        let images = material.pictures().filter_map(|t| Some((t.image.clone(), m.images.get(&t.image)?.clone()))).collect();
-        Some(MaterialEntry { material, images })
+        let fill_patterns = material.fills().filter_map(|n| Some((n.clone(), m.fill_patterns.get(n)?.clone()))).collect();
+        let mut entry = MaterialEntry { material, fill_patterns, images: BTreeMap::new() };
+        entry.images = entry.picture_ids().filter_map(|id| Some((id.to_owned(), m.images.get(id)?.clone()))).collect();
+        Some(entry)
+    }
+
+    pub(crate) fn picture_ids(&self) -> impl Iterator<Item = &str> {
+        let fills = self.fill_patterns.values().filter_map(|p| p.paint.as_ref()?.picture());
+        self.material.pictures().map(|t| t.image.as_str()).chain(fills)
+    }
+
+    fn check_fills(&self) -> Result<(), String> {
+        for (name, pattern) in &self.fill_patterns {
+            if !self.material.fills().any(|n| n == name) {
+                return Err(format!("unexpected fill pattern {name}"));
+            }
+            pattern.check(name)?;
+            if pattern.paint.as_ref().and_then(Paint::picture).is_some_and(|id| !self.images.contains_key(id)) {
+                return Err(format!("missing image of fill pattern {name}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Check before importing so the library browser can flag conflicts without changing the project.
+    pub(crate) fn check_against(&self, m: &Model) -> Result<(), String> {
+        self.check_fills()?;
+        for name in self.material.fills() {
+            match (m.fill_patterns.get(name), self.fill_patterns.get(name)) {
+                (Some(a), Some(b)) if a != b => return Err(format!("conflicting fill pattern {name}")),
+                (None, None) => return Err(format!("missing fill pattern {name}")),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Put into `m`'s library as `name`: its pictures first (the same one once, by its id), where there's room.
     pub fn bring_into(&self, m: &mut Model, name: &str) -> Result<(), String> {
+        self.check_against(m)?;
         bring_pictures(&self.images, m)?;
+        m.fill_patterns.extend(self.fill_patterns.clone());
         m.materials.insert(name.to_string(), self.material.clone());
         // The values of parameters this project hasn't stay behind.
         crate::materials::tidy(m);
@@ -255,7 +293,10 @@ mod tests {
         // More than a kind may hold.
         let mut many = Favorites::default();
         for i in 0..=MAX_FAVORITES {
-            many.materials.insert(format!("M{i}"), MaterialEntry { material: Material::default(), images: BTreeMap::new() });
+            many.materials.insert(
+                format!("M{i}"),
+                MaterialEntry { material: Material::default(), fill_patterns: BTreeMap::new(), images: BTreeMap::new() },
+            );
         }
         assert!(many.check().unwrap_err().contains("more than"));
         std::fs::remove_dir_all(path).unwrap();
@@ -273,7 +314,14 @@ mod tests {
         from.images.insert(id.clone(), picture);
         let mut texture = crate::texture::Texture::new(crate::texture::Kind::Image);
         texture.image = id.clone();
-        from.materials.insert("Grass".into(), Material { texture: Some(texture), ..Material::default() });
+        let paint = Paint::Image { source: "grass".into(), size: [400., 400.], angle: 0., picture: Some(id.clone()) };
+        from.fill_patterns.insert("Grass tile".into(), FillPattern { paint: Some(paint), ..Default::default() });
+        from.materials.insert("Grass".into(), Material { surface_pattern: Some("Grass tile".into()), ..Material::default() });
+        let mut tiled = MaterialEntry::of(&from, "Grass").unwrap();
+        assert_eq!(tiled.images.keys().collect::<Vec<_>>(), [&id]);
+        tiled.images.clear();
+        assert!(tiled.check_fills().is_err());
+        from.materials.get_mut("Grass").unwrap().texture = Some(texture);
         let entry = MaterialEntry::of(&from, "Grass").unwrap();
         assert_eq!(entry.images.keys().collect::<Vec<_>>(), [&id]);
         let mut into = Model::new("b");
@@ -281,16 +329,18 @@ mod tests {
         entry.bring_into(&mut into, "Lawn").unwrap();
         entry.bring_into(&mut into, "Meadow").unwrap();
         assert_eq!((into.images.len(), into.materials["Lawn"] == into.materials["Meadow"]), (before + 1, true));
+        assert_eq!(into.fill_patterns["Grass tile"], from.fill_patterns["Grass tile"]);
         into.sync_library();
         assert_eq!(into.check(), Ok(()));
         // No room for another picture, and it says so.
         let mut full = Model::new("c");
-        for k in 0..MAX_IMAGES {
-            let rgba: Vec<u8> = (0..4).flat_map(|_| [k as u8, 0, 0, 255]).collect();
+        for k in full.images.len()..MAX_IMAGES {
+            let rgba: Vec<u8> = (0..4).flat_map(|_| [k as u8, (k >> 8) as u8, 0, 255]).collect();
             let png = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(2, 2).unwrap()).unwrap().encode_png().unwrap();
             let p = Picture::import("x", &png).unwrap();
             full.images.insert(p.id(), p);
         }
+        assert_eq!(full.images.len(), MAX_IMAGES);
         assert!(entry.bring_into(&mut full, "Lawn").unwrap_err().contains("pictures already"));
     }
 }

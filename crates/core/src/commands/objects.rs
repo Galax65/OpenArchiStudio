@@ -532,7 +532,7 @@ pub(super) fn load(s: &mut Session, p: &Value) -> R {
                 let bundle = Favorites { materials: BTreeMap::from([(key.to_owned(), entry)]), ..Default::default() };
                 bundle.check()?;
                 let entry = &bundle.materials[key];
-                let needed: BTreeSet<_> = entry.material.pictures().map(|t| t.image.as_str()).collect();
+                let needed: BTreeSet<_> = entry.picture_ids().collect();
                 for (id, picture) in &entry.images {
                     if !needed.contains(id.as_str()) || s.model.images.get(id).is_some_and(|v| v != picture) {
                         return Err(bad(c, format!("unexpected or conflicting image {id}")));

@@ -7297,10 +7297,10 @@ impl Model {
             .chain(ramp.values_mut().flat_map(|t| t.layers.iter_mut()))
     }
 
-    /// `base`'s materials and images put in this model's library, over its own of the same name: what a scratch project a
-    /// object is previewed in holds, so the object looks as it would in `base`. Its own stay, since its starter objects name
-    /// them: a project in another language has other names for them (#609).
+    /// Copy materials, fills and pictures into a scratch project, replacing entries of the same name. An
+    /// object looks as it would in `base`. Keep the starter library for references in another language (#609).
     pub fn preview_library(&mut self, base: &Model) {
+        self.fill_patterns.extend(base.fill_patterns.clone());
         self.materials.extend(base.materials.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.images.extend(base.images.iter().map(|(k, v)| (k.clone(), v.clone())));
     }

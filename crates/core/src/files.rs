@@ -130,11 +130,12 @@ fn checked_object(
     let f: crate::object::ObjectDefinition = serde_json::from_value(Value::Object(fields)).map_err(|e| e.to_string())?;
     let first = f.check_in(&|key| m.materials.contains_key(key) || materials.get(key).is_some(), &mut Vec::new(), &mut 0)?;
     for key in f.materials() {
-        if let Some(data) = materials.get(key)
-            && let Some(local) = crate::favorites::MaterialEntry::of(m, key)
-            && serde_json::to_value(local).map_err(|e| e.to_string())? != *data
-        {
-            return Err(format!("conflicting material {key}"));
+        if let Some(data) = materials.get(key) {
+            let entry: crate::favorites::MaterialEntry = serde_json::from_value(data.clone()).map_err(|e| e.to_string())?;
+            if crate::favorites::MaterialEntry::of(m, key).is_some_and(|local| local != entry) {
+                return Err(format!("conflicting material {key}"));
+            }
+            entry.check_against(m)?;
         }
     }
     if m.objects.get(name).is_some_and(|old| old.library_id != f.library_id)
