@@ -2136,16 +2136,92 @@ pub(crate) fn wall_operations(m: &Model, id: Id, index: Option<&Index>) -> Vec<V
 /// quantities partition the same envelope on the leading wall's face.
 /// Outside the common height the measured wall stops at its own end.
 #[derive(Clone, Copy)]
-pub(crate) struct MeasuredEnd {
+struct EndBand {
     shared: f64,
     bottom: f64,
     top: f64,
 }
 
-impl MeasuredEnd {
-    fn inset(&self, z: Option<f64>) -> f64 {
-        if z.is_some_and(|z| z < self.bottom || z >= self.top) { 0. } else { self.shared }
+impl EndBand {
+    fn new(m: &Model, wall: &Wall, shared: f64) -> Self {
+        Self { shared, bottom: m.base_z(wall), top: m.top_z(wall) }
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MeasuredEnd {
+    primary: EndBand,
+    alternate: Option<EndBand>,
+}
+
+impl MeasuredEnd {
+    fn new(m: &Model, wall: &Wall, shared: f64) -> Self {
+        Self { primary: EndBand::new(m, wall, shared), alternate: None }
+    }
+
+    fn inset(&self, z: Option<f64>) -> f64 {
+        let Some(z) = z else { return self.primary.shared };
+        let within = |b: &EndBand| b.bottom <= z && z < b.top;
+        if within(&self.primary) { self.primary.shared } else { self.alternate.filter(within).map_or(0., |b| b.shared) }
+    }
+}
+
+/// A narrower stem stops at the run on its side of a T. At heights
+/// without that run the other wall and the stem form an ordinary corner.
+fn measured_tee(m: &Model, arms: &[Arm]) -> Option<MeasuredEnd> {
+    let [a, b, c] = arms else { return None };
+    let aligned = |x: &Arm, y: &Arm| x.way.dot(y.way) < 0. && x.way.cross(y.way).abs() < 1e-6;
+    let (left, right, stem) = if aligned(a, b) {
+        (a, b, c)
+    } else if aligned(c, a) {
+        (c, a, b)
+    } else if aligned(c, b) {
+        (c, b, a)
+    } else {
+        return None;
+    };
+    if stem.way.dot(left.way).abs() >= 1e-6 {
+        return None;
+    }
+    // Both runs start at the outer face, and the entire stem lies
+    // on one side of their seam. A centred stem needs a different cap.
+    for run in [left, right] {
+        if along_arm(stem, run).0.abs() > TOL {
+            return None;
+        }
+    }
+    let (near, far) = along_arm(left, stem);
+    let (cover, other) = if near.abs() <= TOL {
+        (left, right)
+    } else if far.abs() <= TOL {
+        (right, left)
+    } else {
+        return None;
+    };
+    if cover.thick <= stem.thick + TOL {
+        return None;
+    }
+    // A lining on the far side of the seam cannot determine the
+    // setback against the thicker wall. Only compare widths there
+    // when the covering wall ends and the lining continues.
+    let other_leads = if (other.thick - stem.thick).abs() > TOL {
+        other.thick > stem.thick
+    } else {
+        m.wall(other.id)?.takeoff_order? < m.wall(stem.id)?.takeoff_order?
+    };
+    let (primary, inset, alternate, offset) = if stem.mine {
+        let (near, far) = along_arm(stem, other);
+        (cover, along_arm(stem, cover).1, other, if other_leads { far } else { near })
+    } else {
+        // The arms are sorted by angle, so the measured run may be on either side.
+        let (run, continuation) = if left.mine { (left, right) } else { (right, left) };
+        let (near, far) = along_arm(run, stem);
+        (continuation, 0., stem, if cover.mine || other_leads { near } else { far })
+    };
+    Some(MeasuredEnd {
+        primary: EndBand::new(m, m.wall(primary.id)?, inset),
+        alternate: Some(EndBand::new(m, m.wall(alternate.id)?, offset)),
+    })
 }
 
 fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
@@ -2155,17 +2231,26 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     let me = arms.iter().find(|a| a.mine)?;
     let mut thickness = me.thick;
     let plain = |wall: &Wall| {
-        wall.arc == 0. && wall.slant == 0. && wall.profile.is_empty() && wall.plan_profile.is_empty()
-            && wall.attach_base.is_none() && wall.attach_top.is_none() && wall.panel_of.is_none()
+        wall.arc == 0.
+            && wall.slant == 0.
+            && wall.profile.is_empty()
+            && wall.plan_profile.is_empty()
+            && wall.attach_base.is_none()
+            && wall.attach_top.is_none()
+            && wall.panel_of.is_none()
             && m.types.wall.get(&wall.type_name).is_some_and(|t| t.wall_section.is_none() && t.curtain.is_none())
     };
     let node = |w: &Wall, end| if end { w.end } else { w.start };
-    if !plain(w) { return None }
+    if !plain(w) {
+        return None;
+    }
     let layers = |w: &Wall| m.type_layers("wall", &w.type_name);
-    let mut transverse = None;
+    let mut coincident = true;
     for arm in arms.iter().filter(|a| !a.mine) {
         let wall = m.wall(arm.id)?;
-        if arm.through { return None }
+        if arm.through {
+            return None;
+        }
         let width = me.thick.max(arm.thick);
         if arm.butts || !plain(wall) || w.start.dist(w.end).min(wall.start.dist(wall.end)) <= width + TOL {
             return None;
@@ -2175,22 +2260,35 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
             ([x], [y]) if x.material == y.material => {}
             _ => return None,
         }
+        wall.takeoff_order?;
+        coincident &= node(w, end).dist(node(wall, arm.at_end)) <= TOL;
+    }
+    if coincident && let Some(cap) = measured_tee(m, &arms) {
+        return Some(cap);
+    }
+    let mut transverse = None;
+    for arm in arms.iter().filter(|a| !a.mine) {
+        let wall = m.wall(arm.id)?;
         let order = wall.takeoff_order?;
-        if node(w, end).dist(node(wall, arm.at_end)) > TOL {
+        if !coincident {
             // A return starting inside this wall's end and running along
             // it already fills the space behind the joint. Where the two
             // bodies only touch, a drawn mitre must not extend the takeoff
             // through the return. Check both local axes at either end.
-            if arms.len() != 2 || me.way.dot(arm.way).abs() >= 1e-6 { return None }
+            if arms.len() != 2 || me.way.dot(arm.way).abs() >= 1e-6 {
+                return None;
+            }
             let (_, far) = along_arm(me, arm);
             let (lo, hi) = along_arm(arm, me);
-            return (far.abs() <= TOL && lo < -TOL && hi > TOL).then_some(MeasuredEnd {
-                shared: 0., bottom: m.base_z(wall), top: m.top_z(wall),
-            });
+            // A corner touching at just one point has no overlap either.
+            return (far.abs() <= TOL && lo < -TOL && hi >= -TOL).then(|| MeasuredEnd::new(m, wall, 0.));
         }
         if me.way.dot(arm.way).abs() < 1e-6 {
-            if transverse.replace((arm, wall, order)).is_some() { return None }
-        } else if me.way.dot(arm.way) > 0. && me.way.cross(arm.way).abs() < 1e-6
+            if transverse.replace((arm, wall, order)).is_some() {
+                return None;
+            }
+        } else if me.way.dot(arm.way) > 0.
+            && me.way.cross(arm.way).abs() < 1e-6
             && (me.thick - arm.thick).abs() > TOL
             && (me.cw.dist(arm.cw) < TOL || me.ccw.dist(arm.ccw) < TOL)
         {
@@ -2203,11 +2301,13 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
         }
     }
     let (other, o, position) = transverse?;
-    if rank == position { return None }
+    if rank == position {
+        return None;
+    }
     let d = |p: P2| (p - me.centre).dot(me.way);
     let (a, b) = (d(other.cw), d(other.ccw));
     let first = if (thickness - other.thick).abs() > TOL { thickness > other.thick } else { rank < position };
-    Some(MeasuredEnd { shared: if first { a.min(b) } else { a.max(b) }, bottom: m.base_z(o), top: m.top_z(o) })
+    Some(MeasuredEnd::new(m, o, if first { a.min(b) } else { a.max(b) }))
 }
 
 fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&Index>, purpose: Purpose) -> Vec<Prism> {
