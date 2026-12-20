@@ -172,14 +172,14 @@ fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Opti
             if !flush { contact.push([a, b, c]); }
         }).ok()?;
         if inside.is_empty() { continue; }
-        // A crossing opening interrupts the reveal on both sides, but the
-        // common volume belongs to the first cut only.
+        // A crossing opening interrupts both reveals. Where cuts share a
+        // coplanar surface, the first opening owns it and the common volume.
         for (prior, cutter) in &others {
             if *prior {
                 inside = crate::csg::subtract(&inside, cutter, &mut meter).ok()?;
                 if inside.is_empty() { break; }
             }
-            contact = crate::csg::exposed(contact, cutter, &mut meter).ok()?;
+            contact = crate::csg::exposed_faces(contact, cutter, &mut meter, *prior).ok()?;
         }
         let (_, v, _) = shell_measures(&inside, None);
         if v > 1e-6 {

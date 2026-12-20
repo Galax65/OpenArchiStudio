@@ -346,14 +346,9 @@ impl Difference {
     }
 }
 
-/// The portions of the supplied faces which remain exposed after another
-/// opening. Unlike a solid subtraction, this must not add closing faces.
-pub(crate) fn exposed(surface: Vec<[P3; 3]>, cutter: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
-    exposed_faces(surface, cutter, meter, false)
-}
-
-/// A contact needs both adjacent solids to survive. Clip both windings
-/// with the same partition so a coincident operator cannot leave a face.
+/// Clip a surface to the outside of a solid without adding closing faces.
+/// A co-oriented face survives unless the caller also clips the opposite
+/// winding, as for a contact or a reveal already owned by an earlier cut.
 pub(crate) fn exposed_faces(surface: Vec<[P3; 3]>, cutter: &[[P3; 3]], meter: &mut Meter, both: bool) -> Result<Vec<[P3; 3]>, String> {
     if surface.is_empty() || cutter.is_empty() { return Ok(surface); }
     if surface.len().max(cutter.len()) > MAX_TRIANGLES { return Err(TOO_MUCH.into()); }
@@ -375,7 +370,7 @@ pub(crate) fn intersect(a: &[[P3; 3]], b: &[[P3; 3]], meter: &mut Meter) -> Resu
     intersection(a, b, meter, |_| {})
 }
 
-/// Also visit the portion of the second surface lying inside the first.
+/// Also visit the outward-facing portion of the second surface inside the first.
 /// A through opening contributes its reveals, but no caps on the wall faces.
 pub(crate) fn intersection(
     a: &[[P3; 3]],
@@ -393,8 +388,10 @@ pub(crate) fn intersection(
     a.clip_to(&b, meter)?;
     b.clip_to(&a, meter)?;
     let faces = b.polygons();
-    for triangle in faces.iter().flat_map(Poly::triangles) {
-        inside(triangle);
+    // The construction is still inverted. Report the same orientation
+    // as the completed intersection so coplanar faces keep their side.
+    for [x, y, z] in faces.iter().flat_map(Poly::triangles) {
+        inside([x, z, y]);
     }
     a.build(faces, meter)?;
     a.invert();
