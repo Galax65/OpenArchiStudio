@@ -113,11 +113,11 @@ fn open_object_brings_an_open_file_forward_and_says_why_a_file_is_not_an_object(
     assert!(app.open_object_file(&other) && app.objects.docs().len() == 2);
     assert_eq!(app.session.model.objects.len(), before);
     // What is not an object says so in the status bar and opens nothing.
-    let junk = dir.join("junk.bimf");
+    let junk = dir.join("junk.oas");
     std::fs::write(&junk, "not an object").expect("a file");
     assert!(!app.open_object_file(&junk) && app.message.is_some() && app.objects.docs().len() == 2);
     app.message = None;
-    assert!(!app.open_object_file(&dir.join("missing.bimf")) && app.message.is_some());
+    assert!(!app.open_object_file(&dir.join("missing.oas")) && app.message.is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -177,18 +177,18 @@ fn closing_a_changed_document_asks_and_each_answer_does_its_own() {
     assert!(app.close_object(id) && app.objects.is_empty(), "nothing changed, nothing asked");
     assert!(app.new_object(Category::Furniture));
     let id = app.objects.active.expect("a document");
-    app.objects.get_mut(id).expect("open").edit(json!({"rename": "Stool"})).expect("a rename");
+    app.objects.get_mut(id).expect("open").edit(json!({"rename": "Studio Test Stool"})).expect("a rename");
     assert!(app.close_object(id));
     assert_eq!((app.objects.closing, app.objects.docs().len()), (Some(id), 1), "it asks, and the document stays");
     assert!(app.answer_close(Choice::Cancel) && app.objects.closing.is_none() && app.objects.docs().len() == 1);
     assert!(app.close_object(id) && app.answer_close(Choice::Discard));
-    assert!(app.objects.is_empty() && !app.session.model.objects.contains_key("Stool"));
+    assert!(app.objects.is_empty() && !app.session.model.objects.contains_key("Studio Test Stool"));
     // Load into Project and Close puts it in the project and closes it.
     assert!(app.new_object(Category::Furniture));
     let id = app.objects.active.expect("a document");
-    app.objects.get_mut(id).expect("open").edit(json!({"rename": "Stool"})).expect("a rename");
+    app.objects.get_mut(id).expect("open").edit(json!({"rename": "Studio Test Stool"})).expect("a rename");
     assert!(app.close_object(id) && app.answer_close(Choice::Load));
-    assert!(app.objects.is_empty() && app.session.model.objects.contains_key("Stool"), "{:?}", app.message);
+    assert!(app.objects.is_empty() && app.session.model.objects.contains_key("Studio Test Stool"), "{:?}", app.message);
     assert!(!app.close_object(id), "a document that is gone cannot be closed");
 }
 
@@ -206,7 +206,7 @@ fn save_goes_to_the_documents_file_and_favorites_to_the_favorites_file() {
     assert!(app.save_object(id) && !app.objects.get(id).expect("open").unsaved());
     assert!(app.add_object_to_favorites(id), "{:?}", app.message);
     assert!(app.objects.favorites.as_ref().is_some_and(|f| f.is_file()));
-    assert!(!app.save_object_to(crate::object::DocId(99), dir.join("x.bimf")), "a document that is not open is not saved");
+    assert!(!app.save_object_to(crate::object::DocId(99), dir.join("x.oas")), "a document that is not open is not saved");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

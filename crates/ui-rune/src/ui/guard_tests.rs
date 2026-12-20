@@ -232,7 +232,7 @@ fn a_recovery_copy_is_a_window_of_its_own_and_a_copy_that_will_not_open_is_said_
     let dir = Scratch::new("guard-ui-recover");
     let mut rt = window();
     assert!(rt.find("recover-dialog").is_none(), "nothing is offered when nothing was found");
-    let missing = Backup { path: dir.0.join("gone.bimb"), project: None };
+    let missing = Backup { path: dir.0.join("gone.barch"), project: None };
     rt.update(|s, _| {
         s.autosave.candidates.push(missing);
         s.autosave.show_recovery = true;
@@ -256,7 +256,7 @@ fn a_recovery_over_changes_gives_way_to_the_question_about_them() {
     let mut rt = window();
     wall(&mut rt);
     rt.update(|s, _| {
-        s.autosave.candidates.push(Backup { path: PathBuf::from("/no/such/copy.bimb"), project: None });
+        s.autosave.candidates.push(Backup { path: PathBuf::from("/no/such/copy.barch"), project: None });
         s.autosave.show_recovery = true;
     });
     settle(&mut rt);

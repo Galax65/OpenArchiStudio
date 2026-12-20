@@ -13,9 +13,9 @@ const CABINET: &str = r#"object {"name": "Cabinet", "category": "furniture", "ty
 
 /// A box object's file, 300 by 200 by 400, in `dir`.
 fn box_file(dir: &std::path::Path) -> std::path::PathBuf {
-    let path = dir.join("Box.json");
-    let object = json!({"name": "Box", "category": "generic", "types": {"B": {}},
-        "forms": [{"profile": [[0, 0], [300, 0], [300, 200], [0, 200]], "to": 400}]});
+    let path = dir.join("Box.oas");
+    let object = json!({"oas": 2, "name": "Box", "category": "generic", "variants": {"B": {}},
+        "body": [{"profile": [[0, 0], [300, 0], [300, 200], [0, 200]], "to": 400}]});
     std::fs::write(&path, object.to_string()).unwrap();
     path
 }

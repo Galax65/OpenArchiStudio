@@ -199,7 +199,7 @@ fn shell_ifc(name: &str) -> PathBuf {
 }
 
 /// Steps the window until the file being read has come, or a minute has gone.
-fn read_through(h: &mut Harness<BimApp>) {
+pub(super) fn read_through(h: &mut Harness<BimApp>) {
     let since = std::time::Instant::now();
     while h.state().opening_busy() && since.elapsed() < std::time::Duration::from_secs(60) {
         std::thread::sleep(std::time::Duration::from_millis(10));

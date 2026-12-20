@@ -231,7 +231,7 @@ fn an_object_file_opens_at_once_whatever_the_project_has() {
     let dir = Scratch::new("guard-object");
     let mut app = App::sample();
     wall(&mut app);
-    app.open_requested(&[dir.0.join("chair.bimf")]);
+    app.open_requested(&[dir.0.join("chair.oas")]);
     assert!(app.guard.asking.is_none(), "an object replaces nothing, so nothing is asked");
     assert!(app.message.is_some(), "the file that is not there is said");
 }
@@ -248,11 +248,11 @@ fn a_file_the_window_does_not_open_is_left_alone_with_no_question() {
     }
     assert!(app.dirty(), "and nothing was given up");
 
-    // A project among them counts even when it is not the last; so do an IFC and a `.json`, in any case.
+    // Select the last supported path and match extensions case-insensitively.
     app.open_requested(&[a.clone(), dir.0.join("photo.png")]);
     assert_eq!(app.guard.asking, Some(Pending::OpenPath(a)));
     assert_eq!(app.answer_unsaved(Choice::Cancel), Next::Nothing);
-    for name in ["HOUSE.IFC", "old.json", "A.BimC", "tpl.bimt"] {
+    for name in ["HOUSE.IFC", "MODEL.PLN", "plan.barch", "A.Arch", "tpl.tarch"] {
         app.open_requested(&[dir.0.join(name)]);
         assert_eq!(app.guard.asking, Some(Pending::OpenPath(dir.0.join(name))), "{name}");
         assert_eq!(app.answer_unsaved(Choice::Cancel), Next::Nothing);
@@ -262,7 +262,7 @@ fn a_file_the_window_does_not_open_is_left_alone_with_no_question() {
 #[test]
 fn a_save_as_to_an_export_writes_the_file_but_neither_saves_the_project_nor_goes_on() {
     let dir = Scratch::new("guard-export");
-    for name in ["house.ifc", "house.bimt"] {
+    for name in ["house.ifc", "house.tarch"] {
         let file = dir.0.join(name);
         let mut app = App::sample();
         wall(&mut app);

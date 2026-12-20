@@ -206,8 +206,9 @@ fn an_objects_text_types_are_kept_in_a_project_and_an_object_file() {
     // An object file, as Save Object writes one, loaded into another project.
     let dir = std::env::temp_dir().join(format!("openarchistudio-object-text-types-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("Tag.bimf");
-    std::fs::write(&path, serde_json::to_string(&s.model.objects["Tag"]).unwrap()).unwrap();
+    let path = dir.join("Tag.oas");
+    let source = crate::files::object_source("Tag", &s.model.objects["Tag"]).unwrap();
+    std::fs::write(&path, source.to_string()).unwrap();
     let mut other = Session::new();
     let reply = run(&mut other, "object", json!({"path": path}));
     assert!(reply["warnings"].as_array().unwrap().is_empty(), "{reply}");

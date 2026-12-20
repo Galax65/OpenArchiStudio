@@ -262,7 +262,7 @@ msgid "<none>"
 msgstr "<geen>"
 
 #: crates/ui-egui/src/editor/edit_label.rs:395
-msgid "A .bimparams, table or shared parameters file"
+msgid "A .oasparams, table or shared parameters file"
 msgstr ""
 
 #: crates/ui-egui/src/publisher.rs:875
@@ -2322,8 +2322,8 @@ msgid "Asset Manager"
 msgstr "Assetbeheer"
 
 #: crates/ui-egui/src/lib.rs:6628
-msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .bima file"
-msgstr "Assetbeheer: de materialen, vultypes en patronen, lijnpatronen en -stijlen en afbeeldingen van het project, waar elk gebruikt wordt, en de import en export ervan als .bima-bestand"
+msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .oasassets file"
+msgstr "Assetbeheer: de materialen, vultypes en patronen, lijnpatronen en -stijlen en afbeeldingen van het project, waar elk gebruikt wordt, en de import en export ervan als .oasassets-bestand"
 
 #: crates/ui-egui/src/templates.rs:309
 msgid "Assign View Template"
@@ -16002,8 +16002,8 @@ msgid "New line {}"
 msgstr "Nieuwe lijn {}"
 
 #: crates/ui-egui/src/project_templates.rs:388
-msgid "New lists the first {} of these; move one up to list it. A template is a .bimt file: Save As > Template… makes one."
-msgstr "Nieuw toont de eerste {} hiervan; schuif er een omhoog om het te tonen. Een sjabloon is een .bimt-bestand: Opslaan als > Sjabloon… maakt er een."
+msgid "New lists the first {} of these; move one up to list it. A template is a .tarch file: Save As > Template… makes one."
+msgstr "Nieuw toont de eerste {} hiervan; schuif er een omhoog om het te tonen. Een sjabloon is een .tarch-bestand: Opslaan als > Sjabloon… maakt er een."
 
 #: crates/ui-egui/src/browser.rs:609
 #: crates/ui-egui/src/select_title_block.rs:210
@@ -21620,10 +21620,6 @@ msgstr "Revisie:"
 #: crates/ui-egui/src/shortcuts.rs:3976
 msgid "Revit XML import is supported; export it from Revit."
 msgstr "Revit XML-import wordt ondersteund; exporteer het vanuit Revit."
-
-#: crates/ui-egui/src/parameters.rs:989
-msgid "Revit shared parameters"
-msgstr "Gedeelde parameters van Revit"
 
 #: crates/ui-egui/src/plugins.rs:854
 #: crates/ui-rune/src/discipline/plugins.rs:111
@@ -34663,7 +34659,7 @@ msgstr "Boven"
 #~ msgid "Inspector"
 #~ msgstr "Inspecteur"
 #: crates/ui-egui/src/select_title_block.rs:75
-#~ msgid "Load Family: a title block family saved as a .bimf file"
+#~ msgid "Load Family: a title block family saved as a .oas file"
 #~ msgstr ""
 #: crates/ui-egui/src/archicad.rs:220
 #~ msgid "Marquee"
@@ -34895,8 +34891,8 @@ msgstr "Boven"
 #~ msgid "Load Family: a family file loaded into this family, to place with Component"
 #~ msgstr "Familie laden: een familiebestand geladen in deze familie, om te plaatsen met Onderdeel"
 #: crates/ui-egui/src/sketch.rs:1561
-#~ msgid "Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own"
-#~ msgstr "Familie laden: een familie opgeslagen als .bimf-bestand (of een ouder .json), het eigen formaat van OpenArchiStudio"
+#~ msgid "Load Family: a family saved as a .oas file (or an earlier .json), OpenArchiStudio's own"
+#~ msgstr "Familie laden: een familie opgeslagen als .oas-bestand (of een ouder .json), het eigen formaat van OpenArchiStudio"
 #: crates/ui-egui/src/editor/document.rs:1240
 #~ msgid "Load into Family"
 #~ msgstr "In familie laden"

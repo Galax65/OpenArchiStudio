@@ -115,7 +115,7 @@ sheets'. A project's values that differ from its standard are shown (`Model::sta
 Projection, and the parts of dimension style a project type has no field for (text in a line break), remain descriptive in this
 version; the terminator, witness gap and overshoot and text height make the type. A standard of the project's is a library entry
 (`Kind::Standard`), so it travels with the project and a template and is named by GUID in a file; the old `"standard": "nbr"` reads
-as the built-in one, and FORMAT does not change. A standard of the project's may be written as a `.bimstd` file (`custom_standard_export`)
+as the built-in one, and FORMAT does not change. A standard of the project's may be written as a `.oasstd` file (`custom_standard_export`)
 and read back with `custom_standard_import`, which adds it as a standard of the project's (or replaces one of the same name) and may
 make it the project's at once (`set`). The file is that standard's JSON, not the project's.
 

@@ -294,11 +294,11 @@ fn a_jpeg_is_kept_as_the_jpeg_it_came_in_as() {
     let picture = &s.model.images[v["picture"].as_str().unwrap()];
     assert!(picture.is_jpeg());
     assert_eq!(picture.file(), &out[..], "byte for byte");
-    // Through a .bima and back, still the same JPEG.
-    let bima = dir.join("a.bima").to_string_lossy().into_owned();
-    run(&mut s, "export_assets", json!({"path": bima, "pictures": true}));
+    // Through a .oasassets and back, still the same JPEG.
+    let oasassets = dir.join("a.oasassets").to_string_lossy().into_owned();
+    run(&mut s, "export_assets", json!({"path": oasassets, "pictures": true}));
     let mut t = Session::new();
-    run(&mut t, "import_assets", json!({"path": bima}));
+    run(&mut t, "import_assets", json!({"path": oasassets}));
     assert_eq!(t.model.images[v["picture"].as_str().unwrap()].file(), &out[..]);
 }
 

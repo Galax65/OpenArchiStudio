@@ -46,8 +46,8 @@ fn dont_save(h: &mut Harness<BimApp>) {
 #[test]
 fn new_lists_the_templates_and_one_picked_is_a_new_project_with_no_file() {
     let dir = tempfile::tempdir().unwrap();
-    let office = template(dir.path(), "Office.bimt", 2);
-    let house = template(dir.path(), "House.bimt", 3);
+    let office = template(dir.path(), "Office.tarch", 2);
+    let house = template(dir.path(), "House.tarch", 3);
     let bytes = std::fs::read(&office).unwrap();
     let mut h = with_templates(dir.path(), &[&house, &office]);
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
@@ -55,15 +55,15 @@ fn new_lists_the_templates_and_one_picked_is_a_new_project_with_no_file() {
     // The popup: the templates in their order, an empty project, and another from the system's dialog.
     h.get_by_label("Start from a template");
     let top = |h: &Harness<BimApp>, l: &str| h.get_by_label(l).rect().top();
-    assert!(top(&h, "House.bimt") < top(&h, "Office.bimt"), "in the list's order");
+    assert!(top(&h, "House.tarch") < top(&h, "Office.tarch"), "in the list's order");
     h.get_by_label("Empty Project");
     h.get_by_label("Browse…");
-    press(&mut h, "Office.bimt");
+    press(&mut h, "Office.tarch");
     dont_save(&mut h);
     assert!(h.query_by_label("Start from a template").is_none(), "the popup is gone");
     assert_eq!(walls(&h).len(), 2, "the template's content");
     assert_eq!(h.state().session.path, None, "a new project, with no file");
-    assert!(h.state().status.text.contains("Office.bimt"), "{}", h.state().status.text);
+    assert!(h.state().status.text.contains("Office.tarch"), "{}", h.state().status.text);
     // Saving asks where; the template is never written over.
     h.state_mut().run("wall", json!({"points": [[0, 9000], [5000, 9000]]}));
     h.key_press_modifiers(Modifiers::COMMAND, Key::S);
@@ -73,7 +73,7 @@ fn new_lists_the_templates_and_one_picked_is_a_new_project_with_no_file() {
     assert_eq!(std::fs::read(&office).unwrap(), bytes, "the template is as it was");
     // A template already listed keeps its place, and the list is kept in its file.
     let kept = crate::project_templates::Templates::load(&dir.path().join("templates.json"));
-    assert_eq!(kept.labels(), ["House.bimt", "Office.bimt"]);
+    assert_eq!(kept.labels(), ["House.tarch", "Office.tarch"]);
     // Empty Project is the empty project New always made.
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
     h.run();
@@ -86,8 +86,8 @@ fn new_lists_the_templates_and_one_picked_is_a_new_project_with_no_file() {
 #[test]
 fn browse_opens_another_template_and_new_lists_it_first_from_then_on() {
     let dir = tempfile::tempdir().unwrap();
-    let office = template(dir.path(), "Office.bimt", 2);
-    let shed = template(dir.path(), "Shed.bimt", 1);
+    let office = template(dir.path(), "Office.tarch", 2);
+    let shed = template(dir.path(), "Shed.tarch", 1);
     let mut h = with_templates(dir.path(), &[&office]);
     // From the start page too.
     h.state_mut().show_start_page();
@@ -99,21 +99,21 @@ fn browse_opens_another_template_and_new_lists_it_first_from_then_on() {
     assert_eq!((walls(&h).len(), h.state().session.path.clone()), (1, None));
     assert!(!h.state().home.shown, "the start page made way for the project");
     let kept = crate::project_templates::Templates::load(&dir.path().join("templates.json"));
-    assert_eq!(kept.labels(), ["Shed.bimt", "Office.bimt"], "listed first, so New shows it");
+    assert_eq!(kept.labels(), ["Shed.tarch", "Office.tarch"], "listed first, so New shows it");
 }
 
 #[test]
 fn a_template_that_is_gone_is_said_and_taken_off_the_list() {
     let dir = tempfile::tempdir().unwrap();
-    let office = template(dir.path(), "Office.bimt", 2);
+    let office = template(dir.path(), "Office.tarch", 2);
     let mut h = with_templates(dir.path(), &[&office]);
     std::fs::remove_file(&office).unwrap();
     let before = walls(&h).len();
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
     h.run();
-    press(&mut h, "Office.bimt");
+    press(&mut h, "Office.tarch");
     dont_save(&mut h);
-    assert!(h.state().status.error && h.state().status.text.contains("Office.bimt"), "{}", h.state().status.text);
+    assert!(h.state().status.error && h.state().status.text.contains("Office.tarch"), "{}", h.state().status.text);
     assert_eq!(walls(&h).len(), before, "the project stays as it was");
     assert!(h.state().templates().paths().is_empty());
 }
@@ -121,12 +121,12 @@ fn a_template_that_is_gone_is_said_and_taken_off_the_list() {
 #[test]
 fn new_lists_ten_and_settings_lists_them_all_to_put_in_order() {
     let dir = tempfile::tempdir().unwrap();
-    let paths: Vec<PathBuf> = (0..MAX_SHOWN + 2).map(|n| template(dir.path(), &format!("T{n:02}.bimt"), 1)).collect();
+    let paths: Vec<PathBuf> = (0..MAX_SHOWN + 2).map(|n| template(dir.path(), &format!("T{n:02}.tarch"), 1)).collect();
     let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
     let mut h = with_templates(dir.path(), &refs);
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
     h.run();
-    assert!(h.query_by_label("T09.bimt").is_some() && h.query_by_label("T10.bimt").is_none(), "the first ten");
+    assert!(h.query_by_label("T09.tarch").is_some() && h.query_by_label("T10.tarch").is_none(), "the first ten");
     h.get_by_label("2 more in Settings > Templates; move one up to list it here.");
     press(&mut h, "Cancel");
     assert!(h.query_by_label("Start from a template").is_none());
@@ -134,38 +134,38 @@ fn new_lists_ten_and_settings_lists_them_all_to_put_in_order() {
     h.state_mut().settings_page = Some(crate::settings::Page::Templates);
     h.run();
     for n in 0..MAX_SHOWN + 2 {
-        h.get_by_label(&format!("T{n:02}.bimt"));
+        h.get_by_label(&format!("T{n:02}.tarch"));
     }
     h.get_by_label("Not listed by New:");
     // The last is below the list's fold.
-    h.get_by_label("T11.bimt").scroll_to_me();
+    h.get_by_label("T11.tarch").scroll_to_me();
     h.run();
-    press(&mut h, "T11.bimt");
+    press(&mut h, "T11.tarch");
     press(&mut h, "Move Up");
     press(&mut h, "Move Up");
     assert_eq!(h.state().templates().shown().last(), Some(&std::path::absolute(&paths[11]).unwrap()));
     // Remove takes the one picked off; the file is left alone.
-    h.get_by_label("T00.bimt").scroll_to_me();
+    h.get_by_label("T00.tarch").scroll_to_me();
     h.run();
-    press(&mut h, "T00.bimt");
+    press(&mut h, "T00.tarch");
     press(&mut h, "Remove");
     assert_eq!(h.state().templates().paths().len(), MAX_SHOWN + 1);
     assert!(paths[0].exists());
     let kept = crate::project_templates::Templates::load(&dir.path().join("templates.json"));
     assert_eq!(kept, *h.state().templates(), "kept in its file");
     // Add… puts one at the end.
-    let more = template(dir.path(), "More.bimt", 1);
+    let more = template(dir.path(), "More.tarch", 1);
     press(&mut h, "Add…");
     answer(&mut h, &more);
     assert_eq!(h.state().templates().paths().last(), Some(&std::path::absolute(&more).unwrap()));
     press(&mut h, "Close");
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
     h.run();
-    assert!(h.query_by_label("T11.bimt").is_some() && h.query_by_label("T00.bimt").is_none());
+    assert!(h.query_by_label("T11.tarch").is_some() && h.query_by_label("T00.tarch").is_none());
 }
 
 #[test]
-fn save_as_template_writes_a_bimt_lists_it_and_the_project_keeps_its_own_file() {
+fn save_as_template_writes_a_tarch_lists_it_and_the_project_keeps_its_own_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = with_templates(dir.path(), &[]);
     let ctx = h.ctx.clone();
@@ -180,16 +180,16 @@ fn save_as_template_writes_a_bimt_lists_it_and_the_project_keeps_its_own_file() 
     press(&mut h, "Save As ⏵");
     press(&mut h, "Template…");
     answer(&mut h, &dir.path().join("Studio"));
-    let template = dir.path().join("Studio.bimt");
+    let template = dir.path().join("Studio.tarch");
     assert!(template.exists());
     assert_eq!(h.state().session.path.as_deref(), Some(project.as_path()), "the project keeps its own file");
     assert!(h.state().dirty(), "the project itself is still unsaved");
-    assert_eq!(h.state().templates().labels(), ["Studio.bimt"]);
+    assert_eq!(h.state().templates().labels(), ["Studio.tarch"]);
     // New from it: the walls it was saved with.
     let n = walls(&h).len();
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
     h.run();
-    press(&mut h, "Studio.bimt");
+    press(&mut h, "Studio.tarch");
     dont_save(&mut h);
     assert_eq!((walls(&h).len(), h.state().session.path.clone()), (n, None));
 }
@@ -228,20 +228,20 @@ fn enter_starts_the_empty_project_in_a_dialog_window_of_its_own() {
 #[test]
 fn enter_takes_the_empty_project_and_not_the_first_template() {
     let dir = tempfile::tempdir().unwrap();
-    let office = template(dir.path(), "Office.bimt", 2);
+    let office = template(dir.path(), "Office.tarch", 2);
     let mut h = with_templates(dir.path(), &[&office]);
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
     h.run();
     key(&mut h, Key::Enter);
     dont_save(&mut h);
-    assert!(walls(&h).is_empty(), "Empty Project, not the two walls of Office.bimt");
+    assert!(walls(&h).is_empty(), "Empty Project, not the two walls of Office.tarch");
     assert_eq!(h.state().session.path, None);
 }
 
 #[test]
 fn a_button_with_the_focus_wins_over_the_default() {
     let dir = tempfile::tempdir().unwrap();
-    let office = template(dir.path(), "Office.bimt", 2);
+    let office = template(dir.path(), "Office.tarch", 2);
     let mut h = with_templates(dir.path(), &[&office]);
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
     h.run();
@@ -253,7 +253,7 @@ fn a_button_with_the_focus_wins_over_the_default() {
     // The template focused: Enter opens it, not the empty project.
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
     h.run();
-    h.get_by_label("Office.bimt").focus();
+    h.get_by_label("Office.tarch").focus();
     h.run();
     key(&mut h, Key::Enter);
     dont_save(&mut h);
@@ -304,11 +304,11 @@ fn templates_screenshots() {
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.as_path();
     let names = ["Residential", "Office", "Structure", "MEP", "Interiors", "Site", "Landscape", "School", "Hospital", "Retail"];
-    let mut paths: Vec<PathBuf> = names.iter().map(|n| template(dir, &format!("{n}.bimt"), 1)).collect();
-    paths.push(template(dir, "Warehouse.bimt", 1));
+    let mut paths: Vec<PathBuf> = names.iter().map(|n| template(dir, &format!("{n}.tarch"), 1)).collect();
+    paths.push(template(dir, "Warehouse.tarch", 1));
     let other = temp.path().join("Shared");
     std::fs::create_dir_all(&other).unwrap();
-    paths.push(template(&other, "Office.bimt", 1));
+    paths.push(template(&other, "Office.tarch", 1));
     let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
     for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-light-canvas", true, true)] {
         let mut h = with_templates(dir, &refs);
@@ -321,9 +321,9 @@ fn templates_screenshots() {
         press(&mut h, "Cancel");
         h.state_mut().settings_page = Some(crate::settings::Page::Templates);
         h.run();
-        h.get_by_label("Warehouse.bimt").scroll_to_me();
+        h.get_by_label("Warehouse.tarch").scroll_to_me();
         h.run();
-        press(&mut h, "Warehouse.bimt");
+        press(&mut h, "Warehouse.tarch");
         h.render().unwrap().save(Path::new(&folder).join(format!("settings-{look}.png"))).unwrap();
         press(&mut h, "Close");
         press(&mut h, "File");

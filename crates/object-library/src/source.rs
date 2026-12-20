@@ -208,7 +208,7 @@ fn read(path: &Path, extension: &str) -> Result<(Part, Scripts, usize)> {
             scripts.by_role.insert(role.to_owned(), text(path, &mut remaining)?);
             part.sections.push(role.to_owned());
         }
-        "oas" | "bimf" => scripts.native = Some(text(path, &mut remaining)?),
+        "oas" => scripts.native = Some(text(path, &mut remaining)?),
         _ => return Err("unsupported source".into()),
     }
     Ok((part, scripts, LIMIT - remaining))

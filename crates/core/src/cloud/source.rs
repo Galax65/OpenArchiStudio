@@ -1,5 +1,5 @@
 //! Where a scan's index keeps its nodes ([`NodeSource`]): views ask for nodes through it, never of a format, so an index of our
-//! own (`.bimpc`, `cloud/index.rs`) and any other octree a view reads (COPC, one day EPT) are drawn the same way.
+//! own (`.oaspc`, `cloud/index.rs`) and any other octree a view reads (COPC, one day EPT) are drawn the same way.
 
 use super::index::{Index, NodePoints};
 

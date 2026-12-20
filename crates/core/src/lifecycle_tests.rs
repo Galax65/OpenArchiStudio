@@ -43,7 +43,7 @@ fn dirty_is_the_model_since_it_was_last_opened_created_or_saved() {
     s.execute("save", &json!({"path": dir.join("house.ifc")})).unwrap();
     assert!(s.dirty() && s.path.as_deref() == Some(project.as_path()));
     // A template is a copy too, and `open` makes a project clean in its own file.
-    s.execute("save", &json!({"path": dir.join("house.bimt")})).unwrap();
+    s.execute("save", &json!({"path": dir.join("house.tarch")})).unwrap();
     assert!(s.dirty() && s.path.as_deref() == Some(project.as_path()));
     let mut t = Session::new();
     t.execute("open", &json!({"path": project})).unwrap();
@@ -136,8 +136,8 @@ fn new_writes_an_empty_project_and_refuses_to_overwrite_until_told_to() {
     assert!(s.path.as_deref() == Some(b.as_path()) && s.dirty(), "nothing changed");
     let reply = s.execute("new", &json!({"file": b, "overwrite": true})).unwrap();
     assert_eq!(reply["saved_current"], json!(b), "the changed project was saved to its own file first");
-    // A .bimt is a template, made with `save`, never `new`.
-    let e = s.execute("new", &json!({"file": dir.join("x.bimt")})).unwrap_err();
+    // A .tarch is a template, made with `save`, never `new`.
+    let e = s.execute("new", &json!({"file": dir.join("x.tarch")})).unwrap_err();
     assert!(e.contains("template"), "{e}");
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -4,7 +4,6 @@ use super::*;
 use serde_json::{Value, json};
 #[cfg(feature = "archicad")]
 mod gdl;
-mod native;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
 #[derive(Debug, Serialize)]
@@ -39,7 +38,8 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
         }
         let scripts = source::load(entry)?;
         if let Some(text) = scripts.native {
-            return native::compile(&text, part.signature == "BIMF").map(Some);
+            let value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            return openarchistudio_oas::decode(value).map(Some);
         }
         #[cfg(not(feature = "archicad"))]
         {
@@ -280,7 +280,7 @@ fn geometry_inputs(def: &mut Value) -> Value {
 /// Non-geometric BIM behaviour needs a separate mapping on external imports.
 fn inventory(entry: &Entry, def: Option<&Value>, status: &str) -> Value {
     let Some(part) = entry.part.as_ref().filter(|p| p.placeable) else { return Value::Null };
-    let native = matches!(part.signature.as_str(), "OAS" | "BIMF");
+    let native = part.signature == "OAS";
     let d = def.unwrap_or(&Value::Null);
     let count = |k: &str| d[k].as_array().map_or(0, Vec::len);
     let inputs = count("parameters");
@@ -309,6 +309,7 @@ fn inventory(entry: &Entry, def: Option<&Value>, status: &str) -> Value {
     })
 }
 
+#[cfg(feature = "archicad")]
 #[derive(Clone, Default)]
 struct Variables {
     values: BTreeMap<String, String>,
@@ -316,6 +317,7 @@ struct Variables {
     branches: Vec<BTreeMap<String, Option<String>>>,
 }
 
+#[cfg(feature = "archicad")]
 impl std::ops::Deref for Variables {
     type Target = BTreeMap<String, String>;
     fn deref(&self) -> &Self::Target {
@@ -323,6 +325,7 @@ impl std::ops::Deref for Variables {
     }
 }
 
+#[cfg(feature = "archicad")]
 impl Variables {
     fn insert(&mut self, key: String, value: String) {
         if self.values.get(&key) == Some(&value) {
@@ -345,6 +348,7 @@ impl Variables {
     }
 }
 
+#[cfg(feature = "archicad")]
 struct Builder {
     #[cfg(feature = "archicad")]
     cuts: Vec<gdl::Cut>,
@@ -357,6 +361,7 @@ struct Builder {
     size: usize,
 }
 
+#[cfg(feature = "archicad")]
 impl Builder {
     fn new() -> Self {
         Self {
@@ -452,79 +457,17 @@ impl Builder {
         }
         Ok(self.data)
     }
-
-    /// Parse only scalar arithmetic. No member access, function calls or indexing.
-    fn expr(&self, s: &str) -> Result<String> {
-        if s.len() > 2048 {
-            return Err("expression limit".into());
-        }
-        let mut result = String::new();
-        let mut chars = s.chars().peekable();
-        let mut need = true;
-        let mut nesting = 0;
-        while let Some(c) = chars.next() {
-            if c.is_whitespace() {
-                continue;
-            }
-            match c {
-                '(' if need && nesting < 32 => {
-                    nesting += 1;
-                    result.push(c)
-                }
-                ')' if !need && nesting > 0 => {
-                    nesting -= 1;
-                    result.push(c)
-                }
-                '+' | '-' if need => {
-                    if c == '-' {
-                        result.push(c)
-                    }
-                }
-                '+' | '-' | '*' | '/' if !need => {
-                    need = true;
-                    result.push(c)
-                }
-                c if need && (c.is_ascii_digit() || c == '.') => {
-                    let mut literal = c.to_string();
-                    while let Some(n) = chars.next_if(|v| v.is_ascii_digit() || *v == '.') {
-                        literal.push(n)
-                    }
-                    let value = number(&literal)?;
-                    result.push_str(&value.to_string());
-                    need = false;
-                }
-                c if need && (c.is_alphabetic() || c == '_') => {
-                    let mut key = c.to_string();
-                    while let Some(v) = chars.next_if(|v| v.is_alphanumeric() || *v == '_') {
-                        key.push(v)
-                    }
-                    let value = self.vars.get(&key).ok_or_else(|| format!("unknown variable {}", short(&key)))?;
-                    if value == &key || value == "Wall Thickness" || value == "Sill Height" {
-                        result.push_str(value)
-                    } else {
-                        result.push_str(&format!("({value})"))
-                    }
-                    need = false;
-                }
-                _ => return Err("unsupported arithmetic expression".into()),
-            }
-            if result.len() > 900 {
-                return Err("formula too long".into());
-            }
-        }
-        if need || nesting != 0 {
-            return Err("incomplete expression".into());
-        }
-        Ok(result)
-    }
 }
 
+#[cfg(feature = "archicad")]
 fn number(s: &str) -> Result<f64> {
     s.trim().parse::<f64>().ok().filter(|x| x.is_finite() && x.abs() <= 1e12).ok_or_else(|| "invalid number".into())
 }
+#[cfg(feature = "archicad")]
 fn short(s: &str) -> String {
     s.chars().take(64).collect()
 }
+#[cfg(feature = "archicad")]
 fn add(a: &str, b: &str) -> String {
     match (a, b) {
         ("0", _) => b.into(),
@@ -533,6 +476,7 @@ fn add(a: &str, b: &str) -> String {
     }
 }
 
+#[cfg(feature = "archicad")]
 fn string(s: &str) -> Result<String> {
     if s.starts_with('\'') && s.ends_with('\'') && s.len() >= 2 && !s[1..s.len() - 1].contains('\'') {
         return Ok(s[1..s.len() - 1].to_owned());
@@ -540,13 +484,16 @@ fn string(s: &str) -> Result<String> {
     serde_json::from_str::<String>(s).map_err(|_| "expected a quoted string".to_string())
 }
 
+#[cfg(feature = "archicad")]
 fn unit_suffix(s: &str, index: usize, c: char) -> bool {
     matches!(c, '"' | '\'') && index > 0 && s.as_bytes()[index - 1].is_ascii_digit()
 }
 
+#[cfg(feature = "archicad")]
 fn arguments(s: &str) -> Result<Vec<&str>> {
     arguments_up_to(s, 257)
 }
+#[cfg(feature = "archicad")]
 fn arguments_up_to(s: &str, max: usize) -> Result<Vec<&str>> {
     if s.trim().is_empty() {
         return Ok(Vec::new());

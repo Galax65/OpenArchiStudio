@@ -143,8 +143,8 @@ fn a_project_parameter_named_as_one_of_the_objects_own_is_refused_saying_so() {
 #[test]
 fn a_dictionarys_parameter_comes_in_from_one_the_project_has_loaded_or_from_its_file() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("Practice.bimparams").to_string_lossy().into_owned();
-    let other = dir.path().join("Other.bimparams").to_string_lossy().into_owned();
+    let path = dir.path().join("Practice.oasparams").to_string_lossy().into_owned();
+    let other = dir.path().join("Other.oasparams").to_string_lossy().into_owned();
     let mut h = labelled();
     {
         let s = &mut h.state_mut().session;

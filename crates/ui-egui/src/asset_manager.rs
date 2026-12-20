@@ -1,5 +1,5 @@
 //! Manage > Asset Manager: what the project draws with, a tab for each kind (materials, fill types, fill patterns, line
-//! patterns, line styles and pictures), each asset with where it's used, and Import… and Export… of a `.bima` file. What it
+//! patterns, line styles and pictures), each asset with where it's used, and Import… and Export… of a `.oasassets` file. What it
 //! lists is the core's `assets`; its buttons run `import_assets` and `export_assets`.
 
 use std::collections::BTreeSet;
@@ -97,7 +97,7 @@ impl BimApp {
         d.listed = self.exec("assets", &json!({})).unwrap_or_default();
     }
 
-    /// The assets `chosen` chooses (none, all of them) written to the .bima at `path`: whether it was.
+    /// The assets `chosen` chooses (none, all of them) written to the .oasassets at `path`: whether it was.
     pub(crate) fn export_assets_to(&mut self, path: &std::path::Path, chosen: Value) -> bool {
         let mut p = chosen;
         p["path"] = json!(path.to_string_lossy());
@@ -107,7 +107,7 @@ impl BimApp {
         true
     }
 
-    /// The assets of the .bima at `path` brought in, a name the project has as `existing` says: whether they were.
+    /// The assets of the .oasassets at `path` brought in, a name the project has as `existing` says: whether they were.
     pub(crate) fn import_assets_from(&mut self, path: &std::path::Path, existing: &str) -> bool {
         let Some(v) = self.run("import_assets", json!({"path": path.to_string_lossy(), "existing": existing})) else { return false };
         let count = |k: &str| v[k].as_array().map_or(0, Vec::len);

@@ -169,7 +169,7 @@ lines and text, with a `visible` parameter like every symbol (Revit can't do thi
 
 - An object carries its pictures: `ObjectDefinition::images`, PNG or JPEG bytes by their hash, capped at 8 pictures and the size
   `Model::images` allows. Loading the object adds them to `Model::images` once, by hash, as a favorite's logos come in.
-  A `.bimf` file holds them, so an object is complete on its own.
+  A `.oas` file holds them, so an object is complete on its own.
 - Insert > Image in the Object Editor (PNG, JPEG) places one 30 mm wide, with corner grips (`image_grips.rs` already does
   this for sheets).
 
@@ -291,7 +291,7 @@ every later stage needs first.
      objects. This fixes problems 1 to 3 under *Labels today*.
    - **3b, after stage 2:** sheet, project information and project parameter sources, formatting by units, and the new
      built-in sheet fields. This fixes problems 4 and 5.
-4. **Pictures in objects.** The `image` symbol, `ObjectDefinition::images`, Insert > Image, grips, `.bimf` round trip.
+4. **Pictures in objects.** The `image` symbol, `ObjectDefinition::images`, Insert > Image, grips, `.oas` round trip.
 5. **Nested generic annotations.** Drawing nested annotation objects in 2D, Load Object and the Symbol tool in the
    editor, parameter bindings.
 6. **CAD into a title block object.** `from_dxf` makes symbols and labels; Insert > Import CAD in the Object Editor; Make

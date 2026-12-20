@@ -180,7 +180,7 @@ pub(super) fn sections(e: &Editing, edits: &[TextEdit]) -> Vec<Section> {
         rows.push(vec![
             Cell::text(t("Shared parameters file:"), 170.0),
             Cell::field(FILE, t("Shared parameters file:"), "", 260.0),
-            Cell::open("shared_file", 0, t("Browse"), true, &["txt"]),
+            Cell::open("shared_file", 0, t("Browse"), true, &["oasshared"]),
             Cell::button("read_shared", 0, t("Read"), !text(FILE).trim().is_empty()),
         ]);
         match &e.read {
@@ -303,7 +303,7 @@ pub(super) fn read_file(e: &mut Editing, path: &str) {
         return;
     }
     let read = SharedFile::read(Path::new(path))
-        .map(|f| f.parameters.iter().filter_map(|d| d.kind().ok().map(|(kind, of)| (d.guid, d.name.clone(), kind, of))).collect());
+        .map(|f| f.parameters.into_iter().map(|d| (d.guid, d.name, d.kind, d.of)).collect());
     e.read = Some((path.to_string(), read));
 }
 

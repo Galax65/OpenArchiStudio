@@ -43,7 +43,7 @@ pub struct IndexRef {
     /// Millimetres to their unit, as they were read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<f64>,
-    /// What kind of index it is: none for ours (`.bimpc`), `copc` for a COPC file read as it is.
+    /// What kind of index it is: none for ours (`.oaspc`), `copc` for a COPC file read as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
 }
@@ -410,7 +410,7 @@ pub fn relocate(from: &Path, to: &Path, copy: bool, progress: Option<&crate::pro
     if !copy && std::fs::rename(from, to).is_ok() {
         return Ok(true);
     }
-    let part = to.with_extension("bimpc.part");
+    let part = to.with_extension("oaspc.part");
     let copied = copy_file(from, &part, progress)
         .and_then(|()| std::fs::rename(&part, to).map_err(|e| format!("{} can't be renamed to {}: {e}", part.display(), to.display())));
     if let Err(e) = copied {
@@ -460,7 +460,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("openarchistudio-lod-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let out = dir.join("scan.bimpc");
+        let out = dir.join("scan.oaspc");
         let mut s = String::new();
         for i in 0..n {
             let (x, y) = ((i % 300) as f64 * 0.05, (i / 300) as f64 * 0.05);
@@ -575,9 +575,9 @@ mod tests {
     #[test]
     fn a_path_is_kept_from_the_project_folder() {
         let project = Path::new("/work/house.arch");
-        assert_eq!(relative(Path::new("/work/house_clouds/a.bimpc"), Some(project)), "house_clouds/a.bimpc");
-        assert_eq!(resolve("house_clouds/a.bimpc", Some(project)), Path::new("/work/house_clouds/a.bimpc"));
-        assert_eq!(relative(Path::new("/else/a.bimpc"), Some(project)), "/else/a.bimpc");
-        assert_eq!(resolve("/else/a.bimpc", Some(project)), Path::new("/else/a.bimpc"));
+        assert_eq!(relative(Path::new("/work/house_clouds/a.oaspc"), Some(project)), "house_clouds/a.oaspc");
+        assert_eq!(resolve("house_clouds/a.oaspc", Some(project)), Path::new("/work/house_clouds/a.oaspc"));
+        assert_eq!(relative(Path::new("/else/a.oaspc"), Some(project)), "/else/a.oaspc");
+        assert_eq!(resolve("/else/a.oaspc", Some(project)), Path::new("/else/a.oaspc"));
     }
 }

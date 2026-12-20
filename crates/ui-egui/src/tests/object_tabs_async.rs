@@ -31,8 +31,8 @@ fn two_documents() -> (Harness<'static, BimApp>, DocId, DocId) {
 /// An object file of a stool `width` wide, named Stool, at `dir/file`.
 fn stool(dir: &std::path::Path, file: &str, width: u32) -> std::path::PathBuf {
     let path = dir.join(file);
-    let object = json!({"name": "Stool", "category": "generic", "parameters": [{"name": "W", "value": width}], "types": {"S": {}},
-        "forms": [{"profile": [[0, 0], ["W", 0], ["W", 300], [0, 300]], "to": 450}]});
+    let object = json!({"oas": 2, "name": "Stool", "category": "generic", "inputs": [{"name": "W", "value": width}], "variants": {"S": {}},
+        "body": [{"profile": [[0, 0], ["W", 0], ["W", 300], [0, 300]], "to": 450}]});
     std::fs::write(&path, object.to_string()).unwrap();
     path
 }
@@ -61,7 +61,7 @@ fn rename(h: &mut Harness<BimApp>, name: &str) {
 #[test]
 fn load_object_answered_after_a_tab_switch_nests_into_the_document_that_asked() {
     let dir = tempfile::tempdir().unwrap();
-    let file = stool(dir.path(), "Stool.json", 400);
+    let file = stool(dir.path(), "Stool.oas", 400);
     let (mut h, box_id, crate_id) = two_documents();
     object_insert_tab(&mut h);
     press(&mut h, "Load Object");
@@ -112,7 +112,7 @@ fn save_object_with_no_tab_switch_marks_the_document_clean() {
 #[test]
 fn object_already_exists_answered_after_a_tab_switch_nests_into_the_document_that_asked() {
     let dir = tempfile::tempdir().unwrap();
-    let (first, second) = (stool(dir.path(), "Stool.json", 400), stool(dir.path(), "Stool 2.json", 900));
+    let (first, second) = (stool(dir.path(), "Stool.oas", 400), stool(dir.path(), "Stool 2.oas", 900));
     let (mut h, box_id, crate_id) = two_documents();
     h.state_mut().nest_object_file(box_id, &first);
     h.run();
@@ -162,7 +162,7 @@ fn object_already_exists_answered_after_a_tab_switch_loads_the_document_that_ask
 #[test]
 fn a_document_closed_before_the_answer_leaves_the_other_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
-    let (first, second) = (stool(dir.path(), "Stool.json", 400), stool(dir.path(), "Stool 2.json", 900));
+    let (first, second) = (stool(dir.path(), "Stool.oas", 400), stool(dir.path(), "Stool 2.oas", 900));
     // Load Object's dialog answered once Box is closed.
     let (mut h, box_id, crate_id) = two_documents();
     object_insert_tab(&mut h);
@@ -310,9 +310,9 @@ fn ctrl_s_on_an_object_tab_saves_the_object_and_never_the_project() {
 }
 
 #[test]
-fn an_imported_object_is_saved_as_oas_and_the_original_is_unchanged() {
+fn saving_an_oas_object_as_a_copy_leaves_the_original_unchanged() {
     let dir = tempfile::tempdir().unwrap();
-    let file = stool(dir.path(), "Stool.json", 400);
+    let file = stool(dir.path(), "Stool.oas", 400);
     let mut h = app(BOX);
     h.set_size(vec2(1600.0, 1000.0));
     h.run();
@@ -321,7 +321,7 @@ fn an_imported_object_is_saved_as_oas_and_the_original_is_unchanged() {
     let doc = h.state().active_doc().expect("Stool open");
     rename(&mut h, "Stool B");
     assert!(unsaved(&h, doc));
-    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
     h.run();
     let copy = dir.path().join("Stool B.oas");
     answer(&mut h, &copy);

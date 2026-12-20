@@ -252,7 +252,7 @@ inside the dialog, which stays open. A dialog starts from a copy of the draft's 
   command (`parameters`, `types`, `dimensions`): a formula that does not read, or "Constraints are not satisfied", comes back from the core and is
   said in the dialog. The commands that are not typing (a type, a parameter, a move, a sort) run at once after what was typed, one command each;
   Cancel takes back the commands made since the dialog opened or was last applied (`undo` on the draft). A page over the table is the Name box
-  of New and Rename Type, and Parameter Properties (object or shared parameter from a shared parameters file, name, Type or Instance,
+  of New and Rename Type, and Parameter Properties (object or shared parameter from a `.oasshared` file, name, Type or Instance,
   Reporting, kind, category for an object variant, group or a heading of its own): its OK is the `parameter` patch, which renames wherever the
   parameter is named. The type picked is the one the views preview.
 - **Object Category and Parameters** (`dialogs/category.rs`). The name, the category list under a filter and the options table (Work

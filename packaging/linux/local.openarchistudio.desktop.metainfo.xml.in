@@ -44,7 +44,7 @@
     <binary>openarchistudio</binary>
     <binary>openarchistudio-cli</binary>
     <mediatype>application/x-openarchistudio</mediatype>
-    <mediatype>application/x-openarchistudio-family</mediatype>
+    <mediatype>application/x-openarchistudio-object</mediatype>
     <mediatype>application/x-ifc</mediatype>
   </provides>
   <content_rating type="oars-1.1"/>

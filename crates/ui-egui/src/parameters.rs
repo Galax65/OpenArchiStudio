@@ -265,7 +265,7 @@ fn check_menu(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui)) -> egui::Respo
     MenuButton::new(text).config(MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside)).ui(ui, add).0
 }
 
-/// Whether `path` is a dictionary's own file, to edit, not a table or a Revit file a parameter was imported from.
+/// Only a native dictionary can be edited in place.
 fn is_dictionary_file(path: &str) -> bool {
     path.to_lowercase().ends_with(&format!(".{}", parameters::DICTIONARY_EXTENSION))
 }
@@ -625,8 +625,7 @@ impl ParameterManager {
         Arc::clone(loaded)
     }
 
-    /// The dictionary in use, as it's picked: the one picked before, else the first that's a dictionary's file. A Revit shared
-    /// parameter file a parameter came from is listed as a source, and has nothing here to edit.
+    /// Prefer the last selection, then the first native dictionary.
     fn settle_pick(&mut self, m: &Model, remembered: Option<String>) {
         let usable = |n: &String| m.dictionaries.get(n).is_some_and(|r| is_dictionary_file(&r.path));
         let pick = self.pick.clone().or(remembered).filter(usable).or_else(|| m.dictionaries.keys().find(|n| usable(n)).cloned());
@@ -984,9 +983,7 @@ impl BimApp {
             ui.menu_button(t("Import/Export"), |ui| {
                 if ui.button(t("Import...")).clicked() {
                     ui.close();
-                    let dialog = rfd::AsyncFileDialog::new()
-                        .add_filter(t("Parameters"), &["xlsx", "csv", "bimparams", "txt"])
-                        .add_filter(t("Revit shared parameters"), &["txt"]);
+                    let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["xlsx", "csv", "oasparams"]);
                     self.ask_file(ctx, dialog, false, |app, path| app.parameters_import_from(&path.to_string_lossy()));
                 }
                 if ui.button(t("Export...")).clicked() {
@@ -1321,7 +1318,7 @@ impl BimApp {
             if !broad.is_empty() {
                 note(ui, &tf("These have no matching category here, so they go on all components: {}", &[&broad.join(", ")]));
             }
-            // A file that names no categories, as a Revit shared parameter file.
+            // A row without categories needs a target category.
             let mut none = |ui: &mut Ui, again: &mut bool| {
                 Grid::new("parameter-default-categories").num_columns(6).spacing([12.0, 2.0]).show(ui, |ui| {
                     for (i, c) in PARAMETER_CATEGORIES.iter().enumerate() {
@@ -1565,7 +1562,7 @@ impl BimApp {
             ui.menu_button(t("Import/Export"), |ui| {
                 if ui.button(t("Import...")).clicked() {
                     ui.close();
-                    let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["xlsx", "csv", "bimparams", "txt"]);
+                    let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["xlsx", "csv", "oasparams"]);
                     self.ask_file(ctx, dialog, false, |app, path| app.parameters_object_import(&path.to_string_lossy()));
                 }
                 if ui.add_enabled(!d.object_rows.is_empty(), Button::new(t("Export..."))).clicked() {
@@ -1989,7 +1986,7 @@ impl BimApp {
                 }
                 if ui.button(t("Merge File...")).on_hover_text(t("Add the parameters of another file to this dictionary.")).clicked() {
                     ui.close();
-                    let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["xlsx", "csv", "bimparams", "txt"]);
+                    let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["xlsx", "csv", "oasparams"]);
                     self.ask_file(ctx, dialog, false, |app, path| app.parameters_merge_into_dictionary(&path.to_string_lossy()));
                 }
                 if ui.add_enabled(any, Button::new(t("Delete Checked"))).clicked() {

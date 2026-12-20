@@ -120,7 +120,7 @@ fn a_file_that_isnt_an_object_opens_nothing_and_says_why() {
     file_menu(&mut h, "Open", "Object… Ctrl+Shift+O");
     answer(&mut h, &file);
     assert!(h.state().active_object().is_none());
-    assert!(h.state().status.error && h.state().status.text.contains("isn't an object"), "{}", h.state().status.text);
+    assert!(h.state().status.error && h.state().status.text.contains("expected an .oas object"), "{}", h.state().status.text);
 }
 
 #[test]

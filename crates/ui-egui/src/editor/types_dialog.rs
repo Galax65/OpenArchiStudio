@@ -67,7 +67,7 @@ struct Editing {
     shared: Option<Guid>,
     /// Object parameter or shared parameter.
     is_shared: bool,
-    /// The dictionary's file (a `.bimparams`, or a table or shared parameters file), and what was read from it: each
+    /// The dictionary's file (a `.oasparams`, or a table or shared parameters file), and what was read from it: each
     /// parameter's GUID, name and kind, or why not. A dictionary the project has loaded fills it in.
     file: String,
     /// Whether the project's loaded dictionaries have been searched for the shared parameter being edited.
@@ -718,12 +718,12 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
 }
 
 /// The parameters a shared parameter can be picked from in the file at `path`: a shared parameters file
-/// (`.txt`), whose variant parameters keep their category, or a dictionary (`.bimparams`) or table (`.xlsx`, `.csv`),
+/// (`.oasshared`), whose variant parameters keep their category, or a dictionary (`.oasparams`) or table (`.xlsx`, `.csv`),
 /// whose definitions bring their kind and scope. A definition without a GUID can't be shared, and is left out.
 pub(super) fn read_parameters(path: &str) -> Result<Vec<Listed>, String> {
-    if path.to_lowercase().ends_with(".txt") {
+    if path.to_lowercase().ends_with(".oasshared") {
         let file = SharedFile::read(std::path::Path::new(path))?;
-        return Ok(file.parameters.iter().filter_map(|d| d.kind().ok().map(|(k, of)| (d.guid, d.name.clone(), k, of, None))).collect());
+        return Ok(file.parameters.into_iter().map(|d| (d.guid, d.name, d.kind, d.of, None)).collect());
     }
     let read = table::read_file(path)?;
     Ok(read

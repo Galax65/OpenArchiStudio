@@ -1174,7 +1174,7 @@ impl BimApp {
         self.standards_dialog = Some(d);
     }
 
-    /// The standard of the `.bimstd` at `path` brought in and made the project's; whether it was.
+    /// The standard of the `.oasstd` at `path` brought in and made the project's; whether it was.
     pub(crate) fn import_standard_file(&mut self, path: &std::path::Path) -> bool {
         let p = json!({"path": path.to_string_lossy(), "set": true});
         match self.run("custom_standard_import", p) {
@@ -1189,7 +1189,7 @@ impl BimApp {
         }
     }
 
-    /// Standard `name` written to `path` as a `.bimstd`; whether it was.
+    /// Standard `name` written to `path` as a `.oasstd`; whether it was.
     pub(crate) fn export_standard_file(&mut self, name: &str, path: &std::path::Path) -> bool {
         let p = json!({"name": name, "path": path.to_string_lossy()});
         match self.run("custom_standard_export", p) {

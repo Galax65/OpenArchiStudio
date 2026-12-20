@@ -2602,7 +2602,7 @@ impl BimApp {
         // Edit Label, on a label of the object's, which may show the project's parameters; its Browse… asks for a dictionary.
         ed.edit_label_dialog(ctx, &self.session.model);
         if ed.label_dialog.as_mut().is_some_and(|d| std::mem::take(&mut d.browse)) {
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["bimparams", "xlsx", "csv", "txt"]);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["oasshared", "oasparams", "xlsx", "csv"]);
             self.ask_file(ctx, dialog, false, |app, path| {
                 if let Some(d) = app.active_object_mut().and_then(|ed| ed.label_dialog.as_mut()) {
                     d.source = super::edit_label::Source::File(path.to_string_lossy().into_owned());

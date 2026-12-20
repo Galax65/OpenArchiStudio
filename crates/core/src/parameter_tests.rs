@@ -180,53 +180,6 @@ fn the_new_kinds_hold_their_values_and_go_through_a_file_and_ifc() {
     assert_eq!(params_of(&back, w)["Paint Area"], 12.5);
 }
 
-const SHARED: &str = "# This is a Revit shared parameter file.\r\n\
-# Do not edit manually.\r\n\
-*META\tVERSION\tMINVERSION\r\n\
-META\t2\t1\r\n\
-*GROUP\tID\tNAME\r\n\
-GROUP\t1\tIdentity\r\n\
-GROUP\t2\tFire\r\n\
-*PARAM\tGUID\tNAME\tDATATYPE\tDATACATEGORY\tGROUP\tVISIBLE\tDESCRIPTION\tUSERMODIFIABLE\tHIDEWHENNOVALUE\r\n\
-PARAM\t1f2e3d4c-5b6a-4789-8abc-def012345678\tFire Rating\tTEXT\t\t2\t1\tResistance, as the permit says\t1\t0\r\n\
-PARAM\t2f2e3d4c-5b6a-4789-8abc-def012345679\tPanel Count\tINTEGER\t\t1\t0\t\t0\t1\r\n\
-PARAM\t3f2e3d4c-5b6a-4789-8abc-def01234567a\tDepth (mm)\tLENGTH\t\t1\t1\t\t1\t0\r\n\
-PARAM\t4f2e3d4c-5b6a-4789-8abc-def01234567b\tLoad\tFORCE\t\t1\t1\t\t1\t0\r\n\
-PARAM\t5f2e3d4c-5b6a-4789-8abc-def01234567c\tArea Tag\tFAMILYTYPE\t-2005020\t1\t1\t\t1\t0\r\n\
-PARAM\tnot-a-guid\tBroken\tTEXT\t\t1\t1\t\t1\t0\r\n";
-
-#[test]
-fn a_revit_shared_parameter_file_is_read_with_its_guids_and_given_categories_and_never_written() {
-    let path = file("office.txt");
-    // Revit writes UTF-16 as often as not.
-    let mut bytes = vec![0xFF, 0xFE];
-    bytes.extend(SHARED.encode_utf16().flat_map(u16::to_le_bytes));
-    std::fs::write(&path, bytes).unwrap();
-    let mut s = Session::new();
-    let r = run(&mut s, "parameter_import", json!({"path": path, "dry_run": true}));
-    assert!(s.model.parameters.is_empty(), "a dry run changes nothing");
-    assert_eq!(r["conflict"], 4, "a file with no categories needs them: {r}");
-    assert!(r["left_out"].to_string().contains("Area Tag") && r["left_out"].to_string().contains("Broken"), "{r}");
-    assert!(s.execute("parameter_import", &json!({"path": path})).is_err(), "a conflict stops it");
-
-    let r = run(&mut s, "parameter_import", json!({"path": path, "categories": ["wall"]}));
-    assert_eq!(r["create"], 4, "{r}");
-    let m = &s.model;
-    let rating = &m.parameters["Fire Rating"];
-    assert_eq!((rating.group.as_ref().map_or("", |u| u.label()), rating.description.as_str()), ("Fire", "Resistance, as the permit says"));
-    assert_eq!(rating.dictionary.as_deref(), Some("office"), "from a file, so shared");
-    assert_eq!(m.library.guid(&Kind::Parameter, "Fire Rating").unwrap().to_string(), "1f2e3d4c-5b6a-4789-8abc-def012345678");
-    let panels = &m.parameters["Panel Count"];
-    assert!(panels.read_only);
-    assert_eq!(panels.kind, ParameterKind::Integer);
-    assert!(m.parameters.contains_key("Depth mm"), "made nameable");
-    assert_eq!(m.parameters["Load"].kind, ParameterKind::Number, "said in left_out");
-    assert!(r["left_out"].to_string().contains("FORCE"), "{r}");
-
-    let e = s.execute("parameter_export", &json!({"path": file("out.txt")})).unwrap_err();
-    assert!(e.contains("doesn't write"), "{e}");
-}
-
 #[test]
 fn a_table_goes_out_and_comes_back_and_its_categories_are_mapped() {
     let (mut s, wall) = walled();
@@ -313,7 +266,7 @@ fn a_row_of_a_name_taken_by_another_guid_waits_for_a_decision() {
 #[test]
 fn a_dictionary_is_made_shared_followed_and_opened_without_its_file() {
     let (mut s, wall) = walled();
-    let path = file("office.bimparams");
+    let path = file("office.oasparams");
     let r = run(
         &mut s,
         "dictionary",
@@ -340,7 +293,7 @@ fn a_dictionary_is_made_shared_followed_and_opened_without_its_file() {
     let saved_at = saved(&mut s, "p.arch");
     let text = crate::project_file::read_to_string(&saved_at).unwrap();
     assert!(text.contains(&format!("\"dictionary\":\"{}\"", dict_guid.unwrap())), "by GUID in a file");
-    let moved = file("elsewhere.bimparams");
+    let moved = file("elsewhere.oasparams");
     std::fs::rename(&path, &moved).unwrap();
     let mut opened = Session::new();
     run(&mut opened, "open", json!({"path": saved_at}));
@@ -365,16 +318,20 @@ fn a_dictionary_is_made_shared_followed_and_opened_without_its_file() {
     assert_eq!(params_of(&opened, wall)["Fire Class"], "EI60");
     assert_eq!(opened.model.dictionaries["office"].version, "1.1.0");
     // A dictionary of a newer format is refused, not guessed at.
-    let newer = file("newer.bimparams");
+    let newer = file("newer.oasparams");
     std::fs::write(&newer, r#"{"format": 99, "name": "x", "parameters": []}"#).unwrap();
     assert!(opened.execute("parameter_import", &json!({"path": newer})).unwrap_err().contains("newer"));
 }
 
 #[test]
 fn a_dictionary_merges_other_files_and_a_parameter_can_leave_it() {
-    let shared = file("revit.txt");
-    std::fs::write(&shared, SHARED).unwrap();
-    let path = file("office.bimparams");
+    let shared = file("merge.csv");
+    std::fs::write(
+        &shared,
+        "GUID,Name,Kind\n1f2e3d4c-5b6a-4789-8abc-def012345678,Fire Rating,text\n,Depth (mm),length\n,Panel Count,integer\n,Load,number\n",
+    )
+    .unwrap();
+    let path = file("office.oasparams");
     let mut s = Session::new();
     let r = run(&mut s, "dictionary", json!({"path": path, "merge": [shared], "remove": ["Load"]}));
     let names: Vec<&str> = r["parameters"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
@@ -533,16 +490,15 @@ fn hostile_files_are_refused_or_read_as_far_as_they_go() {
         ("nonsense.csv", &b"a,b,c\n\"unterminated"[..]),
         ("empty.xlsx", &b""[..]),
         ("junk.xlsx", &b"PK\x05\x06junk that is not a workbook at all, no directory to be found"[..]),
-        ("junk.txt", &b"\xFF\xFE\x00"[..]),
-        ("junk.bimparams", &b"{not json"[..]),
-        ("no-format.bimparams", &br#"{"name": "x"}"#[..]),
-        ("bad-rows.bimparams", &br#"{"format": 1, "name": "x", "parameters": [5, {"name": ""}, {"name": "ok", "kind": "plasma"}]}"#[..]),
+        ("junk.oasparams", &b"{not json"[..]),
+        ("no-format.oasparams", &br#"{"name": "x"}"#[..]),
+        ("bad-rows.oasparams", &br#"{"format": 1, "name": "x", "parameters": [5, {"name": ""}, {"name": "ok", "kind": "plasma"}]}"#[..]),
     ] {
         let path = file(name);
         std::fs::write(&path, bytes).unwrap();
         let _ = s.execute("parameter_import", &json!({"path": path, "dry_run": true}));
         let _ = s.execute("parameter_import", &json!({"path": path, "categories": ["wall"], "skip_conflicts": true}));
-        let _ = s.execute("dictionary", &json!({"path": file("d.bimparams"), "merge": [path], "skip_conflicts": true}));
+        let _ = s.execute("dictionary", &json!({"path": file("d.oasparams"), "merge": [path], "skip_conflicts": true}));
     }
     assert!(s.model.check().is_ok());
     // A row of far more cells than a table has is read to its first 256.
@@ -808,7 +764,7 @@ fn hidden_and_hide_when_empty_are_gone_and_editable_stays() {
 #[test]
 fn a_dictionary_counts_its_revisions_and_a_project_remembers_the_one_it_took() {
     let (mut s, ..) = two_types();
-    let path = file("rev.bimparams");
+    let path = file("rev.oasparams");
     let r = run(
         &mut s,
         "dictionary",
@@ -929,7 +885,7 @@ fn an_object_parameter_tied_to_a_definition_is_one_parameter_with_the_project_s(
 #[test]
 fn a_dictionary_loaded_stays_with_the_project_and_several_can_be() {
     let (mut s, ..) = two_types();
-    let (one, two) = (file("one.bimparams"), file("two.bimparams"));
+    let (one, two) = (file("one.oasparams"), file("two.oasparams"));
     run(&mut s, "dictionary", json!({"path": one, "add": [{"name": "Code"}]}));
     run(&mut s, "dictionary", json!({"path": two, "add": [{"name": "Mark"}]}));
     assert_eq!(run(&mut s, "dictionary_mount", json!({"path": one}))["name"], "one");
@@ -945,11 +901,11 @@ fn a_dictionary_loaded_stays_with_the_project_and_several_can_be() {
     assert_eq!(opened.model.dictionaries["two"].path, two);
 
     // The same file moved is the same dictionary, by its GUID; another of the name is refused.
-    let moved = file("one.bimparams");
+    let moved = file("one.oasparams");
     std::fs::copy(&one, &moved).unwrap();
     run(&mut s, "dictionary_mount", json!({"path": moved}));
     assert_eq!((s.model.dictionaries.len(), s.model.dictionaries["one"].path.as_str()), (2, moved.as_str()));
-    let other = file("one.bimparams");
+    let other = file("one.oasparams");
     run(&mut s, "dictionary", json!({"path": other}));
     let e = s.execute("dictionary_mount", &json!({"path": other})).unwrap_err();
     assert!(e.contains("one"), "{e}");
@@ -960,7 +916,7 @@ fn a_dictionary_loaded_stays_with_the_project_and_several_can_be() {
     assert!(e.contains("Mark"), "says which: {e}");
     run(&mut s, "dictionary_mount", json!({"name": "one", "remove": true}));
     assert!(!s.model.dictionaries.contains_key("one"));
-    assert!(s.execute("dictionary_mount", &json!({"path": "/nonexistent/x.bimparams"})).is_err());
+    assert!(s.execute("dictionary_mount", &json!({"path": "/nonexistent/x.oasparams"})).is_err());
 }
 
 #[test]
@@ -979,7 +935,7 @@ fn a_table_that_doesnt_say_whether_a_parameter_can_be_changed_leaves_it_as_it_is
 #[test]
 fn a_dictionary_carries_whether_values_vary_by_group_instance_and_an_import_sets_it() {
     let (mut s, _) = walled();
-    let path = file("groups.bimparams");
+    let path = file("groups.oasparams");
     run(
         &mut s,
         "dictionary",
@@ -994,7 +950,7 @@ fn a_dictionary_carries_whether_values_vary_by_group_instance_and_an_import_sets
     assert!(!s.model.parameters["Code"].vary_by_group, "a file that doesn't say is aligned per group type");
 
     // Exported, the project's choice goes with each parameter.
-    let out = file("out.bimparams");
+    let out = file("out.oasparams");
     run(&mut s, "parameter_export", json!({"path": out}));
     let d = crate::parameters::table::read_dictionary_file(&out).unwrap();
     let vary = |n: &str| d.parameters.iter().find(|q| q.name == n).unwrap().vary_by_group;

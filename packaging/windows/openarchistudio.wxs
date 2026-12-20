@@ -9,8 +9,7 @@
 
   It works as CADCraft's installer does. It installs for every user into Program Files\OpenArchiStudio, or into the
   folder chosen on the wizard's folder page (silent: INSTALLFOLDER="D:\Apps\OpenArchiStudio"), which an upgrade keeps:
-  the app, the CLI and the licences, a Start menu shortcut, projects (.arch, .bimt, .bimb and the earlier
-  .bimc) and families (.bimf) opening in OpenArchiStudio, and
+  the app, the CLI and the licences, a Start menu shortcut, projects (.arch, .tarch, .barch) and objects (.oas) opening in OpenArchiStudio, and
   OpenArchiStudio offered under "Open with" for .ifc files, without taking over the user's default app. A
   newer version upgrades an older one in place, and so does a rebuild of the same version.
 
@@ -71,25 +70,20 @@
         <File Id="OpenArchiStudioExe" Source="$(var.BinDir)\OpenArchiStudio.exe" KeyPath="yes">
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="OpenArchiStudio" Description="Building information modeling" WorkingDirectory="INSTALLFOLDER" Icon="OpenArchiStudioIcon.ico" Advertise="yes" />
         </File>
-        <!-- A project is an .arch. A .bimt (a template) and a .bimb (a backup) open the same way,
-             and so does the legacy .bimc extension. A content type is registered once, with the
-             first extension. -->
+        <!-- Register one content type for projects, templates and backups. -->
         <ProgId Id="OpenArchiStudio.Project" Description="OpenArchiStudio project" Icon="OpenArchiStudioIcon.ico" Advertise="yes">
           <Extension Id="arch" ContentType="application/x-openarchistudio">
             <Verb Id="open" Command="Open" Argument="&quot;%1&quot;" />
           </Extension>
-          <Extension Id="bimt">
+          <Extension Id="tarch">
             <Verb Id="open" Command="Open" Argument="&quot;%1&quot;" />
           </Extension>
-          <Extension Id="bimb">
-            <Verb Id="open" Command="Open" Argument="&quot;%1&quot;" />
-          </Extension>
-          <Extension Id="bimc">
+          <Extension Id="barch">
             <Verb Id="open" Command="Open" Argument="&quot;%1&quot;" />
           </Extension>
         </ProgId>
-        <ProgId Id="OpenArchiStudio.Family" Description="OpenArchiStudio family" Icon="OpenArchiStudioIcon.ico" Advertise="yes">
-          <Extension Id="bimf" ContentType="application/x-openarchistudio-family">
+        <ProgId Id="OpenArchiStudio.Object" Description="OpenArchiStudio object" Icon="OpenArchiStudioIcon.ico" Advertise="yes">
+          <Extension Id="oas" ContentType="application/x-openarchistudio-object">
             <Verb Id="open" Command="Open" Argument="&quot;%1&quot;" />
           </Extension>
         </ProgId>

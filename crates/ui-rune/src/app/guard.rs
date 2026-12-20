@@ -158,7 +158,7 @@ impl App {
             return;
         }
         let Some(path) = paths.iter().rev().find(|p| openable(p.as_path())) else { return };
-        if files::is_object_source(path) {
+        if files::is_object(path) {
             self.open_object_file(path);
         } else {
             self.ask_or_do(Pending::OpenPath(path.clone()));
@@ -194,11 +194,10 @@ impl App {
     }
 }
 
-/// Whether a file handed over is one the window opens: a project under any of its names (a template and a backup too), an IFC, a
-/// `.json` (which may hold an older project) or an object.
+/// Accept native documents, IFC and Archicad projects handed to the window.
 fn openable(path: &Path) -> bool {
     let named = |ext: &str| path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext));
-    files::is_project(path) || files::is_object_source(path) || named("ifc") || named("json")
+    files::is_project(path) || files::is_object(path) || named("ifc") || named("pln")
 }
 
 #[cfg(test)]

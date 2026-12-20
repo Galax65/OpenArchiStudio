@@ -861,7 +861,7 @@ mod tests {
     #[test]
     fn a_recovered_project_reads_its_links_from_where_the_project_lives() {
         let (d, elsewhere) = (dir("recover"), dir("backups"));
-        let (arch, project, backup) = (d.join("arch.arch"), d.join("project.arch"), elsewhere.join("backup.arch"));
+        let (arch, project, backup) = (d.join("arch.arch"), d.join("project.arch"), elsewhere.join("backup.barch"));
         let mut other = Session::new();
         run(&mut other, "wall", json!({"points": [[0, 0], [8000, 0]]}));
         run(&mut other, "save", json!({"path": arch}));

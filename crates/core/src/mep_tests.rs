@@ -1211,7 +1211,7 @@ fn measured_carrier_fill_checks_the_selected_enclosure_and_dimensions() {
 fn carrier_type_measurements_survive_save_and_keep_type_guids() {
     let mut s = Session::new();
     let files = tempfile::tempdir().unwrap();
-    let path = files.path().join("carriers.bim");
+    let path = files.path().join("carriers.arch");
     for (alias, category, section) in
         [("CN", "conduit", json!({"diameter":40})), ("CT", "cabletray", json!({"width":80,"depth":40,"enclosure":"lidded_box"}))]
     {

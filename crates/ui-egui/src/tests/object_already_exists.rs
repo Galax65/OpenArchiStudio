@@ -207,13 +207,13 @@ fn a_shared_nested_object_asks_after_the_object_and_either_choice_loads() {
     // The project has a shared Hinge, 70 wide; Reload's document loads a door nesting a shared Hinge 50 wide (T6a's real
     // trigger: the core's dry run finds it).
     let dir = tempfile::tempdir().unwrap();
-    let door = dir.path().join("Door.json");
+    let door = dir.path().join("Door.oas");
     let hinge = |w: u32| {
-        json!({"category":"generic","shared":true,"parameters":[{"name":"W","value":w}],"types":{"H":{}},
-                                "forms":[{"profile":[[0,0],["W",0],["W",10],[0,10]],"to":10}]})
+        json!({"category":"generic","shared":true,"inputs":[{"name":"W","value":w}],"variants":{"H":{}},
+                                "body":[{"profile":[[0,0],["W",0],["W",10],[0,10]],"to":10}]})
     };
-    let door_object = json!({"name":"Door","category":"generic","types":{"D":{}},"nested":[{"name":"Hinge","object":hinge(50)}],
-                             "nested_instances":[{"object":"Hinge","variant":"H"}]});
+    let door_object = json!({"oas": 2, "name":"Door","category":"generic","variants":{"D":{}},"parts":[{"name":"Hinge","object":hinge(50)}],
+                             "placements":[{"object":"Hinge","variant":"H"}]});
     std::fs::write(&door, door_object.to_string()).unwrap();
     for (choice, want, width) in
         [("Use the project's version", Shared::Project, 70.0), ("Replace with the version in this object", Shared::Object, 50.0)]

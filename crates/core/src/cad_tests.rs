@@ -185,7 +185,7 @@ fn a_dwg_comes_in_through_the_reader_a_session_is_given_and_is_held_as_the_dxf_i
     assert_eq!(s.model.cads["site"].dxf().entities.len(), 6);
     // A project file holds the DXF, so one opened where no DWG reader is still has the drawing; the link says why it wasn't
     // read again.
-    let saved = dir("dwg-reader").join("p.bim");
+    let saved = dir("dwg-reader").join("p.arch");
     run(&mut s, "save", json!({"path": saved}));
     let mut plain = Session::new();
     let r = run(&mut plain, "open", json!({"path": saved}));

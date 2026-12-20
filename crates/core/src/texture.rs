@@ -357,7 +357,7 @@ impl Picture {
         if self.is_jpeg() { "jpg" } else { "png" }
     }
 
-    /// A picture named `name` of the PNG or JPEG `file` as it is, byte for byte: how a `.bima` brings back one a project held,
+    /// A picture named `name` of the PNG or JPEG `file` as it is, byte for byte: how a `.oasassets` brings back one a project held,
     /// its id the same. Anything else is taken as [`Picture::import`] takes it.
     pub fn from_file(name: &str, file: Vec<u8>) -> Result<Picture, String> {
         if file.len() > MAX_BYTES {

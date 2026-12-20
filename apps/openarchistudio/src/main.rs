@@ -20,7 +20,7 @@ mod wgpu_log;
 
 const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --tower] [--control PORT] [--bench SCENARIO [--bench-out FILE]]
        OpenArchiStudio [FILE] [--sample | --highrise | --tower] --cowork-host NAME [--save FILE]
-  FILE       an .arch project or a .bimt template, a .oas object, or an IFC or Archicad PLN file
+  FILE       an .arch project or a .tarch template, a .oas object, or an IFC or Archicad PLN file
   --sample   start on the sample house
   --highrise start on the original 20-storey performance sample
   --tower    start on the 100-storey reference tower with its annotation (1.2 million elements)
@@ -163,7 +163,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
             file if openarchistudio_ui_egui::pln::is_pln(Path::new(file))
-                || openarchistudio_core::files::is_object_source(Path::new(file)) =>
+                || openarchistudio_core::files::is_object(Path::new(file)) =>
             {
                 later = Some(PathBuf::from(file));
                 Ok(())

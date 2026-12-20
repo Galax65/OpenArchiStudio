@@ -160,7 +160,7 @@ impl BimApp {
     /// Find Index… on a scan in the Project Browser: its index's file picked in the system's dialog, then
     /// `point_cloud_index` reads it there.
     pub(crate) fn find_cloud_index(&mut self, ctx: &Context, cloud: String) {
-        let dialog = rfd::AsyncFileDialog::new().add_filter(t("Point cloud index"), &["bimpc"]);
+        let dialog = rfd::AsyncFileDialog::new().add_filter(t("Point cloud index"), &["oaspc"]);
         let dialog = match self.session.path.as_ref().and_then(|p| p.parent()) {
             Some(dir) => dialog.set_directory(dir),
             None => dialog,

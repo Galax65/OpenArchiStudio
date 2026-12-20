@@ -229,7 +229,7 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     native.execute("material", &json!({"name":"Studio ash","color":"#bba084"})).unwrap();
     native.execute("object_load", &json!({"objects":[v]})).unwrap();
     assert_eq!(native.model.objects["Shelf"].library_id, "studio.shelf");
-    for extension in ["json", "BIMF", "txt"] {
+    for extension in ["json", "txt"] {
         let legacy = source.with_extension(extension);
         std::fs::write(&legacy, "original").unwrap();
         for dry in [true, false] {

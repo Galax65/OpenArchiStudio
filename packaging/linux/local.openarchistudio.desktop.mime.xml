@@ -1,22 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- shared-mime-info has no type for any of these, so OpenArchiStudio declares them. application/x-openarchistudio is
-     the content type the Windows installer registers for a project: .arch, and .bimt and .bimb, which hold
-     the same JSON, and .bimc, which versions before the short names wrote. A family is a .bimf. -->
+<!-- Native projects, templates, backups, and editable OAS objects. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-openarchistudio">
     <comment>OpenArchiStudio project</comment>
     <sub-class-of type="application/json"/>
     <generic-icon name="local.openarchistudio.desktop"/>
     <glob pattern="*.arch"/>
-    <glob pattern="*.bimt"/>
-    <glob pattern="*.bimb"/>
-    <glob pattern="*.bimc"/>
+    <glob pattern="*.tarch"/>
+    <glob pattern="*.barch"/>
   </mime-type>
-  <mime-type type="application/x-openarchistudio-family">
-    <comment>OpenArchiStudio family</comment>
+  <mime-type type="application/x-openarchistudio-object">
+    <comment>OpenArchiStudio object</comment>
     <sub-class-of type="application/json"/>
     <generic-icon name="local.openarchistudio.desktop"/>
-    <glob pattern="*.bimf"/>
+    <glob pattern="*.oas"/>
   </mime-type>
   <mime-type type="application/x-ifc">
     <comment>IFC building model</comment>

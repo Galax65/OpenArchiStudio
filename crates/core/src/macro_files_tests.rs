@@ -133,7 +133,7 @@ fn open_saves_the_changed_project_to_its_own_file_and_opens_the_other() {
 fn an_open_template_saves_the_changed_project_and_starts_a_new_one_without_a_file() {
     let dir = dir("open-template");
     let a = dir.join("a.arch");
-    let template = dir.join("house.bimt");
+    let template = dir.join("house.tarch");
     {
         let mut made = Session::new();
         made.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
@@ -202,7 +202,7 @@ fn new_writes_an_empty_project_after_saving_the_changed_one_and_refuses_overwrit
     let report = run(&mut s, &format!("new {{\"file\": {}, \"overwrite\": true}}", json!(b)));
     assert_eq!(report.saved.as_slice(), std::slice::from_ref(&b), "the changed project was saved to its own file first");
     // A template is made with `save`, never `new`.
-    let e = s.script_plan(&format!("new {{\"file\": {}}}", json!(dir.join("x.bimt"))), true).unwrap_err();
+    let e = s.script_plan(&format!("new {{\"file\": {}}}", json!(dir.join("x.tarch"))), true).unwrap_err();
     assert!(e.contains("template"), "{e}");
     let _ = std::fs::remove_dir_all(dir);
 }

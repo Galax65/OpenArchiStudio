@@ -26,7 +26,7 @@ What changed:
 - `render::plan_fit` stands a plan's view without drawing the plan.
 - `open` of a file of 16 MB or more runs on a thread of its own (`ui-egui/src/opening.rs`), with the core's `Progress` (stage,
   elements read, Cancel through the read's `Budget`).
-- The file is compact JSON, read element by element on every core; Compressed save (an option) zips it (`bimc.rs`), deflated and
+- The file is compact JSON, read element by element on every core; Compressed save (an option) zips it (`project_file.rs`), deflated and
   inflated on every core.
 - A 3D view always holds every element. One needing more memory than is free says so over the view; one needing more than the
   machine has beside the open project isn't made, and says why (`orbit.rs`, `Heavy`). Partial loading (2026-11-14) was withdrawn

@@ -93,14 +93,12 @@ fn a_project_saves_zipped_by_default_or_as_compact_json_and_opens_either_way() {
     let pictures = serde_json::to_string(&s.model.images).unwrap().len();
     let (text, zipped_text) = (json.len() - pictures, bytes.len().saturating_sub(pictures * 3 / 4));
     assert!(zipped_text * 4 < text, "{} bytes zipped of {}, {pictures} of them pictures", bytes.len(), json.len());
-    // A .json is always plain; `compress` is true or false.
-    let as_json = dir.path().join("house.json");
-    assert_eq!(s.execute("save", &json!({"path": as_json, "compress": true})).unwrap()["compressed"], json!(false));
+    assert!(s.execute("save", &json!({"path": dir.path().join("house.json")})).is_err());
     assert!(s.execute("save", &json!({"path": plain, "compress": "yes"})).is_err());
     // A recovery copy, either way.
-    let backup = dir.path().join("house.arch.bimb");
+    let backup = dir.path().join("house.arch.barch");
     assert_eq!(s.execute("autosave", &json!({"path": backup, "compress": true})).unwrap()["compressed"], json!(true));
-    for path in [&plain, &zipped, &as_json, &backup] {
+    for path in [&plain, &zipped, &backup] {
         let mut t = Session::new();
         t.execute("open", &json!({"path": path})).unwrap();
         assert_eq!(*t.model, *s.model, "{}", path.display());

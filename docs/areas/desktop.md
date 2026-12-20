@@ -1067,7 +1067,7 @@ draws. A standard owns one level head and one spot elevation: only that type is 
 stay the project's. The previews show a negative, a zero and a positive value. With the preset selector focused, Up and Down walk the presets
 without changing the open tab; Escape closes the dialog and drops its unsaved edits, as Cancel does. Delete on the active standard
 first switches to the one it is based on, then deletes it; a standard another is based on is still refused. Import… reads a
-`.bimstd` file into the project as a standard of the project's and makes it active; Export… writes the selected one out.
+`.oasstd` file into the project as a standard of the project's and makes it active; Export… writes the selected one out.
 
 The window is on one project, the `uid` of the model it was built on (`BimApp::project`): a model of another `uid` in the session's place (a script's or an embedder's
 New or Open; the control port turns an agent's away, `bridge::REFUSED`) starts the window over (`reopened`), so a sketch or a dialog's draft of the old project cannot be
@@ -1406,15 +1406,15 @@ command and invalidation of a pending user pick. Rehosting changes the model, no
 
 ## Project templates
 
-A project template is a `.bimt`: the same content as an `.arch`. The core's `open` reads one (or any project given
+A project template is a `.tarch`: the same content as an `.arch`. The core's `open` reads one (or any project given
 `as_template: true`) and lets the file go: the session has no path, its undo history is empty, and the reply says `template:
-true`, so Save asks where to put the new project and the template is never written over. `save` of a `.bimt` writes a template
+true`, so Save asks where to put the new project and the template is never written over. `save` of a `.tarch` writes a template
 and leaves the session's path as it was: the project still saves to its own file.
 
 New Project (File > New > Project, Ctrl+N, the start page's New Project) shows a popup first (`project_templates.rs`,
 `BimApp::new_project_window`): the templates by file name (with their folder when two share one), the first `MAX_SHOWN` (10)
 of the list, a line saying how many more Settings holds, then **Empty Project** (`Pending::New`, the empty project New always
-made) and **Browse…** (the system's dialog, `.bimt` only). A template picked goes through `guard` as `Pending::Template`, so
+made) and **Browse…** (the system's dialog, `.tarch` only). A template picked goes through `guard` as `Pending::Template`, so
 unsaved changes are asked about first; `open_template` opens it, and one that is gone is said and taken off the list. A template
 opened (Browse…, Open, the system's open event) or saved is put first on the list when it isn't on it already, so New shows it;
 one already listed keeps its place. Templates are not added to Open Recent.
@@ -1428,6 +1428,6 @@ reads it kindly, capped at `MAX_KEPT` entries and 256 KiB; a window made in a te
 Settings > Templates (`Page::Templates`) shows all of it, a line under the tenth marking those New doesn't list, a template
 whose file is gone marked "(not found)", and Add… (at the end), Remove (the entry, never the file), Move Up and Move Down.
 
-File > Save As is a submenu, as Revit's: **Project…** (Ctrl+Shift+S, as before) and **Template…**, which asks for a `.bimt` and
-lists it. A `.bimt` typed in the project's dialog saves a template the same way, and what waited on the save (closing, New)
+File > Save As is a submenu with **Project…** (Ctrl+Shift+S, as before) and **Template…**, which asks for a `.tarch` and
+lists it. A `.tarch` typed in the project's dialog saves a template the same way, and what waited on the save (closing, New)
 waits on, the project still being unsaved.

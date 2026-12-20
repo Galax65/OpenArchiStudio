@@ -152,14 +152,12 @@ fn an_import_shows_what_it_would_do_asks_what_it_cant_tell_and_then_does_it() {
 }
 
 #[test]
-fn a_revit_shared_parameter_file_needs_categories_and_a_bad_file_is_said_in_the_window() {
-    let path = temp("revit.txt");
-    std::fs::write(
-        &path,
-        "*GROUP\tID\tNAME\nGROUP\t1\tFire\n*PARAM\tGUID\tNAME\tDATATYPE\tDATACATEGORY\tGROUP\tVISIBLE\tDESCRIPTION\tUSERMODIFIABLE\n\
-         PARAM\t1f2e3d4c-5b6a-4789-8abc-def012345678\tFire Rating\tTEXT\t\t1\t1\tIts resistance\t1\n",
-    )
-    .unwrap();
+fn a_dictionary_without_categories_needs_a_choice_and_a_bad_file_is_said_in_the_window() {
+    let path = temp("office.oasparams");
+    let dictionary = json!({"format":1, "name":"Office", "parameters":[
+        {"guid":"1f2e3d4c-5b6a-4789-8abc-def012345678", "name":"Fire Rating", "kind":"text", "group":"Fire"}
+    ]});
+    std::fs::write(&path, dictionary.to_string()).unwrap();
     let mut h = app(BOX);
     open(&mut h);
     h.state_mut().parameters_import_from("/nonexistent/file.csv");
@@ -174,13 +172,13 @@ fn a_revit_shared_parameter_file_needs_categories_and_a_bad_file_is_said_in_the_
     assert!(h.query_by_label("To add: 1").is_some());
     press(&mut h, "Import");
     let p = &h.state().session.model.parameters["Fire Rating"];
-    assert_eq!((p.group.as_ref().map_or("", |u| u.label()), p.dictionary.as_deref()), ("Fire", Some("revit")));
-    assert!(h.query_by_label_contains("Shared: revit").is_some(), "a shared parameter in the one table");
+    assert_eq!((p.group.as_ref().map_or("", |u| u.label()), p.dictionary.as_deref()), ("Fire", Some("Office")));
+    assert!(h.query_by_label_contains("Shared: Office").is_some(), "a shared parameter in the one table");
 }
 
 #[test]
 fn a_dictionary_is_made_filled_and_taken_from_in_the_window() {
-    let path = temp("office.bimparams");
+    let path = temp("office.oasparams");
     let mut h = app(BOX);
     h.state_mut().run("parameter", json!({"name": "Fire Rating", "categories": ["wall"]}));
     open(&mut h);
@@ -361,7 +359,7 @@ fn the_objects_tab_adds_parameters_to_the_objects_checked_in_bulk() {
 #[test]
 fn a_dictionary_s_parameter_is_edited_saved_as_a_revision_and_pushed_to_the_project() {
     use openarchistudio_core::model::Scope;
-    let path = temp("office.bimparams");
+    let path = temp("office.oasparams");
     let mut h = app(BOX);
     h.state_mut().run("dictionary", json!({"path": path, "add": [{"name": "Code", "kind": "text", "categories": ["wall"]}]}));
     h.state_mut().run("parameter_import", json!({"path": path}));
@@ -421,7 +419,7 @@ fn an_import_shows_instance_or_type_and_lets_it_be_picked_row_by_row_or_for_all(
 
 #[test]
 fn dictionaries_stay_loaded_after_the_window_closes_and_one_is_picked_from_a_dropdown() {
-    let (one, two) = (temp("one.bimparams"), temp("two.bimparams"));
+    let (one, two) = (temp("one.oasparams"), temp("two.oasparams"));
     let mut h = app(BOX);
     h.state_mut().run("dictionary", json!({"path": two, "add": [{"name": "Mark", "kind": "text"}]}));
     h.state_mut().run("parameter", json!({"name": "Rating", "categories": ["wall"]}));
@@ -467,7 +465,7 @@ fn dictionaries_stay_loaded_after_the_window_closes_and_one_is_picked_from_a_dro
 #[test]
 fn a_dictionary_s_group_values_are_picked_in_its_table_and_greyed_for_a_type_parameter() {
     use egui_kittest::kittest::NodeT;
-    let path = temp("group-values.bimparams");
+    let path = temp("group-values.oasparams");
     let mut h = app(BOX);
     h.state_mut().run("dictionary", json!({"path": path, "add": [{"name": "Code", "kind": "text", "categories": ["wall"]}]}));
     h.state_mut().run("parameter_import", json!({"path": path}));
@@ -546,7 +544,7 @@ fn add_checked_to_dictionary_waits_for_a_dictionary_and_for_something_checked() 
     open(&mut h);
     let menu = |h: &Harness<BimApp>| h.get_by_label("Add Checked to Dictionary").accesskit_node().is_disabled();
     assert!(menu(&h), "no dictionary loaded");
-    let path = temp("later.bimparams");
+    let path = temp("later.oasparams");
     h.state_mut().parameters_open_dictionary(&path);
     h.run();
     press(&mut h, "Parameters");
@@ -580,7 +578,7 @@ fn a_room_type_gets_a_type_parameter_from_the_window_and_its_value_in_type_prope
 fn project_parameters_pages_in_three_looks() {
     let Ok(folder) = std::env::var("OPENARCHISTUDIO_PARAMETERS_UI_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    let dictionary = std::path::Path::new(&folder).join("office.bimparams").to_string_lossy().into_owned();
+    let dictionary = std::path::Path::new(&folder).join("office.oasparams").to_string_lossy().into_owned();
     let _ = std::fs::remove_file(&dictionary);
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(BOX);

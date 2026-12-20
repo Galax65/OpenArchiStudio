@@ -262,7 +262,7 @@ msgid "<none>"
 msgstr "<yok>"
 
 #: crates/ui-egui/src/editor/edit_label.rs:395
-msgid "A .bimparams, table or shared parameters file"
+msgid "A .oasparams, table or shared parameters file"
 msgstr ""
 
 #: crates/ui-egui/src/publisher.rs:875
@@ -2322,8 +2322,8 @@ msgid "Asset Manager"
 msgstr "Varlık Yöneticisi"
 
 #: crates/ui-egui/src/lib.rs:6628
-msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .bima file"
-msgstr "Varlık Yöneticisi: projenin malzemeleri, dolgu tipleri ve desenleri, çizgi desenleri ve stilleri, resimleri; her birinin kullanıldığı yer ve .bima dosyası olarak içe ve dışa aktarılması"
+msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .oasassets file"
+msgstr "Varlık Yöneticisi: projenin malzemeleri, dolgu tipleri ve desenleri, çizgi desenleri ve stilleri, resimleri; her birinin kullanıldığı yer ve .oasassets dosyası olarak içe ve dışa aktarılması"
 
 #: crates/ui-egui/src/templates.rs:309
 msgid "Assign View Template"
@@ -16002,8 +16002,8 @@ msgid "New line {}"
 msgstr "Yeni çizgi {}"
 
 #: crates/ui-egui/src/project_templates.rs:388
-msgid "New lists the first {} of these; move one up to list it. A template is a .bimt file: Save As > Template… makes one."
-msgstr "Yeni bunların ilk {} tanesini listeler; listelemek için birini yukarı taşıyın. Şablon bir .bimt dosyasıdır: Farklı Kaydet > Şablon… bir tane oluşturur."
+msgid "New lists the first {} of these; move one up to list it. A template is a .tarch file: Save As > Template… makes one."
+msgstr "Yeni bunların ilk {} tanesini listeler; listelemek için birini yukarı taşıyın. Şablon bir .tarch dosyasıdır: Farklı Kaydet > Şablon… bir tane oluşturur."
 
 #: crates/ui-egui/src/browser.rs:609
 #: crates/ui-egui/src/select_title_block.rs:210
@@ -21620,10 +21620,6 @@ msgstr "Revizyon:"
 #: crates/ui-egui/src/shortcuts.rs:3976
 msgid "Revit XML import is supported; export it from Revit."
 msgstr "Revit XML içe aktarma desteklenir; Revit'ten dışa aktarın."
-
-#: crates/ui-egui/src/parameters.rs:989
-msgid "Revit shared parameters"
-msgstr "Revit paylaşılan parametreleri"
 
 #: crates/ui-egui/src/plugins.rs:854
 #: crates/ui-rune/src/discipline/plugins.rs:111
@@ -34159,10 +34155,10 @@ msgstr "Üst"
 #~ msgid "Load Family: a family file loaded into this family, to place with Component"
 #~ msgstr "Aile Yükle: bu aileye yüklenen, Bileşen ile yerleştirilecek bir aile dosyası"
 #: crates/ui-egui/src/sketch.rs:1561
-#~ msgid "Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own"
-#~ msgstr "Aile Yükle: .bimf dosyası (veya daha eski bir .json) olarak kaydedilmiş, OpenArchiStudio'ın kendi ailesi"
+#~ msgid "Load Family: a family saved as a .oas file (or an earlier .json), OpenArchiStudio's own"
+#~ msgstr "Aile Yükle: .oas dosyası (veya daha eski bir .json) olarak kaydedilmiş, OpenArchiStudio'ın kendi ailesi"
 #: crates/ui-egui/src/select_title_block.rs:75
-#~ msgid "Load Family: a title block family saved as a .bimf file"
+#~ msgid "Load Family: a title block family saved as a .oas file"
 #~ msgstr ""
 #: crates/ui-egui/src/mep.rs:207
 #~ msgid "Load IEC 60617 Symbols: IEC 60617's plan symbols, as the Belgian AREI/RGIE prints them (Table 2.23), as families named in the project's language; loading them again changes nothing"

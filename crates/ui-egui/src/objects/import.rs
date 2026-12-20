@@ -354,7 +354,7 @@ impl BimApp {
         } else {
             self.ask_files(
                 ctx,
-                dialog.add_filter(t(msg!("Object Library")), &["oaslib", "oas", "pln", "gsm", "lcf", "libpack", "xml", "gdl", "bimf"]),
+                dialog.add_filter(t(msg!("Object Library")), &["oaslib", "oas", "pln", "gsm", "lcf", "libpack", "xml", "gdl"]),
                 |app, paths| app.read_library(paths),
             );
         }

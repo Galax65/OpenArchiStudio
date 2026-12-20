@@ -188,8 +188,8 @@ with T9's words, while a parameter's formula doesn't read (`formula_refusal`). L
 labels (their first segment's padlock), so a drag in a view can't change its value; it is greyed for a parameter that labels
 no dimension or that a formula works out. Apply and OK are refused, as "Constraints are not satisfied" (*Dimensions and
 constraints*), for a value a type's dimensions can't hold. Under the table: New and Edit Parameter (Parameter Properties: object or shared, picked from one of the project's
-loaded dictionaries (*Dictionaries* in [parameters](parameters.md)) or from a file by path, a `.bimparams`, `.xlsx` or `.csv`
-dictionary or a shared parameters `.txt`; a dictionary's parameter brings its name, kind and scope, and editing a shared
+loaded dictionaries (*Dictionaries* in [parameters](parameters.md)) or from a file by path, a `.oasparams`, `.xlsx` or `.csv`
+dictionary or a shared parameters `.oasshared`; a dictionary's parameter brings its name, kind and scope, and editing a shared
 parameter opens on the loaded dictionary that holds its GUID; name, Type or Instance, reporting, kind, an object variant's category, the group), Edit's rename walking the draft as
 `ObjectDefinition::rename_parameter` does; Delete Parameter, the `object` command's `delete_parameter` on a private session holding the
 draft, so it is refused with the command's reason while a formula or a form uses it; Move Up and Move Down within a group and
@@ -514,36 +514,20 @@ the project's purge repeats (`object_purge_tests.rs`, `tests/object_manage.rs`).
 
 ## Shared parameters file
 
-A shared parameters file (`shared_parameters.rs`, the `shared_parameters` command, Manage > Shared Parameters) is a plain-text
-file of the user's own, outside any project or object, as Revit keeps one: groups, and in them parameters, each a GUID, a name,
-a data type, a description, whether it is visible and whether the user may change it. The command takes the file's `path` on
-every call (Revit keeps it per user, never in the project; an agent says which file it means, and a front end remembers its
-own), and only `load` changes the project. The layout is the tab-separated one such files commonly hold: `#` comments, a `*META`/`*GROUP`/`*PARAM` header naming the columns of the `META`/`GROUP`/`PARAM` lines after
-it, read by column name so version 1 (no `DESCRIPTION`, `USERMODIFIABLE`) and version 2 (with them and `HIDEWHENNOVALUE`) both
-read, and a column this version doesn't know passed over; a reader must be at least `MINVERSION`, so a file asking for more
-than 2 is refused. It is written as version 2, UTF-8 with a byte order mark and Windows line ends, groups and their
-parameters in order and our own comment line; it reads UTF-8, UTF-16 either way (by its mark, or by a first character with
-a zero byte) and, failing UTF-8, Latin-1. The file is hostile: at most 4 MiB (`MAX_FILE`), 100,000 lines, 64 fields a line,
-names of `MAX_TEXT`, descriptions of 1024 characters, no control characters, whole numbers in range, flags 1 or 0, GUIDs that
-parse (never an id, never nil), one GUID a parameter, one id and one name a group, every parameter in a group it has; each
-refusal names its line, and a file that doesn't read is never written over.
+Manage > Shared Parameters and the `shared_parameters` command use `.oasshared` files.
+The native JSON document contains `oasshared: 1`, `groups` and `parameters`. Each group has a unique positive ID
+and name. Each definition stores its GUID, name, kind, group ID, description, visibility and modifiability.
+Variant inputs also store the object's category in `of`. All native categories are available.
 
-`DATATYPE` maps to an object parameter's kind (`kind_of`): `TEXT`, `INTEGER`, `NUMBER`, `LENGTH`, `AREA`, `VOLUME`, `ANGLE`,
-`YESNO`, `URL`, `MATERIAL` and `FAMILYTYPE`, and the newer spec ids for the same (`autodesk.spec.aec:length-2.0.0`, the
-version left out). An object variant's `DATACATEGORY` is Revit's built-in category number (`-2000080` furniture), known for the
-categories OpenArchiStudio has an equivalent of (`CATEGORY_IDS`); one it doesn't know reads as an object variant with no category, which
-`load` takes `of` for, and an object variant of a category with no number (a rack) can't be written. A type OpenArchiStudio has no kind
-for (`CURRENCY`, the HVAC ones) is listed with `kind: null` and its `line`, kept as written when the file is written again,
-and refused, naming its line, only when it is loaded into an object: a real file holds many such, and refusing the whole
-file would make it useless.
-
-`load` adds one of the file's parameters (by `name`, or `guid` where the name is there twice) to an object through the
+The Rust reader and writer validate the whole document, including its 4 MiB limit, group references,
+unique names, GUIDs and category constraints. A failed edit leaves the previous file intact.
+Only `load` edits the project. It adds a definition selected by name or GUID through the
 `object` command's Edit Parameter: `shared` its GUID, name and kind the file's (which the object then keeps from changing),
 `instance` and `under` (the heading) the caller's. It refuses, before `Model::check` would, saying which object holds what:
 an object with a parameter of that name or that GUID already; the project sharing the GUID under another name or kind; the
 project sharing the name as another GUID. `export` writes an object's (or every object's) shared parameters to the file,
 creating it, new ones in `group` (by default the object's name): an entry of that GUID is kept as the file has it, its
-description too, and one the file holds as another name or kind, or the name as another GUID, is refused naming its line.
+description too, and one the file holds as another name or kind, or the name as another GUID, is refused.
 
 The description, visibility and user-modifiable flag stay in the file: an object's `Parameter` has no field for them, since
 nothing in OpenArchiStudio reads them yet (no tooltip, no hidden parameters, no read-only values), so no `FORMAT` step was needed.

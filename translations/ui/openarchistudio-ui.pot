@@ -262,7 +262,7 @@ msgid "<none>"
 msgstr ""
 
 #: crates/ui-egui/src/editor/edit_label.rs:395
-msgid "A .bimparams, table or shared parameters file"
+msgid "A .oasparams, table or shared parameters file"
 msgstr ""
 
 #: crates/ui-egui/src/publisher.rs:875
@@ -2322,7 +2322,7 @@ msgid "Asset Manager"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs:6628
-msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .bima file"
+msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .oasassets file"
 msgstr ""
 
 #: crates/ui-egui/src/templates.rs:309
@@ -15998,7 +15998,7 @@ msgid "New line {}"
 msgstr ""
 
 #: crates/ui-egui/src/project_templates.rs:388
-msgid "New lists the first {} of these; move one up to list it. A template is a .bimt file: Save As > Template… makes one."
+msgid "New lists the first {} of these; move one up to list it. A template is a .tarch file: Save As > Template… makes one."
 msgstr ""
 
 #: crates/ui-egui/src/browser.rs:609
@@ -21615,10 +21615,6 @@ msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs:3976
 msgid "Revit XML import is supported; export it from Revit."
-msgstr ""
-
-#: crates/ui-egui/src/parameters.rs:989
-msgid "Revit shared parameters"
 msgstr ""
 
 #: crates/ui-egui/src/plugins.rs:854

@@ -187,7 +187,7 @@ fn a_paste_puts_the_copies_at_the_end_moved_by_the_click() {
     assert!(openarchistudio_core::object::clipboard::is_object_clipboard(&text));
     assert_eq!(clip::foreign(&text, Some(&held)), None);
     let other = Held { copy: openarchistudio_core::ids::Guid::new(), ..held.clone() };
-    assert!(clip::foreign(&text, Some(&other)).is_some_and(|why| why.contains("another window")));
+    assert!(clip::foreign(&text, Some(&other)).is_some_and(|why| why.contains("original window")));
     assert_eq!(clip::foreign("plain words", Some(&held)), None, "no object's text: this document's copy is pasted");
     assert!(clip::blocked(Some(&held), "Chair").is_some_and(|why| why.contains("Table")));
     assert!(clip::blocked(None, "Table").is_some());
@@ -219,7 +219,7 @@ fn copy_cut_and_paste_through_the_document() {
         other.tools.clip_out.take().expect("its text")
     };
     let why = d.tool_pasted(Some(&text), Paste::SamePlace).expect_err("refused");
-    assert!(why.contains("Chair") && why.contains("another window"), "{why}");
+    assert!(why.contains("Chair") && why.contains("original window"), "{why}");
     // Dimensions copied alone go to views, never Aligned to Same Place.
     assert!(d.tool_paste(Paste::CurrentView).is_err(), "forms go Aligned to Same Place");
 }
@@ -265,7 +265,7 @@ fn symbols_connectors_and_nested_objects_are_made_selected_one_step_each() {
     edit::put(&mut d, &g).expect("put");
     assert_eq!(object(&d).nested_instances.len(), 1);
     // An object can't be loaded into itself.
-    let again = dir.join("Basin.bimf");
+    let again = dir.join("Basin.oas");
     d.save_to(&again).expect("saved");
     assert!(d.tool_nest_file(&again).is_err());
 }
@@ -280,7 +280,7 @@ fn a_shared_object_is_refused_because_the_draft_would_hold_two_objects() {
     let path = dir.join("Chair.oas");
     chair.save_to(&path).expect("saved");
     let why = d.tool_nest_file(&path).expect_err("refused");
-    assert!(why.contains("Shared"), "{why}");
+    assert!(why.contains("shared object"), "{why}");
     // An object that isn't Shared but nests one brings it into the draft as well.
     let mut leg = serde_json::to_value(object(&blank(Category::Furniture, "Leg"))).expect("json");
     leg["name"] = json!("Leg");

@@ -1,25 +1,30 @@
-object("Transom", "window")
-library_id("example.transom-window")
-localized_name("en", "Transom")
-localized_name("ru", "Окно с фрамугой")
-localized_name("de", "Fenster mit Oberlicht")
-Width = length(1500)
-Height = length(1700)
-Sill = length(900)
-Frame = length(55)
-Depth = length(80)
-Head = length(350)
-Finish = material("Timber")
-
-left = -Width / 2
-front = -Depth / 2
-span = Width - Frame * 2
-surface(Finish)
-for i in range(2):
-    box(left + i * (Width - Frame), front, 0, Frame, Depth, Height)
-    box(left + Frame, front, i * (Height - Frame), span, Depth, Frame)
-box(left + Frame, front, Height - Head, span, Depth, Frame)
-surface("Glass")
-box(left + Frame, -3, Frame, span, 6, Height - Head - Frame)
-box(left + Frame, -3, Height - Head + Frame, span, 6, Head - Frame * 2)
-line(left + Frame, 0, Width / 2 - Frame, 0)
+{
+  "oas": 2,
+  "id": "example.transom-window",
+  "name": "Transom",
+  "names": {"de":"Fenster mit Oberlicht","en":"Transom","ru":"Окно с фрамугой"},
+  "category": "window",
+  "operation": "fixed",
+  "inputs": [
+    {"kind":"length","name":"Width","value":1500},
+    {"kind":"length","name":"Height","value":1700},
+    {"kind":"length","name":"Sill Height","value":900},
+    {"kind":"length","name":"Frame","value":55},
+    {"kind":"length","name":"Depth","value":80},
+    {"kind":"length","name":"Head","value":350},
+    {"kind":"material","name":"Finish","value":"Timber"}
+  ],
+  "variants": {"Standard":{}},
+  "body": [
+    {"from":"0","material":"Finish","profile":[["(-Width/2)+(0)*(Width-Frame)","(-Depth/2)"],["((-Width/2)+(0)*(Width-Frame))+(Frame)","(-Depth/2)"],["((-Width/2)+(0)*(Width-Frame))+(Frame)","((-Depth/2))+(Depth)"],["(-Width/2)+(0)*(Width-Frame)","((-Depth/2))+(Depth)"]],"to":"Height"},
+    {"from":"(0)*(Height-Frame)","material":"Finish","profile":[["(-Width/2)+Frame","(-Depth/2)"],["((-Width/2)+Frame)+((Width-Frame*2))","(-Depth/2)"],["((-Width/2)+Frame)+((Width-Frame*2))","((-Depth/2))+(Depth)"],["(-Width/2)+Frame","((-Depth/2))+(Depth)"]],"to":"((0)*(Height-Frame))+(Frame)"},
+    {"from":"0","material":"Finish","profile":[["(-Width/2)+(1)*(Width-Frame)","(-Depth/2)"],["((-Width/2)+(1)*(Width-Frame))+(Frame)","(-Depth/2)"],["((-Width/2)+(1)*(Width-Frame))+(Frame)","((-Depth/2))+(Depth)"],["(-Width/2)+(1)*(Width-Frame)","((-Depth/2))+(Depth)"]],"to":"Height"},
+    {"from":"(1)*(Height-Frame)","material":"Finish","profile":[["(-Width/2)+Frame","(-Depth/2)"],["((-Width/2)+Frame)+((Width-Frame*2))","(-Depth/2)"],["((-Width/2)+Frame)+((Width-Frame*2))","((-Depth/2))+(Depth)"],["(-Width/2)+Frame","((-Depth/2))+(Depth)"]],"to":"((1)*(Height-Frame))+(Frame)"},
+    {"from":"Height-Head","material":"Finish","profile":[["(-Width/2)+Frame","(-Depth/2)"],["((-Width/2)+Frame)+((Width-Frame*2))","(-Depth/2)"],["((-Width/2)+Frame)+((Width-Frame*2))","((-Depth/2))+(Depth)"],["(-Width/2)+Frame","((-Depth/2))+(Depth)"]],"to":"(Height-Head)+(Frame)"},
+    {"from":"Frame","material":"Glass","profile":[["(-Width/2)+Frame","-3"],["((-Width/2)+Frame)+((Width-Frame*2))","-3"],["((-Width/2)+Frame)+((Width-Frame*2))","(-3)+(6)"],["(-Width/2)+Frame","(-3)+(6)"]],"to":"(Frame)+(Height-Head-Frame)"},
+    {"from":"Height-Head+Frame","material":"Glass","profile":[["(-Width/2)+Frame","-3"],["((-Width/2)+Frame)+((Width-Frame*2))","-3"],["((-Width/2)+Frame)+((Width-Frame*2))","(-3)+(6)"],["(-Width/2)+Frame","(-3)+(6)"]],"to":"(Height-Head+Frame)+(Head-Frame*2)"}
+  ],
+  "plan": [
+    {"line":[["(-Width/2)+Frame","0"],["Width/2-Frame","0"]]}
+  ]
+}

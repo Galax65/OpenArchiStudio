@@ -100,11 +100,11 @@ fn save_writes_the_file_and_open_reads_it_back() {
 #[test]
 fn a_file_that_is_not_an_object_says_so_and_opens_nothing() {
     let dir = folder("notobject");
-    let path = dir.join("nothing.bimf");
+    let path = dir.join("nothing.oas");
     std::fs::write(&path, "this is not an object").expect("a file");
     let base = Session::new();
     assert!(ObjectDoc::from_file(DocId(1), &base.model, &path).is_err());
-    assert!(ObjectDoc::from_file(DocId(1), &base.model, &dir.join("missing.bimf")).is_err());
+    assert!(ObjectDoc::from_file(DocId(1), &base.model, &dir.join("missing.oas")).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

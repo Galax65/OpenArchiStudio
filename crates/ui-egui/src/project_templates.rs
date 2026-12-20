@@ -1,4 +1,4 @@
-//! Project templates: the `.bimt` files New starts a project from. A template is read and let go (the core's `open` of a `.bimt`),
+//! Project templates: the `.tarch` files New starts a project from. A template is read and let go (the core's `open` of a `.tarch`),
 //! so what it holds comes in as a new, unsaved project, and Save asks where to put it. The templates New lists are kept in a file
 //! of their own in the user's configuration folder, beside the recent files, in the order Settings > Templates gives them; New
 //! shows the first [`MAX_SHOWN`].
@@ -285,7 +285,7 @@ impl BimApp {
         self.open_project_file(path, true)
     }
 
-    /// Save As > Template…: the project as a `.bimt`, listed from then on. The project keeps its own file.
+    /// Save As > Template…: the project as a `.tarch`, listed from then on. The project keeps its own file.
     pub(crate) fn save_as_template(&mut self, ctx: &Context) {
         self.ask_path(ctx, msg!("OpenArchiStudio template"), &[files::TEMPLATE], |app, p| {
             app.save_to(&p);
@@ -385,7 +385,7 @@ impl BimApp {
         crate::settings::heading(ui, msg!("Project Templates"));
         ui.label(
             RichText::new(tf(
-                "New lists the first {} of these; move one up to list it. A template is a .bimt file: Save As > Template… makes one.",
+                "New lists the first {} of these; move one up to list it. A template is a .tarch file: Save As > Template… makes one.",
                 &[&MAX_SHOWN.to_string()],
             ))
             .color(pal().muted),
@@ -461,37 +461,37 @@ mod tests {
     #[test]
     fn a_template_picked_comes_first_once_and_one_added_goes_last() {
         let mut list = Templates::default();
-        assert!(list.add(Path::new("/t/a.bimt")) && list.add(Path::new("/t/b.bimt")));
-        assert!(!list.add(Path::new("/t/a.bimt")), "once");
-        assert!(list.pick(Path::new("/t/c.bimt")));
-        assert_eq!(list.paths(), [abs("/t/c.bimt"), abs("/t/a.bimt"), abs("/t/b.bimt")]);
+        assert!(list.add(Path::new("/t/a.tarch")) && list.add(Path::new("/t/b.tarch")));
+        assert!(!list.add(Path::new("/t/a.tarch")), "once");
+        assert!(list.pick(Path::new("/t/c.tarch")));
+        assert_eq!(list.paths(), [abs("/t/c.tarch"), abs("/t/a.tarch"), abs("/t/b.tarch")]);
         // A template already listed stays where it was put.
-        assert!(!list.pick(Path::new("/t/b.bimt")));
-        assert_eq!(list.paths()[2], abs("/t/b.bimt"));
+        assert!(!list.pick(Path::new("/t/b.tarch")));
+        assert_eq!(list.paths()[2], abs("/t/b.tarch"));
         assert!(list.shift(2, true));
-        assert_eq!(list.paths(), [abs("/t/c.bimt"), abs("/t/b.bimt"), abs("/t/a.bimt")]);
+        assert_eq!(list.paths(), [abs("/t/c.tarch"), abs("/t/b.tarch"), abs("/t/a.tarch")]);
         assert!(list.shift(0, false));
-        assert_eq!(list.paths(), [abs("/t/b.bimt"), abs("/t/c.bimt"), abs("/t/a.bimt")]);
+        assert_eq!(list.paths(), [abs("/t/b.tarch"), abs("/t/c.tarch"), abs("/t/a.tarch")]);
         assert!(!list.shift(0, true) && !list.shift(2, false) && !list.shift(7, true), "no further than the ends");
-        list.remove(Path::new("/t/c.bimt"));
-        assert_eq!(list.paths(), [abs("/t/b.bimt"), abs("/t/a.bimt")]);
+        list.remove(Path::new("/t/c.tarch"));
+        assert_eq!(list.paths(), [abs("/t/b.tarch"), abs("/t/a.tarch")]);
     }
 
     #[test]
     fn new_lists_the_first_ten_and_more_are_kept() {
         let mut list = Templates::default();
         for n in 0..MAX_SHOWN + 2 {
-            list.add(Path::new(&format!("/t/t{n}.bimt")));
+            list.add(Path::new(&format!("/t/t{n}.tarch")));
         }
         assert_eq!(list.paths().len(), MAX_SHOWN + 2);
         assert_eq!(list.shown().len(), MAX_SHOWN);
-        assert_eq!(list.shown()[0], abs("/t/t0.bimt"));
+        assert_eq!(list.shown()[0], abs("/t/t0.tarch"));
         for n in 0..MAX_KEPT {
-            list.add(Path::new(&format!("/u/u{n}.bimt")));
+            list.add(Path::new(&format!("/u/u{n}.tarch")));
         }
         assert_eq!(list.paths().len(), MAX_KEPT, "kept to so many");
-        list.pick(Path::new("/v/new.bimt"));
-        assert_eq!((list.paths().len(), list.paths()[0].clone()), (MAX_KEPT, abs("/v/new.bimt")), "a pick still comes in first");
+        list.pick(Path::new("/v/new.tarch"));
+        assert_eq!((list.paths().len(), list.paths()[0].clone()), (MAX_KEPT, abs("/v/new.tarch")), "a pick still comes in first");
     }
 
     #[test]
@@ -500,17 +500,17 @@ mod tests {
         let file = beside(&dir.path().join("favorites.json"));
         assert_eq!(file, dir.path().join("templates.json"));
         let mut list = Templates::default();
-        for p in ["/t/b.bimt", "/t/a.bimt", "/s/a.bimt"] {
+        for p in ["/t/b.tarch", "/t/a.tarch", "/s/a.tarch"] {
             list.add(Path::new(p));
         }
         list.save(&file).unwrap();
         let read = Templates::load(&file);
         assert_eq!(read, list);
-        assert_eq!(read.labels(), ["b.bimt", "a.bimt (t)", "a.bimt (s)"]);
+        assert_eq!(read.labels(), ["b.tarch", "a.tarch (t)", "a.tarch (s)"]);
         std::fs::write(&file, b"{ not json").unwrap();
         assert!(Templates::load(&file).paths().is_empty());
-        std::fs::write(&file, r#"{"files": ["", 7, "/t/a.bimt", "/t/a.bimt"]}"#).unwrap();
-        assert_eq!(Templates::load(&file).paths(), [abs("/t/a.bimt")], "odd entries and repeats are dropped");
+        std::fs::write(&file, r#"{"files": ["", 7, "/t/a.tarch", "/t/a.tarch"]}"#).unwrap();
+        assert_eq!(Templates::load(&file).paths(), [abs("/t/a.tarch")], "odd entries and repeats are dropped");
         std::fs::write(&file, vec![b' '; MAX_FILE as usize + 1]).unwrap();
         assert!(Templates::load(&file).paths().is_empty(), "too large to be ours");
         assert!(Templates::load(&dir.path().join("missing.json")).paths().is_empty());

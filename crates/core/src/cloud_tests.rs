@@ -888,7 +888,7 @@ fn an_index_is_kept_beside_a_saved_project_and_the_project_holds_its_top() {
     let mut s = Session::new();
     let path = scan("unsaved", "dots.xyz", "0 0 0\n1 1 1\n");
     let r = run(&mut s, "point_cloud", json!({"path": path, "index": true}));
-    let beside = PathBuf::from(&path).with_file_name("dots.bimpc");
+    let beside = PathBuf::from(&path).with_file_name("dots.oaspc");
     assert_eq!(r["index"]["path"], beside.to_string_lossy().as_ref(), "{r}");
     assert!(beside.exists() && s.model.clouds.get("dots").unwrap().indexed().is_some());
     // Saved, then opened, the project finds it there.
@@ -903,11 +903,11 @@ fn an_index_is_kept_beside_a_saved_project_and_the_project_holds_its_top() {
     assert_eq!(r["index"], Value::Null);
 
     let (s, project, r) = indexed("index");
-    assert_eq!(r["index"]["path"], "house_clouds/floor.bimpc", "{r}");
+    assert_eq!(r["index"]["path"], "house_clouds/floor.oaspc", "{r}");
     assert_eq!((r["read"].as_u64(), r["index"]["count"].as_u64()), (Some(361_201), Some(361_201)));
     let points = r["points"].as_u64().unwrap();
     assert!(points <= 20_000 && points > 1_000, "{points}");
-    assert!(project.parent().unwrap().join("house_clouds").join("floor.bimpc").exists());
+    assert!(project.parent().unwrap().join("house_clouds").join("floor.oaspc").exists());
     let cloud = s.model.clouds.get("floor").unwrap();
     assert!(cloud.indexed().is_some());
     assert_eq!(cloud.stations(), &[]);
@@ -938,8 +938,8 @@ fn a_scan_whose_index_is_gone_shows_its_top_until_the_index_is_found() {
     let _serial = crate::cloud::lod::SERIAL.lock();
     let (_, project, _) = indexed("gone");
     let dir = project.parent().unwrap();
-    let moved = dir.join("elsewhere.bimpc");
-    std::fs::rename(dir.join("house_clouds").join("floor.bimpc"), &moved).unwrap();
+    let moved = dir.join("elsewhere.oaspc");
+    std::fs::rename(dir.join("house_clouds").join("floor.oaspc"), &moved).unwrap();
     let mut t = Session::new();
     let r = run(&mut t, "open", json!({"path": project}));
     assert_eq!(r["clouds_not_indexed"][0]["cloud"], "floor", "{r}");
@@ -947,12 +947,12 @@ fn a_scan_whose_index_is_gone_shows_its_top_until_the_index_is_found() {
     assert!(top > 0);
     let e = fails(&mut t, "point_cloud_index", json!({"cloud": "floor"}));
     assert!(e.contains("can't be opened"), "{e}");
-    let r = run(&mut t, "point_cloud_index", json!({"cloud": "floor", "path": "elsewhere.bimpc"}));
-    assert_eq!(r["path"], "elsewhere.bimpc");
+    let r = run(&mut t, "point_cloud_index", json!({"cloud": "floor", "path": "elsewhere.oaspc"}));
+    assert_eq!(r["path"], "elsewhere.oaspc");
     assert!(drawn(&close_plan(&t.model, 3000.0, 3000.0), red) > 3 * top);
     // Another file isn't taken for its index.
-    std::fs::write(dir.join("other.bimpc"), b"nothing").unwrap();
-    assert!(fails(&mut t, "point_cloud_index", json!({"cloud": "floor", "path": "other.bimpc"})).contains("isn't an OpenArchiStudio"));
+    std::fs::write(dir.join("other.oaspc"), b"nothing").unwrap();
+    assert!(fails(&mut t, "point_cloud_index", json!({"cloud": "floor", "path": "other.oaspc"})).contains("isn't an OpenArchiStudio"));
     // A scan without one has none to find.
     run(&mut t, "point_cloud", json!({"path": scan("gone", "box.xyz", BOX), "index": false}));
     assert!(fails(&mut t, "point_cloud_index", json!({"cloud": "box"})).contains("has no index"));
@@ -1000,14 +1000,14 @@ fn an_index_kept_in_a_folder_of_indexes_is_found_there_when_the_project_is_copie
     let mut s = Session::new();
     run(&mut s, "save", json!({"path": project}));
     let r = run(&mut s, "point_cloud", json!({"path": path, "index": true, "index_dir": cache}));
-    assert!(cache.join("house_floor.bimpc").exists(), "{r}");
+    assert!(cache.join("house_floor.oaspc").exists(), "{r}");
     run(&mut s, "save", json!({}));
     // The project, copied to another folder alone, finds it in the session's folder of indexes.
     let elsewhere = dir.join("copy");
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::copy(&project, elsewhere.join("house.arch")).unwrap();
-    std::fs::rename(cache.join("house_floor.bimpc"), cache.join("moved.bimpc")).unwrap();
-    std::fs::rename(cache.join("moved.bimpc"), cache.join("house_floor.bimpc")).unwrap();
+    std::fs::rename(cache.join("house_floor.oaspc"), cache.join("moved.oaspc")).unwrap();
+    std::fs::rename(cache.join("moved.oaspc"), cache.join("house_floor.oaspc")).unwrap();
     let mut t = Session::new();
     t.index_dir = Some(cache.clone());
     let r = run(&mut t, "open", json!({"path": elsewhere.join("house.arch")}));
@@ -1019,7 +1019,7 @@ fn an_index_kept_in_a_folder_of_indexes_is_found_there_when_the_project_is_copie
 fn an_index_says_where_it_is_and_is_built_again_deleted_and_purged() {
     let _serial = crate::cloud::lod::SERIAL.lock();
     let (mut s, project, _) = indexed("actions");
-    let file = project.parent().unwrap().join("house_clouds").join("floor.bimpc");
+    let file = project.parent().unwrap().join("house_clouds").join("floor.oaspc");
     let info = run(&mut s, "point_cloud_index", json!({"cloud": "floor", "action": "info"}));
     assert_eq!((info["open"].as_bool(), info["count"].as_u64()), (Some(true), Some(361_201)), "{info}");
     assert_eq!(info["bytes"].as_u64(), Some(std::fs::metadata(&file).unwrap().len()));
@@ -1031,7 +1031,7 @@ fn an_index_says_where_it_is_and_is_built_again_deleted_and_purged() {
     let after = s.model.clouds.get("floor").unwrap();
     assert!(after.index().unwrap().id != before && after.indexed().is_some());
     // An index nothing names is purged; the scan's own isn't.
-    std::fs::write(project.parent().unwrap().join("house_clouds").join("left.bimpc"), b"x").unwrap();
+    std::fs::write(project.parent().unwrap().join("house_clouds").join("left.oaspc"), b"x").unwrap();
     let r = run(&mut s, "point_cloud_index", json!({"action": "purge"}));
     assert_eq!(r["deleted"].as_array().map(Vec::len), Some(1), "{r}");
     assert!(file.exists());
@@ -1080,7 +1080,7 @@ fn saved_as(test: &str) -> (Session, PathBuf, PathBuf) {
     std::fs::create_dir_all(dir.join("part2")).unwrap();
     let part2 = dir.join("part2/part2.arch");
     run(&mut s, "save", json!({"path": part2}));
-    (s, part2, dir.join("house_clouds").join("floor.bimpc"))
+    (s, part2, dir.join("house_clouds").join("floor.oaspc"))
 }
 
 #[test]
@@ -1091,17 +1091,17 @@ fn an_index_rebuilt_after_save_as_is_built_beside_the_new_project_and_the_first_
     let elsewhere = s.indexes_elsewhere();
     assert_eq!(elsewhere.iter().map(|e| (e.cloud.as_str(), e.path.clone())).collect::<Vec<_>>(), [("floor", first.clone())]);
     assert_eq!(elsewhere[0].bytes, std::fs::metadata(&first).unwrap().len());
-    assert_eq!(elsewhere[0].to, part2.parent().unwrap().join("part2_clouds").join("floor.bimpc"), "where move or copy would put it");
+    assert_eq!(elsewhere[0].to, part2.parent().unwrap().join("part2_clouds").join("floor.oaspc"), "where move or copy would put it");
     let before = std::fs::metadata(&first).unwrap().modified().unwrap();
     // Rebuilt, it's built in the new project's folder of indexes, and the first project's is left as it was.
     let r = run(&mut s, "point_cloud_index", json!({"cloud": "floor", "action": "rebuild"}));
-    let own = part2.parent().unwrap().join("part2_clouds").join("floor.bimpc");
+    let own = part2.parent().unwrap().join("part2_clouds").join("floor.oaspc");
     assert_eq!(r["path"], own.to_string_lossy().as_ref(), "{r}");
     assert_eq!(r["left"].as_str().map(std::path::Path::new), Some(first.as_path()), "{r}");
     assert!(own.exists() && first.exists());
     assert_eq!(std::fs::metadata(&first).unwrap().modified().unwrap(), before, "the first project's index is untouched");
     let cloud = s.model.clouds.get("floor").unwrap();
-    assert_eq!(cloud.index().unwrap().path, "part2_clouds/floor.bimpc");
+    assert_eq!(cloud.index().unwrap().path, "part2_clouds/floor.oaspc");
     assert!(cloud.indexed().is_some_and(|i| i.path() == own));
     assert!(s.indexes_elsewhere().is_empty());
     // Both projects open with an index of their own.
@@ -1120,9 +1120,9 @@ fn an_index_left_with_the_first_project_is_moved_or_copied_beside_the_new_one() 
     let _serial = crate::cloud::lod::SERIAL.lock();
     // Copied: the first project keeps its own, and the new one opens its copy.
     let (mut s, part2, first) = saved_as("saveas-copy");
-    let own = part2.parent().unwrap().join("part2_clouds").join("floor.bimpc");
+    let own = part2.parent().unwrap().join("part2_clouds").join("floor.oaspc");
     let r = run(&mut s, "point_cloud_index", json!({"cloud": "floor", "action": "copy"}));
-    assert_eq!(r["path"], "part2_clouds/floor.bimpc", "{r}");
+    assert_eq!(r["path"], "part2_clouds/floor.oaspc", "{r}");
     // A path compares as one: on Windows the reply's may mix `\` and `/`.
     assert_eq!(r["from"].as_str().map(std::path::Path::new), Some(first.as_path()), "{r}");
     assert!(own.exists() && first.exists());
@@ -1136,23 +1136,23 @@ fn an_index_left_with_the_first_project_is_moved_or_copied_beside_the_new_one() 
 
     // Moved: the file goes, and the new project finds it beside it.
     let (mut s, part2, first) = saved_as("saveas-move");
-    let own = part2.parent().unwrap().join("part2_clouds").join("floor.bimpc");
+    let own = part2.parent().unwrap().join("part2_clouds").join("floor.oaspc");
     let r = run(&mut s, "point_cloud_index", json!({"cloud": "floor", "action": "move"}));
-    assert_eq!(r["path"], "part2_clouds/floor.bimpc", "{r}");
+    assert_eq!(r["path"], "part2_clouds/floor.oaspc", "{r}");
     assert!(own.exists() && !first.exists());
     run(&mut s, "save", json!({}));
     assert!(fresh(&part2).model.clouds.get("floor").unwrap().indexed().is_some_and(|i| i.path() == own));
 
     // A file already where it would go isn't overwritten; `to` names another place.
     let (mut s, part2, first) = saved_as("saveas-taken");
-    let own = part2.parent().unwrap().join("part2_clouds").join("floor.bimpc");
+    let own = part2.parent().unwrap().join("part2_clouds").join("floor.oaspc");
     std::fs::create_dir_all(own.parent().unwrap()).unwrap();
     std::fs::write(&own, b"someone's").unwrap();
     assert!(fails(&mut s, "point_cloud_index", json!({"cloud": "floor", "action": "copy"})).contains("already a file"));
     assert_eq!(std::fs::read(&own).unwrap(), b"someone's");
-    let r = run(&mut s, "point_cloud_index", json!({"cloud": "floor", "action": "copy", "to": "kept/floor.bimpc"}));
-    assert_eq!(r["path"], "kept/floor.bimpc", "{r}");
-    assert!(part2.parent().unwrap().join("kept/floor.bimpc").exists() && first.exists());
+    let r = run(&mut s, "point_cloud_index", json!({"cloud": "floor", "action": "copy", "to": "kept/floor.oaspc"}));
+    assert_eq!(r["path"], "kept/floor.oaspc", "{r}");
+    assert!(part2.parent().unwrap().join("kept/floor.oaspc").exists() && first.exists());
 }
 
 #[test]
@@ -1160,7 +1160,7 @@ fn an_index_is_moved_ahead_on_a_session_of_its_own_and_a_cancelled_copy_leaves_n
     use std::sync::Arc;
     let _serial = crate::cloud::lod::SERIAL.lock();
     let (mut s, part2, first) = saved_as("saveas-ahead");
-    let own = part2.parent().unwrap().join("part2_clouds").join("floor.bimpc");
+    let own = part2.parent().unwrap().join("part2_clouds").join("floor.oaspc");
     let copy = json!({"cloud": "floor", "action": "copy"});
     // Cancelled, no part of a file is left, and the project is as it was.
     let progress = Arc::new(crate::progress::Progress::new());
@@ -1172,11 +1172,11 @@ fn an_index_is_moved_ahead_on_a_session_of_its_own_and_a_cancelled_copy_leaves_n
     // Copied ahead, the project takes it as one step without copying again.
     let built = Session::rebuild_index_ahead(Arc::clone(&s.model), s.path.clone(), None, &copy, None).unwrap();
     assert!(own.exists() && first.exists());
-    assert_eq!(s.model.clouds.get("floor").unwrap().index().unwrap().path, "house_clouds/floor.bimpc", "the project unchanged");
+    assert_eq!(s.model.clouds.get("floor").unwrap().index().unwrap().path, "house_clouds/floor.oaspc", "the project unchanged");
     let steps = s.history().len();
     s.give_index(built);
     let r = run(&mut s, "point_cloud_index", copy);
-    assert_eq!(r["path"], "part2_clouds/floor.bimpc", "{r}");
+    assert_eq!(r["path"], "part2_clouds/floor.oaspc", "{r}");
     assert_eq!(s.history().len(), steps + 1);
     assert!(s.model.clouds.get("floor").unwrap().indexed().is_some_and(|i| i.path() == own));
 }
@@ -1428,9 +1428,9 @@ fn a_project_s_index_path_never_gets_another_file_deleted_moved_or_written_over(
     };
     s.model_mut().clouds.insert("box".into(), held.with_index(r).unwrap());
     for action in ["rebuild", "move", "copy"] {
-        let to = dir.path().join("taken.bimpc");
+        let to = dir.path().join("taken.oaspc");
         let e = fails(&mut s, "point_cloud_index", json!({"cloud": "box", "action": action, "to": to}));
-        assert!(e.contains(".bimpc") && !to.exists(), "{action}: {e}");
+        assert!(e.contains(".oaspc") && !to.exists(), "{action}: {e}");
     }
     run(&mut s, "point_cloud_index", json!({"cloud": "box", "action": "delete"}));
     assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");

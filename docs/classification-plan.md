@@ -9,7 +9,7 @@ either by hand (a window that follows the selection, as Revit's Interoperability
 ## The workflow, as the user sees it
 
 1. **Manage > Classification Manager.** Pick a system (Uniclass 2015, OmniClass, NBR 15965, a table of your own…).
-2. **Load Parameters.** A `.bimparams` dictionary of our own with fixed GUIDs (for example `Uniclass Ss Number`,
+2. **Load Parameters.** A `.oasparams` dictionary of our own with fixed GUIDs (for example `Uniclass Ss Number`,
    `Uniclass Ss Title`) is mounted and imported through PR #250's `dictionary_mount` and `parameter_import`. These are
    type parameters by default.
 3. **Load Table.** The system's table, for the chosen edition, is read into the project and kept there, so the project

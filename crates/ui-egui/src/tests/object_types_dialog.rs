@@ -289,7 +289,7 @@ fn a_parameter_goes_under_a_heading_of_the_objects_own_listed_after_revits_group
 #[test]
 fn a_shared_parameter_is_picked_from_a_loaded_dictionary_and_edited_from_it() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("Practice.bimparams").to_string_lossy().into_owned();
+    let path = dir.path().join("Practice.oasparams").to_string_lossy().into_owned();
     let mut h = app(CABINET);
     {
         let s = &mut h.state_mut().session;

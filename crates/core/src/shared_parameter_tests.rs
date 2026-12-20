@@ -1,7 +1,4 @@
-//! A shared parameters file, as Revit's Manage > Shared Parameters keeps one: a plain-text file outside any project or object,
-//! groups of parameters each with a GUID, a name, a data type, a description and whether it is shown and may be changed. Read
-//! and written in Revit's tab-separated layout (versions 2 and 1), and driven through `Session::execute`, as every front end
-//! drives it: a parameter from the file goes into an object as a shared parameter, and an object's shared parameters go out to one.
+//! Round-trip native shared object parameters through the same commands as the editors.
 
 use std::path::PathBuf;
 
@@ -80,7 +77,7 @@ fn made(s: &mut Session, path: &PathBuf) {
 #[test]
 fn a_file_written_by_commands_reads_back_as_it_was_written() {
     let d = dir("round-trip");
-    let path = d.join("shared.txt");
+    let path = d.join("shared.oasshared");
     let mut s = Session::new();
     let steps = s.history().len();
     made(&mut s, &path);
@@ -92,7 +89,6 @@ fn a_file_written_by_commands_reads_back_as_it_was_written() {
     let fire = identity.as_array().and_then(|ps| ps.iter().find(|p| p["name"] == "Fire Rating")).cloned().unwrap_or_default();
     assert_eq!(fire["guid"], json!(FIRE));
     assert_eq!(fire["kind"], json!("text"));
-    assert_eq!(fire["datatype"], json!("TEXT"));
     assert_eq!(fire["description"], json!("Resistance to fire, in minutes — EI 60"));
     assert_eq!((fire["visible"].clone(), fire["modifiable"].clone()), (json!(true), json!(true)));
     let maker = identity.as_array().and_then(|ps| ps.iter().find(|p| p["name"] == "Maker")).cloned().unwrap_or_default();
@@ -108,260 +104,52 @@ fn a_file_written_by_commands_reads_back_as_it_was_written() {
     assert_eq!(guids.len(), 12, "{listed}");
     assert!(guids.iter().all(|g| crate::ids::Guid::parse(g).is_some_and(|g| g.pending().is_none())));
     // The file is Revit's layout: a BOM, the META, GROUP and PARAM headers, tab-separated rows, lines ended as Windows ends them.
-    let bytes = std::fs::read(&path).unwrap_or_default();
-    assert!(bytes.starts_with(&[0xEF, 0xBB, 0xBF]), "UTF-8 with a byte order mark");
-    let text = String::from_utf8_lossy(&bytes[3..]).into_owned();
-    assert!(text.contains("*META\tVERSION\tMINVERSION\r\nMETA\t2\t1\r\n"), "{text}");
-    assert!(text.contains("*GROUP\tID\tNAME\r\nGROUP\t1\tIdentity\r\nGROUP\t2\tDimensions\r\n"), "{text}");
-    assert!(
-        text.contains("*PARAM\tGUID\tNAME\tDATATYPE\tDATACATEGORY\tGROUP\tVISIBLE\tDESCRIPTION\tUSERMODIFIABLE\tHIDEWHENNOVALUE\r\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains(&format!("PARAM\t{FIRE}\tFire Rating\tTEXT\t\t1\t1\tResistance to fire, in minutes — EI 60\t1\t0\r\n")),
-        "{text}"
-    );
-    assert!(text.contains(&format!("PARAM\t{MAKER}\tMaker\tTEXT\t\t1\t0\t\t0\t0\r\n")), "{text}");
-    assert!(text.contains(&format!("PARAM\t{HANDLE}\tHandle\tFAMILYTYPE\t-2000080\t1\t1\t\t1\t0\r\n")), "{text}");
-    // Read and written again, it is the same text, byte for byte.
-    let file = SharedFile::parse(&text).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(file.to_text(), text);
-    assert_eq!(SharedFile::parse(&file.to_text()).map(|f| f.to_text()), Ok(text));
+    let file = SharedFile::read(&path).unwrap();
+    assert_eq!(file.parameters.len(), 12);
+    let handle = file.parameters.iter().find(|p| p.name == "Handle").unwrap();
+    assert_eq!(handle.of, Some(Category::Furniture));
+    let copy = d.join("copy.oasshared");
+    file.write(&copy).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(copy).unwrap());
     let _ = std::fs::remove_dir_all(d);
 }
 
-/// A file in the layout Revit writes, version 2, by hand: comments, every column, Windows line ends, the data types
-/// written as names and as the newer spec ids, an object type of a category by its number, and a type OpenArchiStudio has no kind for.
-fn sample_v2() -> String {
-    [
-        "# A shared parameters file, written for this test.",
-        "# Tab-separated: a header line starting with * names the columns of the lines after it.",
-        "*META\tVERSION\tMINVERSION",
-        "META\t2\t1",
-        "*GROUP\tID\tNAME",
-        "GROUP\t1\tDoors",
-        "GROUP\t7\tGeneral",
-        "*PARAM\tGUID\tNAME\tDATATYPE\tDATACATEGORY\tGROUP\tVISIBLE\tDESCRIPTION\tUSERMODIFIABLE\tHIDEWHENNOVALUE",
-        &format!("PARAM\t{FIRE}\tFire Rating\tTEXT\t\t1\t1\tMinutes it resists fire\t1\t0"),
-        &format!("PARAM\t{SPAN}\tClear Span\tautodesk.spec.aec:length-2.0.0\t\t1\t1\t\t1\t1"),
-        &format!("PARAM\t{LOAD}\tLoad Class\tautodesk.spec:spec.int64-2.0.0\t\t7\t0\tFrom the schedule\t0\t0"),
-        &format!("PARAM\t{HANDLE}\tHandle\tFAMILYTYPE\t-2000080\t7\t1\t\t1\t0"),
-        &format!("PARAM\t{COST}\tCost\tCURRENCY\t\t7\t1\t\t1\t0"),
-        &format!("PARAM\t{DOCS}\tDatasheet\tURL\t\t7\t1\t\t1\t0"),
-        "",
-    ]
-    .join("\r\n")
-}
-
-/// The same in version 1's columns (no description, no flag for changing it) as UTF-16, as a Unicode text file is saved.
-fn sample_v1_utf16() -> Vec<u8> {
-    let text = [
-        "# Version 1: fewer columns.",
-        "*META\tVERSION\tMINVERSION",
-        "META\t1\t1",
-        "*GROUP\tID\tNAME",
-        "GROUP\t3\tÉquipement",
-        "*PARAM\tGUID\tNAME\tDATATYPE\tDATACATEGORY\tGROUP\tVISIBLE",
-        &format!("PARAM\t{AREA}\tNet Area\tAREA\t\t3\t1"),
-        &format!("PARAM\t{MAKER}\tMaker\tTEXT\t\t3\t0"),
-        "",
-    ]
-    .join("\r\n");
-    let mut bytes = vec![0xFF, 0xFE];
-    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
-    bytes
-}
-
-#[test]
-fn a_hand_written_file_in_revits_layout_is_read_in_versions_2_and_1() {
-    let d = dir("sample");
-    let mut s = Session::new();
-    let v2 = d.join("v2.txt");
-    std::fs::write(&v2, sample_v2()).unwrap_or_else(|e| panic!("{e}"));
-    let r = run(&mut s, "shared_parameters", json!({"path": v2}));
-    assert_eq!(r["version"], json!(2), "{r}");
-    let general = &r["groups"][1];
-    assert_eq!((general["id"].clone(), general["name"].clone()), (json!(7), json!("General")), "{r}");
-    let find = |r: &Value, name: &str| {
-        r["groups"].as_array().into_iter().flatten().flat_map(|g| g["parameters"].as_array()).flatten().find(|p| p["name"] == name).cloned()
-    };
-    let span = find(&r, "Clear Span").unwrap_or_default();
-    assert_eq!((span["kind"].clone(), span["datatype"].clone()), (json!("length"), json!("autodesk.spec.aec:length-2.0.0")));
-    let load = find(&r, "Load Class").unwrap_or_default();
-    assert_eq!(load["kind"], json!("integer"));
-    assert_eq!(
-        (load["visible"].clone(), load["modifiable"].clone(), load["description"].clone()),
-        (json!(false), json!(false), json!("From the schedule"))
-    );
-    let handle = find(&r, "Handle").unwrap_or_default();
-    assert_eq!((handle["kind"].clone(), handle["of"].clone()), (json!("variant"), json!("furniture")));
-    // A type OpenArchiStudio has no kind for is listed as it is, with its line, and kept when the file is written again.
-    let cost = find(&r, "Cost").unwrap_or_default();
-    assert_eq!(
-        (cost["kind"].clone(), cost["datatype"].clone(), cost["line"].clone()),
-        (Value::Null, json!("CURRENCY"), json!(13)),
-        "{cost}"
-    );
-    run(&mut s, "shared_parameters", json!({"action": "add_group", "path": v2, "group": "More"}));
-    let again = run(&mut s, "shared_parameters", json!({"path": v2}));
-    assert_eq!(find(&again, "Cost").map(|c| c["datatype"].clone()), Some(json!("CURRENCY")));
-    assert_eq!(again["groups"][2], json!({"id": 8, "name": "More", "parameters": []}), "a new group takes the next id");
-    // Version 1, UTF-16: what it doesn't say is what Revit takes then, a parameter that may be changed and has no description.
-    let v1 = d.join("v1.txt");
-    std::fs::write(&v1, sample_v1_utf16()).unwrap_or_else(|e| panic!("{e}"));
-    let r = run(&mut s, "shared_parameters", json!({"path": v1}));
-    assert_eq!((r["version"].clone(), r["groups"][0]["name"].clone()), (json!(1), json!("Équipement")), "{r}");
-    let area = find(&r, "Net Area").unwrap_or_default();
-    assert_eq!((area["kind"].clone(), area["description"].clone(), area["modifiable"].clone()), (json!("area"), json!(""), json!(true)));
-    assert_eq!(find(&r, "Maker").map(|m| m["visible"].clone()), Some(json!(false)));
-    // The same through the module: its kinds.
-    let file = SharedFile::parse(&sample_v2()).unwrap_or_else(|e| panic!("{e}"));
-    let kinds: Vec<Option<(Kind, Option<Category>)>> = file.parameters.iter().map(|p| p.kind().ok()).collect();
-    assert_eq!(
-        kinds,
-        [
-            Some((Kind::Text, None)),
-            Some((Kind::Length, None)),
-            Some((Kind::Integer, None)),
-            Some((Kind::ObjectVariant, Some(Category::Furniture))),
-            None,
-            Some((Kind::Url, None))
-        ]
-    );
-    let _ = std::fs::remove_dir_all(d);
-}
-
-#[test]
-fn every_data_type_name_reads_as_its_kind() {
-    for (datatype, kind) in [
-        ("TEXT", Kind::Text),
-        ("INTEGER", Kind::Integer),
-        ("NUMBER", Kind::Number),
-        ("LENGTH", Kind::Length),
-        ("AREA", Kind::Area),
-        ("VOLUME", Kind::Volume),
-        ("ANGLE", Kind::Angle),
-        ("YESNO", Kind::YesNo),
-        ("URL", Kind::Url),
-        ("MATERIAL", Kind::Material),
-        ("autodesk.spec:spec.string-2.0.0", Kind::Text),
-        ("autodesk.spec:spec.int64-2.0.0", Kind::Integer),
-        ("autodesk.spec:spec.double-2.0.0", Kind::Number),
-        ("autodesk.spec:spec.bool-1.0.0", Kind::YesNo),
-        ("autodesk.spec.aec:number-2.0.0", Kind::Number),
-        ("autodesk.spec.aec:area-2.0.0", Kind::Area),
-        ("autodesk.spec.aec:volume-2.0.0", Kind::Volume),
-        ("autodesk.spec.aec:angle-2.0.0", Kind::Angle),
-        ("autodesk.spec.string:url-2.0.0", Kind::Url),
-        ("autodesk.spec.reference:material-1.0.0", Kind::Material),
-    ] {
-        assert_eq!(shared_parameters::kind_of(datatype, ""), Some((kind, None)), "{datatype}");
-    }
-    for kind in [
-        Kind::Text,
-        Kind::Integer,
-        Kind::Number,
-        Kind::Length,
-        Kind::Area,
-        Kind::Volume,
-        Kind::Angle,
-        Kind::YesNo,
-        Kind::Url,
-        Kind::Material,
-    ] {
-        let (datatype, category) = shared_parameters::datatype(kind, None).unwrap_or_default();
-        assert_eq!(shared_parameters::kind_of(&datatype, &category), Some((kind, None)), "{kind:?} written as {datatype}");
-    }
-    for cat in [Category::Furniture, Category::Door, Category::Window, Category::Generic, Category::Casework, Category::Lighting] {
-        let (datatype, category) = shared_parameters::datatype(Kind::ObjectVariant, Some(cat)).unwrap_or_default();
-        assert_eq!(shared_parameters::kind_of(&datatype, &category), Some((Kind::ObjectVariant, Some(cat))), "{cat:?}");
-    }
-    for unknown in ["CURRENCY", "HVAC_AIR_FLOW", "autodesk.spec.aec.hvac:airFlow-2.0.0", "", "text"] {
-        assert_eq!(shared_parameters::kind_of(unknown, ""), None, "{unknown}");
-    }
-    // An object type of a category the file says no number OpenArchiStudio knows: the kind, and no category.
-    assert_eq!(shared_parameters::kind_of("FAMILYTYPE", "-1"), Some((Kind::ObjectVariant, None)));
-    assert!(shared_parameters::datatype(Kind::ObjectVariant, Some(Category::Rack)).is_err());
-}
-
-#[test]
-fn a_file_that_isnt_one_is_refused_naming_its_line() {
-    let head = "*META\tVERSION\tMINVERSION\nMETA\t2\t1\n*GROUP\tID\tNAME\nGROUP\t1\tG\n*PARAM\tGUID\tNAME\tDATATYPE\tDATACATEGORY\tGROUP\tVISIBLE\tDESCRIPTION\tUSERMODIFIABLE\n";
-    let param = |row: &str| format!("{head}{row}\n");
-    for (text, said) in [
-        (String::new(), "META"),
-        ("META\t2\t1\n".to_string(), "line 1"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t3\t3\n".to_string(), "version 3"),
-        ("*META\tVERSION\tMINVERSION\nMETA\tx\t1\n".to_string(), "line 2"),
-        ("*META\tVERSION\tMINVERSION\nMETA\tNaN\t1\n".to_string(), "line 2"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\nMETA\t2\t1\n".to_string(), "line 3"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\nWHAT\t1\n".to_string(), "line 3"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\n*GROUP\tID\tNAME\nGROUP\t0\tG\n".to_string(), "line 4"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\n*GROUP\tID\tNAME\nGROUP\t1\tG\nGROUP\t1\tH\n".to_string(), "line 5"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\n*GROUP\tID\tNAME\nGROUP\t1\tG\nGROUP\t2\tG\n".to_string(), "line 5"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\n*GROUP\tID\nGROUP\t1\n".to_string(), "line 3"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\n*GROUP\tID\tNAME\nGROUP\t99999999999\tG\n".to_string(), "line 4"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\nGROUP\t1\tG\n".to_string(), "line 3"),
-        (param("PARAM\tnot-a-guid\tA\tTEXT\t\t1\t1\t\t1"), "line 6"),
-        (param("PARAM\t12345\tA\tTEXT\t\t1\t1\t\t1"), "GUID"),
-        (param("PARAM\t00000000-0000-0000-0000-000000000000\tA\tTEXT\t\t1\t1\t\t1"), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\tA\tTEXT\t\t1\t1\t\t1\nPARAM\t{FIRE}\tB\tTEXT\t\t1\t1\t\t1")), "line 7"),
-        (param(&format!("PARAM\t{FIRE}\tA\tTEXT\t\t2\t1\t\t1")), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\tA\tTEXT\t\t1\t2\t\t1")), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\tA\tTEXT\t\t1\t1\t\tyes")), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\t\tTEXT\t\t1\t1\t\t1")), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\tA\u{7}\tTEXT\t\t1\t1\t\t1")), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\t{}\tTEXT\t\t1\t1\t\t1", "N".repeat(crate::model::MAX_TEXT + 1))), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\tA\tTEXT\t\t1\t1\t{}\t1", "d".repeat(shared_parameters::MAX_DESCRIPTION + 1))), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\tA\t\t\t1\t1\t\t1")), "line 6"),
-        (param(&format!("PARAM\t{FIRE}\tA")), "line 6"),
-        (param(&format!("PARAM\t{FIRE}{}", "\tx".repeat(100))), "line 6"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\n*PARAM\tNAME\tDATATYPE\tGROUP\n".to_string(), "line 3"),
-        ("*META\tVERSION\tMINVERSION\nMETA\t2\t1\nPARAM\tx\n".to_string(), "line 3"),
-        ("\n".repeat(shared_parameters::MAX_LINES + 1), "lines"),
-    ] {
-        match SharedFile::parse(&text) {
-            Ok(f) => panic!("{text:?} should have been refused, and read {f:?}"),
-            Err(e) => assert!(e.contains(said), "{text:?}: {e}"),
-        }
-    }
-    // Bytes that aren't text: UTF-16 cut in half, and a lone surrogate.
-    assert!(shared_parameters::decode(&[0xFF, 0xFE, 0x41]).is_err());
-    assert!(shared_parameters::decode(&[0xFF, 0xFE, 0x00, 0xD8, 0x41, 0x00]).is_err());
-    // Latin-1, as an older editor saves it, reads too.
-    assert_eq!(shared_parameters::decode(b"caf\xe9").as_deref(), Ok("café"));
+fn change_parameter(source: &std::path::Path, dest: &std::path::Path, name: &str, field: &str, value: Value) {
+    let mut file: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
+    let parameter = file["parameters"].as_array_mut().unwrap().iter_mut().find(|q| q["name"] == name).unwrap();
+    parameter[field] = value;
+    std::fs::write(dest, file.to_string()).unwrap();
 }
 
 #[test]
 fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
     let d = dir("refusals");
-    let path = d.join("shared.txt");
+    let path = d.join("shared.oasshared");
     let mut s = Session::new();
     objects(&mut s);
     made(&mut s, &path);
     let before = std::fs::read(&path).unwrap_or_default();
-    let unknown = d.join("unknown.txt");
-    std::fs::write(&unknown, sample_v2()).unwrap_or_else(|e| panic!("{e}"));
-    let garbage = d.join("garbage.txt");
+    let unknown = d.join("unknown.oasshared");
+    change_parameter(&path, &unknown, "Maker", "kind", json!("unknown"));
+    let garbage = d.join("garbage.oasshared");
     std::fs::write(&garbage, "not a shared parameters file").unwrap_or_else(|e| panic!("{e}"));
-    let big = d.join("big.txt");
+    let big = d.join("big.oasshared");
     std::fs::write(&big, vec![b'#'; shared_parameters::MAX_FILE as usize + 1]).unwrap_or_else(|e| panic!("{e}"));
-    let twice = d.join("twice.txt");
-    let text = sample_v2().replace(&format!("{DOCS}\tDatasheet"), &format!("{DOCS}\tFire Rating"));
-    std::fs::write(&twice, text).unwrap_or_else(|e| panic!("{e}"));
+    let twice = d.join("twice.oasshared");
+    change_parameter(&path, &twice, "Maker", "name", json!("Fire Rating"));
     let sp = |p: Value| ("shared_parameters", p);
     for ((cmd, p), said) in [
         (sp(json!({})), "`path`"),
-        (sp(json!({"path": d.join("none.txt")})), "none.txt"),
+        (sp(json!({"path": d.join("none.oasshared")})), "none.oasshared"),
         (sp(json!({"path": big})), "too large"),
-        (sp(json!({"path": garbage})), "line 1"),
+        (sp(json!({"path": garbage})), "garbage.oasshared"),
         (sp(json!({"path": path, "action": "explode"})), "explode"),
         (sp(json!({"path": path, "wat": 1})), "`wat`"),
         (sp(json!({"path": path, "action": "create"})), "replace"),
         (sp(json!({"path": path, "action": "add_group", "group": "Identity"})), "Identity"),
         (sp(json!({"path": path, "action": "add_group", "group": " "})), "group"),
         (sp(json!({"path": path, "action": "add_group", "group": "a\tb"})), "group"),
-        (sp(json!({"path": garbage, "action": "add_group", "group": "New"})), "line 1"),
+        (sp(json!({"path": garbage, "action": "add_group", "group": "New"})), "garbage.oasshared"),
         (sp(json!({"path": path, "action": "add", "group": "Nowhere", "name": "X", "kind": "text"})), "add_group"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Fire Rating", "kind": "text"})), "Fire Rating"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "text", "guid": FIRE})), FIRE),
@@ -369,7 +157,6 @@ fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "money"})), "money"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other"})), "kind"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "variant"})), "`of`"),
-        (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "variant", "of": "rack"})), "rack"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "text", "of": "furniture"})), "`of`"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "1 Bad-Name", "kind": "text"})), "1 Bad-Name"),
         (
@@ -384,8 +171,8 @@ fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
         (sp(json!({"path": path, "action": "load", "object": "Nowhere", "name": "Fire Rating"})), "Nowhere"),
         (sp(json!({"path": path, "action": "load", "object": "Cabinet", "name": "Fire Rating", "under": "two\nlines"})), "under"),
         (sp(json!({"path": path, "action": "load", "object": "Cabinet", "name": "Fire Rating", "instance": "x"})), "instance"),
-        (sp(json!({"path": unknown, "action": "load", "object": "Cabinet", "name": "Cost"})), "line 13"),
-        (sp(json!({"path": twice, "action": "load", "object": "Cabinet", "name": "Fire Rating"})), "`guid`"),
+        (sp(json!({"path": unknown})), "unknown"),
+        (sp(json!({"path": twice})), "duplicate"),
         (sp(json!({"path": path, "action": "export", "object": "Nowhere"})), "Nowhere"),
         (sp(json!({"path": path, "action": "export", "object": "Shelf"})), "no shared parameters"),
         (sp(json!({"path": path, "action": "export"})), "no shared parameters"),
@@ -403,22 +190,17 @@ fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
     run(&mut s, "shared_parameters", json!({"path": path, "action": "load", "object": "Cabinet", "name": "Fire Rating"}));
     let e = err(&mut s, "shared_parameters", json!({"path": path, "action": "load", "object": "Cabinet", "guid": FIRE}));
     assert!(e.contains("already"), "{e}");
-    // A variant parameter whose category the file can't say takes the caller's `of`; none, refused.
-    let open = d.join("open.txt");
-    let text = sample_v2().replace("FAMILYTYPE\t-2000080", "FAMILYTYPE\t-1");
-    std::fs::write(&open, text).unwrap_or_else(|e| panic!("{e}"));
+    let open = d.join("open.oasshared");
+    change_parameter(&path, &open, "Handle", "of", Value::Null);
     let e = err(&mut s, "shared_parameters", json!({"path": open, "action": "load", "object": "Shelf", "name": "Handle"}));
     assert!(e.contains("`of`") && e.contains("Handle"), "{e}");
-    run(&mut s, "shared_parameters", json!({"path": open, "action": "load", "object": "Shelf", "name": "Handle", "of": "casework"}));
-    let handle = s.model.objects["Shelf"].parameters.iter().find(|p| p.name == "Handle").cloned().unwrap_or_default();
-    assert_eq!((handle.kind, handle.of), (Kind::ObjectVariant, Some(Category::Casework)));
     let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
 fn a_parameter_from_the_file_goes_into_an_object_and_is_there_when_the_project_is_read_again() {
     let d = dir("load");
-    let path = d.join("shared.txt");
+    let path = d.join("shared.oasshared");
     let mut s = Session::new();
     objects(&mut s);
     made(&mut s, &path);
@@ -472,7 +254,7 @@ fn a_parameter_from_the_file_goes_into_an_object_and_is_there_when_the_project_i
 #[test]
 fn one_shared_parameter_in_two_objects_is_one_guid_and_another_name_for_it_is_refused() {
     let d = dir("two");
-    let path = d.join("shared.txt");
+    let path = d.join("shared.oasshared");
     let mut s = Session::new();
     objects(&mut s);
     made(&mut s, &path);
@@ -484,9 +266,8 @@ fn one_shared_parameter_in_two_objects_is_one_guid_and_another_name_for_it_is_re
     let r = run(&mut s, "shared_parameters", json!({"path": path}));
     assert_eq!(r["groups"][0]["parameters"][0]["objects"], json!(["Cabinet", "Shelf"]), "{r}");
     // Another file says the same GUID under another name, or of another kind: refused, saying which object holds it as what.
-    let renamed = d.join("renamed.txt");
-    let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace("\tFire Rating\tTEXT", "\tFire Resistance\tTEXT");
-    std::fs::write(&renamed, text).unwrap_or_else(|e| panic!("{e}"));
+    let renamed = d.join("renamed.oasshared");
+    change_parameter(&path, &renamed, "Fire Rating", "name", json!("Fire Resistance"));
     run(
         &mut s,
         "object",
@@ -495,13 +276,12 @@ fn one_shared_parameter_in_two_objects_is_one_guid_and_another_name_for_it_is_re
     let e =
         err(&mut s, "shared_parameters", json!({"path": renamed, "action": "load", "object": "Rating Bench", "name": "Fire Resistance"}));
     assert!(e.contains(FIRE) && e.contains("Fire Resistance") && e.contains("`Fire Rating`") && e.contains("Cabinet"), "{e}");
-    let retyped = d.join("retyped.txt");
-    let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace("\tFire Rating\tTEXT", "\tFire Rating\tINTEGER");
-    std::fs::write(&retyped, text).unwrap_or_else(|e| panic!("{e}"));
+    let retyped = d.join("retyped.oasshared");
+    change_parameter(&path, &retyped, "Fire Rating", "kind", json!("integer"));
     let e = err(&mut s, "shared_parameters", json!({"path": retyped, "action": "load", "object": "Rating Bench", "name": "Fire Rating"}));
     assert!(e.contains(FIRE) && e.contains("a whole number") && e.contains("text") && e.contains("Cabinet"), "{e}");
     // And one name the project shares as another GUID.
-    let regiud = d.join("reguid.txt");
+    let regiud = d.join("reguid.oasshared");
     let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace(FIRE, COST);
     std::fs::write(&regiud, text).unwrap_or_else(|e| panic!("{e}"));
     let e = err(&mut s, "shared_parameters", json!({"path": regiud, "action": "load", "object": "Rating Bench", "name": "Fire Rating"}));
@@ -525,7 +305,7 @@ fn an_objects_shared_parameters_go_out_to_a_file() {
     run(&mut s, "object", json!({"name": "Shelf", "parameter": {"name": "Fire Rating", "kind": "text", "shared": FIRE}}));
     run(&mut s, "object", json!({"name": "Shelf", "parameter": {"name": "Load Class", "kind": "integer", "shared": LOAD}}));
     // Into a new file, under a group named for the object; only the shared ones.
-    let path = d.join("out.txt");
+    let path = d.join("out.oasshared");
     let r = run(&mut s, "shared_parameters", json!({"path": path, "action": "export", "object": "Cabinet"}));
     assert_eq!(r["added"], json!(["Fire Rating", "Clear Span", "Handle"]), "{r}");
     assert_eq!(r["group"], json!("Cabinet"));
@@ -533,12 +313,9 @@ fn an_objects_shared_parameters_go_out_to_a_file() {
     let ps = &listed["groups"][0]["parameters"];
     assert_eq!(ps.as_array().map(Vec::len), Some(3), "{listed}");
     assert_eq!((ps[0]["guid"].clone(), ps[0]["kind"].clone()), (json!(FIRE), json!("text")));
-    assert_eq!((ps[2]["datatype"].clone(), ps[2]["of"].clone()), (json!("FAMILYTYPE"), json!("door")));
+    assert_eq!((ps[2]["kind"].clone(), ps[2]["of"].clone()), (json!("variant"), json!("door")));
     // What the file has already is kept as the file says it (its description too); every object's, into a group given.
-    let text = crate::project_file::read_to_string(&path)
-        .unwrap_or_default()
-        .replace("\tFire Rating\tTEXT\t\t1\t1\t\t", "\tFire Rating\tTEXT\t\t1\t1\tIn minutes\t");
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{e}"));
+    change_parameter(&path, &path, "Fire Rating", "description", json!("In minutes"));
     let r = run(&mut s, "shared_parameters", json!({"path": path, "action": "export", "group": "Everything"}));
     assert_eq!((r["added"].clone(), r["kept"].clone()), (json!(["Load Class"]), json!(["Clear Span", "Fire Rating", "Handle"])), "{r}");
     let listed = run(&mut s, "shared_parameters", json!({"path": path}));
@@ -554,22 +331,21 @@ fn an_objects_shared_parameters_go_out_to_a_file() {
     run(&mut other, "shared_parameters", json!({"path": path, "action": "load", "object": "Writing Desk", "name": "Load Class"}));
     let p = other.model.objects["Writing Desk"].parameters.iter().find(|p| p.name == "Load Class").cloned().unwrap_or_default();
     assert_eq!((p.kind, p.shared.map(|g| g.to_string())), (Kind::Integer, Some(LOAD.to_string())));
-    // A file that holds one of the GUIDs as something else is refused, naming its line, and isn't written.
-    let clash = d.join("clash.txt");
-    let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace("\tLoad Class\tINTEGER", "\tLoad Class\tTEXT");
-    std::fs::write(&clash, &text).unwrap_or_else(|e| panic!("{e}"));
+    let clash = d.join("clash.oasshared");
+    change_parameter(&path, &clash, "Load Class", "kind", json!("text"));
     let e = err(&mut s, "shared_parameters", json!({"path": clash, "action": "export", "object": "Shelf"}));
-    assert!(e.contains("Load Class") && e.contains("line 11"), "{e}");
-    let named = d.join("named.txt");
+    assert!(e.contains("Load Class") && e.contains(LOAD), "{e}");
+    let named = d.join("named.oasshared");
     let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace(LOAD, COST);
     std::fs::write(&named, &text).unwrap_or_else(|e| panic!("{e}"));
     let e = err(&mut s, "shared_parameters", json!({"path": named, "action": "export", "object": "Shelf"}));
     assert!(e.contains("Load Class") && e.contains(COST), "{e}");
     assert_eq!(crate::project_file::read_to_string(&named).unwrap_or_default(), text);
-    // A variant parameter of a category whose number OpenArchiStudio doesn't know can't be written.
     run(&mut s, "object", json!({"name": "Shelf", "parameter": {"name": "Rack Type", "kind": "variant", "of": "rack", "shared": COST}}));
-    let e = err(&mut s, "shared_parameters", json!({"path": d.join("rack.txt"), "action": "export", "object": "Shelf"}));
-    assert!(e.contains("Rack Type") && e.contains("rack"), "{e}");
+    let rack = d.join("rack.oasshared");
+    run(&mut s, "shared_parameters", json!({"path": rack, "action": "export", "object": "Shelf"}));
+    let entries = SharedFile::read(&rack).unwrap();
+    assert!(entries.parameters.iter().any(|q| q.name == "Rack Type" && q.of == Some(Category::Rack)));
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -578,20 +354,18 @@ fn an_objects_shared_parameters_go_out_to_a_file() {
 pub(crate) fn sweep_payloads() -> Vec<(&'static str, Value)> {
     let d = std::env::temp_dir().join(format!("openarchistudio-shared-params-sweep-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&d);
-    let good = d.join("good.txt");
-    let _ = std::fs::write(&good, sample_v2());
-    let utf16 = d.join("utf16.txt");
-    let _ = std::fs::write(&utf16, sample_v1_utf16());
-    let junk = d.join("junk.txt");
+    let good = d.join("good.oasshared");
+    let _ = std::fs::remove_file(&good);
+    made(&mut Session::new(), &good);
+    let junk = d.join("junk.oasshared");
     let _ = std::fs::write(&junk, b"\xff\xfe\x00\xd8\tPARAM\t\x00\x00");
-    let deep = d.join("deep.txt");
-    let _ = std::fs::write(&deep, format!("*META\tVERSION\tMINVERSION\nMETA\t2\t1\n{}", "*PARAM\t".repeat(10_000)));
-    let fresh = d.join("fresh.txt");
+    let deep = d.join("deep.oasshared");
+    let _ = std::fs::write(&deep, "[".repeat(10_000));
+    let fresh = d.join("fresh.oasshared");
     let _ = std::fs::remove_file(&fresh);
     let sp = |p: Value| ("shared_parameters", p);
     vec![
         sp(json!({"path": good})),
-        sp(json!({"path": utf16})),
         sp(json!({"path": junk})),
         sp(json!({"path": deep})),
         sp(json!({"path": d})),
@@ -612,10 +386,9 @@ pub(crate) fn sweep_payloads() -> Vec<(&'static str, Value)> {
         sp(json!({"path": good, "action": "load", "object": "Outlet", "name": "Handle", "of": []})),
         sp(json!({"path": good, "action": "load", "object": "Outlet", "guid": 100002})),
         sp(json!({"path": good, "action": "load", "object": "Outlet", "guid": "{6F1C2A3B-4D5E-4F60-8A71-92B3C4D5E6F7}"})),
-        sp(json!({"path": utf16, "action": "load", "object": "Outlet", "name": "Maker"})),
         sp(json!({"path": junk, "action": "load", "object": "Outlet", "name": "Maker"})),
-        sp(json!({"path": d.join("out.txt"), "action": "export", "object": "Outlet", "group": "G"})),
-        sp(json!({"path": d.join("out.txt"), "action": "export", "group": "\t"})),
+        sp(json!({"path": d.join("out.oasshared"), "action": "export", "object": "Outlet", "group": "G"})),
+        sp(json!({"path": d.join("out.oasshared"), "action": "export", "group": "\t"})),
         sp(json!({"path": junk, "action": "export"})),
     ]
 }

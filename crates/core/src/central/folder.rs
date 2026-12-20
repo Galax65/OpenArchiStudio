@@ -330,14 +330,7 @@ impl<S: Share> Folder<S> {
         if meta.head.version != version || meta.head.snapshot != version {
             return Err(format!("central snapshot {version} has the wrong version"));
         }
-        // Existing central folders keep their original, immutable snapshots.
-        let bytes = match share.read(&project(version), snapshot::LIMIT)? {
-            Some(bytes) => bytes,
-            None => {
-                let Some(bytes) = share.read(&format!("snapshots/{version:020}.bimc"), snapshot::LIMIT)? else { return Ok(None) };
-                bytes
-            }
-        };
+        let Some(bytes) = share.read(&project(version), snapshot::LIMIT)? else { return Ok(None) };
         if hash(&bytes) != meta.sha256 {
             return Err(format!("central snapshot {version} failed its SHA-256 check"));
         }

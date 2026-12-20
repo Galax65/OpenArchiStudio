@@ -151,7 +151,7 @@ cargo build -p openarchistudio-cli -p openarchistudio-objects
 | Переименовать вариант | `rename {"object":"oas.studio-table","variant":"1800 × 800","rename":"Переговорный"}` |
 | Посмотреть неиспользуемые объекты | `purge {"kinds":["object"],"dry_run":true}` |
 | Прочитать общие значения варианта | `type_parameter {"object":"oas.studio-table","variant":"1800 × 800"}` |
-| Загрузить общий параметр из файла | `shared_parameters {"path":"parameters.txt","action":"load","object":"oas.studio-table","name":"Код"}` |
+| Загрузить общий параметр из файла | `shared_parameters {"path":"parameters.oasshared","action":"load","object":"oas.studio-table","name":"Код"}` |
 | Подключить библиотеку с проверкой | `library_import {"paths":["tools/object-library/examples"]}` |
 | Выбрать объекты библиотеки, используемые в PLN | `library_scan {"paths":["project.pln","main.lcf","BuiltInLibraryParts.lcf"]}` |
 | Ограничить перевод известными GUID без PLN | `library_scan {"paths":["main.lcf"],"settings":{"guids":["00000001-0000-0000-0000-000000000000"]}}` |
@@ -200,8 +200,8 @@ cargo build -p openarchistudio-cli -p openarchistudio-objects
 
 В `component`, `annotation`, `adaptive_place` и при размещении библиотечных дверей и окон указывайте `object`, `variant` и `values`. У адаптивного объекта передавайте `values` для каждой записи `placements`. В `edit_work_plane` определение выбирается через `object`. Для системной двери или окна укажите `type` без `object`.
 
-В ведомости `Object` обозначает имя объекта, `Type` — вариант или системный тип. При открытии проекта прежнего формата ссылки на столбец `Family` в полях, фильтрах, сортировке и марках переходят на `Object`. Собственные заголовки остаются прежними.
+В ведомости `Object` обозначает имя объекта, `Type` — вариант или системный тип.
 
-Проект формата 25 хранит определения в `objects`. Новые файлы избранного используют версию 2. Старые проекты, избранное, OAS 1, OASLIB 1, `.bimf` и прежние определения JSON читаются при открытии. Первое сохранение старого проекта требует нового пути. Сохраните исходные файлы и проверьте копию перед заменой. Для записи объекта используйте `.oas`, для передачи с материалами — `.oaslib`.
+Проект `.arch` формата 25 хранит определения в `objects`. Для записи объекта используйте `.oas` версии 2, для передачи с материалами — `.oaslib` версии 2. У файла объекта обязательны номер версии и имя. При передаче определения в команде имя может задаваться самой командой.
 
 До первого выпуска переименованные команды удаляются без псевдонимов. Используйте `object`, `object_parameter_add` и `object_parameter_transfer`. Для списка используйте `objects`, для определения — `object`. Готовую запись OAS передавайте как `definition` в команду `object` или в массиве `objects` команды `object_load`. Для выгрузки замените запись в старый JSON вызовом `object_export`. [План перехода](../../docs/object-library-plan.ru.md) описывает критерии приёмки.

@@ -262,7 +262,7 @@ msgid "<none>"
 msgstr ""
 
 #: crates/ui-egui/src/editor/edit_label.rs:395
-msgid "A .bimparams, table or shared parameters file"
+msgid "A .oasparams, table or shared parameters file"
 msgstr ""
 
 #: crates/ui-egui/src/publisher.rs:875
@@ -2322,7 +2322,7 @@ msgid "Asset Manager"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs:6628
-msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .bima file"
+msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .oasassets file"
 msgstr ""
 
 #: crates/ui-egui/src/templates.rs:309
@@ -16002,8 +16002,8 @@ msgid "New line {}"
 msgstr "新线 {}"
 
 #: crates/ui-egui/src/project_templates.rs:388
-msgid "New lists the first {} of these; move one up to list it. A template is a .bimt file: Save As > Template… makes one."
-msgstr "“新建”列出其中前 {} 个；上移一个即可列出。样板是 .bimt 文件：“另存为 > 样板…”可创建。"
+msgid "New lists the first {} of these; move one up to list it. A template is a .tarch file: Save As > Template… makes one."
+msgstr "“新建”列出其中前 {} 个；上移一个即可列出。样板是 .tarch 文件：“另存为 > 样板…”可创建。"
 
 #: crates/ui-egui/src/browser.rs:609
 #: crates/ui-egui/src/select_title_block.rs:210
@@ -21619,10 +21619,6 @@ msgstr "修订："
 
 #: crates/ui-egui/src/shortcuts.rs:3976
 msgid "Revit XML import is supported; export it from Revit."
-msgstr ""
-
-#: crates/ui-egui/src/parameters.rs:989
-msgid "Revit shared parameters"
 msgstr ""
 
 #: crates/ui-egui/src/plugins.rs:854
@@ -34336,10 +34332,10 @@ msgstr "上"
 #~ msgid "Load Family: a family file loaded into this family, to place with Component"
 #~ msgstr "载入族：将族文件载入到此族中，以便用“构件”放置"
 #: crates/ui-egui/src/sketch.rs:1561
-#~ msgid "Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own"
+#~ msgid "Load Family: a family saved as a .oas file (or an earlier .json), OpenArchiStudio's own"
 #~ msgstr ""
 #: crates/ui-egui/src/select_title_block.rs:75
-#~ msgid "Load Family: a title block family saved as a .bimf file"
+#~ msgid "Load Family: a title block family saved as a .oas file"
 #~ msgstr ""
 #: crates/ui-egui/src/shortcuts.rs:409
 #~ msgid "Load File..."

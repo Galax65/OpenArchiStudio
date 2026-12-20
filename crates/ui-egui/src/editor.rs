@@ -2461,7 +2461,7 @@ mod tests {
         assert!(low.abs() < 1e-9, "the frame from the sill, on Ref. Level: {low}");
     }
 
-    /// #608: an object whose form names a material the project hasn't (a `.bimf` carries no materials, so one opened outside
+    /// #608: an object whose form names a material the project hasn't (a `.oas` carries no materials, so one opened outside
     /// the project it was made in) still stands in its scratch model, the material a plain stand-in, and the editor says which
     /// is missing; a project of another language keeps its own names (#609).
     #[test]

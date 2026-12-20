@@ -13,11 +13,10 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   X11 `WM_CLASS` instance is the app id, not an empty string (GNOME Shell matched the empty one to any launcher with an empty
   `StartupWMClass`, Remmina's Flatpak one). Check at each release whether `egui-winit` upstream sets a non-empty instance; when
   it does, bump `egui`/`eframe`, delete `vendor/` and the `[patch.crates-io]` section, and rebuild.
-- File types are registered by every package, and a new extension goes in all of them (`openarchistudio_core::files` names them): a
-  project is `application/x-openarchistudio` (the globs `*.arch`, `*.bimt`, `*.bimb` and the old `*.arch` in the MIME XML, the
-  `OpenArchiStudio.Project` ProgId's extensions in `openarchistudio.wxs`, the `local.openarchistudio.desktop.project` type's in `Info.plist.in`) and a
-  object is `application/x-openarchistudio-object` (`*.bimf`, `OpenArchiStudio.Object`, `local.openarchistudio.desktop.object`). An old extension stays
-  registered while files of it are about; the desktop file, the AppStream `<provides>` and the Flatpak install the same MIME XML.
+- Project files (`*.arch`, `*.tarch`, `*.barch`) use `application/x-openarchistudio`, `OpenArchiStudio.Project` and
+  `local.openarchistudio.desktop.project`. Objects (`*.oas`) use `application/x-openarchistudio-object`, `OpenArchiStudio.Object`
+  and `local.openarchistudio.desktop.object`. Keep the MIME XML, desktop entry, AppStream, Flatpak, `openarchistudio.wxs`
+  and `Info.plist.in` consistent with `openarchistudio_core::files`.
 - Set `BASE_URL` to the public APT repository URL when building the repository. `release.yml`'s last two jobs build it for
   a stable tag once the release exists: `apt` takes the `.deb` files of the newest three stable releases with `gh release download`, signs with
   the key in the secret `APT_SIGNING_KEY` of the environment `apt` (tags `v*` only), and runs `packaging/linux/apt-repo.sh`

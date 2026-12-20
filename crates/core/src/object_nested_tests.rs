@@ -388,9 +388,7 @@ fn cabinet_file(file: &str, edit: impl FnOnce(&mut serde_json::Map<String, Value
     let dir = std::env::temp_dir().join(format!("openarchistudio-object-keys-{}-{call}-{file}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(file);
-    // Construct an old archive directly. The editor only writes OAS.
-    let mut v = serde_json::to_value(&s.model.objects["Cabinet"]).unwrap();
-    v["name"] = json!("Cabinet");
+    let mut v = crate::files::object_source("Cabinet", &s.model.objects["Cabinet"]).unwrap();
     edit(v.as_object_mut().unwrap());
     std::fs::write(&path, v.to_string()).unwrap();
     (s, path)
@@ -398,31 +396,31 @@ fn cabinet_file(file: &str, edit: impl FnOnce(&mut serde_json::Map<String, Value
 
 #[test]
 fn an_unknown_object_field_is_skipped_with_a_warning() {
-    // `nested_instance`, the command's word for one, where the file's is `nested_instances`: the box is nested, never placed.
-    let (_, path) = cabinet_file("before.window.json", |f| {
-        let placed = f.remove("nested_instances").unwrap();
+    // `nested_instance`, the command's word for one, where the file's is `placements`: the box is nested, never placed.
+    let (_, path) = cabinet_file("before.window.oas", |f| {
+        let placed = f.remove("placements").unwrap();
         f.insert("nested_instance".into(), placed);
     });
     let mut fresh = Session::new();
     let r = run(&mut fresh, "object", json!({"path": path.to_string_lossy()}));
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
     let warnings: Vec<&str> = r["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    assert!(warnings.contains(&"`nested_instance` in before.window.json is not an object field and was left out"), "{warnings:?}");
+    assert!(warnings.contains(&"`nested_instance` in before.window.oas is not an object field and was left out"), "{warnings:?}");
     let f = &fresh.model.objects["Cabinet"];
     assert_eq!((f.nested.len(), f.nested_instances.len()), (1, 0));
     // A dry run of it says the same.
-    let (_, path) = cabinet_file("dry.json", |f| {
+    let (_, path) = cabinet_file("dry.oas", |f| {
         f.insert("rename".into(), json!("Other"));
     });
     let r = run(&mut Session::new(), "object", json!({"path": path.to_string_lossy(), "dry_run": true}));
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    assert!(r["warnings"].as_array().unwrap().contains(&json!("`rename` in dry.json is not an object field and was left out")), "{r}");
+    assert!(r["warnings"].as_array().unwrap().contains(&json!("`rename` in dry.oas is not an object field and was left out")), "{r}");
 }
 
 #[test]
 fn a_clean_object_file_loads_with_no_warning_of_a_key() {
-    let (mut s, path) = cabinet_file("Cabinet.json", |_| {});
-    let read = run(&mut s, "object", json!({"name": "Cabinet"}));
+    let (mut s, path) = cabinet_file("Cabinet.oas", |_| {});
+    let read = run(&mut s, "object", json!({"oas": 2, "name": "Cabinet"}));
     let mut fresh = Session::new();
     let r = run(&mut fresh, "object", json!({"path": path.to_string_lossy()}));
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -433,7 +431,7 @@ fn a_clean_object_file_loads_with_no_warning_of_a_key() {
 fn every_key_an_object_file_may_hold_loads_with_no_warning() {
     // Each field of an object, each of its options, its name and the origin its instances were placed against (the project's
     // record, which a file brings but a load keeps as the project has it).
-    let (mut s, path) = cabinet_file("Cabinet.json", |f| {
+    let (mut s, path) = cabinet_file("Cabinet.oas", |f| {
         let every = json!({
             "kind": null, "ifc": null, "operation": null, "adaptive": null, "connectors": [], "lines": [], "dimensions": [], "symbols": [],
             "work_plane_based": false, "always_vertical": true, "default_elevation": 0.0,
@@ -445,7 +443,7 @@ fn every_key_an_object_file_may_hold_loads_with_no_warning() {
     });
     let keys: Vec<String> =
         serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap().as_object().unwrap().keys().cloned().collect();
-    for k in ["name", "category", "parameters", "types", "forms", "planes", "nested", "nested_instances"] {
+    for k in ["name", "category", "inputs", "variants", "body", "planes", "parts", "placements"] {
         assert!(keys.iter().any(|h| h == k), "{k} in {keys:?}");
     }
     let read = run(&mut s, "object", json!({"name": "Cabinet"}));

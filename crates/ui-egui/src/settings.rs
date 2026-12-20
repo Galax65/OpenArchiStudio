@@ -248,7 +248,6 @@ impl Settings {
             theme,
             light_canvas: theme == ThemePreference::Dark && v["light_canvas"].as_bool().unwrap_or(base.light_canvas),
             compact: match v["layout"].as_str() {
-                _ if matches!(v["profile"].as_str(), Some("openarchistudio" | "bimcraft" | "rev")) => true,
                 Some("compact") => true,
                 Some("floating") => false,
                 _ => base.compact,
@@ -263,12 +262,7 @@ impl Settings {
             panels_hidden: if v["panels_hidden"].is_array() { panels_from_json(&v["panels_hidden"]) } else { base.panels_hidden },
             presets: if v["presets"].is_array() { presets_from_json(&v["presets"]) } else { base.presets },
             language: v["language"].as_str().and_then(Lang::from_code).unwrap_or(base.language),
-            docking: if matches!(v["profile"].as_str(), Some("openarchistudio" | "bimcraft" | "rev")) {
-                v.get("alternate_palettes")
-                    .filter(|p| p.is_object())
-                    .map(|p| Docking::from_json(p, Policy::Live, &Palette::known()))
-                    .unwrap_or_default()
-            } else if v["palettes"].is_object() {
+            docking: if v["palettes"].is_object() {
                 Docking::from_json(&v["palettes"], Policy::Live, &Palette::known())
             } else {
                 base.docking

@@ -2,12 +2,12 @@
 //! each, and moving object parameters between objects. The one parameter's own edit is the `parameter` command.
 //!
 //! A parameter's identity is its library GUID, whatever it is called here. A *dictionary* is a plain file of definitions
-//! (`.bimparams`) a team keeps wherever it likes; a project holds a copy of the definitions it uses and which dictionary
+//! (`.oasparams`) a team keeps wherever it likes; a project holds a copy of the definitions it uses and which dictionary
 //! each came from ([`ProjectParameter::dictionary`]), so it never needs the file to open, and a newer file changes nothing
 //! until it is imported. Nothing here fetches anything: a dictionary is a local path.
 //!
 //! An import is read ([`table`]), planned ([`plan`]) and only then applied, so a dry run says what would happen, row by row,
-//! with the same code that does it. Revit's shared parameter files are read and never written.
+//! with the same code that does it.
 
 pub mod table;
 
@@ -26,7 +26,7 @@ use crate::object::{self, Category};
 type R = Result<Value, String>;
 
 /// The extension of a dictionary's file.
-pub const DICTIONARY_EXTENSION: &str = "bimparams";
+pub const DICTIONARY_EXTENSION: &str = "oasparams";
 /// The version of the dictionary file this OpenArchiStudio writes; a file of a newer one is refused.
 pub const DICTIONARY_FORMAT: u32 = 1;
 /// The most changes one batch makes.
@@ -927,12 +927,7 @@ pub(crate) fn export(s: &mut Session, p: &Value) -> R {
         None => chosen(c, &m, p)?,
     };
     let lower = path.to_lowercase();
-    let bytes = if lower.ends_with(".txt") {
-        return Err(bad(
-            c,
-            "OpenArchiStudio reads Revit's shared parameter files and doesn't write them; export .xlsx, .csv or .bimparams",
-        ));
-    } else if lower.ends_with(".xlsx") {
+    let bytes = if lower.ends_with(".xlsx") {
         table::to_xlsx(&defs)
     } else if lower.ends_with(".csv") {
         table::to_csv(&defs).into_bytes()
@@ -950,7 +945,7 @@ pub(crate) fn export(s: &mut Session, p: &Value) -> R {
         };
         serde_json::to_vec_pretty(&d).map_err(|e| bad(c, e))?
     } else {
-        return Err(bad(c, "a path ending .xlsx, .csv or .bimparams"));
+        return Err(bad(c, "a path ending .xlsx, .csv or .oasparams"));
     };
     std::fs::write(&path, bytes).map_err(|e| bad(c, format!("{path}: {e}")))?;
     Ok(json!({"path": path, "parameters": defs.len()}))

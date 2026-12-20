@@ -140,12 +140,12 @@ mod tests {
 
     #[test]
     fn a_template_added_goes_last_once_and_one_removed_is_gone() {
-        let list = vec![PathBuf::from("/t/a.bimt"), PathBuf::from("/t/b.bimt")];
-        let more = added(&list, Path::new("/t/c.bimt"));
-        assert_eq!((more.len(), more.last()), (3, Some(&key(Path::new("/t/c.bimt")))));
-        let again = added(&more, Path::new("/t/a.bimt"));
-        assert_eq!((again.len(), again.last()), (3, Some(&key(Path::new("/t/a.bimt")))), "once, and last");
-        assert_eq!(without(&list, 0), [PathBuf::from("/t/b.bimt")]);
+        let list = vec![PathBuf::from("/t/a.tarch"), PathBuf::from("/t/b.tarch")];
+        let more = added(&list, Path::new("/t/c.tarch"));
+        assert_eq!((more.len(), more.last()), (3, Some(&key(Path::new("/t/c.tarch")))));
+        let again = added(&more, Path::new("/t/a.tarch"));
+        assert_eq!((again.len(), again.last()), (3, Some(&key(Path::new("/t/a.tarch")))), "once, and last");
+        assert_eq!(without(&list, 0), [PathBuf::from("/t/b.tarch")]);
         assert_eq!(without(&list, 9), list, "an entry that is not there changes nothing");
     }
 

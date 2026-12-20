@@ -1,8 +1,5 @@
-//! Parameter definitions as files: tables (`.xlsx`, `.csv`), a dictionary (`.bimparams`), and Revit's shared parameter files
-//! (`.txt`), which are read and never written. Their layout is the one Autodesk's Revit API documentation gives under
-//! "Definition File": tab-separated blocks, each headed by a `*` line naming its columns. Columns are found by those names,
-//! so one this reader doesn't know is passed over. Every file is hostile: sizes are capped, and a row that can't be read is
-//! listed in `left_out` and the rest come in.
+//! Parameter definitions in spreadsheets, CSV tables and native dictionaries.
+//! Bound the input size and report unreadable rows in `left_out`.
 
 use serde_json::Value;
 
@@ -75,13 +72,10 @@ pub fn read_file(path: &str) -> Result<Read, String> {
     if lower.ends_with(".csv") {
         return Ok(from_rows(&read_csv(&decode(&bytes))));
     }
-    if lower.ends_with(".txt") {
-        return read_shared(&decode(&bytes), &stem(path)).map_err(|e| format!("{path}: {e}"));
-    }
-    if lower.ends_with(&format!(".{DICTIONARY_EXTENSION}")) || lower.ends_with(".json") {
+    if lower.ends_with(&format!(".{DICTIONARY_EXTENSION}")) {
         return read_dictionary(&decode(&bytes)).map_err(|e| format!("{path}: {e}"));
     }
-    Err(format!("{path}: a path ending .xlsx, .csv, .txt (a Revit shared parameter file) or .{DICTIONARY_EXTENSION}"))
+    Err(format!("{path}: a path ending .xlsx, .csv or .{DICTIONARY_EXTENSION}"))
 }
 
 /// The dictionary in the file at `path`.
@@ -99,7 +93,7 @@ pub fn read_dictionary_file(path: &str) -> Result<Dictionary, String> {
     })
 }
 
-/// Text from what a file holds: UTF-8 or UTF-16 by its mark (Revit writes either), else UTF-8 and then Windows-1252.
+/// Decode CSV and dictionary text using a byte order mark, UTF-8 or Windows-1252.
 pub(crate) fn decode(bytes: &[u8]) -> String {
     if let Some((enc, _)) = encoding_rs::Encoding::for_bom(bytes) {
         return enc.decode(bytes).0.into_owned();
@@ -113,11 +107,7 @@ pub(crate) fn decode(bytes: &[u8]) -> String {
 /// The kind a file's word for one says, and a note when it is only near it; none where a parameter here can't hold it.
 fn kind_from(word: &str) -> Option<(ParameterKind, Option<String>)> {
     let raw = word.trim();
-    // Revit's newer forms: `autodesk.spec.aec:length-2.0.0`, `autodesk.spec:spec.string-2.0.0`.
-    let tail = raw.rsplit(':').next().unwrap_or(raw);
-    let tail = tail.split('-').next().unwrap_or(tail);
-    let tail = tail.rsplit('.').next().unwrap_or(tail);
-    let key: String = tail.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    let key: String = raw.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
     Some(match key.as_str() {
         "text" | "string" | "multilinetext" | "url" => (ParameterKind::Text, None),
         "number" | "double" | "real" => (ParameterKind::Number, None),
@@ -275,77 +265,6 @@ pub fn read_csv(text: &str) -> Vec<Vec<String>> {
         rows.push(row);
     }
     rows
-}
-
-/// A Revit shared parameter file. Its GUIDs are kept, which is why it is worth reading. It says nothing of categories, so each
-/// row comes in with none, for the import to give it.
-pub fn read_shared(text: &str, name: &str) -> Result<Read, String> {
-    let mut read =
-        Read { dictionary: Some(Source { name: name.to_string(), version: String::new(), guid: None, revision: 0 }), ..Read::default() };
-    let mut groups: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
-    let mut columns: Vec<String> = Vec::new();
-    let mut group_columns: Vec<String> = Vec::new();
-    let mut saw_param_block = false;
-    for (n, line) in text.lines().enumerate() {
-        let line = line.trim_start_matches('\u{feff}');
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let cells: Vec<&str> = line.split('\t').collect();
-        match cells.first().copied().unwrap_or("") {
-            "*GROUP" => group_columns = cells.iter().map(|s| s.trim().to_string()).collect(),
-            "*PARAM" => {
-                saw_param_block = true;
-                columns = cells.iter().map(|s| s.trim().to_string()).collect();
-            }
-            "GROUP" => {
-                let at = |k: &str| group_columns.iter().position(|c| c == k).and_then(|i| cells.get(i)).copied();
-                if let (Some(id), Some(g)) = (at("ID"), at("NAME")) {
-                    groups.insert(id.trim().to_string(), clip(g));
-                }
-            }
-            "PARAM" => {
-                if read.definitions.len() >= MAX_ROWS {
-                    read.leave_out(format!("parameters past the {MAX_ROWS} a file is read to"));
-                    break;
-                }
-                let at = |k: &str| columns.iter().position(|c| c == k).and_then(|i| cells.get(i)).copied().unwrap_or("");
-                let name = clip(at("NAME"));
-                let Some(guid) = guid_of(at("GUID")) else {
-                    read.leave_out(format!("line {}, `{name}`: `{}` isn't a GUID", n + 1, at("GUID")));
-                    continue;
-                };
-                if name.is_empty() {
-                    read.leave_out(format!("line {}: a parameter with no name", n + 1));
-                    continue;
-                }
-                let Some((kind, note)) = kind_from(at("DATATYPE")) else {
-                    read.leave_out(format!("`{name}`: `{}` isn't a kind a parameter holds here", at("DATATYPE")));
-                    continue;
-                };
-                if let Some(note) = note {
-                    read.leave_out(format!("`{name}`: {note}"));
-                }
-                read.definitions.push(Definition {
-                    guid: Some(guid),
-                    name,
-                    kind,
-                    description: clip(at("DESCRIPTION")),
-                    group: groups.get(at("GROUP").trim()).cloned().unwrap_or_default(),
-                    read_only: said(at("USERMODIFIABLE")).map(|y| !y),
-                    // A shared parameter file doesn't say: the import asks.
-                    scope: None,
-                    vary_by_group: None,
-                    categories: Vec::new(),
-                });
-            }
-            _ => {}
-        }
-    }
-    if !saw_param_block {
-        return Err("it isn't a shared parameter file: it has no *PARAM line".into());
-    }
-    Ok(read)
 }
 
 /// A dictionary's file, read kindly: what this version doesn't know of it is passed over, a row that can't be read is listed,

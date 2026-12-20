@@ -1,5 +1,4 @@
-//! Discussion 310: a project is saved as `.arch` (a typed `.bimt` kept), an object is an `.oas`, and what was
-//! written under the old names (`.bimc`, an object's `.json`) still opens, in every way a file opens, and is never rewritten.
+//! Opening and saving native projects, templates, backups and objects in the desktop.
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -35,33 +34,34 @@ fn save_as_names_a_project_arch_and_keeps_the_extension_typed_when_it_is_one_off
         assert!(dir.path().join(saved).exists(), "{saved}");
         assert!(!h.state().dirty(), "{saved} is the project's file now");
     }
-    // A `.bimt` typed is a template: written, and the project still saves to its own file.
+    // A `.tarch` typed is a template: written, and the project still saves to its own file.
     h.state_mut().save_as(&ctx, None);
-    answer(&mut h, &dir.path().join("shell.bimt"));
-    assert!(dir.path().join("shell.bimt").exists());
+    answer(&mut h, &dir.path().join("shell.tarch"));
+    assert!(dir.path().join("shell.tarch").exists());
     assert_eq!(h.state().session.path.as_deref(), Some(dir.path().join("Up.ARCH").as_path()));
 }
 
 #[test]
-fn a_project_from_before_the_new_names_opens_every_way_a_file_opens_and_is_not_rewritten() {
+fn native_files_open_from_the_dialog_and_the_system_without_rewriting_them() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = Session::new();
     s.script(BOX).unwrap();
-    let names = ["house.bimc", "house.bimcraft", "house.arch", "house.bimt", "house.bimb"];
+    let names = ["house.arch", "house.tarch", "house.barch"];
     for name in names {
         std::fs::write(dir.path().join(name), s.model.to_json().unwrap()).unwrap();
     }
-    let old = dir.path().join("house.bimc");
-    let (bytes, modified) = (std::fs::read(&old).unwrap(), std::fs::metadata(&old).unwrap().modified().unwrap());
+    let project = dir.path().join("house.arch");
+    let (bytes, modified) = (std::fs::read(&project).unwrap(), std::fs::metadata(&project).unwrap().modified().unwrap());
     let before = listing(dir.path());
     let mut h = app(SAMPLE);
     h.state_mut().keep_recent_in(dir.path().join("recent.json"));
     for name in names {
         let path = dir.path().join(name);
         assert!(h.state_mut().open_path(&path), "{name}: {}", h.state().status.text);
+        super::links::read_through(&mut h);
         assert_eq!(walls(&h).len(), 4, "{name}");
         // A template is let go once read: its content is a new project.
-        let kept = (!name.ends_with(".bimt")).then_some(path.as_path());
+        let kept = (!name.ends_with(".tarch")).then_some(path.as_path());
         assert_eq!(h.state().session.path.as_deref(), kept, "the project keeps the file's own name");
     }
     // The system's open event, and a file dropped on the window, are the same as File > Open.
@@ -69,43 +69,39 @@ fn a_project_from_before_the_new_names_opens_every_way_a_file_opens_and_is_not_r
     let queue = Rc::clone(&inbox);
     h.state_mut().os_events = Some(Box::new(move || queue.borrow_mut().drain(..).collect()));
     h.state_mut().session.execute("wall", &json!({"points": [[0, 0], [0, 9000]]})).unwrap();
-    inbox.borrow_mut().push(OsEvent::Open(old.clone()));
+    inbox.borrow_mut().push(OsEvent::Open(project.clone()));
     h.run();
-    press(&mut h, "Don't Save");
+    h.get_by_label("Don't Save").click();
+    h.step();
+    super::links::read_through(&mut h);
     assert_eq!(walls(&h).len(), 4);
-    assert_eq!(h.state().session.path.as_deref(), Some(old.as_path()));
+    assert_eq!(h.state().session.path.as_deref(), Some(project.as_path()));
     let recent: Vec<String> = h.state().recent.labels();
     for name in names {
         // A template is listed among the templates New offers, not the recent projects.
-        let listed = if name.ends_with(".bimt") { h.state().templates().labels() } else { recent.clone() };
+        let listed = if name.ends_with(".tarch") { h.state().templates().labels() } else { recent.clone() };
         assert!(listed.iter().any(|r| r == name), "{name} is listed: {listed:?}");
     }
-    assert_eq!(recent[0], "house.bimc", "opened last, so first");
-    assert_eq!(std::fs::read(&old).unwrap(), bytes);
-    assert_eq!(std::fs::metadata(&old).unwrap().modified().unwrap(), modified);
+    assert_eq!(recent[0], "house.arch", "opened last, so first");
+    assert_eq!(std::fs::read(&project).unwrap(), bytes);
+    assert_eq!(std::fs::metadata(&project).unwrap().modified().unwrap(), modified);
     let mut after = listing(dir.path());
     after.retain(|n| n != "recent.json");
     assert_eq!(after, before, "nothing renamed, nothing made beside it");
-    h.state_mut().session.execute("wall", &json!({"points": [[0, 0], [0, 9000]]})).unwrap();
-    let ctx = h.ctx.clone();
-    h.state_mut().save(&ctx, None);
-    answer(&mut h, &dir.path().join("converted.bimc"));
-    assert_eq!(h.state().session.path, Some(dir.path().join("converted.arch")));
-    assert_eq!(std::fs::read(&old).unwrap(), bytes);
 }
 
 #[test]
-fn the_open_and_link_dialogs_list_every_project_extension_and_the_object_dialogs_both_of_theirs() {
+fn the_open_and_link_dialogs_list_the_native_project_and_object_extensions() {
     let open = open_extensions();
-    for e in ["arch", "bimt", "bimb", "bimc", "revcraft", "ifc", "pln"] {
+    for e in ["arch", "tarch", "barch", "ifc", "pln"] {
         assert!(open.contains(&e), "File > Open lists .{e}: {open:?}");
     }
     assert_eq!(open[0], "arch", "the project's own comes first");
     let link = crate::links::link_extensions();
-    for e in ["arch", "bimt", "bimc", "ifc"] {
+    for e in ["arch", "tarch", "ifc"] {
         assert!(link.contains(&e), "Link Model lists .{e}: {link:?}");
     }
-    assert_eq!(files::OBJECT_SOURCES, ["oas", "bimf", "json"], "Save Object offers the first and all three open");
+    assert_eq!(files::OBJECT_SOURCES, ["oas"]);
 }
 
 /// An object file as Save Object writes one, under `name`.
@@ -118,20 +114,14 @@ fn stool(dir: &Path, name: &str) -> PathBuf {
                 "forms": [{"profile": [[0, 0], [400, 0], [400, 400], [0, 400]], "to": 450}]}),
     )
     .unwrap();
-    // An original legacy fixture, independent of the current writer.
-    let mut definition = json!(&s.model.objects["Stool"]);
-    definition["name"] = json!("Stool");
-    std::fs::write(&path, serde_json::to_vec(&definition).unwrap()).unwrap();
-    if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("bimf")) {
-        assert!(s.execute("object", &json!({"name":"Stool","save":path})).is_err());
-    }
+    s.execute("object", &json!({"name":"Stool","save":path})).unwrap();
     path
 }
 
 #[test]
-fn a_bimf_file_the_system_opens_is_an_object_document_and_leaves_an_unsaved_project_alone() {
+fn an_oas_file_opens_as_an_object_document_and_leaves_an_unsaved_project_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let file = stool(dir.path(), "Stool.bimf");
+    let file = stool(dir.path(), "Stool.oas");
     let mut h = app(BOX);
     let inbox: Rc<RefCell<Vec<OsEvent>>> = Rc::default();
     let queue = Rc::clone(&inbox);
@@ -148,11 +138,6 @@ fn a_bimf_file_the_system_opens_is_an_object_document_and_leaves_an_unsaved_proj
     assert!(h.state_mut().open_path(&file), "{}", h.state().status.text);
     assert_eq!(h.state().active_object().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
     assert_eq!(walls(&h).len(), 4);
-    // The object an earlier version saved, a `.json`, is still an object to open from the Object Editor.
-    let old = stool(dir.path(), "Old Stool.json");
-    let mut h = app(BOX);
-    h.state_mut().open_object_file(&old);
-    assert_eq!(h.state().active_object().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
 }
 
 #[test]
@@ -180,6 +165,7 @@ fn a_project_is_compressed_by_default_and_opens_either_way_and_the_choice_is_kep
         let mut again = app("");
         again.state_mut().compressed_save = on;
         assert!(again.state_mut().open_path(path), "{}", again.state().status.text);
+        super::links::read_through(&mut again);
         assert_eq!(walls(&again).len(), 4, "{}", path.display());
     }
     // Kept in the user's settings, for the next start.
@@ -210,6 +196,7 @@ fn a_file_missing_a_line_pattern_opens_and_its_note_says_what_was_replaced_and_c
     std::fs::write(&path, file.to_string()).unwrap();
     let mut h = app(BOX);
     assert!(h.state_mut().open_path(&path), "the file opens: {}", h.state().status.text);
+    super::links::read_through(&mut h);
     let said = h.state().status.text.clone();
     assert!(said.contains("line pattern `Chain` was replaced with Solid"), "{said}");
     h.run();

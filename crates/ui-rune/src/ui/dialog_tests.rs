@@ -384,7 +384,7 @@ fn a_template_of_the_start_dialog_is_taken_out_by_its_remove_button_and_a_recent
     let dir = std::env::temp_dir().join(format!("rune-start-ui-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     let settings = dir.join("settings.json");
-    crate::recent::write(&crate::recent::templates_file(&settings), &[dir.join("a.bimt")]).expect("a list");
+    crate::recent::write(&crate::recent::templates_file(&settings), &[dir.join("a.tarch")]).expect("a list");
     crate::recent::write(&crate::recent::recent_file(&settings), &[dir.join("b.arch")]).expect("a list");
     let mut rt = window();
     rt.update(|s, _| {

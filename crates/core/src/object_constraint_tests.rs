@@ -245,12 +245,12 @@ fn a_reload_with_a_dimension_measuring_to_nothing_is_refused_unless_told_to_dele
     assert_eq!(s.model.objects["Box"].dimensions.len(), 6);
     // From a file too.
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("Box.json");
+    let file = dir.path().join("Box.oas");
     let mut bad = the_box();
     bad["dimensions"][0]["refs"][0]["plane"] = json!("44444444-4444-4444-8444-000000000009");
     let planes = bad.as_object_mut().unwrap().remove("ref_planes").unwrap();
     bad["planes"] = planes;
-    std::fs::write(&file, bad.to_string()).unwrap();
+    std::fs::write(&file, openarchistudio_oas::encode(bad).unwrap().to_string()).unwrap();
     let e = Session::new().execute("object", &json!({"path": file.to_string_lossy()})).unwrap_err();
     assert!(e.contains(crate::object::constraints::INVALID_DIMENSIONS), "{e}");
     let mut s = Session::new();

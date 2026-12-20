@@ -52,13 +52,13 @@ fn a_document_is_found_by_the_object_or_the_file_it_came_from() {
         .open(|id| {
             let mut doc = ObjectDoc::blank(id, &project.model, Category::Furniture, "Chair")?;
             doc.original = Some("Chair".into());
-            doc.path = Some(std::path::PathBuf::from("/tmp/Chair.bimf"));
+            doc.path = Some(std::path::PathBuf::from("/tmp/Chair.oas"));
             Ok(doc)
         })
         .expect("a document");
     assert_eq!(objects.of_object("Chair"), Some(b));
-    assert_eq!(objects.of_file(std::path::Path::new("/tmp/Chair.bimf")), Some(b));
-    assert_eq!(objects.of_file(std::path::Path::new("/tmp/Other.bimf")), None);
+    assert_eq!(objects.of_file(std::path::Path::new("/tmp/Chair.oas")), Some(b));
+    assert_eq!(objects.of_file(std::path::Path::new("/tmp/Other.oas")), None);
     assert_ne!(a, b);
 }
 

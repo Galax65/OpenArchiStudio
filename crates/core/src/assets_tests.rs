@@ -96,7 +96,7 @@ fn a_picture_says_which_materials_its_texture_is() {
 
 /// A folder of this test's own, empty.
 fn dir(test: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("openarchistudio-bima-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-oasassets-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -120,10 +120,10 @@ fn office(dir: &std::path::Path) -> Session {
 }
 
 #[test]
-fn a_bima_takes_what_an_asset_needs_and_brings_it_back_with_its_guid() {
+fn a_oasassets_takes_what_an_asset_needs_and_brings_it_back_with_its_guid() {
     let dir = dir("round");
     let mut a = office(&dir);
-    let path = dir.join("Office.bima").to_string_lossy().into_owned();
+    let path = dir.join("Office.oasassets").to_string_lossy().into_owned();
     let v = run(&mut a, "export_assets", json!({"path": path, "materials": ["Oak"], "line_styles": ["Boundary"]}));
     assert_eq!((v["materials"].clone(), v["fill_patterns"].clone(), v["pictures"].clone()), (json!(1), json!(1), json!(1)), "{v}");
     assert_eq!((v["line_styles"].clone(), v["line_patterns"].clone(), v["fill_types"].clone()), (json!(1), json!(1), json!(0)), "{v}");
@@ -155,7 +155,7 @@ fn a_bima_takes_what_an_asset_needs_and_brings_it_back_with_its_guid() {
 fn a_name_the_project_has_is_skipped_replaced_or_renamed() {
     let dir = dir("existing");
     let mut a = office(&dir);
-    let path = dir.join("Office.bima").to_string_lossy().into_owned();
+    let path = dir.join("Office.oasassets").to_string_lossy().into_owned();
     run(&mut a, "export_assets", json!({"path": path}));
 
     let ours = || {
@@ -193,9 +193,9 @@ fn a_hostile_or_newer_assets_file_is_refused_without_harm() {
         std::fs::write(&p, bytes).unwrap();
         p.to_string_lossy().into_owned()
     };
-    let not_zip = bad("text.bima", b"not a zip");
+    let not_zip = bad("text.oasassets", b"not a zip");
     let newer = crate::project_file::zip_files(&[("assets.json", br#"{"format": 999}"#, true)]).unwrap();
-    let newer = bad("newer.bima", &newer);
+    let newer = bad("newer.oasassets", &newer);
     let lying = crate::project_file::zip_files(&[
         (
             "assets.json",
@@ -205,11 +205,11 @@ fn a_hostile_or_newer_assets_file_is_refused_without_harm() {
         ("images/x.png", b"\x89PNG\r\n\x1a\nbroken", false),
     ])
     .unwrap();
-    let lying = bad("lying.bima", &lying);
+    let lying = bad("lying.oasassets", &lying);
     let mut damaged = crate::project_file::zip_files(&[("assets.json", br#"{"format": 1}"#, true)]).unwrap();
     let n = damaged.len();
     damaged[n / 3] ^= 0xff;
-    let damaged = bad("damaged.bima", &damaged);
+    let damaged = bad("damaged.oasassets", &damaged);
     for path in [&not_zip, &newer, &damaged] {
         let e = s.execute("import_assets", &json!({"path": path})).unwrap_err();
         assert!(e.starts_with("import_assets"), "{path}: {e}");

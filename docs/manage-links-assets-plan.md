@@ -9,7 +9,7 @@ Two dialogs, each with a command under it, so the CLI, scripts and MCP get the s
 - **Manage Links** is Revit's: every file the project reads from elsewhere, one tab for each kind, its path and status,
   and Reload, Reload From… and Unload. Each row says how many instances of it are placed.
 - **The Asset Manager** collects what a project draws with: materials, fill types (filled region types), fill patterns,
-  line patterns, line styles and pictures. Each says where it is used, and assets go out to and come in from a `.bima`
+  line patterns, line styles and pictures. Each says where it is used, and assets go out to and come in from a `.oasassets`
   file that carries its pictures.
 
 ## What exists already
@@ -64,7 +64,7 @@ Two dialogs, each with a command under it, so the CLI, scripts and MCP get the s
    types whose layers are made of it, the families, and the faces painted with it. For a picture, the materials whose
    texture it is and the views it's placed in. For a fill pattern, the materials and fill types. For a line pattern, the
    styles. For a line style, the detail lines. Tests: each kind's users.
-9. **Core: the `.bima` file.** `files::ASSETS` (`bima`). It's a zip, as an `.arch` is (`bimc.rs`): `assets.json`, its
+9. **Core: the `.oasassets` file.** `files::ASSETS` (`oasassets`). It's a zip, as an `.arch` is (`project_file.rs`): `assets.json`, its
    `format` and each asset with its GUID, and `images/<id>.png`, each picture as the project holds it (a JPEG comes in and is
    kept as a PNG, so nothing is lost a second time). `export_assets {path, materials?, …}` writes the chosen assets, or all
    of them, with what they need: a material's fill patterns and picture, a style's line pattern, a fill type's patterns.

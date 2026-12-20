@@ -1,4 +1,4 @@
-//! A scan's index (`.bimpc`): every point of it, in an octree on disk, so a view reads only what it shows at the detail it
+//! A scan's index (`.oaspc`): every point of it, in an octree on disk, so a view reads only what it shows at the detail it
 //! shows it (`cloud/lod.rs`), and a project holds only the top of it. OpenArchiStudio's own format, written here and described in
 //! `docs/areas/point-clouds.md`; the method, each level a grid sample of what's below it, is Potree's (Schütz, 2016).
 //!
@@ -22,8 +22,8 @@ use rayon::prelude::*;
 use super::{Format, GREY, MAX_SPAN, Raw, Scan, Source, Station, Stats, each};
 use crate::progress::Progress;
 
-/// What a `.bimpc` file starts with.
-pub const MAGIC: [u8; 8] = *b"BIMPC\0\r\n";
+/// What a `.oaspc` file starts with.
+pub const MAGIC: [u8; 8] = *b"OASPC\0\r\n";
 /// The version of the format this writes and reads.
 pub const VERSION: u32 = 1;
 /// How long the header is, bytes.
@@ -188,7 +188,7 @@ impl Header {
 
     fn read(b: &[u8], size: u64) -> Result<Header, String> {
         if b.get(..8) != Some(&MAGIC[..]) {
-            return Err("it isn't an OpenArchiStudio point cloud index (.bimpc)".into());
+            return Err("it isn't an OpenArchiStudio point cloud index (.oaspc)".into());
         }
         let version = u32_at(b, 8);
         if version != VERSION {
@@ -677,8 +677,8 @@ pub(crate) fn build_tuned(
     while level < 3 && count >> (3 * u32::from(level)) > tuning.bucket {
         level += 1;
     }
-    let part = out.with_extension("bimpc.part");
-    let tmp = out.with_extension("bimpc.tmp");
+    let part = out.with_extension("oaspc.part");
+    let tmp = out.with_extension("oaspc.tmp");
     std::fs::create_dir_all(&tmp).map_err(|e| format!("the index's folder {} can't be made: {e}", tmp.display()))?;
     let _tidy_tmp = Tidy(tmp.clone(), true);
     if let Some(p) = &progress {
@@ -953,7 +953,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("openarchistudio-index-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir.join("scan.bimpc")
+        dir.join("scan.oaspc")
     }
 
     /// A text file of `n` points on a surface and in a block, with colours and intensities: x y z i r g b, metres.
@@ -1020,7 +1020,7 @@ mod tests {
         within_a_millimetre(&ours, &read.points);
         // Nothing left behind but the index.
         let left: Vec<_> = std::fs::read_dir(out.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(left, vec![std::ffi::OsString::from("scan.bimpc")]);
+        assert_eq!(left, vec![std::ffi::OsString::from("scan.oaspc")]);
     }
 
     #[test]

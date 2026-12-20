@@ -330,5 +330,5 @@ fn a_copy_an_earlier_window_left_without_a_project_is_offered_at_start() {
     app.recovery_recover();
     assert_eq!(walls(&app.session), walls(&earlier));
     assert!(app.session.path.is_none() && app.dirty(), "an untitled project, which Save asks where to put");
-    assert!(app.autosave.active.as_deref().is_some_and(|p| p.ends_with("untitled-old.bimb")), "{:?}", app.autosave.active);
+    assert!(app.autosave.active.as_deref().is_some_and(|p| p.ends_with("untitled-old.barch")), "{:?}", app.autosave.active);
 }

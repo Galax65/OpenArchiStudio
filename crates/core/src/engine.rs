@@ -1675,21 +1675,21 @@ fn cwd_path(path: &Path) -> PathBuf {
 /// Whether a `save` to `path` writes the project itself, making it clean and its own; a template, a backup and an export are copies.
 fn save_is_clean(path: &Path) -> bool {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    !matches!(extension.as_str(), "bimt" | "ifc" | "glb" | "pdf" | "svg" | "png")
+    matches!(extension.as_str(), crate::files::PROJECT | crate::files::BACKUP)
 }
 
 /// The file a project has after opening `path`: a template and an IFC come in as a new project without one.
 fn opened_path(path: &Path) -> Option<PathBuf> {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    (!matches!(extension.as_str(), "bimt" | "ifc")).then(|| path.to_path_buf())
+    matches!(extension.as_str(), crate::files::PROJECT | crate::files::BACKUP).then(|| path.to_path_buf())
 }
 
 /// Whether a `save` path is one this version writes.
 fn check_save_path(path: &Path) -> Result<(), String> {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !matches!(extension.as_str(), crate::files::PROJECT | "json" | "bimt" | "bimb" | "ifc" | "glb" | "pdf" | "svg" | "png") {
+    if !crate::files::is_project(path) && !matches!(extension.as_str(), "ifc" | "glb" | "pdf" | "svg" | "png") {
         return Err(format!(
-            "save: {}: save writes a project (.arch, .json), a template (.bimt), a backup (.bimb) or an export (.ifc, \
+            "save: {}: save writes a project (.arch), a template (.tarch), a backup (.barch) or an export (.ifc, \
              .glb, .pdf, .svg, .png)",
             path.display()
         ));
@@ -1723,8 +1723,8 @@ fn check_open_path(path: &Path) -> Result<(), String> {
 /// Whether a `new` may write `path`, before anything is auto-saved.
 fn check_new_path(path: &Path, overwrite: bool) -> Result<(), String> {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !matches!(extension.as_str(), crate::files::PROJECT | "json") {
-        return Err(format!("new: {}: a project is .arch or .json; a template is made with `save`", path.display()));
+    if extension != crate::files::PROJECT {
+        return Err(format!("new: {}: a project is .arch; a template is made with `save`", path.display()));
     }
     check_parent("new", path)?;
     if path.exists() && !overwrite {

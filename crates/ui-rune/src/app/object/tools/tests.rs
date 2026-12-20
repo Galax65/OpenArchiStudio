@@ -251,7 +251,7 @@ fn copy_and_paste_follow_the_pointer_and_the_clipboard_is_queued_for_the_system(
     assert!(app.object_pasted(None, Paste::SamePlace) && object(&app).forms.len() == 3);
     // The first copy is not what the clipboard holds now (a cut was made since): it is another window's, and refused.
     assert!(!app.object_pasted(Some(text), Paste::Manual));
-    assert!(app.message.as_deref().is_some_and(|why| why.contains("another window")), "{:?}", app.message);
+    assert!(app.message.as_deref().is_some_and(|why| why.contains("original window")), "{:?}", app.message);
 }
 
 #[test]

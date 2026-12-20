@@ -948,7 +948,7 @@ impl App {
 
     /// Open an object in its own document or frame a project on its first level.
     pub fn open_path(&mut self, path: std::path::PathBuf) -> bool {
-        if openarchistudio_core::files::is_object_source(&path) {
+        if openarchistudio_core::files::is_object(&path) {
             return self.open_object_file(&path);
         }
         // Not `run`, which settles at once: the project that came in would be drawn once through what the last one hid for now.
@@ -972,7 +972,7 @@ impl App {
 
     /// Whether the project has a file to save to.
     pub fn has_file(&self) -> bool {
-        self.session.path.as_deref().is_some_and(|p| !openarchistudio_core::files::is_legacy_project(p))
+        self.session.path.is_some() && self.session.migration_source.is_none()
     }
 
     pub fn save(&mut self) -> bool {
@@ -986,7 +986,7 @@ impl App {
 
     pub fn save_as(&mut self, path: std::path::PathBuf) -> bool {
         use openarchistudio_core::files;
-        let path = if path.extension().is_none() || files::is_legacy_project(&path) { path.with_extension(files::PROJECT) } else { path };
+        let path = if path.extension().is_none() { path.with_extension(files::PROJECT) } else { path };
         // The text the core is given: a name that is not text is not a crash (`json!` unwraps what it cannot serialise).
         let text = path.to_string_lossy().into_owned();
         let saved = self.run("save", &json!({ "path": text }));

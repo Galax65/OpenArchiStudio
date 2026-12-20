@@ -185,11 +185,11 @@ fn a_nested_instance_moves_in_3d() {
     let dir = tempfile::tempdir().unwrap();
     let (mut h, _) = open(&object_with(""), "Movers");
     view(&mut h, Some(Which::Plan));
-    let path = dir.path().join("Small.json");
+    let path = dir.path().join("Small.oas");
     std::fs::write(
         &path,
-        serde_json::json!({"name": "Small", "category": "generic", "types": {"Short": {}},
-        "forms": [{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "to": 100}]})
+        serde_json::json!({"oas": 2, "name": "Small", "category": "generic", "variants": {"Short": {}},
+        "body": [{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "to": 100}]})
         .to_string(),
     )
     .unwrap();

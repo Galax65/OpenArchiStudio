@@ -40,7 +40,7 @@ group (`groups::held`) sets only those that vary, the rest greyed under a note t
 
 ## Dictionaries
 
-A dictionary is a plain JSON file (`.bimparams`: `format`, `guid`, `name`, `version`, `revision`, `changed`, `parameters`) of definitions. OpenArchiStudio
+A dictionary is a plain JSON file (`.oasparams`: `format`, `guid`, `name`, `version`, `revision`, `changed`, `parameters`) of definitions. OpenArchiStudio
 reads it from a local path and never fetches one (the network rule in the root `CLAUDE.md`), so a team keeps it on a shared drive
 or in a Git repository, whose history and review are the governance a parameter list needs. A project embeds the definitions it
 uses and records where each dictionary was and at which version (`Model::dictionaries`), so it opens without the file, and a newer
@@ -75,16 +75,7 @@ says so. More categories to come only shorten that list.
 
 Tables are `.xlsx` (`xlsx::read`: any workbook's first sheet) and `.csv` (comma or semicolon); columns by heading, in any order:
 GUID, Name, Kind, Categories (split by `;`), Group, Description, Instance/Type, User Modifiable. Export writes `.xlsx`,
-`.csv` and `.bimparams`. Definitions only: no element's values go in or out.
-
-### Revit's shared parameter files
-
-Read, never written (`parameter_export` refuses `.txt`; the owner's decision, 2026-11-03). The layout comes from Autodesk's public Revit
-API documentation on definition files. The file contains tab-separated blocks, each headed by a `*` line naming its
-columns, and columns are found by those names. UTF-8 and UTF-16 by the file's mark. GUIDs are kept. The file names no categories, so
-the import asks for them, and instance or type. `VISIBLE` and `HIDEWHENNOVALUE` aren't read: nothing here hides a parameter, since a value
-Properties doesn't show could only be set by a script (the owner's decision, 2026-11-03). A `DATATYPE` with no kind here (`FORCE`…) comes in as a number and is listed; an object variant, a material or an
-image is left out and listed. The file itself is never copied into a project.
+`.csv` and `.oasparams`. Definitions only: no element's values go in or out.
 
 ## Between projects
 
@@ -167,7 +158,7 @@ table's narrow column goes through `wrapped`, which knows its height first: a ce
 
 - A value for each type in the tools that have no Type Properties yet; the Objects tab's Modify (existing parameters are changed in the Object
   Editor) and Discipline, which has no meaning here yet.
-- Group Values in a table's columns (`.xlsx`, `.csv`, Revit's shared parameter files): a parameter that comes in from one
+- Group Values in a table's columns (`.xlsx`, `.csv`): a parameter that comes in from one
   keeps its own, or is aligned per group type when it's new. `parameter_merge` doesn't reach group types' members yet, so a
   merge that changes grouped elements' values is refused as a group conflict.
 - Renaming a project parameter an object is tied to.

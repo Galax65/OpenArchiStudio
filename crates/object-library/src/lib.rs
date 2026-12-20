@@ -382,15 +382,15 @@ fn scan(path: &Path, relative: &Path, index: &mut Catalog, budget: &mut Budget, 
     if extension == "oaslib" {
         return package::index(path, &name, index, budget, cancelled);
     }
-    if matches!(extension.as_str(), "oas" | "bimf") || cfg!(feature = "archicad") && matches!(extension.as_str(), "xml" | "gdl") {
+    if extension == "oas" || cfg!(feature = "archicad") && matches!(extension.as_str(), "xml" | "gdl") {
         return source::index(path, relative, &extension, index, budget);
     }
     if !cfg!(feature = "archicad") || !matches!(extension.as_str(), "gsm" | "lcf") {
         if depth == 0 {
             if !cfg!(feature = "archicad") {
-                return Err("expected OAS, OASLIB, BIMF or a directory".into());
+                return Err("expected OAS, OASLIB or a directory".into());
             }
-            return Err("expected GSM, LCF, XML, HSF, GDL, LIBPACK, OAS, OASLIB, BIMF or a directory".into());
+            return Err("expected GSM, LCF, XML, HSF, GDL, LIBPACK, OAS, OASLIB or a directory".into());
         }
         index.resources += 1;
         return Ok(());

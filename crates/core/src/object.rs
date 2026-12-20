@@ -346,9 +346,8 @@ pub enum Kind {
     Volume,
     /// A web address, up to [`MAX_URL`] characters on one line: text, as [`Kind::Text`] is.
     Url,
-    /// A part variant from the category named by `of`. Keep the dictionary
-    /// spelling stable for exchanged parameter files and previous commands.
-    #[serde(rename = "variant", alias = "familytype")]
+    /// A part variant from the category named by `of`.
+    #[serde(rename = "variant")]
     ObjectVariant,
 }
 

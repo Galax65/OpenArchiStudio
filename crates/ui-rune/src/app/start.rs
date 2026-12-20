@@ -105,10 +105,10 @@ impl App {
         true
     }
 
-    /// Opens a recent file or a template (a `.bimt` comes in as a new, unsaved project; the core's `open` clears its file). An object opens in
+    /// Opens a recent file or a template (a `.tarch` comes in as a new, unsaved project; the core's `open` clears its file). An object opens in
     /// its own document. Ask about unsaved changes before replacing the project.
     pub fn start_open(&mut self, path: &Path) -> bool {
-        if openarchistudio_core::files::is_object_source(path) {
+        if openarchistudio_core::files::is_object(path) {
             return self.start_open_object(path);
         }
         if self.asked_first(Pending::OpenPath(path.to_path_buf())) {

@@ -18,7 +18,7 @@ pub mod background_grid;
 mod background_tests;
 pub mod bath;
 mod bcf;
-pub mod bima;
+pub mod assets_file;
 pub mod bounds;
 pub mod bridge;
 pub mod browser;

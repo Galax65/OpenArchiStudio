@@ -110,7 +110,7 @@ In Annotate:
   field greys its parameter's name, what is shown until it has one), Add (→) and Remove (←) between them, a double click
   on a parameter adding it, and Move Up and Move Down under the parts. The left lists, by its drop-down, the object's
   parameters, the open project's (Project Parameters: one made there needs no dictionary), a dictionary the project has
-  loaded, or a Dictionary File (a `.bimparams`, table or shared parameters file, its path typed or browsed for). One
+  loaded, or a Dictionary File (a `.oasparams`, table or `.oasshared` file, its path typed or browsed for). One
   taken from the project or a dictionary comes into the object as a shared parameter of the same GUID, so a project fills
   it in; added again, it is the one the object has, and one named as a parameter of the object's own is refused.
   **New Parameter…**, offered while the object's parameters are listed, makes one of the object's (a name, its kind, Type or Instance) and picks it. OK with no part is

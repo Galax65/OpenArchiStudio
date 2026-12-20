@@ -274,10 +274,10 @@ fn id_selects_what_a_list_of_ids_and_guids_names_and_says_what_names_nothing() {
 
 /// A small box of two types, Short 100 wide and Long 300, to nest.
 fn small_file(dir: &std::path::Path) -> std::path::PathBuf {
-    let path = dir.join("Small.json");
-    let object = json!({"name": "Small", "category": "generic", "parameters": [{"name": "W", "value": 100}],
-        "types": {"Short": {}, "Long": {"W": 300}},
-        "forms": [{"profile": [[0, 0], ["W", 0], ["W", 100], [0, 100]], "to": 100}]});
+    let path = dir.join("Small.oas");
+    let object = json!({"oas": 2, "name": "Small", "category": "generic", "inputs": [{"name": "W", "value": 100}],
+        "variants": {"Short": {}, "Long": {"W": 300}},
+        "body": [{"profile": [[0, 0], ["W", 0], ["W", 100], [0, 100]], "to": 100}]});
     std::fs::write(&path, object.to_string()).unwrap();
     path
 }

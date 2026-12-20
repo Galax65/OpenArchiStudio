@@ -1,20 +1,26 @@
-object("Flush Door", "door")
-library_id("example.flush-door")
-localized_name("en", "Flush Door")
-localized_name("ru", "Гладкая дверь")
-localized_name("de", "Glatte Tür")
-Width = length(900)
-Height = length(2100)
-Frame = length(50)
-Leaf = length(40)
-Finish = material("Timber")
-
-x = -Width / 2
-span = Width - 2 * Frame
-surface(Finish)
-for i in range(2):
-    box(x + i * (Width - Frame), -Wall / 2, 0, Frame, Wall, Height - Frame)
-box(x, -Wall / 2, Height - Frame, Width, Wall, Frame)
-box(x + Frame, -Leaf / 2, 0, span, Leaf, Height - Frame)
-line(x + Frame, Wall / 2, x + Frame, Wall / 2 + span)
-arc(x + Frame, Wall / 2, span, 0, 90)
+{
+  "oas": 2,
+  "id": "example.flush-door",
+  "name": "Flush Door",
+  "names": {"de":"Glatte Tür","en":"Flush Door","ru":"Гладкая дверь"},
+  "category": "door",
+  "operation": "swing",
+  "inputs": [
+    {"kind":"length","name":"Width","value":900},
+    {"kind":"length","name":"Height","value":2100},
+    {"kind":"length","name":"Frame","value":50},
+    {"kind":"length","name":"Leaf","value":40},
+    {"kind":"material","name":"Finish","value":"Timber"}
+  ],
+  "variants": {"Standard":{}},
+  "body": [
+    {"from":"0","material":"Finish","profile":[["(-Width/2)+(0)*(Width-Frame)","-Wall Thickness/2"],["((-Width/2)+(0)*(Width-Frame))+(Frame)","-Wall Thickness/2"],["((-Width/2)+(0)*(Width-Frame))+(Frame)","(-Wall Thickness/2)+(Wall Thickness)"],["(-Width/2)+(0)*(Width-Frame)","(-Wall Thickness/2)+(Wall Thickness)"]],"to":"Height-Frame"},
+    {"from":"0","material":"Finish","profile":[["(-Width/2)+(1)*(Width-Frame)","-Wall Thickness/2"],["((-Width/2)+(1)*(Width-Frame))+(Frame)","-Wall Thickness/2"],["((-Width/2)+(1)*(Width-Frame))+(Frame)","(-Wall Thickness/2)+(Wall Thickness)"],["(-Width/2)+(1)*(Width-Frame)","(-Wall Thickness/2)+(Wall Thickness)"]],"to":"Height-Frame"},
+    {"from":"Height-Frame","material":"Finish","profile":[["(-Width/2)","-Wall Thickness/2"],["((-Width/2))+(Width)","-Wall Thickness/2"],["((-Width/2))+(Width)","(-Wall Thickness/2)+(Wall Thickness)"],["(-Width/2)","(-Wall Thickness/2)+(Wall Thickness)"]],"to":"(Height-Frame)+(Frame)"},
+    {"from":"0","material":"Finish","profile":[["(-Width/2)+Frame","-Leaf/2"],["((-Width/2)+Frame)+((Width-2*Frame))","-Leaf/2"],["((-Width/2)+Frame)+((Width-2*Frame))","(-Leaf/2)+(Leaf)"],["(-Width/2)+Frame","(-Leaf/2)+(Leaf)"]],"to":"Height-Frame"}
+  ],
+  "plan": [
+    {"line":[["(-Width/2)+Frame","Wall Thickness/2"],["(-Width/2)+Frame","Wall Thickness/2+(Width-2*Frame)"]]},
+    {"arc":{"centre":["(-Width/2)+Frame","Wall Thickness/2"],"from":"0","radius":"(Width-2*Frame)","to":"90"}}
+  ]
+}

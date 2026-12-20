@@ -200,7 +200,7 @@ is loaded again from its file), and **Make active** shows where the command has 
 **Start's lists.** `recent.json` (the projects opened or saved last, newest first, ten kept) and `templates.json` (the first ten are listed)
 are the files egui keeps beside `settings.json`, `{"files": [path, …]}`, so the two apps share them. A file that is missing, over 256 KiB or
 damaged is an empty list; an entry that is no path is left out; a write is whole or not at all. `App::open_path` and `save_as` put a file first
-(a `.bimt` opened as a template has no file, so it is not noted). Templates are read here and managed in egui's Settings.
+(a `.tarch` opened as a template has no file, so it is not noted). Templates are read here and managed in egui's Settings.
 
 **Not done.** The Coordinates window's dial, world map and map-system picker (a system is typed as an EPSG code, searched with `georeference`'s
 `search`), the by-hand code search and the AI agent of Classification (it needs the assistant crate, the network rule), the Title Blocks

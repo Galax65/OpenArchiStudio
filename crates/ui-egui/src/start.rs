@@ -741,9 +741,8 @@ mod tests {
         std::fs::write(&junk, "{ not json").unwrap();
         assert!(picture(&junk).is_none());
         assert!(picture(&dir.join("gone.arch")).is_none());
-        // A project of any of its names has one: the new ones, a template, and the old one.
-        // Use another stem for the uppercase extension on case-insensitive file systems.
-        for name in ["walls.bimc", "walls.bimt", "uppercase.ARCH"] {
+        // Use distinct paths on case-insensitive file systems.
+        for name in ["walls.barch", "walls.tarch", "uppercase.ARCH"] {
             let named = dir.join(name);
             std::fs::copy(&project, &named).unwrap();
             assert!(picture(&named).is_some(), "{name}");

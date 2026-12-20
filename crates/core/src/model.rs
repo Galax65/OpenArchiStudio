@@ -182,7 +182,7 @@ pub const MAX_SLOPE: f64 = 75.0;
 /// theirs stamped 20 opens as one of 0.12's, 21 and up as newer): rooms have types (`types.room`), which may name a floor type and a ceiling type, and a room holds the floor and the
 /// ceiling made for it (`floor`, `ceiling`); a build that reads up to 19 would lose the links and leave the finishes behind. And
 /// project parameters may be of kinds 19 doesn't know (`integer`, `area`, `volume`, `angle`), a type's (`scope`, `type_values`),
-/// from a `.bimparams` dictionary (`dictionaries`), grouped under a heading of the project's own, and the project's information
+/// from a `.oasparams` dictionary (`dictionaries`), grouped under a heading of the project's own, and the project's information
 /// is an element that title blocks read; a build that reads up to 19 would answer such a kind with a serde error. And a column
 /// holds a `top_offset` and the roof or floor its top and its base are attached to (`attach_top`, `attach_base`), as a wall's are;
 /// a build that reads up to 19 would leave them out of a file and stand the column at its own level, not "saved by a newer OpenArchiStudio".
@@ -2255,7 +2255,7 @@ pub struct NorthArrow {
 #[serde(deny_unknown_fields)]
 pub struct Link {
     pub name: String,
-    /// The `.arch` (or earlier `.bimc`) or `.ifc` it reads, as it was given: a relative one is relative to this project's file.
+    /// The `.arch` or `.ifc` it reads, as it was given: a relative one is relative to this project's file.
     pub path: String,
     /// Where its origin stands in this project, and how far it is turned about it, degrees. Its levels stand at their own
     /// elevations. By base points or shared coordinates, both are worked out each time it is drawn (`link::placement`).
@@ -8236,7 +8236,7 @@ impl Model {
         }
         // A column's `top_offset`, `attach_top` and `attach_base` (FORMAT 20 too) need nothing of a file of 19, which holds none: its
         // columns keep the top they had, at their top level or their height.
-        // The project parameters' kinds and settings and `.bimparams` dictionaries (FORMAT 20, with the rooms) need nothing of
+        // The project parameters' kinds and settings and `.oasparams` dictionaries (FORMAT 20, with the rooms) need nothing of
         // a file of 19, which holds none of them. The project's information does: a title value under one of its keys
         // (CLIENT, PROJECT_NUMBER, …) moves onto it, and a title block's field of such a key, which every title block has
         // now, goes, its project default kept on the information where that says nothing.

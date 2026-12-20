@@ -1,33 +1,25 @@
-//! Native project files and the extensions accepted for opening and linking older models.
+//! Native formats shared by project commands, both desktops and the library.
 use std::path::{Path, PathBuf};
 
 /// A project's, which Save As offers first.
 pub const PROJECT: &str = "arch";
 /// A project's backup, the recovery copy autosave keeps.
-pub const BACKUP: &str = "bimb";
-pub const TEMPLATE: &str = "bimt";
+pub const BACKUP: &str = "barch";
+pub const TEMPLATE: &str = "tarch";
 pub const OBJECT: &str = "oas";
 pub const PACKAGE: &str = "oaslib";
-pub const LEGACY_OBJECT: &str = "bimf";
 /// A project's assets taken out to share: materials, fill types and patterns, line patterns and styles, and pictures
-/// (`bima.rs`).
-pub const ASSETS: &str = "bima";
+/// Shared pictures and style definitions.
+pub const ASSETS: &str = "oasassets";
 /// A technical standard of the project's, taken out to share or brought back (`standards.rs`).
-pub const STANDARD: &str = "bimstd";
+pub const STANDARD: &str = "oasstd";
 
-/// Older project files can be opened, but Save As always suggests the native extension.
-pub const LEGACY: [&str; 3] = ["bimc", "bimcraft", "revcraft"];
-/// An object before the short names.
-pub const JSON_OBJECT: &str = "json";
-
-/// Every extension a project is read under, the default first.
-pub const PROJECTS: [&str; 6] = [PROJECT, TEMPLATE, BACKUP, LEGACY[0], LEGACY[1], LEGACY[2]];
+pub const PROJECTS: [&str; 3] = [PROJECT, TEMPLATE, BACKUP];
 /// Native models and IFC files offered by the project and link dialogs.
-pub const MODELS: [&str; 7] = [PROJECT, TEMPLATE, BACKUP, LEGACY[0], LEGACY[1], LEGACY[2], "ifc"];
+pub const MODELS: [&str; 4] = [PROJECT, TEMPLATE, BACKUP, "ifc"];
 /// What Save As offers: a project or a template.
 pub const SAVED: [&str; 2] = [PROJECT, TEMPLATE];
-/// What an object dialog lists, the one Save Object writes first.
-pub const OBJECT_SOURCES: [&str; 3] = [OBJECT, LEGACY_OBJECT, JSON_OBJECT];
+pub const OBJECT_SOURCES: [&str; 1] = [OBJECT];
 
 pub fn is_object(path: &Path) -> bool {
     has(path, &[OBJECT])
@@ -39,27 +31,21 @@ pub fn object_source(name: &str, f: &crate::object::ObjectDefinition) -> Result<
     openarchistudio_oas::encode(definition)
 }
 
-/// The editor, migration commands and both desktops accept the same object data.
+/// A standalone editable definition must use the native OAS container.
 pub fn decode_object(path: &Path, data: serde_json::Value) -> Result<serde_json::Value, String> {
-    if is_object(path) || data.get("oas").is_some() { openarchistudio_oas::decode(data) } else { Ok(data) }
+    if !is_object(path) {
+        return Err(format!("{}: expected an .oas object", path.display()));
+    }
+    openarchistudio_oas::decode(data)
 }
 
 fn has<S: AsRef<str>>(path: &Path, extensions: &[S]) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| extensions.iter().any(|x| e.eq_ignore_ascii_case(x.as_ref())))
 }
 
-/// Whether `path` is named as a project of any of its names.
+/// Projects, templates and recovery copies.
 pub fn is_project(path: &Path) -> bool {
     has(path, &PROJECTS)
-}
-
-pub fn is_legacy_project(path: &Path) -> bool {
-    has(path, &LEGACY)
-}
-
-/// Whether `path` is named as an object at sight. A `.json` is not: it may be anything, and one that holds a project opens as one.
-pub fn is_object_source(path: &Path) -> bool {
-    has(path, &[OBJECT, LEGACY_OBJECT])
 }
 
 /// The file name a dialog offers for `stem`: no path in it, and `.ext`.

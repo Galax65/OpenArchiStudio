@@ -2,7 +2,7 @@
 //! each with its Prefix, Sample Value, Suffix and Break; Add and Remove between them, Move Up and Move Down, and New
 //! Parameter, which makes a parameter of the object's to show. The left lists the object's own parameters, the open
 //! project's (made in Project Parameters, no dictionary needed), or a dictionary's (one the project has loaded, or a
-//! `.bimparams`, table or shared parameters file): one taken from the project or a dictionary comes into the object as a
+//! `.oasparams`, table or shared parameters file): one taken from the project or a dictionary comes into the object as a
 //! shared parameter of the same GUID, so the project fills it in. It opens when the Label tool places a label and on a
 //! double click of one, and Properties' Edit opens it too; OK gives the label its parts, and Cancel takes a new one away. The
 //! whole visit is one step of the document's Undo.
@@ -392,7 +392,7 @@ fn source_picker(ui: &mut Ui, d: &mut EditLabel, dictionaries: &[(String, String
         ui.horizontal(|ui| {
             let r = ui.add_sized(
                 vec2(wide - 90.0, 22.0),
-                TextEdit::singleline(path).hint_text(t("A .bimparams, table or shared parameters file")),
+                TextEdit::singleline(path).hint_text(t("A .oasparams, table or shared parameters file")),
             );
             r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, t("Dictionary Path")));
             d.browse |= ui.add_sized(vec2(80.0, 22.0), Button::new(t("Browse…"))).clicked();

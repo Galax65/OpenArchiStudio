@@ -202,7 +202,7 @@ pub static ALL: &[Command] = &[
          large as the memory the machine has free allows (8 times a project's size, 14 times an IFC's; without the apps' meter, under 256 \
          and 512 MiB) (its `elements` by category, `generic` the components of IFC classes OpenArchiStudio has no element for, `skipped` what was \
          left out and why). The current project is saved to its own file first when it has unsaved changes (one that has never been \
-         saved is refused unless `discard_current: true`), and the reply says where in `saved_current`. A .bimt template, or any \
+         saved is refused unless `discard_current: true`), and the reply says where in `saved_current`. A .tarch template, or any \
          project with `as_template: true`, is read and let go: its content is a new project with no file, so `save` needs a `path` and \
          never writes over the template; the reply says `template: true`",
         open,
@@ -238,7 +238,7 @@ pub static ALL: &[Command] = &[
         "autosave",
         ui_msg!("Autosave"),
         "{path, compress?} atomically write a recovery snapshot, keeping the project path and undo history. As with `save`, \
-         .arch is zipped by default. Use `compress: true` to zip a .bimb backup",
+         .arch is zipped by default. Use `compress: true` to zip a .barch backup",
         autosave,
         Files::Write,
     ),
@@ -339,9 +339,9 @@ pub static ALL: &[Command] = &[
         "export_assets",
         ui_msg!("Export Assets"),
         "{path, materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?} writes the \
-         project's assets to a .bima file, to bring into another project with `import_assets`: those the lists name (a list \
+         project's assets to a .oasassets file, to bring into another project with `import_assets`: those the lists name (a list \
          given as true takes every asset of its kind), or with none, every asset. What they need goes with them: a material's \
-         fill patterns and picture, a fill type's patterns, a line style's line pattern. A .bima is a zip: `assets.json` (each \
+         fill patterns and picture, a fill type's patterns, a line style's line pattern. A .oasassets is a zip: `assets.json` (each \
          asset by name, with its GUID and its value as a project file writes it) and each picture as `images/<id>.png` or \
          `.jpg`, the file the project holds. Returns `path` and how many of each kind it holds",
         export_assets,
@@ -352,7 +352,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Import Assets"),
         &[],
         "{path, materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?, existing?: \
-         skip|replace|rename} brings the assets of a .bima file (`export_assets`) into the project: those the lists name (true \
+         skip|replace|rename} brings the assets of a .oasassets file (`export_assets`) into the project: those the lists name (true \
          for every asset of a kind), or with none, all of them, and what they need. An asset whose name the project has is \
          `existing`: skip (the default) keeps the project's, and what needs it uses it; replace puts the file's in its place; \
          rename brings it in as `name 2`, `name 3`…, and what came with it names it so. A picture the project holds (the \
@@ -378,10 +378,10 @@ pub static ALL: &[Command] = &[
     other_files(
         "save",
         ui_msg!("Save"),
-        "{path?, ifc_origin?, compress?} .arch saves the project (Save As with a path); .bimt saves it as a template, which `open` starts \
+        "{path?, ifc_origin?, compress?} .arch saves the project (Save As with a path); .tarch saves it as a template, which `open` starts \
          a new project from, and the project keeps its own file (the reply says `template: true`). .arch is zipped by \
-         default. Use `compress: false` for plain JSON or `compress: true` to zip a template. A .json path is always \
-         plain. `open` reads either form. .ifc exports IFC4, its \
+         default. Use `compress: false` for plain JSON or `compress: true` to zip a template. \
+         `open` reads either form. .ifc exports IFC4, its \
          coordinates' origin at `ifc_origin`: internal (the default), base (the Project Base Point), survey (the Survey Point) or \
          shared (the map's coordinates themselves), with the active location's IfcMapConversion and IfcProjectedCRS, true north, \
          and the site's latitude and longitude where the project has a CRS; .glb exports the default 3D view's scene as \
@@ -500,10 +500,10 @@ pub static ALL: &[Command] = &[
          where its file's coordinates put it, or with `origin: shared` where they put it as the map's, by the active location \
          (`acquire: true` first sets the location from the scan, so its middle lands at the origin and its foot on 0); `offset` raises its middle over the level, `angle` turns it. Returns its id, the \
          scan's name, the points kept and read, and where its middle was in the file. `index` (true, false or auto, the \
-         default: files over 64 MB) keeps every point in an index, `<project>_clouds/<name>.bimpc` beside the project (beside \
-         the scan's file, `<name>.bimpc`, while the project has no file), which views read as they zoom in; the project holds only the top of it (and `spacing` isn't used), \
+         default: files over 64 MB) keeps every point in an index, `<project>_clouds/<name>.oaspc` beside the project (beside \
+         the scan's file, `<name>.oaspc`, while the project has no file), which views read as they zoom in; the project holds only the top of it (and `spacing` isn't used), \
          and the reply gives the index's `path`, `count` and `bytes`. `index_dir` puts it in that folder instead, named \
-         `<project>_<name>.bimpc` (a desktop's Point cloud index folder)",
+         `<project>_<name>.oaspc` (a desktop's Point cloud index folder)",
         point_cloud,
         Files::Read,
     ),
@@ -512,7 +512,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Point Cloud Index"),
         &[],
         "{cloud?, action?: find | info | rebuild | move | copy | delete | purge, path?, to?} looks after a scan's index (a \
-         `.bimpc` file, which `point_cloud` with `index` built). `find` (the default) finds it again: at `path`, which must be \
+         `.oaspc` file, which `point_cloud` with `index` built). `find` (the default) finds it again: at `path`, which must be \
          that scan's index, or where the project holds it, where it was built, or in the session's folder of indexes; a view \
          draws the top of a scan whose index can't be found, and `open` lists those as `clouds_not_indexed`. `info` says where \
          it is, its bytes and points, whether it's open and the files it came from. `rebuild` builds it again from those files, \
@@ -2395,12 +2395,12 @@ pub static ALL: &[Command] = &[
         ui_msg!("Shared Parameters"),
         &[],
         "{path, action?: list|create|add_group|add|load|export, group?, name?, guid?, kind?, of?, description?, visible?, \
-         modifiable?, object?, instance?, under?, replace?} manages a tab-separated shared parameter file. Reads versions 1 and 2 \
-         and writes version 2. List returns the groups, their parameters and the project objects using each GUID. Create writes \
+         modifiable?, object?, instance?, under?, replace?} manages a native .oasshared file for object parameters. \
+         List returns the groups, their parameters and the project objects using each GUID. Create writes \
          an empty file. To replace an existing file set replace. Add_group creates a named group. Add defines a parameter in a \
          group. Load attaches a parameter by name or GUID to an object, with its scope and heading, in one undo step. Export \
          writes shared parameters of the specified object or all project objects. A GUID must identify one name and kind. \
-         File limits are 4 MiB and 100,000 lines",
+         File size is limited to 4 MiB",
         shared_parameters,
         Files::Write,
     )
@@ -2462,13 +2462,13 @@ pub static ALL: &[Command] = &[
         &[],
         "{path, dry_run?: true, map?: {their category: ours | null}, categories?: [..], resolve?: {name: same|separate|skip}, \
          scopes?: {name: instance|type}, names?: [..], replace_categories?: true, skip_conflicts?: true} parameter definitions from a .xlsx \
-         or .csv table (columns GUID, Name, Kind, Categories, Group, Description, Instance/Type, User Modifiable), a .bimparams dictionary or a Revit \
-         shared parameter .txt. Answers each row's status: `create`, `modify`, `existing`, `conflict` or `skip`, with notes; `dry_run` \
+         or .csv table (columns GUID, Name, Kind, Categories, Group, Description, Instance/Type, User Modifiable) or a .oasparams \
+         dictionary. Answers each row's status: `create`, `modify`, `existing`, `conflict` or `skip`, with notes; `dry_run` \
          stops there. A row is matched by GUID first, so it follows a rename; one of a name taken by another GUID is a conflict until \
          `resolve` says `same` (the file's GUID means that parameter from now on), `separate` (it comes in as `name 2`) or `skip`. \
          The file's categories are matched by name, and `map` settles the ones listed as `unmapped` and is kept \
-         with the project; `broad` lists those that land on a wider category (all components). `categories` is for rows that name none, \
-         as a shared parameter file's. A file adds categories unless `replace_categories`. A conflict stops the import unless \
+         with the project; `broad` lists those that land on a wider category (all components). `categories` is for rows that name none. \
+         A file adds categories unless `replace_categories`. A conflict stops the import unless \
          `skip_conflicts`. No element's values come from the file",
         crate::parameters::import,
         Files::Read,
@@ -2476,8 +2476,8 @@ pub static ALL: &[Command] = &[
     other_files(
         "parameter_export",
         ui_msg!("Export Parameters"),
-        "{path, names?: [..], definitions?: [..], name?, version?} the project's parameters, those named, or the `definitions` given, to a .xlsx or .csv table or a .bimparams \
-         dictionary (with its `name` and `version`). Definitions only, not values. Revit's shared parameter .txt is read, not written",
+        "{path, names?: [..], definitions?: [..], name?, version?} the project's parameters, those named, or the `definitions` given, to a .xlsx or .csv table or a .oasparams \
+         dictionary (with its `name` and `version`). Definitions only, not values",
         crate::parameters::export,
         Files::Write,
     ),
@@ -2486,7 +2486,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Parameter Dictionary"),
         "{path, name?, version?, add?: [{name, kind?, description?, group?, categories?, guid?, read_only?, scope?: instance|type}], \
          names?: [project parameters], merge?: [paths], remove?: [names or GUIDs], skip_conflicts?: true} makes or changes the \
-         dictionary file at `path` (.bimparams); the project isn't changed. A definition with a GUID the file has replaces it; a new one \
+         dictionary file at `path` (.oasparams); the project isn't changed. A definition with a GUID the file has replaces it; a new one \
          gets a GUID; another GUID under a name the file has stops it unless `skip_conflicts`. `merge` takes in other files of any kind \
          `parameter_import` reads. A change counts up its `revision` and dates it `changed`. `version` is a label of the team's own. \
          Answers what the file now holds",
@@ -2636,7 +2636,7 @@ pub static ALL: &[Command] = &[
          Define an object or edit the supplied fields. Use id for a permanent library ID and names for translated display names. \
          Lengths are millimetres and angles are degrees. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
          and delete_form, delete_symbol, delete_parameter, delete_dimension, delete_ref_plane or delete_ref_line to remove items. \
-         Load .oas by path or pass an OAS record as definition. Older .bimf and .json sources are read-only. Preview with dry_run. \
+         Load .oas by path or pass an OAS record as definition. Preview with dry_run. \
          Use object_export to write .oas or .oaslib, \
          object_place to insert a variant and object_edit to change individual or shared values",
         edit_definition,
@@ -3454,7 +3454,7 @@ pub static ALL: &[Command] = &[
     other_files(
         "custom_standard_export",
         ui_msg!("Export Standard"),
-        "{name, path} writes a technical standard of the project's as a .bimstd file (JSON), to share or open in another project",
+        "{name, path} writes a technical standard of the project's as a .oasstd file (JSON), to share or open in another project",
         custom_standard_export,
         Files::Write,
     )
@@ -3463,7 +3463,7 @@ pub static ALL: &[Command] = &[
         "custom_standard_import",
         ui_msg!("Import Standard"),
         &[],
-        "{path, name?, set?, replace?} reads a .bimstd file into the project as a technical standard of its own: `name` renames \
+        "{path, name?, set?, replace?} reads a .oasstd file into the project as a technical standard of its own: `name` renames \
          it, `replace: true` writes over one of the same name, and `set: true` makes it the project's standard and applies it",
         custom_standard_import,
         Files::Read,
@@ -6099,8 +6099,8 @@ pub(crate) fn new_at(
     stories: crate::model::StorySettings,
 ) -> R {
     let c = "new";
-    if !matches!(ext(file).as_str(), crate::files::PROJECT | "json") {
-        return Err(bad(c, format!("{}: a project is .arch or .json; a template is made with `save`", file.display())));
+    if ext(file) != crate::files::PROJECT {
+        return Err(bad(c, format!("{}: a project is .arch. Use `save` to create a template.", file.display())));
     }
     if file.exists() && !overwrite {
         return Err(bad(c, format!("{} exists; pass overwrite: true", file.display())));
@@ -6244,6 +6244,9 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     let c = "open";
     let path = PathBuf::from(string(c, p, "path")?.ok_or_else(|| bad(c, "`path` is required"))?);
     // A template's content comes in as a new project: the file is let go once it is read.
+    if !crate::files::is_project(&path) && !crate::pln::is_pln(&path) && ext(&path) != "ifc" {
+        return Err(bad(c, format!("{}: expected .arch, .tarch, .barch, .pln or .ifc", path.display())));
+    }
     let template = match p.get("as_template") {
         v if absent(v) => false,
         Some(Value::Bool(b)) => *b,
@@ -6792,15 +6795,15 @@ fn assets(s: &mut Session, p: &Value) -> R {
 }
 
 /// Which assets an export or an import takes: by kind, a list of names or true for all of the kind; none named, every one.
-fn asset_selection(c: &str, p: &Value) -> Result<crate::bima::Selection, String> {
-    let mut sel = crate::bima::Selection::new();
+fn asset_selection(c: &str, p: &Value) -> Result<crate::assets_file::Selection, String> {
+    let mut sel = crate::assets_file::Selection::new();
     for kind in crate::assets::KINDS {
         match p.get(kind) {
             v if absent(v) => {}
             Some(Value::Bool(true)) => {
                 sel.insert(kind.to_string(), None);
             }
-            Some(Value::Array(a)) if a.len() <= crate::bima::MAX_ASSETS => {
+            Some(Value::Array(a)) if a.len() <= crate::assets_file::MAX_ASSETS => {
                 let names: Option<BTreeSet<String>> = a.iter().map(|v| v.as_str().map(str::to_string)).collect();
                 let names = names.ok_or_else(|| bad(c, format!("`{kind}` lists names, or is true for all of them")))?;
                 sel.insert(kind.to_string(), Some(names));
@@ -6831,7 +6834,7 @@ fn delete_assets(s: &mut Session, p: &Value) -> R {
 
 fn export_assets(s: &mut Session, p: &Value) -> R {
     let c = "export_assets";
-    let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .bima file to write, is required"))?;
+    let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .oasassets file to write, is required"))?;
     let sel = asset_selection(c, p)?;
     for (kind, names) in &sel {
         let have = crate::assets::names(&s.model, kind);
@@ -6839,7 +6842,7 @@ fn export_assets(s: &mut Session, p: &Value) -> R {
             return Err(bad(c, format!("the project has no {} named `{missing}`", kind.trim_end_matches('s').replace('_', " "))));
         }
     }
-    let (bytes, counts) = crate::bima::export(&s.model, &sel).map_err(|e| bad(c, e))?;
+    let (bytes, counts) = crate::assets_file::export(&s.model, &sel).map_err(|e| bad(c, e))?;
     let full = beside(s, &path);
     crate::project_file::write(&full, &bytes).map_err(|e| bad(c, format!("{}: {e}", full.display())))?;
     let mut reply = json!({"path": full.to_string_lossy()});
@@ -6851,21 +6854,21 @@ fn export_assets(s: &mut Session, p: &Value) -> R {
 
 fn import_assets(s: &mut Session, p: &Value) -> R {
     let c = "import_assets";
-    let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .bima file to read, is required"))?;
+    let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .oasassets file to read, is required"))?;
     let sel = asset_selection(c, p)?;
     let existing = match string(c, p, "existing")? {
-        None => crate::bima::Existing::Skip,
+        None => crate::assets_file::Existing::Skip,
         Some(e) => {
-            crate::bima::Existing::parse(&e).ok_or_else(|| bad(c, format!("`existing` is {}, not `{e}`", crate::bima::Existing::NAMES)))?
+            crate::assets_file::Existing::parse(&e).ok_or_else(|| bad(c, format!("`existing` is {}, not `{e}`", crate::assets_file::Existing::NAMES)))?
         }
     };
     let full = beside(s, &path);
     let size = std::fs::metadata(&full).map_err(|e| bad(c, format!("{}: {e}", full.display())))?.len();
-    if size > crate::bima::MAX_FILE {
-        return Err(bad(c, format!("{} is {size} bytes; an assets file is up to {}", full.display(), crate::bima::MAX_FILE)));
+    if size > crate::assets_file::MAX_FILE {
+        return Err(bad(c, format!("{} is {size} bytes; an assets file is up to {}", full.display(), crate::assets_file::MAX_FILE)));
     }
     let bytes = std::fs::read(&full).map_err(|e| bad(c, format!("{}: {e}", full.display())))?;
-    let done = crate::bima::import(s.model_mut(), &bytes, &sel, existing).map_err(|e| bad(c, format!("{}: {e}", full.display())))?;
+    let done = crate::assets_file::import(s.model_mut(), &bytes, &sel, existing).map_err(|e| bad(c, format!("{}: {e}", full.display())))?;
     Ok(done.json())
 }
 
@@ -6908,9 +6911,6 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
         }
     }
     let format = ext(&path);
-    if crate::files::is_legacy_project(&path) {
-        return Err(bad(c, "Legacy projects are read-only. Save as .arch to keep your changes."));
-    }
     if format == "pln" {
         return Err(bad(c, "Archicad PLN is read-only. Save the project as an .arch file."));
     }
@@ -6948,6 +6948,9 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
         write_plan(&render::plan(&s.seen(), level, 1600, 1000), &path)?;
         return Ok(json!({"path": path, "format": format}));
     }
+    if !crate::files::is_project(&path) {
+        return Err(bad(c, "expected .arch, .tarch, .barch or a supported export format"));
+    }
     let compressed = write_project(&s.model, c, p, &path)?;
     // A template is a copy for new projects to start from: the project still saves to its own file.
     if format == crate::files::TEMPLATE {
@@ -6962,11 +6965,11 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
     Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed, "saved": true}))
 }
 
-/// Write a project atomically and report whether it was compressed. A `.json` file is always plain text.
+/// Write a project atomically and report whether it was compressed.
 fn write_project(model: &Model, c: &str, p: &Value, path: &Path) -> Result<bool, String> {
     let compress = match p.get("compress") {
         None | Some(Value::Null) => ext(path) == crate::files::PROJECT,
-        Some(Value::Bool(b)) => *b && ext(path) != "json",
+        Some(Value::Bool(b)) => *b,
         Some(v) => return Err(bad(c, format!("`compress` is true or false, not {v}"))),
     };
     let text = if compress { model.to_archive_json() } else { model.to_json() }.map_err(|e| bad(c, e))?;
@@ -7158,6 +7161,9 @@ fn autosave(s: &mut Session, p: &Value) -> R {
     let path = PathBuf::from(string("autosave", p, "path")?.ok_or_else(|| bad("autosave", "`path` is required"))?);
     if s.path.as_ref() == Some(&path) {
         return Err(bad("autosave", "the recovery file must differ from the saved project"));
+    }
+    if ext(&path) != crate::files::BACKUP {
+        return Err(bad("autosave", "use a .barch recovery file"));
     }
     // As large as the project is: `recover` opens it held to the memory that's free, as `open` does.
     let compressed = write_project(&s.model, "autosave", p, &path)?;
@@ -12635,13 +12641,13 @@ pub(crate) fn index_home(s: &Session, name: &str, cache: Option<&std::path::Path
     let stem = s.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
     if let Some(dir) = cache {
         let named = stem.map_or_else(|| file.trim().to_string(), |stem| format!("{stem}_{}", file.trim()));
-        return dir.join(format!("{named}.bimpc"));
+        return dir.join(format!("{named}.oaspc"));
     }
     let dir = match &s.path {
         Some(project) => clouds_folder(project),
         None => scan_dir.map_or_else(PathBuf::new, std::path::Path::to_path_buf),
     };
-    dir.join(format!("{}.bimpc", file.trim()))
+    dir.join(format!("{}.oaspc", file.trim()))
 }
 
 /// The folder of indexes beside the project at `project`: `house_clouds/` beside `house.arch`.
@@ -12650,10 +12656,10 @@ fn clouds_folder(project: &std::path::Path) -> PathBuf {
     project.parent().map_or_else(|| PathBuf::from(format!("{stem}_clouds")), |d| d.join(format!("{stem}_clouds")))
 }
 
-/// Whether `at` is named as an index. An index's paths come from the project's file, which is hostile: only a `.bimpc` file is
+/// Whether `at` is named as an index. An index's paths come from the project's file, which is hostile: only a `.oaspc` file is
 /// ever deleted, written over, moved or copied.
 fn is_index_file(at: &std::path::Path) -> bool {
-    at.extension().is_some_and(|e| e.eq_ignore_ascii_case("bimpc"))
+    at.extension().is_some_and(|e| e.eq_ignore_ascii_case("oaspc"))
 }
 
 /// Whether two paths name one file or folder: the same, or the same once the system resolved them (a case or a link apart).
@@ -12820,7 +12826,7 @@ fn point_cloud_index(s: &mut Session, p: &Value) -> R {
             let left = in_another_project(s, &at).then_some(at.clone());
             let out = if left.is_some() { index_home(s, &name, s.index_dir.as_deref(), None) } else { at };
             if !is_index_file(&out) {
-                return Err(bad(c, format!("scan `{name}`'s index is at {}, which isn't a `.bimpc` file", out.display())));
+                return Err(bad(c, format!("scan `{name}`'s index is at {}, which isn't a `.oaspc` file", out.display())));
             }
             let held: usize = s.model.clouds.iter().filter(|(n, _)| **n != name).map(|(_, c)| c.len()).sum();
             let cap = cloud::MAX_CLOUD_POINTS.saturating_sub(held).max(1);
@@ -12871,7 +12877,7 @@ fn relocate_index(s: &mut Session, c: &str, p: &Value, name: &str, scan: &Cloud,
         None => index_home(s, name, s.index_dir.as_deref(), None),
     };
     if let Some(other) = [&from, &to].into_iter().find(|at| !is_index_file(at)) {
-        return Err(bad(c, format!("{} isn't a `.bimpc` file", other.display())));
+        return Err(bad(c, format!("{} isn't a `.oaspc` file", other.display())));
     }
     if same_place(&from, &to) {
         return Err(bad(c, format!("scan `{name}`'s index is already at {}", to.display())));
@@ -12919,7 +12925,7 @@ fn purge_indexes(s: &mut Session, c: &str) -> R {
         let Ok(files) = std::fs::read_dir(&dir) else { continue };
         for f in files.flatten() {
             let path = f.path();
-            let ours = path.extension().is_some_and(|e| e == "bimpc")
+            let ours = path.extension().is_some_and(|e| e == "oaspc")
                 && path.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&prefix));
             let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             if ours && !named.contains(&canon) && std::fs::remove_file(&path).is_ok() {
@@ -24416,7 +24422,7 @@ fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
         if !crate::files::is_object(destination)
             && !destination.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(crate::files::PACKAGE))
         {
-            return Err(bad(c, "save to a new .oas or .oaslib file. Legacy .bimf and .json files are read-only"));
+            return Err(bad(c, "save to an .oas or .oaslib file"));
         }
         if flag(c, &p, "dry_run")? {
             s.model.library_key(&name)?.ok_or_else(|| bad(c, format!("unknown object {name}")))?;
@@ -25231,12 +25237,11 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                         .iter()
                         .filter(|q| q.group == g.id)
                         .map(|q| {
-                            let (kind, of) = q.kind().map_or((Value::Null, Value::Null), |(k, of)| (json!(k), json!(of)));
-                            let mut v = json!({"guid": q.guid, "name": q.name, "kind": kind, "datatype": q.datatype,
-                                "description": q.description, "visible": q.visible, "modifiable": q.modifiable, "line": q.line,
+                            let mut v = json!({"guid": q.guid, "name": q.name, "kind": q.kind,
+                                "description": q.description, "visible": q.visible, "modifiable": q.modifiable,
                                 "objects": holders(&s.model, q.guid)});
-                            if !of.is_null() {
-                                v["of"] = of;
+                            if let Some(of) = q.of {
+                                v["of"] = json!(of);
                             }
                             v
                         })
@@ -25244,7 +25249,7 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                     json!({"id": g.id, "name": g.name, "parameters": parameters})
                 })
                 .collect();
-            Ok(json!({"path": path, "version": file.version, "groups": groups}))
+            Ok(json!({"path": path, "version": file.oasshared, "groups": groups}))
         }
         "create" => {
             if path.exists() && !flag(c, p, "replace")? {
@@ -25281,7 +25286,6 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
             };
             let (visible, modifiable) = (flag_or("visible")?, flag_or("modifiable")?);
             let guid = guid_param()?.unwrap_or_else(Guid::new);
-            let (datatype, data_category) = crate::shared_parameters::datatype(kind, of).map_err(|e| bad(c, format!("`{name}`: {e}")))?;
             let mut file = read(&path)?;
             let g = file
                 .group(&group)
@@ -25290,14 +25294,12 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
             let def = Definition {
                 guid,
                 name: name.clone(),
-                datatype,
-                category: data_category,
+                kind,
+                of,
                 group: g,
                 visible,
                 description,
                 modifiable,
-                hide_when_no_value: false,
-                line: 0,
             };
             file.add(def).map_err(|e| bad(c, e))?;
             file.write(&path).map_err(|e| bad(c, e))?;
@@ -25322,43 +25324,16 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                 (Some(g), _) => {
                     file.parameters.iter().find(|q| q.guid == g).ok_or_else(|| bad(c, format!("the file has no parameter {g}")))?
                 }
-                (None, Some(n)) => {
-                    let named: Vec<&Definition> = file.parameters.iter().filter(|q| q.name == *n).collect();
-                    match named.as_slice() {
-                        [one] => *one,
-                        [] => return Err(bad(c, format!("the file has no parameter `{n}`"))),
-                        many => {
-                            let guids: Vec<String> = many.iter().map(|q| format!("{} (line {})", q.guid, q.line)).collect();
-                            return Err(bad(
-                                c,
-                                format!("the file has `{n}` {} times: give its `guid`, one of {}", many.len(), guids.join(", ")),
-                            ));
-                        }
-                    }
-                }
+                (None, Some(n)) => file.parameters.iter().find(|q| q.name == *n)
+                    .ok_or_else(|| bad(c, format!("the file has no parameter `{n}`")))?,
                 (None, None) => return Err(bad(c, "`name` or `guid` is required: the file's parameter to load")),
             };
-            let (kind, file_of) = def.kind().map_err(|e| bad(c, e))?;
-            let of = match (kind, file_of, of) {
-                (crate::object::Kind::ObjectVariant, Some(f), _) => Some(f),
-                (crate::object::Kind::ObjectVariant, None, Some(o)) => Some(o),
-                (crate::object::Kind::ObjectVariant, None, None) => {
-                    return Err(bad(
-                        c,
-                        format!(
-                            "{}shared parameter `{}` is a variant of a category the file doesn't say one OpenArchiStudio knows (`{}`): \
-                             give `of`",
-                            def.at(),
-                            def.name,
-                            def.category
-                        ),
-                    ));
-                }
-                (_, _, Some(_)) => return Err(bad(c, format!("`of` is for a variant parameter; `{}` is {}", def.name, kind.said()))),
-                _ => None,
-            };
+            if of.is_some() && of != def.of {
+                return Err(bad(c, format!("`of` conflicts with the shared definition of `{}`", def.name)));
+            }
+            let (kind, of) = (def.kind, def.of);
             let f = s.model.objects.get(&to).ok_or_else(|| bad(c, format!("there's no object `{to}`")))?;
-            let said = format!("shared parameter `{}` ({}, line {} of {})", def.name, def.guid, def.line, path.display());
+            let said = format!("shared parameter `{}` ({} in {})", def.name, def.guid, path.display());
             if let Some(q) = f.parameters.iter().find(|q| q.name == def.name || q.shared == Some(def.guid)) {
                 return Err(bad(
                     c,
@@ -25378,7 +25353,7 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                             format!("{said}: object `{n}` shares {g} as `{}`; one GUID is one name across the project", q.name),
                         ));
                     }
-                    if g == def.guid && q.kind != kind {
+                    if g == def.guid && (q.kind != kind || q.of != of) {
                         return Err(bad(
                             c,
                             format!(
@@ -25435,15 +25410,14 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                     continue;
                 }
                 if let Some(d) = file.parameters.iter().find(|d| d.guid == g) {
-                    let same = d.name == q.name && d.kind().is_ok_and(|(k, _)| k == q.kind);
+                    let same = d.name == q.name && d.kind == q.kind && d.of == q.of;
                     if !same {
                         return Err(bad(
                             c,
                             format!(
-                                "{}the file holds {g} as `{}` ({}), which object `{fam}` holds as `{}` ({}): one GUID is one name and one kind",
-                                d.at(),
+                                "the file holds {g} as `{}` ({}), which object `{fam}` holds as `{}` ({}): one GUID is one name and one kind",
                                 d.name,
-                                d.datatype,
+                                d.kind.said(),
                                 q.name,
                                 q.kind.said()
                             ),
@@ -25456,15 +25430,12 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                     return Err(bad(
                         c,
                         format!(
-                            "{}the file holds `{}` as {}, which object `{fam}` shares as {g}: one name is one GUID",
-                            d.at(),
+                            "the file holds `{}` as {}, which object `{fam}` shares as {g}: one name is one GUID",
                             d.name,
                             d.guid
                         ),
                     ));
                 }
-                let (datatype, data_category) = crate::shared_parameters::datatype(q.kind, q.of)
-                    .map_err(|e| bad(c, format!("object `{fam}`: parameter `{}`: {e}", q.name)))?;
                 let id = match group_id {
                     Some(id) => id,
                     None => {
@@ -25476,14 +25447,12 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                 file.add(Definition {
                     guid: g,
                     name: q.name.clone(),
-                    datatype,
-                    category: data_category,
+                    kind: q.kind,
+                    of: q.of,
                     group: id,
                     visible: true,
                     description: String::new(),
                     modifiable: true,
-                    hide_when_no_value: false,
-                    line: 0,
                 })
                 .map_err(|e| bad(c, format!("object `{fam}`: {e}")))?;
                 added.push(q.name.clone());
@@ -31199,7 +31168,7 @@ fn custom_standard(s: &mut Session, p: &Value) -> R {
     }))
 }
 
-/// A standard as a `.bimstd` file holds it.
+/// A standard as a `.oasstd` file holds it.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StandardFile {
@@ -31208,14 +31177,14 @@ struct StandardFile {
     standard: crate::standards::StandardDefinition,
 }
 
-/// The most a `.bimstd` holds; a standard is bounded far below it.
+/// The most a `.oasstd` holds; a standard is bounded far below it.
 const MAX_STANDARD_FILE: usize = 4 << 20;
 
 fn custom_standard_export(s: &mut Session, p: &Value) -> R {
     let c = "custom_standard_export";
     only(c, p, &["name", "path"])?;
     let name = name_param(c, p, "name")?.ok_or_else(|| bad(c, "`name`, a standard of the project's, is required"))?;
-    let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .bimstd file to write, is required"))?;
+    let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .oasstd file to write, is required"))?;
     let definition =
         s.model.standards.get(&name).cloned().ok_or_else(|| bad(c, format!("there's no technical standard `{name}` of the project's")))?;
     let file = StandardFile { format: "openarchistudio-standard".into(), version: 1, standard: definition };
@@ -31229,15 +31198,15 @@ fn custom_standard_import(s: &mut Session, p: &Value) -> R {
     use crate::standards::{StandardRef, TechnicalStandard};
     let c = "custom_standard_import";
     only(c, p, &["path", "name", "set", "replace"])?;
-    let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, a .bimstd file, is required"))?;
+    let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, a .oasstd file, is required"))?;
     let text = std::fs::read_to_string(&path).map_err(|e| bad(c, format!("reading {path}: {e}")))?;
     if text.len() > MAX_STANDARD_FILE {
         return Err(bad(c, format!("{path} is larger than a standard's file holds, {MAX_STANDARD_FILE} bytes")));
     }
-    let value: Value = serde_json::from_str(&text).map_err(|e| bad(c, format!("{path} isn't a .bimstd file: {e}")))?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| bad(c, format!("{path} isn't a .oasstd file: {e}")))?;
     let mut definition: crate::standards::StandardDefinition = if value.get("standard").is_some() {
         let format = value.get("format").and_then(Value::as_str).unwrap_or_default();
-        if format != "openarchistudio-standard" && format != "bimcraft-standard" {
+        if format != "openarchistudio-standard" {
             return Err(bad(c, format!("{path} isn't an OpenArchiStudio standard file: its format is `{format}`")));
         }
         serde_json::from_value(value.get("standard").cloned().unwrap_or_default()).map_err(|e| bad(c, format!("{path}: {e}")))?

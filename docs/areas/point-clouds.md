@@ -166,14 +166,14 @@ it's taken once. A refusal, or Cancel, comes back to the box with its reason. Th
 A project holds no more than `MAX_CLOUD_POINTS` (five million) points of its scans, so a scan of a billion is a thin one in it. Its
 index keeps every point instead, in a file beside the project, and a view reads from it what it shows at the detail it shows it,
 as Revit reads a ReCap project. `point_cloud`'s `index` (true, false, or `auto`, the default: files of more than 64 MB) builds
-it at `<project>_clouds/<scan>.bimpc` beside the project's file, or at `<scan>.bimpc` beside the scan's first file while the
+it at `<project>_clouds/<scan>.oaspc` beside the project's file, or at `<scan>.oaspc` beside the scan's first file while the
 project has none (the project holds its full path then); the project holds the top of it
 as the scan, and `IndexRef` (`cloud/lod.rs`) in the scan's entry of the project file: its path from the project's folder, the path
 it was built at in full (where it's looked for after the project is saved elsewhere), its id, its count and the levels the scan
 holds, and the files it was built from with their unit (what Rebuild Index reads again). An older OpenArchiStudio leaves `index` out and
 shows the top. `spacing` isn't used for an indexed scan. An index is a cache of the scan's files, always built again from them, not a
 format to exchange. A user's folder of indexes (`point_cloud`'s `index_dir`, `Session::index_dir`, the desktop's Point cloud
-index folder) takes a new one as `<project>_<scan>.bimpc`, and is where `open` looks for one the project's paths don't find, so
+index folder) takes a new one as `<project>_<scan>.oaspc`, and is where `open` looks for one the project's paths don't find, so
 a project copied without its indexes finds them there (`lod::places`: the project's path, the full one, the folder).
 `point_cloud_index {action}` says where an index is and what it takes (`info`), builds it again from its files (`rebuild`),
 deletes its file and lets it go, the scan keeping its top (`delete`), and deletes the indexes in the project's folders no scan
@@ -189,7 +189,7 @@ project's index. `move` and `copy` give this project its own: to `to`, or to `in
 renamed once whole, so a failed or cancelled copy leaves nothing, and a move deletes the first file after, or says it's `left`
 when it couldn't). A COPC file is the scan's own and is never moved or copied.
 
-**The file** (`cloud/index.rs`, OpenArchiStudio's own, little-endian). A header of 128 bytes: `BIMPC\0\r\n`, the version (1), flags
+**The file** (`cloud/index.rs`, OpenArchiStudio's own, little-endian). A header of 128 bytes: `OASPC\0\r\n`, the version (1), flags
 (colours, intensities), a random id (`u128`), the count, the scan's middle in its files' coordinates (as a `Cloud`'s origin), the
 root cube's lowest corner from it and its width, mm, and where the table of nodes starts and how many it has. Then each node's
 points, deflated; then the table, 32 bytes a node: its level, its key (x, y, z at that level), where its points are, their bytes and
@@ -207,10 +207,10 @@ decoded 1.4 times as fast (850 against 595 MB/s) but encoded at half the speed i
 
 **Building one** (`index::build`) reads the files twice: once to measure them (`Stats`: bounds and shades), once to sort each
 point into a bucket file of the node of its cube at the level where a bucket holds about two million (up to 512 of them, in a
-`.bimpc.tmp` folder beside the index). Buckets are built side by side, as many as the memory the machine has free leaves room for
+`.oaspc.tmp` folder beside the index). Buckets are built side by side, as many as the memory the machine has free leaves room for
 (`Budget::left`); one with more is split into its eight. A bucket's subtree is built in memory, top down, and written as it goes,
 but for its top, which the levels above take their sample from, bottom up (`climb`). The table and the header are written last,
-the file renamed from `.bimpc.part`, the buckets removed, whatever ends it. Its stages report to the progress ("Measuring the
+the file renamed from `.oaspc.part`, the buckets removed, whatever ends it. Its stages report to the progress ("Measuring the
 scan", "Sorting the points", "Building the index") and stop at Cancel. The scan the project holds is the levels from the root that
 fit in what the project has room for, whole (`Built::levels`; a thinned root when even it doesn't), so a view draws below them.
 
@@ -223,7 +223,7 @@ as an index's are) the nodes, and a node's points are its chunk decompressed by 
 range (eight bits or sixteen) and its intensities' come from its root's points. It's the user's file, not the project's: Rebuild
 Index has nothing to build, and Delete Index lets it go without deleting it.
 
-**Reading it** (`cloud/lod.rs`). Views ask for nodes through `cloud::source::NodeSource`, never of the `.bimpc` format, so another
+**Reading it** (`cloud/lod.rs`). Views ask for nodes through `cloud::source::NodeSource`, never of the `.oaspc` format, so another
 octree (COPC) is a second source. `open` opens every scan's index (`Cloud::attach_in`, shared by every copy of the scan) and lists
 those it can't as `clouds_not_indexed`; their views draw the top. `point_cloud_index {cloud, path?}` finds one again. A view asks
 `lod::select` for the nodes below each scan's levels that it shows, of all the scans at once, until they hold so many points:

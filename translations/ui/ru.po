@@ -262,8 +262,8 @@ msgid "<none>"
 msgstr "<нет>"
 
 #: crates/ui-egui/src/editor/edit_label.rs:395
-msgid "A .bimparams, table or shared parameters file"
-msgstr "Файл .bimparams, таблица или файл общих параметров"
+msgid "A .oasparams, table or shared parameters file"
+msgstr "Файл .oasparams, таблица или файл общих параметров"
 
 #: crates/ui-egui/src/publisher.rs:875
 msgid "A / makes a folder; {{ and }} are braces"
@@ -2334,8 +2334,8 @@ msgid "Asset Manager"
 msgstr "Диспетчер ресурсов"
 
 #: crates/ui-egui/src/lib.rs:6628
-msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .bima file"
-msgstr "Диспетчер ресурсов показывает материалы, заливки, штриховки, образцы и стили линий, изображения и места их использования. Поддерживает импорт и экспорт .bima"
+msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .oasassets file"
+msgstr "Диспетчер ресурсов показывает материалы, заливки, штриховки, образцы и стили линий, изображения и места их использования. Поддерживает импорт и экспорт .oasassets"
 
 #: crates/ui-egui/src/templates.rs:309
 msgid "Assign View Template"
@@ -16019,8 +16019,8 @@ msgid "New line {}"
 msgstr "Новая линия {}"
 
 #: crates/ui-egui/src/project_templates.rs:388
-msgid "New lists the first {} of these; move one up to list it. A template is a .bimt file: Save As > Template… makes one."
-msgstr "В меню «Создать» видны первые {} шаблонов. Переместите шаблон выше, чтобы он появился в меню. Для создания файла шаблона .bimt выберите «Сохранить как» → «Шаблон…»."
+msgid "New lists the first {} of these; move one up to list it. A template is a .tarch file: Save As > Template… makes one."
+msgstr "В меню «Создать» видны первые {} шаблонов. Переместите шаблон выше, чтобы он появился в меню. Для создания файла шаблона .tarch выберите «Сохранить как» → «Шаблон…»."
 
 #: crates/ui-egui/src/browser.rs:609
 #: crates/ui-egui/src/select_title_block.rs:210
@@ -21637,10 +21637,6 @@ msgstr "Редакция:"
 #: crates/ui-egui/src/shortcuts.rs:3976
 msgid "Revit XML import is supported; export it from Revit."
 msgstr "Поддерживается импорт XML из Revit. Предварительно экспортируйте файл из Revit."
-
-#: crates/ui-egui/src/parameters.rs:989
-msgid "Revit shared parameters"
-msgstr "Общие параметры"
 
 #: crates/ui-egui/src/plugins.rs:854
 #: crates/ui-rune/src/discipline/plugins.rs:111
@@ -34338,11 +34334,11 @@ msgstr "Верх"
 #~ msgid "Load Family: a family file loaded into this family, to place with Component"
 #~ msgstr "Загрузить файл семейства в текущее семейство для размещения инструментом «Компонент»"
 #: crates/ui-egui/src/sketch.rs:1561
-#~ msgid "Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own"
-#~ msgstr "Загрузить семейство: выберите файл семейства OpenArchiStudio в формате .bimf или прежнем формате .json"
+#~ msgid "Load Family: a family saved as a .oas file (or an earlier .json), OpenArchiStudio's own"
+#~ msgstr "Загрузить семейство: выберите файл семейства OpenArchiStudio в формате .oas или прежнем формате .json"
 #: crates/ui-egui/src/select_title_block.rs:75
-#~ msgid "Load Family: a title block family saved as a .bimf file"
-#~ msgstr "Загрузить семейство: выберите семейство основной надписи в файле .bimf"
+#~ msgid "Load Family: a title block family saved as a .oas file"
+#~ msgstr "Загрузить семейство: выберите семейство основной надписи в файле .oas"
 #: crates/ui-egui/src/mep.rs:207
 #~ msgid "Load IEC 60617 Symbols: IEC 60617's plan symbols, as the Belgian AREI/RGIE prints them (Table 2.23), as families named in the project's language; loading them again changes nothing"
 #~ msgstr "Загрузить обозначения IEC 60617 для планов по бельгийским правилам AREI/RGIE (таблица 2.23) как объекты с именами на языке проекта. Повторная загрузка ничего не меняет"

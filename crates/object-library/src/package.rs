@@ -29,8 +29,7 @@ pub(super) fn index(path: &Path, label: &str, catalog: &mut Catalog, budget: &mu
         Ok(bytes)
     };
     let manifest: Value = serde_json::from_slice(&read("manifest.json")?).map_err(|e| e.to_string())?;
-    let version = manifest["oaslib"].as_u64().filter(|v| (1..=oas::VERSION).contains(v));
-    if version.is_none() {
+    if manifest["oaslib"].as_u64() != Some(oas::VERSION) {
         return Err("unsupported OAS library version".into());
     }
     let list =

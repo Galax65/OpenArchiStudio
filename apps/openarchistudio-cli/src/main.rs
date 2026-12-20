@@ -19,7 +19,7 @@ const USAGE: &str = "USAGE:
   openarchistudio-cli run [FILE] [--sample | --highrise] [--cmd 'ID {json}']… [--script FILE]… [--save PATH]…
       Open an .arch project, import .ifc or .pln, or start empty. In order, build the sample house, run
       commands and scripts (one `ID {json}` per line), save. --save writes by extension:
-      .arch (the project; .bimt a template, which open starts a new project from), .ifc (IFC4), .glb (the 3D view's scene as glTF), .svg or .png (the lowest level's plan).
+      .arch (the project; .tarch a template, which open starts a new project from), .ifc (IFC4), .glb (the 3D view's scene as glTF), .svg or .png (the lowest level's plan).
       Scripts may name a line `@name = ID {json}`; later values use `@name`, `$last`, `$-2` or a field such as `@walls.ids.0`.
       --highrise builds an original 20-storey performance sample (about 10,000 elements).
       Use library_scan and library_import for object libraries, object_place and object_edit for placements.
@@ -393,7 +393,7 @@ modify {"id":"$last","mark":"Entry"}"#,
     fn run_builds_the_sample_and_saves_each_format() {
         let base = std::env::temp_dir().join(format!("openarchistudio-cli-{}", std::process::id()));
         let path = |ext: &str| base.with_extension(ext).to_string_lossy().into_owned();
-        let (project, old, ifc, png, svg) = (path("arch"), path("bimc"), path("ifc"), path("png"), path("svg"));
+        let (project, ifc, png, svg) = (path("arch"), path("ifc"), path("png"), path("svg"));
         let roof = r#"level {"elevation": 3200, "name": "Roof"}"#;
         let out = cli_out(&["run", "--sample", "--cmd", roof, "--save", &project, "--save", &ifc, "--save", &png]).unwrap();
         assert!(out.contains("\"Roof\""), "{out}");
@@ -402,14 +402,9 @@ modify {"id":"$last","mark":"Entry"}"#,
         let info: Value = serde_json::from_str(&cli_out(&["info", &project]).unwrap()).unwrap();
         assert_eq!(info["counts"]["room"], 4);
         assert_eq!(info["levels"][2]["name"], "Roof", "levels sort by elevation");
-        // The .bimc of earlier versions is the same file under its old name, and still opens.
-        std::fs::copy(&project, &old).unwrap();
-        assert!(cli_out(&["run", &project, "--save", &old]).is_err());
-        assert_eq!(std::fs::read(&old).unwrap(), std::fs::read(&project).unwrap());
-        assert_eq!(serde_json::from_str::<Value>(&cli_out(&["info", &old]).unwrap()).unwrap()["counts"], info["counts"]);
-        cli_out(&["convert", &old, &svg]).unwrap();
+        cli_out(&["convert", &project, &svg]).unwrap();
         assert!(std::fs::read_to_string(&svg).unwrap().starts_with("<svg"));
-        for p in [project, old, ifc, png, svg] {
+        for p in [project, ifc, png, svg] {
             let _ = std::fs::remove_file(p);
         }
     }

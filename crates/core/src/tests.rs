@@ -142,8 +142,8 @@ fn a_conditional_command_says_which_parameters_reach_the_disk() {
     assert!(!given("render", json!({})), "the default is a picture in the reply");
     assert!(given("material", json!({"texture": {"kind": "image", "path": "oak.png"}})), "a texture read from a file");
     assert!(!given("material", json!({"texture": {"kind": "image", "image": "aGVsbG8="}})), "a texture given as bytes");
-    assert!(given("object", json!({"save": "door.json"})), "an object written to a file");
-    assert!(given("object", json!({"path": "door.json"})), "an object read from a file");
+    assert!(given("object", json!({"save": "door.oas"})), "an object written to a file");
+    assert!(given("object", json!({"path": "door.oas"})), "an object read from a file");
     assert!(!given("object", json!({"category": "door"})), "an object made in the project");
     // The binary writers: any path they take is a file they write.
     for id in ["schedule", "export_fill_patterns", "export_crosscheck"] {
@@ -1932,19 +1932,23 @@ fn an_object_loads_from_its_file() {
     desk(&mut s);
     let saved = run(&mut s, "inspect", json!({}));
     assert_eq!(saved["objects"]["Work Desk"]["variants"], json!(["1200 x 600", "1600 x 800"]));
-    // An object as `object` returns it, with its name, saved to a file and loaded by another project.
-    let mut f = run(&mut s, "object", json!({"name": "Work Desk"}))["object"].clone();
-    f["name"] = json!("Work Desk");
-    let path = std::env::temp_dir().join(format!("openarchistudio-desk-{}.json", std::process::id()));
-    std::fs::write(&path, f.to_string()).unwrap();
+    let path = std::env::temp_dir().join(format!("openarchistudio-desk-{}.oas", std::process::id()));
+    run(&mut s, "object", json!({"name":"Work Desk","save":path}));
     let mut other = Session::new();
     assert_eq!(run(&mut other, "object", json!({"path": path}))["name"], json!("Work Desk"));
-    assert_eq!(other.model.objects["Work Desk"], s.model.objects["Work Desk"]);
-    // Under another name.
-    run(&mut other, "object", json!({"path": path, "name": "Writing Table"}));
-    assert!(other.model.objects.contains_key("Writing Table"));
+    let mut expected = s.model.objects["Work Desk"].clone();
+    let guid = s.model.library.guid(&crate::library::Kind::Object, "Work Desk").unwrap();
+    expected.library_id = format!("project.{guid}");
+    assert_eq!(other.model.objects["Work Desk"], expected);
+    // A second load with another label still identifies the same library object.
+    let loaded = run(&mut other, "object", json!({"path": path, "name": "Writing Table"}));
+    assert_eq!(loaded["name"], "Work Desk");
+    assert!(!other.model.objects.contains_key("Writing Table"));
+    let mut renamed = Session::new();
+    run(&mut renamed, "object", json!({"path": path, "name": "Writing Table"}));
+    assert_eq!(renamed.model.objects["Writing Table"], expected);
     std::fs::write(&path, "[1, 2]").unwrap();
-    assert!(other.execute("object", &json!({"path": path})).unwrap_err().contains("must contain an object definition"));
+    assert!(other.execute("object", &json!({"path": path})).is_err());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -2399,9 +2403,9 @@ fn a_new_project_comes_with_a_library_of_objects() {
 fn an_object_file_brings_only_an_object_and_nulls_take_values_away() {
     let mut s = Session::new();
     // A file that says to delete or rename: only the object it holds comes in.
-    let path = std::env::temp_dir().join(format!("openarchistudio-chair-{}.json", std::process::id()));
-    std::fs::write(&path, json!({"name": "Chair", "delete": true, "rename": "Gone", "types": {"Tall": {"Height": 1100}}}).to_string())
-        .unwrap();
+    let path = std::env::temp_dir().join(format!("openarchistudio-chair-{}.oas", std::process::id()));
+    let data = openarchistudio_oas::encode(json!({"name": "Chair", "delete": true, "rename": "Gone", "types": {"Tall": {"Height": 1100}}})).unwrap();
+    std::fs::write(&path, data.to_string()).unwrap();
     run(&mut s, "object", json!({"path": path}));
     let _ = std::fs::remove_file(&path);
     assert!(s.model.objects.contains_key("Chair") && !s.model.objects.contains_key("Gone"));
@@ -2599,7 +2603,7 @@ fn hostile_params_never_panic_or_break_the_model() {
         json!({"ops": [{"op": "rename", "names": ["x"], "prefix": 1e300}, {"op": "zap"}, 5, {"op": "duplicate", "name": []}]}),
         json!({"ops": [{"op": "duplicate", "name": "Rating", "as": "\u{1}"}, {"op": "rename", "names": [5]}], "dry_run": true}),
         json!({"path": "/nonexistent/x.csv", "map": {"a": 5}, "resolve": {"a": "zap"}, "categories": [1], "names": "x", "replace_categories": 3}),
-        json!({"path": "/nonexistent/x.bimparams", "add": [{"name": 5}], "merge": [1], "remove": {}, "names": 5, "version": []}),
+        json!({"path": "/nonexistent/x.oasparams", "add": [{"name": 5}], "merge": [1], "remove": {}, "names": 5, "version": []}),
         json!({"from": [], "into": 5, "overwrite": "x"}),
         json!({"from": "a", "to": [1], "names": "x", "prefix": 5, "find": []}),
         json!({"name": "P", "description": 5, "group": [], "read_only": 1, "vary_by_group": "yes", "scope": "x", "dictionary": "d", "kind": "plasma"}),
@@ -2940,9 +2944,9 @@ fn hostile_params_never_panic_or_break_the_model() {
         json!({"name": "Outlet", "parameter": {"name": "Load", "instance": true, "rename": "Width", "reporting": true, "kind": "integer"}}),
         json!({"name": "Outlet", "parameter": {"name": "Height", "rename": "1 bad", "kind": "url", "value": "a\nb"}, "delete_parameter": ["Nope", 5]}),
         json!({"name": "Outlet", "parameter": "x", "delete_parameter": "x"}),
-        json!({"path": "/nonexistent/object.json"}),
-        json!({"path": "/nonexistent/shared.txt", "action": "load", "object": "Outlet", "name": "X", "guid": "x", "under": 5}),
-        json!({"path": "/nonexistent/shared.txt", "action": "export", "group": "\u{0}", "kind": "variant", "of": "rack"}),
+        json!({"path": "/nonexistent/object.oas"}),
+        json!({"path": "/nonexistent/shared.oasshared", "action": "load", "object": "Outlet", "name": "X", "guid": "x", "under": 5}),
+        json!({"path": "/nonexistent/shared.oasshared", "action": "export", "group": "\u{0}", "kind": "variant", "of": "rack"}),
         json!({"name": "P", "kind": "length", "categories": ["wall", "wall", "clouds"], "rename": "Q"}),
         json!({"name": "P", "kind": "yesno", "categories": ["door", "component"], "rename": "1 bad"}),
         json!({"name": "Count", "categories": ["room"]}),
@@ -3287,7 +3291,7 @@ fn hostile_params_never_panic_or_break_the_model() {
             json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "object": leaf}],
                    "nested_instance": {"object": "L", "variant": "A", "host": "Reference Plane : nowhere", "values": {"W": 1e300}}}),
             json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "", "object": leaf}], "delete_nested": ["L", 5], "delete_nested_instance": "x"}),
-            json!({"name": "F", "types": {"A": {}}, "nest": {"path": "/nonexistent/x.json", "definition": {}, "overwrite": "maybe", "shared_nested": 5}}),
+            json!({"name": "F", "types": {"A": {}}, "nest": {"path": "/nonexistent/x.oas", "definition": {}, "overwrite": "maybe", "shared_nested": 5}}),
             json!({"definition": {"name": "S", "types": {"A": {}}, "nested": [{"name": "L", "object": {"shared": true, "types": {"A": {}}}}]}, "shared_nested": {"L": "neither"}}),
             json!({"name": "F", "types": {"A": {}}, "nested": "x", "nested_instances": [{"object": 5}], "nested_instance": {"id": u64::MAX}}),
         ]
@@ -7738,11 +7742,11 @@ fn rooms_measured_at_the_faces_stop_at_room_separators_too() {
 }
 
 #[test]
-fn a_custom_standard_round_trips_through_a_bimstd_file() {
+fn a_custom_standard_round_trips_through_a_oasstd_file() {
     let mut s = Session::new();
     house(&mut s);
     run(&mut s, "custom_standard", json!({"name": "Office", "like": "nbr", "from_project": true, "set": true}));
-    let path = std::env::temp_dir().join(format!("openarchistudio-standard-{}.bimstd", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-standard-{}.oasstd", std::process::id()));
     let path_text = path.to_string_lossy().to_string();
     let exported = run(&mut s, "custom_standard_export", json!({"name": "Office", "path": path_text}));
     assert_eq!(exported["name"], "Office");
@@ -7983,11 +7987,11 @@ fn turning_adoption_off_lifts_the_lock_on_a_section() {
 }
 
 #[test]
-fn the_ukrainian_standard_round_trips_through_a_bimstd_file() {
+fn the_ukrainian_standard_round_trips_through_a_oasstd_file() {
     let mut s = Session::new();
     house(&mut s);
     run(&mut s, "custom_standard", json!({"name": "UA Office", "like": "ua", "set": true}));
-    let path = std::env::temp_dir().join(format!("openarchistudio-ua-standard-{}.bimstd", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-ua-standard-{}.oasstd", std::process::id()));
     let text = path.to_string_lossy().to_string();
     run(&mut s, "custom_standard_export", json!({"name": "UA Office", "path": text}));
     run(&mut s, "standard", json!({"set": "iso"}));

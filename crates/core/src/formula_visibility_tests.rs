@@ -122,7 +122,7 @@ fn old_file(tag: &str) -> std::path::PathBuf {
     if let Some(f) = s.model_mut().objects.get_mut("Box") {
         f.forms[0].to = Expr::Formula(HIDDEN.into());
     }
-    let path = std::env::temp_dir().join(format!("openarchistudio-formula-{tag}-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-formula-{tag}-{}.arch", std::process::id()));
     run(&mut s, "save", json!({"path": path}));
     path
 }

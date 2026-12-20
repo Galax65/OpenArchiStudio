@@ -24,8 +24,12 @@ fn scans(h: &Harness<BimApp>) -> Vec<Id> {
 #[test]
 fn insert_point_cloud_brings_the_files_picked_in_as_one_scan_and_selects_it() {
     let mut h = app(BOX);
+    h.set_size(vec2(1600.0, 1400.0));
+    h.run();
     press(&mut h, "Insert");
-    assert!(h.query_by_label("Link Model").is_some(), "the Insert tab links models too");
+    assert!(h.query_by_label("Link Model").is_some());
+    h.key_press(Key::Escape);
+    h.run();
     // The system's dialog gives the files; a test hands them over as it would.
     let (a, b) = (face("insert", "east.xyz", 0.0), face("insert", "west.xyz", 3.0));
     h.state_mut().point_cloud_paths(vec![a, b]);
@@ -69,10 +73,14 @@ fn properties_show_a_scan_and_move_it() {
     h.run();
     // (File is the File menu's too.)
     for label in ["Scan", "Points", "Offset", "Angle"] {
-        assert!(h.query_by_label(label).is_some(), "{label}");
+        assert!(h.get_all_by_label(label).next().is_some(), "{label}");
     }
     assert!(h.query_by_label("face.xyz").is_some());
-    type_into(&mut h, "Offset", "500");
+    h.get_by_role_and_label(Role::TextInput, "Offset").focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_by_role_and_label(Role::TextInput, "Offset").type_text("500");
+    h.run();
     h.key_press(Key::Enter);
     h.run();
     let Some(Element::PointCloud(pc)) = h.state().session.model.elements.get(id) else { panic!() };
@@ -250,8 +258,7 @@ fn the_high_contrast_colour_is_the_users_kept_in_settings_and_the_toggle_uses_it
 fn visibility_graphics_lists_point_clouds_with_the_model_categories() {
     let path = face("vg", "face.xyz", 0.0);
     let mut h = app(&format!("point_cloud {}", json!({"path": path})));
-    press(&mut h, "View");
-    press(&mut h, "Visibility/Graphics");
+    shortcut(&mut h, "VG");
     // Last of the model's categories, it is found by name.
     type_into(&mut h, "Category name search:", "point");
     pick(&mut h, Role::CheckBox, "Point Clouds");
@@ -366,9 +373,9 @@ fn high_contrast_is_on_the_3d_views_bar_and_a_sections_and_fills_the_scans_of_th
 fn a_dark_canvas_dims_a_scans_own_colours_but_not_the_colour_high_contrast_gives_it() {
     let path = face("dark", "face.xyz", 0.0);
     let mut h = app(&format!("point_cloud {}", json!({"path": path})));
-    press(&mut h, "View");
-    press(&mut h, "Dark Mode");
-    pick(&mut h, Role::RadioButton, "Dark");
+    h.ctx.set_theme(egui::ThemePreference::Dark);
+    h.state_mut().light_canvas = false;
+    h.run();
     assert!(crate::style::dark());
     // The scan's own colours are mid-tones: dimmed, so the ink lightened over them still reads.
     assert_eq!(picture_tints(&h), [egui::Color32::from_gray(120)]);
@@ -379,8 +386,9 @@ fn a_dark_canvas_dims_a_scans_own_colours_but_not_the_colour_high_contrast_gives
     press(&mut h, "High Contrast Point Clouds");
     assert_eq!(picture_tints(&h), [egui::Color32::from_gray(120)]);
     // On the light canvas nothing is dimmed.
-    press(&mut h, "Dark Mode");
-    pick(&mut h, Role::RadioButton, "Light");
+    h.ctx.set_theme(egui::ThemePreference::Light);
+    h.state_mut().light_canvas = false;
+    h.run();
     assert!(!crate::style::dark());
     assert_eq!(picture_tints(&h), [egui::Color32::WHITE]);
 }
@@ -389,14 +397,15 @@ fn a_dark_canvas_dims_a_scans_own_colours_but_not_the_colour_high_contrast_gives
 fn a_scan_on_a_light_canvas_in_a_dark_interface_is_not_dimmed() {
     let path = face("mixed", "face.xyz", 0.0);
     let mut h = app(&format!("point_cloud {}", json!({"path": path})));
-    press(&mut h, "View");
-    press(&mut h, "Dark Mode");
-    pick(&mut h, Role::RadioButton, "Dark UI, Light Canvas");
+    h.ctx.set_theme(egui::ThemePreference::Dark);
+    h.state_mut().light_canvas = true;
+    h.run();
     // The interface is dark, the drawing is not: the dimming is for a dark canvas, which a dark interface does not make.
     assert!(crate::style::dark() && !crate::style::canvas_dark());
     assert_eq!(picture_tints(&h), [egui::Color32::WHITE]);
-    press(&mut h, "Dark Mode");
-    pick(&mut h, Role::RadioButton, "Dark");
+    h.ctx.set_theme(egui::ThemePreference::Dark);
+    h.state_mut().light_canvas = false;
+    h.run();
     assert_eq!(picture_tints(&h), [egui::Color32::from_gray(120)], "a dark canvas dims it again");
 }
 
@@ -480,16 +489,17 @@ fn a_big_scan_is_read_on_a_thread_of_its_own_with_its_progress_and_comes_in_as_o
     let before = h.state().session.history().len();
     h.state_mut().point_cloud_paths(vec![big_face("big", "survey.xyz")]);
     h.run();
-    press(&mut h, "OK");
+    press_index_button(&mut h, "OK");
     // The window goes on drawing while the file is read, and the box says so, until the scan comes in.
     let mut frames = 0;
     while h.state().cloud_reading.is_some() {
         assert!(h.query_by_label_contains("Reading survey.xyz").is_some(), "the progress box shows while it's read");
-        h.run();
+        h.step();
         frames += 1;
         assert!(frames < 2000, "it was never read");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    h.run();
     let placed = scans(&h);
     assert_eq!(placed.len(), 1, "{}", h.state().status.text);
     assert_eq!(h.state().session.model.clouds.get("survey").map(|c| c.read()), Some(201 * 201));
@@ -591,7 +601,7 @@ fn keep_full_detail_brings_a_scan_in_with_its_index_beside_the_saved_project() {
     assert_eq!(scans(&h).len(), 1, "{}", h.state().status.text);
     let cloud = h.state().session.model.clouds.get("survey").unwrap();
     assert!(cloud.index().is_some() && cloud.indexed().is_some(), "the scan has its index, open");
-    assert!(dir.path().join("house_clouds").join("survey.bimpc").is_file(), "beside the project");
+    assert!(dir.path().join("house_clouds").join("survey.oaspc").is_file(), "beside the project");
     // The plan and the 3D view draw it.
     h.run();
     h.state_mut().open_3d(None);
@@ -607,7 +617,7 @@ fn rebuild_index_builds_on_a_thread_of_its_own_in_the_reading_box_and_comes_in_a
     h.state_mut().point_cloud_paths(vec![big_face("rebuild", "survey.xyz")]);
     h.run();
     pick(&mut h, Role::CheckBox, KEEP);
-    press(&mut h, "OK");
+    press_index_button(&mut h, "OK");
     read_in(&mut h);
     let id = |h: &Harness<BimApp>| h.state().session.model.clouds.get("survey").unwrap().index().unwrap().id.clone();
     let (before, steps) = (id(&h), h.state().session.history().len());
@@ -621,7 +631,7 @@ fn rebuild_index_builds_on_a_thread_of_its_own_in_the_reading_box_and_comes_in_a
     while h.state().cloud_reading.is_some() {
         assert!(h.query_by_label("Rebuilding the index of survey").is_some(), "the progress box shows while it's built");
         assert_eq!(id(&h), before);
-        h.run();
+        h.step();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     h.run();
@@ -664,7 +674,7 @@ fn saved_as_with_an_index(dir: &std::path::Path, test: &str) -> (Harness<'static
     h.state_mut().selection.clear();
     h.state_mut().saved_as(before);
     h.run();
-    (h, dir.join("house_clouds").join("survey.bimpc"), dir.join("part2").join("part2_clouds").join("survey.bimpc"))
+    (h, dir.join("house_clouds").join("survey.oaspc"), dir.join("part2").join("part2_clouds").join("survey.oaspc"))
 }
 
 /// Move and Copy also appear in the toolbar. Click the dialog's button and let `read_in` drive the progress frames.
@@ -737,7 +747,7 @@ fn keep_full_detail_in_a_project_without_a_file_keeps_the_index_beside_the_scan(
     read_in(&mut h);
     let cloud = h.state().session.model.clouds.get("survey").unwrap();
     assert!(cloud.indexed().is_some(), "indexed beside the scan");
-    assert!(scan.with_file_name("survey.bimpc").exists());
+    assert!(scan.with_file_name("survey.oaspc").exists());
 }
 
 #[test]
@@ -755,7 +765,7 @@ fn a_scan_whose_index_is_missing_says_so_in_the_browser_and_find_index_reads_it_
     type_into(&mut h, "Search the Project Browser", "survey");
     assert!(h.query_by_label("Point Clouds").is_some(), "the browser lists the scans");
     // The index is moved away, and the project opened again.
-    let (was, moved) = (dir.path().join("house_clouds").join("survey.bimpc"), dir.path().join("moved.bimpc"));
+    let (was, moved) = (dir.path().join("house_clouds").join("survey.oaspc"), dir.path().join("moved.oaspc"));
     std::fs::rename(&was, &moved).unwrap();
     assert!(h.state_mut().open_path(&project));
     h.run();

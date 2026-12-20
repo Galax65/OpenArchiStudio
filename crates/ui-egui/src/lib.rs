@@ -5336,7 +5336,7 @@ impl BimApp {
     /// Saves to the project's file, or asks where first. `then` is done once it is saved.
     fn save(&mut self, ctx: &Context, then: Option<Pending>) {
         match self.session.path.clone() {
-            Some(p) if !files::is_legacy_project(&p) && self.session.migration_source.is_none() => {
+            Some(p) if self.session.migration_source.is_none() => {
                 if self.save_to(&p)
                     && let Some(then) = then
                 {
@@ -5381,7 +5381,7 @@ impl BimApp {
             return self.open_in_background(path, false);
         }
         // An object opens in its own document, the project left as it is.
-        if files::is_object_source(path) {
+        if files::is_object(path) {
             self.open_object_file(path);
             if self.home.shown {
                 self.object_from_start_page();
@@ -5556,7 +5556,7 @@ impl BimApp {
         {
             self.opens.clear();
             // An object replaces nothing, so there is nothing to ask about first.
-            if files::is_object_source(&path) {
+            if files::is_object(&path) {
                 self.open_path(&path);
             } else {
                 self.guard(Pending::OpenPath(path), ctx);
@@ -6758,7 +6758,7 @@ impl BimApp {
                     self.open_halftone();
                 }
                 let tip = msg!(
-                    "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .bima file"
+                    "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .oasassets file"
                 );
                 if list_row(ui, Icon::Materials, "Asset Manager", false, tip).clicked() {
                     self.open_asset_manager();

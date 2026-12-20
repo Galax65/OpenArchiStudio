@@ -48,7 +48,7 @@ pub fn parse(args: &[OsString]) -> Start {
 
 /// Object documents need a window and start over an empty project.
 pub fn opens_later(path: &Path) -> bool {
-    openarchistudio_core::files::is_object_source(path)
+    openarchistudio_core::files::is_object(path)
 }
 
 /// A session as a window starts one: the DWG reader and writer of `openarchistudio-dwg` handed to it (`dwg.rs`).
@@ -114,7 +114,7 @@ mod tests {
             let (session, why) = load(&Source::File(path.into()));
             assert!(why.is_none() && session.path.is_none(), "{name}: {why:?}");
         }
-        for name in ["house.arch", "house.bimc", "house.ifc", "object.json", "house"] {
+        for name in ["house.arch", "house.barch", "house.ifc", "object.json", "house"] {
             assert!(!opens_later(std::path::Path::new(name)), "{name}");
         }
         assert!(load(&Source::File("/no/such/project.arch".into())).1.is_some(), "a project is still the core's to open");

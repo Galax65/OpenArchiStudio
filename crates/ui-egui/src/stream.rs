@@ -511,7 +511,7 @@ pub(crate) mod testing {
                 _ => None,
             })
             .unwrap();
-        let out = dir.join("face.bimpc");
+        let out = dir.join("face.oaspc");
         let file = std::fs::File::open(&path).unwrap();
         let input = cloud::index::Input { name: "face.xyz".into(), src: Box::new(file), format: cloud::Format::Xyz };
         let built = cloud::index::build(vec![input], 1000.0, &out, 2_000, None, None).unwrap();

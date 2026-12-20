@@ -208,7 +208,7 @@ fn inflate_pieces(data: &[u8], p: &Pieces) -> Result<Vec<u8>, String> {
 }
 
 /// Files in one zip, each `(name, bytes, deflate)`: deflated where asked (a PNG is deflated already, and stored as it is). What
-/// a `.bima` holds (`bima.rs`).
+/// a `.oasassets` holds (`assets_file.rs`).
 pub fn zip_files(files: &[(&str, &[u8], bool)]) -> Result<Vec<u8>, String> {
     if files.len() > MAX_ENTRIES {
         return Err(format!("a zip of this OpenArchiStudio holds up to {MAX_ENTRIES} files, not {}", files.len()));

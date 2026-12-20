@@ -262,7 +262,7 @@ msgid "<none>"
 msgstr "<brak>"
 
 #: crates/ui-egui/src/editor/edit_label.rs:395
-msgid "A .bimparams, table or shared parameters file"
+msgid "A .oasparams, table or shared parameters file"
 msgstr ""
 
 #: crates/ui-egui/src/publisher.rs:875
@@ -2322,8 +2322,8 @@ msgid "Asset Manager"
 msgstr "Menedżer zasobów"
 
 #: crates/ui-egui/src/lib.rs:6628
-msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .bima file"
-msgstr "Menedżer zasobów: materiały, typy wypełnień i wzory, wzory i style linii oraz obrazy projektu, miejsca ich użycia oraz import i eksport w postaci pliku .bima"
+msgid "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .oasassets file"
+msgstr "Menedżer zasobów: materiały, typy wypełnień i wzory, wzory i style linii oraz obrazy projektu, miejsca ich użycia oraz import i eksport w postaci pliku .oasassets"
 
 #: crates/ui-egui/src/templates.rs:309
 msgid "Assign View Template"
@@ -16002,8 +16002,8 @@ msgid "New line {}"
 msgstr "Nowa linia {}"
 
 #: crates/ui-egui/src/project_templates.rs:388
-msgid "New lists the first {} of these; move one up to list it. A template is a .bimt file: Save As > Template… makes one."
-msgstr "Nowy pokazuje pierwsze {} z nich; przesuń jeden wyżej, aby go pokazać. Szablon to plik .bimt: Zapisz jako > Szablon… tworzy go."
+msgid "New lists the first {} of these; move one up to list it. A template is a .tarch file: Save As > Template… makes one."
+msgstr "Nowy pokazuje pierwsze {} z nich; przesuń jeden wyżej, aby go pokazać. Szablon to plik .tarch: Zapisz jako > Szablon… tworzy go."
 
 #: crates/ui-egui/src/browser.rs:609
 #: crates/ui-egui/src/select_title_block.rs:210
@@ -21620,10 +21620,6 @@ msgstr "Rewizja:"
 #: crates/ui-egui/src/shortcuts.rs:3976
 msgid "Revit XML import is supported; export it from Revit."
 msgstr "Obsługiwany jest import XML z Revita; wyeksportuj plik z Revita."
-
-#: crates/ui-egui/src/parameters.rs:989
-msgid "Revit shared parameters"
-msgstr "Parametry współdzielone Revita"
 
 #: crates/ui-egui/src/plugins.rs:854
 #: crates/ui-rune/src/discipline/plugins.rs:111
@@ -34336,10 +34332,10 @@ msgstr "Góra"
 #~ msgid "Load Family: a family file loaded into this family, to place with Component"
 #~ msgstr "Wczytaj rodzinę: plik rodziny wczytany do tej rodziny, aby umieścić go za pomocą polecenia Komponent"
 #: crates/ui-egui/src/sketch.rs:1561
-#~ msgid "Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own"
-#~ msgstr "Wczytaj rodzinę: rodzina zapisana jako plik .bimf (lub starszy plik .json), w natywnym formacie OpenArchiStudio"
+#~ msgid "Load Family: a family saved as a .oas file (or an earlier .json), OpenArchiStudio's own"
+#~ msgstr "Wczytaj rodzinę: rodzina zapisana jako plik .oas (lub starszy plik .json), w natywnym formacie OpenArchiStudio"
 #: crates/ui-egui/src/select_title_block.rs:75
-#~ msgid "Load Family: a title block family saved as a .bimf file"
+#~ msgid "Load Family: a title block family saved as a .oas file"
 #~ msgstr ""
 #: crates/ui-egui/src/shortcuts.rs:409
 #~ msgid "Load File..."

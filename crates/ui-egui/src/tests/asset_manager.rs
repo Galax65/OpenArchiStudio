@@ -1,4 +1,4 @@
-//! Manage > Asset Manager, driven as a user drives it: each kind's tab, where an asset is used, and a .bima out and in.
+//! Manage > Asset Manager, driven as a user drives it: each kind's tab, where an asset is used, and a .oasassets out and in.
 
 use super::*;
 
@@ -7,9 +7,7 @@ fn the_asset_manager_lists_what_the_project_draws_with_and_where_it_is_used() {
     let mut h = app(&format!("{BOX}\nline_style {{\"name\": \"Site\", \"pen\": 3}}"));
     let line =
         h.state_mut().run("detail_line", json!({"view": "Level 1", "points": [[0, 0], [1000, 0]], "style": "Site"})).unwrap()["id"].clone();
-    press(&mut h, "Manage");
-    press(&mut h, "Annotation Settings");
-    press(&mut h, "Asset Manager");
+    annotation(&mut h, "Asset Manager");
     assert!(h.state().asset_manager.is_some());
     assert!(h.query_by_label_contains("Line Styles (").is_some());
     h.get_by_label_contains("Line Styles (").click();
@@ -26,8 +24,8 @@ fn the_asset_manager_lists_what_the_project_draws_with_and_where_it_is_used() {
 }
 
 #[test]
-fn assets_go_out_to_a_bima_and_come_into_another_project() {
-    let path = std::env::temp_dir().join(format!("openarchistudio-ui-assets-{}.bima", std::process::id()));
+fn assets_go_out_to_a_oasassets_and_come_into_another_project() {
+    let path = std::env::temp_dir().join(format!("openarchistudio-ui-assets-{}.oasassets", std::process::id()));
     let mut a = app("material {\"name\": \"Oak\", \"color\": \"#a0522d\"}");
     a.state_mut().open_asset_manager();
     a.run();

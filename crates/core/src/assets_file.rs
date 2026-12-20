@@ -1,4 +1,4 @@
-//! The `.bima` file: a project's assets taken out to share with another project, and brought in from one. It's a zip, as a
+//! The `.oasassets` file: a project's assets taken out to share with another project, and brought in from one. It's a zip, as a
 //! `.arch` is ([`crate::project_file`]): `assets.json` says what it holds, and each picture is a file of its own beside it,
 //! `images/<id>.png` or `images/<id>.jpg`, the file as the project held it, byte for byte: a JPEG stays the JPEG it came in
 //! as, and loses nothing a second time.
@@ -24,7 +24,7 @@ use crate::texture::Picture;
 pub const FORMAT: u32 = 1;
 /// The entry that says what it holds.
 pub const ENTRY: &str = "assets.json";
-/// The largest `.bima` read, bytes.
+/// The largest `.oasassets` read, bytes.
 pub const MAX_FILE: u64 = 64 << 20;
 /// The most assets of each kind a file may hold.
 pub const MAX_ASSETS: usize = 10_000;
@@ -154,7 +154,7 @@ fn closure(m: &Model, sel: &Selection) -> BTreeSet<(&'static str, String)> {
     out
 }
 
-/// The `.bima` of the assets of `m` that `sel` chooses, with what they need; and how many of each kind it holds.
+/// The `.oasassets` of the assets of `m` that `sel` chooses, with what they need; and how many of each kind it holds.
 pub fn export(m: &Model, sel: &Selection) -> Result<(Vec<u8>, BTreeMap<&'static str, usize>), String> {
     let take = closure(m, sel);
     let mut file = File { format: FORMAT, ..File::default() };
@@ -218,7 +218,7 @@ impl Imported {
     }
 }
 
-/// The assets of the `.bima` `bytes` that `sel` chooses, brought into `m`; a name `m` has, as `existing` says.
+/// The assets of the `.oasassets` `bytes` that `sel` chooses, brought into `m`; a name `m` has, as `existing` says.
 pub fn import(m: &mut Model, bytes: &[u8], sel: &Selection, existing: Existing) -> Result<Imported, String> {
     if bytes.len() as u64 > MAX_FILE {
         return Err(format!("it's {} bytes; an assets file is up to {MAX_FILE}", bytes.len()));

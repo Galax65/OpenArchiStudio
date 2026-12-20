@@ -33,7 +33,7 @@ modules:
       - install -Dm755 bin/openarchistudio /app/bin/openarchistudio
       - install -Dm755 bin/openarchistudio-cli /app/bin/openarchistudio-cli
       - install -Dm644 share/applications/local.openarchistudio.desktop.desktop /app/share/applications/local.openarchistudio.desktop.desktop
-      # OpenArchiStudio projects and families (.arch, .bimf and the rest, and the earlier .bimc) and .ifc.
+      # OpenArchiStudio projects and objects (.arch, .oas and the rest) and .ifc.
       - install -Dm644 share/mime/packages/local.openarchistudio.desktop.xml /app/share/mime/packages/local.openarchistudio.desktop.xml
       # Already has the release's version and date put in by package.sh.
       - install -Dm644 share/metainfo/local.openarchistudio.desktop.metainfo.xml /app/share/metainfo/local.openarchistudio.desktop.metainfo.xml
