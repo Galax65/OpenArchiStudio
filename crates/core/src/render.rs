@@ -2750,6 +2750,8 @@ impl ExtentSources {
 /// Geometry inputs, without holding a model snapshot or old library data.
 /// Weak allocation identities also detach on in-place library edits.
 struct GeometryKey {
+    groups: std::collections::BTreeMap<u32, u32>,
+    assignments: Option<std::collections::BTreeMap<Guid, u32>>,
     elements: (u64, u64),
     types: crate::shared::Identity<crate::model::Types>,
     materials: crate::shared::Identity<std::collections::BTreeMap<String, crate::model::Material>>,
@@ -2760,7 +2762,10 @@ struct GeometryKey {
 
 impl GeometryKey {
     fn of(m: &Model) -> Self {
+        let groups = m.project_layers.catalogue.combinations.get(&0).map(|c| c.intersection_groups.clone()).unwrap_or_default();
         Self {
+            assignments: (!groups.is_empty()).then(|| m.project_layers.members.clone()),
+            groups,
             elements: m.elements.state(),
             types: m.types.identity(),
             materials: m.materials.identity(),
@@ -2771,6 +2776,8 @@ impl GeometryKey {
     }
     fn is_of(&self, m: &Model) -> bool {
         self.elements == m.elements.state()
+            && m.project_layers.catalogue.combinations.get(&0).map_or_else(|| self.groups.is_empty(), |c| c.intersection_groups == self.groups)
+            && self.assignments.as_ref().is_none_or(|a| a == &m.project_layers.members)
             && self.types.is_of(&m.types)
             && self.materials.is_of(&m.materials)
             && self.objects.is_of(&m.objects)
@@ -2792,6 +2799,9 @@ pub struct PreparationStats {
 /// and exact model extent. `new` prepares the full oracle; `new_deferred` can resolve
 /// supported component extrema lazily when fitting or datum queries need them.
 pub struct SectionWork {
+    /// Keep at most one alternate set of solids. Its key is the effective per-owner grouping,
+    /// so changing a layer assignment invalidates it even if no element changed.
+    alternate: std::sync::Mutex<Option<(std::sync::Arc<std::collections::BTreeMap<Id, u32>>, std::sync::Arc<SectionWork>)>>,
     /// Elements and geometry-definition identities; stale work is rebuilt even after a library-only edit.
     of: GeometryKey,
     solids: view3d::PreparedSolids,
@@ -2830,6 +2840,7 @@ impl SectionWork {
             ranges.entry(s.owner()).and_modify(|r| r.end = i + 1).or_insert(i..i + 1);
         }
         SectionWork {
+            alternate: Default::default(),
             of: GeometryKey::of(m),
             solids,
             ranges,
@@ -2848,7 +2859,33 @@ impl SectionWork {
 
     /// Cooperative geometry preparation. No partial work is returned.
     pub fn new_cancellable(m: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Self> {
-        let (solids, placed, boxes) = view3d::solids_and_extremes_cancellable(m, cancelled)?;
+        Self::with_joins(m, 0, cancelled)
+    }
+
+    fn for_look<'a>(
+        &'a self, m: &Model, look: &Look, alternate: &'a mut Option<std::sync::Arc<Self>>, cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<&'a Self> {
+        if look.joins == 0 {
+            return Some(self);
+        }
+        let cached = self.alternate.lock().ok().and_then(|slot| {
+            slot.as_ref().filter(|(groups, _)| *groups == look.intersection_groups).map(|(_, work)| work.clone())
+        });
+        let result = if let Some(work) = cached {
+            work
+        } else {
+            let work = std::sync::Arc::new(Self::with_joins(m, look.joins, cancelled)?);
+            if let Ok(mut slot) = self.alternate.lock() {
+                *slot = Some((look.intersection_groups.clone(), work.clone()));
+            }
+            work
+        };
+        *alternate = Some(result);
+        alternate.as_deref()
+    }
+
+    fn with_joins(m: &Model, joins: u32, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Self> {
+        let (solids, placed, boxes) = view3d::solids_and_extremes_cancellable(m, joins, cancelled)?;
         Self::assembled_cancellable(m, view3d::PreparedSolids::Owned(solids), placed, boxes, cancelled)
     }
 
@@ -2911,6 +2948,7 @@ impl SectionWork {
             ranges.entry(s.owner()).and_modify(|r| r.end = i + 1).or_insert(i..i + 1);
         }
         Some(SectionWork {
+            alternate: Default::default(),
             of: GeometryKey::of(m),
             solids,
             ranges,
@@ -3091,7 +3129,7 @@ fn heights(m: &Model, w: &SectionWork, look: &Look, cancelled: &(dyn Fn() -> boo
     let found = if w.deferred.is_empty() { of(&mut w.heights(look)) } else { w.deferred_heights(m, look, cancelled)? };
     // Its twin, which tests hold it to: of every solid the look shows.
     #[cfg(test)]
-    assert_eq!(found, of(&mut view3d::solids(m).iter().filter(|s| look.shows(s.owner())).map(|s| s.heights())), "a view's heights");
+    assert_eq!(found, of(&mut view3d::solids_among_cancellable(m, None, look.joins, cancelled)?.iter().filter(|s| look.shows(s.owner())).map(|s| s.heights())), "a view's heights");
     Some(found)
 }
 
@@ -3111,7 +3149,9 @@ pub fn crop_region(m: &Model, id: impl Key) -> Option<[P2; 2]> {
 /// The heights section or elevation `id` would crop to: all of the model's, as far as its grids
 /// reach past them.
 pub(crate) fn section_heights(m: &Model, id: impl Key) -> [f64; 2] {
-    let (lo, hi) = heights(m, &SectionWork::new(m), &Look::of(m, id), &|| false).unwrap_or((0.0, 3000.0));
+    let look = Look::of(m, id);
+    let (lo, hi) = SectionWork::with_joins(m, look.joins, &|| false)
+        .and_then(|w| heights(m, &w, &look, &|| false)).unwrap_or((0.0, 3000.0));
     [lo - GRID_PAST, hi + GRID_PAST]
 }
 
@@ -3132,7 +3172,7 @@ fn span(m: &Model, w: &SectionWork, v: &Section, look: &Look, cancelled: &(dyn F
     #[cfg(test)]
     {
         let fold = |xs: &mut dyn Iterator<Item = f64>| xs.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
-        let every = view3d::solids(m);
+        let every = view3d::solids_among_cancellable(m, None, look.joins, cancelled)?;
         let all = fold(&mut every.iter().filter(|s| look.shows(s.owner())).flat_map(|s| s.corners()).map(|p| along(P2(p[0], p[1]))));
         assert_eq!((least, most), all, "how far along its line a view's solids reach");
     }
@@ -3150,7 +3190,7 @@ fn span(m: &Model, w: &SectionWork, v: &Section, look: &Look, cancelled: &(dyn F
 pub fn level_ends(m: &Model, level: impl Key, view: impl Key) -> Option<(f64, f64)> {
     let v = m.section_geometry(view)?;
     let look = Look::of(m, view);
-    let w = SectionWork::new(m);
+    let w = SectionWork::with_joins(m, look.joins, &|| false)?;
     let (first, last) = span(m, &w, &v, &look, &|| false)?;
     let level = m.elements.id(level)?;
     let (_, a, b) = level_spans(m, &w, &v, &look, &|| false)?.into_iter().find(|(id, ..)| *id == level)?;
@@ -3166,6 +3206,8 @@ fn section_level_ends(
 ) -> Option<std::collections::BTreeMap<Id, (f64, f64)>> {
     let Some(v) = m.section_geometry(id) else { return Some(Default::default()) };
     let look = Look::of(m, id);
+    let mut alternate = None;
+    let work = work.for_look(m, &look, &mut alternate, cancelled)?;
     let (first, last) = span(m, work, &v, &look, cancelled)?;
     let spans = level_spans(m, work, &v, &look, cancelled)?;
     Some(
@@ -3260,6 +3302,8 @@ pub(crate) fn section_extent(m: &Model, w: &SectionWork, id: impl Key, scale: f6
 fn section_bare(m: &Model, w: &SectionWork, id: impl Key, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<[P2; 2]> {
     let v = m.section_geometry(id)?;
     let look = Look::of(m, id);
+    let mut alternate = None;
+    let w = w.for_look(m, &look, &mut alternate, cancelled)?;
     let ((lo, hi), (first, last)) = (shown_heights(m, w, &v, &look, cancelled)?, span(m, w, &v, &look, cancelled)?);
     Some([P2(first, lo - GRID_PAST), P2(last, hi + GRID_PAST)])
 }
@@ -3339,8 +3383,11 @@ pub fn section_pick_all(m: &Model, work: &SectionWork, id: Id, pixels: View, at:
     if !work.is_of(m) {
         return Vec::new();
     }
+    let look = Look::of(m, id);
+    let mut alternate = None;
+    let Some(work) = work.for_look(m, &look, &mut alternate, &|| false) else { return Vec::new() };
     let solids = (&work.solids, &work.ranges, &work.placed[..], &work.boxes[..]);
-    Scene::section_pick_all(m, solids, (&cam, &clip), &Look::of(m, id), at)
+    Scene::section_pick_all(m, solids, (&cam, &clip), &look, at)
 }
 
 /// What section or elevation `id` sees past its line through `view`, in hidden line: the
@@ -3349,6 +3396,11 @@ pub fn section_image(m: &Model, scene: &Scene, id: impl Key, view: View, tints: 
     let (cam, clip) = section_camera(m, id, view)?;
     let look = Look::of(m, id);
     let detail = scan_detail_for(m, &cam, &look);
+    let fresh;
+    let scene = if scene.fits_joins(&look) { scene } else {
+        fresh = Scene::for_look(m, &look);
+        &fresh
+    };
     Some(scene.cut_detailed(&cam, &clip, tints, &look, &detail))
 }
 
@@ -3436,7 +3488,10 @@ pub fn section_picture_kept_cancellable(
             SectionKept { tris: Vec::new(), id, view, generation: 0, again: false },
         ));
     }
-    let SceneKept { scene, cam, clip, look, again } = section_scene_kept(m, work, (id, view), kept, cancelled)?;
+    let look = Look::of(m, id);
+    let mut alternate = None;
+    let work = work.for_look(m, &look, &mut alternate, cancelled)?;
+    let SceneKept { scene, cam, clip, look, again } = section_scene_kept(m, work, (id, view), look, kept, cancelled)?;
     let detail = scan_detail_for(m, &cam, &look);
     let image = scene.cut_detailed_cancellable((&cam, &clip), tints, &look, cancelled, &detail);
     if cancelled() {
@@ -3469,11 +3524,11 @@ fn section_scene_kept(
     m: &Model,
     work: &SectionWork,
     (id, view): (Id, View),
+    look: Look,
     kept: Option<SectionKept>,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Option<SceneKept> {
     let (cam, clip) = section_camera(m, id, view)?;
-    let look = Look::of(m, id);
     let solids = (&work.solids, &work.ranges, &work.placed[..], &work.boxes[..]);
     let kept = kept.filter(|k| k.id == id && k.view == view);
     let (tris, again) = match (kept, &work.edit) {
@@ -3532,7 +3587,10 @@ pub fn section_card_cancellable(m: &Model, work: &SectionWork, id: Id, cancelled
         return section_card_cancellable(m, &fresh, id, cancelled);
     }
     let fit = section_fit_cancellable(m, work, id, CARD_FIT, CARD_FIT, cancelled)?;
-    let SceneKept { scene, cam, look, .. } = section_scene_kept(m, work, (id, fit), None, cancelled)?;
+    let look = Look::of(m, id);
+    let mut alternate = None;
+    let work = work.for_look(m, &look, &mut alternate, cancelled)?;
+    let SceneKept { scene, cam, look, .. } = section_scene_kept(m, work, (id, fit), look, None, cancelled)?;
     let pivot = cam.target;
     let scene = scene.turned(pivot, -cam.azimuth);
     if cancelled() {
@@ -3565,6 +3623,8 @@ pub fn section_picture_cancellable(
     }
     let (cam, clip) = section_camera(m, id, view)?;
     let look = Look::of(m, id);
+    let mut alternate = None;
+    let work = work.for_look(m, &look, &mut alternate, cancelled)?;
     let scene = Scene::section_cancellable(m, (&work.solids, &work.ranges, &work.placed, &work.boxes), &cam, &clip, &look, cancelled)?;
     let detail = scan_detail_for(m, &cam, &look);
     let image = scene.cut_detailed_cancellable((&cam, &clip), tints, &look, cancelled, &detail);
@@ -3576,11 +3636,13 @@ pub(crate) fn section_picture_in(m: &Model, w: &SectionWork, id: impl Key, view:
     let (cam, clip) = section_camera(m, id, view)?;
     let look = Look::of(m, id);
     let detail = scan_detail_for(m, &cam, &look);
+    let mut alternate = None;
+    let w = w.for_look(m, &look, &mut alternate, &|| false)?;
     let picture =
         Scene::section(m, (&w.solids, &w.ranges, &w.placed, &w.boxes), &cam, &clip, &look).cut_detailed(&cam, &clip, tints, &look, &detail);
     // Its twin, which tests hold it to: the picture of the whole scene.
     #[cfg(test)]
-    if let Err(e) = picture.same_as(&Scene::new(m).cut_detailed(&cam, &clip, tints, &look, &detail)) {
+    if let Err(e) = picture.same_as(&Scene::for_look(m, &look).cut_detailed(&cam, &clip, tints, &look, &detail)) {
         panic!("a section's picture from what can show in it isn't the whole scene's: {e}");
     }
     Some(picture)
@@ -3744,6 +3806,8 @@ fn section_base_cancellable(
     (d.k, d.paper, d.detail, d.weights) = (k, paper_of(n, view.scale), detail_of(m, id), m.line_weights().at(n));
     let Some(v) = m.section_geometry(id) else { return Some(d) };
     let look = Look::of(m, id);
+    let mut alternate = None;
+    let work = work.for_look(m, &look, &mut alternate, cancelled)?;
     d.pattern_styles = look.pattern_styles();
     // With a near clip the plane on the line is cut away too: nothing is cut at it, in poché or otherwise (the price of
     // seeing a band past it, ТЗ-029.1).

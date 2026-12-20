@@ -394,7 +394,7 @@ pub(crate) fn plan_shadows(m: &Model, members: &BTreeSet<Id>, d: &mut Drawing, l
     if top <= base || members.is_empty() {
         return;
     }
-    let Some(scene) = Scene::new_among_cancellable(m, Some(members), &|| false) else {
+    let Some(scene) = Scene::new_among_cancellable(m, Some(members), look.joins, &|| false) else {
         return;
     };
     let k = Camera { width: 1, height: 1, azimuth: 0., elevation: 90., target: [0.; 3], scale: 1., lens: None }.projector();
@@ -526,7 +526,7 @@ fn cells<const N: usize>(pts: [P3; N], size: P2) -> impl Iterator<Item = usize> 
 
 pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, look: &Look) -> Option<Drawing> {
     let members = doc.members.as_ref().map(|keys| keys.iter().filter_map(|&g| m.elements.id(g)).collect::<BTreeSet<_>>());
-    let scene = Scene::new_among_cancellable(m, members.as_ref(), &|| false)?;
+    let scene = Scene::new_among_cancellable(m, members.as_ref(), look.joins, &|| false)?;
     let size = P2(f64::from(view.width), f64::from(view.height));
     let mut cam = Camera {
         width: view.width,
@@ -564,7 +564,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let settings = &v.graphics.projection;
     let show_hidden = settings.hidden_edges && look.style() != VisualStyle::Wireframe;
     let caps = if bx.is_some() && look.style() != VisualStyle::Wireframe {
-        super::CapSource::among(m, members.as_ref(), &|| false)?.caps_in(m, Some(id), look)
+        super::CapSource::among(m, members.as_ref(), look.joins, &|| false)?.caps_in(m, Some(id), look)
     } else {
         super::Caps::default()
     };

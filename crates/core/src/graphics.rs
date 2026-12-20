@@ -1372,6 +1372,8 @@ pub struct Look {
     pub sun: Sun,
     hidden: Arc<BTreeSet<Id>>,
     pub(crate) wire: Arc<BTreeSet<Id>>,
+    /// Layer combination used for automatic solid contacts. Zero shares the model's geometry.
+    pub(crate) joins: u32,
     /// Only exceptions to intersection group one in this view.
     pub(crate) intersection_groups: Arc<BTreeMap<Id, u32>>,
     /// The layers of each CAD drawing it hides, by the drawing's name.
@@ -1681,23 +1683,41 @@ impl Look {
         !(own.layer_combination == 0 && own.draws_as_is() && !linked && !crate::phasing::any(m) && m.rare("mass").is_empty())
     }
 
-    fn intersection_groups(m: &Model, g: &Graphics) -> Arc<BTreeMap<Id, u32>> {
-        let Some(c) = m.project_layers.catalogue.combinations.get(&g.layer_combination)
-            .filter(|c| !c.intersection_groups.is_empty()) else { return Arc::default() };
-        Arc::new(m.elements.keys().filter_map(|&id| {
-            let group = c.intersection_group(m.project_layer(id));
-            (group != 1).then_some((id, group))
-        }).collect())
+    /// Geometry is reusable across combinations when all occupied layers keep their groups.
+    /// This also handles a combination with no exceptions overriding a nontrivial model default.
+    fn intersections(m: &Model, g: &Graphics) -> (u32, Arc<BTreeMap<Id, u32>>) {
+        let combinations = &m.project_layers.catalogue.combinations;
+        let groups = |key| combinations.get(&key).map(|c| &c.intersection_groups).filter(|g| !g.is_empty());
+        let (active, base) = (groups(g.layer_combination), groups(0));
+        if active.is_none() && base.is_none() {
+            return (0, Arc::default());
+        }
+        let same = active == base;
+        let mut joins = 0;
+        let mut by_owner = BTreeMap::new();
+        for &id in m.elements.keys() {
+            let layer = m.project_layer(id);
+            let group = active.and_then(|c| c.get(&layer)).copied().unwrap_or(1);
+            if group != 1 {
+                by_owner.insert(id, group);
+            }
+            if !same && joins == 0 && group != base.and_then(|c| c.get(&layer)).copied().unwrap_or(1) {
+                joins = g.layer_combination;
+            }
+        }
+        (joins, Arc::new(by_owner))
     }
 
     /// What [`Look::with`] starts from: the view's own, before any element.
     fn bare(m: &Model, own: &Graphics, g: &Graphics) -> Look {
+        let (joins, intersection_groups) = Self::intersections(m, own);
         let forms = crate::object::visibility::FormView { detail: g.detail, ..Default::default() };
         let mut look = Look {
             style: g.style,
             sun: g.sun,
             layers: own.layers.clone(),
-            intersection_groups: Self::intersection_groups(m, own),
+            joins,
+            intersection_groups,
             forms,
             parts_hidden: Some(parts_mask(Some(g))),
             fade: Fade::of(m),
@@ -1737,8 +1757,9 @@ impl Look {
         if looked != Look::looks_at_each(m, own) {
             return None;
         }
+        let (joins, intersection_groups) = Self::intersections(m, own);
         if !looked {
-            return Some(Self { intersection_groups: Self::intersection_groups(m, own), ..self.clone() });
+            return Some(Self { joins, intersection_groups, ..self.clone() });
         }
         let g = own.resolved(m);
         if !g.filters.is_empty() {
@@ -1746,7 +1767,7 @@ impl Look {
         }
         let each = Each::of(m, &g);
         let mut look = self.clone();
-        look.intersection_groups = Self::intersection_groups(m, own);
+        (look.joins, look.intersection_groups) = (joins, intersection_groups);
         let (hidden, paint, sub_paint, plain) = (
             Arc::make_mut(&mut look.hidden),
             Arc::make_mut(&mut look.paint),

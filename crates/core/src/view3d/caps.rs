@@ -136,7 +136,11 @@ impl CapSource {
 
     /// [`CapSource::new`], given up when `cancelled` says so.
     pub fn new_cancellable(m: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<CapSource> {
-        Self::among(m, None, cancelled)
+        Self::among(m, None, 0, cancelled)
+    }
+
+    pub fn for_look_cancellable(m: &Model, look: &Look, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<CapSource> {
+        Self::among(m, None, look.joins, cancelled)
     }
 
     /// The caps of an isolated document use exactly its scene membership.
@@ -144,10 +148,11 @@ impl CapSource {
     pub(super) fn among(
         m: &Model,
         members: Option<&std::collections::BTreeSet<Id>>,
+        joins: u32,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Option<CapSource> {
         let mut pieces = Vec::new();
-        for solid in solids_among_cancellable(m, members, cancelled)? {
+        for solid in solids_among_cancellable(m, members, joins, cancelled)? {
             if cancelled() {
                 return None;
             }

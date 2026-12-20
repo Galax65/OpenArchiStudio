@@ -139,6 +139,7 @@ impl SectionWork {
         regions.extend(made.iter().filter_map(|(_, e)| e.points.as_ref().and_then(|p| view3d::bounds(p.iter().copied()))));
         self.edit = Some(Edit { from: self.generation, made: made.iter().map(|(id, _)| *id).collect(), regions });
         self.generation = super::next_generation();
+        self.alternate = Default::default();
         // Where each was, and is.
         if let Some(mut near) = self.near.take() {
             for (id, entry) in &made {
@@ -444,7 +445,7 @@ mod card_tests {
         for id in [section, elevation] {
             let fit = section_fit(m, id, 480, 320);
             for view in [fit, View { scale: fit.scale * 2.5, cx: fit.cx + 900.0, ..fit }] {
-                let SceneKept { scene, cam, clip, look, .. } = section_scene_kept(m, &work, (id, view), None, &|| false).unwrap();
+                let SceneKept { scene, cam, clip, look, .. } = section_scene_kept(m, &work, (id, view), Look::of(m, id), None, &|| false).unwrap();
                 let picture = scene.picture_cancellable(&cam, Some(&clip), &[], &look, &|| false);
                 let (turned_cam, (lo, hi)) = view3d::card_view(&cam, &clip, cam.target);
                 let points: Vec<view3d::P3> = scene.tris_list().iter().flat_map(|t| t.p).collect();

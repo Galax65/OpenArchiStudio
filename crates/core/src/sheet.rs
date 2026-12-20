@@ -922,10 +922,14 @@ fn view_into(
         Some(Element::View3D(v)) => {
             let look = Look::of(m, id);
             let cam = view3d::camera_of(m, v, view.scale, ROOM * DENSITY, &look);
-            let mut img = scene.get_or_insert_with(|| view3d::Scene::new(m)).render_in(&cam, &[], &look);
+            if scene.as_ref().is_some_and(|s| !s.fits_joins(&look)) {
+                *scene = None;
+            }
+            let mut img = scene.get_or_insert_with(|| view3d::Scene::for_look(m, &look)).render_in(&cam, &[], &look);
             // What its section box cuts, filled.
             if look.section_box().is_some() {
-                img.capped(&cam, &view3d::CapSource::new(m).caps_in(m, m.elements.id(id), &look), &[], &look);
+                let source = view3d::CapSource::for_look_cancellable(m, &look, &|| false)?;
+                img.capped(&cam, &source.caps_in(m, m.elements.id(id), &look), &[], &look);
             }
             d.push(Prim::Image {
                 at: (ox, oy),

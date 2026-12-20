@@ -227,7 +227,7 @@ pub(crate) fn check(model: &Arc<Model>, q: Query) -> Result<Report, String> {
         m.elements.iter().filter_map(|(&id, e)| (a.contains(e.category()) || b.contains(e.category())).then_some(id)).collect();
     let mut shapes: BTreeMap<Id, Shape> = BTreeMap::new();
     let mut skipped = BTreeMap::new();
-    let solids = solids_among_cancellable(m, Some(&among), &|| false).unwrap_or_default();
+    let solids = solids_among_cancellable(m, Some(&among), 0, &|| false).unwrap_or_default();
     for solid in &solids {
         let id = solid.owner();
         let Some(component) = component(&federation, id) else { continue };

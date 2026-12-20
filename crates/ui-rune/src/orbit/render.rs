@@ -64,13 +64,14 @@ impl Renderer {
             return None;
         }
         let m = &request.model;
-        let kept = self.scene.as_ref().filter(|(model, _)| Arc::ptr_eq(model, m)).map(|(_, scene)| Arc::clone(scene));
+        let look = Look::of_3d_view(m, request.view);
+        let kept = self.scene.as_ref().filter(|(model, scene)| Arc::ptr_eq(model, m) && scene.fits_joins(&look)).map(|(_, scene)| Arc::clone(scene));
         let scene = match kept {
             Some(scene) => scene,
             None => {
                 let made = match self.scene.as_ref() {
-                    Some((before, scene)) => scene.update_cancellable(before, m, cancelled)?,
-                    None => Scene::new_cancellable(m, cancelled)?,
+                    Some((before, scene)) => scene.update_for_look_cancellable(before, m, &look, cancelled)?,
+                    None => Scene::for_look_cancellable(m, &look, cancelled)?,
                 };
                 let made = Arc::new(made);
                 self.scene = Some((Arc::clone(m), Arc::clone(&made)));
@@ -80,7 +81,6 @@ impl Renderer {
         if cancelled() {
             return None;
         }
-        let look = Look::of_3d_view(m, request.view);
         let look = if request.section.is_some() { look.with_section_box(request.section) } else { look };
         let (w, h) = (request.size[0].clamp(1, MAX_SIDE), request.size[1].clamp(1, MAX_SIDE));
         let camera = match (request.camera, request.fit) {

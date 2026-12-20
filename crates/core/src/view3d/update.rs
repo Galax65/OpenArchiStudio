@@ -36,11 +36,22 @@ impl Scene {
         self.update_cancellable(before, after, &|| false).unwrap_or_else(|| Scene::new(after))
     }
 
+    /// A view changing its intersection groups can change untouched solids as well.
+    pub fn update_for_look_cancellable(
+        &self, before: &Model, after: &Model, look: &crate::graphics::Look, cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<Scene> {
+        if self.fits_joins(look) {
+            self.update_cancellable(before, after, cancelled)
+        } else {
+            Scene::for_look_cancellable(after, look, cancelled)
+        }
+    }
+
     /// [`Scene::update`], none when `cancelled`.
     pub fn update_cancellable(&self, before: &Model, after: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
         match self.made_again(before, after, cancelled) {
             Made::Some(made) => self.spliced(after, made, cancelled),
-            Made::Whole => Scene::new_cancellable(after, cancelled),
+            Made::Whole => Scene::new_among_cancellable(after, None, self.joins, cancelled),
             Made::Cancelled => None,
         }
     }
@@ -114,6 +125,7 @@ impl Scene {
         out.tris.shrink_to_fit();
         let (masses, levels, scans) = whole_model(after, &out.spans);
         Some(Scene {
+            joins: self.joins,
             tris: out.tris,
             planes: out.planes,
             smooth: out.smooth,
@@ -145,6 +157,9 @@ impl Scene {
 /// What a view keeps of each element, made of the model and brought up to date by [`made_again`]: a scene's triangles, a
 /// section's solids.
 pub(crate) trait Kept {
+    fn joins(&self) -> u32 {
+        0
+    }
     /// What it holds of one element.
     type Of: Default;
     /// Where what it holds of `id` is, if anything.
@@ -169,7 +184,10 @@ pub(crate) fn made_again<K: Kept>(kept: &K, before: &Model, after: &Model, cance
     let Changed::Ids(changed) = after.changed_since(before) else { return Made::Whole };
     let (old, new) = (before.lookup(), after.lookup());
     // The walls' and runs' index kept with the model, brought up to date from the one before by what changed.
-    let index = after.wall_index();
+    let mut index = after.wall_index();
+    if kept.joins() != 0 {
+        index = std::sync::Arc::new((*index).clone().for_layers(kept.joins()));
+    }
     let thickest =
         [before, after].iter().flat_map(|m| m.types.wall.values().map(|t| t.thickness)).filter(|t| t.is_finite()).fold(0.0, f64::max);
     // What it holds nothing of yet that could have something: what touches it may give it some.
@@ -241,6 +259,9 @@ pub(crate) fn made_again<K: Kept>(kept: &K, before: &Model, after: &Model, cance
 }
 
 impl Kept for Scene {
+    fn joins(&self) -> u32 {
+        self.joins
+    }
     type Of = Vec<Tri>;
     fn bounds(&self, id: Id) -> Option<[P3; 2]> {
         self.span(id).map(|s| s.bounds)

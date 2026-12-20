@@ -1196,7 +1196,7 @@ pub(crate) fn solids(m: &Model) -> Vec<Solid> {
 }
 
 fn solids_cancellable(m: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Solid>> {
-    solids_among_cancellable(m, None, cancelled)
+    solids_among_cancellable(m, None, 0, cancelled)
 }
 
 /// [`solids_cancellable`] of the elements `among` names (none: all), each made against the whole model, so each is what it
@@ -1204,10 +1204,11 @@ fn solids_cancellable(m: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Optio
 pub(crate) fn solids_among_cancellable(
     m: &Model,
     among: Option<&BTreeSet<Id>>,
+    joins: u32,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<Solid>> {
     let mut out = Vec::new();
-    solids_by_batch(m, among, cancelled, |batch| out.extend(batch))?;
+    solids_by_batch(m, among, joins, cancelled, |batch| out.extend(batch))?;
     Some(out)
 }
 
@@ -1220,6 +1221,7 @@ const SOLID_BATCH: usize = 128 * 64;
 fn solids_by_batch(
     m: &Model,
     among: Option<&BTreeSet<Id>>,
+    joins: u32,
     cancelled: &(dyn Fn() -> bool + Sync),
     mut put: impl FnMut(Vec<Solid>),
 ) -> Option<()> {
@@ -1229,7 +1231,7 @@ fn solids_by_batch(
     // What is on each host's faces is found through it: made once, not by every job.
     m.lookup();
     let elements = solid_candidates(m, among);
-    let index = walls::Index::new(m);
+    let index = walls::Index::new(m).for_layers(joins);
     if cancelled() {
         return None;
     }
@@ -1287,11 +1289,11 @@ pub(crate) fn extremes(points: impl Iterator<Item = P3>) -> Vec<P3> {
 /// [`crate::component_geometry::Components::extremes`], placed): the points that may be farthest any way. What a section's
 /// frame and cut ask of the model, without the components' triangles (a section that cuts one makes its pieces then).
 pub(crate) fn solids_and_extremes(m: &Model) -> Made {
-    solids_and_extremes_cancellable(m, &|| false).unwrap_or_default()
+    solids_and_extremes_cancellable(m, 0, &|| false).unwrap_or_default()
 }
 
-pub(crate) fn solids_and_extremes_cancellable(m: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Made> {
-    solids_and_extremes_among(m, None, cancelled)
+pub(crate) fn solids_and_extremes_cancellable(m: &Model, joins: u32, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Made> {
+    solids_and_extremes_among(m, None, joins, cancelled)
 }
 
 /// The internal-coordinate boxes of the named elements' 3D geometry. Elements without geometry have no entry.
@@ -1303,7 +1305,7 @@ pub(crate) fn witness_geometry(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, 
     if among.is_empty() {
         return BTreeMap::new();
     }
-    let (_, placed, boxes) = solids_and_extremes_among(m, Some(among), &|| false).unwrap_or_default();
+    let (_, placed, boxes) = solids_and_extremes_among(m, Some(among), 0, &|| false).unwrap_or_default();
     let mut result: BTreeMap<_,_> = placed
         .into_iter()
         .zip(boxes)
@@ -1327,14 +1329,14 @@ pub(crate) fn witness_geometry(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, 
     result
 }
 
-fn solids_and_extremes_among(m: &Model, among: Option<&BTreeSet<Id>>, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Made> {
+fn solids_and_extremes_among(m: &Model, among: Option<&BTreeSet<Id>>, joins: u32, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Made> {
     if cancelled() {
         return None;
     }
     // Without it, each element's levels and hosts are found by going through every element.
     m.lookup();
     let elements = solid_candidates(m, among);
-    let index = walls::Index::new(m);
+    let index = walls::Index::new(m).for_layers(joins);
     if cancelled() {
         return None;
     }
@@ -3499,6 +3501,7 @@ fn by_elements(solids: Vec<Solid>, n: usize) -> Vec<Vec<Solid>> {
 /// The model as triangles, each with its plane, and its corner normals where it's a curve's: what
 /// every picture of it is drawn from.
 pub struct Scene {
+    joins: u32,
     tris: tris::Tris,
     planes: Vec<u32>,
     smooth: Vec<Option<Arc<[P3; 3]>>>,
@@ -4004,37 +4007,31 @@ impl Scene {
     }
 
     pub fn new(m: &Model) -> Scene {
-        Self::new_cancellable(m, &|| false).unwrap_or_else(|| Scene {
-            tris: Vec::new().into(),
-            planes: Vec::new(),
-            smooth: Vec::new(),
-            faces: Arc::default(),
-            shared: tris::Shared::default(),
-            skins: Vec::new(),
-            frames: BTreeMap::new(),
-            masses: BTreeSet::new(),
-            levels: Vec::new(),
-            boxes: Vec::new(),
-            scans: Vec::new(),
-            edges: OnceLock::new(),
-            near: OnceLock::new(),
-            placements: Vec::new(),
-            shapes: Vec::new(),
-            shape_keys: HashMap::new(),
-            spans: Vec::new(),
-            table: PlaneTable::default(),
-        })
+        Self::new_cancellable(m, &|| false).unwrap_or_else(|| Self::bare(Vec::new()))
+    }
+
+    /// True if the same model can supply this view without re-cutting the solids.
+    pub fn fits_joins(&self, look: &Look) -> bool {
+        self.joins == look.joins
+    }
+
+    pub fn for_look(m: &Model, look: &Look) -> Scene {
+        Self::for_look_cancellable(m, look, &|| false).unwrap_or_else(|| Self::bare(Vec::new()))
+    }
+
+    pub fn for_look_cancellable(m: &Model, look: &Look, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
+        Self::new_among_cancellable(m, None, look.joins, cancelled)
     }
 
     /// Build a view snapshot, releasing superseded work between its expensive stages.
     pub fn new_cancellable(m: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
-        Scene::new_among_cancellable(m, None, cancelled)
+        Self::new_among_cancellable(m, None, 0, cancelled)
     }
 
     /// The scene of the elements `among` names (none: every one), each as the whole scene has it: what a 3D view of a model too
     /// big for the memory there is holds ([`stream`]).
-    pub fn new_among_cancellable(m: &Model, among: Option<&BTreeSet<Id>>, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
-        Self::new_among_on(m, among, cancelled, render_pool())
+    pub(crate) fn new_among_cancellable(m: &Model, among: Option<&BTreeSet<Id>>, joins: u32, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
+        Self::new_among_on(m, among, joins, cancelled, render_pool())
     }
 
     /// [`Scene::new_among_cancellable`], each batch's triangles made on `pool`'s threads, or on this one: the same scene, to
@@ -4042,6 +4039,7 @@ impl Scene {
     fn new_among_on(
         m: &Model,
         among: Option<&BTreeSet<Id>>,
+        joins: u32,
         cancelled: &(dyn Fn() -> bool + Sync),
         pool: Option<&rayon::ThreadPool>,
     ) -> Option<Scene> {
@@ -4083,7 +4081,7 @@ impl Scene {
                 made.one(m, r);
             }
         };
-        solids_by_batch(m, among, cancelled, |batch| {
+        solids_by_batch(m, among, joins, cancelled, |batch| {
             let mut solids = std::mem::take(&mut carried);
             solids.extend(batch);
             let last = solids.last().map(Solid::owner);
@@ -4112,6 +4110,7 @@ impl Scene {
         }
         let (masses, levels, scans) = whole_model(m, &made.spans);
         Some(Scene {
+            joins,
             tris: made.tris,
             planes: made.planes,
             smooth: made.smooth,
@@ -4375,6 +4374,7 @@ impl Scene {
     /// A scene of `tris` alone: no planes, faces, textures, smooth normals, levels or scans.
     fn bare(tris: Vec<Tri>) -> Scene {
         Scene {
+            joins: 0,
             tris: tris.into(),
             planes: Vec::new(),
             smooth: Vec::new(),
@@ -9513,8 +9513,8 @@ mod tests {
         }
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         for (what, s) in [("tower", &tower), ("painted", &painted)] {
-            let one = Scene::new_among_on(&s.model, None, &|| false, None).unwrap();
-            let many = Scene::new_among_on(&s.model, None, &|| false, Some(&pool)).unwrap();
+            let one = Scene::new_among_on(&s.model, None, 0, &|| false, None).unwrap();
+            let many = Scene::new_among_on(&s.model, None, 0, &|| false, Some(&pool)).unwrap();
             assert!(one.tris.len() > 1000, "{what}: {} triangles", one.tris.len());
             assert!(one.tris == many.tris, "{what}: triangles");
             assert_eq!(one.planes, many.planes, "{what}: planes");
@@ -9529,7 +9529,7 @@ mod tests {
             let skins = |x: &Scene| x.skins.iter().map(Option::is_some).collect::<Vec<_>>();
             assert_eq!(skins(&one), skins(&many), "{what}: textures");
             assert_eq!(one.table.next, many.table.next, "{what}: planes numbered");
-            assert!(Scene::new_among_on(&s.model, None, &|| true, Some(&pool)).is_none(), "{what}: abandoned");
+            assert!(Scene::new_among_on(&s.model, None, 0, &|| true, Some(&pool)).is_none(), "{what}: abandoned");
         }
     }
 }

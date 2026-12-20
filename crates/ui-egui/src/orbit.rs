@@ -157,15 +157,15 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
     if let Some(h) = heavy.flatten().filter(Heavy::too_big) {
         return Some(SceneDone { heavy, model: job.model, view: job.view, scene: Err(h.words()), fitted: None, mesh: None });
     }
-    let scene = match (job.scene, job.from) {
+    let look = Look::of_3d_view(&job.model, job.view);
+    let scene = match (job.scene.filter(|s| s.fits_joins(&look)), job.from) {
         (Some(scene), _) => scene,
-        (None, Some((model, scene))) => Arc::new(scene.update_cancellable(&model, &job.model, &|| cancel.cancelled())?),
-        (None, None) => Arc::new(Scene::new_cancellable(&job.model, &|| cancel.cancelled())?),
+        (None, Some((model, scene))) => Arc::new(scene.update_for_look_cancellable(&model, &job.model, &look, &|| cancel.cancelled())?),
+        (None, None) => Arc::new(Scene::for_look_cancellable(&job.model, &look, &|| cancel.cancelled())?),
     };
     if cancel.cancelled() {
         return None;
     }
-    let look = Look::of_3d_view(&job.model, job.view);
     let fitted =
         job.fit.then(|| scene.fit_from(Camera { lens: job.lens, ..scene.fit_in(AZIMUTH, ELEVATION, job.width, job.height, &look) }, &look));
     if cancel.cancelled() {
@@ -223,14 +223,14 @@ struct CapDone {
 
 /// The caps of a job's box, as its 3D view fills them: its solids found, unless the job has them, and each face cut.
 fn build_caps(job: CapJob, cancel: &crate::view_worker::Cancel) -> Option<CapDone> {
+    let look = Look::of_3d_view(&job.model, job.view).with_section_box(Some(job.cut));
     let source = match job.source {
         Some(source) => source,
-        None => Arc::new(CapSource::new_cancellable(&job.model, &|| cancel.cancelled())?),
+        None => Arc::new(CapSource::for_look_cancellable(&job.model, &look, &|| cancel.cancelled())?),
     };
     if cancel.cancelled() {
         return None;
     }
-    let look = Look::of_3d_view(&job.model, job.view).with_section_box(Some(job.cut));
     let caps = Arc::new(source.caps_in(&job.model, job.view.or_else(|| job.model.default_3d()), &look));
     let caps = Arc::new(CapPicker::new(caps, &|| cancel.cancelled())?);
     (!cancel.cancelled()).then_some(CapDone { model: job.model, view: job.view, source, cut: job.cut, caps })
@@ -1099,8 +1099,7 @@ impl Orbit {
     }
 
     /// Show 3D view `view` of `model` (none: the default `{3D}`). Another view looks as its own graphics say, so the mesh, the
-    /// caps and the picture made for the one before are made again; its scene, which no view's graphics change, is kept. The
-    /// default view named by its id once it is made is the same view.
+    /// caps and the picture are rebuilt. Solids are reusable while layer intersection groups agree.
     pub(crate) fn show_view(&mut self, model: &Model, view: Option<Id>) {
         let shown = |v: Option<Id>| {
             v.filter(|v| matches!(model.elements.get(*v), Some(openarchistudio_core::model::Element::View3D(_))))
@@ -1108,6 +1107,15 @@ impl Orbit {
         };
         if shown(self.view) == shown(view) {
             return;
+        }
+        let groups = |v| {
+            let key = shown(v).map_or(0, |id| model.layer_combination(id));
+            model.project_layers.catalogue.combinations.get(&key).map(|c| &c.intersection_groups)
+        };
+        if groups(self.view) != groups(view) {
+            self.scene = None;
+            self.last = None;
+            self.cap_source = None;
         }
         self.view = view;
         self.suspend();
