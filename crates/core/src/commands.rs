@@ -1281,7 +1281,8 @@ pub static ALL: &[Command] = &[
         &[],
         "{name?, views?: [id, GUID, view name or sheet number, …], add?: [...], remove?: [...], rename?, delete?: true} a print set. \
          A named list of views and sheets (plans, sections, elevations, 3D views, schedules and sheets, any mix) printed or \
-         exported together, in the order given. `views` gives the whole list (a new set needs it, empty or not), `add` and \
+         exported together, in the order given. `views` gives the whole list. Instead of ids, use \
+         {publisher: name, branch?: GUID} for the ordered source selection or one of its branches. `add` and \
          `remove` change it. A view deleted leaves every set. Without `name`, lists the sets, each its views' ids and titles",
         print_set,
     ),
@@ -1348,7 +1349,8 @@ pub static ALL: &[Command] = &[
          it (a `/` nests, none is the destination itself). An entry's `name` is its files' template (the tokens `export` \
          takes, and `{PrintSet}`, `{PublishSet}`, Project Information's fields as `{Project Number}`, `{Client Name}`…, and \
          any project parameter by its name); `combine` names the one file all of the set's views go in (PDF); `options`: \
-         {page?, pdf?, quality?, ifc_origin?} as `export` takes them. `folders` gives them all (a new set may have none); \
+         {page?, pdf?, quality?, ifc_origin?} as `export` takes them. `folders` gives them all (a new set may have none). \
+         Optional `selection` stores the original ordered publisher items and report independently of output folders. \
          `duplicate` makes a copy of `name` called that. A print set deleted leaves every folder. Without `name`, lists the \
          sets. `timings` records completed entry exports, each with folder, print_set, format and time \
          {started_ms, ended_ms, duration_ms}. `publish` writes one",
@@ -14158,6 +14160,19 @@ fn print_set(s: &mut Session, p: &Value) -> R {
     let list = |m: &Model, key: &str| -> Result<Option<Vec<Guid>>, String> {
         match p.get(key) {
             v if absent(v) => Ok(None),
+            Some(v @ Value::Object(_)) => {
+                only(c, v, &["publisher", "branch"])?;
+                let name = name_param(c, v, "publisher")?.ok_or_else(|| bad(c, "expected a publisher name"))?;
+                let tree = m
+                    .publish_sets
+                    .get(&name)
+                    .and_then(|set| set.selection.as_ref())
+                    .ok_or_else(|| bad(c, format!("no source selection for publisher `{name}`")))?;
+                let branch = string(c, v, "branch")?
+                    .map(|s| Guid::parse(&s).ok_or_else(|| bad(c, "expected a publisher branch GUID")))
+                    .transpose()?;
+                tree.views(m, branch).map(Some).map_err(|why| bad(c, why))
+            }
             Some(Value::Array(a)) if a.len() <= crate::printset::MAX_VIEWS => a
                 .iter()
                 .map(|v| {
@@ -14222,7 +14237,7 @@ fn print_set(s: &mut Session, p: &Value) -> R {
 
 fn publish_set(s: &mut Session, p: &Value) -> R {
     let c = "publish_set";
-    only(c, p, &["name", "folder", "folders", "overwrite", "rename", "duplicate", "delete", "timings"])?;
+    only(c, p, &["name", "folder", "folders", "overwrite", "rename", "duplicate", "delete", "timings", "selection"])?;
     let Some(name) = name_param(c, p, "name")? else {
         let m = &s.model;
         let sets: Vec<Value> = m
@@ -14230,7 +14245,7 @@ fn publish_set(s: &mut Session, p: &Value) -> R {
             .iter()
             .map(|(name, set)| {
                 json!({"name": name, "id": m.library.id(&LibKind::PublishSet, name), "folder": set.folder, "overwrite": set.overwrite,
-                    "folders": set.folders})
+                    "folders": set.folders, "selection": set.selection})
             })
             .collect();
         return Ok(json!({"publish_sets": sets}));
@@ -14291,6 +14306,9 @@ fn publish_set(s: &mut Session, p: &Value) -> R {
             crate::publish::PublishSet::default()
         }
     };
+    if let Some(value) = p.get("selection") {
+        set.selection = serde_json::from_value(value.clone()).map_err(|e| bad(c, format!("invalid publisher selection: {e}")))?;
+    }
     if let Some(folders) = folders {
         set.folders = folders;
     }

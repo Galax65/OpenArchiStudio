@@ -243,6 +243,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xd16a19f02ad5db4fa4e04806a12a7b7e => "navigator-set",
         0x049bbf10ce4dba4ebfb8367837adab35 => "publisher-item",
         0x07e797fa3ecb8a46949fe47f279fa71e => "publisher-name",
+        0xf8c2c0213ca2f042a7b57d4f0c9d0fc0 => "publisher-options",
         0xa5450eaf37fb8e4d9132d739c85efb91 => "layout-link",
         0x736fb13919c440468ceb682d7a0e8ff9 => "layout-info",
         0x5111de930adce64fb39454d7430988b5 => "master-info",

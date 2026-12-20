@@ -16,6 +16,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::export::{self, Ctx, Format, Item, Job, Options, Registry, Report, naming};
+use crate::ids::Guid;
 use crate::model::Model;
 
 /// The most publishing sets a project holds.
@@ -75,6 +76,92 @@ pub struct Folder {
     pub entries: Vec<Entry>,
 }
 
+/// A publisher's original selection in display order. Its folders group
+/// views, independently of destination folders or subsequent print-set edits.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Guid>,
+    pub items: Vec<Member>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Member {
+    pub id: Guid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Guid>,
+    pub link: Link,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Link {
+    Folder {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<Guid>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        code: String,
+        name: String,
+    },
+    View {
+        target: Guid,
+    },
+}
+
+impl Selection {
+    /// Require a pre-order traversal. Only an ancestor can be a parent.
+    fn check(&self) -> Result<(), String> {
+        if self.items.len() > 2 * crate::printset::MAX_VIEWS {
+            return Err("too many publisher items".into());
+        }
+        let mut path = Vec::new();
+        let mut seen = BTreeSet::new();
+        for item in &self.items {
+            if item.id.is_nil() || !seen.insert(item.id) {
+                return Err("missing or duplicate publisher item identity".into());
+            }
+            while path.last() != item.parent.as_ref() {
+                path.pop().ok_or("publisher item outside its parent")?;
+            }
+            match &item.link {
+                Link::Folder { code, name, .. } => {
+                    if path.len() >= 32 || name.chars().count() > MAX_PATH || code.chars().count() > MAX_NAME {
+                        return Err("publisher hierarchy too deep or folder label too long".into());
+                    }
+                    path.push(item.id);
+                }
+                Link::View { target } if target.is_nil() => return Err("missing publisher target".into()),
+                Link::View { .. } => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Keep the source order, including for a single branch. Refuse an
+    /// incomplete selection if the architect has since removed a target.
+    pub fn views(&self, m: &Model, branch: Option<Guid>) -> Result<Vec<Guid>, String> {
+        let mut selected = BTreeSet::new();
+        let mut views = Vec::new();
+        for item in &self.items {
+            if branch.is_none() || Some(item.id) == branch || item.parent.is_some_and(|p| selected.contains(&p)) {
+                selected.insert(item.id);
+                if let Link::View { target } = item.link {
+                    if !crate::printset::printable(m, target) {
+                        return Err(format!("unavailable publishing source {target}"));
+                    }
+                    views.push(target);
+                }
+            }
+        }
+        if branch.is_some() && selected.is_empty() {
+            return Err("unknown publisher branch".into());
+        }
+        Ok(views)
+    }
+}
+
 /// A publishing set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -82,6 +169,8 @@ pub struct PublishSet {
     /// Where it is written: a folder, beside the project's file when it isn't absolute; none, asked for when it is published.
     pub folder: String,
     pub folders: Vec<Folder>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<Selection>,
     /// Whether a file already there is written over (a set published again replaces what it wrote); otherwise the new one
     /// is numbered.
     pub overwrite: bool,
@@ -89,7 +178,7 @@ pub struct PublishSet {
 
 impl Default for PublishSet {
     fn default() -> PublishSet {
-        PublishSet { folder: String::new(), folders: Vec::new(), overwrite: true }
+        PublishSet { folder: String::new(), folders: Vec::new(), selection: None, overwrite: true }
     }
 }
 
@@ -129,6 +218,9 @@ impl PublishSet {
 
     /// What is wrong with set `name`, if anything.
     pub fn check(&self, name: &str) -> Result<(), String> {
+        if let Some(tree) = &self.selection {
+            tree.check()?;
+        }
         if name.trim().is_empty() || name.chars().count() > MAX_NAME {
             return Err(format!("a publishing set's name is 1 to {MAX_NAME} characters, not `{name}`"));
         }

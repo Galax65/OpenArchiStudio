@@ -1,5 +1,5 @@
 //! Print sets: views picked in the Project Browser with Ctrl and Shift and made a set from its right-click menu, the Print
-//! Sets window (Revit's View/Sheet Set), and a set exported from File > Export….
+//! Sets window, and a set exported from File > Export….
 
 use super::*;
 use crate::browser::Pick;
@@ -10,16 +10,11 @@ const PROJECT: &str = r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], 
 sheet {"name": "Plans"}
 place {"sheet": "A101", "view": "Level 1"}"#;
 
-fn in_browser<'a>(h: &'a Harness<BimApp>, label: &'a str) -> egui_kittest::Node<'a> {
-    let entries = h.get_all_by_label(label).filter(|n| n.rect().center().x < 290.0 && n.accesskit_node().role() == Role::Button);
-    entries.min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)).unwrap()
-}
-
 /// Clicks the browser's entry `label` with `mods`, scrolled to first: the browser shows only part of its tree.
 fn click_in(h: &mut Harness<BimApp>, label: &str, mods: Modifiers) {
-    in_browser(h, label).scroll_to_me();
+    browser_row_node(h, label).scroll_to_me();
     h.run();
-    in_browser(h, label).click_modifiers(mods);
+    browser_row_node(h, label).click_modifiers(mods);
     h.run();
 }
 
@@ -43,7 +38,7 @@ fn ctrl_picks_views_in_the_browser_and_its_right_click_makes_them_a_print_set() 
     click_in(&mut h, "Level 2", Modifiers::COMMAND);
     assert_eq!(h.state().browser_picked.len(), 1);
     click_in(&mut h, "Level 2", Modifiers::COMMAND);
-    in_browser(&h, "Level 2").click_secondary();
+    browser_row_node(&h, "Level 2").click_secondary();
     h.run();
     press(&mut h, "Create Print Set of 2…");
     assert!(h.query_by_label("Create Print Set").is_some(), "the name is asked");
@@ -69,20 +64,21 @@ fn shift_picks_a_run_and_mixed_kinds_are_multiple_categories() {
     assert!(picked.contains(&Pick::View(Sheet::Ceiling(l[1]))), "everything between: {picked:?}");
     assert_eq!(h.state().sheet, Sheet::Plan(l[0]), "Shift picks a run, it doesn't open");
     assert!(h.query_by_label_contains("Multiple Categories").is_some());
-    // A group's right-click: its views as a set, and folding.
-    in_browser(&h, "Floor Plans").scroll_to_me();
+    // The Views tab groups floor plans under their own folder.
+    press(&mut h, "List Views");
+    browser_row_node(&h, "Floor Plans").scroll_to_me();
     h.run();
-    in_browser(&h, "Floor Plans").click_secondary();
+    browser_row_node(&h, "Floor Plans").click_secondary();
     h.run();
     assert!(h.query_by_label("Create Print Set of 2…").is_some(), "Floor Plans' two");
     press(&mut h, "Collapse All");
-    assert!(h.get_all_by_label("Level 1").all(|n| n.rect().center().x >= 290.0), "folded away");
-    in_browser(&h, "Views (all)").scroll_to_me();
+    assert!(h.query_all_by_label("Level 1").all(|n| !h.state().browser_rect.contains(n.rect().center())), "folded away");
+    browser_row_node(&h, "Floor Plans").scroll_to_me();
     h.run();
-    in_browser(&h, "Views (all)").click_secondary();
+    browser_row_node(&h, "Floor Plans").click_secondary();
     h.run();
     press(&mut h, "Expand All");
-    assert!(h.get_all_by_label("Level 1").any(|n| n.rect().center().x < 290.0), "open again");
+    assert!(browser_row_in(&h, "Level 1").is_some(), "open again");
 }
 
 #[test]

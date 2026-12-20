@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use egui::{Align, ComboBox, Context, Layout, RichText, ScrollArea, TextEdit, Ui};
 use openarchistudio_core::export::{self, Family, Format, ModelTokens, Options, Registry, Status as Ready, naming};
+use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::Model;
 use openarchistudio_core::publish::{self, Entry, Folder, PublishSet};
 use serde::{Deserialize, Serialize};
@@ -224,6 +225,57 @@ pub(crate) fn with_token(template: &str, token: &str, separator: &str) -> String
     format!("{had}{between}{{{token}}}")
 }
 
+/// Show source folders independently of the files they are published to.
+/// The original item order also determines the order in a new print set.
+fn source_selection(ui: &mut Ui, model: &Model, tree: &publish::Selection, pick: &mut Option<Option<Guid>>) {
+    fn show(
+        ui: &mut Ui,
+        model: &Model,
+        groups: &BTreeMap<Option<Guid>, Vec<&publish::Member>>,
+        parent: Option<Guid>,
+        pick: &mut Option<Option<Guid>>,
+    ) {
+        let Some(items) = groups.get(&parent) else { return };
+        if ui.small_button(t("Create Print Set")).clicked() {
+            *pick = Some(parent);
+        }
+        for item in items {
+            match &item.link {
+                publish::Link::Folder { name, code, .. } => {
+                    let title = format!("{code} {name}");
+                    let title = if title.trim().is_empty() { t("Folder").to_string() } else { title.trim().to_owned() };
+                    ui.push_id(item.id, |ui| {
+                        ui.collapsing(title, |ui| show(ui, model, groups, Some(item.id), pick));
+                    });
+                }
+                publish::Link::View { target } => {
+                    let id = model.elements.id(*target);
+                    if let Some(kind) = id.and_then(|id| export::kind_of(model, Some(id))) {
+                        ui.label(export::title(model, id, kind));
+                    } else {
+                        ui.colored_label(pal().error, format!("{} · {target}", t("Missing")));
+                    }
+                }
+            }
+        }
+    }
+
+    ui.collapsing(t("Source selection"), |ui| {
+        if let Some(id) = tree.report {
+            if let Some(report) = model.browser.source_reports.iter().find(|r| r.id == id) {
+                ui.label(format!("{} · {} {}", t("Schedule"), report.code, report.name));
+            } else {
+                ui.colored_label(pal().error, format!("{} · {id}", t("Missing")));
+            }
+        }
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for item in &tree.items {
+            groups.entry(item.parent).or_default().push(item);
+        }
+        show(ui, model, &groups, None, pick);
+    });
+}
+
 impl BimApp {
     /// Opens the Publisher on the project's first publishing set, or none.
     pub(crate) fn open_publisher(&mut self) {
@@ -297,6 +349,7 @@ impl BimApp {
         let mut print_names = BTreeMap::<String, String>::new();
         let mut taken: BTreeSet<String> = model.print_sets.keys().cloned().collect();
         let mut print_commands = Vec::<Value>::new();
+        let mut targets = BTreeMap::new();
         let mut missing = 0;
         for set in &transfer.print_sets {
             let mut views = Vec::new();
@@ -311,6 +364,9 @@ impl BimApp {
                     matches.next().is_none().then_some(first)
                 };
                 if let Some(id) = by_guid.or_else(by_title) {
+                    if let (Some(source), Some(target)) = (Guid::parse(&view.guid), model.elements.guid(id)) {
+                        targets.insert(source, target);
+                    }
                     if !views.contains(&id) {
                         views.push(id);
                     }
@@ -341,11 +397,22 @@ impl BimApp {
                     .cloned()
                     .ok_or_else(|| format!("Publishing set `{}` refers to missing print set `{}`", source.name, entry.print_set))?;
             }
+            if let Some(tree) = &mut set.selection {
+                for item in &mut tree.items {
+                    if let publish::Link::View { target } = &mut item.link
+                        && let Some(local) = targets.get(target)
+                    {
+                        *target = *local;
+                    }
+                }
+            }
             let name = free_import_name(&source.name, |n| taken.contains(n));
             set.check(&name)?;
             taken.insert(name.clone());
             selected = Some(name.clone());
-            publish_commands.push(json!({"name": name, "folder": set.folder, "folders": set.folders, "overwrite": set.overwrite}));
+            publish_commands.push(
+                json!({"name": name, "folder": set.folder, "folders": set.folders, "overwrite": set.overwrite, "selection": set.selection}),
+            );
         }
         // One undo step, through exec_batch so a Co-Work guest's import reaches the host.
         let commands: Vec<(&str, Value)> =
@@ -389,6 +456,7 @@ impl BimApp {
         let (mut close, mut save, mut go, mut browse, mut edit_sets) = (false, false, false, false, false);
         let mut transfer = None;
         let mut new_set: Option<(usize, usize)> = None;
+        let mut pick = None;
         let r = Modal::new(egui::Id::new("publisher"), t("Publisher")).width(940.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.horizontal_top(|ui| {
@@ -415,11 +483,15 @@ impl BimApp {
                         ui.checkbox(&mut d.draft.overwrite, t("Overwrite existing files"))
                             .on_hover_text(t("Otherwise a file already there is kept and the new one is numbered"));
                         ui.separator();
-                        ScrollArea::vertical()
-                            .id_salt("publisher-folders")
-                            .max_height(HEIGHT - 110.0)
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| Self::publisher_folders(ui, &mut d, &model, &registry, &mut new_set));
+                        ScrollArea::vertical().id_salt("publisher-folders").max_height(HEIGHT - 110.0).auto_shrink([false, false]).show(
+                            ui,
+                            |ui| {
+                                if let Some(tree) = &d.draft.selection {
+                                    source_selection(ui, &model, tree, &mut pick);
+                                }
+                                Self::publisher_folders(ui, &mut d, &model, &registry, &mut new_set);
+                            },
+                        );
                         ui.separator();
                         ui.horizontal(|ui| {
                             let room = d.draft.folders.len() < publish::MAX_FOLDERS;
@@ -502,6 +574,17 @@ impl BimApp {
         }
         if save {
             self.save_publish_set(&mut d);
+        }
+        if let Some(branch) = pick
+            && let Some(tree) = &d.draft.selection
+        {
+            match tree.views(&model, branch) {
+                Ok(guids) => {
+                    let views = guids.into_iter().filter_map(|g| model.elements.id(g)).collect();
+                    self.name_set = Some(crate::printsets::NameSet { name: self.free_set_name(), views, error: None });
+                }
+                Err(why) => d.error = Some(why),
+            }
         }
         if edit_sets {
             self.open_print_sets(None);

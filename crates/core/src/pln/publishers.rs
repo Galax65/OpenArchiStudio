@@ -4,21 +4,36 @@ use super::*;
 use crate::{
     library::{Entry as Item, Kind},
     printset::PrintSet,
-    publish::{Entry, Folder, PublishSet},
+    publish::{Entry, Folder, Link, Member, PublishSet, Selection},
 };
 
 const ORDER: [u8; 16] = 0xbb8f78336c8e8d4aa816705f8d1ce5c6u128.to_be_bytes();
 
-fn selection(db: &Records, root: Data<'_>, m: &Model, progress: &Progress) -> Result<PrintSet> {
-    let mut pending = db.many(root, "publisher-item");
+fn folder(db: &Records, v: Data<'_>) -> Result<Link> {
+    if let Ok(id) = db.link(v, "subset") {
+        let row = db.get(id);
+        return Ok(Link::Folder { source: Some(native_guid(id)), code: row.text(58)?, name: row.text(65 + 2 * row.int(58)?)? });
+    }
+    for kind in ["view-folder", "book"] {
+        if let Ok(id) = db.link(v, kind) {
+            return Ok(Link::Folder { source: Some(native_guid(id)), code: String::new(), name: db.get(id).text(65)? });
+        }
+    }
+    Ok(Link::Folder { source: None, code: String::new(), name: String::new() })
+}
+
+fn selection(db: &Records, root: Data<'_>, progress: &Progress) -> Result<Selection> {
+    let report = db.one(root, "publisher-options").and_then(|v| db.link(v, "schedule-item")).ok().map(native_guid);
+    let mut pending: Vec<_> = db.many(root, "publisher-item").into_iter().map(|id| (id, None)).collect();
     pending.reverse();
     let mut seen = HashSet::new();
-    let mut set = PrintSet::default();
+    let mut tree = Selection { report, items: Vec::new() };
     let mut referenced = HashSet::new();
-    while let Some(id) = pending.pop() {
+    while let Some((id, parent)) = pending.pop() {
         progress.check()?;
         require(seen.insert(id), "cycle in publisher tree")?;
         let v = db.get(id);
+        let key = native_guid(id);
         let source = if let Ok(source) = db.link(v, "saved-view") {
             source
         } else if let Ok(node) = db.one(v, "layout-node") {
@@ -37,17 +52,16 @@ fn selection(db: &Records, root: Data<'_>, m: &Model, progress: &Progress) -> Re
             for i in (0..n).rev() {
                 let child = v.id(at + 4 + 16 * i)?;
                 require(expected.remove(&child), "unexpected publisher member")?;
-                pending.push(child);
+                pending.push((child, Some(key)));
             }
             referenced.extend(expected);
+            tree.items.push(Member { id: key, parent, link: folder(db, v)? });
             continue;
         };
-        let guid = native_guid(source);
-        require(crate::printset::printable(m, guid), "unavailable publishing source")?;
-        set.views.push(guid);
+        tree.items.push(Member { id: key, parent, link: Link::View { target: native_guid(source) } });
     }
     require(referenced.is_subset(&seen), "unreachable publisher member")?;
-    Ok(set)
+    Ok(tree)
 }
 
 impl Project<'_> {
@@ -59,11 +73,12 @@ impl Project<'_> {
             let Ok(properties) = db.one(root, "publisher-name") else { continue };
             let mut read = || -> Result<()> {
                 let name = properties.text(63)?;
-                let set = selection(db, root, &self.session.model, self.progress)?;
+                let tree = selection(db, root, self.progress)?;
+                let set = PrintSet { views: tree.views(&self.session.model, None)? };
                 set.check(&name)?;
                 let m = self.session.model_mut();
                 require(!m.print_sets.contains_key(&name) && !m.publish_sets.contains_key(&name), "duplicated publishing set")?;
-                let mut publish = PublishSet { overwrite: false, ..Default::default() };
+                let mut publish = PublishSet { selection: Some(tree), overwrite: false, ..Default::default() };
                 if !set.views.is_empty() {
                     // A saved destination may be an absolute path on someone
                     // else's machine. Leave the destination unset. Do not write

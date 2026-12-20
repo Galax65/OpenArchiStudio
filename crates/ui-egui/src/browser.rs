@@ -1953,7 +1953,7 @@ impl BimApp {
     }
 
     /// A name for a new print set that no set has: Print Set 1, 2…
-    fn free_set_name(&self) -> String {
+    pub(crate) fn free_set_name(&self) -> String {
         let sets = &self.session.model.print_sets;
         (1..).map(|n| tf("Print Set {}", &[&n.to_string()])).find(|n| !sets.contains_key(n)).unwrap_or_default()
     }
