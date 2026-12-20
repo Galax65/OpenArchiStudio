@@ -720,13 +720,76 @@ pub(super) fn paint_faces(
 // An edge may only be covered along part of its length (a T junction).
 // Collect the intervals occupied on either side in the same plane. Requiring
 // one participant to be the edge owner keeps a column's footprint on a floor.
-#[derive(Default)]
-pub(super) struct Joins {
+pub(super) struct Joins<'a> {
+    faces: &'a [Face],
+    inks: &'a [Ink],
+    bins: &'a [Vec<usize>],
+    size: P2,
+    micron: f64,
+    back: HashMap<Id, f64>,
     spans: Vec<(usize, [f64; 2], usize, f64)>,
     cuts: Vec<f64>,
 }
 
-impl Joins {
+impl<'a> Joins<'a> {
+    pub(super) fn new(faces: &'a [Face], inks: &'a [Ink], bins: &'a [Vec<usize>], size: P2, micron: f64) -> Self {
+        let mut back = HashMap::<Id, f64>::new();
+        if micron > 0. {
+            for (f, ink) in faces.iter().zip(inks) {
+                let z = back.entry(ink.owner).or_insert(f64::INFINITY);
+                for p in f.p { *z = z.min(p[2]); }
+            }
+        }
+        Self { faces, inks, bins, size, micron, back, spans: Vec::new(), cuts: Vec::new() }
+    }
+
+    // Two nearly flush ends can still frame a line behind them. Only
+    // retain it where the gap is open through both parts and the next
+    // visible surfaces form a real boundary. A backing panel closing
+    // the joint, or an uninterrupted surface behind it, has no contour.
+    fn reveals_edge(&self, i: usize, j: usize, p: P3, along: P3) -> bool {
+        let pair = [&self.inks[i], &self.inks[j]];
+        if self.micron <= 0. || pair[0].owner == pair[1].owner
+            || self.faces[j].inside_with_margin([p, p], [0., 1.], self.micron).is_some()
+        {
+            return false;
+        }
+        let back = pair.iter().filter_map(|ink| self.back.get(&ink.owner)).copied().fold(p[2], f64::min);
+        for bin in cells([p], self.size) {
+            for &k in &self.bins[bin] {
+                let f = &self.faces[k];
+                let z = p[2] + dot(f.normal, sub(f.p[0], p));
+                if z < p[2] - FLUSH && z > back + FLUSH && pair[0].joins(&self.inks[k])
+                    && f.inside([p, p], [0., 1.]).is_some()
+                {
+                    return false;
+                }
+            }
+        }
+        let across = mul(unit([-along[1], along[0], 0.]), FLUSH * 1000. * self.micron);
+        let behind = |q| {
+            let mut nearest = None;
+            let mut depth = f64::NEG_INFINITY;
+            for bin in cells([q], self.size) {
+                for &k in &self.bins[bin] {
+                    let f = &self.faces[k];
+                    if f.forward != self.faces[i].forward || self.inks[k].transparent() { continue }
+                    let z = p[2] + dot(f.normal, sub(f.p[0], p));
+                    if z <= back + FLUSH && z > depth && f.inside([q, q], [0., 1.]).is_some() {
+                        nearest = Some(k);
+                        depth = z;
+                    }
+                }
+            }
+            nearest.map(|k| (k, depth))
+        };
+        match (behind(sub(p, across)), behind(add(p, across))) {
+            (Some((a, z)), Some((b, w))) => (z - w).abs() > FLUSH || !self.inks[a].joins(&self.inks[b]),
+            (None, None) => false,
+            _ => true,
+        }
+    }
+
     pub(super) fn collect(&mut self, j: usize, f: &Face, [a, b]: [P3; 2], range: [f64; 2], margin: f64) {
         if [a, b].iter().any(|&p| dot(f.normal, sub(f.p[0], p)).abs() > FLUSH) {
             return;
@@ -747,7 +810,8 @@ impl Joins {
             self.spans.push((j, t, 1, -slope));
         }
     }
-    pub(super) fn hide(&mut self, owner: Id, faces: &[Face], inks: &[Ink], hidden: &mut Vec<[f64; 2]>) {
+    pub(super) fn hide(&mut self, owner: Id, [a, b]: [P3; 2], hidden: &mut Vec<[f64; 2]>) {
+        let (faces, inks) = (self.faces, self.inks);
         // Only the two frontmost faces matter. At an inside corner of a
         // shelf, its end is coplanar with the upright behind the corner,
         // but the visible shelf and upright form a crease. Compare the
@@ -801,6 +865,7 @@ impl Joins {
                     s == side && inks[j].owner != owner && faces[i].forward != faces[j].forward
                 };
                 contact && lo <= mid && mid <= hi && matches_plane(j) && inks[i].joins(&inks[j])
+                    && (across.is_none() || !self.reveals_edge(i, j, add(a, mul(sub(b, a), mid)), sub(b, a)))
             }) {
                 hidden.push([pair[0], pair[1]]);
             }

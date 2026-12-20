@@ -624,10 +624,10 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let contacts = surfaces::paint_faces(&mut drawing, &faces, &bins, &inks, size, shaded, &k, &scene, look);
     let mut seen = vec![usize::MAX; faces.len()];
     let mut spans = Vec::new();
-    let mut joins = surfaces::Joins::default();
     // Independently placed parts can differ by a few microns.
     // Expand only in parallel views, in model millimetres.
     let micron = if k.eye.is_none() { 0.001 * k.scale } else { 0. };
+    let mut joins = surfaces::Joins::new(&faces, &inks, &bins, size, micron);
     let projected = curves.edges.iter().filter_map(|&(i, [a, b])| {
         let tri = scene.tris.get(i)?;
         let [a, b] = bx.map_or(Some([a, b]), |bx| within(a, b, bx))?;
@@ -679,7 +679,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         // portions behind another face, then paint visible lines above them.
         let hidden_count = spans.len();
         if mesh {
-            joins.hide(owner, &faces, &inks, &mut spans);
+            joins.hide(owner, [a, b], &mut spans);
         }
         let edge = |start: f64, end: f64| {
             let [p, q] = [start, end].map(pos);
