@@ -118,11 +118,6 @@ msgstr "1 alteração"
 msgid "1 clash"
 msgstr ""
 
-#: crates/ui-egui/src/revit.rs:203
-#: crates/ui-rune/src/app/revit.rs:109
-msgid "1 element"
-msgstr "1 elemento"
-
 #: crates/ui-egui/src/plugins.rs:792
 #: crates/ui-rune/src/discipline/plugins.rs:95
 msgid "1 function"
@@ -3400,12 +3395,6 @@ msgstr ""
 msgid "Callouts"
 msgstr ""
 
-#: crates/ui-egui/src/revit.rs:76
-#: crates/ui-egui/src/revit.rs:236
-#: crates/ui-rune/src/revit.rs:77
-msgid "Came in: {}"
-msgstr "Importados: {}"
-
 #: crates/core/src/commands.rs:3926
 #: crates/ui-egui/src/camera.rs:38
 #: crates/ui-egui/src/lib.rs:6356
@@ -5360,7 +5349,6 @@ msgstr ""
 #: crates/ui-egui/src/publisher.rs:476
 #: crates/ui-egui/src/pyaddins.rs:617
 #: crates/ui-egui/src/rebar_detail.rs:171
-#: crates/ui-egui/src/revit.rs:259
 #: crates/ui-egui/src/script.rs:166
 #: crates/ui-egui/src/settings.rs:693
 #: crates/ui-egui/src/shortcuts.rs:3660
@@ -6032,7 +6020,6 @@ msgid "Coordination check stopped."
 msgstr ""
 
 #: crates/ui-egui/src/plugins.rs:550
-#: crates/ui-egui/src/revit.rs:260
 #: crates/ui-rune/src/messages.rs:90
 msgid "Copied"
 msgstr "Copiado"
@@ -6148,10 +6135,6 @@ msgstr "Copiar GlobalIds IFC"
 #: crates/core/src/commands.rs:4477
 msgid "Copy ODT Document Set"
 msgstr ""
-
-#: crates/ui-egui/src/revit.rs:260
-msgid "Copy Report"
-msgstr "Copiar relatório"
 
 #: crates/ui-egui/src/info_box.rs:649
 msgid "Copy element ID"
@@ -6317,15 +6300,7 @@ msgstr "Não foi possível abrir a porta {} para os agentes: {}"
 msgid "Couldn't listen on port {}: {}"
 msgstr "Não foi possível escutar na porta {}: {}"
 
-#: crates/ui-rune/src/app/revit.rs:48
-msgid "Couldn't open {}: a Revit family or template is not read, only a project (.rvt)"
-msgstr ""
-
 #: crates/ui-egui/src/opening.rs:144
-#: crates/ui-egui/src/revit.rs:152
-#: crates/ui-egui/src/revit.rs:173
-#: crates/ui-rune/src/app/revit.rs:69
-#: crates/ui-rune/src/app/revit.rs:89
 msgid "Couldn't open {}: {}"
 msgstr "Não foi possível abrir {}: {}"
 
@@ -13400,12 +13375,6 @@ msgstr ""
 msgid "Left out or changed ({})"
 msgstr "Deixados de fora ou alterados ({})"
 
-#: crates/ui-egui/src/revit.rs:78
-#: crates/ui-egui/src/revit.rs:241
-#: crates/ui-rune/src/revit.rs:79
-msgid "Left out: {}"
-msgstr "Deixados de fora: {}"
-
 #: crates/ui-egui/src/mesh.rs:38
 msgid "Left out: {}."
 msgstr "Deixado de fora: {}."
@@ -16639,12 +16608,6 @@ msgstr ""
 msgid "Note:"
 msgstr "Observação:"
 
-#: crates/ui-egui/src/revit.rs:84
-#: crates/ui-egui/src/revit.rs:250
-#: crates/ui-rune/src/revit.rs:85
-msgid "Noted"
-msgstr "Anotações"
-
 #: crates/ui-egui/src/panelsched.rs:203
 msgid "Notes"
 msgstr "Notas"
@@ -16763,12 +16726,6 @@ msgstr "Nada a classificar: tudo o que foi pedido já tem código."
 #: crates/ui-egui/src/rebar_detail.rs:244
 msgid "Nothing to draw: the member has no bars."
 msgstr "Nada a desenhar: o elemento não tem barras."
-
-#: crates/ui-egui/src/revit.rs:80
-#: crates/ui-egui/src/revit.rs:243
-#: crates/ui-rune/src/revit.rs:81
-msgid "Nothing was left out."
-msgstr "Nada foi deixado de fora."
 
 #: crates/ui-egui/src/plugins.rs:660
 #: crates/ui-rune/src/discipline/plugins.rs:144
@@ -17492,7 +17449,6 @@ msgstr "O OpenArchiStudio não conseguiu iniciar"
 #: crates/ui-egui/src/sketch.rs:1564
 #: crates/ui-rune/src/ui/object/tools.rs:25
 #: crates/ui-rune/src/ui/object/window.rs:53
-#: crates/ui-rune/src/ui/revit.rs:46
 #: crates/ui-rune/src/ui/start.rs:69
 msgid "OpenArchiStudio object"
 msgstr ""
@@ -17551,11 +17507,6 @@ msgstr "O OpenArchiStudio {} está atualizado."
 msgid "OpenArchiStudio's"
 msgstr "do OpenArchiStudio"
 
-#: crates/ui-egui/src/revit.rs:204
-#: crates/ui-rune/src/app/revit.rs:110
-msgid "Opened from {}: {}, {} left out."
-msgstr "Aberto do {}: {}, {} sem importar."
-
 #: crates/ui-egui/src/opening.rs:183
 msgid "Opened {} as a new project. Save as .arch to keep it."
 msgstr ""
@@ -17564,8 +17515,6 @@ msgstr ""
 #: crates/core/src/graphics.rs:161
 #: crates/ui-egui/src/lib.rs:6030
 #: crates/ui-egui/src/opening.rs:235
-#: crates/ui-egui/src/revit.rs:211
-#: crates/ui-rune/src/ui/revit.rs:25
 msgid "Opening"
 msgstr "Abertura"
 
@@ -17579,11 +17528,6 @@ msgstr "Abertura"
 #: crates/ui-rune/src/props/table.rs:260
 msgid "Opening Area"
 msgstr ""
-
-#: crates/ui-egui/src/revit.rs:215
-#: crates/ui-rune/src/ui/revit.rs:23
-msgid "Opening a Revit file: {}"
-msgstr "Abrindo um arquivo do Revit: {}"
 
 #: crates/ui-egui/src/objects.rs:794
 msgid "Opening extends beyond the wall"
@@ -19996,7 +19940,6 @@ msgstr "Perfil 2: desenhar o perfil no fim do caminho, perpendicular a ele"
 #: crates/ui-egui/src/standards.rs:254
 #: crates/ui-egui/src/standards.rs:272
 #: crates/ui-rune/src/discipline/codecheck.rs:440
-#: crates/ui-rune/src/revit.rs:27
 #: crates/ui-rune/src/ui/object/window.rs:67
 msgid "Project"
 msgstr "Projeto"
@@ -20606,11 +20549,6 @@ msgstr ""
 
 #: crates/ui-egui/src/opening.rs:201
 msgid "Reading {} was cancelled; the project stays as it was."
-msgstr ""
-
-#: crates/ui-egui/src/revit.rs:137
-#: crates/ui-rune/src/app/revit.rs:53
-msgid "Reading “{}” requires a build of OpenArchiStudio with RVT support (--features rvt)."
 msgstr ""
 
 #: crates/ui-egui/src/editor/types_dialog.rs:643
@@ -21682,13 +21620,6 @@ msgstr "Revisão:"
 #: crates/ui-egui/src/shortcuts.rs:3976
 msgid "Revit XML import is supported; export it from Revit."
 msgstr ""
-
-#: crates/ui-egui/src/revit.rs:231
-#: crates/ui-egui/src/revit.rs:278
-#: crates/ui-rune/src/app/revit.rs:130
-#: crates/ui-rune/src/ui/topbar.rs:132
-msgid "Revit import report"
-msgstr "Relatório de importação do Revit"
 
 #: crates/ui-egui/src/parameters.rs:989
 msgid "Revit shared parameters"
@@ -31731,11 +31662,6 @@ msgstr "{} editável"
 msgid "{} element(s) on the clipboard."
 msgstr ""
 
-#: crates/ui-egui/src/revit.rs:203
-#: crates/ui-rune/src/app/revit.rs:109
-msgid "{} elements"
-msgstr "{} elementos"
-
 #: crates/ui-egui/src/coordination.rs:257
 msgid "{} elements had geometry that could not be checked."
 msgstr ""
@@ -34584,7 +34510,6 @@ msgstr "Superior"
 #~ msgstr "Abrir família…"
 #: crates/ui-rune/src/ui/family/tools.rs:25
 #: crates/ui-rune/src/ui/family/window.rs:53
-#: crates/ui-rune/src/ui/revit.rs:46
 #: crates/ui-rune/src/ui/start.rs:69
 #~ msgid "OpenArchiStudio family"
 #~ msgstr "Família do OpenArchiStudio"
@@ -35206,9 +35131,6 @@ msgstr "Superior"
 #: crates/ui-rune/src/tooling.rs:490
 #~ msgid "{}: the project has no family to place; load one first."
 #~ msgstr ""
-#: crates/ui-rune/src/app/revit.rs:54
-#~ msgid "{}: this build of OpenArchiStudio was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
-#~ msgstr "{}: esta versão do OpenArchiStudio foi feita sem suporte ao Revit (`--no-default-features`); compile com o recurso `rvt`, que vem ativado por padrão, para ler arquivos do Revit"
 #: crates/ui-egui/src/parameters.rs:1538
 #~ msgid "{}; the file can't be read"
 #~ msgstr "{}; o arquivo não pode ser lido"

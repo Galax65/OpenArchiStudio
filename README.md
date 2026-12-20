@@ -67,4 +67,4 @@ cargo build --locked --config ci/fast-build.toml -p openarchistudio -p openarchi
 
 OpenArchiStudio создан на основе [BIMCraft](https://github.com/IPedrax/BIMCraft).
 
-Исходный код распространяется на условиях [MIT](LICENSE-MIT) или [Apache-2.0](LICENSE-APACHE) с учётом лицензий отдельных компонентов. [Модуль чтения Revit](crates/rvt/NOTICE) включён по умолчанию. Сборки с ним распространяются по Apache-2.0. Условия для других компонентов, включая чтение LAZ и COPC, шрифты и материалы, приведены в [NOTICE](NOTICE).
+Исходный код распространяется на условиях [MIT](LICENSE-MIT) или [Apache-2.0](LICENSE-APACHE) с учётом лицензий отдельных компонентов. Условия для отдельных компонентов, включая чтение LAZ и COPC, шрифты и материалы, приведены в [NOTICE](NOTICE).

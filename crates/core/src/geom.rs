@@ -708,7 +708,7 @@ pub fn ring_box(ring: &[P2], grow: f64) -> [f64; 4] {
 }
 
 /// What [`region_at`] answers, among faces already made by [`faces`]: the arrangement of a plan's walls is the costly part,
-/// and a caller that asks about many points of one plan (the Revit import tries a grid of them per room) makes it once.
+/// and a caller that asks about many points of one plan makes it once.
 pub fn region_in(all: &[Vec<P2>], p: P2, tol: f64) -> Option<Region> {
     let outer = all.iter().filter(|f| area(f) > tol * tol && contains(f, p)).min_by(|a, b| area(a).total_cmp(&area(b)))?;
     // Outlines of other pieces lying inside it; ours is the one around `p`.

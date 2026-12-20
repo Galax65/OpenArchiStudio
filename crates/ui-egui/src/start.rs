@@ -411,7 +411,7 @@ impl BimApp {
             *click = Some(Click::New);
         }
         ui.add_space(10.0);
-        let what = if self.revit.is_some() { "OpenArchiStudio, PLN, IFC, Revit" } else { "OpenArchiStudio, PLN, IFC" };
+        let what = "OpenArchiStudio, PLN, IFC";
         if action(ui, Icon::Open, msg!("Open…"), what, &shortcut("cmd.open")).clicked() {
             *click = Some(Click::Open);
         }

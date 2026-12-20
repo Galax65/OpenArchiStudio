@@ -403,7 +403,7 @@ fn the_network_rule_catches_a_manifest_that_breaks_it() {
         // What Rune's manifest also holds as the app: the readers (optional, behind default features), the memory meter, the system's language.
         m(
             "crates/ui-rune/Cargo.toml",
-            "openarchistudio-rvt = { path = \"../rvt\", optional = true }\nopenarchistudio-dwg = { path = \"../dwg\", optional = true }\ncap = \"0.1\"\nsysinfo = \"0.40\"\n",
+            "openarchistudio-dwg = { path = \"../dwg\", optional = true }\ncap = \"0.1\"\nsysinfo = \"0.40\"\n",
         ),
         m("crates/ui-egui/Cargo.toml", "openarchistudio-update = { workspace = true }\nopenarchistudio-assistant = { workspace = true }\n"),
         m(

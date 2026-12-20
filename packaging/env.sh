@@ -45,7 +45,7 @@ warn() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning::$*"; else echo "warning: $*" >&2; fi
 }
 
-# The readme, the licences and the notice (a build that includes the Revit reader is Apache-2.0, which asks for it), and the
+# Copy the readme, licences, third-party notices and the
 # licence of the fonts the desktop's executable holds (the OFL asks for it with every copy; NOTICE says where it is), into a
 # package's directory.
 copy_docs() {

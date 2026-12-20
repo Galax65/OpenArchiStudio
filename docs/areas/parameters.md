@@ -80,7 +80,7 @@ GUID, Name, Kind, Categories (split by `;`), Group, Description, Instance/Type, 
 ### Revit's shared parameter files
 
 Read, never written (`parameter_export` refuses `.txt`; the owner's decision, 2026-11-03). The layout comes from Autodesk's public Revit
-API documentation, "Definition File", so it isn't under the `.rvt` fence: tab-separated blocks, each headed by a `*` line naming its
+API documentation on definition files. The file contains tab-separated blocks, each headed by a `*` line naming its
 columns, and columns are found by those names. UTF-8 and UTF-16 by the file's mark. GUIDs are kept. The file names no categories, so
 the import asks for them, and instance or type. `VISIBLE` and `HIDEWHENNOVALUE` aren't read: nothing here hides a parameter, since a value
 Properties doesn't show could only be set by a script (the owner's decision, 2026-11-03). A `DATATYPE` with no kind here (`FORCE`…) comes in as a number and is listed; an object variant, a material or an

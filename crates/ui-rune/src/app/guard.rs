@@ -109,12 +109,8 @@ impl App {
                 }
             }
         }
-        // The changes were given up for this step alone. If it did not go through they are still there and still unsaved; if it did, the
-        // project that came in has none to give up (a recovery skips `autosave_document`, which would have said so). A Revit file is read
-        // on a thread: `poll_revit` clears it when the read lands, after the old project's recovery copy has been dropped.
-        if !self.importing() {
-            self.autosave.given_up = false;
-        }
+        // Giving up unsaved changes applies to this request only.
+        self.autosave.given_up = false;
         false
     }
 
@@ -202,7 +198,7 @@ impl App {
 /// `.json` (which may hold an older project) or an object.
 fn openable(path: &Path) -> bool {
     let named = |ext: &str| path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext));
-    files::is_project(path) || files::is_object_source(path) || crate::revit::is_revit(path) || named("ifc") || named("json")
+    files::is_project(path) || files::is_object_source(path) || named("ifc") || named("json")
 }
 
 #[cfg(test)]

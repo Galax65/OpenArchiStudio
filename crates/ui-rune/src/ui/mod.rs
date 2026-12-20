@@ -30,7 +30,6 @@ pub mod object;
 mod options_bar;
 mod plan;
 mod properties;
-mod revit;
 mod ribbon;
 mod schedule;
 mod section;
@@ -74,7 +73,7 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
     // A dialog that is open is a scrim and a panel over the whole window: absolute children of the root, so nothing wraps the plan.
     let mut dialogs = Vec::new();
     // Someone who asks to join is a window of its own, over whatever is open.
-    if s.dialogs.any() || s.cowork_asking() || s.importing() {
+    if s.dialogs.any() || s.cowork_asking() {
         dialog::layers(s, &rune_kit::Kit::neutral(s.dark()), &mut dialogs);
     }
     // The question about unsaved changes and the recovery copies are windows of their own, over whatever is open.
@@ -176,8 +175,8 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
     }
     // What a menu item asked of the clipboard (a copy to put on it, a paste to read from it).
     clipboard_io(s, tx);
-    // The object documents' own: nothing yet (the plans' and the {3D} view's workers will be polled here).
-    let designed = s.poll_objects(tx) | revit::poll(s, tx);
+    let startup = s.startup_object.take().is_some_and(|path| s.open_path(path));
+    let designed = s.poll_objects(tx) || startup;
     // The recovery copies' worker and timer, the swap warning, and a close that waited for an object document's answer.
     let guarded = guard::poll(s, tx);
     drawn || made || typed || ran || plugged || updated || flew || kept || talked || chatted || designed || guarded || agents || zoomed
@@ -190,10 +189,6 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
 /// (`Ctrl+0`, `F3`, `Ctrl+S`), in every view. A key none of these takes goes on to the window.
 pub fn on_key(s: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     s.tick(tx.clock());
-    // A Revit file being read holds the window still: the project that comes in replaces this one (`ui/revit.rs`).
-    if s.importing() {
-        return false;
-    }
     // While an object document is shown its keys are its own (a project dialog Manage opened over it is `object_key`'s too).
     if s.objects.active.is_some() {
         return object::on_key(s, key, tx);

@@ -824,7 +824,7 @@ struct Rings<'a> {
 
 impl Model {
     /// What a command must leave true of what it made or changed, which [`Model::check`] doesn't ask of the whole project
-    /// because a file from before it (or an IFC or Revit file with a keyhole slab) may break it and still open: a floor's,
+    /// because a file from before it (or an IFC file with a keyhole slab) may break it and still open: a floor's,
     /// ceiling's or roof's outline and each of its openings or courtyards, and a shaft's outline, that a command made or
     /// changed is simple, as the sketch of its edges solves: no edge across another or along it, none ending part way along
     /// one, no spike or keyhole. `before` is the project the command began with. The engine asks it after every command

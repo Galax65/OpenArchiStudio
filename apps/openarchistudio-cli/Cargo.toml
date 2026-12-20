@@ -11,12 +11,9 @@ rust-version.workspace = true
 workspace = true
 
 [features]
-# Reads Revit's .rvt and .rfa files. That code is ported from rvt-rs and is Apache-2.0 only (docs/rvt-provenance.md),
-# so it must be requested explicitly with --features rvt.
 default = ["dwg","archicad-live"]
 archicad = ["openarchistudio-objects/archicad"]
 archicad-live = ["archicad","openarchistudio-objects/live"]
-rvt = ["dep:openarchistudio-rvt"]
 # Reads DWG drawings in `import_cad`, through openarchistudio-dwg, which uses acadrust (MPL-2.0, unmodified; NOTICE).
 dwg = ["dep:openarchistudio-dwg"]
 
@@ -28,7 +25,6 @@ openarchistudio-core = { workspace = true }
 openarchistudio-plugin = { workspace = true }
 # PyAddins: the user's Python scripts, which the MCP server writes and runs for agents.
 openarchistudio-pyaddins = { workspace = true }
-openarchistudio-rvt = { workspace = true, optional = true }
 openarchistudio-dwg = { workspace = true, optional = true }
 serde_json = { workspace = true }
 
@@ -36,5 +32,3 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 # DWG files made from DXF text, for the test of the child that reads them.
 openarchistudio-dwg = { workspace = true, features = ["testing"] }
-# Synthetic Revit-shaped files for the tests of `info`.
-openarchistudio-rvt = { workspace = true, features = ["testing"] }

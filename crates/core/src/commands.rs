@@ -6166,7 +6166,7 @@ fn auto_save_current(s: &mut Session, action: &str) -> Result<Option<PathBuf>, S
 }
 
 impl Session {
-    /// Save the project to its own file when it changed, before a project-replacing action (`open`, a window's Revit import).
+    /// Save the project to its own file when it changed, before a project-replacing action such as opening another project.
     /// `action` names the action in an error; a project that has never been saved is refused.
     pub fn auto_save_current(&mut self, action: &str) -> Result<Option<PathBuf>, String> {
         auto_save_current(self, action)

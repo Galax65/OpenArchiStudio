@@ -24,7 +24,7 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
-const INSTRUCTIONS: &str = "OpenArchiStudio is a BIM modeler, a Revit-class building model. Lengths are millimetres; x east, y north, z up; \
+const INSTRUCTIONS: &str = "OpenArchiStudio is a BIM modeler. Lengths are millimetres; x east, y north, z up; \
 the model starts with Level 1 (0) and Level 2 (3000). Model with execute: wall {points: [[0,0],[8000,0],[8000,6000],[0,6000]], \
 closed: true}, door {at: [2000, 0]}, window {at: [8000, 3000]}, room {point: [4000, 3000], name: \"Living\"}, floor {} (open \
 over a loop of walls standing free inside), \
@@ -105,17 +105,6 @@ impl Backend {
         match self {
             Backend::Own(s) => {
                 let file = file.map(|file| std::path::absolute(file).unwrap_or_else(|_| std::path::PathBuf::from(file)));
-                // The CLI opens a Revit file with its own reader; core `open` reads projects and IFC.
-                if action == Lifecycle::Open && file.as_ref().is_some_and(|p| crate::revit::is_revit(&p.to_string_lossy())) {
-                    if let Some(how) = s.read_only {
-                        return Err(format!("`open` would replace the project, {}: {how}", openarchistudio_core::engine::READ_ONLY));
-                    }
-                    let saved = if discard_current { None } else { s.auto_save_current("open")? };
-                    let path = file.as_deref().map_or_else(String::new, |p| p.to_string_lossy().into_owned());
-                    let mut reply = crate::revit::open(s, &path)?;
-                    reply["saved_current"] = saved.map_or(Value::Null, |path| json!(path));
-                    return Ok(reply);
-                }
                 let request = Request::Lifecycle {
                     action,
                     file,
@@ -323,13 +312,13 @@ fn core_tools() -> Value {
             With `dry_run`, tried all or nothing and taken back: the reply lists what it would make, change and remove (`made`, `changed`, `removed`, by id and category), \
             whether it would change anything else (`other_changes`) and the model's `warnings` after it, and nothing of it stays. A central dry run may read the same validated inputs as a real script. Other dry runs refuse file paths. All dry runs refuse a line that would save, undo, redo or replace the project, and a `favorite` other than `list`, which would use the user's favorites file.",
          "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}, "atomic": {"type": "boolean"}, "dry_run": {"type": "boolean"}}, "required": ["text"]}},
-        {"name": "list_commands", "description": "Every command with its id, label, Revit-style shortcut, parameters and the menu it sits in (`menu`, null when the interface has no place for it). `filter` matches part of an id, label or shortcut.",
+        {"name": "list_commands", "description": "Every command with its id, label, shortcut, parameters and the menu it sits in (`menu`, null when the interface has no place for it). `filter` matches part of an id, label or shortcut.",
          "inputSchema": {"type": "object", "properties": {"filter": {"type": "string"}}}},
         {"name": "inspect_model", "description": "The model at a glance: levels, element counts, types, warnings (such as rooms no longer enclosed) and undo history.",
          "inputSchema": {"type": "object", "properties": {}}},
         {"name": "query_elements", "description": "Elements with their six-digit `id` and their `guid` (never changes), fields and derived values (wall length and height, room area_m2 and enclosed, door position `at`); what an element points at (level, host, view) is a GUID, and commands take an element by id or GUID. Filter by category and level, and by a field of the category's schedule (`Type`, `Mark`, a project parameter) with the value it holds: text in any case, a number (millimetres, m² for an area), true or false, or \"\" for none; `field` without `value` finds those holding any. `host` is an element (id or GUID) whose hosted elements to list: the doors and windows in a wall, a component on a face or a reference plane, the bars in a beam, column, footing or floor, a railing along a stair or a ramp. `room` is a room (id or GUID) whose components to list, those its volume holds. Use bounds [[min x,y,z],[max x,y,z]] in internal mm to keep elements with intersecting 3D bounds. Page with limit and offset.",
          "inputSchema": {"type": "object", "properties": {"category": {"type": "string"}, "level": {"type": ["string", "integer"]}, "field": {"type": "string"}, "value": {"type": ["string", "number", "boolean"]}, "host": {"type": ["string", "integer"]}, "room": {"type": ["string", "integer"]}, "bounds": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}}, "limit": {"type": "integer"}, "offset": {"type": "integer"}}}},
-        {"name": "schedule", "description": "A schedule's columns, rows and totals, and the fields it could show (`available`). `category` alone reads that category's own: rooms (number, name, level, area, perimeter), doors, windows, walls, floors, levels; ceilings, roofs, columns, components, stairs, ramps and railings too. `name` and `category` make a new one; category `multicategory` lists the elements of several categories at once, as Revit's Multi-Category Schedule (`categories`: [\"walls\", \"doors\"…], none for every built one), with the fields they share: Category, Object, Type, Level, Count, Width, Height, Length, Thickness, Area, Material. `fields` (names, or {name, formula, kind, heading, total}: a calculated one such as Area * 120, lengths in mm and areas in m²), `filters` ([{field, op: equals, greater, contains, has-value…, value}]), `sort` ([field or {field, descending}]) and `grouped` change it, each list replacing the last.",
+        {"name": "schedule", "description": "A schedule's columns, rows and totals, and the fields it could show (`available`). `category` alone reads that category's own: rooms (number, name, level, area, perimeter), doors, windows, walls, floors, levels; ceilings, roofs, columns, components, stairs, ramps and railings too. `name` and `category` make a new one; category `multicategory` lists the elements of several categories at once (`categories`: [\"walls\", \"doors\"…], none for every built one), with the fields they share: Category, Object, Type, Level, Count, Width, Height, Length, Thickness, Area, Material. `fields` (names, or {name, formula, kind, heading, total}: a calculated one such as Area * 120, lengths in mm and areas in m²), `filters` ([{field, op: equals, greater, contains, has-value…, value}]), `sort` ([field or {field, descending}]) and `grouped` change it, each list replacing the last.",
          "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "category": {"type": "string"}, "categories": {"type": "array", "items": {"type": "string"}}, "fields": {"type": "array"}, "filters": {"type": "array"}, "sort": {"type": "array"}, "grouped": {"type": "boolean"}}}},
         {"name": "render", "description": "Render a plan, sheet, section or 3D view as PNG. Preview an object by name or library ID with an optional variant and mode (plan, elevation or 3d). Set wall_thickness in mm for doors or windows. A preview leaves the project unchanged. Provide path to save the PNG.",
          "inputSchema": {"type": "object", "properties": {"view": {"type": ["string", "integer"]}, "object": {"type": "string"}, "variant": {"type": "string"}, "mode": {"type": "string", "enum": ["3d", "plan", "elevation"]}, "wall_thickness": {"type": "number"}, "ceiling": {"type": "boolean"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "azimuth": {"type": "number"}, "elevation": {"type": "number"}, "path": {"type": "string"}}}},
@@ -337,7 +326,7 @@ fn core_tools() -> Value {
          "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}},
         {"name": "new", "description": "Start an empty project (Level 1 at 0, Level 2 at 3000) and save it to `file`. Before replacing, the current project is saved to its own file when it has unsaved changes; a project that has never been saved is refused unless discard_current is true. Refuses to overwrite an existing file unless overwrite is true. In a window the path must be absolute.",
          "inputSchema": {"type": "object", "properties": {"file": {"type": "string"}, "name": {"type": "string"}, "overwrite": {"type": "boolean"}, "discard_current": {"type": "boolean"}}, "required": ["file"], "additionalProperties": false}},
-        {"name": "open", "description": "Open an .arch project (a .bimt template opens as a new project with no file, so save needs a path), import a Revit .rvt file (read directly, no Revit needed: its levels, walls, floors, ceilings, doors and windows, columns, rooms and flat roofs come in, and the reply lists what was left out and why), or import an .ifc file (IFC2x3 or IFC4, from Revit or any BIM tool): its storeys, straight and curved walls with their doors and windows, floors (level or sloped) and ceilings, with their holes, rooms, columns, grids, stairs and ramps of straight runs with landings, railings, shafts and roofs (flat, sloping all round over any footprint with gable ends, courtyards and openings, or one profile swept across) come in measured from their geometry; the reply lists what was left out and why. When the current project has unsaved changes it is saved to its own file first; if it has never been saved, the call is refused unless discard_current is true. If saving fails, the target is not opened. In a window the path must be absolute.",
+        {"name": "open", "description": "Open an .arch project (a .bimt template opens as a new project with no file, so save needs a path), import an Archicad .pln project, or import an .ifc file (IFC2x3 or IFC4): its storeys, straight and curved walls with their doors and windows, floors (level or sloped) and ceilings, with their holes, rooms, columns, grids, stairs and ramps of straight runs with landings, railings, shafts and roofs (flat, sloping all round over any footprint with gable ends, courtyards and openings, or one profile swept across) come in measured from their geometry; the reply lists what was left out and why. When the current project has unsaved changes it is saved to its own file first; if it has never been saved, the call is refused unless discard_current is true. If saving fails, the target is not opened. In a window the path must be absolute.",
          "inputSchema": {"type": "object", "properties": {"file": {"type": "string"}, "path": {"type": "string", "description": "Deprecated alias of file"}, "discard_current": {"type": "boolean"}}, "additionalProperties": false}},
         {"name": "save", "description": "Save the current project to `file` (or to its own file when `file` is omitted). A project file (.arch, .json) makes the session clean and sets its file; .bimt and exports (.ifc, .glb, .pdf, .png, .svg) are copies and do not. In a window the path must be absolute.",
          "inputSchema": {"type": "object", "properties": {"file": {"type": "string"}, "path": {"type": "string", "description": "Deprecated alias of file"}, "compress": {"type": "boolean", "description": "Defaults to true for .arch. Use false for plain JSON. A .json file is always plain."}}, "additionalProperties": false}}
@@ -368,10 +357,10 @@ impl Server {
         Server { backend: Backend::Window(window), plugins: None, seen: 0, pyaddins: Store::default_store() }
     }
 
-    /// Opens `path` as the server's own project (before it answers: `openarchistudio-cli mcp FILE`), a Revit file as `open` imports one.
+    /// Open the initial project before serving requests.
     pub fn open(&mut self, path: &str) -> Result<Value, String> {
         let s = self.backend.own()?;
-        if crate::revit::is_revit(path) { crate::revit::open(s, path) } else { s.execute("open", &json!({ "path": path })) }
+        s.execute("open", &json!({ "path": path }))
     }
 
     /// From now on the agent may only read the project: its own session is read-only, or each request asks the window to be.
@@ -982,31 +971,6 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
             r["result"]["isError"] == true && r["result"]["content"][0]["text"].as_str().unwrap().contains("there's no object `Nowhere`"),
             "{r}"
         );
-    }
-
-    #[cfg(feature = "rvt")]
-    #[test]
-    fn open_imports_a_revit_file_through_the_same_importer_as_the_command_line() {
-        let path = crate::revit::tests::house("mcp.rvt");
-        let mut s = Server::new();
-        let reply = tool(&mut s, "open", json!({ "path": path }));
-        assert_eq!((reply["format"].as_str(), reply["elements"].clone()), (Some("Revit 2024"), json!({"level": 2, "wall": 1})));
-        assert_eq!(tool(&mut s, "inspect_model", json!({}))["counts"], json!({"level": 2, "wall": 1}));
-        // A file that is not Revit's is a tool error that names it, and the model stays as it was.
-        let fake = std::env::temp_dir().join(format!("openarchistudio-mcp-{}-fake.rvt", std::process::id()));
-        std::fs::write(&fake, b"not a Revit file").unwrap();
-        let r = call(&mut s, 11, "tools/call", json!({"name": "open", "arguments": {"path": fake}}));
-        assert!(r["result"]["isError"] == true && r["result"]["content"][0]["text"].as_str().unwrap().contains("fake.rvt"), "{r}");
-        assert_eq!(tool(&mut s, "inspect_model", json!({}))["counts"], json!({"level": 2, "wall": 1}));
-        let _ = std::fs::remove_file(fake);
-    }
-
-    #[cfg(not(feature = "rvt"))]
-    #[test]
-    fn open_of_a_revit_file_in_a_build_without_revit_support_is_a_tool_error_that_says_so() {
-        let mut s = Server::new();
-        let r = call(&mut s, 1, "tools/call", json!({"name": "open", "arguments": {"path": "x.rvt"}}));
-        assert!(r["result"]["isError"] == true && r["result"]["content"][0]["text"].as_str().unwrap().contains("without Revit support"));
     }
 
     #[test]

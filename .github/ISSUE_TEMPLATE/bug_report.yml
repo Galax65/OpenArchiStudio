@@ -17,7 +17,7 @@ body:
       options:
         - label: I looked through the open and closed issues and did not find this one.
           required: true
-        - label: I am not attaching Autodesk files (`.rvt`, `.rfa`) or anything copied from Autodesk's products. OpenArchiStudio is clean-room.
+        - label: I am sharing only files that I have permission to distribute.
           required: true
 
   - type: textarea

@@ -118,11 +118,6 @@ msgstr ""
 msgid "1 clash"
 msgstr ""
 
-#: crates/ui-egui/src/revit.rs:203
-#: crates/ui-rune/src/app/revit.rs:109
-msgid "1 element"
-msgstr ""
-
 #: crates/ui-egui/src/plugins.rs:792
 #: crates/ui-rune/src/discipline/plugins.rs:95
 msgid "1 function"
@@ -3400,12 +3395,6 @@ msgstr ""
 msgid "Callouts"
 msgstr ""
 
-#: crates/ui-egui/src/revit.rs:76
-#: crates/ui-egui/src/revit.rs:236
-#: crates/ui-rune/src/revit.rs:77
-msgid "Came in: {}"
-msgstr ""
-
 #: crates/core/src/commands.rs:3926
 #: crates/ui-egui/src/camera.rs:38
 #: crates/ui-egui/src/lib.rs:6356
@@ -5360,7 +5349,6 @@ msgstr ""
 #: crates/ui-egui/src/publisher.rs:476
 #: crates/ui-egui/src/pyaddins.rs:617
 #: crates/ui-egui/src/rebar_detail.rs:171
-#: crates/ui-egui/src/revit.rs:259
 #: crates/ui-egui/src/script.rs:166
 #: crates/ui-egui/src/settings.rs:693
 #: crates/ui-egui/src/shortcuts.rs:3660
@@ -6032,7 +6020,6 @@ msgid "Coordination check stopped."
 msgstr ""
 
 #: crates/ui-egui/src/plugins.rs:550
-#: crates/ui-egui/src/revit.rs:260
 #: crates/ui-rune/src/messages.rs:90
 msgid "Copied"
 msgstr ""
@@ -6147,10 +6134,6 @@ msgstr ""
 
 #: crates/core/src/commands.rs:4477
 msgid "Copy ODT Document Set"
-msgstr ""
-
-#: crates/ui-egui/src/revit.rs:260
-msgid "Copy Report"
 msgstr ""
 
 #: crates/ui-egui/src/info_box.rs:649
@@ -6317,15 +6300,7 @@ msgstr ""
 msgid "Couldn't listen on port {}: {}"
 msgstr ""
 
-#: crates/ui-rune/src/app/revit.rs:48
-msgid "Couldn't open {}: a Revit family or template is not read, only a project (.rvt)"
-msgstr ""
-
 #: crates/ui-egui/src/opening.rs:144
-#: crates/ui-egui/src/revit.rs:152
-#: crates/ui-egui/src/revit.rs:173
-#: crates/ui-rune/src/app/revit.rs:69
-#: crates/ui-rune/src/app/revit.rs:89
 msgid "Couldn't open {}: {}"
 msgstr ""
 
@@ -13396,12 +13371,6 @@ msgstr ""
 msgid "Left out or changed ({})"
 msgstr ""
 
-#: crates/ui-egui/src/revit.rs:78
-#: crates/ui-egui/src/revit.rs:241
-#: crates/ui-rune/src/revit.rs:79
-msgid "Left out: {}"
-msgstr ""
-
 #: crates/ui-egui/src/mesh.rs:38
 msgid "Left out: {}."
 msgstr ""
@@ -16635,12 +16604,6 @@ msgstr ""
 msgid "Note:"
 msgstr ""
 
-#: crates/ui-egui/src/revit.rs:84
-#: crates/ui-egui/src/revit.rs:250
-#: crates/ui-rune/src/revit.rs:85
-msgid "Noted"
-msgstr ""
-
 #: crates/ui-egui/src/panelsched.rs:203
 msgid "Notes"
 msgstr ""
@@ -16758,12 +16721,6 @@ msgstr ""
 
 #: crates/ui-egui/src/rebar_detail.rs:244
 msgid "Nothing to draw: the member has no bars."
-msgstr ""
-
-#: crates/ui-egui/src/revit.rs:80
-#: crates/ui-egui/src/revit.rs:243
-#: crates/ui-rune/src/revit.rs:81
-msgid "Nothing was left out."
 msgstr ""
 
 #: crates/ui-egui/src/plugins.rs:660
@@ -17488,7 +17445,6 @@ msgstr ""
 #: crates/ui-egui/src/sketch.rs:1564
 #: crates/ui-rune/src/ui/object/tools.rs:25
 #: crates/ui-rune/src/ui/object/window.rs:53
-#: crates/ui-rune/src/ui/revit.rs:46
 #: crates/ui-rune/src/ui/start.rs:69
 msgid "OpenArchiStudio object"
 msgstr ""
@@ -17547,11 +17503,6 @@ msgstr ""
 msgid "OpenArchiStudio's"
 msgstr ""
 
-#: crates/ui-egui/src/revit.rs:204
-#: crates/ui-rune/src/app/revit.rs:110
-msgid "Opened from {}: {}, {} left out."
-msgstr ""
-
 #: crates/ui-egui/src/opening.rs:183
 msgid "Opened {} as a new project. Save as .arch to keep it."
 msgstr ""
@@ -17560,8 +17511,6 @@ msgstr ""
 #: crates/core/src/graphics.rs:161
 #: crates/ui-egui/src/lib.rs:6030
 #: crates/ui-egui/src/opening.rs:235
-#: crates/ui-egui/src/revit.rs:211
-#: crates/ui-rune/src/ui/revit.rs:25
 msgid "Opening"
 msgstr ""
 
@@ -17574,11 +17523,6 @@ msgstr ""
 #: crates/ui-rune/src/props/table.rs:54
 #: crates/ui-rune/src/props/table.rs:260
 msgid "Opening Area"
-msgstr ""
-
-#: crates/ui-egui/src/revit.rs:215
-#: crates/ui-rune/src/ui/revit.rs:23
-msgid "Opening a Revit file: {}"
 msgstr ""
 
 #: crates/ui-egui/src/objects.rs:794
@@ -19992,7 +19936,6 @@ msgstr ""
 #: crates/ui-egui/src/standards.rs:254
 #: crates/ui-egui/src/standards.rs:272
 #: crates/ui-rune/src/discipline/codecheck.rs:440
-#: crates/ui-rune/src/revit.rs:27
 #: crates/ui-rune/src/ui/object/window.rs:67
 msgid "Project"
 msgstr ""
@@ -20602,11 +20545,6 @@ msgstr ""
 
 #: crates/ui-egui/src/opening.rs:201
 msgid "Reading {} was cancelled; the project stays as it was."
-msgstr ""
-
-#: crates/ui-egui/src/revit.rs:137
-#: crates/ui-rune/src/app/revit.rs:53
-msgid "Reading “{}” requires a build of OpenArchiStudio with RVT support (--features rvt)."
 msgstr ""
 
 #: crates/ui-egui/src/editor/types_dialog.rs:643
@@ -21677,13 +21615,6 @@ msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs:3976
 msgid "Revit XML import is supported; export it from Revit."
-msgstr ""
-
-#: crates/ui-egui/src/revit.rs:231
-#: crates/ui-egui/src/revit.rs:278
-#: crates/ui-rune/src/app/revit.rs:130
-#: crates/ui-rune/src/ui/topbar.rs:132
-msgid "Revit import report"
 msgstr ""
 
 #: crates/ui-egui/src/parameters.rs:989
@@ -31897,11 +31828,6 @@ msgstr ""
 #: crates/ui-egui/src/editor/clipboard.rs:245
 #: crates/ui-rune/src/object/tools/make.rs:82
 msgid "{} element(s) on the clipboard."
-msgstr ""
-
-#: crates/ui-egui/src/revit.rs:203
-#: crates/ui-rune/src/app/revit.rs:109
-msgid "{} elements"
 msgstr ""
 
 #: crates/ui-egui/src/coordination.rs:257

@@ -100,9 +100,7 @@ fn categories(k: &Kit) -> El {
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(d) = &s.dialogs.start else { return };
     let open = Button::new(t("Open").to_string()).build(k).key("start-open").on_press_tx(|_: &mut App, tx: &mut Tx| {
-        let options = FileDialogOptions { title: t("Open").to_string(), ..Default::default() }
-            .filter("OpenArchiStudio", &openarchistudio_core::files::MODELS);
-        tx.open_file(super::revit::for_open(options), |s: &mut App, answer, _| match answer {
+        tx.open_file(super::topbar::project_files(t("Open")), |s: &mut App, answer, _| match answer {
             Ok(Some(path)) => {
                 s.start_open(&path);
             }

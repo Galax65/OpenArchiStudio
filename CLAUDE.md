@@ -27,12 +27,8 @@ The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roa
 - **Documentation is English.** Docs under `docs/`, `README.md` and elsewhere are English; Russian only where asked.
 - **No code values in code.** A standard's, utility's or practice's number is a building code's rule in `data/codes/`,
   with its source; Rust holds the method, physics and caps ([building codes](docs/areas/building-codes.md)).
-- **Clean-room.** Never copy Autodesk content: no families (`.rfa`), templates, icons, help text, or anything from inside
-  `.rvt` files; a reader may read a user's file, it never bundles or extracts assets for the project. Formats come from
-  public specifications (IFC4 is ISO 16739). A format with no public specification (Revit's `.rvt` and `.rfa`) may be read
-  only under the fence in [docs/rvt-provenance.md](docs/rvt-provenance.md): the code is `crates/rvt`, Apache-2.0 only
-  because it holds code ported from rvt-rs, `openarchistudio-core` never depends on it, and every module and format finding
-  there names its source. Assets are original or openly licensed; the lettering of drawings is drawn in code (`font.rs`), the exceptions being
+- **Clean-room.** Keep project and library migration focused on Archicad. Keep vendor content out of the built-in library and distribution.
+  Use original or openly licensed assets. The lettering of drawings is drawn in code (`font.rs`), the exceptions being
   IBM Plex under the OFL, the interface's font and one text types letter notes in (`assets/fonts`, read by `text.rs`;
   `NOTICE` and each OFL.txt go in every package), and PDFium's Foxit fonts (BSD-3, `NOTICE`) for a placed PDF's text (hayro); a text type may also name a font the user's system has, read where it is and never bundled or copied into a project.
 - **The core has no UI.** `openarchistudio-core` must not depend on a UI toolkit, so front ends stay swappable.
@@ -68,8 +64,7 @@ cargo test --workspace
 After a change, look at what it makes, as the area says. How to do it for each kind of result is in
 [docs/areas/looking-at-results.md](docs/areas/looking-at-results.md): the desktop in its three looks (a screenshot of the window,
 rendered without a display), plans and ceiling plans, the 3D view, scale, detail level and style, schedules, sheets as PDF,
-IFC with IfcOpenShell, structure and the discipline tabs, IFC import. For Revit files see
-[docs/areas/revit-import.md](docs/areas/revit-import.md); for the packages, [docs/areas/packaging.md](docs/areas/packaging.md).
+IFC with IfcOpenShell, structure and the discipline tabs, IFC import. For the packages see [docs/areas/packaging.md](docs/areas/packaging.md).
 
 ## Conventions
 
@@ -152,11 +147,9 @@ PyAddins, the user's scripts: [notes](crates/pyaddins/CLAUDE.md), [area](docs/ar
 
 `crates/dwg` (`openarchistudio-dwg`, the DWG bridge, which the core never depends on; notes: [crates/dwg/CLAUDE.md](crates/dwg/CLAUDE.md); area: [CAD import](docs/areas/cad-import.md)): a DWG as the DXF the core reads, through acadrust (MPL-2.0, unmodified), in a child process of the app.
 
-`crates/rvt` (the Revit file reader, Apache-2.0 only; notes: [crates/rvt/CLAUDE.md](crates/rvt/CLAUDE.md); area: [Revit files](docs/areas/revit-import.md)): one module for each part of a file (`container`, `gzip`, `records`, `schema`, `inventory`, `graphics`, `shapes`: an object's shape) and for each element kind it imports (`walls`, `floors`, `roofs`, `columns`, `openings`, `rooms`, `pipes`, `ducts`, `framing`, `generic`), joined by `import.rs`.
-
 `crates/ui-rune` (Rune, not shipped yet): [notes](crates/ui-rune/CLAUDE.md), [area](docs/areas/rune-ui.md), [tools](docs/areas/rune-ui-tools.md), [dialogs](docs/areas/rune-ui-dialogs.md), [properties](docs/areas/rune-ui-properties.md), [views](docs/areas/rune-ui-views.md), [objects](docs/areas/rune-object-editor.md).
 
-`apps/openarchistudio` (the desktop: `main.rs`, `startup.rs`: the log and graphics fallback) and `apps/openarchistudio-cli` (`main.rs`; `mcp.rs` the MCP server; `pyaddins.rs` PyAddins; `window.rs`: `mcp --connect`; `revit.rs`); notes: [apps/CLAUDE.md](apps/CLAUDE.md). More: `packaging/` (installers: [packaging](docs/areas/packaging.md)), `docs/` (design notes), `.github/workflows/` (CI on every pull request, and the release).
+`apps/openarchistudio` (the desktop: `main.rs`, `startup.rs`: the log and graphics fallback) and `apps/openarchistudio-cli` (`main.rs`; `mcp.rs` the MCP server; `pyaddins.rs` PyAddins; `window.rs`: `mcp --connect`); notes: [apps/CLAUDE.md](apps/CLAUDE.md). More: `packaging/` (installers: [packaging](docs/areas/packaging.md)), `docs/` (design notes), `.github/workflows/` (CI on every pull request, and the release).
 
 ## Keep the agent docs layered
 

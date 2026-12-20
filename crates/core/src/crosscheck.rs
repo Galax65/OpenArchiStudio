@@ -1,12 +1,8 @@
-//! The same numbers as Revit: a model described for another tool to build again, our numbers of what that tool reports,
-//! and the two compared.
+//! Compare project quantities against an independent table.
 //!
-//! [`describe`] writes a model's levels, walls, floors, shafts, doors, windows and rooms as plain numbers (millimetres,
-//! GUIDs): what `tools/revit-crosscheck/crosscheck.py` builds the same model from in Revit, with Revit's own system objects
-//! and nothing of Autodesk's copied here. The script writes what Revit reports of it, one row a quantity
-//! (`kind,id,quantity,value`: the element's id, which the same commands give again, where its GUID is new each time), and
-//! [`compare`] holds that against [`ours`], the same quantities as this model works them
-//! out. Where the two measure a thing differently, the difference is named in `docs/areas/schedules.md`, never let pass.
+//! [`describe`] exports levels, walls, floors, shafts, doors, windows and rooms.
+//! [`compare`] matches `kind,id,quantity,value` rows against [`ours`] by element ID.
+//! Use the same construction commands so IDs remain stable across runs.
 
 use std::collections::BTreeMap;
 
@@ -166,7 +162,7 @@ pub fn ours(m: &Model) -> Vec<Row> {
                 rows.push(Row::new("room", id, "enclosed", if region.is_some() { 1.0 } else { 0.0 }));
                 rows.push(Row::new("room", id, "area_m2", region.as_ref().map_or(0.0, |r| r.area() / 1e6)));
                 rows.push(Row::new("room", id, "perimeter_m", region.as_ref().map_or(0.0, |r| r.perimeter() / 1e3)));
-                // Its volume as Revit's: its area up its unbounded height, while nothing lower (a ceiling) bounds it.
+                // Use the unbounded height until a lower surface bounds the room.
                 let height = m.room_height(r);
                 rows.push(Row::new("room", id, "height_m", height / 1e3));
                 rows.push(Row::new("room", id, "volume_m3", region.as_ref().map_or(0.0, |r| r.area() * height / 1e9)));
@@ -383,18 +379,5 @@ mod tests {
         ] {
             assert!(read(&bad).is_err(), "{bad:?}");
         }
-    }
-
-    /// The small tower, two storeys, as Revit reports it (`tools/revit-crosscheck`): every quantity both have the same,
-    /// within [`tolerance`].
-    #[test]
-    #[ignore = "needs Revit's numbers: run tools/revit-crosscheck and commit its table as tests/revit/small-tower-2.csv"]
-    fn the_small_tower_has_the_numbers_revit_gives_it() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/revit/small-tower-2.csv");
-        let theirs = read(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let m = small_tower(2).unwrap();
-        let report = compare(&ours(&m), &theirs);
-        assert!(report.compared > 1000, "{}", report.to_json(5));
-        assert!(report.differ.is_empty(), "{}", report.to_json(20));
     }
 }

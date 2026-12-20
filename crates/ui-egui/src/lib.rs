@@ -127,7 +127,6 @@ mod reinforce;
 mod renames;
 mod renovation;
 mod retained;
-pub mod revit;
 mod ribbon;
 mod roof_edges;
 mod scale;
@@ -1483,9 +1482,6 @@ pub struct BimApp {
     pub assistant: assistant::State,
     /// The 3D mouse's reader, which the desktop app attaches: a window starts without one, so a test never opens a device.
     pub space_mouse: Option<spacemouse::SpaceMouse>,
-    /// The reader of Revit files, which the desktop app attaches (`openarchistudio-rvt` is Apache-2.0 only, so this crate never depends on
-    /// it): a window starts without one, so it offers no `.rvt` and a test never reads a real one.
-    pub revit: Option<revit::Importer>,
     /// The control port, when the window was started with one or Settings opened it: agents work on this project through it.
     control: Option<control::Control>,
     /// File > Settings > Agents: whether the window opens the port, on which, and whether agents may edit or only read.
@@ -1502,13 +1498,11 @@ pub struct BimApp {
     cowork_quit: Option<bool>,
     /// The user's Python scripts: the folder, the Player's forms, the run going on.
     pub(crate) pyaddins: pyaddins::PyAddins,
-    /// The Revit file being read, on a thread of its own.
-    revit_job: Option<revit::Job>,
     /// A big project being read on a thread of its own (`opening.rs`).
     opening: Option<opening::Opening>,
     /// Whether the machine has started to swap, and the banner that says so (`swap.rs`).
     swapping: swap::Swapping,
-    /// Files to open at the next frame: the command line's, and what the system asked for while a Revit file was being read.
+    /// Files requested by the command line or the system while opening a document.
     opens: Vec<PathBuf>,
     /// The file dialog that is open, if one is: it is on a thread of its own, and answers in a later frame.
     dialog: Option<dialog::Dialog>,
@@ -1516,8 +1510,6 @@ pub struct BimApp {
     dialog_requests: Vec<dialog::Request>,
     /// Whether the window is being drawn: an ask then waits for the frame's end to be parented; outside one it begins at once.
     in_frame: bool,
-    /// What the last Revit import left out and brought in, for as long as its project is the one open.
-    revit_report: Option<revit::Report>,
     /// File > Export…, while it is open.
     export_dialog: Option<export::Dialog>,
     /// Print Sets, while it is open.
@@ -2068,7 +2060,18 @@ fn add_panel(groups: &mut Vec<(String, Vec<String>)>, seen: &mut BTreeSet<String
 /// The ribbon's name for the Wall tool drawing a curtain wall type.
 const CURTAIN_TOOL: &str = msg!("Curtain Wall");
 
+fn open_extensions() -> Vec<&'static str> {
+    let mut extensions = openarchistudio_core::files::MODELS.to_vec();
+    extensions.push("pln");
+    extensions
+}
+
 impl BimApp {
+    /// Queue a file until the window can ask about unsaved changes.
+    pub fn open_later(&mut self, path: PathBuf) {
+        self.opens.push(path);
+    }
+
     pub fn new(session: Session) -> BimApp {
         let first = Sheet::Plan(session.model.levels().first().map_or(0, |(id, _)| *id));
         let units = session.model.units;
@@ -2474,7 +2477,6 @@ impl BimApp {
             updates: None,
             assistant: assistant::State::default(),
             space_mouse: None,
-            revit: None,
             control: None,
             agents: control::Agents::default(),
             cowork: None,
@@ -2484,7 +2486,6 @@ impl BimApp {
             cowork_ai: cowork::Ai::default(),
             cowork_quit: None,
             pyaddins: pyaddins::PyAddins::default(),
-            revit_job: None,
             opening: None,
             swapping: swap::Swapping::default(),
             export_dialog: None,
@@ -2510,7 +2511,6 @@ impl BimApp {
             dialog: None,
             dialog_requests: Vec::new(),
             in_frame: false,
-            revit_report: None,
         };
         shortcuts::publish(&app.shortcuts);
         // A new window has no plugin palettes until its plugins are read: the registry is the thread's, and a test may
@@ -2896,7 +2896,6 @@ impl BimApp {
         // The schedule rows of the last frame; this frame's drawings fill them again.
         self.schedule_rows.clear();
         self.poll_updates(&ctx);
-        self.poll_revit(&ctx);
         self.poll_opening(&ctx);
         self.poll_cloud_reading(&ctx);
         self.poll_swap(&ctx);
@@ -3363,9 +3362,7 @@ impl BimApp {
             || self.roof_slope_dialog.is_some()
             || self.autosave.show_recovery
             || self.installing()
-            || self.importing()
             || self.fetching()
-            || self.report_open()
             || self.export_dialog.as_ref().is_some_and(|d| !d.picking)
             // An open menu takes the keys: Esc closes it, not the tool.
             || egui::Popup::is_any_open(ctx)
@@ -5383,9 +5380,6 @@ impl BimApp {
         if pln::is_pln(path) {
             return self.open_in_background(path, false);
         }
-        if revit::is_revit(path) {
-            return self.open_revit(path);
-        }
         // An object opens in its own document, the project left as it is.
         if files::is_object_source(path) {
             self.open_object_file(path);
@@ -5500,7 +5494,7 @@ impl BimApp {
         fresh.docking = std::mem::take(&mut self.docking);
         (fresh.settings_path, fresh.settings_kept) = (self.settings_path.take(), self.settings_kept.take());
         fresh.window = std::mem::take(&mut self.window);
-        (fresh.updates, fresh.revit) = (self.updates.take(), self.revit.take());
+        fresh.updates = self.updates.take();
         // The assistant's network and the user's choices are the window's, not the project's: its conversation ends with the project.
         fresh.assistant = std::mem::take(&mut self.assistant);
         fresh.assistant.project_replaced();
@@ -5556,9 +5550,8 @@ impl BimApp {
         // Over the Assistant palette, a file is for the message.
         self.drop_on_assistant(ctx, &mut dropped);
         self.opens.extend(dropped);
-        // A Revit file being read holds the files that come meanwhile, which are opened in turn once it is over: the last one wins.
-        if !self.importing()
-            && !self.opening_busy()
+        // Keep the last request until the current document finishes opening.
+        if !self.opening_busy()
             && let Some(path) = self.opens.pop()
         {
             self.opens.clear();
@@ -5599,10 +5592,9 @@ impl BimApp {
                 self.open_path(&path);
             }
             Pending::Open => {
-                let revit = self.revit.is_some();
-                let name = if revit { "OpenArchiStudio, Archicad PLN, IFC, Revit" } else { "OpenArchiStudio, Archicad PLN, IFC" };
-                let dialog =
-                    rfd::AsyncFileDialog::new().add_filter(name, &revit::open_extensions(revit)).add_filter("Archicad PLN", &["pln"]);
+                let dialog = rfd::AsyncFileDialog::new()
+                    .add_filter("OpenArchiStudio, Archicad PLN, IFC", &open_extensions())
+                    .add_filter("Archicad PLN", &["pln"]);
                 self.ask_file(ctx, dialog, false, |app, path| {
                     app.open_path(&path);
                 });
@@ -5947,7 +5939,6 @@ impl BimApp {
                 self.open_print_sets(None);
             }
         });
-        self.report_menu(ui);
         self.update_menu(ui);
         ui.separator();
         if item(ui, msg!("Settings…"), Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma))) {
@@ -8942,12 +8933,10 @@ impl BimApp {
         self.stair_display_window(ctx);
         self.underlay_window(ctx);
         self.installing_box(ctx);
-        self.importing_box(ctx);
         self.opening_box(ctx);
         self.cloud_reading_box(ctx);
         self.index_delete_box(ctx);
         self.index_offer_box(ctx);
-        self.report_window(ctx);
         self.export_window(ctx);
         self.publisher_window(ctx);
         self.print_sets_window(ctx);

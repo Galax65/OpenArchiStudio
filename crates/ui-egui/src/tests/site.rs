@@ -298,7 +298,7 @@ fn agents_wait_while_a_fetch_runs() {
     press(&mut h, "Massing");
     press(&mut h, "Import from OpenStreetMap");
     fetch(&mut h);
-    assert!(h.state().fetching(), "a fetch holds the window's keys and the agents' requests, as a Revit file does");
+    assert!(h.state().fetching(), "a fetch holds the window's keys and the agents' requests");
     until_fetched(&mut h);
     assert!(!h.state().fetching());
 }

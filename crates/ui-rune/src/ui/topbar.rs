@@ -31,12 +31,14 @@ fn labelled(key: &'static str, label: &str, shown: &str, th: &Theme, on_press: i
 }
 
 pub(super) fn project_files(title: &str) -> FileDialogOptions {
-    FileDialogOptions { title: title.to_string(), ..Default::default() }.filter("OpenArchiStudio", &openarchistudio_core::files::MODELS)
+    FileDialogOptions { title: title.to_string(), ..Default::default() }
+        .filter("OpenArchiStudio", &openarchistudio_core::files::MODELS)
+        .filter(t("OpenArchiStudio object"), &[openarchistudio_core::files::OBJECT])
 }
 
 /// Open: the system's dialog asks which project, and the method the answer runs opens it.
 pub(super) fn open(tx: &mut Tx) {
-    tx.open_file(super::revit::for_open(project_files(t("Open"))), |s: &mut App, answer, _| match answer {
+    tx.open_file(project_files(t("Open")), |s: &mut App, answer, _| match answer {
         // Asks first when the project has changes (`app/guard.rs`).
         Ok(Some(path)) => s.open_requested(&[path]),
         Ok(None) => {}
@@ -125,11 +127,6 @@ pub fn bar(s: &App, th: &Theme) -> El {
         .children(
             matches!(s.view, ViewKind::View3D(_))
                 .then(|| labelled("work-plane", t("Work Plane"), &s.work_plane_name(), th, |s: &mut App, _: &mut Tx| s.open_work_plane())),
-        )
-        // After a Revit import: its report, while that project is the one open.
-        .children(
-            s.revit_report_ready()
-                .then(|| button("revit-report", t("Revit import report"), th, |s: &mut App, _: &mut Tx| s.open_revit_report())),
         )
         // In a session: whose it is and who is in it, each of the others a badge a press follows.
         .children(super::cowork::bar(s, th))

@@ -85,11 +85,7 @@ Each piece is a set of commits that leaves the workspace green and the product w
     - OpenArchiStudio writes the tower as a neutral description (`export_crosscheck`: levels, wall axes with their types'
       thickness and height, floors by outline, doors and windows by host and offset, rooms by point), never Autodesk
       content;
-    - an original script for Revit's API (in `tools/revit-crosscheck/`, run by the user on Windows, since Revit can't
-      run here) builds the same model natively from that description, with its own system families and no template
-      content copied, and exports Revit's schedules: each room's area, perimeter and volume, each wall's length, area
-      and volume, each floor's area and volume, door and window counts by host, as one table `kind,id,quantity,value`
-      (by element id: the same commands give the same ids, where GUIDs are new each time);
+    - an independent reference model supplies a quantity table with columns `kind,id,quantity,value`,
     - that table is checked in as a fixture (numbers only), and a test (`crosscheck::tests` in `crates/core`) builds the
       same tower and compares quantity by quantity within a stated tolerance (`compare_crosscheck` does it from the CLI);
     - where the two define a quantity differently (a room's height for volume, a wall's area net of openings, where a
@@ -258,4 +254,4 @@ keys, an unbounded map, or a cache that still enumerates the whole model on each
 - [x] 7. Views from fragments: a plan's passes over the elements that may show in it (each drawn again among every element in tests), regions' ink by grid; with 2,000 2D elements a storey, a storey's plan at 1.2 million elements 2.8 s -> 0.45 s; the lookup finds a plan's elements (components and runs by height band, the library's part added as it asks; 2D by view; doors by wall): 0.45 s -> 0.17 s, 155 ms for the storey alone. A drawing set of 406 sheets (`tower {sheets: true}`): sheets, viewports and views checked as a set (a new sheet 2.2 s -> 12 ms), a sheet's views from its referrers (a plan's sheet 1.2 s -> 0.23 s). Left: per-element fragments, and the 3D scene at scale: sections and elevations have a plan of their own, [section-views-plan.md](section-views-plan.md). Since: the window draws a plan of the elements near its view only (`render::draw_near`, a storey of the 100-storey tower zoomed in 118 -> 36 ms), held pixel for pixel to the whole plan; a plan after an edit is drawn from the draw before where the edit reached (80 -> 19 to 28 ms for each of 12 commands), and a section's and an elevation's work and picture from theirs (2.9 s -> under 1 s), [performance](performance.md#edits-on-a-big-model-plans-sections-and-elevations-from-the-draw-before-2026-12-06). Left for later: a plan after an edit under the 16 ms target
 - [x] 8. Columns and parallel queries: the lookup and the walls' index made once when threads ask at once, and a plan's cut outlines, the walls' joins, the plan's components' boxes and an elevation's footprint made on every core; columns kept by height in the lookup; a section's reach along its view and its edited triangles on every core
 - [ ] 9. Chunked files and lazy loading
-- [ ] 10. The same numbers as Revit: `export_crosscheck`, the script (`tools/revit-crosscheck`), `compare_crosscheck` and the test are in, rooms' height and volume among the quantities since #181 merged in; waiting for Revit's table of the small two-storey tower, to be run on Windows
+- [ ] 10. Compare quantities with an independent reference using `export_crosscheck` and `compare_crosscheck`.

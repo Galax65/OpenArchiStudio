@@ -1,6 +1,5 @@
 //! The fonts the window is lettered in (IBM Plex, built into the executable, under the SIL Open Font License) and what every
-//! package owes with them: the notice, and the licence text beside each font. These tests read the files of the source, as the
-//! ones for the Revit reader's notice do (`crates/rvt/src/tests`).
+//! package owes with them: the notice, and the licence text beside each font.
 
 use std::path::{Path, PathBuf};
 

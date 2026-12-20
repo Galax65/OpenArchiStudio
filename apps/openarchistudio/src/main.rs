@@ -3,8 +3,6 @@
 // A release build on Windows is a window, not a console program: no console opens behind it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-#[cfg(feature = "rvt")]
-use openarchistudio_i18n::ui_msg;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -13,7 +11,6 @@ use openarchistudio_core::cad::DwgReader;
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::sample::SAMPLE;
 use openarchistudio_ui_egui::control::Control;
-use openarchistudio_ui_egui::revit::{Importer, is_revit};
 use openarchistudio_ui_egui::{BimApp, Status, lang, software};
 use serde_json::json;
 
@@ -23,7 +20,7 @@ mod wgpu_log;
 
 const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --tower] [--control PORT] [--bench SCENARIO [--bench-out FILE]]
        OpenArchiStudio [FILE] [--sample | --highrise | --tower] --cowork-host NAME [--save FILE]
-  FILE       an .arch project or a .bimt template, a .bimf object, or an .ifc, .pln (Archicad) or .rvt (Revit) file
+  FILE       an .arch project or a .bimt template, a .oas object, or an IFC or Archicad PLN file
   --sample   start on the sample house
   --highrise start on the original 20-storey performance sample
   --tower    start on the 100-storey reference tower with its annotation (1.2 million elements)
@@ -145,7 +142,7 @@ fn main() -> ExitCode {
     }
     let mut problem = None;
     let mut opened = Vec::new();
-    // A Revit file takes minutes to read, so the window comes up first and reads it (`BimApp::open_later`): the last file wins.
+    // Defer background imports and object documents until the window is ready.
     let mut later = None;
     let mut failed_project = None;
     for arg in &args {
@@ -165,9 +162,7 @@ fn main() -> ExitCode {
                 eprintln!("OpenArchiStudio: unknown option `{flag}`\n\n{USAGE}");
                 return ExitCode::FAILURE;
             }
-            // An object opens in its own document, as a Revit file is read, once the window is up.
-            file if is_revit(Path::new(file))
-                || openarchistudio_ui_egui::pln::is_pln(Path::new(file))
+            file if openarchistudio_ui_egui::pln::is_pln(Path::new(file))
                 || openarchistudio_core::files::is_object_source(Path::new(file)) =>
             {
                 later = Some(PathBuf::from(file));
@@ -225,7 +220,6 @@ fn main() -> ExitCode {
     if args.is_empty() {
         app.show_start_page();
     }
-    app.revit = revit_reader();
     // The user's PyAddins folder, beside the favorites: the Player's scripts and the PyAddins tab's buttons.
     if let Some(store) = openarchistudio_pyaddins::Store::default_store() {
         app.use_pyaddins(store);
@@ -475,21 +469,6 @@ fn dwg_child(_: &[String]) -> Option<ExitCode> {
     None
 }
 
-/// The reader of Revit files the window is given: `openarchistudio-rvt`'s, which is Apache-2.0 only (docs/rvt-provenance.md) and so sits
-/// behind the `rvt` feature. A build without it hands the window none, which then offers no `.rvt` and says why when given one.
-#[cfg(feature = "rvt")]
-fn revit_reader() -> Option<Importer> {
-    Some(std::sync::Arc::new(|path: &Path| {
-        let stem = path.file_stem().map_or_else(|| ui_msg!("Project").into(), |s| s.to_string_lossy().into_owned());
-        openarchistudio_rvt::import_path(path, &stem).map_err(|e| e.to_string())
-    }))
-}
-
-#[cfg(not(feature = "rvt"))]
-fn revit_reader() -> Option<Importer> {
-    None
-}
-
 /// Finder, the Dock and Open With hand macOS apps their files, and the Dock its Quit, as Apple events,
 /// not as arguments: the app reads them each frame, and one arriving wakes it.
 #[cfg(target_os = "macos")]
@@ -508,42 +487,6 @@ fn apple_events(app: &mut BimApp, ctx: &eframe::egui::Context, inbox: fmv_macos_
         }
         events
     }));
-}
-
-#[cfg(test)]
-#[cfg(feature = "rvt")]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_reader_the_window_is_given_reads_a_revit_project_and_names_it_for_its_file() {
-        let path = std::env::temp_dir().join(format!("openarchistudio-desktop-rvt-{}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
-        let file = path.join("Barn House.rvt");
-        std::fs::write(&file, openarchistudio_rvt::project_fixture::Project::new(2024).file()).unwrap();
-        let read = revit_reader().expect("a build with the feature has a reader");
-        let imported = read(&file).unwrap();
-        assert_eq!((imported.model.name.as_str(), imported.schema.as_str()), ("Barn House", "Revit 2024"));
-        // A file that is not Revit's is refused, in words, not a panic.
-        std::fs::write(&file, b"not a Revit file").unwrap();
-        assert!(read(&file).is_err());
-        let _ = std::fs::remove_dir_all(path);
-    }
-
-    #[test]
-    fn what_the_reader_leaves_out_is_what_the_window_counts_as_left_out() {
-        use openarchistudio_rvt::project_fixture::{Lev, Project};
-        let mut p = Project::new(2024);
-        // One level the reader keeps, one inside an object and one with no name: two left out.
-        p.levels = vec![
-            Lev::new(10, "Level 1", 0.0),
-            Lev { owner: Some(4321), ..Lev::new(11, "Inside", 5.0) },
-            Lev { named: false, ..Lev::new(12, "x", 9.0) },
-        ];
-        let imported = openarchistudio_rvt::import(&p.file(), "house").unwrap();
-        let left: usize = imported.skipped.iter().filter_map(|n| openarchistudio_ui_egui::revit::count_left_out(n)).sum();
-        assert_eq!(left, 2, "{:?}", imported.skipped);
-    }
 }
 
 #[cfg(test)]

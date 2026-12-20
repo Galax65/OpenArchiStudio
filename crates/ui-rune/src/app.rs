@@ -46,7 +46,6 @@ mod orbit_camera;
 mod orbit_fly;
 mod orbit_handles;
 mod paper;
-mod revit;
 mod schedule;
 mod section;
 mod section_levels;
@@ -176,8 +175,8 @@ pub struct App {
     pub paper: Paper,
     /// The schedule shown, as a grid (`sched.rs`).
     pub grid: Grid,
-    /// Revit files: the reader the program gave the window, the file being read, and the last import's report (`revit.rs`, `app/revit.rs`).
-    pub revit: crate::revit::State,
+    /// Object document to open on the first frame after startup.
+    pub(crate) startup_object: Option<std::path::PathBuf>,
     pub level: Option<Id>,
     pub level_name: String,
     pub camera: Camera,
@@ -307,7 +306,7 @@ impl App {
             orbit: Orbit::new(),
             paper: Paper::new(),
             grid: Grid::default(),
-            revit: crate::revit::State::default(),
+            startup_object: None,
             level: None,
             level_name: String::new(),
             camera: Camera { cx: 0.0, cy: 0.0, scale: 0.1, angle: 0.0 },
@@ -370,11 +369,10 @@ impl App {
         let mut app = App::new(session);
         app.profile = start.profile;
         app.message = why;
-        // A Revit file or an object named at the start is opened once the window is up (`project::load` left it alone).
         if let Source::File(path) = &start.source
             && project::opens_later(path)
         {
-            app.open_later(path.clone());
+            app.startup_object = Some(path.clone());
         }
         app
     }
@@ -948,17 +946,8 @@ impl App {
         self.reland();
     }
 
-    /// Opens the project at `path`, framed on its first level. While a Revit file is being read nothing is opened: what came in would be
-    /// replaced when the read ends (the box over the window says what the window is doing).
+    /// Open an object in its own document or frame a project on its first level.
     pub fn open_path(&mut self, path: std::path::PathBuf) -> bool {
-        if self.importing() {
-            return false;
-        }
-        // A Revit file is read on a thread of its own and comes in as a new project (`app/revit.rs`); an object opens in a document of its own,
-        // the project left as it is.
-        if crate::revit::is_revit(&path) {
-            return self.open_revit(&path);
-        }
         if openarchistudio_core::files::is_object_source(&path) {
             return self.open_object_file(&path);
         }

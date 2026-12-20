@@ -571,7 +571,7 @@ fn desktop_context_identifies_ceiling_3d_sections_sheets_and_dependent_plan_view
     // The same window controls and view tabs are rendered for each kind; context names the actual active view.
     for (view, kind, name) in [
         (Sheet::Ceiling(100000), "ceiling", "Level 1"),
-        (Sheet::View3D, "3d", "{3D}"),
+        (Sheet::View3D, "3d", "3D"),
         (Sheet::Section(section), "section", "Synthetic Cut"),
         (Sheet::Section(elevation), "elevation", "Synthetic North"),
         (Sheet::Paper(sheet), "sheet", "A101 - Synthetic"),

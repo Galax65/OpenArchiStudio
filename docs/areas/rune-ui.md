@@ -527,7 +527,7 @@ class of machine and not that VM. Nobody has used this build for a day of real w
 egui `main` did that Rune's did not was added first, in pieces: the front door (`cli.rs`, `identity.rs`, `main.rs`: `--version`
 exactly `openarchistudio <version>`, `--help`, `--finish-update`, the icon, the app id, the memory meter), the guard of the user's work (close,
 macOS Quit, Open With and drops ask first; autosave, recovery copies, the swap banner), the agents' door (`--control`, Settings >
-Agents, `openarchistudio-cli mcp --connect`), Revit and DWG in the window (`openarchistudio-rvt`, `openarchistudio-dwg`), and the packages.
+Agents, `openarchistudio-cli mcp --connect`), DWG in the window (`openarchistudio-dwg`), and the packages.
 
 **What egui had and Rune does not.** Each area's "Not done" paragraph in [the plan tools](rune-ui-tools.md), [the dialogs](rune-ui-dialogs.md),
 [the properties](rune-ui-properties.md) and [the views](rune-ui-views.md) is the list of what it left out, and the ruling accepted
@@ -540,7 +540,7 @@ them. Beyond those, on purpose or not yet built:
 - **Settings and input**: no way to rebind a shortcut and no shortcut profiles (the Keyboard Shortcuts list is read-only; [shortcuts](shortcuts.md)
   describes egui's editor), no 3D mouse, no Settings > Files autosave row (`autosave_minutes` in `settings.json` is read), and no Co-Work host
   question at close when guests are in.
-- **Files**: a Revit family or template (`.rfa`, `.rte`, `.rft`) is refused in words, as egui did (it read `.rvt` only). Open With on
+- **Files**. Open With on
   macOS and the Dock, Linux's `%U` and a drag from a file manager are written against Rune's `on_open_files` and never run on a real window.
 - **Classification**: Ask the Agent, the AI step of the Classification Manager, is not built; Copy Brief and Paste Answer, and the CLI and
   MCP route, still work ([classification](classification.md#the-ai-step)).

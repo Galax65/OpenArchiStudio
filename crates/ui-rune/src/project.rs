@@ -46,10 +46,9 @@ pub fn parse(args: &[OsString]) -> Start {
     start
 }
 
-/// Whether the window opens the file once it is up, not the core's `open` at the start: a Revit file takes minutes to read, and an object
-/// opens in a document of its own over a project left as it is (egui's `open_later`). The start is then an empty project.
+/// Object documents need a window and start over an empty project.
 pub fn opens_later(path: &Path) -> bool {
-    crate::revit::is_revit(path) || openarchistudio_core::files::is_object_source(path)
+    openarchistudio_core::files::is_object_source(path)
 }
 
 /// A session as a window starts one: the DWG reader and writer of `openarchistudio-dwg` handed to it (`dwg.rs`).
@@ -107,8 +106,8 @@ mod tests {
     }
 
     #[test]
-    fn a_revit_file_or_an_object_is_left_for_the_window_to_open_once_it_is_up() {
-        for name in ["house.rvt", "HOUSE.RVT", "chair.rfa", "chair.bimf"] {
+    fn an_object_is_left_for_the_window_to_open_once_it_is_up() {
+        for name in ["chair.oas", "chair.OAS"] {
             let path = std::path::Path::new(name);
             assert!(opens_later(path), "{name}");
             // Not the core's `open`, which would refuse it: the start is an empty project and says nothing.

@@ -8,7 +8,7 @@ use openarchistudio_core::files;
 
 use super::*;
 use crate::OsEvent;
-use crate::revit::open_extensions;
+use crate::open_extensions;
 
 /// The system's file dialog the last press began, answered with `path`.
 fn answer(h: &mut Harness<BimApp>, path: &Path) {
@@ -96,7 +96,7 @@ fn a_project_from_before_the_new_names_opens_every_way_a_file_opens_and_is_not_r
 
 #[test]
 fn the_open_and_link_dialogs_list_every_project_extension_and_the_object_dialogs_both_of_theirs() {
-    let open = open_extensions(false);
+    let open = open_extensions();
     for e in ["arch", "bimt", "bimb", "bimc", "revcraft", "ifc", "pln"] {
         assert!(open.contains(&e), "File > Open lists .{e}: {open:?}");
     }

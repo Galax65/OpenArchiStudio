@@ -2,6 +2,7 @@
 
 ## Engineering rules
 
+- Archicad is the supported external BIM authoring application for project and library migration. The Revit reader has been removed. Keep RVT and RFA out of features, build dependencies and verification plans. Keep independent exchange formats such as IFC and DWG.
 - Write new application code, importers, object evaluation, converters and project tools in Rust. Keep one implementation shared by the desktop, CLI and MCP. Existing scripts are migration inputs. Do not extend them into a second implementation.
 - The native workflow must work offline without Python, a script runtime, another CAD installation, vendor utilities or subprocess bridges. Treat object descriptions as data. Parse and validate them in Rust. Never run arbitrary code from a project or a library.
 - Keep the default build small. Reuse workspace crates, justify new dependencies and isolate optional file readers from the model. For performance-sensitive changes compare time, peak memory and output size on the same workload. Keep expensive work off the UI thread.

@@ -9,8 +9,7 @@ to 1.4, LAZ and COPC, and ASTM E57 (`Format::from_extension` says why ReCap's RC
 points LASzip compressed, and COPC (`.copc.laz`) is LAZ 1.4 with its chunks indexed, so both are `Format::Laz`: the header is
 LAS's (`LasHead`, shared with `las`), LASzip's record of its own ("laszip encoded", 22204) is found among the file's records,
 and the laz crate (Apache-2.0, without its `parallel` feature, whose decompressor trusts the table) gives back the records LAS
-would hold. The crate is Apache-2.0 only, so it sits behind `openarchistudio-core`'s `laz` feature, on by default (as `crates/rvt`
-keeps its licence apart): a build without it refuses LAZ and says so, and a binary built with it is Apache-2.0. A file whose point format has LASzip's bit is read as LAZ whatever its name. A chunked file's table of chunks is read
+would hold. The crate is Apache-2.0 only, so it sits behind `openarchistudio-core`'s `laz` feature, on by default. A build without it refuses LAZ and says so, and a binary built with it is Apache-2.0. A file whose point format has LASzip's bit is read as LAZ whatever its name. A chunked file's table of chunks is read
 and checked before anything is held (`chunks`): no more chunks than the points and the file could fill, their points adding up
 to the header's, their bytes fitting between the points and the table. Its chunks are then decompressed side by side
 (`side_by_side`): twice as many at a time as rayon has threads, no more than `PAR_BATCH` of points, each by a decompressor of

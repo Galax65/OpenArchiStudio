@@ -128,7 +128,6 @@ The workflow architects know from the established tools, in our own words:
 | IFC: a prism between two planes as a shell | `Step::prism` and `Step::shell`, `ifc.rs:409`, `456` | used by ramps and walls |
 | Walls attached to a floor follow one plane over its outline | `Bound::of`, `walls.rs:443` | the roof branch above it already follows many planes |
 | IFC import of a slab whose top isn't one plane | `import.rs:1642`, `top_of` `273` | left out ("its top isn't flat"), or read as the plane of its largest upward face |
-| Revit import of a sloped or stepped floor | `crates/rvt/src/floors.rs:206` | comes in level, with a note |
 | File format | `FORMAT = 11`, `model.rs:90` | |
 
 **The key point:** roofs already prove the pipeline can carry a top made of several planes. The work is to give floors
@@ -274,7 +273,6 @@ New rules, each with an error that says what to fix:
 | IFC export (`ifc.rs:658`) | level: an extruded profile; sloped: per-piece Breps; quantities only `Width` when sloped | a shaped slab is **one closed `IfcFacetedBrep`**: top facets, a flat or following bottom, and plumb sides, all planar. Write `NetVolume` and `GrossVolume` for sloped and shaped slabs too, from the prisms. |
 | Snaps (`snap.rs:320`, `603`) | outline edges and corners | the shape's points and split lines too |
 | IFC import (`import.rs:1642`) | a top that isn't one plane is left out or forced flat | phase 5: read the upward faces' vertices as points relative to the highest plane, and the creases as split lines |
-| Revit import (`crates/rvt/src/floors.rs:206`) | sloped or stepped comes in level | out of scope: reading the slab's shape from `.rvt` is research under the provenance fence |
 | `lenient.rs`, `Element::refs_mut`, `parts_now` | | the new fields and parts, as the rules require |
 
 ## Desktop (`crates/ui-egui`)
@@ -294,7 +292,6 @@ New rules, each with an error that says what to fix:
 - Shaped ceilings; curved (smooth) tops; "pick supports" from beams.
 - Toposolids. This work is their engine, though: a toposolid is a floor-like element whose top is a shape, so site and
   paving reuse `Shape`, the triangulation and every consumer change above.
-- Reading shaped floors from `.rvt`.
 
 ## Phases, sizes and the tests that open each
 

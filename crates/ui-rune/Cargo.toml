@@ -19,21 +19,15 @@ name = "openarchistudio"
 path = "src/main.rs"
 
 [features]
-# Use the same optional readers as the command line. The Apache-2.0 RVT
-# adapter (docs/rvt-provenance.md) is enabled explicitly.
 default = ["dwg", "archicad-live"]
 archicad = ["openarchistudio-objects/archicad"]
 archicad-live = ["archicad","openarchistudio-objects/live"]
-rvt = ["dep:openarchistudio-rvt"]
 # Reads DWG drawings in `import_cad`, through openarchistudio-dwg, which uses acadrust (MPL-2.0, unmodified; NOTICE).
 dwg = ["dep:openarchistudio-dwg"]
 
 [dependencies]
 openarchistudio-core = { path = "../core" }
 openarchistudio-objects = { path = "../object-library", default-features = false }
-# The readers: openarchistudio-core never depends on them (the fence in docs/rvt-provenance.md), and neither does anything but the programs that
-# hand them to a `Session` or a window.
-openarchistudio-rvt = { path = "../rvt", optional = true }
 openarchistudio-dwg = { path = "../dwg", optional = true }
 openarchistudio-i18n = { path = "../i18n", default-features = false }
 # The user's Python scripts (PyAddins): the folder, finding Python and running a script in a process of its own. No network, and no `unsafe` in it.
@@ -73,8 +67,6 @@ wgpu = { version = "~30.0.1", default-features = false, features = ["gles"] }
 [dev-dependencies]
 openarchistudio-update = { path = "../update", features = ["testing"] }
 openarchistudio-assistant = { path = "../assistant", features = ["testing"] }
-# Synthetic Revit-shaped files for the tests of the reader the window is given.
-openarchistudio-rvt = { path = "../rvt", features = ["testing"] }
 
 [build-dependencies]
 openarchistudio-i18n = { path = "../i18n", features = ["catalog"] }
@@ -111,17 +103,11 @@ dbg_macro = "warn"
 [profile.dev.package.openarchistudio-core]
 opt-level = 2
 
-# The readers, as in the root workspace: the Revit reader inflates and scans tens of megabytes per file, and DWG files are decoded bit by
-# bit, so the tests that read a real file (and the debug child binary of tests/dwg_child.rs) are not left at opt-level 0.
-[profile.dev.package.openarchistudio-rvt]
-opt-level = 2
 [profile.dev.package.acadrust]
 opt-level = 2
 [profile.dev.package.miniz_oxide]
 opt-level = 2
 [profile.dev.package.memchr]
-opt-level = 2
-[profile.dev.package.cfb]
 opt-level = 2
 
 # What the CI measurement runs (docs/areas/rune-ui.md): release, with line tables for a backtrace.

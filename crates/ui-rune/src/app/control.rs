@@ -173,10 +173,9 @@ impl App {
         }
     }
 
-    /// Whether the window answers no request now: an update is being put in place, and the project is about to be replaced by the new
-    /// version's start, or a Revit file is being read to replace the project.
+    /// Pause commands while installing an update.
     fn control_paused(&self) -> bool {
-        matches!(self.updater_banner(), Some(Banner::Installing { .. })) || self.importing()
+        matches!(self.updater_banner(), Some(Banner::Installing { .. }))
     }
 
     /// Once a frame, from `ui::poll`: what agents asked of the project since the last frame is done, as a command from a button is, and

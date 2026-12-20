@@ -65,13 +65,10 @@ activates the schedule and picks the row. Ctrl adds, Shift removes, as on the ca
 ground, outside its table, drops the pick as Escape does, and the Properties palette shows the schedule again. A schedule
 placed on a sheet is a picture and is opened by a double click, as before.
 
-## The same numbers as Revit
+## Quantity comparison
 
-`crosscheck.rs` holds the numbers schedules show against Revit's ([tools/revit-crosscheck](../../tools/revit-crosscheck/README.md)):
-`export_crosscheck` describes a project in plain numbers (walls by their centre lines, floors, shafts, doors and windows,
-rooms by their points), a script of ours builds it again in Revit and writes what Revit reports, `kind,id,quantity,value`
-by our element ids, and `compare_crosscheck` (and the test `the_small_tower_has_the_numbers_revit_gives_it`, once Revit's
-table of the small two-storey tower is committed) compares them quantity by quantity within `crosscheck::tolerance`.
+`export_crosscheck` describes levels and elements numerically. `compare_crosscheck` matches an independent
+`kind,id,quantity,value` table by element ID and applies `crosscheck::tolerance` to each measurement.
 Compared: each room's area, perimeter, whether it is enclosed, its unbounded height and its volume, each wall's length
 along its centre line, its net area and its doors and windows, each floor's area less its openings and shafts, and its
 volume. Revit reports a wall's volume too, which we leave as `only_theirs` for now. Where the two define a quantity

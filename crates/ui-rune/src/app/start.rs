@@ -106,22 +106,13 @@ impl App {
     }
 
     /// Opens a recent file or a template (a `.bimt` comes in as a new, unsaved project; the core's `open` clears its file). An object opens in
-    /// its own document; any other file replaces the project, so a project with changes asks first. A Revit file is read on a thread of its own
-    /// (`App::open_revit`), with the dialog closed for the box over the window.
+    /// its own document. Ask about unsaved changes before replacing the project.
     pub fn start_open(&mut self, path: &Path) -> bool {
         if openarchistudio_core::files::is_object_source(path) {
             return self.start_open_object(path);
         }
         if self.asked_first(Pending::OpenPath(path.to_path_buf())) {
             return false;
-        }
-        if crate::revit::is_revit(path) {
-            if self.open_revit(path) {
-                self.dialogs.clear();
-                return true;
-            }
-            let why = self.message.take().unwrap_or_default();
-            return self.start_refused(why);
         }
         // The window has asked about unsaved changes before it gets here; without the flag `open` would save or refuse (#719).
         match self.execute("open", &json!({"path": path.to_string_lossy(), "discard_current": true})) {

@@ -4,7 +4,7 @@
 //! unmodified as a separate library; its DWG code is ported from ACadSharp, MIT, and follows the Open Design Alliance's
 //! published DWG specification) reads the file, and its DXF writer writes what it read as ASCII DXF, which `openarchistudio-core`'s
 //! `dxf.rs` reads as it reads any other. Nothing outside this crate sees `acadrust`'s types, and the core never depends on
-//! it: the apps hand a `Session` a DWG reader ([`reader`], the core's `cad::DwgReader`), as the window is handed the Revit reader.
+//! it: the apps hand a `Session` a DWG reader ([`reader`], the core's `cad::DwgReader`).
 //!
 //! A file is hostile. Its size is held to [`Limits`] before the decoder runs, the DXF it becomes while it is written, and the
 //! decoder runs under `catch_unwind`. That isn't enough on its own: a small file that declares a huge table can make the

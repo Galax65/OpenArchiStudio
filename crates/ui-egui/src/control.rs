@@ -452,30 +452,8 @@ impl BimApp {
         Ok(json!({"project": m.name, "selection": selection, "active_view": active_view}))
     }
 
-    /// An agent's `open` of a Revit file: the core cannot read one, so the window saves the current project to its own file when
-    /// it changed and starts its own reader. The project is replaced when the reader answers, as File > Open does it; the reply
-    /// says so with `opening: true`.
-    fn open_lifecycle_revit(&mut self, request: &Request) -> Result<Value, String> {
-        let Request::Lifecycle { file: Some(file), discard_current, read_only, .. } = request else {
-            return Err("open: `file` is required".into());
-        };
-        if !self.agents.edit {
-            return Err(bridge::LET_EDIT.into());
-        }
-        if *read_only {
-            return Err(bridge::ASKED.into());
-        }
-        let saved = if *discard_current { None } else { self.session.auto_save_current("open")? };
-        std::fs::metadata(file).map_err(|e| format!("open: {}: {e}", file.display()))?;
-        if !self.open_revit(file) {
-            let why = if self.status.error { self.status.text.clone() } else { "another file is being read".to_string() };
-            return Err(format!("open: {}: {why}", file.display()));
-        }
-        Ok(json!({"path": file, "saved_current": saved, "opening": true}))
-    }
-
     /// What the window does once an agent's `new` or `open` has replaced the project: the same as File > New and File > Open, so
-    /// the views, selection and autosave belong to the project that is now open. A Revit file is still being read (`opening`).
+    /// the views, selection and autosave belong to the project that is now open.
     fn agent_lifecycle_done(&mut self, request: &Request, reply: &Value) {
         let Request::Lifecycle { action, file, .. } = request else { return };
         match action {
@@ -484,12 +462,12 @@ impl BimApp {
                 self.reopened();
                 self.autosave_document();
             }
-            Lifecycle::Open if reply["opening"] != json!(true) => {
+            Lifecycle::Open => {
                 if let Some(file) = file {
                     self.opened(file, reply);
                 }
             }
-            Lifecycle::Open | Lifecycle::Save => {}
+            Lifecycle::Save => {}
         }
     }
 
@@ -498,7 +476,7 @@ impl BimApp {
     pub(crate) fn answer_agents(&mut self, ctx: &Context) {
         let Some(control) = &self.control else { return };
         let _ = control.wake.set(ctx.clone());
-        if self.importing() || self.installing() {
+        if self.opening_busy() || self.installing() {
             return;
         }
         let asked: Vec<Asked> = std::iter::from_fn(|| control.asked.try_recv().ok()).take(PER_FRAME).collect();
@@ -509,9 +487,6 @@ impl BimApp {
             }
             let result = if matches!(request, Request::Context) {
                 self.desktop_context()
-            } else if matches!(&request, Request::Lifecycle { action: Lifecycle::Open, file: Some(file), .. } if crate::revit::is_revit(file))
-            {
-                self.open_lifecycle_revit(&request)
             } else {
                 self.made_in();
                 let access = if self.agents.edit { Access::Edit } else { Access::Read };

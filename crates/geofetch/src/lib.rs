@@ -116,7 +116,7 @@ mod tests {
         }
         // And it depends on none of what is not its business: the updater, the interface, the other readers.
         let own = std::fs::read_to_string(root.join("crates/geofetch/Cargo.toml")).unwrap();
-        for dep in ["openarchistudio-update", "openarchistudio-ui-egui", "openarchistudio-dwg", "openarchistudio-rvt", "reqwest", "hyper"] {
+        for dep in ["openarchistudio-update", "openarchistudio-ui-egui", "openarchistudio-dwg", "reqwest", "hyper"] {
             assert!(!own.contains(dep), "geofetch depends on {dep}");
         }
     }

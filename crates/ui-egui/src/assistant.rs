@@ -383,7 +383,7 @@ impl BimApp {
     pub(crate) fn poll_assistant(&mut self, ctx: &Context) {
         self.sync_assistant_chat();
         self.assistant.poll_catalog();
-        if !self.assistant.busy() || self.importing() || self.installing() {
+        if !self.assistant.busy() || self.opening_busy() || self.installing() {
             return;
         }
         self.made_in();

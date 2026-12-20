@@ -37,7 +37,7 @@ fn a_project_saves_as_arch_and_the_names_say_what_each_extension_is() {
     for e in ["arch", "bimt", "bimb", "bimc", "bimcraft", "revcraft", "ARCH", "BimC"] {
         assert!(files::is_project(Path::new(&format!("/x/a.{e}"))), "{e}");
     }
-    for e in ["ifc", "bimf", "json", "rvt", "archs", "bimp", "png"] {
+    for e in ["ifc", "bimf", "json", "archs", "bimp", "png"] {
         assert!(!files::is_project(Path::new(&format!("/x/a.{e}"))), "{e}");
     }
     assert!(!files::is_project(Path::new("/x/bimc")));

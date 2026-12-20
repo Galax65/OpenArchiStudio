@@ -114,8 +114,7 @@ class where it hasn't ([objects](objects.md)); a class is never forced into an e
   too: the roof comes back unframed, its shape from its own body, the members neither added to it nor brought in.
 - **`IfcAirTerminal` stays generic.** OpenArchiStudio's `Category::AirTerminal` is a lightning air terminal (a captor), written as a
   proxy of object type `LightningTerminal`; IFC's is a supply or extract grille or diffuser. Reading one as the other would put
-  diffusers in the SPDA tab's category, so it stays a generic component of its class, as Revit's Air Terminals do
-  (`crates/rvt` `generic.rs`).
+  diffusers in the SPDA tab's category, so it stays a generic component of its class.
 - **No new categories for mechanical equipment, duct fittings or fire protection terminals.** A category of OpenArchiStudio's goes
   out as one IFC class (`Category::ifc`), and these are many (`IfcPump`, `IfcFan`, `IfcBoiler`, `IfcTank`, `IfcChiller`…;
   `IfcDuctFitting` of its kinds; `IfcFireSuppressionTerminal`'s sprinklers and hydrants): a category would send each back out
