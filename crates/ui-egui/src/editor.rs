@@ -627,6 +627,8 @@ pub(crate) struct ObjectEditor {
     pub(crate) modeller: crate::adaptive_view::Modeller,
     replay: Option<openarchistudio_core::model::Id>,
     preview_params: BTreeMap<String, Value>,
+    /// Project walls at the time this object document was opened, by variant.
+    preview_walls: BTreeMap<String, f64>,
     /// Associate Object Parameter, open on a row of Properties its "=" was pressed on.
     pub(crate) associating: Option<crate::adaptive_editor::Associating>,
     symbols: Vec<SymbolText>,
@@ -860,6 +862,7 @@ impl ObjectEditor {
             modeller: Default::default(),
             replay: None,
             preview_params: BTreeMap::new(),
+            preview_walls: BTreeMap::new(),
             associating: None,
             symbols: f.symbols.iter().map(SymbolText::of).collect(),
             connectors: f.connectors.iter().map(connectors::ConnectorText::of).collect(),
@@ -1053,11 +1056,17 @@ impl ObjectEditor {
         self.params.iter().map(|p| (p.name.trim().to_string(), p.kind)).collect()
     }
 
+    fn preview_wall(&self, variant: &str) -> f64 {
+        self.preview_walls.get(variant).copied().unwrap_or(openarchistudio_core::object::DEFAULT_WALL)
+    }
+
     /// The values of the type it previews (and the instance parameters it replays), for evaluating it.
     pub(crate) fn values(&self) -> BTreeMap<String, openarchistudio_core::object::Val> {
         self.object_definition()
             .ok()
-            .and_then(|f| self.types.get(self.picked).and_then(|(name, _)| f.values(name, &self.preview_params).ok()))
+            .and_then(|f| {
+                self.types.get(self.picked).and_then(|(name, _)| f.values_in(name, &self.preview_params, self.preview_wall(name)).ok())
+            })
             .unwrap_or_default()
     }
 
@@ -1266,7 +1275,17 @@ impl ObjectEditor {
         let [x, y, z] = object.origin();
         if object.category.hosted() {
             // Its origin in the middle of the wall, which fixes it across, and on the wall's base, a sill of 0 up it.
-            place(&mut s, "wall", json!({"points": [[-2500, y], [2500, y]], "base_offset": z}))?;
+            use openarchistudio_core::object::{HEIGHT, Val, WIDTH};
+            let wall = self.preview_wall(&type_name);
+            let values = object.values_in(&type_name, &self.preview_params, wall)?;
+            let length = |key| match values.get(key) {
+                Some(Val::Number(n)) => *n,
+                _ => 0.,
+            };
+            let half = (length(WIDTH) + x.abs() + 500.).max(2500.);
+            let height = (length(HEIGHT) + 900.).max(3000.);
+            place(&mut s, "type", json!({"category":"wall","name":"Object Preview Wall","thickness":wall}))?;
+            place(&mut s, "wall", json!({"points":[[-half,y],[half,y]],"type":"Object Preview Wall","height":height,"base_offset":z}))?;
             // A window's sill on Ref. Level: its forms are drawn in axes whose z is up from the sill, as its planes are.
             let kind = if object.category == Category::Door { "door" } else { "window" };
             let mut p = json!({"at": [x, y], "object": name, "variant": type_name});
@@ -1922,6 +1941,16 @@ impl BimApp {
         }
         if let Some(f) = self.session.model.objects.get(name) {
             let mut editor = ObjectEditor::of(name, f);
+            if f.category.hosted() {
+                let selected = self.selection.iter().find_map(|&id| {
+                    let (object, variant) = self.session.model.elements.get(&id)?.object_ref()?;
+                    (object == name).then_some((id, variant))
+                });
+                editor.preview_walls = self.session.model.preview_walls(name, selected.map(|(id, _)| id));
+                if let Some((_, variant)) = selected {
+                    editor.picked = editor.types.iter().position(|(n, _)| n == variant).unwrap_or(0);
+                }
+            }
             // As Revit's: the object as it is defined, its points on its own axes, whatever instance it was opened from; that
             // instance is remembered, for Replay Instance.
             if let Some((id, c)) = self.selection.iter().find_map(|id| match self.session.model.elements.get(id) {
@@ -2417,9 +2446,16 @@ mod tests {
     #[test]
     fn a_window_in_its_documents_scratch_model_stands_with_its_sill_on_ref_level() {
         let m = Arc::unwrap_or_clone(Session::new().model);
-        let ed = ObjectEditor::blank(Category::Window);
+        let mut ed = ObjectEditor::blank(Category::Window);
+        ed.preview_walls.insert(ed.types[ed.picked].0.clone(), 1170.);
         let object = ed.object_definition().unwrap();
         let scratch = ed.scratch(&m, &object).unwrap();
+        assert!(matches!(ed.values().get(openarchistudio_core::object::WALL), Some(openarchistudio_core::object::Val::Number(1170.))));
+        let host = scratch.elements.values().find_map(|e| match e {
+            openarchistudio_core::model::Element::Wall(w) => Some(w),
+            _ => None,
+        });
+        assert_eq!(scratch.thickness(host.unwrap()), 1170.);
         let window = scratch.elements.values().find(|e| matches!(e, openarchistudio_core::model::Element::Window(_))).unwrap();
         let low = scratch.opening_pieces(window).iter().flat_map(|p| p.tris.iter()).flatten().map(|p| p[2]).fold(f64::INFINITY, f64::min);
         assert!(low.abs() < 1e-9, "the frame from the sill, on Ref. Level: {low}");

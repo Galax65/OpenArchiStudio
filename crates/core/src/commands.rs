@@ -3762,7 +3762,8 @@ pub static ALL: &[Command] = &[
         "{object?, variant?, mode?: 3d|plan|elevation, wall_thickness?, view?: a level's, section's or elevation's name or id, a sheet's \
          number, or {3D}, ceiling?, width?, height?, path?, \
          azimuth?, elevation?, eye_elevation?} preview an `object` by name or library ID with its `variant` (the first by default) in a \
-         model of its own, in a wall `wall_thickness` mm thick (200) if it's a door's or a window's, nothing of this project's \
+         model of its own. Doors and windows use the thickest wall hosting that variant (200 mm if unplaced). Override with \
+         `wall_thickness` in mm. Nothing of this project's \
          touched or left behind: `3d` (as seen from the south-east), `plan` (what its symbols draw) or `elevation` (front-on, \
          as seen from the north), a PNG as `pngBase64` or at `path`. Without it: a level's floor plan (with `ceiling`, its \
          reflected ceiling plan, looking up from 2300 mm), a section, an elevation, a sheet (at 5 px a paper mm), or the 3D view seen from \
@@ -7231,14 +7232,18 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
     if object.is_paper() {
         mode = "plan".into();
     }
-    let wall = num(c, p, "wall_thickness")?.unwrap_or(crate::object::DEFAULT_WALL);
-    if !(0.0..MAX_COORD).contains(&wall) {
+    let wall = num(c, p, "wall_thickness")?.unwrap_or_else(|| {
+        if object.category.hosted() {
+            s.model.preview_walls(&name, None).get(&ty).copied().unwrap_or(crate::object::DEFAULT_WALL)
+        } else {
+            crate::object::DEFAULT_WALL
+        }
+    });
+    if wall <= 0.0 || wall >= MAX_COORD {
         return Err(bad(c, format!("`wall_thickness` must be mm above zero and up to {MAX_COORD}, got {wall}")));
     }
     // What its type comes to, so the host is sized to the opening it makes.
-    let values = object
-        .values_in(&ty, &BTreeMap::new(), crate::object::DEFAULT_WALL)
-        .map_err(|e| bad(c, format!("object `{name}` variant `{ty}`: {e}")))?;
+    let values = object.values_in(&ty, &BTreeMap::new(), wall).map_err(|e| bad(c, format!("object `{name}` variant `{ty}`: {e}")))?;
     let number = |what: &str| match values.get(what) {
         Some(crate::object::Val::Number(x)) => Some(*x),
         _ => None,
@@ -7268,7 +7273,8 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
         let width = number(crate::object::WIDTH).unwrap_or(1000.0);
         let height = number(crate::object::HEIGHT).unwrap_or(2100.0);
         let span = (width * 2.0 + 1000.0).max(4000.0);
-        let tall = (height + 900.0).max(3000.0);
+        let sill = if object.category == crate::object::Category::Window { number(crate::object::SILL).unwrap_or(900.) } else { 0. };
+        let tall = (height + sill.max(0.) + 900.).max(3000.);
         made(
             scratch.execute("type", &json!({"category": "wall", "name": "Object Preview Wall", "thickness": wall})),
             "a wall of that thickness",

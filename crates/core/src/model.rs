@@ -7297,6 +7297,30 @@ impl Model {
             .chain(ramp.values_mut().flat_map(|t| t.layers.iter_mut()))
     }
 
+    /// Thicknesses for the preview of each placed door or window variant. The deepest host
+    /// leaves room for recessed frames. A specific placement selected in the editor takes priority.
+    pub fn preview_walls(&self, name: &str, selected: Option<Id>) -> BTreeMap<String, f64> {
+        let mut walls = BTreeMap::<String, f64>::new();
+        let mut chosen = None;
+        for (&id, element) in &self.elements {
+            let (Element::Door(o) | Element::Window(o)) = element else { continue };
+            if o.object.as_deref() != Some(name) {
+                continue;
+            }
+            let Some(host) = self.wall(o.host) else { continue };
+            let depth = self.thickness(host);
+            if Some(id) == selected {
+                chosen = Some((o.type_name.clone(), depth));
+            }
+            let largest = walls.entry(o.type_name.clone()).or_default();
+            *largest = largest.max(depth);
+        }
+        if let Some((variant, depth)) = chosen {
+            walls.insert(variant, depth);
+        }
+        walls
+    }
+
     /// Copy materials, fills and pictures into a scratch project, replacing entries of the same name. An
     /// object looks as it would in `base`. Keep the starter library for references in another language (#609).
     pub fn preview_library(&mut self, base: &Model) {

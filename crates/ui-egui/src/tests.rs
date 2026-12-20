@@ -7327,7 +7327,8 @@ fn the_object_editor_edits_an_object_says_what_wont_build_and_starts_a_new_one_o
     h.set_size(vec2(1800.0, 900.0));
     // Laid out at the new size: the Mode panel keeps to the ribbon's right end.
     h.run();
-    // Modify | Furniture's Mode panel, as Revit's.
+    let at = h.state().screen(P2(3800., 3000.));
+    right_click_at(&mut h, at);
     press(&mut h, "Edit Object");
     assert!(h.state().active_object().is_some(), "the window is open on the table's object");
     // The table's parameters, a row each: its top's Thickness, 40 mm, here the first type's, 1200 x 800.
@@ -7368,7 +7369,8 @@ fn the_object_editor_shows_an_objects_connectors_and_keeps_them() {
     h.state_mut().tab = Tab::Context;
     h.set_size(vec2(1800.0, 900.0));
     h.run();
-    // Modify | Plumbing Fixtures' Mode panel; the object document's Project Browser lists its connectors as it does its forms.
+    let at = h.state().screen(P2(3000., 3000.));
+    right_click_at(&mut h, at);
     press(&mut h, "Edit Object");
     assert!(h.query_by_label_contains("pipe · waste · out · Size 100").is_some(), "the waste outlet, its DN");
     let ed = h.state().active_object().expect("the object document");

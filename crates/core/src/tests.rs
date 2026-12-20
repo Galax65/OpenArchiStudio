@@ -2258,6 +2258,19 @@ fn an_object_is_drawn_on_its_own_and_the_project_is_left_alone() {
         assert!(e.contains(says), "{p}: {e}");
     }
     assert_eq!(s.history().len(), before, "not even a refused preview costs an undo step");
+    // A second host of the same variant changes its preview. An explicit depth always wins.
+    run(&mut s, "type", json!({"category":"wall","name":"Deep","thickness":950}));
+    run(&mut s, "wall", json!({"points":[[-4500,-8000],[4500,-8000]],"type":"Deep"}));
+    run(&mut s, "door", json!({"at":[0,-8000],"object":"Single Door","variant":"800 x 2100"}));
+    let hosts = s.model.preview_walls("Single Door", Some(100006));
+    assert_eq!(hosts["800 x 2100"], 200.);
+    assert!(!hosts.contains_key("1000 x 2100"));
+    let mut request = json!({"object":"Single Door","variant":"800 x 2100","width":320,"height":280});
+    let automatic = run(&mut s, "render", request.clone());
+    request["wall_thickness"] = json!(950);
+    assert_eq!(automatic["pngBase64"], run(&mut s, "render", request.clone())["pngBase64"]);
+    request["wall_thickness"] = json!(200);
+    assert_ne!(automatic["pngBase64"], run(&mut s, "render", request)["pngBase64"]);
 }
 
 /// A table: a top 750 mm up over two legs, one square at a corner, one round.
