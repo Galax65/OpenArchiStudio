@@ -207,24 +207,38 @@ fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Opti
 fn shell_area(m: &Model, c: &crate::model::Component, faces: &Faces) -> Option<f64> {
     use crate::object::{Val, worth};
     let obj = m.objects.get(&c.object)?;
-    let [form] = obj.forms.as_slice() else { return None };
     let values = obj.values(&c.type_name, &c.params).ok()?;
+    let flexed = obj.flexed(&values).ok()?;
+    let [form] = flexed.forms.as_slice() else { return None };
     let depth = (worth(&form.to, &values).ok()? - worth(&form.from, &values).ok()?).abs();
     if depth <= 1e-8 { return None; }
     let Some(Val::Number(n)) = values.get("Reference Edges") else {
         return Some(faces.values.get("Net Volume")? * 1e3 / depth);
     };
-    if !c.solid_cuts.is_empty() {
-        let gauge = c.params.get(GAUGE)?.as_f64()?;
-        return (gauge > 0.).then_some(faces.values.get("Net Volume")? * 1e3 / gauge);
-    }
     let lines = form.sketch.get(..*n as usize)?;
     if lines.is_empty() { return None; }
-    let mut length = 0.;
-    for line in lines {
-        length += line.curve(&mut |expr| worth(expr, &values)).ok()?.curve.length();
+    let drawn = lines.iter().map(|l| l.curve(&mut |expr| worth(expr, &values))).collect::<Result<Vec<_>, _>>().ok()?;
+    if c.solid_cuts.is_empty() {
+        let length = drawn.iter().map(|line| line.curve.length()).sum::<f64>();
+        return Some(length * depth / 1e6);
     }
-    Some(length * depth / 1e6)
+    // An oblique cut can remove different areas on the two skins. In the
+    // sketch plane each remaining reference triangle projects to its edge.
+    let frame = flexed.frame(&form.host).ok()?;
+    let panels = form.extrusion_panels(&drawn).ok()?;
+    let edges: Vec<_> = panels.iter().flat_map(|line| line.curve.segments()).collect();
+    let pieces = m.cached_pieces(c, &m.shape_key(c)).ok()?;
+    let mut area = 0.;
+    for tri in pieces.iter().flat_map(|piece| &piece.tris) {
+        let profile = tri.map(|[x, y, z]| frame.local([x, if c.mirrored { -y } else { y }, z]).0);
+        if edges.iter().any(|e| profile.iter().all(|&p| crate::geom::dist_to_segment(p, e.start, e.end) <= 1e-4)) {
+            use crate::view3d::{cross, dot, sub};
+            let [a, b, d] = *tri;
+            let normal = cross(sub(b, a), sub(d, a));
+            area += dot(normal, normal).sqrt() * 0.5;
+        }
+    }
+    Some(area / 1e6)
 }
 
 /// The glass area includes the faces and edges. A variant may exclude

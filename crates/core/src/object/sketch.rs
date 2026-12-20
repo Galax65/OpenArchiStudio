@@ -475,11 +475,8 @@ impl Form {
         for l in &lines {
             drawn.push(l.curve(num)?);
         }
-        let solution = if self.tangent_arcs {
-            let panels = crate::sketch::tangent_lines(&drawn, contour_pitch, 0.2).ok_or("too many tangent panels")?;
-            crate::sketch::solve_contours(&panels)
-        } else if let Some(count) = self.tangent_segments {
-            let panels: Vec<_> = drawn.iter().map(|line| panelled(line, count)).collect();
+        let solution = if self.tangent_arcs || self.tangent_segments.is_some() {
+            let panels = self.extrusion_panels(&drawn)?;
             crate::sketch::solve_contours(&panels)
         } else {
             solve_profile(&drawn)
@@ -501,6 +498,17 @@ impl Form {
             .collect();
         let Some([l, b, r, t]) = self.profile_bounds.as_deref() else { return Ok(regions) };
         trim_regions(regions, [num(l)?, num(b)?, num(r)?, num(t)?])
+    }
+
+    /// Also used to identify a reference surface on the cut solid.
+    pub(crate) fn extrusion_panels(&self, drawn: &[SketchLine]) -> Result<Vec<SketchLine>, String> {
+        if self.tangent_arcs {
+            crate::sketch::tangent_lines(drawn, contour_pitch, 0.2).ok_or_else(|| "too many tangent panels".into())
+        } else if let Some(count) = self.tangent_segments {
+            Ok(drawn.iter().map(|line| panelled(line, count)).collect())
+        } else {
+            Ok(drawn.iter().map(chorded).collect())
+        }
     }
 }
 
