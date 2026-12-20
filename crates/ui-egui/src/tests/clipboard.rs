@@ -296,7 +296,7 @@ fn clipboard_screenshots() {
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("clipboard-{look}-list.png"))).unwrap();
         key(&mut h, Key::Escape);
-        press(&mut h, "3D View");
+        press(&mut h, "Default 3D View");
         ctrl_v(&mut h, &text);
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("clipboard-{look}-3d-ask.png"))).unwrap();
         press(&mut h, "Position on Work Plane");
@@ -332,7 +332,7 @@ fn the_clipboard_panels_list_is_as_narrow_as_a_list_and_stays_in_the_window() {
 fn copied_into_3d(h: &mut Harness<BimApp>) -> String {
     click(h, P2(4000.0, 0.0));
     let text = ctrl_c(h);
-    press(h, "3D View");
+    press(h, "Default 3D View");
     assert_eq!(h.state().sheet, Sheet::View3D);
     text
 }

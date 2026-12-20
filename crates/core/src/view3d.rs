@@ -5101,9 +5101,14 @@ impl Scene {
         let cam = Camera { lens: Some(lens), ..fitted };
         let Some(f) = cam.focal() else { return cam };
         // All of it within a ball round the target, and the ball within the narrower side of the picture.
-        let reach = self.fitting_points(look).map(|p| dot(sub(p, cam.target), sub(p, cam.target)).sqrt()).fold(0.0, f64::max);
+        let reach = if let Some((lo, hi)) = look.section_box() {
+            let diagonal = sub(hi, lo);
+            dot(diagonal, diagonal).sqrt() * 0.5
+        } else {
+            self.fitting_points(look).map(|p| dot(sub(p, cam.target), sub(p, cam.target)).sqrt()).fold(1000.0, f64::max)
+        };
         let half = (f64::from(cam.width.min(cam.height)) / 2.0 - MARGIN).max(1.0);
-        let d = reach.max(1000.0) / (half / f).atan().sin().max(1e-9);
+        let d = reach.max(1e-9) / (half / f).atan().sin().max(1e-9);
         Camera { scale: (f / d).clamp(1e-6, 50.0), ..cam }
     }
 
@@ -5111,6 +5116,15 @@ impl Scene {
         let (width, height) = (cam.width, cam.height);
         let mut cam = Camera { elevation: cam.elevation.clamp(-89.0, 89.0), scale: 1.0, target: [0.0; 3], ..cam };
         let room = |px: u32| (f64::from(px) - 2.0 * MARGIN).max(1.0);
+        // Fit the extent the architect picked, including its handles.
+        // Hidden geometry and level heads outside the cut can be far away.
+        if let Some(section) = look.section_box()
+            && let Some((target, w, h)) = extent(&cam, &box_corners(section))
+        {
+            cam.target = target;
+            cam.scale = (room(width) / w.max(1e-9)).min(room(height) / h.max(1e-9)).clamp(1e-6, 50.0);
+            return cam;
+        }
         // The points gone through as they come, never gathered: a big scene's would be gigabytes.
         let Some((target, w, h)) = extent_of(&cam, || self.fitting_points(look)) else {
             cam.scale = room(width).min(room(height)) / 10_000.0;
@@ -6495,10 +6509,14 @@ pub fn box_grips((lo, hi): (P3, P3)) -> [P3; 6] {
     })
 }
 
+fn box_corners((lo, hi): (P3, P3)) -> [P3; 8] {
+    std::array::from_fn(|n| std::array::from_fn(|i| if n >> i & 1 == 0 { lo[i] } else { hi[i] }))
+}
+
 /// The twelve edges of section box `(lo, hi)`.
-pub fn box_edges((lo, hi): (P3, P3)) -> Vec<[P3; 2]> {
-    let corner = |n: usize| -> P3 { std::array::from_fn(|i| if n >> i & 1 == 0 { lo[i] } else { hi[i] }) };
-    (0..8).flat_map(|n| (0..3).filter(move |i| n >> i & 1 == 0).map(move |i| [corner(n), corner(n | 1 << i)])).collect()
+pub fn box_edges(section: (P3, P3)) -> Vec<[P3; 2]> {
+    let c = box_corners(section);
+    (0..8).flat_map(|n| (0..3).filter(move |i| n >> i & 1 == 0).map(move |i| [c[n], c[n | 1 << i]])).collect()
 }
 
 /// Section box `b` with face `k` (as [`box_grips`] orders them) moved `by` mm along its axis, to 10 mm, stopping
