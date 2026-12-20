@@ -517,9 +517,9 @@ pub struct Drawing {
     pattern_styles: std::collections::BTreeMap<Id, [crate::graphics::Style; 2]>,
     /// What a pick takes before anything under it: Site's points, which stand on walls' corners and the like.
     pub(crate) on_top: Vec<Id>,
-    /// Floor-level openings are clear paper. Their original wall and insert
-    /// remain pickable through the void, without adding any ink to exports.
-    apertures: Vec<([Id; 2], Vec<P2>)>,
+    /// A clear opening still picks the insert and, for filled walls,
+    /// its host. A wall drawn only in outline has no face to pick here.
+    apertures: Vec<(Id, Option<Id>, Vec<P2>)>,
     /// The pixels its image fills cover so far, held to [`MAX_IMAGE_FILL`].
     pictured: usize,
     /// Where its primitives are, for picking: made when it is first picked from, once it is finished.
@@ -1264,11 +1264,11 @@ impl Drawing {
         // Use the final stack, so hidden symbols have no hit target and
         // drafting fills brought to the front still take precedence.
         let at_mm = self.view.mm(at);
-        for (pair, polygon) in &self.apertures {
+        for (insert, host, polygon) in &self.apertures {
             if !geom::contains(polygon, at_mm) {
                 continue;
             }
-            for &id in pair {
+            for &id in host.iter().chain(std::iter::once(insert)) {
                 if (linked || !crate::link::is_linked(id))
                     && let Some(order) = self.owners.iter().rposition(|&o| o == Some(id))
                 {
@@ -7870,7 +7870,7 @@ fn outline_gaps(
     floor: f64,
     past: f64,
     absent: &impl Fn(Id, &Element) -> bool,
-    apertures: &mut Vec<([Id; 2], Vec<P2>)>,
+    apertures: &mut Vec<(Id, Option<Id>, Vec<P2>)>,
 ) -> std::collections::BTreeMap<Id, Vec<Vec<P2>>> {
     let mut gaps = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
     for &(id, e) in elements {
@@ -7896,7 +7896,7 @@ fn outline_gaps(
                     let gap = opening_gap(&Axis::of(w), (h.s0, h.s1), walls::faces_at(m, w, Some(cut)), past);
                     if gap.len() >= 3 {
                         gaps.entry(host).or_default().extend(walls::convex_pieces(&gap));
-                        apertures.push(([host, id], gap));
+                        apertures.push((id, (!look.no_fill(host, true)).then_some(host), gap));
                     }
                 }
                 (host, w, voids)
@@ -7914,7 +7914,7 @@ fn outline_gaps(
             let gap = void_gap(&axis, faces, past, &ring);
             gaps.entry(host).or_default().extend(walls::convex_pieces(&gap));
             if host != id && gap.len() >= 3 {
-                apertures.push(([host, id], gap));
+                apertures.push((id, (!look.no_fill(host, true)).then_some(host), gap));
             }
         }
     }
