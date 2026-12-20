@@ -3,6 +3,8 @@
 //! tube it makes in 3D. It knows no category but for the table that gives its IFC class and the defaults it takes (may it stand,
 //! where its heights are); the plan, the section, the 3D view, the snaps and IFC ask it.
 
+pub(crate) mod beam;
+
 use crate::geom::{self, P2};
 use crate::model::{Element, Id, Justify, MAX_SLOPE, Model, Run, RunType, TOL, Wall, heading};
 use crate::profiles::Piece;
@@ -492,6 +494,11 @@ fn arms(m: &Model, id: Id, at_end: bool, g: &Geom, index: Option<&walls::Index>)
         if !oe.join || o.category() != category || !joinable(&og) {
             continue;
         }
+        if category == "beam" && (!m.layers_join(index.combination, id, other)
+            || beam::crossing(m, id, other, Some(index)) || beam::crossing(m, other, id, Some(index)))
+        {
+            continue;
+        }
         if !overlapped((lo, hi), og.z_span()) {
             continue;
         }
@@ -612,11 +619,17 @@ pub(crate) fn outline_in(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec
     if !joinable(&g) {
         return g.footprint();
     }
+    let ring = plan_caps(m, id, &g, index);
+    beam::plan(m, id, &g, index, ring)
+}
+
+pub(crate) fn plan_caps(m: &Model, id: Id, g: &Geom, index: Option<&walls::Index>) -> Vec<P2> {
+    if !joinable(g) { return g.footprint() }
     // Its faces are straight, so the caps alone carry the corners, as a straight wall's caps do: each cap's last
     // point lies on the face the next cap's first lies on, and the ring closes along the other face.
-    let (start, end) = (cap(m, id, false, &g, index), cap(m, id, true, &g, index));
+    let (start, end) = (cap(m, id, false, g, index), cap(m, id, true, g, index));
     // Nothing joins it at either end: the plain rectangle, exactly as it was drawn before it could join.
-    if plain(&g, false, &start) && plain(&g, true, &end) {
+    if plain(g, false, &start) && plain(g, true, &end) {
         return g.footprint();
     }
     let mut ring = start;
@@ -856,6 +869,7 @@ mod tests {
         Run {
             rise: 0.0,
             tangent_segments: None,
+            contacts: Vec::new(),
             solid_cuts: Vec::new(),
             imported: None,
             type_name: "t".into(),

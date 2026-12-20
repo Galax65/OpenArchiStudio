@@ -781,7 +781,10 @@ fn paste_one(to: &mut Model, clip: &Clip, t: &Target, models: bool) -> Result<Pa
                     }
                 }
             }
-            Element::Beam(r) => r.solid_cuts.retain(|g| copied(g) || here(g)),
+            Element::Beam(r) => {
+                r.solid_cuts.retain(|g| copied(g) || here(g));
+                r.contacts.retain(|g| copied(g) || here(g));
+            }
             Element::Floor(f) => {
                 f.solid_cuts.retain(|g| copied(g) || here(g));
                 f.contacts.retain(|g| copied(g) || here(g));

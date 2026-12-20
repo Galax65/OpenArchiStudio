@@ -3685,6 +3685,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let run = Run {
             rise: 0.0,
             tangent_segments: None,
+            contacts: Vec::new(),
             solid_cuts: Vec::new(),
             imported: None,
             type_name,

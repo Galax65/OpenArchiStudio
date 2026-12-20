@@ -20542,6 +20542,7 @@ pub fn runs_of(m: &Model, p: &Value, category: &str) -> Result<Vec<Element>, Str
                 crate::model::Run {
                     rise,
                     tangent_segments,
+                    contacts: Vec::new(),
                     solid_cuts: Vec::new(),
                     imported: None,
                     type_name: type_name.clone(),
@@ -26621,6 +26622,11 @@ fn modify(s: &mut Session, p: &Value) -> R {
         for (k, val) in fields {
             let val = match k.as_str() {
                 "id" | "ids" | "roof_slope_mode" | "allow_eave_change" => continue,
+                "contacts" if matches!(e, Element::Beam(_)) => {
+                    let beams = val.as_array().ok_or_else(|| bad(c, "contacts requires a list of through beams"))?;
+                    let references = beams.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
+                    json!(references)
+                }
                 "solid_cuts" | "upward_cuts" if matches!(e, Element::Floor(_))
                     || (k == "solid_cuts" && matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_))) => {
                     let cuts = val.as_array().ok_or_else(|| bad(c, format!("{k} requires a list of cutting elements")))?;
@@ -30346,7 +30352,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
                 col.attach_top.is_some_and(|g| gone.contains(&g)) || col.attach_base.is_some_and(|g| gone.contains(&g))
             }
             Some(Element::Roof(r)) => r.join.is_some_and(|g| gone.contains(&g)),
-            Some(Element::Beam(r)) => r.solid_cuts.iter().any(|g| gone.contains(g)),
+            Some(Element::Beam(r)) => r.solid_cuts.iter().chain(&r.contacts).any(|g| gone.contains(g)),
             Some(Element::Floor(f)) => f.solid_cuts.iter().chain(&f.contacts).chain(&f.upward_cuts).any(|g| gone.contains(g)),
             // A railing loses the hosts that go, beyond the one it is made along.
             Some(Element::Railing(r)) => r.hosts.iter().any(|g| gone.contains(g)),
@@ -30417,7 +30423,10 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
     }
     for id in ties {
         match m.elements.get_mut(id) {
-            Some(Element::Beam(r)) => r.solid_cuts.retain(|g| !gone.contains(g)),
+            Some(Element::Beam(r)) => {
+                r.solid_cuts.retain(|g| !gone.contains(g));
+                r.contacts.retain(|g| !gone.contains(g));
+            }
             Some(Element::Floor(f)) => {
                 f.solid_cuts.retain(|g| !gone.contains(g));
                 f.contacts.retain(|g| !gone.contains(g));
@@ -30641,6 +30650,7 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
             }
             Element::Beam(r) => {
                 r.solid_cuts.retain(|g| !gone.contains(g));
+                r.contacts.retain(|g| !gone.contains(g));
                 Vec::new()
             }
             Element::Floor(f) => {

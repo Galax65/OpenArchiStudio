@@ -91,7 +91,7 @@ const SHIFT: u32 = 10;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Index {
     /// Set only on a view's private index. The shared index follows the model.
-    pub(super) combination: u32,
+    pub(crate) combination: u32,
     /// What each wall, run and opening put in it, by chunk of ids.
     placed: BTreeMap<Id, Arc<BTreeMap<Id, Placed>>>,
     /// Each wall's doors and windows, by id.

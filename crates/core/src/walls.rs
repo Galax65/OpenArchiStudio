@@ -1852,15 +1852,21 @@ pub(crate) fn floor_seats(
             continue;
         }
         let Some(g) = m.run_geom(e) else { continue };
-        let (ring, under, over) = g.prism();
-        if ring.iter().all(|p| p.0 <= b[0]) || ring.iter().all(|p| p.0 >= b[2])
-            || ring.iter().all(|p| p.1 <= b[1]) || ring.iter().all(|p| p.1 >= b[3])
-            || ring.iter().all(|&p| over.at(p) <= top.at(p) - depth + 1e-5)
-            || ring.iter().all(|&p| under.at(p) >= top.at(p) - 1e-5)
-        {
-            continue;
+        let mut seat = |(ring, under, over): (Vec<P2>, Plane, Plane)| {
+            if ring.iter().all(|p| p.0 <= b[0]) || ring.iter().all(|p| p.0 >= b[2])
+                || ring.iter().all(|p| p.1 <= b[1]) || ring.iter().all(|p| p.1 >= b[3])
+                || ring.iter().all(|&p| over.at(p) <= top.at(p) - depth + 1e-5)
+                || ring.iter().all(|&p| under.at(p) >= top.at(p) - 1e-5)
+            {
+                return;
+            }
+            out.push((ring, under, over));
+        };
+        if let Some(joint) = crate::runs::beam::mitre(m, beam, &g, index) {
+            joint.seats(&g).into_iter().for_each(seat);
+        } else {
+            seat(g.prism());
         }
-        out.push((ring, under, over));
     }
     if include_walls && f.upward_cuts.is_empty() {
         let reach = m.types.wall.values().map(|t| t.thickness).fold(0., f64::max);

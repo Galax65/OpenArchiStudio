@@ -353,6 +353,7 @@ fn beam(
     let run = Run {
         rise: 0.0,
         tangent_segments: None,
+        contacts: Vec::new(),
         solid_cuts: Vec::new(),
         imported: None,
         type_name,

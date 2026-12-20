@@ -109,6 +109,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
             Ok(Run {
                 rise: 0.0,
                 tangent_segments: None,
+                contacts: Vec::new(),
                 solid_cuts: Vec::new(),
                 imported: None,
                 type_name,

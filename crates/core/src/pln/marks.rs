@@ -63,6 +63,23 @@ impl Project<'_> {
     pub(super) fn wall_joins(&mut self) -> Result<()> {
         let db = self.db;
         let m = self.session.model_mut();
+        // The beam junction references the two segments, not the
+        // parent elements. For a transverse tie the second is continuous.
+        for &id in db.ids("beam-junction") {
+            self.progress.check()?;
+            let segments = db.many(db.get(id), "beamseg");
+            if let [a, b] = segments.as_slice()
+                && let (Ok(x), Ok(y)) = (db.link(db.get(*a), "beam"), db.link(db.get(*b), "beam"))
+                && let (target, through) = (native_guid(x), native_guid(y))
+                && target != through
+                && matches!(m.elements.get(through), Some(Element::Beam(s)) if !s.contacts.contains(&target))
+                && let Some(Element::Beam(r)) = m.elements.get_mut(target)
+            {
+                if !r.contacts.contains(&through) { r.contacts.push(through); }
+            } else {
+                self.report.partial(id, "unresolved beam junction");
+            }
+        }
         for &id in db.ids("wall-column") {
             self.progress.check()?;
             let junction = db.get(id);

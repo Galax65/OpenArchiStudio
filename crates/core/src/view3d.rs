@@ -2378,9 +2378,26 @@ fn solids_in_with(
                         let (tris, caps) = if cuts.is_empty() { (tris, caps) } else { crate::runs::clip_tube(tris, caps, &cuts) };
                         out.push(Solid::Mesh { owner: id, color, tex, tris, caps, round: true, shared: false, cut: true, vis: 0, part: 0 });
                     } else {
-                        let (_, bottom, top) = g.prism();
-                        let ring = crate::runs::outline_in(m, id, index);
-                        out.push(Solid::Prism { owner: id, color, tex, ring, bottom, top, curve: None, part: 0, vis: 0 });
+                        let prism = |g: &crate::runs::Geom, ring| {
+                            let (_, bottom, top) = g.prism();
+                            Solid::Prism { owner: id, color, tex, ring, bottom, top, curve: None, part: 0, vis: 0 }
+                        };
+                        let mesh = |tris: Vec<[P3; 3]>| Solid::Mesh {
+                            owner: id, color, tex, caps: tris.len(), tris, round: false, shared: false, cut: true, vis: 0, part: 0,
+                        };
+                        let mut body = if let Some(joint) = crate::runs::beam::mitre(m, id, &g, index) {
+                            mesh(joint.triangles(&g))
+                        } else {
+                            prism(&g, crate::runs::plan_caps(m, id, &g, index))
+                        };
+                        let mut meter = crate::csg::Meter::default();
+                        for other in crate::runs::beam::cutters(m, id, index) {
+                            let cutter = prism(&other, other.footprint());
+                            if let Ok(tris) = crate::csg::subtract(&body.triangles(), &cutter.triangles(), &mut meter) {
+                                body = mesh(tris);
+                            }
+                        }
+                        out.push(body);
                     }
                     if !run.solid_cuts.is_empty() {
                         for i in (first..out.len()).rev() {

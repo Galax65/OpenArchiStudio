@@ -2655,6 +2655,10 @@ pub struct Run {
     /// Tangent panel layout of a curved sweep, in divisions per full turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tangent_segments: Option<u16>,
+    /// Through beams at ordered intersections. A contact only acts
+    /// while the members still meet and both permit joining.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contacts: Vec<Guid>,
     /// Linked operators cut the completed sweep after end joins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub solid_cuts: Vec<Guid>,
@@ -3696,6 +3700,7 @@ macro_rules! visit_refs {
             }
             run_arm!(r) => {
                 f(& $($m)? r.level);
+                for g in & $($m)? r.contacts { f(g); }
                 for g in & $($m)? r.solid_cuts { f(g); }
             }
             Element::Component(c) => {
@@ -15351,6 +15356,16 @@ impl Model {
                 }
             }
             run_arm!(r) => {
+                if !r.contacts.is_empty() {
+                    let mut seen = BTreeSet::new();
+                    for &g in &r.contacts {
+                        if !matches!(e, Element::Beam(_)) || r.imported.is_some() || g == self.guid(id) || !seen.insert(g)
+                            || !matches!(self.elements.get(g), Some(Element::Beam(b)) if b.imported.is_none() && !b.contacts.contains(&self.guid(id)))
+                        {
+                            return Err(format!("{who}: invalid or repeated beam contact {g}"));
+                        }
+                    }
+                }
                 if !r.solid_cuts.is_empty() {
                     if !matches!(e, Element::Beam(_)) || r.imported.is_some() {
                         return Err(format!("{who}: solid cuts require a native beam"));
