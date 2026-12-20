@@ -933,7 +933,9 @@ pub(crate) fn exterior_area(edges: &[(P2, P2)], tris: &[[crate::view3d::P3; 3]])
             let side = [0, 1, 2].map(|i| P2(dir.dot(from[i]), tri[i][2]));
             let piece = geom::clip(&side, |p| p.0);
             let piece = geom::clip(&piece, |p| length - p.0);
-            total += geom::area(&piece).abs();
+            // A clipping plane can split a face into matching sides of
+            // opposite orientation. Only the exposed area survives.
+            total += geom::area(&piece);
         }
     }
     total
@@ -1507,12 +1509,22 @@ pub fn prisms(m: &Model, id: Id, openings: bool) -> Vec<Prism> {
 }
 
 pub(crate) fn prisms_in(m: &Model, id: Id, openings: bool, index: Option<&Index>) -> Vec<Prism> {
-    prisms_holed(m, id, openings, true, index)
+    let Some(w) = m.wall(id) else { return Vec::new() };
+    let parts = parallel_seats(m, id, w, prisms_holed(m, id, openings, true, index), index);
+    slab_seats(m, id, w, parts, index)
+}
+
+/// The host at the stage when its openings are made. Contacts with
+/// storey slabs happen later and do not shorten an opening's reveal.
+pub(crate) fn opening_host(m: &Model, id: Id) -> Vec<Prism> {
+    prisms_holed(m, id, false, true, None)
 }
 
 /// [`prisms_in`], every opening its rectangle, voids or none: what stands where cutting by the voids fails.
 pub(crate) fn prisms_rect_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<Prism> {
-    prisms_holed(m, id, true, false, index)
+    let Some(w) = m.wall(id) else { return Vec::new() };
+    let parts = parallel_seats(m, id, w, prisms_holed(m, id, true, false, index), index);
+    slab_seats(m, id, w, parts, index)
 }
 
 /// The doors and windows in wall `id`, in order of id: the openings `index` lists in it, or the wall's referrers in the
@@ -1885,6 +1897,110 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
     cut_joins(m, w, out)
 }
 
+pub(crate) fn plan_box(mut points: impl Iterator<Item = P2>) -> Option<[f64; 4]> {
+    let P2(x, y) = points.next()?;
+    Some(points.fold([x, y, x, y], |[l, b, r, t], P2(u, v)| {
+        [l.min(u), b.min(v), r.max(u), t.max(v)]
+    }))
+}
+
+/// A straight wall that spans the whole run of a lower, thicker wall
+/// can occupy part of its thickness. The reference lines must either
+/// coincide or end at the same two stations. Use the construction
+/// envelope before openings so that a reveal is not filled back in.
+fn parallel_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
+    if w.arc != 0. || w.slant != 0. || w.panel_of.is_some() || (!w.join && w.plan_profile.is_empty())
+        || w.attach_base.is_some() || w.attach_top.is_some() || !w.profile.is_empty()
+    {
+        return parts;
+    }
+    let [skin] = m.type_layers("wall", &w.type_name) else { return parts };
+    let Some(material) = m.materials.get(&skin.material).and_then(|v| v.building.as_ref()) else { return parts };
+    let d = (w.end - w.start).unit();
+    let len = w.start.dist(w.end);
+    let width = m.thickness(w);
+    let base = m.own_base(w);
+    let top = m.own_top(w);
+    let nearby = m.lookup().walls_near_at(&[(crate::derived::axis_box(w), base, top)], width);
+    for other in nearby {
+        let Some(op) = m.wall(other) else { continue };
+        if !op.join || !op.plan_profile.is_empty() || op.panel_of.is_some() || op.level != w.level
+            || m.own_top(op) <= top + 0.001 || (m.own_base(op) - base).abs() > 0.001
+            || !m.layers_join(index.map_or(0, |i| i.combination), id, other)
+            || w.solid_cuts.contains(&m.guid(other))
+        {
+            continue;
+        }
+        let [layer] = m.type_layers("wall", &op.type_name) else { continue };
+        let Some(other_material) = m.materials.get(&layer.material).and_then(|v| v.building.as_ref()) else { continue };
+        if other_material.priority < material.priority || m.thickness(op) >= width - 0.001 { continue }
+        let [a, b] = [op.start - w.start, op.end - w.start];
+        let offset = d.cross(a);
+        if offset.abs() > width || (offset - d.cross(b)).abs() > 0.001 { continue }
+        let (s, t) = (d.dot(a).min(d.dot(b)), d.dot(a).max(d.dot(b)));
+        if s > 0.001 || t < len - 0.001 || (offset.abs() > 0.001 && (s < -0.001 || t > len + 0.001)) {
+            continue;
+        }
+        if let Some((ring, lo, hi)) = cutter(m, m.guid(other)) {
+            parts = subtract_prism(parts, &ring, Plane::flat(lo), Plane::flat(hi));
+        }
+    }
+    parts
+}
+
+/// Slab priority displaces only the material actually present. Work on
+/// the wall's remaining prisms, preserving doorheads and the portions
+/// above and below intermediate slabs.
+fn slab_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
+    if w.panel_of.is_some() || (!w.join && w.plan_profile.is_empty()) {
+        return parts;
+    }
+    let priority = |category: &str, name: &str| {
+        let [skin] = m.type_layers(category, name) else { return None };
+        m.materials.get(&skin.material)?.building.as_ref().map(|b| b.priority)
+    };
+    let Some(wall) = priority("wall", &w.type_name) else { return parts };
+    let Some(bb) = plan_box(parts.iter().flat_map(|p| p.ring.iter().copied())) else { return parts };
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for p in &parts {
+        for &q in &p.ring {
+            lo = lo.min(p.bottom.at(q));
+            hi = hi.max(p.top.at(q));
+        }
+    }
+    for floor in m.lookup().floors_overlapping(bb) {
+        let Some(Element::Floor(f)) = m.elements.get(floor) else { continue };
+        if !f.shape.is_empty() || !f.upward_cuts.is_empty() {
+            continue;
+        }
+        let top = m.floor_top(f);
+        let depth = m.floor_depth(f);
+        if f.boundary.iter().all(|&q| top.at(q) <= lo + 1e-5)
+            || f.boundary.iter().all(|&q| top.at(q) - depth >= hi - 1e-5)
+            || !m.layers_join(index.map_or(0, |i| i.combination), id, floor)
+            || priority("floor", &f.type_name).is_none_or(|slab| slab < wall)
+        {
+            continue;
+        }
+        // A slab with an explicit wall operator can refer back to this
+        // very wall. Leave those contacts to the directed operation.
+        if f.solid_cuts.iter().any(|&g| m.elements.get(g).is_none_or(|e| e.column().is_none())) {
+            continue;
+        }
+        for (ring, bottom, top) in m.floor_prisms_in(Some(floor), f, index) {
+            if ring.iter().all(|p| p.0 <= bb[0]) || ring.iter().all(|p| p.0 >= bb[2])
+                || ring.iter().all(|p| p.1 <= bb[1]) || ring.iter().all(|p| p.1 >= bb[3])
+            {
+                continue;
+            }
+            parts = subtract_prism(parts, &ring, bottom, top);
+            if parts.is_empty() { break }
+        }
+        if parts.is_empty() { break }
+    }
+    parts
+}
+
 /// A straight wall's construction envelope or a vertical column. Use only
 /// the source axes, type and constraints here. Following resolved bodies
 /// would recurse through reciprocal connections at shared wall ends.
@@ -1942,7 +2058,17 @@ pub(crate) fn subtract_prism(mut parts: Vec<Prism>, ring: &[P2], low: Plane, hig
                 continue;
             }
             let make = |ring, bottom, top| Prism { ring, bottom, top, curve: p.curve, section_skin: p.section_skin };
-            for face in convex_pieces(&p.ring) {
+            let faces = convex_pieces(&p.ring);
+            // Opposite mitres can cross on a very short wall. Its signed
+            // footprint is then smaller than its overlapping triangles.
+            // Never replace a solid with more material during subtraction.
+            let area = geom::area(&p.ring).abs();
+            let pieces = faces.iter().map(|r| geom::area(r).abs()).sum::<f64>();
+            if (area - pieces).abs() > 0.001 + area * 1e-9 {
+                next.push(p);
+                continue;
+            }
+            for face in faces {
                 let (inside, outside) = split(face.clone(), &mask);
                 let Some(hit) = inside else {
                     next.push(make(face, p.bottom, p.top));

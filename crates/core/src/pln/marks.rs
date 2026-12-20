@@ -80,27 +80,54 @@ impl Project<'_> {
                 self.report.partial(id, "unresolved wall-column connection or unsupported column section");
             }
         }
+        // A node contains an ordered list of walls, then a link to the
+        // junction. At a tee there may be more than one pair at that node.
         let mut nodes = std::collections::BTreeMap::new();
         for &id in db.ids("wall-junction") {
             self.progress.check()?;
             let link = db.get(id);
-            if link.int(85).ok() != Some(2) { continue }
-            let (Ok(a), Ok(b), Ok(node)) = (link.id(89), link.id(105), link.id(138)) else { continue };
-            if a != b && db.is(a, "wall") && db.is(b, "wall") {
-                nodes.entry((a.min(b), a.max(b))).or_insert_with(std::collections::BTreeSet::new).insert(node);
+            // The participants may be stored in either one or two groups.
+            let Ok(node) = link.id(link.0.len().saturating_sub(17)) else { continue };
+            let walls = db.many(link, "wall");
+            if !(2..=4).contains(&walls.len()) { continue }
+            for (i, &a) in walls.iter().enumerate() {
+                for &b in &walls[i + 1..] {
+                    if a != b {
+                        nodes.entry((a.min(b), a.max(b))).or_insert_with(std::collections::BTreeSet::new).insert(node);
+                    }
+                }
             }
         }
         for ((a, b), ends) in nodes {
-            if ends.len() != 2 { continue }
             for (base, target) in [(native_guid(a), native_guid(b)), (native_guid(b), native_guid(a))] {
-                if let (Some(low), Some(high)) = (m.wall(base), m.wall(target))
-                    && high.trim_top && high.level == low.level && high.type_name == low.type_name
-                    && high.location == low.location && high.start.dist(low.start) < 0.001 && high.end.dist(low.end) < 0.001
-                    && (m.own_base(high) - m.own_base(low)).abs() < 0.001 && m.own_top(high) > m.own_top(low)
-                    && m.can_cut_wall(base)
-                    && let Some(Element::Wall(w)) = m.elements.get_mut(target)
+                let (Some(op), Some(w)) = (m.wall(base), m.wall(target)) else { continue };
+                if op.type_name != w.type_name || w.solid_cuts.contains(&base) || !m.can_cut_wall(base)
+                    || !m.elements.id(base).zip(m.elements.id(target)).is_some_and(|(x, y)| m.layers_join(0, x, y))
                 {
-                    w.solid_cuts.push(base);
+                    continue;
+                }
+                let same_base = (m.own_base(w) - m.own_base(op)).abs() < 0.001;
+                let stacked = ends.len() >= 2 && same_base && w.trim_top && w.level == op.level
+                    && w.location == op.location && w.start.dist(op.start) < 0.001 && w.end.dist(op.end) < 0.001
+                    && m.own_top(w) > m.own_top(op);
+                // The smaller wall owns its whole footprint inside a larger
+                // wall on the same storey. Where a pier runs into a wall
+                // above it, the upper wall instead owns the overlap.
+                let nested = if !w.plan_profile.is_empty() && !op.plan_profile.is_empty() {
+                    let body = crate::walls::footprint(w);
+                    let mask = crate::walls::footprint(op);
+                    if same_base && ends.len() >= 2 && (m.own_top(w) - m.own_top(op)).abs() < 0.001 {
+                        crate::geom::area(&body) > crate::geom::area(&mask) + 1.
+                            && crate::walls::minus(&[mask], &body).is_empty()
+                    } else {
+                        m.own_base(op) > m.own_base(w) + 0.001 && m.own_base(op) < m.own_top(w) - 0.001
+                            && m.own_top(op) >= m.own_top(w) && crate::walls::minus(&[body], &mask).is_empty()
+                    }
+                } else {
+                    false
+                };
+                if (stacked || nested) && let Some(Element::Wall(current)) = m.elements.get_mut(target) {
+                    current.solid_cuts.push(base);
                 }
             }
         }

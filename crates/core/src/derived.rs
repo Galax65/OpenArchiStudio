@@ -29,6 +29,9 @@ pub struct Lookup {
     referrers: BTreeMap<u16, Arc<HashMap<Guid, BTreeSet<Id>>>>,
     /// The walls.
     walls: Arc<BTreeSet<Id>>,
+    /// Footprints only. Elevations, layer groups and finish priorities
+    /// are resolved against the current types at the time of the query.
+    floor_boxes: Arc<BTreeMap<Id, [f64; 4]>>,
     /// The dimensions.
     dimensions: Arc<BTreeSet<Id>>,
     /// The grids.
@@ -334,6 +337,11 @@ impl Lookup {
                 }
                 Arc::make_mut(&mut self.tiled).insert(id, t);
             }
+            Element::Floor(f) => {
+                if let Some(b) = crate::walls::plan_box(f.boundary.iter().copied()) {
+                    Arc::make_mut(&mut self.floor_boxes).insert(id, b);
+                }
+            }
             Element::Level(_) => {
                 Arc::make_mut(&mut self.levels).insert(id);
             }
@@ -381,6 +389,9 @@ impl Lookup {
     }
 
     fn take(&mut self, id: Id) {
+        if self.floor_boxes.contains_key(&id) {
+            Arc::make_mut(&mut self.floor_boxes).remove(&id);
+        }
         for set in self.rare.values_mut() {
             if set.contains(&id) {
                 Arc::make_mut(set).remove(&id);
@@ -499,6 +510,12 @@ impl Lookup {
     /// The walls, by id.
     pub fn walls(&self) -> impl Iterator<Item = Id> + '_ {
         self.walls.iter().copied()
+    }
+
+    pub(crate) fn floors_overlapping(&self, [x, y, u, v]: [f64; 4]) -> impl Iterator<Item = Id> + '_ {
+        self.floor_boxes.iter().filter_map(move |(&id, &[l, b, r, t])| {
+            (x < r && y < t && u > l && v > b).then_some(id)
+        })
     }
 
     /// The walls whose location lines, grown by `grow` mm, may reach into the box `[x0, y0, x1, y1]`, by id: every one

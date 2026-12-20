@@ -10199,8 +10199,8 @@ impl Model {
         if cut >= hi && voids.is_empty() && let Some(section) = self.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref()) {
             plan = section.projected(self, w, vec![walls::outline(self, id)]).iter().map(|r| geom::area(r).abs()).sum();
         }
-        let area = exterior.map_or(net / thickness, |_| finish);
-        Some(Quantities { areas: Areas { net: area, openings: (gross - area).max(0.0) }, plan: Some(plan), volume: net })
+        let area = exterior.map_or(net / thickness, |_| finish.abs());
+        Some(Quantities { areas: Areas { net: area, openings: (gross.abs() - area).max(0.0) }, plan: Some(plan), volume: net })
     }
 
     /// A floor's net areas and volume: its prisms less its shafts, by its slope, and its plan; its

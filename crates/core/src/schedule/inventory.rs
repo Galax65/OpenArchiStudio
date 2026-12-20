@@ -152,7 +152,7 @@ fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Opti
         .collect();
     // Each opening is measured against its unperforated host. Another
     // door in the same position must not consume this opening's volume.
-    for prism in crate::walls::prisms(m, id, false) {
+    for prism in crate::walls::opening_host(m, id) {
         let body = crate::view3d::wall_prism(m, id, prism);
         let solid = body.triangles().iter().map(local).collect::<Vec<_>>();
         let mut contact = Vec::new();
