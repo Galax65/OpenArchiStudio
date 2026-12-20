@@ -3917,7 +3917,8 @@ pub static ALL: &[Command] = &[
         ui_msg!("Graphic Display Options"),
         &["GD"],
         "{view?: a 3D view's name or id ({3D} unless given), edges?: true | false, silhouette?: px, ambient_shadows?: true | \
-         false, eye_dome?: true | false} how a 3D view draws its edges and shadows: `edges`, the lines where its \
+         false, eye_dome?: true | false, \
+         sun?: {shadows?, contours?, azimuth?: 0..360, altitude?: 0.1..90, strength?: 0..100}} how a 3D view draws its edges and shadows: `edges`, the lines where its \
          surfaces meet in Shaded (on unless turned off; Hidden Line always draws them); `silhouette`, an outline that many \
          pixels wide (a whole number, 0 to 10; 0, the default, for none) round what stands in front of what is further off \
          or of nothing; `ambient_shadows`, soft shadows where faces meet inside a corner (off unless turned on); `eye_dome`, \

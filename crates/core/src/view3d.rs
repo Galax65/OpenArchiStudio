@@ -2790,6 +2790,11 @@ impl std::hash::Hasher for Quick {
 /// intended plane by a few microns after a round trip through a CAD file.
 const FLUSH: f64 = 0.01;
 
+// Unit normals of exposed faces, in model space.
+fn same_orientation(a: P3, b: P3) -> bool {
+    dot(a, b) > 1.0 - 1e-9
+}
+
 /// Automatic junctions are confined to construction elements. A library
 /// instance, a separate frame or an unconnected roof keeps its own perimeter.
 pub(crate) fn construction(m: &Model, id: Id) -> bool {
@@ -2901,7 +2906,7 @@ impl PlaneTable {
                             .and_then(|v| v.iter().find(|(m, e, _)| {
                                 // Test at the actual face. A minute tilt far from the
                                 // origin can shift the intercept by several millimetres.
-                                dot(*m, n) > 1.0 - 1e-9 && t.p.iter().all(|p| (dot(*m, *p) - e).abs() < FLUSH)
+                                same_orientation(*m, n) && t.p.iter().all(|p| (dot(*m, *p) - e).abs() < FLUSH)
                             }));
                         if let Some(&(_, _, id)) = same {
                             self.next -= 1;
@@ -9450,15 +9455,16 @@ mod tests {
     fn graphic_display_options_are_set_read_kept_in_the_file_undone_and_refused_when_wrong() {
         use serde_json::json;
         let mut s = house();
-        let none = json!({"view": null, "edges": true, "silhouette": 0, "ambient_shadows": false, "eye_dome": true});
+        let sun = json!({"shadows": false, "contours": false, "azimuth": 315.0, "altitude": 45.0, "strength": 30});
+        let none = json!({"view": null, "edges": true, "silhouette": 0, "ambient_shadows": false, "eye_dome": true, "sun": sun});
         assert_eq!(s.execute("graphic_display_options", &json!({})).unwrap(), none);
         assert!(s.model.default_3d().is_none(), "reading makes no view");
         let r = s.execute("graphic_display_options", &json!({"silhouette": 3, "ambient_shadows": true})).unwrap();
         let v = s.model.default_3d().unwrap();
-        assert_eq!(r, json!({"view": v, "edges": true, "silhouette": 3, "ambient_shadows": true, "eye_dome": true}));
+        assert_eq!(r, json!({"view": v, "edges": true, "silhouette": 3, "ambient_shadows": true, "eye_dome": true, "sun": sun}));
         // What is left out stays; by GD, as Revit's shortcut, and by the view's name.
         let r = s.execute("GD", &json!({"view": "{3D}", "edges": false})).unwrap();
-        assert_eq!(r, json!({"view": v, "edges": false, "silhouette": 3, "ambient_shadows": true, "eye_dome": true}));
+        assert_eq!(r, json!({"view": v, "edges": false, "silhouette": 3, "ambient_shadows": true, "eye_dome": true, "sun": sun}));
         let shown = Look::of_3d(&s.model).display();
         assert_eq!(shown, DisplayOptions { edges: false, silhouette: 3, ambient_shadows: true, eye_dome: true });
         // Kept in the file, and read back.

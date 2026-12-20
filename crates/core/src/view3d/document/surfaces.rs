@@ -399,13 +399,14 @@ impl Face {
     // Interpenetrating solids have no mesh edge at the change of material.
     // Intersect one triangle with the other plane, then clip to that triangle.
     // Shared mesh edges and coplanar faces belong to the regular edge pass.
-    pub(super) fn crossing(&self, other: &Self) -> Option<[P3; 2]> {
+    pub(super) fn crossing(&self, other: &Self, join: bool) -> Option<[P3; 2]> {
         let distances = |a: &Self, b: &Self| a.p.map(|p| dot(b.normal, sub(p, b.p[0])));
         let d = distances(self, other);
         let e = distances(other, self);
         // A seam can be visible only if each face emerges in front of the
         // other. A vertical end underneath a flush worktop fails this test.
-        if !d.iter().any(|&v| v > FLUSH) || !e.iter().any(|&v| v > FLUSH) {
+        let threshold = |face: &Self| if join { face.flush } else { FLUSH };
+        if !d.iter().any(|&v| v > threshold(other)) || !e.iter().any(|&v| v > threshold(self)) {
             return None;
         }
         // At a shallow overlap both mesh edges may already be hidden.
@@ -662,7 +663,7 @@ pub(super) fn paint_faces(
                 if j > i
                     && inks[i].owner != inks[j].owner
                     && !other.iter().all(|p| p[2] > z1 + 1e-6)
-                    && let Some(segment) = f.crossing(&faces[j])
+                    && let Some(segment) = f.crossing(&faces[j], inks[i].joins(&inks[j]))
                 {
                     contacts.push((inks[i].owner, inks[i].edge, segment));
                 }
@@ -793,8 +794,12 @@ impl<'a> Joins<'a> {
         }
     }
 
-    pub(super) fn collect(&mut self, j: usize, f: &Face, [a, b]: [P3; 2], range: [f64; 2], margin: f64) {
-        if [a, b].iter().any(|&p| dot(f.normal, sub(f.p[0], p)).abs() > FLUSH) {
+    pub(super) fn collect(&mut self, j: usize, group: u32, [a, b]: [P3; 2], range: [f64; 2], margin: f64) {
+        let f = &self.faces[j];
+        // An independent library part can occlude a seam but cannot
+        // supply a continuation of its plane across a material joint.
+        let depth = if group != 0 && group == self.inks[j].domain.1 { f.flush } else { FLUSH };
+        if [a, b].iter().any(|&p| dot(f.normal, sub(f.p[0], p)).abs() > depth) {
             return;
         }
         let Some(t) = f.inside_with_margin([a, b], range, margin) else { return };
@@ -850,6 +855,9 @@ impl<'a> Joins<'a> {
                 continue;
             };
             let matches_plane = |j: usize| {
+                if self.micron > 0. && inks[i].domain.1 != 0 && inks[i].domain == inks[j].domain {
+                    return super::super::same_orientation(faces[i].plane, faces[j].plane);
+                }
                 let plane = sub(faces[i].normal, faces[j].normal);
                 dot(plane, plane) <= 1e-10 * dot(faces[i].normal, faces[i].normal)
             };

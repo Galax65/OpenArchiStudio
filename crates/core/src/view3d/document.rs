@@ -423,6 +423,10 @@ const OCCLUSION_DEPTH: f64 = 0.001;
 struct Face {
     p: [P3; 3],
     normal: P3,
+    // Unit normal in the model and the corresponding separation along
+    // the viewing direction for a flush join.
+    plane: P3,
+    flush: f64,
     // Dividing by the depth component loses which way the face points.
     // Preserve it to distinguish two sides of a contact from a flush join.
     forward: bool,
@@ -435,7 +439,22 @@ impl Face {
         }
         let forward = normal[2] > 0.;
         normal = mul(normal, 1. / normal[2]);
-        Some(Self { p, normal, forward })
+        Some(Self { p, normal, forward, plane: normal, flush: super::FLUSH })
+    }
+
+    fn projected(p: [P3; 3], k: &Projector) -> Option<Self> {
+        let mut face = Self::new(p)?;
+        if k.eye.is_none() {
+            // The projected plane is expressed in pixels, pixels and
+            // millimetres. Pull its equation back through the projection,
+            // including the actual axes of an oblique document.
+            let [x, y, _] = face.normal;
+            let n = add(k.back, mul(sub(mul(k.right, x), mul(k.up, y)), k.scale));
+            let length = dot(n, n).sqrt();
+            face.plane = mul(n, 1. / length);
+            face.flush *= length;
+        }
+        Some(face)
     }
     fn covers(&self, [a, b]: [P3; 2], mut t: [f64; 2], margin: f64) -> Option<[f64; 2]> {
         let depth = |p| dot(self.normal, sub(self.p[0], p)) - OCCLUSION_DEPTH;
@@ -688,7 +707,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             {
                 return;
             }
-            if let Some(face) = Face::new(pts) {
+            if let Some(face) = Face::projected(pts, &k) {
                 for i in cells(pts, size) {
                     bins[i].push(faces.len());
                 }
@@ -720,7 +739,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     for cap in caps.tris.iter().filter(|cap| !look.wire(cap.owner)) {
         cut(cap.p, None, &k, |p| {
             let pts = p.map(project);
-            if let Some(face) = Face::new(pts) {
+            if let Some(face) = Face::projected(pts, &k) {
                 for i in cells(pts, size) {
                     bins[i].push(faces.len());
                 }
@@ -767,6 +786,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             continue;
         }
         let pos = |x| add(a, mul(sub(b, a), x));
+        let group = if mesh { super::junction(look, owner, super::construction(m, owner)).1 } else { 0 };
         spans.clear();
         for bin in cells(t.map(pos), size) {
             for &j in &bins[bin] {
@@ -775,7 +795,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 }
                 seen[j] = serial;
                 if mesh {
-                    joins.collect(j, &faces[j], [a, b], t, super::FLUSH * 1000. * micron);
+                    joins.collect(j, group, [a, b], t, super::FLUSH * 1000. * micron);
                 }
                 if !inks[j].transparent()
                     && let Some(s) = faces[j].covers([a, b], t, micron)
@@ -1050,10 +1070,10 @@ mod tests {
         let [a, b] = face.covers([[0., 1., 0.], [3., 1., 2.]], [0., 1.], 0.).unwrap();
         assert!(a == 0. && (b - 0.4995).abs() < 1e-6);
         let side = Face::new([[0., 0., 0.], [4., 0., 2.], [0., 4., 0.]]).unwrap();
-        let [p, q] = face.crossing(&side).unwrap();
+        let [p, q] = face.crossing(&side, true).unwrap();
         assert_eq!([p[0], q[0], p[2], q[2]], [2., 2., 1., 1.]);
         assert!(((p[1] - q[1]).abs() - 2.).abs() < 1e-6);
-        assert!(face.crossing(&face).is_none());
+        assert!(face.crossing(&face, true).is_none());
         let near = [[0.5, -0.00001, 1.], [2.5, -0.00001, 1.]];
         assert!(face.inside(near, [0., 1.]).is_none());
         assert!(face.covers(near, [0., 1.], 0.0001).is_none());
@@ -1062,7 +1082,7 @@ mod tests {
         assert_eq!(face.inside_with_margin(near, [0., 1.], 0.0001), Some([0., 1.]));
         let reveal = near.map(|p| [p[0], -0.01, p[2]]);
         assert!(face.inside_with_margin(reveal, [0., 1.], 0.0001).is_none());
-        assert!(face.crossing(&Face::new([[5., 0., 0.], [9., 0., 2.], [5., 4., 0.]]).unwrap()).is_none());
+        assert!(face.crossing(&Face::new([[5., 0., 0.], [9., 0., 2.], [5., 4., 0.]]).unwrap(), true).is_none());
     }
     #[test]
     fn document_is_vector_and_keeps_dimensions_and_placements_on_redefinition() {
