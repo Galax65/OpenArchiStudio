@@ -13,6 +13,27 @@ struct Edge {
 
 const JOIN: f64 = 0.005;
 
+// Two copies of one aperture remove material only once. Compare whole
+// contours before cancelling shared edges, including reversed arc sweeps.
+fn same_cut(a: &[Edge], b: &[Edge]) -> bool {
+    if a.len() != b.len() || a.is_empty() {
+        return false;
+    }
+    let n = a.len();
+    b.iter().enumerate().any(|(i, e)| {
+        if a[0].a.dist(e.a) > JOIN {
+            return false;
+        }
+        a.iter().enumerate().all(|(j, p)| {
+            let q = b[(i + j) % n];
+            p.a.dist(q.a) <= JOIN && (p.turn - q.turn).abs() < 1e-8
+        }) || a.iter().enumerate().all(|(j, p)| {
+            let q = b[(i + n - 1 - j) % n];
+            p.a.dist(q.b) <= JOIN && (p.turn + q.turn).abs() < 1e-8
+        })
+    })
+}
+
 /// Clip the edges of a rectangular base where a cut reaches its side.
 /// A side can coincide with several shorter segments. An arc and a
 /// chord with the same endpoints still bound a region.
@@ -84,6 +105,7 @@ fn boundary(v: Data<'_>, at: usize, matrix: usize, axis: usize, flip: f64, edges
 }
 
 struct Extrusion {
+    span_limits: Option<[f64; 2]>,
     edges: Vec<Edge>,
     /// Count of edges on the reference side of a folded sheet. Zero
     /// means the sketch itself is the reference surface.
@@ -148,7 +170,7 @@ fn folded(v: Data<'_>, tail: usize, thickness: f64) -> Result<Extrusion> {
         p.1 = round(p.1 - low);
     }
     let edges = geom::ring_edges(&ring).map(|(a, b)| Edge { a, b, turn: 0. }).collect();
-    Ok(Extrusion { edges, reference_edges: path.len() - 1, offset: normal * (dx / 2.), xz, depth: dx, height: round(top - low), base: low })
+    Ok(Extrusion { span_limits: None, edges, reference_edges: path.len() - 1, offset: normal * (dx / 2.), xz, depth: dx, height: round(top - low), base: low })
 }
 
 /// Sweep a straight or circular profile lying in a vertical plane. The
@@ -195,7 +217,7 @@ fn vaulted(v: Data<'_>, tail: usize, thickness: f64, arcs: usize) -> Result<(Ext
     }
     let offset = vector(P2(x, y) + sweep * 0.5)?;
     let angle = axis.1.atan2(axis.0).to_degrees();
-    Ok((Extrusion { edges, reference_edges: 1, offset, xz: true, depth: sweep.length(), height, base: z + base }, angle))
+    Ok((Extrusion { span_limits: None, edges, reference_edges: 1, offset, xz: true, depth: sweep.length(), height, base: z + base }, angle))
 }
 
 impl Project<'_> {
@@ -246,25 +268,49 @@ impl Project<'_> {
             (flip.abs() - 1.).abs() < 1e-6 && dir.0.abs().min(dir.1.abs()) < 1e-6 && (v.number(416)? - 1.).abs() < 1e-6,
             "tilted shell",
         )?;
+        let [x, y, z] = v.point(tail + 207)?;
+        let origin = P2(x, y);
+        let station = |p: P2| if axis == 0 { flip * p.0 } else { flip * p.1 };
+        let (a, b) = (station(origin + p), station(origin + q));
+        let (left, right) = (a.min(b), a.max(b));
         let mut edges = Vec::new();
         if vertices == 0 {
-            let station = |p: P2| if axis == 0 { flip * p.0 } else { flip * p.1 };
-            let (a, b) = (station(p), station(q));
-            let ring = [P2(a, 0.), P2(b, 0.), P2(b, height), P2(a, height)];
+            let ring = [P2(a, z), P2(b, z), P2(b, z + height), P2(a, z + height)];
             edges.extend(geom::ring_edges(&ring).map(|(a, b)| Edge { a, b, turn: 0. }));
         } else {
             boundary(v, 445, plane, axis, flip, &mut edges)?;
         }
+        let mut seen = Vec::<std::ops::Range<usize>>::new();
         for (start, matrix) in cuts {
+            let begin = edges.len();
             boundary(v, start, matrix, axis, flip, &mut edges)?;
+            let ring = &edges[begin..];
+            // A disjoint cutting polygon is not a second solid. Curved
+            // contours may extend past their end stations, so trim them later.
+            if ring.iter().all(|e| e.turn == 0.)
+                && (ring.iter().all(|e| e.a.0 <= left) || ring.iter().all(|e| e.a.0 >= right)
+                    || ring.iter().all(|e| e.a.1 <= z) || ring.iter().all(|e| e.a.1 >= z + height))
+                || seen.iter().any(|range| same_cut(&edges[range.clone()], ring))
+            {
+                edges.truncate(begin);
+            } else {
+                seen.push(begin..edges.len());
+            }
+        }
+        if z != 0. {
+            for edge in &mut edges {
+                edge.a.1 -= z;
+                edge.b.1 -= z;
+            }
         }
         let edges = stitch(&edges)?;
-        let offset = vector(normal * (thickness / 2.))? + if xz { P2(0., vector(p)?.1) } else { P2(vector(p)?.0, 0.) };
-        self.extrusion(id, v, floor, Extrusion { edges, reference_edges: 0, offset, xz, depth: thickness, height, base: 0. }, 0.)
+        let offset = vector(normal * (thickness / 2.))? + if xz { P2(0., vector(origin + p)?.1) } else { P2(vector(origin + p)?.0, 0.) };
+        let section = Extrusion { span_limits: Some([left, right]), edges, reference_edges: 0, offset, xz, depth: thickness, height, base: z };
+        self.extrusion(id, v, floor, section, 0.)
     }
 
     fn extrusion(&mut self, id: Id, v: Data<'_>, floor: i32, section: Extrusion, angle: f64) -> Result<()> {
-        let Extrusion { edges, reference_edges, offset, xz, depth: thickness, height, base } = section;
+        let Extrusion { span_limits, edges, reference_edges, offset, xz, depth: thickness, height, base } = section;
         require(height > JOIN, "shell height")?;
         let curves: Vec<_> = edges
             .iter()
@@ -304,6 +350,18 @@ impl Project<'_> {
         }
         let mut form = json!({"plane":if xz{"xz"}else{"yz"},"sketch":sketch,
             "from":format!("-{depth} / 2"),"to":format!("{depth} / 2"),"material":"Finish"});
+        if let Some([left, right]) = span_limits {
+            let curved = edges.iter().any(|e| e.turn != 0.);
+            if curved {
+                form["tangent_arcs"] = json!(true);
+            }
+            if curved || lo < left - JOIN || hi > right + JOIN
+                || edges.iter().flat_map(|e| [e.a.1, e.b.1]).any(|v| v < -JOIN || v > height + JOIN)
+            {
+                let limit = |v| factor(span, (v - centre) / (hi - lo));
+                form["profile_bounds"] = json!([limit(left), 0, limit(right), "Height"]);
+            }
+        }
         // The observed barrel vault uses tangents at ten-degree intervals.
         // Its supporting wall follows those same planes, including when
         // the wall is the operator cutting other construction elements.

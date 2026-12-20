@@ -397,7 +397,11 @@ impl Form {
 
     /// Its sketch's numbers, each once, and its top's and profiles' (F6).
     pub fn sketch_exprs(&self) -> impl Iterator<Item = &Expr> {
-        self.all_lines().flat_map(FormLine::exprs).chain(self.lattice.iter().flatten()).chain(&self.circle_segments)
+        self.all_lines()
+            .flat_map(FormLine::exprs)
+            .chain(self.lattice.iter().flatten())
+            .chain(&self.circle_segments)
+            .chain(self.profile_bounds.as_deref().into_iter().flatten())
     }
 
     /// The loops its profile makes, read by `num` for a type: each outline counter-clockwise with its holes clockwise, the
@@ -424,7 +428,7 @@ impl Form {
         if self.sketch.iter().filter(|l| l.axis).count() > 1 {
             return Err("its sketch has more than one axis: a revolve turns about one".into());
         }
-        // A profile from before sketches (one loop of straight lines, or a circle) is built as it was then.
+        // A circle or a single untrimmed polygon can be meshed directly.
         if let Some((centre, radius)) = self.circle_ref() {
             let (x, y, r) = (num(&centre[0])?, num(&centre[1])?, num(radius)?);
             if r <= 0.0 {
@@ -445,7 +449,7 @@ impl Form {
                 .collect();
             return Ok(vec![Region { outer: ring, holes: Vec::new() }]);
         }
-        if let Some(corners) = self.corner_refs() {
+        if self.profile_bounds.is_none() && let Some(corners) = self.corner_refs() {
             let ring: Vec<P2> = corners.iter().map(|[a, b]| Ok(P2(num(a)?, num(b)?))).collect::<Result<_, String>>()?;
             let flat = ring.len() < 3 || crate::geom::area(&ring).abs() < 1.0;
             let ring: Vec<P2> = if crate::geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
@@ -471,7 +475,10 @@ impl Form {
         for l in &lines {
             drawn.push(l.curve(num)?);
         }
-        let solution = if let Some(count) = self.tangent_segments {
+        let solution = if self.tangent_arcs {
+            let panels = crate::sketch::tangent_lines(&drawn, contour_pitch, 0.2).ok_or("too many tangent panels")?;
+            crate::sketch::solve_contours(&panels)
+        } else if let Some(count) = self.tangent_segments {
             let panels: Vec<_> = drawn.iter().map(|line| panelled(line, count)).collect();
             crate::sketch::solve_contours(&panels)
         } else {
@@ -482,7 +489,7 @@ impl Form {
                 lines.iter().map(|l| SketchLine { id: l.id, ..SketchLine::new(P2(0.0, 0.0), P2(1.0, 0.0)) }).collect();
             crate::sketch::say(&problems, &crate::sketch::namer(&named))
         })?;
-        Ok(solved
+        let regions: Vec<_> = solved
             .regions
             .into_iter()
             .map(|r| {
@@ -491,8 +498,47 @@ impl Form {
                 };
                 Region { outer: ccw(r.outer, true), holes: r.holes.into_iter().map(|h| ccw(h, false)).collect() }
             })
-            .collect())
+            .collect();
+        let Some([l, b, r, t]) = self.profile_bounds.as_deref() else { return Ok(regions) };
+        trim_regions(regions, [num(l)?, num(b)?, num(r)?, num(t)?])
     }
+}
+
+/// Observed on both outer and inner contours. The angle giving a 5 mm
+/// sagitta spans two panels. Division counts within a tenth of the next
+/// integer round up. An arc starts at its own first tangent.
+fn contour_pitch(radius: f64) -> f64 {
+    let angle = (1. - (5. / radius).min(1.)).acos();
+    let count = (std::f64::consts::TAU / angle + 0.1).floor().max(36.);
+    std::f64::consts::TAU / count
+}
+
+/// Intersect the actual profile with its sheet. An opening meeting an edge
+/// can become a notch or split the solid, so clip the regions with their holes.
+fn trim_regions(regions: Vec<Region>, [l, b, r, t]: [f64; 4]) -> Result<Vec<Region>, String> {
+    use crate::curtain::Region as Polygon;
+    if [l, b, r, t].iter().any(|v| !v.is_finite() || v.abs() > crate::model::MAX_COORD) || r <= l || t <= b {
+        return Err("invalid extrusion profile bounds".into());
+    }
+    let sheet = Polygon { outline: vec![P2(l, b), P2(r, b), P2(r, t), P2(l, t)], holes: Vec::new() };
+    let mut result = Vec::new();
+    for region in regions {
+        if region.outer.iter().all(|p| p.0 >= l && p.0 <= r && p.1 >= b && p.1 <= t) {
+            result.push(region);
+            continue;
+        }
+        if region.outer.len() + region.holes.iter().map(Vec::len).sum::<usize>() > 4 * MAX_SKETCH {
+            return Err("too many edges to trim the extrusion profile".into());
+        }
+        let polygon = Polygon { outline: region.outer, holes: region.holes };
+        for piece in polygon.intersect_above(&sheet, 1e-8) {
+            result.push(Region { outer: piece.outline, holes: piece.holes });
+        }
+    }
+    if result.is_empty() {
+        return Err("the sketch lies outside the extrusion profile bounds".into());
+    }
+    Ok(result)
 }
 
 /// Keep the drawn generator intact. For a panelled barrel vault, meet

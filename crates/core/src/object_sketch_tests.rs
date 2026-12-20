@@ -21,7 +21,7 @@ fn err(s: &mut Session, id: &str, p: Value) -> String {
     }
 }
 
-/// The forms of the objects the golden file was written from, as a file of 17 holds them.
+/// Profiles used for the geometry and IFC reference.
 fn legacy_forms() -> Value {
     json!([
         {"profile": [[0, 0], ["Width", 0], ["Width", "Width / 2"], [0, "Width / 2"]], "to": 300, "material": "Concrete"},
@@ -197,6 +197,23 @@ fn line(a: [f64; 2], b: [f64; 2]) -> Value {
 
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Value> {
     vec![line([x0, y0], [x1, y0]), line([x1, y0], [x1, y1]), line([x1, y1], [x0, y1]), line([x0, y1], [x0, y0])]
+}
+
+#[test]
+fn clipping_a_profile_keeps_holes_and_opens_notches_when_the_span_changes() {
+    let mut lines = rect(0., 0., 1200., 600.);
+    lines.extend(rect(300., 200., 500., 400.));
+    lines.extend(rect(900., 200., 1100., 400.));
+    let (s, r) = sketched(json!([{"sketch":lines,"profile_bounds":[0,0,"W",600],"to":20}]));
+    r.unwrap();
+    let (model, left_out) = Model::read(&s.model.to_json().unwrap()).unwrap();
+    assert!(left_out.is_empty());
+    let mut obj = model.objects["S"].clone();
+    for (width, openings) in [(1000, 60_000.), (1200, 80_000.), (400, 20_000.)] {
+        obj.types.get_mut("A").unwrap().insert("W".into(), json!(width));
+        let (_, volume) = solid(&obj, 0);
+        assert!((volume - (f64::from(width) * 600. - openings) * 20.).abs() < 1e-3);
+    }
 }
 
 #[test]

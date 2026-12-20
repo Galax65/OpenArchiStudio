@@ -1307,6 +1307,12 @@ pub struct Form {
     /// Tangent panels per full turn for a bent sheet with a circular generator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tangent_segments: Option<u16>,
+    /// Use a radius-dependent tangent pitch on each arc in the profile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tangent_arcs: bool,
+    /// Extent of the untrimmed sheet in sketch coordinates (left, bottom, right, top).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_bounds: Option<Box<[Expr; 4]>>,
     /// Its start and end along its plane's normal; a revolve's, the angles it turns from and to, right-handed from its
     /// axis' first point toward its second, a full turn at most.
     #[serde(default)]
@@ -1406,6 +1412,10 @@ struct FormIn {
     #[serde(default)]
     tangent_segments: Option<u16>,
     #[serde(default)]
+    tangent_arcs: bool,
+    #[serde(default)]
+    profile_bounds: Option<Box<[Expr; 4]>>,
+    #[serde(default)]
     circle: Option<Circle>,
     #[serde(default)]
     from: Expr,
@@ -1474,6 +1484,8 @@ impl TryFrom<FormIn> for Form {
             lattice: f.lattice,
             circle_segments: f.circle_segments,
             tangent_segments: f.tangent_segments,
+            tangent_arcs: f.tangent_arcs,
+            profile_bounds: f.profile_bounds,
             from,
             to,
             allow_surface: f.allow_surface,
@@ -2433,6 +2445,9 @@ impl ObjectDefinition {
             form.visible.iter_mut().for_each(&mut expr);
             form.lattice.iter_mut().flatten().for_each(&mut expr);
             form.circle_segments.iter_mut().for_each(&mut expr);
+            if let Some(bounds) = &mut form.profile_bounds {
+                bounds.iter_mut().for_each(&mut expr);
+            }
             if form.material == old {
                 form.material = new.to_string();
             }
@@ -2899,6 +2914,14 @@ impl ObjectDefinition {
             }
             if !self.parameters.iter().any(|p| p.name == form.material && p.kind == Kind::Material) {
                 material_ok(&who, &form.material)?;
+            }
+            if (form.tangent_arcs || form.profile_bounds.is_some())
+                && (form.kind() != forms::FormKind::Extrusion || form.circle_ref().is_some())
+            {
+                return Err(format!("{who}: profile bounds and tangent arcs require a sketched extrusion"));
+            }
+            if form.tangent_arcs && form.tangent_segments.is_some() {
+                return Err(format!("{who}: choose either automatic or fixed tangent divisions"));
             }
             if form.tangent_segments.is_some_and(|n| !(12..=256).contains(&n))
                 || form.tangent_segments.is_some() && (form.kind() != forms::FormKind::Extrusion || form.circle_segments.is_some())

@@ -147,13 +147,18 @@ impl Region {
             return if inside { vec![Region { outline: ring.to_vec(), holes: Vec::new() }] } else { Vec::new() };
         }
         let segs: Vec<(P2, P2)> = theirs.iter().copied().chain(mine).collect();
-        pieces(&geom::faces(&segs, NEAR), |p| geom::contains(ring, p) && self.contains(p))
+        pieces(&geom::faces(&segs, NEAR), SLIVER, |p| geom::contains(ring, p) && self.contains(p))
     }
 
     /// What lies in both it and `other`, in pieces.
     pub fn intersect(&self, other: &Region) -> Vec<Region> {
+        self.intersect_above(other, SLIVER)
+    }
+
+    /// The area threshold for curtain panels is too large for detail profiles.
+    pub(crate) fn intersect_above(&self, other: &Region, min_area: f64) -> Vec<Region> {
         let segs: Vec<(P2, P2)> = self.edges().chain(other.edges()).map(|(_, _, a, b)| (a, b)).collect();
-        pieces(&geom::faces(&segs, NEAR), |p| self.contains(p) && other.contains(p))
+        pieces(&geom::faces(&segs, NEAR), min_area, |p| self.contains(p) && other.contains(p))
     }
 }
 
@@ -176,14 +181,14 @@ fn inset_ring(ring: &[P2], width: &dyn Fn(usize) -> f64) -> Vec<P2> {
 
 /// The bounded faces of an arrangement `keep` keeps, by a point inside each, each with the rings of the pieces inside it as
 /// its holes.
-fn pieces(faces: &[Vec<P2>], keep: impl Fn(P2) -> bool) -> Vec<Region> {
+fn pieces(faces: &[Vec<P2>], min_area: f64, keep: impl Fn(P2) -> bool) -> Vec<Region> {
     let mut all: Vec<Region> = Vec::new();
     let mut outer: Vec<&Vec<P2>> = Vec::new();
     for f in faces {
         let a = geom::area(f);
         if a < 0.0 {
             outer.push(f);
-        } else if a > SLIVER {
+        } else if a > min_area {
             all.push(Region { outline: f.clone(), holes: Vec::new() });
         }
     }
