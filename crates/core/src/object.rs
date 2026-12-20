@@ -1302,6 +1302,12 @@ pub struct Form {
     /// Rectangular grid of bars. Counts on the two sketch axes and their common width in millimetres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lattice: Option<[Expr; 3]>,
+    /// Number of chords in a circular extrusion, when specified by its designer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circle_segments: Option<Expr>,
+    /// Tangent panels per full turn for a bent sheet with a circular generator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tangent_segments: Option<u16>,
     /// Its start and end along its plane's normal; a revolve's, the angles it turns from and to, right-handed from its
     /// axis' first point toward its second, a full turn at most.
     #[serde(default)]
@@ -1394,6 +1400,10 @@ struct FormIn {
     #[serde(default)]
     lattice: Option<[Expr; 3]>,
     #[serde(default)]
+    circle_segments: Option<Expr>,
+    #[serde(default)]
+    tangent_segments: Option<u16>,
+    #[serde(default)]
     circle: Option<Circle>,
     #[serde(default)]
     from: Expr,
@@ -1458,6 +1468,8 @@ impl TryFrom<FormIn> for Form {
             host,
             sketch: lines,
             lattice: f.lattice,
+            circle_segments: f.circle_segments,
+            tangent_segments: f.tangent_segments,
             from,
             to,
             void: f.void,
@@ -2413,6 +2425,7 @@ impl ObjectDefinition {
             [&mut form.from, &mut form.to].into_iter().for_each(&mut expr);
             form.visible.iter_mut().for_each(&mut expr);
             form.lattice.iter_mut().flatten().for_each(&mut expr);
+            form.circle_segments.iter_mut().for_each(&mut expr);
             if form.material == old {
                 form.material = new.to_string();
             }
@@ -2879,6 +2892,14 @@ impl ObjectDefinition {
             }
             if !self.parameters.iter().any(|p| p.name == form.material && p.kind == Kind::Material) {
                 material_ok(&who, &form.material)?;
+            }
+            if form.tangent_segments.is_some_and(|n| !(12..=256).contains(&n))
+                || form.tangent_segments.is_some() && (form.kind() != forms::FormKind::Extrusion || form.circle_segments.is_some())
+            {
+                return Err(format!("{who}: tangent panels need an extrusion and 12 to 256 divisions per turn"));
+            }
+            if form.circle_segments.is_some() && (form.kind() != forms::FormKind::Extrusion || form.circle_ref().is_none()) {
+                return Err(format!("{who}: circle_segments requires a circular extrusion"));
             }
             if form.lattice.is_some() && (form.kind() != forms::FormKind::Extrusion || form.void || !form.mesh.is_empty()) {
                 return Err(format!("{who}: a lattice needs a solid extrusion"));

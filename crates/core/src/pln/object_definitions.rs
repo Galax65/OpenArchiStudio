@@ -136,14 +136,15 @@ impl ObjectDefinitions {
         let mut schema = Vec::new();
         if let Some(fields) = dims.as_object() {
             for (key, value) in fields {
-                if matches!(key.as_str(), "BarsAcross" | "BarsAlong") {
-                    let (id, label) = if key == "BarsAcross" {
-                        ("bars_across", "Число стержней по ширине")
-                    } else {
-                        ("bars_along", "Число поперечных стержней")
-                    };
+                let count = match key.as_str() {
+                    "BarsAcross" => Some(("bars_across", "Число стержней по ширине", 2, MAX_BARS)),
+                    "BarsAlong" => Some(("bars_along", "Число поперечных стержней", 2, MAX_BARS)),
+                    "Segments" => Some(("segments", "Число сегментов окружности", 3, crate::object::sketch::MAX_CIRCLE_SEGMENTS)),
+                    _ => None,
+                };
+                if let Some((id, label, min, max)) = count {
                     parameters.push(json!({"name":key,"kind":"integer","value":value,
-                        "input":{"id":id,"min":2,"max":MAX_BARS,"labels":{"ru":label}}}));
+                        "input":{"id":id,"min":min,"max":max,"labels":{"ru":label}}}));
                     schema.push((key, "integer"));
                     continue;
                 }

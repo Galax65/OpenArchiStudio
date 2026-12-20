@@ -69,7 +69,7 @@ impl Project<'_> {
             .symbols
             .insert(native_guid(id), crate::project_layers::PlanSymbol { display, pen, ..Default::default() });
         let name =
-            match opening_cut(&mut s, &p, height).map(Ok).unwrap_or_else(|| self.panels(&mut s, p, window, width, height, host.surface)) {
+            match opening_cut(&mut s, &p, height, width).map(Ok).unwrap_or_else(|| self.panels(&mut s, p, window, width, height, host.surface)) {
                 Ok(label) => label,
                 Err(_) => {
                     self.objects.proxies += 1;
@@ -175,7 +175,7 @@ impl Project<'_> {
 /// A library opening without a frame is a cut, not an opaque panel.
 /// Keep its rise relative to the head so edits to Width and Height
 /// rebuild the cut in the hosted object's own XZ plane.
-fn opening_cut(s: &mut Shape, p: &Params, height: f64) -> Option<String> {
+fn opening_cut(s: &mut Shape, p: &Params, height: f64, width: f64) -> Option<String> {
     let niche = p.has("gs_fill_niche") && p.get("dep") > 0.;
     let no_frame = p.has("gs_frame_thk") && p.get("gs_frame_thk") == 0.;
     let empty = p.panels.is_empty()
@@ -184,28 +184,15 @@ fn opening_cut(s: &mut Shape, p: &Params, height: f64) -> Option<String> {
     if !niche && (!(no_frame || empty) || !p.has("ac_wallhole_width")) {
         return None;
     }
-    let rise = p.get("openingarchheight").min(height);
+    let rise = p.get("openingarchheight");
     // A plain wall opening reports the four reveals. Library niches and
     // cut-only symbols have no body or scheduled finishing surface.
     s.dims["Measure Reveals"] = json!(!niche && rise <= 0.01 && p.has("gs_wcont_line_int"));
-    let mut profile = Vec::new();
-    if rise < height - 0.01 {
-        profile.extend([json!([L, 0]), json!([R, 0])]);
-    }
-    let name = if rise > 0.01 {
-        // A half ellipse covers the semicircle and a crown compressed
-        // in height. Three-centred arches are still approximate.
-        s.dims["RatioRise"] = json!(rise / height);
-        for i in 0..=32 {
-            let a = std::f64::consts::PI * f64::from(i) / 32.;
-            let x = format!("{}Width * {:.9}", if i > 16 { "-" } else { "" }, a.cos().abs() * 0.5);
-            let z = format!("Height - Height * RatioRise * {:.9}", 1. - a.sin());
-            profile.push(json!([x, z]));
-        }
-        "Арочный проём"
+    let (name, profile) = if rise > 0.01 {
+        s.dims["RatioRise"] = json!(rise.min(height) / height);
+        ("Арочный проём", arch::opening(p, height, rise, width))
     } else {
-        profile.extend([json!([R, "Height"]), json!([L, "Height"])]);
-        "Прямоугольный проём"
+        ("Прямоугольный проём", vec![json!([L, 0]), json!([R, 0]), json!([R, "Height"]), json!([L, "Height"])])
     };
     if niche {
         s.dims["Depth"] = json!(p.get("dep"));

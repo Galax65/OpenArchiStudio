@@ -349,11 +349,23 @@ impl Difference {
 /// The portions of the supplied faces which remain exposed after another
 /// opening. Unlike a solid subtraction, this must not add closing faces.
 pub(crate) fn exposed(surface: Vec<[P3; 3]>, cutter: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
+    exposed_faces(surface, cutter, meter, false)
+}
+
+/// A contact needs both adjacent solids to survive. Clip both windings
+/// with the same partition so a coincident operator cannot leave a face.
+pub(crate) fn exposed_faces(surface: Vec<[P3; 3]>, cutter: &[[P3; 3]], meter: &mut Meter, both: bool) -> Result<Vec<[P3; 3]>, String> {
     if surface.is_empty() || cutter.is_empty() { return Ok(surface); }
     if surface.len().max(cutter.len()) > MAX_TRIANGLES { return Err(TOO_MUCH.into()); }
     let ((lo, hi), (a, b)) = (bounds(&surface), bounds(cutter));
     if (0..3).any(|k| a[k] > hi[k] + EPS || b[k] < lo[k] - EPS) { return Ok(surface); }
-    let outside = Bsp::of(cutter, meter)?.clip(surface.iter().filter_map(Poly::of).collect(), meter)?;
+    let tree = Bsp::of(cutter, meter)?;
+    let mut outside = tree.clip(surface.iter().filter_map(Poly::of).collect(), meter)?;
+    if both {
+        outside.iter_mut().for_each(Poly::flip);
+        outside = tree.clip(outside, meter)?;
+        outside.iter_mut().for_each(Poly::flip);
+    }
     Ok(outside.iter().flat_map(Poly::triangles).collect())
 }
 

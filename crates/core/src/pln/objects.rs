@@ -251,25 +251,18 @@ impl Object<'_> {
 
     fn cylinder(&mut self, horizontal: bool, mat: usize) {
         let finish = self.surface(mat);
-        let steps = (self.p.get("gs_resol") as usize).clamp(12, crate::object::MAX_PROFILE);
-        let profile: Vec<_> = (0..steps)
-            .map(|i| {
-                let a = TAU * i as f64 / steps as f64;
-                let x = (a.cos() * 5e6).round() / 1e7;
-                let y = (a.sin() * 5e6).round() / 1e7;
-                let term = |v: f64| format!("{}Diameter * {}", if v < 0. { "-" } else { "" }, v.abs());
-                [term(x), term(if horizontal { y + 0.5 } else { y })]
-            })
-            .collect();
+        let segments = (self.p.get("gs_resol") as usize).clamp(12, crate::object::sketch::MAX_CIRCLE_SEGMENTS);
         let mut form = if horizontal {
-            json!({"plane":"yz","profile":profile,"from":"-Length / 2","to":"Length / 2"})
+            json!({"plane":"yz","circle":{"centre":[0,"Diameter / 2"],"radius":"Diameter / 2"},
+                "from":"-Length / 2","to":"Length / 2"})
         } else {
-            json!({"profile":profile,"from":0,"to":"Length"})
+            json!({"circle":{"centre":[0,0],"radius":"Diameter / 2"},"from":0,"to":"Length"})
         };
+        form["circle_segments"] = json!("Segments");
         if !finish.is_empty() {
             form["material"] = json!(finish);
         }
-        self.shape.dims = json!({"Diameter":self.d,"Length":self.p.get("length"),"Finish":self.shape.dims["Finish"]});
+        self.shape.dims = json!({"Diameter":self.d,"Length":self.p.get("length"),"Finish":self.shape.dims["Finish"],"Segments":segments});
         if finish.is_empty() {
             self.shape.dims.as_object_mut().unwrap().remove("Finish");
         }
@@ -290,8 +283,9 @@ impl Object<'_> {
         self.shape.dims["BarsAcross"] = json!(a);
         self.shape.dims["BarsAlong"] = json!(b);
         let mat = self.finish("Finish", &["gs_frame_mat"]);
-        // One perforated extrusion. Bars meet without hidden contact
-        // faces, so a cut operator sees the same volume as the schedule.
+        // One closed extrusion for solid operations. Measure the internal
+        // bar ends separately, after cutting them with the same operators.
+        self.shape.dims["Measure Bar Ends"] = json!(true);
         let (plane, v0, v1, from, to) = if vertical {
             ("xz", "0", "Height", "-Depth / 2", "Depth / 2")
         } else {

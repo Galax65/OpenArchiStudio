@@ -94,6 +94,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                 let end = micron(mm(b[2]) - mm(elevation));
                 Ok(Run {
                     rise: 0.0,
+                    tangent_segments: None,
                     solid_cuts: Vec::new(),
                     imported: None,
                     type_name,

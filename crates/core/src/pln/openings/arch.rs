@@ -135,6 +135,67 @@ impl Bars {
     }
 }
 
+/// The rise is measured from the spring line, which can be below the
+/// sill. Resolve the circular segments before clipping the first chord.
+/// The two axes of the normalized sketch remain live on a resize.
+pub(super) fn opening(p: &Params, height: f64, rise: f64, width: f64) -> Vec<Value> {
+    use std::f64::consts::{FRAC_PI_2, TAU};
+    let half = width * 0.5;
+    let resolution = p.first(&["gs_res"], 64.).clamp(16., 256.);
+    let steps = |angle: f64| (angle * resolution / TAU).round().max(1.) as usize;
+    let side = p.get("shr");
+    let mut quarter = Vec::new();
+    if side > 0. && side < rise && rise < half {
+        // Tangent circles. The outer centre is on the spring line,
+        // the crown centre on the axis. Their distance is R - side.
+        let dx = half - side;
+        let dh = rise - side;
+        let radius = side + (dx * dx + dh * dh) / (2. * dh);
+        let turn = (radius - rise).atan2(dx);
+        let n = steps(turn);
+        for k in 0..n {
+            let (s, c) = (turn * k as f64 / n as f64).sin_cos();
+            quarter.push((dx + side * c, height - rise + side * s));
+        }
+        let n = steps(FRAC_PI_2 - turn);
+        for k in 0..=n {
+            let (s, c) = (turn + (FRAC_PI_2 - turn) * k as f64 / n as f64).sin_cos();
+            quarter.push((radius * c, height - radius * (1. - s)));
+        }
+    } else {
+        // The chord and sagitta fix the radius of a segmental arch.
+        // Fall back to an elliptical half profile for a taller opening.
+        let circular = rise <= half;
+        let angle = if circular { 2. * rise.atan2(half) } else { FRAC_PI_2 };
+        let radius = (half * half + rise * rise) / (2. * rise);
+        let n = steps(angle);
+        for k in 0..=n {
+            let (s, c) = (angle * (n - k) as f64 / n as f64).sin_cos();
+            let x = if circular { radius } else { half };
+            let z = if circular { radius } else { rise };
+            quarter.push((x * s, height - z * (1. - c)));
+        }
+    }
+    let first = quarter.iter().position(|&(_, z)| z > 1e-6).unwrap_or(0);
+    if first > 0 {
+        let (x, z) = quarter[first - 1];
+        let (u, v) = quarter[first];
+        quarter[first - 1] = (x - z * (u - x) / (v - z), 0.);
+        quarter.drain(..first - 1);
+    }
+    let mut profile = Vec::new();
+    if height > rise + 0.01 {
+        profile.extend([json!([L, 0]), json!([R, 0])]);
+    }
+    let mirrored = quarter.iter().rev().skip(1).map(|&(x, z)| (-x, z));
+    for (x, z) in quarter.iter().copied().chain(mirrored) {
+        let x = format!("{}Width * {:.12}", if x < 0. { "-" } else { "" }, x.abs() / width);
+        let z = format!("Height - Height * RatioRise * {:.12}", (height - z).max(0.) / rise.min(height));
+        profile.push(json!([x, z]));
+    }
+    profile
+}
+
 pub(super) fn build(s: &mut Shape, p: &Params, frame: f64, depth: f64, sash_finish: &str) -> bool {
     let w = p.get("a");
     let h = p.get("b");

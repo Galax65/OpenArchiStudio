@@ -728,6 +728,7 @@ pub struct Derived {
 /// Component shapes' pieces kept ([`Derived::shape`]), of one state of the objects, within [`SHAPES_BYTES`].
 #[derive(Default)]
 struct KeptShapes {
+    materials: Option<crate::shared::Identity<BTreeMap<String, crate::model::Material>>>,
     types: Option<crate::shared::Identity<crate::model::Types>>,
     objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
     pieces: HashMap<crate::component_geometry::Key, Arc<Vec<crate::object::Piece>>>,
@@ -1096,7 +1097,8 @@ impl Derived {
         make: impl FnOnce() -> Result<Vec<crate::object::Piece>, String>,
     ) -> Result<Arc<Vec<crate::object::Piece>>, String> {
         let current = |state: &KeptShapes| {
-            state.objects.as_ref().is_some_and(|f| f.is_of(&model.objects))
+            state.materials.as_ref().is_some_and(|f| f.is_of(&model.materials))
+                && state.objects.as_ref().is_some_and(|f| f.is_of(&model.objects))
                 && state.types.as_ref().is_some_and(|f| f.is_of(&model.types))
         };
         if let Ok(kept) = self.shapes.lock()
@@ -1109,6 +1111,7 @@ impl Derived {
         if let Ok(mut kept) = self.shapes.lock() {
             if !current(&kept) {
                 *kept = KeptShapes {
+                    materials: Some(model.materials.identity()),
                     objects: Some(model.objects.identity()),
                     types: Some(model.types.identity()),
                     ..KeptShapes::default()

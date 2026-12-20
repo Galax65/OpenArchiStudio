@@ -352,6 +352,7 @@ fn beam(
     let type_name = kind(types, &format!("Imported {} x {}", size(width), size(depth)), same, new);
     let run = Run {
         rise: 0.0,
+        tangent_segments: None,
         solid_cuts: Vec::new(),
         imported: None,
         type_name,

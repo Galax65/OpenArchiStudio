@@ -327,6 +327,7 @@ mod tests {
                             id,
                             Element::Pipe(Run {
                                 rise: 0.0,
+                                tangent_segments: None,
                                 solid_cuts: Vec::new(),
                                 imported: None,
                                 type_name: "Probe".into(),

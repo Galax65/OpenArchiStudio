@@ -2642,6 +2642,9 @@ pub struct Run {
     /// Signed rise of the vertical circular arc, normal to the chord. Zero is straight.
     #[serde(default)]
     pub rise: f64,
+    /// Tangent panel layout of a curved sweep, in divisions per full turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tangent_segments: Option<u16>,
     /// Linked operators cut the completed sweep after end joins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub solid_cuts: Vec<Guid>,
@@ -10156,7 +10159,8 @@ impl Model {
         // A hosted sill above the wall's foot does not remove any of its
         // footprint. The view cut plane still controls the drawn symbol.
         let z = if voids.is_empty() { cut.max(lo) } else { lo + 0.001 }.min(hi - 1e-6);
-        let (net, mut plan): (f64, f64) = if voids.is_empty() {
+        let beams = walls::beam_seats(self, id, None);
+        let (net, mut plan): (f64, f64) = if voids.is_empty() && beams.is_empty() {
             let body = walls::prisms(self, id, true);
             let volume = body.iter().map(walls::prism_volume).sum();
             // Count a shared horizontal boundary on only one side.
@@ -10169,7 +10173,7 @@ impl Model {
         } else {
             // Hosted objects with shaped voids deliberately leave the wall
             // prisms intact. Measure the same difference as the model view.
-            crate::view3d::cut_wall_body(self, id, None, &voids, false).iter().map(|part| {
+            crate::view3d::cut_wall_body(self, id, None, &voids, &beams, false).iter().map(|part| {
                 let (_, vol, area) = crate::view3d::shell_measures(&part.triangles(), Some(z));
                 (vol, area)
             }).fold((0., 0.), |(v, a), (dv, da)| (v + dv, a + da))
@@ -15205,6 +15209,9 @@ impl Model {
                 }
                 text(&who, "system", &r.system)?;
                 coord(&format!("{who} rise"), r.rise)?;
+                if r.tangent_segments.is_some_and(|n| !(12..=256).contains(&n) || r.rise == 0.) {
+                    return Err(format!("{who}: tangent panels need a curved beam and 12 to 256 divisions per turn"));
+                }
                 let geometry = crate::runs::Geom::of(self, r, t);
                 if r.rise != 0.0 {
                     if !matches!(e, Element::Beam(_)) || r.imported.is_some() || t.profile.is_some() {

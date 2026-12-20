@@ -34,7 +34,7 @@ pub fn tubes(path: &[P3], diameter: f64) -> Vec<(Vec<[P3; 3]>, usize)> {
     path.windows(2)
         .filter_map(|w| w.first().zip(w.get(1)))
         .filter(|(a, b)| norm(sub(**b, **a)) > TOL)
-        .map(|(a, b)| Geom { half_angle: 0.0, a: *a, b: *b, width: diameter, depth: diameter, round: true }.tube())
+        .map(|(a, b)| Geom { half_angle: 0.0, tangent_segments: None, a: *a, b: *b, width: diameter, depth: diameter, round: true }.tube())
         .collect()
 }
 

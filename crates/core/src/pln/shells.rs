@@ -302,13 +302,15 @@ impl Project<'_> {
         if reference_edges != 0 {
             dims["Reference Edges"] = json!(reference_edges);
         }
-        let shape = Shape {
-            dims,
-            forms: vec![
-                json!({"plane":if xz{"xz"}else{"yz"},"sketch":sketch,"from":format!("-{depth} / 2"),"to":format!("{depth} / 2"),"material":"Finish"}),
-            ],
-            ..Default::default()
-        };
+        let mut form = json!({"plane":if xz{"xz"}else{"yz"},"sketch":sketch,
+            "from":format!("-{depth} / 2"),"to":format!("{depth} / 2"),"material":"Finish"});
+        // The observed barrel vault uses tangents at ten-degree intervals.
+        // Its supporting wall follows those same planes, including when
+        // the wall is the operator cutting other construction elements.
+        if xz && reference_edges == 1 && edges.len() == 4 && edges[0].turn != 0. {
+            form["tangent_segments"] = json!(36);
+        }
+        let shape = Shape { dims, forms: vec![form], ..Default::default() };
         self.objects.register(
             "generic",
             "Оболочка",

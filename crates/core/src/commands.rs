@@ -8597,7 +8597,11 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
     only(c, p, &["catalogue", "view", "combination", "layer", "ids", "display_order", "symbol"])?;
     if let Some(v) = p.get("catalogue") {
         let cat = serde_json::from_value(v.clone()).map_err(|e| bad(c, e))?;
-        s.model_mut().project_layers.catalogue = cat;
+        let model = s.model_mut();
+        model.project_layers.catalogue = cat;
+        // Intersection groups change the geometry of dependent operators,
+        // even when the elements themselves have not been modified.
+        model.derived = Default::default();
     }
     let view = match p.get("view") {
         Some(Value::String(n)) if n == "{3D}" => {
@@ -8641,7 +8645,9 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
             }
             add.push((s.model.guid(id), layer));
         }
-        s.model_mut().project_layers.members.extend(add);
+        let model = s.model_mut();
+        model.project_layers.members.extend(add);
+        model.derived = Default::default();
     }
     if let Some(v) = p.get("symbol") {
         for id in ids_param(c, &s.model, p)? {
@@ -20503,6 +20509,15 @@ pub fn runs_of(m: &Model, p: &Value, category: &str) -> Result<Vec<Element>, Str
     if rise != 0.0 && (category != "beam" || pts.len() != 2) {
         return Err(bad(c, "rise requires one beam with two points"));
     }
+    let tangent_segments = if p.get("tangent_segments").is_some() {
+        let n = whole(c, p, "tangent_segments")?;
+        if rise == 0. || !(12..=256).contains(&n) {
+            return Err(bad(c, "tangent panels need a curved beam and 12 to 256 divisions per turn"));
+        }
+        Some(n as u16)
+    } else {
+        None
+    };
     if end_offset.is_some() && pts.len() != 2 {
         return Err(bad(c, "`end_offset` is the height of one run's end: give 2 points"));
     }
@@ -20518,6 +20533,7 @@ pub fn runs_of(m: &Model, p: &Value, category: &str) -> Result<Vec<Element>, Str
                 category,
                 crate::model::Run {
                     rise,
+                    tangent_segments,
                     solid_cuts: Vec::new(),
                     imported: None,
                     type_name: type_name.clone(),

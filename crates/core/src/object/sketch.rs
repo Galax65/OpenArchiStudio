@@ -27,6 +27,8 @@ use crate::walls::Axis;
 pub const SEGMENTS: usize = super::SEGMENTS;
 /// Lines one form's sketch may have.
 pub const MAX_SKETCH: usize = 1000;
+/// Limit a single parameterized circular extrusion independently of drawn lines.
+pub const MAX_CIRCLE_SEGMENTS: usize = 256;
 
 /// A line of a form's sketch: its id and GUID, what it is, and whether it is a revolve's axis.
 #[derive(Clone, Debug, PartialEq)]
@@ -395,7 +397,7 @@ impl Form {
 
     /// Its sketch's numbers, each once, and its top's and profiles' (F6).
     pub fn sketch_exprs(&self) -> impl Iterator<Item = &Expr> {
-        self.all_lines().flat_map(FormLine::exprs).chain(self.lattice.iter().flatten())
+        self.all_lines().flat_map(FormLine::exprs).chain(self.lattice.iter().flatten()).chain(&self.circle_segments)
     }
 
     /// The loops its profile makes, read by `num` for a type: each outline counter-clockwise with its holes clockwise, the
@@ -428,8 +430,17 @@ impl Form {
             if r <= 0.0 {
                 return Err(format!("its circle's radius is {r}; it needs one above zero"));
             }
-            let ring = (0..SEGMENTS)
-                .map(|k| (k as f64 * std::f64::consts::TAU / SEGMENTS as f64).sin_cos())
+            let segments = if let Some(count) = &self.circle_segments {
+                let n = num(count)?;
+                if n.fract() != 0. || !(3.0..=MAX_CIRCLE_SEGMENTS as f64).contains(&n) {
+                    return Err(format!("a circle needs 3 to {MAX_CIRCLE_SEGMENTS} segments"));
+                }
+                n as usize
+            } else {
+                SEGMENTS
+            };
+            let ring = (0..segments)
+                .map(|k| (k as f64 * std::f64::consts::TAU / segments as f64).sin_cos())
                 .map(|(s, c)| P2(x + r * c, y + r * s))
                 .collect();
             return Ok(vec![Region { outer: ring, holes: Vec::new() }]);
@@ -460,7 +471,13 @@ impl Form {
         for l in &lines {
             drawn.push(l.curve(num)?);
         }
-        let solved = solve_profile(&drawn).map_err(|problems| {
+        let solution = if let Some(count) = self.tangent_segments {
+            let panels: Vec<_> = drawn.iter().map(|line| panelled(line, count)).collect();
+            crate::sketch::solve_contours(&panels)
+        } else {
+            solve_profile(&drawn)
+        };
+        let solved = solution.map_err(|problems| {
             let named: Vec<SketchLine> =
                 lines.iter().map(|l| SketchLine { id: l.id, ..SketchLine::new(P2(0.0, 0.0), P2(1.0, 0.0)) }).collect();
             crate::sketch::say(&problems, &crate::sketch::namer(&named))
@@ -476,6 +493,36 @@ impl Form {
             })
             .collect())
     }
+}
+
+/// Keep the drawn generator intact. For a panelled barrel vault, meet
+/// adjacent tangents instead of joining points on the arc. Walk both
+/// skins in the same angular direction to align the seams through the
+/// thickness, including the short panel at the end of a partial turn.
+fn panelled(line: &SketchLine, count: u16) -> SketchLine {
+    use crate::curves::Curve;
+    let Curve::Poly { points, arcs, closed: false } = &line.curve else { return chorded(line) };
+    let ([a, b], [turn]) = (points.as_slice(), arcs.as_slice()) else { return line.clone() };
+    let (a, b) = if *turn > 0. { (*a, *b) } else { (*b, *a) };
+    let angle = turn.abs();
+    let pitch = 360. / f64::from(count.clamp(12, 256));
+    let n = (angle / pitch).round() as usize;
+    if n == 0 { return chorded(line); }
+    let centre = (a + b) * 0.5 + (b - a).perp() * (0.5 / (angle.to_radians() * 0.5).tan());
+    let spoke = (a - centre) * (1. / (pitch.to_radians() * 0.5).cos());
+    let mut vertices = vec![a];
+    for i in 0..n {
+        let (s, c) = (pitch * (i as f64 + 0.5)).to_radians().sin_cos();
+        let p = centre + spoke * c + spoke.perp() * s;
+        if p.dist(b) > TOL {
+            vertices.push(p);
+        }
+    }
+    vertices.push(b);
+    if *turn < 0. {
+        vertices.reverse();
+    }
+    SketchLine { curve: Curve::Poly { points: vertices, arcs: Vec::new(), closed: false }, ..line.clone() }
 }
 
 fn solve_profile(lines: &[SketchLine]) -> Result<crate::sketch::Profile, Vec<Problem>> {

@@ -29,7 +29,7 @@ thread_local! {
 }
 
 /// Shared CPU rendering workers, bounded so background work leaves input and I/O capacity.
-fn render_pool() -> Option<&'static rayon::ThreadPool> {
+pub(crate) fn render_pool() -> Option<&'static rayon::ThreadPool> {
     #[cfg(test)]
     if SERIAL_RENDERING.with(|serial| serial.get()) {
         return None;
@@ -1605,7 +1605,7 @@ pub(crate) fn shell_measures(tris: &[[P3; 3]], cut: Option<f64>) -> (f64, f64, f
 
 fn wall_solids(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec<Solid> {
     let voids = walls::host_voids_in(m, id, index);
-    cut_wall_body(m, id, index, &voids, true)
+    cut_wall_body(m, id, index, &voids, &walls::beam_seats(m, id, index), true)
 }
 
 pub(crate) fn wall_prism(m: &Model, id: Id, p: walls::Prism) -> Solid {
@@ -1630,6 +1630,7 @@ pub(crate) fn cut_wall_body(
     id: Id,
     index: Option<&walls::Index>,
     voids: &[Vec<[P3; 3]>],
+    beams: &[Vec<[P3; 3]>],
     frame: bool,
 ) -> Vec<Solid> {
     let prism = |p| wall_prism(m, id, p);
@@ -1653,10 +1654,15 @@ pub(crate) fn cut_wall_body(
             .collect()
     };
     // Slanted, or joined to a slanted wall at an end: its ends move as it rises.
+    let joined = |body: Vec<Solid>| {
+        if beams.is_empty() { return body; }
+        let axis = m.wall(id).filter(|w| w.trim_top).map(|w| (w.end - w.start).unit());
+        cut_in_frame(id, WALL, body.clone(), beams, axis).unwrap_or(body)
+    };
     if walls::slant::lofted(m, id, index) {
         let solids = leaning(true);
         let solids = if voids.is_empty() { solids } else { cut_by_voids(id, WALL, solids, voids).unwrap_or_else(|| leaning(false)) };
-        return solids.into_iter().map(|s| shared_faces(m, s)).collect();
+        return joined(solids).into_iter().map(|s| shared_faces(m, s)).collect();
     }
     let prisms = walls::prisms_in(m, id, true, index).into_iter().map(prism).collect();
     let body = if voids.is_empty() {
@@ -1664,6 +1670,7 @@ pub(crate) fn cut_wall_body(
     } else {
         cut_by_voids(id, WALL, prisms, voids).unwrap_or_else(|| walls::prisms_rect_in(m, id, index).into_iter().map(prism).collect())
     };
+    let body = joined(body);
     if frame { framed(m, id, body) } else { body }
 }
 
@@ -1908,14 +1915,32 @@ fn shared_faces(m: &Model, solid: Solid) -> Solid {
 /// a section cuts in its own shape; the others as they are, so a host nothing reaches is drawn as before. None where cutting
 /// fails (too many faces).
 fn cut_by_voids(owner: Id, color: Rgb, solids: Vec<Solid>, voids: &[Vec<[P3; 3]>]) -> Option<Vec<Solid>> {
-    let boxes: Vec<(P3, P3)> = voids.iter().map(|v| tri_box(v)).collect();
+    cut_in_frame(owner, color, solids, voids, None)
+}
+
+fn cut_in_frame(owner: Id, color: Rgb, solids: Vec<Solid>, voids: &[Vec<[P3; 3]>], axis: Option<P2>) -> Option<Vec<Solid>> {
+    let bounds = |tris: &[[P3; 3]]| {
+        let Some(u) = axis else { return tri_box(tris) };
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for &[x, y, z] in tris.iter().flatten() {
+            let q = P2(x, y);
+            let p = [q.dot(u), q.dot(u.perp()), z];
+            for i in 0..3 {
+                lo[i] = lo[i].min(p[i]);
+                hi[i] = hi[i].max(p[i]);
+            }
+        }
+        (lo, hi)
+    };
+    let boxes: Vec<(P3, P3)> = voids.iter().map(|v| bounds(v)).collect();
     let mut meter = crate::csg::Meter::default();
     let mut out = Vec::new();
     for solid in solids {
         let mut made = Vec::new();
         solid.tris(&mut made);
         let mut tris: Vec<[P3; 3]> = made.into_iter().map(|t| t.p).collect();
-        let (lo, hi) = tri_box(&tris);
+        let (lo, hi) = bounds(&tris);
         let reached: Vec<usize> = (0..voids.len()).filter(|&k| (0..3).all(|c| boxes[k].0[c] < hi[c] && lo[c] < boxes[k].1[c])).collect();
         if reached.is_empty() {
             out.push(solid);
@@ -2243,7 +2268,7 @@ fn curtain_copies(
     out
 }
 
-fn solids_in(m: &Model, elements: &[(Id, &Element)], index: Option<&walls::Index>) -> Vec<Solid> {
+pub(crate) fn solids_in(m: &Model, elements: &[(Id, &Element)], index: Option<&walls::Index>) -> Vec<Solid> {
     solids_in_with(m, elements, index, &mut crate::component_geometry::Components::new(m))
 }
 
@@ -2355,7 +2380,7 @@ fn solids_in_with(
                     }
                     if !run.solid_cuts.is_empty() {
                         for i in (first..out.len()).rev() {
-                            if let Ok(Some(tris)) = crate::solid_cuts::world(m, &run.solid_cuts, out[i].triangles()) {
+                            if let Ok(Some(tris)) = crate::solid_cuts::world(m, id, index, &run.solid_cuts, out[i].triangles()) {
                                 if tris.is_empty() {
                                     out.remove(i);
                                 } else {
@@ -9203,7 +9228,7 @@ mod tests {
     fn a_section_cuts_a_tube_in_its_ring_an_oblique_one_in_an_ellipse_and_leaves_other_meshes_whole() {
         use crate::runs::Geom;
         // A pipe 200 across along east at 500 up, from x = 0 to 4000, and a section 2000 along it, level and then at 45°.
-        let g = Geom { half_angle: 0.0, a: [0.0, 0.0, 500.0], b: [4000.0, 0.0, 500.0], width: 200.0, depth: 200.0, round: true };
+        let g = Geom { half_angle: 0.0, tangent_segments: None, a: [0.0, 0.0, 500.0], b: [4000.0, 0.0, 500.0], width: 200.0, depth: 200.0, round: true };
         let (tris, caps) = g.tube();
         let tube =
             |cut| Solid::Mesh { owner: 1, color: EDGE, tex: 0, tris: tris.clone(), caps, round: true, shared: false, cut, vis: 0, part: 0 };

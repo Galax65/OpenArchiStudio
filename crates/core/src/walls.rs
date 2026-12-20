@@ -1500,6 +1500,65 @@ fn openings_of<'a>(m: &'a Model, id: Id, index: Option<&'a Index>) -> Box<dyn It
     }
 }
 
+/// A beam which has already displaced a wall at a priority junction
+/// cannot then be removed by that wall as a solid operator. Keep the
+/// explicit link so it works again in a separate intersection group.
+pub(crate) fn beam_precedes(m: &Model, wall: Id, beam: Id, index: Option<&Index>) -> bool {
+    let Some(w) = m.wall(wall) else { return false };
+    let Some(e @ Element::Beam(r)) = m.elements.get(beam) else { return false };
+    if !r.join || !w.join || w.panel_of.is_some() || !m.layers_join(index.map_or(0, |i| i.combination), wall, beam) {
+        return false;
+    }
+    let [skin] = m.type_layers("wall", &w.type_name) else { return false };
+    let Some(t) = m.run_type(e) else { return false };
+    let priority = |name: &str| m.materials.get(name)?.building.as_ref().map(|b| b.priority);
+    matches!((priority(&t.material), priority(&skin.material)), (Some(a), Some(b)) if a >= b)
+}
+
+/// Use the uncut sweep here. Its own operators can depend on this wall.
+/// A later solid operation must not feed back into the automatic join.
+pub(crate) fn beam_seats(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
+    let Some(w) = m.wall(id) else { return Vec::new() };
+    if !w.join || w.panel_of.is_some() || m.type_layers("wall", &w.type_name).len() != 1 {
+        return Vec::new();
+    }
+    let Some(b) = reach(m, w) else { return Vec::new() };
+    let (lo, hi) = (m.base_z(w), m.top_z(w));
+    let nearby = match index {
+        Some(i) => i.runs_near_box(b, 0., lo, hi),
+        None => RunsNear::new(m).runs_near_box(b, 0., lo, hi),
+    };
+    let mut out = Vec::new();
+    for beam in nearby {
+        if !beam_precedes(m, id, beam, index) { continue }
+        let Some(e) = m.elements.get(beam) else { continue };
+        let Some(g) = m.run_geom(e) else { continue };
+        if g.half_angle == 0. {
+            let Some(Element::Beam(r)) = m.elements.get(beam) else { continue };
+            let mut plain = r.clone();
+            plain.solid_cuts.clear();
+            let solids = crate::view3d::solids_in(m, &[(beam, &Element::Beam(plain))], index);
+            for solid in solids {
+                let tris = solid.triangles();
+                if !tris.is_empty() && (0..2).all(|k| {
+                    tris.iter().flatten().any(|p| p[k] > b[k]) && tris.iter().flatten().any(|p| p[k] < b[k + 2])
+                }) {
+                    out.push(tris);
+                }
+            }
+            continue;
+        }
+        let [a, z] = g.arc_bounds();
+        if z[0] <= b[0] || z[1] <= b[1] || a[0] >= b[2] || a[1] >= b[3] || z[2] <= lo || a[2] >= hi { continue }
+        if w.trim_top {
+            out.extend(g.arc_parts(3).into_iter().map(|(tris, _)| tris));
+        } else {
+            out.push(g.arc_mesh().0);
+        }
+    }
+    out
+}
+
 /// The voids wall `id`'s doors and windows cut it with, in the model's axes ([`Model::opening_voids`]): those of the
 /// openings whose objects have their own, which cut the wall in their shape in place of a rectangle; and those of the
 /// components on its faces ([`Model::hosted_voids`]).
@@ -1570,7 +1629,7 @@ pub(crate) fn wall_operations(m: &Model, id: Id, index: Option<&Index>) -> Vec<V
         if key == id { return cuts }
         if shaped_cutter(m, m.guid(key)) {
             cuts.extend(opening_cuts(m, key, index));
-            let parts = crate::view3d::cut_wall_body(m, key, index, &cuts, false);
+            let parts = crate::view3d::cut_wall_body(m, key, index, &cuts, &beam_seats(m, key, index), false);
             bodies.insert(m.guid(key), parts.iter().map(|s| s.triangles()).filter(|t| !t.is_empty()).collect());
         }
     }

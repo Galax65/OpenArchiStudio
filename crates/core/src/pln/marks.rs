@@ -209,12 +209,30 @@ impl Project<'_> {
                 self.report.partial(id, "unsupported target or operator for subtraction");
             }
         }
-        // Check the completed graph, including cutters which are themselves cut.
+        // All workers see the same graph. If a failed operation has to be
+        // removed, recompute subsequent targets in order on the new graph.
+        let validate = |m: &crate::model::Model, key| -> Result<()> {
+            let Some(Element::Component(c)) = m.elements.get(key) else { return Ok(()) };
+            crate::solid_cuts::check(m, key, c)?;
+            m.cached_pieces(c, &m.shape_key(c)).map(|_| ())
+        };
+        let progress = self.progress;
+        let mut results = if targets.len() >= 32 && let Some(pool) = crate::view3d::render_pool() {
+            use rayon::prelude::*;
+            let keys: Vec<_> = targets.keys().copied().collect();
+            let found = pool.install(|| keys.into_par_iter().map(|key| {
+                progress.check()?;
+                Ok(validate(m, key))
+            }).collect::<Result<Vec<_>>>())?;
+            Some(found.into_iter())
+        } else {
+            None
+        };
         for (key, links) in targets {
             self.progress.check()?;
-            let Some(Element::Component(c)) = m.elements.get(key) else { continue };
-            let result = crate::solid_cuts::check(m, key, c).and_then(|_| m.cached_pieces(c, &m.shape_key(c)));
+            let result = results.as_mut().and_then(Iterator::next).unwrap_or_else(|| validate(m, key));
             if let Err(why) = result {
+                results = None;
                 for id in links {
                     self.report.partial(id, &why);
                 }
@@ -233,7 +251,7 @@ impl Project<'_> {
             let mut parts = crate::component_geometry::Components::new(m);
             let solids = crate::view3d::lazy_solids(m, key, &Element::Beam(plain), &mut parts);
             let checked = solids.iter().try_for_each(|body| {
-                crate::solid_cuts::world(m, &r.solid_cuts, body.triangles()).map(|_| ())
+                crate::solid_cuts::world(m, key, None, &r.solid_cuts, body.triangles()).map(|_| ())
             });
             if let Err(why) = checked {
                 for id in links {

@@ -921,6 +921,14 @@ impl<'a> Project<'a> {
                 } else {
                     let rise = if v.short(821) == Ok(2) { v.mm(823)? } else { 0.0 };
                     p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"rise":rise,"justify":"top"});
+                    if rise != 0. {
+                        let chord = (u - x).hypot(w - y).hypot(h - z);
+                        let radius = chord * chord / (8. * rise.abs()) + rise.abs() / 2.;
+                        // A tangent sweep with roughly 1.25 mm radial deviation.
+                        // Preserve the same pitch on each portion of a split arc.
+                        let n = (std::f64::consts::PI * (radius / 2.5).sqrt()).floor();
+                        p["tangent_segments"] = json!(n.clamp(12., 256.) as u16);
+                    }
                 }
                 if col
                     && segment.byte(137) == Ok(1)

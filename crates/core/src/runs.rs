@@ -87,6 +87,7 @@ pub struct Geom {
     pub round: bool,
     /// Signed half of the vertical arc's central angle, radians.
     pub half_angle: f64,
+    pub tangent_segments: Option<u16>,
 }
 
 impl Geom {
@@ -96,7 +97,7 @@ impl Geom {
         let base = m.elevation(r.level);
         let (z0, z1) = (base + r.offset, base + r.end_offset.unwrap_or(r.offset));
         let depth = if t.round { t.width } else { t.depth };
-        let g = Geom { a: [r.start.0, r.start.1, z0], b: [r.end.0, r.end.1, z1], width: t.width, depth, round: t.round, half_angle: 0.0 };
+        let g = Geom { a: [r.start.0, r.start.1, z0], b: [r.end.0, r.end.1, z1], width: t.width, depth, round: t.round, half_angle: 0.0, tangent_segments: r.tangent_segments };
         if r.rise != 0.0 && !g.vertical() {
             let angle = 2.0 * (2.0 * r.rise).atan2(g.chord());
             let shift = match r.justify {
@@ -147,13 +148,43 @@ impl Geom {
         [p, side, add(mul(d, t.sin()), mul(up, t.cos()))]
     }
 
+    // Intermediate rings lie where neighbouring tangent planes meet.
+    // The end sections stay at the original stations, including on a slope.
+    fn panel_frames(&self) -> Option<Vec<[P3; 3]>> {
+        let h = self.half_angle;
+        let pitch = std::f64::consts::TAU / f64::from(self.tangent_segments?.clamp(12, 256));
+        let n = (2. * h.abs() / pitch).round() as usize;
+        if n == 0 { return None; }
+        let radius = self.chord() / (2. * h.sin());
+        let reach = 1. / (0.5 * pitch).cos();
+        let mut frames = vec![self.station(-h)];
+        for i in 0..n {
+            let t = -h + (i as f64 + 0.5) * pitch.copysign(h);
+            if t.abs() >= h.abs() - 1e-10 { continue }
+            let [p, side, up] = self.station(t);
+            frames.push([add(p, mul(up, radius * (reach - 1.))), side, mul(up, reach)]);
+        }
+        frames.push(self.station(h));
+        Some(frames)
+    }
+
     /// One closed sweep. Its shared rings are not end caps or separate beams.
     pub(crate) fn arc_mesh(&self) -> (Vec<[P3; 3]>, usize) {
+        self.arc_parts(usize::MAX).pop().unwrap_or_default()
+    }
+
+    /// Short closed spans let a trim intersecting a narrow strip of a
+    /// vaulted wall skip all the other panels of the beam.
+    pub(crate) fn arc_parts(&self, span: usize) -> Vec<(Vec<[P3; 3]>, usize)> {
         let h = self.half_angle;
         let radius = (self.chord() / (2.0 * h.sin())).abs() + self.depth / 2.0;
         // Limit chord error to 0.2 mm and include the crown exactly.
         let step = (8.0 * 0.2 / radius).sqrt().min(0.08);
-        let count = 2 * (h.abs() / step).ceil().clamp(1.0, 512.0) as usize;
+        let panels = self.panel_frames();
+        let count = match &panels {
+            Some(frames) => frames.len() - 1,
+            None => 2 * (h.abs() / step).ceil().clamp(1.0, 512.0) as usize,
+        };
         let section = if self.round {
             (0..SIDES).map(|k| heading(360.0 * k as f64 / SIDES as f64) * (self.width / 2.0)).collect::<Vec<_>>()
         } else {
@@ -162,27 +193,37 @@ impl Geom {
         };
         let n = section.len();
         let ring = |i: usize| {
-            let [p, side, up] = self.station(h * (2.0 * i as f64 / count as f64 - 1.0));
+            let [p, side, up] = match &panels {
+                Some(frames) => frames[i],
+                None => self.station(h * (2.0 * i as f64 / count as f64 - 1.0)),
+            };
             section.iter().map(|q| add(p, add(mul(side, q.0), mul(up, q.1)))).collect::<Vec<_>>()
         };
-        let mut a = ring(0);
-        let last = ring(count);
-        let mut tris = Vec::with_capacity(2 * (n * count + n - 2));
-        for j in 1..n - 1 {
-            tris.push([a[0], a[j + 1], a[j]]);
-            tris.push([last[0], last[j], last[j + 1]]);
-        }
-        let caps = tris.len();
-        for i in 1..=count {
-            let b = ring(i);
-            for j in 0..n {
-                let k = (j + 1) % n;
-                tris.push([a[j], a[k], b[k]]);
-                tris.push([a[j], b[k], b[j]]);
+        let mut parts = Vec::new();
+        let mut start = 0;
+        while start < count {
+            let end = start.saturating_add(span.max(1)).min(count);
+            let mut a = ring(start);
+            let last = ring(end);
+            let mut tris = Vec::with_capacity(2 * (n * (end - start) + n - 2));
+            for j in 1..n - 1 {
+                tris.push([a[0], a[j + 1], a[j]]);
+                tris.push([last[0], last[j], last[j + 1]]);
             }
-            a = b;
+            let caps = tris.len();
+            for i in start + 1..=end {
+                let b = ring(i);
+                for j in 0..n {
+                    let k = (j + 1) % n;
+                    tris.push([a[j], a[k], b[k]]);
+                    tris.push([a[j], b[k], b[j]]);
+                }
+                a = b;
+            }
+            parts.push((tris, caps));
+            start = end;
         }
-        (tris, caps)
+        parts
     }
 
     /// End sections and the interior cardinal point of each coordinate
@@ -192,6 +233,16 @@ impl Geom {
         let h = self.half_angle.abs();
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
+        if let Some(frames) = self.panel_frames() {
+            for [at, side, normal] in frames {
+                for i in 0..3 {
+                    let reach = (side[i].abs() * self.width + normal[i].abs() * self.depth) / 2.;
+                    lo[i] = lo[i].min(at[i] - reach);
+                    hi[i] = hi[i].max(at[i] + reach);
+                }
+            }
+            return [lo, hi];
+        }
         for i in 0..3 {
             let peak = (d[i] / up[i]).atan();
             for t in [-h, h, peak] {
@@ -804,6 +855,7 @@ mod tests {
     fn run(level: crate::model::Guid, a: P2, b: P2, offset: f64, end_offset: Option<f64>, justify: Justify) -> Run {
         Run {
             rise: 0.0,
+            tangent_segments: None,
             solid_cuts: Vec::new(),
             imported: None,
             type_name: "t".into(),

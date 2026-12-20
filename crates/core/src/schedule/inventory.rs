@@ -405,10 +405,19 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
         let mut j = json!({"id": id, "mark": mark(e), "level": m.level_of(e), "category": m.language.word(category(e)),
             "material": material(m, e)});
         dimensions(m, id, e, &mut j);
-        if measure {
-            measures(m, id, e, &mut j);
-        }
         out.push((id, e, j));
+    }
+    if measure {
+        // Preserve row and reduction order. Only independent geometry
+        // queries run concurrently on the bounded modelling workers.
+        if out.len() >= 128 && let Some(pool) = crate::view3d::render_pool() {
+            use rayon::prelude::*;
+            pool.install(|| out.par_iter_mut().for_each(|(id, e, j)| measures(m, *id, e, j)));
+        } else {
+            for (id, e, j) in &mut out {
+                measures(m, *id, e, j);
+            }
+        }
     }
     out
 }

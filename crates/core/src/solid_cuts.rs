@@ -18,6 +18,7 @@ type Placed = std::sync::Arc<Vec<Mesh>>;
 #[derive(Default)]
 pub(crate) struct Operators {
     state: (u64, u64),
+    materials: Option<crate::shared::Identity<BTreeMap<String, crate::model::Material>>>,
     types: Option<crate::shared::Identity<crate::model::Types>>,
     objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
     meshes: HashMap<Id, Placed>,
@@ -27,6 +28,7 @@ pub(crate) struct Operators {
 impl Operators {
     fn current(&self, m: &Model) -> bool {
         self.state == m.elements.state()
+            && self.materials.as_ref().is_some_and(|key| key.is_of(&m.materials))
             && self.types.as_ref().is_some_and(|key| key.is_of(&m.types))
             && self.objects.as_ref().is_some_and(|key| key.is_of(&m.objects))
     }
@@ -35,6 +37,7 @@ impl Operators {
         if !self.current(m) {
             *self = Self {
                 state: m.elements.state(),
+                materials: Some(m.materials.identity()),
                 types: Some(m.types.identity()),
                 objects: Some(m.objects.identity()),
                 ..Default::default()
@@ -100,7 +103,7 @@ pub(crate) fn check_target(m: &Model, id: Id, operators: &[Guid]) -> Result<(), 
     visit(m, operators, &mut path, &mut seen).map_err(|why| format!("{} {id}: {why}", m.elements.get(id).map_or("element", Element::category)))
 }
 
-fn span(tris: &[[P3; 3]]) -> [P3; 2] {
+fn span<const N: usize>(tris: &[[P3; N]]) -> [P3; 2] {
     let mut b = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
     for p in tris.iter().flatten() {
         for k in 0..3 {
@@ -264,12 +267,36 @@ fn trim_overlapping(triangles: &mut Mesh, bounds: &mut [P3; 2], cutter: &Mesh, m
     Ok(true)
 }
 
+/// A joint contributes two internal faces only where material survives on
+/// both sides. A coplanar cut already contributes its closing face to the
+/// outer mesh. Clip in both directions so it cannot also count as a joint.
+pub(crate) fn contact(m: &Model, c: &Component, mut faces: Mesh, corners: [[P3; 4]; 2]) -> Result<Mesh, String> {
+    if c.solid_cuts.is_empty() { return Ok(faces); }
+    let frame = m.component_placement(c);
+    let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
+    let bounds = span(&corners);
+    let mut cuts = Cuts { placed: HashMap::new(), meter: csg::Meter::default() };
+    cuts.visit(m, &c.solid_cuts, 0, |mesh, meter| {
+        if faces.is_empty() { return Ok(()); }
+        let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
+        let [lo, hi] = span(&cutter);
+        if separated(lo, hi, &bounds) { return Ok(()); }
+        let cutter = aligned(&cutter, &bounds);
+        faces = csg::exposed_faces(std::mem::take(&mut faces), &cutter, meter, true)?;
+        Ok(())
+    })?;
+    Ok(faces)
+}
+
 /// A structural sweep is already in world space. Keep the uncut solid
 /// representation when a linked operator has moved clear of the target.
-pub(crate) fn world(m: &Model, operators: &[Guid], mut triangles: Mesh) -> Result<Option<Mesh>, String> {
+pub(crate) fn world(m: &Model, id: Id, index: Option<&crate::walls::Index>, operators: &[Guid], mut triangles: Mesh) -> Result<Option<Mesh>, String> {
+    let operators: Vec<_> = operators.iter().copied().filter(|&g| {
+        !m.elements.id(g).is_some_and(|wall| crate::walls::beam_precedes(m, wall, id, index))
+    }).collect();
     let mut bounds = span(&triangles);
     let mut changed = false;
-    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.visit(m, operators, 0, |mesh, meter| {
+    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.visit(m, &operators, 0, |mesh, meter| {
         let [lo, hi] = span(mesh);
         if !separated(lo, hi, &bounds) {
             changed |= trim_overlapping(&mut triangles, &mut bounds, mesh, meter)?;
