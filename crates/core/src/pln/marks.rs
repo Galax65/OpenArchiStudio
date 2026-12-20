@@ -266,6 +266,27 @@ impl Project<'_> {
                 self.report.partial(id, "unsupported target or operator for subtraction");
             }
         }
+        // Segment junctions refer to editable parent members. Explicit
+        // subtraction takes precedence over a material-dependent contact.
+        for &id in db.ids("beam-column") {
+            self.progress.check()?;
+            let junction = db.get(id);
+            if let Ok(beam) = db.one(junction, "beamseg").and_then(|seg| db.link(seg, "beam"))
+                && let Ok(column) = db.one(junction, "colseg").and_then(|seg| db.link(seg, "column"))
+                && let col = native_guid(column)
+                && m.elements.get(col).and_then(Element::column).is_some()
+                && let Some(key) = m.elements.id(native_guid(beam))
+                && let Some(Element::Beam(r)) = m.elements.get_mut(key)
+                && r.imported.is_none()
+            {
+                if !r.solid_cuts.contains(&col) && !r.contacts.contains(&col) {
+                    r.contacts.push(col);
+                    beams.entry(key).or_insert_with(Vec::new).push(id);
+                }
+            } else {
+                self.report.partial(id, "unresolved beam-column junction");
+            }
+        }
         // All workers see the same graph. If a failed operation has to be
         // removed, recompute subsequent targets in order on the new graph.
         let validate = |m: &crate::model::Model, key| -> Result<()> {
@@ -305,10 +326,11 @@ impl Project<'_> {
             let Some(Element::Beam(r)) = m.elements.get(key) else { continue };
             let mut plain = r.clone();
             plain.solid_cuts.clear();
+            plain.contacts.retain(|&g| matches!(m.elements.get(g), Some(Element::Beam(_))));
             let mut parts = crate::component_geometry::Components::new(m);
             let solids = crate::view3d::lazy_solids(m, key, &Element::Beam(plain), &mut parts);
             let checked = solids.iter().try_for_each(|body| {
-                crate::solid_cuts::world(m, key, None, &r.solid_cuts, body.triangles()).map(|_| ())
+                crate::solid_cuts::world(m, key, None, r, body.triangles()).map(|_| ())
             });
             if let Err(why) = checked {
                 for id in links {

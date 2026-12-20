@@ -307,8 +307,8 @@ pub(crate) fn contact(m: &Model, c: &Component, mut faces: Mesh, corners: [[P3; 
 
 /// A structural sweep is already in world space. Keep the uncut solid
 /// representation when a linked operator has moved clear of the target.
-pub(crate) fn world(m: &Model, id: Id, index: Option<&crate::walls::Index>, operators: &[Guid], mut triangles: Mesh) -> Result<Option<Mesh>, String> {
-    let operators: Vec<_> = operators.iter().copied().filter(|&g| {
+pub(crate) fn world(m: &Model, id: Id, index: Option<&crate::walls::Index>, run: &crate::model::Run, mut triangles: Mesh) -> Result<Option<Mesh>, String> {
+    let operators: Vec<_> = crate::walls::active_cuts(m, id, &run.solid_cuts, &run.contacts, index).filter(|&g| {
         !m.elements.id(g).is_some_and(|wall| crate::walls::beam_precedes(m, wall, id, index))
     }).collect();
     let mut bounds = span(&triangles);

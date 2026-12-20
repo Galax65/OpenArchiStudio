@@ -2444,7 +2444,7 @@ pub struct Run {
     /// Tangent panel layout of a curved sweep, in divisions per full turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tangent_segments: Option<u16>,
-    /// Through beams at ordered intersections. A contact only acts
+    /// Through beams and columns at ordered intersections. A contact only acts
     /// while the members still meet and both permit joining.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<Guid>,
@@ -14749,8 +14749,12 @@ impl Model {
                 if !r.contacts.is_empty() {
                     let mut seen = BTreeSet::new();
                     for &g in &r.contacts {
-                        if !matches!(e, Element::Beam(_)) || r.imported.is_some() || g == self.guid(id) || !seen.insert(g)
-                            || !matches!(self.elements.get(g), Some(Element::Beam(b)) if b.imported.is_none() && !b.contacts.contains(&self.guid(id)))
+                        let valid = match self.elements.get(g) {
+                            Some(Element::Beam(b)) => b.imported.is_none() && !b.contacts.contains(&self.guid(id)),
+                            Some(Element::Column(_) | Element::StructuralColumn(_)) => true,
+                            _ => false,
+                        };
+                        if !matches!(e, Element::Beam(_)) || r.imported.is_some() || g == self.guid(id) || !seen.insert(g) || !valid
                         {
                             return Err(format!("{who}: invalid or repeated beam contact {g}"));
                         }

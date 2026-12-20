@@ -2408,9 +2408,9 @@ fn solids_in_with(
                         }
                         out.push(body);
                     }
-                    if !run.solid_cuts.is_empty() {
+                    if !run.solid_cuts.is_empty() || !run.contacts.is_empty() {
                         for i in (first..out.len()).rev() {
-                            if let Ok(Some(tris)) = crate::solid_cuts::world(m, id, index, &run.solid_cuts, out[i].triangles()) {
+                            if let Ok(Some(tris)) = crate::solid_cuts::world(m, id, index, run, out[i].triangles()) {
                                 if tris.is_empty() {
                                     out.remove(i);
                                 } else {

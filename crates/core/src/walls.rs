@@ -1718,6 +1718,7 @@ fn construction_priority(m: &Model, e: &Element) -> Option<u16> {
     let material = match e {
         Element::Wall(w) => single("wall", &w.type_name)?,
         Element::Floor(f) => single("floor", &f.type_name)?,
+        Element::Beam(_) => m.run_type(e)?.material.as_str(),
         _ => m.column_type(e)?.material.as_str(),
     };
     Some(m.materials.get(material)?.building.as_ref()?.priority)
@@ -1771,15 +1772,18 @@ fn joins_automatically(e: &Element) -> bool {
     match e {
         Element::Wall(w) => w.panel_of.is_none() && (w.join || !w.plan_profile.is_empty()),
         Element::Floor(_) => true,
+        Element::Beam(r) => r.join && r.imported.is_none(),
         Element::Column(c) | Element::StructuralColumn(c) => c.attach_base.is_none() && c.attach_top.is_none(),
         _ => false,
     }
 }
 
-/// Equal priority preserves the saved wall ordering, with columns before slabs and walls.
+/// Equal priority preserves the saved wall ordering, with columns before slabs, walls and beams.
 fn contact(m: &Model, host: Id, operator: Guid, index: Option<&Index>) -> Option<bool> {
     let other = m.elements.id(operator)?;
     let (a, b) = (m.elements.get(host)?, m.elements.get(other)?);
+    // Beam-to-beam joints are resolved on the axes before sweeping.
+    if matches!(b, Element::Beam(_)) { return None }
     if !joins_automatically(a) || !joins_automatically(b) || !m.layers_join(index.map_or(0, |i| i.combination), host, other) {
         return None;
     }
