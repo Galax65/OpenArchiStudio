@@ -101,6 +101,7 @@ enum Snap {
     Fixed,
     Model(crate::ids::Guid),
     Lost,
+    Unknown,
 }
 /// A section is bounded by the two ends of the sight line, its depth
 /// line, and the lower and upper limits. The view's x is the coordinate
@@ -240,6 +241,12 @@ fn vertex_key(w: Data<'_>) -> Option<usize> {
     w.int(at).ok().filter(|&key| key != 0)
 }
 
+// A point without a model reference may also be an unsupported snap.
+// Only the short point record with its independent flag set is explicit.
+fn independent_point(data: Data<'_>) -> bool {
+    data.0.len() == 304 && data.short(163) == Ok(7) && data.byte(165) == Ok(1)
+}
+
 fn snap(db: &Records, w: Id) -> Snap {
     let Ok(r) = db.one(db.get(w), "document-element") else {
         for kind in ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair", "opening", "hatch", "line", "arc"] {
@@ -247,7 +254,7 @@ fn snap(db: &Records, w: Id) -> Snap {
                 return Snap::Model(native_guid(id));
             }
         }
-        return Snap::Fixed;
+        return if independent_point(db.get(w)) { Snap::Fixed } else { Snap::Unknown };
     };
     if let Some(g) = linked_model(db, r) {
         return Snap::Model(g);
@@ -260,7 +267,7 @@ fn snap(db: &Records, w: Id) -> Snap {
     {
         Snap::Lost
     } else {
-        Snap::Fixed
+        Snap::Unknown
     }
 }
 
@@ -598,6 +605,15 @@ impl Project<'_> {
                         reference = Snap::Lost;
                     }
                 }
+                let source = match reference {
+                    Snap::Fixed => Some("fixed_point"),
+                    Snap::Lost if matches!(base_snaps[&w], Snap::Model(_)) => Some("missing_slab_vertex"),
+                    Snap::Lost => Some("missing_source_element"),
+                    Snap::Model(_) | Snap::Unknown => None,
+                };
+                if let Some(reason) = source {
+                    self.report.witness_sources.insert(native_guid(w), reason);
+                }
                 snaps.insert(w, reference);
             }
             let chain_axis = std::cell::OnceCell::new();
@@ -634,11 +650,7 @@ impl Project<'_> {
                     // the first point of the old chain after hosts were deleted.
                     let fixed = |w: Id| -> Option<[f64; 3]> {
                         let data = db.get(w);
-                        if !db.is(key, "document-db")
-                            || !matches!(snaps.get(&w), Some(Snap::Fixed))
-                            || data.0.len() != 304
-                            || data.short(163).ok()? != 7
-                        {
+                        if !db.is(key, "document-db") || !matches!(snaps.get(&w), Some(Snap::Fixed)) {
                             return None;
                         }
                         let point = data.point(124).ok()?;

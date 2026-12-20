@@ -219,12 +219,16 @@ impl BimApp {
                 }
             }
         }
-        for (key, message) in [
-            ("skipped_elements", msg!("Elements not converted: {}.")),
-            ("proxies", msg!("Objects shown by size only: {}.")),
-            ("skipped_drawings", msg!("Drawings not placed: {}.")),
+        let witnesses = &reply["compatibility"]["dimensions"]["witnesses"];
+        for (count, message) in [
+            (&reply["skipped_elements"], msg!("Elements not converted: {}.")),
+            (&reply["proxies"], msg!("Objects shown by size only: {}.")),
+            (&reply["skipped_drawings"], msg!("Drawings not placed: {}.")),
+            (&witnesses["missing_source_element"], msg!("{} dimension points have no source element.")),
+            (&witnesses["missing_slab_vertex"], msg!("{} dimension points refer to missing slab vertices.")),
+            (&witnesses["unresolved"], msg!("Could not identify the references for {} dimension points.")),
         ] {
-            if let Some(n) = reply[key].as_u64().filter(|n| *n != 0) {
+            if let Some(n) = count.as_u64().filter(|n| *n != 0) {
                 self.status.text.push(' ');
                 self.status.text.push_str(&tf(message, &[&n.to_string()]));
             }

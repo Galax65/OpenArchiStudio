@@ -8296,6 +8296,18 @@ msgstr "Не преобразовано элементов: {}."
 msgid "Drawings not placed: {}."
 msgstr "Не размещено чертежей: {}."
 
+#: crates/ui-egui/src/opening.rs
+msgid "{} dimension points have no source element."
+msgstr "У {} размерных точек отсутствует исходный элемент."
+
+#: crates/ui-egui/src/opening.rs
+msgid "{} dimension points refer to missing slab vertices."
+msgstr "Для {} размерных точек отсутствуют вершины перекрытий."
+
+#: crates/ui-egui/src/opening.rs
+msgid "Could not identify the references for {} dimension points."
+msgstr "Не удалось определить привязки для {} размерных точек."
+
 #: crates/ui-egui/src/select_title_block.rs:365
 #: crates/ui-egui/src/select_title_block.rs:430
 msgid "Drawings on layout"

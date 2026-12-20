@@ -254,6 +254,8 @@ struct Compatibility {
     missing_fonts: BTreeMap<String, String>,
     skipped: BTreeMap<String, Vec<String>>,
     partial: BTreeMap<String, Vec<String>>,
+    // A witness can belong to two segments. Classify its source only once.
+    witness_sources: BTreeMap<crate::ids::Guid, &'static str>,
 }
 
 impl Compatibility {
@@ -275,7 +277,7 @@ impl Compatibility {
             detached += usize::from(chain.detached);
             for (&key, a) in chain.witnesses.iter().zip(&chain.anchors) {
                 let link = match a {
-                    None => "without_model_host",
+                    None => self.witness_sources.get(&key).copied().unwrap_or("unresolved"),
                     Some(a) => match a.attachment {
                         Some(WitnessAttachment::Drawing { .. }) => "drawing_curve",
                         Some(WitnessAttachment::Boundary { .. }) => "sketch_vertex",
