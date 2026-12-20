@@ -470,6 +470,8 @@ pub(crate) struct Arm {
     pub(crate) id: Id,
     pub(crate) at_end: bool,
     pub(crate) mine: bool,
+    /// A side of a wall continuing past the junction, as opposed to a terminating arm.
+    pub(crate) through: bool,
     pub(crate) way: P2,
     pub(crate) ccw: P2,
     pub(crate) cw: P2,
@@ -494,6 +496,7 @@ pub(crate) fn arm_at(m: &Model, id: Id, w: &Wall, at_end: bool, mine: bool, z: O
         id,
         at_end,
         mine,
+        through: false,
         way,
         ccw: axis.at(s, ccw),
         cw: axis.at(s, cw),
@@ -524,7 +527,21 @@ pub(crate) fn ends_meet(m: &Model, w: &Wall, at_end: bool, o: &Wall, o_end: bool
     let ((a0, a1), (b0, b1)) = (end_across(m, w, at_end), end_across(m, o, o_end));
     let on = |c: P2, (x, y): (P2, P2)| geom::dist_to_segment(c, x, y) <= TOL;
     match geom::line_intersection(a0, a1, b0, b1) {
-        Some(c) => on(c, (a0, a1)) && on(c, (b0, b1)),
+        Some(c) => {
+            if !on(c, (a0, a1)) || !on(c, (b0, b1)) {
+                return false;
+            }
+            // At a T where the complete end fits on the other wall's
+            // reference line, the two transverse faces can still touch.
+            // Treat it as a through wall, not as a second corner.
+            let tee = |point: P2, wall: &Wall, incoming: &Wall| {
+                let ax = Axis::of(wall);
+                let (s, offset) = ax.station(point);
+                offset.abs() < 0.01 && s.min(ax.length() - s) >= m.thickness(incoming) - 0.01
+            };
+            !(w.start.dist(w.end) > m.thickness(w) && o.start.dist(o.end) > m.thickness(o)
+                && square_pair(m, w, o) && (tee(p, o, w) || tee(q, w, o)))
+        }
         // Square to the same line: one running on from the other, the thinner's across within the thicker's.
         None => {
             let (tw, to) = (Axis::of(w).tangent(if at_end { Axis::of(w).length() } else { 0.0 }), {
@@ -612,6 +629,7 @@ fn arms(
                     id: other,
                     at_end: false,
                     mine: false,
+                    through: true,
                     way: t,
                     ccw: e,
                     cw: i,
@@ -624,6 +642,7 @@ fn arms(
                     id: other,
                     at_end: false,
                     mine: false,
+                    through: true,
                     way: t * -1.0,
                     ccw: i,
                     cw: e,
@@ -636,7 +655,30 @@ fn arms(
             }
         }
     }
-    arms.sort_by(|a, b| a.way.1.atan2(a.way.0).total_cmp(&b.way.1.atan2(b.way.0)));
+    // Collinear arms have no angular separation. Start with the wall
+    // being closed, then the nearest reference lines. At a shared node
+    // the terminating arm precedes the continuation. Never use record
+    // order here: it can change when saving the very same geometry.
+    let angle = |a: &Arm| (a.way.1 + 0.).atan2(a.way.0);
+    let distance = |a: &Arm| {
+        let Some(o) = m.wall(a.id) else { return f64::INFINITY };
+        if a.through {
+            Axis::of(o).station(node).1.abs()
+        } else {
+            node.dist(if a.at_end { o.end } else { o.start })
+        }
+    };
+    let offset = |a: &Arm| a.way.cross(a.centre - node) + 0.;
+    arms.sort_by(|a, b| {
+        angle(a)
+            .total_cmp(&angle(b))
+            .then_with(|| b.mine.cmp(&a.mine))
+            .then_with(|| distance(a).total_cmp(&distance(b)))
+            .then_with(|| a.through.cmp(&b.through))
+            .then_with(|| offset(a).total_cmp(&offset(b)))
+            .then_with(|| a.thick.total_cmp(&b.thick))
+            .then_with(|| m.guid(a.id).cmp(&m.guid(b.id)))
+    });
     (arms, through)
 }
 
@@ -697,7 +739,9 @@ fn short_corner(m: &Model, arms: &[Arm], me: &Arm, other: &Arm) -> Option<f64> {
         // merely touching the opposite side does not extend the return.
         let node = |arm: &Arm, w: &Wall| if arm.at_end { w.end } else { w.start };
         if node(short, s).dist(node(long, l)) > 0.01 {
-            return None;
+            // When the whole return end already lies on the long wall,
+            // closing it flush leaves room for the opposite mitre.
+            return (me.id == short.id && near.abs() <= 0.01 && (far - short.thick).abs() <= 0.01).then_some(0.);
         }
         // A continuation already fills the outer corner.
         if arms.iter().any(|a| a.way.dot(short.way) < -0.999999) {
