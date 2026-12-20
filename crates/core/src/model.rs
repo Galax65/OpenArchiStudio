@@ -494,6 +494,10 @@ pub struct Wall {
     /// location line and Y is the signed distance to its left in mm.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plan_profile: Vec<P2>,
+    /// One-based sides of the plan profile whose finished area is measured.
+    /// A split may leave a part with no exterior edges at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exterior_edges: Option<BTreeSet<usize>>,
     /// Depth through a polygon at the opening reference line. Its nominal
     /// type thickness is independent of the local distance between faces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -10152,7 +10156,14 @@ impl Model {
         if thickness <= 0.0 {
             return None;
         }
-        let gross = walls::prisms(self, id, false).iter().map(walls::prism_volume).sum::<f64>();
+        let exterior = walls::exterior_segments(w);
+        let gross = walls::prisms(self, id, false).into_iter().map(|prism| {
+            if let Some(edges) = &exterior {
+                walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles())
+            } else {
+                walls::prism_volume(&prism) / thickness
+            }
+        }).sum::<f64>();
         let (lo, hi) = (self.base_z(w), self.top_z(w));
         let cut = self.plan_range(w.level).cut;
         let voids = walls::host_voids_in(self, id, None);
@@ -10160,7 +10171,8 @@ impl Model {
         // footprint. The view cut plane still controls the drawn symbol.
         let z = if voids.is_empty() { cut.max(lo) } else { lo + 0.001 }.min(hi - 1e-6);
         let beams = walls::beam_seats(self, id, None);
-        let (net, mut plan): (f64, f64) = if voids.is_empty() && beams.is_empty() {
+        let mut finish = 0.;
+        let (net, mut plan): (f64, f64) = if voids.is_empty() && beams.is_empty() && exterior.is_none() {
             let body = walls::prisms(self, id, true);
             let volume = body.iter().map(walls::prism_volume).sum();
             // Count a shared horizontal boundary on only one side.
@@ -10174,7 +10186,11 @@ impl Model {
             // Hosted objects with shaped voids deliberately leave the wall
             // prisms intact. Measure the same difference as the model view.
             crate::view3d::cut_wall_body(self, id, None, &voids, &beams, false).iter().map(|part| {
-                let (_, vol, area) = crate::view3d::shell_measures(&part.triangles(), Some(z));
+                let faces = part.triangles();
+                if let Some(edges) = &exterior {
+                    finish += walls::exterior_area(edges, &faces);
+                }
+                let (_, vol, area) = crate::view3d::shell_measures(&faces, Some(z));
                 (vol, area)
             }).fold((0., 0.), |(v, a), (dv, da)| (v + dv, a + da))
         };
@@ -10183,7 +10199,8 @@ impl Model {
         if cut >= hi && voids.is_empty() && let Some(section) = self.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref()) {
             plan = section.projected(self, w, vec![walls::outline(self, id)]).iter().map(|r| geom::area(r).abs()).sum();
         }
-        Some(Quantities { areas: Areas { net: net / thickness, openings: ((gross - net) / thickness).max(0.0) }, plan: Some(plan), volume: net })
+        let area = exterior.map_or(net / thickness, |_| finish);
+        Some(Quantities { areas: Areas { net: area, openings: (gross - area).max(0.0) }, plan: Some(plan), volume: net })
     }
 
     /// A floor's net areas and volume: its prisms less its shafts, by its slope, and its plan; its
@@ -14143,6 +14160,11 @@ impl Model {
                 known(&who, &w.type_name, &self.types.wall)?;
                 level_ok(w.level)?;
                 line(&who, w.start, w.end)?;
+                if w.exterior_edges.as_ref().is_some_and(|edges| {
+                    w.plan_profile.is_empty() || edges.iter().any(|i| !(1..=w.plan_profile.len()).contains(i))
+                }) {
+                    return Err(format!("{who}: exterior edges must identify sides of the plan profile, numbered from one"));
+                }
                 if w.opening_depth.is_some_and(|depth| w.plan_profile.is_empty() || !(0.0 < depth && depth <= 1e6)) {
                     return Err(format!("{who}: opening depth needs a polygonal wall and a positive depth"));
                 }
@@ -16688,6 +16710,7 @@ mod tests {
             curtain: None,
             panel_of: None,
             plan_profile: Vec::new(),
+            exterior_edges: None,
             opening_depth: None,
             slant: 0.0,
             profile: Vec::new(),

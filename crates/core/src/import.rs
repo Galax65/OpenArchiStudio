@@ -2910,6 +2910,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             curtain: None,
             panel_of: None,
             plan_profile: Vec::new(),
+            exterior_edges: None,
             opening_depth: None,
             slant: 0.0,
             profile: Vec::new(),

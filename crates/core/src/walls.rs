@@ -906,6 +906,39 @@ pub(crate) fn outline_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<P2> {
     outline_filtered(m, id, index, &|_| true)
 }
 
+/// Lines of a polygonal wall that measure its exterior finish. Use the
+/// original vertex order even when the working footprint is reversed.
+pub(crate) fn exterior_segments(w: &Wall) -> Option<Vec<(P2, P2)>> {
+    let selected = w.exterior_edges.as_ref()?;
+    let d = w.end - w.start;
+    let left = d.unit().perp();
+    let at = |q: P2| w.start + d * q.0 + left * q.1;
+    Some(geom::ring_edges(&w.plan_profile).enumerate()
+        .filter(|(i, _)| selected.contains(&(i + 1)))
+        .map(|(_, (a, b))| (at(a), at(b))).collect())
+}
+
+/// Match the finished triangles to the selected vertical faces. A cut
+/// may split one edge and triangulation may span several collinear ones.
+/// Clip to each finite segment so adjacent finishes never overlap.
+pub(crate) fn exterior_area(edges: &[(P2, P2)], tris: &[[crate::view3d::P3; 3]]) -> f64 {
+    let mut total = 0.;
+    for &(a, b) in edges {
+        let length = a.dist(b);
+        if length < 1e-6 { continue }
+        let dir = (b - a) * (1. / length);
+        for tri in tris {
+            let from = tri.map(|p| P2(p[0], p[1]) - a);
+            if from.iter().any(|q| dir.cross(*q).abs() > 0.001) { continue }
+            let side = [0, 1, 2].map(|i| P2(dir.dot(from[i]), tri[i][2]));
+            let piece = geom::clip(&side, |p| p.0);
+            let piece = geom::clip(&piece, |p| length - p.0);
+            total += geom::area(&piece).abs();
+        }
+    }
+    total
+}
+
 pub(crate) fn footprint(w: &Wall) -> Vec<P2> {
     let d = w.end - w.start;
     let left = d.unit().perp();

@@ -787,6 +787,15 @@ impl<'a> Project<'a> {
                 let fields = wall_fields(v, at)?;
                 let reversed = fields == at && v.int(at + 40)? == 1;
                 if fields != at {
+                    // First and last exterior edges, inclusive. The chain
+                    // can pass the last vertex and continue at the first.
+                    let (first, last, n) = (v.int(at + 32)?, v.int(at + 36)?, v.int(at + 249)? - 1);
+                    if (1..=n).contains(&first) && (1..=n).contains(&last) {
+                        let count = (last + n - first) % n + 1;
+                        p["exterior_edges"] = json!((0..count).map(|i| (first - 1 + i) % n + 1).collect::<Vec<_>>());
+                    } else {
+                        self.report.partial(id, "polygonal wall without a valid exterior edge chain");
+                    }
                     hosting = hosting_axis(db, v, at).ok();
                     if let Some(axis) = &hosting {
                         p["opening_depth"] = json!(axis.thickness);

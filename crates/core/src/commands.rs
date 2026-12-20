@@ -642,9 +642,9 @@ pub static ALL: &[Command] = &[
         msg!("Wall"),
         &["WA"],
         "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, attach_top?, \
-         attach_base?, trim_top?, room_bounding?, room_area?, plan_profile?} With trim_top, cut at the outer surface of a roof, floor or \
+         attach_base?, trim_top?, room_bounding?, room_area?, plan_profile?, exterior_edges?} With trim_top, cut at the outer surface of a roof, floor or \
          freestanding canopy without extending the wall. For a straight upright wall, `plan_profile` is an optional unclosed ring \
-         of [fraction along the location line, mm to its left]. One wall per segment of its location line; up to the next level, or `height` mm tall (unconnected), or up \
+         of [fraction along the location line, mm to its left]. `exterior_edges` lists the one-based edges of this ring to measure for the net face area. One wall per segment of its location line; up to the next level, or `height` mm tall (unconnected), or up \
          to `top_level`, `top_offset` mm above it (0; negative, below it; the top must stay above the base). `arc`: degrees each turns from its start to its end, counter-clockwise (180, a half circle bulging to \
          its right). `slant`: degrees its faces lean from upright about its location line at its base, \
          toward its exterior positive, up to 60 either way; a curtain wall's grid leans with it. `location`: the line \
@@ -15279,6 +15279,8 @@ fn wall(s: &mut Session, p: &Value) -> R {
     let c = "wall";
     let mut pts = points(c, p, "points")?;
     let opening_depth = num(c, p, "opening_depth")?;
+    let exterior_edges: Option<std::collections::BTreeSet<usize>> =
+        p.get("exterior_edges").map(|v| serde_json::from_value(v.clone())).transpose().map_err(|e| bad(c, e))?;
     let plan_profile = if p.get("plan_profile").is_some() { points(c, p, "plan_profile")? } else { Vec::new() };
     if !plan_profile.is_empty() && (pts.len() != 2 || flag(c, p, "closed")?) {
         return Err(bad(c, "a wall with a plan profile needs one location line"));
@@ -15373,6 +15375,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
                 curtain: None,
                 panel_of: None,
                 plan_profile: plan_profile.clone(),
+                exterior_edges: exterior_edges.clone(),
                 opening_depth,
                 slant,
                 profile: Vec::new(),
@@ -16368,6 +16371,7 @@ fn curtain_panel_wall(s: &mut Session, p: &Value) -> R {
         type_name,
         panel_of,
         plan_profile: Vec::new(),
+        exterior_edges: None,
         opening_depth: None,
         curtain: None,
         room_bounding: false,
@@ -21179,7 +21183,8 @@ fn dormer(s: &mut Session, p: &Value) -> R {
             curtain: None,
             panel_of: None,
             plan_profile: Vec::new(),
-        opening_depth: None,
+            exterior_edges: None,
+            opening_depth: None,
             slant: 0.0,
             profile: Vec::new(),
             framing_edits: Vec::new(),
@@ -26431,6 +26436,8 @@ const PLACED_BY: &[&str] = &[
     "pattern_origin",
     "pattern_angle",
     "join",
+    "plan_profile",
+    "exterior_edges",
     "attach_top",
     "attach_base",
     "trim_top",
@@ -27172,6 +27179,10 @@ pub(crate) fn transform(c: &str, m: &Model, mut e: Element, id: Id, mo: &Motion,
                     p.0 = 1. - p.0;
                 }
                 w.plan_profile.reverse();
+                if let Some(edges) = &mut w.exterior_edges {
+                    let n = w.plan_profile.len();
+                    *edges = edges.iter().map(|&i| if i == n { n } else { n - i }).collect();
+                }
                 (w.start, w.end) = (f(w.end), f(w.start));
             } else {
                 (w.start, w.end) = (f(w.start), f(w.end));
@@ -29338,10 +29349,28 @@ fn split(s: &mut Session, p: &Value) -> R {
     (first.end, second.start) = (cut, cut);
     if !first.plan_profile.is_empty() {
         let fraction = along / len;
+        let selected = first.exterior_edges.as_ref().map(|edges| {
+            geom::ring_edges(&first.plan_profile).enumerate()
+                .filter(|(i, _)| edges.contains(&(i + 1))).map(|(_, edge)| edge).collect::<Vec<_>>()
+        });
         first.plan_profile = geom::clip(&first.plan_profile, |p| fraction - p.0);
         second.plan_profile = geom::clip(&second.plan_profile, |p| p.0 - fraction);
         if first.plan_profile.len() < 3 || second.plan_profile.len() < 3 {
             return Err(bad(c, "the cut misses the wall footprint"));
+        }
+        // Trace the surviving parts of each marked edge before changing
+        // coordinates. The new end made by the split is not a finish.
+        if let Some(edges) = selected {
+            for part in [&mut first, &mut second] {
+                part.exterior_edges = Some(geom::ring_edges(&part.plan_profile).enumerate().filter_map(|(i, (a, b))| {
+                    edges.iter().any(|&(p, q)| {
+                        let d = q - p;
+                        [a, b].iter().all(|&x| {
+                            (x - p).cross(d).abs() <= 1e-8 && (x - p).dot(x - q) <= 1e-8
+                        })
+                    }).then_some(i + 1)
+                }).collect());
+            }
         }
         for p in &mut first.plan_profile {
             p.0 /= fraction;
