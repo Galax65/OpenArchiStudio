@@ -63,7 +63,10 @@ pub struct Fields {
 }
 
 pub fn fields(model: &Model, key: &TypeKey) -> Option<Fields> {
-    let (_, json) = all(model).into_iter().find(|(k, _)| k == key)?;
+    let (_, mut json) = all(model).into_iter().find(|(k, _)| k == key)?;
+    if key.category == "floor" && json.get("tangent_arcs").is_none() {
+        json["tangent_arcs"] = Value::Bool(false);
+    }
     Some(Fields { editable: props::editable(&json), rows: props::rows(&json), json })
 }
 

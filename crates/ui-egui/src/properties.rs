@@ -1560,6 +1560,7 @@ pub(crate) struct TypeDialog {
     fields: Vec<TypeField>,
     /// A corner mullion type's Auto Rotation; none for the rest.
     auto_rotation: Option<bool>,
+    tangent_arcs: Option<bool>,
     /// A new name being typed, for a duplicate or a rename.
     naming: Naming,
     /// What stopped OK, Apply, Duplicate or Rename.
@@ -2189,6 +2190,7 @@ impl TypeDialog {
             category,
             show_units,
             auto_rotation,
+            tangent_arcs: (category == "floor").then(|| m.types.floor.get(&name).is_some_and(|t| t.tangent_arcs)),
             name,
             elements,
             fields,
@@ -2301,6 +2303,9 @@ impl TypeDialog {
         let mut p = json!({"category": self.category, "name": name});
         if let Some(draft) = &self.section {
             p["wall_section"] = json!(draft.section);
+        }
+        if let Some(on) = self.tangent_arcs {
+            p["tangent_arcs"] = json!(on);
         }
         if let Some(on) = self.auto_rotation {
             p["auto_rotation"] = json!(on);
@@ -5280,6 +5285,9 @@ impl BimApp {
                         }
                         if let Some(rows) = &mut d.railing_rows {
                             rows.rows(tb, g, &model);
+                        }
+                        if g == "Construction" && let Some(on) = &mut d.tangent_arcs {
+                            tb.check(t(msg!("Tangent faces along arcs")), on);
                         }
                         if g == "Construction" && layered && !profiled {
                             let (out, inward) = if d.category == "wall" { (msg!("Out"), msg!("In")) } else { ("Up", "Down") };

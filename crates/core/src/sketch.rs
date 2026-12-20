@@ -686,6 +686,53 @@ pub(crate) fn nested_regions(loops: &[Vec<P2>]) -> Result<Profile, Vec<Problem>>
     Ok(Profile { regions })
 }
 
+/// Angular pitch in radians. Fit a full turn to the measured outer
+/// deviation of the tangent faces, with at least 36 around the circle.
+pub(crate) fn tangent_pitch(radius: f64) -> f64 {
+    let half = (radius / (radius + 1.286)).acos();
+    std::f64::consts::TAU / (std::f64::consts::PI / half).ceil().max(36.)
+}
+
+/// A temporary solid profile. Keep the true arc ends as stations, even
+/// where successive arcs belong to the same circle. The sketch solver
+/// still decides winding, holes and validity after subdivision.
+pub(crate) fn tangent_profile(lines: &[SketchLine]) -> Option<Region> {
+    let curved = |l: &SketchLine| matches!(&l.curve, Curve::Poly { arcs, .. } if arcs.iter().any(|a| *a != 0.));
+    if !lines.iter().any(curved) { return None }
+    let mut profile = Vec::with_capacity(lines.len());
+    let mut limit = MAX_PIECES;
+    for line in lines {
+        if !curved(line) {
+            limit = limit.checked_sub(line.curve.drawn_len().saturating_sub(1))?;
+            profile.push(line.clone());
+            continue;
+        }
+        let mut points = vec![line.start()];
+        for axis in line.curve.segments() {
+            if let Some((c, r, start, sweep)) = axis.arc() {
+                let pitch = tangent_pitch(r);
+                let steps = sweep.abs() / pitch;
+                let n = (steps + 0.5 - 1e-9).floor().max(1.) as usize;
+                limit = limit.checked_sub(n)?;
+                // Short partial arcs need a shorter pitch so that the
+                // last tangent stays strictly inside the sweep.
+                let step = pitch.min(sweep.abs()) * sweep.signum();
+                let radius = r / (step * 0.5).cos();
+                for i in 0..n {
+                    let (sin, cos) = (start + (i as f64 + 0.5) * step).sin_cos();
+                    points.push(c + P2(cos, sin) * radius);
+                }
+            }
+            limit = limit.checked_sub(1)?;
+            points.push(axis.end);
+        }
+        let closed = matches!(line.curve, Curve::Poly { closed: true, .. });
+        if closed { points.pop(); }
+        profile.push(SketchLine::from(Curve::Poly { points, arcs: Vec::new(), closed }));
+    }
+    solve_one(&profile).ok()
+}
+
 /// The lines solved into the one outline (with its holes) a floor, a ceiling or a roof takes.
 pub fn solve_one(lines: &[SketchLine]) -> Result<Region, Vec<Problem>> {
     let mut p = solve(lines)?;

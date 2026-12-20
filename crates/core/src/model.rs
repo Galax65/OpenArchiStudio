@@ -4505,6 +4505,10 @@ pub struct WallType {
 #[serde(deny_unknown_fields)]
 pub struct FloorType {
     pub thickness: f64,
+    /// Build the sides of sketched circular arcs on their tangents.
+    /// The editable curves and their references stay on the sketch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tangent_arcs: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<Layer>,
     /// Its framing type (`types.framing`): every floor of it is framed, its joists, rims and trimmers worked out from the
@@ -7134,8 +7138,8 @@ impl Model {
         m.types.framing.insert(crate::framing::DEFAULT_TYPE.into(), crate::framing::FramingType::american(Some(pine.clone())));
         m.types.framing.insert(crate::framing::EXTERIOR_TYPE.into(), crate::framing::FramingType::exterior(Some(pine.clone())));
         m.types.framing.insert(crate::framing::EUROPEAN_TYPE.into(), crate::framing::FramingType::european(Some(pine)));
-        m.types.floor.insert("Generic - 200mm".into(), FloorType { thickness: 200.0, layers: Vec::new(), framing: None });
-        m.types.toposolid.insert("Generic - 300mm".into(), FloorType { thickness: 300.0, layers: Vec::new(), framing: None });
+        m.types.floor.insert("Generic - 200mm".into(), FloorType { thickness: 200.0, ..Default::default() });
+        m.types.toposolid.insert("Generic - 300mm".into(), FloorType { thickness: 300.0, ..Default::default() });
         for (n, w) in [("Single 900 x 2100", 900.0), ("Single 800 x 2100", 800.0)] {
             m.types.door.insert(n.into(), OpeningType { width: w, height: 2100.0, sill: 0.0, operation: None });
         }
@@ -8174,11 +8178,7 @@ impl Model {
         }
         // 20 to 21: a file of 20 or before has no toposolid type, the one a new toposolid is made of, which `default_type` names.
         if self.format < 21 {
-            self.types.toposolid.entry("Generic - 300mm".into()).or_insert(FloorType {
-                thickness: 300.0,
-                layers: Vec::new(),
-                framing: None,
-            });
+            self.types.toposolid.entry("Generic - 300mm".into()).or_insert(FloorType { thickness: 300.0, ..Default::default() });
         }
         // 20 to 21 (a viewport's `angle`) has no step: a file of 20 holds no turned viewport, so each is at 0°.
         self.settle_hosts(None);
@@ -10458,11 +10458,18 @@ impl Model {
             return planes.into_iter().flat_map(|(loops, plane)| solid(&loops, &[]).into_iter().map(move |r| (r, plane))).collect();
         }
         let top = self.floor_top(f);
-        let outline = ccw(&f.boundary);
+        let body = if !f.sketch.is_empty() && self.types.floor.get(&f.type_name).is_some_and(|t| t.tangent_arcs) {
+            crate::sketch::tangent_profile(&f.sketch)
+        } else {
+            None
+        };
+        let outline = ccw(body.as_ref().map_or(&f.boundary, |r| &r.outer));
+        // A gross takeoff fills the holes while retaining the outer arc.
+        let openings = body.as_ref().filter(|r| r.holes.len() == f.openings.len()).map_or(&f.openings, |r| &r.holes);
         if f.upward_cuts.is_empty() && !self.has_column_cuts(id, f) {
-            return solid(&[outline], &f.openings).into_iter().map(|ring| (ring, top)).collect();
+            return solid(&[outline], openings).into_iter().map(|ring| (ring, top)).collect();
         }
-        let mut holes = f.openings.clone();
+        let mut holes = openings.clone();
         let mut trims = Vec::new();
         for (ring, crossing) in self.floor_column_cuts(id, f, index) {
             if crossing {

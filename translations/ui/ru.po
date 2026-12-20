@@ -25577,6 +25577,10 @@ msgstr "Касательная"
 msgid "Tangent End Arc"
 msgstr "Касательная дуга"
 
+#: crates/ui-egui/src/properties.rs:5293 crates/ui-rune/src/ui/types.rs:41
+msgid "Tangent faces along arcs"
+msgstr "Строить грани по касательным к дугам"
+
 #: crates/ui-egui/src/draw.rs:448
 msgid "Tangent End Arc starts at the end of a line: click one."
 msgstr "Укажите конец линии для начала касательной дуги."

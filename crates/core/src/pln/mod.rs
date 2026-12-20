@@ -968,6 +968,9 @@ impl<'a> Project<'a> {
         if !self.types.contains(&name) {
             let mat = self.building_names.get(&base).map(String::as_str).unwrap_or(self.finish(self.materials[&base])?);
             let mut ty = json!({"category":kind,"name":name});
+            if kind == "floor" {
+                ty["tangent_arcs"] = json!(true);
+            }
             if let Some(profile) = wall_section {
                 ty["wall_section"] = json!(profile);
             }

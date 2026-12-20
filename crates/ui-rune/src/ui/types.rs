@@ -38,8 +38,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k, layer);
     let mut rows = col().key("type-rows").w_full().padding(16.0).gap(10.0).child(line(k, t("Type"), types));
     for (i, f) in d.fields.iter().enumerate() {
+        let label = if f.name == "tangent_arcs" { t("Tangent faces along arcs") } else { &f.name };
         let input = TextInput::new(&f.edit)
-            .label(f.name.clone())
+            .label(label.to_string())
             .width(None)
             .on_edit(move |s: &mut App| s.dialogs.type_edit(i))
             .on_submit(|s: &mut App, _: &mut Tx| {
@@ -47,7 +48,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             })
             .build(k)
             .key(format!("type-field-{i}"));
-        rows = rows.child(line(k, &f.name, input));
+        rows = rows.child(line(k, label, input));
     }
     // What cannot be typed here (a wall's layers) is shown and left to the commands made for it.
     let special = ["framing", "framing_type", "layers", "sections"];

@@ -2272,7 +2272,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Edit Type"),
         &[],
         "{category: wall|floor|ceiling|door|window|column|structuralcolumn|footing|roof|railing|room|toposolid|framing|beam|stripfooting|pipe|duct|conduit|\
-         cabletray|wire|downconductor|groundconductor|cable|curtainpanel|mullion|cornermullion, name, thickness? | width?, height?, sill?, operation? | width?, depth?, round?, sides? (round columns, 8 to 256), \
+         cabletray|wire|downconductor|groundconductor|cable|curtainpanel|mullion|cornermullion, name, thickness?, tangent_arcs? (floors, build arc faces on tangents) | width?, height?, sill?, operation? | width?, depth?, round?, sides? (round columns, 8 to 256), \
          material?, profile?, shape?, web?, flange?, radius?, clear_section? | height?, spacing?, rails?, posts?, panel?, transition?, extra?, extension?, plan?, line_visible?, line_hidden? | floor?, floor_offset?, ceiling?, ceiling_offset?, colour?\
          | spacing?, layout?, thickness?, depth?, material?, bottom_plates?, top_plates?, kings?, jacks?, window_rough?, door_rough?, headers?, \
          sill_plates?, corner?, tee?, blocking?, stock?, rim?, lap?, bridging?, trimmers?, under_partitions?, ridge?} creates the type, or \
@@ -25823,14 +25823,18 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
                 }
                 Some(_) => return Err(bad(c, "`framing` is a framing type's name, or null for none")),
             };
-            let t = FloorType { thickness, layers: with_structure(thickness, layers), framing };
+            let tangent_arcs = match p.get("tangent_arcs") {
+                v if absent(v) => m.types.floor.get(&name).is_some_and(|t| t.tangent_arcs),
+                _ => flag(c, p, "tangent_arcs")?,
+            };
+            let t = FloorType { thickness, layers: with_structure(thickness, layers), framing, tangent_arcs };
             m.types.floor.insert(name.clone(), t.clone());
             json!(t)
         }
         "toposolid" => {
             let (thickness, layers) =
                 layered(c, p, m.types.toposolid.get(&name).map(|t| (t.thickness, t.layers.as_slice())), thickness, &need)?;
-            let t = FloorType { thickness, layers, framing: None };
+            let t = FloorType { thickness, layers, ..Default::default() };
             m.types.toposolid.insert(name.clone(), t.clone());
             json!(t)
         }

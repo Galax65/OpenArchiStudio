@@ -221,11 +221,7 @@ fn tangent_path(m: &Model, k: &Projector, owner: Id, pts: &[ScreenPoint], period
             if step * sweep < 0. { return None }
             sweep += step;
         }
-        // Limit the angular step to ten degrees and the outward
-        // deviation to 1.3 mm. An even count keeps antipodes aligned.
-        let half = (r / (r + 1.3)).acos().min(5_f64.to_radians());
-        let count = (std::f64::consts::FRAC_PI_2 / half).ceil() * 2.;
-        let n = (sweep.abs() * count / std::f64::consts::TAU).round();
+        let n = (sweep.abs() / crate::sketch::tangent_pitch(r)).round();
         if !(2.0..=4096.0).contains(&n) { return None }
         let step = sweep / n;
         let outer = radius / (0.5 * step).cos();
