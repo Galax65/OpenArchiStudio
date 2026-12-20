@@ -218,7 +218,7 @@ fn shell_area(m: &Model, c: &crate::model::Component, faces: &Faces) -> Option<f
     let lines = form.sketch.get(..*n as usize)?;
     if lines.is_empty() { return None; }
     let drawn = lines.iter().map(|l| l.curve(&mut |expr| worth(expr, &values))).collect::<Result<Vec<_>, _>>().ok()?;
-    if c.solid_cuts.is_empty() {
+    if !m.component_has_cuts(c) {
         let length = drawn.iter().map(|line| line.curve.length()).sum::<f64>();
         return Some(length * depth / 1e6);
     }

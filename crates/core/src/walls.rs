@@ -1423,7 +1423,9 @@ fn canopy(m: &Model, c: &crate::model::Component) -> Option<Vec<(Vec<P2>, Plane)
     if c.host.is_some() || c.adaptive.is_some() || !c.solid_cuts.is_empty() {
         return None;
     }
-    let parts = m.cached_pieces(c, &m.shape_key(c)).ok()?;
+    // The top follows the entire generating skin. Contact with the
+    // supported wall can then consume part of that skin in the final solid.
+    let parts = m.derived.shape(m, &m.uncut_shape_key(c), || Ok(m.uncut_pieces(c))).ok()?;
     let [part] = parts.as_slice() else { return None };
     let placement = m.component_placement(c);
     let mut faces: Vec<(Vec<P2>, Plane)> = Vec::new();
@@ -1719,6 +1721,50 @@ fn construction_priority(m: &Model, e: &Element) -> Option<u16> {
         _ => m.column_type(e)?.material.as_str(),
     };
     Some(m.materials.get(material)?.building.as_ref()?.priority)
+}
+
+/// A supporting wall wins a tie with the finish over it. Resolve the
+/// reverse side of the attachment at evaluation time, so moving either
+/// participant or changing its building material updates the joint.
+pub(crate) fn shell_supports(m: &Model, shell: &crate::model::Component) -> Vec<Id> {
+    if shell.params.get(crate::schedule::ROLE).and_then(|v| v.as_str()) != Some("shell") {
+        return Vec::new();
+    }
+    let Some(priority) = shell.params.get(crate::schedule::CORE_MATERIAL)
+        .and_then(|v| v.as_str()).and_then(|name| m.materials.get(name))
+        .and_then(|material| material.building.as_ref()).map(|b| b.priority)
+    else { return Vec::new() };
+    let mut supports = Vec::new();
+    for &id in m.lookup().trimmed_walls.iter() {
+        let Some(e @ Element::Wall(w)) = m.elements.get(id) else { continue };
+        let Some(target) = w.attach_top.and_then(|g| m.elements.id(g)) else { continue };
+        if matches!(m.elements.get(target), Some(Element::Component(c)) if std::ptr::eq(c, shell))
+            && joins_automatically(e) && m.layers_join(0, id, target)
+            && w.arc == 0. && w.slant == 0. && w.profile.is_empty() && w.plan_profile.is_empty()
+            && w.attach_base.is_none() && w.solid_cuts.is_empty()
+            && m.types.wall.get(&w.type_name).is_some_and(|t| t.wall_section.is_none() && t.curtain.is_none())
+            && construction_priority(m, e).is_some_and(|p| p >= priority)
+        {
+            supports.push(id);
+        }
+    }
+    supports
+}
+
+/// The nominal prism stops at the wall's own height. Evaluating its
+/// trimmed top here would feed the result back to its defining shell.
+pub(crate) fn support_prism(m: &Model, id: Id) -> Option<Vec<[[f64; 3]; 3]>> {
+    let wall = m.wall(id)?;
+    let axis = Axis::of(wall);
+    let (outer, inner) = faces(m, wall);
+    let (base, top) = (m.own_base(wall), m.own_top(wall));
+    if top <= base || outer <= inner { return None }
+    let points = std::array::from_fn(|i| {
+        let along = if matches!(i % 4, 1 | 2) { axis.length() } else { 0. };
+        let q = axis.at(along, if i % 4 < 2 { inner } else { outer });
+        [q.0, q.1, if i < 4 { base } else { top }]
+    });
+    Some(crate::view3d::box_triangles(&points))
 }
 
 fn joins_automatically(e: &Element) -> bool {

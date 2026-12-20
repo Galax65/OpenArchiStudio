@@ -181,7 +181,7 @@ impl Cuts {
                 let meshes = match e {
                     Element::Component(other) => {
                         let mut parts = m.uncut_pieces(other);
-                        if !other.solid_cuts.is_empty() {
+                        if m.component_has_cuts(other) {
                             self.apply(m, other, &mut parts, depth + 1)?;
                         }
                         let placement = m.component_placement(other);
@@ -212,7 +212,7 @@ impl Cuts {
         let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
         let mut bounds: Vec<_> = pieces.iter().map(|p| span(&p.tris)).collect();
         let mut trees: Vec<Option<csg::Difference>> = (0..pieces.len()).map(|_| None).collect();
-        self.visit(m, &c.solid_cuts, depth, |mesh, meter| {
+        let mut subtract = |mesh: &Mesh, meter: &mut csg::Meter| {
             let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
             let [lo, hi] = span(&cutter);
             for ((p, b), tree) in pieces.iter_mut().zip(&mut bounds).zip(&mut trees) {
@@ -244,7 +244,13 @@ impl Cuts {
                 }
             }
             Ok(())
-        })?;
+        };
+        for id in crate::walls::shell_supports(m, c) {
+            if let Some(prism) = crate::walls::support_prism(m, id) {
+                subtract(&prism, &mut self.meter)?;
+            }
+        }
+        self.visit(m, &c.solid_cuts, depth, subtract)?;
         for (p, tree) in pieces.iter_mut().zip(trees) {
             if let Some(cut) = tree {
                 let tris = cut.finish();

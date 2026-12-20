@@ -501,7 +501,7 @@ fn slab(owner: Id, color: Rgb, ring: &[P2], z: (f64, f64)) -> Solid {
 }
 
 /// The triangles of the box through `c`, its corners counter-clockwise: four at its bottom, then four at its top.
-fn box_triangles(c: &[P3; 8]) -> Vec<[P3; 3]> {
+pub(crate) fn box_triangles(c: &[P3; 8]) -> Vec<[P3; 3]> {
     let quad = |a: usize, b: usize, e: usize, d: usize| [[c[a], c[b], c[e]], [c[a], c[e], c[d]]];
     let faces = [quad(0, 3, 2, 1), quad(4, 5, 6, 7), quad(0, 1, 5, 4), quad(1, 2, 6, 5), quad(2, 3, 7, 6), quad(3, 0, 4, 7)];
     faces.into_iter().flatten().collect()

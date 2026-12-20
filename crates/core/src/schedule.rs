@@ -1365,7 +1365,7 @@ impl Faces {
                 if area > 0. {
                     area += crate::object::lattice::meeting_area(m, c).unwrap_or_default();
                 }
-                if area > 0. || (!c.solid_cuts.is_empty() && m.cached_pieces(c, &m.shape_key(c)).is_ok_and(|p| p.is_empty())) {
+                if area > 0. || (m.component_has_cuts(c) && m.cached_pieces(c, &m.shape_key(c)).is_ok_and(|p| p.is_empty())) {
                     out.values.extend([("Surface Area", area / 1e6), ("Net Volume", volume / 1e9)]);
                 }
             }

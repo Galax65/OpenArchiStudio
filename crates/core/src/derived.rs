@@ -29,6 +29,8 @@ pub struct Lookup {
     referrers: BTreeMap<u16, Arc<HashMap<Guid, BTreeSet<Id>>>>,
     /// The walls.
     walls: Arc<BTreeSet<Id>>,
+    /// Potential contacts on the underside of a shell. The wall owns the link.
+    pub(crate) trimmed_walls: Arc<BTreeSet<Id>>,
     /// Footprints only. Elevations, layer groups and finish priorities
     /// are resolved against the current types at the time of the query.
     floor_boxes: Arc<BTreeMap<Id, [f64; 4]>>,
@@ -314,6 +316,9 @@ impl Lookup {
         match e {
             Element::Wall(w) => {
                 Arc::make_mut(&mut self.walls).insert(id);
+                if w.trim_top && w.attach_top.is_some() {
+                    Arc::make_mut(&mut self.trimmed_walls).insert(id);
+                }
                 let t = tiles_of(axis_box(w)).map(|[x0, y0, x1, y1]| {
                     let tiles = (x1 - x0 + 1) * (y1 - y0 + 1);
                     let [b0, b1] = own_heights(elements, w).map_or([ANY, ANY], |(lo, hi)| bands_of(lo, hi, tiles));
@@ -438,6 +443,7 @@ impl Lookup {
         }
         for set in [
             &mut self.walls,
+            &mut self.trimmed_walls,
             &mut self.dimensions,
             &mut self.grids,
             &mut self.everywhere,

@@ -7271,25 +7271,35 @@ impl Model {
     /// object evaluates, with its adaptive placement. Paint, phase, design-option and project parameters' values live in
     /// `params` too, but no form reads them ([`crate::object::ObjectDefinition::values`] reads its own parameters by name), so copies
     /// differing only in them, as an IFC's copies of one shape do, are built once.
-    pub(crate) fn shape_key(&self, c: &Component) -> crate::component_geometry::Key {
+    pub(crate) fn uncut_shape_key(&self, c: &Component) -> crate::component_geometry::Key {
         let params = self.objects.get(&c.object).map(|object| {
             c.params.iter().filter(|(name, _)| object.parameters.iter().any(|p| p.name == **name)).collect::<BTreeMap<_, _>>()
         });
-        let mut key = serde_json::to_string(&(&params, &c.adaptive)).unwrap_or_default();
-        if !c.solid_cuts.is_empty() {
+        let key = serde_json::to_string(&(&params, &c.adaptive)).unwrap_or_default();
+        (c.object.clone(), c.type_name.clone(), c.mirrored, key)
+    }
+
+    pub(crate) fn component_has_cuts(&self, c: &Component) -> bool {
+        !c.solid_cuts.is_empty() || !walls::shell_supports(self, c).is_empty()
+    }
+
+    pub(crate) fn shape_key(&self, c: &Component) -> crate::component_geometry::Key {
+        let mut key = self.uncut_shape_key(c);
+        let supports = walls::shell_supports(self, c);
+        if !c.solid_cuts.is_empty() || !supports.is_empty() {
             // Operands can depend on neighbours, openings, levels and joins.
             // Never share a result across placements or different element states.
             use std::fmt::Write;
-            let _ = write!(key, "|{:?}|{:?}|{:?}", self.elements.state(), c.solid_cuts, self.component_placement(c));
+            let _ = write!(key.3, "|{:?}|{:?}|{:?}|{supports:?}", self.elements.state(), c.solid_cuts, self.component_placement(c));
         }
-        (c.object.clone(), c.type_name.clone(), c.mirrored, key)
+        key
     }
 
     /// Component `c`'s solids in its own axes, mirrored if it is: each visible form's triangles, its
     /// outline seen from above, from its bottom to its top over its base, what it's made of; none
     /// for one that doesn't build.
     pub fn component_local_pieces(&self, c: &Component) -> Vec<Piece> {
-        if c.solid_cuts.is_empty() {
+        if !self.component_has_cuts(c) {
             return self.uncut_pieces(c);
         }
         self.cached_pieces(c, &self.shape_key(c)).map(|parts| (*parts).clone()).unwrap_or_else(|_| self.uncut_pieces(c))
@@ -7297,7 +7307,7 @@ impl Model {
 
     pub(crate) fn cached_pieces(&self, c: &Component, key: &crate::component_geometry::Key) -> Result<std::sync::Arc<Vec<Piece>>, String> {
         self.derived.shape(self, key, || {
-            if c.solid_cuts.is_empty() { Ok(self.uncut_pieces(c)) } else { crate::solid_cuts::subtract(self, c) }
+            if self.component_has_cuts(c) { crate::solid_cuts::subtract(self, c) } else { Ok(self.uncut_pieces(c)) }
         })
     }
 
