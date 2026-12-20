@@ -1515,6 +1515,53 @@ pub(crate) fn beam_precedes(m: &Model, wall: Id, beam: Id, index: Option<&Index>
     matches!((priority(&t.material), priority(&skin.material)), (Some(a), Some(b)) if a >= b)
 }
 
+/// Rectangular beam seats in a single-layer slab. Recompute from the
+/// current runs, including their two end heights. No static cut list is
+/// needed when a beam is moved into or out of a floor.
+pub(crate) fn floor_beam_seats(
+    m: &Model, id: Id, f: &crate::model::Floor, index: Option<&Index>,
+) -> Vec<(Vec<P2>, Plane, Plane)> {
+    let [skin] = m.type_layers("floor", &f.type_name) else { return Vec::new() };
+    let Some(material) = m.materials.get(&skin.material).and_then(|v| v.building.as_ref()) else { return Vec::new() };
+    let Some(&first) = f.boundary.first() else { return Vec::new() };
+    let (top, depth) = (m.floor_top(f), m.floor_depth(f));
+    let mut b = [first.0, first.1, first.0, first.1];
+    let (mut lo, mut hi) = (top.at(first) - depth, top.at(first));
+    for &p in &f.boundary {
+        b = [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)];
+        lo = lo.min(top.at(p) - depth);
+        hi = hi.max(top.at(p));
+    }
+    let nearby = match index {
+        Some(i) => i.runs_near_box(b, 0., lo, hi),
+        None => RunsNear::new(m).runs_near_box(b, 0., lo, hi),
+    };
+    let mut out = Vec::new();
+    for beam in nearby {
+        let Some(e @ Element::Beam(r)) = m.elements.get(beam) else { continue };
+        if !r.join || r.rise != 0. || !m.layers_join(index.map_or(0, |i| i.combination), id, beam) {
+            continue;
+        }
+        let Some(t) = m.run_type(e) else { continue };
+        if t.round || t.profile.is_some()
+            || m.materials.get(&t.material).and_then(|v| v.building.as_ref()).is_none_or(|v| v.priority < material.priority)
+        {
+            continue;
+        }
+        let Some(g) = m.run_geom(e) else { continue };
+        let (ring, under, over) = g.prism();
+        if ring.iter().all(|p| p.0 <= b[0]) || ring.iter().all(|p| p.0 >= b[2])
+            || ring.iter().all(|p| p.1 <= b[1]) || ring.iter().all(|p| p.1 >= b[3])
+            || ring.iter().all(|&p| over.at(p) <= top.at(p) - depth + 1e-5)
+            || ring.iter().all(|&p| under.at(p) >= top.at(p) - 1e-5)
+        {
+            continue;
+        }
+        out.push((ring, under, over));
+    }
+    out
+}
+
 /// Use the uncut sweep here. Its own operators can depend on this wall.
 /// A later solid operation must not feed back into the automatic join.
 pub(crate) fn beam_seats(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
@@ -1845,49 +1892,56 @@ fn cut_joins(m: &Model, w: &Wall, mut parts: Vec<Prism>) -> Vec<Prism> {
         if shaped_cutter(m, id) { continue }
         let Some((ring, lo, hi)) = cutter(m, id) else { continue };
         if hi <= lo { continue }
-        for mask in convex_pieces(&ring) {
-            let mut next = Vec::new();
-            for p in parts {
-                if p.ring.iter().all(|&q| p.bottom.at(q) >= hi - 1e-7)
-                    || p.ring.iter().all(|&q| p.top.at(q) <= lo + 1e-7) {
-                    next.push(p);
+        parts = subtract_prism(parts, &ring, Plane::flat(lo), Plane::flat(hi));
+    }
+    parts
+}
+
+/// Subtract the actual span of a cutter. A column or a beam can stop
+/// inside a slab, just as a wall opening can end between two storeys.
+pub(crate) fn subtract_prism(mut parts: Vec<Prism>, ring: &[P2], low: Plane, high: Plane) -> Vec<Prism> {
+    for mask in convex_pieces(ring) {
+        let mut next = Vec::new();
+        for p in parts {
+            if p.ring.iter().all(|&q| p.bottom.at(q) >= high.at(q) - 1e-7)
+                || p.ring.iter().all(|&q| p.top.at(q) <= low.at(q) + 1e-7) {
+                next.push(p);
+                continue;
+            }
+            let make = |ring, bottom, top| Prism { ring, bottom, top, curve: p.curve, section_skin: p.section_skin };
+            for face in convex_pieces(&p.ring) {
+                let (inside, outside) = split(face.clone(), &mask);
+                let Some(hit) = inside else {
+                    next.push(make(face, p.bottom, p.top));
+                    continue;
+                };
+                next.extend(outside.into_iter().map(|r| make(r, p.bottom, p.top)));
+                // A mask touching an entire horizontal face contributes
+                // no cut, and a coplanar split would repeat that face.
+                if hit.iter().all(|&q| p.top.at(q) <= low.at(q) + 1e-7)
+                    || hit.iter().all(|&q| p.bottom.at(q) >= high.at(q) - 1e-7) {
+                    next.push(make(hit, p.bottom, p.top));
                     continue;
                 }
-                let make = |ring, bottom, top| Prism { ring, bottom, top, curve: p.curve, section_skin: p.section_skin };
-                for face in convex_pieces(&p.ring) {
-                    let (inside, outside) = split(face.clone(), &mask);
-                    let Some(hit) = inside else {
-                        next.push(make(face, p.bottom, p.top));
-                        continue;
-                    };
-                    next.extend(outside.into_iter().map(|r| make(r, p.bottom, p.top)));
-                    // A mask touching an entire horizontal face contributes
-                    // no cut, and a coplanar split would repeat that face.
-                    if hit.iter().all(|&q| p.top.at(q) <= lo + 1e-7)
-                        || hit.iter().all(|&q| p.bottom.at(q) >= hi - 1e-7) {
-                        next.push(make(hit, p.bottom, p.top));
-                        continue;
-                    }
-                    if hit.iter().any(|&q| p.bottom.at(q) < lo - 1e-7) {
-                        let r = geom::clip(&hit, |q| lo - p.bottom.at(q));
-                        for (r, t) in profile::split(r, p.top, lo, true) {
-                            if r.iter().any(|&q| t.at(q) > p.bottom.at(q) + 1e-7) {
-                                next.push(make(r, p.bottom, t));
-                            }
+                if hit.iter().any(|&q| p.bottom.at(q) < low.at(q) - 1e-7) {
+                    let r = geom::clip(&hit, |q| low.at(q) - p.bottom.at(q));
+                    for (r, t) in profile::limit(r, p.top, low, true) {
+                        if r.iter().any(|&q| t.at(q) > p.bottom.at(q) + 1e-7) {
+                            next.push(make(r, p.bottom, t));
                         }
                     }
-                    if hit.iter().any(|&q| p.top.at(q) > hi + 1e-7) {
-                        let r = geom::clip(&hit, |q| p.top.at(q) - hi);
-                        for (r, b) in profile::split(r, p.bottom, hi, false) {
-                            if r.iter().any(|&q| p.top.at(q) > b.at(q) + 1e-7) {
-                                next.push(make(r, b, p.top));
-                            }
+                }
+                if hit.iter().any(|&q| p.top.at(q) > high.at(q) + 1e-7) {
+                    let r = geom::clip(&hit, |q| p.top.at(q) - high.at(q));
+                    for (r, b) in profile::limit(r, p.bottom, high, false) {
+                        if r.iter().any(|&q| p.top.at(q) > b.at(q) + 1e-7) {
+                            next.push(make(r, b, p.top));
                         }
                     }
                 }
             }
-            parts = next;
         }
+        parts = next;
     }
     parts
 }

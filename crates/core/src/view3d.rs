@@ -1966,12 +1966,17 @@ fn cut_in_frame(owner: Id, color: Rgb, solids: Vec<Solid>, voids: &[Vec<[P3; 3]>
 }
 
 /// A floor's, a ceiling's or a roof's solids, as its type and shape make them, before anything placed on its faces cuts it.
-fn slab_solids(m: &Model, id: Id, e: &Element) -> Vec<Solid> {
+fn slab_solids(m: &Model, id: Id, e: &Element, index: Option<&walls::Index>) -> Vec<Solid> {
     let mut out = Vec::new();
     match e {
         // Under a variable layer, a shaped floor's underside is level: each piece a prism from it up to its top.
-        Element::Floor(f) if m.floor_under(f).is_some() || !f.upward_cuts.is_empty() => {
-            for (ring, bottom, top) in m.floor_prisms(f) {
+        Element::Floor(f) => {
+            let variable = m.floor_under(f).is_some() || !f.upward_cuts.is_empty();
+            for (ring, bottom, top) in m.floor_prisms_in(Some(id), f, index) {
+                if !variable && bottom.g == top.g {
+                    slabs(&mut out, m, id, SLAB, bottom.lift(&ring), top.z - bottom.z, slab_tex(m, "floor", &f.type_name));
+                    continue;
+                }
                 let rise = ring.iter().map(|q| top.at(*q) - bottom.at(*q)).fold(0.0, f64::max);
                 for piece in m.less_shafts(&bottom.lift(&ring), rise).0 {
                     out.push(Solid::Prism {
@@ -1986,11 +1991,6 @@ fn slab_solids(m: &Model, id: Id, e: &Element) -> Vec<Solid> {
                         vis: 0,
                     });
                 }
-            }
-        }
-        Element::Floor(f) => {
-            for (face, rise) in m.floor_slabs(f) {
-                slabs(&mut out, m, id, SLAB, face, rise, slab_tex(m, "floor", &f.type_name));
             }
         }
         // The site's ground: its top's pieces, each a slab down to the plane under it.
@@ -2046,7 +2046,7 @@ pub(crate) fn top_solids(m: &Model, id: Id, (lo, hi): (P2, P2)) -> Vec<Solid> {
         });
         a.0 <= hi.0 + pad && b.0 >= lo.0 - pad && a.1 <= hi.1 + pad && b.1 >= lo.1 - pad
     };
-    host_slab_solids(m, id, e)
+    host_slab_solids(m, id, e, None)
         .into_iter()
         .filter_map(|s| match s {
             Solid::Mesh { owner, color, tex, tris, caps: _, round, shared, cut, vis, part } => {
@@ -2058,8 +2058,8 @@ pub(crate) fn top_solids(m: &Model, id: Id, (lo, hi): (P2, P2)) -> Vec<Solid> {
         .collect()
 }
 
-fn host_slab_solids(m: &Model, id: Id, e: &Element) -> Vec<Solid> {
-    let solids = slab_solids(m, id, e);
+fn host_slab_solids(m: &Model, id: Id, e: &Element, index: Option<&walls::Index>) -> Vec<Solid> {
+    let solids = slab_solids(m, id, e, index);
     let voids: Vec<Vec<[P3; 3]>> = m.hosted_voids(id).into_iter().flat_map(|(_, v)| v).collect();
     if voids.is_empty() {
         return solids;
@@ -2095,7 +2095,7 @@ pub(crate) fn reaching_voids(m: &Model, id: Id) -> Vec<(Id, Vec<Vec<[P3; 3]>>)> 
                 vis: 0,
             })
             .collect(),
-        Some(e) => slab_solids(m, id, e),
+        Some(e) => slab_solids(m, id, e, None),
         None => Vec::new(),
     };
     let boxes: Vec<(P3, P3)> = solids
@@ -2291,10 +2291,10 @@ fn solids_in_with(
         match e {
             Element::Wall(w) if crate::curtain::pattern(m, w).is_some() => curtain_solids(&mut out, m, id, w),
             Element::Wall(_) => out.extend(wall_solids(m, id, index)),
-            Element::Floor(_) => out.extend(framed_floor(m, id, host_slab_solids(m, id, e))),
-            Element::Roof(_) => out.extend(framed_roof(m, id, host_slab_solids(m, id, e))),
-            Element::Ceiling(_) => out.extend(host_slab_solids(m, id, e)),
-            Element::Toposolid(_) => out.extend(host_slab_solids(m, id, e)),
+            Element::Floor(_) => out.extend(framed_floor(m, id, host_slab_solids(m, id, e, index))),
+            Element::Roof(_) => out.extend(framed_roof(m, id, host_slab_solids(m, id, e, index))),
+            Element::Ceiling(_) => out.extend(host_slab_solids(m, id, e, index)),
+            Element::Toposolid(_) => out.extend(host_slab_solids(m, id, e, index)),
             Element::Column(_) | Element::StructuralColumn(_) | Element::Footing(_) => {
                 let base = if matches!(e, Element::Column(_)) { WALL } else { STRUCTURE };
                 let material = m.column_type(e).map_or("", |t| t.material.as_str());
@@ -3146,7 +3146,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
             let (lo, hi) = tri_box(&tris);
             let mut meter = crate::csg::Meter::default();
             let mut out = Vec::new();
-            for (layer, place) in slab_solids(m, owner, e).into_iter().flat_map(|whole| layers_of(m, whole)) {
+            for (layer, place) in slab_solids(m, owner, e, None).into_iter().flat_map(|whole| layers_of(m, whole)) {
                 let mut made = Vec::new();
                 layer.tris(&mut made);
                 let Some(first) = made.first() else { continue };

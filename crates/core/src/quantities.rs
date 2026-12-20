@@ -129,7 +129,7 @@ pub fn take(m: &Model, ix: &Index, bars: &Bars, id: Id, e: &Element) -> Option<T
     let mut t = match e {
         Element::Beam(_) | Element::StripFooting(_) => run_take(m, ix, e),
         Element::Column(_) | Element::StructuralColumn(_) | Element::Footing(_) => column_take(m, ix, e),
-        Element::Floor(f) => Some(floor_take(m, ix, f)),
+        Element::Floor(f) => Some(floor_take(m, ix, id, f)),
         _ => None,
     }?;
     t.rebar_kg = bars.weight(m, m.guid(id));
@@ -249,12 +249,12 @@ fn column_take(m: &Model, ix: &Index, e: &Element) -> Option<Take> {
 
 /// A floor's concrete as it is (`Model::floor_volume`: the slab whole and continuous, less its openings and the shafts through
 /// it), and, for a structural floor, its forms: the soffit and the free edges. A floor that is not structure (a finish) has no forms.
-fn floor_take(m: &Model, ix: &Index, f: &Floor) -> Take {
-    let volume_m3 = m.floor_volume(f) / 1e9;
+fn floor_take(m: &Model, ix: &Index, id: Id, f: &Floor) -> Take {
+    let volume_m3 = m.floor_volume_in(Some(id), f) / 1e9;
     if !f.structural {
         return Take { volume_m3, ..Take::default() };
     }
-    let prisms = m.floor_prisms(f);
+    let prisms = m.floor_prisms_in(Some(id), f, None);
     // The members that carry it reach its underside from below: they top out at or above its lowest underside and begin below its highest.
     let (low, high) = prisms
         .iter()

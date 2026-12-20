@@ -259,7 +259,7 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
             }
         }
         Element::Component(_) | Element::Floor(_) | Element::Toposolid(_) => {
-            let faces = Faces::of(m, e);
+            let faces = Faces::of(m, id, e);
             if let Element::Toposolid(t) = e {
                 j["volume"] = json!(m.toposolid_volume(t) / 1e9);
             } else {

@@ -1034,7 +1034,7 @@ pub(crate) fn field_value_with(m: &Model, id: impl crate::ids::Key, name: &str, 
     let kind = fields(m, cat).into_iter().find(|(n, _)| n == name)?.1;
     let formulas = BTreeMap::new();
     let mut row =
-        Row { m, e, cat, json: element_json_with(m, id, rooms), formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
+        Row { m, id, e, cat, json: element_json_with(m, id, rooms), formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
     match row.get(name) {
         Value::Null => None,
         v => Some((kind, v)),
@@ -1263,6 +1263,7 @@ pub fn picks(m: &Model, cats: &[String], rules: &[Filter]) -> BTreeSet<Id> {
         let Some(of) = kinds.get(e.category()) else { continue };
         let mut row = Row {
             m,
+            id,
             e,
             cat: e.category(),
             json: element_json_with(m, id, &rooms),
@@ -1322,6 +1323,7 @@ fn follow<'a>(
 /// JSON, and calculated ones' from their formulas.
 struct Row<'a> {
     m: &'a Model,
+    id: Id,
     e: &'a Element,
     /// The category of the schedule it is a row of: `e`'s, but for a mass floor, which is a row of a mass.
     cat: &'a str,
@@ -1339,7 +1341,7 @@ struct Faces {
     values: BTreeMap<&'static str, f64>,
 }
 impl Faces {
-    fn of(m: &Model, e: &Element) -> Self {
+    fn of(m: &Model, id: Id, e: &Element) -> Self {
         let mut out = Self::default();
         match e {
             Element::Toposolid(t) => {
@@ -1357,16 +1359,21 @@ impl Faces {
                     (true, &whole, "Gross Top Surface Area", "Gross Bottom Surface Area", "Gross Edge Surface Area", "Gross Volume"),
                 ] {
                     let (mut top, mut bottom, mut volume) = (0., 0., 0.);
-                    for (ring, under, over) in m.floor_prisms(slab) {
+                    let surface = m.floor_top(slab);
+                    let base = crate::walls::Plane { z: surface.z - m.floor_depth(slab), ..surface };
+                    for (ring, under, over) in m.floor_prisms_in((!gross).then_some(id), slab, None) {
                         let rise = ring.iter().map(|&p| over.at(p) - under.at(p)).fold(0., f64::max);
                         let pieces = if gross { vec![ring] } else { m.less_shafts(&under.lift(&ring), rise).0 };
                         for part in pieces {
                             let a = crate::geom::area(&part).abs();
                             let p = crate::geom::centroid(&part);
-                            if slab.upward_cuts.is_empty() || (m.floor_top(slab).at(p) - over.at(p)).abs() < 1e-5 {
-                        top += a * (1. + over.g.dot(over.g)).sqrt();
-                    }
-                            bottom += a * (1. + under.g.dot(under.g)).sqrt();
+                            // A beam can split a vertical stack. Contact faces inside it are not slab finishes.
+                            if !slab.shape.is_empty() || over == surface {
+                                top += a * (1. + over.g.dot(over.g)).sqrt();
+                            }
+                            if !slab.shape.is_empty() || under == base {
+                                bottom += a * (1. + under.g.dot(under.g)).sqrt();
+                            }
                             volume += a * (over.at(p) - under.at(p));
                         }
                     }
@@ -1546,7 +1553,7 @@ impl Row<'_> {
                 },
                 From::Category => Value::String(self.e.category().to_string()),
                 From::Material => self.material(),
-                From::Faces => self.faces.get_or_init(|| Faces::of(m, self.e)).value(m, name),
+                From::Faces => self.faces.get_or_init(|| Faces::of(m, self.id, self.e)).value(m, name),
                 From::ObjectArea(k) => {
                     j.get("values").and_then(|v| v.get(k)).and_then(Value::as_f64).map_or(Value::Null, |x| serde_json::json!(fine(x / 1e6)))
                 }
@@ -1864,7 +1871,7 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
         if order.as_ref().is_some_and(|index| !index.contains_key(&id)) {
             continue;
         }
-        let mut row = Row { m, e, cat: &cat, json, formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
+        let mut row = Row { m, id, e, cat: &cat, json, formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
         if sc.filters.iter().all(|f| keeps(f, &row.get(&f.field), kind_of(&f.field), m.units)) {
             let cells = fields.iter().zip(&columns).map(|(f, c)| {
                 let v = row.get(&f.name);

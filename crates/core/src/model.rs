@@ -10123,7 +10123,7 @@ impl Model {
         let id = self.elements.id(id)?;
         match self.elements.get(id)? {
             Element::Wall(w) => self.wall_quantities(id, w),
-            Element::Floor(f) => Some(self.floor_quantities(f)),
+            Element::Floor(f) => Some(self.floor_quantities(id, f)),
             Element::Ceiling(c) => Some(self.ceiling_quantities(c)),
             Element::Roof(r) => self.roof_quantities(r),
             _ => None,
@@ -10188,14 +10188,17 @@ impl Model {
 
     /// A floor's net areas and volume: its prisms less its shafts, by its slope, and its plan; its
     /// openings filled for what they take from it.
-    fn floor_quantities(&self, f: &Floor) -> Quantities {
+    fn floor_quantities(&self, id: Id, f: &Floor) -> Quantities {
         let (mut net, mut plan, mut volume) = (0.0, 0.0, 0.0);
-        for (ring, bottom, top) in self.floor_prisms(f) {
+        let surface = self.floor_top(f);
+        for (ring, bottom, top) in self.floor_prisms_in(Some(id), f, None) {
             let rise = ring.iter().map(|q| top.at(*q) - bottom.at(*q)).fold(0.0, f64::max);
             let pieces = self.less_shafts(&bottom.lift(&ring), rise).0;
             let area: f64 = pieces.iter().map(|p| geom::area(p).abs()).sum();
-            plan += area;
-            net += area * (1.0 + top.g.dot(top.g)).sqrt();
+            if !f.shape.is_empty() || top == surface {
+                plan += area;
+                net += area * (1.0 + top.g.dot(top.g)).sqrt();
+            }
             volume += pieces
                 .iter()
                 .map(|p| {
@@ -10494,6 +10497,18 @@ impl Model {
         parts
     }
 
+    // Never follow an attachment back into the floor being evaluated.
+    fn column_cutter(&self, g: Guid) -> Option<(Vec<P2>, f64, f64)> {
+        let e = self.elements.get(g)?;
+        let c = e.column()?;
+        if c.attach_top.is_some() || c.attach_base.is_some() || self.column_type(e)?.profile.is_some() {
+            return None;
+        }
+        let (lo, hi) = (self.column_own_base(c), self.column_own_top(c));
+        let ring = self.column_outline(e);
+        (ring.len() >= 3 && hi > lo).then_some((ring, lo, hi))
+    }
+
     /// Through columns meeting the current slab footprint, including ones whose axis falls outside it.
     /// The flag distinguishes a trim across an edge from a hole inside the outline.
     pub(crate) fn floor_column_cuts(&self, f: &Floor) -> Vec<(Vec<P2>, bool)> {
@@ -10504,14 +10519,8 @@ impl Model {
         for &g in &f.solid_cuts {
             let Some(e) = self.elements.get(g) else { continue };
             let Some(c) = e.column() else { continue };
-            // Attached columns can stop at the very face being evaluated.
-            // Avoid following their attachment back into this same floor.
-            if c.attach_top.is_some() || c.attach_base.is_some() || self.column_type(e).is_none_or(|t| t.profile.is_some()) {
-                continue;
-            }
-            let (lo, hi) = (self.column_own_base(c), self.column_own_top(c));
-            let ring = self.column_outline(e);
-            if ring.len() < 3 || !ring.iter().all(|&p| lo <= top.at(p) - depth + 1e-5 && hi >= top.at(p) - 1e-5) {
+            let Some((ring, lo, hi)) = self.column_cutter(g) else { continue };
+            if !ring.iter().all(|&p| lo <= top.at(p) - depth + 1e-5 && hi >= top.at(p) - 1e-5) {
                 continue;
             }
             let crosses = |outline: &[P2]| {
@@ -10790,15 +10799,54 @@ impl Model {
     /// A floor's slabs as prisms: each piece of its top (`floor_faces`) in plan, from its underside's plane up to its
     /// top's. The underside is the top `floor_depth` down, or level under a variable layer (`floor_under`).
     pub fn floor_prisms(&self, f: &Floor) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
+        self.floor_prisms_in(None, f, None)
+    }
+
+    /// A cut can stop inside a slab. Keep the portion above a support
+    /// and the portion below a recess. Through columns have already been
+    /// subtracted from the footprint, together with the other openings.
+    pub(crate) fn floor_prisms_in(
+        &self, id: Option<Id>, f: &Floor, index: Option<&walls::Index>,
+    ) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
         let depth = self.floor_depth(f);
         let under = self.slab_underside(f);
-        self.floor_faces(f).into_iter().map(|(ring, top)| (ring, under.unwrap_or(walls::Plane { z: top.z - depth, ..top }), top)).collect()
+        let raw = self.floor_faces(f).into_iter().map(|(ring, top)| (ring, under.unwrap_or(walls::Plane { z: top.z - depth, ..top }), top));
+        if !f.shape.is_empty() {
+            return raw.collect();
+        }
+        let top = self.floor_top(f);
+        let mut cuts = Vec::new();
+        for &g in &f.solid_cuts {
+            let Some((ring, lo, hi)) = self.column_cutter(g) else { continue };
+            if ring.iter().all(|&p| lo <= top.at(p) - depth + 1e-5 && hi >= top.at(p) - 1e-5)
+                || ring.iter().all(|&p| hi <= top.at(p) - depth + 1e-5)
+                || ring.iter().all(|&p| lo >= top.at(p) - 1e-5)
+            {
+                continue;
+            }
+            cuts.push((ring, walls::Plane::flat(lo), walls::Plane::flat(hi)));
+        }
+        if let Some(id) = id {
+            cuts.extend(walls::floor_beam_seats(self, id, f, index));
+        }
+        if cuts.is_empty() {
+            return raw.collect();
+        }
+        let mut parts = raw.map(|(ring, bottom, top)| walls::Prism { ring, bottom, top, curve: None, section_skin: None }).collect();
+        for (ring, low, high) in cuts {
+            parts = walls::subtract_prism(parts, &ring, low, high);
+        }
+        parts.into_iter().map(|p| (p.ring, p.bottom, p.top)).collect()
     }
 
     /// How much a floor holds, mm³: each of its prisms (`floor_prisms`), less the shafts through it, its plan through how
     /// far its top lies over its underside at its middle, as both are planes.
     pub fn floor_volume(&self, f: &Floor) -> f64 {
-        self.floor_prisms(f)
+        self.floor_volume_in(None, f)
+    }
+
+    pub(crate) fn floor_volume_in(&self, id: Option<Id>, f: &Floor) -> f64 {
+        self.floor_prisms_in(id, f, None)
             .into_iter()
             .map(|(ring, bottom, top)| {
                 let rise = ring.iter().map(|q| top.at(*q) - bottom.at(*q)).fold(0.0, f64::max);

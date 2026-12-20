@@ -434,7 +434,7 @@ impl Model {
             return Some(HostAt { point: [q.0, q.1, z], normal, across: Some([-normal[1], normal[0], 0.0]), on });
         }
         let q = P2(uv[0], uv[1]);
-        let pieces = self.slab_pieces(e);
+        let pieces = self.slab_pieces(element, e);
         let near = |r: &[P2]| geom::contains(r, q) || geom::ring_edges(r).any(|(a, b)| geom::dist_to_segment(q, a, b) <= TOL);
         // A ceiling's openings are holes in its one piece; a floor's and a roof's pieces leave theirs out already.
         let holes: &[Vec<P2>] = if let Element::Ceiling(c) = e { &c.openings } else { &[] };
@@ -473,9 +473,9 @@ impl Model {
     }
 
     /// A floor's, a ceiling's or a roof's pieces in plan, each with the planes of its underside and its top.
-    fn slab_pieces(&self, e: &Element) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
+    fn slab_pieces(&self, element: Guid, e: &Element) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
         match e {
-            Element::Floor(f) => self.floor_prisms(f),
+            Element::Floor(f) => self.floor_prisms_in(self.elements.id(element), f, None),
             Element::Roof(r) => self.roof_prisms(r),
             Element::Ceiling(c) => {
                 let under = walls::Plane::flat(self.elevation(c.level) + c.offset);

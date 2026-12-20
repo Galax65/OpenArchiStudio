@@ -136,10 +136,18 @@ pub(super) fn split(ring: Vec<P2>, p: Plane, z: f64, lower: bool) -> Vec<(Vec<P2
     if ring.len() < 3 {
         return Vec::new();
     }
+    limit(ring, p, Plane::flat(z), lower)
+}
+
+pub(super) fn limit(ring: Vec<P2>, p: Plane, bound: Plane, lower: bool) -> Vec<(Vec<P2>, Plane)> {
     let sign = if lower { 1.0 } else { -1.0 };
-    let near = geom::clip(&ring, |q| sign * (z - p.at(q)));
-    let far = geom::clip(&ring, |q| sign * (p.at(q) - z));
-    [(near, p), (far, Plane::flat(z))].into_iter().filter(|(r, _)| r.len() >= 3 && geom::area(r).abs() > 1e-6).collect()
+    if ring.len() < 3 || geom::area(&ring).abs() <= 1e-6 { return Vec::new() }
+    if ring.iter().all(|&q| sign * (bound.at(q) - p.at(q)) >= -1e-8) {
+        return vec![(ring, p)];
+    }
+    let near = geom::clip(&ring, |q| sign * (bound.at(q) - p.at(q)));
+    let far = geom::clip(&ring, |q| sign * (p.at(q) - bound.at(q)));
+    [(near, p), (far, bound)].into_iter().filter(|(r, _)| r.len() >= 3 && geom::area(r).abs() > 1e-6).collect()
 }
 
 #[cfg(test)]
