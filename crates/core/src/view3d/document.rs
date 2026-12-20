@@ -78,7 +78,29 @@ impl HiddenEdges {
             let mut rest = hidden.as_slice();
             let mut axis = Vec::new();
             while let Some(anchor) = rest.first() {
-                let n = rest.partition_point(|e| e.offset - anchor.offset <= (tol * 0.1).max(1e-4));
+                let tight = (tol * 0.1).max(1e-4);
+                let mut n = rest.partition_point(|e| e.offset - anchor.offset <= tight);
+                // Seen edge-on, a slightly skewed panel can contribute both
+                // its near and far edge. Follow coincident ends of the same
+                // body across neighbouring axes, never beyond the flush band.
+                let limit = rest.partition_point(|e| e.offset - anchor.offset <= tol);
+                if n < limit {
+                    let mut ends = Vec::new();
+                    while n < limit {
+                        let next = n + rest[n..limit].partition_point(|e| e.offset - rest[n].offset <= tight);
+                        ends.clear();
+                        ends.extend_from_slice(&rest[..n]);
+                        ends.sort_unstable_by(|a, b| a.owner.cmp(&b.owner).then(a.station.total_cmp(&b.station)));
+                        if !rest[n..next].iter().any(|e| {
+                            let i = ends.partition_point(|p| p.owner < e.owner || p.owner == e.owner && p.station < e.station - tol);
+                            ends[i..].iter().take_while(|p| p.owner == e.owner && p.station <= e.station + tol)
+                                .any(|p| p.start == e.start)
+                        }) {
+                            break;
+                        }
+                        n = next;
+                    }
+                }
                 let lo = visible.partition_point(|e| e.offset < anchor.offset - tol);
                 let hi = visible.partition_point(|e| e.offset <= anchor.offset + tol);
                 axis.clear();
