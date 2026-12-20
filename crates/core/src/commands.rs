@@ -642,7 +642,9 @@ pub static ALL: &[Command] = &[
         msg!("Wall"),
         &["WA"],
         "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, attach_top?, \
-         attach_base?, trim_top?, room_bounding?, room_area?, plan_profile?, exterior_edges?} With trim_top, cut at the outer surface of a roof, floor or \
+         attach_base?, trim_top?, room_bounding?, room_area?, plan_profile?, exterior_edges?, takeoff_order?} `takeoff_order` is [group, position]. \
+         For ordered square corners count the overlap towards the thicker wall, breaking ties by earlier group then position. \
+         With trim_top, cut at the outer surface of a roof, floor or \
          freestanding canopy without extending the wall. For a straight upright wall, `plan_profile` is an optional unclosed ring \
          of [fraction along the location line, mm to its left]. `exterior_edges` lists the one-based edges of this ring to measure for the net face area. One wall per segment of its location line; up to the next level, or `height` mm tall (unconnected), or up \
          to `top_level`, `top_offset` mm above it (0; negative, below it; the top must stay above the base). `arc`: degrees each turns from its start to its end, counter-clockwise (180, a half circle bulging to \
@@ -15286,6 +15288,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
     let c = "wall";
     let mut pts = points(c, p, "points")?;
     let opening_depth = num(c, p, "opening_depth")?;
+    let takeoff_order = p.get("takeoff_order").map(|v| serde_json::from_value(v.clone())).transpose().map_err(|e| bad(c, e))?;
     let exterior_edges: Option<std::collections::BTreeSet<usize>> =
         p.get("exterior_edges").map(|v| serde_json::from_value(v.clone())).transpose().map_err(|e| bad(c, e))?;
     let plan_profile = if p.get("plan_profile").is_some() { points(c, p, "plan_profile")? } else { Vec::new() };
@@ -15384,6 +15387,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
                 panel_of: None,
                 plan_profile: plan_profile.clone(),
                 exterior_edges: exterior_edges.clone(),
+                takeoff_order,
                 opening_depth,
                 slant,
                 profile: Vec::new(),
@@ -16381,6 +16385,7 @@ fn curtain_panel_wall(s: &mut Session, p: &Value) -> R {
         panel_of,
         plan_profile: Vec::new(),
         exterior_edges: None,
+        takeoff_order: None,
         opening_depth: None,
         curtain: None,
         room_bounding: false,
@@ -21196,6 +21201,7 @@ fn dormer(s: &mut Session, p: &Value) -> R {
             panel_of: None,
             plan_profile: Vec::new(),
             exterior_edges: None,
+            takeoff_order: None,
             opening_depth: None,
             slant: 0.0,
             profile: Vec::new(),

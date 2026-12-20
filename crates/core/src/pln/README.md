@@ -48,6 +48,12 @@ OpenArchiStudio reads a subset of Archicad 27 and 30 project records offline. Ch
 
 Some external libraries, script behaviour and texture mappings remain unresolved. A successful read does not guarantee complete geometry or compatibility with other versions.
 
+## Wall quantities
+
+The normalised wall record contains a pair of unsigned words at byte offsets 100 and 104. Both words survived the AC27 to AC30 resave on all 501 matched walls, including those whose record numbers changed. Their use as a relative order for corner measurements is inferred from the source solids and schedules. The pair is not an identifier.
+
+The importer stores this pair in `takeoff_order`. For an eligible square corner the wider return continues through the overlap. Equal widths use ascending group and position. Only the common height participates. The order can be changed or cleared in wall properties. Both gross and net quantities use live geometry, including the exterior face left by openings. The plan, 3D model and exported joins retain their own mitres. A tee, an offset, a short return, different materials or a missing order can prevent the allocation.
+
 ## Provenance
 
 The Rust implementation follows the local prototype based on the [ROF overview](https://www.innerscene.com/tools/pln-file-format), [QuickLZ level 1 format notes](https://github.com/ReSpeak/quicklz/blob/master/Format.md) and observations of local project records. The object profiles are independent constructions. Initial research included inspection of a separately installed library and comparisons in the authoring application. The trial library indexer and its output were discarded. This was not a certified clean-room process.

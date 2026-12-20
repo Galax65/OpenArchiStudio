@@ -399,6 +399,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                 panel_of: None,
                 plan_profile: Vec::new(),
                 exterior_edges: None,
+                takeoff_order: None,
                 opening_depth: None,
                 slant: 0.0,
                 profile: Vec::new(),

@@ -106,6 +106,8 @@ enum Kind {
     LocationLine,
     /// A wall's room measurement: a drop-down, grey and fixed while the project measures every wall one way.
     WallAreaChoice,
+    /// Two unsigned numbers, independent of project length units.
+    TakeoffOrder,
     /// A detail line's line style: a drop-down of the project's.
     LineStyle,
     LineEnd,
@@ -201,6 +203,7 @@ fn rows(category: &str) -> &'static [Row] {
             ("Constraints", "room_bounding", msg!("Room Bounding"), Flag),
             ("Constraints", "room_area", msg!("Area Measured At"), WallAreaChoice),
             ("Constraints", "slant", msg!("Angle From Vertical"), Number),
+            ("Dimensions", "takeoff_order", msg!("Corner takeoff order"), TakeoffOrder),
             ("Dimensions", "length", "Length", LengthShown),
             ("Dimensions", "thickness", "Thickness", LengthShown),
             ("Dimensions", "area_m2", "Area", AreaShown),
@@ -1179,6 +1182,10 @@ fn shown(kind: Kind, v: &Value, f: &Format) -> String {
             }
             _ => String::new(),
         },
+        TakeoffOrder => match v.as_array().map(Vec::as_slice) {
+            Some([group, rank]) => format!("{group} / {rank}"),
+            _ => String::new(),
+        },
         Length | LengthIf | Height | Limit(_) | Point => each(&length),
         LengthShown => each(&read_length),
         MetresShown => each(&|x| read_length(x * 1000.0)),
@@ -1246,6 +1253,11 @@ fn parse(kind: Kind, s: &str, units: Units) -> Result<Value, String> {
         Limit(_) => length(s).map(|x| json!(x)),
         NumberOr(_) if s.trim().is_empty() => Ok(Value::Null),
         NumberOr(_) => parse(Number, s, units),
+        TakeoffOrder if s.trim().is_empty() => Ok(Value::Null),
+        TakeoffOrder => s
+            .split_once('/')
+            .and_then(|(group, position)| Some(json!([group.trim().parse::<u32>().ok()?, position.trim().parse::<u32>().ok()?])))
+            .ok_or_else(|| t(msg!("Enter group / position as two whole numbers or clear the field.")).to_string()),
         AreaShown => area_parsed(s, units),
         Mm2Shown => area_mm2_parsed(s, units),
         VolumeShown => volume_parsed(s, units),
@@ -3553,6 +3565,9 @@ impl BimApp {
                     // A row whose name doesn't say all it does: what it means, on hover.
                     let name = match model.elements.get(id) {
                         Some(Element::ModelGroup(_)) if key == "flexible" => name.on_hover_text(t(crate::groups::FLEXIBLE_TIP)),
+                        Some(Element::Wall(_)) if kind == TakeoffOrder => name.on_hover_text(t(msg!(
+                            "At a right angle the thicker wall takes the corner. For equal thickness, the lower group then the lower position takes it. Clear to use the drawn join."
+                        ))),
                         _ => name,
                     };
                     match kind {
@@ -3954,10 +3969,11 @@ impl BimApp {
                             });
                         }
                         Text | Number | Angle | Slope | Length | LengthIf | Point | PaperPoint | Outline | Height | Limit(_)
-                        | NumberOr(_) => {
+                        | NumberOr(_) | TakeoffOrder => {
                             // Blank across a selection may be values that differ, not nothing.
                             let hint = match kind {
                                 Limit(hint) | NumberOr(hint) if ids.len() == 1 => t(hint),
+                                TakeoffOrder if ids.len() == 1 => t(msg!("Group / position")),
                                 _ => "",
                             };
                             if let Some(typed) = self.field(ui, id, key, shown(kind, val, &f), name.id, hint) {

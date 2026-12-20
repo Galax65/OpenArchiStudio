@@ -1615,7 +1615,7 @@ pub(crate) fn shell_measures(tris: &[[P3; 3]], cut: Option<f64>) -> (f64, f64, f
 
 fn wall_solids(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec<Solid> {
     let voids = walls::host_voids_in(m, id, index);
-    cut_wall_body(m, id, index, &voids, &walls::beam_seats(m, id, index), true)
+    cut_wall_body(m, id, index, &voids, &walls::beam_seats(m, id, index), walls::Purpose::Framed)
 }
 
 pub(crate) fn wall_prism(m: &Model, id: Id, p: walls::Prism) -> Solid {
@@ -1641,7 +1641,7 @@ pub(crate) fn cut_wall_body(
     index: Option<&walls::Index>,
     voids: &[Vec<[P3; 3]>],
     beams: &[Vec<[P3; 3]>],
-    frame: bool,
+    purpose: walls::Purpose,
 ) -> Vec<Solid> {
     let prism = |p| wall_prism(m, id, p);
     // Lofted pieces, cut as a section cuts any mesh.
@@ -1674,14 +1674,15 @@ pub(crate) fn cut_wall_body(
         let solids = if voids.is_empty() { solids } else { cut_by_voids(id, WALL, solids, voids).unwrap_or_else(|| leaning(false)) };
         return joined(solids).into_iter().map(|s| shared_faces(m, s)).collect();
     }
-    let prisms = walls::prisms_in(m, id, true, index).into_iter().map(prism).collect();
+    let pieces = |voided| walls::body_prisms(m, id, index, true, voided, purpose).into_iter().map(prism).collect();
+    let prisms = pieces(true);
     let body = if voids.is_empty() {
         prisms
     } else {
-        cut_by_voids(id, WALL, prisms, voids).unwrap_or_else(|| walls::prisms_rect_in(m, id, index).into_iter().map(prism).collect())
+        cut_by_voids(id, WALL, prisms, voids).unwrap_or_else(|| pieces(false))
     };
     let body = joined(body);
-    if frame { framed(m, id, body) } else { body }
+    if matches!(purpose, walls::Purpose::Framed) { framed(m, id, body) } else { body }
 }
 
 /// A framed wall's solids ([`crate::framing`]): its `body` with its structure layer split off (`FRAMED`, drawn only where a

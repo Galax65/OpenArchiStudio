@@ -3,12 +3,42 @@
 
 use super::*;
 
+fn edit_tool(h: &mut Harness<BimApp>, name: &str) {
+    press(h, "Edit");
+    h.get_by_label(name).scroll_to_me();
+    h.run();
+    press(h, name);
+}
+
+fn finish_profile(h: &mut Harness<BimApp>) {
+    h.get_by_label("Finish Edit Mode").scroll_to_me();
+    h.run();
+    press(h, "Finish Edit Mode");
+}
+
 fn wall(h: &Harness<BimApp>) -> (Id, openarchistudio_core::model::Wall) {
     let m = &h.state().session.model;
     m.elements
         .iter()
         .find_map(|(id, e)| if let Element::Wall(w) = e { Some((*id, w.clone())) } else { None })
         .unwrap_or_else(|| panic!("no wall"))
+}
+
+#[test]
+fn corner_takeoff_order_is_editable_in_wall_properties() {
+    let mut h = app(r#"wall {"points":[[4000,0],[0,0]],"height":3000}
+                       wall {"points":[[0,0],[0,4000]],"height":3000,"takeoff_order":[3,1]}"#);
+    let (id, _) = wall(&h);
+    h.state_mut().selection = vec![id];
+    h.run();
+    type_into(&mut h, "Corner takeoff order", "2 / 8");
+    key(&mut h, Key::Enter);
+    assert_eq!(field(&h, id, "takeoff_order"), json!([2, 8]), "{}", h.state().status.text);
+    assert_eq!(field(&h, id, "volume_m3"), json!(2.46));
+    type_into(&mut h, "Corner takeoff order", "2 / -1");
+    key(&mut h, Key::Enter);
+    assert!(h.state().status.error);
+    assert_eq!(field(&h, id, "takeoff_order"), json!([2, 8]));
 }
 
 #[test]
@@ -85,8 +115,7 @@ fn edit_profile_in_a_section_sketches_on_the_walls_face_and_a_hole_drawn_there_i
     h.run();
     h.state_mut().selection = vec![id];
     h.run();
-    press(&mut h, "Modify | Walls");
-    press(&mut h, "Edit Profile");
+    edit_tool(&mut h, "Edit Profile");
     let sk = h.state().sketch.clone().unwrap_or_else(|| panic!("sketching: {}", h.state().status.text));
     assert_eq!(sk.of, crate::sketch::Of::Profile(id));
     assert_eq!(sk.plan, Sheet::Section(view), "on the section it began in");
@@ -101,7 +130,7 @@ fn edit_profile_in_a_section_sketches_on_the_walls_face_and_a_hole_drawn_there_i
     key(&mut h, Key::Escape);
     let lines = h.state().sketch.as_ref().map_or(0, |sk| sk.lines.len());
     assert_eq!(lines, 8, "{}", h.state().status.text);
-    press(&mut h, "Finish Edit Mode");
+    finish_profile(&mut h);
     assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
     let (_, w) = wall(&h);
     assert_eq!(w.profile.len(), 2, "its outline and the hole: {:?}", w.profile);
@@ -121,8 +150,7 @@ fn edit_profile_snaps_to_the_sketchs_lines_and_shift_draws_square_with_no_palett
     h.run();
     h.state_mut().selection = vec![id];
     h.run();
-    press(&mut h, "Modify | Walls");
-    press(&mut h, "Edit Profile");
+    edit_tool(&mut h, "Edit Profile");
     assert!(h.state().sketch.is_some(), "{}", h.state().status.text);
     h.run();
     let last = |h: &Harness<BimApp>| h.state().sketch.as_ref().and_then(|sk| sk.lines.last().cloned()).unwrap_or_else(|| panic!("no line"));
@@ -156,13 +184,12 @@ fn edit_profile_in_the_3d_view_sketches_on_the_walls_face() {
     h.run();
     h.state_mut().selection = vec![id];
     h.run();
-    press(&mut h, "Modify | Walls");
-    press(&mut h, "Edit Profile");
+    edit_tool(&mut h, "Edit Profile");
     let sk = h.state().sketch.clone().unwrap_or_else(|| panic!("sketching: {}", h.state().status.text));
     assert_eq!((sk.of, sk.plan), (crate::sketch::Of::Profile(id), Sheet::View3D));
     assert_eq!(h.state().sketch_surface().map(|f| f.world(P2(1000.0, 500.0))), Some([1000.0, 0.0, 500.0]));
     // Finished as it is, the wall's rectangle: no profile at all.
-    press(&mut h, "Finish Edit Mode");
+    finish_profile(&mut h);
     assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
     assert!(wall(&h).1.profile.is_empty());
 }
@@ -182,8 +209,7 @@ fn edit_profile_in_a_plan_asks_which_view_to_go_to_and_sketches_there() {
     let view = section_of(&h);
     h.state_mut().selection = vec![id];
     h.run();
-    press(&mut h, "Modify | Walls");
-    press(&mut h, "Edit Profile");
+    edit_tool(&mut h, "Edit Profile");
     let go = h.state().go_to_view.clone().unwrap_or_else(|| panic!("Go To View asks: {}", h.state().status.text));
     let sheets: Vec<Sheet> = go.views.iter().map(|(s, _)| *s).collect();
     assert_eq!(sheets, [Sheet::Section(view), Sheet::View3D], "the section along the wall, and the 3D view");
@@ -203,8 +229,7 @@ fn the_outline_is_sketched_again_from_nothing_and_finish_gives_the_wall_that_sha
     h.run();
     h.state_mut().selection = vec![id];
     h.run();
-    press(&mut h, "Modify | Walls");
-    press(&mut h, "Edit Profile");
+    edit_tool(&mut h, "Edit Profile");
     // Every line picked and deleted: nothing left of the rectangle.
     h.state_mut().tool = Tool::Modify;
     if let Some(sk) = h.state_mut().sketch.as_mut() {
@@ -223,7 +248,7 @@ fn the_outline_is_sketched_again_from_nothing_and_finish_gives_the_wall_that_sha
     }
     key(&mut h, Key::Escape);
     assert_eq!(h.state().sketch.as_ref().map(|sk| sk.lines.len()), Some(5), "{}", h.state().status.text);
-    press(&mut h, "Finish Edit Mode");
+    finish_profile(&mut h);
     assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
     let (_, w) = wall(&h);
     assert_eq!(w.profile.len(), 1, "{:?}", w.profile);
@@ -231,15 +256,10 @@ fn the_outline_is_sketched_again_from_nothing_and_finish_gives_the_wall_that_sha
         assert!(w.profile[0].iter().any(|p| p.dist(*q) < 1e-6), "{q:?} in {:?}", w.profile);
     }
     assert_eq!(h.state().session.model.top_z(&w), 4000.0);
-    // Reset Profile, on the ribbon beside it: the rectangle back.
+    // Reset Profile in the same menu restores the rectangle.
     h.state_mut().selection = vec![id];
     h.run();
-    press(&mut h, "Modify | Walls");
-    // A narrow ribbon lists the Mode panel's second tool.
-    if h.query_by_label("Reset Profile").is_none() {
-        press(&mut h, "Mode ▾");
-    }
-    press(&mut h, "Reset Profile");
+    edit_tool(&mut h, "Reset Profile");
     assert!(wall(&h).1.profile.is_empty(), "{}", h.state().status.text);
 }
 
@@ -249,6 +269,6 @@ fn edit_profile_is_offered_only_for_a_straight_upright_wall() {
     let (id, _) = wall(&h);
     h.state_mut().selection = vec![id];
     h.run();
-    press(&mut h, "Modify | Walls");
+    press(&mut h, "Edit");
     assert!(h.query_by_label("Edit Profile").is_none());
 }

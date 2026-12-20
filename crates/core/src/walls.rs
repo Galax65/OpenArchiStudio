@@ -1041,31 +1041,46 @@ pub(crate) fn outline_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<P2> {
     outline_filtered(m, id, index, &|_| true)
 }
 
-/// Lines of a polygonal wall that measure its exterior finish. Use the
-/// original vertex order even when the working footprint is reversed.
-pub(crate) fn exterior_segments(w: &Wall) -> Option<Vec<(P2, P2)>> {
-    let selected = w.exterior_edges.as_ref()?;
+/// A straight finish extends over the whole join. Polygon sides stop at
+/// their vertices, even when two consecutive sides are collinear.
+pub(crate) struct Finish {
+    origin: P2,
+    along: P2,
+    length: Option<f64>,
+}
+
+pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose) -> Option<Vec<Finish>> {
     let d = w.end - w.start;
     let left = d.unit().perp();
+    if matches!(purpose, Purpose::Takeoff(_)) {
+        let origin = w.start + left * faces(m, w).0;
+        return Some(vec![Finish { origin, along: d.unit(), length: None }]);
+    }
+    let selected = w.exterior_edges.as_ref()?;
     let at = |q: P2| w.start + d * q.0 + left * q.1;
+    // Keep the original vertex order even if the working ring is reversed.
     Some(geom::ring_edges(&w.plan_profile).enumerate()
         .filter(|(i, _)| selected.contains(&(i + 1)))
-        .map(|(_, (a, b))| (at(a), at(b))).collect())
+        .filter_map(|(_, (a, b))| {
+            let v = at(b) - at(a);
+            (v.length() >= 1e-6).then(|| Finish { origin: at(a), along: v.unit(), length: Some(v.length()) })
+        }).collect())
 }
 
 /// Match the finished triangles to the selected vertical faces. A cut
 /// may split one edge and triangulation may span several collinear ones.
 /// Clip to each finite segment so adjacent finishes never overlap.
-pub(crate) fn exterior_area(edges: &[(P2, P2)], tris: &[[crate::view3d::P3; 3]]) -> f64 {
+pub(crate) fn exterior_area(edges: &[Finish], tris: &[[crate::view3d::P3; 3]]) -> f64 {
     let mut total = 0.;
-    for &(a, b) in edges {
-        let length = a.dist(b);
-        if length < 1e-6 { continue }
-        let dir = (b - a) * (1. / length);
+    for &Finish { origin, along, length } in edges {
         for tri in tris {
-            let from = tri.map(|p| P2(p[0], p[1]) - a);
-            if from.iter().any(|q| dir.cross(*q).abs() > 0.001) { continue }
-            let side = [0, 1, 2].map(|i| P2(dir.dot(from[i]), tri[i][2]));
+            let from = tri.map(|p| P2(p[0], p[1]) - origin);
+            if from.iter().any(|q| along.cross(*q).abs() > 0.001) { continue }
+            let side = [0, 1, 2].map(|i| P2(along.dot(from[i]), tri[i][2]));
+            let Some(length) = length else {
+                total += geom::area(&side);
+                continue;
+            };
             let piece = geom::clip(&side, |p| p.0);
             let piece = geom::clip(&piece, |p| length - p.0);
             // A clipping plane can split a face into matching sides of
@@ -1644,22 +1659,33 @@ pub fn prisms(m: &Model, id: Id, openings: bool) -> Vec<Prism> {
 }
 
 pub(crate) fn prisms_in(m: &Model, id: Id, openings: bool, index: Option<&Index>) -> Vec<Prism> {
+    body_prisms(m, id, index, openings, true, Purpose::Model)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Purpose {
+    Model,
+    Framed,
+    Takeoff([Option<MeasuredEnd>; 2]),
+}
+
+/// Use the same partition for both gross and net measurements. For
+/// unallocated mitres keep the equivalent length of the model body.
+pub(crate) fn takeoff(m: &Model, id: Id) -> Purpose {
+    let ends = [false, true].map(|end| measured_end(m, id, end));
+    if ends.iter().any(Option::is_some) { Purpose::Takeoff(ends) } else { Purpose::Model }
+}
+
+pub(crate) fn body_prisms(m: &Model, id: Id, index: Option<&Index>, openings: bool, voided: bool, purpose: Purpose) -> Vec<Prism> {
     let Some(w) = m.wall(id) else { return Vec::new() };
-    let parts = parallel_seats(m, id, w, prisms_holed(m, id, openings, true, index), index);
+    let parts = parallel_seats(m, id, w, prisms_holed(m, id, openings, voided, index, purpose), index);
     slab_seats(m, id, w, parts, index)
 }
 
 /// The host at the stage when its openings are made. Contacts with
 /// storey slabs happen later and do not shorten an opening's reveal.
 pub(crate) fn opening_host(m: &Model, id: Id) -> Vec<Prism> {
-    prisms_holed(m, id, false, true, None)
-}
-
-/// [`prisms_in`], every opening its rectangle, voids or none: what stands where cutting by the voids fails.
-pub(crate) fn prisms_rect_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<Prism> {
-    let Some(w) = m.wall(id) else { return Vec::new() };
-    let parts = parallel_seats(m, id, w, prisms_holed(m, id, true, false, index), index);
-    slab_seats(m, id, w, parts, index)
+    prisms_holed(m, id, false, true, None, Purpose::Model)
 }
 
 /// The doors and windows in wall `id`, in order of id: the openings `index` lists in it, or the wall's referrers in the
@@ -1884,7 +1910,7 @@ pub(crate) fn floor_seats(
             if !priorities.values().any(|p| p > slab) { continue }
             // Use the wall before its slab seats. Only stronger skins can
             // remove volume here. A tie belongs to the slab.
-            let parts = prisms_holed(m, wall, true, false, index);
+            let parts = prisms_holed(m, wall, true, false, index, Purpose::Model);
             for p in parallel_seats(m, wall, w, parts, index) {
                 if priorities.of(&p).is_none_or(|v| v <= slab)
                     || p.ring.iter().all(|q| q.0 <= b[0]) || p.ring.iter().all(|q| q.0 >= b[2])
@@ -2016,14 +2042,82 @@ pub(crate) fn wall_operations(m: &Model, id: Id, index: Option<&Index>) -> Vec<V
         if key == id { return cuts }
         if shaped_cutter(m, m.guid(key)) {
             cuts.extend(opening_cuts(m, key, index));
-            let parts = crate::view3d::cut_wall_body(m, key, index, &cuts, &beam_seats(m, key, index), false);
+            let parts = crate::view3d::cut_wall_body(m, key, index, &cuts, &beam_seats(m, key, index), Purpose::Model);
             bodies.insert(m.guid(key), parts.iter().map(|s| s.triangles()).filter(|t| !t.is_empty()).collect());
         }
     }
     Vec::new()
 }
 
-fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&Index>) -> Vec<Prism> {
+/// At a right-angle mitre the two bodies share a diagonal. For ordered
+/// quantities partition the same envelope on the leading wall's face.
+/// Outside the common height the measured wall stops at its own end.
+#[derive(Clone, Copy)]
+pub(crate) struct MeasuredEnd {
+    shared: f64,
+    bottom: f64,
+    top: f64,
+}
+
+impl MeasuredEnd {
+    fn inset(&self, z: Option<f64>) -> f64 {
+        if z.is_some_and(|z| z < self.bottom || z >= self.top) { 0. } else { self.shared }
+    }
+}
+
+fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
+    let w = m.wall(id)?;
+    let mut rank = w.takeoff_order?;
+    let (arms, _) = arms(m, id, end, None, &|_| true, true, None);
+    let me = arms.iter().find(|a| a.mine)?;
+    let mut thickness = me.thick;
+    let plain = |wall: &Wall| {
+        wall.arc == 0. && wall.slant == 0. && wall.profile.is_empty() && wall.plan_profile.is_empty()
+            && wall.attach_base.is_none() && wall.attach_top.is_none() && wall.panel_of.is_none()
+            && m.types.wall.get(&wall.type_name).is_some_and(|t| t.wall_section.is_none() && t.curtain.is_none())
+    };
+    let node = |w: &Wall, end| if end { w.end } else { w.start };
+    if !plain(w) { return None }
+    let layers = |w: &Wall| m.type_layers("wall", &w.type_name);
+    let mut transverse = None;
+    for arm in arms.iter().filter(|a| !a.mine) {
+        let wall = m.wall(arm.id)?;
+        // A tee or an offset return splits the end face. It cannot
+        // be assigned as one rectangular corner.
+        if arm.through || node(w, end).dist(node(wall, arm.at_end)) > TOL { return None }
+        let width = me.thick.max(arm.thick);
+        if arm.butts || !plain(wall) || w.start.dist(w.end).min(wall.start.dist(wall.end)) <= width + TOL {
+            return None;
+        }
+        match (layers(w), layers(wall)) {
+            ([], []) => {}
+            ([x], [y]) if x.material == y.material => {}
+            _ => return None,
+        }
+        let order = wall.takeoff_order?;
+        if me.way.dot(arm.way).abs() < 1e-6 {
+            if transverse.replace((arm, wall, order)).is_some() { return None }
+        } else if me.way.dot(arm.way) > 0. && me.way.cross(arm.way).abs() < 1e-6
+            && (me.thick - arm.thick).abs() > TOL
+            && (me.cw.dist(arm.cw) < TOL || me.ccw.dist(arm.ccw) < TOL)
+        {
+            // A narrower strip along the same face shares this end.
+            // parallel_seats partitions the thickness after the join.
+            rank = rank.min(order);
+            thickness = thickness.max(arm.thick);
+        } else {
+            return None;
+        }
+    }
+    let (other, o, position) = transverse?;
+    if rank == position { return None }
+    let d = |p: P2| (p - me.centre).dot(me.way);
+    let (a, b) = (d(other.cw), d(other.ccw));
+    let first = if (thickness - other.thick).abs() > TOL { thickness > other.thick } else { rank < position };
+    Some(MeasuredEnd { shared: if first { a.min(b) } else { a.max(b) }, bottom: m.base_z(o), top: m.top_z(o) })
+}
+
+fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&Index>, purpose: Purpose) -> Vec<Prism> {
     let Some(w) = m.wall(id) else { return Vec::new() };
     let guid = m.guid(id);
     let axis = Axis::of(w);
@@ -2050,6 +2144,10 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
     cuts.sort_by(f64::total_cmp);
     cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     let (start, end) = (cap_in(m, id, false, index), cap_in(m, id, true, index));
+    let [first, last] = match purpose {
+        Purpose::Takeoff(ends) => ends,
+        _ => [None, None],
+    };
     // Where a wall it joins stops within its height, its ends change there: each band of height its own caps.
     let bands = cap_heights(m, id, index);
     let (base, top) = bounds(m, w);
@@ -2075,13 +2173,18 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
                 Some(z) if !bands.is_empty() => cap_at_in(m, id, at_end, index, z),
                 _ => whole.clone(),
             };
-            let mut ring = if a <= 0.0 { cap(false, &start) } else { vec![axis.at(a, int), axis.at(a, ext)] };
-            ring.extend(if b >= len { cap(true, &end) } else { vec![axis.at(b, ext), axis.at(b, int)] });
+            // A station inside a return (e.g. a door jamb) cannot
+            // reintroduce a piece already allocated to the neighbour.
+            let from = first.as_ref().map_or(a, |e| if a <= 0. { e.inset(z) } else { a.max(e.inset(z)) });
+            let to = last.as_ref().map_or(b, |e| if b >= len { len - e.inset(z) } else { b.min(len - e.inset(z)) });
+            if from >= to { return Vec::new() }
+            let mut ring = if a <= 0. && first.is_none() { cap(false, &start) } else { vec![axis.at(from, int), axis.at(from, ext)] };
+            ring.extend(if b >= len && last.is_none() { cap(true, &end) } else { vec![axis.at(to, ext), axis.at(to, int)] });
             ring
         };
-        let ends = a <= 0.0 || b >= len;
+        let ends = a <= 0.0 || b >= len || first.is_some() || last.is_some();
         let ring = ring_at(None);
-        if ring.len() < 3 {
+        if ring.len() < 3 && bands.is_empty() {
             continue;
         }
         // Up from its base to its top, past the openings over its middle.
@@ -2153,6 +2256,7 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
         let last = ceilings.len().saturating_sub(1);
         for (k, (under, over)) in floors.iter().zip(&ceilings).enumerate() {
             let ring = if ends && !bands.is_empty() { ring_at(Some((under.at(middle) + over.at(middle)) / 2.0)) } else { ring.clone() };
+            if ring.len() < 3 { continue }
             for (part, bottom) in under.parts(ring) {
                 for (part, up) in over.parts(part) {
                     let mut pieces = vec![(part, bottom, up)];
@@ -2534,6 +2638,30 @@ mod tests {
                 assert!((geom::area(o).abs() - 800_000.0).abs() < 1e-3, "{degrees}°: {}", geom::area(o));
             }
         }
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_shares_only_the_common_height_and_keeps_the_mitre() {
+        let mut s = session(
+            r#"wall {"points":[[4000,0],[0,0]],"height":3000,"takeoff_order":[2,1]}
+               wall {"points":[[0,0],[0,4000]],"height":6000,"takeoff_order":[2,2]}"#,
+        );
+        let volumes = |s: &Session| [100002, 100003].map(|id| s.model.volume(id).unwrap() / 1e9);
+        let before = outline(&s.model, 100003);
+        assert_eq!(before.len(), 5);
+        assert!(before.contains(&P2(0., 0.)));
+        // The tall wall has 3.9 m below the neighbour's top and 4 m above.
+        assert_eq!(volumes(&s), [2.46, 4.74]);
+        s.script(r#"modify {"id":100003,"takeoff_order":[2,0]}"#).unwrap();
+        assert_eq!(volumes(&s), [2.34, 4.86]);
+        assert_eq!(outline(&s.model, 100003), before);
+        s.script("undo").unwrap();
+        assert_eq!(volumes(&s), [2.46, 4.74]);
+        s.script("redo").unwrap();
+        assert_eq!(volumes(&s), [2.34, 4.86]);
+        s.script(r#"modify {"id":100002,"takeoff_order":null}"#).unwrap();
+        assert_eq!(volumes(&s), [2.4, 4.86]);
+        assert_eq!(outline(&s.model, 100003), before);
     }
 
     #[test]

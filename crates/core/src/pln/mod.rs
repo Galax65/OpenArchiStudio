@@ -785,6 +785,9 @@ impl<'a> Project<'a> {
                 let (mut t, height) = wall_dimensions(db, v)?;
                 require((x - u).hypot(y - w) > 0.001, "wall length")?;
                 let fields = wall_fields(v, at)?;
+                // The two ordering words after the layer and story fields
+                // survive a save to a newer file and a change of record order.
+                p["takeoff_order"] = json!([v.int(100)?, v.int(104)?]);
                 let reversed = fields == at && v.int(at + 40)? == 1;
                 if fields != at {
                     // First and last exterior edges, inclusive. The chain

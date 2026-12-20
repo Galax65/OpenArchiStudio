@@ -2196,6 +2196,18 @@ msgstr "Площадь"
 msgid "Area Measured At"
 msgstr "Уровень измерения площади"
 
+msgid "Corner takeoff order"
+msgstr "Порядок обмера угла"
+
+msgid "Group / position"
+msgstr "Группа / номер"
+
+msgid "Enter group / position as two whole numbers or clear the field."
+msgstr "Введите группу и номер через косую черту, например 1 / 2, или очистите поле."
+
+msgid "At a right angle the thicker wall takes the corner. For equal thickness, the lower group then the lower position takes it. Clear to use the drawn join."
+msgstr "Прямой угол учитывается у более толстой стены. При равной толщине сначала сравниваются номера групп, затем позиции. Меньший номер имеет приоритет. Очистите поле для обмера по видимому стыку."
+
 #: crates/core/src/commands.rs:3373
 msgid "Area and Volume Computations"
 msgstr "Расчёт площадей и объёмов"

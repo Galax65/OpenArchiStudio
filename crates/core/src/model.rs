@@ -498,6 +498,10 @@ pub struct Wall {
     /// A split may leave a part with no exterior edges at all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exterior_edges: Option<BTreeSet<usize>>,
+    /// [group, position] for allocating a common corner in a takeoff.
+    /// The drawn join is independent of the measurement convention.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeoff_order: Option<[u32; 2]>,
     /// Depth through a polygon at the opening reference line. Its nominal
     /// type thickness is independent of the local distance between faces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -10195,8 +10199,9 @@ impl Model {
         if thickness <= 0.0 {
             return None;
         }
-        let exterior = walls::exterior_segments(w);
-        let gross = walls::prisms(self, id, false).into_iter().map(|prism| {
+        let purpose = walls::takeoff(self, id);
+        let exterior = walls::exterior_segments(self, w, purpose);
+        let gross = walls::body_prisms(self, id, None, false, true, purpose).into_iter().map(|prism| {
             if let Some(edges) = &exterior {
                 walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles())
             } else {
@@ -10212,7 +10217,7 @@ impl Model {
         let beams = walls::beam_seats(self, id, None);
         let mut finish = 0.;
         let (net, mut plan): (f64, f64) = if voids.is_empty() && beams.is_empty() && exterior.is_none() {
-            let body = walls::prisms(self, id, true);
+            let body = walls::body_prisms(self, id, None, true, true, purpose);
             let volume = body.iter().map(walls::prism_volume).sum();
             // Count a shared horizontal boundary on only one side.
             let area = body.iter().map(|prism| {
@@ -10224,7 +10229,7 @@ impl Model {
         } else {
             // Hosted objects with shaped voids deliberately leave the wall
             // prisms intact. Measure the same difference as the model view.
-            crate::view3d::cut_wall_body(self, id, None, &voids, &beams, false).iter().map(|part| {
+            crate::view3d::cut_wall_body(self, id, None, &voids, &beams, purpose).iter().map(|part| {
                 let faces = part.triangles();
                 if let Some(edges) = &exterior {
                     finish += walls::exterior_area(edges, &faces);
@@ -16872,6 +16877,7 @@ mod tests {
             panel_of: None,
             plan_profile: Vec::new(),
             exterior_edges: None,
+            takeoff_order: None,
             opening_depth: None,
             slant: 0.0,
             profile: Vec::new(),
