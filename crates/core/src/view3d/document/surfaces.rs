@@ -632,7 +632,10 @@ pub(super) fn paint_faces(
     let mut pieces = Vec::new();
     let mut next = Vec::new();
     let mut candidates = Vec::new();
+    // Fully transparent faces still participate in coplanar joins.
+    // They neither paint nor occlude nor generate intersection contours.
     for (i, f) in faces.iter().enumerate() {
+        if inks[i].alpha >= 100 { continue }
         let points = clip_to_page(f.p.to_vec(), size);
         if points.len() < 3 {
             continue;
@@ -643,7 +646,7 @@ pub(super) fn paint_faces(
         candidates.clear();
         for cell in cells(f.p, size) {
             for &j in &bins[cell] {
-                if i == j || (!paint && j < i) || seen[j] == i {
+                if i == j || (!paint && j < i) || seen[j] == i || inks[j].alpha >= 100 {
                     continue;
                 }
                 seen[j] = i;
@@ -759,7 +762,7 @@ impl<'a> Joins<'a> {
             for &k in &self.bins[bin] {
                 let f = &self.faces[k];
                 let z = p[2] + dot(f.normal, sub(f.p[0], p));
-                if z < p[2] - FLUSH && z > back + FLUSH && pair[0].joins(&self.inks[k])
+                if self.inks[k].alpha < 100 && z < p[2] - FLUSH && z > back + FLUSH && pair[0].joins(&self.inks[k])
                     && f.inside([p, p], [0., 1.]).is_some()
                 {
                     return false;

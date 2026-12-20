@@ -19,10 +19,12 @@ mod surfaces;
 #[derive(Default)]
 struct HiddenEdges {
     axis_tolerance: f64,
-    runs: BTreeMap<(i32, i64), Vec<Endpoint>>,
+    runs: BTreeMap<i32, Vec<Endpoint>>,
 }
 
+#[derive(Clone, Copy)]
 struct Endpoint {
+    offset: f64,
     station: f64,
     point: ScreenPoint,
     // Visible contours mask the hidden runs on this axis.
@@ -48,12 +50,12 @@ impl HiddenEdges {
         let angle = (y.atan2(x) / quarter * 200_000.).round() as i32;
         let (sin, cos) = (f64::from(angle) * quarter / 200_000.).sin_cos();
         let offset = ((a[1] + b[1]) * cos - (a[0] + b[0]) * sin) * 0.5;
-        let key = (angle, (offset / self.axis_tolerance.max(1e-4)).round() as i64);
         let station = a[0] * cos + a[1] * sin;
         let (l, r) = if flip { (end, start) } else { (start, end) };
-        let ends = self.runs.entry(key).or_default();
+        let ends = self.runs.entry(angle).or_default();
         for (u, start) in [(l, true), (r, false)] {
             ends.push(Endpoint {
+                offset,
                 station: station + u * (dx * cos + dy * sin),
                 point: ((a[0] + u * dx) as f32, (a[1] + u * dy) as f32),
                 owner,
@@ -64,39 +66,66 @@ impl HiddenEdges {
 
     fn lines(self) -> Vec<(Id, [ScreenPoint; 2])> {
         let mut lines = Vec::new();
-        for mut ends in self.runs.into_values() {
-            // Sweep coincident strokes once. A visible interval breaks
-            // the pattern, changes of hidden depth or multiplicity do not.
-            ends.sort_unstable_by(|a, b| a.station.total_cmp(&b.station).then(a.owner.cmp(&b.owner)));
-            let mut visible = 0;
-            let mut hidden = BTreeMap::<Id, i32>::new();
-            let mut first = None;
-            for group in ends.chunk_by(|a, b| b.station - a.station <= 1e-4) {
-                for e in group {
-                    let delta = if e.start { 1 } else { -1 };
-                    if let Some(owner) = e.owner {
-                        let count = hidden.entry(owner).or_default();
-                        *count += delta;
-                        if *count == 0 {
-                            hidden.remove(&owner);
-                        }
-                    } else {
-                        visible += delta;
-                    }
-                }
-                if visible == 0
-                    && let Some(&owner) = hidden.keys().next()
-                {
-                    first.get_or_insert((owner, group[0].point));
-                } else if let Some((owner, point)) = first.take() {
-                    lines.push((owner, [point, group[0].point]));
-                }
+        let tol = self.axis_tolerance.max(1e-4);
+        for ends in self.runs.into_values() {
+            // A visible stroke masks nearby hidden edges within the flush
+            // tolerance. Distinct hidden edges use the tighter visibility
+            // threshold, so a nearby parallel run keeps its own dash phase.
+            let (mut visible, mut hidden): (Vec<_>, Vec<_>) = ends.into_iter().partition(|e| e.owner.is_none());
+            let order = |a: &Endpoint, b: &Endpoint| a.offset.total_cmp(&b.offset);
+            visible.sort_unstable_by(order);
+            hidden.sort_unstable_by(order);
+            let mut rest = hidden.as_slice();
+            let mut axis = Vec::new();
+            while let Some(anchor) = rest.first() {
+                let n = rest.partition_point(|e| e.offset - anchor.offset <= (tol * 0.1).max(1e-4));
+                let lo = visible.partition_point(|e| e.offset < anchor.offset - tol);
+                let hi = visible.partition_point(|e| e.offset <= anchor.offset + tol);
+                axis.clear();
+                axis.extend_from_slice(&rest[..n]);
+                axis.extend_from_slice(&visible[lo..hi]);
+                Self::sweep(&mut axis, tol, &mut lines);
+                rest = &rest[n..];
             }
         }
         lines
     }
 
-    fn draw(self, drawing: &mut Drawing, dash: Option<Vec<f32>>, density: f32, dotted: bool) {
+    fn sweep(ends: &mut [Endpoint], tol: f64, lines: &mut Vec<(Id, [ScreenPoint; 2])>) {
+        ends.sort_unstable_by(|a, b| a.station.total_cmp(&b.station).then(a.owner.cmp(&b.owner)));
+        let mut ends = &*ends;
+        // Sweep coincident strokes once. A visible interval breaks
+        // the pattern, changes of hidden depth or multiplicity do not.
+        let mut visible = 0;
+        let mut hidden = BTreeMap::<Id, i32>::new();
+        let mut first = None;
+        while let Some(first_end) = ends.first() {
+            let count = ends.partition_point(|e| e.station - first_end.station <= tol);
+            let group = &ends[..count];
+            ends = &ends[count..];
+            for e in group {
+                let delta = if e.start { 1 } else { -1 };
+                if let Some(owner) = e.owner {
+                    let count = hidden.entry(owner).or_default();
+                    *count += delta;
+                    if *count == 0 {
+                        hidden.remove(&owner);
+                    }
+                } else {
+                    visible += delta;
+                }
+            }
+            if visible == 0
+                && let Some(&owner) = hidden.keys().next()
+            {
+                first.get_or_insert((owner, group[0].point));
+            } else if let Some((owner, point)) = first.take() {
+                lines.push((owner, [point, group[0].point]));
+            }
+        }
+    }
+
+    fn draw(self, m: &Model, k: &Projector, drawing: &mut Drawing, dash: Option<Vec<f32>>, density: f32, dotted: bool) {
         let mut lines = self.lines();
         // Keep nominally axial runs axial. A microscopic slope switches
         // PDF viewers from a crisp hairline to subpixel coverage.
@@ -109,6 +138,15 @@ impl HiddenEdges {
         let color = Rgb(0, 0, 0);
         for (owner, mut pts) in hidden_paths(&lines, dash.is_some()) {
             drawing.own(Some(owner));
+            if !dotted && pts.len() > 2
+                && let Some(&[on, off]) = dash.as_deref()
+                && let Some(path) = tangent_path(m, k, owner, &pts, on + off)
+            {
+                for edge in path.windows(2) {
+                    drawing.balanced_dashes(edge, dash.as_deref(), width, color, None);
+                }
+                continue;
+            }
             if !dotted && pts.len() > 2
                 && let Some(&[on, off]) = dash.as_deref()
                 && dash_curve(drawing, &pts, on, off, width, color)
@@ -135,6 +173,55 @@ impl HiddenEdges {
             drawing.push(Prim::Line { pts, width, color, dash: pattern, closed });
         }
     }
+}
+
+// In plan projection a sketched slab arc has a known centre and radius.
+// Place the dash breaks on the tangents of the construction circle,
+// independently of how finely the solid was triangulated. For an ellipse,
+// a clipped end or a gap too small to print, keep the continuous phase.
+fn tangent_path(m: &Model, k: &Projector, owner: Id, pts: &[ScreenPoint], period: f32) -> Option<Vec<ScreenPoint>> {
+    if pts.len() < 4 || k.eye.is_some() || k.back[2].abs() < 1. - 1e-10 || period <= 0. {
+        return None;
+    }
+    let Element::Floor(f) = m.elements.get(owner)? else { return None };
+    let point = |p: ScreenPoint| P2(f64::from(p.0), f64::from(p.1));
+    let tol = (super::FLUSH * k.scale).max(0.001);
+    for ax in f.sketch.iter().flat_map(|line| line.curve.segments()) {
+        let (Some(c), Some(r)) = (ax.centre(), ax.radius()) else { continue };
+        let (x, y, _) = k.at([c.0, c.1, 0.]);
+        let centre = P2(x, y);
+        let radius = r * k.scale;
+        if !pts.iter().all(|&p| (centre.dist(point(p)) - radius).abs() <= tol) { continue }
+        let mut sweep = 0.;
+        for pair in pts.windows(2) {
+            let (a, b) = (point(pair[0]) - centre, point(pair[1]) - centre);
+            let step = a.cross(b).atan2(a.dot(b));
+            if step * sweep < 0. { return None }
+            sweep += step;
+        }
+        // Limit the angular step to ten degrees and the outward
+        // deviation to 1.3 mm. An even count keeps antipodes aligned.
+        let half = (r / (r + 1.3)).acos().min(5_f64.to_radians());
+        let count = (std::f64::consts::FRAC_PI_2 / half).ceil() * 2.;
+        let n = (sweep.abs() * count / std::f64::consts::TAU).round();
+        if !(2.0..=4096.0).contains(&n) { return None }
+        let step = sweep / n;
+        let outer = radius / (0.5 * step).cos();
+        if (outer - radius) > 1.3 * k.scale + tol || 2. * radius * (step.abs() * 0.5).tan() < f64::from(period) {
+            return None;
+        }
+        let v = point(pts[0]) - centre;
+        let angle = v.1.atan2(v.0);
+        let mut result = Vec::with_capacity(n as usize + 2);
+        result.push(pts[0]);
+        for i in 0..n as usize {
+            let (sin, cos) = (angle + (i as f64 + 0.5) * step).sin_cos();
+            result.push(((x + outer * cos) as f32, (y + outer * sin) as f32));
+        }
+        result.push(*pts.last()?);
+        return Some(result);
+    }
+    None
 }
 
 // Walk the full polyline in paper units, even across a chord shorter
@@ -596,7 +683,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         };
         let mut prev = None;
         let mut joinable = false;
-        for tri in scene.tris.iter().filter(|t| t.seen_in(look) && !look.wire(t.owner) && (!settings.transparency || t.alpha(look) < 100)) {
+        for tri in scene.tris.iter().filter(|t| t.seen_in(look) && !look.wire(t.owner)) {
             if prev != Some(tri.owner) {
                 prev = Some(tri.owner);
                 joinable = super::construction(m, tri.owner);
@@ -756,7 +843,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             None => None,
         };
         let dotted = pattern.is_some_and(|p| matches!(p.segments.first(), Some(crate::lines::Segment::Dot)));
-        hidden_lines.draw(&mut drawing, dash, density, dotted);
+        hidden_lines.draw(m, &k, &mut drawing, dash, density, dotted);
     }
     // Coincident edges can have different occluders. Only consolidate
     // equal strokes after both owners have been tested for visibility.
