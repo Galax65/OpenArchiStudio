@@ -97,6 +97,43 @@ fn frame(s: &mut Shape, outer: bool) {
     }
 }
 
+/// A stepped rebate, the square frame seat and a splayed opening on
+/// the opposite face. Only the jambs and head flare, the sill stays level.
+fn reveal(s: &mut Shape, p: &Params) {
+    let edge = p.get("gs_reveal_right");
+    let angle = p.get("gs_reveal_right_angle");
+    if p.get("gs_reveal_type_int") != 7.
+        || p.get("gs_reveal_type_bottom_int") != 2.
+        || p.get("gs_reveal_uniform") != 1.
+        || !s.dims.get("Reveal").is_some_and(|v| v.as_f64().is_some_and(|d| d > 0.))
+        || !(angle > 0. && angle < 85. && edge > 0.)
+        || edge != p.get("gs_reveal_left") || edge != p.get("gs_reveal_top")
+        || edge * 2. >= p.get("a") || edge >= p.get("b")
+    {
+        return;
+    }
+    s.dims["RevealStep"] = json!(edge);
+    s.dims["RevealAngle"] = json!(angle);
+    // Extend the cutter beyond the wall. Include the extension in the
+    // run of the splay so its intersection with the finish stays exact.
+    // In a thin host the frame can project past the finish. The remaining
+    // cutter then lies outside the wall but must still exceed the blend tolerance.
+    s.formulas.push(("RevealRun", "length", "max(0, Wall Thickness / 2 + FrameFace - Depth) + 2"));
+    s.formulas.push(("RevealFlare", "length", "RevealRun * tan(RevealAngle)"));
+    let outline = |left, right, head| {
+        let corners = [[left, "0"], [right, "0"], [right, head], [left, head]];
+        (0..4).map(|i| json!({"start":corners[i],"end":corners[(i+1)%4]})).collect::<Vec<_>>()
+    };
+    let frame = outline(L, R, "Height");
+    let step = outline("-Width / 2 + RevealStep", "Width / 2 - RevealStep", "Height - RevealStep");
+    let mouth = outline("-Width / 2 - RevealFlare", "Width / 2 + RevealFlare", "Height + RevealFlare");
+    s.forms.push(json!({"plane":"xz","void":true,"cuts":"host","sketch":step,
+        "from":FACE,"to":"Wall Thickness / 2 + 2"}));
+    s.forms.push(json!({"plane":"xz","void":true,"cuts":"host","sketch":frame,"from":BACK,"to":FACE}));
+    s.forms.push(json!({"plane":"xz","void":true,"cuts":"host","sketch":frame,"top":mouth,
+        "from":"FrameFace - Depth - RevealRun","to":BACK}));
+}
+
 pub(super) fn build(s: &mut Shape, p: &Params, jamb: f64, depth: f64, sash: &str, grille: &str) -> Option<()> {
     if p.get("gs_utrans") != 1. || p.get("gs_utrans_div") != 1. || p.get("imullionposition") != 3. {
         return None;
@@ -139,6 +176,9 @@ pub(super) fn build(s: &mut Shape, p: &Params, jamb: f64, depth: f64, sash: &str
     }
     if forms > crate::object::MAX_FORMS {
         return None;
+    }
+    if forms + 3 <= crate::object::MAX_FORMS {
+        reveal(s, p);
     }
     for (key, value) in [
         ("SecondFrame", second),

@@ -9561,7 +9561,8 @@ impl Model {
             return None;
         }
         let purpose = walls::takeoff(self, id);
-        let exterior = walls::exterior_segments(self, w, purpose);
+        let voids = walls::host_voids_in(self, id, None);
+        let exterior = walls::exterior_segments(self, w, purpose, &voids);
         let gross = walls::body_prisms(self, id, None, false, true, purpose).into_iter().map(|prism| {
             if let Some(edges) = &exterior {
                 walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles())
@@ -9571,7 +9572,6 @@ impl Model {
         }).sum::<f64>();
         let (lo, hi) = (self.base_z(w), self.top_z(w));
         let cut = self.plan_range(w.level).cut;
-        let voids = walls::host_voids_in(self, id, None);
         // A hosted sill above the wall's foot does not remove any of its
         // footprint. The view cut plane still controls the drawn symbol.
         let z = if voids.is_empty() { cut.max(lo) } else { lo + 0.001 }.min(hi - 1e-6);

@@ -485,6 +485,12 @@ pub(crate) struct Arm {
     pub(crate) butts: bool,
 }
 
+fn along_arm(a: &Arm, b: &Arm) -> (f64, f64) {
+    let d = |p: P2| (p - a.centre).dot(a.way);
+    let (x, y) = (d(b.cw), d(b.ccw));
+    (x.min(y), x.max(y))
+}
+
 /// Wall `w` leaving the node at its start, or with `at_end`, at its end.
 /// At height `z`, a slanted wall's faces are where it has leant to there ([`faces_at`]); without one, at its base.
 pub(crate) fn arm_at(m: &Model, id: Id, w: &Wall, at_end: bool, mine: bool, z: Option<f64>) -> Arm {
@@ -724,13 +730,8 @@ fn short_corner(m: &Model, arms: &[Arm], me: &Arm, other: &Arm) -> Option<f64> {
     if len(s) > short.thick + 0.01 || len(l) <= long.thick.max(short.thick) + 0.01 || !square_pair(m, s, l) {
         return None;
     }
-    let along = |a: &Arm, b: &Arm| {
-        let d = |p: P2| (p - a.centre).dot(a.way);
-        let (x, y) = (d(b.cw), d(b.ccw));
-        (x.min(y), x.max(y))
-    };
-    let (lo, hi) = along(short, long);
-    let (near, far) = along(long, short);
+    let (lo, hi) = along_arm(short, long);
+    let (near, far) = along_arm(long, short);
     if near > 0.01 || far < -0.01 || far >= len(l) - 0.01 {
         return None;
     }
@@ -1050,7 +1051,9 @@ pub(crate) struct Finish {
     length: Option<f64>,
 }
 
-pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose) -> Option<Vec<Finish>> {
+pub(crate) fn exterior_segments(
+    m: &Model, w: &Wall, purpose: Purpose, voids: &[Vec<[crate::view3d::P3; 3]>],
+) -> Option<Vec<Finish>> {
     let d = w.end - w.start;
     let axis = d.unit();
     let left = axis.perp();
@@ -1072,8 +1075,16 @@ pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose) -> Option
         across: [0., 0., 1.],
         length,
     };
-    if matches!(purpose, Purpose::Takeoff(_)) {
-        let origin = w.start + left * faces(m, w).0;
+    // A recess or a stepped reveal changes section within the thickness.
+    // The volume divided by thickness cannot give the finished face area.
+    let (outer, inner) = faces(m, w);
+    let variable_cut = w.arc == 0. && w.slant == 0. && w.plan_profile.is_empty()
+        && voids.iter().flatten().flatten().any(|p| {
+            let at = (P2(p[0], p[1]) - w.start).dot(left);
+            inner + 0.001 < at && at < outer - 0.001
+        });
+    if variable_cut || matches!(purpose, Purpose::Takeoff(_)) {
+        let origin = w.start + left * outer;
         return Some(vec![vertical(origin, axis, None)]);
     }
     let selected = w.exterior_edges.as_ref()?;
@@ -2154,9 +2165,7 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     let mut transverse = None;
     for arm in arms.iter().filter(|a| !a.mine) {
         let wall = m.wall(arm.id)?;
-        // A tee or an offset return splits the end face. It cannot
-        // be assigned as one rectangular corner.
-        if arm.through || node(w, end).dist(node(wall, arm.at_end)) > TOL { return None }
+        if arm.through { return None }
         let width = me.thick.max(arm.thick);
         if arm.butts || !plain(wall) || w.start.dist(w.end).min(wall.start.dist(wall.end)) <= width + TOL {
             return None;
@@ -2167,6 +2176,18 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
             _ => return None,
         }
         let order = wall.takeoff_order?;
+        if node(w, end).dist(node(wall, arm.at_end)) > TOL {
+            // A return starting inside this wall's end and running along
+            // it already fills the space behind the joint. Where the two
+            // bodies only touch, a drawn mitre must not extend the takeoff
+            // through the return. Check both local axes at either end.
+            if arms.len() != 2 || me.way.dot(arm.way).abs() >= 1e-6 { return None }
+            let (_, far) = along_arm(me, arm);
+            let (lo, hi) = along_arm(arm, me);
+            return (far.abs() <= TOL && lo < -TOL && hi > TOL).then_some(MeasuredEnd {
+                shared: 0., bottom: m.base_z(wall), top: m.top_z(wall),
+            });
+        }
         if me.way.dot(arm.way).abs() < 1e-6 {
             if transverse.replace((arm, wall, order)).is_some() { return None }
         } else if me.way.dot(arm.way) > 0. && me.way.cross(arm.way).abs() < 1e-6

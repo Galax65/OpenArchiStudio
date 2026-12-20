@@ -156,6 +156,8 @@ impl ObjectDefinitions {
                     "integer"
                 } else if value.is_boolean() {
                     "yesno"
+                } else if key == "RevealAngle" {
+                    "angle"
                 } else if key.starts_with("Ratio") {
                     "number"
                 } else {
