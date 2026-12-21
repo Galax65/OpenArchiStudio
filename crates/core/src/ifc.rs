@@ -558,6 +558,12 @@ fn refs(ids: &[u64]) -> String {
     ids.iter().map(|i| format!("#{i}")).collect::<Vec<_>>().join(",")
 }
 
+enum MeshKind {
+    Solid,
+    Closed,
+    Open,
+}
+
 struct Step {
     out: String,
     next: u64,
@@ -1006,8 +1012,44 @@ impl Step {
         self.add(format!("IFCSURFACESTYLE({name},.BOTH.,(#{shading}))"))
     }
 
-    /// A closed surface of triangles, each corner written once.
     fn faceset(&mut self, tris: &[[P3; 3]]) -> u64 {
+        self.mesh_item(tris, MeshKind::Solid)
+    }
+
+    /// IFC2x3 requires a single representation type for the body.
+    /// A surface model can hold both closed and open shells.
+    fn object_shape(&mut self, model: &Model, pieces: &[crate::object::Piece], materials: &mut Vec<u64>) -> u64 {
+        let surface_model = self.schema == Schema::Ifc2x3 && pieces.iter().any(|p| p.surface);
+        let mut items = Vec::new();
+        for piece in pieces {
+            let kind = if piece.surface {
+                MeshKind::Open
+            } else if surface_model {
+                MeshKind::Closed
+            } else {
+                MeshKind::Solid
+            };
+            let set = self.mesh_item(&piece.tris, kind);
+            if !piece.material.trim().is_empty() {
+                let (material, style) = self.material_style(model, piece.material.trim());
+                if let Some(style) = style {
+                    self.add(format!("IFCSTYLEDITEM(#{set},(#{style}),$)"));
+                }
+                if !materials.contains(&material) {
+                    materials.push(material);
+                }
+            }
+            items.push(set);
+        }
+        if !surface_model {
+            return self.tessellated(&items);
+        }
+        let rep = self.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','SurfaceModel',({}))", self.body, refs(&items)));
+        self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))
+    }
+
+    /// An indexed surface of triangles, each corner written once.
+    fn mesh_item(&mut self, tris: &[[P3; 3]], kind: MeshKind) -> u64 {
         let mut index: BTreeMap<[i64; 3], usize> = BTreeMap::new();
         let mut pts: Vec<P3> = Vec::new();
         let mut faces = Vec::new();
@@ -1029,7 +1071,7 @@ impl Step {
                 faces.push([a, b, c]);
             }
         }
-        // IFC2x3 has no face sets: the triangles are the faces of a closed shell, each corner a point written once.
+        // IFC2x3 has no triangulated face sets. Share the vertices of each shell.
         if self.schema == Schema::Ifc2x3 {
             let points: Vec<u64> =
                 pts.iter().map(|p| self.add(format!("IFCCARTESIANPOINT(({},{},{}))", real(p[0]), real(p[1]), real(p[2])))).collect();
@@ -1042,15 +1084,21 @@ impl Step {
                     self.add(format!("IFCFACE((#{bound}))"))
                 })
                 .collect();
-            let shell = self.add(format!("IFCCLOSEDSHELL(({}))", refs(&faces)));
-            return self.add(format!("IFCFACETEDBREP(#{shell})"));
+            let class = if matches!(kind, MeshKind::Open) { "IFCOPENSHELL" } else { "IFCCLOSEDSHELL" };
+            let shell = self.add(format!("{class}(({}))", refs(&faces)));
+            return if matches!(kind, MeshKind::Solid) {
+                self.add(format!("IFCFACETEDBREP(#{shell})"))
+            } else {
+                self.add(format!("IFCSHELLBASEDSURFACEMODEL((#{shell}))"))
+            };
         }
         let faces: Vec<String> = faces.iter().map(|[a, b, c]| format!("({a},{b},{c})")).collect();
         let coords: Vec<String> = pts.iter().map(|p| format!("({},{},{})", real(p[0]), real(p[1]), real(p[2]))).collect();
         // IFC4.3's has its points' tags after them, none here.
         let tags = if self.schema == Schema::Ifc4x3 { ",$" } else { "" };
         let list = self.add(format!("IFCCARTESIANPOINTLIST3D(({}){tags})", coords.join(",")));
-        self.add(format!("IFCTRIANGULATEDFACESET(#{list},$,.T.,({}),$)", faces.join(",")))
+        let closed = if matches!(kind, MeshKind::Open) { ".F." } else { ".T." };
+        self.add(format!("IFCTRIANGULATEDFACESET(#{list},$,{closed},({}),$)", faces.join(",")))
     }
 
     /// What a representation of `faceset`s is: a tessellation, or IFC2x3's B-reps.
@@ -1068,7 +1116,7 @@ impl Step {
         self.add(format!("IFCMATERIALCONSTITUENTSET({name},$,({}))", refs(&parts)))
     }
 
-    /// A body of tessellated `items`, the closed face sets.
+    /// A body of tessellated items.
     fn tessellated(&mut self, items: &[u64]) -> u64 {
         let rep = self.add(format!("IFCSHAPEREPRESENTATION(#{},'Body',{},({}))", self.body, self.meshed(), refs(items)));
         self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))
@@ -2316,8 +2364,7 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
                 let props = [w.text_property("Justification", None, r.justify.word()), w.text_property("Category", None, e.category())];
                 w.define(ent, RUN, &props, (RUN_PROPERTIES, RUN_DEFINES), id);
             }
-            // A component: its category's element, named by its object and type as Revit names them,
-            // each form a closed face set styled in its material's colour.
+            // Use the object's category, variant and material for each form.
             Element::Component(cp) => {
                 let (Some(&(_, storey)), Some(f)) = (storeys.get(&cp.level), m.objects.get(&cp.object)) else { continue };
                 let pieces = m.component_local_pieces(cp);
@@ -2334,22 +2381,8 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
                 } else {
                     w.place_tilted(storey, xyz, placed.axes[2], placed.axes[0])
                 };
-                let mut items = Vec::new();
-                let mut made_of: Vec<u64> = Vec::new();
-                for piece in &pieces {
-                    let set = w.faceset(&piece.tris);
-                    if !piece.material.trim().is_empty() {
-                        let (material, style) = w.material_style(m, piece.material.trim());
-                        if let Some(style) = style {
-                            w.add(format!("IFCSTYLEDITEM(#{set},(#{style}),$)"));
-                        }
-                        if !made_of.contains(&material) {
-                            made_of.push(material);
-                        }
-                    }
-                    items.push(set);
-                }
-                let shape = w.tessellated(&items);
+                let mut made_of = Vec::new();
+                let shape = w.object_shape(m, &pieces, &mut made_of);
                 // A door's or a window's object is placed in a wall, never as a component.
                 let (entity, kind, object_type) = f.ifc();
                 let label = format!("{}:{}", cp.object, cp.type_name);
@@ -2907,32 +2940,20 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
         let opening = w.add(format!("IFCOPENINGELEMENT({},$,'Opening',$,$,#{opening_at},#{shape},$,.OPENING.)", w.guid(OPENING, id)));
         w.add(format!("IFCRELVOIDSELEMENT({},$,$,$,#{wall},#{opening})", w.guid(VOIDS, id)));
         // The door or window itself: a 50 mm panel centred in the wall; of an object, its forms as a component's are,
-        // closed face sets in their materials' colours, standing at the middle of the opening.
+        // face sets in their materials' colours, standing at the middle of the opening.
         // In a slanted wall, across it where the wall has leant to: a slanted one at each height, a vertical one halfway up.
         let leaning = |p: P3| {
             let up = if o.slanted { p[2] } else { t.height / 2.0 };
             [p[0], p[1] + rate * (sill + up), p[2]]
         };
-        let leant = |tris: &[[P3; 3]]| -> Vec<[P3; 3]> { tris.iter().map(|t| t.map(leaning)).collect() };
         let mut made_of: Vec<u64> = Vec::new();
         let (fill_at, shape) = match m.opening_local(e) {
-            Some((pieces, _)) => {
-                let mut items = Vec::new();
-                for piece in &pieces {
-                    let set = w.faceset(&leant(&piece.tris));
-                    if !piece.material.trim().is_empty() {
-                        let (material, style) = w.material_style(m, piece.material.trim());
-                        if let Some(style) = style {
-                            w.add(format!("IFCSTYLEDITEM(#{set},(#{style}),$)"));
-                        }
-                        if !made_of.contains(&material) {
-                            made_of.push(material);
-                        }
-                    }
-                    items.push(set);
+            Some((mut pieces, _)) => {
+                for p in pieces.iter_mut().flat_map(|piece| piece.tris.iter_mut().flatten()) {
+                    *p = leaning(*p);
                 }
-                let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body',{},({}))", w.body, w.meshed(), refs(&items)));
-                (w.place(Some(at), (t.width / 2.0, across, 0.0), None), w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")))
+                let shape = w.object_shape(m, &pieces, &mut made_of);
+                (w.place(Some(at), (t.width / 2.0, across, 0.0), None), shape)
             }
             None if rate != 0.0 => {
                 let ring =
@@ -3454,6 +3475,31 @@ mod tests {
             f.lines().any(|l| l.contains("IFCRELCONTAINEDINSPATIALSTRUCTURE(") && l.contains(&format!("{table},"))
                 || l.contains(&format!("{table})")))
         );
+    }
+
+    #[test]
+    fn mixed_components_keep_their_open_faces_in_each_schema() {
+        let mut s = Session::new();
+        s.script(
+            r#"object {"name":"Stand","types":{"A":{}},"forms":[{"profile":[[0,0],[50,0],[50,50],[0,50]],"to":50},{"mesh":[[[0,0,50],[0,50,50],[100,0,100]]],"allow_surface":true}]}
+component {"object":"Stand","at":[0,0]}"#,
+        )
+        .unwrap();
+        for schema in [Schema::Ifc4, Schema::Ifc4x3, Schema::Ifc2x3] {
+            let f = export_as(&s.model, Origin::Internal, schema);
+            dangling(&f);
+            if schema == Schema::Ifc2x3 {
+                assert!(f.contains("'Body','SurfaceModel'"));
+                assert_eq!(of_kind(&f, "IFCOPENSHELL").len(), 1);
+                assert_eq!(of_kind(&f, "IFCCLOSEDSHELL").len(), 1);
+                assert_eq!(of_kind(&f, "IFCSHELLBASEDSURFACEMODEL").len(), 2);
+            } else {
+                let sets = attributes_of(&f, "IFCTRIANGULATEDFACESET");
+                assert_eq!(sets.len(), 2);
+                assert_eq!(sets[0].1[2], ".T.");
+                assert_eq!(sets[1].1[2], ".F.");
+            }
+        }
     }
 
     #[test]

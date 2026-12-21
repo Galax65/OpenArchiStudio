@@ -1325,7 +1325,8 @@ pub struct Form {
     pub from: Expr,
     #[serde(default)]
     pub to: Expr,
-    /// Keep a single face when both ends of a solid extrusion coincide.
+    /// Keep a face when both ends of an extrusion coincide, or mark a
+    /// mesh as an open surface. Neither contributes volume or cuts solids.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_surface: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -2966,8 +2967,8 @@ impl ObjectDefinition {
             if form.lattice.is_some() && (form.kind() != forms::FormKind::Extrusion || form.void || !form.mesh.is_empty()) {
                 return Err(format!("{who}: a lattice needs a solid extrusion"));
             }
-            if form.allow_surface && (form.kind() != forms::FormKind::Extrusion || form.void || !form.mesh.is_empty()) {
-                return Err(format!("{who}: allow_surface requires a non-void extrusion"));
+            if form.allow_surface && (form.kind() != forms::FormKind::Extrusion || form.void) {
+                return Err(format!("{who}: allow_surface requires a non-void extrusion or mesh"));
             }
             let mut exprs = form.sketch_exprs().chain([&form.from, &form.to]).chain(&form.visible);
             if exprs.any(|e| matches!(e, Expr::Formula(f) if long(f))) {
@@ -3513,7 +3514,7 @@ impl ObjectDefinition {
             } else {
                 None
             };
-            mesh(&form.mesh, material, transform)?
+            mesh(&form.mesh, material, transform, form.allow_surface)?
         } else if form.kind() != forms::FormKind::Extrusion && form.kind() != forms::FormKind::Revolve {
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
             let (tris, plan) = forms::build(form, &frame, &mut num)?.unwrap_or_default();
@@ -4001,7 +4002,7 @@ fn revolve(
 }
 
 /// A form a file brought as triangles: its outline seen from above, the hull round them.
-fn mesh(tris: &[[P3; 3]], material: String, transform: Option<[P3; 2]>) -> Result<Piece, String> {
+fn mesh(tris: &[[P3; 3]], material: String, transform: Option<[P3; 2]>, surface: bool) -> Result<Piece, String> {
     if tris.len() > MAX_TRIANGLES {
         return Err(format!("it has more than {MAX_TRIANGLES} triangles"));
     }
@@ -4035,7 +4036,7 @@ fn mesh(tris: &[[P3; 3]], material: String, transform: Option<[P3; 2]>) -> Resul
         top,
         material,
         round: false,
-        surface: false,
+        surface,
         vis: None,
     })
 }
@@ -5025,7 +5026,9 @@ mod tests {
     #[test]
     fn mesh_axes_follow_type_values_and_reflections_preserve_winding() {
         let surface = json!([[[0,0,0],[1,0,0],[0,2,1]]]);
-        let pieces = built(json!([{"mesh":surface, "mesh_transform":[["-R",5,2],[8,7,"R / 2"]]}])).unwrap();
+        let pieces = built(json!([{"mesh":surface, "allow_surface":true, "mesh_transform":[["-R",5,2],[8,7,"R / 2"]]}])).unwrap();
+        assert!(pieces[0].surface);
+        assert!(built(json!([{"mesh":surface, "allow_surface":true, "void":true}])).is_err());
         assert_eq!(pieces[0].tris, [[[8.,7.,150.],[8.,17.,152.],[-292.,7.,150.]]]);
         assert_eq!((pieces[0].bottom, pieces[0].top), (150., 152.));
         assert!(built(json!([{"mesh":surface, "mesh_transform":[[1,0,1],[0,0,0]]}])).is_err());

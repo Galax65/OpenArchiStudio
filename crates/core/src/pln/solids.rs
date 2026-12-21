@@ -6,8 +6,19 @@ type Point = [f64; 3];
 struct Solid {
     vertices: Vec<Point>,
     faces: Vec<Vec<usize>>,
+    shells: Vec<usize>,
+    open: Vec<bool>,
     low: Point,
     high: Point,
+}
+// Components follow source edge identities. Distinct shells can touch
+// at a vertex or along coincident edges with different identities.
+fn root(parents: &mut [usize], mut i: usize) -> usize {
+    while parents[i] != i {
+        parents[i] = parents[parents[i]];
+        i = parents[i];
+    }
+    i
 }
 
 impl Solid {
@@ -53,6 +64,10 @@ impl Solid {
         require(count <= edge_count * 2, "morph edge uses")?;
         // Each nonzero signed edge is a one-based reference. Traversing in
         // source order works for open skins and concave faces as well as solids.
+        // A solid traverses each edge once in each direction. Count the
+        // source references before triangulation introduces internal edges.
+        let mut sides = vec![(usize::MAX, 0u8); edge_count];
+        let mut shells = Vec::new();
         let mut faces = Vec::new();
         let mut face = Vec::new();
         let mut end = 0;
@@ -60,6 +75,22 @@ impl Solid {
             let signed = body.int(base + 4 + 4 * i)? as i32;
             let e = signed.unsigned_abs() as usize;
             require(e > 0 && e <= edge_count, "morph edge index")?;
+            let side = if signed < 0 { 1 } else { 2 };
+            let (owner, used) = &mut sides[e - 1];
+            let index = faces.len();
+            if face.is_empty() {
+                shells.push(index);
+            }
+            if *owner == usize::MAX {
+                *owner = index;
+            } else {
+                let (a, b) = (root(&mut shells, index), root(&mut shells, *owner));
+                shells[a.max(b)] = a.min(b);
+            }
+            if *used & side != 0 {
+                *used |= 4;
+            }
+            *used |= side;
             let at = start + 16 + 24 * (e - 1);
             let mut pair = [body.int(at)?, body.int(at + 4)?];
             if signed < 0 {
@@ -84,9 +115,29 @@ impl Solid {
             normal_count <= count && face.is_empty() && !faces.is_empty() && body.int(normals + 4 + normal_count * 24)? == faces.len(),
             "morph face table",
         )?;
-        Ok(Self { vertices, faces, low, high })
+        let mut components = BTreeMap::new();
+        for i in 0..shells.len() {
+            let group = root(&mut shells, i);
+            shells[i] = group;
+            let next = components.len();
+            components.entry(group).or_insert(next);
+        }
+        require(components.len() <= crate::object::MAX_FORMS, "morph shell count")?;
+        for index in &mut shells {
+            *index = components[index];
+        }
+        let mut open = vec![false; components.len()];
+        for (face, used) in sides {
+            if used != 0 && used != 3 {
+                open[shells[face]] = true;
+            }
+        }
+        Ok(Self { vertices, faces, shells, open, low, high })
     }
     fn profile(&self, [u, v, w]: [usize; 3]) -> Option<Vec<[f64; 2]>> {
+        if self.open != [false] {
+            return None;
+        }
         let cap = |z: f64| self.faces.iter().find(|f| f.iter().all(|&i| self.vertices[i][w] == z));
         let bottom = cap(self.low[w])?;
         let top = cap(self.high[w])?;
@@ -152,8 +203,9 @@ impl Solid {
         // Project each face onto its largest signed area. A fan from
         // the first corner would cover the voids in reentrant faces.
         let local = |i: usize| [0, 1, 2].map(|j| self.vertices[i][j] - origin[j]);
-        let mut tris = Vec::new();
-        for f in &self.faces {
+        let mut groups = vec![Vec::new(); self.open.len()];
+        let mut total = 0;
+        for (f, &shell) in self.faces.iter().zip(&self.shells) {
             let (area, ring) = [(0, 1), (1, 2), (2, 0)]
                 .into_iter()
                 .map(|(x, y)| {
@@ -169,12 +221,23 @@ impl Solid {
                 if area < 0. {
                     triangle.swap(1, 2);
                 }
-                tris.push(triangle.map(|i| local(f[i])));
+                groups[shell].push(triangle.map(|i| local(f[i])));
+                total += 1;
             }
-            require(tris.len() <= crate::object::MAX_TRIANGLES, "morph mesh complexity")?;
+            require(total <= crate::object::MAX_TRIANGLES, "morph mesh complexity")?;
         }
-        require(!tris.is_empty(), "empty morph")?;
-        s.forms.push(json!({"mesh":tris,"material":"Finish"}));
+        // Scale about the placement (centred in plan, based at the bottom).
+        // A flat axis has no source span to resize.
+        let scale = dims.map(|key| {
+            let span = s.dims[key].as_f64().unwrap_or_default();
+            if span > 0. { json!(format!("{key} / {span}")) } else { json!(1) }
+        });
+        for (tris, &open) in groups.into_iter().zip(&self.open) {
+            require(!tris.is_empty(), "empty morph shell")?;
+            s.forms.push(json!({
+                "mesh": tris, "mesh_transform": [scale,[0,0,0]], "material": "Finish", "allow_surface": open
+            }));
+        }
         Ok(("Морф".into(), s))
     }
 }
@@ -185,7 +248,12 @@ impl Project<'_> {
         let [x, y, z] = [centre(0), centre(1), solid.low[2]];
         let surface = v.int(v.0.len().checked_sub(193).ok_or("morph surface")?)?;
         let (label, shape) = solid.shape(self.finish(surface)?, [x, y, z])?;
-        self.objects.register("generic", &label, shape, Some((id, json!({"level":native_guid(self.levels[&floor].source),"at":[x,y],"offset":z}))));
+        self.objects.register(
+            "generic",
+            &label,
+            shape,
+            Some((id, json!({"level":native_guid(self.levels[&floor].source),"at":[x,y],"offset":z}))),
+        );
         Ok(())
     }
 }

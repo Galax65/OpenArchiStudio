@@ -1353,6 +1353,7 @@ impl Faces {
             Element::Component(c) => {
                 let mut parts = crate::component_geometry::Components::new(m);
                 let (mut area, mut volume) = (0., 0.);
+                let mut open = false;
                 for part in parts.solids(c) {
                     if part.tris.is_empty() {
                         continue;
@@ -1360,9 +1361,17 @@ impl Faces {
                     out.names.insert(part.material.clone());
                     let (surface, net, _) = crate::view3d::shell_measures(&part.tris, None);
                     area += surface;
-                    if !part.surface {
+                    if part.surface {
+                        open = true;
+                    } else {
                         volume += net;
                     }
+                }
+                // A morph describes one boundary, possibly split into
+                // shells. An open boundary has no enclosed volume. In an
+                // assembly each solid retains its own independent volume.
+                if open && inventory::role(e) == "morph" {
+                    volume = 0.;
                 }
                 if area > 0. {
                     area += crate::object::lattice::meeting_area(m, c).unwrap_or_default();
