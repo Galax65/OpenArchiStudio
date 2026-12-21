@@ -1313,6 +1313,9 @@ pub struct Form {
     /// Extent of the untrimmed sheet in sketch coordinates (left, bottom, right, top).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_bounds: Option<Box<[Expr; 4]>>,
+    /// A fillet between a straight sweep's sides and its end face, in mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_radius: Option<Expr>,
     /// Its start and end along its plane's normal; a revolve's, the angles it turns from and to, right-handed from its
     /// axis' first point toward its second, a full turn at most.
     #[serde(default)]
@@ -1416,6 +1419,8 @@ struct FormIn {
     #[serde(default)]
     profile_bounds: Option<Box<[Expr; 4]>>,
     #[serde(default)]
+    end_radius: Option<Expr>,
+    #[serde(default)]
     circle: Option<Circle>,
     #[serde(default)]
     from: Expr,
@@ -1486,6 +1491,7 @@ impl TryFrom<FormIn> for Form {
             tangent_segments: f.tangent_segments,
             tangent_arcs: f.tangent_arcs,
             profile_bounds: f.profile_bounds,
+            end_radius: f.end_radius,
             from,
             to,
             allow_surface: f.allow_surface,
@@ -2445,6 +2451,7 @@ impl ObjectDefinition {
             form.visible.iter_mut().for_each(&mut expr);
             form.lattice.iter_mut().flatten().for_each(&mut expr);
             form.circle_segments.iter_mut().for_each(&mut expr);
+            form.end_radius.iter_mut().for_each(&mut expr);
             if let Some(bounds) = &mut form.profile_bounds {
                 bounds.iter_mut().for_each(&mut expr);
             }

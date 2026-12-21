@@ -4,6 +4,7 @@ use super::*;
 use object_definitions::Shape;
 use std::f64::consts::TAU;
 
+mod armchair;
 mod folding;
 
 // A save can discard an object's generated bounding rectangle. Recover a
@@ -593,6 +594,9 @@ impl Object<'_> {
             return "Угловая скамья";
         }
         self.seat_symbol(p.get("ichairsymboltype") as u8);
+        if armchair::build(&mut self.shape, p, [self.w, self.d, self.h], [frame, seat, back]) {
+            return "Кресло с мягкими подлокотниками";
+        }
         if p.get("ichairmodelstyle") == 2. && p.get("idetlevel3d") == 1.
             && self.w > 84. && p.get("gs_seat_height") > 90. && self.h > p.get("gs_seat_height") + 45.
         {

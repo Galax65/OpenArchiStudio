@@ -401,6 +401,7 @@ impl Form {
             .flat_map(FormLine::exprs)
             .chain(self.lattice.iter().flatten())
             .chain(&self.circle_segments)
+            .chain(&self.end_radius)
             .chain(self.profile_bounds.as_deref().into_iter().flatten())
     }
 

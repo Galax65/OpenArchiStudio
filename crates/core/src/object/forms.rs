@@ -636,6 +636,76 @@ fn span<'a>(pts: impl Iterator<Item = &'a P2>) -> (f64, f64) {
     pts.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.0), hi.max(p.0)))
 }
 
+/// Round the rim at the far end of a straight sweep. Each station is
+/// the intersection of the profile's inward-offset half-planes, so a
+/// small corner may disappear before the fillet reaches the end cap.
+fn rounded_sweep(ring: &[P2], path: &Path, host: &Frame, radius: f64) -> Result<Built, String> {
+    use crate::geom::{area, clip, corners, ring_edges};
+    use std::f64::consts::FRAC_PI_2;
+
+    let [a, b] = path.points.as_slice() else { return Err("end radius needs a straight path".into()) };
+    let length = a.dist(*b);
+    if !radius.is_finite() || radius <= 0. || radius >= length {
+        return Err("end radius must be positive and smaller than the sweep length".into());
+    }
+    let ring = corners(ring);
+    let n = ring.len();
+    if !(3..=MAX_SKETCH).contains(&n) {
+        return Err(format!("a rounded sweep needs 3 to {MAX_SKETCH} profile corners"));
+    }
+    let normals: Vec<_> = ring_edges(&ring).map(|(p, q)| (q - p).unit().perp()).collect();
+    if (0..n).any(|i| normals[i].cross(normals[(i + 1) % n]) < -1e-8) {
+        return Err("end radius needs a convex profile".into());
+    }
+    let st = stations(path, host, reach(ring.iter()))?;
+    let origin = &st[0];
+    let last = &st[1];
+    let axis = sub(last.at, origin.at);
+    let lift = |q: P2, height: f64| add(placed(origin, q), mul(axis, height / length));
+    let mut shells: Vec<Vec<P3>> =
+        vec![ring.iter().map(|&q| lift(q, 0.)).collect(), ring.iter().map(|&q| lift(q, length - radius)).collect()];
+    // Half-steps at both tangencies avoid a long flat facet at the join.
+    let divisions = ((radius / 1.5).sqrt().ceil() as usize).clamp(2, 24);
+    if (divisions + 4) * n * 2 > super::MAX_TRIANGLES {
+        return Err("too many triangles for a rounded sweep".into());
+    }
+    for i in 0..=divisions {
+        let angle = ((i as f64 + 0.5) / divisions as f64).min(1.) * FRAC_PI_2;
+        let inset = radius * (1. - angle.cos());
+        let elevation = length - radius * (1. - angle.sin());
+        let mut section = ring.clone();
+        for (&q, &normal) in ring.iter().zip(&normals) {
+            section = clip(&section, |v| (v - q).dot(normal) - inset);
+        }
+        if section.len() < 3 || area(&section) <= 1e-6 {
+            return Err("the end radius leaves no face on the profile".into());
+        }
+        // Keep the vertex supported by the same pair of edges. When a
+        // short edge vanishes, its two stations share a single vertex.
+        let points = (0..n)
+            .map(|k| {
+                let bisector = normals[k] + normals[(k + n - 1) % n];
+                let q = section.iter().min_by(|p, q| p.dot(bisector).total_cmp(&q.dot(bisector))).unwrap();
+                lift(*q, elevation)
+            })
+            .collect();
+        shells.push(points);
+    }
+    let mut tris = Vec::new();
+    bands(&mut tris, &shells, false);
+    for [i, j, k] in cap(&ring)? {
+        tris.push([shells[0][i], shells[0][k], shells[0][j]]);
+    }
+    let rim = shells.last().unwrap();
+    // The reduced rim is convex. A fan retains all surviving edge
+    // endpoints, including where two rounded corners have merged.
+    for i in 1..n - 1 {
+        tris.push([rim[0], rim[i], rim[i + 1]]);
+    }
+    tris.retain(|t| area3(t) > 1e-6);
+    Ok((closed(tris)?, None))
+}
+
 /// A Sweep: `regions` (its profile, in the profile plane's axes) carried along `path` on `host`, its triangles turned out,
 /// and on a level plane what it covers seen from above.
 pub fn sweep(regions: &[Region], path: &Path, host: &Frame) -> Result<(Vec<[P3; 3]>, Option<Plan>), String> {
@@ -731,7 +801,20 @@ pub(crate) fn build<'a>(
             let p = path(&form.sketch, num)?;
             let profile = form.sweep.as_ref().map(|s| s.profile.as_slice()).unwrap_or_default();
             let regions = profile_loops(profile, "profile", num)?;
-            sweep(&regions, &p, host)?
+            if let Some(radius) = &form.end_radius {
+                let r = num(radius)?;
+                if r == 0. {
+                    sweep(&regions, &p, host)?
+                } else {
+                    let [region] = regions.as_slice() else { return Err("end radius needs a single profile".into()) };
+                    if !region.holes.is_empty() {
+                        return Err("end radius needs a profile without holes".into());
+                    }
+                    rounded_sweep(&region.outer, &p, host, r)?
+                }
+            } else {
+                sweep(&regions, &p, host)?
+            }
         }
         FormKind::SweptBlend => {
             if form.sketch.len() != 1 {
@@ -767,6 +850,9 @@ pub const MAX_TWIST: i32 = 10_000;
 /// Why a form's fields can't make one form, if they can't: a `top` with a `sweep`, either with an axis, a swept blend's path
 /// of more than one line, a twist too big.
 pub fn check_kind(form: &Form) -> Result<(), String> {
+    if form.end_radius.is_some() && form.kind() != FormKind::Sweep {
+        return Err("only a straight sweep takes an end radius".into());
+    }
     if !form.top.is_empty() && form.sweep.is_some() {
         return Err("it has a `top` (a blend's) and a `sweep` (a sweep's profile): a form is one of them".into());
     }
