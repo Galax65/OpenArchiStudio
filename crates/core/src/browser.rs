@@ -536,7 +536,7 @@ impl Organization {
             }
             if master.settings.pictures.len() > 1024
                 || master.settings.pictures.iter().any(|im| {
-                    !im.valid_crop()
+                    !im.valid_crop(m)
                         || !im.at.is_finite()
                         || !(im.width > 0. && im.width <= crate::model::MAX_IMAGE_WIDTH)
                         || im.path.as_ref().is_some_and(|p| p.len() > crate::model::MAX_TEXT)

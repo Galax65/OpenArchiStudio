@@ -160,11 +160,7 @@ impl Project<'_> {
         require(w > 0. && w <= crate::model::MAX_IMAGE_WIDTH && h > 0. && h <= crate::model::MAX_IMAGE_WIDTH, "drawing extents")?;
         let (at, crop) = if v.byte(461)? != 0 {
             let (u, v) = (x + x0 * scale, y + y0 * scale);
-            let source = [(l - u) / w, (b - v) / h, (r - u) / w, (t - v) / h];
-            let crop = source.map(|n| n.clamp(0., 1.));
-            if source.iter().zip(crop).any(|(a, b)| (a - b).abs() > 1e-5) {
-                self.report.partial(id, "blank margins outside source image omitted");
-            }
+            let crop = [(l - u) / w, (b - v) / h, (r - u) / w, (t - v) / h];
             (P2(u + w / 2., v + h / 2.), Some(crop))
         } else {
             require(((r - l) - w).abs() < 0.1 && ((t - b) - h).abs() < 0.1, "drawing bounds ratio")?;
@@ -185,7 +181,7 @@ impl Project<'_> {
             flip_y: false,
             snaps: false,
         };
-        require(image.valid_crop(), "invalid drawing crop")?;
+        require(image.valid_crop(&self.session.model), "invalid drawing crop")?;
         if !image.height(&self.session.model).is_some_and(|a| (a - h).abs() < 0.1) {
             self.report.partial(id, "source drawing aspect");
         }

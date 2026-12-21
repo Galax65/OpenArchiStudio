@@ -72,8 +72,15 @@ impl BimApp {
             if let Some(q) = ui.input(|i| i.pointer.latest_pos()) {
                 let to = view.mm((q.x - rect.min.x, q.y - rect.min.y));
                 let aspect = (hi.0 - lo.0) / (hi.1 - lo.1);
-                if let Some((width, mid)) = resized(lo, hi, k, to, aspect) {
-                    self.run("modify", json!({"id": id, "width": width, "at": [mid.0, mid.1]}));
+                if let Some((frame_width, mid)) = resized(lo, hi, k, to, aspect)
+                    && let Some(Element::Image(im)) = self.session.model.elements.get(id)
+                {
+                    // The grip belongs to the frame. Scale the source and
+                    // its offset from the frame centre by the same factor.
+                    let factor = frame_width / (hi.0 - lo.0);
+                    let width = im.width * factor;
+                    let at = mid + (im.at - (lo + hi) * 0.5) * factor;
+                    self.run("modify", json!({"id": id, "width": width, "at": [at.0, at.1]}));
                 }
             }
         }

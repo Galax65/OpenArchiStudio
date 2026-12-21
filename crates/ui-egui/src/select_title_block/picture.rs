@@ -69,7 +69,7 @@ impl BimApp {
                 for (i, key) in ["Left", "Bottom", "Right", "Top"].iter().enumerate() {
                     let mut margin = if i < 2 { crop[i] * 100. } else { (1. - crop[i]) * 100. };
                     let max = if i < 2 { crop[i + 2] * 100. } else { (1. - crop[i - 2]) * 100. };
-                    if number(ui, key, &mut margin, 0.0..=(max - 0.001).max(0.), " %") {
+                    if number(ui, key, &mut margin, f64::NEG_INFINITY..=(max.min(100.) - 0.001), " %") {
                         crop[i] = if i < 2 { margin / 100. } else { 1. - margin / 100. };
                     }
                 }

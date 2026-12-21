@@ -161,6 +161,20 @@ fn a_corner_grip_dragged_resizes_the_image_keeping_its_aspect_and_the_corner_acr
     assert!((after.width - 3000.0).abs() < 50.0, "{} wide", after.width);
     let [lo2, _] = after.bounds(&h.state().session.model).unwrap();
     assert!(lo2.dist(lo) < 1.0, "the lower left corner stays: {lo:?} {lo2:?}");
+
+    // An asymmetric frame extends below the picture and clips half its
+    // width. Moving a grip must resize the source around the same anchor.
+    let crop = [0., -0.25, 0.5, 1.];
+    h.state_mut().run("modify", json!({"id":id,"crop":crop})).unwrap();
+    h.state_mut().selection = vec![id];
+    h.run();
+    let [a, b] = image(&h, id).bounds(&h.state().session.model).unwrap();
+    drag(&mut h, b, P2(b.0 + 500., b.1));
+    let scaled = image(&h, id);
+    let [c, d] = scaled.bounds(&h.state().session.model).unwrap();
+    assert_eq!(scaled.crop, Some(crop));
+    assert!(a.dist(c) < 1., "the opposite corner moved from {a:?} to {c:?}");
+    assert!((d.0 - b.0 - 500.).abs() < 50.);
 }
 
 #[test]

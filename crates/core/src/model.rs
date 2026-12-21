@@ -1881,7 +1881,8 @@ pub struct PlacedImage {
     /// Counter-clockwise paper rotation, around the centre of the full source.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub angle: f64,
-    /// Visible rectangle as fractions of the source from its lower left.
+    /// Frame in fractions of the source from its lower left. A frame
+    /// beyond the page includes blank space without stretching the image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<[f64; 4]>,
     pub picture: String,
@@ -1913,9 +1914,20 @@ pub struct PlacedImage {
 pub const MAX_IMAGE_WIDTH: f64 = 1e7;
 
 impl PlacedImage {
-    pub(crate) fn valid_crop(&self) -> bool {
-        (0.0..360.0).contains(&self.angle)
-            && self.crop.is_none_or(|[x, y, r, t]| 0. <= x && x < r && r <= 1. && 0. <= y && y < t && t <= 1.)
+    pub(crate) fn valid_crop(&self, m: &Model) -> bool {
+        if !(0.0..360.0).contains(&self.angle) {
+            return false;
+        }
+        let Some([l, b, r, t]) = self.crop else { return true };
+        // A drawing frame may include blank margins, but it must
+        // intersect the page and stay inside the drawing coordinate range.
+        l < r
+            && b < t
+            && l < 1.
+            && b < 1.
+            && r > 0.
+            && t > 0.
+            && self.bounds(m).is_some_and(|corners| corners.iter().all(|p| p.0.abs() <= MAX_COORD && p.1.abs() <= MAX_COORD))
     }
 
     /// Its PDF page's size on paper, mm, when it is one the project holds as a drawing.
@@ -1938,8 +1950,16 @@ impl PlacedImage {
 
     /// Its corners, lower left and upper right, in plan.
     pub fn bounds(&self, m: &Model) -> Option<[P2; 2]> {
+        self.frame(m, self.crop.unwrap_or([0., 0., 1., 1.]))
+    }
+
+    /// The blank part of the frame has grips but no content to render.
+    pub(crate) fn content_bounds(&self, m: &Model) -> Option<[P2; 2]> {
+        self.frame(m, self.crop?.map(|v| v.clamp(0., 1.)))
+    }
+
+    fn frame(&self, m: &Model, [mut x, mut y, mut a, mut b]: [f64; 4]) -> Option<[P2; 2]> {
         let h = self.height(m)?;
-        let [mut x, mut y, mut a, mut b] = self.crop.unwrap_or([0., 0., 1., 1.]);
         if self.flip_x {
             (x, a) = (1. - a, 1. - x);
         }
@@ -14248,7 +14268,7 @@ impl Model {
                     }
                 }
                 point(&format!("{who} at"), im.at)?;
-                if !im.valid_crop() {
+                if !im.valid_crop(self) {
                     return Err(format!("{who}: invalid image crop"));
                 }
                 if !(im.width.is_finite() && im.width > 0.0 && im.width <= MAX_IMAGE_WIDTH) {

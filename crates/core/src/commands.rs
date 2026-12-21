@@ -576,7 +576,7 @@ pub static ALL: &[Command] = &[
         "image",
         ui_msg!("Image"),
         &[],
-        "{path | picture, name?, level?, view?, sheet?, at?: [x, y], width?, crop?: [left,bottom,right,top], link?, page?, front?, snaps?} places a picture (crop in source fractions) on a `sheet` in paper mm, or in the plans of `level` (the \
+        "{path | picture, name?, level?, view?, sheet?, at?: [x, y], width?, crop?: [left,bottom,right,top], link?, page?, front?, snaps?} places a picture (frame in source fractions, with blank margins beyond the page) on a `sheet` in paper mm, or in the plans of `level` (the \
          first unless given), or with `view` (a plan) in that view only. A PDF's \
          `page` (the first unless given) is drawn over white at up to 150 dpi and 4096 px a side, and placed at its paper's \
          size at the plan's scale unless `width` says, so a drawing made at that scale lies true. A PNG or JPEG file (`path`, taken into \

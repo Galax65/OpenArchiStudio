@@ -57,17 +57,28 @@ fn pictures_on_paper_survive_reopening_without_the_source() {
     let mut s = Session::new();
     let sheet = run(&mut s, "sheet", json!({}))["id"].as_u64().unwrap();
     assert!(s.execute("image", &json!({"sheet":sheet,"level":LEVEL,"path":path})).is_err());
+    let mut padded = 0;
     for front in [true, false] {
-        run(
+        let crop = if front { [0., -0.25, 0.5, 1.5] } else { [0., 0., 0.5, 1.] };
+        let placed = run(
             &mut s,
             "image",
-            json!({"sheet":sheet,"path":path,"at":[if front {100} else {200},100],"width":40,"front":front,"crop":[0.,0.,0.5,1.]}),
+            json!({"sheet":sheet,"path":path,"at":[if front {100} else {200},100],"width":40,"front":front,"crop":crop}),
         );
+        if front {
+            padded = placed["id"].as_u64().unwrap();
+        }
     }
     run(&mut s, "save", json!({"path":project}));
     std::fs::remove_file(path).unwrap();
     let mut opened = Session::new();
     run(&mut opened, "open", json!({"path":project}));
+    let Some(crate::model::Element::Image(im)) = opened.model.elements.get(padded) else { panic!() };
+    assert_eq!(im.bounds(&opened.model), Some([P2(80., 85.), P2(100., 120.)]));
+    assert_eq!(im.content_bounds(&opened.model), Some([P2(80., 90.), P2(100., 110.)]));
+    for crop in [[0., 1., 1., 2.], [1., 0., 0., 1.], [-1e20, 0., 1., 1.]] {
+        assert!(opened.execute("modify", &json!({"id":padded,"crop":crop})).is_err());
+    }
     let drawing = crate::sheet::draw(&opened.model, sheet).unwrap();
     let pm = tiny_skia::Pixmap::decode_png(&render::png(&drawing).unwrap()).unwrap();
     for x in [100., 200.] {

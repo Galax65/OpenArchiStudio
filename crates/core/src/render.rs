@@ -5185,9 +5185,7 @@ pub(crate) fn placed_picture(d: &mut Drawing, m: &Model, im: &crate::model::Plac
         Some(doc) if !doc.drawing().items.is_empty() => pdf_page(dest, im, h, doc.drawing()),
         _ => picture_image(dest, m, im, h),
     };
-    if im.crop.is_some()
-        && let Some([a, b]) = im.bounds(m)
-    {
+    if let Some([a, b]) = im.content_bounds(m) {
         let lo = d.view.px(P2(a.0, b.1));
         let hi = d.view.px(P2(b.0, a.1));
         let mut full = Drawing::new(d.view);
