@@ -2139,7 +2139,7 @@ pub(crate) fn wall_operations(m: &Model, id: Id, index: Option<&Index>) -> Vec<V
 /// quantities partition the same envelope on the leading wall's face.
 /// Outside the common height the measured wall stops at its own end.
 #[derive(Clone, Copy)]
-struct EndBand {
+pub(crate) struct EndBand {
     shared: f64,
     bottom: f64,
     top: f64,
@@ -2152,21 +2152,60 @@ impl EndBand {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct MeasuredEnd {
-    primary: EndBand,
-    alternate: Option<EndBand>,
+pub(crate) enum MeasuredEnd {
+    Inset { primary: EndBand, alternate: Option<EndBand> },
+    Lining { strip: EndBand, depth: f64, add: bool },
 }
 
 impl MeasuredEnd {
     fn new(m: &Model, wall: &Wall, shared: f64) -> Self {
-        Self { primary: EndBand::new(m, wall, shared), alternate: None }
+        Self::Inset { primary: EndBand::new(m, wall, shared), alternate: None }
     }
 
     fn inset(&self, z: Option<f64>) -> f64 {
-        let Some(z) = z else { return self.primary.shared };
+        let Self::Inset { primary, alternate } = self else { return 0. };
+        let Some(z) = z else { return primary.shared };
         let within = |b: &EndBand| b.bottom <= z && z < b.top;
-        if within(&self.primary) { self.primary.shared } else { self.alternate.filter(within).map_or(0., |b| b.shared) }
+        if within(primary) { primary.shared } else { alternate.filter(within).map_or(0., |b| b.shared) }
     }
+}
+
+/// A finish that continues over a buried return owns the outer strip
+/// up to the far face plus its own thickness. Transfer the same strip
+/// on both sides of the seam, only over their common height.
+fn measured_lining(m: &Model, arms: &[Arm], node: P2) -> Option<MeasuredEnd> {
+    // Both ends of the buried square can touch the wide wall's end
+    // face. Its first contact need not be the common reference node.
+    let mut at =
+        arms.iter().filter(|a| !a.through && !a.butts && m.wall(a.id).is_some_and(|w| w.start.dist(node).min(w.end.dist(node)) <= TOL));
+    let mut trio = [at.next()?, at.next()?, at.next()?];
+    if at.next().is_some() {
+        return None;
+    }
+    trio.sort_by_key(|a| m.wall(a.id).and_then(|w| w.takeoff_order));
+    let [cover, lining, stem] = trio;
+    let (a, b, c) = (m.wall(cover.id)?, m.wall(lining.id)?, m.wall(stem.id)?);
+    let reach = stem.thick + lining.thick;
+    if !(lining.mine || cover.mine)
+        || !(a.takeoff_order? < b.takeoff_order? && b.takeoff_order? < c.takeoff_order?)
+        || cover.at_end == lining.at_end
+        || cover.way.dot(lining.way) >= 0.
+        || cover.way.cross(lining.way).abs() >= 1e-6
+        || cover.thick <= lining.thick + TOL
+        || a.start.dist(a.end) <= reach + TOL
+        || b.attach_base.is_some()
+        || b.attach_top.is_some()
+        || c.attach_base.is_some()
+        || c.attach_top.is_some()
+        || !c.contacts.contains(&m.guid(cover.id))
+        || !square_pair(m, a, b)
+        || !covers_return(m, m.guid(cover.id), m.guid(stem.id))
+    {
+        return None;
+    }
+    let bottom = m.own_base(a).max(m.own_base(b)).max(m.own_base(c));
+    let top = m.own_top(a).min(m.own_top(b)).min(m.own_top(c));
+    (bottom < top).then_some(MeasuredEnd::Lining { strip: EndBand { shared: reach, bottom, top }, depth: lining.thick, add: lining.mine })
 }
 
 /// A narrower stem stops at the run on its side of a T. At heights
@@ -2220,7 +2259,7 @@ fn measured_tee(m: &Model, [a, b, c]: [&Arm; 3]) -> Option<MeasuredEnd> {
         let (near, far) = along_arm(run, stem);
         (continuation, 0., stem, if cover.mine || other_leads { near } else { far })
     };
-    Some(MeasuredEnd {
+    Some(MeasuredEnd::Inset {
         primary: EndBand::new(m, m.wall(primary.id)?, inset),
         alternate: Some(EndBand::new(m, m.wall(alternate.id)?, offset)),
     })
@@ -2245,6 +2284,9 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     let node = |w: &Wall, end| if end { w.end } else { w.start };
     if !plain(w) {
         return None;
+    }
+    if arms.len() >= 3 && let Some(cap) = measured_lining(m, &arms, node(w, end)) {
+        return Some(cap);
     }
     let layers = |w: &Wall| m.type_layers("wall", &w.type_name);
     let mut coincident = true;
@@ -2521,6 +2563,19 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
         let Some(section) = m.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref()) {
         out = section.sweep(m, w, out);
     }
+    for (end, cap) in [(false, first), (true, last)] {
+        let Some(MeasuredEnd::Lining { strip, depth, add }) = cap else { continue };
+        let s = if end { len } else { 0. };
+        let t = if end == add { s + strip.shared } else { s - strip.shared };
+        let (l, r) = (s.min(t), s.max(t));
+        let ring = vec![axis.at(l, ext), axis.at(l, ext - depth), axis.at(r, ext - depth), axis.at(r, ext)];
+        let (bottom, top) = (Plane::flat(strip.bottom), Plane::flat(strip.top));
+        if add {
+            out.push(Prism { ring, bottom, top, curve: None, section_skin: None });
+        } else {
+            out = subtract_prism(out, &ring, bottom, top);
+        }
+    }
     cut_joins(m, id, w, out, index)
 }
 
@@ -2607,12 +2662,33 @@ fn wall_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
         if !op.join
             || !op.plan_profile.is_empty()
             || op.panel_of.is_some()
-            || op.level != w.level
             || m.own_top(op) <= top + 0.001
             || (m.own_base(op) - base).abs() > 0.001
             || !m.layers_join(index.map_or(0, |i| i.combination), id, other)
             || active_cuts(m, id, &w.solid_cuts, &w.contacts, index).any(|g| g == m.guid(other))
         {
+            continue;
+        }
+        // A taller cross wall based on a different storey may start
+        // at the foot of the finish. Its unjoined section must cross
+        // the entire skin, clear of the two ends of the run.
+        if op.level != w.level {
+            if m.thickness(op) > width + TOL
+                && square_pair(m, w, op)
+                && d.dot((op.end - op.start).unit()).abs() < 1e-6
+                && let Some((ring, lo, hi)) = cutter(m, m.guid(other))
+            {
+                let (u, v) = (d.cross(op.start - w.start), d.cross(op.end - w.start));
+                if u.min(v) <= -width + TOL
+                    && u.max(v) >= -TOL
+                    && ring.iter().all(|&p| {
+                        let s = d.dot(p - w.start);
+                        s > TOL && s < len - TOL
+                    })
+                {
+                    parts = subtract_prism(parts, &ring, Plane::flat(lo), Plane::flat(hi));
+                }
+            }
             continue;
         }
         let [layer] = m.type_layers("wall", &op.type_name) else { continue };
