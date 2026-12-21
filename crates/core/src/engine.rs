@@ -577,7 +577,6 @@ impl Session {
     }
 
     /// Whether the model is one a check passed, so a command checks only what it changes.
-    #[cfg(test)]
     pub(crate) fn checked(&self) -> bool {
         self.verified.as_ref().is_some_and(|v| Arc::ptr_eq(v, &self.model))
     }
@@ -830,8 +829,10 @@ impl Session {
                 if Arc::ptr_eq(&before, &self.model) {
                     return Ok(v);
                 }
-                // Back to a model that passed (undo, redo): it is as it was then.
-                if self.verified.as_ref().is_some_and(|v| Arc::ptr_eq(v, &self.model)) {
+                // An opened file still needs the cleanup below. Undo, redo and
+                // unsaved imports already represent settled, checked models.
+                let opened = matches!(cmd.id, "open" | "recover") && self.saved.is_some() && self.checked();
+                if !opened && self.checked() {
                     #[cfg(test)]
                     assert_eq!(self.model.check(), Ok(()), "`{}` went back to a model that doesn't pass", cmd.id);
                     return Ok(v);
@@ -870,10 +871,14 @@ impl Session {
                     }
                 }
                 // What a command was given by id points at the element's GUID; what it put in the library has an id and a GUID.
-                if verified {
-                    self.model_mut().resolve_changed(&before);
-                } else {
-                    self.model_mut().resolve();
+                // Native files resolve references before validation. Avoid
+                // breaking sharing unless loading links or cleanup changed one.
+                if !opened || !self.checked() {
+                    if verified {
+                        self.model_mut().resolve_changed(&before);
+                    } else {
+                        self.model_mut().resolve();
+                    }
                 }
                 // A view deleted leaves the print sets it was in.
                 if self.model.print_sets_dangle() {
@@ -949,14 +954,16 @@ impl Session {
                 // A replacement project owns its host coordinates. Comparing with the
                 // previous project treats loaded instances as newly placed, projecting
                 // them back onto their hosts and changing the saved local coordinates.
-                let previous: Option<&Model> = if REPLACES.contains(&cmd.id) { None } else { Some(&before) };
-                let unsettled = self.model.unsettled(previous);
-                if !unsettled.is_empty() {
-                    self.model_mut().settle(unsettled);
-                }
-                // A 3D view's work plane on a reference plane goes where the plane is; the plane gone, it stays, dissociated.
-                if !self.model.unsettled_work_planes().is_empty() {
-                    self.model_mut().settle_work_planes();
+                if !opened || !self.checked() {
+                    let previous: Option<&Model> = if REPLACES.contains(&cmd.id) { None } else { Some(&before) };
+                    let unsettled = self.model.unsettled(previous);
+                    if !unsettled.is_empty() {
+                        self.model_mut().settle(unsettled);
+                    }
+                    // A 3D view's work plane on a reference plane goes where the plane is; the plane gone, it stays, dissociated.
+                    if !self.model.unsettled_work_planes().is_empty() {
+                        self.model_mut().settle_work_planes();
+                    }
                 }
                 // Grids, levels and views on a scope box follow it, and what the command put on one or changed meets it.
                 if cmd.undoable {
@@ -1003,6 +1010,13 @@ impl Session {
                 };
                 edited
                     .and_then(|()| {
+                        // Even a single write detaches the model from the verified
+                        // Arc. Only an unchanged project can reuse its check.
+                        if opened && self.checked() {
+                            #[cfg(test)]
+                            assert_eq!(self.model.check(), Ok(()), "invalid checked file");
+                            return Ok(());
+                        }
                         #[cfg(test)]
                         {
                             self.checks += 1;

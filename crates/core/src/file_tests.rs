@@ -139,7 +139,10 @@ fn an_open_cancelled_stops_and_leaves_the_project_as_it_was() {
     // Not cancelled, it reports its stages and opens.
     let progress = Arc::new(Progress::new());
     t.progress = Some(Arc::clone(&progress));
+    let checks = t.checks;
     t.execute("open", &json!({"path": path})).unwrap();
+    assert!(t.checked());
+    assert_eq!(t.checks, checks, "opening an unchanged file must reuse validation");
     assert_eq!(progress.now(), ("Finalizing the project", Some(0.99)));
 }
 

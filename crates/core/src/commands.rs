@@ -6366,19 +6366,24 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     if let Some(p) = &progress {
         p.phase(ui_msg!("Checking the model"), m.elements.len() as u64, 20, 99);
     }
+    m.resolve();
     m.sync_library();
     let repairs = m.repair_line_patterns();
     // The window says these too; the terminal gets them as well, for a bug report pasted from there.
     for w in &repairs {
         eprintln!("{}: {w}", path.display());
     }
+    // Resolving IDs and settling object origins can change where hosted
+    // parts belong. Check their final positions before sharing the model.
+    m.settle_hosts(None);
+    m.settle_work_planes();
     m.check_with_progress(budget.progress()).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
     budget.check().map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
     if let Some(p) = &progress {
         p.phase(ui_msg!("Finalizing the project"), 0, 99, 99);
     }
     let name = m.name.clone();
-    s.reset(m, (!template).then(|| path.clone()));
+    s.reset_shared(Arc::new(m), (!template).then(|| path.clone()));
     let mut reply = json!({"path": path, "name": name});
     if !left_out.is_empty() {
         s.incomplete_source = Some(path.clone());
