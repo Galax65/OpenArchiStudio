@@ -7,12 +7,12 @@ mod binary;
 mod container;
 #[cfg(feature = "archicad")]
 pub use container::library_assets;
-#[cfg(feature = "archicad")]
-mod solid;
 mod convert;
 #[cfg(feature = "archicad")]
 mod libpack;
 mod package;
+#[cfg(feature = "archicad")]
+mod solid;
 mod source;
 #[cfg(feature = "archicad")]
 mod sources;
@@ -130,6 +130,10 @@ pub struct Catalog {
     pub drawing_scale: Option<std::num::NonZeroU32>,
     #[serde(skip)]
     native: BTreeMap<String, serde_json::Value>,
+    /// A filtered scan retains the complete dependency index. Only the
+    /// requested parts need their dimensions before conversion.
+    #[serde(skip)]
+    selection: Option<BTreeSet<String>>,
     #[serde(skip)]
     materials: BTreeMap<String, serde_json::Value>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -263,7 +267,7 @@ impl Catalog {
             return Err("library index limit".into());
         }
         budget.take(path.len())?;
-        let (part, error) = match binary::part(r, offset, length, budget) {
+        let (part, error) = match binary::part(r, offset, length, budget, self.selection.as_ref()) {
             Ok(p) => (Some(p), None),
             Err(e) if !budget.exhausted => (None, Some(e)),
             Err(e) => return Err(e),
@@ -421,8 +425,12 @@ pub fn inspect(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Catalog> {
 }
 
 pub fn inspect_all(paths: &[&Path], cancelled: &dyn Fn() -> bool) -> Result<Catalog> {
+    inspect_selected(paths, cancelled, None)
+}
+
+fn inspect_selected(paths: &[&Path], cancelled: &dyn Fn() -> bool, selection: Option<BTreeSet<String>>) -> Result<Catalog> {
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
-    let mut catalog = Catalog::default();
+    let mut catalog = Catalog { selection, ..Default::default() };
     for path in paths {
         let root = if paths.len() == 1 && path.is_dir() && !source::is_hsf(path) {
             Path::new("")
@@ -448,7 +456,6 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
     if paths.is_empty() || paths.len() > 256 {
         return Err("select 1 to 256 source files or folders".into());
     }
-    let mut catalog = inspect_all(&paths.iter().map(|p| p.as_path()).collect::<Vec<_>>(), cancelled)?;
     // Restrict conversion, not the index. A placed object may call a macro
     // from any of the selected containers, including one absent from the PLN.
     let mut options = settings.clone();
@@ -469,6 +476,7 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
             Ok(ids)
         })
         .transpose()?;
+    let mut catalog = inspect_selected(&paths.iter().map(|p| p.as_path()).collect::<Vec<_>>(), cancelled, selection)?;
     #[cfg(feature = "archicad")]
     if let Some(data) = options.as_object_mut().and_then(|m| m.remove("pln_openings")) {
         let inputs: BTreeMap<String, Opening> = serde_json::from_value(data).map_err(|e| format!("invalid opening defaults: {e}"))?;
@@ -495,7 +503,7 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
             return Err("cancelled".into());
         }
         let part = entry.part.as_ref();
-        if let Some(ids) = &selection
+        if let Some(ids) = &catalog.selection
             && !part.is_some_and(|p| p.placeable && ids.contains(&p.guid.to_ascii_lowercase()))
         {
             continue;

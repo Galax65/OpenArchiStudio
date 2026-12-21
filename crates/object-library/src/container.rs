@@ -71,7 +71,7 @@ fn placed_forms(
     values: &dyn Fn(u128) -> Option<Inputs>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Forms> {
-    let part = binary::part(r, offset, length, budget)?;
+    let part = binary::part(r, offset, length, budget, None)?;
     if !part.placeable || part.signature != "GSYM" || !part.warnings.is_empty() {
         return Err("unsupported binary object".into());
     }
@@ -79,7 +79,9 @@ fn placed_forms(
         budget.take(len)?;
     }
     let scripts = source::binary_scripts(&mut *r, &part)?;
-    if part.body_section.is_some() && let Ok(forms) = source::read_forms(r, &part, &scripts, budget) {
+    if part.body_section.is_some()
+        && let Ok(forms) = source::read_forms(r, &part, &scripts, budget)
+    {
         let shared = std::sync::Arc::<[serde_json::Value]>::from(forms);
         return Ok(instances.iter().map(|&id| (id, shared.clone())).collect());
     }
@@ -94,7 +96,9 @@ fn placed_forms(
             break;
         }
         let Some(params) = values(part) else { continue };
-        if let Some((old, forms)) = &previous && *old == params {
+        if let Some((old, forms)) = &previous
+            && *old == params
+        {
             placed.insert(part, forms.clone());
         } else if let Ok(forms) = convert::from_inputs(script, &params, "SeatHeight", budget) {
             let forms = std::sync::Arc::<[serde_json::Value]>::from(forms);
@@ -144,7 +148,7 @@ pub fn library_assets(
                 if length >= 128 && length == stored && parts.take(128).is_ok() {
                     let head = read_at(r, offset, 128)?;
                     let key = (binary::guid(&head, 72)?, binary::guid(&head, 88)?);
-                if let Some(instances) = wanted.get(&key)
+                    if let Some(instances) = wanted.get(&key)
                         && !placed.contains_key(&key)
                         && !models.contains_key(&key)
                         && let Ok(forms) = placed_forms(r, offset, length, &mut parts, instances, values, cancelled)

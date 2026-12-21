@@ -51,7 +51,7 @@ fn macros(data: &[u8], budget: &mut Budget) -> Result<Vec<Dependency>> {
 // Offsets in records are relative to the beginning of the table, not
 // the enclosing section. The 25/26 header also repeats the version after
 // the count. Keep the two readers on the same validated slice.
-fn parameter_block(data: &[u8]) -> Result<(&[u8], usize)> {
+fn parameter_layout(data: &[u8], length: usize) -> Result<(usize, usize)> {
     let version = short(data, 6)?;
     let start = match version {
         25 | 26 if short(data, 116)? == version => 112,
@@ -63,9 +63,14 @@ fn parameter_block(data: &[u8]) -> Result<(&[u8], usize)> {
         return Err("bad parameter table length".into());
     }
     let end = 16 + count as usize * 72;
-    if start + end > data.len() {
+    if start + end > length {
         return Err("bad parameter table length".into());
     }
+    Ok((start, end))
+}
+
+fn parameter_block(data: &[u8]) -> Result<(&[u8], usize)> {
+    let (start, end) = parameter_layout(data, data.len())?;
     Ok((&data[start..], end))
 }
 
@@ -90,7 +95,13 @@ fn parameters(data: &[u8], part: &mut Part) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn part(r: &mut (impl Read + Seek), offset: u64, length: u64, budget: &mut Budget) -> Result<Part> {
+pub(super) fn part(
+    r: &mut (impl Read + Seek),
+    offset: u64,
+    length: u64,
+    budget: &mut Budget,
+    selection: Option<&BTreeSet<String>>,
+) -> Result<Part> {
     if !(128..=u64::from(u32::MAX)).contains(&length) {
         return Err("bad GSM size".into());
     }
@@ -137,8 +148,13 @@ pub(super) fn part(r: &mut (impl Read + Seek), offset: u64, length: u64, budget:
             part.warnings.push("large metadata section".into());
             continue;
         }
-        budget.take(len)?;
-        let data = read_at(r, offset + start, len)?;
+        // Index every macro call and retain the validated parameter offsets.
+        // For parts outside the requested set, the table header suffices for
+        // the inventory. A call loads its own full defaults via binary_scripts.
+        let deferred = &row[..4] == b"DRAP" && selection.is_some_and(|ids| !part.placeable || !ids.contains(&part.guid));
+        let size = if deferred { len.min(128) } else { len };
+        budget.take(size)?;
+        let data = read_at(r, offset + start, size)?;
         if data[..4] != row[..4] || int(&data, 8)? as usize != len {
             return Err("inconsistent GSM section".into());
         }
@@ -146,7 +162,11 @@ pub(super) fn part(r: &mut (impl Read + Seek), offset: u64, length: u64, budget:
             macros(&data, budget).map(|deps| part.dependencies.extend(deps))
         } else {
             part.params = Some((offset + start, len));
-            parameters(&data, &mut part)
+            if deferred {
+                parameter_layout(&data, len).map(|(_, end)| part.parameters = Some(((end - 16) / 72) as u32))
+            } else {
+                parameters(&data, &mut part)
+            }
         };
         if let Err(e) = status {
             if budget.exhausted {
