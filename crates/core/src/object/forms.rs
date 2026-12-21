@@ -361,10 +361,30 @@ pub fn profile_frame(host: &Frame, at: P2, way: P2) -> Frame {
     Frame { origin: host.point(at, 0.0), x, y, z: cross(x, y) }
 }
 
-/// Each loop of `a` and `b` (counter-clockwise rings) with as many corners, paired in turn, as a Blend's sides join them:
-/// each starts at its corner nearest the angle (about its middle, from +x) of `a`'s corner at the least angle, `b`'s moved
-/// on by `twist`; rings of one count pair corner to corner, others are walked together by the shorter diagonal, a corner of
-/// one repeated while the other's run past it (a fan), so every corner of each is kept and none is added.
+/// A widening arch can move the ray through the profile's centre across
+/// several chords. Where all corresponding edges are parallel, joining
+/// those edges keeps each side planar regardless of the aspect ratio.
+fn parallel_start(a: &[P2], b: &[P2], a0: usize) -> Option<usize> {
+    let n = a.len();
+    if n < 3 || n != b.len() {
+        return None;
+    }
+    let left = |ring: &[P2]| (0..n).min_by(|&i, &j| ring[i].0.total_cmp(&ring[j].0).then_with(|| ring[i].1.total_cmp(&ring[j].1)));
+    let shift = (left(b)? + n - left(a)?) % n;
+    for i in 0..n {
+        let j = (i + shift) % n;
+        let u = a[(i + 1) % n] - a[i];
+        let v = b[(j + 1) % n] - b[j];
+        if u.dot(v) <= 0.0 || u.cross(v).abs() > 1e-8 * u.dot(v) {
+            return None;
+        }
+    }
+    Some((a0 + shift) % n)
+}
+
+/// Pair parallel edges when possible. Otherwise start at the least polar
+/// angle of the first ring and the nearest angle of the second, then apply
+/// the requested twist. Unequal rings use a fan to retain every corner.
 pub fn mapped(a: &[P2], b: &[P2], twist: i32) -> (Vec<P2>, Vec<P2>) {
     // Each ring without a corner repeated (a loop solved may close on its first corner again).
     let single = |ring: &[P2]| -> Vec<P2> {
@@ -390,7 +410,9 @@ pub fn mapped(a: &[P2], b: &[P2], twist: i32) -> (Vec<P2>, Vec<P2>) {
         let d = (x - want).rem_euclid(std::f64::consts::TAU);
         d.min(std::f64::consts::TAU - d)
     };
-    let b0 = (0..b.len()).min_by(|i, j| gap(angle(b, b[*i])).total_cmp(&gap(angle(b, b[*j])))).unwrap_or(0);
+    let b0 = parallel_start(a, b, a0).unwrap_or_else(|| {
+        (0..b.len()).min_by(|i, j| gap(angle(b, b[*i])).total_cmp(&gap(angle(b, b[*j])))).unwrap_or(0)
+    });
     let b0 = if b.is_empty() { 0 } else { (b0 as i64 + i64::from(twist)).rem_euclid(b.len() as i64) as usize };
     let ra: Vec<P2> = (0..a.len()).map(|k| a[(a0 + k) % a.len()]).collect();
     let rb: Vec<P2> = (0..b.len()).map(|k| b[(b0 + k) % b.len()]).collect();

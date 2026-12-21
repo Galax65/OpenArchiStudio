@@ -20,6 +20,71 @@ const PANEL: &str = "PanelFinish";
 const DEPTH: [&str; 2] = [BACK, FACE];
 const GLASS: [&str; 2] = ["FrameFace - Depth / 2 - Glass / 2", "FrameFace - Depth / 2 + Glass / 2"];
 
+/// A uniform stepped reveal has one rebate at the outer finish, a
+/// straight frame seat and a flare towards the other face of the host.
+struct SteppedReveal {
+    step: f64,
+    angle: f64,
+    sill: f64,
+    clearance: f64,
+}
+
+impl SteppedReveal {
+    fn read(p: &Params) -> Option<Self> {
+        let step = p.get("gs_reveal_right");
+        let angle = p.get("gs_reveal_right_angle");
+        let sill = match p.get("gs_reveal_type_bottom_int") {
+            1. if p.get("gs_reveal_bottom_angle") == 0. => p.get("gs_reveal_bottom"),
+            2. => 0.,
+            _ => return None,
+        };
+        let clearance = p.get("gs_reveal_splayed_innerright");
+        if p.get("gs_reveal_type_int") != 7.
+            || p.get("gs_reveal_uniform") != 1.
+            || !(angle > 0. && angle < 85. && step > 0.)
+            || step != p.get("gs_reveal_left")
+            || step != p.get("gs_reveal_top")
+            || step * 2. >= p.get("a")
+            || step + sill >= p.get("b")
+            || sill < 0.
+            || clearance < 0.
+        {
+            return None;
+        }
+        Some(Self { step, angle, sill, clearance })
+    }
+
+    /// The normal of an XZ sketch points towards negative Y. For a frame
+    /// anchored by its back the flare starts on the opposite side.
+    fn cut(&self, s: &mut Shape, step: Vec<Value>, seat: Vec<Value>, inner: Vec<Value>, mouth: Vec<Value>) -> bool {
+        let back = s.dims.get("BackReveal").is_some();
+        let anchor = if back { "BackReveal" } else { "Reveal" };
+        if !s.dims[anchor].as_f64().is_some_and(|d| d > 0.) {
+            return false;
+        }
+        s.dims["RevealStep"] = json!(self.step);
+        s.dims["RevealAngle"] = json!(self.angle);
+        if self.sill > 0. {
+            s.dims["RevealSill"] = json!(self.sill);
+        }
+        if self.clearance > 0. {
+            s.dims["RevealClearance"] = json!(self.clearance);
+        }
+        // Extend beyond the finish so a projecting frame on a thin wall
+        // still gives a valid blend. Include that extension in the flare.
+        let run = if back { "max(0, Wall Thickness / 2 - FrameFace) + 2" } else { "max(0, Wall Thickness / 2 + FrameFace - Depth) + 2" };
+        s.formulas.push(("RevealRun", "length", run));
+        s.formulas.push(("RevealFlare", "length", "RevealRun * tan(RevealAngle)"));
+        let (from, to) = if back { ("-Wall Thickness / 2 - 2", BACK) } else { (FACE, "Wall Thickness / 2 + 2") };
+        s.forms.push(json!({"plane":"xz","void":true,"cuts":"host","sketch":step,"from":from,"to":to}));
+        s.forms.push(json!({"plane":"xz","void":true,"cuts":"host","sketch":seat,"from":BACK,"to":FACE}));
+        let (from, to, start, end) =
+            if back { (FACE, "FrameFace + RevealRun", mouth, inner) } else { ("FrameFace - Depth - RevealRun", BACK, inner, mouth) };
+        s.forms.push(json!({"plane":"xz","void":true,"cuts":"host","sketch":start,"top":end,"from":from,"to":to}));
+        true
+    }
+}
+
 pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
     // A zero storey-relative height is meaningful. Bytes 255..271
     // are the insertion point for a polygonal host, not a sill height.

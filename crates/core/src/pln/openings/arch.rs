@@ -196,6 +196,24 @@ pub(super) fn opening(p: &Params, height: f64, rise: f64, width: f64) -> Vec<Val
     profile
 }
 
+fn reveal(s: &mut Shape, p: &Params, steps: usize) -> bool {
+    let Some(detail) = SteppedReveal::read(p) else { return false };
+    let spring = p.get("gs_shoulderheight");
+    if detail.sill >= spring || detail.step >= p.get("b") - spring {
+        return false;
+    }
+    let outline = |inset, base| {
+        let ring = light(inset, base, steps);
+        (0..ring.len()).map(|i| json!({"start":ring[i],"end":ring[(i+1)%ring.len()]})).collect()
+    };
+    let outer_sill = if detail.sill > 0. { "RevealSill" } else { "0" };
+    let (throat, mouth) =
+        if detail.clearance > 0. { ("-RevealClearance", "-RevealClearance - RevealFlare") } else { ("0", "-RevealFlare") };
+    // A flush sill stays level across the jamb flare.
+    let inner_sill = if detail.sill > 0. { throat } else { "0" };
+    detail.cut(s, outline("RevealStep", outer_sill), outline("0", "0"), outline(throat, inner_sill), outline(mouth, inner_sill))
+}
+
 pub(super) fn build(s: &mut Shape, p: &Params, frame: f64, depth: f64, sash_finish: &str) -> bool {
     let w = p.get("a");
     let h = p.get("b");
@@ -255,8 +273,10 @@ pub(super) fn build(s: &mut Shape, p: &Params, frame: f64, depth: f64, sash_fini
     }
     s.dims[SASH] = json!(sash_finish);
     s.dims["Measure Glass Volume"] = json!(false);
-    s.forms.push(json!({"void":true,"cuts":"host","plane":"xz","profile":light("0","0",steps),
-        "from":"-Wall Thickness / 2 - 1","to":"Wall Thickness / 2 + 1"}));
+    if !reveal(s, p, steps) {
+        s.forms.push(json!({"void":true,"cuts":"host","plane":"xz","profile":light("0","0",steps),
+            "from":"-Wall Thickness / 2 - 1","to":"Wall Thickness / 2 + 1"}));
+    }
     s.forms.push(json!({"plane":"xz","profile":jambs("0","Frame","Frame",steps),"from":BACK,"to":FACE,"material":FRAME}));
     s.block([L, R], ["0", "Frame"], DEPTH, FRAME);
     let left = "-Width / 2 + Frame - Rebate";

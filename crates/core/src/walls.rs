@@ -2168,8 +2168,7 @@ impl MeasuredEnd {
 
 /// A narrower stem stops at the run on its side of a T. At heights
 /// without that run the other wall and the stem form an ordinary corner.
-fn measured_tee(m: &Model, arms: &[Arm]) -> Option<MeasuredEnd> {
-    let [a, b, c] = arms else { return None };
+fn measured_tee(m: &Model, [a, b, c]: [&Arm; 3]) -> Option<MeasuredEnd> {
     let aligned = |x: &Arm, y: &Arm| x.way.dot(y.way) < 0. && x.way.cross(y.way).abs() < 1e-6;
     let (left, right, stem) = if aligned(a, b) {
         (a, b, c)
@@ -2263,8 +2262,30 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
         wall.takeoff_order?;
         coincident &= node(w, end).dist(node(wall, arm.at_end)) <= TOL;
     }
-    if coincident && let Some(cap) = measured_tee(m, &arms) {
-        return Some(cap);
+    if arms.len() >= 3 {
+        let start = node(w, end);
+        let at_node = |a: &Arm| m.wall(a.id).is_some_and(|o| node(o, a.at_end).dist(start) <= TOL);
+        let mut main = arms.iter().filter(|arm| at_node(arm));
+        if let (Some(a), Some(b), Some(c), None) = (main.next(), main.next(), main.next(), main.next()) {
+            // A finish along the continuation can reach the same end face
+            // when the next wall includes that finish in its thickness. The
+            // seam is still set by the two aligned reference lines.
+            let lining = |layer: &Arm| {
+                [a, b, c].iter().any(|run| {
+                    run.way.dot(me.way) < 0.
+                        && run.way.cross(me.way).abs() < 1e-6
+                        && layer.way.dot(run.way) > 0.
+                        && layer.way.cross(run.way).abs() < 1e-6
+                        && layer.thick < run.thick
+                        && (layer.cw.dist(run.ccw) <= TOL || layer.ccw.dist(run.cw) <= TOL)
+                })
+            };
+            if arms.iter().all(|arm| at_node(arm) || lining(arm))
+                && let Some(cap) = measured_tee(m, [a, b, c])
+            {
+                return Some(cap);
+            }
+        }
     }
     let mut transverse = None;
     for arm in arms.iter().filter(|a| !a.mine) {
