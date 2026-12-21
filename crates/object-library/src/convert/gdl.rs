@@ -640,6 +640,9 @@ impl Context<'_> {
                 b.cuts.pop();
                 return Ok(());
             }
+            if !frame.rotations.is_empty() {
+                return Err("variable cutting frame".into());
+            }
             if b.cuts.len() >= 16 {
                 return Err("cutting plane limit".into());
             }
@@ -1032,7 +1035,12 @@ impl Context<'_> {
             if offsets.len() >= 128 {
                 return Err("transformation limit".into());
             }
-            frame.transform(&op, &operands(b, rest, &mut scope.buffer)?)?;
+            let args = operands(b, rest, &mut scope.buffer)?;
+            if scope.role == "3DSC" {
+                frame.model_transform(&op, &args)?;
+            } else {
+                frame.transform(&op, &args)?;
+            }
             if frame.at.iter().any(|s| s.len() > 900) {
                 return Err("transformation limit".into());
             }
@@ -1070,7 +1078,9 @@ impl Context<'_> {
                     let u = if i == -8 || i == 8 { x.clone() } else { add(&x, &format!("({r})*{:.12}", a.cos())) };
                     profile.push([u, add(&z, &format!("({r})*{:.12}", a.sin()))]);
                 }
-                return b.push("forms", json!({"plane":"xz","profile":profile,"axis":[[x,0],[x,1]],"to":360,"material":b.surface}));
+                let mut form = json!({"plane":"xz","profile":profile,"axis":[[x,0],[x,1]],"to":360,"material":b.surface});
+                frame.orient(&mut form);
+                return b.push("forms", form);
             }
             ("cylind", [h, r]) => {
                 let centre = frame.profile("0", "0")?;

@@ -440,7 +440,7 @@ impl Context<'_> {
                         b.guard = guard(&parent, &format!("not({test})"))?;
                         if self.block(b, scope, no, depth + 1, n)?
                             || yes_stack.len() != scope.offsets.len()
-                            || yes_stack.iter().zip(&scope.offsets).any(|(a, b)| a.axes != b.axes)
+                            || yes_stack.iter().zip(&scope.offsets).any(|(a, b)| a.axes != b.axes || a.rotations != b.rotations)
                             || surface != b.surface
                             || scope.buffer.len() != yes_queue.len()
                         {

@@ -1277,6 +1277,52 @@ pub struct ConnectorValues {
     pub classification: String,
 }
 
+/// A right-handed turn of a profile's working plane in object coordinates.
+/// The pivot is in millimetres. Angles, like other object inputs, are degrees.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rotation {
+    pub axis: P3,
+    pub origin: [Expr; 3],
+    pub degrees: Expr,
+}
+
+impl Rotation {
+    fn direction(&self) -> Result<P3, String> {
+        let length = dot(self.axis, self.axis).sqrt();
+        if !length.is_finite() || length < 1e-10 {
+            return Err("a rotation requires a finite nonzero axis".into());
+        }
+        Ok(mul(self.axis, 1. / length))
+    }
+}
+
+impl Form {
+    /// Inner (later) local turns act first. Build the actual work plane so
+    /// curves, caps, outlines, bounds and cuts all see the same orientation.
+    fn oriented<'a>(&'a self, mut plane: Frame, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Frame, String> {
+        for turn in self.rotations.iter().rev() {
+            let axis = turn.direction()?;
+            let [x, y, z] = &turn.origin;
+            let at = [num(x)?, num(y)?, num(z)?];
+            let angle = num(&turn.degrees)?.rem_euclid(360.);
+            if angle == 0. {
+                continue;
+            }
+            let (s, c) = angle.to_radians().sin_cos();
+            let rotate = |v| add(add(mul(v, c), mul(cross(axis, v), s)), mul(axis, dot(axis, v) * (1. - c)));
+            plane.origin = add(at, rotate(crate::view3d::sub(plane.origin, at)));
+            if plane.origin.iter().any(|v| !v.is_finite() || v.abs() > MAX_COORD) {
+                return Err("rotated plane lies outside coordinate limits".into());
+            }
+            plane.x = rotate(plane.x);
+            plane.y = rotate(plane.y);
+            plane.z = rotate(plane.z);
+        }
+        Ok(plane)
+    }
+}
+
 /// A solid of an object, in its own axes (x along the component's angle, y to its left, z up from
 /// its base): a profile drawn on `host` and swept along its normal from `from` to `to`; or, with an
 /// `axis`, turned about it from `from` to `to` degrees; or triangles, as a file brings them. A
@@ -1351,6 +1397,9 @@ pub struct Form {
     /// displacement to the next occurrence in x, y and z (mm).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeat: Vec<[Expr; 4]>,
+    /// Local profile rotations in the order the axes are established.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rotations: Vec<Rotation>,
     /// A Blend's top (F6): lines in its host plane's axes, at `to` along its normal; its `sketch` is then its base, at `from`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top: Vec<sketch::FormLine>,
@@ -1464,6 +1513,8 @@ struct FormIn {
     #[serde(default)]
     repeat: Vec<[Expr; 4]>,
     #[serde(default)]
+    rotations: Vec<Rotation>,
+    #[serde(default)]
     top: Vec<sketch::FormLine>,
     #[serde(default)]
     sweep: Option<forms::Swept>,
@@ -1528,6 +1579,7 @@ impl TryFrom<FormIn> for Form {
             mesh_transform: f.mesh_transform,
             mesh_lift: f.mesh_lift,
             repeat: f.repeat,
+            rotations: f.rotations,
             top: f.top,
             sweep: f.sweep,
             twist: f.twist,
@@ -2488,6 +2540,10 @@ impl ObjectDefinition {
                 lift.iter_mut().for_each(&mut expr);
             }
             form.repeat.iter_mut().flatten().for_each(&mut expr);
+            for turn in &mut form.rotations {
+                turn.origin.iter_mut().for_each(&mut expr);
+                expr(&mut turn.degrees);
+            }
             if let Some(bounds) = &mut form.profile_bounds {
                 bounds.iter_mut().for_each(&mut expr);
             }
@@ -2956,6 +3012,14 @@ impl ObjectDefinition {
             }
             if !form.repeat.is_empty() && (form.void || form.repeat.len() > 3) {
                 return Err(format!("{who}: only a solid form can repeat on up to three axes"));
+            }
+            if !form.rotations.is_empty() {
+                if form.rotations.len() > 16 || !form.mesh.is_empty() || (form.void && form.cuts().host()) {
+                    return Err(format!("{who}: at most 16 rotations on a profile without host cuts"));
+                }
+                for turn in &form.rotations {
+                    turn.direction().map_err(|why| format!("{who}: {why}"))?;
+                }
             }
             if form.sketch.len() > sketch::MAX_SKETCH {
                 return Err(format!("{who}: its sketch has {} lines, more than {}", form.sketch.len(), sketch::MAX_SKETCH));
@@ -3542,6 +3606,7 @@ impl ObjectDefinition {
             mesh(&form.mesh, material, MeshPlacement::read(form, num)?, form.allow_surface)?
         } else if form.kind() != forms::FormKind::Extrusion && form.kind() != forms::FormKind::Revolve {
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
+            let frame = form.oriented(frame, &mut num)?;
             let (tris, plan) = forms::build(form, &frame, &mut num)?.unwrap_or_default();
             let (bottom, top) = heights(&tris);
             // Seen from above: a sweep on a level plane, the band it covers; else the hull of what it builds.
@@ -3557,6 +3622,7 @@ impl ObjectDefinition {
                 return Err(format!("sweeps nothing: from {from} to {to}{unit}"));
             }
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
+            let frame = form.oriented(frame, &mut num)?;
             match form.axis_ends() {
                 Some([p, q]) => {
                     if to - from > 360.0 {

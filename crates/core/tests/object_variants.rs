@@ -879,6 +879,38 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     assert_eq!(bounds(1, 1), [-200., 0.]);
     assert_eq!(bounds(2, 2), [0., 100.]);
 
+    // Two parameter-driven turns about distinct local origins. The
+    // second axis follows the first turn. DEL restores the outer frame.
+    let turned = dir.path().join("Tilt.gdl");
+    std::fs::write(&turned, "addx 2\nrotx A*90\naddy 1\nroty A*90\nblock 1,2,3\ndel 4\nblock 0.1,0.2,0.3").unwrap();
+    let report = s.execute("library_import", &json!({"paths":[turned],"settings":{"sizes_mm":{"A":1000}}})).unwrap();
+    assert_eq!(report["totals"], json!({"converted":1}), "{report}");
+    let f = &s.model.objects["Tilt"];
+    for (width, lo, hi) in [
+        (1000, [2000., 0., 1000.], [5000., 1000., 3000.]),
+        (2000, [1000., -3000., 0.], [2000., -1000., 3000.]),
+    ] {
+        let v = f.values("Standard", &std::collections::BTreeMap::from([("Width".to_owned(), json!(width))])).unwrap();
+        let pieces = f.pieces(&v).unwrap();
+        assert_eq!(pieces.len(), 2);
+        let [min, max] = f.conservative_bounds(&v).unwrap();
+        for j in 0..3 {
+            let axis = pieces[0].tris.iter().flatten().map(|p| p[j]);
+            let lower = axis.clone().fold(f64::INFINITY, f64::min);
+            let upper = axis.fold(f64::NEG_INFINITY, f64::max);
+            assert!((lower - lo[j]).abs() < 1e-7 && (upper - hi[j]).abs() < 1e-7);
+            assert!(min[j] <= lower && max[j] >= upper);
+        }
+        assert_eq!((pieces[1].bottom, pieces[1].top), (0., 300.));
+    }
+
+    // Identical numeric axes at the join can carry different pending turns.
+    // The following extrusion would depend on which branch the user selects.
+    std::fs::write(&turned, "block 1,1,1\nif A > 1 then\nrotx A*30\nelse\nroty A*30\nendif\nblock 1,2,3").unwrap();
+    let report = s.execute("library_scan", &json!({"paths":[turned],"settings":{"sizes_mm":{"A":1000}},"details":true})).unwrap();
+    assert_eq!(report["entries"][0]["features"]["model"]["interrupted"], true, "{report}");
+    assert_eq!(report["entries"][0]["features"]["model"]["forms"], 1, "{report}");
+
     // A group starts in its own frame. Its local hole must not punch a
     // previously placed solid. A singular matrix has no usable local basis.
     let grouped = dir.path().join("Sleeve.gdl");

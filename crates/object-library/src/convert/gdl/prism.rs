@@ -103,7 +103,7 @@ pub(super) fn translate(b: &mut Builder, frame: &mut Frame, args: &[String], pai
     }
     let [start, end] = bounds[u];
     let [left, right] = bounds[v];
-    let mut side = Frame { at: frame.at.clone(), axes: [frame.axes[v], frame.axes[2], frame.axes[u]] };
+    let mut side = Frame { rotations: frame.rotations.clone(), at: frame.at.clone(), axes: [frame.axes[v], frame.axes[2], frame.axes[u]] };
     let mm = |n: f64| (n * 1000.).to_string();
     side.at = side.point("0", "0", &mm(start));
     let mut section = Vec::with_capacity(4);

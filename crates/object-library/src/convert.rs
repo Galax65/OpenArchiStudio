@@ -450,6 +450,9 @@ impl Builder {
     fn push(&mut self, key: &str, v: Value) -> Result<()> {
         #[cfg(feature = "archicad")]
         if key == "forms" && !self.cuts.is_empty() {
+            if v.get("rotations").is_some() {
+                return Err("cut across a rotated form".into());
+            }
             return gdl::clip(self, v);
         }
         self.append(key, v)

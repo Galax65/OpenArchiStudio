@@ -6,11 +6,12 @@ use super::*;
 pub(super) struct Frame {
     pub(super) at: [String; 3],
     pub(super) axes: [[f64; 3]; 3],
+    pub(super) rotations: Vec<Value>,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Self { at: ["0".into(), "0".into(), "0".into()], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] }
+        Self { rotations: Vec::new(), at: ["0".into(), "0".into(), "0".into()], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] }
     }
 }
 
@@ -28,6 +29,43 @@ fn scale(a: &str, x: f64) -> String {
 }
 
 impl Frame {
+    // Defer a turn about the current local axes. The static basis still
+    // maps all subsequent translations. The object evaluates the turns
+    // from innermost to outermost, including their translated pivots.
+    pub(super) fn model_transform(&mut self, op: &str, values: &[String]) -> Result<()> {
+        let [angle] = values else { return self.transform(op, values) };
+        let [i, j, k] = match op {
+            "rotx" => [1, 2, 0],
+            "roty" => [2, 0, 1],
+            "rotz" => [0, 1, 2],
+            _ => return self.transform(op, values),
+        };
+        // Preserve the existing direct profile for fixed plan rotations
+        // and right-angle sections. They need no extra work at runtime.
+        if number(angle).is_ok_and(|a| k == 2 || a.rem_euclid(90.) == 0.) {
+            return self.transform(op, values);
+        }
+        let (u, v, w) = (self.axes[i], self.axes[j], self.axes[k]);
+        let length = norm(u);
+        let perpendicular = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>().abs() <= 1e-10 * norm(a) * norm(b);
+        if (norm(v) - length).abs() > 1e-10 * length || !perpendicular(u, v) || !perpendicular(u, w) || !perpendicular(v, w) {
+            return Err("rotation in a sheared or unevenly scaled frame".into());
+        }
+        if self.rotations.len() >= 16 {
+            return Err("rotation limit".into());
+        }
+        // The cross product also supplies the sign in a reflected basis.
+        let axis = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]].map(|x| x / (length * length));
+        self.rotations.push(json!({"origin": self.at, "axis":axis, "degrees":angle}));
+        Ok(())
+    }
+
+    pub(super) fn orient(&self, form: &mut Value) {
+        if !self.rotations.is_empty() {
+            form["rotations"] = json!(self.rotations);
+        }
+    }
+
     pub(super) fn transform(&mut self, op: &str, args: &[String]) -> Result<()> {
         let [a, b, c] = &self.axes;
         let scalar = |v: &String| number(v).map_err(|_| format!("dynamic {op}"));
@@ -120,7 +158,7 @@ impl Frame {
     /// Rebase an already evaluated group extrusion when PLACEGROUP is reached.
     /// Its own UV axes and signed sweep need not match the placement axes.
     pub(super) fn place(&self, source: &Value) -> Result<Value> {
-        if source.get("axis").is_some() || source.get("void").is_some() {
+        if source.get("rotations").is_some() || source.get("axis").is_some() || source.get("void").is_some() {
             return Err("unsupported grouped revolution or nested void".into());
         }
         let [u, v, w] = match source["plane"].as_str() {
@@ -129,7 +167,7 @@ impl Frame {
             Some("yz") => [1, 2, 0],
             _ => return Err("unknown group plane".into()),
         };
-        let local = Self { at: self.at.clone(), axes: [self.axes[u], self.axes[v], self.axes[w]] };
+        let local = Self { rotations: self.rotations.clone(), at: self.at.clone(), axes: [self.axes[u], self.axes[v], self.axes[w]] };
         let (normal, _, plane) = local.plane()?;
         let mut out = source.clone();
         let k = local.axes[2][normal];
@@ -171,6 +209,7 @@ impl Frame {
         } else {
             return Err("unsupported grouped profile".into());
         }
+        self.orient(&mut out);
         Ok(out)
     }
 
@@ -205,6 +244,7 @@ impl Frame {
         form["from"] = json!(from);
         form["to"] = json!(to);
         form["material"] = json!(b.surface);
+        self.orient(&mut form);
         b.push("forms", form)
     }
 

@@ -111,6 +111,7 @@ impl ObjectDefinition {
                 return None;
             }
             let frame = self.frame(&form.host).ok()?;
+            let frame = form.oriented(frame, |e| num(e).ok_or_else(String::new)).ok()?;
             for p in profile {
                 corner(frame.point(p, from))?;
                 corner(frame.point(p, to))?;
