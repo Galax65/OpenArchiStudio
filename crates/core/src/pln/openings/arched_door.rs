@@ -94,7 +94,7 @@ pub(super) fn build(s: &mut Shape, p: &Params, finish: &str, [w, h, frame, depth
         s.dims[name] = json!(value);
     }
     s.dims["CasingFinish"] = json!(finish);
-    s.formulas.extend([
+    s.derive([
         ("CrownRise", "length", "Height - Shoulder"),
         ("CrownRadius", "length", "(Width * Width / 4 + CrownRise * CrownRise) / (2 * CrownRise)"),
         ("CrownCentre", "length", "Height - CrownRadius"),

@@ -125,12 +125,16 @@ pub(super) struct Shape {
     pub source: Option<String>,
     pub dims: Value,
     /// Derived parameters participate in the revision, not the variant values.
-    pub formulas: Vec<(&'static str, &'static str, &'static str)>,
+    pub formulas: Vec<(String, &'static str, String)>,
     pub forms: Vec<Value>,
     pub symbols: Vec<Value>,
 }
 
 impl Shape {
+    pub fn derive<const N: usize>(&mut self, values: [(&str, &'static str, &str); N]) {
+        self.formulas.extend(values.into_iter().map(|(name, kind, formula)| (name.to_owned(), kind, formula.to_owned())));
+    }
+
     pub fn block(&mut self, [x, u]: [&str; 2], [z, w]: [&str; 2], [y, v]: [&str; 2], mat: &str) {
         let mut form = json!({"profile":[[x,y],[u,y],[u,v],[x,v]],"from":z,"to":w});
         if !mat.is_empty() {
@@ -153,6 +157,7 @@ impl ObjectDefinitions {
                     "BarsAlong" => Some(("bars_along", "Число поперечных стержней", 2, MAX_BARS)),
                     "Segments" => Some(("segments", "Число сегментов окружности", 3, crate::object::sketch::MAX_CIRCLE_SEGMENTS)),
                     "PaneCount" => Some(("pane_count", "Число полей", 2, MAX_BARS)),
+                "GuardBars" => Some(("guard_bars", "Число прутков в секции", 1, super::objects::MAX_GUARD_BARS)),
                     _ => None,
                 };
                 if let Some((id, label, min, max)) = count {

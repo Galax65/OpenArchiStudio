@@ -91,7 +91,7 @@ pub(super) fn build(s: &mut Shape, p: &Params, [width, depth, height]: [f64; 3],
     ] {
         s.dims[name] = json!(value);
     }
-    s.formulas.extend([
+    s.derive([
         ("SeatBase", "length", "SeatHeight - CushionThickness"),
         ("LegHeight", "length", "SeatBase - ApronHeight"),
         ("ApronRear", "length", "Depth / 2 - BackLean"),

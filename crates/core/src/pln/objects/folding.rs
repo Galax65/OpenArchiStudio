@@ -68,7 +68,7 @@ pub(super) fn build(s: &mut Shape, segments: usize, frame: &str, seat: &str, bac
     s.dims["RailWidth"] = json!(45);
     s.dims["FrameThickness"] = json!(21);
     s.dims["SeatThickness"] = json!(24);
-    s.formulas.extend([
+    s.derive([
         ("PivotHeight", "length", "SeatHeight + (Height - SeatHeight) / 4"),
         ("FrontSlope", "number", "Depth / Height"),
         ("RearSlope", "number", "FrontSlope - Depth / PivotHeight"),

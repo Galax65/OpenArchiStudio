@@ -45,13 +45,25 @@ impl ObjectDefinition {
             if form.void {
                 return None;
             }
+            let mut deltas = Some([[0.; 3]; 2]);
+            for offset in form.offsets(|e| num(e).ok_or_else(String::new)).ok()? {
+                include(&mut deltas, offset)?;
+            }
+            let [lo, hi] = deltas?;
+            let mut corner = |p: P3| {
+                if form.repeat.is_empty() {
+                    return include(&mut out, p);
+                }
+                include(&mut out, std::array::from_fn(|i| p[i] + lo[i]))?;
+                include(&mut out, std::array::from_fn(|i| p[i] + hi[i]))
+            };
             if !form.mesh.is_empty() {
                 if form.mesh.len() > MAX_BUILT {
                     return None;
                 }
                 let placement = MeshPlacement::read(form, |e| num(e).ok_or_else(String::new)).ok()?;
                 for p in form.mesh.iter().flatten() {
-                    include(&mut out, placement.point(*p).ok()?)?;
+                    corner(placement.point(*p).ok()?)?;
                 }
                 continue;
             }
@@ -100,8 +112,8 @@ impl ObjectDefinition {
             }
             let frame = self.frame(&form.host).ok()?;
             for p in profile {
-                include(&mut out, frame.point(p, from))?;
-                include(&mut out, frame.point(p, to))?;
+                corner(frame.point(p, from))?;
+                corner(frame.point(p, to))?;
             }
         }
         match crate::bounds::padded(out?.into_iter()) {

@@ -20,6 +20,9 @@ pub(super) trait FormKernel {
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<Self::Solid>, String>;
 
+    /// Place another member before applying cuts to the array.
+    fn copy(&self, seed: &Self::Solid, offset: P3, arrays: &mut super::array::Budget) -> Result<Self::Solid, String>;
+
     /// Keep just the geometry that subtraction needs.
     fn cutter(&self, solid: Self::Solid) -> Self::Cutter;
 
@@ -41,6 +44,10 @@ impl FormKernel for MeshKernel {
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<Piece>, String> {
         object.mesh_form(form, values, read)
+    }
+
+    fn copy(&self, seed: &Self::Solid, offset: P3, arrays: &mut super::array::Budget) -> Result<Self::Solid, String> {
+        arrays.copy(seed, offset)
     }
 
     fn cutter(&self, solid: Piece) -> Self::Cutter {

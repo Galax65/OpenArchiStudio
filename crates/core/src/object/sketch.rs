@@ -406,6 +406,7 @@ impl Form {
             .chain(self.bounds_array.as_deref().into_iter().flatten())
             .chain(self.mesh_transform.as_deref().into_iter().flatten().flatten())
             .chain(self.mesh_lift.as_deref().into_iter().flatten())
+            .chain(self.repeat.iter().flatten())
     }
 
     /// The loops its profile makes, read by `num` for a type: each outline counter-clockwise with its holes clockwise, the

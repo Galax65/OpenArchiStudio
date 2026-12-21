@@ -6,6 +6,9 @@ use std::f64::consts::TAU;
 
 mod armchair;
 mod folding;
+mod return_stair;
+
+pub(super) const MAX_GUARD_BARS: usize = 16;
 
 // A save can discard an object's generated bounding rectangle. Recover a
 // placement only when other instances of this very revision agree on its
@@ -422,6 +425,9 @@ impl Object<'_> {
             || (p.get("treadheight") - rise * self.h).abs() > 1.
         {
             return false;
+        }
+        if return_stair::build(self, n) {
+            return true;
         }
         let base = self.finish("StructureFinish", &["matbase"]);
         let tread = self.finish("TreadFinish", &["mattread", "matbase"]);

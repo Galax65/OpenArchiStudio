@@ -75,8 +75,7 @@ impl SteppedReveal {
         // Extend beyond the finish so a projecting frame on a thin wall
         // still gives a valid blend. Include that extension in the flare.
         let run = if back { "max(0, Wall Thickness / 2 - FrameFace) + 2" } else { "max(0, Wall Thickness / 2 + FrameFace - Depth) + 2" };
-        s.formulas.push(("RevealRun", "length", run));
-        s.formulas.push(("RevealFlare", "length", "RevealRun * tan(RevealAngle)"));
+        s.derive([("RevealRun", "length", run), ("RevealFlare", "length", "RevealRun * tan(RevealAngle)")]);
         let (from, to) = if back { ("-Wall Thickness / 2 - 2", BACK) } else { (FACE, "Wall Thickness / 2 + 2") };
         s.forms.push(json!({"plane":"xz","void":true,"cuts":"host","sketch":step,"from":from,"to":to}));
         s.forms.push(json!({"plane":"xz","void":true,"cuts":"host","sketch":seat,"from":BACK,"to":FACE}));

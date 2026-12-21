@@ -19,6 +19,7 @@ use crate::model::{MAX_COORD, MAX_TEXT};
 use crate::view3d::{P3, add, cross, dot, mul};
 
 pub mod annotation;
+mod array;
 mod bounds;
 mod catalog;
 pub mod clipboard;
@@ -1346,6 +1347,10 @@ pub struct Form {
     /// part together so a sloping end retains its angle as a post extends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh_lift: Option<Box<[Expr; 2]>>,
+    /// Local arrays. Each row gives the count including the seed and
+    /// displacement to the next occurrence in x, y and z (mm).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeat: Vec<[Expr; 4]>,
     /// A Blend's top (F6): lines in its host plane's axes, at `to` along its normal; its `sketch` is then its base, at `from`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top: Vec<sketch::FormLine>,
@@ -1457,6 +1462,8 @@ struct FormIn {
     #[serde(default)]
     mesh_lift: Option<Box<[Expr; 2]>>,
     #[serde(default)]
+    repeat: Vec<[Expr; 4]>,
+    #[serde(default)]
     top: Vec<sketch::FormLine>,
     #[serde(default)]
     sweep: Option<forms::Swept>,
@@ -1520,6 +1527,7 @@ impl TryFrom<FormIn> for Form {
             mesh: f.mesh,
             mesh_transform: f.mesh_transform,
             mesh_lift: f.mesh_lift,
+            repeat: f.repeat,
             top: f.top,
             sweep: f.sweep,
             twist: f.twist,
@@ -2479,6 +2487,7 @@ impl ObjectDefinition {
             if let Some(lift) = &mut form.mesh_lift {
                 lift.iter_mut().for_each(&mut expr);
             }
+            form.repeat.iter_mut().flatten().for_each(&mut expr);
             if let Some(bounds) = &mut form.profile_bounds {
                 bounds.iter_mut().for_each(&mut expr);
             }
@@ -2944,6 +2953,9 @@ impl ObjectDefinition {
             }
             if (form.mesh_transform.is_some() || form.mesh_lift.is_some()) && form.mesh.is_empty() {
                 return Err(format!("{who}: a mesh transform requires a mesh"));
+            }
+            if !form.repeat.is_empty() && (form.void || form.repeat.len() > 3) {
+                return Err(format!("{who}: only a solid form can repeat on up to three axes"));
             }
             if form.sketch.len() > sketch::MAX_SKETCH {
                 return Err(format!("{who}: its sketch has {} lines, more than {}", form.sketch.len(), sketch::MAX_SKETCH));
@@ -3471,12 +3483,18 @@ impl ObjectDefinition {
         cuts: &mut csg::Meter,
     ) -> Result<Vec<Piece>, String> {
         let (mut solids, mut voids) = (Vec::new(), Vec::new());
+        let mut arrays = array::Budget::default();
         for (i, form) in self.forms.iter().enumerate() {
             let Some(solid) = kernel.form(self, form, values, read).map_err(|e| format!("form {}: {e}", i + 1))? else {
                 continue;
             };
             if !form.void {
+                let seed = solids.len();
                 solids.push(solid);
+                for d in form.offsets(|e| number(e, values, read)).map_err(|e| format!("form {}: {e}", i + 1))? {
+                    let copy = kernel.copy(&solids[seed], d, &mut arrays).map_err(|e| format!("form {}: {e}", i + 1))?;
+                    solids.push(copy);
+                }
             } else if form.cuts().forms() {
                 voids.push((i, solids.len(), kernel.cutter(solid)));
             }
@@ -3498,7 +3516,10 @@ impl ObjectDefinition {
         values: &BTreeMap<String, Val>,
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<Piece>, String> {
-        MeshKernel.form(self, &self.forms[i], values, read)
+        let form = &self.forms[i];
+        let Some(piece) = MeshKernel.form(self, form, values, read)? else { return Ok(None) };
+        let offsets = form.offsets(|e| number(e, values, read))?;
+        piece.selection(offsets).map(Some)
     }
 
     fn mesh_form<'a>(
@@ -5065,6 +5086,22 @@ mod tests {
                 .map_err(|e| e.to_string())?;
         f.check(&|_| true)?;
         f.pieces(&f.values("A", &BTreeMap::new())?)
+    }
+
+    #[test]
+    fn form_arrays_follow_local_dimensions_and_later_voids_reach_the_copies() {
+        let mut base = json!({"profile":[[0,0],[40,0],[40,20],[0,20]],"from":0,"to":10,
+            "repeat":[[3,"R",0,10],[2,0,-50,0]]});
+        let pieces = built(json!([base])).unwrap();
+        assert_eq!(pieces.len(), 6);
+        assert_eq!((pieces[5].bottom, pieces[5].top), (20., 30.));
+        assert!(pieces[5].outline.contains(&P2(600., -50.)));
+        let cut = json!({"profile":[[599,-51],[641,-51],[641,-29],[599,-29]],"from":19,"to":31,"void":true});
+        assert_eq!(built(json!([base,cut])).unwrap().len(), 5);
+        for bad in [json!([[0,1,1,1]]), json!([[2,0,0,0]]), json!([[200,0,0,10],[200,0,10,0]])] {
+            base["repeat"] = bad;
+            assert!(built(json!([base])).is_err());
+        }
     }
 
     #[test]
