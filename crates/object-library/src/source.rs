@@ -259,7 +259,7 @@ pub(super) fn load(entry: &Entry) -> Result<Scripts> {
         scripts.by_role.insert(role.clone(), text(&entry.source, &mut remaining)?);
         return Ok(scripts);
     }
-    if !matches!(ext.as_str(), "gsm" | "lcf") {
+    if !matches!(ext.as_str(), "gsm" | "lcf" | "libpack") {
         return Ok(read(&entry.source, &ext)?.1);
     }
     #[cfg(feature = "archicad")]

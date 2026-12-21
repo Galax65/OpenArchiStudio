@@ -27,13 +27,13 @@ struct Folder {
 
 pub(super) fn catalogue(
     r: &mut (impl Read + Seek),
-    size: u64,
+    range: std::ops::Range<u64>,
     prefix: &str,
     index: &mut Catalog,
     budget: &mut Budget,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<()> {
-    walk(r, size, prefix, budget, cancelled, |r, path, offset, length, stored, budget| {
+    walk(r, range, prefix, budget, cancelled, |r, path, offset, length, stored, budget| {
         if path.to_ascii_lowercase().ends_with(".gsm") {
             if length == stored {
                 index.add(r, path, offset, length, budget)?;
@@ -141,7 +141,13 @@ pub fn library_assets(
         let mut r = BufReader::new(file);
         let mut pending = BTreeMap::new();
         let mut models = BTreeMap::new();
-        let ok = walk(&mut r, meta.len(), "", &mut budget, cancelled, |r, path, offset, length, stored, budget| {
+        let range = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("libpack")) {
+            let Ok(range) = libpack::library_range(&mut r, meta.len(), &mut budget, cancelled) else { continue };
+            range
+        } else {
+            0..meta.len()
+        };
+        let ok = walk(&mut r, range, "", &mut budget, cancelled, |r, path, offset, length, stored, budget| {
             let leaf = path.rsplit('/').next().unwrap_or_default();
             let Some((base, ext)) = leaf.rsplit_once('.') else { return Ok(()) };
             if ext.eq_ignore_ascii_case("gsm") && !parts.exhausted && placed.len() + models.len() < wanted.len() {
@@ -192,20 +198,21 @@ pub fn library_assets(
     Ok((found, placed))
 }
 
-fn walk<R: Read + Seek>(
+pub(super) fn walk<R: Read + Seek>(
     r: &mut R,
-    size: u64,
+    range: std::ops::Range<u64>,
     prefix: &str,
     budget: &mut Budget,
     cancelled: &dyn Fn() -> bool,
     mut file: impl FnMut(&mut R, String, u64, u64, u64, &mut Budget) -> Result<()>,
 ) -> Result<()> {
-    let header = read_at(r, 0, 44)?;
+    let size = range.end.checked_sub(range.start).filter(|n| *n >= 44).ok_or("truncated LCF header")?;
+    let header = read_at(r, range.start, 44)?;
     if &header[..4] != b"GLCF" || header[8..10] != [0, 1] || &header[24..28] != b"MAIN" || u64::from(be(&header, 40)?) + 24 != size {
         return Err("unsupported LCF header or size".into());
     }
-    let mut stack = vec![Folder { path: prefix.to_string(), end: size, remaining: be(&header, 36)? }];
-    let mut pos = 44;
+    let mut stack = vec![Folder { path: prefix.to_string(), end: range.end, remaining: be(&header, 36)? }];
+    let mut pos = range.start + 44;
     while let Some(parent) = stack.last_mut() {
         if cancelled() {
             return Err("cancelled".into());

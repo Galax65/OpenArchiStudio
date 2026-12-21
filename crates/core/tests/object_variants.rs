@@ -616,22 +616,31 @@ fn single_block_library() -> Vec<u8> {
     }
     gsm[132] = 144;
     gsm.extend(source);
-    let name = "Плита.gsm".encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>();
-    let mut lcf = vec![0u8; 44 + 20 + 56 + 12];
+    library_container(&[("Плита.gsm", &gsm)])
+}
+
+fn library_container(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut lcf = vec![0u8; 44];
     lcf[..4].copy_from_slice(b"GLCF");
     lcf[9] = 1;
     lcf[24..28].copy_from_slice(b"MAIN");
-    lcf[39] = 1;
-    lcf[44..48].copy_from_slice(b"FILE");
-    lcf[71] = 56;
-    lcf[75] = (12 + name.len()) as u8;
-    lcf[108..112].copy_from_slice(&(gsm.len() as u32).to_be_bytes());
-    lcf[131] = (name.len() / 2) as u8;
-    lcf.extend(name);
-    lcf.extend(gsm);
+    lcf[36..40].copy_from_slice(&(files.len() as u32).to_be_bytes());
+    for (name, data) in files {
+        let name = name.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>();
+        let mut record = [0u8; 20 + 56 + 12];
+        let size = (record.len() + name.len() + data.len()) as u32;
+        record[..4].copy_from_slice(b"FILE");
+        record[16..20].copy_from_slice(&size.to_be_bytes());
+        record[27] = 56;
+        record[28..32].copy_from_slice(&((12 + name.len()) as u32).to_be_bytes());
+        record[64..68].copy_from_slice(&(data.len() as u32).to_be_bytes());
+        record[84..88].copy_from_slice(&((name.len() / 2) as u32).to_be_bytes());
+        lcf.extend(record);
+        lcf.extend(name);
+        lcf.extend(*data);
+    }
     let bytes = lcf.len() as u32;
     lcf[40..44].copy_from_slice(&(bytes - 24).to_be_bytes());
-    lcf[60..64].copy_from_slice(&(bytes - 44).to_be_bytes());
     lcf
 }
 
@@ -668,6 +677,18 @@ fn packages_resolve_dependencies_and_keep_the_same_gsm_in_a_folder_or_archive() 
     assert_eq!(both["totals"], json!({"converted":1,"partial":1}), "{both}");
     assert_eq!(both["entries"][0]["definition"]["forms"], both["entries"][1]["definition"]["forms"]);
     assert_eq!(both["entries"][0]["definition"]["forms"].as_array().unwrap().len(), 1);
+    let native = dir.path().join("embedded.libpack");
+    let metadata = info.replace("subVersion", "subversion");
+    let packed = library_container(&[("package.info", metadata.as_bytes()), ("example.lcf", &lcf)]);
+    std::fs::write(&native, packed).unwrap();
+    let result = read(std::slice::from_ref(&native));
+    assert_eq!(result["packages"]["embedded.libpack"]["subversion"], 3);
+    assert_eq!(result["totals"], json!({"converted":1}));
+    assert_eq!(result["entries"][0]["definition"], both["entries"][0]["definition"]);
+    // The inner directory must end within its own entry, even with more files after it.
+    let bad = library_container(&[("package.info", info.as_bytes()), ("example.lcf", &lcf[..lcf.len()-1]), ("next", &[0])]);
+    std::fs::write(&native, bad).unwrap();
+    assert!(openarchistudio_objects::inspect(&native, &|| false).is_err());
     std::fs::write(folder.join("package.info"), info.replace("example.lcf", "../untrusted.lcf")).unwrap();
     assert!(openarchistudio_objects::inspect(&folder, &|| false).is_err());
     let mut broken = lcf;

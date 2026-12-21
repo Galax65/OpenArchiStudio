@@ -410,7 +410,7 @@ fn scan(path: &Path, relative: &Path, index: &mut Catalog, budget: &mut Budget, 
         let first = index.entries.len();
         match extension.as_str() {
             "gsm" => index.add(&mut r, name, 0, meta.len(), budget),
-            _ => container::catalogue(&mut r, meta.len(), if depth == 0 { "" } else { &name }, index, budget, cancelled),
+            _ => container::catalogue(&mut r, 0..meta.len(), if depth == 0 { "" } else { &name }, index, budget, cancelled),
         }?;
         for entry in &mut index.entries[first..] {
             budget.take(path.as_os_str().len())?;

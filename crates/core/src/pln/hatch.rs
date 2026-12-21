@@ -126,7 +126,7 @@ fn library_sources(source: &Path) -> Vec<std::path::PathBuf> {
             *budget -= 1;
             let Ok(t) = entry.file_type() else { continue };
             let path = entry.path();
-            if t.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("lcf")) {
+            if t.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("lcf") || s.eq_ignore_ascii_case("libpack")) {
                 files.push(path);
             } else if depth > 0 && t.is_dir() {
                 children.push(path);
@@ -148,9 +148,12 @@ fn library_sources(source: &Path) -> Vec<std::path::PathBuf> {
     }
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("ProgramFiles") {
-        let start = files.len();
-        collect(&PathBuf::from(root).join("Graphisoft/Archicad 27"), 3, &mut files, &mut 32768);
-        files[start..].sort();
+        let graphisoft = PathBuf::from(root).join("Graphisoft");
+        for version in ["Archicad 27", "Archicad 30"] {
+            let start = files.len();
+            collect(&graphisoft.join(version), 3, &mut files, &mut 32768);
+            files[start..].sort();
+        }
     }
     files
 }
