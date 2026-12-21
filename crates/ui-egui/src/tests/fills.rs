@@ -1,11 +1,14 @@
-//! Annotate > Region: filled and masking regions sketched in the plan, their type and boundary in the Options Bar and
-//! Properties; Manage > Fill Patterns: the region types and fill patterns, edited as a draft and applied as one step.
+//! Region tools in the Document menu and fill patterns in Options.
+//! Changes in the pattern dialog are applied as one edit.
 
 use super::*;
 use openarchistudio_core::fills::{HatchLine, Target};
 
 fn rectangle(h: &mut Harness<BimApp>, a: P2, b: P2) {
-    press(h, "Rectangle");
+    h.get_all_by_label("Rectangle").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().scroll_to_me();
+    h.run();
+    topmost(h, "Rectangle");
+    assert_eq!(h.state().shape(), crate::draw::Shape::Rectangle);
     click(h, a);
     click(h, b);
 }
@@ -13,9 +16,8 @@ fn rectangle(h: &mut Harness<BimApp>, a: P2, b: P2) {
 #[test]
 fn a_filled_region_is_sketched_in_the_options_bars_type_and_line_style_any_number_of_loops() {
     let mut h = app(BOX);
-    press(&mut h, "Annotate");
-    press(&mut h, "Filled Region");
-    assert!(h.query_by_label("Modify | Create Filled Region Boundary").is_some());
+    document_tool(&mut h, "Filled Region");
+    assert!(matches!(h.state().sketch.as_ref().map(|s| s.of), Some(crate::sketch::Of::Region { masking: false, .. })));
     // The type is the Type Selector's alone; the Options Bar has the line style.
     assert!(h.query_by_role_and_label(Role::ComboBox, "Region Type").is_none());
     press(&mut h, "Type Selector");
@@ -23,7 +25,7 @@ fn a_filled_region_is_sketched_in_the_options_bars_type_and_line_style_any_numbe
     choose(&mut h, "Line Style", "<Invisible lines>");
     rectangle(&mut h, P2(1000.0, 1000.0), P2(3000.0, 3000.0));
     rectangle(&mut h, P2(5000.0, 1000.0), P2(7000.0, 2000.0));
-    press(&mut h, "Finish Edit Mode");
+    topmost(&mut h, "Finish Edit Mode");
     let regions = ids(&h, "region");
     assert_eq!(regions.len(), 1, "{}", h.state().status.text);
     let r = regions[0];
@@ -31,30 +33,35 @@ fn a_filled_region_is_sketched_in_the_options_bars_type_and_line_style_any_numbe
     assert_eq!(field(&h, r, "area_m2"), json!(6.0), "two loops, one region");
     assert_eq!(h.state().selection, vec![r]);
     // Its type only in the Type Selector, its lines in Properties; its sketch with Edit Boundary.
-    press(&mut h, "Modify | Filled Regions");
     assert!(h.query_by_role_and_label(Role::ComboBox, "Region Type").is_none(), "type is only in the Type Selector");
     press(&mut h, "Type Selector");
     press(&mut h, "Sand");
     choose(&mut h, "Line Style", "Wide Lines");
     assert_eq!((field(&h, r, "type"), field(&h, r, "line_style")), (json!("Sand"), json!("Wide Lines")));
-    press(&mut h, "Edit Boundary");
+    // Expand the Modify group below the pointer tool in the toolbox.
+    let group =
+        |h: &Harness<BimApp>| h.get_all_by_label("Modify").map(|n| n.rect()).max_by(|a, b| a.bottom().total_cmp(&b.bottom())).unwrap();
+    h.get_all_by_label("Modify").max_by(|a, b| a.rect().bottom().total_cmp(&b.rect().bottom())).unwrap().scroll_to_me();
+    h.run();
+    let at = group(&h).center();
+    click_at(&mut h, at);
+    tool(&mut h, "Edit Boundary");
     assert_eq!(h.state().sketch.as_ref().map(|s| s.lines.len()), Some(8));
-    press(&mut h, "Cancel Edit Mode");
+    topmost(&mut h, "Cancel Edit Mode");
 }
 
 #[test]
 fn a_masking_region_starts_in_masking_with_its_lines_unseen_and_fr_starts_a_filled_one() {
     let mut h = app(BOX);
-    press(&mut h, "Annotate");
-    press(&mut h, "Masking Region");
-    assert!(h.query_by_label("Modify | Create Masking Region Boundary").is_some());
+    document_tool(&mut h, "Masking Region");
+    assert!(matches!(h.state().sketch.as_ref().map(|s| s.of), Some(crate::sketch::Of::Region { masking: true, .. })));
     rectangle(&mut h, P2(-500.0, 2000.0), P2(1500.0, 4000.0));
-    press(&mut h, "Finish Edit Mode");
+    topmost(&mut h, "Finish Edit Mode");
     let r = ids(&h, "region")[0];
     assert_eq!((field(&h, r, "type"), field(&h, r, "line_style")), (json!("Masking"), json!(null)));
     key(&mut h, Key::Escape);
     shortcut(&mut h, "FR");
-    assert!(h.query_by_label("Modify | Create Filled Region Boundary").is_some());
+    assert!(matches!(h.state().sketch.as_ref().map(|s| s.of), Some(crate::sketch::Of::Region { masking: false, .. })));
 }
 
 #[test]
@@ -107,8 +114,8 @@ fn patterns_come_in_from_a_pat_file_go_out_to_one_and_a_custom_one_is_kept_as_it
     h.state_mut().import_patterns(&file);
     h.run();
     assert!(h.query_by_label_contains("Flat").is_some(), "what was left out is said in the dialog");
-    // A custom pattern is kept as it came: it has no Edit Lines.
-    assert!(h.query_by_label("Herringbone: Edit Lines").is_none());
+    // Imported line patterns can be edited without losing their dash sequences.
+    assert!(h.query_by_label("Herringbone: Edit Lines").is_some());
     press(&mut h, "OK");
     let m = &h.state().session.model;
     let p = &m.fill_patterns["Herringbone"];
@@ -179,7 +186,7 @@ fn edit_type_during_a_region_sketch_creates_a_type_with_independent_fill_layers(
     assert_eq!(h.state().session.history().len(), steps + 1);
     assert_eq!(h.state().sketch.as_ref().unwrap().region.0, "Earth on gray");
     rectangle(&mut h, P2(1000.0, 1000.0), P2(3000.0, 3000.0));
-    press(&mut h, "Finish Edit Mode");
+    topmost(&mut h, "Finish Edit Mode");
     assert_eq!(field(&h, ids(&h, "region")[0], "type"), json!("Earth on gray"));
 }
 
@@ -199,8 +206,7 @@ filled_region {{"sketch": [[[4000,1000],[5000,1000]],[[5000,1000],[5000,2000]],[
     press(&mut h, "Rename");
     choose(&mut h, "Foreground Pattern", "<None>");
     choose(&mut h, "Background Pattern", "Crosshatch");
-    h.get_all_by_label("Apply").max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().click_accesskit();
-    h.run();
+    press_near(&mut h, "Apply", "OK");
     assert!(h.query_by_label("Type Properties").is_some());
     for r in &regions {
         assert_eq!(field(&h, *r, "type"), json!("Shared fill"));
@@ -270,7 +276,7 @@ fn edit_type_keeps_annotation_boundary_styles_and_pattern_placement_and_imports_
     key(&mut h, Key::Escape);
     click(&mut h, P2(2000.0, 1000.0));
     choose(&mut h, "Line Style", "<Invisible lines>");
-    press(&mut h, "Finish Edit Mode");
+    topmost(&mut h, "Finish Edit Mode");
     let id = ids(&h, "region")[0];
     h.state_mut().session.execute("move", &json!({"ids": [id], "by": [150, 75]})).unwrap();
     h.state_mut().session.execute("rotate", &json!({"ids": [id], "about": [0, 0], "angle": 30})).unwrap();
@@ -425,10 +431,10 @@ fn a_custom_pattern_is_made_of_the_lines_picked_cut_to_two_corners_previewed_and
     click(&mut h, P2(3000.0, 2000.0));
     click(&mut h, P2(1000.0, 1000.0));
     press(&mut h, "OK");
-    // A row of the list now: named, model or drafting, deleted as any; a custom one has no Edit Lines.
+    // A tile made from picked lines is redefined on the canvas. Line patterns have a line editor.
     type_into(&mut h, "Pattern 1: Name", "Drawn Brick");
     assert!(h.query_by_label("Drawn Brick: Edit Lines").is_none());
-    assert!(h.query_by_label("Sand: Edit Lines").is_none(), "nor an imported or a starter custom one");
+    assert!(h.query_by_label("Sand: Edit Lines").is_some());
     assert!(h.query_by_label("Crosshatch: Edit Lines").is_some(), "a simple one keeps it");
     assert_eq!(h.state().session.model.fill_patterns.get("Drawn Brick"), None, "nothing is the project's until OK");
     // Drafting, it is the drawing on paper at the plan's scale; Model again, the drawing.
@@ -532,7 +538,9 @@ fn a_pattern_made_of_lines_is_redefined_from_lines_picked_again_keeping_its_name
 #[test]
 fn the_annotation_settings_list_and_the_fill_patterns_window_are_no_wider_than_what_they_hold() {
     let mut h = app(BOX);
-    press(&mut h, "Manage");
+    topmost(&mut h, "Options");
+    h.get_by_label("Annotation Settings").scroll_to_me();
+    h.run();
     press(&mut h, "Annotation Settings");
     assert!(h.get_by_label("Fill Patterns").rect().width() <= 220.0, "{:?}", h.get_by_label("Fill Patterns").rect());
     press(&mut h, "Fill Patterns");
@@ -560,9 +568,11 @@ fn section_selection_and_hover_reuse_geometry_and_visibility() {
     h.run();
     let pictures = h.state().cut.pictures;
     let drawings = h.state().cut.drawings;
+    let viewport = h.state().canvas.rect;
     let wall = ids(&h, "wall")[0];
     h.state_mut().selection = vec![wall];
     h.run();
+    assert_eq!(h.state().canvas.rect, viewport, "selection resized the section");
     h.state_mut().selection.clear();
     for at in [pos2(640.0, 400.0), pos2(700.0, 350.0), pos2(800.0, 450.0)] {
         h.hover_at(at);

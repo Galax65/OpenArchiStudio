@@ -54,10 +54,10 @@ fn annotate(h: &mut Harness<BimApp>, view: Id, ceiling: bool, plan: bool, label:
     // A filled region.
     let before = ids(h, "region");
     shortcut(h, "FR");
-    press(h, "Rectangle");
+    topmost(h, "Rectangle");
     click(h, P2(5000.0, 2000.0));
     click(h, P2(6000.0, 2500.0));
-    press(h, "Finish Edit Mode");
+    topmost(h, "Finish Edit Mode");
     key(h, Key::Escape);
     in_view(h, made(h, "region", &before), view, ceiling, &format!("{label}: filled region"));
     // A spot elevation.

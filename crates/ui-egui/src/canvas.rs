@@ -979,6 +979,43 @@ pub(crate) fn color(c: Rgb) -> Color32 {
     Color32::from_rgb(over(r), over(g), over(b))
 }
 
+/// A nearly folded corner can give egui's closed stroke an unbounded
+/// miter. Its open stroke bevels these joins. Put the seam at the fold
+/// so the stroke still covers every edge, including the closing edge.
+fn outline(mut pts: Vec<Pos2>, stroke: Stroke) -> Shape {
+    pts.dedup();
+    if pts.len() > 1 && pts.first() == pts.last() {
+        pts.pop();
+    }
+    match pts.len() {
+        0 | 1 => return Shape::Noop,
+        2 => return Shape::line_segment([pts[0], pts[1]], stroke),
+        _ => {}
+    }
+    let len = pts.len();
+    let mut prev = pts[len - 1];
+    let mut incoming = prev - pts[len - 2];
+    for i in 0..len {
+        let next = pts[i];
+        let outgoing = next - prev;
+        if long_miter(incoming, outgoing) {
+            pts.rotate_left(if i == 0 { len - 1 } else { i - 1 });
+            pts.push(pts[0]);
+            return Shape::line(pts, stroke);
+        }
+        prev = next;
+        incoming = outgoing;
+    }
+    Shape::closed_line(pts, stroke)
+}
+
+/// Miter length = half-width / sin(angle / 2). Compare squared dot products.
+fn long_miter(incoming: egui::Vec2, outgoing: egui::Vec2) -> bool {
+    const COS_LIMIT: f32 = 1.0 - 2.0 * (0.5 / 4.0) * (0.5 / 4.0);
+    let dot = -incoming.dot(outgoing);
+    dot >= 0.0 && dot * dot >= COS_LIMIT * COS_LIMIT * incoming.length_sq() * outgoing.length_sq()
+}
+
 /// egui feathers a convex fill by extending the bisector at each corner.
 /// On a sliver of a projected face this can run far outside the sheet.
 /// Keep the half-pixel feather within the four-pixel fill margin used by
@@ -987,16 +1024,13 @@ fn featherable(r: &[(f32, f32)], at: Place) -> bool {
     if r.len() < 3 {
         return false;
     }
-    // Miter length = 0.5 / sin(angle / 2). Compare squared dot products.
-    const COS_LIMIT: f32 = 1.0 - 2.0 * (0.5 / 4.0) * (0.5 / 4.0);
     let mut sign = 0.0;
     let mut b = at.pos(r[r.len() - 1]);
     let mut incoming = b - at.pos(r[r.len() - 2]);
     for &p in r {
         let c = at.pos(p);
         let outgoing = c - b;
-        let dot = -incoming.dot(outgoing);
-        if dot >= 0.0 && dot * dot >= COS_LIMIT * COS_LIMIT * incoming.length_sq() * outgoing.length_sq() {
+        if long_miter(incoming, outgoing) {
             return false;
         }
         let cross = incoming.x * outgoing.y - incoming.y * outgoing.x;
@@ -1168,7 +1202,7 @@ pub(crate) fn paint_prim(
             }
             out(Shape::mesh(mesh));
             for r in rings {
-                out(Shape::closed_line(r.iter().map(|q| at.pos(*q)).collect(), Stroke::new(0.5, fill)));
+                out(outline(r.iter().map(|q| at.pos(*q)).collect(), Stroke::new(0.5, fill)));
             }
         }
         // Ordinary fills are convex rings or independent polygons, triangulated without seams.
@@ -1235,7 +1269,7 @@ pub(crate) fn paint_prim(
                     Shape::dashed_line_with_offset(&pts, stroke, &on, &off, 0.0).into_iter().for_each(&mut *out);
                 }
                 None if *closed => {
-                    out(Shape::closed_line(pts, stroke));
+                    out(outline(pts, stroke));
                 }
                 None => {
                     out(Shape::line(pts, stroke));
@@ -1393,11 +1427,11 @@ pub(crate) fn ghost(p: &Painter, place: Place, d: &Drawing, selected: &[Id], f: 
         match prim {
             Prim::Fill { rings, .. } => {
                 for r in rings {
-                    p.add(Shape::closed_line(r.iter().map(at).collect(), stroke));
+                    p.add(outline(r.iter().map(at).collect(), stroke));
                 }
             }
             Prim::Line { pts, closed: true, .. } => {
-                p.add(Shape::closed_line(pts.iter().map(at).collect(), stroke));
+                p.add(outline(pts.iter().map(at).collect(), stroke));
             }
             Prim::Line { pts, .. } => {
                 p.add(Shape::line(pts.iter().map(at).collect(), stroke));

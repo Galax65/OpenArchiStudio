@@ -282,7 +282,10 @@ impl BimApp {
                 let expanded = self.ac.info_expanded;
                 ui.allocate_ui_with_layout(vec2(width, 50.), egui::Layout::top_down(Align::Min), |ui| {
                     ui.set_min_width(width);
-                    ui.spacing_mut().interact_size.y = 50.;
+                    // Reserve the two-row controls and the scrollbar even when nothing
+                    // is selected. Picking a wall must not resize the section viewport.
+                    ui.set_min_height(55.);
+                    ui.spacing_mut().interact_size.y = 42.;
                     let scroll_key = if self.note_edit.is_some() {
                         Some("note-edit".to_owned())
                     } else {
