@@ -174,7 +174,7 @@ impl Project<'_> {
                 .ok()
                 .filter(|_| v.byte(196) == Ok(0))
                 .unwrap_or(p.get("gs_prim_mat") as usize);
-            let (category, name) = if let Some(forms) = library::revision(db.get(*part)).and_then(|key| placed.get(&key)?.get(part))
+            let (category, name) = if let Some(forms) = library::revision(db, v, db.get(*part)).and_then(|key| placed.get(&key)?.get(part))
                 && let Some(kind) = obj.library_assembly(forms)
             {
                 kind

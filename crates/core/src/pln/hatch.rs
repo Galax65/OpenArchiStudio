@@ -221,7 +221,7 @@ impl Project<'_> {
         for &id in self.db.ids("object") {
             self.progress.check()?;
             if let Ok(part) = self.db.link(self.db.get(id), "part")
-                && let Some(key) = library::revision(self.db.get(part))
+                && let Some(key) = library::revision(self.db, self.db.get(id), self.db.get(part))
             {
                 revisions.entry(key).or_default().insert(part);
             }

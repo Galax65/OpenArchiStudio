@@ -22,8 +22,21 @@ pub(super) fn main_guid(data: Data<'_>) -> Option<String> {
     guid(data, 51)
 }
 
-pub(super) fn revision(data: Data<'_>) -> Option<crate::engine::PartRevision> {
-    Some((main_guid(data)?, guid(data, 67)?))
+// A migrated part keeps its original revision in the part record. The
+// placement's unique marker identifies the loaded definition for its
+// current parameter table. Never follow a marker for a different object.
+pub(super) fn loaded_marker<'a>(db: &'a Records, owner: Data<'_>, part: Data<'_>) -> Option<Data<'a>> {
+    let marker = db.one(owner, "marker").ok()?;
+    let object = part.id(51).ok()?;
+    (object != 0 && marker.id(46).ok()? == object && marker.id(62).ok()? != 0).then_some(marker)
+}
+
+fn loaded_revision(db: &Records, owner: Data<'_>, part: Data<'_>) -> Option<String> {
+    loaded_marker(db, owner, part).and_then(|marker| guid(marker, 62)).or_else(|| guid(part, 67))
+}
+
+pub(super) fn revision(db: &Records, owner: Data<'_>, part: Data<'_>) -> Option<crate::engine::PartRevision> {
+    Some((main_guid(part)?, loaded_revision(db, owner, part)?))
 }
 
 // One library definition can have many physical hosts. Only values shared
@@ -172,14 +185,15 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
                 *missing.entry(format!("{kind}.no_guid")).or_insert(0usize) += 1;
                 continue;
             };
-            let revision = guid(source, 67).unwrap_or_default();
+            let original = guid(source, 67).unwrap_or_default();
+            let revision = loaded_revision(&db, owner, source).unwrap_or_default();
             if kind != "object" {
                 opening_count += 1;
                 let data = hosts.opening(&db, owner, *part, kind);
                 with_wall += usize::from(data.get("wall_thickness_mm").is_some());
                 openings.entry(format!("{main}/{revision}")).or_default().record(data);
             }
-            *references.entry((main, revision, kind)).or_insert(0usize) += 1;
+            *references.entry((main, revision, original, kind)).or_insert(0usize) += 1;
         }
     }
     drop(hosts);
@@ -188,7 +202,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
     if !(filter.is_null() || filter.is_object()) || filter.get("guids").is_some() {
         return Err("use settings.guids only without a PLN selection".into());
     }
-    filter["guids"] = json!(references.keys().map(|(id, _, _)| id).collect::<std::collections::BTreeSet<_>>());
+    filter["guids"] = json!(references.keys().map(|(id, ..)| id).collect::<std::collections::BTreeSet<_>>());
     if !openings.is_empty() {
         let contexts = openings.iter().filter(|(k, _)| !k.ends_with('/')).map(|(k, v)| (k, &v.common)).collect::<BTreeMap<_, _>>();
         filter["pln_openings"] = json!(contexts);
@@ -206,7 +220,8 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
     let mut used = BTreeMap::<usize, (usize, usize)>::new();
     let mut matched = 0usize;
     let mut exact = 0usize;
-    for ((main, revision, kind), count) in references {
+    let mut original_matches = 0usize;
+    for ((main, revision, original, kind), count) in references {
         if cancelled() {
             return Err("cancelled".into());
         }
@@ -217,16 +232,21 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
             .filter(|&i| !revision.is_empty() && rows[i]["revision"].as_str().is_some_and(|r| r.eq_ignore_ascii_case(&revision)))
             .take(2)
             .collect::<Vec<_>>();
-        if let [i] = revisions.as_slice() {
+        let selected = if let [i] = revisions.as_slice() {
             used.entry(*i).or_default().0 += count;
-            matched += count;
             exact += count;
+            *i
         } else if let [i] = candidates {
             used.entry(*i).or_default().1 += count;
-            matched += count;
+            *i
         } else {
             let reason = if candidates.is_empty() { "missing" } else { "ambiguous" };
             *missing.entry(format!("{kind}.{reason}.{main}")).or_insert(0usize) += count;
+            continue;
+        };
+        matched += count;
+        if !original.is_empty() && rows[selected]["revision"].as_str().is_some_and(|r| r.eq_ignore_ascii_case(&original)) {
+            original_matches += count;
         }
     }
     let mut selected = Vec::new();
@@ -270,7 +290,8 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
         selected.push(json!({"path":format!("PLN/{reason}"),"status":"unsupported","placements":count,"issues":["No unique external definition. Keep the existing project geometry."]}));
     }
     *rows = selected;
-    report["project"] = json!({"placements":total,"linked":matched,"exact_revisions":exact,"converted":converted,"unresolved":missing});
+    report["project"] = json!({"placements":total,"linked":matched,"exact_revisions":exact,
+        "original_revisions":original_matches,"converted":converted,"unresolved":missing});
     if opening_count > 0 {
         report["project"]["openings"] = json!({"identified":opening_count,"with_wall":with_wall});
     }

@@ -151,12 +151,9 @@ impl Project<'_> {
                             .then_some(name)
                     };
                     let original_name = label(part, 85).unwrap_or_default();
-                    // The marker points at the loaded revision. A project can
-                    // contain placements from several releases of the same object.
-                    let resolved = self.db.one(self.db.get(id), "marker").ok()
-                        .filter(|r| r.id(46) == Ok(object))
-                        .and_then(|r| Some((label(r, 80)?, native_guid(r.id(62).ok()?))));
-                    let (name, resolved_revision) = resolved.unwrap_or_else(|| (original_name.clone(), revision));
+                    let marker = library::loaded_marker(self.db, self.db.get(id), part);
+                    let name = marker.and_then(|r| label(r, 80)).unwrap_or_else(|| original_name.clone());
+                    let resolved_revision = marker.and_then(|r| r.id(62).ok()).map(native_guid).unwrap_or(revision);
                     Ok(Origin {
                         original_name,
                         name,
