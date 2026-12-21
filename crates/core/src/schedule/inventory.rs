@@ -249,9 +249,9 @@ fn glazed_measures(m: &Model, o: &crate::model::Opening, glass: &str) -> Option<
     let values = def.values_in(&o.type_name, &o.params, m.thickness(m.wall(o.host)?)).ok()?;
     let exclude_glass = matches!(values.get("Measure Glass Volume"), Some(Val::Number(0.)));
     if !exclude_glass {
-        // An open pane must not close a volume against another part's
+        // An open surface must not close a volume against another part's
         // origin. Measure the solids independently, even after a cut.
-        if def.nested.is_empty() && !def.forms.iter().any(|f| f.allow_surface) {
+        if def.nested.is_empty() && !def.forms.iter().any(|f| f.allow_surface || f.open_sweep()) {
             return None;
         }
         let (mut area, mut volume) = (0., 0.);

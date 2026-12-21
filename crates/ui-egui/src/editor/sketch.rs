@@ -1177,6 +1177,7 @@ impl ObjectEditor {
             let top = if kind == FormKind::Blend { keep(&before.top, 1) } else { Vec::new() };
             let sweep = kind.swept().then(|| Swept {
                 profile: keep(&was.profile, 2),
+                caps: was.caps,
                 end: if kind == FormKind::SweptBlend { keep(&was.end, 3) } else { Vec::new() },
             });
             let (from, to) =

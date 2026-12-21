@@ -403,6 +403,7 @@ impl Form {
             .chain(&self.circle_segments)
             .chain(&self.end_radius)
             .chain(self.profile_bounds.as_deref().into_iter().flatten())
+            .chain(self.bounds_array.as_deref().into_iter().flatten())
     }
 
     /// The loops its profile makes, read by `num` for a type: each outline counter-clockwise with its holes clockwise, the
@@ -498,7 +499,22 @@ impl Form {
             })
             .collect();
         let Some([l, b, r, t]) = self.profile_bounds.as_deref() else { return Ok(regions) };
-        trim_regions(regions, [num(l)?, num(b)?, num(r)?, num(t)?])
+        let rect = [num(l)?, num(b)?, num(r)?, num(t)?];
+        let Some([copies, step_x, step_y]) = self.bounds_array.as_deref() else { return trim_regions(regions, rect) };
+        let (count, dx, dy) = (num(copies)?, num(step_x)?, num(step_y)?);
+        if count.fract() != 0. || !(1. ..=super::lattice::MAX_BARS as f64).contains(&count) {
+            return Err("invalid number of profile bounds".into());
+        }
+        let [l, b, r, t] = rect;
+        if count > 1. && dx.abs() < r - l && dy.abs() < t - b {
+            return Err("profile bounds in the array overlap".into());
+        }
+        let mut pieces = Vec::new();
+        for index in 0..count as usize {
+            let (x, y) = (dx * index as f64, dy * index as f64);
+            pieces.extend(trim_regions(regions.clone(), [l + x, b + y, r + x, t + y])?);
+        }
+        Ok(pieces)
     }
 
     /// Also used to identify a reference surface on the cut solid.

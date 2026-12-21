@@ -2,11 +2,13 @@
 use super::*;
 use object_definitions::Shape;
 mod arch;
+mod arched_door;
 mod divided;
 mod door;
 mod handle;
 mod paired;
 mod panelled;
+mod transom;
 mod trimmed;
 const L: &str = "-Width / 2";
 const R: &str = "Width / 2";
@@ -227,6 +229,13 @@ impl Project<'_> {
                 && arch::build(s, &p, frame, depth, finish)
             {
                 return Ok("Арочное окно".into());
+            }
+            if !window
+                && arch
+                && let Ok(finish) = mat(&p, &["gs_trim_out_mat"])
+                && arched_door::build(s, &p, finish, [width, height, frame, depth])
+            {
+                return Ok("Арочная дверь с раскладкой".into());
             }
             s.dims["Surround"] = json!(self.finish(host)?);
             require(window || !s.dims["Glazing"].is_null(), "arch infill")?;
@@ -456,6 +465,10 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64, rows: Option<usize>
         ("Frame", if frame == 0. { "Height" } else { TOP })
     };
     let joint = "FrameFace - Depth + Leaf";
+    let divided_head = transom::configure(s, p, frame, leaf, rebate);
+    if divided_head {
+        head = "Height - TransomHeight + Rebate";
+    }
     if frame > 0. {
         // A jamb has one stepped section. Splitting it at the leaf plane
         // creates two extra faces along the entire height in the takeoff.
@@ -484,7 +497,7 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64, rows: Option<usize>
                 "from":"FrameFace - Depth - 1","to":joint}));
         }
     }
-    if !s.dims["TransomHeight"].is_null() {
+    if !divided_head && !s.dims["TransomHeight"].is_null() {
         require(!s.dims["Glazing"].is_null(), "transom glazing")?;
         head = "Height - TransomHeight";
         let base = "Height - TransomHeight + Frame";
@@ -510,6 +523,8 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64, rows: Option<usize>
         let fittings = s.dims.get("PatchFinish").is_some();
         if fittings {
             door::glass_leaf(s, [&x, &end], r[3] == 3.);
+        } else if divided_head {
+            transom::leaf(s, [&x, &end], head, y);
         } else if panelled {
             panelled::build(s, [&x, &end], head, y);
         } else if let Some(rows) = rows {

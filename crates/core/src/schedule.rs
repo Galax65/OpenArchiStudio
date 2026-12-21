@@ -1360,7 +1360,9 @@ impl Faces {
                     out.names.insert(part.material.clone());
                     let (surface, net, _) = crate::view3d::shell_measures(&part.tris, None);
                     area += surface;
-                    volume += net;
+                    if !part.surface {
+                        volume += net;
+                    }
                 }
                 if area > 0. {
                     area += crate::object::lattice::meeting_area(m, c).unwrap_or_default();

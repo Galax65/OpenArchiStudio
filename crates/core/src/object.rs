@@ -1316,6 +1316,9 @@ pub struct Form {
     /// A fillet between a straight sweep's sides and its end face, in mm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_radius: Option<Expr>,
+    /// Number of disjoint clipping rectangles and the step in local x and y.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounds_array: Option<Box<[Expr; 3]>>,
     /// Its start and end along its plane's normal; a revolve's, the angles it turns from and to, right-handed from its
     /// axis' first point toward its second, a full turn at most.
     #[serde(default)]
@@ -1421,6 +1424,8 @@ struct FormIn {
     #[serde(default)]
     end_radius: Option<Expr>,
     #[serde(default)]
+    bounds_array: Option<Box<[Expr; 3]>>,
+    #[serde(default)]
     circle: Option<Circle>,
     #[serde(default)]
     from: Expr,
@@ -1492,6 +1497,7 @@ impl TryFrom<FormIn> for Form {
             tangent_arcs: f.tangent_arcs,
             profile_bounds: f.profile_bounds,
             end_radius: f.end_radius,
+            bounds_array: f.bounds_array,
             from,
             to,
             allow_surface: f.allow_surface,
@@ -2455,6 +2461,9 @@ impl ObjectDefinition {
             if let Some(bounds) = &mut form.profile_bounds {
                 bounds.iter_mut().for_each(&mut expr);
             }
+            if let Some(array) = &mut form.bounds_array {
+                array.iter_mut().for_each(&mut expr);
+            }
             if form.material == old {
                 form.material = new.to_string();
             }
@@ -2921,6 +2930,9 @@ impl ObjectDefinition {
             }
             if !self.parameters.iter().any(|p| p.name == form.material && p.kind == Kind::Material) {
                 material_ok(&who, &form.material)?;
+            }
+            if form.bounds_array.is_some() && form.profile_bounds.is_none() {
+                return Err(format!("{who}: a bounds array requires profile bounds"));
             }
             if (form.tangent_arcs || form.profile_bounds.is_some())
                 && (form.kind() != forms::FormKind::Extrusion || form.circle_ref().is_some())
@@ -3490,7 +3502,7 @@ impl ObjectDefinition {
             // Seen from above: a sweep on a level plane, the band it covers; else the hull of what it builds.
             let (outline, holes) =
                 plan.unwrap_or_else(|| (crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect()), Vec::new()));
-            Piece { caps: tris.len(), tris, outline, holes, bottom, top, material, round: false, surface: false, vis: None }
+            Piece { caps: tris.len(), tris, outline, holes, bottom, top, material, round: false, surface: form.open_sweep(), vis: None }
         } else {
             let (regions, lattice_cap) = form.profile_with_cap(&mut num)?;
             let (from, to) = (num(&form.from)?, num(&form.to)?);
@@ -4974,6 +4986,26 @@ mod tests {
                 .map_err(|e| e.to_string())?;
         f.check(&|_| true)?;
         f.pieces(&f.values("A", &BTreeMap::new())?)
+    }
+
+    #[test]
+    fn swept_surfaces_keep_only_the_selected_end_faces_and_cannot_cut() {
+        let mut tube = json!({
+            "sketch":[{"start":[0,0],"end":[100,0]}],
+            "sweep":{"profile":[{"centre":[0,50],"radius":10}]}
+        });
+        let solid = built(json!([tube])).unwrap().remove(0);
+        assert!(!solid.surface);
+        let caps = |p: &Piece| [0., 100.].map(|x| p.tris.iter().any(|t| t.iter().all(|q| q[0] == x)));
+        assert_eq!(caps(&solid), [true, true]);
+        for (ends, expected) in [("start", [true, false]), ("end", [false, true]), ("neither", [false, false])] {
+            tube["sweep"]["caps"] = json!(ends);
+            let part = built(json!([tube])).unwrap().remove(0);
+            assert!(part.surface);
+            assert_eq!(caps(&part), expected);
+        }
+        tube["void"] = json!(true);
+        assert!(built(json!([tube])).unwrap_err().contains("open sweep"));
     }
 
     #[test]

@@ -1,11 +1,8 @@
-//! A bent lever sweeps a circular profile on each side of the door.
-//! The backplate and lever follow the latch edge, including the rebate.
+//! A lever sweeps a circular profile on each side of the door. Its
+//! plates follow the latch edge, including the rebate.
 use super::*;
 
 pub(super) fn add(s: &mut Shape, p: &Params, finish: &str) {
-    if p.get("idoorpaneltype") != 1. {
-        return;
-    }
     let second = p.get("gs_handle_type_m") == 0. && p.get("gs_handle_type2_m") != 0.;
     let i = usize::from(second);
     let Some(panel) = p.panels.get(i) else { return };
@@ -16,11 +13,15 @@ pub(super) fn add(s: &mut Shape, p: &Params, finish: &str) {
     };
     let kind = p.get(keys[0]);
     let segments = p.get("res") as usize;
+    let returned = kind == 13.;
+    if p.get("idoorpaneltype") != 1. && !(returned && p.get("idoorpaneltype") == 39.) {
+        return;
+    }
     if p.panels.len() > 2
         || (p.panels.len() == 2 && !second && p.get("gs_handle_type2_m") != 0.)
         || (p.has(keys[1]) && kind != p.get(keys[1]))
         || !(8..=64).contains(&segments)
-        || !(matches!(kind, 18. | 20.)
+        || !(matches!(kind, 13. | 18. | 20.)
             && panel[2] == 1.
             && matches!(panel[3], 1. | 2. | 3.)
             && offset >= 25.
@@ -30,14 +31,15 @@ pub(super) fn add(s: &mut Shape, p: &Params, finish: &str) {
     {
         return;
     }
+    let (radius, bend, depth, plate) = if returned { (10., 15., 45., 10.) } else { (7., 19., 50., 5.) };
     for (name, value) in [
         ("HandleOffset", offset),
         ("HandleHeight", height),
-        ("HandleRadius", 7.),
+        ("HandleRadius", radius),
         ("HandleLength", 110.),
-        ("HandleBend", 19.),
-        ("HandleDepth", 50.),
-        ("PlateDepth", 5.),
+        ("HandleBend", bend),
+        ("HandleDepth", depth),
+        ("PlateDepth", plate),
     ] {
         s.dims[name] = json!(value);
     }
@@ -51,22 +53,35 @@ pub(super) fn add(s: &mut Shape, p: &Params, finish: &str) {
     } else {
         (format!("{R} - ({jamb}) - HandleOffset"), "-")
     };
-    let profile = if segments == crate::object::sketch::SEGMENTS {
+    let facets = if returned { 8 } else { segments };
+    let profile = if facets == crate::object::sketch::SEGMENTS {
         json!([{"centre":[0,"HandleHeight"],"radius":"HandleRadius"}])
     } else {
-        let ring: Vec<_> = (0..segments)
+        let ring: Vec<_> = (0..facets)
             .map(|k| {
-                let (sin, cos) = (k as f64 * std::f64::consts::TAU / segments as f64).sin_cos();
+                let (sin, cos) = (k as f64 * std::f64::consts::TAU / facets as f64).sin_cos();
                 [format!("HandleRadius * ({cos:.12})"), format!("HandleHeight + HandleRadius * ({sin:.12})")]
             })
             .collect();
-        Value::Array((0..segments).map(|i| json!({"start":ring[i],"end":ring[(i+1)%segments]})).collect())
+        Value::Array((0..facets).map(|i| json!({"start":ring[i],"end":ring[(i+1)%facets]})).collect())
     };
+    if returned {
+        s.dims["LockOffset"] = json!(100.);
+        s.dims["PlateRadius"] = json!(27.);
+        s.dims["PlateGauge"] = json!(1.);
+    }
     let first = s.forms.len();
     for (face, side) in [(BACK, "-"), ("FrameFace - Depth + Leaf", "+")] {
         let start = format!("{face} {side} PlateDepth");
         let (from, to) = if side == "+" { (face, start.as_str()) } else { (start.as_str(), face) };
 
+        if returned {
+            s.forms.push(json!({"plane":"xz","sketch":[{"centre":[at,"HandleHeight"],"radius":"PlateRadius"}],
+                "circle_segments":segments,"from":from,"to":to,"material":"HandleFinish"}));
+            escutcheon(s, &at, face, &start, side, segments);
+            s.forms.push(return_lever(&at, direction, &start, side, &profile));
+            continue;
+        }
         if kind == 18. {
             s.forms.push(json!({"plane":"xz","sketch":[{"centre":[at,"HandleHeight"],"radius":25}],
                 "circle_segments":segments,"from":from,"to":to,"material":"HandleFinish"}));
@@ -102,4 +117,52 @@ pub(super) fn add(s: &mut Shape, p: &Params, finish: &str) {
     for form in &mut s.forms[first..] {
         form["visibility"] = json!({"plan":false});
     }
+}
+
+/// The lock escutcheon is a pressed cup. Cut the recess from the back
+/// as far as the face sheet, then punch the keyhole through that sheet.
+fn escutcheon(s: &mut Shape, at: &str, face: &str, outside: &str, side: &str, segments: usize) {
+    let z = "HandleHeight - LockOffset";
+    let ends = |a: &str, b: &str| if side == "+" { [a.to_string(), b.to_string()] } else { [b.to_string(), a.to_string()] };
+    let [from, to] = ends(face, outside);
+    s.forms.push(json!({"plane":"xz","sketch":[{"centre":[at,z],"radius":"PlateRadius"}],
+        "circle_segments":segments,"from":from,"to":to,"material":"HandleFinish"}));
+    let [from, to] = ends(face, &format!("{outside} {side} (-PlateGauge)"));
+    s.forms.push(json!({"plane":"xz","void":true,"cuts":"forms","sketch":[{"centre":[at,z],"radius":"PlateRadius - PlateGauge"}],
+        "circle_segments":segments,"from":from,"to":to}));
+    let mut hole = Vec::new();
+    let mut point = |x: f64, y: f64| hole.push([format!("{at} + ({x:.10})"), format!("{z} + ({y:.10})")]);
+    // A round head intersects the two straight sides of a 10 mm slot.
+    let radius = 7.5;
+    let half = 5.;
+    let angle = f64::acos(half / radius);
+    let centre = 17.5 - radius;
+    for i in 0..=6 {
+        let (sin, cos) = ((std::f64::consts::PI + 2. * angle) * i as f64 / 6. - angle).sin_cos();
+        point(radius * cos, centre + radius * sin);
+    }
+    for i in 0..=4 {
+        let (sin, cos) = (std::f64::consts::FRAC_PI_4 * i as f64).sin_cos();
+        point(-half * cos, -12.5 - half * sin);
+    }
+    let [from, to] = ends(face, &format!("{outside} {side} 1"));
+    s.forms.push(json!({"plane":"xz","void":true,"cuts":"forms","profile":hole,"from":from,"to":to}));
+}
+
+/// A return lever has an open neck on the rose and a capped free end.
+/// Its section is an octagon and both bends use four chords.
+fn return_lever(at: &str, direction: &str, start: &str, side: &str, profile: &Value) -> Value {
+    let point = |angle: f64, far: bool| {
+        let (sin, cos) = angle.sin_cos();
+        let delta = format!("HandleBend * {:.12}", 1. - cos);
+        let x = if far { format!("{at} {direction} (HandleLength - {delta})") } else { format!("{at} {direction} {delta}") };
+        [x, format!("{start} {side} (HandleDepth - HandleBend * {:.12})", 1. - sin)]
+    };
+    let mut path = vec![[at.to_string(), start.to_string()]];
+    let step = std::f64::consts::FRAC_PI_8;
+    path.extend((0..=4).map(|i| point(i as f64 * step, false)));
+    path.extend((0..=4).rev().map(|i| point(i as f64 * step, true)));
+    path.push([format!("{at} {direction} HandleLength"), start.to_string()]);
+    let sketch: Vec<_> = path.windows(2).map(|p| json!({"start":p[0],"end":p[1]})).collect();
+    json!({"sketch":sketch,"sweep":{"profile":profile,"caps":"end"},"material":"HandleFinish"})
 }

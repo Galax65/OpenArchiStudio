@@ -142,6 +142,7 @@ impl ObjectDefinitions {
                     "BarsAcross" => Some(("bars_across", "Число стержней по ширине", 2, MAX_BARS)),
                     "BarsAlong" => Some(("bars_along", "Число поперечных стержней", 2, MAX_BARS)),
                     "Segments" => Some(("segments", "Число сегментов окружности", 3, crate::object::sketch::MAX_CIRCLE_SEGMENTS)),
+                    "PaneCount" => Some(("pane_count", "Число полей", 2, MAX_BARS)),
                     _ => None,
                 };
                 if let Some((id, label, min, max)) = count {

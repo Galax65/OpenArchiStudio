@@ -50,6 +50,24 @@ impl FormKind {
     }
 }
 
+/// End faces on an open sweep path. Omitting either face makes a
+/// surface with no solid interior, even when the profile is closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SweepCaps {
+    #[default]
+    Both,
+    Start,
+    End,
+    Neither,
+}
+
+impl SweepCaps {
+    fn both(&self) -> bool {
+        *self == Self::Both
+    }
+}
+
 /// A Sweep's profile, or a Swept Blend's two: drawn in the profile plane's axes (x to the right looking along the path, y
 /// along the host's normal), square to the path.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -61,9 +79,15 @@ pub struct Swept {
     /// A Swept Blend's second profile, at its path's end; none, a Sweep.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub end: Vec<FormLine>,
+    #[serde(default, skip_serializing_if = "SweepCaps::both")]
+    pub caps: SweepCaps,
 }
 
 impl Form {
+    pub(crate) fn open_sweep(&self) -> bool {
+        self.sweep.as_ref().is_some_and(|s| !s.caps.both())
+    }
+
     /// What it is: an extrusion, a revolve (its sketch has an axis), a Blend (it has a `top`), a Sweep or a Swept Blend (it
     /// has a `sweep`, a Swept Blend a second profile).
     pub fn kind(&self) -> FormKind {
@@ -708,7 +732,7 @@ fn rounded_sweep(ring: &[P2], path: &Path, host: &Frame, radius: f64) -> Result<
 
 /// A Sweep: `regions` (its profile, in the profile plane's axes) carried along `path` on `host`, its triangles turned out,
 /// and on a level plane what it covers seen from above.
-pub fn sweep(regions: &[Region], path: &Path, host: &Frame) -> Result<(Vec<[P3; 3]>, Option<Plan>), String> {
+pub fn sweep(regions: &[Region], path: &Path, host: &Frame, ends: SweepCaps) -> Result<(Vec<[P3; 3]>, Option<Plan>), String> {
     let rings: Vec<&Vec<P2>> = regions.iter().flat_map(|r| std::iter::once(&r.outer).chain(&r.holes)).collect();
     let st = stations(path, host, reach(rings.iter().flat_map(|r| r.iter())))?;
     let count = st.len() * rings.iter().map(|r| r.len()).sum::<usize>();
@@ -720,7 +744,14 @@ pub fn sweep(regions: &[Region], path: &Path, host: &Frame) -> Result<(Vec<[P3; 
         let along: Vec<Vec<P3>> = st.iter().map(|s| ring.iter().map(|q| placed(s, *q)).collect()).collect();
         bands(&mut tris, &along, path.closed);
     }
-    if !path.closed {
+    // Orient the whole boundary before removing end faces. The signed
+    // volume of the remaining faces would depend on the sketch origin.
+    let sides = tris.len();
+    if path.closed {
+        if ends != SweepCaps::Both {
+            return Err("a closed sweep path has no end faces".into());
+        }
+    } else {
         let (first, last) = (&st[0], &st[st.len() - 1]);
         for (points, caps) in super::caps(regions)? {
             for [a, b, c] in caps {
@@ -730,9 +761,26 @@ pub fn sweep(regions: &[Region], path: &Path, host: &Frame) -> Result<(Vec<[P3; 
             }
         }
     }
+    let tris = if ends == SweepCaps::Both {
+        closed(tris.into_iter().filter(|t| area3(t) > 1e-6).collect())?
+    } else {
+        let mut boundary = closed(tris)?;
+        let mut write = sides;
+        for pair in (sides..boundary.len()).step_by(2) {
+            boundary[write] = match ends {
+                SweepCaps::Start => boundary[pair],
+                SweepCaps::End => boundary[pair + 1],
+                _ => break,
+            };
+            write += 1;
+        }
+        boundary.truncate(write);
+        boundary.retain(|t| area3(t) > 1e-6);
+        boundary
+    };
     let width = span(regions.iter().flat_map(|r| r.outer.iter()));
     let plan = band(&st, &vec![width; st.len()], path.closed, host);
-    Ok((closed(tris.into_iter().filter(|t| area3(t) > 1e-6).collect())?, plan))
+    Ok((tris, plan))
 }
 
 /// A Swept Blend: profile `a` at `path`'s start turning into `b` at its end (each one loop, in its profile plane's axes,
@@ -799,12 +847,12 @@ pub(crate) fn build<'a>(
         }
         FormKind::Sweep => {
             let p = path(&form.sketch, num)?;
-            let profile = form.sweep.as_ref().map(|s| s.profile.as_slice()).unwrap_or_default();
-            let regions = profile_loops(profile, "profile", num)?;
+            let spec = form.sweep.as_ref().ok_or("missing sweep profile")?;
+            let regions = profile_loops(&spec.profile, "profile", num)?;
             if let Some(radius) = &form.end_radius {
                 let r = num(radius)?;
                 if r == 0. {
-                    sweep(&regions, &p, host)?
+                    sweep(&regions, &p, host, spec.caps)?
                 } else {
                     let [region] = regions.as_slice() else { return Err("end radius needs a single profile".into()) };
                     if !region.holes.is_empty() {
@@ -813,7 +861,7 @@ pub(crate) fn build<'a>(
                     rounded_sweep(&region.outer, &p, host, r)?
                 }
             } else {
-                sweep(&regions, &p, host)?
+                sweep(&regions, &p, host, spec.caps)?
             }
         }
         FormKind::SweptBlend => {
@@ -850,6 +898,9 @@ pub const MAX_TWIST: i32 = 10_000;
 /// Why a form's fields can't make one form, if they can't: a `top` with a `sweep`, either with an axis, a swept blend's path
 /// of more than one line, a twist too big.
 pub fn check_kind(form: &Form) -> Result<(), String> {
+    if form.open_sweep() && (form.kind() != FormKind::Sweep || form.void || form.end_radius.is_some()) {
+        return Err("an open sweep cannot be a void, a blend or have a rounded end".into());
+    }
     if form.end_radius.is_some() && form.kind() != FormKind::Sweep {
         return Err("only a straight sweep takes an end radius".into());
     }
