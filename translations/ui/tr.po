@@ -3062,10 +3062,6 @@ msgstr "Çapraz Destek Aralığı"
 msgid "Bring in renamed"
 msgstr "Yeniden adlandırarak getir"
 
-#: crates/core/src/model.rs:7483
-msgid "Bringing the project up to date"
-msgstr "Proje güncelleniyor"
-
 #: crates/ui-rune/src/object/dialogs/param.rs:183
 #: crates/ui-rune/src/ui/dialog.rs:95
 #: crates/ui-rune/src/ui/dialog.rs:96

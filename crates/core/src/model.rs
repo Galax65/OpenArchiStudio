@@ -7614,21 +7614,21 @@ impl Model {
         let mut items = Vec::with_capacity(raw.len());
         let mut left_out = Vec::new();
         if let Some(p) = budget.progress() {
-            p.stage(ui_msg!("Reading elements"), raw.len() as u64);
+            p.phase(ui_msg!("Reading elements"), raw.len() as u64, 5, 15);
         }
         // In batches, so the memory a read may take is checked as it goes, here, where the budget is.
         let mut unguided = false;
         for batch in raw.chunks(16_384) {
             budget.check()?;
-            if let Some(p) = budget.progress() {
-                p.step(batch.len() as u64);
-            }
             let read: Option<Vec<Read>> = batch.par_iter().map(one).collect();
             let Some(read) = read else { return Ok(None) };
             for (id, guid, e, left) in read {
                 unguided |= guid.is_none();
                 items.push((id, guid.unwrap_or_default(), e));
                 left_out.extend(left);
+            }
+            if let Some(p) = budget.progress() {
+                p.step(batch.len() as u64);
             }
         }
         drop(raw);
@@ -7638,6 +7638,9 @@ impl Model {
             return Ok(None);
         }
         let Some(elements) = crate::ids::Elements::of_read(items) else { return Ok(None) };
+        if let Some(p) = budget.progress() {
+            p.phase(ui_msg!("Reading the project"), 0, 15, 15);
+        }
         let mut v = serde_json::Map::new();
         for (key, raw) in top {
             budget.check()?;
@@ -7645,9 +7648,6 @@ impl Model {
         }
         v.insert("elements".into(), Value::Object(serde_json::Map::new()));
         let mut v = Value::Object(v);
-        if let Some(p) = budget.progress() {
-            p.stage(ui_msg!("Bringing the project up to date"), 0);
-        }
         let Ok(mut rest) = Model::read_rest(&mut v, left_out, budget, true) else { return Ok(None) };
         rest.0.elements = elements;
         Ok(Some(rest))
@@ -7662,7 +7662,7 @@ impl Model {
         use crate::lenient;
         use serde_json::Value;
         if let Some(p) = budget.progress() {
-            p.stage(ui_msg!("Reading the project"), 0);
+            p.phase(ui_msg!("Reading the project"), 0, 15, 15);
         }
         let mut v: Value = crate::memory::json(text, budget)?;
         let format = v.get("format").and_then(Value::as_u64).ok_or("a project needs a whole number in `format`")?;
@@ -12456,6 +12456,13 @@ impl Model {
     /// Everything that must hold between commands: references resolve, geometry is finite and
     /// not degenerate, doors and windows fit their walls and don't overlap.
     pub fn check(&self) -> Result<(), String> {
+        self.check_with_progress(None)
+    }
+
+    pub(crate) fn check_with_progress(&self, progress: Option<&crate::progress::Progress>) -> Result<(), String> {
+        if let Some(p) = progress {
+            p.check()?;
+        }
         self.pen_sets.validate()?;
         self.source_inputs.check()?;
         if let Some(g) = self.pinned.iter().find(|g| self.elements.id(**g).is_none()) {
@@ -13103,17 +13110,31 @@ impl Model {
                 return Err(format!("ceiling type `{n}`: grid {} mm; its tiles are 100 mm or wider, or 0 for none", t.grid));
             }
         }
-        let t = match self.tally_on_every_core().filter(|_| !cfg!(test) || !ONE_BY_ONE.with(std::cell::Cell::get)) {
+        let parts = self.tally_on_every_core(progress);
+        if let Some(p) = progress {
+            // A cancelled worker must not trigger the diagnostic pass.
+            p.check()?;
+        }
+        let t = match parts.filter(|_| !cfg!(test) || !ONE_BY_ONE.with(std::cell::Cell::get)) {
             Some(t) => t,
             // The way it always was, which says the first thing wrong in the order of the ids.
             None => {
                 let mut t = Tally::default();
                 for (&id, e) in &self.elements {
+                    if let Some(p) = progress {
+                        p.check()?;
+                    }
                     self.check_element(id, e, &mut t)?;
+                    if let Some(p) = progress {
+                        p.step(1);
+                    }
                 }
                 t
             }
         };
+        if let Some(p) = progress {
+            p.check()?;
+        }
         self.check_shared(&t)?;
         // Last, so what a rule above says of a reference comes first.
         self.check_ids()
@@ -13123,7 +13144,7 @@ impl Model {
     /// own, the parts' tallies then put together in the order of the ids. None for a small project, or wherever anything is
     /// wrong or two parts hold what the whole may hold once (a name, a view placed, the project's information): the check then
     /// goes through them one by one, so what it says is what it always said (`a_check_on_every_core_..` holds the two together).
-    fn tally_on_every_core(&self) -> Option<Tally<'_>> {
+    fn tally_on_every_core(&self, progress: Option<&crate::progress::Progress>) -> Option<Tally<'_>> {
         use rayon::prelude::*;
         // Rebuilding a cut component can cost more than checking thousands of
         // plain members. Such components often have consecutive IDs, so avoid
@@ -13143,9 +13164,23 @@ impl Model {
             (size, cuts) = (0, 0);
             true
         }).collect();
+        // The batches balance the expensive cuts. Counting individual elements here
+        // would put the bar near 100% while most of those cuts are still pending.
+        if let Some(p) = progress {
+            p.count_in_batches(batches.len());
+        }
         let check = || batches.par_iter().map(|chunk| {
             let mut t = Tally::default();
-            chunk.iter().try_for_each(|(id, e)| self.check_element(*id, e, &mut t)).ok().map(|()| t)
+            for &(id, e) in *chunk {
+                if progress.is_some_and(crate::progress::Progress::cancelled) {
+                    return None;
+                }
+                self.check_element(id, e, &mut t).ok()?;
+            }
+            if let Some(p) = progress {
+                p.step(1);
+            }
+            Some(t)
         }).collect::<Vec<_>>();
         let parts = if many_cuts { crate::view3d::render_pool()?.install(check) } else { check() };
         let mut whole = Tally::default();

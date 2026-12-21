@@ -140,7 +140,7 @@ fn an_open_cancelled_stops_and_leaves_the_project_as_it_was() {
     let progress = Arc::new(Progress::new());
     t.progress = Some(Arc::clone(&progress));
     t.execute("open", &json!({"path": path})).unwrap();
-    assert_eq!(progress.now().0, "Checking the model");
+    assert_eq!(progress.now(), ("Finalizing the project", Some(0.99)));
 }
 
 /// The check of `m` one element after another, the way it always was.
@@ -156,7 +156,12 @@ fn a_check_on_every_core_says_what_the_check_one_by_one_says() {
     let mut s = Session::new();
     s.execute("tower", &json!({"storeys": 3})).unwrap();
     assert!(s.model.elements.len() >= 20_000, "{} elements: too few to be checked on every core", s.model.elements.len());
-    assert_eq!(s.model.check(), Ok(()));
+    let progress = Progress::new();
+    progress.phase("Checking the model", s.model.elements.len() as u64, 20, 99);
+    assert_eq!(s.model.check_with_progress(Some(&progress)), Ok(()));
+    assert_eq!(progress.now().1, Some(0.99));
+    progress.cancel();
+    assert_eq!(s.model.check_with_progress(Some(&progress)), Err(crate::progress::CANCELLED.into()));
     assert_eq!(one_by_one(&s.model), Ok(()));
     let levels: Vec<_> = s.model.levels().into_iter().map(|(id, _)| id).collect();
     // Two levels of one name, far apart in the ids; an element wrong late in the ids; both.

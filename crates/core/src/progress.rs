@@ -50,6 +50,13 @@ impl Progress {
         }
     }
 
+    /// Switch the current phase from items to work batches before the first step.
+    pub(crate) fn count_in_batches(&self, batches: usize) {
+        if let Ok(mut stage) = self.stage.lock() {
+            stage.total = batches as u64;
+        }
+    }
+
     /// `n` more steps of the stage done.
     pub fn step(&self, n: u64) {
         self.done.fetch_add(n, Ordering::Relaxed);

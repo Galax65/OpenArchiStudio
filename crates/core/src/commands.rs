@@ -6313,7 +6313,10 @@ fn open_file(s: &mut Session, p: &Value) -> R {
         s.reset(i.model, None);
         return Ok(reply);
     }
-    stage(ui_msg!("Reading the file"));
+    if let Some(p) = &progress {
+        p.phase(ui_msg!("Reading the file"), 0, 0, 0);
+        p.check().map_err(|e| bad(c, e))?;
+    }
     let bytes = std::fs::read(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
     // A project in its container takes what its JSON does: held to the memory there is for that, or to the fixed size.
     let inflated = crate::project_file::is_zip(&bytes).then(|| crate::project_file::inflated_size(&bytes)).flatten();
@@ -6330,7 +6333,10 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     };
     let budget = budget.watched(progress.clone());
     let most = budget.left().unwrap_or(MAX_FILE);
-    stage(ui_msg!("Unpacking the project"));
+    if let Some(p) = &progress {
+        p.phase(ui_msg!("Unpacking the project"), 0, 2, 2);
+        p.check().map_err(|e| bad(c, e))?;
+    }
     let text = crate::project_file::unpack(bytes, most)
         .map_err(|e| bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())))?;
     let (mut m, left_out) = Model::read_within(&text, &budget).map_err(|e| match budget.check() {
@@ -6357,15 +6363,20 @@ fn open_file(s: &mut Session, p: &Value) -> R {
         m = Arc::unwrap_or_clone(t.model);
     }
     budget.check().map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
-    stage(ui_msg!("Checking the model"));
+    if let Some(p) = &progress {
+        p.phase(ui_msg!("Checking the model"), m.elements.len() as u64, 20, 99);
+    }
     m.sync_library();
     let repairs = m.repair_line_patterns();
     // The window says these too; the terminal gets them as well, for a bug report pasted from there.
     for w in &repairs {
         eprintln!("{}: {w}", path.display());
     }
-    m.check().map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
+    m.check_with_progress(budget.progress()).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
     budget.check().map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
+    if let Some(p) = &progress {
+        p.phase(ui_msg!("Finalizing the project"), 0, 99, 99);
+    }
     let name = m.name.clone();
     s.reset(m, (!template).then(|| path.clone()));
     let mut reply = json!({"path": path, "name": name});

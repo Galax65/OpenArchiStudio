@@ -8466,7 +8466,7 @@ fn opening_a_file_with_fields_a_newer_version_added_says_they_are_left_out() {
     std::fs::write(&project, v.to_string()).unwrap();
     let mut h = app("");
     assert!(h.state_mut().open_path(&project));
-    h.run();
+    links::read_through(&mut h);
     assert_eq!(walls(&h).len(), 1);
     let status = &h.state().status;
     assert!(!status.error && status.text.contains("newer.arch opened without 2 fields"), "{}", status.text);

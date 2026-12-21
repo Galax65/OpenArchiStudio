@@ -154,10 +154,10 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>, reader: Option<crate:
     progress.check()?;
     let model = project.session.model_mut();
     progress.check()?;
-    progress.phase(openarchistudio_i18n::ui_msg!("Checking the project"), 0, 97, 97);
+    progress.phase(openarchistudio_i18n::ui_msg!("Checking the project"), model.elements.len() as u64, 97, 99);
     model.resolve();
     sync_attributes(model);
-    model.check().map_err(|e| format!("PLN: {e}"))?;
+    model.check_with_progress(Some(&progress)).map_err(|e| format!("PLN: {e}"))?;
     progress.check()?;
     progress.phase(openarchistudio_i18n::ui_msg!("Finalizing the project"), 0, 99, 99);
     let compatibility = project.report.report(&db, model);
