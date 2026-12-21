@@ -92,6 +92,30 @@ fn source<'a>(v: Data<'a>, progress: &Progress) -> Result<(&'a [u8], [f64; 4])> 
     Err("missing drawing source".into())
 }
 
+/// The drawing reference carries the original path, independently of
+/// the cached display data. Read the two sized strings inside the
+/// reference block only. Never resolve a path while importing a PLN.
+fn source_path(v: Data<'_>, id: Id, pdf: bool) -> Result<String> {
+    let fields = Data(v.bytes(39, v.int(35)?)?);
+    require(fields.short(0)? == 0x108 && fields.int(2)? + 6 == fields.0.len(), "drawing reference version")?;
+    require(fields.id(23)? == id && fields.short(60)? == 1, "drawing reference")?;
+    let title = fields.int(62)?;
+    require(title <= 65536, "drawing title length")?;
+    // The title ends at byte 66 + 2 * title. Style flags and five
+    // double-precision placement values precede the next string.
+    let at = 66 + 2 * title + 48;
+    require(fields.short(at - 2)? == 1, "drawing path field")?;
+    let path = fields.text(at)?;
+    require(!path.trim().is_empty() && path.len() <= crate::model::MAX_TEXT && !path.chars().any(char::is_control), "drawing path")?;
+    let kind = fields.short(at + 8 + 2 * fields.int(at)?)?;
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    require(
+        matches!((kind, pdf, ext.as_str()), (0x802c, true, "pdf") | (0x8030, false, "png") | (0x8032, false, "jpg" | "jpeg")),
+        "drawing source format",
+    )?;
+    Ok(path)
+}
+
 impl Project<'_> {
     fn load_asset(&mut self, stored: &mut Stored, key: Id) -> Result<Asset> {
         let data = stored.inflate(self.db.get(key), self.progress)?;
@@ -175,13 +199,16 @@ impl Project<'_> {
             return Ok(false);
         }
         self.progress.check()?;
-        let image = self.drawing_image(stored, id, owner)?;
+        let mut image = self.drawing_image(stored, id, owner)?;
+        match source_path(db.get(reference), id, image.page.is_some()) {
+            Ok(path) => image.path = Some(path),
+            Err(_) => self.report.partial(id, "embedded source retained without live external link"),
+        }
         if let Some(name) = master {
             self.session.model_mut().browser.masters.get_mut(name).ok_or("master")?.settings.pictures.push(image);
         } else {
             self.add_paper_element(id, Element::Image(image))?;
         }
-        self.report.partial(id, "embedded source retained without live external link");
         Ok(true)
     }
 }

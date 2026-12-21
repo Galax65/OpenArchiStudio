@@ -104,13 +104,22 @@ fn material_edits_keep_placed_pictures_and_pdf_pages() {
 
     // A master can be the sole remaining owner of the source and page.
     let Some(crate::model::Element::Image(placed)) = s.model.elements.get(page["id"].as_u64().unwrap()) else { panic!() };
-    let mut placed = placed.clone();
-    placed.path = None;
-    s.model_mut().browser.masters.values_mut().next().unwrap().settings.pictures.push(placed);
+    let placed = placed.clone();
+    let name = s.model.browser.masters.keys().next().unwrap().clone();
+    s.model_mut().browser.masters.get_mut(&name).unwrap().settings.pictures.push(placed);
     run(&mut s, "delete", json!({"ids": [page["id"]]}));
     run(&mut s, "material", json!({"name": "Brick", "transparency": 40}));
     assert!(s.model.images.contains_key(page_picture));
     assert!(s.model.pdfs.contains_key(page_picture));
+    let rows = run(&mut s, "links", json!({"kind":"pdf"}))["pdf"].clone();
+    assert_eq!(rows[0]["instances"], 1);
+    assert_eq!(rows[0]["ids"], json!([]));
+    let target = crate::link::manage::image_target(&rows[0], None).unwrap();
+    assert_eq!(target, json!({"master":name, "slot":1}));
+    let refreshed = run(&mut s, "reload_image", target);
+    assert_eq!(refreshed["masters"], rows[0]["masters"]);
+    assert_eq!(refreshed["picture"], page_picture);
+    assert!(s.execute("reload_image", &json!({"master":name, "slot":0})).is_err());
     s.model_mut().browser.masters.values_mut().next().unwrap().settings.pictures.clear();
     run(&mut s, "material", json!({"name": "Brick", "transparency": 50}));
     assert!(s.model.images.contains_key(raster_picture));

@@ -47,8 +47,9 @@ fn reload_of(kind: &str, row: &Value, from: Option<&str>) -> Option<(&'static st
         ("cad", Some(path)) => Some(("reload_cad", json!({"cad": row["name"], "path": path}))),
         ("models", None) => Some(("reload_mesh", json!({"path": row["path"]}))),
         ("models", Some(path)) => Some(("reload_mesh", json!({"path": row["path"], "from": path}))),
-        ("images" | "pdf", None) if row["path"].is_string() => Some(("reload_image", json!({"id": first}))),
-        ("images" | "pdf", Some(path)) => Some(("reload_image", json!({"id": first, "path": path}))),
+        ("images" | "pdf", path) if path.is_some() || row["path"].is_string() => {
+            Some(("reload_image", openarchistudio_core::link::manage::image_target(row, path)?))
+        }
         _ => None,
     }
 }

@@ -1,4 +1,4 @@
-//! Manage Links, as Revit's dialog: a tab for each kind of file the project reads from elsewhere, a row for each file with its
+//! Manage Links has a tab for each kind of file and a row for each source with its
 //! status, how many instances place it, its saved path and whether that's relative, and Reload, Reload From… and Unload.
 //! What it lists is the core's `links`; what its buttons do, `reload`, `reload_from`, `unload`, `reload_cad` and `reload_mesh`.
 
@@ -94,8 +94,10 @@ impl BimApp {
             ("cad", Some(path)) => ("reload_cad", json!({"cad": row["name"], "path": path})),
             ("models", None) => ("reload_mesh", json!({"path": row["path"]})),
             ("models", Some(path)) => ("reload_mesh", json!({"path": row["path"], "from": path})),
-            ("images" | "pdf", None) => ("reload_image", json!({"id": first})),
-            ("images" | "pdf", Some(path)) => ("reload_image", json!({"id": first, "path": path})),
+            ("images" | "pdf", path) => {
+                let Some(target) = openarchistudio_core::link::manage::image_target(row, path.as_deref()) else { return false };
+                ("reload_image", target)
+            }
             _ => return false,
         };
         let Some(v) = self.run(cmd, p) else { return false };

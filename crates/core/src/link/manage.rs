@@ -147,35 +147,65 @@ fn models(m: &Model) -> Vec<Value> {
         .collect()
 }
 
-/// The images placed in plans, or with `pdf` the PDFs' pages, one row for each picture and file: linked ones by their file,
-/// imported ones by the picture the project holds.
+/// Reload one source and all of its placements. A master picture is
+/// part of the layout, so it has no independent model element id.
+pub fn image_target(row: &Value, path: Option<&str>) -> Option<Value> {
+    let mut target =
+        if let Some(id) = row["ids"].as_array()?.first() { json!({"id": id}) } else { row["masters"].as_array()?.first()?.clone() };
+    if let Some(path) = path {
+        target["path"] = json!(path);
+    }
+    Some(target)
+}
+
+impl crate::model::PlacedImage {
+    /// Copies of the same linked page can carry different cached revisions.
+    /// Keep each copy intact until the user asks to reload the source.
+    pub(crate) fn same_image_source(&self, other: &Self) -> bool {
+        self.page == other.page && self.path == other.path && (self.path.is_some() || self.picture == other.picture)
+    }
+}
+
+/// Group placements on plans, sheets and master layouts by file and page, or by embedded picture.
 fn images(m: &Model, project: Option<&Path>, pdf: bool) -> Vec<Value> {
-    // A picture and the file it's linked to, if it is: the images placed from it.
-    type Placed = ((String, Option<String>), Vec<Id>);
-    let mut files: Vec<Placed> = Vec::new();
-    for (id, e) in m.elements.iter() {
-        let Element::Image(im) = e else { continue };
+    #[derive(Default)]
+    struct Placements {
+        ids: Vec<Id>,
+        masters: Vec<Value>,
+    }
+    let mut files: Vec<(&crate::model::PlacedImage, Placements)> = Vec::new();
+    let placed = m.elements.iter().filter_map(|(id, e)| match e {
+        Element::Image(im) => Some((im, Some(*id), None)),
+        _ => None,
+    });
+    let master_pictures = m.browser.masters.iter().flat_map(|(name, layout)| {
+        layout.settings.pictures.iter().enumerate().map(move |(i, im)| (im, None, Some(json!({"master":name, "slot":i+1}))))
+    });
+    for (im, id, master) in placed.chain(master_pictures) {
         if im.page.is_some() != pdf {
             continue;
         }
-        let key = (im.picture.clone(), im.path.clone());
-        match files.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, ids)) => ids.push(*id),
-            None => files.push((key, vec![*id])),
-        }
+        let index = files.iter().position(|(first, _)| first.same_image_source(im)).unwrap_or_else(|| {
+            files.push((im, Placements::default()));
+            files.len() - 1
+        });
+        files[index].1.ids.extend(id);
+        files[index].1.masters.extend(master);
     }
     files
         .into_iter()
-        .map(|((picture, path), ids)| {
-            let label = m.images.get(&picture).map_or_else(|| picture.clone(), |p| p.name().to_string());
-            let mut row = json!({"name": label, "picture": picture, "instances": ids.len(), "ids": ids, "path": null});
-            let status = match &path {
+        .map(|(im, Placements { ids, masters })| {
+            let (picture, path) = (&im.picture, &im.path);
+            let label = m.images.get(picture).map_or_else(|| picture.clone(), |p| p.name().to_string());
+            let mut row = json!({"name": label, "picture": picture, "instances": ids.len() + masters.len(),
+                "ids": ids, "masters": masters, "path": null});
+            let status = match path {
                 None => "imported",
                 Some(path) if located(&mut row, project, path).is_file() => "loaded",
                 Some(_) => "not found",
             };
-            if let Some(path) = &path {
-                row["name"] = json!(Path::new(path).file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned()));
+            if let Some(path) = path {
+                row["name"] = json!(path.rsplit(['/', '\\']).next().unwrap_or(path));
             }
             row["status"] = json!(status);
             row

@@ -125,22 +125,28 @@ fn image(h: &Harness<BimApp>, id: Id) -> openarchistudio_core::model::PlacedImag
 #[test]
 fn an_image_selected_offers_what_it_takes_and_nothing_that_trims_or_paints() {
     let (mut h, _) = with_image("tools");
-    // Wide enough that the Modify tab's panels don't fold into lists.
-    h.set_size(egui::vec2(1600.0, 800.0));
-    h.state_mut().tab = Tab::Modify;
+    h.set_size(egui::vec2(1600.0, 1000.0));
     h.run();
-    for kept in ["Move", "Copy", "Mirror Pick Axis", "Mirror Draw Axis", "Delete"] {
-        assert!(h.query_by_label(kept).is_some(), "{kept}");
+    // The permanent toolbar also offers model tools. Check what
+    // opening the selection's Edit menu adds to that toolbar.
+    let kept = ["Move", "Copy", "Mirror Pick Axis", "Mirror Draw Axis", "Delete"];
+    let gone = ["Trim/Extend to Corner", "Split Element", "Offset", "Paint", "Demolish", "Align"];
+    let before = |name| h.query_all_by_label(name).count();
+    let (tools, others) = (kept.map(before), gone.map(before));
+    press(&mut h, "Edit");
+    for (name, count) in kept.into_iter().zip(tools) {
+        assert!(h.query_all_by_label(name).count() > count, "{name}");
     }
-    for gone in ["Trim/Extend to Corner", "Split Element", "Offset", "Paint", "Demolish", "Align"] {
-        assert!(h.query_by_label(gone).is_none(), "{gone} isn't for an image");
+    for (name, count) in gone.into_iter().zip(others) {
+        assert_eq!(h.query_all_by_label(name).count(), count, "{name} isn't for an image");
     }
-    // A wall selected has them all.
+    h.key_press(egui::Key::Escape);
+    h.run();
     let wall = ids(&h, "wall")[0];
     h.state_mut().selection = vec![wall];
-    h.state_mut().tab = Tab::Modify;
     h.run();
     assert!(!h.state().images_selected());
+    press(&mut h, "Edit");
     assert!(h.query_by_label("Trim/Extend to Corner").is_some() && h.query_by_label("Paint").is_some(), "a wall's tools");
 }
 

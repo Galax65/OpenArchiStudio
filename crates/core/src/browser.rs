@@ -539,7 +539,7 @@ impl Organization {
                     !im.valid_crop()
                         || !im.at.is_finite()
                         || !(im.width > 0. && im.width <= crate::model::MAX_IMAGE_WIDTH)
-                        || im.path.is_some()
+                        || im.path.as_ref().is_some_and(|p| p.len() > crate::model::MAX_TEXT)
                         || im.view.is_some()
                         || !m.images.contains_key(&im.picture)
                 })

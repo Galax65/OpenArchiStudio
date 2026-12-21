@@ -604,9 +604,9 @@ pub static ALL: &[Command] = &[
         "reload_image",
         ui_msg!("Reload Image"),
         &[],
-        "{id, path?, page?} reads linked image `id`'s file again (a PDF's page again, or `page`), for every image placed from it; with `path`, Reload From: that file \
+        "{id, path?, page?} or {master, slot, path?, page?} reads the linked file again (a PDF's page again, or `page`), for every image placed from it; with `path`, Reload From: that file \
          in its place (an image brought in unlinked too), linked to it from then on. Each keeps its middle and its width. \
-         Returns `picture` and `images`, the ids of those that read it",
+         Returns `picture`, `images` (element ids) and `masters` (master names and one-based picture slots)",
         reload_image,
         Files::Read,
     ),
@@ -13398,17 +13398,33 @@ fn pdf_pages(s: &mut Session, p: &Value) -> R {
 
 fn reload_image(s: &mut Session, p: &Value) -> R {
     let c = "reload_image";
-    let id = id_opt(c, p, "id")?.ok_or_else(|| bad(c, "`id`, an image, is required"))?;
-    let Some(Element::Image(im)) = s.model.elements.get(id) else { return Err(bad(c, format!("element {id} is not an image"))) };
-    let (old, was, was_page) = (im.picture.clone(), im.path.clone(), im.page);
-    let path = match (string(c, p, "path")?, &was) {
+    let (im, label) = match (id_opt(c, p, "id")?, string(c, p, "master")?) {
+        (Some(id), None) if absent(p.get("slot")) => {
+            let Some(Element::Image(im)) = s.model.elements.get(id) else { return Err(bad(c, format!("element {id} is not an image"))) };
+            (im, format!("image {id}"))
+        }
+        (None, Some(name)) => {
+            let slot = count_opt(c, p, "slot", 0)?;
+            let im = s
+                .model
+                .browser
+                .masters
+                .get(&name)
+                .and_then(|layout| layout.settings.pictures.get(slot.checked_sub(1)?))
+                .ok_or_else(|| bad(c, format!("no picture {slot} on master {name}")))?;
+            (im, format!("picture {slot} on master {name}"))
+        }
+        _ => return Err(bad(c, "give an image id or a master and its one-based picture slot")),
+    };
+    let original = im.clone();
+    let path = match (string(c, p, "path")?, &original.path) {
         (Some(path), _) => path,
         (None, Some(path)) => path.clone(),
-        (None, None) => return Err(bad(c, format!("image {id} isn't linked; give `path`, a file to reload it from"))),
+        (None, None) => return Err(bad(c, format!("{label} isn't linked; give `path`, a file to reload it from"))),
     };
     // A PDF's page: the one asked for, else the one it was.
     let pdf = ext(Path::new(&path)) == "pdf";
-    let page = if pdf { page_param(c, p)?.or(was_page).or(Some(1)) } else { page_param(c, p)? };
+    let page = if pdf { page_param(c, p)?.or(original.page).or(Some(1)) } else { page_param(c, p)? };
     let (picture, pdf) = read_picture(c, s, &path, page, None)?;
     let new = pdf.as_ref().map_or_else(|| picture.id(), crate::pdf_in::PdfDoc::picture_id);
     let m = s.model_mut();
@@ -13416,26 +13432,43 @@ fn reload_image(s: &mut Session, p: &Value) -> R {
     if let Some(doc) = pdf {
         m.pdfs.entry(new.clone()).or_insert(doc);
     }
-    // Reload all instances of this picture from the same file and page.
-    let of_it: Vec<Id> = m
-        .elements
-        .iter()
-        .filter(|(_, e)| matches!(e, Element::Image(x) if x.picture == old && x.path == was && x.page == was_page))
-        .map(|(id, _)| *id)
-        .collect();
+    // A linked page may have been cached on several dates. Replace
+    // all its revisions together, preserving each placement and crop.
+    let mut replaced = BTreeSet::new();
+    let mut update = |im: &mut crate::model::PlacedImage| {
+        if im.picture != new {
+            replaced.insert(im.picture.clone());
+        }
+        im.picture.clone_from(&new);
+        im.path = Some(path.clone());
+        im.page = page;
+    };
+    let of_it: Vec<Id> =
+        m.elements.iter().filter(|(_, e)| matches!(e, Element::Image(x) if original.same_image_source(x))).map(|(id, _)| *id).collect();
     for i in &of_it {
         if let Some(Element::Image(x)) = m.elements.get_mut(*i) {
-            x.picture.clone_from(&new);
-            x.path = Some(path.clone());
-            x.page = page;
+            update(x);
         }
     }
-    // The picture it showed, if nothing else shows it now.
-    if old != new && !m.library_uses().contains_key(&(LibKind::Picture, old.clone())) {
-        m.images.remove(&old);
-        m.pdfs.remove(&old);
+    let mut masters = Vec::new();
+    for (name, layout) in &mut m.browser.masters {
+        for (i, im) in layout.settings.pictures.iter_mut().enumerate() {
+            if original.same_image_source(im) {
+                update(im);
+                masters.push(json!({"master":name,"slot":i+1}));
+            }
+        }
     }
-    let mut out = json!({"picture": new, "images": of_it});
+    if !replaced.is_empty() {
+        let used = m.library_uses();
+        for old in replaced {
+            if !used.contains_key(&(LibKind::Picture, old.clone())) {
+                m.images.remove(&old);
+                m.pdfs.remove(&old);
+            }
+        }
+    }
+    let mut out = json!({"picture": new, "images": of_it, "masters": masters});
     if let Some(missing) = m.pdfs.get(&new).map(|d| d.missing_fonts()).filter(|f| !f.is_empty()) {
         out["missing_fonts"] = json!(missing);
     }
