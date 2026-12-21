@@ -16,7 +16,7 @@ fn label(raw: &str) -> Result<String> {
     string(name)
 }
 
-fn lines(source: &str) -> Result<Vec<(usize, String)>> {
+pub(super) fn lines(source: &str) -> Result<Vec<(usize, String)>> {
     let mut result = Vec::new();
     let mut code = String::new();
     let mut first = 0;

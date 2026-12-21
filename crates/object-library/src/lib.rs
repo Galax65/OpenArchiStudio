@@ -6,7 +6,9 @@ mod binary;
 #[cfg(feature = "archicad")]
 mod container;
 #[cfg(feature = "archicad")]
-pub use container::pictures as library_pictures;
+pub use container::library_assets;
+#[cfg(feature = "archicad")]
+mod solid;
 mod convert;
 #[cfg(feature = "archicad")]
 mod libpack;
@@ -87,6 +89,9 @@ pub struct Part {
     #[serde(skip)]
     #[cfg(feature = "archicad")]
     params: Option<(u64, usize)>,
+    #[serde(skip)]
+    #[cfg(feature = "archicad")]
+    body_section: Option<(u64, usize)>,
     #[serde(skip)]
     #[cfg(feature = "archicad")]
     opening: Option<Opening>,

@@ -6256,7 +6256,7 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     let size = std::fs::metadata(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?.len();
     let ifc = ext(&path) == "ifc";
     if crate::pln::is_pln(&path) {
-        let imported = crate::pln::read(&path, s.progress.clone().unwrap_or_default(), s.picture_reader)?;
+        let imported = crate::pln::read(&path, s.progress.clone().unwrap_or_default(), s.library_reader)?;
         let mut counts = BTreeMap::<&str, usize>::new();
         for element in imported.model.elements.values() {
             *counts.entry(element.category()).or_default() += 1;

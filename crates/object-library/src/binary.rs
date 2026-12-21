@@ -9,7 +9,7 @@ fn int(data: &[u8], pos: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(array(data, pos)?))
 }
 
-fn guid(data: &[u8], at: usize) -> Result<String> {
+pub(super) fn guid(data: &[u8], at: usize) -> Result<String> {
     let a = int(data, at)?;
     let b = short(data, at + 4)?;
     let c = short(data, at + 6)?;
@@ -125,6 +125,9 @@ pub(super) fn part(r: &mut (impl Read + Seek), offset: u64, length: u64, budget:
         let tag = String::from_utf8_lossy(&row[..4].iter().rev().copied().collect::<Vec<_>>()).into_owned();
         if tag.ends_with("SC") && part.scripts.insert(tag.clone(), (offset + start, len)).is_some() {
             part.warnings.push("duplicate script section".into());
+        }
+        if tag == "3DBN" && part.body_section.replace((offset + start, len)).is_some() {
+            return Err("duplicate binary geometry".into());
         }
         part.sections.push(tag);
         if !matches!(&row[..4], b"SRCM" | b"DRAP") {

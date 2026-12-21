@@ -22,6 +22,10 @@ pub(super) fn main_guid(data: Data<'_>) -> Option<String> {
     guid(data, 51)
 }
 
+pub(super) fn revision(data: Data<'_>) -> Option<crate::engine::PartRevision> {
+    Some((main_guid(data)?, guid(data, 67)?))
+}
+
 // One library definition can have many physical hosts. Only values shared
 // by every placement of this exact revision can be defaults for the object.
 // Keep the distinct sets for review without duplicating whole wall records.

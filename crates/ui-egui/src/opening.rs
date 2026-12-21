@@ -94,7 +94,7 @@ impl BimApp {
         let (send, answer) = channel();
         let (to, watched, dwg) = (path.to_path_buf(), Arc::clone(&progress), self.session.dwg.clone());
         // Opening and importing a PLN both resolve library textures on this worker.
-        let picture_reader = self.session.picture_reader;
+        let library_reader = self.session.library_reader;
         let index_dir = self.session.index_dir.clone();
         if crate::pln::is_pln(path) && matches!(self.cowork, Some(crate::cowork::Live::Guest(_))) {
             self.status = Status { text: t(msg!("PLN import requires a local project.")).into(), error: true };
@@ -116,7 +116,7 @@ impl BimApp {
         let spawned = std::thread::Builder::new().name("open".into()).spawn(move || {
             let mut s = Session::new();
             s.dwg = dwg;
-            s.picture_reader = picture_reader;
+            s.library_reader = library_reader;
             // `open` looks there for the scans' indexes the project's paths don't find.
             s.index_dir = index_dir;
             s.progress = Some(watched);

@@ -1,5 +1,5 @@
-//! Parametric approximations from numeric project descriptors, without
-//! consulting library names, GDL scripts, textures or external paths.
+//! Build placed objects from project descriptors and validated native
+//! forms supplied by the optional reader for an exact library revision.
 use super::*;
 use object_definitions::Shape;
 use std::f64::consts::TAU;
@@ -47,7 +47,7 @@ fn anchors(db: &Records) -> Anchors {
 }
 
 impl Project<'_> {
-    pub(super) fn objects(&mut self) -> Result<()> {
+    pub(super) fn objects(&mut self, placed: &crate::engine::PlacedForms) -> Result<()> {
         let db = self.db;
         let mut owners = HashMap::<Id, usize>::new();
         let known = std::cell::OnceCell::new();
@@ -171,7 +171,11 @@ impl Project<'_> {
                 .ok()
                 .filter(|_| v.byte(196) == Ok(0))
                 .unwrap_or(p.get("gs_prim_mat") as usize);
-            let (category, name) = if cylinder && (horizontal || p.get("dist_x") < 0.001) {
+            let (category, name) = if let Some(forms) = library::revision(db.get(*part)).and_then(|key| placed.get(&key))
+                && let Some(kind) = obj.library_assembly(forms)
+            {
+                kind
+            } else if cylinder && (horizontal || p.get("dist_x") < 0.001) {
                 obj.cylinder(horizontal, mat);
                 ("generic", if horizontal { "Цилиндр горизонтальный" } else { "Цилиндр" })
             } else if p.has("drawrubik") && p.get("drawrubik") == 0. && p.get("gs_rotation") == 0. {
@@ -243,6 +247,44 @@ fn ellipse(x: f64, y: f64, rx: f64, ry: f64) -> Vec<[f64; 2]> {
         .collect()
 }
 impl Object<'_> {
+    /// Preserve the source's symbolic plan independently of its 3D bodies.
+    /// Each material input remains editable even if two finishes start alike.
+    fn library_assembly(&mut self, source: &[Value]) -> Option<(&'static str, &'static str)> {
+        if self.p.get("idetlevel3d") != 1. || source.is_empty() {
+            return None;
+        }
+        let mut forms = source.to_vec();
+        let mut finishes = BTreeMap::new();
+        for form in &mut forms {
+            let field = form["material"].as_str()?;
+            if field.is_empty() {
+                continue;
+            }
+            if !self.p.has(field) {
+                return None;
+            }
+            let name = match field {
+                "gs_seat_mat" => "SeatFinish".to_owned(),
+                "gs_frame_mat" => "SupportFinish".to_owned(),
+                "gs_back_mat" => "BackFinish".to_owned(),
+                _ => format!("Finish_{field}"),
+            };
+            let surface = self.surfaces.get(&(self.p.get(field) as usize))?;
+            finishes.insert(name.clone(),json!(surface));
+            form["material"] = json!(name);
+        }
+        for (key, value) in finishes {
+            self.shape.dims[key]=value;
+        }
+        self.shape.forms = forms;
+        if self.p.has("ichairsymboltype") {
+            self.seat_symbol(self.p.get("ichairsymboltype") as u8);
+            Some(("furniture","Кресло"))
+        } else {
+            Some(("generic","Библиотечный объект"))
+        }
+    }
+
     fn surface(&mut self, mat: usize) -> &'static str {
         if let Some(name) = self.surfaces.get(&mat) {
             self.shape.dims["Finish"] = json!(name);

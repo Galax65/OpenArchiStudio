@@ -15,11 +15,14 @@ pub type Run = fn(&mut Session, &Value) -> Result<Value, String>;
 /// Optional source reader installed by the host. It cannot change a session.
 pub type ObjectSources = fn(Option<u16>) -> Result<Value, String>;
 pub type ObjectReader = fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool) -> Result<Value, String>;
-pub type PictureReader = fn(
+pub type PartRevision = (String, String);
+pub type PlacedForms = std::collections::BTreeMap<PartRevision, Vec<Value>>;
+pub type LibraryReader = fn(
     &[std::path::PathBuf],
     &std::collections::BTreeSet<String>,
+    &std::collections::BTreeSet<PartRevision>,
     &dyn Fn() -> bool,
-) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String>;
+) -> Result<(std::collections::BTreeMap<String, Vec<u8>>, PlacedForms), String>;
 
 /// How a command from outside the binary runs: a plugin's function, which needs the instance it lives in.
 /// The core knows nothing of WASM; it only keeps the closure a plugin crate hands it.
@@ -216,7 +219,7 @@ pub struct Session {
     /// What reads a DWG drawing, when the app has one (`cad::DwgReader`); none says to save it as DXF.
     pub dwg: Option<crate::cad::DwgReader>,
     pub object_reader: Option<ObjectReader>,
-    pub picture_reader: Option<PictureReader>,
+    pub library_reader: Option<LibraryReader>,
     pub object_sources: Option<ObjectSources>,
     /// The formats it exports to (`export`): the core's, and any the app registers (the DWG writer, from the DWG bridge).
     pub exports: crate::export::Registry,
@@ -478,7 +481,7 @@ impl Session {
             dropped: 0,
             dwg: None,
             object_reader: None,
-            picture_reader: None,
+            library_reader: None,
             object_sources: None,
             exports: crate::export::Registry::default(),
             geo: None,

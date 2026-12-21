@@ -1,5 +1,6 @@
 //! Translate a bounded subset of GDL. Unresolved expressions never become zero.
 use super::*;
+pub(super) mod bodies;
 mod contour;
 mod cut;
 pub(super) use cut::{Cut, clip};

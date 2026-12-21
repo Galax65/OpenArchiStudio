@@ -272,7 +272,34 @@ pub(super) fn load(entry: &Entry) -> Result<Scripts> {
     }
 }
 #[cfg(feature = "archicad")]
-fn binary_scripts(mut reader: impl Read + Seek, part: &Part) -> Result<Scripts> {
+pub(super) fn placed_forms(entry: &Entry, part: &Part, scripts: &Scripts) -> Result<Vec<serde_json::Value>> {
+    let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
+    if let Some(data) = &entry.embedded {
+        read_forms(&mut std::io::Cursor::new(data.as_ref()), part, scripts, &mut budget)
+    } else {
+        read_forms(&mut File::open(&entry.source).map_err(|e| e.to_string())?, part, scripts, &mut budget)
+    }
+}
+
+#[cfg(feature = "archicad")]
+pub(super) fn read_forms(
+    reader: &mut (impl Read + Seek),
+    part: &Part,
+    scripts: &Scripts,
+    budget: &mut Budget,
+) -> Result<Vec<serde_json::Value>> {
+    let (at, len) = part.body_section.ok_or("no binary geometry")?;
+    if len > 16 << 20 {
+        return Err("binary geometry size limit".into());
+    }
+    budget.take(len)?;
+    let script = scripts.by_role.get("3DSC").ok_or("no placement information")?;
+    let bodies = solid::bodies(&read_at(reader, at, len)?)?;
+    convert::placements(script, &bodies, budget)
+}
+
+#[cfg(feature = "archicad")]
+pub(super) fn binary_scripts(mut reader: impl Read + Seek, part: &Part) -> Result<Scripts> {
     let mut remaining = LIMIT;
     let mut scripts = Scripts::default();
     if let Some((at, len)) = part.params {

@@ -143,10 +143,10 @@ fn records_with_cancel(source: &Path, progress: &Progress, cancelled: &dyn Fn() 
     rof::decode(input, progress, cancelled)
 }
 
-pub(crate) fn read(source: &Path, progress: Arc<Progress>, pictures: Option<crate::engine::PictureReader>) -> Result<Imported> {
+pub(crate) fn read(source: &Path, progress: Arc<Progress>, reader: Option<crate::engine::LibraryReader>) -> Result<Imported> {
     let db = records(source, &progress)?;
     let mut project = Project::new(&db, &progress)?;
-    project.session.picture_reader = pictures;
+    project.session.library_reader = reader;
     if let Some(name) = source.file_stem().and_then(|s| s.to_str()) {
         project.session.model_mut().name = name.to_owned();
     }
@@ -632,10 +632,10 @@ impl<'a> Project<'a> {
             20,
             49,
         );
-        let pictures = self.fill_attributes(source)?;
+        let (pictures, placed) = self.fill_attributes(source)?;
         self.attributes(pictures)?;
         self.line_types()?;
-        self.objects()?;
+        self.objects(&placed)?;
         for kind in ["elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
                 if db.link(db.get(id), "interior-plane").is_ok() {

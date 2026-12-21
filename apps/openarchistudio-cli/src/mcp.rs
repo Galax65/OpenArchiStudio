@@ -340,7 +340,7 @@ impl Server {
         session.object_reader = Some(openarchistudio_objects::read_sources);
         #[cfg(feature = "archicad")]
         {
-            session.picture_reader = Some(openarchistudio_objects::library_pictures);
+            session.library_reader = Some(openarchistudio_objects::library_assets);
         }
         #[cfg(feature = "archicad")]
         {

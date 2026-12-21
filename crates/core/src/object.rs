@@ -1337,6 +1337,10 @@ pub struct Form {
     /// Shared, so an undo step's copy of the model doesn't copy it.
     #[serde(default, skip_serializing_if = "no_mesh")]
     pub mesh: Arc<Vec<[P3; 3]>>,
+    /// Scale on the three local axes, then translation in millimetres.
+    /// Keep a shared source mesh through dimension edits and undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_transform: Option<Box<[[Expr; 3]; 2]>>,
     /// A Blend's top (F6): lines in its host plane's axes, at `to` along its normal; its `sketch` is then its base, at `from`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top: Vec<sketch::FormLine>,
@@ -1444,6 +1448,8 @@ struct FormIn {
     #[serde(default)]
     mesh: Arc<Vec<[P3; 3]>>,
     #[serde(default)]
+    mesh_transform: Option<Box<[[Expr; 3]; 2]>>,
+    #[serde(default)]
     top: Vec<sketch::FormLine>,
     #[serde(default)]
     sweep: Option<forms::Swept>,
@@ -1505,6 +1511,7 @@ impl TryFrom<FormIn> for Form {
             material: f.material,
             visible: f.visible,
             mesh: f.mesh,
+            mesh_transform: f.mesh_transform,
             top: f.top,
             sweep: f.sweep,
             twist: f.twist,
@@ -2458,6 +2465,9 @@ impl ObjectDefinition {
             form.lattice.iter_mut().flatten().for_each(&mut expr);
             form.circle_segments.iter_mut().for_each(&mut expr);
             form.end_radius.iter_mut().for_each(&mut expr);
+            if let Some(transform) = &mut form.mesh_transform {
+                transform.iter_mut().flatten().for_each(&mut expr);
+            }
             if let Some(bounds) = &mut form.profile_bounds {
                 bounds.iter_mut().for_each(&mut expr);
             }
@@ -2919,7 +2929,10 @@ impl ObjectDefinition {
                 return Err(format!("{who}: `cuts` says what a void cuts; a solid form cuts nothing, so leave it out"));
             }
             if form.revolves() && !form.mesh.is_empty() {
-                return Err(format!("{who}: a `mesh` is as it is; an `axis` turns a `sketch`, a `profile` or a `circle`"));
+                return Err(format!("{who}: an axis turns a sketch, profile or circle, not a mesh"));
+            }
+            if form.mesh_transform.is_some() && form.mesh.is_empty() {
+                return Err(format!("{who}: a mesh transform requires a mesh"));
             }
             if form.sketch.len() > sketch::MAX_SKETCH {
                 return Err(format!("{who}: its sketch has {} lines, more than {}", form.sketch.len(), sketch::MAX_SKETCH));
@@ -3494,7 +3507,13 @@ impl ObjectDefinition {
             _ => form.material.clone(),
         };
         let piece = if !form.mesh.is_empty() {
-            mesh(&form.mesh, material)?
+            let transform = if let Some([scale, origin]) = form.mesh_transform.as_deref() {
+                let mut v = |p: &'a [Expr; 3]| -> Result<P3, String> { Ok([num(&p[0])?, num(&p[1])?, num(&p[2])?]) };
+                Some([v(scale)?, v(origin)?])
+            } else {
+                None
+            };
+            mesh(&form.mesh, material, transform)?
         } else if form.kind() != forms::FormKind::Extrusion && form.kind() != forms::FormKind::Revolve {
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
             let (tris, plan) = forms::build(form, &frame, &mut num)?.unwrap_or_default();
@@ -3982,9 +4001,24 @@ fn revolve(
 }
 
 /// A form a file brought as triangles: its outline seen from above, the hull round them.
-fn mesh(tris: &[[P3; 3]], material: String) -> Result<Piece, String> {
+fn mesh(tris: &[[P3; 3]], material: String, transform: Option<[P3; 2]>) -> Result<Piece, String> {
     if tris.len() > MAX_TRIANGLES {
         return Err(format!("it has more than {MAX_TRIANGLES} triangles"));
+    }
+    let mut tris = tris.to_vec();
+    if let Some([scale, origin]) = transform {
+        if scale.iter().any(|s| !s.is_finite() || s.abs() < 1e-9 || s.abs() > 1e9) {
+            return Err("invalid mesh scale".into());
+        }
+        let mirrored = scale.iter().product::<f64>() < 0.;
+        for face in &mut tris {
+            for p in &mut *face {
+                *p = std::array::from_fn(|i| p[i] * scale[i] + origin[i]);
+            }
+            if mirrored {
+                face.swap(1, 2);
+            }
+        }
     }
     if tris.iter().flatten().flatten().any(|x| !x.is_finite() || x.abs() > MAX_COORD) {
         return Err("a corner of it isn't a usable number".into());
@@ -3993,8 +4027,8 @@ fn mesh(tris: &[[P3; 3]], material: String) -> Result<Piece, String> {
     // ponytail: the convex hull stands for its outline; trace its silhouette if hulls mislead.
     let outline = crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect());
     Ok(Piece {
-        tris: tris.to_vec(),
         caps: tris.len(),
+        tris,
         outline,
         holes: Vec::new(),
         bottom,
@@ -4986,6 +5020,15 @@ mod tests {
                 .map_err(|e| e.to_string())?;
         f.check(&|_| true)?;
         f.pieces(&f.values("A", &BTreeMap::new())?)
+    }
+
+    #[test]
+    fn mesh_axes_follow_type_values_and_reflections_preserve_winding() {
+        let surface = json!([[[0,0,0],[1,0,0],[0,2,1]]]);
+        let pieces = built(json!([{"mesh":surface, "mesh_transform":[["-R",5,2],[8,7,"R / 2"]]}])).unwrap();
+        assert_eq!(pieces[0].tris, [[[8.,7.,150.],[8.,17.,152.],[-292.,7.,150.]]]);
+        assert_eq!((pieces[0].bottom, pieces[0].top), (150., 152.));
+        assert!(built(json!([{"mesh":surface, "mesh_transform":[[1,0,1],[0,0,0]]}])).is_err());
     }
 
     #[test]

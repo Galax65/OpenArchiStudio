@@ -56,14 +56,37 @@ pub(super) fn catalogue(
     })
 }
 
-/// Read only named pictures. Never extract paths or treat a file name supplied by
-/// the project as an OS path. All records must fit the container, including those
-/// skipped, and the search and returned bytes share one budget across libraries.
-pub fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, cancelled: &dyn Fn() -> bool) -> Result<BTreeMap<String, Vec<u8>>> {
+type Key = (String, String);
+type Pictures = BTreeMap<String, Vec<u8>>;
+type PlacedForms = BTreeMap<Key, Vec<serde_json::Value>>;
+
+fn placed_forms(r: &mut (impl Read + Seek), offset: u64, length: u64, budget: &mut Budget) -> Result<Vec<serde_json::Value>> {
+    let part = binary::part(r, offset, length, budget)?;
+    if part.body_section.is_none() || !part.placeable || part.signature != "GSYM" || !part.warnings.is_empty() {
+        return Err("unsupported binary object".into());
+    }
+    for &(_, len) in part.scripts.values().chain(&part.params) {
+        budget.take(len)?;
+    }
+    let scripts = source::binary_scripts(&mut *r, &part)?;
+    source::read_forms(r, &part, &scripts, budget)
+}
+
+/// Read requested tiles and exact revisions in one walk. Project strings are
+/// never paths. A broken or unsupported part leaves the numeric PLN model
+/// available. Discard all pending entries if a container boundary is invalid.
+pub fn library_assets(
+    paths: &[PathBuf],
+    names: &BTreeSet<String>,
+    wanted: &BTreeSet<Key>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(Pictures, PlacedForms)> {
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
     let mut found = BTreeMap::new();
+    let mut placed = BTreeMap::new();
+    let mut parts = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
     for path in paths {
-        if found.len() == names.len() || budget.exhausted {
+        if (found.len() == names.len() && placed.len() == wanted.len()) || budget.exhausted {
             break;
         }
         if cancelled() {
@@ -76,9 +99,24 @@ pub fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, cancelled: &dyn Fn(
         }
         let mut r = BufReader::new(file);
         let mut pending = BTreeMap::new();
+        let mut models = BTreeMap::new();
         let ok = walk(&mut r, meta.len(), "", &mut budget, cancelled, |r, path, offset, length, stored, budget| {
             let leaf = path.rsplit('/').next().unwrap_or_default();
             let Some((base, ext)) = leaf.rsplit_once('.') else { return Ok(()) };
+            if ext.eq_ignore_ascii_case("gsm") && !parts.exhausted && placed.len() + models.len() < wanted.len() {
+                if length >= 128 && length == stored && parts.take(128).is_ok() {
+                    let head = read_at(r, offset, 128)?;
+                    let key = (binary::guid(&head, 72)?, binary::guid(&head, 88)?);
+                    if wanted.contains(&key)
+                        && !placed.contains_key(&key)
+                        && !models.contains_key(&key)
+                        && let Ok(forms) = placed_forms(r, offset, length, &mut parts)
+                    {
+                        models.insert(key, forms);
+                    }
+                }
+                return Ok(());
+            }
             if !matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "bmp" | "tif" | "tiff") {
                 return Ok(());
             }
@@ -104,12 +142,13 @@ pub fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, cancelled: &dyn Fn(
         });
         if ok.is_ok() {
             found.extend(pending);
+            placed.extend(models);
         }
     }
     if cancelled() {
         return Err("cancelled".into());
     }
-    Ok(found)
+    Ok((found, placed))
 }
 
 fn walk<R: Read + Seek>(

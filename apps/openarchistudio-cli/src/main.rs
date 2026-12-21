@@ -89,7 +89,7 @@ fn cli(args: &[String], out: &mut impl Write) -> Result<(), String> {
     s.object_reader = Some(openarchistudio_objects::read_sources);
     #[cfg(feature = "archicad")]
     {
-        s.picture_reader = Some(openarchistudio_objects::library_pictures);
+        s.library_reader = Some(openarchistudio_objects::library_assets);
     }
     #[cfg(feature = "archicad")]
     {

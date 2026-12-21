@@ -4,6 +4,8 @@ use super::*;
 use serde_json::{Value, json};
 #[cfg(feature = "archicad")]
 mod gdl;
+#[cfg(feature = "archicad")]
+pub(super) use gdl::bodies::placements;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
 #[derive(Debug, Serialize)]
@@ -106,11 +108,31 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             if part.is_opening() {
                 issues.push("wall placement and cut require mapping".into());
             }
-            if part.sections.iter().any(|s| matches!(s.as_str(), "3DBN" | "2DDR")) {
-                issues.push("binary drawing or geometry not translated".into())
+            if part.sections.iter().any(|s| s == "2DDR") {
+                issues.push("binary drawing not translated".into())
             }
             let attempt = gdl::translate(catalog, entry, &scripts, &mut builder, &mut issues, false)?;
             stopped = attempt.stopped;
+            if part.body_section.is_some() {
+                if builder.data["forms"].as_array().is_some_and(Vec::is_empty)
+                    && !part.is_opening()
+                    && ["A", "B", "ZZYZX"].iter().all(|&key| part.sizes_mm.contains_key(key))
+                {
+                    match source::placed_forms(entry, part, &scripts) {
+                        Ok(forms) => {
+                            for mut form in forms {
+                                // Standalone parts have no project attribute table.
+                                form["material"] = json!("");
+                                builder.append("forms", form)?;
+                            }
+                            issues.push("detailed binary geometry, materials require a project attribute table".into());
+                        }
+                        Err(why) => issues.push(format!("3DBN: {why}")),
+                    }
+                } else {
+                    issues.push("binary geometry not translated".into());
+                }
+            }
             // Unrolling both arms of a conditional may exceed the model's
             // limits even when the default configuration fits. Retry from
             // scratch, never mixing frozen geometry and editable parameters.
