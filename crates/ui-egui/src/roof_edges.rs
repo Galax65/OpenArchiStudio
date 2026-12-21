@@ -26,6 +26,8 @@ pub(crate) struct RoofEdgeEdit {
     slopes: Vec<f64>,
     default: f64,
     original: Vec<f64>,
+    offsets: Vec<f64>,
+    original_offsets: Vec<f64>,
     error: Option<String>,
 }
 
@@ -53,11 +55,28 @@ impl RoofEdgeEdit {
         let mut slopes = r.slopes.clone();
         slopes.resize(r.edges().count(), 0.0);
         let default = r.slope;
-        Ok(Self { before, id, edges, picked: BTreeSet::new(), original: slopes.clone(), slopes, default, error: None })
+        let offsets = r.pivot_offsets.clone();
+        Ok(Self {
+            before,
+            id,
+            edges,
+            picked: BTreeSet::new(),
+            original: slopes.clone(),
+            slopes,
+            default,
+            original_offsets: offsets.clone(),
+            offsets,
+            error: None,
+        })
     }
 
     fn pending(&self) -> Vec<usize> {
-        self.slopes.iter().zip(&self.original).enumerate().filter_map(|(i, (a, b))| (a != b).then_some(i)).collect()
+        self.slopes
+            .iter()
+            .zip(&self.original)
+            .enumerate()
+            .filter_map(|(i, (a, b))| (a != b || self.offsets.get(i) != self.original_offsets.get(i)).then_some(i))
+            .collect()
     }
 
     pub(crate) fn hit(&self, at: Pos2, project: impl Fn([f64; 3]) -> Pos2) -> Option<usize> {
@@ -204,11 +223,36 @@ impl BimApp {
                 }
             }
             ui.label(t("Degrees, 6:12 or 50%. Press Enter, then Apply. Blank/0 uses the default."));
+            if let Some(&first) = edit.picked.first().and_then(|i| edit.offsets.get(*i)) {
+                let mixed = edit.picked.iter().any(|&i| (edit.offsets[i] - first).abs() > 1e-6);
+                let units = edit.before.units;
+                let value = if mixed { t("Varies").to_string() } else { units.length(first) };
+                let mut typed = None;
+                egui::Grid::new(("roof-edge-offset", &edit.picked)).num_columns(2).show(ui, |ui| {
+                    let label = ui.label(t("Bearing line inset"));
+                    typed = self.field(ui, edit.id, "roof-edge-offset", value, label.id, t("Distance from the eave"));
+                    ui.end_row();
+                });
+                if let Some(text) = typed {
+                    if let Some(d) = units.parse(&text).filter(|v| v.is_finite() && *v >= 0.) {
+                        for i in &edit.picked {
+                            edit.offsets[*i] = d;
+                        }
+                        edit.error = None;
+                    } else {
+                        edit.error = Some(t("Enter a non-negative distance.").into());
+                    }
+                }
+            }
         }
         let pending = edit.pending();
         if !pending.is_empty() {
             let edges = pending.iter().map(|i| (i + 1).to_string()).collect::<Vec<_>>().join(", ");
-            ui.label(tf("Pending pitch edits: edges {}", &[&edges]));
+            ui.label(if edit.offsets.is_empty() {
+                tf("Pending pitch edits: edges {}", &[&edges])
+            } else {
+                tf("Pending edge edits {}", &[&edges])
+            });
         }
 
         if let Some(error) = &edit.error {
@@ -216,14 +260,27 @@ impl BimApp {
         }
         let (apply, cancel) = ui
             .horizontal_wrapped(|ui| {
-                let apply = ui.add_enabled(!pending.is_empty() && edit.error.is_none(), egui::Button::new(t("Apply pitches"))).clicked();
-                (apply, ui.button(t("Cancel pitch edit")).clicked())
+                let apply = ui
+                    .add_enabled(
+                        !pending.is_empty() && edit.error.is_none(),
+                        egui::Button::new(if edit.offsets.is_empty() { t("Apply pitches") } else { t("Apply") }),
+                    )
+                    .clicked();
+                (apply, ui.button(if edit.offsets.is_empty() { t("Cancel pitch edit") } else { t("Cancel") }).clicked())
             })
             .inner;
         ui.label(t("Apply updates all pending edges. Cancel discards them."));
-        ui.label(t("The shared eave underside stays at its height; ridges and attached walls follow the edited planes."));
+        if edit.offsets.is_empty() {
+            ui.label(t("The shared eave underside stays at its height; ridges and attached walls follow the edited planes."));
+        } else {
+            ui.label(t("The bearing line stays at the roof base. Moving it changes the eave height."));
+        }
         if apply {
-            if self.run("modify", json!({"id":edit.id,"slopes":edit.slopes})).is_some() {
+            let mut fields = json!({"id": edit.id, "slopes": edit.slopes});
+            if !edit.offsets.is_empty() {
+                fields["pivot_offsets"] = json!(edit.offsets);
+            }
+            if self.run("modify", fields).is_some() {
                 self.selection = vec![edit.id];
             } else {
                 self.roof_edge_edit = Some(edit);

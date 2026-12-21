@@ -5079,18 +5079,23 @@ fn walls_attached_to_a_roof_follow_its_underside() {
     let ids = house(&mut s);
     // Gabled over the 8 x 6 m box: its slopes face south and north, the ridge runs east and west.
     let roof = run(&mut s, "roof", json!({"gable": true}))["id"].as_u64().unwrap();
-    // A window whose sill is over the walls' tops isn't in the east wall, until it rises into the gable (one only reaching
-    // past the top is: issue #215).
-    assert!(s.execute("window", &json!({"at": [8000, 3000], "sill": 3200})).unwrap_err().contains("over the top"));
+    // An opening may stand above its host. It cuts only the material
+    // present, so the same window starts cutting when the gable rises.
+    let window = run(&mut s, "window", json!({"at": [8000, 3000], "sill": 3200}))["id"].as_u64().unwrap();
+    let cut = |s: &Session| s.model.areas(ids[1]).unwrap().openings;
+    assert!(cut(&s).abs() < 1e-5);
     run(&mut s, "modify", json!({"ids": ids, "attach_top": roof}));
     let tan = 30f64.to_radians().tan();
     let top = |s: &Session, id: u64, p: P2| crate::view3d::tops_at(&s.model, p)[&id];
     assert!((top(&s, ids[1], P2(8000.0, 3000.0)) - (3000.0 + 3100.0 * tan)).abs() < 1.0, "the east wall reaches the ridge");
     assert!((top(&s, ids[0], P2(4000.0, 0.0)) - (3000.0 + 100.0 * tan)).abs() < 1.0, "the south wall keeps under its slope");
-    run(&mut s, "window", json!({"at": [8000, 3000], "sill": 3200}));
+    assert!(cut(&s) > 0.);
     assert!((element(&mut s, ids[1])["height"].as_f64().unwrap() - (3000.0 + 3100.0 * tan)).abs() < 1.0);
-    // Detached, the wall wouldn't hold the window.
-    assert!(s.execute("modify", &json!({"id": ids[1], "attach_top": null})).unwrap_err().contains("over the top"));
+    run(&mut s, "modify", json!({"id": ids[1], "attach_top": null}));
+    assert!(cut(&s).abs() < 1e-5);
+    assert_eq!(element(&mut s, window)["sill"], 3200.);
+    run(&mut s, "undo", json!({}));
+    assert!(cut(&s) > 0.);
     // A wall attached to a floor stops under it; its base attached to one stands on it.
     let floor =
         run(&mut s, "floor", json!({"level": 100001, "boundary": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]]}))["id"].as_u64().unwrap();

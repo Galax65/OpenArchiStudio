@@ -102,6 +102,36 @@ pub(crate) struct Imported {
     pub compatibility: Value,
 }
 
+/// Match the physical eave loop to the bearing polygon by direction
+/// and signed distance. Its first vertex need not be the same.
+fn eave_loop(v: Data<'_>, pivots: &[[f64; 2]], offsets: &[f64]) -> Result<Vec<[f64; 2]>> {
+    use crate::geom::{self, P2};
+
+    let n = pivots.len();
+    let at = 651 + 712 * n;
+    require(v.int(at)? == n + 1 && v.int(at + 8)? == 1, "roof eave contour")?;
+    let mut rim = (0..=n).map(|i| v.point::<2>(at + 28 + i * 16)).collect::<Result<Vec<_>>>()?;
+    require(rim.pop() == rim.first().copied(), "open eave contour")?;
+    let point = |[x, y]: [f64; 2]| P2(x, y);
+    let pivot: Vec<_> = pivots.iter().copied().map(point).collect();
+    let side = geom::area(&pivot).signum();
+    let outer: Vec<_> = rim.iter().copied().map(point).collect();
+    if side != geom::area(&outer).signum() {
+        rim.reverse();
+    }
+    for _ in 0..n {
+        let matches = geom::ring_edges(&pivot).zip(offsets).enumerate().all(|(i, ((a, b), d))| {
+            let inward = (b - a).unit().perp() * side;
+            *d >= 0. && [rim[i], rim[(i + 1) % n]].into_iter().all(|p| ((point(p) - a).dot(inward) + d).abs() <= 0.01)
+        });
+        if matches {
+            return Ok(rim);
+        }
+        rim.rotate_left(1);
+    }
+    Err("eave and bearing lines do not agree".into())
+}
+
 fn records(source: &Path, progress: &Progress) -> Result<Records> {
     records_with_cancel(source, progress, &|| false)
 }
@@ -881,11 +911,13 @@ impl<'a> Project<'a> {
                 require(pts[0] == pts[4], "open roof contour")?;
                 let mut gables = Vec::new();
                 let mut slopes = [0.; 4];
+                let mut offsets = [0.; 4];
                 let mut pitch = None;
                 for (i, slope) in slopes.iter_mut().enumerate() {
                     let at = 626 + 712 * i;
                     require(v.short(at - 2)? == 5, "multi-roof edge block")?;
                     let angle = v.number(at)?;
+                    offsets[i] = v.mm(at + 33)?;
                     if (angle - 90.).abs() < 1e-6 {
                         gables.push(i);
                     } else {
@@ -896,7 +928,13 @@ impl<'a> Project<'a> {
                 }
                 let pitch = pitch.ok_or("missing pitched roof edge")?;
                 p = json!({"level":level,"boundary":pts[..4],"offset":v.mm(340)?,"slope":pitch,"slopes":slopes,"gables":gables});
-                self.report.partial(id, "individual pitches without eave extensions or junction cuts");
+                match eave_loop(v, &pts[..4], &offsets) {
+                    Ok(rim) => {
+                        p["boundary"] = json!(rim);
+                        p["pivot_offsets"] = json!(offsets);
+                    }
+                    Err(reason) => self.report.partial(id, &reason),
+                }
                 (self.base(v, 189)?, vec![v.mm(141)?])
             }
             "roof" => {

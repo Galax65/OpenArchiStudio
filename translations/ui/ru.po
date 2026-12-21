@@ -23123,6 +23123,26 @@ msgstr "Сначала выберите объекты для команды «{
 msgid "Selected elements only"
 msgstr "Только выбранные элементы"
 
+#: crates/ui-egui/src/roof_edges.rs:232
+msgid "Bearing line inset"
+msgstr "Отступ опорной линии"
+
+#: crates/ui-egui/src/roof_edges.rs:233
+msgid "Distance from the eave"
+msgstr "Расстояние от карниза"
+
+#: crates/ui-egui/src/roof_edges.rs:243
+msgid "Enter a non-negative distance."
+msgstr "Введите расстояние не меньше нуля."
+
+#: crates/ui-egui/src/roof_edges.rs:254
+msgid "Pending edge edits {}"
+msgstr "Изменённые рёбра {}"
+
+#: crates/ui-egui/src/roof_edges.rs:276
+msgid "The bearing line stays at the roof base. Moving it changes the eave height."
+msgstr "Опорная линия остаётся на базовой отметке крыши. При её смещении меняется высота карниза."
+
 #: crates/ui-egui/src/roof_edges.rs:188
 msgid "Selected pitch"
 msgstr "Выбранный уклон"

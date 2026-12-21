@@ -317,6 +317,7 @@ pub mod renovation;
 #[cfg(test)]
 mod renovation_tests;
 pub mod reservoir;
+mod roof_joints;
 #[cfg(test)]
 mod roof_slopes_tests;
 #[cfg(test)]

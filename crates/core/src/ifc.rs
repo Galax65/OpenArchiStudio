@@ -2701,12 +2701,17 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
                 products.insert(id, ent);
             }
             Element::Roof(r) => {
-                let (Some(&(_, storey)), pieces) = (storeys.get(&r.level), m.roof_slabs(r)) else { continue };
+                let Some(&(_, storey)) = storeys.get(&r.level) else { continue };
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
                 // A shaped one is one closed faceted Brep, as a shaped floor is; any other a shell round each piece.
                 let breps: Vec<u64> = match m.roof_solid(r) {
                     Some(solid) => vec![w.polyhedron(&solid, m.elevation(r.level))],
-                    None => pieces.iter().map(|(face, rise)| w.brep(face, m.elevation(r.level), *rise)).collect(),
+                    None if !r.pivot_offsets.is_empty() => m
+                        .roof_body(id, r)
+                        .into_iter()
+                        .map(|(ring, bottom, top)| w.prism(&ring, &bottom, &top, m.elevation(r.level)))
+                        .collect(),
+                    None => m.roof_slabs(r).iter().map(|(face, rise)| w.brep(face, m.elevation(r.level), *rise)).collect(),
                 };
                 let shape = w.solid(&breps, &[]);
                 let kind = match (&r.extrusion, r.slope == 0.0, r.gable || !r.gables.is_empty()) {

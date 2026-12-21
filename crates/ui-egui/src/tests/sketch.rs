@@ -750,7 +750,7 @@ fn roof_edge_selection_names_the_scope_and_changes_only_picked_planes() {
             std::fs::create_dir_all(&folder).unwrap();
             h.render().unwrap().save(std::path::Path::new(&folder).join("whole-roof-before.png")).unwrap();
         }
-        press(&mut h, "Edit roof pitches");
+        press_scrolled(&mut h, "Edit roof pitches");
         assert!(h.state().prompt().contains("roof pitch"), "the status bar explains edge editing, not whole-object box selection");
         assert!(h.query_by_label("Roof edges: 0 selected").is_some());
         assert!(h.state().selection.is_empty(), "the roof body is not the selected sub-element");
@@ -761,7 +761,8 @@ fn roof_edge_selection_names_the_scope_and_changes_only_picked_planes() {
         type_into(&mut h, "Selected pitch", "8:12");
         key(&mut h, Key::Enter);
         assert_eq!(*h.state().session.model, *before, "draft until Apply");
-        press(&mut h, "Apply pitches");
+        press_scrolled(&mut h, "Apply pitches");
+        assert!(h.state().roof_edge_edit.is_none(), "apply: {}", h.state().status.text);
         let slopes = field(&h, roof, "slopes");
         assert!((slopes[0].as_f64().unwrap() - (2.0_f64 / 3.0).atan().to_degrees()).abs() < 1e-9);
         assert_eq!(slopes[2], json!(45.0));
@@ -770,14 +771,14 @@ fn roof_edge_selection_names_the_scope_and_changes_only_picked_planes() {
         h.state_mut().run("undo", json!({}));
         h.run();
         assert_eq!(*h.state().session.model, *before);
-        press(&mut h, "Edit roof pitches");
+        press_scrolled(&mut h, "Edit roof pitches");
         click(&mut h, P2(4000.0, -600.0));
         click_with(&mut h, P2(4000.0, 6600.0), Modifiers::CTRL);
         assert!(h.query_by_label("Roof edges: 2 selected").is_some());
         roof_edge_capture(&mut h, rev, "two");
         type_into(&mut h, "Selected pitch", "50%");
         key(&mut h, Key::Enter);
-        press(&mut h, "Cancel pitch edit");
+        press_scrolled(&mut h, "Cancel pitch edit");
         assert_eq!(*h.state().session.model, *before);
         assert_eq!(h.state().session.history().len(), steps);
     }
@@ -802,22 +803,24 @@ fn unchanged_roof_angle_text_keeps_exact_pitches_and_history_in_all_three_editor
         key(&mut h, Key::Enter);
         assert!(h.state().roof_slope_dialog.is_none());
         assert_eq!(h.state().session.history().len(), steps);
-        press(&mut h, "Edit roof pitches");
+        press_scrolled(&mut h, "Edit roof pitches");
         click(&mut h, P2(4000.0, -600.0));
         assert_eq!(h.get_by_role_and_label(Role::TextInput, "Selected pitch").value(), Some(displayed.clone()));
         type_into(&mut h, "Selected pitch", &displayed);
         key(&mut h, Key::Enter);
         assert!(is_disabled(&h, Role::Button, "Apply pitches"), "unchanged text stages no rounded override");
-        press(&mut h, "Cancel pitch edit");
+        press_scrolled(&mut h, "Cancel pitch edit");
         h.state_mut().edit_boundary();
         h.run();
+        assert!(h.state().sketch.is_some(), "open boundary: {}", h.state().status.text);
         key(&mut h, Key::Escape);
+        assert!(h.state().sketch.is_some(), "pick boundary: {}", h.state().status.text);
         click(&mut h, P2(4000.0, -600.0));
         assert_eq!(h.get_by_role_and_label(Role::TextInput, "Slope").value(), Some(displayed.clone()));
         type_into(&mut h, "Slope", &displayed);
         key(&mut h, Key::Enter);
         assert_eq!(h.state().sketch.as_ref().unwrap().lines[0].slope.unwrap().to_bits(), pitch.to_bits());
-        press(&mut h, "Cancel Edit Mode");
+        topmost(&mut h, "Cancel Edit Mode");
         assert_eq!(h.state().session.history().len(), steps);
         assert_eq!(*h.state().session.model, *before);
     }
@@ -825,43 +828,47 @@ fn unchanged_roof_angle_text_keeps_exact_pitches_and_history_in_all_three_editor
 
 #[test]
 fn roof_edge_edits_keep_pending_scope_and_cancel_without_touching_project_history() {
-    let mut h = app(r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slope":30, "gables":[1,3]}"#);
+    let mut h = app(r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slope":30, "gables":[1,3], "pivot_offsets":[120.25,0,85,0]}"#);
     let roof = ids(&h, "roof")[0];
     h.state_mut().selection = vec![roof];
     h.run();
     let before = h.state().session.model.clone();
-    press(&mut h, "Edit roof pitches");
+    press_scrolled(&mut h, "Edit roof pitches");
     click(&mut h, P2(4000.0, 0.0));
     type_into(&mut h, "Selected pitch", "6:12");
     key(&mut h, Key::Enter);
+    type_into(&mut h, "Bearing line inset", "250 mm");
+    key(&mut h, Key::Enter);
     click(&mut h, P2(4000.0, 6000.0));
-    assert!(h.query_by_label("Pending pitch edits: edges 1").is_some());
+    assert!(h.query_by_label("Pending edge edits 1").is_some());
     type_into(&mut h, "Selected pitch", "12:12");
     key(&mut h, Key::Enter);
-    assert!(h.query_by_label("Pending pitch edits: edges 1, 3").is_some());
+    assert!(h.query_by_label("Pending edge edits 1, 3").is_some());
     press(&mut h, "Undo");
     assert_eq!(*h.state().session.model, *before, "project Undo waits for Apply or Cancel");
-    press(&mut h, "Apply pitches");
+    press_scrolled(&mut h, "Apply");
+    assert!(h.state().roof_edge_edit.is_none(), "apply: {}", h.state().status.text);
     let after = h.state().session.model.clone();
+    assert_eq!(field(&h, roof, "pivot_offsets"), json!([250.0, 0.0, 85.0, 0.0]));
     assert_eq!(field(&h, roof, "slopes")[2], json!(45.0));
     assert!((field(&h, roof, "slopes")[0].as_f64().unwrap() - (0.5_f64).atan().to_degrees()).abs() < 1e-9);
     press(&mut h, "Undo");
     assert_eq!(*h.state().session.model, *before);
     press(&mut h, "Redo");
     assert_eq!(*h.state().session.model, *after);
-    press(&mut h, "Edit roof pitches");
+    press_scrolled(&mut h, "Edit roof pitches");
     click(&mut h, P2(4000.0, 0.0));
     type_into(&mut h, "Selected pitch", "40");
     key(&mut h, Key::Enter);
     key(&mut h, Key::Escape);
     assert!(h.state().roof_edge_edit.is_none());
     assert_eq!(*h.state().session.model, *after);
-    press(&mut h, "Edit roof pitches");
+    press_scrolled(&mut h, "Edit roof pitches");
     h.state_mut().selection = vec![roof];
     h.run();
     assert!(h.state().roof_edge_edit.is_none());
     assert_eq!(h.state().selection, vec![roof]);
-    press(&mut h, "Edit roof pitches");
+    press_scrolled(&mut h, "Edit roof pitches");
     h.state_mut().session.execute("modify", &json!({"id":roof,"offset":100})).unwrap();
     h.run();
     assert!(h.state().roof_edge_edit.is_none());
@@ -911,7 +918,7 @@ fn roof_edge_selection_tracks_actual_eaves_in_3d_on_both_painters() {
             let roof = ids(&h, "roof")[0];
             h.state_mut().selection = vec![roof];
             h.run();
-            press(&mut h, "Edit roof pitches");
+            press_scrolled(&mut h, "Edit roof pitches");
             let model = &h.state().session.model;
             let Some(Element::Roof(r)) = model.elements.get(roof) else { panic!("roof") };
             let plane = model.roof_faces_by_edge(r).unwrap().into_iter().find(|(i, _)| *i == 0).unwrap().1.1;
@@ -922,7 +929,8 @@ fn roof_edge_selection_tracks_actual_eaves_in_3d_on_both_painters() {
             roof_edge_capture(&mut h, rev, if card { "3d-card" } else { "3d-software" });
             type_into(&mut h, "Selected pitch", "8:12");
             key(&mut h, Key::Enter);
-            press(&mut h, "Apply pitches");
+            press_scrolled(&mut h, "Apply pitches");
+            assert!(h.state().roof_edge_edit.is_none(), "apply: {}", h.state().status.text);
             assert!((field(&h, roof, "slopes")[0].as_f64().unwrap() - (2.0_f64 / 3.0).atan().to_degrees()).abs() < 1e-9);
             assert_eq!(field(&h, roof, "slopes")[2], json!(45.0));
         }

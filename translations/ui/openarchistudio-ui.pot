@@ -23090,6 +23090,26 @@ msgstr ""
 msgid "Selected elements only"
 msgstr ""
 
+#: crates/ui-egui/src/roof_edges.rs:232
+msgid "Bearing line inset"
+msgstr ""
+
+#: crates/ui-egui/src/roof_edges.rs:233
+msgid "Distance from the eave"
+msgstr ""
+
+#: crates/ui-egui/src/roof_edges.rs:243
+msgid "Enter a non-negative distance."
+msgstr ""
+
+#: crates/ui-egui/src/roof_edges.rs:254
+msgid "Pending edge edits {}"
+msgstr ""
+
+#: crates/ui-egui/src/roof_edges.rs:276
+msgid "The bearing line stays at the roof base. Moving it changes the eave height."
+msgstr ""
+
 #: crates/ui-egui/src/roof_edges.rs:188
 msgid "Selected pitch"
 msgstr ""

@@ -2940,6 +2940,10 @@ pub struct Roof {
     pub slopes: Vec<f64>,
     #[serde(default)]
     pub overhang: f64,
+    /// Horizontal distances from the physical outline to each slope's
+    /// bearing line at the base level, in footprint order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivot_offsets: Vec<f64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gable: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -9314,6 +9318,7 @@ impl Model {
                 let courtyards = r.courtyards.iter().map(|c| ccw(c).into_iter().rev().collect());
                 vec![(None, (std::iter::once(ccw(&r.boundary)).chain(courtyards).collect(), walls::Plane::flat(base)))]
             }
+            None if !r.pivot_offsets.is_empty() => self.bearing_faces(r, false)?,
             None => {
                 // Its outline counter-clockwise and its courtyards clockwise, the roof to the left of
                 // every edge; its edges left upright, counted the other way round on a ring turned round.
@@ -9513,6 +9518,9 @@ impl Model {
     /// A roof's slabs as prisms: each of its pieces (`roof_pieces`) in plan, from its underside's plane up to its top's,
     /// `roof_rise` over it; a shaped one's underside level at its base under a variable layer (`roof_under`).
     pub fn roof_prisms(&self, r: &Roof) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
+        if r.slope > 0. && !r.pivot_offsets.is_empty() {
+            return self.bearing_prisms(r);
+        }
         let under = self.roof_under(r).map(|(p, _)| p);
         self.roof_pieces(r)
             .unwrap_or_default()
@@ -9533,7 +9541,7 @@ impl Model {
             Element::Wall(w) => self.wall_quantities(id, w),
             Element::Floor(f) => Some(self.floor_quantities(id, f)),
             Element::Ceiling(c) => Some(self.ceiling_quantities(c)),
-            Element::Roof(r) => self.roof_quantities(r),
+            Element::Roof(r) => self.roof_quantities(id, r),
             _ => None,
         }
     }
@@ -9653,10 +9661,10 @@ impl Model {
 
     /// A roof's net areas and volume: its prisms less its shafts, by their slopes, and its plan;
     /// its openings filled for what they take from it. None where its faces can't be found.
-    fn roof_quantities(&self, r: &Roof) -> Option<Quantities> {
+    fn roof_quantities(&self, id: Id, r: &Roof) -> Option<Quantities> {
         self.roof_pieces(r).ok()?;
         let (mut net, mut plan, mut volume) = (0.0, 0.0, 0.0);
-        for (ring, bottom, top) in self.roof_prisms(r) {
+        for (ring, bottom, top) in self.roof_body(id, r) {
             let rise = ring.iter().map(|q| top.at(*q) - bottom.at(*q)).fold(0.0, f64::max);
             let pieces = self.less_shafts(&bottom.lift(&ring), rise).0;
             let area: f64 = pieces.iter().map(|p| geom::area(p).abs()).sum();
@@ -9673,7 +9681,7 @@ impl Model {
         let mut whole = r.clone();
         whole.openings.clear();
         let gross: f64 =
-            self.roof_prisms(&whole).into_iter().map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt()).sum();
+            self.roof_body(id, &whole).into_iter().map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt()).sum();
         Some(Quantities { areas: Areas { net, openings: (gross - net).max(0.0) }, plan: Some(plan), volume })
     }
 
@@ -15066,6 +15074,7 @@ impl Model {
                     boundary(&format!("{who} courtyard {i}"), c)?;
                 }
                 holes(&who, "courtyard", &r.boundary, &r.courtyards)?;
+                r.validate_bearings().map_err(|why| format!("{who}: {why}"))?;
                 if !r.slopes.is_empty() {
                     let n = r.edges().count();
                     if r.extrusion.is_some() {

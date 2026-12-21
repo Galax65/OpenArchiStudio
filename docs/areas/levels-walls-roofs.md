@@ -222,9 +222,9 @@ elevation (a window adds its supplied or type/object default sill). The command 
 native `Opening::sill`, which remains relative to `Model::own_base` of the host; previews use the same builder. For example,
 a level at 3400 mm and a window sill of 900 mm give a window at 4300 mm even in a wall starting at ground level.
 With no requested level, or with the host's own level requested, placement keeps its host-base-relative meaning, including
-raised wall base offsets. A supplied level is validated even with an explicit `wall`. Existing host-fit checks and rollback
-still refuse a sill below the host base or at/above its top. This is a placement conversion, with no native format change;
-moving a level later does not rehost an existing opening.
+raised wall base offsets. A supplied level is validated even with an explicit `wall`. An opening retains its sill even outside the host. Its cut is
+limited to the part inside the wall and follows changes to the wall's attachments. Moving a level later does not
+rehost an existing opening.
 
 Select one native roof by extrusion and use **Edit Profile**. The desktop opens 3D facing the roof's upright reference
 plane: local X is distance along `extrusion.line`, local Y is height above its reference level plus offset. The profile

@@ -609,6 +609,9 @@ fn arms(
         if other == id || !keep(o) || o.panel_of.is_some() || !m.layers_join(index.map_or(0, |i| i.combination), id, other) {
             continue;
         }
+        if gable_over(m, w, o) {
+            continue;
+        }
         if ends_meet(m, w, at_end, o, false) {
             if joins(o) {
                 arms.push(Arm { butts: butts(o), ..arm_at(m, other, o, false, false, z) });
@@ -1713,7 +1716,7 @@ pub(crate) fn takeoff(m: &Model, id: Id) -> Purpose {
 
 pub(crate) fn body_prisms(m: &Model, id: Id, index: Option<&Index>, openings: bool, voided: bool, purpose: Purpose) -> Vec<Prism> {
     let Some(w) = m.wall(id) else { return Vec::new() };
-    let parts = parallel_seats(m, id, w, prisms_holed(m, id, openings, voided, index, purpose), index);
+    let parts = wall_seats(m, id, w, prisms_holed(m, id, openings, voided, index, purpose), index);
     slab_seats(m, id, w, parts, index)
 }
 
@@ -1994,7 +1997,7 @@ pub(crate) fn floor_seats(
             // Use the wall before its slab seats. Only stronger skins can
             // remove volume here. A tie belongs to the slab.
             let parts = prisms_holed(m, wall, true, false, index, Purpose::Model);
-            for p in parallel_seats(m, wall, w, parts, index) {
+            for p in wall_seats(m, wall, w, parts, index) {
                 if priorities.of(&p).is_none_or(|v| v <= slab)
                     || p.ring.iter().all(|q| q.0 <= b[0]) || p.ring.iter().all(|q| q.0 >= b[2])
                     || p.ring.iter().all(|q| q.1 <= b[1]) || p.ring.iter().all(|q| q.1 >= b[3])
@@ -2369,7 +2372,7 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
     let mut out = Vec::new();
     for pair in cuts.windows(2) {
         let &[a, b] = pair else { continue };
-        let ring_at = |z: Option<f64>| {
+        let footprint_at = |z: Option<f64>| {
             if !w.plan_profile.is_empty() {
                 let mut ring = footprint(w);
                 let axis = (w.end - w.start).unit();
@@ -2394,6 +2397,17 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
             if from >= to { return Vec::new() }
             let mut ring = if a <= 0. && first.is_none() { cap(false, &start) } else { vec![axis.at(from, int), axis.at(from, ext)] };
             ring.extend(if b >= len && last.is_none() { cap(true, &end) } else { vec![axis.at(to, ext), axis.at(to, int)] });
+            ring
+        };
+        // Projected roof trims stop at the bearing lines. A wall from
+        // an attic storey may have been drawn out to the drip edge.
+        let ring_at = |z| {
+            let ring = footprint_at(z);
+            if w.trim_top && let Some(Element::Roof(r)) = w.attach_top.and_then(|g| m.elements.get(g))
+                && !r.pivot_offsets.is_empty() && r.slope > 0.
+            {
+                return r.bearing_clip(ring);
+            }
             ring
         };
         let ends = a <= 0.0 || b >= len || first.is_some() || last.is_some();
@@ -2517,13 +2531,49 @@ pub(crate) fn plan_box(mut points: impl Iterator<Item = P2>) -> Option<[f64; 4]>
     }))
 }
 
+/// A gable trimmed by an explicit bearing polygon ends on that polygon.
+/// Joining its *whole* end to the room below would bevel the gable up
+/// to the ridge, even where the lower wall has already stopped.
+fn gable_over(m: &Model, gable: &Wall, lower: &Wall) -> bool {
+    if !gable.trim_top
+        || !gable.join
+        || !lower.join
+        || lower.attach_top.is_some()
+        || gable.arc != 0.
+        || gable.slant != 0.
+        || lower.arc != 0.
+        || lower.slant != 0.
+    {
+        return false;
+    }
+    let Some(Element::Roof(roof)) = gable.attach_top.and_then(|id| m.elements.get(id)) else { return false };
+    if roof.pivot_offsets.is_empty() || roof.slope <= 0. {
+        return false;
+    }
+    let base = m.own_base(gable);
+    let top = m.own_top(lower);
+    let bearing = m.elevation(roof.level) + roof.offset;
+    if base <= m.own_base(lower) || base >= top - 1e-5 || top > bearing + 1e-5 || m.own_top(gable) <= bearing {
+        return false;
+    }
+    let gable_material = WallPriorities::new(m, gable).default;
+    let lower_material = WallPriorities::new(m, lower).default;
+    matches!((gable_material, lower_material), (Some(a), Some(b)) if a >= b)
+}
+
+/// Gables cut the runs crossed by their axes below the bearing line.
 /// A straight wall that spans the whole run of a lower, thicker wall
 /// can occupy part of its thickness. The reference lines must either
 /// coincide or end at the same two stations. Use the construction
 /// envelope before openings so that a reveal is not filled back in.
-fn parallel_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
-    if w.arc != 0. || w.slant != 0. || w.panel_of.is_some() || (!w.join && w.plan_profile.is_empty())
-        || w.attach_base.is_some() || w.attach_top.is_some() || !w.profile.is_empty()
+fn wall_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
+    if w.arc != 0.
+        || w.slant != 0.
+        || w.panel_of.is_some()
+        || (!w.join && w.plan_profile.is_empty())
+        || w.attach_base.is_some()
+        || w.attach_top.is_some()
+        || !w.profile.is_empty()
     {
         return parts;
     }
@@ -2537,8 +2587,29 @@ fn parallel_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Opt
     let nearby = m.lookup().walls_near_at(&[(crate::derived::axis_box(w), base, top)], width);
     for other in nearby {
         let Some(op) = m.wall(other) else { continue };
-        if !op.join || !op.plan_profile.is_empty() || op.panel_of.is_some() || op.level != w.level
-            || m.own_top(op) <= top + 0.001 || (m.own_base(op) - base).abs() > 0.001
+        // Only a crossing of the reference lines makes a T junction
+        // below a gable. The end drawn inside the width of a parallel
+        // finish or short of the through wall's axis is not a cut.
+        if gable_over(m, op, w) && m.layers_join(index.map_or(0, |i| i.combination), id, other) {
+            let axis = Axis::of(w);
+            let (s, u) = axis.station(op.start);
+            let (t, v) = axis.station(op.end);
+            if u * v <= 0. && (u - v).abs() > TOL {
+                let crossing = s + (t - s) * u / (u - v);
+                if crossing > TOL && crossing < len - TOL {
+                    for p in prisms_holed(m, other, true, true, index, Purpose::Model) {
+                        parts = subtract_prism(parts, &p.ring, p.bottom, p.top);
+                    }
+                }
+            }
+            continue;
+        }
+        if !op.join
+            || !op.plan_profile.is_empty()
+            || op.panel_of.is_some()
+            || op.level != w.level
+            || m.own_top(op) <= top + 0.001
+            || (m.own_base(op) - base).abs() > 0.001
             || !m.layers_join(index.map_or(0, |i| i.combination), id, other)
             || active_cuts(m, id, &w.solid_cuts, &w.contacts, index).any(|g| g == m.guid(other))
         {
@@ -2546,10 +2617,14 @@ fn parallel_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Opt
         }
         let [layer] = m.type_layers("wall", &op.type_name) else { continue };
         let Some(other_material) = m.materials.get(&layer.material).and_then(|v| v.building.as_ref()) else { continue };
-        if other_material.priority < material.priority || m.thickness(op) >= width - 0.001 { continue }
+        if other_material.priority < material.priority || m.thickness(op) >= width - 0.001 {
+            continue;
+        }
         let [a, b] = [op.start - w.start, op.end - w.start];
         let offset = d.cross(a);
-        if offset.abs() > width || (offset - d.cross(b)).abs() > 0.001 { continue }
+        if offset.abs() > width || (offset - d.cross(b)).abs() > 0.001 {
+            continue;
+        }
         let (s, t) = (d.dot(a).min(d.dot(b)), d.dot(a).max(d.dot(b)));
         if s > 0.001 || t < len - 0.001 || (offset.abs() > 0.001 && (s < -0.001 || t > len + 0.001)) {
             continue;

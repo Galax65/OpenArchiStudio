@@ -1693,7 +1693,7 @@ pub static ALL: &[Command] = &[
         "roof",
         ui_msg!("Roof"),
         &[],
-        "{level?, boundary?: [[x,y],…], courtyards?: [[[x,y],…],…] | sketch?: [[[x,y],[x,y]],…], slope?, slopes?: [degrees, …], overhang?, gables?: [edge, …], gable?, offset?, \
+        "{level?, boundary?: [[x,y],…], courtyards?: [[[x,y],…],…] | sketch?: [[[x,y],[x,y]],…], slope?, slopes?: [degrees, …], overhang?, pivot_offsets?: [inset from each eave, …], gables?: [edge, …], gable?, offset?, \
          extrusion?, openings?: [[[x,y],…],…], join?, type?} a roof on `level` (by default the one above the lowest), its \
          base `offset` mm above it. Over the walls of the level below, `overhang` mm (500) past their faces; over an explicit \
          `boundary` or `sketch`, eaves `overhang` mm (0) beyond the drawn wall line, the base at it. Round any `courtyards` \
@@ -17227,6 +17227,7 @@ fn building_shell(s: &mut Session, p: &Value) -> R {
                 gable: false,
                 gables: gables.to_vec(),
                 slopes: Vec::new(),
+                pivot_offsets: Vec::new(),
                 offset,
                 openings: Vec::new(),
                 join: None,
@@ -21045,6 +21046,7 @@ fn roof(s: &mut Session, p: &Value) -> R {
         gable: flag(c, p, "gable")?,
         gables: shaped(c, p, "gables", "a list of edge numbers")?.unwrap_or_default(),
         slopes: shaped(c, p, "slopes", "a list of degrees, one for each edge")?.unwrap_or_default(),
+        pivot_offsets: shaped(c, p, "pivot_offsets", "a list of distances from the eaves to the bearing lines")?.unwrap_or_default(),
         offset: num(c, p, "offset")?.unwrap_or(0.0),
         openings: rings(c, p, "openings")?.unwrap_or_default(),
         join: id_opt(c, p, "join")?,
@@ -21188,6 +21190,7 @@ fn dormer(s: &mut Session, p: &Value) -> R {
         gable: false,
         gables: vec![0, 2],
         slopes: Vec::new(),
+        pivot_offsets: Vec::new(),
         offset: eave - model.elevation(level),
         openings: Vec::new(),
         join: Some(host),
@@ -21490,6 +21493,10 @@ fn edit_boundary(s: &mut Session, p: &Value) -> R {
             // A slope stays with its edge too, where the edge stays or is cut in two; the lines may say it instead.
             let was: Vec<((P2, P2), f64)> = old.edges().enumerate().map(|(i, e)| (e, old.slopes.get(i).copied().unwrap_or(0.0))).collect();
             new.slopes = slopes_of_edges(&new, &lines, &was);
+            if !old.pivot_offsets.is_empty() {
+                let offsets: Vec<_> = old.edges().zip(old.pivot_offsets.iter().copied()).collect();
+                new.pivot_offsets = slopes_of_edges(&new, &[], &offsets);
+            }
             // A flat one's shape keeps what stays on its top, as a floor's does.
             let holes: Vec<Vec<P2>> = new.courtyards.iter().chain(&new.openings).cloned().collect();
             (new.shape, said) = shape_within(m, &m.roof_as_floor(&old), &new.boundary, &holes);

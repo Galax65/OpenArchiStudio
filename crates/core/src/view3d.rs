@@ -2015,9 +2015,9 @@ fn slab_solids(m: &Model, id: Id, e: &Element, index: Option<&walls::Index>) -> 
                 slabs(&mut out, m, id, CEILING, face, rise, slab_tex(m, "ceiling", &c.type_name));
             }
         }
-        // Under a variable layer, a shaped roof's underside is level: each piece a prism from it up to its top.
-        Element::Roof(r) if m.roof_under(r).is_some() => {
-            for (ring, bottom, top) in m.roof_prisms(r) {
+        // Variable layers and independently pitched finishes need distinct upper and lower planes.
+        Element::Roof(r) if m.roof_under(r).is_some() || !r.pivot_offsets.is_empty() => {
+            for (ring, bottom, top) in m.roof_body(id, r) {
                 let rise = ring.iter().map(|q| top.at(*q) - bottom.at(*q)).fold(0.0, f64::max);
                 for piece in m.less_shafts(&bottom.lift(&ring), rise).0 {
                     out.push(Solid::Prism {
