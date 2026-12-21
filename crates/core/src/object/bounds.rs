@@ -49,8 +49,9 @@ impl ObjectDefinition {
                 if form.mesh.len() > MAX_BUILT {
                     return None;
                 }
+                let placement = MeshPlacement::read(form, |e| num(e).ok_or_else(String::new)).ok()?;
                 for p in form.mesh.iter().flatten() {
-                    include(&mut out, *p)?;
+                    include(&mut out, placement.point(*p).ok()?)?;
                 }
                 continue;
             }
@@ -141,11 +142,22 @@ mod tests {
         let source: ObjectDefinition = serde_json::from_value(serde_json::json!({"forms":[{
             "profile":[[0,0],[500,0],[500,300],[0,300]],"from":-20,"to":100}]}))
         .unwrap();
-        let mesh = source.pieces(&BTreeMap::new()).unwrap().into_iter().flat_map(|p| p.tris).collect();
+        let mesh: Vec<_> = source.pieces(&BTreeMap::new()).unwrap().into_iter().flat_map(|p| p.tris).collect();
         encloses(
-            &ObjectDefinition { forms: vec![Form { mesh: Arc::new(mesh), ..Default::default() }], ..Default::default() },
+            &ObjectDefinition { forms: vec![Form { mesh: Arc::new(mesh.clone()), ..Default::default() }], ..Default::default() },
             &BTreeMap::new(),
         );
+        let shifted = Form {
+            mesh: Arc::new(mesh),
+            mesh_lift: Some(Box::new([n(0.), n(30.)])),
+            mesh_transform: Some(Box::new([[n(-2.), n(3.), n(4.)], [n(700.), n(100.), n(50.)]])),
+            ..Default::default()
+        };
+        let object = ObjectDefinition { forms: vec![shifted], ..Default::default() };
+        encloses(&object, &BTreeMap::new());
+        let corners = [[-300., 100., -30.], [700., 1000., 570.]];
+        let Bounds::Box(expected) = crate::bounds::padded(corners.into_iter()) else { panic!("finite box") };
+        assert_eq!(object.conservative_bounds(&BTreeMap::new()), Some(expected));
     }
 
     #[test]

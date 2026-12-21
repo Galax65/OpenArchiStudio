@@ -171,7 +171,7 @@ impl Project<'_> {
                 .ok()
                 .filter(|_| v.byte(196) == Ok(0))
                 .unwrap_or(p.get("gs_prim_mat") as usize);
-            let (category, name) = if let Some(forms) = library::revision(db.get(*part)).and_then(|key| placed.get(&key))
+            let (category, name) = if let Some(forms) = library::revision(db.get(*part)).and_then(|key| placed.get(&key)?.get(part))
                 && let Some(kind) = obj.library_assembly(forms)
             {
                 kind
@@ -265,6 +265,8 @@ impl Object<'_> {
             }
             let name = match field {
                 "gs_seat_mat" => "SeatFinish".to_owned(),
+                "gs_leg_mat" => "LegFinish".to_owned(),
+                "gs_roller_mat" => "WheelFinish".to_owned(),
                 "gs_frame_mat" => "SupportFinish".to_owned(),
                 "gs_back_mat" => "BackFinish".to_owned(),
                 _ => format!("Finish_{field}"),
@@ -275,6 +277,11 @@ impl Object<'_> {
         }
         for (key, value) in finishes {
             self.shape.dims[key]=value;
+        }
+        if self.p.has("gs_seat_height") && forms.iter().any(|f| {
+            ["mesh_transform", "mesh_lift"].iter().any(|&key| f.get(key).is_some_and(|v| v.to_string().contains("SeatHeight")))
+        }) {
+            self.shape.dims["SeatHeight"] = json!(self.p.get("gs_seat_height"));
         }
         self.shape.forms = forms;
         if self.p.has("ichairsymboltype") {

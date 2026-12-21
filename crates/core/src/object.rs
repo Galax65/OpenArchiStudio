@@ -1342,6 +1342,10 @@ pub struct Form {
     /// Keep a shared source mesh through dimension edits and undo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh_transform: Option<Box<[[Expr; 3]; 2]>>,
+    /// Local z threshold and lift, before scaling. Move the entire upper
+    /// part together so a sloping end retains its angle as a post extends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_lift: Option<Box<[Expr; 2]>>,
     /// A Blend's top (F6): lines in its host plane's axes, at `to` along its normal; its `sketch` is then its base, at `from`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top: Vec<sketch::FormLine>,
@@ -1451,6 +1455,8 @@ struct FormIn {
     #[serde(default)]
     mesh_transform: Option<Box<[[Expr; 3]; 2]>>,
     #[serde(default)]
+    mesh_lift: Option<Box<[Expr; 2]>>,
+    #[serde(default)]
     top: Vec<sketch::FormLine>,
     #[serde(default)]
     sweep: Option<forms::Swept>,
@@ -1513,6 +1519,7 @@ impl TryFrom<FormIn> for Form {
             visible: f.visible,
             mesh: f.mesh,
             mesh_transform: f.mesh_transform,
+            mesh_lift: f.mesh_lift,
             top: f.top,
             sweep: f.sweep,
             twist: f.twist,
@@ -2469,6 +2476,9 @@ impl ObjectDefinition {
             if let Some(transform) = &mut form.mesh_transform {
                 transform.iter_mut().flatten().for_each(&mut expr);
             }
+            if let Some(lift) = &mut form.mesh_lift {
+                lift.iter_mut().for_each(&mut expr);
+            }
             if let Some(bounds) = &mut form.profile_bounds {
                 bounds.iter_mut().for_each(&mut expr);
             }
@@ -2932,7 +2942,7 @@ impl ObjectDefinition {
             if form.revolves() && !form.mesh.is_empty() {
                 return Err(format!("{who}: an axis turns a sketch, profile or circle, not a mesh"));
             }
-            if form.mesh_transform.is_some() && form.mesh.is_empty() {
+            if (form.mesh_transform.is_some() || form.mesh_lift.is_some()) && form.mesh.is_empty() {
                 return Err(format!("{who}: a mesh transform requires a mesh"));
             }
             if form.sketch.len() > sketch::MAX_SKETCH {
@@ -3508,13 +3518,7 @@ impl ObjectDefinition {
             _ => form.material.clone(),
         };
         let piece = if !form.mesh.is_empty() {
-            let transform = if let Some([scale, origin]) = form.mesh_transform.as_deref() {
-                let mut v = |p: &'a [Expr; 3]| -> Result<P3, String> { Ok([num(&p[0])?, num(&p[1])?, num(&p[2])?]) };
-                Some([v(scale)?, v(origin)?])
-            } else {
-                None
-            };
-            mesh(&form.mesh, material, transform, form.allow_surface)?
+            mesh(&form.mesh, material, MeshPlacement::read(form, num)?, form.allow_surface)?
         } else if form.kind() != forms::FormKind::Extrusion && form.kind() != forms::FormKind::Revolve {
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
             let (tris, plan) = forms::build(form, &frame, &mut num)?.unwrap_or_default();
@@ -4001,20 +4005,60 @@ fn revolve(
     Ok((tris, outline))
 }
 
+/// Use the same coordinates for drawing and early view rejection. Mesh
+/// vertices remain shared and in source coordinates until evaluation.
+struct MeshPlacement {
+    transform: Option<[P3; 2]>,
+    lift: Option<[f64; 2]>,
+}
+
+impl MeshPlacement {
+    fn read<'a>(form: &'a Form, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Self, String> {
+        let transform = if let Some([scale, origin]) = form.mesh_transform.as_deref() {
+            let mut v = |p: &'a [Expr; 3]| -> Result<P3, String> { Ok([num(&p[0])?, num(&p[1])?, num(&p[2])?]) };
+            let scale = v(scale)?;
+            if scale.iter().any(|s| !s.is_finite() || s.abs() < 1e-9 || s.abs() > 1e9) {
+                return Err("invalid mesh scale".into());
+            }
+            Some([scale, v(origin)?])
+        } else {
+            None
+        };
+        let lift = if let Some([level, distance]) = form.mesh_lift.as_deref() {
+            Some([num(level)?, num(distance)?])
+        } else {
+            None
+        };
+        Ok(Self { transform, lift })
+    }
+
+    fn point(&self, mut p: P3) -> Result<P3, String> {
+        if let Some([level, distance]) = self.lift
+            && p[2] > level
+        {
+            p[2] += distance;
+            if p[2] <= level {
+                return Err("lift folds a mesh back over its base".into());
+            }
+        }
+        if let Some([scale, origin]) = self.transform {
+            p = std::array::from_fn(|i| p[i] * scale[i] + origin[i]);
+        }
+        Ok(p)
+    }
+}
+
 /// A form a file brought as triangles: its outline seen from above, the hull round them.
-fn mesh(tris: &[[P3; 3]], material: String, transform: Option<[P3; 2]>, surface: bool) -> Result<Piece, String> {
+fn mesh(tris: &[[P3; 3]], material: String, placement: MeshPlacement, surface: bool) -> Result<Piece, String> {
     if tris.len() > MAX_TRIANGLES {
         return Err(format!("it has more than {MAX_TRIANGLES} triangles"));
     }
     let mut tris = tris.to_vec();
-    if let Some([scale, origin]) = transform {
-        if scale.iter().any(|s| !s.is_finite() || s.abs() < 1e-9 || s.abs() > 1e9) {
-            return Err("invalid mesh scale".into());
-        }
-        let mirrored = scale.iter().product::<f64>() < 0.;
+    if placement.transform.is_some() || placement.lift.is_some() {
+        let mirrored = placement.transform.is_some_and(|[s, _]| s.iter().product::<f64>() < 0.);
         for face in &mut tris {
             for p in &mut *face {
-                *p = std::array::from_fn(|i| p[i] * scale[i] + origin[i]);
+                *p = placement.point(*p)?;
             }
             if mirrored {
                 face.swap(1, 2);
@@ -5032,6 +5076,9 @@ mod tests {
         assert_eq!(pieces[0].tris, [[[8.,7.,150.],[8.,17.,152.],[-292.,7.,150.]]]);
         assert_eq!((pieces[0].bottom, pieces[0].top), (150., 152.));
         assert!(built(json!([{"mesh":surface, "mesh_transform":[[1,0,1],[0,0,0]]}])).is_err());
+        let raised = built(json!([{"mesh":surface, "mesh_lift":[0,"R"], "mesh_transform":[[1,1,2],[0,0,10]]}])).unwrap();
+        assert_eq!((raised[0].bottom, raised[0].top), (10., 612.));
+        assert!(built(json!([{"mesh":surface, "mesh_lift":[0,-1]}])).is_err());
     }
 
     #[test]

@@ -16,11 +16,14 @@ pub type Run = fn(&mut Session, &Value) -> Result<Value, String>;
 pub type ObjectSources = fn(Option<u16>) -> Result<Value, String>;
 pub type ObjectReader = fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool) -> Result<Value, String>;
 pub type PartRevision = (String, String);
-pub type PlacedForms = std::collections::BTreeMap<PartRevision, Vec<Value>>;
+pub type LibraryRequests = std::collections::BTreeMap<PartRevision, std::collections::BTreeSet<u128>>;
+pub type LibraryInputs = std::collections::HashMap<String, f64>;
+pub type PlacedForms = std::collections::BTreeMap<PartRevision, std::collections::BTreeMap<u128, Arc<[Value]>>>;
 pub type LibraryReader = fn(
     &[std::path::PathBuf],
     &std::collections::BTreeSet<String>,
-    &std::collections::BTreeSet<PartRevision>,
+    &LibraryRequests,
+    &dyn Fn(u128) -> Option<LibraryInputs>,
     &dyn Fn() -> bool,
 ) -> Result<(std::collections::BTreeMap<String, Vec<u8>>, PlacedForms), String>;
 

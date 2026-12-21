@@ -217,13 +217,13 @@ impl Project<'_> {
             }
         }
         let mut placed = crate::engine::PlacedForms::new();
-        let mut revisions = std::collections::BTreeSet::new();
+        let mut revisions = crate::engine::LibraryRequests::new();
         for &id in self.db.ids("object") {
             self.progress.check()?;
             if let Ok(part) = self.db.link(self.db.get(id), "part")
                 && let Some(key) = library::revision(self.db.get(part))
             {
-                revisions.insert(key);
+                revisions.entry(key).or_default().insert(part);
             }
         }
         if !requests.is_empty() || !revisions.is_empty() {
@@ -245,7 +245,8 @@ impl Project<'_> {
             }
             let missing: std::collections::BTreeSet<_> = requests.keys().filter(|s| !local.contains_key(*s)).cloned().collect();
             let bytes = if let Some(read) = self.session.library_reader.filter(|_| !missing.is_empty() || !revisions.is_empty()) {
-                let (tiles, forms) = read(&library_sources(source), &missing, &revisions, &|| self.progress.cancelled())?;
+                let inputs = |part| Params::library_inputs(self.db, part).ok();
+                let (tiles, forms) = read(&library_sources(source), &missing, &revisions, &inputs, &|| self.progress.cancelled())?;
                 placed = forms;
                 tiles
             } else {

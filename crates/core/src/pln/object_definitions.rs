@@ -19,7 +19,15 @@ impl Params {
     pub fn first(&self, keys: &[&str], default: f64) -> f64 {
         keys.iter().map(|k| self.get(k)).find(|x| *x > 0.).unwrap_or(default)
     }
+    /// Evaluate selected assembly branches in source units (metres). Only
+    /// request the table after finding an exact local library revision.
+    pub fn library_inputs(db: &Records, part: Id) -> Result<crate::engine::LibraryInputs> {
+        Ok(Self::read(db, part, "object", true)?.fields)
+    }
     pub fn load(db: &Records, part: Id, kind: &str) -> Result<Self> {
+        Self::read(db, part, kind, false)
+    }
+    fn read(db: &Records, part: Id, kind: &str, source_units: bool) -> Result<Self> {
         let mut p = Self::default();
         let mut refs = db.many(db.get(part), "current-inputs");
         if refs.is_empty() {
@@ -83,7 +91,9 @@ impl Params {
                     if !(0.0..1e5).contains(&x) {
                         continue;
                     }
-                    if key == "gs_list_glassarea" {
+                    if source_units {
+                        x
+                    } else if key == "gs_list_glassarea" {
                         key = "glass_area_mm2".into();
                         x * 1e6
                     } else if code == 2 {

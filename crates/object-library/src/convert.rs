@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 #[cfg(feature = "archicad")]
 mod gdl;
 #[cfg(feature = "archicad")]
+pub(super) use gdl::assembly::from_inputs;
+#[cfg(feature = "archicad")]
 pub(super) use gdl::bodies::placements;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
@@ -113,6 +115,34 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             }
             let attempt = gdl::translate(catalog, entry, &scripts, &mut builder, &mut issues, false)?;
             stopped = attempt.stopped;
+        // The script's own typed defaults can also describe a complete
+        // assembly without the optional detail-level macro. Do not retain
+        // any solids from an interrupted translation.
+        if stopped[0] && !part.is_opening()
+            && let Some(script) = scripts.by_role.get("3DSC")
+            && script.as_bytes().windows(7).any(|s| s.eq_ignore_ascii_case(b"bprism_"))
+            && ["A", "B", "ZZYZX"].iter().all(|&key| part.sizes_mm.contains_key(key))
+        {
+            let mut values = std::collections::HashMap::new();
+            for (key, &(kind, x)) in &scripts.fields {
+                values.insert(key.clone(), if kind == "length" { x / 1000. } else { x });
+            }
+            for (key, mm) in &part.sizes_mm {
+                values.insert(key.to_lowercase(), mm / 1000.);
+            }
+            let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
+            match from_inputs(script, &values, "Input_gs_seat_height", &mut budget) {
+                Ok(mut forms) => {
+                    for form in &mut forms {
+                        form["material"] = json!("");
+                    }
+                    builder.data["forms"] = Value::Array(forms);
+                    stopped[0] = false;
+                    issues.push("detailed assembly at selected settings, materials require a project attribute table".into());
+                }
+                Err(why) => issues.push(format!("detailed assembly: {why}")),
+            }
+        }
             if part.body_section.is_some() {
                 if builder.data["forms"].as_array().is_some_and(Vec::is_empty)
                     && !part.is_opening()

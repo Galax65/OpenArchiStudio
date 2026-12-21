@@ -107,7 +107,7 @@ impl Part {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Entry {
     #[serde(skip)]
     source: PathBuf,

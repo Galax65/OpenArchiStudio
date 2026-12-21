@@ -1,5 +1,6 @@
 //! Translate a bounded subset of GDL. Unresolved expressions never become zero.
 use super::*;
+pub(super) mod assembly;
 pub(super) mod bodies;
 mod contour;
 mod cut;
@@ -149,20 +150,7 @@ pub(super) fn translate(
     let opening = entry.part.as_ref().and_then(|part| part.opening.as_ref());
     let frame_depth =
         opening.and_then(|o| o.frame_depth_mm).map(|mm| (mm / 1000.).to_string()).or_else(|| b.vars.get("gs_frame_thk").cloned());
-    let mut ctx = Context {
-        catalog,
-        issues,
-        stack: Vec::new(),
-        remaining: 32 << 20,
-        macros: BTreeMap::new(),
-        cache_space: 2 << 20,
-        straight_wall,
-        frame_depth,
-        opening,
-        dialog: false,
-        view_options_missing: false,
-        uses_preview: false,
-    };
+    let mut ctx = Context { straight_wall, frame_depth, opening, ..Context::new(catalog, issues) };
     let inputs = b.vars.clone();
     let mut stopped = [false; 2];
     for dialog in [false, true] {
@@ -250,6 +238,27 @@ struct Context<'a> {
     straight_wall: bool,
     opening: Option<&'a Opening>,
     frame_depth: Option<String>,
+    assembly: Option<assembly::Assembly>,
+}
+
+impl<'a> Context<'a> {
+    fn new(catalog: &'a Catalog, issues: &'a mut Vec<String>) -> Self {
+        Self {
+            catalog,
+            issues,
+            stack: Vec::new(),
+            remaining: 32 << 20,
+            macros: BTreeMap::new(),
+            cache_space: 2 << 20,
+            straight_wall: false,
+            frame_depth: None,
+            opening: None,
+            dialog: false,
+            view_options_missing: false,
+            uses_preview: false,
+            assembly: None,
+        }
+    }
 }
 
 impl Context<'_> {
@@ -576,6 +585,9 @@ impl Context<'_> {
     }
 
     fn statement(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, code: &str) -> Result<()> {
+        if let Some(assembly) = &mut self.assembly {
+            return assembly.statement(b, scope, code);
+        }
         let offsets = &mut scope.offsets;
         let (op, rest) = code.split_once(char::is_whitespace).unwrap_or((code, ""));
         let rest = rest.trim();
