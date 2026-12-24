@@ -8724,7 +8724,7 @@ impl BimApp {
                             })
                             .collect();
                         ui.push_id(("catalogue", &sc.name), |ui| {
-                            catalogue::show(ui, &self.session.model, &table, &sc.fields, &headings, &selected, &said, |ui, j, rect| {
+                            catalogue::show(ui, &self.session.model, &table, &sc.fields, &headings, &selected, said, |ui, j, rect| {
                                 pick(ui, j, rect, table.ids[j].clone());
                             })
                         })

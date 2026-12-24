@@ -119,11 +119,7 @@ pub fn preview(m: &Model, id: Id, name: &str, width: f32, height: f32) -> Vec<Se
                 let mut key = [p, q].map(|r| r.map(|x| (x * 1e4).round() as i64));
                 key.sort();
                 let entry = edges.entry(key).or_insert((normal, false, [p, q]));
-                if entry.1 && dot(entry.0, normal) > 0.99999 {
-                    entry.1 = false;
-                } else {
-                    entry.1 = true;
-                }
+                entry.1 = !(entry.1 && dot(entry.0, normal) > 0.99999);
             }
         }
         lines.extend(edges.into_values().filter(|x| x.1).map(|(_, _, edge)| edge.map(|p| [dot(p, u), -dot(p, v)])));

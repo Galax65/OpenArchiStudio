@@ -116,7 +116,7 @@ fn drawing_axes(m: &Model, view: crate::ids::Guid) -> [P3; 2] {
     [[1., 0., 0.], [0., 1., 0.]]
 }
 
-fn drawn_curve<'a>(e: &'a Element, key: crate::ids::Guid) -> Option<(crate::ids::Guid, &'a crate::curves::Curve)> {
+fn drawn_curve(e: &Element, key: crate::ids::Guid) -> Option<(crate::ids::Guid, &crate::curves::Curve)> {
     match e {
         Element::DetailLine(l) => Some((l.view, &l.curve)),
         Element::FilledRegion(r) => Some((r.view, &r.sketch.iter().find(|s| s.guid == key)?.curve)),
@@ -664,7 +664,7 @@ pub fn paint(image: &mut Image, marks: &[Mark]) {
                 if start < stop
                     && let Some(pixels) = image.rgba.get_mut((4 * (row * w + start)) as usize..(4 * (row * w + stop)) as usize)
                 {
-                    for pixel in pixels.chunks_exact_mut(4) {
+                    for pixel in pixels.as_chunks_mut::<4>().0 {
                         pixel[..3].copy_from_slice(&[mk.color.0, mk.color.1, mk.color.2]);
                     }
                 }

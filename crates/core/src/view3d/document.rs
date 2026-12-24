@@ -665,7 +665,8 @@ const GRID: usize = 64;
 fn cells<const N: usize>(pts: [P3; N], size: P2) -> impl Iterator<Item = usize> {
     let span = |j: usize, extent: f64| {
         let cells = pts.map(|p| ((p[j] * GRID as f64 / extent) as usize).min(GRID - 1));
-        *cells.iter().min().unwrap()..=*cells.iter().max().unwrap()
+        let (lo, hi) = cells.iter().fold((GRID - 1, 0), |(lo, hi), &c| (lo.min(c), hi.max(c)));
+        lo..=hi
     };
     let x = span(0, size.0);
     span(1, size.1).flat_map(move |y| x.clone().map(move |i| y * GRID + i))

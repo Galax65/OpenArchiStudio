@@ -1936,7 +1936,7 @@ pub(crate) fn column_after_contacts(m: &Model, id: Id, e: &Element, index: Optio
                     }
                 }
             }
-            _ => unreachable!(),
+            _ => {}
         }
         if parts.is_empty() {
             return Some(parts);

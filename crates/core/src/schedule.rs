@@ -1152,17 +1152,16 @@ pub(crate) fn holding(k: Kind) -> &'static str {
 /// or calculated from them (each once, formulas reading numbers, none coming back to itself), its
 /// totals of numbers; filtering and sorting by its fields, filters comparing what the field holds.
 pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
-    if let Some(index) = &sc.sheet_index {
-        if sc.category() != "sheet"
+    if let Some(index) = &sc.sheet_index
+        && (sc.category() != "sheet"
             || index.title.chars().count() > MAX_TEXT
             || index.font.chars().count() > MAX_TEXT
             || !(0.1..=100.).contains(&index.size)
             || !(index.size..=500.).contains(&index.row)
             || index.widths.iter().any(|w| !(1.0..=5000.).contains(w))
-            || index.sheets.len() > 100_000
-        {
-            return Err("invalid sheet index".into());
-        }
+            || index.sheets.len() > 100_000)
+    {
+        return Err("invalid sheet index".into());
     }
     if let Some(t) = &sc.takeoff {
         if category(&sc.of) != "takeoff" {

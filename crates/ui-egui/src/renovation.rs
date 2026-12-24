@@ -205,7 +205,7 @@ impl Editor {
             if self.rules.rules.values().any(|r| r.renovation_status() == Some(s)) {
                 continue;
             }
-            let key = (1..).find(|k| !self.rules.rules.contains_key(k)).unwrap();
+            let Some(key) = (1..).find(|k| !self.rules.rules.contains_key(k)) else { return };
             let color = match s {
                 Status::New => [30, 91, 178],
                 Status::Demolished => [195, 52, 36],
@@ -228,8 +228,8 @@ impl Editor {
         }
     }
     fn add(&mut self, base: String, mut f: PhaseFilter) {
-        let name =
-            std::iter::once(base.clone()).chain((2..).map(|i| format!("{base} ({i})"))).find(|n| !self.filters.contains_key(n)).unwrap();
+        let mut names = std::iter::once(base.clone()).chain((2..).map(|i| format!("{base} ({i})")));
+        let Some(name) = names.find(|n| !self.filters.contains_key(n)) else { return };
         f.renovation.get_or_insert_with(Default::default).source = None;
         self.filters.insert(name.clone(), f);
         self.current = name;

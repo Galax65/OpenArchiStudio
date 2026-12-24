@@ -185,8 +185,10 @@ fn flights(s: &mut Shape, n: usize, base: &str, riser: &str, tread: &str) {
     flight(s, second, upper);
     let mut slab = |[a, b]: [&str; 2], [c, d]: [&str; 2], z: [&str; 2], material: &str, count: usize, step: &str| {
         s.block([&x(a), &x(b)], z, [&y(c), &y(d)], material);
-        if count > 1 {
-            s.forms.last_mut().unwrap()["repeat"] = json!([[count, step, 0, "Rise"]]);
+        if count > 1
+            && let Some(form) = s.forms.last_mut()
+        {
+            form["repeat"] = json!([[count, step, 0, "Rise"]]);
         }
     };
     for ys in [["Flight", "Depth - Flight"], second] {

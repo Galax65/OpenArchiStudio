@@ -30,8 +30,8 @@ fn element_statuses(db: &Records, model: &mut crate::model::Model) -> Vec<(Id, S
         let mut explicit = HashMap::new();
         for (option, s) in ids.into_iter().zip([Status::Existing, Status::Demolished, Status::New]) {
             let v = db.get(option);
-            for bytes in v.0.get(100..).unwrap_or_default().windows(16) {
-                let source = Id::from_be_bytes(bytes.try_into().unwrap());
+            for bytes in v.0.get(100..).unwrap_or_default().array_windows() {
+                let source = Id::from_be_bytes(*bytes);
                 if let Some(id) = model.elements.id(native_guid(source))
                     && model.elements.get(id).is_some_and(|e| e.params().is_some())
                 {
@@ -194,12 +194,11 @@ impl Project<'_> {
             let option = b.id(status_at + 51)?;
             if self.db.is(option, "status-option")
                 && let Ok(owner) = self.db.link(self.db.get(option), "status-enumeration")
+                && let Some((ids, _)) = status_table(self.db, owner)
             {
-                if let Some((ids, _)) = status_table(self.db, owner) {
-                    for (id, s) in ids.into_iter().zip([Status::Existing, Status::Demolished, Status::New]) {
-                        if id == option {
-                            criteria.push(Criterion { test: Test::Status(s), exclude: false });
-                        }
+                for (id, s) in ids.into_iter().zip([Status::Existing, Status::Demolished, Status::New]) {
+                    if id == option {
+                        criteria.push(Criterion { test: Test::Status(s), exclude: false });
                     }
                 }
             }
@@ -335,8 +334,8 @@ impl Project<'_> {
                 let Some(&id) = db.ids("renovation-filter").iter().find(|&&id| native_guid(id) == src) else { continue };
                 let v = db.get(id);
                 let offset = 68 + 2 * v.int(64)? + 35;
-                for bytes in v.0.get(offset..).unwrap_or_default().windows(16) {
-                    let source = Id::from_be_bytes(bytes.try_into().unwrap());
+                for bytes in v.0.get(offset..).unwrap_or_default().array_windows() {
+                    let source = Id::from_be_bytes(*bytes);
                     let key = native_guid(source);
                     if db.contains_record(source)
                         && let Some(e) = m.elements.get(key)

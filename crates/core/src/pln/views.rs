@@ -424,6 +424,9 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
     Ok(Number { name, pen, label, value: (!literal.is_empty()).then_some(literal) })
 }
 
+/// The view a document's dimensions go in, its scale and the elevation it looks at.
+type DimensionSource = (crate::ids::Guid, f64, Option<Elevation>);
+
 impl Project<'_> {
     // A project-map elevation can own drawings even when the user has
     // never saved a view of it. Keep the navigator identity separate from
@@ -471,7 +474,7 @@ impl Project<'_> {
         self.report.partial(marker, "live elevation with fitted frame and default scale");
         Ok((src.id, src.scale, elevation))
     }
-    pub(super) fn dimension_sources(&mut self) -> Result<BTreeMap<Id, (crate::ids::Guid, f64, Option<Elevation>)>> {
+    pub(super) fn dimension_sources(&mut self) -> Result<BTreeMap<Id, DimensionSource>> {
         let db = self.db;
         // A chain is owned by a document, including when several views of it
         // have different scale, zoom and layers. Store its geometry once.
@@ -509,7 +512,7 @@ impl Project<'_> {
         Ok(owners)
     }
 
-    pub(super) fn document_dimensions(&mut self, owners: BTreeMap<Id, (crate::ids::Guid, f64, Option<Elevation>)>) -> Result<()> {
+    pub(super) fn document_dimensions(&mut self, owners: BTreeMap<Id, DimensionSource>) -> Result<()> {
         use crate::model::{DimKind, Dimension3D, DimensionChain3D, Ref3};
         let db = self.db;
         let type_name = self.session.model.dimension_type_for_new(DimKind::Aligned);

@@ -254,8 +254,8 @@ fn extend_under_mask(width: usize, rgb: &mut [u8], alpha: &[u8]) {
             rgb.copy_within(3 * from..3 * from + 3, 3 * i);
         }
     };
-    for i in 0..alpha.len() {
-        if alpha[i] != 0 {
+    for (i, &a) in alpha.iter().enumerate() {
+        if a != 0 {
             continue;
         }
         if i >= width {
@@ -360,8 +360,8 @@ fn draw(surface: &mut Surface, d: &Drawing, place: Option<Place>, opaque: bool) 
                 } else {
                     (*color, *alpha)
                 };
-                let opacity = krilla::num::NormalizedF32::new(f32::from(a) / 255.).unwrap();
-                surface.set_fill(Some(Fill { paint: colour(ink).into(), opacity, rule: FillRule::NonZero, ..Fill::default() }));
+                let opacity = krilla::num::NormalizedF32::new(f32::from(a) / 255.).unwrap_or(krilla::num::NormalizedF32::ONE);
+                surface.set_fill(Some(Fill { paint: colour(ink).into(), opacity, rule: FillRule::NonZero }));
                 surface.draw_path(&path);
             }
             Prim::Line { pts, width, color, dash, closed } => {

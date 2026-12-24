@@ -74,7 +74,7 @@ impl Section {
                 }
             }
             xs.sort_by(f64::total_cmp);
-            spans.extend(xs.chunks_exact(2).map(|p| (p[0], p[1])));
+            spans.extend(xs.as_chunks().0.iter().map(|&[a, b]| (a, b)));
         }
         Self::clip_spans(w, spans, parts)
     }
@@ -194,7 +194,7 @@ impl Section {
                     planes.push((p.1 + (mid - p.0) * slope, Plane { z: p.1 - p.0 * slope - w.start.dot(g), g }));
                 }
                 planes.sort_by(|a, b| a.0.total_cmp(&b.0));
-                for pair in planes.chunks_exact(2) {
+                for pair in planes.as_chunks::<2>().0 {
                     for prism in &body {
                         let ring = geom::clip(&prism.ring, |p| x(p) - a);
                         let ring = geom::clip(&ring, |p| b - x(p));

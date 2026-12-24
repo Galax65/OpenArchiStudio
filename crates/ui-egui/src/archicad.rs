@@ -1,6 +1,9 @@
 //! Archicad-style workspace. Menus and toolbox share the desktop's actions, options and palettes.
 
 use super::*;
+
+/// A tool's icon, its label and what it starts.
+type ToolButton = (Icon, &'static str, Tool);
 mod actions;
 
 #[derive(Default)]
@@ -530,7 +533,7 @@ impl BimApp {
     }
 
     /// The common design tools in order, followed by the remaining disciplines.
-    fn toolbox_groups() -> (Vec<(Icon, &'static str, Tool)>, Vec<(Icon, &'static str, Tool)>) {
+    fn toolbox_groups() -> (Vec<ToolButton>, Vec<ToolButton>) {
         let design = vec![
             (Icon::Wall, "Wall", Tool::Wall(Vec::new())),
             (Icon::Column, "Column", Tool::Column),

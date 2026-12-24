@@ -198,16 +198,17 @@ impl ObjectDefinitions {
             }
         }
         let on_face = instance.as_ref().is_some_and(|(_, p)| p["host"]["face"].is_object());
-        let mut structure = json!([source, category, label, schema, forms, symbols]);
+        let mut structure = vec![json!(source), json!(category), json!(label), json!(schema), json!(forms), json!(symbols)];
         if !formulas.is_empty() {
-            structure.as_array_mut().unwrap().push(json!(formulas));
+            structure.push(json!(formulas));
             for (name, kind, formula) in formulas {
                 parameters.push(json!({"name":name,"kind":kind,"formula":formula}));
             }
         }
         if on_face {
-            structure.as_array_mut().unwrap().push(json!("face"));
+            structure.push(json!("face"));
         }
+        let structure = Value::Array(structure);
         let key = structure.to_string();
         let index = *self.shapes.entry(key).or_insert_with(|| {
             let mut name = format!("PLN · {label}");

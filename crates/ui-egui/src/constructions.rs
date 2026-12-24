@@ -315,7 +315,7 @@ impl Dialog {
             ];
             ui.horizontal(|ui| {
                 ui.label(t(msg!("Fill orientation")));
-                let label = options.iter().find(|(k, _)| *k == b.orientation).unwrap().1;
+                let label = options.iter().find(|(k, _)| *k == b.orientation).unwrap_or(&options[0]).1;
                 ComboBox::from_id_salt("construction-origin").selected_text(t(label)).show_ui(ui, |ui| {
                     for (o, s) in options {
                         ui.selectable_value(&mut b.orientation, o, t(s));

@@ -60,7 +60,7 @@ fn main() -> Result<()> {
         }
         let mut diff = tiny_skia::Pixmap::new(width as u32, height as u32).ok_or("empty page")?;
         let (mut union, mut changed, mut absent, mut added, mut total) = (0_u64, 0_u64, 0_u64, 0_u64, 0_u64);
-        for (i, pixel) in diff.data_mut().chunks_exact_mut(4).enumerate() {
+        for (i, pixel) in diff.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let color = |index: usize| {
                 pair[index]
                     .as_ref()

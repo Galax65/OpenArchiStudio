@@ -157,7 +157,7 @@ fn pairs(ui: &mut Ui, segments: &mut Vec<Segment>, max: f64) {
             for i in 0..2 {
                 let name = t(if i == 0 { msg!("Dash") } else { msg!("Gap") });
                 ui.label(name);
-                for (j, pair) in segments.chunks_exact_mut(2).enumerate() {
+                for (j, pair) in segments.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                     let s = &mut pair[i];
                     let mut mm = if matches!(s, Segment::Dot) { 0. } else { s.length() };
                     let r = ui.add_sized(

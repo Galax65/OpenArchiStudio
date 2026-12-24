@@ -6306,6 +6306,7 @@ impl BimApp {
     /// A dimension's number at `at`, as [`dimension_number`](Self::dimension_number) shows one, named `name` (with the number
     /// in it) for the screen reader. A field opens empty: what was typed once it is left (None for Esc, an empty one, or a
     /// click elsewhere), and a null for a number left empty.
+    #[allow(clippy::too_many_arguments)]
     fn number_field(
         &mut self,
         ui: &mut Ui,

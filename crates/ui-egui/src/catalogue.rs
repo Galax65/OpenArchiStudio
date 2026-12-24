@@ -116,6 +116,7 @@ impl Layout {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut Ui,
     m: &Model,

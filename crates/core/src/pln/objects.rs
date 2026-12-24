@@ -320,8 +320,10 @@ impl Object<'_> {
             form["material"] = json!(finish);
         }
         self.shape.dims = json!({"Diameter":self.d,"Length":self.p.get("length"),"Finish":self.shape.dims["Finish"],"Segments":segments});
-        if finish.is_empty() {
-            self.shape.dims.as_object_mut().unwrap().remove("Finish");
+        if finish.is_empty()
+            && let Some(dims) = self.shape.dims.as_object_mut()
+        {
+            dims.remove("Finish");
         }
         self.shape.forms.push(form);
     }
@@ -560,7 +562,7 @@ impl Object<'_> {
     fn seat_symbol(&mut self, kind: u8) {
         let mut path = vec![[0.5, 0.]];
         let mut curve = |c: [f64; 2], d: [f64; 2], end: [f64; 2], steps: usize| {
-            let from = *path.last().unwrap();
+            let from = path.last().copied().unwrap_or([0.5, 0.]);
             for i in 1..=steps {
                 let t = i as f64 / steps as f64;
                 let u = 1. - t;

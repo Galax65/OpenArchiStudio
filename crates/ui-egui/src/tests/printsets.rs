@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::browser::Pick;
-use egui_kittest::kittest::NodeT;
 use std::time::Duration;
 
 const PROJECT: &str = r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}

@@ -184,7 +184,9 @@ impl Project<'_> {
                     }
                     continue;
                 }
-                *native.get_mut(field).unwrap() = String::new();
+                if let Some(slot) = native.get_mut(field) {
+                    slot.clear();
+                }
             }
             if !key.is_empty() {
                 let label = labels.get(&key).cloned().unwrap_or_default();

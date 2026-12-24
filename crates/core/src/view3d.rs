@@ -2871,13 +2871,16 @@ pub(crate) fn junction(look: &Look, owner: Id, automatic: bool) -> (Id, u32) {
     if automatic && group != 0 { (0, group) } else { (owner, 0) }
 }
 
+/// A plane's normal, its distance and its number.
+type NumberedPlane = (P3, f64, usize);
+
 /// What numbers a triangle's surface: the flat face of its element's mesh it belongs to, else the curved surface it is a
 /// facet of, else its plane. Kept with a scene so the triangles an edit makes are numbered among those it keeps.
 #[derive(Clone, Default)]
 struct PlaneTable {
     /// Planes by their normal, in cells wider than the tolerance, and a millimetre's slab of distance: each plane's normal,
     /// distance and number.
-    found: QuickMap<([i64; 4], Id, u32), Vec<(P3, f64, usize)>>,
+    found: QuickMap<([i64; 4], Id, u32), Vec<NumberedPlane>>,
     curves: QuickMap<(Id, usize), usize>,
     /// The flat faces a mesh's triangles were grouped into, by the face [`Tri::face`] names.
     faces: QuickMap<(Id, u32), usize>,
@@ -6164,7 +6167,7 @@ impl Scene {
                     let s = match &solar {
                         Some(mask) if mask[k] => {
                             let border = look.sun.contours
-                                && (k % w != 0 && !mask[k - 1]
+                                && (!k.is_multiple_of(w) && !mask[k - 1]
                                     || k % w + 1 < w && !mask[k + 1]
                                     || k >= w && !mask[k - w]
                                     || k + w < w * h && !mask[k + w]);

@@ -13,7 +13,7 @@ fn moving_on_a_host_plane_uses_its_axes_and_rejects_a_locked_offset_atomically()
         let r = d.evaluate(&BTreeMap::new(), &d.preview);
         let frame = work.frame(&r, Default::default()).unwrap();
         let id = d.add_point_on(&work, frame.point([40., 50., 0.]), &r, Default::default()).unwrap();
-        let Operation::Point { transform, .. } = &mut d.nodes.last_mut().unwrap().operation else { unreachable!() };
+        let Operation::Point { transform, .. } = &mut d.nodes.last_mut().unwrap().operation else { panic!("a point") };
         transform.offset[2] = crate::object::Expr::Formula("0".into());
         let r = d.evaluate(&BTreeMap::new(), &d.preview);
         let before = d.clone();

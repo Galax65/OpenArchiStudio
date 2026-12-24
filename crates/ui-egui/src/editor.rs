@@ -1943,7 +1943,7 @@ impl BimApp {
             let mut editor = ObjectEditor::of(name, f);
             if f.category.hosted() {
                 let selected = self.selection.iter().find_map(|&id| {
-                    let (object, variant) = self.session.model.elements.get(&id)?.object_ref()?;
+                    let (object, variant) = self.session.model.elements.get(id)?.object_ref()?;
                     (object == name).then_some((id, variant))
                 });
                 editor.preview_walls = self.session.model.preview_walls(name, selected.map(|(id, _)| id));

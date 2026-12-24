@@ -584,8 +584,11 @@ fn decode(bytes: &[u8]) -> Result<Level, String> {
     decode_source(bytes, false)
 }
 
+/// A PNG frame's layout, its pixels and its colour profile.
+type PngFrame = (png::OutputInfo, Vec<u8>, Option<Vec<u8>>);
+
 /// Read a bounded full-size PNG frame for the texture and print paths.
-pub(crate) fn png_frame(bytes: &[u8], keep_profile: bool) -> Result<(png::OutputInfo, Vec<u8>, Option<Vec<u8>>), String> {
+pub(crate) fn png_frame(bytes: &[u8], keep_profile: bool) -> Result<PngFrame, String> {
     let (w, h) = png_size(bytes).ok_or("it's cut short")?;
     too_big(w, h)?;
     let bad = |e: png::DecodingError| format!("it isn't a PNG OpenArchiStudio can read: {e}");

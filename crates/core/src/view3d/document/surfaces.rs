@@ -472,11 +472,13 @@ impl Face {
     }
 }
 
+type Outline = Vec<(f32, f32)>;
+
 // Paint all visible pieces of one surface in a single non-zero path.
 // Antialiasing separate paths leaves white seams along triangulation edges.
 #[derive(Default)]
 struct Surfaces {
-    groups: std::collections::BTreeMap<(Id, bool, [u8; 3]), Vec<Vec<(f32, f32)>>>,
+    groups: std::collections::BTreeMap<(Id, bool, [u8; 3]), Vec<Outline>>,
 }
 impl Surfaces {
     fn add(&mut self, owner: Id, band: bool, r: &[P3], Rgb(r0, g, b): Rgb) {
@@ -617,6 +619,7 @@ impl Cast {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn paint_faces(
     d: &mut Drawing,
     faces: &[Face],

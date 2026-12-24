@@ -3767,7 +3767,7 @@ impl BimApp {
                             });
                         }
                         LineEnd => {
-                            if let Some(head) = crate::linestyles::markers::property(ui, &model, id, label, val) {
+                            if let Some(head) = crate::linestyles::markers::property(ui, model, id, label, val) {
                                 change = Some((key, Ok(head)));
                             }
                         }

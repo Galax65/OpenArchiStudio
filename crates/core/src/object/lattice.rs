@@ -19,7 +19,9 @@ fn axis(length: f64, count: f64, width: f64) -> Result<Vec<f64>, String> {
         let start = i as f64 * step;
         ticks.extend([start, start + width]);
     }
-    *ticks.last_mut().unwrap() = length;
+    if let Some(end) = ticks.last_mut() {
+        *end = length;
+    }
     Ok(ticks)
 }
 

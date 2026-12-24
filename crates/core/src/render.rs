@@ -2802,13 +2802,16 @@ pub struct PreparationStats {
     pub resolved_components: usize,
 }
 
+/// Which group each owner's solids join.
+type Grouping = std::sync::Arc<std::collections::BTreeMap<Id, u32>>;
+
 /// A snapshot's section/elevation geometry, component extrema or deferred envelopes,
 /// and exact model extent. `new` prepares the full oracle; `new_deferred` can resolve
 /// supported component extrema lazily when fitting or datum queries need them.
 pub struct SectionWork {
     /// Keep at most one alternate set of solids. Its key is the effective per-owner grouping,
     /// so changing a layer assignment invalidates it even if no element changed.
-    alternate: std::sync::Mutex<Option<(std::sync::Arc<std::collections::BTreeMap<Id, u32>>, std::sync::Arc<SectionWork>)>>,
+    alternate: std::sync::Mutex<Option<(Grouping, std::sync::Arc<SectionWork>)>>,
     /// Elements and geometry-definition identities; stale work is rebuilt even after a library-only edit.
     of: GeometryKey,
     solids: view3d::PreparedSolids,
@@ -7882,6 +7885,7 @@ fn reaches_floor(m: &Model, wall: &Wall, hole: &walls::Hole, floor: f64) -> bool
 /// A symbol uses the nominal width. A projection follows the actual void
 /// at this cut height (including an arch or a recess). An overhead-only
 /// symbol leaves the wall untouched.
+#[allow(clippy::too_many_arguments)]
 fn outline_gaps(
     m: &Model,
     elements: &[(Id, &Element)],
@@ -9706,7 +9710,7 @@ pub(crate) fn annotation_marks(
                         let frame = NoteFrame { at: at.px((-along, -down)), ..at };
                         lettering(d, &layout, frame, color);
                         if t.border {
-                            let [l, top, r, b] = layout.border_frame(&t);
+                            let [l, top, r, b] = layout.border_frame(t);
                             let ring = [(l, top), (r, top), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect();
                             d.stroke(ring, t.border_pen, color, None, true);
                         }

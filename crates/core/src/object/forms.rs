@@ -708,8 +708,8 @@ fn rounded_sweep(ring: &[P2], path: &Path, host: &Frame, radius: f64) -> Result<
         let points = (0..n)
             .map(|k| {
                 let bisector = normals[k] + normals[(k + n - 1) % n];
-                let q = section.iter().min_by(|p, q| p.dot(bisector).total_cmp(&q.dot(bisector))).unwrap();
-                lift(*q, elevation)
+                let q = section.iter().copied().min_by(|p, q| p.dot(bisector).total_cmp(&q.dot(bisector)));
+                lift(q.unwrap_or(ring[k]), elevation)
             })
             .collect();
         shells.push(points);
@@ -719,7 +719,7 @@ fn rounded_sweep(ring: &[P2], path: &Path, host: &Frame, radius: f64) -> Result<
     for [i, j, k] in cap(&ring)? {
         tris.push([shells[0][i], shells[0][k], shells[0][j]]);
     }
-    let rim = shells.last().unwrap();
+    let Some(rim) = shells.last() else { return Err("the end radius needs a section".into()) };
     // The reduced rim is convex. A fan retains all surviving edge
     // endpoints, including where two rounded corners have merged.
     for i in 1..n - 1 {

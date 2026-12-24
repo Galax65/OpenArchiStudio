@@ -473,7 +473,8 @@ fn families(ui: &mut Ui, d: &mut FillPatternsDialog, room: f32) {
             prepare_picture(ui, &r.pattern, &d.pictures);
             paint_pattern(ui, rect, Some(&r.pattern), ui.visuals().text_color());
             ui.vertical(|ui| {
-                match r.pattern.paint.as_mut().unwrap() {
+                let Some(paint) = &mut r.pattern.paint else { return };
+                match paint {
                     Paint::Image { source, size, angle, picture } => {
                         ComboBox::from_id_salt("tile-picture").selected_text(source.as_str()).show_ui(ui, |ui| {
                             for (id, pic) in &d.pictures {
@@ -514,7 +515,9 @@ fn families(ui: &mut Ui, d: &mut FillPatternsDialog, room: f32) {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(280.), (room - 42.).clamp(50., 155.)), Sense::hover());
             paint_pattern(ui, rect, Some(&r.pattern), ui.visuals().text_color());
             ui.vertical(|ui| {
-                tile_editor(ui, r.pattern.tile.as_mut().unwrap());
+                if let Some(tile) = &mut r.pattern.tile {
+                    tile_editor(ui, tile);
+                }
                 if ui.button(t("Done")).clicked() {
                     d.editing = None;
                 }

@@ -447,7 +447,7 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     // Extra UTF-16 code units in a custom element ID shift the geometry.
     let start = 245 + 2 * v.int(106)?;
     let (n, curves, loops) = (v.int(start - 28)?, v.int(start - 24)?, v.int(start - 20)?);
-    require(n >= 3 && n <= 100000 && curves <= n && loops > 0 && loops <= n / 3, "paper fill counts")?;
+    require((3..=100_000).contains(&n) && curves <= n && loops > 0 && loops <= n / 3, "paper fill counts")?;
     let arc = start + 16 * n + 16;
     let ends = start + 16 * n + if curves == 0 { 0 } else { 16 * (curves + 1) };
     let style = ends + 142 + 8 * n + 16 * loops;

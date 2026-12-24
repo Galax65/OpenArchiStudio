@@ -109,7 +109,7 @@ impl BimApp {
             self.open_graphic_overrides(false);
         }
         let b = ui
-            .add_sized([122., 21.], Button::new(format!("{active}")).frame_when_inactive(false).truncate())
+            .add_sized([122., 21.], Button::new(active.to_string()).frame_when_inactive(false).truncate())
             .on_hover_text(format!("{} · {active}", t(msg!("Graphic Overrides"))));
         egui::Popup::menu(&b).show(|ui| {
             ui.set_min_width(204.);
@@ -232,7 +232,7 @@ fn unique(base: &str, names: impl Iterator<Item = String>) -> String {
     if !taken.contains(&base.to_lowercase()) {
         return base.into();
     }
-    (2..).map(|i| format!("{base} {i}")).find(|s| !taken.contains(&s.to_lowercase())).unwrap()
+    (2..).map(|i| format!("{base} {i}")).find(|s| !taken.contains(&s.to_lowercase())).unwrap_or_else(|| base.into())
 }
 fn panel(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
     egui::Frame::new().fill(ui.visuals().extreme_bg_color).inner_margin(3).show(ui, |ui| {

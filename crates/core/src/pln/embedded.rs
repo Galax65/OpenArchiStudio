@@ -36,12 +36,12 @@ fn tile(bytes: &[u8]) -> Result<Vec<u8>> {
     require(n <= 256, "TIFF directory")?;
     let entries = v.bytes(at + 2, n * 12)?;
     let read = |key| -> Result<Option<usize>> {
-        for entry in entries.chunks_exact(12).map(Data) {
+        for entry in entries.as_chunks::<12>().0.iter().map(|entry| Data(entry)) {
             if entry.short(0)? == key {
                 let count = entry.int(4)?;
                 if key == 258 && (count == 3 || count == 4) && entry.short(2)? == 3 {
                     let bits = v.bytes(entry.int(8)?, 2 * count)?;
-                    require(bits.chunks_exact(2).all(|p| p == [8, 0]), "TIFF sample size")?;
+                    require(bits.as_chunks().0.iter().all(|p| *p == [8, 0]), "TIFF sample size")?;
                     return Ok(Some(count));
                 }
                 require(count == 1, "TIFF multiple values")?;
@@ -74,7 +74,7 @@ fn tile(bytes: &[u8]) -> Result<Vec<u8>> {
     let strip = v.bytes(field(273)?, w * h * c)?;
     let mut pixmap = tiny_skia::Pixmap::new(w as u32, h as u32).ok_or("TIFF size")?;
     // ExtraSamples 0 is an unspecified channel, not alpha.
-    for (out, pixel) in pixmap.data_mut().chunks_exact_mut(4).zip(strip.chunks_exact(c)) {
+    for (out, pixel) in pixmap.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(strip.chunks_exact(c)) {
         out[..3].copy_from_slice(&pixel[..3]);
         out[3] = 255;
     }
