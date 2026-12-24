@@ -701,7 +701,7 @@ pub fn pivot_targets(
         out.push((PivotPoint::LineEnd(l.guid, Spot::End), st.to_view(which, l.end)));
     }
     let mut read = HashMap::new();
-    for form in flexed.forms.iter().filter(|f| f.mesh.is_empty() && !f.guid.is_nil()) {
+    for form in flexed.forms.iter().filter(|f| !f.faceted() && !f.guid.is_nil()) {
         let Ok(frame) = flexed.frame(&form.host) else { continue };
         if !parallel(frame.z, eye) {
             continue;

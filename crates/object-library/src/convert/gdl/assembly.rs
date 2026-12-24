@@ -3,7 +3,7 @@
 //! transforms, and reject the entire assembly on any unsupported primitive.
 use super::*;
 use geometry::{Mesh, P, Plane, cross, dot, shift, unit};
-mod geometry;
+pub(super) mod geometry;
 
 #[derive(Clone)]
 struct Placement {
@@ -338,7 +338,7 @@ impl Assembly {
         if op == "ruled" {
             form["allow_surface"] = json!(true);
         }
-        b.append("forms", form)
+        b.push("forms", form)
     }
 }
 
@@ -378,11 +378,12 @@ pub(crate) fn from_inputs(
     let catalog = Catalog::default();
     let entry = Entry::default();
     let mut issues = Vec::new();
-    let mut ctx = Context::new(&catalog, &mut issues);
+    let loaded = flow::Loaded::default();
+    let mut ctx = Context::new(&catalog, &loaded, &mut issues);
     ctx.assembly =
         Some(Assembly { stack: vec![Placement::default()], reference, resolution: 36, limit: None, turn: 0, bent: false, pending: None });
     let mut scope = flow::Scope::new(&entry, "3DSC", Frame::default());
-    ctx.program(&mut b, &mut scope, "3DSC", script)?;
+    ctx.program(&mut b, &mut scope, "3DSC", &flow::Program::read(script)?)?;
     let Some(assembly) = ctx.assembly else { return Err("no assembly".into()) };
     if assembly.pending.is_some() || !assembly.bent || assembly.limit.is_some() || !scope.buffer.is_empty() || !issues.is_empty() {
         return Err("incomplete assembly".into());

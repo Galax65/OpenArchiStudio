@@ -3920,7 +3920,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             None => vec![object.clone()],
             Some(_) => (1..=MAX_NAMESAKES).map(|n| if n == 1 { object.clone() } else { clip(&format!("{object} ({n})")) }).collect(),
         };
-        let full = format!("object `{object}` has more shapes than one object holds ({} forms)", crate::object::MAX_FORMS);
+        let full = format!("object `{object}` has more shapes than one object holds ({} forms, {} types)", crate::object::MAX_FORMS, crate::object::MAX_TYPES);
         if forms.len() > crate::object::MAX_FORMS {
             leave(skipped, seen, id, &full);
             return true;
@@ -3952,7 +3952,10 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 break;
             }
             let new_planes = hosts.iter().filter(|g| !fam.planes.contains(*g)).count();
-            if fam.forms + forms.len() > crate::object::MAX_FORMS || fam.planes.len() + new_planes > crate::object::MAX_PLANES - 3 {
+            if fam.forms + forms.len() > crate::object::MAX_FORMS
+                || fam.types.len() >= crate::object::MAX_TYPES
+                || fam.planes.len() + new_planes > crate::object::MAX_PLANES - 3
+            {
                 continue;
             }
             fam.planes.extend(hosts.iter().copied());
@@ -6586,10 +6589,12 @@ ENDSEC;END-ISO-10303-21;",
     #[test]
     fn more_shapes_of_one_object_than_it_holds_leave_only_the_rest_out() {
         let square = [(0.0, 0.0), (300.0, 0.0), (300.0, 300.0), (0.0, 300.0)];
-        let n = crate::object::MAX_FORMS + 3;
+        // Each shape is a type of one form.
+        let most = crate::object::MAX_FORMS.min(crate::object::MAX_TYPES);
+        let n = most + 3;
         let i = ifc(proxies("Thing:A", n, &square, "0.,0.,1.", 400.0).as_bytes(), "x").unwrap();
-        assert_eq!(i.model.objects["Thing"].types.len(), crate::object::MAX_FORMS);
-        assert_eq!(only(&i.model, "component").len(), crate::object::MAX_FORMS);
+        assert_eq!(i.model.objects["Thing"].types.len(), most);
+        assert_eq!(only(&i.model, "component").len(), most);
         assert_eq!(i.skipped.len(), 3, "{:?}", i.skipped);
         assert!(i.skipped.iter().all(|s| s.contains("Thing")), "{:?}", i.skipped);
     }

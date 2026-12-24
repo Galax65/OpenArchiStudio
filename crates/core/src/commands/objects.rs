@@ -448,138 +448,209 @@ pub(super) fn scan(s: &mut Session, p: &Value) -> R {
     Ok(report)
 }
 
+/// Parts read at a time: the definitions of a whole library are more than one preview holds.
+const PARTS_AT_ONCE: usize = 48;
+
 pub(super) fn import(s: &mut Session, p: &Value) -> R {
     let c = "library_import";
     only(c, p, &["paths", "collection", "settings", "allow_partial", "allow_static", "update", "select"])?;
-    let partial = flag(c, p, "allow_partial")?;
-    let snapshots = flag(c, p, "allow_static")?;
-    let update = flag(c, p, "update")?;
-    let requested: Option<BTreeSet<String>> = p
-        .get("select")
-        .map(|v| serde_json::from_value(v.clone()))
-        .transpose()
-        .map_err(|_| bad(c, "select must list relative input paths"))?;
-    let mut report = read(s, p)?;
-    let entries = report["entries"].as_array_mut().ok_or("missing entries")?;
-    let mut selected = Vec::new();
-    let mut found = BTreeSet::new();
-    for row in entries {
-        let path = row["path"].as_str().ok_or("missing source path")?.to_owned();
-        if requested.as_ref().is_some_and(|paths| !paths.contains(&path)) {
-            continue;
+    if p["settings"].get("index").is_some() {
+        return Err(bad(c, "the index lists parts and brings none: name them in `guids`"));
+    }
+    let mut brought = Brought::default();
+    match p["settings"]["guids"].as_array() {
+        Some(ids) if ids.len() > PARTS_AT_ONCE && p.get("select").is_none() => {
+            let mut some = p.clone();
+            for ids in ids.chunks(PARTS_AT_ONCE) {
+                some["settings"]["guids"] = json!(ids);
+                brought.bring(s, &some)?;
+            }
         }
-        if requested.is_some() && !found.insert(path.clone()) {
-            return Err(bad(c, format!("ambiguous path {path}")));
-        }
-        let status = row["status"].as_str().unwrap_or_default();
-        if status == "converted" || (partial && status == "partial") || (snapshots && status == "static") {
-            selected.push(row["definition"].take());
-        } else if requested.is_some() {
-            return Err(bad(c, format!("cannot import {path}: {status}, {}", row["issues"])));
-        }
+        _ => brought.bring(s, p)?,
     }
-    if requested.as_ref().is_some_and(|paths| paths != &found) {
-        return Err(bad(c, "one or more selected paths are missing"));
+    let Brought { chosen, loaded, kept, skipped, totals, .. } = brought;
+    if let Some(first) = skipped.first().filter(|_| chosen > 0 && loaded.is_empty()) {
+        return Err(bad(c, format!("no changes, {} skipped: {first}", skipped.len())));
     }
-    if selected.is_empty() {
-        let reason = report["entries"].as_array().and_then(|v| v.iter().find_map(|r| r["issues"][0].as_str())).unwrap_or("");
-        return Err(bad(c, format!("no importable selection: {} {reason}", report["totals"])));
+    if chosen == 0 {
+        let reason = skipped.iter().find_map(|row| row["issues"][0].as_str()).unwrap_or("");
+        return Err(bad(c, format!("no importable selection: {} {reason}", json!(totals))));
     }
-    let mut params = json!({"update":update});
-    params["objects"] = Value::Array(selected);
-    if let Some(materials) = report.get_mut("materials") {
-        params["materials"] = materials.take();
-    }
-    let mut response = load(s, &params)?;
-    let mut skipped = Vec::new();
-    if let Some(rows) = report["entries"].as_array() {
-        for row in rows {
-            let path = row["path"].as_str().unwrap_or_default();
-            if requested.as_ref().is_some_and(|paths| !paths.contains(path)) {
+    Ok(json!({"loaded":loaded,"kept":kept,"skipped":skipped,"totals":totals}))
+}
+
+/// What an import has done so far.
+#[derive(Default)]
+struct Brought {
+    chosen: usize,
+    loaded: Vec<String>,
+    kept: Vec<String>,
+    skipped: Vec<Value>,
+    totals: BTreeMap<String, u64>,
+    /// The objects met so far.
+    seen: BTreeSet<String>,
+}
+
+impl Brought {
+    fn bring(&mut self, s: &mut Session, p: &Value) -> Result<(), String> {
+        let c = "library_import";
+        let partial = flag(c, p, "allow_partial")?;
+        let snapshots = flag(c, p, "allow_static")?;
+        let update = flag(c, p, "update")?;
+        let requested: Option<BTreeSet<String>> = p
+            .get("select")
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .map_err(|_| bad(c, "select must list relative input paths"))?;
+        let mut report = read(s, p)?;
+        let materials = report.get_mut("materials").map(Value::take).unwrap_or_default();
+        let mut selected = Vec::new();
+        let mut found = BTreeSet::new();
+        for row in report["entries"].as_array_mut().ok_or("missing entries")? {
+            let path = row["path"].as_str().ok_or("missing source path")?.to_owned();
+            if requested.as_ref().is_some_and(|paths| !paths.contains(&path)) {
                 continue;
             }
-            if row["status"] == "unsupported" || (!partial && row["status"] == "partial") || (!snapshots && row["status"] == "static") {
-                skipped.push(json!({"path":path,"issues":row["issues"]}));
+            if requested.is_some() && !found.insert(path.clone()) {
+                return Err(bad(c, format!("ambiguous path {path}")));
+            }
+            let status = row["status"].as_str().unwrap_or_default();
+            if status == "converted" || (partial && status == "partial") || (snapshots && status == "static") {
+                selected.push((path, row["definition"].take()));
+            } else if requested.is_some() {
+                return Err(bad(c, format!("cannot import {path}: {status}, {}", row["issues"])));
+            } else {
+                self.skipped.push(json!({"path":path,"issues":row["issues"]}));
             }
         }
+        if requested.as_ref().is_some_and(|paths| paths != &found) {
+            return Err(bad(c, "one or more selected paths are missing"));
+        }
+        for (status, n) in report["totals"].as_object().into_iter().flatten() {
+            *self.totals.entry(status.clone()).or_default() += n.as_u64().unwrap_or(0);
+        }
+        self.chosen += selected.len();
+        self.take(s, &selected, &materials, update, requested.is_none())
     }
-    if !skipped.is_empty() && response["loaded"].as_array().is_none_or(Vec::is_empty) {
-        return Err(bad(c, format!("no changes, {} skipped: {}", skipped.len(), skipped[0])));
+
+    /// Bring in parts, each with what to call it in a report. With `skip`, one that fails leaves the project to the others.
+    fn take(&mut self, s: &mut Session, parts: &[(String, Value)], materials: &Value, update: bool, skip: bool) -> Result<(), String> {
+        for some in parts.chunks(PARTS_AT_ONCE) {
+            // Together first: going back over one part takes a copy of the model.
+            let (before, seen) = (std::sync::Arc::clone(&s.model), self.seen.clone());
+            let done: Result<Vec<_>, _> = some.iter().map(|(_, part)| load_one(s, part, materials, update, &mut self.seen)).collect();
+            match done {
+                Ok(parts) => parts.into_iter().for_each(|part| self.count(part)),
+                Err(e) if !skip => return Err(e),
+                Err(_) => {
+                    (s.model, self.seen) = (before, seen);
+                    for (name, part) in some {
+                        let before = std::sync::Arc::clone(&s.model);
+                        match load_one(s, part, materials, update, &mut self.seen) {
+                            Ok(part) => self.count(part),
+                            Err(e) => {
+                                s.model = before;
+                                self.skipped.push(json!({"path":name,"issues":[e]}));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
-    response["skipped"] = Value::Array(skipped);
-    response["totals"] = report["totals"].take();
-    Ok(response)
+
+    fn count(&mut self, part: Loaded) {
+        match part {
+            Loaded::New(name) => self.loaded.push(name),
+            Loaded::Kept(name) => self.kept.push(name),
+        }
+    }
 }
 
 pub(super) fn load(s: &mut Session, p: &Value) -> R {
     let c = "object_load";
-    only(c, p, &["objects", "update", "materials"])?;
-    if let Some(materials) = p.get("materials")
-        && !materials.is_null()
-        && !materials.is_object()
-    {
+    only(c, p, &["objects", "update", "materials", "skip_failed"])?;
+    let materials = p.get("materials").unwrap_or(&Value::Null);
+    if !materials.is_null() && !materials.is_object() {
         return Err(bad(c, "materials must be an object"));
     }
     let update = flag(c, p, "update")?;
     let objects = p["objects"].as_array().filter(|v| !v.is_empty() && v.len() <= 10_000).ok_or("select 1 to 10000 objects")?;
-    let mut loaded = Vec::new();
-    let mut kept = Vec::new();
-    let mut seen = BTreeSet::new();
-    for definition in objects {
-        let definition = openarchistudio_oas::decode_inline(definition.clone()).map_err(|e| bad(c, e))?;
-        let name = definition["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("missing object name")?;
-        let source_id = definition.get("library_id").and_then(Value::as_str).filter(|id| !id.is_empty());
-        let target =
-            source_id.and_then(|id| s.model.objects.iter().find(|(_, f)| f.library_id == id).map(|(key, _)| key.as_str())).unwrap_or(name);
-        if !seen.insert(target.to_owned()) {
-            return Err(bad(c, format!("multiple definitions for {target}, select one revision")));
+    let skip = flag(c, p, "skip_failed")?;
+    let parts: Vec<_> = objects.iter().map(|part| (part["name"].as_str().unwrap_or_default().to_owned(), part.clone())).collect();
+    let mut brought = Brought::default();
+    brought.take(s, &parts, materials, update, skip)?;
+    let Brought { loaded, kept, skipped, .. } = brought;
+    if let Some(first) = skipped.first().filter(|_| loaded.is_empty() && kept.is_empty()) {
+        return Err(bad(c, format!("no changes, {} skipped: {first}", skipped.len())));
+    }
+    let mut done = json!({"loaded":loaded,"kept":kept});
+    if skip {
+        done["skipped"] = json!(skipped);
+    }
+    Ok(done)
+}
+
+/// A definition's object: brought in, or the one that stood there already.
+enum Loaded {
+    New(String),
+    Kept(String),
+}
+
+/// Bring in one definition with the materials it names. `seen` holds the objects this command has met.
+fn load_one(s: &mut Session, definition: &Value, materials: &Value, update: bool, seen: &mut BTreeSet<String>) -> Result<Loaded, String> {
+    let c = "object_load";
+    let definition = openarchistudio_oas::decode_inline(definition.clone()).map_err(|e| bad(c, e))?;
+    let name = definition["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("missing object name")?.to_owned();
+    let source_id = definition.get("library_id").and_then(Value::as_str).filter(|id| !id.is_empty());
+    let known = source_id.and_then(|id| s.model.objects.iter().find(|(_, f)| f.library_id == id).map(|(key, _)| key.clone()));
+    let target = known.unwrap_or_else(|| name.clone());
+    if !seen.insert(target.clone()) {
+        return Err(bad(c, format!("multiple definitions for {target}, select one revision")));
+    }
+    if let Some(old) = s.model.objects.get(&target) {
+        if source_id.is_some_and(|id| id != old.library_id) || (source_id.is_none() && !old.library_id.is_empty()) {
+            return Err(bad(c, format!("another object already uses the name {target}")));
         }
-        if let Some(old) = s.model.objects.get(target) {
-            if source_id.is_some_and(|id| id != old.library_id) || (source_id.is_none() && !old.library_id.is_empty()) {
-                return Err(bad(c, format!("another object already uses the name {target}")));
-            }
-            if !update {
-                kept.push(target.to_owned());
+        if !update {
+            return Ok(Loaded::Kept(target));
+        }
+    }
+    if let Some(materials) = materials.as_object() {
+        let mut fields = definition.as_object().cloned().ok_or("invalid definition")?;
+        fields.remove("name");
+        let f: ObjectDefinition = serde_json::from_value(Value::Object(fields)).map_err(|e| bad(c, e))?;
+        for key in f.materials().into_iter().collect::<BTreeSet<_>>() {
+            let Some(data) = materials.get(key) else { continue };
+            use crate::favorites::{Favorites, MaterialEntry};
+            let entry: MaterialEntry = serde_json::from_value(data.clone()).map_err(|e| bad(c, e))?;
+            if let Some(existing) = MaterialEntry::of(&s.model, key) {
+                if existing != entry {
+                    return Err(bad(c, format!("conflicting material {key}")));
+                }
                 continue;
             }
-        }
-        if let Some(materials) = p.get("materials").and_then(Value::as_object) {
-            let mut fields = definition.as_object().cloned().ok_or("invalid definition")?;
-            fields.remove("name");
-            let f: ObjectDefinition = serde_json::from_value(Value::Object(fields)).map_err(|e| bad(c, e))?;
-            for key in f.materials().into_iter().collect::<BTreeSet<_>>() {
-                let Some(data) = materials.get(key) else { continue };
-                use crate::favorites::{Favorites, MaterialEntry};
-                let entry: MaterialEntry = serde_json::from_value(data.clone()).map_err(|e| bad(c, e))?;
-                if let Some(existing) = MaterialEntry::of(&s.model, key) {
-                    if existing != entry {
-                        return Err(bad(c, format!("conflicting material {key}")));
-                    }
-                    continue;
-                }
-                let bundle = Favorites { materials: BTreeMap::from([(key.to_owned(), entry)]), ..Default::default() };
-                bundle.check()?;
-                let entry = &bundle.materials[key];
-                let needed: BTreeSet<_> = entry.picture_ids().collect();
-                for (id, picture) in &entry.images {
-                    if !needed.contains(id.as_str()) || s.model.images.get(id).is_some_and(|v| v != picture) {
-                        return Err(bad(c, format!("unexpected or conflicting image {id}")));
-                    }
-                }
-                entry.bring_into(s.model_mut(), key)?;
-                if s.model.materials.get(key) != Some(&entry.material) {
-                    return Err(bad(c, format!("material {key} needs a missing project parameter")));
+            let bundle = Favorites { materials: BTreeMap::from([(key.to_owned(), entry)]), ..Default::default() };
+            bundle.check()?;
+            let entry = &bundle.materials[key];
+            let needed: BTreeSet<_> = entry.picture_ids().collect();
+            for (id, picture) in &entry.images {
+                if !needed.contains(id.as_str()) || s.model.images.get(id).is_some_and(|v| v != picture) {
+                    return Err(bad(c, format!("unexpected or conflicting image {id}")));
                 }
             }
+            entry.bring_into(s.model_mut(), key)?;
+            if s.model.materials.get(key) != Some(&entry.material) {
+                return Err(bad(c, format!("material {key} needs a missing project parameter")));
+            }
         }
-        let name = name.to_owned();
-        let mut input = json!({"overwrite":if update {"version_and_values"}else{"no"}});
-        input["definition"] = definition;
-        // Strict definition loading strips action fields. There is no file access from here.
-        let result = edit_definition_owned(s, input).map_err(|e| bad(c, format!("{name}: {e}")))?;
-        loaded.push(result["name"].clone());
     }
-    Ok(json!({"loaded":loaded,"kept":kept}))
+    let mut input = json!({"overwrite":if update {"version_and_values"}else{"no"}});
+    input["definition"] = definition;
+    // Strict definition loading strips action fields. There is no file access from here.
+    let result = edit_definition_owned(s, input).map_err(|e| bad(c, format!("{name}: {e}")))?;
+    Ok(Loaded::New(result["name"].as_str().unwrap_or(&name).to_owned()))
 }
 
 pub(super) fn export(s: &mut Session, p: &Value) -> R {

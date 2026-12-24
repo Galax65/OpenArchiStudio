@@ -12,11 +12,16 @@ pub(super) use gdl::bodies::placements;
 #[cfg(feature = "archicad")]
 const MAX_INPUTS: usize = 64;
 #[cfg(feature = "archicad")]
-const MAX_SYMBOLS: usize = 256;
+const MAX_SYMBOLS: usize = 1024;
 #[cfg(feature = "archicad")]
-const MAX_FORMS: usize = 256;
+const MAX_FORMS: usize = 1024;
 #[cfg(feature = "archicad")]
-const MAX_LOCALS: usize = 1024;
+const MAX_LOCALS: usize = 4096;
+/// What a part's own dimensions are called.
+#[cfg(feature = "archicad")]
+const MAIN_SIZES: [&str; 4] = ["Width", "Depth", "Height", "ObjectZ"];
+/// The most formulas named while a part is read. Most name what is never drawn.
+const MAX_NAMES: usize = 32_768;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
 #[derive(Debug, Serialize)]
@@ -50,6 +55,8 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             return Ok(Some(data.clone()));
         }
         let scripts = source::load(entry)?;
+        #[cfg(feature = "archicad")]
+        let loaded = gdl::Loaded::default();
         if let Some(text) = scripts.native {
             let value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
             return openarchistudio_oas::decode(value).map(Some);
@@ -130,20 +137,24 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             if part.is_opening() {
                 issues.push("wall placement and cut require mapping".into());
             }
-            if part.sections.iter().any(|s| s == "2DDR") {
-                issues.push("binary drawing not translated".into())
-            }
             let mut notes = Vec::new();
-            let mut attempt = gdl::translate(catalog, entry, &scripts, &mut builder, &mut notes, false)?;
+            let mut attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
             // Hold as few inputs as let both scripts run to their end. Each
             // round adds those of one formula, and only a gain is kept.
-            let progress = |a: &gdl::Attempt, b: &Builder| (a.stopped.iter().filter(|s| **s).count(), !b.has_geometry());
+            let progress = |a: &gdl::Attempt, b: &Builder| {
+                (a.stopped.iter().filter(|s| **s).count(), usize::from(b.is_empty("forms")) + usize::from(b.is_empty("symbols")))
+            };
+            let exceeds_model = |b: &Builder| {
+                b.data["symbols"].as_array().is_some_and(|s| s.len() > MAX_SYMBOLS)
+                    || b.data["forms"].as_array().is_some_and(|s| s.len() > MAX_FORMS)
+                    || b.shared.list.borrow().len() > MAX_LOCALS && b.formulas().len() > MAX_LOCALS
+            };
             let (mut held, mut tried) = (BTreeSet::new(), BTreeSet::new());
             let mut needs = builder.structural();
             let mut spent = builder.steps;
             let mut again = |held: &BTreeSet<String>| -> Result<_> {
                 let (mut next, mut own) = (draft(held)?, Vec::new());
-                let result = gdl::translate(catalog, entry, &scripts, &mut next, &mut own, false)?;
+                let result = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut own, false)?;
                 spent += next.steps;
                 let left = spent < next.limit * 8;
                 Ok((next, result, own, left))
@@ -172,6 +183,30 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                 more = left;
                 if progress(&result, &next) <= progress(&attempt, &builder) {
                     (builder, attempt, notes, held) = (next, result, own, fewer);
+                }
+            }
+            // Every answer to every choice can be more than one object holds.
+            // Keep the answers of the source and let the sizes follow. Then
+            // only the main sizes, and then none.
+            let mut chosen = held.clone();
+            for stage in 0..3 {
+                if !exceeds_model(&builder) || !more {
+                    break;
+                }
+                let known = chosen.len();
+                chosen.extend(match stage {
+                    0 => builder.choices(),
+                    1 => builder.inputs(|name| !MAIN_SIZES.contains(&name)),
+                    _ => builder.inputs(|_| true),
+                });
+                if chosen.len() == known {
+                    continue;
+                }
+                let (next, result, own, left) = again(&chosen)?;
+                more = left;
+                if next.has_geometry() && !exceeds_model(&next) {
+                    (builder, attempt, notes) = (next, result, own);
+                    held.clone_from(&chosen);
                 }
             }
             for note in notes {
@@ -225,7 +260,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                             for mut form in forms {
                                 // Standalone parts have no project attribute table.
                                 form["material"] = json!("");
-                                builder.append("forms", form)?;
+                                builder.push("forms", form)?;
                             }
                             issues.push("detailed binary geometry, materials require a project attribute table".into());
                         }
@@ -239,10 +274,6 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             // limits even when the default configuration fits. Retry from
             // scratch, never mixing frozen geometry and editable parameters.
             let failed = !builder.has_geometry() && issues.iter().any(|i| i.get(1..5) == Some("DSC:") || i.starts_with("dialog: "));
-            let exceeds_model = |b: &Builder| {
-                b.data["symbols"].as_array().is_some_and(|s| s.len() > MAX_SYMBOLS)
-                    || b.data["forms"].as_array().is_some_and(|s| s.len() > MAX_FORMS)
-            };
             if count != 0 && (failed || exceeds_model(&builder)) {
                 let mut fixed = Builder::new();
                 // Nested library calls can need more work to produce a
@@ -268,10 +299,10 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                 let mut notes = Vec::new();
                 // If missing view options hid the part, spend the static retry
                 // on the fallback view instead of re-running both hidden views.
-                let retry = gdl::translate(catalog, entry, &scripts, &mut fixed, &mut notes, attempt.dialog)?;
+                let retry = gdl::translate(catalog, &loaded, entry, &scripts, &mut fixed, &mut notes, attempt.dialog)?;
                 // Prefer an intact fixed view to an overflowing editable one.
                 // If neither fits, keep editable inputs where possible.
-                if failed || builder.data["forms"].as_array().is_some_and(|v| v.len() > 256) {
+                if failed || builder.data["forms"].as_array().is_some_and(|v| v.len() > MAX_FORMS) {
                     omitted = fixed.keep_plan_prefix();
                 }
                 if fixed.has_geometry() && !exceeds_model(&fixed) {
@@ -312,7 +343,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                 let unused = usage["unlinked"].as_u64().unwrap_or(0);
                 if unused > 0 {
                     issues.push(format!("{unused} inputs absent from the transferred plan and model. Excluded from editing."));
-                    if unused as usize == count {
+                    if def["parameters"].as_array().is_none_or(Vec::is_empty) {
                         issues.push(STATIC.into());
                     }
                 }
@@ -373,7 +404,9 @@ fn texts<'a>(node: &'a Value, found: &mut Vec<&'a str>) {
     match node {
         Value::String(text) => found.push(text),
         Value::Array(values) => values.iter().for_each(|v| texts(v, found)),
-        Value::Object(values) => values.iter().filter(|(key, _)| !matches!(key.as_str(), "material" | "plane")).for_each(|(_, v)| texts(v, found)),
+        Value::Object(values) => {
+            values.iter().filter(|(key, _)| !matches!(key.as_str(), "material" | "plane")).for_each(|(_, v)| texts(v, found))
+        }
         _ => {}
     }
 }
@@ -444,6 +477,8 @@ struct Variables {
     /// Names whose value may exist though it isn't in `values`: the
     /// parameters, whatever the scripts may set, and joins that failed.
     known: BTreeSet<String>,
+    /// The part stands in a wall or a roof, which says more about its shape than its own parameters do.
+    hosted: bool,
 }
 
 #[cfg(feature = "archicad")]
@@ -478,9 +513,13 @@ impl Variables {
         }
     }
 
-    /// A name nothing sets, which a script reads as zero.
+    /// A name nothing has set, which a script reads as zero. What the place of an object says about its shape is no such name:
+    /// drawn as if it were zero, the object would be another one.
     fn never_set(&self, name: &str) -> bool {
-        !name.contains('_') && !self.known.contains(name)
+        const SHAPES: [&str; 6] = ["glob_scale", "roof_", "shell_", "slab_", "wall_", "wido_"];
+        const TELLS: [&str; 8] = ["_mat", "_bmat", "_pen", "_name", "_id", "_guid", "_fill", "_color"];
+        !self.known.contains(name)
+            && (!self.hosted || !SHAPES.iter().any(|kind| name.starts_with(kind)) || TELLS.iter().any(|kind| name.ends_with(kind)))
     }
 
     fn remove(&mut self, key: &str) -> Option<String> {
@@ -507,13 +546,20 @@ struct Shared {
     answers: Vec<(String, bool)>,
     /// The test whose arms last left what no formula can join.
     choice: std::cell::RefCell<Option<String>>,
+    /// What formulas came to where a test holds.
+    settled: std::cell::RefCell<BTreeMap<(String, String), Option<f64>>>,
 }
 
 #[cfg(feature = "archicad")]
 impl Shared {
     /// `formula`, or the name of its result once it is long.
     fn keep(&self, formula: String) -> Result<String> {
-        if !self.on || formula.len() <= 160 || formula.starts_with('"') {
+        self.named(formula, 160)
+    }
+
+    /// `formula`, or the name of its result where it takes more than `short` characters.
+    fn named(&self, formula: String, short: usize) -> Result<String> {
+        if !self.on || formula.len() <= short || formula.starts_with('"') {
             return limited(formula);
         }
         if let Some(name) = self.names.borrow().get(&formula) {
@@ -521,8 +567,8 @@ impl Shared {
         }
         let formula = limited(formula)?;
         let mut list = self.list.borrow_mut();
-        if list.len() >= MAX_LOCALS {
-            return Ok(formula);
+        if list.len() >= MAX_NAMES {
+            return Err("too many formulas".into());
         }
         let name = format!("Value_{}", list.len() + 1);
         self.names.borrow_mut().insert(formula.clone(), name.clone());
@@ -594,8 +640,10 @@ fn reads<'a>(formulas: Vec<&'a str>, shared: impl DoubleEndedIterator<Item = (&'
 
 #[cfg(feature = "archicad")]
 struct Builder {
-    #[cfg(feature = "archicad")]
+    /// The cuts open where the script is.
     cuts: Vec<gdl::Cut>,
+    opened: usize,
+    groups: usize,
     data: Value,
     vars: Variables,
     surface: String,
@@ -614,8 +662,9 @@ struct Builder {
 impl Builder {
     fn new() -> Self {
         Self {
-            #[cfg(feature = "archicad")]
             cuts: vec![],
+            opened: 0,
+            groups: 0,
             data: json!({"parameters":[],"types":{"Standard":{}},"forms":[],"symbols":[]}),
             vars: Variables::default(),
             surface: String::new(),
@@ -631,7 +680,10 @@ impl Builder {
 
     /// A value the script's own course depends on, so not a formula.
     fn fixed<T: std::str::FromStr>(&self, value: &str, why: &str) -> Result<T> {
-        value.parse().map_err(|_| {
+        if let Ok(value) = value.parse() {
+            return Ok(value);
+        }
+        gdl::settled(&self.shared, &self.guard, value).and_then(|x| x.to_string().parse().ok()).ok_or_else(|| {
             self.need(value);
             why.into()
         })
@@ -657,7 +709,8 @@ impl Builder {
         for dimensions in [false, true] {
             for formula in self.needs.borrow().iter() {
                 let names = self.shared.reads(vec![formula]);
-                let read = |p: &&Value| (p["kind"] == "length") == dimensions && p["name"].as_str().is_some_and(|name| names.contains(name));
+                let read =
+                    |p: &&Value| (p["kind"] == "length") == dimensions && p["name"].as_str().is_some_and(|name| names.contains(name));
                 let found: Vec<_> = inputs.iter().filter(read).filter_map(|p| p["name"].as_str().map(str::to_owned)).collect();
                 if !found.is_empty() {
                     return found;
@@ -665,6 +718,36 @@ impl Builder {
             }
         }
         Vec::new()
+    }
+
+    /// The names of its inputs that `takes` picks.
+    #[cfg(feature = "archicad")]
+    fn inputs(&self, takes: impl Fn(&str) -> bool) -> Vec<String> {
+        let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
+        inputs.iter().filter_map(|p| p["name"].as_str()).filter(|name| takes(name)).map(str::to_owned).collect()
+    }
+
+    /// The named formulas that what it draws reads.
+    #[cfg(feature = "archicad")]
+    fn formulas(&self) -> BTreeSet<String> {
+        let mut read = Vec::new();
+        for key in ["forms", "symbols", "plan_forms"] {
+            texts(&self.data[key], &mut read);
+        }
+        let mut names = self.shared.reads(read);
+        names.retain(|name| name.starts_with("Value_"));
+        names
+    }
+
+    /// The inputs that choose what is drawn, apart from the dimensions.
+    #[cfg(feature = "archicad")]
+    fn choices(&self) -> Vec<String> {
+        let drawn = ["forms", "symbols"].map(|key| self.data[key].as_array().map_or(&[][..], Vec::as_slice));
+        let tests: BTreeSet<&str> = drawn.iter().copied().flatten().filter_map(|item| item["visible"].as_str()).collect();
+        let names = self.shared.reads(tests.into_iter().collect());
+        let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
+        let chooses = |p: &&Value| p["kind"] != "length" && p["name"].as_str().is_some_and(|name| names.contains(name));
+        inputs.iter().filter(chooses).filter_map(|p| p["name"].as_str().map(str::to_owned)).collect()
     }
 
     /// A mark is atomic. Never truncate its path, synthesize connections,
@@ -685,18 +768,13 @@ impl Builder {
         Ok(())
     }
 
-    fn push(&mut self, key: &str, v: Value) -> Result<()> {
-        #[cfg(feature = "archicad")]
-        if key == "forms" && !self.cuts.is_empty() {
-            if v.get("transforms").is_some() {
-                return Err("cut across a transformed form".into());
-            }
-            return gdl::clip(self, v);
-        }
-        self.append(key, v)
+    /// A name for solids that voids take apart from the others.
+    fn group(&mut self) -> String {
+        self.groups += 1;
+        format!("Cut_{}", self.groups)
     }
 
-    fn append(&mut self, key: &str, mut v: Value) -> Result<()> {
+    fn push(&mut self, key: &str, mut v: Value) -> Result<()> {
         if matches!(key, "forms" | "symbols")
             && let Some(expr) = &self.guard
         {
@@ -710,6 +788,25 @@ impl Builder {
         Ok(())
     }
 
+    /// Add a solid, unless the script draws only its edges there.
+    #[cfg(feature = "archicad")]
+    fn body(&mut self, form: Value) -> Result<()> {
+        let wire = match self.vars.get(gdl::WIRE).map(String::as_str) {
+            None | Some("0") => return self.push("forms", form),
+            Some("1") => return Ok(()),
+            Some(wire) => format!("not({wire})"),
+        };
+        let test = match &self.guard {
+            Some(guard) => format!("and({guard},{wire})"),
+            None => wire,
+        };
+        let test = self.shared.keep(test)?;
+        let outer = self.guard.replace(test);
+        let result = self.push("forms", form);
+        self.guard = outer;
+        result
+    }
+
     fn input(&mut self, name: &str, kind: &str, value: Value) -> Result<()> {
         if self.vars.contains_key(name) || name.len() > 128 || name.is_empty() {
             return Err("duplicate or invalid input".into());
@@ -717,6 +814,11 @@ impl Builder {
         self.push("parameters", json!({"name":name,"kind":kind,"value":value}))?;
         self.vars.insert(name.to_owned(), name.to_owned());
         Ok(())
+    }
+
+    /// Whether nothing has been drawn in one of the views.
+    fn is_empty(&self, list: &str) -> bool {
+        self.data[list].as_array().is_none_or(Vec::is_empty)
     }
 
     fn has_geometry(&self) -> bool {
@@ -730,14 +832,16 @@ impl Builder {
         if !self.has_geometry() {
             return Err("no supported geometry".into());
         }
-        let mut formulas = Vec::new();
-        for key in ["forms", "symbols", "plan_forms"] {
-            texts(&self.data[key], &mut formulas);
+        if let Some(forms) = self.data["forms"].as_array_mut() {
+            gdl::settle(forms);
         }
-        let read = self.shared.reads(formulas);
+        let read = self.formulas();
         let list = self.shared.list.take();
-        let used: Vec<_> =
-            list.into_iter().filter(|(name, _)| read.contains(name)).map(|(name, formula)| json!({"name":name,"formula":formula})).collect();
+        let used: Vec<_> = list
+            .into_iter()
+            .filter(|(name, _)| read.contains(name))
+            .map(|(name, formula)| json!({"name":name,"formula":formula}))
+            .collect();
         if !used.is_empty() {
             self.data["locals"] = Value::Array(used);
         }

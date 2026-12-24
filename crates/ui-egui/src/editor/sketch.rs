@@ -801,7 +801,7 @@ impl ObjectEditor {
     /// flat, else in {3D}.
     pub(crate) fn edit_form_sketch(&mut self, i: usize) -> Result<(), String> {
         let f = self.forms.get(i).ok_or_else(|| t("the form is gone").to_string())?.form()?;
-        if !f.mesh.is_empty() {
+        if f.faceted() {
             return Err(t("A mesh from a file has no sketch to edit.").to_string());
         }
         let values = self.values();
@@ -1707,7 +1707,7 @@ impl ObjectEditor {
         }
         let Some(ft) = self.forms.get(i) else { return Vec::new() };
         let Ok(f) = ft.form() else { return Vec::new() };
-        if !matches!(f.kind(), FormKind::Extrusion | FormKind::Blend) || !f.mesh.is_empty() {
+        if !matches!(f.kind(), FormKind::Extrusion | FormKind::Blend) || f.faceted() {
             return Vec::new();
         }
         let Ok(frame) = self.plane_set().frame(&f.host) else { return Vec::new() };

@@ -90,7 +90,7 @@ impl ObjectEditor {
         let Ok(drawn) = self.object_definition() else { return Vec::new() };
         let Some(form) = drawn.forms.get(i) else { return Vec::new() };
         let kind = form.kind();
-        if !matches!(kind, FormKind::Extrusion | FormKind::Blend) || !form.mesh.is_empty() {
+        if !matches!(kind, FormKind::Extrusion | FormKind::Blend) || form.faceted() {
             return Vec::new();
         }
         let values = self.values();

@@ -420,8 +420,8 @@ fn object_work_plane(s: &mut Session, p: &Value) -> R {
     let patch = match (form, line) {
         (Some(i), None) => {
             let mut fm = f.forms[i].clone();
-            if !fm.mesh.is_empty() {
-                return Err(bad(c, "the form is a mesh, its triangles in the object's own axes: it has no work plane to change"));
+            if fm.faceted() {
+                return Err(bad(c, "the form is given by its faces, in the object's own axes: it has no work plane to change"));
             }
             let from = f.frame(&fm.host).map_err(|e| bad(c, e))?;
             if keep {

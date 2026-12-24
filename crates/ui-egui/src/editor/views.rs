@@ -2555,7 +2555,7 @@ impl ObjectEditor {
                         // Over a form but on none of its faces: say what of a form Align takes.
                         let form = object.as_ref().and_then(|f| fv::form_at(f, &values, &c.staged, which, q).and_then(|i| f.forms.get(i)));
                         problem = Some(match form {
-                            Some(f) if !f.mesh.is_empty() => {
+                            Some(f) if f.faceted() => {
                                 t("A form made of a mesh has no faces Align can take: pick a reference plane, an extrusion's end or a line of a form.")
                             }
                             Some(_) => t("Align takes a form's straight edge, a side the view sees edge on, or its end: click on its outline."),

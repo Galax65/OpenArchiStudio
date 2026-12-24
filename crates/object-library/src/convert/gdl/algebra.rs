@@ -1,0 +1,96 @@
+//! What a formula comes to whatever the inputs are. Scripts compare an edge with itself moved by nothing, or by zero times an
+//! input, and such a test decides how many points a polygon has.
+use super::*;
+
+/// A formula as so much of each part it is made of, and a constant.
+#[derive(Default)]
+struct Sum {
+    parts: BTreeMap<String, f64>,
+    constant: f64,
+}
+
+/// The end of the bracket that opens at `start`.
+fn close(text: &str, start: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in text.bytes().enumerate().skip(start) {
+        match c {
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `(a)op(b)` taken apart, or `(a)op` and a number or a name.
+pub(super) fn sides(text: &str) -> Option<(&str, &str, &str)> {
+    let end = text.starts_with('(').then(|| close(text, 0)).flatten()?;
+    let rest = &text[end + 1..];
+    let op = ["<=", ">=", "<>", "+", "-", "*", "/", "<", ">", "="].into_iter().find(|op| rest.starts_with(op))?;
+    let other = &rest[op.len()..];
+    let plain = number(other).is_ok() || !other.is_empty() && other.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let other = if plain { other } else { inner(other)? };
+    Some((&text[1..end], op, other))
+}
+
+/// What stands in the brackets around a whole formula.
+pub(super) fn inner(text: &str) -> Option<&str> {
+    (text.starts_with('(') && close(text, 0) == Some(text.len() - 1)).then(|| &text[1..text.len() - 1])
+}
+
+impl Sum {
+    fn add(&mut self, text: &str, by: f64, depth: usize) -> Option<()> {
+        if depth > 48 || self.parts.len() > 64 {
+            return None;
+        }
+        if let Ok(x) = number(text) {
+            self.constant += by * x;
+            return Some(());
+        }
+        if let Some(inner) = inner(text) {
+            return self.add(inner, by, depth + 1);
+        }
+        match sides(text) {
+            Some((a, "+", b)) => self.add(a, by, depth + 1).and_then(|()| self.add(b, by, depth + 1)),
+            Some((a, "-", b)) => self.add(a, by, depth + 1).and_then(|()| self.add(b, -by, depth + 1)),
+            Some((a, "*", b)) if number(a).is_ok() => self.add(b, by * number(a).ok()?, depth + 1),
+            Some((a, "*", b)) if number(b).is_ok() => self.add(a, by * number(b).ok()?, depth + 1),
+            Some((a, "/", b)) if number(b).is_ok_and(|x| x != 0.) => self.add(a, by / number(b).ok()?, depth + 1),
+            _ => {
+                *self.parts.entry(text.to_owned()).or_default() += by;
+                Some(())
+            }
+        }
+    }
+}
+
+/// `a` and `sign` times `b` together, where no input changes that.
+pub(super) fn together(a: &str, sign: f64, b: &str) -> Option<f64> {
+    let mut sum = Sum::default();
+    sum.add(a, 1., 0)?;
+    sum.add(b, sign, 0)?;
+    let still = |x: f64| x.abs() < 1e-12;
+    (sum.constant.is_finite() && sum.parts.values().all(|by| still(*by))).then(|| if still(sum.constant) { 0. } else { sum.constant })
+}
+
+/// What decides how `a` stands to `b`: something the inputs make, the level it stands to them at, and whether they change sides.
+pub(super) fn against(a: &str, b: &str) -> Option<(String, f64, bool)> {
+    let mut sum = Sum::default();
+    sum.add(a, 1., 0)?;
+    sum.add(b, -1., 0)?;
+    sum.parts.retain(|_, by| by.abs() >= 1e-12);
+    let lead = *sum.parts.first_key_value()?.1;
+    let part: Vec<_> = sum.parts.iter().map(|(part, by)| format!("{}*{part}", by / lead)).collect();
+    Some((part.join("+"), 0. - sum.constant / lead, lead < 0.)).filter(|(_, level, _)| level.is_finite())
+}
+
+/// Whether a formula is already 1 or 0.
+pub(super) fn is_test(text: &str) -> bool {
+    let call = ["and(", "or(", "not("].iter().any(|name| text.starts_with(name) && close(text, name.len() - 1) == Some(text.len() - 1));
+    call || sides(text).is_some_and(|(_, op, _)| matches!(op, "<" | ">" | "<=" | ">=" | "="))
+}

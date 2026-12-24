@@ -1,218 +1,447 @@
-//! Local CUTPLANE clips positive extrusions, independently of wall openings.
-//! Only planes aligned with an object axis and fixed coordinates are supported.
+//! Cutting planes and shapes as native voids. Each takes only the solids drawn
+//! between it and its CUTEND, through a group of theirs, so its place and size
+//! may follow the inputs.
 use super::*;
+use flow::both;
 
-pub(in super::super) enum Cut {
-    Plane(Plane),
-    Recess([[f64; 2]; 3]),
+/// A void still to be listed after the forms it takes, those from `start` on.
+/// Its own `visible` is the test it was opened under.
+#[derive(Clone, PartialEq)]
+struct Tool {
+    start: usize,
+    void: Value,
 }
 
-#[derive(Clone, Copy)]
-pub(in super::super) struct Plane {
-    axis: usize,
-    at: f64,
-    positive: bool,
-}
-
-fn scalar(b: &Builder, s: &str) -> Result<f64> {
-    if let Ok(x) = number(s) {
-        return Ok(x);
-    }
-    let value = expr::expr(b, s)?;
-    number(&value).map_err(|_| {
-        b.need(&value);
-        "dynamic clip coordinate".into()
-    })
+#[derive(Clone, PartialEq)]
+pub(in super::super) struct Cut {
+    id: usize,
+    tools: Vec<Tool>,
 }
 
 impl Cut {
-    pub(super) fn new(b: &Builder, mut frame: Frame, angle: f64) -> Result<Self> {
-        frame.transform("rotx", &[angle.to_string()])?;
-        // The plane contains local X and Y. Local positive Z determines
-        // which side to discard, including when a parent is mirrored.
-        let [x, y, z] = frame.axes;
-        let axis = (0..3).find(|&i| x[i].abs() < 1e-10 && y[i].abs() < 1e-10 && z[i].abs() > 1e-10).ok_or("inclined cutting plane")?;
-        Ok(Self::Plane(Plane { axis, at: scalar(b, &frame.at[axis])?, positive: z[axis] > 0. }))
+    pub(super) fn new(b: &mut Builder, voids: Vec<Value>) -> Result<Self> {
+        let start = b.data["forms"].as_array().ok_or("missing forms")?.len();
+        Ok(Self::of(b, voids.into_iter().map(|void| Tool { start, void }).collect()))
     }
 
-    // Only a rectangular prism parallel to the local normal. CUTFORM
-    // measures the finite depth along a normalized direction in metres.
-    pub(super) fn recess(b: &Builder, frame: &Frame, args: &[String]) -> Result<Self> {
-        if args.len() != 19 || args[0] != "4" || args[1] != "1" || args[3] != "0" || args[4] != "0" {
-            return Err("unsupported cutting solid".into());
-        }
-        let status = args[2].parse::<u8>().map_err(|_| "dynamic cutting solid")?;
-        let direction = number(&args[5])?;
-        let sign = direction.signum();
-        let depth = number(&args[6])? * 1000.;
-        let mut points = [[0.; 2]; 4];
-        for (pt, row) in points.iter_mut().zip(args[7..].as_chunks::<3>().0) {
-            if !matches!(row[2].parse::<u8>(), Ok(0..=63)) {
-                return Err("curved cutting solid".into());
-            }
-            *pt = [number(&row[0])? * 1000., number(&row[1])? * 1000.];
-        }
-        let [a, b1, c, d] = points;
-        if !(a[0] == b1[0] && b1[1] == c[1] && c[0] == d[0] && d[1] == a[1]
-            || a[1] == b1[1] && b1[0] == c[0] && c[1] == d[1] && d[0] == a[0])
-            || a[0] == c[0]
-            || a[1] == c[1]
-            || direction == 0.
-            || status & 32 != 0
-        {
-            return Err("non-rectangular or intersecting cutting solid".into());
-        }
-        let (start, end) = match status & 24 {
-            0 if depth > 0. => (0., depth * sign),
-            16 => (depth * sign, -sign * f64::INFINITY),
-            24 => (f64::NEG_INFINITY, f64::INFINITY),
-            _ => return Err("unsupported cutting extent".into()),
-        };
-        let mut bounds = [[0.; 2]; 3];
-        for (axis, [min, max]) in frame.axes.iter().zip([[a[0], c[0]], [a[1], c[1]], [start, end]]) {
-            let mut active = (0..3).filter(|&i| axis[i].abs() > 1e-10);
-            let Some(i) = active.next() else { return Err("degenerate cutting solid".into()) };
-            if active.next().is_some() || bounds[i][0] != bounds[i][1] {
-                return Err("inclined cutting solid".into());
-            }
-            let x = scalar(b, &frame.at[i])?;
-            let (lo, hi) = (x + min * axis[i], x + max * axis[i]);
-            bounds[i] = [lo.min(hi), lo.max(hi)];
-        }
-        Ok(Self::Recess(bounds))
-    }
-}
-
-impl Plane {
-    fn keep(&self, v: f64) -> bool {
-        if self.positive { v <= self.at } else { v >= self.at }
+    fn of(b: &mut Builder, tools: Vec<Tool>) -> Self {
+        b.opened += 1;
+        Self { id: b.opened, tools }
     }
 
-    fn contour(&self, pts: &mut Vec<[f64; 2]>, axis: usize) -> Result<()> {
-        let mut start = *pts.last().ok_or("empty clip profile")?;
-        let mut edges = 0;
-        for end in std::mem::take(pts) {
-            if self.keep(start[axis]) != self.keep(end[axis]) {
-                edges += 1;
-                // A single profile cannot represent disconnected fragments.
-                if edges > 2 {
-                    return Err("multiple cutting intervals".into());
-                }
-                let t = (self.at - start[axis]) / (end[axis] - start[axis]);
-                let mut p = start;
-                p[axis] = self.at;
-                p[1 - axis] += t * (end[1 - axis] - start[1 - axis]);
-                if t > 0. && t < 1. {
-                    pts.push(p);
-                }
+    /// List its voids, each after the solids it takes and only for the inputs
+    /// that are here.
+    pub(super) fn close(mut self, b: &mut Builder) -> Result<()> {
+        // Forms get the group of the innermost cut they are in, so the tool
+        // that takes the fewest names them first.
+        self.tools.sort_by_key(|tool| std::cmp::Reverse(tool.start));
+        let outer = b.guard.clone();
+        for Tool { start, mut void } in self.tools {
+            b.step()?;
+            let mut forms = b.data["forms"].take();
+            let own = forms.as_array_mut().and_then(|list| list.get_mut(start..)).unwrap_or_default();
+            let groups = grouped(b, own);
+            b.data["forms"] = forms;
+            if groups.is_empty() {
+                continue;
             }
-            if self.keep(end[axis]) {
-                pts.push(end)
-            }
-            start = end;
+            void["cut_groups"] = json!(groups);
+            let opened = void["visible"].as_str().map(str::to_owned);
+            b.guard = both(&b.shared, &opened, &outer)?;
+            b.push("forms", void)?;
         }
+        b.guard = outer;
         Ok(())
     }
 }
 
-fn trim(b: &Builder, form: &mut Value, planes: &[Plane]) -> Result<bool> {
-    if form.get("axis").is_some() || form.get("void").is_some() {
-        return Err("unsupported cut body".into());
-    }
-    let [_, v, w] = match form["plane"].as_str() {
-        Some("xy") => [0, 1, 2],
-        Some("xz") => [0, 2, 1],
-        Some("yz") => [1, 2, 0],
-        _ => return Err("unknown clip plane".into()),
-    };
-    let numeric = |v: &Value| scalar(b, v.as_str().ok_or("invalid clip coordinate")?);
-    let mut lo = numeric(&form["from"])?;
-    let mut hi = numeric(&form["to"])?;
-    let mut points = None;
-    for cut in planes {
-        if cut.axis == w {
-            if cut.positive {
-                hi = hi.min(cut.at)
-            } else {
-                lo = lo.max(cut.at)
+/// The groups of the solids in `forms`, those with none put in one of their own.
+pub(super) fn grouped(b: &mut Builder, forms: &mut [Value]) -> Vec<String> {
+    let mut groups = Vec::new();
+    let mut fresh = None;
+    for form in forms.iter_mut().filter(|form| form.get("void").is_none()) {
+        let name = match form["group"].as_str() {
+            Some(name) => name.to_owned(),
+            None => {
+                let name = fresh.get_or_insert_with(|| b.group()).clone();
+                form["group"] = json!(name);
+                name
             }
-            if lo >= hi {
-                return Ok(false);
-            }
-            continue;
-        }
-        let axis = usize::from(cut.axis == v);
-        if let Some(circle) = form.get("circle") {
-            let at = numeric(&circle["centre"][axis])?;
-            let radius = numeric(&circle["radius"])?;
-            match (cut.keep(at - radius), cut.keep(at + radius)) {
-                (true, true) => continue,
-                (false, false) => return Ok(false),
-                _ => return Err("clipped circular profile".into()),
-            }
-        }
-        if points.is_none() {
-            let vertices = form["profile"].as_array().ok_or("clipped compound profile")?;
-            points = Some(vertices.iter().map(|p| Ok([numeric(&p[0])?, numeric(&p[1])?])).collect::<Result<Vec<_>>>()?);
-        }
-        let vertices = points.as_mut().ok_or("missing clip profile")?;
-        cut.contour(vertices, axis)?;
-        if vertices.len() < 3 {
-            return Ok(false);
+        };
+        if !groups.contains(&name) {
+            groups.push(name);
         }
     }
-    form["from"] = json!(lo.to_string());
-    form["to"] = json!(hi.to_string());
-    if let Some(points) = points {
-        form["profile"] = json!(points.into_iter().map(|p| p.map(|n| n.to_string())).collect::<Vec<_>>());
-    }
-    Ok(true)
+    groups
 }
 
-pub(in super::super) fn clip(b: &mut Builder, mut form: Value) -> Result<()> {
-    // Intersect positive shapes with every half space first. For a box
-    // difference, keep each exterior slice and pass only its complement
-    // on to the next face. The slices have disjoint interiors.
-    let planes: Vec<_> = b
-        .cuts
-        .iter()
-        .filter_map(|cut| match cut {
-            Cut::Plane(p) => Some(*p),
-            _ => None,
-        })
-        .collect();
-    if !trim(b, &mut form, &planes)? {
-        return Ok(());
+/// These forms with groups of their own, apart from any other use of the same ones.
+pub(super) fn apart(b: &mut Builder, mut forms: Vec<Value>) -> Result<Vec<Value>> {
+    let mut names = BTreeMap::new();
+    for form in &mut forms {
+        b.step()?;
+        let mut rename = |name: &mut Value| {
+            let known = name.as_str().unwrap_or_default().to_owned();
+            *name = json!(names.entry(known).or_insert_with(|| b.group()));
+        };
+        form.get_mut("group").into_iter().for_each(&mut rename);
+        form.get_mut("cut_groups").and_then(Value::as_array_mut).into_iter().flatten().for_each(&mut rename);
     }
-    let mut pieces = vec![form];
-    for cut in &b.cuts {
-        let Cut::Recess(bounds) = cut else { continue };
-        let mut outside = Vec::new();
-        for mut core in pieces {
-            'faces: for (axis, interval) in bounds.iter().enumerate() {
-                for (face, &at) in interval.iter().enumerate() {
-                    if !at.is_finite() {
-                        continue;
-                    }
-                    let positive = face == 0;
-                    let mut slice = core.clone();
-                    if trim(b, &mut slice, &[Plane { axis, at, positive }])? {
-                        outside.push(slice);
-                        if outside.len() > 64 {
-                            return Err("cutting fragment limit".into());
-                        }
-                    }
-                    if !trim(b, &mut core, &[Plane { axis, at, positive: !positive }])? {
-                        break 'faces;
-                    }
-                }
+    Ok(forms)
+}
+
+/// Each solid of `forms` with the voids that cut it.
+fn solids(forms: &[Value]) -> Vec<(&Value, Vec<&Value>)> {
+    let mut found: Vec<(&Value, Vec<&Value>)> = Vec::new();
+    for form in forms {
+        if form.get("void").is_none() {
+            found.push((form, Vec::new()));
+            continue;
+        }
+        let groups = form["cut_groups"].as_array();
+        for (_, voids) in found.iter_mut().filter(|(solid, _)| groups.is_none_or(|groups| groups.contains(&solid["group"]))) {
+            voids.push(form);
+        }
+    }
+    found
+}
+
+/// What each tool does to a solid: takes what is inside of it, or leaves only that.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Out,
+    In,
+}
+
+/// A copy of `base` worked by `tools`. What is to lie inside a body is there only while that body is.
+fn worked(b: &mut Builder, base: &[Value], tools: &[(&Value, Side)]) -> Result<Vec<Value>> {
+    let mut forms = apart(b, base.to_vec())?;
+    let groups = grouped(b, &mut forms);
+    if groups.is_empty() {
+        return Ok(forms);
+    }
+    let visible = |form: &Value| form["visible"].as_str().map(str::to_owned);
+    let mut test = None;
+    for (tool, _) in tools.iter().filter(|(_, side)| *side == Side::In) {
+        test = both(&b.shared, &test, &visible(tool))?;
+    }
+    if test.is_some() {
+        for form in &mut forms {
+            form["visible"] = json!(both(&b.shared, &visible(form), &test)?);
+        }
+    }
+    for (tool, side) in tools {
+        b.step()?;
+        let mut form = (*tool).clone();
+        if let Some(void) = form.as_object_mut() {
+            for key in ["material", "group", "cut_groups"] {
+                void.remove(key);
+            }
+            if *side == Side::In {
+                void.remove("visible");
+                void.insert("inside".into(), json!(true));
             }
         }
-        pieces = outside;
+        form["void"] = json!(true);
+        form["cuts"] = json!("forms");
+        form["cut_groups"] = json!(groups);
+        forms.push(form);
     }
-    for piece in pieces {
-        b.step()?;
-        b.append("forms", piece)?;
+    Ok(forms)
+}
+
+/// A void of `voids` that itself leaves only what is inside of it can't be told as one body.
+fn bodies<'a>(voids: &[&'a Value]) -> Result<Vec<&'a Value>> {
+    if voids.iter().any(|void| void.get("inside").is_some()) { Err("group of a cut intersection".into()) } else { Ok(voids.to_vec()) }
+}
+
+/// `forms` less the bodies of `others`. Where one of them is cut itself, what its own voids take of it stays.
+pub(super) fn difference(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>) -> Result<Vec<Value>> {
+    let others = solids(&others);
+    let all: Vec<_> = others.iter().map(|(solid, _)| (*solid, Side::Out)).collect();
+    let mut made = worked(b, &forms, &all)?;
+    let mut cut = others.iter().enumerate().filter(|(_, (_, voids))| !voids.is_empty());
+    let Some((i, (solid, voids))) = cut.next() else { return Ok(made) };
+    if cut.next().is_some() {
+        return Err("group difference with cut solids".into());
     }
-    Ok(())
+    for void in bodies(voids)? {
+        let mut tools = vec![(*solid, Side::In), (void, Side::In)];
+        tools.extend(all.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, tool)| *tool));
+        made.extend(worked(b, &forms, &tools)?);
+    }
+    Ok(made)
+}
+
+/// What `forms` and the bodies of `others` have in common.
+pub(super) fn common(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>) -> Result<Vec<Value>> {
+    let mut made = Vec::new();
+    for (solid, voids) in solids(&others) {
+        let mut tools = vec![(solid, Side::In)];
+        tools.extend(bodies(&voids)?.into_iter().map(|void| (void, Side::Out)));
+        made.extend(worked(b, &forms, &tools)?);
+    }
+    Ok(made)
+}
+
+/// Drop the groups of voids that take everything before them, and the names no void then reads.
+pub(in super::super) fn settle(forms: &mut [Value]) {
+    let mut before: Vec<Option<String>> = Vec::new();
+    let mut read = BTreeSet::new();
+    for form in forms.iter_mut() {
+        let own: Vec<String> = form["cut_groups"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        if form.get("void").is_none() {
+            let group = form["group"].as_str().map(str::to_owned);
+            if !before.contains(&group) {
+                before.push(group);
+            }
+        } else if before.iter().all(|group| group.as_ref().is_some_and(|group| own.contains(group))) {
+            if let Some(void) = form.as_object_mut() {
+                void.remove("cut_groups");
+            }
+        } else {
+            read.extend(own);
+        }
+    }
+    for form in forms.iter_mut().filter(|form| form["group"].as_str().is_some_and(|group| !read.contains(group))) {
+        if let Some(solid) = form.as_object_mut() {
+            solid.remove("group");
+        }
+    }
+}
+
+/// What two ways through a script left open, where those opened since `known`
+/// are of one way alone. None if it isn't the same cuts for both.
+pub(super) fn join(b: &mut Builder, known: usize, yes: Vec<Cut>, no: Vec<Cut>) -> Option<Vec<Cut>> {
+    if yes.len() != no.len() {
+        return None;
+    }
+    let pair = |(a, other): (Cut, Cut)| match a.id == other.id {
+        true => Some(a),
+        false if a.id > known && other.id > known => Some(Cut::of(b, a.tools.into_iter().chain(other.tools).collect())),
+        false => None,
+    };
+    yes.into_iter().zip(no).map(pair).collect()
+}
+
+/// A plane as its point, two directions along it and one to the side it takes.
+type Plane = ([f64; 3], [[f64; 3]; 3]);
+
+/// The plane CUTPLANE names by where it meets the axes, in metres.
+fn crossing(values: &[f64], below: bool) -> Result<Plane> {
+    let zeros = values.iter().filter(|v| **v == 0.).count();
+    let upright = values.len() == 2 && zeros < 2;
+    if values.len() == 3 && zeros > 1 {
+        return Err("undefined cutting plane".into());
+    }
+    // Two axes met at the origin and one not at all give a plane of two axes.
+    let through = if values.len() == 2 && zeros == 2 { Some(2) } else { values.iter().position(|v| *v == 0.).filter(|_| !upright) };
+    let normal: [f64; 3] = std::array::from_fn(|k| match through {
+        Some(axis) => f64::from(u8::from(axis == k)),
+        None => values.get(k).filter(|v| **v != 0.).map_or(0., |v| 1. / v),
+    });
+    let square: f64 = normal.iter().map(|v| v * v).sum();
+    if !(1e-18..=1e18).contains(&square) {
+        return Err("invalid cutting plane".into());
+    }
+    let at = normal.map(|v| if through.is_some() { 0. } else { v / square });
+    let least = (0..3).min_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs())).unwrap_or(0);
+    let u: [f64; 3] = std::array::from_fn(|k| f64::from(u8::from(k == least)) - normal[least] * normal[k] / square);
+    let v = frame::cross(normal, u);
+    Ok((at, [u, v, normal.map(|v| if below { -v } else { v })]))
+}
+
+impl Context<'_> {
+    /// The void of one cutting statement, in these coordinates and for the
+    /// inputs that are here.
+    pub(super) fn cutter(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, op: &str, rest: &str) -> Result<Option<Value>> {
+        let mut frame = scope.offsets.last().cloned().ok_or("coordinate stack")?;
+        let values = operands(b, rest, &mut scope.buffer)?;
+        if scope.role == "2DSC" {
+            return Ok(None);
+        }
+        let void = match op {
+            "cutplane" | "cutplane{2}" | "cutplane{3}" => {
+                let (fields, side) = match values.as_slice() {
+                    [_, _] if op == "cutplane{2}" => (&values[..1], None),
+                    [x @ .., side] if x.len() == 3 => (x, Some(side)),
+                    // The first form of the statement forgets the side once it is given a status.
+                    [x @ .., side, _] if x.len() == 3 => (x, (op == "cutplane{3}").then_some(side)),
+                    fields if fields.len() < 4 => (fields, None),
+                    _ => return Err("invalid cutting plane".into()),
+                };
+                if fields.len() < 2 {
+                    if let [angle] = fields {
+                        frame.model_transform("rotx", std::slice::from_ref(angle))?;
+                    }
+                    frame = frame.on_plane([0.; 3], frame::LEVEL)?;
+                } else {
+                    let fixed = |v: &String| b.fixed::<f64>(v, "dynamic cutting plane");
+                    let below = side.map(fixed).transpose()?.is_some_and(|side| side != 0.);
+                    let (at, axes) = crossing(&fields.iter().map(fixed).collect::<Result<Vec<_>>>()?, below)?;
+                    frame = frame.on_plane(at, axes)?;
+                }
+                frame.void(json!({}), [Some("0".into()), None])?
+            }
+            "cutpoly" | "cutpolya" | "cutform" | "cutform{2}" => {
+                let start = match op {
+                    "cutpoly" => 1,
+                    "cutpolya" => 3,
+                    _ => 7,
+                };
+                let n = b.fixed::<usize>(values.first().ok_or("missing vertex count")?, "dynamic vertex count")?;
+                if !(2..=128).contains(&n) || values.len() < start {
+                    return Err("invalid cutting shape".into());
+                }
+                let whole = |v: &String, why: &str| b.fixed::<i32>(v, why);
+                let status = if start == 7 { whole(&values[2], "dynamic cutting shape")? } else { 24 };
+                let method = if start == 7 { whole(&values[1], "dynamic cutting shape")? } else { 1 };
+                if !(1..=3).contains(&method) {
+                    return Err("invalid cutting shape".into());
+                }
+                let stride = match op {
+                    "cutpoly" => 2,
+                    _ if status & 256 != 0 => 4,
+                    _ => 3,
+                };
+                let (rows, after) = values[start..].split_at_checked(n * stride).ok_or("invalid cutting shape")?;
+                let way = match (op, after) {
+                    (_, []) if method != 1 => None,
+                    (_, []) if start == 7 => Some(&values[3..6]),
+                    (_, _) if start == 7 => return Err("invalid cutting shape".into()),
+                    (_, []) => None,
+                    (_, way @ [_, _, _]) => Some(way),
+                    _ => return Err("invalid cutting shape".into()),
+                };
+                if let Some(way) = way {
+                    let way = way.iter().map(|v| b.fixed::<f64>(v, "dynamic cutting direction")).collect::<Result<Vec<_>>>()?;
+                    frame.lean([way[0], way[1], way[2]])?;
+                }
+                // How far it goes along its direction: a polygon's cut has no
+                // end, unless it starts at some distance.
+                if op == "cutpolya" && b.fixed::<f64>(&values[2], "dynamic cutting extent")? != 0. {
+                    return Err("cutting tube with an end".into());
+                }
+                let mut rows: Vec<String> = rows.chunks_exact(stride).flat_map(|row| &row[..stride.min(3)]).cloned().collect();
+                // Bit 5 says which edges of the cut show their line.
+                for status in rows.iter_mut().skip(2).step_by(3).filter(|_| start == 7) {
+                    if let Ok(flag) = status.parse::<i32>()
+                        && flag >= 0
+                        && (flag % 100) & 16 != 0
+                    {
+                        *status = (flag - 16).to_string();
+                    }
+                }
+                let upright = frame.clone();
+                let outline = self.outline(b, &mut frame, &rows, stride.min(3), false)?.filled()?;
+                if method != 1 {
+                    if status & 24 != 0 || outline.rings.len() != 1 || !outline.rings[0].1.is_empty() || !outline.circles.is_empty() {
+                        return Err("tapered cutting shape".into());
+                    }
+                    let mut form = self.tapered(b, &rows, method == 2, &values[3..7])?;
+                    upright.hold(&mut form)?;
+                    if status & 32 != 0 {
+                        form["inside"] = json!(true);
+                    }
+                    return Ok(Some(self.taking(b, form)));
+                }
+                let form = outline.sketch(&frame)?;
+                let depth = values.get(6).map(|d| mm(d));
+                let mut void = match (status & 24, depth) {
+                    (0, Some(depth)) => {
+                        if number(&depth) == Ok(0.) {
+                            return Ok(None);
+                        }
+                        frame.sweep(form, &depth)?
+                    }
+                    (16, depth @ Some(_)) => frame.void(form, [None, depth])?,
+                    (24, _) => frame.void(form, [None, None])?,
+                    _ => return Err("unsupported cutting extent".into()),
+                };
+                if status & 32 != 0 {
+                    void["inside"] = json!(true);
+                }
+                void
+            }
+            _ => return Err(format!("unsupported {}", short(op))),
+        };
+        Ok(Some(self.taking(b, void)))
+    }
+
+    /// A body as a void that takes the solids of its cut, for the inputs that are here.
+    fn taking(&mut self, b: &Builder, mut void: Value) -> Value {
+        void["void"] = json!(true);
+        void["cuts"] = json!("forms");
+        if let Some(test) = &b.guard {
+            void["visible"] = json!(test);
+        }
+        self.warn("cut face attributes require mapping");
+        void
+    }
+
+    /// What a cut takes that narrows from its outline to a point, or to an edge along the Y axis, over the axes' own plane.
+    fn tapered(&mut self, b: &Builder, rows: &[String], point: bool, tip: &[String]) -> Result<Value> {
+        // A body that ends in nothing isn't one: the last of it is left out.
+        const NEAREST: f64 = 0.9999;
+        let [x, y, z, far] = tip else { return Err("invalid cutting shape".into()) };
+        let far = if section::same(far, "0") { z } else { far };
+        let part = match (number(far), number(z)) {
+            _ if section::same(far, z) => NEAREST.to_string(),
+            (Ok(far), Ok(z)) if z == 0. || far / z > 1. || far / z <= 0. => return Err("invalid cutting shape".into()),
+            (Ok(far), Ok(z)) => (far / z).min(NEAREST).to_string(),
+            _ => b.shared.keep(format!("min({NEAREST},({far})/({z}))"))?,
+        };
+        let along = |from: &String, to: &String| -> Result<String> {
+            let way = add(to, &frame::scale(from, -1.));
+            let way = number(from).and_then(|a| Ok(number(to)? - a)).map_or(way, |d| d.to_string());
+            let step = frame::product(&way, &part);
+            Ok(match (number(from), number(&step)) {
+                (Ok(a), Ok(d)) => (a + d).to_string(),
+                _ => b.shared.keep(add(from, &step))?,
+            })
+        };
+        let mut base: Vec<[String; 2]> = rows.as_chunks::<3>().0.iter().map(|[x, y, _]| [x.clone(), y.clone()]).collect();
+        if base.len() > 1 && base.first() == base.last() {
+            base.pop();
+        }
+        let top = base.iter().map(|[a, c]| Ok([along(a, x)?, if point { along(c, y)? } else { c.clone() }])).collect::<Result<Vec<_>>>()?;
+        let end = along(&"0".to_owned(), z)?;
+        let drawn = |ring: &[[String; 2]]| section::lines(&ring.iter().map(|p| [mm(&p[0]), mm(&p[1])]).collect::<Vec<_>>(), true);
+        let (low, high, from, to) =
+            if number(&end).is_ok_and(|z| z < 0.) { (&top, &base, mm(&end), "0".into()) } else { (&base, &top, "0".into(), mm(&end)) };
+        Ok(json!({"sketch":drawn(low),"top":drawn(high),"from":from,"to":to}))
+    }
+
+    /// A cylinder whose ends lean on its axis by `angles`: one that reaches
+    /// past both, less what lies beyond their planes.
+    pub(super) fn leaning(&mut self, b: &mut Builder, frame: &Frame, height: &str, radius: &str, angles: [&str; 2]) -> Result<()> {
+        let mut over = Vec::new();
+        for angle in angles {
+            over.push(match number(angle) {
+                Ok(a) if a > 0. && a < 180. => frame::scale(radius, (90. - a).to_radians().tan().abs()),
+                Ok(_) => return Err("invalid cone end".into()),
+                Err(_) => frame::product(radius, &format!("abs(tan(90-({angle})))")),
+            });
+        }
+        let start = b.data["forms"].as_array().ok_or("missing forms")?.len();
+        let mut below = frame.clone();
+        below.at = frame.point("0", "0", &frame::scale(&over[0], -1.));
+        below.cylinder(b, &limited(add(&add(&over[0], height), &over[1]))?, radius)?;
+        let mut voids = Vec::new();
+        for (at, angle, side) in [("0", angles[0], -1.), (height, angles[1], 1.)] {
+            let lean = number(angle).map_or_else(|_| add(angle, "-90"), |a| (a - 90.).to_string());
+            if lean == "0" {
+                continue;
+            }
+            let mut end = frame.clone();
+            end.at = frame.point("0", "0", at);
+            end.model_transform("roty", &[lean])?;
+            let end = end.on_plane([0.; 3], [[1., 0., 0.], [0., 1., 0.], [0., 0., side]])?;
+            let mut void = end.void(json!({}), [Some("0".into()), None])?;
+            void["void"] = json!(true);
+            void["cuts"] = json!("forms");
+            voids.push(Tool { start, void });
+        }
+        Cut::of(b, voids).close(b)
+    }
 }

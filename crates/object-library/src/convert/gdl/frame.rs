@@ -29,7 +29,7 @@ struct Round {
     mirrored: bool,
 }
 
-const LEVEL: [[f64; 3]; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+pub(super) const LEVEL: [[f64; 3]; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 
 impl Default for Frame {
     fn default() -> Self {
@@ -60,6 +60,10 @@ pub(super) fn product(a: &str, b: &str) -> String {
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+pub(super) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 fn square(a: [f64; 3], b: [f64; 3]) -> bool {
@@ -459,9 +463,6 @@ impl Frame {
     /// Rebase an already evaluated group form when PLACEGROUP is reached.
     /// Its own UV axes and signed sweep need not match the placement axes.
     pub(super) fn place(&self, source: &Value) -> Result<Value> {
-        if source.get("void").is_some() {
-            return Err("unsupported nested void".into());
-        }
         let drawn = |key| source.get(key).is_some();
         if !drawn("transforms")
             && !drawn("axis")
@@ -486,11 +487,22 @@ impl Frame {
         let (normal, _, plane) = local.plane()?;
         let mut out = source.clone();
         let k = local.axes[2][normal];
-        let bound =
-            |key: &str| -> Result<String> { Ok(add(&self.at[normal], &scale(source[key].as_str().ok_or("missing group limit")?, k))) };
-        let [lo, hi] = if k < 0. { ["to", "from"] } else { ["from", "to"] };
-        out["from"] = json!(bound(lo)?);
-        out["to"] = json!(bound(hi)?);
+        for (key, other) in [("from", "to"), ("to", "from")] {
+            match source[if k < 0. { other } else { key }].as_str() {
+                Some(bound) => out[key] = json!(add(&self.at[normal], &scale(bound, k))),
+                None if source.get("reach").is_none() => return Err("missing group limit".into()),
+                None => {
+                    out.as_object_mut().and_then(|form| form.remove(key));
+                }
+            }
+        }
+        if k < 0. {
+            match source["reach"].as_str() {
+                Some("above") => out["reach"] = json!("below"),
+                Some("below") => out["reach"] = json!("above"),
+                _ => {}
+            }
+        }
         out["plane"] = json!(plane);
         let point = |p: &mut Value| -> Result<()> {
             let x = p[0].as_str().ok_or("missing group point")?;
@@ -515,13 +527,18 @@ impl Frame {
                     point(&mut edge["start"])?;
                     point(&mut edge["end"])?;
                     if let Some(turn) = edge.get_mut("turn") {
-                        *turn = json!(turn.as_f64().ok_or("invalid group arc")? * local.arc_direction()?);
+                        let sign = local.arc_direction()?;
+                        *turn = match (turn.as_f64(), turn.as_str()) {
+                            (Some(degrees), _) => json!(degrees * sign),
+                            (None, Some(formula)) => json!(scale(formula, sign)),
+                            _ => return Err("invalid group arc".into()),
+                        };
                     }
                 }
             }
         } else if let Some(c) = out.get_mut("circle") {
             circle(c)?;
-        } else {
+        } else if source.get("reach").is_none() {
             return Err("unsupported grouped profile".into());
         }
         self.orient(&mut out);
@@ -548,7 +565,66 @@ impl Frame {
         Ok((x[u] * y[v] - x[v] * y[u]).signum())
     }
 
-    pub(super) fn extrude(&self, b: &mut Builder, mut form: Value, height: &str) -> Result<()> {
+    /// The level axes of the plane through `at` along the local directions
+    /// `u` and `v`, their Z to the side `w` is on.
+    pub(super) fn on_plane(&self, at: [f64; 3], directions: [[f64; 3]; 3]) -> Result<Self> {
+        let mut frame = self.clone();
+        let [x, y, z] = at.map(|v| (v * 1000.).to_string());
+        frame.at = self.point(&x, &y, &z);
+        let [u, v, w] = directions.map(|d| std::array::from_fn(|i| (0..3).map(|k| self.axes[k][i] * d[k]).sum::<f64>()));
+        let normal = cross(u, v);
+        let (length, side) = (norm(normal), dot(normal, w));
+        if length <= 1e-12 * norm(u) * norm(v) || side == 0. {
+            return Err("degenerate cutting plane".into());
+        }
+        let x = u.map(|c| c / norm(u));
+        let z = normal.map(|c| c / length * side.signum());
+        frame.axes = [x, cross(z, x), z];
+        frame.workable(false)
+    }
+
+    /// Lean the sweep along a local direction, a unit of it as long as one of Z.
+    pub(super) fn lean(&mut self, way: [f64; 3]) -> Result<()> {
+        let length = norm(way);
+        if !(1e-9..=1e9).contains(&length) || way[2].abs() <= 1e-9 * length {
+            return Err("invalid cutting direction".into());
+        }
+        let [x, y, z] = way.map(|c| (c / length).to_string());
+        let none = "0".to_owned();
+        let one = "1".to_owned();
+        let rows = [&one, &none, &x, &none, &none, &one, &y, &none, &none, &none, &z, &none];
+        self.transform("xform", &rows.map(String::clone))
+    }
+
+    /// A void's `form` between two heights over this plane, either of which it may lack.
+    pub(super) fn void(&self, mut form: Value, bounds: [Option<String>; 2]) -> Result<Value> {
+        let (normal, _, plane) = self.plane()?;
+        let k = self.axes[2][normal];
+        let [low, high] = bounds.map(|z| z.map(|z| add(&self.at[normal], &scale(&z, k))));
+        let (from, to) = if k < 0. { (high, low) } else { (low, high) };
+        form["plane"] = json!(plane);
+        form["reach"] = json!(match (&from, &to) {
+            (Some(_), None) => "above",
+            (None, Some(_)) => "below",
+            (None, None) => "through",
+            (Some(_), Some(_)) => return Err("unsupported cutting extent".into()),
+        });
+        for (key, bound) in [("from", from), ("to", to)] {
+            if let Some(bound) = bound {
+                form[key] = json!(bound);
+            }
+        }
+        self.orient(&mut form);
+        Ok(form)
+    }
+
+    pub(super) fn extrude(&self, b: &mut Builder, form: Value, height: &str) -> Result<()> {
+        let mut form = self.sweep(form, height)?;
+        form["material"] = json!(b.surface);
+        b.body(form)
+    }
+
+    pub(super) fn sweep(&self, mut form: Value, height: &str) -> Result<Value> {
         let (normal, _, plane) = self.plane()?;
         let origin = &self.at[normal];
         let k = self.axes[2][normal];
@@ -563,9 +639,8 @@ impl Frame {
         form["plane"] = json!(plane);
         form["from"] = json!(from);
         form["to"] = json!(to);
-        form["material"] = json!(b.surface);
         self.orient(&mut form);
-        b.push("forms", form)
+        Ok(form)
     }
 
     pub(super) fn cylinder(&self, b: &mut Builder, height: &str, radius: &str) -> Result<()> {

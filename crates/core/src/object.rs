@@ -36,6 +36,7 @@ pub mod nested;
 mod options;
 mod origin;
 mod planes;
+mod polyhedron;
 pub mod purge;
 pub(crate) mod reload;
 pub mod select;
@@ -59,6 +60,8 @@ pub use cutting::Reach;
 pub use nested::{Keep, ObjectPart, PartPlacement};
 pub use options::{MAX_OMNICLASS, OPTION_KEYS, OmniClass};
 pub use origin::PlacedOrigin;
+pub(crate) use polyhedron::face_triangles;
+pub use polyhedron::{MAX_CORNERS, Polyhedron};
 pub use transform::{MAX_TRANSFORMS, Transform};
 pub use visibility::Visibility;
 
@@ -1126,6 +1129,10 @@ pub struct Symbol {
     /// ([`visibility::SYMBOL_DEFAULT`]), as a plan's symbols always were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<Visibility>,
+    /// Draw it again and again, as a form's `repeat`: up to two rows `[count, dx, dy]`, numbers or formulas, `count` the total
+    /// with the first. None on an annotation object.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeat: Vec<[Expr; 3]>,
 }
 
 /// What a connector joins: `power` carries a load, `switch` only switches one, `pipe` joins a pipe of its `domain`, `data`
@@ -1360,6 +1367,9 @@ pub struct Form {
     /// part together so a sloping end retains its angle as a post extends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh_lift: Option<Box<[Expr; 2]>>,
+    /// Faces whose corners formulas place, in the object's own axes. Shared, as a mesh is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polyhedron: Option<Arc<Polyhedron>>,
     /// Local arrays. Each row gives the count including the seed and
     /// displacement to the next occurrence in x, y and z (mm).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1428,6 +1438,11 @@ impl Form {
     pub fn cuts(&self) -> Cuts {
         self.cuts.unwrap_or_default()
     }
+
+    /// Whether its faces are given, by a mesh or a polyhedron, rather than swept from a sketch.
+    pub fn faceted(&self) -> bool {
+        !self.mesh.is_empty() || self.polyhedron.is_some()
+    }
 }
 
 fn is_zero_i32(x: &i32) -> bool {
@@ -1490,6 +1505,8 @@ struct FormIn {
     mesh_transform: Option<Box<[[Expr; 3]; 2]>>,
     #[serde(default)]
     mesh_lift: Option<Box<[Expr; 2]>>,
+    #[serde(default)]
+    polyhedron: Option<Arc<Polyhedron>>,
     #[serde(default)]
     repeat: Vec<[Expr; 4]>,
     #[serde(default)]
@@ -1568,6 +1585,7 @@ impl TryFrom<FormIn> for Form {
             mesh: f.mesh,
             mesh_transform: f.mesh_transform,
             mesh_lift: f.mesh_lift,
+            polyhedron: f.polyhedron,
             repeat: f.repeat,
             transforms: f.transforms,
             top: f.top,
@@ -1906,7 +1924,7 @@ pub const MAX_TRIANGLES: usize = 100_000;
 pub const MAX_PARAMETERS: usize = 64;
 pub const MAX_FORMS: usize = 1024;
 pub const MAX_SYMBOLS: usize = 1024;
-pub const MAX_LOCALS: usize = 1024;
+pub const MAX_LOCALS: usize = 4096;
 pub const MAX_CONNECTORS: usize = 8;
 /// The highest voltage and load a connector may hold: far past any real device, short of overflow.
 pub const MAX_VOLTAGE: f64 = 1.0e5;
@@ -2544,6 +2562,9 @@ impl ObjectDefinition {
             if let Some(lift) = &mut form.mesh_lift {
                 lift.iter_mut().for_each(&mut expr);
             }
+            if let Some(polyhedron) = &mut form.polyhedron {
+                Arc::make_mut(polyhedron).points.iter_mut().flatten().for_each(&mut expr);
+            }
             form.repeat.iter_mut().flatten().for_each(&mut expr);
             form.transforms.iter_mut().flat_map(Transform::exprs_mut).for_each(&mut expr);
             if let Some(bounds) = &mut form.profile_bounds {
@@ -2574,7 +2595,7 @@ impl ObjectDefinition {
             if let Some(f) = &mut sym.fill {
                 f.exprs_mut().for_each(&mut expr);
             }
-            sym.visible.iter_mut().for_each(&mut expr);
+            sym.visible.iter_mut().chain(sym.repeat.iter_mut().flatten()).for_each(&mut expr);
         }
         self.room_calculation_point.iter_mut().flatten().chain(&mut self.plan_forms).for_each(&mut expr);
         self.drawing_area.iter_mut().flatten().flatten().for_each(&mut expr);
@@ -3032,16 +3053,21 @@ impl ObjectDefinition {
         }
         for (i, form) in self.forms.iter().enumerate() {
             let who = format!("form {}", i + 1);
-            let ways = usize::from(form.boundary().next().is_some()) + usize::from(!form.mesh.is_empty());
+            let ways = usize::from(form.boundary().next().is_some())
+                + usize::from(!form.mesh.is_empty())
+                + usize::from(form.polyhedron.is_some());
             if ways != 1 && !(ways == 0 && form.reach.is_some()) {
-                return Err(format!("{who}: it takes a `sketch` (or its `profile` or `circle`) or a `mesh`, one of them"));
+                return Err(format!("{who}: it takes a `sketch` (or its `profile` or `circle`), a `mesh` or a `polyhedron`, one of them"));
             }
             form.check_cutting(&self.forms[..i]).map_err(|why| format!("{who}: {why}"))?;
             if form.cuts.is_some() && !form.void {
                 return Err(format!("{who}: `cuts` says what a void cuts; a solid form cuts nothing, so leave it out"));
             }
-            if form.revolves() && !form.mesh.is_empty() {
-                return Err(format!("{who}: an axis turns a sketch, profile or circle, not a mesh"));
+            if let Some(polyhedron) = &form.polyhedron {
+                polyhedron.check(form.allow_surface).map_err(|why| format!("{who}: {why}"))?;
+            }
+            if form.revolves() && form.faceted() {
+                return Err(format!("{who}: an axis turns a sketch, profile or circle, not a mesh or a polyhedron"));
             }
             if (form.mesh_transform.is_some() || form.mesh_lift.is_some()) && form.mesh.is_empty() {
                 return Err(format!("{who}: a mesh transform requires a mesh"));
@@ -3054,7 +3080,7 @@ impl ObjectDefinition {
                 return Err(format!("{who}: its sketch has {} lines, more than {}", form.sketch.len(), sketch::MAX_SKETCH));
             }
             forms::check_kind(form).map_err(|e| format!("{who}: {e}"))?;
-            if form.mesh.is_empty() {
+            if !form.faceted() {
                 self.frame(&form.host).map_err(|e| format!("{who}: its host: {e}"))?;
             }
             if !self.parameters.iter().any(|p| p.name == form.material && p.kind == Kind::Material) {
@@ -3079,11 +3105,11 @@ impl ObjectDefinition {
             if form.circle_segments.is_some() && (form.kind() != forms::FormKind::Extrusion || form.circle_ref().is_none()) {
                 return Err(format!("{who}: circle_segments requires a circular extrusion"));
             }
-            if form.lattice.is_some() && (form.kind() != forms::FormKind::Extrusion || form.void || !form.mesh.is_empty()) {
+            if form.lattice.is_some() && (form.kind() != forms::FormKind::Extrusion || form.void || form.faceted()) {
                 return Err(format!("{who}: a lattice needs a solid extrusion"));
             }
             if form.allow_surface && (form.kind() != forms::FormKind::Extrusion || form.void) {
-                return Err(format!("{who}: allow_surface requires a non-void extrusion or mesh"));
+                return Err(format!("{who}: allow_surface requires a non-void extrusion, mesh or polyhedron"));
             }
             let mut exprs = form.sketch_exprs().chain([&form.from, &form.to]).chain(&form.visible);
             if exprs.any(|e| matches!(e, Expr::Formula(f) if long(f))) {
@@ -3144,6 +3170,7 @@ impl ObjectDefinition {
                 .iter()
                 .flatten()
                 .chain(&y.visible)
+                .chain(y.repeat.iter().flatten())
                 .chain(y.arc.iter().flat_map(|c| c.centre.iter().chain([&c.radius, &c.from, &c.to])))
                 .chain(label)
                 .chain(dot)
@@ -3155,6 +3182,13 @@ impl ObjectDefinition {
         for (i, y) in self.symbols.iter().enumerate() {
             if let Some(v) = y.visibility {
                 v.check_symbol().map_err(|e| format!("symbol {}: {e}", i + 1))?;
+            }
+            if y.repeat.len() > if self.is_paper() { 0 } else { Symbol::AXES } {
+                return Err(format!(
+                    "symbol {}: a component's symbol repeats on up to {} axes, an annotation's on none",
+                    i + 1,
+                    Symbol::AXES
+                ));
             }
             if let Some(p) = y.fill.as_ref().and_then(|f| f.pattern.as_ref())
                 && (p.trim().is_empty() || p.chars().count() > crate::graphics::MAX_NAME)
@@ -3448,16 +3482,19 @@ impl ObjectDefinition {
         meter: &mut nested::Meter,
     ) -> Result<Vec<Tagged>, String> {
         let mut read = HashMap::new();
-        let mut out = Vec::new();
-        for i in 0..self.symbols.len() {
-            out.extend(self.symbol_read(i, values, detail, &mut read)?);
+        let (mut out, mut left) = (Vec::new(), array::MAX_POINTS);
+        for (i, sym) in self.symbols.iter().enumerate() {
+            let Some((seed, sub, color)) = self.symbol_read(i, values, detail, &mut read)? else { continue };
+            let copies = sym.copies(&seed, &mut left, |e| number(e, values, &mut read)).map_err(|e| format!("symbol {}: {e}", i + 1))?;
+            out.push((seed, sub, color));
+            out.extend(copies.into_iter().map(|mark| (mark, sub, color)));
         }
         out.extend(self.nested_marks(values, detail, meter)?);
         Ok(out)
     }
 
     /// Symbol `i` as a plan at `detail` (else at any) draws it, sized by `values`, in the object's axes: what a front end
-    /// outlines it by where it is selected or boxed. None where its Visible or its Visibility Settings leave it out, or where
+    /// outlines it by where it is selected or boxed, the first of an array's. None where its Visible or its Visibility Settings leave it out, or where
     /// it has no place in the list.
     pub fn symbol_mark(
         &self,
@@ -3603,7 +3640,9 @@ impl ObjectDefinition {
             let form = &self.forms[i];
             let mut found: Vec<_> = solids[..before].iter_mut().zip(&of).filter(|(_, solid)| form.takes(solid)).map(|(s, _)| s).collect();
             let cutter = match (cutter, form.reach) {
-                (None, Some(reach)) => kernel.endless(self, form, reach, &found, values, read).map_err(|e| format!("form {}: {e}", i + 1))?,
+                (None, Some(reach)) => {
+                    kernel.endless(self, form, reach, &found, values, read).map_err(|e| format!("form {}: {e}", i + 1))?
+                }
                 (cutter, _) => cutter,
             };
             let Some(cutter) = cutter else { continue };
@@ -3650,6 +3689,12 @@ impl ObjectDefinition {
         let mut placement = form.placement(&mut num)?;
         let mut piece = if !form.mesh.is_empty() {
             mesh(&form.mesh, material, MeshPlacement::read(form, num)?, form.allow_surface)?
+        } else if let Some(polyhedron) = &form.polyhedron {
+            let tris = polyhedron.triangles(&polyhedron.corners(num)?, form.allow_surface);
+            if tris.is_empty() {
+                return Ok(None);
+            }
+            surfaced(tris, material, form.allow_surface)?
         } else if form.kind() != forms::FormKind::Extrusion && form.kind() != forms::FormKind::Revolve {
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
             let (tris, plan) = forms::build(form, &frame, &mut num)?.unwrap_or_default();
@@ -4205,7 +4250,15 @@ fn mesh(tris: &[[P3; 3]], material: String, placement: MeshPlacement, surface: b
     if tris.iter().flatten().flatten().any(|x| !x.is_finite() || x.abs() > MAX_COORD) {
         return Err("a corner of it isn't a usable number".into());
     }
-    let (bottom, top) = tris.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
+    surfaced(tris, material, surface)
+}
+
+/// Triangles as a piece: its outline seen from above, the hull round them.
+fn surfaced(tris: Vec<[P3; 3]>, material: String, surface: bool) -> Result<Piece, String> {
+    if tris.len() > MAX_TRIANGLES {
+        return Err(format!("it has more than {MAX_TRIANGLES} triangles"));
+    }
+    let (bottom, top) = heights(&tris);
     // ponytail: the convex hull stands for its outline; trace its silhouette if hulls mislead.
     let outline = crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect());
     Ok(Piece { caps: tris.len(), tris, outline, holes: Vec::new(), bottom, top, material, round: false, surface, vis: None })
@@ -5027,6 +5080,49 @@ mod tests {
         // Nested past reason: refused, not a stack overflow.
         let deep = format!("{}1{}", "(".repeat(10_000), ")".repeat(10_000));
         assert!(eval(&deep, &mut with(&values)).unwrap_err().contains("deep"));
+    }
+
+    /// A symbol's array draws it as often, and as far apart, as its formulas say, and only on a component.
+    #[test]
+    fn a_symbol_repeats_as_its_formulas_say() {
+        let object = |repeat: serde_json::Value, category: &str| -> Result<ObjectDefinition, String> {
+            let f: ObjectDefinition = serde_json::from_value(json!({
+                "category": category, "types": {"T": {}}, "parameters": [{"name": "Width", "value": 1800, "instance": true}],
+                "symbols": [{"line": [[0, 0], [0, 500]], "repeat": repeat}, {"dot": {"centre": [0, 0], "radius": 20}}],
+            }))
+            .map_err(|e| e.to_string())?;
+            f.check(&|_| true).map(|()| f)
+        };
+        let f = object(json!([["max(1, rounddown(Width / 600))", "Width / 3", 0], [2, 0, 1000]]), "furniture").unwrap();
+        let starts = |width: f64| -> Vec<P2> {
+            let values = f.values("T", &BTreeMap::from([("Width".to_owned(), json!(width))])).unwrap();
+            let marks = f.marks(&values).unwrap();
+            assert!(matches!(marks.last(), Some(Mark::Dot { .. })));
+            marks[..marks.len() - 1].iter().map(|m| m.points()[0]).collect()
+        };
+        let at = |points: &[(f64, f64)]| points.iter().map(|p| P2(p.0, p.1)).collect::<Vec<_>>();
+        assert_eq!(starts(1800.), at(&[(0., 0.), (600., 0.), (1200., 0.), (0., 1000.), (600., 1000.), (1200., 1000.)]));
+        assert_eq!(starts(500.), at(&[(0., 0.), (0., 1000.)]));
+        let mut renamed = f.clone();
+        renamed.rename_parameter("Width", "Length");
+        assert_eq!(
+            serde_json::to_value(&renamed.symbols[0].repeat).unwrap()[0],
+            json!(["max(1, rounddown(Length / 600))", "Length / 3", 0])
+        );
+        for (repeat, why) in [
+            (json!([[0, 10, 0]]), "count"),
+            (json!([[2.5, 10, 0]]), "count"),
+            (json!([[257, 10, 0]]), "count"),
+            (json!([[2, 0, 0]]), "spacing"),
+            (json!([[2, 1e30, 0]]), "usable"),
+            (json!([[200, 1, 0], [200, 0, 1]]), "count"),
+            (json!([[2, 1, 0], [2, 0, 1], [2, 1, 1]]), "axes"),
+            (json!([[2, "Depth", 0]]), "Depth"),
+        ] {
+            let e = object(repeat, "furniture").unwrap_err();
+            assert!(e.contains(why) && e.contains("symbol 1"), "{e}");
+        }
+        assert!(object(json!([[2, 10, 0]]), "annotation").unwrap_err().contains("annotation"));
     }
 
     /// Each symbol alone, as a plan draws it (what a front end boxes and lights it by): its mark sized by the values, none where

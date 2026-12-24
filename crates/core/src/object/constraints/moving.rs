@@ -204,7 +204,7 @@ impl ObjectDefinition {
         for &i in &moving.forms {
             let (Some(form), Some(drawn)) = (flexed.forms.get(i), self.forms.get(i)) else { continue };
             let said = Named::Form(i);
-            if !form.mesh.is_empty() {
+            if form.faceted() {
                 return stays(Stays::Mesh(said));
             }
             if turning(&form.host) {

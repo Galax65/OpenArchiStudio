@@ -1985,6 +1985,13 @@ planes, components hosted on them or on faces (Place on Face), and where a compo
 - `object/cutting.rs`: which forms a void cuts (`group`, `cut_groups`) and how far (`reach`). A void without an end is made just large
   enough for the forms it takes, each time they are worked out, so no size stands in a definition for `endless`. With `inside` it leaves only what is
   inside it: the forms' intersection with its body. A void that isn't visible leaves them whole.
+- `object/array.rs`: `repeat`, the arrays of a form (rows of count, x, y and z) and of a component's plan symbol (count, x and y). A copy
+  isn't a part of its own: it has the id, the look and the visibility of the one it repeats.
+- `object/polyhedron.rs`: a form given by its faces (`polyhedron`: `points`, each three numbers or formulas in the object's own axes,
+  and `faces`, each an outline and its holes by corner). For a pyramid, a tube with mitred corners or a patch, which no profile sweeps.
+  It has no sketch and no work plane, as a `mesh` has none. Unless it says `allow_surface`, every edge belongs to as many faces
+  one way as the other, whatever the parameters are. Its faces are turned out as it is worked out, and corners that come
+  together leave a face without area out.
 - `object/transform.rs`: a form's `transforms`: moves, turns and scales by formulas, kept as steps so that each stays editable.
   An extrusion takes what it can into its plane, so a circle stays round; the rest maps the finished triangles.
 - `object/forms.rs`: Blend, Sweep and Swept Blend: their kinds, paths, vertex mapping and triangles.

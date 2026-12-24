@@ -1,45 +1,80 @@
-//! Translational arrays of a single form in the object's local axes.
+//! Translational arrays of a single form or plan symbol in the object's local axes.
 //! Each occurrence has its own outline, cuts, faces and volume.
 use super::*;
 
 const MAX_COPIES: usize = 4096;
+/// The most points the arrays of an object's plan symbols add.
+pub(super) const MAX_POINTS: usize = 100_000;
+
+/// Where the copies stand from the seed. Each row gives the total number, including the seed, then the displacement to the next
+/// item along x, y and, for a form, z. Rows combine as a Cartesian product.
+fn offsets<'a, const N: usize>(rows: &'a [[Expr; N]], mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<P3>, String> {
+    let mut offsets: Vec<P3> = vec![[0.; 3]];
+    for (count, by) in rows.iter().filter_map(|row| row.split_first()) {
+        let n = num(count)?;
+        if n.fract() != 0. || !(1.0..=256.).contains(&n) || offsets.len() * n as usize > MAX_COPIES {
+            return Err("invalid array count".into());
+        }
+        // The spacing of a single item is nobody's.
+        if n == 1. {
+            continue;
+        }
+        let mut step = [0.; 3];
+        for (step, by) in step.iter_mut().zip(by) {
+            *step = num(by)?;
+        }
+        if step.iter().all(|v| v.abs() < 1e-8) {
+            return Err("zero array spacing".into());
+        }
+        let base = offsets.len();
+        for i in 1..n as usize {
+            for j in 0..base {
+                let p = std::array::from_fn(|k| offsets[j][k] + i as f64 * step[k]);
+                if p.iter().any(|v| !v.is_finite() || v.abs() > MAX_COORD) {
+                    return Err("array displacement out of range".into());
+                }
+                offsets.push(p);
+            }
+        }
+    }
+    offsets.remove(0);
+    Ok(offsets)
+}
 
 impl Form {
-    /// Each row gives the total number, including the seed, then the
-    /// displacement to the next item. Combine rows as a Cartesian product.
-    pub(super) fn offsets<'a>(&'a self, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<P3>, String> {
+    /// Where the copies of its array stand from it.
+    pub(super) fn offsets<'a>(&'a self, num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<P3>, String> {
+        if !self.repeat.is_empty() && (self.void || self.repeat.len() > 3) {
+            return Err("only a solid form can repeat on up to three axes".into());
+        }
+        offsets(&self.repeat, num)
+    }
+}
+
+impl Symbol {
+    /// As many rows as its array has at most.
+    pub(super) const AXES: usize = 2;
+
+    /// The copies of `seed`, its own mark, that its array draws; `left`, how many points the object's arrays may still draw.
+    pub(super) fn copies<'a>(
+        &'a self,
+        seed: &Mark,
+        left: &mut usize,
+        num: impl FnMut(&'a Expr) -> Result<f64, String>,
+    ) -> Result<Vec<Mark>, String> {
         if self.repeat.is_empty() {
             return Ok(Vec::new());
         }
-        if self.void || self.repeat.len() > 3 {
-            return Err("only a solid form can repeat on up to three axes".into());
+        if self.repeat.len() > Self::AXES {
+            return Err(format!("it repeats on up to {} axes", Self::AXES));
         }
-        let mut offsets: Vec<P3> = vec![[0.; 3]];
-        for [count, x, y, z] in &self.repeat {
-            let n = num(count)?;
-            if n.fract() != 0. || !(1.0..=256.).contains(&n) || offsets.len() * n as usize > MAX_COPIES {
-                return Err("invalid form array count".into());
-            }
-            if n == 1. {
-                continue;
-            }
-            let step = [num(x)?, num(y)?, num(z)?];
-            if step.iter().all(|v| v.abs() < 1e-8) {
-                return Err("zero form array spacing".into());
-            }
-            let base = offsets.len();
-            for i in 1..n as usize {
-                for j in 0..base {
-                    let p = std::array::from_fn(|k| offsets[j][k] + i as f64 * step[k]);
-                    if p.iter().any(|v| !v.is_finite() || v.abs() > MAX_COORD) {
-                        return Err("form array displacement out of range".into());
-                    }
-                    offsets.push(p);
-                }
-            }
+        let offsets = offsets(&self.repeat, num)?;
+        *left = left.checked_sub(offsets.len() * seed.points().len()).ok_or("too many points in symbol arrays")?;
+        let copies: Vec<Mark> = offsets.iter().map(|d| seed.map(|p| P2(p.0 + d[0], p.1 + d[1]))).collect();
+        if copies.iter().flat_map(Mark::points).any(|p| !(p.0.abs() <= MAX_COORD && p.1.abs() <= MAX_COORD)) {
+            return Err("array member outside coordinate limits".into());
         }
-        offsets.remove(0);
-        Ok(offsets)
+        Ok(copies)
     }
 }
 

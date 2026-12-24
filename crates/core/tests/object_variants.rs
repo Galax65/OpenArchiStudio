@@ -671,6 +671,16 @@ fn packages_resolve_dependencies_and_keep_the_same_gsm_in_a_folder_or_archive() 
     assert_eq!(empty["summary"], single["summary"]);
     assert_eq!(empty["entries"], json!([]));
     assert!(subset(json!(["bad id"])).is_err());
+    // The list alone says what may be placed and converts nothing.
+    let ask = |settings: serde_json::Value| openarchistudio_objects::read_sources(std::slice::from_ref(&archive), &settings, &|| false);
+    let index = ask(json!({"index":true})).unwrap();
+    assert_eq!((&index["totals"], index["entries"].as_array().unwrap().len()), (&json!({"listed":1}), 1));
+    for key in ["path", "guid", "revision", "source_version"] {
+        assert_eq!(index["entries"][0][key], single["entries"][0][key], "{key}");
+    }
+    assert!(index["entries"][0].get("definition").is_none() && index["entries"][0]["kind"].is_string());
+    assert_eq!(ask(json!({"index":false})).unwrap(), single);
+    assert!(ask(json!({"index":1})).is_err() && ask(json!({"index":true,"guids":[]})).is_err());
     let both = read(&[folder.clone(), archive]);
     assert_eq!(both["packages"]["parts.libpack"]["dependencies"][0]["resolved"], true);
     assert_eq!(both["packages"]["parts.libpack"]["tables"][0]["path"], "definitions.json");
@@ -1278,6 +1288,7 @@ impl Translated {
 }
 
 /// What each solid holds, cubic metres.
+#[allow(clippy::unwrap_used)] // The test made the part itself.
 fn volumes(part: &Translated, width: f64) -> Vec<f64> {
     let pieces = part.0.model.objects["Part"].pieces(&part.values(width)).unwrap();
     let six = |[a, b, c]: &[[f64; 3]; 3]| {
@@ -1446,6 +1457,68 @@ fn polygons_keep_arcs_that_follow_an_input() {
 }
 
 #[test]
+fn an_arc_of_a_plan_outline_follows_the_inputs() {
+    // Each outline with sizes a formula gives, and with the numbers it comes to.
+    for (arc, known) in [
+        ("0, a, 1001", "0, 2, 1001"),
+        ("a / 4, 45 * a, 2001", "0.5, 90, 2001"),
+        ("a, a / 2, 900,\n0, a, 3001", "2, 1, 900,\n0, 2, 3001"),
+        ("a / 2, 0, 900,\n0, 90 * a, 4001", "1, 0, 900,\n0, 180, 4001"),
+    ] {
+        let rows = arc.matches(',').count() / 2 + 3;
+        let outline = |x: &str, arc: &str| {
+            let part = Translated::new("block 1,1,1", &format!("poly2_ {rows}, 5, 0, 0, 1, {x}, 0, 1, {arc}, -1, 0, 1"));
+            part.lines(2.).concat()
+        };
+        let (own, other) = (outline("a", arc), outline("2", known));
+        assert!(own.len() > 24, "{arc}: {}", own.len());
+        // Every corner of one lies on the other.
+        for [x, y] in own {
+            let off = |side: &[[f64; 2]]| {
+                let ([ax, ay], [bx, by]) = (side[0], side[1]);
+                let (dx, dy) = (bx - ax, by - ay);
+                let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0., 1.);
+                (x - ax - t * dx).hypot(y - ay - t * dy)
+            };
+            let off = other.windows(2).map(off).fold(f64::INFINITY, f64::min);
+            assert!(off < 0.003, "{arc}: {x} {y} is {off} m off");
+        }
+    }
+}
+
+#[test]
+fn a_body_of_faces_follows_the_inputs_as_the_numbers_they_come_to() {
+    let edges = "edge 1,2,-1,-1\nedge 2,3,-1,-1\nedge 3,1,-1,-1\nedge 1,4,-1,-1\nedge 2,4,-1,-1\nedge 3,4,-1,-1";
+    let sides = "pgon 3,0,0,-3,-2,-1\npgon 3,0,0,1,5,-4\npgon 3,0,0,2,6,-5\npgon 3,0,0,3,4,-6\nbody -1";
+    let faces = format!("vert 0,0,0\nvert X,0,0\nvert 0,X,0\nvert 0,0,X\n{edges}\n{sides}");
+    // Each body with sizes a formula gives, and with a number in their place.
+    for script in [
+        "pyramid 4, X, 15, 0,0,15, X,0,15, X,X,15, 0,X,15",
+        "resol 12\nrevolve 4, X * 45, 15, 0,X,0, 1,X,0, 2,X / 2,0, 3,X,0",
+        "resol 12\nrevolve 3, 360, 3, 0,X,0, 1,X,0, 2,X / 2,0",
+        // A path that turns, one that comes back on itself and one that leaves straight down.
+        "sweep 4, 3, 0, 1, 63, 0,0,0, 0.1,0,0, 0.1,0.1,0, 0,0.1,0, 0,0,0, 0,0,X, X,0,2 * X",
+        "sweep 4, 3, 10, 0.5, 63, 0,0,0, 0.1,0,0, 0.1,0.1,0, 0,0.1,0, 0,0,0, 0,X,X, X,X,2 * X",
+        "sweep 4, 2, 0, 1, 63, 0,0,0, 0.1,0,0, 0.1,0.1,0, 0,0.1,0, 0,0,0, 0,0,-X",
+        "tube 4, 5, 63, 0,0,0, 0.1,0,0, 0.1,0.1,0, 0,0.1,0, -1,0,0,0, 0,0,0,0, X,0,0,0, X,X,X,0, X,X,2 * X,0",
+        "coons 3, 3, 0, 0,0,0, X / 2,0,X, X,0,0, 0,X,0, X / 2,X,1, X,X,1, 0,0,0, 0,X / 2,1, 0,X,0, X,0,0, X,X / 2,0, X,X,1",
+        "ruled 4, 63, 0,0,0, X,0,0, X,1,0, 0,1,0, 0,0,X, X,0,1, X,1,X, 0,1,2",
+        &faces,
+    ] {
+        let own = Translated::new(&script.replace('X', "A"), "line2 0,0,A,1");
+        for width in [2., 0.75, 3.] {
+            let known = Translated::new(&script.replace('X', &width.to_string()), "line2 0,0,A,1");
+            let (found, expected) = (own.boxes(width), known.boxes(width));
+            assert_eq!(found.len(), 1, "{script}");
+            let apart = found.iter().flatten().flatten().zip(expected.iter().flatten().flatten()).map(|(a, b)| (a - b).abs());
+            assert!(apart.fold(0., f64::max) < 1e-5, "{script} at {width}: {found:?} is not {expected:?}");
+            let (found, expected) = (volumes(&own, width)[0], volumes(&known, width)[0]);
+            assert!((found - expected).abs() < 1e-5 * expected.abs().max(1.), "{script} at {width}: {found} is not {expected}");
+        }
+    }
+}
+
+#[test]
 fn a_plan_turned_or_scaled_by_an_input_keeps_its_shape() {
     let near = |found: Vec<Vec<[f64; 2]>>, expected: Vec<Vec<[f64; 2]>>, plan: &str| {
         assert_eq!(found.len(), expected.len(), "{plan}: {found:?}");
@@ -1514,7 +1587,8 @@ fn an_object_shares_results_between_its_formulas() {
             "forms":[{"profile":[[0,0],["Half",0],["Half","Half"],[0,"Half"]],"to":"Rise"},
                 {"profile":[[0,0],["Share",0],["Share",10],[0,10]],"to":10,"visible":"Gap > 0"}]})
     };
-    let all = json!([{"name":"Half","formula":"Width / 2"}, {"name":"Rise","formula":"Half * 3"}, {"name":"Share","formula":"Width / Gap"}]);
+    let all =
+        json!([{"name":"Half","formula":"Width / 2"}, {"name":"Rise","formula":"Half * 3"}, {"name":"Share","formula":"Width / Gap"}]);
     s.execute("object", &object(all.clone())).unwrap();
     let boxes = |s: &Session, sizes: serde_json::Value| -> Result<Vec<[f64; 2]>, String> {
         let f = &s.model.objects["Post"];
@@ -1645,15 +1719,9 @@ fn a_cut_opened_for_some_inputs_takes_for_those_alone() {
         &[(1., &[3., 6., 2., 3.]), (2., &[3., 3., 1., 3.])],
     );
     // One arm alone has a cut, opened and ended under the same condition.
-    holds(
-        "addz 1\nif A > 1 then cutplane\ndel 1\nblock 1,1,3\nif A > 1 then cutend\nblock 1,1,2",
-        &[(1., &[3., 2.]), (2., &[1., 2.])],
-    );
+    holds("addz 1\nif A > 1 then cutplane\ndel 1\nblock 1,1,3\nif A > 1 then cutend\nblock 1,1,2", &[(1., &[3., 2.]), (2., &[1., 2.])]);
     // In coordinates that differ by input.
-    holds(
-        "addz 1\nif A > 1 then\nrotx 45\nelse\nrotx 180\nendif\ncutplane\ndel 2\nblock 1,1,3\ncutend",
-        &[(1., &[2.]), (2., &[1.5])],
-    );
+    holds("addz 1\nif A > 1 then\nrotx 45\nelse\nrotx 180\nendif\ncutplane\ndel 2\nblock 1,1,3\ncutend", &[(1., &[2.]), (2., &[1.5])]);
     // An arm that ends the script ends its cuts, and leaves the others theirs.
     holds(
         "addz 1\ncutplane\ndel 1\nblock 1,1,3\nif A > 1 then\nblock 2,1,3\nend\nendif\nblock 3,1,3\ncutend\nblock 1,1,3",
@@ -1671,8 +1739,12 @@ fn a_cutting_shape_is_a_void_of_its_own_extent() {
     let square = "0.25,0.25,15, 0.75,0.25,15, 0.75,0.75,15, 0.25,0.75,15";
     holds("addx A\ncutpoly 4, 0,0, 1,0, 1,1, 0,1\ndel 1\nblock 2,1,2", &[(0., &[2.]), (0.5, &[2.]), (1.5, &[3.]), (5., &[4.])]);
     holds("cutpoly 3, 0,0, 2,0, 0,2, 1,0,1\naddz -5\nblock 1,1,A", &[(1., &[1.])]);
-    holds("rotx 90\ncutpolya 2,1,0, 0,0,901, 0.5,360,4001\ndel 1\naddy -2\nblock 1,4,A", &[(1., &[4. - 4. * 0.195_090_322 * 0.980_785_28 * 1.])]);
-    for (status, d, left) in [(3, "0.5", [0.875, 1.875]), (19, "0.5", [0.875, 1.875]), (27, "0.5", [0.75, 1.5]), (3, "A/2", [0.875, 1.75])] {
+    holds(
+        "rotx 90\ncutpolya 2,1,0, 0,0,901, 0.5,360,4001\ndel 1\naddy -2\nblock 1,4,A",
+        &[(1., &[4. - 4. * 0.195_090_322 * 0.980_785_28 * 1.])],
+    );
+    for (status, d, left) in [(3, "0.5", [0.875, 1.875]), (19, "0.5", [0.875, 1.875]), (27, "0.5", [0.75, 1.5]), (3, "A/2", [0.875, 1.75])]
+    {
         holds(&format!("cutform 4,1,{status}, 0,0,1,{d}, {square}\nblock 1,1,A\ncutend"), &[(1., &[left[0]]), (2., &[left[1]])]);
     }
     // Down from 0.5 along a leaning direction, its length told along it.
@@ -1684,7 +1756,9 @@ fn a_cutting_shape_is_a_void_of_its_own_extent() {
 fn a_group_is_placed_whole_or_less_another() {
     let make = "group \"box\"\nblock 1,1,A\nendgroup\ngroup \"hole\"\nadd 0.25,0.25,-1\nblock 0.5,0.5,9\ndel 1\nendgroup\n";
     holds(
-        &format!("block 1,1,1\n{make}addx 3\nplacegroup subgroup(\"box\", \"hole\")\nkillgroup \"hole\"\nrotx A*20\nplacegroup \"box\"\ndel 2\nblock 1,1,1"),
+        &format!(
+            "block 1,1,1\n{make}addx 3\nplacegroup subgroup(\"box\", \"hole\")\nkillgroup \"hole\"\nrotx A*20\nplacegroup \"box\"\ndel 2\nblock 1,1,1"
+        ),
         &[(1., &[1., 0.75, 1., 1.]), (2., &[1., 1.5, 2., 1.])],
     );
     // A result named by a variable, placed in turned and mirrored axes, and cut again.
@@ -1897,4 +1971,43 @@ fn starter_collection_needs_no_external_reader_and_uses_project_materials() {
     assert!(s.execute("library_import", &json!({"collection":"starter","paths":[]})).is_err());
     s.execute("undo", &json!({})).unwrap();
     assert_eq!(s.model.objects.len(), n);
+}
+
+#[test]
+fn a_library_of_many_parts_comes_in_as_one_step_without_those_that_fail() {
+    let dir = tempfile::tempdir().unwrap();
+    let guid = |i: usize| format!("0d7f1a2b-0000-4000-8000-{i:012}");
+    for i in 0..60 {
+        // One has a script nothing reads, and one a name the project has for another object.
+        let script = if i == 7 { "nonsense" } else { "block A,0.2,0.1" };
+        let part = format!(
+            r#"<Symbol IsPlaceable="true" MainGUID="{}"><Parameters><Length Name="A"><Value>1</Value></Length></Parameters>
+            <Script_3D>{script}</Script_3D></Symbol>"#,
+            guid(i)
+        );
+        let name = if i == 50 { "Table".into() } else { format!("Rail {i:02}") };
+        std::fs::write(dir.path().join(format!("{name}.xml")), part).unwrap();
+    }
+    let mut s = Session::new();
+    s.object_reader = Some(openarchistudio_objects::read_sources);
+    s.execute("object_place", &json!({"object":"oas.table","at":[0,0]})).unwrap();
+    let before = s.model.to_json().unwrap();
+    let guids: Vec<_> = (0..60).map(guid).collect();
+    let ask = |more: serde_json::Value| {
+        let mut p = json!({"paths":[dir.path()],"allow_partial":true,"settings":{"guids":guids}});
+        p.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap());
+        p
+    };
+    let r = s.execute("library_import", &ask(json!({}))).unwrap();
+    assert_eq!(r["loaded"].as_array().unwrap().len(), 58, "{}", r["skipped"]);
+    let skipped: Vec<_> = r["skipped"].as_array().unwrap().iter().map(|row| row["path"].as_str().unwrap()).collect();
+    assert_eq!(skipped, ["Rail 07.xml", "Table.xml"]);
+    assert!(s.model.objects.contains_key("Rail 00") && s.model.objects.contains_key("Rail 59"));
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.model.to_json().unwrap(), before);
+    // Asked for by name, it is the whole request that fails.
+    let e = s.execute("library_import", &ask(json!({"select":["Rail 01.xml", "Table.xml"]}))).unwrap_err();
+    assert!(e.contains("Table"), "{e}");
+    assert_eq!(s.model.to_json().unwrap(), before);
+    assert!(s.execute("library_import", &json!({"paths":[dir.path()],"settings":{"index":true}})).unwrap_err().contains("guids"));
 }

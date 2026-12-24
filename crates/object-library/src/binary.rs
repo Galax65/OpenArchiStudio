@@ -49,12 +49,12 @@ fn macros(data: &[u8], budget: &mut Budget) -> Result<Vec<Dependency>> {
 }
 
 // Offsets in records are relative to the beginning of the table, not
-// the enclosing section. The 25/26 header also repeats the version after
+// the enclosing section. The 22, 25 and 26 headers also repeat the version after
 // the count. Keep the two readers on the same validated slice.
 fn parameter_layout(data: &[u8], length: usize) -> Result<(usize, usize)> {
     let version = short(data, 6)?;
     let start = match version {
-        25 | 26 if short(data, 116)? == version => 112,
+        22 | 25 | 26 if short(data, 116)? == version => 112,
         27 => 65,
         _ => return Err("unknown parameter table version".into()),
     };
@@ -139,6 +139,9 @@ pub(super) fn part(
         }
         if tag == "3DBN" && part.body_section.replace((offset + start, len)).is_some() {
             return Err("duplicate binary geometry".into());
+        }
+        if tag == "2DDR" && part.drawing_section.replace((offset + start, len)).is_some() {
+            return Err("duplicate stored drawing".into());
         }
         part.sections.push(tag);
         if !matches!(&row[..4], b"SRCM" | b"DRAP") {
@@ -225,7 +228,7 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
                 };
                 let mut values = Vec::with_capacity(count);
                 match tag {
-                    2..=4 if count * 8 == len => {
+                    2..=4 | 6 if count * 8 == len => {
                         for cell in data[..len].as_chunks::<8>().0 {
                             let number = f64::from_le_bytes(*cell);
                             if !number.is_finite() {
@@ -251,7 +254,7 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
                             continue;
                         }
                     }
-                    0 | 8..=11 | 13 if (count * 4).next_multiple_of(8) == len => {
+                    0 | 5 | 7..=11 | 13 | 16 | 17 if (count * 4).next_multiple_of(8) == len => {
                         for cell in data[..count * 4].as_chunks::<4>().0 {
                             let number = i32::from_le_bytes(*cell);
                             values.push(if tag == 13 { i32::from(number != 0) } else { number }.to_string());
@@ -276,17 +279,58 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
             2 => ("length", f64::from_le_bytes(array(record, 16)?) * 1000.),
             3 => ("angle", f64::from_le_bytes(array(record, 16)?)),
             4 => ("number", f64::from_le_bytes(array(record, 16)?)),
-            // PARD surface, pen and fill indices belong to the source
+            // PARD surface, pen, fill, building material and profile indices belong to the source
             // project. Preserve their numeric values in expressions without
             // claiming to have found the corresponding target attributes.
-            8..=11 => {
+            8..=11 | 16 | 17 => {
                 scripts.constant(name.to_lowercase(), i32::from_le_bytes(array(record, 16)?).to_string())?;
                 continue;
             }
-            13 => ("yesno", f64::from(int(record, 16)? != 0)),
+            // A light's switch, a part of its colour from 0 to 1, and its strength.
+            5 | 13 => ("yesno", f64::from(int(record, 16)? != 0)),
+            6 => ("number", f64::from_le_bytes(array(record, 16)?)),
+            7 => ("integer", i32::from_le_bytes(array(record, 16)?) as f64),
             _ => continue,
         };
         scripts.scalar(name, kind, value)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A table of one length, `A`, as a version writes it: the header, the count and records of 72 bytes.
+    fn table(version: u16, start: usize) -> Vec<u8> {
+        let mut data = vec![0u8; start + 16 + 72];
+        data[6..8].copy_from_slice(&version.to_le_bytes());
+        data[start..start + 4].copy_from_slice(&1u32.to_le_bytes());
+        if start == 112 {
+            data[116..118].copy_from_slice(&version.to_le_bytes());
+        }
+        let record = &mut data[start + 16..];
+        record[0] = 2;
+        record[16..24].copy_from_slice(&1.25f64.to_le_bytes());
+        record[24] = b'A';
+        data
+    }
+
+    #[test]
+    fn a_parameter_table_of_each_version_gives_its_lengths() {
+        for (version, start) in [(22, 112), (25, 112), (26, 112), (27, 65)] {
+            let mut part = Part::default();
+            parameters(&table(version, start), &mut part).unwrap();
+            assert_eq!((part.parameters, part.sizes_mm["A"]), (Some(1), 1250.), "version {version}");
+        }
+        for (version, start) in [(21, 112), (28, 65)] {
+            assert!(parameters(&table(version, start), &mut Part::default()).is_err(), "version {version}");
+        }
+        let mut other = table(22, 112);
+        other[116] = 25;
+        assert!(parameters(&other, &mut Part::default()).is_err(), "two versions in one header");
+        let mut short = table(22, 112);
+        short[112] = 2;
+        assert!(parameters(&short, &mut Part::default()).is_err(), "a record outside the table");
+    }
 }

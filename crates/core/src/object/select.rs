@@ -123,7 +123,7 @@ pub fn kind(object: &ObjectDefinition, p: Picked) -> Option<Kind> {
     }
     Some(match p {
         Picked::Form(i) => match object.forms.get(i)? {
-            f if !f.mesh.is_empty() => Kind::Mesh,
+            f if f.faceted() => Kind::Mesh,
             f if f.void => Kind::Void(f.kind()),
             f => Kind::Form(f.kind()),
         },

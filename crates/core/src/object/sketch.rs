@@ -406,6 +406,7 @@ impl Form {
             .chain(self.bounds_array.as_deref().into_iter().flatten())
             .chain(self.mesh_transform.as_deref().into_iter().flatten().flatten())
             .chain(self.mesh_lift.as_deref().into_iter().flatten())
+            .chain(self.polyhedron.iter().flat_map(|p| p.points.iter().flatten()))
             .chain(self.repeat.iter().flatten())
             .chain(self.transforms.iter().flat_map(super::Transform::exprs))
     }
@@ -539,7 +540,7 @@ impl Form {
 /// Observed on both outer and inner contours. The angle giving a 5 mm
 /// sagitta spans two panels. Division counts within a tenth of the next
 /// integer round up. An arc starts at its own first tangent.
-fn contour_pitch(radius: f64) -> f64 {
+pub(crate) fn contour_pitch(radius: f64) -> f64 {
     let angle = (1. - (5. / radius).min(1.)).acos();
     let count = (std::f64::consts::TAU / angle + 0.1).floor().max(36.);
     std::f64::consts::TAU / count

@@ -1,14 +1,27 @@
 //! Translate a bounded subset of GDL. Unresolved expressions never become zero.
 use super::*;
+mod algebra;
+mod array;
 pub(super) mod assembly;
 pub(super) mod bodies;
+mod cases;
+mod cells;
 mod contour;
 mod cut;
-pub(super) use cut::{Cut, clip};
+mod queue;
+pub(super) use cases::settled;
+pub(super) use cut::{Cut, settle};
+pub(super) use flow::Loaded;
 mod expr;
+mod faces;
 mod flow;
 mod frame;
 mod prism;
+mod reckon;
+#[cfg(test)]
+mod script_tests;
+mod section;
+mod skin;
 use frame::Frame;
 
 /// When the plan script projects the model: never, always, for the inputs that
@@ -24,7 +37,7 @@ enum Projection {
 
 /// Pass values by copy, including all indexed entries of a named array.
 /// A formula is never parsed as a name in the caller's scope.
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone)]
 enum Binding {
     Number(String),
     Text(String),
@@ -34,7 +47,7 @@ enum Binding {
 
 // A field path cannot collide with an ordinary GDL variable name.
 // Store leaves in the same journal as scalar and indexed variables.
-const FIELDS: [&str; 4] = ["", "string:", "dict:", "array:"];
+const FIELDS: [&str; 5] = ["", "string:", "dict:", "array:", cells::OPEN];
 
 fn descendants(vars: &BTreeMap<String, String>, prefix: String) -> impl Iterator<Item = (&String, &String)> {
     vars.range(prefix.clone()..).take_while(move |(key, _)| key.starts_with(&prefix))
@@ -50,6 +63,17 @@ fn has_field(vars: &BTreeMap<String, String>, path: &str) -> bool {
 }
 
 impl Binding {
+    /// The fields of a dictionary by its name.
+    fn fields(b: &Builder, key: &str) -> Result<Self> {
+        let mut fields = Vec::new();
+        for prefix in FIELDS {
+            for (path, value) in descendants(&b.vars, format!("{prefix}{key}.")) {
+                fields.push((prefix.to_owned(), path[prefix.len() + key.len()..].to_owned(), value.clone()));
+            }
+        }
+        if fields.is_empty() { Err("undeclared dictionary".into()) } else { Ok(Self::Dictionary(fields)) }
+    }
+
     fn read(b: &mut Builder, source: &str) -> Result<Self> {
         let name = source.trim().to_lowercase();
         if (name.contains('.') || b.vars.contains_key(&format!("dict:{name}")))
@@ -57,17 +81,26 @@ impl Binding {
             && (b.vars.contains_key(&format!("dict:{key}"))
                 || key.contains('.') && FIELDS.iter().any(|p| descendants(&b.vars, format!("{p}{key}.")).next().is_some()))
         {
-            let mut fields = Vec::new();
-            for prefix in FIELDS {
-                for (path, value) in descendants(&b.vars, format!("{prefix}{key}.")) {
-                    fields.push((prefix.to_owned(), path[prefix.len() + key.len()..].to_owned(), value.clone()));
-                }
-            }
+            let Self::Dictionary(fields) = Self::fields(b, &key).unwrap_or(Self::Dictionary(Vec::new())) else {
+                return Err("undeclared dictionary".into());
+            };
+            b.steps += fields.len();
+            b.step()?;
+            return Ok(Self::Dictionary(fields));
+        }
+        if let Ok(key) = expr::target(b, source)
+            && key.contains(cells::INDEX)
+            && let Ok(Self::Dictionary(fields)) =
+                cells::read(b, &key, &|cell| Self::fields(b, cell), &|test, a, c| cells::either(&b.shared, test, a, c))
+        {
             b.steps += fields.len();
             b.step()?;
             return Ok(Self::Dictionary(fields));
         }
         if let Some(size) = b.vars.get(&format!("array:{name}")).cloned() {
+            if size.split(',').any(|size| size == "0") {
+                cells::closed(b, &name)?;
+            }
             let prefix = format!("{name}[");
             let mut cells = Vec::new();
             for (key, value) in b.vars.iter() {
@@ -103,6 +136,7 @@ impl Binding {
         }
         vars.remove(&text);
         vars.remove(&name);
+        vars.remove(&format!("{}{name}", cells::OPEN));
         if vars.remove(&array).is_some() {
             for prefix in [format!("{name}["), format!("string:{name}[")] {
                 let keys =
@@ -154,6 +188,7 @@ pub(super) struct Attempt {
 
 pub(super) fn translate(
     catalog: &Catalog,
+    loaded: &Loaded,
     entry: &Entry,
     scripts: &source::Scripts,
     b: &mut Builder,
@@ -164,26 +199,32 @@ pub(super) fn translate(
     let opening = entry.part.as_ref().and_then(|part| part.opening.as_ref());
     let frame_depth =
         opening.and_then(|o| o.frame_depth_mm).map(|mm| (mm / 1000.).to_string()).or_else(|| b.vars.get("gs_frame_thk").cloned());
-    let mut ctx = Context { straight_wall, frame_depth, opening, ..Context::new(catalog, issues) };
+    let hosted = straight_wall || entry.part.as_ref().is_some_and(|part| part.signature != "GSYM");
+    let mut ctx = Context { straight_wall, hosted, frame_depth, opening, ..Context::new(catalog, loaded, issues) };
     let inputs = b.vars.clone();
     let mut stopped = [false; 2];
     for dialog in [false, true] {
-        // Some parts intentionally produce no geometry without a model view
-        // option. Try the part's own settings preview only when both views
-        // were empty. Keep the same source and operation budgets.
+        // Some parts intentionally draw nothing without a model view option.
+        // Try the part's own settings preview for the view that is empty.
+        // Keep the same source and operation budgets.
         if dialog_only && !dialog {
             continue;
         }
         if dialog && !dialog_only {
-            if b.has_geometry() || !ctx.view_options_missing || !ctx.uses_preview {
+            if !(b.is_empty("forms") || b.is_empty("symbols")) || !ctx.view_options_missing || !ctx.uses_preview {
                 break;
             }
             ctx.warn("no shape with missing view options, retrying in settings dialog preview");
         }
         ctx.dialog = dialog;
-        ctx.projection = Projection::Never;
-        stopped.fill(false);
-        for (index, role) in ["3DSC", "2DSC"].into_iter().enumerate() {
+        for (index, (role, list)) in [("3DSC", "forms"), ("2DSC", "symbols")].into_iter().enumerate() {
+            if !b.is_empty(list) {
+                continue;
+            }
+            stopped[index] = false;
+            if index == 1 {
+                ctx.projection = Projection::Never;
+            }
             if let Err(e) = ctx.cases(b, entry, scripts, role, &inputs, 0) {
                 stopped[index] = true;
                 if dialog {
@@ -192,6 +233,14 @@ pub(super) fn translate(
                     ctx.warn(&e);
                 }
             }
+        }
+    }
+    // A part without a plan script shows its stored drawing.
+    let scripted = scripts.by_role.get("2DSC").is_some_and(|script| !script.trim().is_empty());
+    if !scripted && !dialog_only && b.is_empty("symbols") && entry.part.as_ref().is_some_and(|part| part.drawing_section.is_some()) {
+        b.guard = None;
+        if let Err(why) = ctx.fragment(b, entry, &Frame::default(), None) {
+            ctx.warn(&why);
         }
     }
     if let Some(lines) = b.data["symbols"].as_array_mut().filter(|v| v.len() > 64) {
@@ -219,7 +268,7 @@ pub(super) fn translate(
 fn chain_lines(lines: &mut Vec<Value>) {
     for mut item in std::mem::take(lines) {
         if let Some(last) = lines.last_mut()
-            && last.get("visible") == item.get("visible")
+            && ["visible", "repeat"].iter().all(|key| last.get(key) == item.get(key))
             && let Some(previous) = last.get_mut("line").and_then(Value::as_array_mut)
             && let Some(next) = item.get_mut("line").and_then(Value::as_array_mut)
             && next.len() == 2
@@ -244,40 +293,151 @@ fn chain_lines(lines: &mut Vec<Value>) {
 
 const PREVIEW_PLACEMENT: &[&str] = &["symb_rotangle", "symb_mirrored", "symb_pos_x", "symb_pos_y", "symb_pos_z"];
 // Straight opening with no built-in reveal or additional jambs.
+/// Attributes a placement takes from its settings and its wall. A library part alone has neither, so each is the first.
+const SYMBOL_ATTRIBUTES: &[&str] =
+    &["symb_linetype", "symb_fill", "symb_fill_pen", "symb_fbgd_pen", "symb_sect_pen", "symb_view_pen", "symb_mat"];
+const WALL_ATTRIBUTES: &[&str] = &[
+    "wall_linetype",
+    "wall_fill",
+    "wall_fill_pen",
+    "wall_fbgd_pen",
+    "wall_sect_pen",
+    "wall_view_pen",
+    "wall_mat_a",
+    "wall_mat_b",
+    "wall_mat_edge",
+];
 const PREVIEW_REVEAL: &[&str] =
     &["wido_reveal_side", "wido_reveal_on", "wido_sill", "wido_right_jamb", "wido_left_jamb", "wido_thres_depth", "wido_head_depth"];
 
 type MacroKey = (String, String, String);
 type LoadedMacro = (usize, std::rc::Rc<source::Scripts>);
 
+/// Statements that draw a body or a face.
+const BODIES: &[&str] = &[
+    "arc",
+    "armc",
+    "arme",
+    "bbox",
+    "beam",
+    "binary",
+    "block",
+    "body",
+    "bprism_",
+    "brick",
+    "bwall_",
+    "circle",
+    "cone",
+    "coons",
+    "coor",
+    "coor{2}",
+    "coor{3}",
+    "cprism_",
+    "cprism_{2}",
+    "cprism_{3}",
+    "cprism_{4}",
+    "croof_",
+    "croof_{2}",
+    "croof_{3}",
+    "croof_{4}",
+    "cslab_",
+    "cwall_",
+    "cwall_{2}",
+    "cwall_{3}",
+    "cylind",
+    "edge",
+    "elbow",
+    "ellips",
+    "extrude",
+    "extrude{2}",
+    "fprism_",
+    "hprism_",
+    "mass",
+    "mass{2}",
+    "mesh",
+    "pgon",
+    "pgon{2}",
+    "pgon{3}",
+    "plane",
+    "plane_",
+    "poly",
+    "poly_",
+    "prism",
+    "prism_",
+    "pyramid",
+    "revolve",
+    "revolve{2}",
+    "revolve{3}",
+    "revolve{4}",
+    "revolve{5}",
+    "rect",
+    "ruled",
+    "ruled{2}",
+    "ruledsegmented",
+    "ruledsegmented{2}",
+    "slab",
+    "slab_",
+    "sphere",
+    "sprism_",
+    "sprism_{2}",
+    "sprism_{3}",
+    "sprism_{4}",
+    "sweep",
+    "sweepgroup",
+    "tube",
+    "tube{2}",
+    "tubea",
+    "vect",
+    "vert",
+    "vert{2}",
+    "xwall_",
+    "xwall_{2}",
+    "xwall_{3}",
+];
+
+/// The variable that says whether bodies are drawn by their edges alone. No script can name it, and it joins after a branch
+/// as the others do.
+pub(super) const WIRE: &str = "\u{2}wire";
+/// How many sides a round body has.
+const RESOL: &str = "\u{2}resol";
+/// The index of the fill that areas of a plan are drawn with.
+const FILL: &str = "\u{2}fill";
+/// The fill Archicad paints the background with.
+const BACKGROUND: f64 = 65.;
+
 struct Context<'a> {
     catalog: &'a Catalog,
     issues: &'a mut Vec<String>,
     stack: Vec<String>,
     remaining: usize,
-    macros: BTreeMap<MacroKey, LoadedMacro>,
-    cache_space: usize,
+    loaded: &'a Loaded,
+    /// The scripts gone over for what they ask of the place.
+    seen: BTreeSet<(String, String)>,
     dialog: bool,
     view_options_missing: bool,
     uses_preview: bool,
     straight_wall: bool,
+    /// The part belongs in an element, not in a room of its own.
+    hosted: bool,
     opening: Option<&'a Opening>,
     frame_depth: Option<String>,
     assembly: Option<assembly::Assembly>,
     bodies: BTreeMap<String, std::rc::Rc<Vec<crate::solid::Body>>>,
+    drawings: BTreeMap<String, std::rc::Rc<crate::drawing::Drawing>>,
     projection: Projection,
 }
 
 impl<'a> Context<'a> {
-    fn new(catalog: &'a Catalog, issues: &'a mut Vec<String>) -> Self {
+    fn new(catalog: &'a Catalog, loaded: &'a Loaded, issues: &'a mut Vec<String>) -> Self {
         Self {
             catalog,
             issues,
             stack: Vec::new(),
             remaining: 32 << 20,
-            macros: BTreeMap::new(),
-            cache_space: 2 << 20,
+            loaded,
+            seen: BTreeSet::new(),
             straight_wall: false,
+            hosted: false,
             frame_depth: None,
             opening: None,
             dialog: false,
@@ -285,6 +445,7 @@ impl<'a> Context<'a> {
             uses_preview: false,
             assembly: None,
             bodies: BTreeMap::new(),
+            drawings: BTreeMap::new(),
             projection: Projection::Never,
         }
     }
@@ -355,6 +516,76 @@ impl Projection {
     }
 }
 
+/// A closed contour and the turns of its arcs by edge.
+type Ring = (Vec<[String; 2]>, BTreeMap<usize, Value>);
+
+/// Closed contours in the plane of a frame, the turns of their arcs by edge,
+/// and whole circles in its local coordinates.
+#[derive(Default)]
+struct Outline {
+    rings: Vec<Ring>,
+    /// The edges of each ring that are not drawn, and whether its corners came back to the first.
+    hidden: Vec<(BTreeSet<usize>, bool)>,
+    circles: Vec<([String; 2], String)>,
+}
+
+impl Outline {
+    fn is_empty(&self) -> bool {
+        self.rings.is_empty() && self.circles.is_empty()
+    }
+
+    /// One that has to hold an area.
+    fn filled(self) -> Result<Self> {
+        if self.is_empty() { Err("empty polygon".into()) } else { Ok(self) }
+    }
+
+    /// The runs of edges a plan shows. A ring left open lacks its last one, unless all are to be `closed`.
+    fn lines(&self, closed: bool) -> Vec<&[[String; 2]]> {
+        let mut lines = Vec::new();
+        for ((points, _), (hidden, back)) in self.rings.iter().zip(&self.hidden) {
+            let last = points.len() - 1;
+            let mut start = 0;
+            for edge in 0..=last {
+                let gap = edge == last || hidden.contains(&edge) || !closed && !back && edge + 1 == last;
+                // A line has 64 points at most.
+                if gap || edge - start == 63 {
+                    if edge > start {
+                        lines.push(&points[start..=edge]);
+                    }
+                    start = if gap { edge + 1 } else { edge };
+                }
+            }
+        }
+        lines
+    }
+
+    fn sketch(self, frame: &Frame) -> Result<Value> {
+        let Self { mut rings, circles, .. } = self;
+        if rings.len() == 1
+            && circles.is_empty()
+            && rings[0].1.is_empty()
+            && let Some((mut contour, _)) = rings.pop()
+        {
+            contour.pop();
+            return Ok(json!({"profile":contour}));
+        }
+        let mut sketch = Vec::new();
+        for (contour, turns) in rings {
+            for (i, segment) in contour.windows(2).enumerate() {
+                let mut edge = json!({"start":segment[0],"end":segment[1]});
+                if let Some(angle) = turns.get(&i) {
+                    edge["turn"] = json!(angle);
+                }
+                sketch.push(edge);
+            }
+        }
+        for ([u, v], radius) in circles {
+            sketch.push(json!({"centre":frame.profile(&u, &v)?,"radius":frame.radius(&radius, false)?}));
+        }
+        Ok(json!({"sketch":sketch}))
+    }
+}
+
 impl Context<'_> {
     /// Take what the view has drawn past `marks`.
     fn drawn(&mut self, b: &mut Builder, marks: [usize; 2]) -> Drawn {
@@ -392,6 +623,8 @@ impl Context<'_> {
         b.vars.clone_from(inputs);
         b.guard = None;
         b.surface.clear();
+        b.cuts.clear();
+        b.groups = 0;
         b.shared.choice.take();
         let Err(why) = self.run(b, entry, scripts, role, Frame::default()) else { return Ok(()) };
         let Some(test) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on) else { return Err(why) };
@@ -418,6 +651,72 @@ impl Context<'_> {
         Ok(())
     }
 
+    /// Draw a fragment of the drawing stored with the part, or all of it.
+    fn fragment(&mut self, b: &mut Builder, entry: &Entry, frame: &Frame, index: Option<&str>) -> Result<()> {
+        use crate::drawing::{Shape, runs};
+        let drawing = match self.drawings.get(&entry.path) {
+            Some(drawing) => drawing.clone(),
+            None => {
+                // The rest of the plan is worth having without it.
+                let drawing = match source::drawing(entry) {
+                    Ok(drawing) => std::rc::Rc::new(drawing),
+                    Err(why) => {
+                        self.warn(&why);
+                        return Ok(());
+                    }
+                };
+                self.drawings.insert(entry.path.clone(), drawing.clone());
+                drawing
+            }
+        };
+        if drawing.partial {
+            self.warn("fills, texts and curves of the stored drawing not translated");
+        }
+        let guard = b.guard.clone();
+        let line = |points: &[[f64; 2]]| -> Result<Value> {
+            let points: Result<Vec<_>> =
+                points.iter().map(|p| frame.profile(&(p[0] * 1000.).to_string(), &(p[1] * 1000.).to_string())).collect();
+            Ok(json!({"line":points?}))
+        };
+        for (&number, shapes) in &drawing.fragments {
+            if let Some(index) = index {
+                // Which one it is may depend on an input.
+                match expr::expr(b, &format!("({index}) = {number}"))?.as_str() {
+                    "0" => continue,
+                    "1" => {}
+                    test => b.guard = flow::guard(&b.shared, &guard, test)?,
+                }
+            }
+            for run in runs(shapes) {
+                b.step()?;
+                b.push("symbols", line(&run)?)?;
+            }
+            for shape in shapes {
+                let Shape::Arc { centre, radii: [r, other], axis, turn } = shape else { continue };
+                b.step()?;
+                if r == other {
+                    let [x, y, r] = [centre[0], centre[1], *r].map(|v| (v * 1000.).to_string());
+                    let whole = turn[1] - turn[0] >= 360.;
+                    let turn = if whole { [0., 360.] } else { *turn }.map(|a| a.to_string());
+                    b.push("symbols", frame.arc([&x, &y], &r, [&turn[0], &turn[1]])?)?;
+                    continue;
+                }
+                let steps = ((turn[1] - turn[0]).min(360.) / 6.).ceil().max(1.) as usize;
+                let (s, c) = axis.to_radians().sin_cos();
+                let points: Vec<_> = (0..=steps)
+                    .map(|i| {
+                        let (v, u) = (turn[0] + (turn[1] - turn[0]) * i as f64 / steps as f64).to_radians().sin_cos();
+                        let (u, v) = (u * r, v * other);
+                        [centre[0] + u * c - v * s, centre[1] + u * s + v * c]
+                    })
+                    .collect();
+                b.push("symbols", line(&points)?)?;
+            }
+            b.guard.clone_from(&guard);
+        }
+        Ok(())
+    }
+
     fn warn(&mut self, warning: &str) {
         if !self.issues.iter().any(|issue| issue == warning) {
             self.issues.push(warning.into());
@@ -436,8 +735,8 @@ impl Context<'_> {
             return Ok(vec![]);
         }
         self.stack.push(entry.path.clone());
-        b.vars.known = [master, body].into_iter().flatten().flat_map(|s| flow::written(s)).collect();
-        b.vars.known.extend(scripts.names.iter().cloned());
+        b.vars.known = scripts.names.iter().cloned().collect();
+        b.vars.hosted = self.hosted;
         if !scripts.constants.is_empty() && !self.issues.iter().any(|s| s == "text, array or attribute parameters kept at defaults") {
             self.issues.push("text, array or attribute parameters kept at defaults".into());
         }
@@ -464,6 +763,16 @@ impl Context<'_> {
         }
         for &name in PREVIEW_PLACEMENT {
             b.vars.insert(name.into(), "0".into());
+        }
+        for &name in SYMBOL_ATTRIBUTES {
+            b.vars.insert(name.into(), "1".into());
+        }
+        if self.straight_wall {
+            for &name in WALL_ATTRIBUTES {
+                b.vars.insert(name.into(), "1".into());
+            }
+            b.vars.insert("wall_direction".into(), "0".into());
+            b.vars.insert("wall_resol".into(), "36".into());
         }
         if let Some(host) = self.opening {
             for (key, value) in [("wall_height", host.wall_height_mm), ("wido_sill_height", host.sill_mm)] {
@@ -507,84 +816,97 @@ impl Context<'_> {
         let result = (|| {
             for (section, source) in [("1DSC", master), (role, body)] {
                 let Some(source) = source else { continue };
-                self.remaining = self.remaining.checked_sub(source.len()).ok_or("macro source limit")?;
-                let lower = source.to_ascii_lowercase();
-                self.uses_preview |= lower.contains("glob_preview_mode");
-                if lower.contains("str{2}") || lower.contains("str(") {
-                    self.warn("formatted dimensions require locale review");
-                }
-                if lower.contains("glob_structure_display") {
-                    self.warn("preview shows the entire structure including finishes");
-                }
-                if lower.contains("glob_scale") {
-                    let warning = format!("glob_scale evaluated at 1:{scale}");
-                    if !self.issues.contains(&warning) {
-                        self.issues.push(warning);
-                    }
-                }
-                for key in [
-                    "glob_context",
-                    "glob_seo_tool_mode",
-                    "glob_feedback_mode",
-                    "glob_preview_mode",
-                    "glob_view_type",
-                    "glob_modpar_name",
-                    "glob_ui_button_id",
-                ] {
-                    if lower.contains(key) {
-                        let warning = format!("{key} evaluated for the placed object");
-                        if !self.issues.contains(&warning) {
-                            self.issues.push(warning)
-                        }
-                    }
-                }
-                if self.straight_wall && PREVIEW_REVEAL.iter().any(|name| lower.contains(name)) {
-                    self.warn("opening preview without reveal or flip");
-                }
-                if PREVIEW_PLACEMENT.iter().any(|name| lower.contains(name)) {
-                    if self.opening.is_some_and(|o| o.flip_hand.is_some()) {
-                        self.warn("preview at origin without rotation, reflection estimated from PLN door handing");
-                    } else {
-                        self.warn("library preview at origin without rotation or reflection");
-                    }
-                }
-                if self.straight_wall
-                    && ["wall_thickness", "wall_start_thickness", "wall_end_thickness"].iter().any(|key| lower.contains(key))
-                {
-                    if let Some(mm) = self.opening.and_then(|o| o.wall_thickness_mm) {
-                        self.warn(&format!("opening preview uses PLN wall thickness {mm} mm"));
-                    } else {
-                        self.warn("opening preview uses a 200 mm wall");
-                    }
-                }
-                if lower.contains("wall_mat_")
-                    && let Some(index) = self.opening.and_then(|o| o.base_surface)
-                {
-                    self.warn(&format!("PLN base surface {index} used on all wall faces. Check finish overrides."));
-                }
-                if self.straight_wall && self.frame_depth.is_some() && lower.contains("wido_frame_thickness") {
-                    if self.opening.is_some_and(|o| o.frame_depth_mm.is_some()) {
-                        self.warn("nominal frame depth estimated from PLN lining or frame");
-                    } else {
-                        self.warn("nominal frame depth estimated from gs_frame_thk");
-                    }
-                }
-                if self.straight_wall
-                    && ["wido_orig_dist", "wall_incl", "wall_skins_number", "wall_flipped"].iter().any(|name| lower.contains(name))
-                {
-                    self.warn("opening evaluated on a straight unflipped single-layer wall");
+                if self.seen.insert((entry.path.clone(), section.to_owned())) {
+                    self.remaining = self.remaining.checked_sub(source.len()).ok_or("macro source limit")?;
+                    self.review(source, scale);
                 }
                 scope.in_master = section == "1DSC";
-                self.program(b, &mut scope, section, source)?;
+                let program = self.loaded.program(&entry.path, section, source)?;
+                self.program(b, &mut scope, section, &program)?;
             }
             Ok(std::mem::take(&mut scope.returned))
         })();
         self.stack.pop();
-        if b.cuts.len() > scope.inherited_cuts {
-            b.cuts.truncate(scope.inherited_cuts);
+        let mut closed = Ok(());
+        while b.cuts.len() > scope.inherited_cuts
+            && let Some(cut) = b.cuts.pop()
+        {
             self.warn("cutting planes still active at section exit");
+            closed = closed.and(cut.close(b));
         }
-        result
+        result.and_then(|returned| closed.map(|()| returned))
+    }
+
+    /// Say what a script asks of its place that a library alone does not have.
+    fn review(&mut self, source: &str, scale: u32) {
+        let lower = source.to_ascii_lowercase();
+        self.uses_preview |= lower.contains("glob_preview_mode");
+        if lower.contains("str{2}") || lower.contains("str(") {
+            self.warn("formatted dimensions require locale review");
+        }
+        if lower.contains("glob_structure_display") {
+            self.warn("preview shows the entire structure including finishes");
+        }
+        if lower.contains("glob_scale") {
+            let warning = format!("glob_scale evaluated at 1:{scale}");
+            if !self.issues.contains(&warning) {
+                self.issues.push(warning);
+            }
+        }
+        for key in [
+            "glob_context",
+            "glob_seo_tool_mode",
+            "glob_feedback_mode",
+            "glob_preview_mode",
+            "glob_view_type",
+            "glob_modpar_name",
+            "glob_ui_button_id",
+        ] {
+            if lower.contains(key) {
+                let warning = format!("{key} evaluated for the placed object");
+                if !self.issues.contains(&warning) {
+                    self.issues.push(warning)
+                }
+            }
+        }
+        if self.straight_wall && PREVIEW_REVEAL.iter().any(|name| lower.contains(name)) {
+            self.warn("opening preview without reveal or flip");
+        }
+        let known = |name: &&&str| self.opening.is_some_and(|o| o.base_surface.is_some()) && name.starts_with("wall_mat_");
+        if SYMBOL_ATTRIBUTES.iter().chain(WALL_ATTRIBUTES).filter(|name| !known(name)).any(|name| lower.contains(name)) {
+            self.warn("attributes of the placement and its wall evaluated as the first of each table");
+        }
+        if PREVIEW_PLACEMENT.iter().any(|name| lower.contains(name)) {
+            if self.opening.is_some_and(|o| o.flip_hand.is_some()) {
+                self.warn("preview at origin without rotation, reflection estimated from PLN door handing");
+            } else {
+                self.warn("library preview at origin without rotation or reflection");
+            }
+        }
+        if self.straight_wall && ["wall_thickness", "wall_start_thickness", "wall_end_thickness"].iter().any(|key| lower.contains(key)) {
+            if let Some(mm) = self.opening.and_then(|o| o.wall_thickness_mm) {
+                self.warn(&format!("opening preview uses PLN wall thickness {mm} mm"));
+            } else {
+                self.warn("opening preview uses a 200 mm wall");
+            }
+        }
+        if lower.contains("wall_mat_")
+            && let Some(index) = self.opening.and_then(|o| o.base_surface)
+        {
+            self.warn(&format!("PLN base surface {index} used on all wall faces. Check finish overrides."));
+        }
+        if self.straight_wall && self.frame_depth.is_some() && lower.contains("wido_frame_thickness") {
+            if self.opening.is_some_and(|o| o.frame_depth_mm.is_some()) {
+                self.warn("nominal frame depth estimated from PLN lining or frame");
+            } else {
+                self.warn("nominal frame depth estimated from gs_frame_thk");
+            }
+        }
+        if self.straight_wall
+            && ["wido_orig_dist", "wall_incl", "wall_skins_number", "wall_flipped"].iter().any(|name| lower.contains(name))
+        {
+            self.warn("opening evaluated on a straight unflipped single-layer wall");
+        }
     }
 
     fn call(&mut self, b: &mut Builder, scope: &flow::Scope<'_>, origin: Frame, args: &str) -> Result<()> {
@@ -595,7 +917,11 @@ impl Context<'_> {
         } else {
             let (raw, rest) = args.split_once(|c: char| c.is_whitespace() || c == ',').unwrap_or((args, ""));
             let k = expr::key(b, raw)?;
-            (b.vars.get(&format!("string:{k}")).map_or(raw, String::as_str), rest)
+            let name = b.vars.get(&format!("string:{k}")).map_or(raw, String::as_str);
+            if !expr::settled(b, name) {
+                return Err("macro chosen by the inputs".into());
+            }
+            (name, rest)
         };
         let rest = rest.trim().trim_start_matches(',').trim_start();
         let (extra, outputs) = match rest.to_ascii_lowercase().find("returned_parameters") {
@@ -613,29 +939,39 @@ impl Context<'_> {
             || (name.to_ascii_lowercase(), String::new(), String::new()),
             |d| (String::new(), d.guid.clone(), d.revision.clone()),
         );
-        let (index, scripts) = if let Some(hit) = self.macros.get(&cache_key) {
-            hit.clone()
+        let known = self.loaded.macros.borrow().get(&cache_key).cloned();
+        let (index, scripts) = if let Some(hit) = known {
+            hit
         } else {
-            let mut found = self.catalog.entries.iter().enumerate().filter(|(_, item)| {
-                let Some(p) = &item.part else { return false };
-                if let Some(target) = target {
-                    return p.guid == target.guid && (target.revision.is_empty() || p.revision == target.revision);
+            let find = |exact: bool| {
+                let mut found = self.catalog.entries.iter().enumerate().filter(|(_, item)| {
+                    let Some(p) = &item.part else { return false };
+                    if let Some(target) = target {
+                        return p.guid == target.guid && (!exact || target.revision.is_empty() || p.revision == target.revision);
+                    }
+                    Path::new(&item.path).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(name))
+                });
+                match (found.next(), found.next()) {
+                    (Some(_), Some(_)) => Err(format!("ambiguous macro {}", short(name))),
+                    (one, _) => Ok(one),
                 }
-                Path::new(&item.path).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(name))
-            });
-            let (index, item) = found.next().ok_or_else(|| format!("missing macro {}", short(name)))?;
-            if found.next().is_some() {
-                return Err(format!("ambiguous macro {}", short(name)));
-            }
+            };
+            // As in Archicad, a loaded library's own revision of the same
+            // part stands in for the one the caller was saved with.
+            let (index, item) = match find(true)? {
+                Some(found) => found,
+                None => find(false)?.ok_or_else(|| format!("missing macro {}", short(name)))?,
+            };
             let scripts = std::rc::Rc::new(source::load(item)?);
-            if self.macros.len() < 32 {
+            if self.loaded.macros.borrow().len() < 64 {
                 let bytes = scripts.by_role.values().map(String::len).sum::<usize>()
                     + scripts.fields.keys().map(|k| k.len() + 96).sum::<usize>()
                     + scripts.constants.iter().map(|(k, v)| k.len() + v.len() + 96).sum::<usize>()
                     + scripts.native.as_ref().map_or(0, String::len);
-                if let Some(left) = self.cache_space.checked_sub(bytes) {
-                    self.cache_space = left;
-                    self.macros.insert(cache_key, (index, scripts.clone()));
+                let bytes = self.loaded.bytes.get() + bytes;
+                if bytes <= 4 << 20 {
+                    self.loaded.bytes.set(bytes);
+                    self.loaded.macros.borrow_mut().insert(cache_key, (index, scripts.clone()));
                 }
             }
             (index, scripts)
@@ -645,7 +981,10 @@ impl Context<'_> {
             && !d.revision.is_empty()
             && d.revision != p.revision
         {
-            return Err(format!("macro revision mismatch: {}", short(name)));
+            if d.guid.is_empty() {
+                return Err(format!("macro revision mismatch: {}", short(name)));
+            }
+            self.warn(&format!("macro {} read at the revision its library has", short(name)));
         }
         let mut params = Variables { values: scripts.constants.clone(), ..Default::default() };
         for (k, &(kind, x)) in &scripts.fields {
@@ -684,6 +1023,11 @@ impl Context<'_> {
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
+        for setting in [WIRE, RESOL, FILL] {
+            if let Some(value) = b.vars.get(setting) {
+                params.insert(setting.into(), value.clone());
+            }
+        }
         let vars = std::mem::replace(&mut b.vars, params);
         let surface = b.surface.clone();
         let result = self.run(b, item, &scripts, role, origin);
@@ -741,12 +1085,132 @@ impl Context<'_> {
         Ok(())
     }
 
+    /// The contours a polygon's rows of coordinates and edge flags draw. A
+    /// solid's or a void's `frame` is first made one that can hold them.
+    fn outline(&mut self, b: &mut Builder, frame: &mut Frame, points: &[String], stride: usize, plan: bool) -> Result<Outline> {
+        if !plan {
+            let ring = |p: &[String]| {
+                stride > 2 && p[stride - if stride == 5 { 2 } else { 1 }].starts_with('4') && p[1].trim_start_matches('-') == "360"
+            };
+            *frame = frame.workable(points.chunks_exact(stride).any(ring))?;
+        }
+        let n = points.len() / stride;
+        let direction = if plan { None } else { frame.arc_direction().ok() };
+        let mut profile = Vec::new();
+        let mut rings = Vec::new();
+        let mut centre = None;
+        let mut circles = Vec::new();
+        let (mut hidden, mut unseen, mut seen) = (Vec::new(), BTreeSet::new(), true);
+        let mut path = contour::Path::default();
+        for (index, point) in points.chunks_exact(stride).enumerate() {
+            if stride == 5 && number(&point[2])? != 0. {
+                return Err("inclined prism face".into());
+            }
+            let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
+            let flag = b.fixed::<i32>(status, "dynamic polygon edge")?;
+            // The low visibility bits and bit 6 are independent of the
+            // additional geometry code. Preserve complete circles as
+            // native sketch rings, including concentric holes.
+            let (mut code, mask) = (flag / 100 * 100, flag % 100);
+            let before = profile.len();
+            let onward = path.onward(code, point, b)?.map(|end| [&end[..], &point[2..]].concat());
+            let point = match &onward {
+                Some(end) => {
+                    code = 0;
+                    end
+                }
+                None => point,
+            };
+            // The contour goes back to where it began.
+            let flag = if code == 700 { -1 } else { flag };
+            if flag < -1 || !plan && flag >= 0 && mask & !79 != 0 {
+                return Err("unsupported polygon mask".into());
+            }
+            match code {
+                900 if profile.is_empty() => {
+                    centre = Some([mm(&point[0]), mm(&point[1])]);
+                    path.centre = number(&point[0]).ok().zip(number(&point[1]).ok()).map(|(x, y)| [x, y]);
+                    path.pivot = Some([point[0].clone(), point[1].clone()]);
+                    continue;
+                }
+                4000 if profile.is_empty() && number(&point[1])?.abs() == 360. => {
+                    let origin = centre.as_ref().ok_or("missing circle centre")?;
+                    circles.push((origin.clone(), mm(&point[0])));
+                    continue;
+                }
+                0 => {
+                    centre = None;
+                    let next = frame.profile(&mm(&point[0]), &mm(&point[1]))?;
+                    // A repeated endpoint can carry the closing flag.
+                    // Keep the flag, without a zero-length edge that
+                    // would also overwrite the previous tangent.
+                    if profile.last() != Some(&next) {
+                        if path.line(point, frame, profile.is_empty()) {
+                            profile.pop();
+                            self.warn("rounded endpoints joined to adjacent arcs within 0.002 mm");
+                        }
+                        profile.push(next);
+                    }
+                }
+                700 => {}
+                _ => {
+                    if code == 900 {
+                        path.pivot = Some([point[0].clone(), point[1].clone()]);
+                    }
+                    path.curve(code, point, b, frame, &mut profile, direction)?;
+                    if direction.is_none() && !matches!(code, 800 | 900) {
+                        self.warn("polygon arcs approximated with chords up to 5 degrees");
+                    }
+                }
+            }
+            // A corner's mark is that of the edge that leaves it.
+            if !seen {
+                unseen.extend(before.saturating_sub(1)..profile.len().saturating_sub(1));
+            }
+            if profile.len() > before {
+                seen = stride == 2 || mask & 1 != 0;
+            }
+            if flag != -1 && index + 1 != n {
+                continue;
+            }
+            if !plan && path.unsettled(b) {
+                return Err("dynamic closing arc".into());
+            }
+            let back = profile.len() > 1 && (profile.first() == profile.last() || path.closed(frame));
+            if back {
+                profile.pop();
+            } else if !seen {
+                unseen.insert(profile.len().saturating_sub(1));
+            }
+            seen = true;
+            let edges = std::mem::take(&mut unseen);
+            if profile.len() < 3 && (profile.len() < 2 || path.turns.is_empty() && !plan) {
+                // It has no area. Holes of nothing are nothing too.
+                if rings.is_empty() && circles.is_empty() {
+                    return Ok(Outline::default());
+                }
+                profile.clear();
+                path = path.afresh();
+                continue;
+            }
+            profile.push(profile[0].clone());
+            hidden.push((edges, back));
+            rings.push((std::mem::take(&mut profile), std::mem::take(&mut path.turns)));
+            path = path.afresh();
+        }
+        if centre.is_some() && circles.is_empty() {
+            return Err("missing circular contour".into());
+        }
+        Ok(Outline { rings, hidden, circles })
+    }
+
     fn statement(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, code: &str) -> Result<()> {
         if let Some(assembly) = &mut self.assembly {
             return assembly.statement(b, scope, code);
         }
         let offsets = &mut scope.offsets;
-        let (op, rest) = code.split_once(char::is_whitespace).unwrap_or((code, ""));
+        // A sign may follow at once, as in MULY-1.
+        let (op, rest) = code.split_at(code.find(|c: char| c.is_whitespace() || matches!(c, '-' | '+')).unwrap_or(code.len()));
         let rest = rest.trim();
         let op = if op.eq_ignore_ascii_case("brick") { "block".into() } else { op.to_ascii_lowercase() };
         // The master is evaluated in both contexts. A shape intended for
@@ -789,6 +1253,7 @@ impl Context<'_> {
                             | "project2"
                             | "project2{2}"
                             | "project2{3}"
+                            | "project2{4}"
                     ))
         {
             return Ok(());
@@ -814,38 +1279,9 @@ impl Context<'_> {
         if op == "call" {
             return self.call(b, scope, frame, rest);
         }
-        if matches!(op.as_str(), "cutplane" | "cutplane{2}" | "cutform" | "cutend") {
-            if !b.vars.branches.is_empty() {
-                return Err("conditional cutting plane".into());
-            }
-            if op == "cutend" {
-                if !rest.is_empty() || b.cuts.len() <= scope.inherited_cuts {
-                    return Err("unmatched CUTEND".into());
-                }
-                b.cuts.pop();
-                return Ok(());
-            }
-            if !frame.transforms.is_empty() {
-                return Err("variable cutting frame".into());
-            }
-            if b.cuts.len() >= 16 {
-                return Err("cutting plane limit".into());
-            }
-            let values = operands(b, rest, &mut scope.buffer)?;
-            if op == "cutform" {
-                let recess = Cut::recess(b, &frame, &values)?;
-                b.cuts.push(recess);
-                self.warn("rectangular subtraction split into solids. Review cut edges and materials.");
-                return Ok(());
-            }
-            let angle = match (op.as_str(), values.as_slice()) {
-                ("cutplane", []) => 0.,
-                (_, [degrees]) | ("cutplane{2}", [degrees, _]) => number(degrees)?,
-                _ => return Err("unsupported cutting plane".into()),
-            };
-            let cut = Cut::new(b, frame, angle)?;
-            b.cuts.push(cut);
-            self.warn("cut face attributes require mapping");
+        if BODIES.contains(&op.as_str()) && b.vars.get(WIRE).is_some_and(|wire| wire == "1") {
+            // Nothing of it is drawn but edges. It still reads the buffer.
+            operands(b, rest, &mut scope.buffer)?;
             return Ok(());
         }
         if op == "lin_" {
@@ -858,13 +1294,13 @@ impl Context<'_> {
             }
             return Ok(());
         }
-        if self.straight_wall {
+        if let Some(drawn) = op.strip_prefix("wall") {
             match op.as_str() {
                 "wallline2" | "wallarc2" => {
                     self.warn("wall outline drawn without the host's line attributes");
-                    return self.statement(b, scope, &format!("{} {rest}", &op[4..]));
+                    return self.statement(b, scope, &format!("{drawn} {rest}"));
                 }
-                "wallhole" | "wallniche" | "wallhole2" | "wallhole2{2}" | "wallniche2" | "wallblock2" => {
+                "wallhole" | "wallniche" | "wallhole2" | "wallhole2{2}" | "wallniche2" | "wallblock2" | "wallblock2{2}" => {
                     // Host cuts and masks are not positive object solids. Do not
                     // draw them on the detached preview. GET still consumes the
                     // parameter buffer before any subsequent object geometry.
@@ -887,8 +1323,17 @@ impl Context<'_> {
                 _ => {}
             }
         }
-        if matches!(op.as_str(), "project2" | "project2{2}" | "project2{3}") {
-            let view = operands(b, rest, &mut scope.buffer)?;
+        if matches!(op.as_str(), "project2" | "project2{2}" | "project2{3}" | "project2{4}") {
+            // The projection may be of the model with other parameters.
+            let end = rest.to_ascii_lowercase().find("parameters").filter(|at| {
+                let word = |c: char| c.is_alphanumeric() || c == '_';
+                !rest[..*at].ends_with(word) && !rest[at + 10..].starts_with(word)
+            });
+            let (raw, other) = end.map_or((rest, ""), |at| rest.split_at(at));
+            let view = operands(b, raw.trim_end().trim_end_matches(','), &mut scope.buffer)?;
+            if !other.is_empty() {
+                self.warn("projection of the model with other parameters requires mapping");
+            }
             // From above at 270 degrees the model lies as in its own axes.
             let own = frame == Frame::default() && matches!(view.as_slice(), [code, angle, ..] if code == "3" && angle == "270");
             if !own {
@@ -905,15 +1350,50 @@ impl Context<'_> {
             return Ok(());
         }
         if op == "model" {
-            return match rest.to_ascii_lowercase().as_str() {
-                "solid" => Ok(()),
+            let wire = match rest.to_ascii_lowercase().as_str() {
+                "solid" => "0",
                 "surface" => {
                     self.warn("surface model shown as a solid. Section faces require review");
-                    Ok(())
+                    "0"
                 }
-                "wire" => Err("wire model has no solid geometry".into()),
-                _ => Err("unknown model representation".into()),
+                "wire" => {
+                    self.warn("3D wire edges not translated");
+                    "1"
+                }
+                _ => return Err("unknown model representation".into()),
             };
+            b.vars.insert(WIRE.into(), wire.into());
+            return Ok(());
+        }
+        if matches!(op.as_str(), "text2" | "richtext2" | "text" | "richtext" | "picture" | "picture2" | "picture2{2}" | "light") {
+            for arg in arguments(rest)?.into_iter().filter(|arg| arg.to_ascii_lowercase().contains("get")) {
+                operands(b, arg, &mut scope.buffer)?;
+            }
+            self.warn(match op.as_str() {
+                "light" => "light source not translated",
+                op if op.starts_with("picture") => "picture not translated",
+                _ => "text of the symbol not translated",
+            });
+            return Ok(());
+        }
+        if matches!(op.as_str(), "textblock" | "textblock_") {
+            self.warn("text of the symbol not translated");
+            return Ok(());
+        }
+        if op == "fragment2" {
+            let args = arguments(rest)?;
+            let [index, _] = args[..] else { return Err("invalid arguments for fragment2".into()) };
+            return self.fragment(b, scope.entry, &frame, (!index.eq_ignore_ascii_case("all")).then_some(index));
+        }
+        if op == "resol" {
+            // It only says how fine a round body is, so no reason to stop.
+            match operands(b, rest, &mut scope.buffer).ok().and_then(|sides| sides.into_iter().next()) {
+                Some(sides) => b.vars.insert(RESOL.into(), sides),
+                None => {
+                    b.vars.remove(RESOL);
+                }
+            };
+            return Ok(());
         }
         if op == "file_dependence" {
             if !self.issues.iter().any(|w| w == "external resource dependency") {
@@ -922,28 +1402,63 @@ impl Context<'_> {
             return Ok(());
         }
         if matches!(op.as_str(), "del" | "del2") {
-            let n = if rest == "top" || rest.eq_ignore_ascii_case("all") {
-                offsets.len() - 1
-            } else {
-                b.fixed::<usize>(&expr::expr(b, rest)?, "invalid stack depth")?
-            };
-            if n == 0 || n >= offsets.len() {
-                return Err("invalid transform stack".into());
+            // Both DEL TOP and DEL 0 may have nothing to remove.
+            let all = rest.eq_ignore_ascii_case("top") || rest.eq_ignore_ascii_case("all");
+            let n = if all { offsets.len() - 1 } else { b.fixed::<usize>(&expr::expr(b, rest)?, "invalid stack depth")? };
+            let known = offsets.len() - 1;
+            offsets.truncate(1.max(offsets.len() - n.min(known)));
+            if n > known {
+                self.warn("more axes deleted than were moved");
             }
-            offsets.truncate(offsets.len() - n);
             return Ok(());
         }
-        if op == "define"
-            && rest
-                .split_whitespace()
-                .next()
-                .is_some_and(|kind| matches!(kind.to_ascii_lowercase().as_str(), "material" | "style" | "fill" | "line_type"))
-        {
-            let warning = "local attribute definition requires mapping";
-            if !self.issues.iter().any(|s| s == warning) {
-                self.issues.push(warning.into());
+        if matches!(
+            op.as_str(),
+            "vert" | "vert{2}" | "teve" | "vect" | "edge" | "pgon" | "pgon{2}" | "pipg" | "coor" | "coor{2}" | "coor{3}" | "base" | "body"
+        ) {
+            let args = if op == "base" { Vec::new() } else { operands(b, rest, &mut scope.buffer)? };
+            match op.as_str() {
+                "vert" | "vert{2}" | "teve" => scope.faces.point(&frame, &args)?,
+                "edge" => scope.faces.edge(&args)?,
+                "pgon" => scope.faces.face(args.get(3..).ok_or("invalid face")?)?,
+                // After the wrap come the axes of a texture, or a place on it after each edge.
+                "pgon{2}" => {
+                    let [count, _, _, wrap, edges @ ..] = args.as_slice() else { return Err("invalid face".into()) };
+                    let count = b.fixed::<usize>(count, "dynamic vertex count")?;
+                    let wrap = b.fixed::<u32>(wrap, "dynamic texture of a face")?;
+                    if wrap != 0 {
+                        self.warn("texture coordinates require mapping");
+                    }
+                    let edges: Vec<String> = match edges.len().checked_sub(count) {
+                        Some(0) => edges.to_vec(),
+                        Some(12) if wrap & 0xff != 0 => edges[12..].to_vec(),
+                        Some(more) if more == count * 2 => edges.iter().step_by(3).cloned().collect(),
+                        _ => return Err("invalid face".into()),
+                    };
+                    scope.faces.face(&edges)?;
+                }
+                "pipg" => scope.faces.face(args.get(7..).ok_or("invalid face")?)?,
+                "base" | "body" => scope.faces.finish(b)?,
+                "vect" => {}
+                // Points no face uses are the axes of a texture.
+                _ => self.warn("texture coordinates require mapping"),
             }
             return Ok(());
+        }
+        if !scope.faces.is_empty() && BODIES.contains(&op.as_str()) {
+            scope.faces.finish(b)?;
+        }
+        if op == "define" {
+            self.warn("local attribute definition requires mapping");
+            return Ok(());
+        }
+        if op == "fill" {
+            match expr::rhs(b, rest) {
+                Ok(index) if number(&index).is_ok() => b.vars.insert(FILL.into(), index),
+                _ => {
+                    b.vars.remove(FILL);
+                }
+            }
         }
         if matches!(
             op.as_str(),
@@ -955,8 +1470,6 @@ impl Context<'_> {
                 | "hideparameter"
                 | "style"
                 | "drawindex"
-                | "body"
-                | "base"
                 | "sect_fill"
                 | "sect_cont"
                 | "sect_attrs"
@@ -976,6 +1489,7 @@ impl Context<'_> {
                 | "hotline2"
                 | "hotarc"
                 | "hotarc2"
+                | "toler"
         ) {
             let warning = format!("{op} requires mapping");
             if !self.issues.contains(&warning) {
@@ -984,7 +1498,7 @@ impl Context<'_> {
             return Ok(());
         }
         if let Some((key, value)) = code.split_once('=')
-            && let Ok(key) = expr::key(b, key)
+            && let Ok(key) = expr::target(b, key)
         {
             if !key.contains('.')
                 && let Some((name, _)) = key.split_once('[')
@@ -993,33 +1507,62 @@ impl Context<'_> {
                 return Err("undeclared array".into());
             }
             let trimmed = value.trim();
+            if flow::group_call(trimmed).is_some() {
+                let name = scope.keep_group(b, trimmed)?;
+                return Binding::Text(name).set(&mut b.vars, key);
+            }
             if let Some((verb, inner)) = trimmed.strip_suffix(')').and_then(|s| s.split_once('('))
-                && matches!(verb.trim().to_ascii_lowercase().as_str(), "application_query" | "request")
-                && let [request, argument, target] = arguments(inner)?.as_slice()
+                && let verb = verb.trim().to_ascii_lowercase()
+                && matches!(verb.as_str(), "application_query" | "request" | "request{2}" | "request{3}" | "request{4}")
+                && let [request, argument, targets @ ..] = arguments(inner)?.as_slice()
             {
                 let request = string(&expr::rhs(b, request)?)?;
-                let argument = string(&expr::rhs(b, argument)?)?;
-                let warning = if verb.trim().eq_ignore_ascii_case("application_query")
+                let argument = expr::rhs(b, argument).and_then(|argument| string(&argument)).unwrap_or_default();
+                let warning = if verb == "application_query"
                     && request.eq_ignore_ascii_case("MEPMODELER")
                     && argument.eq_ignore_ascii_case("IsAvailable()")
                 {
                     Some("MEP Modeler unavailable during local import")
-                } else if verb.trim().eq_ignore_ascii_case("request")
-                    && request.eq_ignore_ascii_case("view_rotangle")
-                    && argument.is_empty()
-                {
+                } else if verb == "request" && request.eq_ignore_ascii_case("view_rotangle") && argument.is_empty() {
                     Some("plan geometry evaluated in unrotated object coordinates")
                 } else {
                     None
                 };
-                if let Some(warning) = warning {
+                if let (Some(warning), [target]) = (warning, targets) {
                     let output = expr::key(b, target)?;
-                    if !self.issues.iter().any(|s| s == warning) {
-                        self.issues.push(warning.into());
-                    }
+                    self.warn(warning);
                     Binding::Number("0".into()).set(&mut b.vars, output)?;
                     return Binding::Number("1".into()).set(&mut b.vars, key);
                 }
+                // The units a project of ours works in.
+                let unit = match request.to_ascii_lowercase().as_str() {
+                    "working_length_unit" | "linear_dimension" | "radial_dimension" | "sill_height_dimension" | "window_door_dimension" => {
+                        Some("%.0mm")
+                    }
+                    "area_dimension" => Some("%.2sqm"),
+                    "elevation_dimension" | "level_dimension" => Some("%.3m"),
+                    "working_angle_unit" | "angular_dimension" | "calc_angle_unit" => Some("%.2dd"),
+                    "calc_length_unit" => Some("%.3m"),
+                    "calc_area_unit" => Some("%.2sqm"),
+                    "calc_volume_unit" => Some("%.2cum"),
+                    _ => None,
+                };
+                if let (Some(unit), "request", [target]) = (unit, verb.as_str(), targets) {
+                    let output = expr::key(b, target)?;
+                    Binding::Text(unit.into()).set(&mut b.vars, output)?;
+                    return Binding::Number("1".into()).set(&mut b.vars, key);
+                }
+                // Nobody answers. A script reads that from the zero, and its variables stay as they are.
+                self.warn(&format!("request {} unanswered during local import", short(&request)));
+                for target in targets.iter().skip(usize::from(verb != "request" && verb != "application_query" && targets.len() > 1)) {
+                    if let Ok(name) = expr::key(b, target)
+                        && !name.contains(['.', '['])
+                        && !["", "string:", "array:", "dict:"].iter().any(|kind| b.vars.contains_key(&format!("{kind}{name}")))
+                    {
+                        b.vars.insert(name, "0".into());
+                    }
+                }
+                return Binding::Number("0".into()).set(&mut b.vars, key);
             }
             if trimmed.split_once('(').is_some_and(|(op, _)| op.trim().eq_ignore_ascii_case("libraryglobal"))
                 && let Some(inner) = trimmed.strip_suffix(')').and_then(|v| v.split_once('(').map(|p| p.1))
@@ -1033,6 +1576,26 @@ impl Context<'_> {
                     self.issues.push(warning.into())
                 }
                 return Binding::Number("0".into()).set(&mut b.vars, key);
+            }
+            if let Some((verb, inner)) = trimmed.strip_suffix(')').and_then(|value| value.split_once('('))
+                && verb.trim().eq_ignore_ascii_case("split")
+                && let [text, format, targets @ ..] = arguments(inner)?.as_slice()
+            {
+                let parts = expr::split(&string(&expr::rhs(b, text)?)?, &string(&expr::rhs(b, format)?)?);
+                let count = parts.len().min(targets.len());
+                for (part, target) in parts.into_iter().zip(targets) {
+                    let output = expr::key(b, target)?;
+                    part.set(&mut b.vars, output)?;
+                }
+                return Binding::Number(count.to_string()).set(&mut b.vars, key);
+            }
+            // What STR leaves out of a dimension comes apart from it, and nothing is left out here.
+            for (start, end) in calls(value, &["str{2}"]).collect::<Vec<_>>() {
+                let call = &value[start..end];
+                if let [_, _, rest] = arguments(&call[call.find('(').ok_or("STR")? + 1..call.len() - 1])?.as_slice() {
+                    let rest = expr::key(b, rest)?;
+                    Binding::Text(String::new()).set(&mut b.vars, rest)?;
+                }
             }
             let value = if let Some(inner) = trimmed.strip_prefix("_(").and_then(|s| s.strip_suffix(')')) {
                 if !self.issues.iter().any(|v| v == "localized text uses source language") {
@@ -1049,7 +1612,16 @@ impl Context<'_> {
                 let [v] = values.as_slice() else { return Err("expected a single buffer value".into()) };
                 return Binding::Number(v.clone()).set(&mut b.vars, key);
             }
-            return Binding::read(b, value)?.set(&mut b.vars, key);
+            if let Some((verb @ ("min" | "max"), inner)) =
+                value.trim().strip_suffix(')').and_then(|v| v.split_once('(')).map(|(verb, inner)| (verb.trim(), inner))
+                && taking(inner).is_some_and(|(start, end)| inner[..start].trim().is_empty() && inner[end..].trim().is_empty())
+            {
+                let values = operands(b, inner, &mut scope.buffer)?;
+                let least = expr::extreme(b, verb, &values)?;
+                return Binding::Number(least).set(&mut b.vars, key);
+            }
+            let value = taken(b, value, &mut scope.buffer, Binding::read)?;
+            return cells::write(b, key, value);
         }
         if matches!(
             op.as_str(),
@@ -1069,6 +1641,11 @@ impl Context<'_> {
                 | "cprism_{3}"
                 | "sprism_"
                 | "sprism_{2}"
+                | "fprism_"
+                | "hprism_"
+                | "poly"
+                | "poly_"
+                | "rect"
         ) {
             let start = match op.as_str() {
                 "poly2_a" => 3,
@@ -1083,11 +1660,14 @@ impl Context<'_> {
             };
             // Fill flags and pens belong to the display style. Resolve only
             // geometry when emitting an outline, and report the missing style.
+            let mut marks = 5;
             let fields = if op.starts_with("poly2") {
-                let raw = arguments_up_to(rest, 1552)?;
+                let raw = arguments_up_to(rest, 8192)?;
                 if raw.len() <= start {
                     return Err("missing polygon arguments".into());
                 }
+                // Whether it has a contour, a fill, and an edge back to its start.
+                marks = number(&expr::expr(b, raw[1])?).map_or(5, |x| x as i32);
                 let mut fields = vec![expr::expr(b, raw[0])?];
                 fields.resize(start, String::new());
                 fields.extend(operands(b, &raw[start..].join(","), &mut scope.buffer)?);
@@ -1113,6 +1693,24 @@ impl Context<'_> {
                 frame = frame.workable(false)?;
                 let Some(flat) = prism::translate(b, &mut frame, &values, pair)? else { return Ok(()) };
                 flat
+            } else if matches!(op.as_str(), "fprism_" | "hprism_") {
+                let raw = arguments_up_to(rest, 528)?;
+                if raw.len() <= 4 || raw[..4].iter().any(|a| a.is_empty() || a.contains('(')) {
+                    return Err("invalid hilled prism materials".into());
+                }
+                self.warn("prism materials and edge display require mapping");
+                let values = operands(b, &raw[4..].join(","), &mut scope.buffer)?;
+                self.hilled(b, &mut frame, &values, if op == "hprism_" { 5 } else { 4 })?
+            } else if matches!(op.as_str(), "poly" | "poly_" | "rect") {
+                // A face in the axes' own plane is a prism with no height.
+                let mut fields = operands(b, rest, &mut scope.buffer)?;
+                if op == "rect" {
+                    let [x, y] = fields.as_slice() else { return Err("invalid rectangle".into()) };
+                    let none = "0".to_owned();
+                    fields = [&"4".to_owned(), &none, &none, x, &none, x, y, &none, y].map(String::clone).to_vec();
+                }
+                fields.insert(1.min(fields.len()), "0".into());
+                fields
             } else if op.starts_with("cprism_") {
                 let raw = arguments(rest)?;
                 let first = if op == "cprism_{3}" { 4 } else { 3 };
@@ -1126,132 +1724,57 @@ impl Context<'_> {
             };
             let n = b.fixed::<usize>(fields.first().ok_or("missing vertex count")?, "dynamic vertex count")?;
             let stride = match op.as_str() {
-                "poly2" | "prism" => 2,
+                "poly" | "poly2" | "prism" | "rect" => 2,
                 "cprism_{2}" | "cprism_{3}" => 5,
                 _ => 3,
             };
-            if !(2..=if op.starts_with("poly2") { 512 } else { 128 }).contains(&n) || fields.len() != start + n * stride {
+            if !(2..=512).contains(&n) || fields.len() != start + n * stride {
                 return Err("invalid polygon arguments".into());
             }
             let plan = op.starts_with("poly2");
-            if !plan {
-                let ring = |p: &[String]| {
-                    stride > 2 && p[stride - if stride == 5 { 2 } else { 1 }].starts_with('4') && p[1].trim_start_matches('-') == "360"
-                };
-                frame = frame.workable(fields[start..].chunks_exact(stride).any(ring))?;
-            }
-            let direction = if plan { None } else { frame.arc_direction().ok() };
-            let mut profile = Vec::new();
-            let mut outlines = Vec::new();
-            let mut centre = None;
-            let mut circles = Vec::new();
-            let mut path = contour::Path::default();
-            for (index, point) in fields[start..].chunks_exact(stride).enumerate() {
-                if stride == 5 && number(&point[2])? != 0. {
-                    return Err("inclined prism face".into());
-                }
-                let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
-                let flag = b.fixed::<i32>(status, "dynamic polygon edge")?;
-                // The low visibility bits and bit 6 are independent of the
-                // additional geometry code. Preserve complete circles as
-                // native sketch rings, including concentric holes.
-                let (code, mask) = (flag / 100 * 100, flag % 100);
-                if flag < -1 || flag >= 0 && mask & !79 != 0 {
-                    return Err("unsupported polygon mask".into());
-                }
-                match code {
-                    900 if profile.is_empty() => {
-                        centre = Some([mm(&point[0]), mm(&point[1])]);
-                        path.centre = number(&point[0]).ok().zip(number(&point[1]).ok()).map(|(x, y)| [x, y]);
-                        path.pivot = Some([point[0].clone(), point[1].clone()]);
-                        continue;
-                    }
-                    4000 if profile.is_empty() && number(&point[1])?.abs() == 360. => {
-                        let origin = centre.as_ref().ok_or("missing circle centre")?;
-                        circles.push((origin.clone(), mm(&point[0])));
-                        continue;
-                    }
-                    0 => {
-                        centre = None;
-                        let next = frame.profile(&mm(&point[0]), &mm(&point[1]))?;
-                        // A repeated endpoint can carry the closing flag.
-                        // Keep the flag, without a zero-length edge that
-                        // would also overwrite the previous tangent.
-                        if profile.last() != Some(&next) {
-                            if path.line(point, &frame, profile.is_empty()) {
-                                profile.pop();
-                                self.warn("rounded endpoints joined to adjacent arcs within 0.002 mm");
-                            }
-                            profile.push(next);
-                        }
-                    }
-                    _ => {
-                        if code == 900 {
-                            path.pivot = Some([point[0].clone(), point[1].clone()]);
-                        }
-                        path.curve(code, point, b, &frame, &mut profile, direction)?;
-                        if direction.is_none() && !matches!(code, 800 | 900) {
-                            self.warn("polygon arcs approximated with chords up to 5 degrees");
-                        }
-                    }
-                }
-                if flag != -1 && index + 1 != n {
-                    continue;
-                }
-                if !plan && path.unsettled(b) {
-                    return Err("dynamic closing arc".into());
-                }
-                if profile.first() == profile.last() || path.closed(&frame) {
-                    profile.pop();
-                }
-                if profile.len() < 3 && (profile.len() < 2 || path.turns.is_empty()) {
-                    return Err("empty polygon".into());
-                }
-                profile.push(profile[0].clone());
-                outlines.push((std::mem::take(&mut profile), path.turns));
-                path = contour::Path::default();
-            }
-            if centre.is_some() && circles.is_empty() {
-                return Err("missing circular contour".into());
+            let outline = self.outline(b, &mut frame, &fields[start..], stride, plan)?;
+            if outline.is_empty() {
+                self.warn("outlines without area not drawn");
+                return Ok(());
             }
             if !plan {
-                if number(&fields[1]) == Ok(0.) {
-                    self.warn("zero-height prism surface omitted");
-                    return Ok(());
-                }
                 if op == "prism_" {
                     self.warn("prism edge display requires review");
                 }
-                let form = if outlines.len() == 1 && circles.is_empty() && outlines[0].1.is_empty() {
-                    let (mut contour, _) = outlines.pop().ok_or("missing contour")?;
-                    contour.pop();
-                    json!({"profile":contour})
-                } else {
-                    let mut sketch = Vec::new();
-                    for (contour, turns) in outlines {
-                        for (i, segment) in contour.windows(2).enumerate() {
-                            let mut edge = json!({"start":segment[0],"end":segment[1]});
-                            if let Some(angle) = turns.get(&i) {
-                                edge["turn"] = json!(angle);
-                            }
-                            sketch.push(edge);
-                        }
-                    }
-                    for ([u, v], radius) in circles {
-                        sketch.push(json!({"centre":frame.profile(&u, &v)?,"radius":frame.radius(&radius, false)?}));
-                    }
-                    json!({"sketch":sketch})
-                };
+                let mut form = outline.sketch(&frame)?;
+                if number(&fields[1]) == Ok(0.) {
+                    // Only its face is left.
+                    form["allow_surface"] = json!(true);
+                }
                 return frame.extrude(b, form, &mm(&fields[1]));
             }
-            self.warn("polygon outline only");
-            for ([u, v], r) in circles {
-                b.push("symbols", frame.arc([&u, &v], &r, ["0", "360"])?)?;
-            }
-            for (outline, _) in outlines {
-                for start in (0..outline.len() - 1).step_by(63) {
-                    b.push("symbols", json!({"line":&outline[start..(start+64).min(outline.len())]}))?;
+            if marks & 1 == 0 {
+                // All there is to see of it is its fill, unless that is the paper's own.
+                let paper = b.vars.get(FILL).and_then(|index| number(index).ok()).is_none_or(|index| index == BACKGROUND);
+                if marks & 2 != 0 && paper {
+                    self.warn("fills of plan symbols not translated");
+                } else if marks & 2 != 0 {
+                    self.warn("fills without a contour drawn solid");
+                    let rings: Vec<_> =
+                        outline.rings.iter().filter(|(points, _)| points.len() > 3).map(|(p, _)| &p[..p.len() - 1]).collect();
+                    if !rings.is_empty() {
+                        b.push("symbols", json!({"fill":{"rings":rings}}))?;
+                    }
+                    for (centre, radius) in &outline.circles {
+                        let centre = frame.profile(&centre[0], &centre[1])?;
+                        b.push("symbols", json!({"dot":{"centre":centre,"radius":frame.radius(radius, false)?}}))?;
+                    }
                 }
+                return Ok(());
+            }
+            if marks & 2 != 0 {
+                self.warn("fills of plan symbols not translated");
+            }
+            for ([u, v], r) in &outline.circles {
+                b.push("symbols", frame.arc([u, v], r, ["0", "360"])?)?;
+            }
+            for line in outline.lines(marks & 4 != 0) {
+                b.push("symbols", json!({"line":line}))?;
             }
             return Ok(());
         }
@@ -1271,6 +1794,40 @@ impl Context<'_> {
             offsets.push(frame);
             return Ok(());
         }
+        if matches!(
+            op.as_str(),
+            "armc"
+                | "arme"
+                | "bprism_"
+                | "coons"
+                | "elbow"
+                | "ellips"
+                | "extrude"
+                | "plane"
+                | "plane_"
+                | "pyramid"
+                | "revolve"
+                | "ruled"
+                | "ruled{2}"
+                | "sweep"
+                | "tube"
+        ) {
+            let args = operands(b, rest, &mut scope.buffer)?;
+            return match op.as_str() {
+                "armc" | "arme" => self.arm(b, frame, &args),
+                "bprism_" => self.bent(b, &frame, &args),
+                "coons" => self.coons(b, &frame, &args),
+                "elbow" => self.elbow(b, &frame, &args),
+                "ellips" => self.ellipsoid(b, frame, &args),
+                "extrude" => self.extrude(b, frame, &args),
+                "plane" | "plane_" => self.plane(b, &frame, &op, &args),
+                "pyramid" => self.pyramid(b, &frame, &args),
+                "revolve" => self.revolve(b, &frame, &args),
+                "sweep" => self.sweep(b, &frame, &args),
+                "tube" => self.tube(b, &frame, &args),
+                _ => self.ruled(b, &frame, &args),
+            };
+        }
         if !matches!(
             op.as_str(),
             "binary"
@@ -1288,6 +1845,12 @@ impl Context<'_> {
                 | "arc2"
                 | "circle2"
         ) {
+            // An assignment that got here has no place to go to.
+            if let Some((name, _)) = code.split_once('=')
+                && op.contains(['[', '.'])
+            {
+                expr::key(b, name)?;
+            }
             return Err(format!("unsupported {}", short(&op)));
         }
         let operands = operands(b, rest, &mut scope.buffer)?;
@@ -1320,7 +1883,7 @@ impl Context<'_> {
                 b.step()?;
                 let mut form = json!({"mesh":body,"material":b.surface});
                 frame.hold(&mut form)?;
-                b.push("forms", form)?;
+                b.body(form)?;
             }
             return Ok(());
         }
@@ -1358,13 +1921,16 @@ impl Context<'_> {
                 } else {
                     frame.hold(&mut form)?;
                 }
-                return b.push("forms", form);
+                return b.body(form);
             }
             ("cylind", [h, r]) => return frame.cylinder(b, h, r),
             ("cone", [h, low, high, _, _]) => {
                 // Its ends are square to the axis at 90 degrees.
                 let upright = |a: &String| number(a).is_ok_and(|a| a == 90.);
                 if !(upright(&operands[3]) && upright(&operands[4])) {
+                    if low == high {
+                        return self.leaning(b, &frame, h, low, [&operands[3], &operands[4]]);
+                    }
                     if let Some(angle) = operands[3..].iter().find(|a| number(a).is_err()) {
                         b.choose(angle);
                     }
@@ -1379,7 +1945,7 @@ impl Context<'_> {
                 profile.push(["0", h]);
                 let mut form = json!({"plane":"xz","profile":profile,"axis":[["0","0"],["0","1"]],"to":360,"material":b.surface});
                 frame.hold(&mut form)?;
-                return b.push("forms", form);
+                return b.body(form);
             }
             ("line2" | "rect2", [a, c, d, e]) => {
                 let (p, q) = (frame.profile(a, c)?, frame.profile(d, e)?);
@@ -1408,14 +1974,15 @@ fn mm(s: &str) -> String {
 
 fn operands(b: &mut Builder, rest: &str, buffer: &mut std::collections::VecDeque<String>) -> Result<Vec<String>> {
     let mut values = Vec::new();
-    let args = arguments_up_to(rest, 1552)?;
+    let args = arguments_up_to(rest, 8192)?;
     if args.len() > 257 {
         b.steps += args.len() - 257;
         b.step()?;
     }
     for arg in args {
-        if let Some((op, inner)) = arg.strip_suffix(')').and_then(|v| v.split_once('('))
-            && (op.trim().eq_ignore_ascii_case("get") || op.trim().eq_ignore_ascii_case("use"))
+        // The whole operand is one call, not a formula that begins and ends with one.
+        if taking(arg) == Some((0, arg.len()))
+            && let Some((op, inner)) = arg.strip_suffix(')').and_then(|v| v.split_once('('))
         {
             let n = b.fixed::<usize>(&expr::expr(b, inner)?, "dynamic buffer count")?;
             if n > buffer.len() || n > 4096 - values.len() {
@@ -1433,15 +2000,106 @@ fn operands(b: &mut Builder, rest: &str, buffer: &mut std::collections::VecDeque
             if values.len() == 4096 {
                 return Err("operand limit".into());
             }
-            values.push(expr::expr(b, arg)?);
+            values.push(taken(b, arg, buffer, |b, arg| expr::expr(b, arg))?);
         }
     }
     Ok(values)
 }
 
+/// Where a formula takes a value of the parameter buffer.
+fn taking(source: &str) -> Option<(usize, usize)> {
+    calls(source, &["get", "use"]).min()
+}
+
+/// Where a formula calls one of these functions, written in small letters.
+fn calls(source: &str, names: &'static [&'static str]) -> impl Iterator<Item = (usize, usize)> {
+    let lower = source.to_ascii_lowercase();
+    let found: Vec<_> = names.iter().flat_map(|word| lower.match_indices(word)).collect();
+    let found: Vec<_> = found
+        .into_iter()
+        .filter_map(|(start, word)| {
+            if source[..start].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '~' | '.' | '"' | '`' | '\'')) {
+                return None;
+            }
+            let rest = &source[start + word.len()..];
+            let open = start + word.len() + rest.len() - rest.trim_start().len();
+            if !source[open..].starts_with('(') {
+                return None;
+            }
+            let mut depth = 0_usize;
+            let close = source[open..].char_indices().find_map(|(i, c)| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                (depth == 0).then_some(open + i)
+            })?;
+            Some((start, close + 1))
+        })
+        .collect();
+    found.into_iter()
+}
+
+/// Read a formula with the values it takes of the parameter buffer, each under a name of its own meanwhile.
+fn taken<T>(
+    b: &mut Builder,
+    source: &str,
+    buffer: &mut std::collections::VecDeque<String>,
+    read: impl FnOnce(&mut Builder, &str) -> Result<T>,
+) -> Result<T> {
+    let (mut formula, mut names) = (std::borrow::Cow::Borrowed(source), Vec::new());
+    while let Some((start, end)) = taking(&formula) {
+        if names.len() == 64 {
+            return Err("operand limit".into());
+        }
+        let call = formula[start..end].to_owned();
+        let values = operands(b, &call, buffer)?;
+        let [value] = values.as_slice() else { return Err("expected a single buffer value".into()) };
+        let name = format!("value_taken_{}", names.len());
+        b.vars.values.insert(name.clone(), value.clone());
+        formula = format!("{}{name}{}", &formula[..start], &formula[end..]).into();
+        names.push(name);
+    }
+    let result = read(b, &formula);
+    for name in names {
+        b.vars.values.remove(&name);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fragment_of_the_stored_drawing_stands_in_the_axes_and_under_its_condition() {
+        use crate::drawing::{read, tests::section};
+        let entry = Entry { path: "Seat.gsm".into(), ..Entry::default() };
+        let catalog = Catalog::default();
+        let data = section(2, &[(3, 1, &[0., 0., 1., 0.]), (3, 1, &[1., 0., 1., 1.]), (4, 2, &[1., 2., 3., 0., 1., 0., 0.])]);
+        let run = |script: &str| {
+            let (mut issues, loaded) = (Vec::new(), Loaded::default());
+            let mut context = Context::new(&catalog, &loaded, &mut issues);
+            context.drawings.insert(entry.path.clone(), std::rc::Rc::new(read(&data).unwrap()));
+            let mut b = Builder::new();
+            b.input("Width", "length", json!(1000)).unwrap();
+            b.vars.insert("a".into(), "(Width / 1000)".into());
+            let mut scripts = source::Scripts::default();
+            scripts.by_role.insert("2DSC".into(), script.into());
+            context.run(&mut b, &entry, &scripts, "2DSC", Frame::default()).map(|_| b.data["symbols"].as_array().unwrap().clone())
+        };
+        let drawn = run("fragment2 1, 1\nadd2 1, 0\nfragment2 all, 1").unwrap();
+        assert_eq!(drawn[0], json!({"line":[["0","0"],["1000","0"],["1000","1000"]]}));
+        assert_eq!(drawn[1]["line"][0], json!(["1000", "0"]));
+        assert_eq!(drawn[2]["arc"], json!({"centre":["(1000)+(1000)","2000"],"radius":"3000","from":"0","to":"360"}));
+        assert_eq!(drawn.len(), 3);
+        // The size chooses the fragment.
+        let drawn = run("n = 1\nif a > 2 then n = 2\nfragment2 n, 1").unwrap();
+        assert_eq!(drawn.len(), 2);
+        assert!(drawn.iter().all(|mark| mark["visible"].as_str().unwrap().contains("Width")));
+        assert!(run("fragment2 3, 1").unwrap().is_empty());
+    }
 
     #[test]
     fn a_stored_body_stands_in_the_axes_and_under_the_condition_it_is_placed_in() {
@@ -1450,7 +2108,8 @@ mod tests {
         let corner = |x: f64| vec![[[x, 0., 0.], [0., x, 0.], [0., 0., x]]];
         let run = |script: &str| {
             let mut issues = Vec::new();
-            let mut context = Context::new(&catalog, &mut issues);
+            let loaded = Loaded::default();
+            let mut context = Context::new(&catalog, &loaded, &mut issues);
             context.bodies.insert(entry.path.clone(), std::rc::Rc::new(vec![corner(10.), corner(20.)]));
             let mut b = Builder::new();
             b.input("Width", "length", json!(1000)).unwrap();

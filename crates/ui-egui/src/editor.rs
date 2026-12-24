@@ -239,7 +239,7 @@ impl FormText {
 
     /// Whether the triangles of a file are what it's made of.
     fn mesh(&self) -> bool {
-        !self.original.mesh.is_empty()
+        self.original.faceted()
     }
 
     /// What it says it is, for its heading.

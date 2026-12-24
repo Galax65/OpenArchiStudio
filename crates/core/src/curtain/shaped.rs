@@ -160,6 +160,30 @@ impl Region {
         let segs: Vec<(P2, P2)> = self.edges().chain(other.edges()).map(|(_, _, a, b)| (a, b)).collect();
         pieces(&geom::faces(&segs, NEAR), min_area, |p| self.contains(p) && other.contains(p))
     }
+
+    /// What of it lies in one of `kept`, or anywhere if none are given, and in none of `cut`, in pieces.
+    pub(crate) fn less(&self, kept: Option<&[Region]>, cut: &[Region], min_area: f64) -> Vec<Region> {
+        let (lo, hi) = self.bounds();
+        let near = |a: P2, b: P2| {
+            a.0.max(b.0) >= lo.0 - NEAR && a.0.min(b.0) <= hi.0 + NEAR && a.1.max(b.1) >= lo.1 - NEAR && a.1.min(b.1) <= hi.1 + NEAR
+        };
+        let keep = |p: P2| {
+            self.contains(p) && kept.is_none_or(|k| k.iter().any(|r| r.contains(p))) && !cut.iter().any(|r| r.contains(p))
+        };
+        let others: Vec<(P2, P2)> = kept
+            .into_iter()
+            .flatten()
+            .chain(cut)
+            .flat_map(Region::edges)
+            .map(|(_, _, a, b)| (a, b))
+            .filter(|(a, b)| near(*a, *b))
+            .collect();
+        if others.is_empty() {
+            return if keep(inside_point(self)) { vec![self.clone()] } else { Vec::new() };
+        }
+        let segs: Vec<(P2, P2)> = self.edges().map(|(_, _, a, b)| (a, b)).chain(others).collect();
+        pieces(&geom::faces(&segs, NEAR), min_area, keep)
+    }
 }
 
 /// `ring` with edge `i` moved `width(i)` to its left (into a counter-clockwise outline, out of a clockwise hole), its corners

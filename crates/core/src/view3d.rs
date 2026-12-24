@@ -1025,7 +1025,7 @@ pub(crate) fn slice_loops(tris: &[[P3; 3]], p: P2, u: P2) -> Option<Vec<Vec<P2>>
 
 /// How far, in degrees, two triangles may turn at the edge they share and still be one surface:
 /// the facets a curve is cut into turn less, a crease like a seat's rim more.
-const SMOOTH: f64 = 20.0;
+pub(crate) const SMOOTH: f64 = 20.0;
 
 /// The curved surfaces and the flat faces a mesh's triangles make: those that share an edge and turn less than
 /// [`SMOOTH`] degrees there are one. A surface with a bend in it is a curve, each triangle's as its first triangle's

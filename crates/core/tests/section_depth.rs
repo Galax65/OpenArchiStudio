@@ -5,7 +5,7 @@
 mod tests {
     use openarchistudio_core::engine::Session;
     use openarchistudio_core::geom::P2;
-    use openarchistudio_core::model::{Element, FORMAT, Id, Model};
+    use openarchistudio_core::model::{Element, Id, Model};
     use openarchistudio_core::render::{self, POCHE, Prim};
     use openarchistudio_core::view3d::Scene;
     use serde_json::{Value, json};

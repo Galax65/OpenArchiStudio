@@ -285,6 +285,20 @@ pub(super) fn placed_forms(entry: &Entry, part: &Part, scripts: &Scripts) -> Res
     }
 }
 
+/// The part's stored plan drawing.
+#[cfg(feature = "archicad")]
+pub(super) fn drawing(entry: &Entry) -> Result<drawing::Drawing> {
+    let (at, len) = entry.part.as_ref().and_then(|part| part.drawing_section).ok_or("no stored drawing")?;
+    if len > 16 << 20 {
+        return Err("stored drawing size limit".into());
+    }
+    let data = match &entry.embedded {
+        Some(data) => read_at(&mut std::io::Cursor::new(data.as_ref()), at, len)?,
+        None => read_at(&mut File::open(&entry.source).map_err(|e| e.to_string())?, at, len)?,
+    };
+    drawing::read(&data)
+}
+
 /// The part's stored solids, in their own millimetres.
 #[cfg(feature = "archicad")]
 pub(super) fn stored_bodies(entry: &Entry) -> Result<Vec<solid::Body>> {

@@ -94,7 +94,7 @@ impl ObjectEditor {
         match p {
             Picked::Form(i) => {
                 let f = self.forms.get(i).ok_or_else(|| t("the form is gone").to_string())?.form()?;
-                if !f.mesh.is_empty() {
+                if f.faceted() {
                     return Err(t("A form of a file's triangles has no tool that makes another.").to_string());
                 }
                 self.create_form(f.kind(), f.void);

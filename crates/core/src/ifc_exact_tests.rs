@@ -133,8 +133,10 @@ fn copies_of_one_mapped_shape_moved_turned_or_a_few_hundredths_apart_are_one_typ
 #[test]
 fn an_object_with_no_room_for_another_shape_goes_on_in_the_next_rather_than_leaving_it_out() {
     let mut g = G::new();
-    // 260 bolts of as many sizes: one form each, four more than an object holds.
-    for k in 0..260 {
+    // Bolts of as many sizes: one form each, four more than an object holds.
+    let most = crate::object::MAX_FORMS.min(crate::object::MAX_TYPES);
+    let count = most + 4;
+    for k in 0..count as u32 {
         let r = rod(&mut g, 5.0 + 0.5 * f64::from(k), 50.0);
         let map = shape(&mut g, &[r]);
         bolt(&mut g, "Bolt", map, [f64::from(k) * 100.0, 0.0, 0.0], UP, EAST);
@@ -142,10 +144,9 @@ fn an_object_with_no_room_for_another_shape_goes_on_in_the_next_rather_than_leav
     let i = g.import();
     let m = &i.model;
     assert!(!i.skipped.iter().any(|s| s.contains("more shapes than one object holds")), "{:?}", i.skipped);
-    let most = crate::object::MAX_FORMS;
     assert_eq!(m.objects["Bolt"].forms.len(), most);
-    assert_eq!(m.objects["Bolt (2)"].forms.len(), 260 - most);
-    assert_eq!(copies(m, "Bolt").len() + copies(m, "Bolt (2)").len(), 260);
+    assert_eq!(m.objects["Bolt (2)"].forms.len(), count - most);
+    assert_eq!(copies(m, "Bolt").len() + copies(m, "Bolt (2)").len(), count);
 }
 
 #[test]

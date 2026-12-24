@@ -3,9 +3,7 @@
 
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::grids::GridType;
-use openarchistudio_core::language::Language;
 use openarchistudio_core::library::Kind;
-use openarchistudio_core::lines::{LinePattern, Segment};
 use openarchistudio_core::model::{Element, Model};
 use openarchistudio_core::pen::Pen;
 use openarchistudio_core::render::{self, Drawing, Prim, Rgb, View};

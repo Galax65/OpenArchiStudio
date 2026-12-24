@@ -56,7 +56,7 @@ impl Form {
         if !self.void || self.cuts().host() {
             return Err("`reach` is for a void that cuts forms alone: give it `cuts: \"forms\"`".into());
         }
-        if self.kind() != forms::FormKind::Extrusion || !self.mesh.is_empty() || self.end_radius.is_some() {
+        if self.kind() != forms::FormKind::Extrusion || self.faceted() || self.end_radius.is_some() {
             return Err("`reach` is for an extruded void".into());
         }
         let unset = |e: &Expr| *e == Expr::default();
@@ -139,13 +139,15 @@ impl ObjectDefinition {
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<Piece>, String> {
         let form = &self.forms[i];
-        let mut around = None;
+        let mut around: Option<[P3; 2]> = None;
         for (j, _) in self.forms[..i].iter().enumerate().filter(|(_, solid)| form.takes(solid)) {
             if let Some(piece) = self.solid(j, values, read)? {
                 around = round(around.iter().flatten().chain(piece.tris.iter().flatten()));
             }
         }
-        let Some(tris) = around.map(|around| self.endless(form, reach, around, values, read)).transpose()?.flatten().filter(|tris| !tris.is_empty()) else {
+        let Some(tris) =
+            around.map(|around| self.endless(form, reach, around, values, read)).transpose()?.flatten().filter(|tris| !tris.is_empty())
+        else {
             return Ok(None);
         };
         let (bottom, top) = heights(&tris);
@@ -225,9 +227,7 @@ mod tests {
 
     #[test]
     fn a_void_cuts_the_groups_it_names() {
-        let hole = |groups: Value| {
-            json!({"profile":[[-10,-10],[500,-10],[500,50],[-10,50]],"to":300,"from":-10,"void":true,"cuts":"forms","cut_groups":groups})
-        };
+        let hole = |groups: Value| json!({"profile":[[-10,-10],[500,-10],[500,50],[-10,50]],"to":300,"from":-10,"void":true,"cuts":"forms","cut_groups":groups});
         let mut row = block(400., "far");
         row["repeat"] = json!([[2, 200, 0, 0]]);
         let forms = |groups: Value| json!([block(0., "near"), block(200., ""), row, hole(groups), block(0., "near")]);
@@ -275,16 +275,15 @@ mod tests {
         }
         assert!(one(json!({"reach":"above","from":"H"}), json!({"H":-1e8})).is_none());
         // A turned plane through the middle of the form takes half of it, and the plan ends where it does.
-        let turned = |degrees: Value| {
-            json!({"reach":"above","transforms":[{"turn":{"axis":[0,1,0],"origin":[50,0,"H"],"degrees":degrees}},{"move":[0,0,"H"]}]})
-        };
+        let turned = |degrees: Value| json!({"reach":"above","transforms":[{"turn":{"axis":[0,1,0],"origin":[50,0,"H"],"degrees":degrees}},{"move":[0,0,"H"]}]});
         near(&one(turned(json!("T")), json!({"T":45})).unwrap(), 1. / 1.5, [0.; 3], [100., 100., 150.]);
         near(&one(turned(json!("T")), json!({"T":-45})).unwrap(), 1. / 1.5, [0.; 3], [100., 100., 150.]);
         let upright = one(turned(json!(90)), json!({})).unwrap();
         near(&upright, 1., [0.; 3], [50., 100., 200.]);
         assert!((geom::area(&upright.outline) - 5000.).abs() < 1e-6, "{:?}", upright.outline);
         // Stretched and mirrored axes keep the side it takes.
-        let scaled = |from: f64| json!({"reach":"above","from":from,"transforms":[{"scale":{"axis":[0,0,1],"origin":[0,0,0],"by":"H / 10"}}]});
+        let scaled =
+            |from: f64| json!({"reach":"above","from":from,"transforms":[{"scale":{"axis":[0,0,1],"origin":[0,0,0],"by":"H / 10"}}]});
         near(&one(scaled(10.), json!({})).unwrap(), 1., [0.; 3], [100., 100., 100.]);
         near(&one(scaled(-10.), json!({"H":-100})).unwrap(), 1., [0., 0., 100.], whole);
         near(&one(scaled(10.), json!({"H":-100})).unwrap(), 1., [0.; 3], whole);

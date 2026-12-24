@@ -156,6 +156,7 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
             .iter()
             .flatten()
             .chain(&sym.visible)
+            .chain(sym.repeat.iter().flatten())
             .chain(sym.arc.iter().flat_map(|c| c.centre.iter().chain([&c.radius, &c.from, &c.to])))
             .chain(label)
             .chain(dot)

@@ -9,6 +9,8 @@ mod container;
 pub use container::library_assets;
 mod convert;
 #[cfg(feature = "archicad")]
+mod drawing;
+#[cfg(feature = "archicad")]
 mod libpack;
 mod package;
 #[cfg(feature = "archicad")]
@@ -92,6 +94,8 @@ pub struct Part {
     #[serde(skip)]
     #[cfg(feature = "archicad")]
     body_section: Option<(u64, usize)>,
+    #[serde(skip)]
+    drawing_section: Option<(u64, usize)>,
     #[serde(skip)]
     #[cfg(feature = "archicad")]
     opening: Option<Opening>,
@@ -476,6 +480,16 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
             Ok(ids)
         })
         .transpose()?;
+    // A list of what may be placed reads no script and no table of parameters, so it holds a library of any size.
+    let index = match options.as_object_mut().and_then(|m| m.remove("index")) {
+        None => false,
+        Some(serde_json::Value::Bool(index)) => index,
+        Some(_) => return Err("`index` is true or false".into()),
+    };
+    if index && selection.is_some() {
+        return Err("ask for the index or for chosen GUIDs, not both".into());
+    }
+    let selection = if index { Some(BTreeSet::new()) } else { selection };
     let mut catalog = inspect_selected(&paths.iter().map(|p| p.as_path()).collect::<Vec<_>>(), cancelled, selection)?;
     #[cfg(feature = "archicad")]
     if let Some(data) = options.as_object_mut().and_then(|m| m.remove("pln_openings")) {
@@ -498,7 +512,18 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
     let mut totals = BTreeMap::new();
     let mut entries = Vec::new();
     let mut remaining = 64usize << 20;
-    for entry in &catalog.entries {
+    for entry in catalog.entries.iter().filter(|_| index) {
+        let part = entry.part.as_ref();
+        if part.is_some_and(|p| !p.placeable) {
+            continue;
+        }
+        let status = if part.is_some() { "listed" } else { "unsupported" };
+        *totals.entry(status).or_insert(0usize) += 1;
+        entries.push(json!({"path":entry.path,"status":status,"issues":entry.error.iter().collect::<Vec<_>>(),
+            "guid":part.map(|p| &p.guid),"revision":part.map(|p| &p.revision),
+            "kind":part.map(|p| &p.signature),"source_version":part.map(|p| p.version)}));
+    }
+    for entry in catalog.entries.iter().filter(|_| !index) {
         if cancelled() {
             return Err("cancelled".into());
         }

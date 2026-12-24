@@ -73,6 +73,12 @@ impl ObjectDefinition {
                 }
                 continue;
             }
+            if let Some(polyhedron) = &form.polyhedron {
+                for p in polyhedron.corners(|e| num(e).ok_or_else(String::new)).ok()? {
+                    corner(p)?;
+                }
+                continue;
+            }
             // A sweep's solid follows its path: no box of it without building it.
             if form.revolves() || form.kind().swept() {
                 return None;

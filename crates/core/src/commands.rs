@@ -97,7 +97,7 @@ pub static ALL: &[Command] = &[
     other_files(
         "library_scan",
         ui_msg!("Inspect Object Library"),
-        "{paths:[file or folder,...] or collection:\"starter\", settings?:{guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, details?} include one PLN to filter by placed objects. Inventory of library sources including linked dependencies and translation status for each input. No project changes. details includes translated definitions",
+        "{paths:[file or folder,...] or collection:\"starter\", settings?:{index?, guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, details?} settings.index lists the parts of a library of any size with their GUIDs and translates none. Include one PLN to filter by placed objects. Inventory of library sources including linked dependencies and translation status for each input. No project changes. details includes translated definitions",
         objects::scan,
         Files::Read,
     ),
@@ -105,7 +105,7 @@ pub static ALL: &[Command] = &[
         "library_import",
         ui_msg!("Import Object Library"),
         &[],
-        "{paths:[file or folder,...] or collection:\"starter\", settings?:{guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, select?:[relative paths], allow_partial?, allow_static?, update?} allow_static accepts fixed geometry at default input values. Load the selected library objects in one undo step. Missing geometry is skipped. Existing definitions and partial results are skipped by default",
+        "{paths:[file or folder,...] or collection:\"starter\", settings?:{guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, select?:[relative paths], allow_partial?, allow_static?, update?} allow_static accepts fixed geometry at default input values. Load the selected library objects in one undo step. Missing geometry is skipped, and so is a part that fails unless `select` names it. Any number of guids. Existing definitions and partial results are skipped by default",
         objects::import,
         Files::Read,
     ),
@@ -113,7 +113,7 @@ pub static ALL: &[Command] = &[
         "object_load",
         ui_msg!("Load Objects"),
         &[],
-        "{objects:[definition,...], update?, materials?} install validated object definitions in one transaction. Reuses the permanent ID. Existing definitions are kept unless update is requested",
+        "{objects:[definition,...], update?, materials?, skip_failed?} install validated object definitions in one transaction. With skip_failed one that fails is left out and told of in `skipped`. Reuses the permanent ID. Existing definitions are kept unless update is requested",
         objects::load,
     ),
     edit(

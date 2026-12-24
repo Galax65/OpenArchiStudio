@@ -1,9 +1,11 @@
 //! Additional polygon commands. Work in the original coordinates so a
 //! non-uniform scale or a reflection applies to the complete curve.
-use super::frame::scale;
+use super::frame::{product, scale};
 use super::*;
 
 type Point = [f64; 2];
+/// Coordinates or a direction as formulas.
+type Place = [String; 2];
 
 #[derive(Default)]
 pub(super) struct Path {
@@ -11,12 +13,16 @@ pub(super) struct Path {
     current: Option<Point>,
     tangent: Option<Point>,
     pub(super) centre: Option<Point>,
-    /// The centre, and where the last edge ends, as the script wrote them.
-    pub(super) pivot: Option<[String; 2]>,
-    place: Option<[String; 2]>,
+    /// The centre, where the last edge ends and which way it goes there, as
+    /// formulas. The way only where `tangent` can't tell.
+    pub(super) pivot: Option<Place>,
+    place: Option<Place>,
+    heading: Option<Place>,
     after_arc: bool,
     followed: bool,
-    pub(super) turns: std::collections::BTreeMap<usize, f64>,
+    pub(super) turns: std::collections::BTreeMap<usize, Value>,
+    /// How far one chord turns where arcs become chords.
+    chord: Option<f64>,
 }
 
 fn delta(a: Point, b: Point) -> Point {
@@ -43,12 +49,39 @@ fn unit(p: Point) -> Result<Point> {
     Ok([p[0] / len, p[1] / len])
 }
 
+fn less(a: &Place, b: &Place) -> Place {
+    std::array::from_fn(|i| add(&a[i], &scale(&b[i], -1.)))
+}
+
+fn left([x, y]: &Place) -> Place {
+    [scale(y, -1.), x.clone()]
+}
+
+fn dot(a: &Place, b: &Place) -> String {
+    add(&product(&a[0], &b[0]), &product(&a[1], &b[1]))
+}
+
+/// The sum of two directions, each times its factor.
+fn blend(a: &Place, by: &str, b: &Place, with: &str) -> Place {
+    std::array::from_fn(|i| add(&product(&a[i], by), &product(&b[i], with)))
+}
+
 fn rotate([x, y]: Point, radians: f64) -> Point {
     let (s, c) = radians.sin_cos();
     [x * c - y * s, x * s + y * c]
 }
 
 impl Path {
+    /// A path whose arcs become chords of so many degrees.
+    pub(super) fn of_chords(degrees: f64) -> Self {
+        Self { chord: Some(degrees), ..Self::default() }
+    }
+
+    /// The path of the next contour, which may still turn about the centre of the last one.
+    pub(super) fn afresh(&self) -> Self {
+        Self { centre: self.centre, pivot: self.pivot.clone(), chord: self.chord, ..Self::default() }
+    }
+
     /// Round-off at a closing arc must not introduce a separate edge.
     pub(super) fn closed(&self, frame: &Frame) -> bool {
         self.after_arc && self.current.zip(self.first).is_some_and(|(a, b)| distance_mm(delta(a, b), frame) <= 1e-6)
@@ -71,11 +104,44 @@ impl Path {
         let join = self.after_arc && direction.is_some_and(|d| distance_mm(d, frame) <= 0.002);
         if !join {
             self.tangent = direction;
+            self.heading = self.place.as_ref().filter(|_| direction.is_none()).map(|start| less(&[p[0].clone(), p[1].clone()], start));
         }
         (self.after_arc, self.followed) = (false, false);
         self.current = next;
         self.place = Some([p[0].clone(), p[1].clone()]);
         join
+    }
+
+    /// The end of a segment told from where the path has come: by a step, by a length and an angle, or by a length
+    /// straight on.
+    pub(super) fn onward(&self, code: i32, p: &[String], b: &Builder) -> Result<Option<Place>> {
+        if !matches!(code, 100 | 200 | 300) {
+            return Ok(None);
+        }
+        let start = self.place.as_ref().ok_or("missing polygon point")?;
+        let step = match code {
+            100 => [p[0].clone(), p[1].clone()],
+            200 => {
+                let turned = |name: &str, known: fn(f64) -> f64| {
+                    let way = |degrees: f64| Some(known(degrees.to_radians())).filter(|x| x.abs() > 1e-12).unwrap_or_default();
+                    number(&p[1]).map_or_else(|_| format!("{name}({})", p[1]), |degrees| way(degrees).to_string())
+                };
+                [turned("cos", f64::cos), turned("sin", f64::sin)].map(|part| product(&p[0], &part))
+            }
+            _ => match (&self.heading, self.tangent) {
+                (_, Some(way)) => unit(way)?.map(|part| product(&p[0], &part.to_string())),
+                (Some(way), None) => {
+                    let size = b.shared.keep(format!("sqrt({})", dot(way, way)))?;
+                    way.each_ref().map(|part| format!("({})/({size})", product(part, &p[0])))
+                }
+                _ => return Err("missing polygon tangent".into()),
+            },
+        };
+        let on = |k: usize| {
+            algebra::together(&start[k], 1., &step[k])
+                .map_or_else(|| b.shared.keep(add(&start[k], &step[k])), |known| Ok(known.to_string()))
+        };
+        Ok(Some([on(0)?, on(1)?]))
     }
 
     /// An arc by its centre and a known turn, about places that follow inputs.
@@ -93,7 +159,7 @@ impl Path {
             return Err("invalid polygon arc".into());
         }
         let radial: [String; 2] = std::array::from_fn(|i| add(&start[i], &scale(&centre[i], -1.)));
-        let steps = (degrees.abs() / if direction.is_some() { 120. } else { 5. }).ceil() as usize;
+        let steps = (degrees.abs() / if direction.is_some() { 120. } else { self.chord.unwrap_or(5.) }).ceil() as usize;
         if profile.len() + steps > 512 {
             return Err("polygon subdivision limit".into());
         }
@@ -107,12 +173,113 @@ impl Path {
                 add(&centre[1], &add(&scale(&radial[0], s), &scale(&radial[1], c))),
             ];
             if let Some(sign) = direction {
-                self.turns.insert(profile.len().checked_sub(1).ok_or("missing arc start")?, sign * degrees / steps as f64);
+                self.turns.insert(profile.len().checked_sub(1).ok_or("missing arc start")?, json!(sign * degrees / steps as f64));
             }
             profile.push(frame.profile(&mm(&end[0]), &mm(&end[1]))?);
         }
+        self.heading = Some(left(&less(&end, centre)).map(|v| scale(&v, degrees.signum())));
         (self.place, self.current, self.tangent, self.after_arc) = (Some(end), None, None, false);
         self.followed = true;
+        Ok(())
+    }
+
+    /// Any arc whose place or turn follows inputs: one edge that turns by a formula, where the plane keeps circles round,
+    /// and chords elsewhere.
+    fn flex(
+        &mut self,
+        code: i32,
+        p: &[String],
+        b: &mut Builder,
+        frame: &Frame,
+        profile: &mut Vec<Place>,
+        direction: Option<f64>,
+    ) -> Result<()> {
+        b.steps += 24;
+        b.step()?;
+        let keep = |v: String| b.shared.keep(v);
+        let both = |[x, y]: Place| -> Result<Place> { Ok([keep(x)?, keep(y)?]) };
+        let start = self.place.clone().ok_or("missing arc start")?;
+        let arg = [p[0].clone(), p[1].clone()];
+        let (end, turn, heading, centre) = match code {
+            1000 | 2000 => {
+                let way = match (&self.heading, self.tangent) {
+                    (_, Some(known)) => known.map(|x| x.to_string()),
+                    (Some(way), None) => both(way.clone())?,
+                    _ => return Err("missing polygon tangent".into()),
+                };
+                let size = keep(dot(&way, &way))?;
+                if code == 1000 {
+                    // The arc turns twice as far as its chord from its start,
+                    // and leaves it the way it came, mirrored in the chord.
+                    let chord = both(less(&arg, &start))?;
+                    let (side, along) = (keep(dot(&left(&way), &chord))?, keep(dot(&way, &chord))?);
+                    let span = keep(dot(&chord, &chord))?;
+                    let turn = keep(format!("4*atan(({side})/(sqrt(({size})*({span}))+({along})))"))?;
+                    let heading = blend(&chord, &keep(format!("2*({along})/({span})"))?, &way, "-1");
+                    (arg, turn, heading, None)
+                } else {
+                    let [radius, turn] = &arg;
+                    let (s, c) = (format!("sin({turn})"), format!("cos({turn})"));
+                    let reach = keep(format!("if(({turn})<0,-1,1)*({radius})/sqrt({size})"))?;
+                    let step = blend(&way, &s, &left(&way), &format!("1-{c}"));
+                    let end = std::array::from_fn(|i| add(&start[i], &product(&step[i], &reach)));
+                    let centre = both(blend(&start, "1", &left(&way), &reach))?;
+                    (end, turn.clone(), blend(&way, &c, &left(&way), &s), Some(centre))
+                }
+            }
+            3000 | 4000 => {
+                let centre = self.pivot.clone().ok_or("missing polygon centre")?;
+                let from = both(less(&start, &centre))?;
+                let (to, turn) = if code == 3000 {
+                    let ray = both(less(&arg, &centre))?;
+                    let (near, far) = (keep(dot(&from, &from))?, keep(dot(&ray, &ray))?);
+                    let (side, along) = (keep(dot(&left(&from), &ray))?, keep(dot(&from, &ray))?);
+                    let turn = keep(format!("2*atan(({side})/(sqrt(({near})*({far}))+({along})))"))?;
+                    let factor = keep(format!("sqrt(({near})/({far}))"))?;
+                    (ray.map(|v| product(&v, &factor)), turn)
+                } else {
+                    let turn = arg[1].clone();
+                    (blend(&from, &format!("cos({turn})"), &left(&from), &format!("sin({turn})")), turn)
+                };
+                let forward = keep(format!("if(({turn})<0,-1,1)"))?;
+                let heading = left(&to).map(|v| product(&v, &forward));
+                (std::array::from_fn(|i| add(&centre[i], &to[i])), turn, heading, Some(centre))
+            }
+            _ => return Err(format!("unsupported polygon code {code}")),
+        };
+        let (end, heading) = (both(end)?, both(heading)?);
+        if let Some(sign) = direction {
+            self.turns.insert(profile.len().checked_sub(1).ok_or("missing arc start")?, json!(scale(&turn, sign)));
+        } else {
+            // How far it turns only the inputs say.
+            let steps = number(&turn).map_or(24, |turn| (turn.abs().min(360.) / self.chord.unwrap_or(5.)).ceil().max(1.) as usize);
+            if profile.len() + steps > 512 {
+                return Err("polygon subdivision limit".into());
+            }
+            let from = both(less(&start, centre.as_ref().unwrap_or(&end)))?;
+            for i in 1..steps {
+                let part = i as f64 / steps as f64;
+                let place = if let Some(centre) = &centre {
+                    let [c, s] = ["cos", "sin"].map(|f| format!("{f}({})", scale(&turn, part)));
+                    let (c, s) = (b.shared.keep(c)?, b.shared.keep(s)?);
+                    let to = blend(&from, &c, &left(&from), &s);
+                    std::array::from_fn(|k| add(&centre[k], &to[k]))
+                } else {
+                    // The chord up to there is the whole one turned back by half of what is left, and shorter.
+                    let back = scale(&turn, (part - 1.) / 2.);
+                    let (half, whole) = (scale(&turn, part / 2.), scale(&turn, 0.5));
+                    let short = b.shared.keep(format!("if(abs({turn})<0.000001,{part},sin({half})/sin({whole}))"))?;
+                    let (c, s) = (b.shared.keep(format!("0-cos({back})"))?, b.shared.keep(format!("0-sin({back})"))?);
+                    let to = blend(&from, &c, &left(&from), &s);
+                    std::array::from_fn(|k| add(&start[k], &product(&to[k], &short)))
+                };
+                let [x, y] = both(place)?;
+                profile.push(frame.profile(&mm(&x), &mm(&y))?);
+            }
+        }
+        profile.push(frame.profile(&mm(&end[0]), &mm(&end[1]))?);
+        (self.current, self.tangent, self.after_arc) = (None, None, false);
+        (self.place, self.heading, self.followed) = (Some(end), Some(heading), code != 1000);
         Ok(())
     }
 
@@ -126,13 +293,30 @@ impl Path {
         direction: Option<f64>,
     ) -> Result<()> {
         let known = |i: usize| b.fixed::<f64>(&p[i], "dynamic polygon arc");
-        if code == 4000 && (self.current.is_none() || self.centre.is_none()) {
-            let degrees = known(1)?;
-            return self.follow(degrees, b, frame, profile, direction);
-        }
-        if code == 900 && [0, 1].iter().any(|&i| number(&p[i]).is_err()) {
-            self.centre = None;
-            return Ok(());
+        let fixed = |i: usize| number(&p[i]).is_ok();
+        let away = match code {
+            1000 | 2000 => self.tangent.is_none(),
+            3000 | 4000 => self.centre.is_none(),
+            _ => false,
+        };
+        match code {
+            800 | 900 if !(fixed(0) && fixed(1)) => {
+                if code == 800 {
+                    (self.tangent, self.heading) = (None, Some([p[0].clone(), p[1].clone()]));
+                } else {
+                    self.centre = None;
+                }
+                return Ok(());
+            }
+            800 | 900 => {}
+            4000 if fixed(1) && (away || self.current.is_none()) => {
+                let degrees = known(1)?;
+                return self.follow(degrees, b, frame, profile, direction);
+            }
+            _ if away || self.current.is_none() || !fixed(0) || !fixed(1) => {
+                return self.flex(code, p, b, frame, profile, direction);
+            }
+            _ => {}
         }
         let arg = [known(0)?, known(1)?];
         match code {
@@ -198,7 +382,7 @@ impl Path {
         }
         // Keep arc endpoints for a native sketch. Split long turns so a
         // nearly complete circle cannot collapse to a zero-length edge.
-        let span = if direction.is_some() { 120. } else { 5. };
+        let span = if direction.is_some() { 120. } else { self.chord.unwrap_or(5.) };
         let steps = (angle.to_degrees().abs() / span).ceil() as usize;
         if profile.len() + steps > 512 {
             return Err("polygon subdivision limit".into());
@@ -215,11 +399,12 @@ impl Path {
                 }
                 self.current = Some(end);
                 self.place = Some(end.map(|x| x.to_string()));
-                self.after_arc = true;
+                (self.after_arc, self.heading) = (true, None);
                 self.tangent = Some([-y * angle.signum(), x * angle.signum()]);
             }
             if let Some(sign) = direction {
-                self.turns.insert(profile.len().checked_sub(1).ok_or("missing arc start")?, sign * angle.to_degrees() / steps as f64);
+                self.turns
+                    .insert(profile.len().checked_sub(1).ok_or("missing arc start")?, json!(sign * angle.to_degrees() / steps as f64));
             }
             profile.push(frame.profile(&mm(&end[0].to_string()), &mm(&end[1].to_string()))?);
         }

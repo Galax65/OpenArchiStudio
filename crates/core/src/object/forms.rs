@@ -909,8 +909,8 @@ pub fn check_kind(form: &Form) -> Result<(), String> {
     if (!form.top.is_empty() || form.sweep.is_some()) && form.revolves() {
         return Err("a blend or a sweep has no axis line: only a revolve's sketch has one".into());
     }
-    if (!form.top.is_empty() || form.sweep.is_some()) && !form.mesh.is_empty() {
-        return Err("a `mesh` is as it is: it takes no `top` or `sweep`".into());
+    if (!form.top.is_empty() || form.sweep.is_some()) && form.faceted() {
+        return Err("a `mesh` or a `polyhedron` is as it is: it takes no `top` or `sweep`".into());
     }
     if form.twist.abs() > MAX_TWIST {
         return Err(format!("its twist is {}; it may be up to {MAX_TWIST} either way", form.twist));

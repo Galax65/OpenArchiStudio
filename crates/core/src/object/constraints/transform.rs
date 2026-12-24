@@ -241,7 +241,7 @@ impl ObjectDefinition {
         for &i in &forms {
             let form = &self.forms[i];
             let said = Named::Form(i);
-            if !form.mesh.is_empty() {
+            if form.faceted() {
                 return stays(Stays::Mesh(said));
             }
             if turning(&form.host) {

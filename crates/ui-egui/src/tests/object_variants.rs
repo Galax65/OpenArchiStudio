@@ -96,6 +96,51 @@ fn import_a_library_folder_from_object_settings_and_undo_the_batch() {
 }
 
 #[test]
+fn a_library_of_many_parts_is_listed_and_the_chosen_ones_read_and_brought_in() {
+    let mut h = wide(r#"object_place {"object":"oas.table","at":[0,0]}"#);
+    h.state_mut().session.object_reader = Some(openarchistudio_objects::read_sources);
+    h.state_mut().selection = vec![ids(&h, "component")[0]];
+    h.state_mut().open_element_settings();
+    h.run();
+    press(&mut h, "Folder");
+    let tx = crate::dialog::BEGUN.with(|b| b.borrow_mut().pop()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..60 {
+        // One of them has a script nothing reads.
+        let script = if i == 7 { "nonsense" } else { "block A,0.2,0.1" };
+        let part = format!(
+            r#"<Symbol IsPlaceable="true" MainGUID="0D7F1A2B-0000-4000-8000-{i:012}"><Parameters><Length Name="A"><Value>1</Value></Length>
+            </Parameters><Script_3D>{script}</Script_3D></Symbol>"#
+        );
+        std::fs::write(dir.path().join(format!("Rail {i:02}.xml")), part).unwrap();
+    }
+    tx.send(Some(vec![dir.path().to_owned()])).unwrap();
+    let wait = |h: &mut Harness<BimApp>, done: &dyn Fn(&Harness<BimApp>) -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !done(h) && std::time::Instant::now() < deadline {
+            h.step();
+        }
+        assert!(done(h));
+    };
+    wait(&mut h, &|h| h.query_by_label("Select All").is_some());
+    let objects = h.state().session.model.objects.len();
+    // The one looked at is read, the others are names still.
+    press(&mut h, "Rail 03");
+    wait(&mut h, &|h| h.query_all_by_label("Ready to import").count() > 0);
+    assert!(h.query_all_by_label("Not read yet").count() > 0);
+    assert_eq!(h.state().session.model.objects.len(), objects);
+    press(&mut h, "Select All");
+    press(&mut h, "Import · 60");
+    wait(&mut h, &|h| h.state().session.model.objects.len() == objects + 59);
+    assert!(h.state().session.model.objects.contains_key("Rail 59") && !h.state().session.model.objects.contains_key("Rail 07"));
+    // The one that isn't ready stays on the list.
+    h.run();
+    assert!(h.query_by_label("Rail 07").is_some() && h.query_by_label("Rail 08").is_none());
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(h.state().session.model.objects.len(), objects);
+}
+
+#[test]
 fn plan_grips_edit_one_placement_in_one_undo_and_escape_cancels_the_preview() {
     let mut h = wide(
         r#"object_place {"object":"oas.studio-table","variant":"1400 × 700","at":[0,0]}

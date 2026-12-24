@@ -845,8 +845,8 @@ fn arc_centre(a: P2, b: P2, t: f64) -> P2 {
 fn sketched(f: &ObjectDefinition, g: Guid) -> Result<(usize, &Form, PlaneRef, Frame), String> {
     let i = f.forms.iter().position(|x| x.guid == g).ok_or_else(|| format!("form {g} isn't one of its forms"))?;
     let form = &f.forms[i];
-    if !form.mesh.is_empty() {
-        return Err(format!("form {}: a mesh from a file has no sketch to measure", i + 1));
+    if form.faceted() {
+        return Err(format!("form {}: its faces are given, so it has no sketch to measure", i + 1));
     }
     Ok((i, form, form.host, f.frame(&form.host)?))
 }
@@ -1516,7 +1516,7 @@ fn ray_signs(lines: &[(P2, P2)], at: P2) -> Result<AngleSigns, String> {
 fn end_form(f: &ObjectDefinition, g: Guid) -> Result<(usize, &Form), String> {
     let i = f.forms.iter().position(|x| x.guid == g).ok_or_else(|| format!("form {g} isn't one of its forms"))?;
     let form = &f.forms[i];
-    if !form.mesh.is_empty() || form.axis().is_some() || form.kind().swept() {
+    if form.faceted() || form.axis().is_some() || form.kind().swept() {
         return Err(format!("form {}: only an extrusion's or a blend's start and end are measured", i + 1));
     }
     Ok((i, form))
@@ -1881,7 +1881,7 @@ impl ObjectDefinition {
                             add(Unknown::Vertex(*i, v, 0));
                             add(Unknown::Vertex(*i, v, 1));
                         }
-                        if self.forms.get(*i).is_some_and(|f| f.mesh.is_empty() && f.axis().is_none() && !f.kind().swept()) {
+                        if self.forms.get(*i).is_some_and(|f| !f.faceted() && f.axis().is_none() && !f.kind().swept()) {
                             add(Unknown::End(*i, Extent::Start));
                             add(Unknown::End(*i, Extent::End));
                         }
@@ -3082,7 +3082,7 @@ pub fn end_faces(
     let mut out = Vec::new();
     let mut read = HashMap::new();
     for (i, form) in flexed.forms.iter().enumerate() {
-        if !form.mesh.is_empty() || form.axis().is_some() || form.kind().swept() || form.guid.is_nil() {
+        if form.faceted() || form.axis().is_some() || form.kind().swept() || form.guid.is_nil() {
             continue;
         }
         let Ok(frame) = flexed.frame(&form.host) else { continue };
@@ -3127,7 +3127,7 @@ pub fn sketch_faces(
     let mut out = Vec::new();
     let mut read = HashMap::new();
     for form in &flexed.forms {
-        if !form.mesh.is_empty() || form.guid.is_nil() {
+        if form.faceted() || form.guid.is_nil() {
             continue;
         }
         let Ok(host) = flexed.frame(&form.host) else { continue };
@@ -3210,7 +3210,7 @@ pub fn sketch_circles(flexed: &ObjectDefinition, values: &BTreeMap<String, Val>,
     let mut out = Vec::new();
     let mut read = HashMap::new();
     for form in &flexed.forms {
-        if !form.mesh.is_empty() || form.guid.is_nil() {
+        if form.faceted() || form.guid.is_nil() {
             continue;
         }
         let Ok(host) = flexed.frame(&form.host) else { continue };

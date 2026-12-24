@@ -1,15 +1,20 @@
 //! Read and validate before presenting an import. Only the final selection
 //! crosses the editor's undo boundary.
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 type Reply = Result<(Vec<Row>, Value), String>;
 type Views = Result<(Vec<Piece>, Vec<Mark>), String>;
 
+/// A library of more parts than this is listed, and each part read when it is looked at or brought in.
+const READ_WHOLE: usize = 48;
+
 struct Row {
     label: String,
     path: String,
+    /// By which a part that is only listed is read.
+    guid: String,
     search: String,
     status: String,
     notes: Vec<String>,
@@ -22,12 +27,21 @@ struct Row {
 
 impl Row {
     fn selectable(&self, partial: bool, snapshots: bool, update: bool) -> bool {
-        self.definition.is_some()
+        (self.definition.is_some() || self.listed())
             && (!self.exists || update)
-            && (self.status == "converted" || (partial && self.status == "partial") || (snapshots && self.status == "static"))
+            && (matches!(self.status.as_str(), "converted" | "listed")
+                || (partial && self.status == "partial")
+                || (snapshots && self.status == "static"))
     }
+
+    /// Known by its name alone so far.
+    fn listed(&self) -> bool {
+        self.status == "listed"
+    }
+
     fn badge(&self) -> &'static str {
         t(match self.status.as_str() {
+            "listed" => msg!("Not read yet"),
             "converted" => msg!("Ready to import"),
             "partial" => msg!("Partial transfer"),
             "static" => msg!("Static geometry"),
@@ -41,12 +55,16 @@ impl Row {
 pub(super) struct Panel {
     result: Option<Receiver<Reply>>,
     files: Option<Files>,
+    reader: Option<engine::ObjectReader>,
     evaluated: Value,
     cancelled: Arc<AtomicBool>,
     rows: Vec<Row>,
     coverage: String,
     dependencies: usize,
     materials: Arc<Value>,
+    reading: Option<Reading>,
+    /// Parts chosen by name that turned out not to be ready.
+    missed: usize,
     pending: Option<(usize, Receiver<Views>)>,
     preview: Option<(usize, Views)>,
     active: usize,
@@ -57,6 +75,14 @@ pub(super) struct Panel {
     problems: bool,
     model: bool,
     error: Option<String>,
+}
+
+/// Listed parts being read, and whether to bring them in at once.
+struct Reading {
+    bring: bool,
+    parts: usize,
+    done: Arc<AtomicUsize>,
+    result: Receiver<Reply>,
 }
 
 impl Drop for Panel {
@@ -173,6 +199,9 @@ impl Panel {
         if self.preview.as_ref().is_some_and(|(index, _)| *index == self.active) {
             return;
         }
+        if self.reading.is_none() && self.rows.get(self.active).is_some_and(Row::listed) {
+            self.read_parts(vec![self.active], false, model, ctx);
+        }
         let Some(def) = self.rows.get(self.active).and_then(|row| row.definition.as_ref()) else { return };
         let (def, model, materials) = (Arc::clone(def), Arc::clone(model), Arc::clone(&self.materials));
         let (tx, rx) = mpsc::channel();
@@ -193,6 +222,112 @@ impl Panel {
             Ok(_) => self.pending = Some((self.active, rx)),
             Err(e) => self.preview = Some((self.active, Err(e.to_string()))),
         }
+    }
+}
+
+impl Panel {
+    /// Read listed parts on a thread of their own, a few at a time.
+    fn read_parts(&mut self, rows: Vec<usize>, bring: bool, model: &Arc<Model>, ctx: &Context) {
+        let (Some(files), Some(reader)) = (self.files.clone(), self.reader) else { return };
+        let guids: Vec<String> = rows.iter().filter_map(|&i| self.rows.get(i)).map(|row| row.guid.clone()).collect();
+        let (sender, result) = mpsc::channel();
+        let (done, parts) = (Arc::new(AtomicUsize::new(0)), guids.len());
+        let (count, model, cancel, wake) = (Arc::clone(&done), Arc::clone(model), Arc::clone(&self.cancelled), ctx.clone());
+        let task = std::thread::Builder::new().name("object-library".into()).spawn(move || {
+            let read = || -> Reply {
+                let (mut rows, mut materials) = (Vec::new(), json!({}));
+                for some in guids.chunks(READ_WHOLE) {
+                    let mut settings = files.settings();
+                    settings["guids"] = json!(some);
+                    let stop = || cancel.load(Ordering::Relaxed);
+                    let report = openarchistudio_core::pln::source_report(reader, &files.paths, &settings, &stop)?;
+                    let (read, own) = rows_of(report, &model, &cancel)?;
+                    rows.extend(read);
+                    merge(&mut materials, own);
+                    count.fetch_add(some.len(), Ordering::Relaxed);
+                }
+                Ok((rows, materials))
+            };
+            if sender.send(read()).is_ok() {
+                wake.request_repaint();
+            }
+        });
+        match task {
+            Ok(_) => self.reading = Some(Reading { bring, parts, done, result }),
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+
+    /// Take in what has been read. True where it is to be brought into the project now.
+    fn take_parts(&mut self, ctx: &Context) -> bool {
+        let Some(reading) = &self.reading else { return false };
+        let reply = match reading.result.try_recv() {
+            Ok(reply) => reply,
+            Err(TryRecvError::Disconnected) => Err(t(msg!("Library scan interrupted")).to_owned()),
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(60));
+                return false;
+            }
+        };
+        let bring = reading.bring;
+        self.reading = None;
+        match reply {
+            Ok((read, materials)) => {
+                merge(Arc::make_mut(&mut self.materials), materials);
+                let mut read: BTreeMap<String, Row> = read.into_iter().map(|row| (row.path.clone(), row)).collect();
+                for (i, row) in self.rows.iter_mut().enumerate().filter(|(_, row)| row.listed()) {
+                    let Some(mut new) = read.remove(&row.path) else { continue };
+                    new.selected = row.selected;
+                    if bring && row.selected && !new.selectable(self.partial, self.snapshots, self.update) {
+                        (new.issue, new.selected) = (true, false);
+                        self.missed += 1;
+                    }
+                    *row = new;
+                    if self.preview.as_ref().is_some_and(|(index, _)| *index == i) {
+                        self.preview = None;
+                    }
+                }
+                bring
+            }
+            Err(e) => {
+                self.error = Some(e);
+                false
+            }
+        }
+    }
+}
+
+impl Panel {
+    /// Note what an import did. True where everything asked for came in: nothing is left to say then.
+    fn brought(&mut self, result: &Value) -> bool {
+        let skipped: BTreeMap<&str, &str> = result["skipped"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| Some((row["path"].as_str()?, row["issues"][0].as_str().unwrap_or_default())))
+            .collect();
+        for row in self.rows.iter_mut().filter(|row| row.selected) {
+            let name = row.definition.as_ref().and_then(|def| def["name"].as_str()).unwrap_or_default();
+            let why = skipped.get(name).map(|why| (*why).to_owned());
+            (row.selected, row.issue, row.exists) = (false, row.issue || why.is_some(), row.exists || why.is_none());
+            row.notes.splice(0..0, why);
+        }
+        let done = skipped.is_empty() && self.missed == 0;
+        if !done {
+            self.query.clear();
+            (self.problems, self.missed) = (true, 0);
+        }
+        done
+    }
+}
+
+/// Add the materials of one reading to those of the ones before it.
+fn merge(all: &mut Value, more: Value) {
+    if !all.is_object() {
+        *all = json!({});
+    }
+    if let (Some(all), Value::Object(more)) = (all.as_object_mut(), more) {
+        all.extend(more);
     }
 }
 
@@ -221,12 +356,39 @@ fn opening_notes(entry: &Value) -> Vec<String> {
 }
 
 fn prepare(source: Source, m: &Model, cancel: &AtomicBool) -> Reply {
-    let mut report = match source {
+    let report = match source {
         Source::Starter => openarchistudio_core::files::starter_collection(m)?,
         Source::Files(reader, files) => {
-            openarchistudio_core::pln::source_report(reader, &files.paths, &files.settings(), &|| cancel.load(Ordering::Relaxed))?
+            let stop = || cancel.load(Ordering::Relaxed);
+            // A project says which parts it places. Without one, a large library is listed first.
+            if !files.paths.iter().any(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("pln"))) {
+                let list = reader(&files.paths, &json!({"index":true}), &stop)?;
+                let named = |row: &&Value| row["guid"].as_str().is_some_and(|id| !id.is_empty());
+                let entries = list["entries"].as_array().map_or(&[][..], Vec::as_slice);
+                if entries.len() > READ_WHOLE && entries.iter().filter(named).count() * 2 > entries.len() {
+                    return Ok((entries.iter().map(listed).collect(), Value::Null));
+                }
+            }
+            openarchistudio_core::pln::source_report(reader, &files.paths, &files.settings(), &stop)?
         }
     };
+    rows_of(report, m, cancel)
+}
+
+/// A part of a library that is only listed so far.
+fn listed(entry: &Value) -> Row {
+    let text = |key: &str| entry[key].as_str().unwrap_or_default().to_owned();
+    let (path, guid) = (text("path"), text("guid"));
+    let file = path.rsplit('/').next().unwrap_or_default();
+    let label = file.rsplit_once('.').map_or(file, |(name, _)| name).to_owned();
+    let notes: Vec<String> = entry["issues"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_owned)).collect();
+    // Without a GUID there is nothing to ask for it by.
+    let status = if guid.is_empty() { "unsupported".into() } else { text("status") };
+    let (search, issue) = (path.to_lowercase(), !notes.is_empty() || guid.is_empty());
+    Row { label, path, guid, search, status, notes, issue, placements: 0, definition: None, exists: false, selected: false }
+}
+
+fn rows_of(mut report: Value, m: &Model, cancel: &AtomicBool) -> Reply {
     let materials = report.get_mut("materials").map(Value::take).unwrap_or_default();
     let entries = report["entries"].as_array_mut().ok_or("missing library entries")?;
     let mut rows = Vec::new();
@@ -307,7 +469,8 @@ fn prepare(source: Source, m: &Model, cancel: &AtomicBool) -> Reply {
         }
         notes.splice(0..0, header);
         let definition = definition.map(Arc::new);
-        rows.push(Row { label, path, search, status, notes, issue, placements, definition, exists, selected: false });
+        let guid = entry["guid"].as_str().unwrap_or_default().to_owned();
+        rows.push(Row { label, path, guid, search, status, notes, issue, placements, definition, exists, selected: false });
     }
     rows.sort_by_key(|r| {
         (
@@ -392,7 +555,8 @@ impl BimApp {
             return;
         }
         let mut panel = Panel::default();
-        if let Source::Files(_, files) = &source {
+        if let Source::Files(reader, files) = &source {
+            panel.reader = Some(*reader);
             panel.evaluated = files.settings();
             panel.files = Some(files.clone());
         }
@@ -441,7 +605,7 @@ impl BimApp {
             }
         }
         let mut close = false;
-        let mut apply = false;
+        let mut apply = panel.take_parts(ctx);
         let mut refresh = false;
         let mut stale = false;
         let r = popup::Modal::new(UiId::new("library-import"), t(msg!("Import Object Library"))).width(855.).show(ctx, |ui| {
@@ -613,10 +777,13 @@ impl BimApp {
             popup::footer(ui, |ui| {
                 let count = panel.rows.iter().filter(|r| r.selected && r.selectable(panel.partial, panel.snapshots, panel.update)).count();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if stale {
+                    if let Some(reading) = panel.reading.as_ref().filter(|reading| reading.bring) {
+                        ui.label(format!("{} / {}", reading.done.load(Ordering::Relaxed), reading.parts));
+                        ui.spinner();
+                    } else if stale {
                         refresh = ui.button(t("Refresh")).clicked();
                     } else {
-                        apply = ui.add_enabled(count > 0, egui::Button::new(format!("{} · {count}", t(msg!("Import"))))).clicked();
+                        apply |= ui.add_enabled(count > 0, egui::Button::new(format!("{} · {count}", t(msg!("Import"))))).clicked();
                     }
                     close = ui.button(t("Cancel")).clicked();
                 });
@@ -632,14 +799,23 @@ impl BimApp {
             self.preview_library(Source::Files(reader, files));
             return;
         }
-        if apply {
+        // Parts that are only listed are read first, and come in once they are.
+        let ready = |r: &Row| r.selected && r.selectable(panel.partial, panel.snapshots, panel.update);
+        let unread: Vec<usize> = panel.rows.iter().enumerate().filter(|(_, r)| apply && r.listed() && ready(r)).map(|(i, _)| i).collect();
+        if !unread.is_empty() {
+            // What is being read to be looked at waits for its turn.
+            panel.read_parts(unread, true, &self.session.model, ctx);
+        } else if apply && panel.rows.iter().any(ready) {
             let selected: Vec<_> = panel
                 .rows
                 .iter()
                 .filter(|r| r.selected && r.selectable(panel.partial, panel.snapshots, panel.update))
                 .filter_map(|r| r.definition.as_deref())
                 .collect();
-            match self.exec("object_load", &json!({"objects":selected,"update":panel.update,"materials":panel.materials.as_ref()})) {
+            match self.exec(
+                "object_load",
+                &json!({"objects":selected,"update":panel.update,"materials":panel.materials.as_ref(),"skip_failed":true}),
+            ) {
                 Ok(result) => {
                     if let Some(d) = self.ac.objects.dialog.as_mut() {
                         d.thumbnails.clear();
@@ -659,7 +835,9 @@ impl BimApp {
                             pick_entry(d, name, ty);
                         }
                     }
-                    return;
+                    if panel.brought(&result) {
+                        return;
+                    }
                 }
                 Err(e) => panel.error = Some(e),
             }

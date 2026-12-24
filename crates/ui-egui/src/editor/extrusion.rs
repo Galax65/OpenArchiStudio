@@ -186,7 +186,11 @@ impl BimApp {
         group(ui, msg!("Constraints"), |ui| {
             if f.mesh() {
                 ui.label(t("Mesh"));
-                ui.label(RichText::new(tf("{} triangles, from a file", &[&f.original.mesh.len().to_string()])).color(pal().muted));
+                let made = match &f.original.polyhedron {
+                    Some(faces) => tf("{} faces, placed by formulas", &[&faces.faces.len().to_string()]),
+                    None => tf("{} triangles, from a file", &[&f.original.mesh.len().to_string()]),
+                };
+                ui.label(RichText::new(made).color(pal().muted));
                 ui.end_row();
                 return;
             }

@@ -1,13 +1,13 @@
 //! Faceted library geometry in its local frame, expressed in millimetres.
 use super::Result;
 
-pub(super) type P = [f64; 3];
-pub(super) type Mesh = Vec<[P; 3]>;
+pub(in crate::convert::gdl) type P = [f64; 3];
+pub(in crate::convert::gdl) type Mesh = Vec<[P; 3]>;
 const EPS: f64 = 1e-8;
 
 /// A clipped or joined member must still bound a volume. In particular,
 /// do not let an unmatched rim acquire a volume in a quantity takeoff.
-pub(super) fn closed(mesh: &Mesh) -> bool {
+pub(in crate::convert::gdl) fn closed(mesh: &Mesh) -> bool {
     let mut edges = std::collections::BTreeMap::new();
     for f in mesh {
         for i in 0..3 {
@@ -24,16 +24,16 @@ pub(super) fn closed(mesh: &Mesh) -> bool {
     edges.values().all(|&e| e == 3)
 }
 
-pub(super) fn dot(a: P, b: P) -> f64 {
+pub(in crate::convert::gdl) fn dot(a: P, b: P) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-pub(super) fn cross(a: P, b: P) -> P {
+pub(in crate::convert::gdl) fn cross(a: P, b: P) -> P {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
-pub(super) fn shift(a: P, k: f64, b: P) -> P {
+pub(in crate::convert::gdl) fn shift(a: P, k: f64, b: P) -> P {
     std::array::from_fn(|i| a[i] + k * b[i])
 }
-pub(super) fn unit(a: P) -> Result<P> {
+pub(in crate::convert::gdl) fn unit(a: P) -> Result<P> {
     let len = dot(a, a).sqrt();
     if !len.is_finite() || len < EPS {
         return Err("degenerate direction".into());
@@ -198,7 +198,7 @@ pub(super) fn ruled(args: &[f64]) -> Result<Mesh> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Plane(pub P, pub f64);
+pub(in crate::convert::gdl) struct Plane(pub P, pub f64);
 
 /// Clip a single convex band. Its two cross sections also contribute to
 /// constructing the cut cap, but only the outside ends are solid faces.
@@ -269,7 +269,7 @@ fn band(mesh: &mut Mesh, a: [P; 4], b: [P; 4], first: bool, last: bool, limit: O
 /// Bend a simple x-monotone profile around the local y axis. Each facet is
 /// tangent to the reference cylinder at the centre of its angle interval.
 /// Split also at the outline vertices to retain changes in edge slope.
-pub(super) fn bent(sides: usize, args: &[f64], limit: Option<Plane>) -> Result<Mesh> {
+pub(in crate::convert::gdl) fn bent(sides: usize, args: &[f64], limit: Option<Plane>) -> Result<Mesh> {
     let [n, depth, r, rest @ ..] = args else { return Err("incomplete bent prism".into()) };
     if !(4.0..=256.).contains(n) || n.fract() != 0. || rest.len() != *n as usize * 3 {
         return Err("unsupported bent prism profile".into());
