@@ -95,10 +95,6 @@ fn combine(a: &str, op: &str, b: &str) -> Result<String> {
     limited(text)
 }
 
-pub(super) fn limited(text: String) -> Result<String> {
-    if text.len() > 900 { Err("formula too long".into()) } else { Ok(text) }
-}
-
 // Parse only a complete inch literal. Never consume part of an ordinary
 // division or confuse the feet/inch separator with subtraction.
 fn inches(whole: f64, suffix: &str) -> Option<(f64, &str)> {
@@ -148,6 +144,10 @@ impl<'a> Parser<'a> {
         } else {
             false
         }
+    }
+
+    fn keep(&self, formula: String) -> Result<String> {
+        self.b.shared.keep(formula)
     }
 
     fn variable(&mut self, depth: u8) -> Result<String> {
@@ -209,7 +209,8 @@ impl<'a> Parser<'a> {
             return Ok(x);
         }
         if self.eat("-") {
-            return combine("0", "-", &self.parse(8, depth + 1)?);
+            let v = self.parse(8, depth + 1)?;
+            return self.keep(combine("0", "-", &v)?);
         }
         if self.eat("+") {
             return self.parse(8, depth + 1);
@@ -257,7 +258,7 @@ impl<'a> Parser<'a> {
             if let Ok(x) = number(&v) {
                 return Ok(u8::from(x == 0.).to_string());
             }
-            return limited(format!("not({v})"));
+            return self.keep(format!("not({v})")).map(|test| self.b.shared.answered(test));
         }
         let name = match name.as_str() {
             "atn" => "atan".into(),
@@ -370,7 +371,7 @@ impl<'a> Parser<'a> {
                     format!("(rounddown(({a})/{m})-2*rounddown(({a})/{}))", m * 2)
                 };
                 if name == "bittest" {
-                    return limited(test);
+                    return self.keep(test);
                 }
                 let val = &args[2];
                 if let (Ok(x), Ok(v)) = (a.parse::<i32>(), val.parse::<i32>()) {
@@ -379,7 +380,7 @@ impl<'a> Parser<'a> {
                 if bit == 31 {
                     return Err("dynamic sign bit".into());
                 }
-                return limited(format!("(({a})+{}*(if({val},1,0)-{test}))", 1_u64 << bit));
+                return self.keep(format!("(({a})+{}*(if({val},1,0)-{test}))", 1_u64 << bit));
             }
             if args.len() != 1 && name != "min" && name != "max" {
                 return Err("invalid function arguments".into());
@@ -414,17 +415,17 @@ impl<'a> Parser<'a> {
             }
             if name == "sgn" {
                 let a = &args[0];
-                return limited(format!("if(({a})>0,1,if(({a})<0,-1,0))"));
+                return self.keep(format!("if(({a})>0,1,if(({a})<0,-1,0))"));
             }
             if name == "fra" {
-                return limited(format!("(({})-rounddown({}))", args[0], args[0]));
+                return self.keep(format!("(({})-rounddown({}))", args[0], args[0]));
             }
             let name = match name.as_str() {
                 "int" => "rounddown",
                 "round_int" => "round",
                 name => name,
             };
-            return limited(format!("{name}({})", args.join(",")));
+            return self.keep(format!("{name}({})", args.join(",")));
         }
         if let Some(text) = self.vars.get(&format!("string:{name}")) {
             return limited(json!(text).to_string());
@@ -492,7 +493,10 @@ impl<'a> Parser<'a> {
                 _ => op,
             };
             let b = self.parse(level + 1, depth + 1)?;
-            a = combine(&a, op, &b)?;
+            a = self.keep(combine(&a, op, &b)?)?;
+            if level <= 3 {
+                a = self.b.shared.answered(a);
+            }
         }
         limited(a)
     }

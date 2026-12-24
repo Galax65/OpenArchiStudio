@@ -139,6 +139,9 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
             out.push((format!("parameter `{}`", p.name), formula.as_str()));
         }
     }
+    for local in &f.locals {
+        add(&mut out, &|| format!("local `{}`", local.name), &local.formula);
+    }
     for (i, form) in f.forms.iter().enumerate() {
         let exprs = form.sketch_exprs().chain([&form.from, &form.to]).chain(&form.visible);
         for e in exprs {

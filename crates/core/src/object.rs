@@ -563,6 +563,15 @@ pub struct Parameter {
     pub of: Option<Category>,
 }
 
+/// A result several formulas of an object share, by its name. Nothing sets it and no list of inputs shows it: it is worked
+/// out from the parameters and the locals before it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Local {
+    pub name: String,
+    pub formula: Expr,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
@@ -1581,6 +1590,9 @@ pub struct ObjectDefinition {
     #[serde(default)]
     #[serde(alias = "inputs")]
     pub parameters: Vec<Parameter>,
+    /// Intermediate results its formulas share, worked out in order after its parameters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locals: Vec<Local>,
     #[serde(default)]
     #[serde(alias = "variants")]
     pub types: BTreeMap<String, BTreeMap<String, Value>>,
@@ -1696,6 +1708,7 @@ impl Default for ObjectDefinition {
             kind: None,
             ifc: None,
             parameters: Vec::new(),
+            locals: Vec::new(),
             types: BTreeMap::new(),
             planes: datums(),
             lines: Vec::new(),
@@ -1865,6 +1878,7 @@ pub const MAX_TRIANGLES: usize = 100_000;
 pub const MAX_PARAMETERS: usize = 64;
 pub const MAX_FORMS: usize = 256;
 pub const MAX_SYMBOLS: usize = 256;
+pub const MAX_LOCALS: usize = 1024;
 pub const MAX_CONNECTORS: usize = 8;
 /// The highest voltage and load a connector may hold: far past any real device, short of overflow.
 pub const MAX_VOLTAGE: f64 = 1.0e5;
@@ -2398,7 +2412,7 @@ impl ObjectDefinition {
 
     /// Whether its formulas and labels may say `name`: one of its parameters, or one it works out ([`ObjectDefinition::built_in`]).
     pub fn reads(&self, name: &str) -> bool {
-        self.parameters.iter().any(|p| p.name == name) || self.built_in(name)
+        self.parameters.iter().any(|p| p.name == name) || self.built_in(name) || self.locals.iter().any(|l| l.name == name)
     }
 
     /// Whether its millimetres are its paper's or the model's.
@@ -2483,6 +2497,7 @@ impl ObjectDefinition {
                 *f = renamed_in_formula(f, old, new);
             }
         }
+        self.locals.iter_mut().for_each(|local| expr(&mut local.formula));
         for values in self.types.values_mut() {
             if let Some(v) = values.remove(old) {
                 values.insert(new.to_string(), v);
@@ -2676,6 +2691,7 @@ impl ObjectDefinition {
         for p in &self.parameters {
             self.resolve(&p.name, set, instance, &mut done, &mut Vec::new())?;
         }
+        self.work_out_locals(&mut done);
         // A reporting parameter a dimension measures is what it measures, and the formulas that read it are worked out again
         // over it; no label reads one (`check_dimensions`), so the dimensions come out the same.
         let reported = self.reported(&done);
@@ -2685,6 +2701,7 @@ impl ObjectDefinition {
             for p in &self.parameters {
                 self.resolve(&p.name, set, instance, &mut done, &mut Vec::new())?;
             }
+            self.work_out_locals(&mut done);
         }
         if !done.contains_key(OPENING_AREA) {
             let area = self.host_void_area(&done).or_else(|| {
@@ -2699,6 +2716,17 @@ impl ObjectDefinition {
             }
         }
         Ok(done)
+    }
+
+    /// Its [`Local`]s' values, into `done`. One that doesn't come to a number for these inputs is left out, as a branch the
+    /// inputs don't take may divide by nothing: only a formula that reads it then fails.
+    fn work_out_locals(&self, done: &mut BTreeMap<String, Val>) {
+        let mut read = HashMap::new();
+        for local in &self.locals {
+            if let Ok(x) = number(&local.formula, done, &mut read) {
+                done.insert(local.name.clone(), Val::Number(x));
+            }
+        }
     }
 
     /// Parameter `name`'s value, and those it takes from, into `done`; `path`, the formulas being
@@ -2800,6 +2828,7 @@ impl ObjectDefinition {
         }
         for (what, n, most) in [
             ("parameters", self.parameters.len(), MAX_PARAMETERS),
+            ("locals", self.locals.len(), MAX_LOCALS),
             ("forms", self.forms.len(), MAX_FORMS),
             // A title block draws a whole sheet's stamp: as many as an old title block held.
             ("symbols", self.symbols.len(), if self.is_title_block() { crate::titleblock::MAX_ITEMS } else { MAX_SYMBOLS }),
@@ -2920,6 +2949,25 @@ impl ObjectDefinition {
             p.check_own(&who)?;
             if let (Kind::Material, Val::Text(m)) = (p.kind, read(p, &p.value)?) {
                 material_ok(&who, &m)?;
+            }
+        }
+        for local in &self.locals {
+            let who = format!("local `{}`", local.name);
+            if !nameable(&local.name) || self.built_in(&local.name) {
+                return Err(format!("{who}: a name starts with a letter and holds letters, digits, `_` and spaces, up to {MAX_TEXT}"));
+            }
+            if let Expr::Formula(f) = &local.formula {
+                if long(f) {
+                    return Err(format!("{who}: its formula is longer than {MAX_FORMULA} characters"));
+                }
+                // In order, so none comes back to itself.
+                let later = |n: &String| !names.contains(n.as_str()) && self.locals.iter().any(|l| l.name == *n);
+                if let Some(n) = self::names(f).unwrap_or_default().into_iter().find(later) {
+                    return Err(format!("{who} reads `{n}`, which is worked out after it: put `{n}` first"));
+                }
+            }
+            if !names.insert(local.name.as_str()) {
+                return Err(format!("{who} is named twice, or as a parameter is"));
             }
         }
         // A shared parameter's GUID is one parameter: two of one object never hold it.

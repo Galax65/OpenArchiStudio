@@ -1,6 +1,6 @@
 //! Bounded control flow. Static labels belong to one script section.
 use super::*;
-use expr::{expr, key, limited};
+use expr::{expr, key};
 
 type Lines = [(usize, String)];
 type Stack = Vec<Frame>;
@@ -27,12 +27,12 @@ struct Exit {
 impl Exit {
     /// The arm that runs under `test`, as its enclosing block sees it: the
     /// inputs that ended, and those that returned.
-    fn under(&self, test: &str) -> Result<[Option<String>; 2]> {
+    fn under(&self, shared: &Shared, test: &str) -> Result<[Option<String>; 2]> {
         let part = |own: &Option<String>, all: Next, other: &Option<String>| -> Result<Option<String>> {
             match (own, other) {
                 (_, None) if self.next == all => Ok(Some(test.to_owned())),
-                (_, Some(other)) if self.next == all => guard(&Some(test.to_owned()), &negated(other)),
-                (Some(own), _) => guard(&Some(test.to_owned()), own),
+                (_, Some(other)) if self.next == all => guard(shared, &Some(test.to_owned()), &negated(other)),
+                (Some(own), _) => guard(shared, &Some(test.to_owned()), own),
                 (None, _) => Ok(None),
             }
         };
@@ -202,12 +202,12 @@ fn end(lines: &Lines, block: &str) -> Result<(usize, Option<usize>)> {
     Err(format!("unterminated {block}"))
 }
 
-fn guard(parent: &Option<String>, cond: &str) -> Result<Option<String>> {
-    limited(match parent {
+fn guard(shared: &Shared, parent: &Option<String>, cond: &str) -> Result<Option<String>> {
+    let test = match parent {
         Some(p) => format!("and({p},{cond})"),
         None => cond.into(),
-    })
-    .map(Some)
+    };
+    shared.keep(test).map(Some)
 }
 
 fn negated(test: &str) -> String {
@@ -229,19 +229,20 @@ fn relative(outer: &Option<String>, guard: &str) -> String {
     guard.to_owned()
 }
 
-fn either(a: Option<String>, b: Option<String>) -> Result<Option<String>> {
+fn either(shared: &Shared, a: Option<String>, b: Option<String>) -> Result<Option<String>> {
     match (a, b) {
-        (Some(a), Some(b)) => limited(format!("or({a},{b})")).map(Some),
+        (Some(a), Some(b)) => shared.keep(format!("or({a},{b})")).map(Some),
         (a, b) => Ok(a.or(b)),
     }
 }
 
 /// Paths that came to the same coordinates are one again.
-fn collapse(paths: Paths) -> Result<(Stack, Paths)> {
+fn collapse(shared: &Shared, paths: Paths) -> Result<(Stack, Paths)> {
     let mut joined: Paths = Vec::new();
-    for (test, stack) in paths {
+    for (test, mut stack) in paths {
+        stack.iter_mut().try_for_each(|frame| frame.share(shared))?;
         match joined.iter_mut().find(|(_, other)| *other == stack) {
-            Some((known, _)) => *known = limited(format!("or({known},{test})"))?,
+            Some((known, _)) => *known = shared.keep(format!("or({known},{test})"))?,
             None => joined.push((test, stack)),
         }
     }
@@ -256,10 +257,11 @@ fn collapse(paths: Paths) -> Result<(Stack, Paths)> {
 }
 
 /// One stack where the arms only moved, a path for each otherwise.
-fn join_stacks(test: &str, yes: (Stack, Paths), no: (Stack, Paths)) -> Result<(Stack, Paths)> {
+fn join_stacks(shared: &Shared, test: &str, yes: (Stack, Paths), no: (Stack, Paths)) -> Result<(Stack, Paths)> {
     if yes.1.is_empty() && no.1.is_empty() && yes.0.len() == no.0.len() {
         let moved: Option<Stack> = yes.0.iter().zip(&no.0).map(|(a, b)| a.or_moved(test, b)).collect();
-        if let Some(stack) = moved {
+        if let Some(mut stack) = moved {
+            stack.iter_mut().try_for_each(|frame| frame.share(shared))?;
             return Ok((stack, Vec::new()));
         }
     }
@@ -270,10 +272,10 @@ fn join_stacks(test: &str, yes: (Stack, Paths), no: (Stack, Paths)) -> Result<(S
             continue;
         }
         for (own, stack) in inner {
-            paths.push((limited(format!("and({test},{own})"))?, stack));
+            paths.push((shared.keep(format!("and({test},{own})"))?, stack));
         }
     }
-    collapse(paths)
+    collapse(shared, paths)
 }
 
 pub(super) struct Scope<'a> {
@@ -364,9 +366,9 @@ impl Scope<'_> {
             return Err("conditional state change".into());
         }
         let now = (std::mem::take(&mut self.offsets), std::mem::take(&mut self.paths));
-        (self.offsets, self.paths) = join_stacks(test, early.stacks, now)?;
-        self.buffer = join_buffers(test, early.buffer, std::mem::take(&mut self.buffer))?;
-        b.vars.rejoin(test, &early.vars);
+        (self.offsets, self.paths) = join_stacks(&b.shared, test, early.stacks, now)?;
+        self.buffer = join_buffers(&b.shared, test, early.buffer, std::mem::take(&mut self.buffer))?;
+        b.vars.rejoin(&b.shared, test, &early.vars);
         Ok(())
     }
 
@@ -402,7 +404,7 @@ impl Scope<'_> {
                     placed["material"] = json!("");
                 }
                 b.guard = match placed["visible"].as_str() {
-                    Some(test) => guard(&outer, test)?,
+                    Some(test) => guard(&b.shared, &outer, test)?,
                     None => outer.clone(),
                 };
                 b.push("forms", placed)?;
@@ -419,17 +421,17 @@ impl Scope<'_> {
 
 type Buffer = std::collections::VecDeque<String>;
 
-fn join_buffers(test: &str, yes: Buffer, no: Buffer) -> Result<Buffer> {
+fn join_buffers(shared: &Shared, test: &str, yes: Buffer, no: Buffer) -> Result<Buffer> {
     if yes.len() != no.len() {
         return Err("conditional state change".into());
     }
-    let either = |(a, b)| if a == b { Ok(a) } else { limited(format!("if({test},{a},{b})")) };
+    let either = |(a, b)| if a == b { Ok(a) } else { shared.keep(format!("if({test},{a},{b})")) };
     yes.into_iter().zip(no).map(either).collect()
 }
 
 /// What a macro returns, whichever way out its inputs take.
-fn join_results(test: &str, yes: Vec<Binding>, no: Vec<Binding>) -> Result<Vec<Binding>> {
-    let number = |a: String, b: String| if a == b { Ok(a) } else { limited(format!("if({test},{a},{b})")) };
+fn join_results(shared: &Shared, test: &str, yes: Vec<Binding>, no: Vec<Binding>) -> Result<Vec<Binding>> {
+    let number = |a: String, b: String| if a == b { Ok(a) } else { shared.keep(format!("if({test},{a},{b})")) };
     let count = yes.len().max(no.len());
     let padded = |v: Vec<Binding>| v.into_iter().chain(std::iter::repeat_with(|| Binding::Number("0".into()))).take(count);
     padded(yes)
@@ -492,12 +494,12 @@ impl Variables {
 
     /// Take the variables of the inputs that left early, where `test` holds.
     /// One that differs in more than a number is not safe to read.
-    fn rejoin(&mut self, test: &str, early: &BTreeMap<String, String>) {
+    fn rejoin(&mut self, shared: &Shared, test: &str, early: &BTreeMap<String, String>) {
         for key in early.keys().chain(self.values.keys()).cloned().collect::<BTreeSet<_>>() {
             let joined = match (early.get(&key), self.get(&key)) {
                 (a, now) if a == now => continue,
                 (Some(a), Some(now)) if !key.starts_with("array:") && !key.starts_with("string:") => {
-                    limited(format!("if({test},{a},{now})")).ok()
+                    shared.keep(format!("if({test},{a},{now})")).ok()
                 }
                 _ => None,
             };
@@ -511,7 +513,7 @@ impl Variables {
         }
     }
 
-    fn join_branches(&mut self, test: &str, yes: Changes, no: Changes) -> Result<()> {
+    fn join_branches(&mut self, shared: &Shared, test: &str, yes: Changes, no: Changes) -> Result<()> {
         for key in yes.keys().chain(no.keys()).collect::<BTreeSet<_>>() {
             let before = self.get(key);
             let positive = yes.get(key).map_or(before, Option::as_ref);
@@ -521,7 +523,7 @@ impl Variables {
                 (Some(_), Some(_)) if key.starts_with("array:") || key.starts_with("string:") => {
                     return Err("conditional text or array declaration".into());
                 }
-                (Some(a), Some(b)) => self.insert(key.clone(), limited(format!("if({test},{a},{b})"))?),
+                (Some(a), Some(b)) => self.insert(key.clone(), shared.keep(format!("if({test},{a},{b})"))?),
                 // A variable defined in only one arm is not safe to read.
                 _ => {
                     self.remove(key);
@@ -553,7 +555,7 @@ impl Context<'_> {
         let mut results = std::mem::take(&mut scope.results);
         let exit = result.map_err(|e| format!("{section}:{n} {e}"))?;
         for (test, before) in exits.into_iter().rev() {
-            b.vars.rejoin(&relative(&scope.outer, &test), &before);
+            b.vars.rejoin(&b.shared, &relative(&scope.outer, &test), &before);
         }
         if !results.is_empty() {
             // The last way out is what the others leave, unless the script
@@ -561,8 +563,8 @@ impl Context<'_> {
             let last = if exit.next == Next::End { results.pop().map(|(_, values)| values) } else { None };
             scope.returned = last.unwrap_or_default();
             for (test, values) in results.into_iter().rev() {
-                scope.returned = join_results(&relative(&scope.outer, &test), values, std::mem::take(&mut scope.returned))
-                    .inspect_err(|_| b.need(&test))
+                scope.returned = join_results(&b.shared, &relative(&scope.outer, &test), values, std::mem::take(&mut scope.returned))
+                    .inspect_err(|_| b.choose(&test))
                     .map_err(|e| format!("{section}:{n} {e}"))?;
             }
         }
@@ -626,7 +628,7 @@ impl Context<'_> {
                             scope.leave(b)?;
                             exit.next = Next::End;
                         }
-                        return Ok(Exit { next: exit.next, dead: either(dead, exit.dead)?, back: either(back, exit.back)? });
+                        return Ok(Exit { next: exit.next, dead: either(&b.shared, dead, exit.dead)?, back: either(&b.shared, back, exit.back)? });
                     }
                     let entered = b.guard.clone();
                     let called = std::mem::replace(&mut scope.called, entered.clone());
@@ -642,7 +644,7 @@ impl Context<'_> {
                         Next::Return => exit.dead,
                     };
                     b.guard = match &ended {
-                        Some(test) => guard(&entered, &negated(test))?,
+                        Some(test) => guard(&b.shared, &entered, &negated(test))?,
                         None => entered.clone(),
                     };
                     if let Some((_, last)) = returns.pop() {
@@ -652,10 +654,10 @@ impl Context<'_> {
                         b.vars.replace(last.vars);
                         for (test, early) in returns.into_iter().rev() {
                             let test = relative(&entered, &test);
-                            scope.rejoin(b, &test, early).inspect_err(|_| b.need(&test))?;
+                            scope.rejoin(b, &test, early).inspect_err(|_| b.choose(&test))?;
                         }
                     }
-                    dead = either(dead, ended)?;
+                    dead = either(&b.shared, dead, ended)?;
                 }
                 "end" | "exit" => {
                     let mut returned = Vec::new();
@@ -681,13 +683,14 @@ impl Context<'_> {
                     if !condition.to_ascii_lowercase().ends_with("then") {
                         return Err("expected THEN".into());
                     }
-                    let test = expr(b, &condition[..condition.len() - 4])?;
+                    let test = b.shared.answered(expr(b, &condition[..condition.len() - 4])?);
+                    b.shared.tests.borrow_mut().insert(positive(&test).0.to_owned());
                     let exit = if let Ok(value) = number(&test) {
                         self.block(b, scope, if value == 0. { no } else { yes }, depth + 1, n)?
                     } else {
                         self.branch(b, scope, &test, [yes, no], depth + 1, n)?
                     };
-                    (dead, back) = (either(dead, exit.dead)?, either(back, exit.back)?);
+                    (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
                     if exit.next != Next::Run {
                         return Ok(Exit { next: exit.next, dead, back });
                     }
@@ -712,7 +715,7 @@ impl Context<'_> {
                         b.step()?;
                         b.vars.insert(var.clone(), current.to_string());
                         let exit = self.block(b, scope, &rest[..i], depth + 1, n)?;
-                        (dead, back) = (either(dead, exit.dead)?, either(back, exit.back)?);
+                        (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
                         if exit.next != Next::Run {
                             return Ok(Exit { next: exit.next, dead, back });
                         }
@@ -819,7 +822,8 @@ impl Context<'_> {
         mut run: impl FnMut(&mut Self, &mut Builder, &mut Scope<'a>) -> Result<()>,
     ) -> Result<()> {
         if scope.paths.is_empty() {
-            return run(self, b, scope);
+            run(self, b, scope)?;
+            return scope.offsets.last_mut().map_or(Ok(()), |frame| frame.share(&b.shared));
         }
         let (parent, vars, buffer) = (b.guard.clone(), b.vars.values.clone(), scope.buffer.clone());
         let mut after = Vec::new();
@@ -827,12 +831,12 @@ impl Context<'_> {
             b.vars.values.clone_from(&vars);
             scope.buffer.clone_from(&buffer);
             scope.offsets = stack;
-            b.guard = guard(&parent, &test)?;
+            b.guard = guard(&b.shared, &parent, &test)?;
             run(self, b, scope)?;
             after.push((test, std::mem::take(&mut scope.offsets)));
         }
         b.guard = parent;
-        (scope.offsets, scope.paths) = collapse(after)?;
+        (scope.offsets, scope.paths) = collapse(&b.shared, after)?;
         Ok(())
     }
 
@@ -853,7 +857,7 @@ impl Context<'_> {
         let (queue, surface) = (scope.buffer.clone(), b.surface.clone());
         let mut arm = |context: &mut Self, b: &mut Builder, scope: &mut Scope<'_>, test: &str, lines: &Lines| {
             b.vars.branches.push(Changes::new());
-            b.guard = guard(&parent, test)?;
+            b.guard = guard(&b.shared, &parent, test)?;
             let exit = context.block(b, scope, lines, depth, n)?;
             b.guard.clone_from(&parent);
             let left = std::mem::replace(&mut scope.offsets, stacks.0.clone());
@@ -868,8 +872,8 @@ impl Context<'_> {
         };
         let (on, stack, buffer, surface, changes) = arm(self, b, scope, test, yes)?;
         let (off, other, other_buffer, other_surface, other_changes) = arm(self, b, scope, &negated(test), no)?;
-        let ([dead, back], [dead_off, back_off]) = (on.under(test)?, off.under(&negated(test))?);
-        let (dead, back) = (either(dead, dead_off)?, either(back, back_off)?);
+        let ([dead, back], [dead_off, back_off]) = (on.under(&b.shared, test)?, off.under(&b.shared, &negated(test))?);
+        let (dead, back) = (either(&b.shared, dead, dead_off)?, either(&b.shared, back, back_off)?);
         if on.next != Next::Run && off.next != Next::Run {
             // Whatever did not return has ended, and the other way round.
             return Ok(match back {
@@ -893,16 +897,16 @@ impl Context<'_> {
             }
         } else {
             if surface != other_surface {
-                b.need(test);
+                b.choose(test);
                 return Err("conditional state change".into());
             }
-            (scope.offsets, scope.paths) = join_stacks(test, stack, other).inspect_err(|_| b.need(test))?;
+            (scope.offsets, scope.paths) = join_stacks(&b.shared, test, stack, other).inspect_err(|_| b.choose(test))?;
             b.surface = surface;
-            scope.buffer = join_buffers(test, buffer, other_buffer).inspect_err(|_| b.need(test))?;
-            b.vars.join_branches(test, changes, other_changes).inspect_err(|_| b.need(test))?;
+            scope.buffer = join_buffers(&b.shared, test, buffer, other_buffer).inspect_err(|_| b.choose(test))?;
+            b.vars.join_branches(&b.shared, test, changes, other_changes).inspect_err(|_| b.choose(test))?;
         }
-        if let Some(gone) = either(dead.clone(), back.clone())? {
-            b.guard = guard(&parent, &negated(&gone))?;
+        if let Some(gone) = either(&b.shared, dead.clone(), back.clone())? {
+            b.guard = guard(&b.shared, &parent, &negated(&gone))?;
         }
         Ok(Exit { next: Next::Run, dead, back })
     }

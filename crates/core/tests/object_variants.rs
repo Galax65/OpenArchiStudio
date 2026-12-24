@@ -1486,6 +1486,108 @@ fn a_plan_script_says_when_its_plan_is_the_model_from_above() {
 }
 
 #[test]
+fn an_object_shares_results_between_its_formulas() {
+    let mut s = Session::new();
+    let object = |locals: serde_json::Value| {
+        json!({"name":"Post","category":"generic","types":{"A":{}},
+            "parameters":[{"name":"Width","instance":true,"value":400}, {"name":"Gap","instance":true,"value":0}],
+            "locals":locals,
+            "forms":[{"profile":[[0,0],["Half",0],["Half","Half"],[0,"Half"]],"to":"Rise"},
+                {"profile":[[0,0],["Share",0],["Share",10],[0,10]],"to":10,"visible":"Gap > 0"}]})
+    };
+    let all = json!([{"name":"Half","formula":"Width / 2"}, {"name":"Rise","formula":"Half * 3"}, {"name":"Share","formula":"Width / Gap"}]);
+    s.execute("object", &object(all.clone())).unwrap();
+    let boxes = |s: &Session, sizes: serde_json::Value| -> Result<Vec<[f64; 2]>, String> {
+        let f = &s.model.objects["Post"];
+        let pieces = f.pieces(&f.values("A", &serde_json::from_value(sizes).unwrap())?)?;
+        let far = |p: &openarchistudio_core::object::Piece, i: usize| p.tris.iter().flatten().fold(0_f64, |b, q| b.max(q[i]));
+        Ok(pieces.iter().map(|p| [far(p, 0), far(p, 2)]).collect())
+    };
+    // A result no number comes out of matters only to what reads it.
+    assert_eq!(boxes(&s, json!({})), Ok(vec![[200., 600.]]));
+    assert_eq!(boxes(&s, json!({"Width":1000,"Gap":4})), Ok(vec![[500., 1500.], [250., 10.]]));
+    // It isn't an input, and the file holds it.
+    let id = s.execute("component", &json!({"object":"Post","at":[0,0]})).unwrap()["id"].as_u64().unwrap();
+    assert!(s.execute("object_edit", &json!({"id":id,"values":{"Half":5}})).is_err());
+    let (read, left_out) = Model::read(&s.model.to_json().unwrap()).unwrap();
+    assert!(left_out.is_empty(), "{left_out:?}");
+    assert_eq!(serde_json::to_value(&read.objects["Post"].locals).unwrap(), all);
+    // An edit that says nothing of them keeps them, and a parameter's new name reaches them.
+    s.execute("object", &json!({"name":"Post","options":{"plan_forms":"Half > 1"}})).unwrap();
+    assert_eq!(s.model.objects["Post"].locals.len(), 3);
+    let mut renamed = s.model.objects["Post"].clone();
+    renamed.rename_parameter("Width", "Breadth");
+    assert_eq!(serde_json::to_value(&renamed.locals[0].formula).unwrap(), "Breadth / 2");
+    for (bad, why) in [
+        (json!([{"name":"Half","formula":"Rise / 3"}, {"name":"Rise","formula":"Width"}]), "put `Rise` first"),
+        (json!([{"name":"Half","formula":"Half"}, {"name":"Rise","formula":1}]), "put `Half` first"),
+        (json!([{"name":"Half","formula":1}, {"name":"Width","formula":1}]), "named twice"),
+        (json!([{"name":"Half","formula":1}, {"name":"Half","formula":2}]), "named twice"),
+        (json!([{"name":"2 x","formula":1}]), "starts with a letter"),
+        (json!([{"name":"Half","formula":"Depth"}]), "Depth"),
+        (json!([{"name":"Half","formula":1, "value":3}]), "locals"),
+        (json!((0..1025).map(|i| json!({"name":format!("L{i}"),"formula":1})).collect::<Vec<_>>()), "locals"),
+    ] {
+        let error = s.execute("object", &object(bad)).unwrap_err();
+        assert!(error.contains(why), "{error}");
+    }
+}
+
+#[test]
+fn a_long_script_shares_its_results_instead_of_outgrowing_a_formula() {
+    // Each step reads the one before it twice, so written out it doubles.
+    let script = "x = A\nfor i = 1 to 24\nif x > i then x = (x + 1) / 2 + x / 8 else x = x + 0.5\nnext i\nblock x,1,1";
+    let part = Translated::new(script, "line2 0,0,A,1");
+    for width in [0.25, 1., 7.5, 40.] {
+        let mut x: f64 = width;
+        for i in 1..=24 {
+            x = if x > f64::from(i) { (x + 1.) / 2. + x / 8. } else { x + 0.5 };
+        }
+        close(&part.boxes(width), &[[[0., x], [0., 1.], [0., 1.]]], script);
+    }
+    let object = &part.0.model.objects["Part"];
+    assert!(!object.locals.is_empty() && object.parameters.len() == 1);
+    // What no geometry reads isn't kept.
+    let part = Translated::new("x = A\nfor i = 1 to 24\nif x > i then x = (x + 1) / 2 + x / 8 else x = x + 0.5\nnext i\nblock A,1,1", "");
+    assert!(part.0.model.objects["Part"].locals.is_empty());
+}
+
+#[test]
+fn what_no_formula_can_join_is_drawn_for_each_answer() {
+    let unit = [[0., 1.]; 3];
+    let small = |x: f64| [[x, x + 1.], [0., 1.], [0., 1.]];
+    for (script, below, above) in [
+        // The number of points a test leaves in the buffer.
+        (
+            "if A > 1 then\nput 0,0, 2,0, 2,1, 0,1\nelse\nput 0,0, 1,0, 0,1\nendif\nprism nsp/2, 1, get(nsp)\naddx 3\nblock 1,1,1",
+            vec![unit, small(3.)],
+            vec![[[0., 2.], [0., 1.], [0., 1.]], small(3.)],
+        ),
+        // Two tests, one within the other's answer.
+        (
+            "n = 1\nif A > 1 then\nm = 'steel'\nif A > 2 then n = 2\nelse\nm = 'wood'\nendif\nif m = 'steel' then block n,1,1 else addx 5\nblock 1,1,1",
+            vec![small(5.)],
+            vec![unit, unit],
+        ),
+    ] {
+        let part = Translated::new(script, "line2 0,0,A,1");
+        close(&part.boxes(1.), &below, script);
+        close(&part.boxes(1.5), &above, script);
+    }
+    // What both answers draw stays one form, and the plan has its own answers.
+    let part = Translated::new(
+        "block 1,1,1\nif A > 1 then\nput 1\nelse\nput 1, 1\nendif\nblock 1,1,nsp\naddx 4\nblock 1,1,1",
+        "if A > 2 then\nput 0,1\nendif\nif nsp > 0 then line2 0,0,1,1\nline2 0,0,2,2",
+    );
+    let object = &part.0.model.objects["Part"];
+    let guarded = object.forms.iter().map(|f| f.visible.is_some()).collect::<Vec<_>>();
+    assert_eq!(guarded, [false, true, true, false]);
+    close(&part.boxes(1.), &[unit, [[0., 1.], [0., 1.], [0., 2.]], small(4.)], "shared");
+    close(&part.boxes(1.5), &[unit, unit, small(4.)], "shared");
+    assert_eq!([part.lines(1.).len(), part.lines(3.).len()], [1, 2]);
+}
+
+#[test]
 fn an_object_says_whether_its_plan_draws_its_forms_beside_its_symbols() {
     use openarchistudio_core::render::{self, Prim};
     let mut s = Session::new();

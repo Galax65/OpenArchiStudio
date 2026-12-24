@@ -32,7 +32,7 @@ impl Placement {
             } else {
                 for (j, &k) in self.basis.axes[i].iter().enumerate() {
                     if k != 0. {
-                        self.offset[j] = expr::limited(add(&self.offset[j], &format!("({})*({d})*({})", self.scale[j], 1000. * k)))?;
+                        self.offset[j] = limited(add(&self.offset[j], &format!("({})*({d})*({})", self.scale[j], 1000. * k)))?;
                     }
                 }
             }
@@ -50,7 +50,7 @@ impl Placement {
                     if self.basis.axes != Frame::default().axes || self.origin[i] != 0. {
                         return Err("non-axial variable scale".into());
                     }
-                    self.scale[i] = expr::limited(format!("({})*({s})", self.scale[i]))?;
+                    self.scale[i] = limited(format!("({})*({s})", self.scale[i]))?;
                     Ok(())
                 };
                 match (op, args) {

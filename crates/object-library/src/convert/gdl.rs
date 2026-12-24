@@ -13,7 +13,7 @@ use frame::Frame;
 
 /// When the plan script projects the model: never, always, for the inputs that
 /// pass a test, or in a view of its own that the model's top view is not.
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 enum Projection {
     #[default]
     Never,
@@ -184,11 +184,7 @@ pub(super) fn translate(
         ctx.projection = Projection::Never;
         stopped.fill(false);
         for (index, role) in ["3DSC", "2DSC"].into_iter().enumerate() {
-            b.vars.clone_from(&inputs);
-            b.guard = None;
-            b.surface.clear();
-            let base = Frame::default();
-            if let Err(e) = ctx.run(b, entry, scripts, role, base) {
+            if let Err(e) = ctx.cases(b, entry, scripts, role, &inputs, 0) {
                 stopped[index] = true;
                 if dialog {
                     ctx.warn(&format!("dialog: {e}"));
@@ -294,7 +290,134 @@ impl<'a> Context<'a> {
     }
 }
 
+/// What a view drew: its forms, its marks and where it projects the model.
+type Drawn = ([Vec<Value>; 2], Projection);
+
+/// Both cases of `test` as one list: what they share once, and the rest under
+/// the answer it belongs to, each in the order it was drawn.
+fn merge(b: &Builder, test: &str, yes: Vec<Value>, no: Vec<Value>) -> Result<Vec<Value>> {
+    let under = |test: &str, mut item: Value| -> Result<Value> {
+        item["visible"] = json!(match item["visible"].as_str() {
+            Some(own) => b.shared.keep(format!("and({test},{own})"))?,
+            None => test.to_owned(),
+        });
+        Ok(item)
+    };
+    let (n, m) = (yes.len(), no.len());
+    // The longest run of common items from each pair of places on.
+    let wide = m + 1;
+    let small = n * m <= 1 << 20;
+    let mut common = vec![0_u16; if small { (n + 1) * wide } else { 0 }];
+    for i in (0..if small { n } else { 0 }).rev() {
+        for j in (0..m).rev() {
+            let next = (i + 1) * wide + j;
+            common[i * wide + j] = if yes[i] == no[j] { common[next + 1] + 1 } else { common[next].max(common[i * wide + j + 1]) };
+        }
+    }
+    let other = format!("not({test})");
+    let mut merged = Vec::with_capacity(n.max(m));
+    let (mut left, mut right) = (yes.into_iter().peekable(), no.into_iter().peekable());
+    let (mut i, mut j) = (0, 0);
+    let longest = |i: usize, j: usize| common.get(i * wide + j).copied().unwrap_or(0);
+    loop {
+        if longest(i, j) > 0 && left.peek() == right.peek() {
+            merged.extend(left.next());
+            right.next();
+            (i, j) = (i + 1, j + 1);
+        } else if i < n && (j == m || longest(i + 1, j) >= longest(i, j + 1)) {
+            merged.extend(left.next().map(|item| under(test, item)).transpose()?);
+            i += 1;
+        } else if j < m {
+            merged.extend(right.next().map(|item| under(&other, item)).transpose()?);
+            j += 1;
+        } else {
+            return Ok(merged);
+        }
+    }
+}
+
+impl Projection {
+    /// This one where `test` holds and `other` where it doesn't.
+    fn or(self, b: &Builder, test: &str, other: Self) -> Result<Self> {
+        if self == other {
+            return Ok(self);
+        }
+        let when = |projection| match projection {
+            Self::Never => Some("0".to_owned()),
+            Self::When(own) => Some(own),
+            Self::Always => Some("1".to_owned()),
+            Self::Other => None,
+        };
+        Ok(match (when(self), when(other)) {
+            (Some(yes), Some(no)) => Self::When(b.shared.keep(format!("if({test},{yes},{no})"))?),
+            _ => Self::Other,
+        })
+    }
+}
+
 impl Context<'_> {
+    /// Take what the view has drawn past `marks`.
+    fn drawn(&mut self, b: &mut Builder, marks: [usize; 2]) -> Drawn {
+        let mut own = [Vec::new(), Vec::new()];
+        for ((key, mark), own) in ["forms", "symbols"].into_iter().zip(marks).zip(&mut own) {
+            if let Some(list) = b.data[key].as_array_mut() {
+                *own = list.split_off(mark.min(list.len()));
+            }
+        }
+        (own, std::mem::take(&mut self.projection))
+    }
+
+    fn redraw(&mut self, b: &mut Builder, (lists, projection): Drawn) {
+        for (key, own) in ["forms", "symbols"].into_iter().zip(lists) {
+            if let Some(list) = b.data[key].as_array_mut() {
+                list.extend(own);
+            }
+        }
+        self.projection = projection;
+    }
+
+    /// Run one view's script. Where a test leaves what no formula can join,
+    /// a material or a number of points, run it once for each answer.
+    fn cases(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        role: &str,
+        inputs: &Variables,
+        depth: u8,
+    ) -> Result<()> {
+        let marks = ["forms", "symbols"].map(|key| b.data[key].as_array().map_or(0, Vec::len));
+        let before = self.projection.clone();
+        b.vars.clone_from(inputs);
+        b.guard = None;
+        b.surface.clear();
+        b.shared.choice.take();
+        let Err(why) = self.run(b, entry, scripts, role, Frame::default()) else { return Ok(()) };
+        let Some(test) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on) else { return Err(why) };
+        let stopped = self.drawn(b, marks);
+        let mut sides = Vec::new();
+        for answer in [true, false] {
+            self.projection = before.clone();
+            b.shared.answers.push((test.clone(), answer));
+            let result = self.cases(b, entry, scripts, role, inputs, depth + 1);
+            b.shared.answers.pop();
+            let own = self.drawn(b, marks);
+            if result.is_err() {
+                self.redraw(b, stopped);
+                return Err(why);
+            }
+            sides.push(own);
+        }
+        let (Some((no, off)), Some((yes, on))) = (sides.pop(), sides.pop()) else { return Err(why) };
+        let [forms, symbols] = yes;
+        let [other_forms, other_symbols] = no;
+        let lists = [merge(b, &test, forms, other_forms)?, merge(b, &test, symbols, other_symbols)?];
+        let projection = on.or(b, &test, off)?;
+        self.redraw(b, (lists, projection));
+        Ok(())
+    }
+
     fn warn(&mut self, warning: &str) {
         if !self.issues.iter().any(|issue| issue == warning) {
             self.issues.push(warning.into());
@@ -777,7 +900,7 @@ impl Context<'_> {
                 (Projection::Always, _) | (_, None) => Projection::Always,
                 (Projection::Never, Some(test)) => Projection::When(test.clone()),
                 (Projection::When(known), Some(test)) if known == *test => Projection::When(known),
-                (Projection::When(known), Some(test)) => Projection::When(expr::limited(format!("or({known},{test})"))?),
+                (Projection::When(known), Some(test)) => Projection::When(b.shared.keep(format!("or({known},{test})"))?),
             };
             return Ok(());
         }
@@ -1242,6 +1365,9 @@ impl Context<'_> {
                 // Its ends are square to the axis at 90 degrees.
                 let upright = |a: &String| number(a).is_ok_and(|a| a == 90.);
                 if !(upright(&operands[3]) && upright(&operands[4])) {
+                    if let Some(angle) = operands[3..].iter().find(|a| number(a).is_err()) {
+                        b.choose(angle);
+                    }
                     return Err("cone cut at an angle".into());
                 }
                 if low == high {

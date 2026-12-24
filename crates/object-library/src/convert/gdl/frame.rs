@@ -234,6 +234,19 @@ impl Frame {
         }
     }
 
+    /// Name what has grown long, so that no chain of movements outgrows a formula.
+    pub(super) fn share(&mut self, shared: &Shared) -> Result<()> {
+        let plan = self.plan.iter_mut().flat_map(|plan| {
+            plan.axes.iter_mut().flatten().chain(plan.round.iter_mut().flat_map(|round| [&mut round.scale, &mut round.degrees]))
+        });
+        for v in self.at.iter_mut().chain(plan) {
+            if v.len() > 160 {
+                *v = shared.keep(std::mem::take(v))?;
+            }
+        }
+        Ok(())
+    }
+
     /// This frame where `test` holds and `other` where it doesn't, if they
     /// differ by a movement alone.
     pub(super) fn or_moved(&self, test: &str, other: &Self) -> Option<Self> {
@@ -243,7 +256,7 @@ impl Frame {
         let mut frame = self.clone();
         for (a, b) in frame.at.iter_mut().zip(&other.at) {
             if a != b {
-                *a = expr::limited(format!("if({test},{a},{b})")).ok()?;
+                *a = limited(format!("if({test},{a},{b})")).ok()?;
             }
         }
         Some(frame)
@@ -300,7 +313,7 @@ impl Frame {
             _ => return Err(format!("dynamic {op}")),
         }
         for v in plan.axes.iter().flatten() {
-            expr::limited(v.clone())?;
+            limited(v.clone())?;
         }
         self.plan = Some(plan);
         Ok(())
@@ -520,7 +533,7 @@ impl Frame {
         let p = self.point(x, y, "0");
         if self.plan.is_some() {
             for v in &p {
-                expr::limited(v.clone())?;
+                limited(v.clone())?;
             }
         }
         Ok(uv.map(|i| p[i].clone()))

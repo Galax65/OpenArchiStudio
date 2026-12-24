@@ -15,6 +15,8 @@ const MAX_INPUTS: usize = 64;
 const MAX_SYMBOLS: usize = 256;
 #[cfg(feature = "archicad")]
 const MAX_FORMS: usize = 256;
+#[cfg(feature = "archicad")]
+const MAX_LOCALS: usize = 1024;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
 #[derive(Debug, Serialize)]
@@ -62,6 +64,8 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             // An input a script needs the value of is held at its own instead.
             let draft = |held: &BTreeSet<String>| -> Result<Builder> {
                 let mut builder = Builder::new();
+                builder.shared.on = true;
+                builder.limit *= 4;
                 builder.data["name"] = json!(name);
                 builder.data["category"] = json!("generic");
                 if !part.guid.is_empty()
@@ -363,46 +367,39 @@ fn words(formula: &str) -> impl Iterator<Item = &str> {
     formula.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| w.starts_with(|c: char| c.is_alphabetic() || c == '_'))
 }
 
+/// The formulas of emitted geometry, among its other words.
+#[cfg(feature = "archicad")]
+fn texts<'a>(node: &'a Value, found: &mut Vec<&'a str>) {
+    match node {
+        Value::String(text) => found.push(text),
+        Value::Array(values) => values.iter().for_each(|v| texts(v, found)),
+        Value::Object(values) => values.iter().filter(|(key, _)| !matches!(key.as_str(), "material" | "plane")).for_each(|(_, v)| texts(v, found)),
+        _ => {}
+    }
+}
+
 /// GDL variables are inlined into the emitted expressions. Track only
 /// complete identifiers in numerical and visibility expressions. A link
 /// describes a reference, not a guarantee of change at every input value.
 /// Never prune typed native objects, which can have schedule-only fields.
 #[cfg(feature = "archicad")]
 fn geometry_inputs(def: &mut Value) -> Value {
-    fn visit(node: &Value, flags: &mut BTreeMap<String, u8>, view: u8) {
-        match node {
-            Value::String(expr) => {
-                for name in words(expr) {
-                    if let Some(bits) = flags.get_mut(name) {
-                        *bits |= view;
-                    }
-                }
-            }
-            Value::Array(values) => {
-                for item in values {
-                    visit(item, flags, view);
-                }
-            }
-            Value::Object(values) => {
-                for (key, v) in values {
-                    if !matches!(key.as_str(), "material" | "plane") {
-                        visit(v, flags, view);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut flags: BTreeMap<String, u8> =
-        def["parameters"].as_array().into_iter().flatten().filter_map(|p| Some((p["name"].as_str()?.to_owned(), 0))).collect();
-    visit(&def["symbols"], &mut flags, 1);
-    visit(&def["plan_forms"], &mut flags, 1);
-    visit(&def["forms"], &mut flags, 2);
+    let inputs: BTreeSet<_> = def["parameters"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).collect();
+    let linked = |keys: &[&str]| -> Vec<String> {
+        let mut formulas = Vec::new();
+        keys.iter().for_each(|key| texts(&def[*key], &mut formulas));
+        let shared = def["locals"].as_array().map_or(&[][..], Vec::as_slice);
+        let found = reads(formulas, shared.iter().filter_map(|local| Some((local["name"].as_str()?, local["formula"].as_str()?))));
+        inputs.intersection(&found).map(|name| name.to_string()).collect()
+    };
+    let (plan, model) = (linked(&["symbols", "plan_forms"]), linked(&["forms"]));
+    let known = |name: &String| plan.contains(name) || model.contains(name);
+    let count = inputs.len();
     if let Some(inputs) = def["parameters"].as_array_mut() {
-        inputs.retain(|p| p["name"].as_str().is_none_or(|key| flags.get(key) != Some(&0)));
+        inputs.retain(|p| p["name"].as_str().is_none_or(|name| known(&name.to_owned())));
     }
-    let names = |mask: u8| flags.iter().filter_map(|(name, bits)| (bits & mask != 0).then_some(name)).collect::<Vec<_>>();
-    json!({"plan":names(1u8), "model":names(2u8), "unlinked":flags.values().filter(|v| **v == 0).count()})
+    let left = def["parameters"].as_array().map_or(0, Vec::len);
+    json!({"plan":plan, "model":model, "unlinked":count - left})
 }
 
 /// Count emitted data, never infer visual parity from a successfully parsed script.
@@ -496,6 +493,105 @@ impl Variables {
     }
 }
 
+/// Results the object works out once and its formulas share by name, so that
+/// a value carried through a long script never grows past what one may hold.
+#[cfg(feature = "archicad")]
+#[derive(Default)]
+struct Shared {
+    on: bool,
+    names: std::cell::RefCell<BTreeMap<String, String>>,
+    list: std::cell::RefCell<Vec<(String, String)>>,
+    /// Every test a script branched on.
+    tests: std::cell::RefCell<BTreeSet<String>>,
+    /// Those with an answer of their own in the case being run.
+    answers: Vec<(String, bool)>,
+    /// The test whose arms last left what no formula can join.
+    choice: std::cell::RefCell<Option<String>>,
+}
+
+#[cfg(feature = "archicad")]
+impl Shared {
+    /// `formula`, or the name of its result once it is long.
+    fn keep(&self, formula: String) -> Result<String> {
+        if !self.on || formula.len() <= 160 || formula.starts_with('"') {
+            return limited(formula);
+        }
+        if let Some(name) = self.names.borrow().get(&formula) {
+            return Ok(name.clone());
+        }
+        let formula = limited(formula)?;
+        let mut list = self.list.borrow_mut();
+        if list.len() >= MAX_LOCALS {
+            return Ok(formula);
+        }
+        let name = format!("Value_{}", list.len() + 1);
+        self.names.borrow_mut().insert(formula.clone(), name.clone());
+        list.push((name.clone(), formula));
+        Ok(name)
+    }
+
+    /// `test`, or its answer in this case.
+    fn answered(&self, test: String) -> String {
+        let (inner, negative) = positive(&test);
+        match self.answers.iter().find(|(known, _)| known == inner) {
+            Some((_, answer)) => u8::from(*answer != negative).to_string(),
+            None => test,
+        }
+    }
+
+    /// The test to answer for the arms that `guard` tells apart to go their
+    /// own ways: the last it was made of. Of a value, the first it depends on.
+    fn deciding(&self, guard: &str, depth: u8) -> Option<String> {
+        let test = positive(guard).0;
+        if self.tests.borrow().contains(test) && !self.answers.iter().any(|(known, _)| known == test) {
+            return Some(test.to_owned());
+        }
+        if depth > 32 {
+            return None;
+        }
+        if let Some((_, formula)) = self.list.borrow().iter().find(|(name, _)| name == test) {
+            return self.deciding(formula, depth + 1);
+        }
+        let (call, parts) = test.strip_suffix(')')?.split_once('(')?;
+        let mut parts = arguments(parts).ok()?;
+        match call {
+            "and" | "or" => parts.reverse(),
+            "if" => {}
+            _ => return None,
+        }
+        parts.into_iter().find_map(|part| self.deciding(part, depth + 1))
+    }
+
+    /// Every name `formula` reads, through the results it shares.
+    fn reads(&self, formulas: Vec<&str>) -> BTreeSet<String> {
+        let list = self.list.borrow();
+        reads(formulas, list.iter().map(|(name, formula)| (name.as_str(), formula.as_str()))).into_iter().map(str::to_owned).collect()
+    }
+}
+
+/// What a test asks without its negations, and whether they reverse it.
+#[cfg(feature = "archicad")]
+fn positive(mut test: &str) -> (&str, bool) {
+    let mut negative = false;
+    while let Some(inner) = test.strip_prefix("not(").and_then(|t| t.strip_suffix(')')) {
+        (test, negative) = (inner, !negative);
+    }
+    (test, negative)
+}
+
+/// Every name `formulas` read, through the shared results, each of which
+/// reads only those before it.
+#[cfg(feature = "archicad")]
+fn reads<'a>(formulas: Vec<&'a str>, shared: impl DoubleEndedIterator<Item = (&'a str, &'a str)>) -> BTreeSet<&'a str> {
+    let mut found: BTreeSet<&str> = formulas.into_iter().flat_map(words).collect();
+    for (name, formula) in shared.rev() {
+        if found.contains(name) {
+            found.extend(words(formula));
+        }
+    }
+    found
+}
+
 #[cfg(feature = "archicad")]
 struct Builder {
     #[cfg(feature = "archicad")]
@@ -511,6 +607,7 @@ struct Builder {
     needs: std::cell::RefCell<Vec<String>>,
     /// Names read as zero because nothing sets them.
     unset: std::cell::RefCell<BTreeSet<String>>,
+    shared: Shared,
 }
 
 #[cfg(feature = "archicad")]
@@ -528,6 +625,7 @@ impl Builder {
             size: 0,
             needs: Default::default(),
             unset: Default::default(),
+            shared: Default::default(),
         }
     }
 
@@ -546,14 +644,20 @@ impl Builder {
         }
     }
 
+    /// The arms of `test` left what no one formula can hold.
+    fn choose(&self, test: &str) {
+        self.need(test);
+        self.shared.choice.replace(self.shared.deciding(test, 0));
+    }
+
     /// The inputs to hold for the script to go further: those of the first
     /// formula it stopped at, counts and switches before any dimension.
     fn structural(&self) -> Vec<String> {
         let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
         for dimensions in [false, true] {
             for formula in self.needs.borrow().iter() {
-                let read =
-                    |p: &&Value| (p["kind"] == "length") == dimensions && words(formula).any(|word| p["name"].as_str() == Some(word));
+                let names = self.shared.reads(vec![formula]);
+                let read = |p: &&Value| (p["kind"] == "length") == dimensions && p["name"].as_str().is_some_and(|name| names.contains(name));
                 let found: Vec<_> = inputs.iter().filter(read).filter_map(|p| p["name"].as_str().map(str::to_owned)).collect();
                 if !found.is_empty() {
                     return found;
@@ -619,12 +723,23 @@ impl Builder {
         ["forms", "symbols"].iter().any(|k| self.data[k].as_array().is_some_and(|v| !v.is_empty()))
     }
 
-    fn finish(self) -> Result<Value> {
+    fn finish(mut self) -> Result<Value> {
         if self.data["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
             return Err("missing object name".into());
         }
         if !self.has_geometry() {
             return Err("no supported geometry".into());
+        }
+        let mut formulas = Vec::new();
+        for key in ["forms", "symbols", "plan_forms"] {
+            texts(&self.data[key], &mut formulas);
+        }
+        let read = self.shared.reads(formulas);
+        let list = self.shared.list.take();
+        let used: Vec<_> =
+            list.into_iter().filter(|(name, _)| read.contains(name)).map(|(name, formula)| json!({"name":name,"formula":formula})).collect();
+        if !used.is_empty() {
+            self.data["locals"] = Value::Array(used);
         }
         Ok(self.data)
     }
@@ -645,6 +760,11 @@ fn add(a: &str, b: &str) -> String {
         (_, "0") => a.into(),
         _ => format!("({a})+({b})"),
     }
+}
+
+#[cfg(feature = "archicad")]
+fn limited(text: String) -> Result<String> {
+    if text.len() > 900 { Err("formula too long".into()) } else { Ok(text) }
 }
 
 #[cfg(feature = "archicad")]
