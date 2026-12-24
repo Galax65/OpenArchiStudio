@@ -95,12 +95,64 @@ fn side(a: Flat, b: Flat, p: Flat) -> f64 {
     (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
 }
 
-/// Whether two segments cross at a point inside both.
-fn crosses(a: Flat, b: Flat, c: Flat, d: Flat) -> bool {
-    if [c, d].iter().any(|p| *p == a || *p == b) {
-        return false;
-    }
-    side(a, b, c) * side(a, b, d) <= 0. && side(c, d, a) * side(c, d, b) <= 0.
+/// Where a hole's rightmost corner `m` joins the ring round it: the corner of it nearest in direction to the line that runs
+/// right from `m`, which sees `m` with nothing between them (D. Eberly, "Triangulation by Ear Clipping"). The holes are
+/// joined from the right, so none that is still to come reaches past `m`. The nearest corner where the ring isn't round it.
+/// Three corners with less than `least` between them are in line.
+fn joint(ring: &[Flat], m: Flat, least: f64) -> Option<usize> {
+    let n = ring.len();
+    let around = |k: usize| (ring[(k + n - 1) % n], ring[k], ring[(k + 1) % n]);
+    // The nearest edge to the right with the face on this side of it.
+    let hit = (0..n)
+        .map(|k| (ring[k], ring[(k + 1) % n]))
+        .filter(|(p, q)| p[1] <= m[1] && m[1] <= q[1] && p[1] < q[1])
+        .map(|(p, q)| (p[0] + (q[0] - p[0]) * ((m[1] - p[1]) / (q[1] - p[1])), if p[0] > q[0] { p } else { q }))
+        .filter(|(x, _)| *x >= m[0])
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((x, far)) = hit else {
+        let from = |p: Flat| (p[0] - m[0]).hypot(p[1] - m[1]);
+        return (0..n).min_by(|a, b| from(ring[*a]).total_cmp(&from(ring[*b])));
+    };
+    // What stands between is a corner in the triangle of `m`, that point and the edge's far end.
+    let (up, down) = if far[1] > m[1] { (far, [x, m[1]]) } else { ([x, m[1]], far) };
+    let between = |p: Flat| p[0] <= far[0] && [(m, down), (down, up), (up, m)].iter().all(|(a, b)| side(*a, *b, p) >= -least);
+    // Where the ring touches itself, the corner with `m` on the face's side of it.
+    let sees = |k: usize| {
+        let (a, b, c) = around(k);
+        let over = |least: f64| {
+            let (into, out) = (side(a, b, m) > least, side(b, c, m) > least);
+            if side(a, b, c) > 0. { into && out } else { into || out }
+        };
+        u8::from(over(-least)) + u8::from(over(least))
+    };
+    let off = |k: usize| (ring[k][0] - m[0], (ring[k][1] - m[1]).abs());
+    (0..n).filter(|k| (ring[*k] == far || between(ring[*k])) && sees(*k) > 0).reduce(|best, k| {
+        let ((x, y), (u, v)) = (off(best), off(k));
+        let turn = v * x - y * u;
+        let nearer = if turn.abs() > least { turn < 0. } else { u < x || u == x && sees(k) > sees(best) };
+        if nearer { k } else { best }
+    })
+}
+
+/// The corner to cut off a ring next, from `from` on: one that turns in with no other corner in its triangle or on the line
+/// that closes it; failing that one with none inside; failing that one the ring runs straight or back on itself through.
+fn ear(ring: &[Flat], from: usize, least: f64) -> Option<usize> {
+    let n = ring.len();
+    let around = |k: usize| (ring[(k + n - 1) % n], ring[k], ring[(k + 1) % n]);
+    let clear = |k: usize, on: f64| {
+        let (a, b, c) = around(k);
+        side(a, b, c) > least
+            && ring
+                .iter()
+                .filter(|p| **p != a && **p != b && **p != c)
+                .all(|p| side(a, b, *p) <= least || side(b, c, *p) <= least || side(c, a, *p) <= on)
+    };
+    let order = || (from..n).chain(0..from.min(n));
+    let flat = |k: &usize| {
+        let (a, b, c) = around(*k);
+        side(a, b, c).abs() <= least
+    };
+    order().find(|k| clear(*k, -least)).or_else(|| order().find(|k| clear(*k, least))).or_else(|| order().find(flat))
 }
 
 /// A face with its holes as triangles, each edge of it on one of them, so that faces that share their edges stay closed.
@@ -125,44 +177,35 @@ pub(crate) fn face_triangles(rings: &[Vec<u32>], at: &[P3]) -> Vec<[u32; 3]> {
         [p[u], p[v]]
     };
     let mut ring = outer.clone();
-    let right = |hole: &[u32]| hole.iter().map(|i| flat(*i)[0]).fold(f64::NEG_INFINITY, f64::max);
-    let mut holes: Vec<&Vec<u32>> = holes.iter().collect();
-    holes.sort_by(|a, b| right(b).total_cmp(&right(a)));
-    // Join each hole to the outline by the shortest line that crosses nothing, or by the shortest there is.
-    for hole in holes {
-        let clear = |p: Flat, q: Flat| {
-            [ring.as_slice(), hole.as_slice()]
-                .iter()
-                .all(|r| (0..r.len()).all(|k| !crosses(p, q, flat(r[k]), flat(r[(k + 1) % r.len()]))))
-        };
-        let mut ways: Vec<(f64, usize, usize)> = Vec::with_capacity(ring.len() * hole.len());
-        for (i, p) in ring.iter().enumerate() {
-            for (j, q) in hole.iter().enumerate() {
-                let (a, b) = (flat(*p), flat(*q));
-                ways.push(((a[0] - b[0]).hypot(a[1] - b[1]), i, j));
-            }
-        }
-        ways.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let best = ways.iter().take(256).find(|(_, i, j)| clear(flat(ring[*i]), flat(hole[*j]))).or(ways.first());
-        let Some(&(_, i, j)) = best else { continue };
+    let mut plan: Vec<Flat> = ring.iter().map(|i| flat(*i)).collect();
+    let reach = plan.iter().flat_map(|p| [(p[0] - plan[0][0]).abs(), (p[1] - plan[0][1]).abs()]).fold(0., f64::max);
+    // Less than this is no area: a line's own rounding.
+    let least = reach * reach * 1e-12;
+    // Each hole with its rightmost corner, the rightmost hole first.
+    let mut holes: Vec<(Flat, usize, &Vec<u32>)> = holes
+        .iter()
+        .filter_map(|hole| {
+            let at = |k: &usize| flat(hole[*k]);
+            let first = (0..hole.len()).max_by(|a, b| at(a)[0].total_cmp(&at(b)[0]).then(at(b)[1].total_cmp(&at(a)[1])))?;
+            Some((at(&first), first, hole))
+        })
+        .collect();
+    holes.sort_by(|(a, ..), (b, ..)| b[0].total_cmp(&a[0]).then(a[1].total_cmp(&b[1])));
+    for (m, j, hole) in holes {
+        let Some(i) = joint(&plan, m, least) else { continue };
         let way: Vec<u32> = hole[j..].iter().chain(&hole[..=j]).chain([&ring[i]]).copied().collect();
+        plan.splice(i + 1..i + 1, way.iter().map(|k| flat(*k)).collect::<Vec<_>>());
         ring.splice(i + 1..i + 1, way);
     }
     let mut tris = Vec::with_capacity(ring.len());
+    let mut next = 0;
     while ring.len() > 3 {
         let n = ring.len();
-        let ear = (0..n).find(|&i| {
-            let [a, b, c] = [ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]].map(flat);
-            side(a, b, c) > 1e-9
-                && ring
-                    .iter()
-                    .map(|p| flat(*p))
-                    .filter(|p| *p != a && *p != b && *p != c)
-                    .all(|p| side(a, b, p) < 1e-9 || side(b, c, p) < 1e-9 || side(c, a, p) < -1e-9)
-        });
-        let Some(i) = ear else { break };
+        let Some(i) = ear(&plan, next, least) else { break };
         tris.push([ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]]);
         ring.remove(i);
+        plan.remove(i);
+        next = i;
     }
     // What is left is a triangle, or an outline the parameters cross over itself: a fan keeps every edge.
     tris.extend((1..ring.len().saturating_sub(1)).map(|k| [ring[0], ring[k], ring[k + 1]]));
@@ -172,7 +215,9 @@ pub(crate) fn face_triangles(rings: &[Vec<u32>], at: &[P3]) -> Vec<[u32; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom;
     use serde_json::json;
+    use std::f64::consts::PI;
 
     fn object(form: serde_json::Value) -> ObjectDefinition {
         serde_json::from_value(json!({
@@ -227,7 +272,8 @@ mod tests {
         let ring = |x: &str, z: serde_json::Value| -> Vec<serde_json::Value> {
             [("-", "-"), ("", "-"), ("", ""), ("-", "")].iter().map(|(a, b)| json!([format!("{a}{x}"), format!("{b}{x}"), z])).collect()
         };
-        let points = [ring("Width/2", json!(0)), ring("Width/4", json!(0)), ring("Width/2", json!("Height")), ring("Width/4", json!("Height"))];
+        let points =
+            [ring("Width/2", json!(0)), ring("Width/4", json!(0)), ring("Width/2", json!("Height")), ring("Width/4", json!("Height"))];
         let mut faces = vec![json!([[3, 2, 1, 0], [4, 5, 6, 7]]), json!([[8, 9, 10, 11], [15, 14, 13, 12]])];
         for k in 0..4 {
             let n = (k + 1) % 4;
@@ -241,6 +287,61 @@ mod tests {
             let wanted = sizes[0] * sizes[0] * 0.75 * sizes[1];
             assert!((volume(&pieces[0].tris) - wanted).abs() < 1., "{} of {wanted}", volume(&pieces[0].tris));
         }
+    }
+
+    /// The area of a face's triangles, each taken for itself: more than the face has where two of them overlap.
+    fn covered(rings: &[Vec<P2>]) -> (f64, usize) {
+        let at: Vec<P3> = rings.iter().flatten().map(|p| [p.0, p.1, 0.]).collect();
+        let mut from = 0;
+        let ids: Vec<Vec<u32>> = rings
+            .iter()
+            .map(|r| {
+                from += r.len() as u32;
+                (from - r.len() as u32..from).collect()
+            })
+            .collect();
+        let tris = face_triangles(&ids, &at);
+        let edges: BTreeSet<(u32, u32)> = tris.iter().flat_map(|&[a, b, c]| [(a, b), (b, c), (c, a)]).collect();
+        for ring in &ids {
+            for (k, a) in ring.iter().enumerate() {
+                assert!(edges.contains(&(*a, ring[(k + 1) % ring.len()])), "an edge of it is on no triangle");
+            }
+        }
+        let twice =
+            |[a, b, c]: [u32; 3]| cross(add(at[b as usize], mul(at[a as usize], -1.)), add(at[c as usize], mul(at[a as usize], -1.)))[2];
+        (tris.iter().map(|t| twice(*t).abs() / 2.).sum(), tris.len())
+    }
+
+    #[test]
+    fn the_triangles_of_a_lattice_never_overlap() {
+        let hole = |x: f64, y: f64, w: f64, h: f64| vec![P2(x, y), P2(x, y + h), P2(x + w, y + h), P2(x + w, y)];
+        // Panes in line, narrow bars between them, and a tall one beside every row.
+        // In line but for the rounding of where they stand.
+        for (columns, rows, off) in [(1, 9, 0.), (5, 4, 0.), (11, 2, 0.), (2, 11, 0.), (5, 4, 3e-13), (5, 4, -3e-13), (7, 5, 1e-11)] {
+            let (wide, high) = (columns as f64 * 600. + 40., rows as f64 * 450. + 40.);
+            let mut rings = vec![vec![P2(0., 0.), P2(wide + 300., 0.), P2(wide + 300., high), P2(0., high)]];
+            for i in 0..columns {
+                for j in 0..rows {
+                    let slip = off * ((i * 7 + j * 3) % 5) as f64;
+                    rings.push(hole(40. + 600. * i as f64 + slip, 40. + 450. * j as f64 - slip, 560., 410. + slip));
+                }
+            }
+            rings.push(hole(wide + 20., 20., 240., high - 40.));
+            let whole: f64 = rings.iter().map(|r| geom::area(r)).sum();
+            let (area, count) = covered(&rings);
+            assert!((area - whole).abs() < 1e-3, "{columns} by {rows}, {off} off: {area} of {whole}");
+            assert_eq!(count, rings.iter().map(Vec::len).sum::<usize>() + 2 * (rings.len() - 1) - 2);
+        }
+        // Round holes one beside another, turned a little so nothing is in line.
+        let turned = |p: P2| P2(p.0 * 0.96 - p.1 * 0.28, p.0 * 0.28 + p.1 * 0.96);
+        let mut rings = vec![[P2(0., 0.), P2(4000., 0.), P2(4000., 3000.), P2(0., 3000.)].map(turned).to_vec()];
+        for k in 0..12 {
+            let middle = P2(500. + 1000. * f64::from(k % 4), 500. + 1000. * f64::from(k / 4));
+            rings.push((0..24).map(|i| -f64::from(i) * PI / 12.).map(|a| turned(middle + P2(a.cos(), a.sin()) * 490.)).collect());
+        }
+        let whole: f64 = rings.iter().map(|r| geom::area(r)).sum();
+        let (area, _) = covered(&rings);
+        assert!((area - whole).abs() < 1e-3, "{area} of {whole}");
     }
 
     #[test]

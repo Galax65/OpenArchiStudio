@@ -46,6 +46,7 @@ use dimensions::dimension;
 pub use dimensions::dimension_preview;
 mod regions;
 mod section_again;
+mod shells;
 mod spots;
 
 pub use again::PlanKept;
@@ -2422,6 +2423,7 @@ fn plan_shows_among(m: &Model, key: Guid, n: f64, among: bool) -> (Vec<P2>, Vec<
             }
             Element::Room(r) if r.level == level => extent.push(r.point),
             Element::Mass(ms) if m.mass_cut_by(ms, r.cut) => extent.extend(m.mass_outline(ms, r.cut)),
+            Element::Shell(s) if s.level == level => extent.extend(s.outlines(m).into_iter().flatten()),
             Element::Component(c) if c.level == level => {
                 extent.extend(components.outlines(c));
                 for (mark, _) in m.component_marks(c) {
@@ -2524,6 +2526,11 @@ pub fn sketch(m: &Model, view: View, id: Id, e: &Element) -> Drawing {
                 // creating it has no neighbours yet and takes its plain rectangle.
                 let ring = if m.elements.get(id) == Some(e) { crate::runs::outline(m, id) } else { g.footprint() };
                 d.line(&ring, Pen::HEAVY, INK, true)
+            }
+        }
+        Element::Shell(s) => {
+            for ring in s.outlines(m) {
+                d.line(&ring, BY_CATEGORY, INK, true);
             }
         }
         Element::Component(c) => {
@@ -3921,7 +3928,9 @@ fn section_base_cancellable(
             if bar {
                 dots.push((s.owner(), ring));
             } else {
-                cuts.entry(s.owner()).or_default().push(junctions::Cut { owner: s.owner(), source: None, pane: s.pane(), ring });
+                // A shell's layers are cut one by one, and drawn as one: which is which is told by its source.
+                let source = s.layer().map(|k| (k, None));
+                cuts.entry(s.owner()).or_default().push(junctions::Cut { owner: s.owner(), source, pane: s.pane(), ring });
             }
         }
     }
@@ -3961,7 +3970,11 @@ fn section_base_cancellable(
     }
     let section = junctions::resolve(m, &look, m.pen_set(id), cuts.into_values().flatten(), 1.0 / d.view.scale);
     let mut cuts = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
-    for (owner, _, ring) in section.pieces {
+    let mut skins = std::collections::BTreeMap::<Id, Vec<(usize, Vec<P2>)>>::new();
+    for (owner, layer, ring) in section.pieces {
+        if let Some(k) = layer {
+            skins.entry(owner).or_default().push((k, ring.clone()));
+        }
         cuts.entry(owner).or_default().push(ring);
     }
     // Poché, then the edge of what is cut over it: joined walls show their union, as in plan, filled
@@ -4124,9 +4137,15 @@ fn section_base_cancellable(
             }
         }
     }
+    let coarse = d.detail == Detail::Coarse;
+    for (owner, rings) in skins.iter().filter(|_| !coarse) {
+        if let Some(Element::Shell(s)) = m.elements.get(*owner) {
+            d.owner = Some(*owner);
+            shells::layers(&mut d, m, s, rings);
+        }
+    }
     // Each layer of a compound floor, roof or ceiling it cuts: its material's cut pattern, a thin
     // line between each two, parallel to its faces.
-    let coarse = d.detail == Detail::Coarse;
     for (&owner, rings) in cuts.iter().filter(|_| !coarse) {
         if cancelled() {
             return None;
@@ -5842,6 +5861,20 @@ pub(crate) fn plan_raw(
         if let Some(s) = symbol {
             symbol_lines(&mut d, m, begin, s);
         }
+    }
+    // Shells as components are, and over that what the plane cuts of them, layer by layer.
+    for (&id, e) in all().filter(|_| !up).filter(|(id, _)| shown(**id)) {
+        let Element::Shell(s) = e else { continue };
+        let Some((bottom, top)) = s.span(m) else { continue };
+        if bottom >= range.cut || top <= range.depth {
+            continue;
+        }
+        d.drawing(Some(id));
+        d.owner = Some(id);
+        if range.under(top) {
+            underlay.insert(id);
+        }
+        shells::plan(&mut d, m, s, range.cut, &look);
     }
     // Walls and columns below the cut plane, as seen from it; past the bottom, faint.
     d.stage(stage::SEEN);

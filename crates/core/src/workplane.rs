@@ -116,10 +116,14 @@ impl From<Plane> for Frame {
     }
 }
 
-/// The upright reference plane of an extrusion roof: along its line, and up from its level plus offset. Sweep limits
-/// move the ends of the solid, not the reference plane or the profile's coordinate origin.
-pub fn roof_profile(m: &Model, id: Id) -> Option<Frame> {
-    let Element::Roof(r) = m.elements.get(id)? else { return None };
+/// The plane Edit Profile draws an extrusion roof's or a shell's profile on. A roof's is upright: along its line, and up from
+/// its level plus offset. Sweep limits move the ends of the solid, not the reference plane or the profile's coordinate origin.
+pub fn open_profile(m: &Model, id: Id) -> Option<Frame> {
+    let r = match m.elements.get(id)? {
+        Element::Roof(r) => r,
+        Element::Shell(s) => return Some(s.profile_plane(m)),
+        _ => return None,
+    };
     let x = r.extrusion.as_ref()?;
     let u = (x.line[1] - x.line[0]).unit();
     Some(Frame { origin: [x.line[0].0, x.line[0].1, m.elevation(r.level) + r.offset], normal: [u.1, -u.0, 0.0] })

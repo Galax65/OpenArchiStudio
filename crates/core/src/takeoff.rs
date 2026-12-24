@@ -1,4 +1,4 @@
-//! Material takeoff: what the layers of the project's walls, floors, roofs and ceilings come to in each
+//! Material takeoff: what the layers of the project's walls, floors, roofs, ceilings and shells come to in each
 //! material — its area, its volume and its mass, and that with waste — as a schedule of the project does
 //! (`takeoff`). The area is the element's net surface area from `Model::areas` (openings and shafts taken
 //! out, a slope measured along it, as TZ-031 has it), never its plan area: a takeoff counts a layer twice
@@ -16,7 +16,7 @@ use crate::model::{Element, Function, Guid, Id, Layer, Model};
 use crate::schedule::{Column, Kind, Table};
 
 /// The categories a takeoff counts: the compound ones whose types carry layers.
-pub const CATEGORIES: [&str; 4] = ["wall", "floor", "roof", "ceiling"];
+pub const CATEGORIES: [&str; 5] = ["wall", "floor", "roof", "ceiling", "shell"];
 
 /// The categories a call may name.
 const MAX_CATEGORIES: usize = CATEGORIES.len();
@@ -407,6 +407,7 @@ pub(crate) fn layers_of<'a>(m: &'a Model, e: &'a Element) -> Option<(&'static st
         Element::Floor(f) => m.types.floor.get(&f.type_name).map(|t| ("floor", f.type_name.as_str(), &t.layers[..])),
         Element::Roof(r) => m.types.roof.get(&r.type_name).map(|t| ("roof", r.type_name.as_str(), &t.layers[..])),
         Element::Ceiling(c) => m.types.ceiling.get(&c.type_name).map(|t| ("ceiling", c.type_name.as_str(), &t.layers[..])),
+        Element::Shell(s) => m.types.shell.get(&s.type_name).map(|t| ("shell", s.type_name.as_str(), &t.layers[..])),
         _ => None,
     }
 }
@@ -544,15 +545,17 @@ pub fn eval(m: &Model, t: &Takeoff) -> Result<Eval, String> {
             sum.ids.insert(*id);
         }
         let area_m2 = area.net / 1e6;
-        for layer in layers {
+        // A bent layer holds more on the outside of its bend than on the inside.
+        let bent = if let Element::Shell(s) = e { s.layer_volumes(m, layers.len()) } else { Vec::new() };
+        for (k, layer) in layers.iter().enumerate() {
             if layer.material.trim().is_empty() {
                 warnings.insert(format!("{id}: a layer of {cat} type `{type_name}` has no material (`layer_without_material`)"));
                 continue;
             }
             let mass = m.materials.get(&layer.material).map(|mat| Mass { density: mat.density, per_area: mat.mass_per_m2 });
-            let volume_m3 = area_m2 * (layer.thickness / 1000.0);
+            let volume_m3 = bent.get(k).map_or(area_m2 * (layer.thickness / 1000.0), |v| v / 1e9);
             let kg = match mass.filter(Mass::known) {
-                Some(mass) => Some(mass.of(area_m2, layer.thickness)),
+                Some(mass) => Some(mass.of(area_m2, if area_m2 > 0. { volume_m3 / area_m2 * 1000. } else { layer.thickness })),
                 None => {
                     warnings.insert(format!("material `{}` has no density: its mass is not counted", layer.material));
                     None

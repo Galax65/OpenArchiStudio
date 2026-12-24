@@ -39,8 +39,8 @@ pub enum Of {
     /// A wall's shape in elevation (Edit Profile), sketched on its face in a section, an elevation or the 3D view: its points
     /// `[along, up]` from its start at its base.
     Profile(Id),
-    /// An existing extrusion roof's open profile, in its upright reference plane.
-    RoofProfile(Id),
+    /// An existing extrusion roof's or shell's open profile, on the plane it is drawn in (`workplane::open_profile`).
+    OpenProfile(Id),
     /// A railing's path, redrawn in plan: lines joined end to end into one open line.
     RailingPath(Id),
     /// A new ramp on the level, sketched: its sides, and its run lines.
@@ -201,7 +201,7 @@ impl Sketch {
             Of::Region { masking: true, .. } => msg!("Create Masking Region Boundary"),
             Of::Edit(_) => "Edit Boundary",
             Of::Profile(_) => msg!("Modify | Walls > Edit Profile"),
-            Of::RoofProfile(_) => msg!("Edit Profile"),
+            Of::OpenProfile(_) => msg!("Edit Profile"),
             Of::RailingPath(_) => msg!("Edit Railing Path"),
             Of::Form { revolve: false, void: false, edit: false } => msg!("Modify | Create Extrusion"),
             Of::Form { revolve: true, void: false, edit: false } => msg!("Modify | Create Revolve"),
@@ -845,24 +845,37 @@ impl BimApp {
         }
     }
 
-    pub(crate) fn roof_profile_selected(&self) -> Option<Id> {
+    pub(crate) fn open_profile_selected(&self) -> Option<Id> {
         let &[id] = self.selection.as_slice() else { return None };
-        openarchistudio_core::workplane::roof_profile(&self.session.model, id).map(|_| id)
+        openarchistudio_core::workplane::open_profile(&self.session.model, id).map(|_| id)
     }
 
-    pub(crate) fn editing_roof_profile(&self) -> bool {
-        self.sketch.as_ref().is_some_and(|sk| matches!(sk.of, Of::RoofProfile(_)))
+    pub(crate) fn editing_open_profile(&self) -> bool {
+        self.sketch.as_ref().is_some_and(|sk| matches!(sk.of, Of::OpenProfile(_)))
+    }
+
+    /// Whether the open profile being sketched is an extrusion roof's, which takes straight lines alone.
+    pub(crate) fn editing_straight_profile(&self) -> bool {
+        self.sketch
+            .as_ref()
+            .is_some_and(|sk| matches!(sk.of, Of::OpenProfile(id) if matches!(self.session.model.elements.get(id), Some(Element::Roof(_)))))
     }
 
     /// Edit the existing open profile on its own upright plane, using the shared sketch tools and `modify` on Finish.
-    pub(crate) fn edit_roof_profile(&mut self) {
-        let Some(id) = self.roof_profile_selected() else { return };
-        let Some(Element::Roof(r)) = self.session.model.elements.get(id) else { return };
-        let Some(x) = &r.extrusion else { return };
-        let lines = x.profile.windows(2).map(|p| SketchLine::new(p[0], p[1])).collect();
-        let Some(frame) = openarchistudio_core::workplane::roof_profile(&self.session.model, id) else { return };
-        let min = x.profile.iter().fold(P2(f64::INFINITY, f64::INFINITY), |a, b| P2(a.0.min(b.0), a.1.min(b.1)));
-        let max = x.profile.iter().fold(P2(f64::NEG_INFINITY, f64::NEG_INFINITY), |a, b| P2(a.0.max(b.0), a.1.max(b.1)));
+    pub(crate) fn edit_open_profile(&mut self) {
+        let Some(id) = self.open_profile_selected() else { return };
+        let lines: Vec<SketchLine> = match self.session.model.elements.get(id) {
+            Some(Element::Roof(r)) => {
+                let Some(x) = &r.extrusion else { return };
+                x.profile.windows(2).map(|p| SketchLine::new(p[0], p[1])).collect()
+            }
+            Some(Element::Shell(s)) => s.profile_lines(&self.session.model),
+            _ => return,
+        };
+        let points: Vec<P2> = lines.iter().flat_map(SketchLine::points).collect();
+        let Some(frame) = openarchistudio_core::workplane::open_profile(&self.session.model, id) else { return };
+        let min = points.iter().fold(P2(f64::INFINITY, f64::INFINITY), |a, b| P2(a.0.min(b.0), a.1.min(b.1)));
+        let max = points.iter().fold(P2(f64::NEG_INFINITY, f64::NEG_INFINITY), |a, b| P2(a.0.max(b.0), a.1.max(b.1)));
         self.open_sheet(Sheet::View3D);
         // Face the profile so even a roof whose plane was edge-on can be edited immediately. Navigation remains free.
         let (width, height) = if self.view_rect.is_positive() {
@@ -872,14 +885,14 @@ impl BimApp {
         };
         self.orbit.camera = Some(openarchistudio_core::view3d::Camera {
             azimuth: frame.normal[1].atan2(frame.normal[0]).to_degrees(),
-            elevation: 0.0,
+            elevation: frame.normal[2].clamp(-1.0, 1.0).asin().to_degrees(),
             scale: (f64::from(width) / (max.0 - min.0).max(1000.0)).min(f64::from(height) / (max.1 - min.1).max(1000.0)) * 0.7,
             target: frame.point((min + max) * 0.5),
             width,
             height,
             lens: None,
         });
-        self.start_sketch(Of::RoofProfile(id), lines);
+        self.start_sketch(Of::OpenProfile(id), lines);
         self.drawing.sketch = draw::Shape::Line;
         self.tool = Tool::Modify;
     }
@@ -902,7 +915,12 @@ impl BimApp {
         match self.selection.as_slice() {
             [id] => match self.session.model.elements.get(*id) {
                 Some(
-                    Element::Floor(_) | Element::Ceiling(_) | Element::Shaft(_) | Element::FilledRegion(_) | Element::FramingSystem(_),
+                    Element::Floor(_)
+                    | Element::Ceiling(_)
+                    | Element::Shaft(_)
+                    | Element::Shell(_)
+                    | Element::FilledRegion(_)
+                    | Element::FramingSystem(_),
                 ) => true,
                 Some(Element::Roof(r)) => r.extrusion.is_none(),
                 _ => false,
@@ -979,16 +997,21 @@ impl BimApp {
             }
             return;
         }
-        if let Of::RoofProfile(id) = sk.of {
-            let profile = match solver::extrusion_profile(&sk.lines) {
-                Ok(profile) => profile,
+        if let Of::OpenProfile(id) = sk.of {
+            let m = &self.session.model;
+            let drawn = match m.elements.get(id) {
+                Some(Element::Shell(s)) => s.profile_drawn(m, &sk.lines).map(|profile| json!({"id": id, "profile": profile})),
+                _ => solver::extrusion_profile(&sk.lines).map(|profile| json!({"id": id, "extrusion": {"profile": profile}})),
+            };
+            let change = match drawn {
+                Ok(change) => change,
                 Err(text) => {
                     sk.wrong = (0..sk.lines.len()).collect();
                     self.status = Status { text, error: true };
                     return;
                 }
             };
-            if self.run("modify", json!({"id": id, "extrusion": {"profile": profile}})).is_some() {
+            if self.run("modify", change).is_some() {
                 self.sketch = None;
                 self.tool = Tool::Modify;
                 self.forget_picks();
@@ -1028,7 +1051,7 @@ impl BimApp {
                 ("modify", json!({"id": id, "profile": if plain { json!([]) } else { json!(loops) }}))
             }
             // A contour is finished by `finish_contour` above; an object's form is the object document's (`editor/sketch.rs`).
-            Of::Contour(_) | Of::Form { .. } | Of::RoofProfile(_) | Of::RailingPath(_) | Of::Ramp(_) | Of::RampEdit(_) => return,
+            Of::Contour(_) | Of::Form { .. } | Of::OpenProfile(_) | Of::RailingPath(_) | Of::Ramp(_) | Of::RampEdit(_) => return,
         };
         // Edit Profile's wall stays selected.
         let profiled = match self.sketch.as_ref().map(|sk| sk.of) {
@@ -1054,7 +1077,7 @@ impl BimApp {
         let revision =
             matches!(self.sketch.as_ref().map(|sk| sk.of), Some(Of::Contour(ContourDraft { target: ContourTarget::RevisionCloud { .. } })));
         let edited = match self.sketch.take() {
-            Some(Sketch { of: Of::Edit(id) | Of::RoofProfile(id) | Of::RailingPath(id), .. }) => Some(id),
+            Some(Sketch { of: Of::Edit(id) | Of::OpenProfile(id) | Of::RailingPath(id), .. }) => Some(id),
             Some(Sketch { of: Of::Contour(ContourDraft { target: ContourTarget::FramingSystem { id: Some(id) } }), .. }) => Some(id),
             _ => None,
         };
@@ -1173,7 +1196,7 @@ impl BimApp {
     /// the first, the loop is closed and the next line starts anew), Rectangle's corner, Arc's ends then the point it
     /// passes through, Pick Walls' wall (`wall`), or with Modify a line picked.
     pub(crate) fn sketch_click(&mut self, m: &Model, p: P2, raw: P2, reach: f64, wall: Option<Id>, mods: Modifiers) {
-        if self.editing_roof_profile()
+        if self.editing_open_profile()
             && (matches!(self.tool, Tool::SketchPick)
                 || (matches!(self.tool, Tool::SketchLine(_)) && !matches!(self.shape(), draw::Shape::Line | draw::Shape::Polyline)))
         {
@@ -1489,7 +1512,7 @@ impl BimApp {
             (Icon::Split, msg!("Split Element"), msg!("Split Element (SL): click a wall or a line where to split it"), Tool::Split),
             (Icon::Offset, msg!("Offset"), msg!("Offset (OF): pick a wall or a line; a copy goes to the cursor's side"), Tool::Offset),
         ];
-        let profile = self.editing_roof_profile();
+        let profile = self.editing_open_profile();
         let tools: Vec<_> = tools.into_iter().filter(|(_, _, _, tool)| !profile || !matches!(tool, Tool::Align(_))).collect();
         let columns = if profile && ribbon::listing() { 1 } else { 3 };
         panel(ui, "Modify", |ui| {
@@ -1517,7 +1540,7 @@ impl BimApp {
     pub(crate) fn mode_panel(&mut self, ui: &mut Ui) {
         let sketching = self.sketch.is_some();
         let boundary = self.boundary_selected() && self.tool == Tool::Modify;
-        let profile = self.roof_profile_selected().is_some() && self.tool == Tool::Modify;
+        let profile = self.open_profile_selected().is_some() && self.tool == Tool::Modify;
         // Placing a component: Load Object and Edit Object (Modify | Place Component); an object's instance selected, Edit
         // Object (Modify | <Category>).
         let placing = !sketching && matches!(self.tool, Tool::Component | Tool::Fixture(_));
@@ -1530,8 +1553,8 @@ impl BimApp {
         let drawn = ui.scope(|ui| {
             panel(ui, "Mode", |ui| {
                 if sketching {
-                    let tip = if self.editing_roof_profile() {
-                        msg!("Finish Edit Mode: apply the open profile to the extrusion roof")
+                    let tip = if self.editing_open_profile() {
+                        msg!("Finish Edit Mode: apply the profile")
                     } else {
                         msg!("Finish Edit Mode: the lines, closed into loops, become the outline and its holes")
                     };
@@ -1542,12 +1565,14 @@ impl BimApp {
                     if inked_button(ui, Icon::Close, "Cancel Edit Mode", false, tip, Some(pal().error)).clicked() {
                         self.cancel_sketch();
                     }
-                } else if profile {
-                    let tip = msg!("Edit Profile: change the extrusion roof's open profile on its upright plane");
-                    if big_button(ui, Icon::Line, msg!("Edit Profile"), false, tip).clicked() {
-                        self.edit_roof_profile();
+                }
+                if !sketching && profile {
+                    let tip = msg!("Edit Profile: draw the profile again on its own plane, in the 3D view");
+                    if big_button(ui, Icon::EditProfile, msg!("Edit Profile"), false, tip).clicked() {
+                        self.edit_open_profile();
                     }
-                } else if boundary {
+                }
+                if !sketching && boundary {
                     // A floor or a ceiling that follows a room has the room's outline.
                     let followed = self.follows_a_room(&self.selection);
                     let tip = "Edit Boundary: sketch its outline and holes again";
@@ -1942,7 +1967,7 @@ impl BimApp {
             Tool::TrimTo { .. } => msg!("Pick a sketch line to trim or extend, on the part to keep. Esc clears the boundary."),
             Tool::SketchLine(_) if self.shape() != draw::Shape::Line => return self.shape_prompt(),
             Tool::SketchLine(chain) if chain.is_empty() => "Click where the line starts.",
-            Tool::SketchLine(_) if self.editing_roof_profile() => {
+            Tool::SketchLine(_) if self.editing_open_profile() => {
                 msg!("Click the next profile point. Keep the profile open; Esc stops drawing.")
             }
             Tool::SketchLine(_) => msg!("Click the line's end; the next starts there. The first point again closes the loop; Esc stops."),
@@ -1950,7 +1975,7 @@ impl BimApp {
                 msg!("Pick Walls: a boundary line on the wall's core face under the pointer.")
             }
             Tool::SketchPick => msg!("Pick Walls: a boundary line on the wall's finish face under the pointer."),
-            Tool::Modify if self.editing_roof_profile() => msg!(
+            Tool::Modify if self.editing_open_profile() => msg!(
                 "Pick a profile line; drag its end grips or edit Along and Height in Properties. Finish applies the open profile; Cancel discards it."
             ),
             Tool::Modify if self.sketch_surface().is_some() => {

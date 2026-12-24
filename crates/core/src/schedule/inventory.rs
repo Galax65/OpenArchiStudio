@@ -9,8 +9,6 @@ use crate::{
 use serde_json::{Value, json};
 
 pub(crate) const ROLE: &str = "Component Role";
-pub(crate) const CORE_MATERIAL: &str = "Body Material";
-pub(crate) const GAUGE: &str = "Shell Thickness";
 
 pub(super) const FIELDS: &[Own] = &[
     ("Category", Kind::Text, From::Inventory("", "category")),
@@ -101,6 +99,7 @@ fn category(e: &Element) -> &'static str {
         Element::Beam(_) => "Beam",
         Element::Floor(_) => "Floor",
         Element::Roof(_) => "Roof",
+        Element::Shell(_) => "Shell",
         Element::Window(_) => "Window",
         Element::Door(_) => "Door",
         Element::Stair(_) => "Stair",
@@ -111,7 +110,6 @@ fn category(e: &Element) -> &'static str {
         Element::Toposolid(_) => "Toposolid",
         Element::Room(_) => "Room",
         _ => match role(e) {
-            "shell" => "Shell",
             "morph" => "Freeform",
             "void" => "Opening",
             _ => "Object",
@@ -120,7 +118,7 @@ fn category(e: &Element) -> &'static str {
 }
 
 fn material(m: &Model, e: &Element) -> Value {
-    let name = e.params().and_then(|p| p.get(CORE_MATERIAL)).and_then(Value::as_str).unwrap_or_else(|| super::finishes::base(m, e, ""));
+    let name = super::finishes::base(m, e, "");
     if let Some(index) = m.materials.get(name).and_then(|mat| mat.building.as_ref()).and_then(|b| b.source_index) {
         return Value::String(index.to_string());
     }
@@ -212,51 +210,6 @@ fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Opti
     Some((area / 1e6, volume / 1e9))
 }
 
-/// The inventory asks for the area of one reference surface. For a
-/// planar sheet the net solid already accounts for holes and operators.
-/// For a folded sheet the mitres add material on the outside of a bend:
-/// measure the actual generator, including arcs, after parameter edits.
-fn shell_area(m: &Model, c: &crate::model::Component, faces: &Faces) -> Option<f64> {
-    use crate::object::{Val, worth};
-    let obj = m.objects.get(&c.object)?;
-    let values = obj.values(&c.type_name, &c.params).ok()?;
-    let flexed = obj.flexed(&values).ok()?;
-    let [form] = flexed.forms.as_slice() else { return None };
-    let depth = (worth(&form.to, &values).ok()? - worth(&form.from, &values).ok()?).abs();
-    if depth <= 1e-8 {
-        return None;
-    }
-    let Some(Val::Number(n)) = values.get("Reference Edges") else {
-        return Some(faces.values.get("Net Volume")? * 1e3 / depth);
-    };
-    let lines = form.sketch.get(..*n as usize)?;
-    if lines.is_empty() {
-        return None;
-    }
-    let drawn = lines.iter().map(|l| l.curve(&mut |expr| worth(expr, &values))).collect::<Result<Vec<_>, _>>().ok()?;
-    if !m.component_has_cuts(c) {
-        let length = drawn.iter().map(|line| line.curve.length()).sum::<f64>();
-        return Some(length * depth / 1e6);
-    }
-    // An oblique cut can remove different areas on the two skins. In the
-    // sketch plane each remaining reference triangle projects to its edge.
-    let frame = flexed.frame(&form.host).ok()?;
-    let panels = form.extrusion_panels(&drawn).ok()?;
-    let edges: Vec<_> = panels.iter().flat_map(|line| line.curve.segments()).collect();
-    let pieces = m.cached_pieces(c, &m.shape_key(c)).ok()?;
-    let mut area = 0.;
-    for tri in pieces.iter().flat_map(|piece| &piece.tris) {
-        let profile = tri.map(|[x, y, z]| frame.local([x, if c.mirrored { -y } else { y }, z]).0);
-        if edges.iter().any(|e| profile.iter().all(|&p| crate::geom::dist_to_segment(p, e.start, e.end) <= 1e-4)) {
-            use crate::view3d::{cross, dot, sub};
-            let [a, b, d] = *tri;
-            let normal = cross(sub(b, a), sub(d, a));
-            area += dot(normal, normal).sqrt() * 0.5;
-        }
-    }
-    Some(area / 1e6)
-}
-
 /// The glass area includes the faces and edges. A variant may exclude
 /// its volume, even if the frame and panes share the same finish.
 fn glazed_measures(m: &Model, o: &crate::model::Opening, glass: &str) -> Option<(f64, f64)> {
@@ -324,13 +277,11 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
             } else {
                 j["volume"] = faces.value(m, "Net Volume");
             }
-            if let Element::Component(c) = e
-                && role(e) == "shell"
-            {
-                j["area"] = json!(shell_area(m, c, &faces));
-            } else {
-                j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
-            }
+            j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
+        }
+        Element::Shell(s) => {
+            j["volume"] = json!(s.volume(m) / 1e9);
+            j["area"] = json!(s.reference_area(m).map(|a| a / 1e6));
         }
         Element::Roof(_) | Element::Wall(_) => {
             if let Some(q) = m.quantities(id) {
@@ -393,6 +344,7 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
             j["inclination"] = json!(90.);
         }
         Element::Floor(f) => j["thickness"] = json!(m.floor_depth(f)),
+        Element::Shell(s) => j["thickness"] = json!(m.shell_thickness(s)),
         Element::Roof(r) => {
             j["inclination"] = json!(r.slope);
             if let Some(t) = m.types.roof.get(&r.type_name) {
@@ -442,7 +394,6 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
                     j["height"] = values["Height"].clone();
                 }
             }
-            "shell" => j["thickness"] = c.params.get(GAUGE).cloned().unwrap_or_default(),
             _ => (),
         },
         Element::Stair(s) => {
@@ -473,6 +424,7 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
                 | Element::Beam(_)
                 | Element::Floor(_)
                 | Element::Roof(_)
+                | Element::Shell(_)
                 | Element::Component(_)
                 | Element::Window(_)
                 | Element::Door(_)

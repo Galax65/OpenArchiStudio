@@ -19,11 +19,11 @@ impl Dice {
         self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         (self.next() % n.max(1) as u64) as usize
     }
 
-    fn mm(&mut self, span: i64) -> i64 {
+    pub(crate) fn mm(&mut self, span: i64) -> i64 {
         (self.next() % (2 * span as u64 + 1)) as i64 - span
     }
 }
@@ -460,6 +460,8 @@ fn every_kind_of_element_is_edited_at_random_or_named_as_not() {
         "wall",
         "door",
         "room",
+        // By `shell_tool_tests`.
+        "shell",
         "line",
         "text",
         "region",

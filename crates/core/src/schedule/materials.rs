@@ -69,8 +69,10 @@ pub(super) fn sources(m: &Model) -> Vec<(Id, &Element, Value)> {
                 }
                 let Some(q) = m.quantities(id) else { continue };
                 let depth = layers.iter().map(|l| l.thickness).sum::<f64>();
-                for layer in layers {
-                    let volume = if depth > 0. { q.volume * layer.thickness / depth } else { 0. };
+                let bent = if let Element::Shell(s) = e { s.layer_volumes(m, layers.len()) } else { Vec::new() };
+                for (k, layer) in layers.iter().enumerate() {
+                    let even = if depth > 0. { q.volume * layer.thickness / depth } else { 0. };
+                    let volume = bent.get(k).copied().unwrap_or(even);
                     push(&layer.material, layer.thickness, q.areas.net, volume);
                 }
             }

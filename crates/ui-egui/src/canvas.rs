@@ -2083,7 +2083,7 @@ fn picked(tool: &Tool) -> Vec<P2> {
         Tool::Wall(p) | Tool::Railing(p) | Tool::Mass(p) | Tool::DetailLine(p) | Tool::SketchLine(p) | Tool::Stair(p) | Tool::Ramp(p) => {
             p.clone()
         }
-        Tool::ExtrusionRoof(p) => p.clone(),
+        Tool::ExtrusionRoof(p) | Tool::Shell(p) => p.clone(),
         Tool::Grid(p)
         | Tool::ReferencePlane(p)
         | Tool::RoomSeparator(p)
@@ -4872,6 +4872,36 @@ impl BimApp {
                     }
                 }
             }
+            // As many clicks as its method takes; once made, selected.
+            Tool::Shell(pts) => {
+                let mut pts = pts.clone();
+                let p = self.snap_point(m, level, v, at, &pts, mods.shift);
+                if pts.last().is_some_and(|l| l.dist(p) <= TOL) {
+                    return;
+                }
+                pts.push(p);
+                if pts.len() < self.shell_method.clicks() {
+                    self.tool = Tool::Shell(pts);
+                    return;
+                }
+                match self.shell_drawn(m, level, &pts) {
+                    Ok(shell) => {
+                        let mut p = json!(shell);
+                        if let Some(o) = p.as_object_mut() {
+                            o.remove("type");
+                        }
+                        let p = self.typed("shell", p);
+                        if let Some(made) = self.run("shell", p) {
+                            self.selection = made["id"].as_u64().into_iter().collect();
+                            self.tool = Tool::Modify;
+                        }
+                    }
+                    Err(e) => {
+                        self.status = Status { text: e, error: true };
+                        self.tool = Tool::Shell(Vec::new());
+                    }
+                }
+            }
             // On the roof's slope under the cursor, as the Options Bar says.
             Tool::Dormer => {
                 match (hovered, m.units.parse(&self.dormer_width), m.units.parse(&self.dormer_height), number(&self.roof_slope)) {
@@ -7171,6 +7201,16 @@ impl BimApp {
                 with.push(self.found(sc, q, pts, false));
                 if let Ok(r) = self.extrusion_roof(m, level, &with) {
                     sketched(&Element::Roof(r));
+                }
+                return;
+            }
+            Tool::Shell(pts) if pts.len() + 1 < self.shell_method.clicks() => pts.as_slice(),
+            // The shell a click would make.
+            Tool::Shell(pts) => {
+                let mut with = pts.clone();
+                with.push(self.found(sc, q, pts, shift));
+                if let Ok(shell) = self.shell_drawn(m, level, &with) {
+                    sketched(&Element::Shell(shell));
                 }
                 return;
             }

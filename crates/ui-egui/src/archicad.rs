@@ -435,7 +435,7 @@ impl BimApp {
             self.finish_wall();
             self.set_shape(target, Method::Line);
         }
-        let profile = target == draw::Target::Sketch && self.editing_roof_profile();
+        let profile = target == draw::Target::Sketch && self.editing_straight_profile();
         let curtain = target == draw::Target::Sketch && self.editing_curtain_profile();
         let methods: &[Method] = if profile {
             &[Method::Line, Method::Polyline]
@@ -540,6 +540,7 @@ impl BimApp {
             (Icon::Beam, "Beam", Tool::Run("beam", None)),
             (Icon::Floor, "Floor", Tool::Floor),
             (Icon::Roof, "Roof", Tool::Roof),
+            (Icon::Vault, "Shell", Tool::Shell(Vec::new())),
             (Icon::Stair, "Stair", Tool::Stair(Vec::new())),
             (Icon::Railing, "Railing", Tool::Railing(Vec::new())),
             (Icon::CurtainGridVertical, CURTAIN_TOOL, Tool::Wall(Vec::new())),

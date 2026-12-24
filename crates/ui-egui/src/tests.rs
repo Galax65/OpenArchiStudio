@@ -3921,7 +3921,7 @@ mass {"boundary": [[1000, 1000], [3000, 1000], [3000, 2000], [1000, 2000]], "nam
         press(&mut h, tr("Demolish"));
         missed.extend(english(&h, l));
         // A wall's Properties and its contextual tab; a door's; a roof's; the tools' Options Bars.
-        let tools = ["Wall", "Roof", "Roof by Extrusion", "Floor", "Ceiling", "Shaft", "Dormer", "Stair", "Ramp", "Railing", "Component"]
+        let tools = ["Wall", "Roof", "Roof by Extrusion", "Shell", "Floor", "Ceiling", "Shaft", "Dormer", "Stair", "Ramp", "Railing", "Component"]
             .map(|t| (P2(0.0, 0.0), Some(t)));
         // A wall, a door, a roof's edge, a WC's cistern.
         // (and a mass's outline).
@@ -8781,6 +8781,7 @@ mod object_zoom;
 mod preview_visibility;
 mod select_instances;
 mod sheet_fit;
+mod shells;
 
 mod view3d_tools;
 mod window_drag;

@@ -100,6 +100,7 @@ pub fn kind_of(e: &Element) -> Result<Kind, String> {
         | E::Stair(_)
         | E::Ramp(_)
         | E::Railing(_)
+        | E::Shell(_)
         | E::Roof(_) => Ok(Kind::Model),
         E::FramingMember(_) => Ok(Kind::Model),
         E::Component(c) if c.adaptive.is_some() => {
@@ -889,6 +890,7 @@ pub fn points_of(m: &Model, e: &Element) -> Vec<P2> {
         Element::Door(_) | Element::Window(_) => Vec::new(),
         Element::Rebar(rb) => rb.path.iter().map(|q| P2(q[0], q[1])).collect(),
         Element::Component(c) => vec![c.at],
+        Element::Shell(s) => vec![s.at],
         Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => vec![c.at],
         Element::Stair(st) => vec![st.start],
         Element::Ramp(r) => vec![r.start],

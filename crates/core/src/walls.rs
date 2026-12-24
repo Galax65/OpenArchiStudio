@@ -1462,15 +1462,17 @@ pub fn underside(m: &Model, id: Id, q: P2) -> Option<f64> {
 /// Project the upward faces of a freestanding canopy. Its own operands
 /// could depend on the very wall being trimmed. Exclude such placements
 /// before evaluating any geometry, including while checking a new file.
-fn canopy(m: &Model, c: &crate::model::Component) -> Option<Vec<(Vec<P2>, Plane)>> {
-    if c.host.is_some() || c.adaptive.is_some() || !c.solid_cuts.is_empty() {
-        return None;
-    }
+fn canopy(m: &Model, e: &Element) -> Option<Vec<(Vec<P2>, Plane)>> {
     // The top follows the entire generating skin. Contact with the
     // supported wall can then consume part of that skin in the final solid.
-    let parts = m.derived.shape(m, &m.uncut_shape_key(c), || Ok(m.uncut_pieces(c))).ok()?;
+    let (parts, placement) = match e {
+        Element::Component(c) if c.host.is_none() && c.adaptive.is_none() && c.solid_cuts.is_empty() => {
+            (m.derived.shape(m, &m.uncut_shape_key(c), || Ok(m.uncut_pieces(c))).ok()?, m.component_placement(c))
+        }
+        Element::Shell(s) if s.solid_cuts.is_empty() => (s.whole(m).ok()?, crate::component_geometry::Built::placement(s, m)),
+        _ => return None,
+    };
     let [part] = parts.as_slice() else { return None };
-    let placement = m.component_placement(c);
     let mut faces: Vec<(Vec<P2>, Plane)> = Vec::new();
     for tri in &part.tris {
         let t = tri.map(|q| placement.place(q));
@@ -1508,7 +1510,7 @@ impl Model {
     pub fn can_trim_wall(&self, id: Id) -> bool {
         match self.elements.get(id) {
             Some(Element::Roof(_) | Element::Floor(_)) => true,
-            Some(Element::Component(c)) => canopy(self, c).is_some(),
+            Some(e @ (Element::Component(_) | Element::Shell(_))) => canopy(self, e).is_some(),
             _ => false,
         }
     }
@@ -1520,7 +1522,7 @@ fn trim_limit(m: &Model, w: &Wall) -> Bound {
         return Bound::of(m, w.attach_top, false, own);
     };
     let faces = match m.elements.get(target) {
-        Some(Element::Component(c)) => canopy(m, c).unwrap_or_default(),
+        Some(e @ (Element::Component(_) | Element::Shell(_))) => canopy(m, e).unwrap_or_default(),
         _ => Bound::of(m, Some(target), true, own).regions,
     };
     let regions = faces
@@ -1773,25 +1775,14 @@ fn construction_priority(m: &Model, e: &Element) -> Option<u16> {
 /// A supporting wall wins a tie with the finish over it. Resolve the
 /// reverse side of the attachment at evaluation time, so moving either
 /// participant or changing its building material updates the joint.
-pub(crate) fn shell_supports(m: &Model, shell: &crate::model::Component) -> Vec<Id> {
-    if shell.params.get(crate::schedule::ROLE).and_then(|v| v.as_str()) != Some("shell") {
-        return Vec::new();
-    }
-    let Some(priority) = shell
-        .params
-        .get(crate::schedule::CORE_MATERIAL)
-        .and_then(|v| v.as_str())
-        .and_then(|name| m.materials.get(name))
-        .and_then(|material| material.building.as_ref())
-        .map(|b| b.priority)
-    else {
-        return Vec::new();
-    };
+pub(crate) fn shell_supports(m: &Model, shell: &crate::shells::Shell) -> Vec<Id> {
+    let core = shell.core(m).and_then(|l| m.materials.get(&l.material)).and_then(|x| x.building.as_ref());
+    let Some(priority) = core.map(|b| b.priority) else { return Vec::new() };
     let mut supports = Vec::new();
     for &id in m.lookup().trimmed_walls.iter() {
         let Some(e @ Element::Wall(w)) = m.elements.get(id) else { continue };
         let Some(target) = w.attach_top.and_then(|g| m.elements.id(g)) else { continue };
-        if matches!(m.elements.get(target), Some(Element::Component(c)) if std::ptr::eq(c, shell))
+        if matches!(m.elements.get(target), Some(Element::Shell(s)) if std::ptr::eq(s, shell))
             && joins_automatically(e)
             && m.layers_join(0, id, target)
             && w.arc == 0.

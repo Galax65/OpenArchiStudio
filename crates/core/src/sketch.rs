@@ -1230,7 +1230,7 @@ mod tests {
         let Some(Element::Roof(r)) = s.model.elements.get(roof) else { panic!("roof") };
         let x = r.extrusion.as_ref().unwrap();
         assert_eq!((x.from, x.to, x.line), (-500.0, 4000.0, [P2(1000.0, 2000.0), P2(4600.0, 6800.0)]));
-        let frame = crate::workplane::roof_profile(&s.model, roof).unwrap();
+        let frame = crate::workplane::open_profile(&s.model, roof).unwrap();
         for q in [a, b, P2(2000.0, 900.0)] {
             assert!(frame.coordinates(frame.point(q)).dist(q) < 1e-9);
         }
@@ -2090,7 +2090,7 @@ mod command_tests {
         // A wall has no boundary.
         let w = run(&mut s, "wall", json!({"points": [[0, 0], [1000, 0]]}))["ids"][0].clone();
         let e = s.execute("edit_boundary", &json!({"id": w, "sketch": with_hole()})).unwrap_err();
-        assert!(e.contains("floor, a ceiling, a roof's footprint, a shaft or a filled region"), "{e}");
+        assert!(e.contains("floor, a ceiling, a roof's footprint, a shaft, a shell or a filled region"), "{e}");
     }
 
     #[test]

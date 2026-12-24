@@ -361,6 +361,9 @@ pub mod sheet;
 pub mod shell;
 #[cfg(test)]
 mod shell_tests;
+#[cfg(test)]
+mod shell_tool_tests;
+pub mod shells;
 pub mod shortcuts;
 pub mod site;
 pub mod skeleton;

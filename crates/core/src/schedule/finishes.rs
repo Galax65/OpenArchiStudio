@@ -38,8 +38,14 @@ type Rows = BTreeMap<(String, bool), f64>;
 fn construction(e: &Element) -> bool {
     matches!(
         e,
-        Element::Wall(_) | Element::Roof(_) | Element::Floor(_) | Element::Column(_) | Element::StructuralColumn(_) | Element::Beam(_)
-    ) || super::inventory::role(e) == "shell"
+        Element::Wall(_)
+            | Element::Roof(_)
+            | Element::Shell(_)
+            | Element::Floor(_)
+            | Element::Column(_)
+            | Element::StructuralColumn(_)
+            | Element::Beam(_)
+    )
 }
 
 fn surfaces(m: &Model, id: Id, e: &Element, mut push: impl FnMut(&str, bool, [P3; 3])) {

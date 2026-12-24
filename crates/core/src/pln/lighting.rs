@@ -139,6 +139,13 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
             Element::Component(c) if c.host.is_none() && m.objects.get(&c.object).is_some_and(|o| o.forms.len() == 1) => {
                 (m.component_placement(c).axes, None)
             }
+            // A flat shell that stands or lies square is a box as well, whichever of its axes is up.
+            Element::Shell(s) if s.profile.points.len() == 2 && s.profile.arcs.is_empty() => {
+                let axes = s.frame(0.).axes;
+                let level = axes.iter().find(|a| a[2].abs() < 1e-8);
+                let (Some(&x), true) = (level, axes.iter().any(|a| a[2].abs() > 1. - 1e-8)) else { continue };
+                ([x, cross([0., 0., 1.], x), [0., 0., 1.]], None)
+            }
             _ => continue,
         };
         if basis[2][2] < 1. - 1e-8 {
@@ -168,6 +175,10 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
                 paint.get(side).and_then(|n| n.as_str()).and_then(|n| m.materials.get(n)).map(|mat| mat.color)
             } else {
                 *single.get_or_init(|| {
+                    if let Element::Shell(s) = element {
+                        let paint = s.params.get(crate::paint::KEY).and_then(|p| p.get("all"));
+                        return paint.and_then(|n| n.as_str()).and_then(|n| m.materials.get(n)).map(|mat| mat.color);
+                    }
                     let Element::Component(c) = element else { return None };
                     let bodies = m.uncut_pieces(c);
                     let [body] = bodies.as_slice() else { return None };

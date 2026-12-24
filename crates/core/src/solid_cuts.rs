@@ -3,6 +3,7 @@
 //! Work in the target frame, including for mirrored and tilted placements.
 use crate::{
     csg,
+    component_geometry::Built,
     model::{Component, Element, Guid, Id, Model},
     object::Piece,
     view3d::{P3, dot, sub},
@@ -61,7 +62,7 @@ impl Element {
 pub(crate) fn operator(e: &Element) -> bool {
     matches!(
         e,
-        Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_) | Element::Floor(_) | Element::Roof(_) | Element::Component(_)
+        Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_) | Element::Floor(_) | Element::Roof(_) | Element::Component(_) | Element::Shell(_)
     )
 }
 
@@ -89,8 +90,8 @@ pub(crate) fn check_target(m: &Model, id: Id, operators: &[Guid]) -> Result<(), 
             }
             if seen.insert(id) {
                 let e = m.elements.get(id).filter(|e| operator(e)).ok_or_else(|| format!("invalid cutting element {id}"))?;
-                if let Element::Component(other) = e {
-                    visit(m, &other.solid_cuts, path, seen)?;
+                if let Element::Component(Component { solid_cuts, .. }) | Element::Shell(crate::shells::Shell { solid_cuts, .. }) = e {
+                    visit(m, solid_cuts, path, seen)?;
                 } else if let Element::Floor(f) = e {
                     visit(m, &f.solid_cuts, path, seen)?;
                     visit(m, &f.upward_cuts, path, seen)?;
@@ -186,15 +187,8 @@ impl Cuts {
                 let Some(e) = m.elements.get(id) else { continue };
                 self.placed.insert(id, Placed::default());
                 let meshes = match e {
-                    Element::Component(other) => {
-                        let mut parts = m.uncut_pieces(other);
-                        if m.component_has_cuts(other) {
-                            self.apply(m, other, &mut parts, depth + 1)?;
-                        }
-                        let placement = m.component_placement(other);
-                        // A sheet may be cut, but cannot enclose a cutting volume.
-                        parts.iter().filter(|p| !p.surface).map(|p| placement.solid(p).tris).collect()
-                    }
+                    Element::Component(other) => self.placed_body(m, other, depth)?,
+                    Element::Shell(other) => self.placed_body(m, other, depth)?,
                     _ if operator(e) => {
                         let mut parts = crate::component_geometry::Components::new(m);
                         crate::view3d::lazy_solids(m, id, e, &mut parts).iter().map(|s| s.triangles()).collect()
@@ -214,8 +208,20 @@ impl Cuts {
         Ok(())
     }
 
-    fn apply(&mut self, m: &Model, c: &Component, pieces: &mut Vec<Piece>, depth: usize) -> Result<(), String> {
-        let frame = m.component_placement(c);
+    /// What an operator is cut with, itself cut first.
+    fn placed_body(&mut self, m: &Model, e: &impl Built, depth: usize) -> Result<Vec<Mesh>, String> {
+        let mut parts = e.uncut(m);
+        let supports = e.supports(m);
+        if !e.operators().is_empty() || !supports.is_empty() {
+            self.apply(m, e, &supports, &mut parts, depth + 1)?;
+        }
+        let placement = e.placement(m);
+        // A sheet may be cut, but cannot enclose a cutting volume.
+        Ok(parts.iter().filter(|p| !p.surface).map(|p| placement.solid(p).tris).collect())
+    }
+
+    fn apply(&mut self, m: &Model, e: &impl Built, supports: &[Id], pieces: &mut Vec<Piece>, depth: usize) -> Result<(), String> {
+        let frame = e.placement(m);
         let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
         let mut bounds: Vec<_> = pieces.iter().map(|p| span(&p.tris)).collect();
         let mut trees: Vec<Option<csg::Difference>> = (0..pieces.len()).map(|_| None).collect();
@@ -254,12 +260,12 @@ impl Cuts {
             }
             Ok(())
         };
-        for id in crate::walls::shell_supports(m, c) {
+        for &id in supports {
             if let Some(prism) = crate::walls::support_prism(m, id) {
                 subtract(&prism, &mut self.meter)?;
             }
         }
-        self.visit(m, &c.solid_cuts, depth, subtract)?;
+        self.visit(m, e.operators(), depth, subtract)?;
         for (p, tree) in pieces.iter_mut().zip(trees) {
             if let Some(cut) = tree {
                 let tris = cut.finish();
@@ -344,8 +350,8 @@ pub(crate) fn world(
     Ok(changed.then_some(triangles))
 }
 
-pub(crate) fn subtract(m: &Model, c: &Component) -> Result<Vec<Piece>, String> {
-    let mut parts = m.uncut_pieces(c);
-    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.apply(m, c, &mut parts, 0)?;
+pub(crate) fn subtract(m: &Model, e: &impl Built, supports: &[Id]) -> Result<Vec<Piece>, String> {
+    let mut parts = e.uncut(m);
+    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.apply(m, e, supports, &mut parts, 0)?;
     Ok(parts)
 }

@@ -217,7 +217,7 @@ pub fn automatic(e: &Element) -> u32 {
     match e.category() {
         "wall" | "door" | "window" => 1,
         "floor" | "ceiling" => 2,
-        "roof" => 3,
+        "roof" | "shell" => 3,
         "stair" | "railing" | "ramp" => 4,
         "column" | "beam" | "foundation" | "rebar" | "framing" => 5,
         "component" | "furniture" => 6,

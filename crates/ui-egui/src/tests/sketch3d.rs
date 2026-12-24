@@ -63,7 +63,7 @@ fn extrusion_roof_rotated_profile_grips_and_numeric_heights_work_in_both_profile
         if !rev {
             assert!(h.get_by_label("Split Element").rect().right() < h.state().view_rect.left());
         }
-        let frame = openarchistudio_core::workplane::roof_profile(&h.state().session.model, roof).unwrap();
+        let frame = openarchistudio_core::workplane::open_profile(&h.state().session.model, roof).unwrap();
         assert_eq!(frame.origin, [1000.0, 2000.0, 3000.0]);
         let at = h.state().screen3(frame.point(P2(1500.0, 750.0)));
         if let Ok(folder) = std::env::var("OPENARCHISTUDIO_EXTRUSION_DUMP") {

@@ -98,6 +98,11 @@ object {"name": "Sign", "category": "generic", "variants": {"A": {}}, "options":
 reference_plane {"name": "Ramp", "start": [80000, 0, 0], "end": [84000, 0, 0], "up": [0, 0.8660254037844386, 0.5]}
 object_place {"object": "Sign", "at": [81000, 1000], "host": {"plane": "Ramp"}}
 
+# Shells: a vault in three layers with an opening through it, each layer a body of its own, and a dome; IfcBuildingElementProxies.
+type {"category": "shell", "name": "Vault", "layers": [{"function": "finish", "material": "Plaster", "thickness": 15}, {"function": "structure", "material": "Concrete", "thickness": 120}, {"function": "thermal", "material": "Insulation", "thickness": 80}]}
+shell {"type": "Vault", "at": [90000, 0], "profile": {"points": [[0, 0], [4000, 0]], "arcs": [-180]}, "sweep": {"kind": "extruded", "along": [0, 6000, 0]}, "holes": [{"path": {"points": [[1500, 2000], [2500, 2000], [2500, 3000], [1500, 3000]]}}]}
+shell {"at": [100000, 3000], "profile": {"points": [[0, 2000], [2000, 0]], "arcs": [-90]}, "sweep": {"kind": "revolved", "turn": 360}}
+
 # A framed wall with a window: its studs, plates, header and sill IfcMembers aggregated to it, the wall keeping its body.
 type {"category":"wall","name":"2x4 Framed","layers":[{"function":"finish","material":"Plaster","thickness":13},{"function":"structure","material":"Timber","thickness":89},{"function":"finish","material":"Plaster","thickness":13}]}
 @framed = wall {"points":[[0,20000],[6000,20000]],"type":"2x4 Framed","height":2448}

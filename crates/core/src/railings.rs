@@ -722,7 +722,7 @@ impl Host {
                 let l = crate::stairs::layout(m, e)?;
                 Some(Host::Ramp(l.walk, l.width / 2.0))
             }
-            Element::Floor(_) | Element::Roof(_) | Element::Toposolid(_) => {
+            Element::Floor(_) | Element::Roof(_) | Element::Shell(_) | Element::Toposolid(_) => {
                 let id = m.elements.id(g)?;
                 let (lo, hi) = plan.iter().fold((P2(f64::MAX, f64::MAX), P2(f64::MIN, f64::MIN)), |(lo, hi), p| {
                     (P2(lo.0.min(p.0), lo.1.min(p.1)), P2(hi.0.max(p.0), hi.1.max(p.1)))

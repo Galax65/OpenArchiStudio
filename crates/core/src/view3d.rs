@@ -210,8 +210,9 @@ pub(crate) struct Tri {
     /// Its form's Visibility Settings, packed with its component's x axis ([`crate::object::visibility::packed`]); 0 for
     /// anything drawn in every view.
     vis: u32,
-    /// Low byte: the visibility tag (stair or railing). The high bits
-    /// identify separate panes of a glazed door. Zero means the whole element.
+    /// Low byte: the visibility tag (stair or railing). The two over it
+    /// identify separate panes of a glazed door, the highest a shell's layer.
+    /// Zero means the whole element.
     part: u32,
 }
 
@@ -240,7 +241,7 @@ fn part_of(tex: u32) -> Option<crate::curtain::PartKind> {
 
 impl Tri {
     fn pane(&self) -> u32 {
-        self.part >> 8
+        self.part >> 8 & 0xffff
     }
 
     /// The material slot, shared with the texture sampler. Untextured surfaces have an empty sampler.
@@ -647,7 +648,12 @@ impl Solid {
     }
 
     pub(crate) fn pane(&self) -> u32 {
-        self.part() >> 8
+        self.part() >> 8 & 0xffff
+    }
+
+    /// Which of its type's layers it is, where it is one on its own: a shell's.
+    pub(crate) fn layer(&self) -> Option<usize> {
+        (self.part() >> 24).checked_sub(1).map(|k| k as usize)
     }
 
     /// The low byte holds the view visibility tag.
@@ -2055,7 +2061,8 @@ pub(crate) fn top_solids(m: &Model, id: Id, (lo, hi): (P2, P2)) -> Vec<Solid> {
         });
         a.0 <= hi.0 + pad && b.0 >= lo.0 - pad && a.1 <= hi.1 + pad && b.1 >= lo.1 - pad
     };
-    host_slab_solids(m, id, e, None)
+    let solids = if let Element::Shell(s) = e { shell_solids(m, id, s) } else { host_slab_solids(m, id, e, None) };
+    solids
         .into_iter()
         .filter_map(|s| match s {
             Solid::Mesh { owner, color, tex, tris, caps: _, round, shared, cut, vis, part } => {
@@ -2065,6 +2072,22 @@ pub(crate) fn top_solids(m: &Model, id: Id, (lo, hi): (P2, P2)) -> Vec<Solid> {
             other => Some(other),
         })
         .collect()
+}
+
+fn shell_solids(m: &Model, id: Id, shell: &crate::shells::Shell) -> Vec<Solid> {
+    let solid = |piece: crate::object::Piece| Solid::Mesh {
+        owner: id,
+        color: m.materials.get(&piece.material).map_or(ROOF, |x| Rgb(x.color[0], x.color[1], x.color[2])),
+        tex: skin(m, &piece.material),
+        tris: piece.tris,
+        caps: piece.caps,
+        round: false,
+        shared: false,
+        cut: true,
+        vis: 0,
+        part: piece.layer.map_or(0, |k| (k as u32 + 1) << 24),
+    };
+    shell.solids(m).into_iter().map(solid).collect()
 }
 
 fn host_slab_solids(m: &Model, id: Id, e: &Element, index: Option<&walls::Index>) -> Vec<Solid> {
@@ -2524,6 +2547,8 @@ fn solids_in_with(
                     });
                 }
             }
+            // Each layer on its own, in its material's colour.
+            Element::Shell(sh) => out.extend(shell_solids(m, id, sh)),
             // Each tread a block from the floor up to it, each landing a slab up to its top; the last
             // riser of a run climbs onto a landing, or the floor above.
             // A stair of a type, built as the type says.
@@ -3041,6 +3066,9 @@ pub(crate) fn layered_with(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
 }
 
 fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
+    if let Some(k) = s.layer() {
+        return vec![(s, Some(k))];
+    }
     let layers = match m.elements.get(s.owner()) {
         // A wall drawn in its imported shape is in that shape's materials already.
         Some(e) if e.imported().is_some() && crate::imported::live(m, s.owner()).is_some() => &[],
@@ -3500,13 +3528,19 @@ fn exterior_slab_faces(tris: &mut Vec<Tri>) {
     tris.retain(|_| !hidden.next().unwrap_or_default());
 }
 
-/// Apply the same topology and paint operations to complete and incremental scenes.
-/// Neighbours must only be invalidated if these final triangles differ.
-fn prepare_triangles(m: &Model, rules: &HashMap<Id, Rule>, id: Id, own: &mut Vec<Tri>) -> Vec<&'static str> {
+/// Element `id`'s triangles as every picture draws them, a section's of what can show as the whole scene's: a slab's without
+/// the faces its pieces meet at, each with its own numbers of its curved surfaces and flat faces.
+fn outer_surfaces(m: &Model, id: Id, own: &mut Vec<Tri>) {
     if matches!(m.elements.get(id), Some(Element::Floor(_))) {
         exterior_slab_faces(own);
     }
     local_surfaces(own);
+}
+
+/// Apply the same topology and paint operations to complete and incremental scenes.
+/// Neighbours must only be invalidated if these final triangles differ.
+fn prepare_triangles(m: &Model, rules: &HashMap<Id, Rule>, id: Id, own: &mut Vec<Tri>) -> Vec<&'static str> {
+    outer_surfaces(m, id, own);
     let faces: Vec<&'static str> = own.iter().map(|t| rules.get(&t.owner).map_or("", |r| r.face(&t.p))).collect();
     painted(m, own, &faces);
     faces
@@ -4321,9 +4355,12 @@ impl Scene {
                     }
                     let Some((id, _, at)) = boxes.get(i) else { continue };
                     if tiles.may_show_on(clip, screens.get(i).and_then(Option::as_ref)) {
+                        let mut outer = Vec::new();
                         for solid in own(*id, at).flat_map(|s| layered(m, s)) {
-                            solid.tris(&mut tris);
+                            solid.tris(&mut outer);
                         }
+                        outer_surfaces(m, *id, &mut outer);
+                        tris.append(&mut outer);
                     }
                 }
                 Some(tris)
@@ -4739,9 +4776,12 @@ fn section_object(
         Some(e) if at.is_empty() && e.run().is_some() => lazy_solids(m, id, e, components),
         _ => solids.painted(at).filter(|s| s.owner() == id && s.seen_in(look)).collect(),
     };
+    let mut own = Vec::new();
     for solid in made.into_iter().flat_map(|s| layered(m, s)) {
-        solid.tris(tris);
+        solid.tris(&mut own);
     }
+    outer_surfaces(m, id, &mut own);
+    tris.append(&mut own);
 }
 
 /// The box round `points`, lowest corner and highest; none for no points.
@@ -8039,6 +8079,29 @@ mod tests {
             // The furniture behind the facade, and the rooms' services, are left out.
             assert!(lean.tris.len() * 4 < whole.tris.len(), "{name}: {} of {} triangles", lean.tris.len(), whole.tris.len());
         }
+    }
+
+    #[test]
+    fn a_sections_scene_leaves_out_the_faces_a_slabs_pieces_meet_at_as_the_whole_scene_does() {
+        let mut s = crate::engine::Session::new();
+        let boundary = [[0, 0], [9000, 0], [9000, 6000], [0, 6000]];
+        let opening = [[3000, 2000], [5000, 1500], [6000, 4000], [3500, 4500]];
+        let floor = s.execute("floor", &serde_json::json!({"boundary": boundary, "openings": [opening]})).unwrap()["id"].as_u64().unwrap();
+        let id = s.execute("section", &serde_json::json!({"start": [-1000, 1000], "end": [10_000, 1000]})).unwrap()["id"].as_u64().unwrap();
+        let m = &s.model;
+        let (solids, placed, boxes) = solids_and_extremes(m);
+        let mut ranges: HashMap<Id, std::ops::Range<usize>> = HashMap::new();
+        for (i, s) in solids.iter().enumerate() {
+            ranges.entry(s.owner()).and_modify(|r| r.end = i + 1).or_insert(i..i + 1);
+        }
+        let pieces: usize = solids.iter().filter(|s| s.owner() == floor).map(|s| s.triangles().len()).sum();
+        let solids = PreparedSolids::Owned(solids);
+        let (cam, clip) = crate::render::section_camera(m, id, crate::render::section_fit(m, id, 400, 300)).unwrap();
+        let look = Look::of(m, id);
+        let own = |s: &Scene| s.tris.iter().filter(|t| t.owner == floor).map(|t| t.p.map(|p| p.map(f64::to_bits))).collect::<Vec<_>>();
+        let part = own(&Scene::section(m, (&solids, &ranges, &placed, &boxes), &cam, &clip, &look));
+        assert!(part.len() < pieces, "{} of {pieces}: its pieces meet inside it", part.len());
+        assert_eq!(part, own(&Scene::for_look(m, &look)));
     }
 
     #[test]

@@ -8,6 +8,54 @@ use crate::object::Piece;
 /// What a shape is the shape of: its object, its type, whether it is mirrored, and the values its object evaluates.
 pub(crate) type Key = (String, String, bool, String);
 
+/// An element whose body is made in axes of its own and placed: an object's component, or a shell.
+pub(crate) trait Built {
+    /// What its body, its cuts made, is one of.
+    fn shape_key(&self, m: &Model) -> Key;
+    /// Its body before anything is cut from it.
+    fn uncut(&self, m: &Model) -> Vec<Piece>;
+    fn placement(&self, m: &Model) -> crate::hosting::Placement;
+    /// The elements whose bodies are cut from it.
+    fn operators(&self) -> &[crate::model::Guid];
+    /// The walls that hold it up, where they reach into it.
+    fn supports(&self, _m: &Model) -> Vec<Id> {
+        Vec::new()
+    }
+
+    /// Its body in its own axes; none where it can't be cut.
+    fn body(&self, m: &Model, key: &Key) -> Result<std::sync::Arc<Vec<Piece>>, String>
+    where
+        Self: Sized,
+    {
+        m.derived.shape(m, key, || {
+            let supports = self.supports(m);
+            if self.operators().is_empty() && supports.is_empty() {
+                Ok(self.uncut(m))
+            } else {
+                crate::solid_cuts::subtract(m, self, &supports)
+            }
+        })
+    }
+}
+
+impl Built for Component {
+    fn shape_key(&self, m: &Model) -> Key {
+        m.shape_key(self)
+    }
+
+    fn uncut(&self, m: &Model) -> Vec<Piece> {
+        m.uncut_pieces(self)
+    }
+
+    fn placement(&self, m: &Model) -> crate::hosting::Placement {
+        m.component_placement(self)
+    }
+
+    fn operators(&self) -> &[crate::model::Guid] {
+        &self.solid_cuts
+    }
+}
+
 /// One local object shape and every component that places it. Mirroring and instance parameters
 /// are part of the shape key; rotation and translation belong to the placement. The scene finds its copies an element at a
 /// time ([`SharedComponents::key`]); the whole set is what the tests hold that to.
@@ -203,23 +251,23 @@ impl<'a> Components<'a> {
         (base + lo, base + hi)
     }
 
-    fn key(&self, c: &Component) -> Key {
-        self.model.shape_key(c)
+    fn key(&self, c: &impl Built) -> Key {
+        c.shape_key(self.model)
     }
 
     /// Its pieces in its own axes: kept with the model's copies ([`crate::derived::Derived::shape`]), made once.
-    fn local(&mut self, c: &Component) -> &[Piece] {
+    fn local(&mut self, c: &impl Built) -> &[Piece] {
         let model = self.model;
         self.local
             .entry(self.key(c))
-            .or_insert_with_key(|key| model.cached_pieces(c, key).unwrap_or_else(|_| std::sync::Arc::new(model.uncut_pieces(c))))
+            .or_insert_with_key(|key| c.body(model, key).unwrap_or_else(|_| std::sync::Arc::new(c.uncut(model))))
     }
 
     /// The points of its pieces' triangles, where it is placed, that may be the farthest any way: across (along any line
     /// in plan) or up. Those within a micron of the hull of all of them in plan, and the lowest and highest: the same
     /// points [`Components::pieces`] places, by the same sums, so the farthest of them any way is the farthest of every
     /// point of its pieces, to the last bit.
-    pub(crate) fn extremes(&mut self, c: &Component) -> Vec<[f64; 3]> {
+    pub(crate) fn extremes(&mut self, c: &impl Built) -> Vec<[f64; 3]> {
         let key = self.key(c);
         if !self.extremes.contains_key(&key) {
             let points: Vec<[f64; 3]> = self.local(c).iter().flat_map(|pc| pc.tris.iter().flatten().copied()).collect();
@@ -241,7 +289,7 @@ impl<'a> Components<'a> {
             kept.extend(high);
             self.extremes.insert(key.clone(), kept);
         }
-        let placed = self.model.component_placement(c);
+        let placed = c.placement(self.model);
         if !placed.upright {
             // Tilted, the farthest points in plan aren't those of its own plan: every point is.
             return self.local(c).iter().flat_map(|pc| pc.tris.iter().flatten().map(|p| placed.place(*p))).collect();
@@ -250,12 +298,12 @@ impl<'a> Components<'a> {
     }
 
     /// Its geometry's heights over its base, lowest and highest: none (infinity, minus infinity) when it has no pieces.
-    pub(crate) fn local_heights(&mut self, c: &Component) -> (f64, f64) {
+    pub(crate) fn local_heights(&mut self, c: &impl Built) -> (f64, f64) {
         self.local(c).iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.bottom), hi.max(p.top)))
     }
 
     /// Its pieces' corners, each once ([`Components::corners`]).
-    fn corners(&mut self, c: &Component) -> &[Vec<[f64; 3]>] {
+    fn corners(&mut self, c: &impl Built) -> &[Vec<[f64; 3]>] {
         let key = self.key(c);
         if !self.corners.contains_key(&key) {
             let corners = self
@@ -276,8 +324,8 @@ impl<'a> Components<'a> {
         self.corners.get(&key).map_or(&[], Vec::as_slice)
     }
 
-    pub(crate) fn heights(&mut self, c: &Component) -> (f64, f64) {
-        let placed = self.model.component_placement(c);
+    pub(crate) fn heights(&mut self, c: &impl Built) -> (f64, f64) {
+        let placed = c.placement(self.model);
         if !placed.upright {
             // Tilted, its lowest and highest corners where it is placed, as [`Placement::piece`] finds them: no triangles
             // placed, no outline found.
@@ -293,8 +341,8 @@ impl<'a> Components<'a> {
     }
 
     /// Its pieces' outlines in plan, as [`Components::pieces`] places them, without their triangles (upright).
-    pub(crate) fn outlines(&mut self, c: &Component) -> Vec<P2> {
-        let placed = self.model.component_placement(c);
+    pub(crate) fn outlines(&mut self, c: &impl Built) -> Vec<P2> {
+        let placed = c.placement(self.model);
         if !placed.upright {
             // Tilted, each piece's hull in plan of its corners placed, as [`Placement::piece`] finds it: a corner of several
             // triangles once, which the hull, dropping points it already has, comes to the same with.
@@ -307,21 +355,21 @@ impl<'a> Components<'a> {
                 })
                 .collect();
             #[cfg(test)]
-            assert_eq!(outlines, self.model.component_pieces(c).into_iter().flat_map(|p| p.outline).collect::<Vec<_>>());
+            assert_eq!(outlines, self.pieces(c).into_iter().flat_map(|p| p.outline).collect::<Vec<_>>());
             return outlines;
         }
         let outlines: Vec<P2> =
             self.local(c).iter().flat_map(|pc| pc.outline.iter().map(|q| placed.place([q.0, q.1, 0.0])).map(|p| P2(p[0], p[1]))).collect();
         #[cfg(test)]
-        assert_eq!(outlines, self.model.component_pieces(c).into_iter().flat_map(|p| p.outline).collect::<Vec<_>>());
+        assert_eq!(outlines, self.pieces(c).into_iter().flat_map(|p| p.outline).collect::<Vec<_>>());
         outlines
     }
 
     /// Its pieces' plan rings where it is placed: each outline and each hole, without triangles. A tilted component gives
     /// each piece's hull in plan; its holes, which no single projection can be trusted for, are left out. What a plan's
     /// snap is built from, so an object's corners and edges are where the plan draws them.
-    pub(crate) fn plan_rings(&mut self, c: &Component) -> Vec<Vec<P2>> {
-        let placed = self.model.component_placement(c);
+    pub(crate) fn plan_rings(&mut self, c: &impl Built) -> Vec<Vec<P2>> {
+        let placed = c.placement(self.model);
         if !placed.upright {
             return self
                 .corners(c)
@@ -359,13 +407,13 @@ impl<'a> Components<'a> {
     }
 
     /// Its pieces where it is placed, as the 3D view draws them ([`crate::hosting::Placement::solid`]): no outline in plan.
-    pub(crate) fn solids(&mut self, c: &Component) -> Vec<Piece> {
-        let placed = self.model.component_placement(c);
+    pub(crate) fn solids(&mut self, c: &impl Built) -> Vec<Piece> {
+        let placed = c.placement(self.model);
         self.local(c).iter().map(|pc| placed.solid(pc)).collect()
     }
 
-    pub(crate) fn pieces(&mut self, c: &Component) -> Vec<Piece> {
-        let placed = self.model.component_placement(c);
+    pub(crate) fn pieces(&mut self, c: &impl Built) -> Vec<Piece> {
+        let placed = c.placement(self.model);
         self.local(c).iter().map(|pc| placed.piece(pc)).collect()
     }
 }

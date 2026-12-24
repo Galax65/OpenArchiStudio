@@ -165,6 +165,9 @@ fn relevant(e: &Value, key: &str) -> bool {
         // An extrusion roof takes its pitch from its profile, not the footprint's slope.
         (_, "slope") => e["extrusion"].is_null(),
         (_, "rise") => e["category"] == "beam" && e["imported"].is_null(),
+        // A shell's length is an extruded one's, its angle a revolved one's; the edge's angle is a custom one's.
+        (_, "sweep.turn") => !e["sweep"]["turn"].is_null(),
+        (_, "edge_angle") if e["category"] == "shell" => e["edge"] == "custom",
         // A floor's joists run some way only once it's framed.
         (_, "framing_angle") => !e["framing"].is_null(),
         // A datum's offsets are from its scope box's boundary: none without one.
@@ -275,6 +278,33 @@ fn rows(category: &str) -> &'static [Row] {
             ("Constraints", "offset", "Height Offset From Level", Length),
             ("Dimensions", "area_m2", "Area", AreaShown),
             ("Dimensions", "openings_area_m2", msg!("Openings Area"), AreaShown),
+            ("Dimensions", "thickness", "Thickness", LengthShown),
+            ("Dimensions", "volume_m3", "Volume", VolumeShown),
+        ],
+        "shell" => &[
+            ("Constraints", "level", "Level", Level),
+            ("Constraints", "offset", "Height Offset From Level", Length),
+            ("Dimensions", "length", msg!("Length"), LengthIf),
+            ("Dimensions", "sweep.turn", msg!("Sweep Angle"), Angle),
+            ("Dimensions", "angle", msg!("Rotation"), Angle),
+            ("Dimensions", "tilt", msg!("Tilt"), Angle),
+            ("Dimensions", "roll", msg!("Roll"), Angle),
+            ("Construction", "flip", msg!("Body on the Other Side"), Flag),
+            (
+                "Construction",
+                "edge",
+                msg!("Edges"),
+                Choice(&[
+                    ("perpendicular", msg!("Perpendicular")),
+                    ("vertical", msg!("Vertical")),
+                    ("custom", msg!("Custom Angle")),
+                ]),
+            ),
+            ("Construction", "edge_angle", msg!("Edge Angle"), Angle),
+            ("Construction", "segments", msg!("Panels per Turn"), NumberOr(msg!("Automatic"))),
+            ("Dimensions", "area_m2", "Area", AreaShown),
+            ("Dimensions", "openings_area_m2", msg!("Openings Area"), AreaShown),
+            ("Dimensions", "plan_area_m2", msg!("Plan Area"), AreaShown),
             ("Dimensions", "thickness", "Thickness", LengthShown),
             ("Dimensions", "volume_m3", "Volume", VolumeShown),
         ],
@@ -710,6 +740,7 @@ fn type_sample(ui: &Ui, rect: Rect, model: &Model, category: &str, name: &str) {
         "floor" => model.types.floor.get(name).map(|t| t.layers.as_slice()),
         "roof" => model.types.roof.get(name).map(|t| t.layers.as_slice()),
         "ceiling" => model.types.ceiling.get(name).map(|t| t.layers.as_slice()),
+        "shell" => model.types.shell.get(name).map(|t| t.layers.as_slice()),
         _ => None,
     }
     .unwrap_or_default();
@@ -788,7 +819,7 @@ fn type_rows(category: &str) -> &'static [(&'static str, &'static str, &'static 
         "window" => &[(D, "width", msg!("Width")), (D, "height", msg!("Height")), (C, "sill", msg!("Default Sill Height"))],
         "column" | "structuralcolumn" | "footing" => &[(D, "width", msg!("Width")), (D, "depth", msg!("Depth"))],
         run if openarchistudio_core::model::RUN_CATEGORIES.contains(&run) => &[(D, "width", msg!("Width")), (D, "depth", msg!("Depth"))],
-        "roof" => &[(C, "thickness", msg!("Thickness"))],
+        "roof" | "shell" => &[(C, "thickness", msg!("Thickness"))],
         "ceiling" => &[(C, "thickness", msg!("Thickness")), (C, "grid", msg!("Tile Size"))],
         "railing" => &[(C, "height", msg!("Height")), (C, "spacing", msg!("Baluster Spacing"))],
         "ramp" => &[(C, "thickness", msg!("Thickness"))],
@@ -856,6 +887,7 @@ pub(crate) fn icon(category: &str) -> Icon {
         "component" => Icon::Component,
         "stair" => Icon::Stair,
         "roof" => Icon::Roof,
+        "shell" => Icon::Vault,
         "floor" => Icon::Floor,
         "ceiling" | "ceiling plan" => Icon::Ceiling,
         "shaft" => Icon::Shaft,
@@ -1396,7 +1428,7 @@ impl OriginalLength {
 }
 
 /// The categories whose types have layers: a wall's from its exterior in, the others' from the top down.
-const LAYERED: [&str; 5] = ["wall", "floor", "roof", "ceiling", "ramp"];
+const LAYERED: [&str; 6] = ["wall", "floor", "roof", "ceiling", "shell", "ramp"];
 
 /// What a layer does, as the layer editor names it.
 const FUNCTIONS: [(Function, &str); 5] = [
@@ -2475,6 +2507,7 @@ impl BimApp {
             ([], Tool::Ramp(_), _) => Subject::New("ramp"),
             ([], Tool::Railing(_), _) => Subject::New("railing"),
             ([], Tool::Roof | Tool::ExtrusionRoof(_), _) => Subject::New("roof"),
+            ([], Tool::Shell(_), _) => Subject::New("shell"),
             ([], Tool::Dormer, _) => Subject::New("wall"),
             ([], Tool::Floor, _) => Subject::New("floor"),
             ([], Tool::Ceiling, _) => Subject::New("ceiling"),
@@ -2665,9 +2698,9 @@ impl BimApp {
         if self.roof_edge_launcher(ui) {
             return;
         }
-        if self.editing_roof_profile() {
-            ui.heading(t("Roof Profile"));
-            self.roof_profile_coordinates(ui);
+        if self.editing_open_profile() {
+            ui.heading(t(if self.editing_straight_profile() { msg!("Roof Profile") } else { msg!("Shell Profile") }));
+            self.open_profile_coordinates(ui);
             return;
         }
         // A new selection starts the filter over.
@@ -3073,12 +3106,14 @@ impl BimApp {
     }
 
     /// Profile endpoints in their own plane: numeric changes move joined ends just as the grips do.
-    fn roof_profile_coordinates(&mut self, ui: &mut Ui) {
+    fn open_profile_coordinates(&mut self, ui: &mut Ui) {
         use openarchistudio_core::geom::P2;
-        if !self.editing_roof_profile() {
+        if !self.editing_open_profile() {
             return;
         }
-        ui.label(t("Along the reference line; height above the roof base."));
+        if self.editing_straight_profile() {
+            ui.label(t("Along the reference line; height above the roof base."));
+        }
         let Some(sk) = &self.sketch else { return };
         let picked: Vec<_> = sk.picked.iter().copied().collect();
         let &[i] = picked.as_slice() else {
@@ -3341,7 +3376,7 @@ impl BimApp {
             Rect::from_min_size(rect.min + vec2(5.0, 5.0), vec2(40.0, 40.0))
         };
         p.rect_filled(swatch, 2.0, pal().bar);
-        if let Some(name) = current.as_deref().filter(|_| matches!(category, "wall" | "floor" | "ceiling" | "roof")) {
+        if let Some(name) = current.as_deref().filter(|_| matches!(category, "wall" | "floor" | "ceiling" | "roof" | "shell")) {
             type_sample(ui, swatch.shrink(2.), model, category, name);
         } else {
             icons::paint(p, icon(category), swatch.shrink(if compact { 2. } else { 8.0 }), pal().icon);
@@ -3404,7 +3439,7 @@ impl BimApp {
                     for n in names {
                         ui.horizontal(|ui| {
                             let mut clicked = false;
-                            if matches!(category, "wall" | "floor" | "ceiling" | "roof") {
+                            if matches!(category, "wall" | "floor" | "ceiling" | "roof" | "shell") {
                                 let (swatch, sample) = ui.allocate_exact_size(LAYERS, Sense::click());
                                 type_sample(ui, swatch, model, category, n);
                                 clicked |= sample.clicked();

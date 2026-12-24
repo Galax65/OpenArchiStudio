@@ -278,10 +278,10 @@ impl Project<'_> {
             } else if let Some(key) = m.elements.id(target)
                 && target != operator
                 && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)
-                && let Some(Element::Component(c)) = m.elements.get_mut(target)
+                && let Some(cuts) = m.elements.get_mut(target).and_then(body_cuts)
             {
-                if !c.solid_cuts.contains(&operator) {
-                    c.solid_cuts.push(operator);
+                if !cuts.contains(&operator) {
+                    cuts.push(operator);
                     targets.entry(key).or_insert_with(Vec::new).push(id);
                 }
             } else {
@@ -312,9 +312,18 @@ impl Project<'_> {
         // All workers see the same graph. If a failed operation has to be
         // removed, recompute subsequent targets in order on the new graph.
         let validate = |m: &crate::model::Model, key| -> Result<()> {
-            let Some(Element::Component(c)) = m.elements.get(key) else { return Ok(()) };
-            crate::solid_cuts::check(m, key, c)?;
-            m.cached_pieces(c, &m.shape_key(c)).map(|_| ())
+            use crate::component_geometry::Built;
+            match m.elements.get(key) {
+                Some(Element::Component(c)) => {
+                    crate::solid_cuts::check(m, key, c)?;
+                    Built::body(c, m, &m.shape_key(c)).map(|_| ())
+                }
+                Some(Element::Shell(s)) => {
+                    crate::solid_cuts::check_target(m, key, &s.solid_cuts)?;
+                    Built::body(s, m, &s.shape_key(m)).map(|_| ())
+                }
+                _ => Ok(()),
+            }
         };
         let progress = self.progress;
         let mut results = if targets.len() >= 32
@@ -342,8 +351,8 @@ impl Project<'_> {
                 for id in links {
                     self.report.partial(id, &why);
                 }
-                if let Some(Element::Component(c)) = m.elements.get_mut(key) {
-                    c.solid_cuts.clear();
+                if let Some(cuts) = m.elements.get_mut(key).and_then(body_cuts) {
+                    cuts.clear();
                 }
             }
         }
@@ -391,5 +400,14 @@ impl Project<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// What is cut out of an element whose body its type or its object makes.
+fn body_cuts(e: &mut Element) -> Option<&mut Vec<crate::model::Guid>> {
+    match e {
+        Element::Component(c) => Some(&mut c.solid_cuts),
+        Element::Shell(s) => Some(&mut s.solid_cuts),
+        _ => None,
     }
 }

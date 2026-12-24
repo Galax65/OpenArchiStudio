@@ -163,6 +163,7 @@ impl ObjectDefinition {
             round: false,
             surface: false,
             vis: None,
+            layer: None,
         }))
     }
 }

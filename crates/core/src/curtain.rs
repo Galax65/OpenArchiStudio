@@ -18,6 +18,7 @@ use crate::walls::Axis;
 mod shaped;
 mod surface;
 pub use shaped::Region;
+pub(crate) use shaped::parted;
 pub use surface::Surface;
 
 /// The Generic Panel type a new curtain wall fills its cells with.

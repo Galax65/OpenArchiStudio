@@ -1864,6 +1864,8 @@ pub struct Piece {
     pub round: bool,
     /// Its form's Visibility Settings (and a nested instance's over them): where views draw it. None, as a file of 17 drew it.
     pub vis: Option<Visibility>,
+    /// Which of its type's layers it is, a shell's; none for an object's.
+    pub layer: Option<usize>,
 }
 
 /// Where one form lies before any void cuts it: its box in the object's own axes (x along a
@@ -3702,7 +3704,7 @@ impl ObjectDefinition {
             // Seen from above: a sweep on a level plane, the band it covers; else the hull of what it builds.
             let (outline, holes) =
                 plan.unwrap_or_else(|| (crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect()), Vec::new()));
-            Piece { caps: tris.len(), tris, outline, holes, bottom, top, material, round: false, surface: form.open_sweep(), vis: None }
+            Piece { caps: tris.len(), tris, outline, holes, bottom, top, material, round: false, surface: form.open_sweep(), vis: None, layer: None }
         } else {
             let (regions, lattice_cap) = form.profile_with_cap(&mut num)?;
             let (from, to) = (num(&form.from)?, num(&form.to)?);
@@ -3731,6 +3733,7 @@ impl ObjectDefinition {
                         round: false,
                         surface: false,
                         vis: None,
+                        layer: None,
                     }
                 }
                 None => {
@@ -3780,7 +3783,7 @@ impl ObjectDefinition {
                     if placed.is_some() {
                         transform::within(&tris)?;
                     }
-                    Piece { tris, caps, outline, holes, bottom, top, material, round, surface, vis: None }
+                    Piece { tris, caps, outline, holes, bottom, top, material, round, surface, vis: None, layer: None }
                 }
             }
         };
@@ -4261,7 +4264,7 @@ fn surfaced(tris: Vec<[P3; 3]>, material: String, surface: bool) -> Result<Piece
     let (bottom, top) = heights(&tris);
     // ponytail: the convex hull stands for its outline; trace its silhouette if hulls mislead.
     let outline = crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect());
-    Ok(Piece { caps: tris.len(), tris, outline, holes: Vec::new(), bottom, top, material, round: false, surface, vis: None })
+    Ok(Piece { caps: tris.len(), tris, outline, holes: Vec::new(), bottom, top, material, round: false, surface, vis: None, layer: None })
 }
 
 /// The objects a new project starts with, OpenArchiStudio's own: tables, chairs, beds, sofas, desks,
@@ -5107,7 +5110,7 @@ mod tests {
         renamed.rename_parameter("Width", "Length");
         assert_eq!(
             serde_json::to_value(&renamed.symbols[0].repeat).unwrap()[0],
-            json!(["max(1, rounddown(Length / 600))", "Length / 3", 0])
+            json!(["max(1, rounddown(Length / 600))", "Length / 3", 0.0])
         );
         for (repeat, why) in [
             (json!([[0, 10, 0]]), "count"),

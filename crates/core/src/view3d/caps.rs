@@ -306,6 +306,7 @@ fn layers_of(m: &Model, owner: Id) -> &[Layer] {
         Some(Element::Floor(f)) => m.type_layers("floor", &f.type_name),
         Some(Element::Roof(r)) => m.type_layers("roof", &r.type_name),
         Some(Element::Ceiling(c)) => m.type_layers("ceiling", &c.type_name),
+        Some(Element::Shell(s)) => m.type_layers("shell", &s.type_name),
         _ => &[],
     }
 }

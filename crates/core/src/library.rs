@@ -838,6 +838,7 @@ impl Model {
                 "structuralcolumn" => self.types.structural_column.remove(name).is_some(),
                 "footing" => self.types.footing.remove(name).is_some(),
                 "toposolid" => self.types.toposolid.remove(name).is_some(),
+                "shell" => self.types.shell.remove(name).is_some(),
                 run if RUN_CATEGORIES.contains(&run) => self.types.runs.get_mut(run).is_some_and(|t| t.remove(name).is_some()),
                 _ => false,
             },
@@ -892,6 +893,7 @@ impl Model {
                 "structuralcolumn" => mv(&mut self.types.structural_column, from, to),
                 "footing" => mv(&mut self.types.footing, from, to),
                 "toposolid" => mv(&mut self.types.toposolid, from, to),
+                "shell" => mv(&mut self.types.shell, from, to),
                 run if RUN_CATEGORIES.contains(&run) => self.types.runs.get_mut(run).is_some_and(|t| mv(t, from, to)),
                 _ => false,
             },
@@ -1151,6 +1153,10 @@ impl Model {
         for (n, x) in &t.toposolid {
             add(&mut out, "layer", "toposolid type", n, x.layers.iter().map(|l| (l.id, l.guid)));
             owner_end(PartOwner::Toposolid, out.len());
+        }
+        for (n, x) in &t.shell {
+            add(&mut out, "layer", "shell type", n, x.layers.iter().map(|l| (l.id, l.guid)));
+            owner_end(PartOwner::Shell, out.len());
         }
         for (n, x) in &t.roof {
             add(&mut out, "layer", "roof type", n, x.layers.iter().map(|l| (l.id, l.guid)));
@@ -1522,7 +1528,8 @@ impl Model {
             .chain(t.floor.values_mut().flat_map(|x| x.layers.iter_mut()))
             .chain(t.roof.values_mut().flat_map(|x| x.layers.iter_mut()))
             .chain(t.ceiling.values_mut().flat_map(|x| x.layers.iter_mut()))
-            .chain(t.toposolid.values_mut().flat_map(|x| x.layers.iter_mut()));
+            .chain(t.toposolid.values_mut().flat_map(|x| x.layers.iter_mut()))
+            .chain(t.shell.values_mut().flat_map(|x| x.layers.iter_mut()));
         for l in layers {
             (l.id, l.guid) = (0, Guid::default());
         }
@@ -1717,6 +1724,7 @@ impl crate::model::Element {
                 }
             }
             Element::Toposolid(x) => f(&Kind::Type(category), &mut x.type_name),
+            Element::Shell(x) => f(&Kind::Type(category), &mut x.type_name),
             Element::Railing(x) => {
                 f(&Kind::Type(category), &mut x.type_name);
                 for material in x.parts.iter_mut().filter_map(|p| p.material.as_mut()).filter(|m| !m.is_empty()) {
@@ -1896,7 +1904,8 @@ impl Model {
             .chain(t.floor.values_mut().flat_map(|x| x.layers.iter_mut()))
             .chain(t.roof.values_mut().flat_map(|x| x.layers.iter_mut()))
             .chain(t.ceiling.values_mut().flat_map(|x| x.layers.iter_mut()))
-            .chain(t.toposolid.values_mut().flat_map(|x| x.layers.iter_mut()));
+            .chain(t.toposolid.values_mut().flat_map(|x| x.layers.iter_mut()))
+            .chain(t.shell.values_mut().flat_map(|x| x.layers.iter_mut()));
         for l in layers.filter(|l| !l.material.is_empty()) {
             f(&Kind::Material, &mut l.material);
         }
@@ -2292,6 +2301,7 @@ enum PartOwner {
     Wall,
     Floor,
     Toposolid,
+    Shell,
     Roof,
     Ceiling,
     Object,
@@ -2317,6 +2327,7 @@ impl PartOwner {
             Self::Wall => layers(&mut m.types.wall.get_mut(name)?.layers),
             Self::Floor => layers(&mut m.types.floor.get_mut(name)?.layers),
             Self::Toposolid => layers(&mut m.types.toposolid.get_mut(name)?.layers),
+            Self::Shell => layers(&mut m.types.shell.get_mut(name)?.layers),
             Self::Roof => layers(&mut m.types.roof.get_mut(name)?.layers),
             Self::Ceiling => layers(&mut m.types.ceiling.get_mut(name)?.layers),
             Self::Object => assign_object_parts(m.objects.get_mut(name)?, &mut give),

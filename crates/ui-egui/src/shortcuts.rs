@@ -405,6 +405,7 @@ const TOOL_COMMANDS: &[&str] = &[
     "window",
     "floor",
     "ceiling",
+    "shell",
     "shaft",
     "stair",
     "ramp",
@@ -941,7 +942,8 @@ fn command_category(id: &str, menu: Option<&str>) -> Category {
         | "delete" | "paint" | "linework" | "match_properties" | "fillet" | "join_polyline" | "explode" | "vertex" | "convert_spline"
         | "create_group" | "ungroup" | "detail_line" | "detail_group" | "repeating_detail" | "flip" | "select_by_id" | "ids_of"
         | "filter_selection" => Category::Edit,
-        "wall" | "door" | "window" | "floor" | "ceiling" | "roof" | "stair" | "ramp" | "railing" | "room" | "room_separator" | "shaft"
+        "wall" | "door" | "window" | "floor" | "ceiling" | "roof" | "shell" | "stair" | "ramp" | "railing" | "room" | "room_separator"
+        | "shaft"
         | "mass" | "show_mass" | "mass_floors" | "wall_by_face" | "floor_by_face" | "roof_by_face" | "update_by_face" | "component"
         | "dormer" | "sketch" => Category::Architecture,
         "column" | "structural_column" | "beam" | "footing" | "rebar" | "reinforce" | "reinforcement_preset" | "strip_footing" => {
@@ -3334,6 +3336,7 @@ impl BimApp {
             "Roof" => self.set_tool(Tool::Roof),
             "Roof by Extrusion" => self.set_tool(Tool::ExtrusionRoof(Vec::new())),
             "Ceiling" => self.set_tool(Tool::Ceiling),
+            "Shell" => self.set_tool(Tool::Shell(Vec::new())),
             "Shaft Opening" => self.set_tool(Tool::Shaft(None)),
             "Stair" => self.set_tool(Tool::Stair(Vec::new())),
             "Ramp" => self.set_tool(Tool::Ramp(Vec::new())),

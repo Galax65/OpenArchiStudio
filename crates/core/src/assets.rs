@@ -98,6 +98,7 @@ pub fn users(m: &Model) -> BTreeMap<(Kind, String), Vec<User>> {
         ("roof", t.roof.iter().map(|(n, x)| (n, &x.layers[..])).collect()),
         ("ceiling", t.ceiling.iter().map(|(n, x)| (n, &x.layers[..])).collect()),
         ("toposolid", t.toposolid.iter().map(|(n, x)| (n, &x.layers[..])).collect()),
+        ("shell", t.shell.iter().map(|(n, x)| (n, &x.layers[..])).collect()),
     ];
     for (category, types) in layered {
         for (name, layers) in types {

@@ -84,6 +84,7 @@ impl Mesh {
             material,
             round: false,
             vis: None,
+            layer: None,
         }
     }
     pub fn face_frame(&self, index: usize, barycentric: P3) -> Result<Frame, String> {

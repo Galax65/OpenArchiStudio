@@ -1,6 +1,6 @@
 //! The handles a selected wall or column has in a 3D view, as a section box's faces have theirs: the wall's two ends, an arrow on
 //! its top and one under its base; a column's place, and its two arrows; a scope box's arrow out of each of its six faces, which
-//! pushes or pulls that face. Where each stands, what a drag to a new place is as a
+//! pushes or pulls that face; an extruded shell's arrow out of each of its two ends, and the end of a revolved one's turn. Where each stands, what a drag to a new place is as a
 //! command, and how the element would stand meanwhile are here, for any front end; a top or a base attached to a roof or a floor
 //! follows that and has no arrow. Heights land on a level within reach ([`settled`]).
 
@@ -24,7 +24,7 @@ pub enum Handle {
     Top,
     /// Its base, up or down.
     Base,
-    /// A scope box's side over edge `k` of its outline, pushed in or pulled out square to itself.
+    /// A scope box's side over edge `k` of its outline, pushed in or pulled out square to itself; a shell's start (0) or end (1).
     Face(usize),
 }
 
@@ -47,6 +47,10 @@ pub fn arrow(m: &Model, id: Id, h: Handle) -> Option<P3> {
             let out = (q - a).unit().perp() * -1.0;
             Some([out.0, out.1, 0.0])
         }
+        (Handle::Face(k), Element::Shell(s)) => {
+            let way = s.level_way(m)? * if k == 0 { -1.0 } else { 1.0 };
+            Some([way.0, way.1, 0.0])
+        }
         _ => None,
     }
 }
@@ -57,6 +61,7 @@ pub fn of(m: &Model, id: Id) -> Vec<(Handle, P3)> {
         Some(Element::Wall(w)) => wall_handles(m, w),
         Some(e @ (Element::Column(c) | Element::StructuralColumn(c))) => column_handles(m, e, c),
         Some(Element::ScopeBox(b)) => box_handles(b),
+        Some(Element::Shell(s)) => s.ends(m),
         _ => Vec::new(),
     }
 }
@@ -177,6 +182,14 @@ pub fn command(m: &Model, id: Id, handle: Handle, to: P2, z: f64) -> Option<(&'s
             let by = (to - a).dot(P2(out[0], out[1]));
             (by.abs() > EPS).then(|| ("scope_box_edge", json!({"id": id, "edge": k, "to": [to.0, to.1]})))
         }
+        (Element::Shell(s), _) => {
+            let new = s.dragged(m, handle, to)?;
+            let was = json!(s);
+            let mut changed = json!(new).as_object().cloned().unwrap_or_default();
+            changed.retain(|k, v| was.get(k) != Some(v));
+            changed.insert("id".into(), json!(id));
+            (changed.len() > 1).then(|| ("modify", Value::Object(changed)))
+        }
         _ => None,
     }
 }
@@ -218,6 +231,7 @@ pub fn preview(m: &Model, id: Id, handle: Handle, to: P2, z: f64) -> Vec<Vec<P3>
             };
             [lo, hi].iter().map(|h| ring.iter().map(|q| [q.0, q.1, *h]).collect()).collect()
         }
+        Some(Element::Shell(s)) => s.dragged(m, handle, to).map(|s| s.wires(m)).unwrap_or_default(),
         _ => Vec::new(),
     }
 }
@@ -358,6 +372,37 @@ mod tests {
         let made: Vec<Id> = s.model.elements.iter().filter(|(id, e)| **id != column && e.column().is_some()).map(|(id, _)| *id).collect();
         assert_eq!(made.len(), 1);
         assert_eq!(held(&s.model, made[0]), held(&s.model, column), "the copy stands under the same roof");
+    }
+
+    #[test]
+    fn a_shell_s_ends_stretch_it_and_the_end_of_its_turn_turns_it() {
+        let mut s = Session::new();
+        let hole = json!([{"path": {"points": [[1000, 2000], [2000, 2000], [2000, 3000], [1000, 3000]]}}]);
+        let p = json!({"profile": {"points": [[0, 0], [4000, 0]]}, "sweep": {"kind": "extruded", "along": [0, 5000, 0]}, "angle": 90, "holes": hole});
+        let id = run(&mut s, "shell", p)["id"].as_u64().unwrap_or_default();
+        let shell = |s: &Session, id: Id| match s.model.elements.get(id) {
+            Some(Element::Shell(x)) => x.clone(),
+            _ => panic!("the shell"),
+        };
+        let near = |a: P3, b: P3| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-6);
+        let ends = of(&s.model, id);
+        assert!(ends.len() == 2 && near(ends[0].1, [0.0, 2000.0, 0.0]) && near(ends[1].1, [-5000.0, 2000.0, 0.0]), "{ends:?}");
+        assert!(arrow(&s.model, id, Handle::Face(1)).is_some_and(|a| near(a, [-1.0, 0.0, 0.0])));
+        assert!(!preview(&s.model, id, Handle::Face(1), P2(-6000.0, 0.0), 0.0).is_empty());
+        apply(&mut s, id, Handle::Face(1), P2(-6000.0, 777.0), 0.0);
+        assert_eq!(shell(&s, id).sweep, crate::shells::Sweep::Extruded { along: [0.0, 6000.0, 0.0] });
+        let of_hole = |s: &Session| {
+            let (x, m) = (shell(s, id), &s.model);
+            x.outlines(m).get(1).map(|h| h.iter().map(|p| (p.0.round() as i64, p.1.round() as i64)).collect::<std::collections::BTreeSet<_>>())
+        };
+        let hole = of_hole(&s);
+        apply(&mut s, id, Handle::Face(0), P2(-1000.0, 0.0), 0.0);
+        assert!(shell(&s, id).at.dist(P2(-1000.0, 0.0)) < 1e-6 && of_hole(&s) == hole, "its start comes in, its hole stays: {hole:?}");
+        assert!(command(&s.model, id, Handle::Face(0), P2(-9000.0, 0.0), 0.0).is_none(), "never past its other end");
+        let p = json!({"profile": {"points": [[1000, 0], [1000, 2000]]}, "sweep": {"kind": "revolved", "turn": 90}, "flip": true});
+        let id = run(&mut s, "shell", p)["id"].as_u64().unwrap_or_default();
+        apply(&mut s, id, Handle::End, P2(-500.0, 0.0), 0.0);
+        assert_eq!(shell(&s, id).sweep, crate::shells::Sweep::Revolved { turn: 180.0 });
     }
 
     #[test]

@@ -67,10 +67,11 @@ impl Tab {
 
 /// The categories of the system's objects the browser lists, besides the runs': what Edit Type edits and the Type Selector picks;
 /// and framing types, which a click opens in Type Properties (Frame is no tool to pick a type for).
-const SYSTEM_OBJECTS: [&str; 14] = [
+const SYSTEM_OBJECTS: [&str; 15] = [
     "wall",
     "floor",
     "roof",
+    "shell",
     "ceiling",
     "door",
     "window",

@@ -1501,6 +1501,7 @@ fn common_pset(e: &Element) -> Option<&'static str> {
         Element::Stair(_) => "Pset_StairCommon",
         Element::Ramp(_) => "Pset_RampCommon",
         Element::Railing(_) => "Pset_RailingCommon",
+        Element::Shell(_) => "Pset_BuildingElementProxyCommon",
         _ => return None,
     })
 }
@@ -2363,6 +2364,32 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
                 // Where its heights are on its section, and which category it is, for a reader that finds only a class.
                 let props = [w.text_property("Justification", None, r.justify.word()), w.text_property("Category", None, e.category())];
                 w.define(ent, RUN, &props, (RUN_PROPERTIES, RUN_DEFINES), id);
+            }
+            // IFC4 has no shell: a proxy that says it is one, each layer a body of its own.
+            Element::Shell(sh) => {
+                let Some(&(_, storey)) = storeys.get(&sh.level) else { continue };
+                let pieces = sh.local_solids(m);
+                if pieces.is_empty() {
+                    continue;
+                }
+                let at = w.place(Some(storey), (sh.at.0, sh.at.1, sh.offset), Some(heading(sh.angle)));
+                let mut made_of = Vec::new();
+                let shape = w.object_shape(m, &pieces, &mut made_of);
+                let (guid, name) = (w.guid(ELEMENT, id), s(&sh.type_name));
+                let ent = w.add(format!("IFCBUILDINGELEMENTPROXY({guid},$,{name},$,'Shell',#{at},#{shape},'{id}',.NOTDEFINED.)"));
+                contained.entry(sh.level).or_default().push(ent);
+                products.insert(id, ent);
+                w.typed("IFCBUILDINGELEMENTPROXYTYPE", ".NOTDEFINED.", &sh.type_name, ent);
+                let relating = match made_of.as_slice() {
+                    [] => None,
+                    [one] => Some(*one),
+                    many => Some(w.made_of(&name, many)),
+                };
+                if let Some(r) = relating {
+                    w.add(format!("IFCRELASSOCIATESMATERIAL({},$,$,$,(#{ent}),#{r})", w.guid(COMPONENT_MATERIALS, id)));
+                }
+                let values = [("NetSurfaceArea", "AREA", sh.surface_area(m) / 1e6), ("NetVolume", "VOLUME", sh.volume(m) / 1e9)];
+                w.quantities(ent, "Qto_BuildingElementProxyQuantities", &values, id);
             }
             // Use the object's category, variant and material for each form.
             Element::Component(cp) => {

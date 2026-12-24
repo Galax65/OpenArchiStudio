@@ -753,7 +753,8 @@ pub static ALL: &[Command] = &[
          wall and face while that sketch is open, never in the project: a command gives every line by its coordinates, and \
          `floor`'s `outline` takes their place. The outline must be simple, as `floor` says; a line that \
          crosses itself is found as two that cross are. A framing system's contour is one simple polygon with holes in it, and \
-         drawing it again lays its `auto/` members again inside it, as its plan grips do",
+         drawing it again lays its `auto/` members again inside it, as its plan grips do. A shell's outer loop is its \
+         `outline` and the loops in it its `holes`, cut plumb through it; its own edge drawn again is no outline",
         edit_boundary,
     ),
     edit(
@@ -1061,6 +1062,27 @@ pub static ALL: &[Command] = &[
         crate::scope_box::edge_command,
     ),
     edit(
+        "shell",
+        ui_msg!("Shell"),
+        &[],
+        "{profile: {points: [[x,z],…], arcs?: [degrees, …]}, sweep?, at?: [x,y], type?, level?, offset?, angle?, tilt?, roll?, \
+         flip?, edge?, edge_angle?, segments?, outline?, holes?, solid_cuts?} a shell: a surface its `profile` sweeps, and \
+         the layers of its `type` laid on it. The profile is drawn in the shell's own upright plane, x to the right and z \
+         up from `at` (0,0) and `offset` mm (0) over the level; `arcs` are the degrees each piece turns, counter-clockwise \
+         positive (0 straight); its last point on its first closes it. `sweep` is one of {kind: extruded, along: [x,y,z]} \
+         (moved along that line, mm; [0,1000,0] by default), {kind: revolved, turn} (about its own z, `turn` degrees \
+         counter-clockwise, 360 closed) and {kind: ruled, second: {points, arcs?}, sheet: {at: [x,y,z], angle?, tilt?}} \
+         (joined by straight lines to a second profile on that plane, tilt 90 upright). `roll`, `tilt` and `angle` turn it \
+         about its own y, its own x and the vertical, in that order, degrees. The body lies to the left of the profile as it \
+         is drawn, `flip` to its right. `edge` cuts its ends and holes `perpendicular` to the surface (by default), \
+         `vertical` or `custom`, at `edge_angle` (15 to 165). `segments` is the panels of a whole turn (12 to 256; smooth \
+         unless given). `outline` is what it keeps and `holes` what is cut out of it, each {sheet?: {at?, angle?, tilt?}, \
+         path: {points, arcs?}}: a closed line on a plane in the shell's own axes (flat at its origin unless `sheet` says), \
+         passing through it square to that plane. `solid_cuts` are elements cut out of it. `modify` takes the same fields, \
+         each whole. Returns id, sweep, area_m2 (its reference surface), volume_m3, thickness, bottom and top",
+        shell,
+    ),
+    edit(
         "toposolid",
         ui_msg!("Toposolid"),
         // No `TS` until the Massing tab's Toposolid tool lands: a shortcut the keyboard lists has to do something.
@@ -1190,8 +1212,8 @@ pub static ALL: &[Command] = &[
         "takeoff",
         ui_msg!("Material Takeoff"),
         &[],
-        "{id?, name?, category?, categories?: [wall, floor, roof, ceiling], by?: material|layer|type, waste?: percent, level?, path?} \
-         a material takeoff: the layers of the walls, floors, roofs and ceilings of `categories` (none: all four) in rows, each \
+        "{id?, name?, category?, categories?: [wall, floor, roof, ceiling, shell], by?: material|layer|type, waste?: percent, level?, path?} \
+         a material takeoff: the layers of the walls, floors, roofs, ceilings and shells of `categories` (none: all of them) in rows, each \
          material's net area (`area_m2`), volume (`volume_m3`) and mass (`mass_kg`, by its density or, for a sheet, its mass per m²) \
          and the measure it is bought in with `waste` percent added (`total`, `unit`). `by` groups them: `material` sums the whole \
          project by material, `layer` by material, thickness and function, `type` by each construction type's layers. `level` counts \
@@ -4846,6 +4868,10 @@ fn planar_quantities(m: &Model, id: Id, extra: &mut Map<String, Value>) {
         extra.insert("plan_perimeter".into(), json!(geom::perimeter(&footprint)));
         extra.insert("net_volume_m3".into(), json!(q.volume / 1e9));
     }
+    put_quantities(&q, extra);
+}
+
+fn put_quantities(q: &crate::model::Quantities, extra: &mut Map<String, Value>) {
     extra.insert("area_m2".into(), json!(m2(q.areas.net)));
     extra.insert("openings_area_m2".into(), json!(m2(q.areas.openings)));
     if let Some(plan) = q.plan {
@@ -5454,6 +5480,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
                 .collect();
             extra.insert("segments".into(), json!(segments));
         }
+        Element::Shell(sh) => extra.extend(shell_measured(m, sh)),
         Element::Toposolid(t) => {
             let (lo, hi) = m.toposolid_range(t);
             let thickness = m.toposolid_thickness(t);
@@ -7773,7 +7800,7 @@ fn takeoff(s: &mut Session, p: &Value) -> R {
     let m = &s.model;
     let found = found_takeoff(c, m, p)?;
     let mut spec = found.as_ref().map(|(_, sc)| sc.takeoff.clone().unwrap_or_default()).unwrap_or_default();
-    // What it counts: `category` names one, `categories` a list; none, all four, and on an existing takeoff what it has.
+    // What it counts: `category` names one, `categories` a list; none, all of them, and on an existing takeoff what it has.
     let mut named: Option<Vec<String>> = None;
     if let Some(v) = p.get("categories").filter(|v| !absent(Some(v))) {
         let list = v
@@ -13890,6 +13917,73 @@ fn property_line(s: &mut Session, p: &Value) -> R {
     let area = m2(geom::area(&pts).abs());
     let id = s.model_mut().insert(Element::PropertyLine(PropertyLine { name: name.clone(), level, points: pts }));
     Ok(json!({"id": id, "name": name, "area_m2": area}))
+}
+
+/// What a shell's fields are called, in its command and in `modify`.
+const SHELL_FIELDS: [&str; 16] = [
+    "type",
+    "level",
+    "offset",
+    "at",
+    "angle",
+    "tilt",
+    "roll",
+    "profile",
+    "sweep",
+    "flip",
+    "edge",
+    "edge_angle",
+    "segments",
+    "outline",
+    "holes",
+    "solid_cuts",
+];
+
+fn shell(s: &mut Session, p: &Value) -> R {
+    let c = "shell";
+    only(c, p, &SHELL_FIELDS)?;
+    let m = &s.model;
+    if absent(p.get("profile")) {
+        return Err(bad(c, "`profile` is required: {points: [[x,z],…], arcs?}"));
+    }
+    let mut fields = p.as_object().cloned().unwrap_or_default();
+    fields.retain(|_, v| !v.is_null());
+    fields.insert("type".into(), json!(type_param(c, p, m, "shell")?));
+    fields.insert("level".into(), json!(level_param(c, m, p, "level")?));
+    fields.entry("at").or_insert_with(|| json!([0., 0.]));
+    fields.entry("sweep").or_insert_with(|| json!(crate::shells::Sweep::default()));
+    if let Some(cuts) = fields.get("solid_cuts") {
+        let cuts = cuts.as_array().ok_or_else(|| bad(c, "`solid_cuts` is a list of cutting elements"))?;
+        let cuts = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
+        fields.insert("solid_cuts".into(), json!(cuts));
+    }
+    let shell: crate::shells::Shell = serde_json::from_value(Value::Object(fields)).map_err(|e| bad(c, e))?;
+    // Said here, before it is measured: what the model's own check would say after.
+    shell.check(c, m.shell_thickness(&shell))?;
+    let id = s.model_mut().insert(Element::Shell(shell));
+    let Some(Element::Shell(made)) = s.model.elements.get(id) else {
+        return Err(bad(c, "the shell went missing as it was made"));
+    };
+    let mut out = shell_measured(&s.model, made);
+    out.insert("id".into(), json!(id));
+    Ok(Value::Object(out))
+}
+
+/// What a shell measures, as its command and `elements` say it.
+fn shell_measured(m: &Model, sh: &crate::shells::Shell) -> Map<String, Value> {
+    let mut out = Map::new();
+    if let Some(q) = sh.quantities(m) {
+        put_quantities(&q, &mut out);
+    }
+    out.insert("thickness".into(), json!(m.shell_thickness(sh)));
+    if let crate::shells::Sweep::Extruded { along } = &sh.sweep {
+        out.insert("length".into(), json!(hundredth(crate::view3d::dot(*along, *along).sqrt())));
+    }
+    if let Some((bottom, top)) = sh.span(m) {
+        out.insert("bottom".into(), json!(hundredth(bottom)));
+        out.insert("top".into(), json!(hundredth(top)));
+    }
+    out
 }
 
 fn toposolid(s: &mut Session, p: &Value) -> R {
@@ -20933,11 +21027,11 @@ fn railing_hosts(s: &mut Session, p: &Value) -> R {
     rl.hosts.retain(|h| !remove.contains(h));
     for g in add {
         if let Some(e) = m.elements.get(g)
-            && !matches!(e, Element::Stair(_) | Element::Ramp(_) | Element::Floor(_) | Element::Roof(_) | Element::Toposolid(_))
+            && !matches!(e, Element::Stair(_) | Element::Ramp(_) | Element::Floor(_) | Element::Roof(_) | Element::Shell(_) | Element::Toposolid(_))
         {
             return Err(bad(
                 c,
-                format!("{} is a {}; a railing follows stairs, ramps, floors, roofs and toposolids", m.shown(g), e.category()),
+                format!("{} is a {}; a railing follows stairs, ramps, floors, roofs, shells and toposolids", m.shown(g), e.category()),
             ));
         }
         if rl.host != Some(g) && !rl.hosts.contains(&g) {
@@ -21477,6 +21571,17 @@ fn edit_boundary(s: &mut Session, p: &Value) -> R {
     if let Element::Roof(Roof { extrusion: Some(_), .. }) = e {
         return Err(bad(c, format!("{id} is an extrusion roof: change its profile, `modify` its `extrusion`")));
     }
+    if let Element::Shell(sh) = &e {
+        let now = sh.plan_lines(m);
+        let Some(lines) = sketch_param(c, p, "sketch", &now)? else { return Ok(json!({"id": id, "sketch": now})) };
+        let new = sh.with_plan(m, &lines).map_err(|e| bad(c, e))?;
+        let id = m.elements.id(id).ok_or_else(|| bad(c, "no such element"))?;
+        new.check(&m.shown(id).to_string(), m.shell_thickness(&new))?;
+        s.model_mut().elements.insert(id, Element::Shell(new.clone()));
+        let mut said = shell_measured(&s.model, &new);
+        said.insert("id".into(), json!(id));
+        return Ok(Value::Object(said));
+    }
     // A filled region is its sketch, any number of outlines.
     if let Element::FilledRegion(r) = e {
         let Some(lines) = sketch_param(c, p, "sketch", &r.sketch)? else { return Ok(json!({"id": id, "sketch": r.sketch})) };
@@ -21527,7 +21632,7 @@ fn edit_boundary(s: &mut Session, p: &Value) -> R {
         return Ok(out);
     }
     let now = boundary_now(m, &e)
-        .ok_or_else(|| bad(c, format!("{id} isn't a floor, a ceiling, a roof's footprint, a shaft or a filled region")))?;
+        .ok_or_else(|| bad(c, format!("{id} isn't a floor, a ceiling, a roof's footprint, a shaft, a shell or a filled region")))?;
     if !absent(p.get("sketch"))
         && let Some((room, part)) = m.finish_of(id)
     {
@@ -25962,6 +26067,12 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
             m.types.roof.insert(name.clone(), t.clone());
             json!(t)
         }
+        "shell" => {
+            let (thickness, layers) = layered(c, p, m.types.shell.get(&name).map(|t| (t.thickness, t.layers.as_slice())), thickness, &need)?;
+            let t = crate::model::ShellType { thickness, layers: with_structure(thickness, layers) };
+            m.types.shell.insert(name.clone(), t.clone());
+            json!(t)
+        }
         "ramp" => {
             let old = m.types.ramp.get(&name).cloned().unwrap_or_default();
             let (thickness, layers) = layered(c, p, Some((old.thickness, old.layers.as_slice())), thickness, &need)?;
@@ -26507,6 +26618,7 @@ const PLACED_BY: &[&str] = &[
     "leader",
     "justification",
     "extrusion",
+    "length",
     "parent",
 ];
 
@@ -26661,7 +26773,7 @@ fn modify(s: &mut Session, p: &Value) -> R {
                 }
                 "solid_cuts" | "upward_cuts"
                     if matches!(e, Element::Floor(_))
-                        || (k == "solid_cuts" && matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_))) =>
+                        || (k == "solid_cuts" && matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_) | Element::Shell(_))) =>
                 {
                     let cuts = val.as_array().ok_or_else(|| bad(c, format!("{k} requires a list of cutting elements")))?;
                     let references = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
@@ -26685,6 +26797,31 @@ fn modify(s: &mut Session, p: &Value) -> R {
                     };
                     let width = width.ok_or_else(|| bad(c, format!("image {id} is no PDF's page: give its `width`")))?;
                     obj.insert("width".into(), json!(width));
+                    continue;
+                }
+                // A shell's lines are said whole, not laid over what they were; how it is swept too, where that is another way.
+                "profile" | "outline" if matches!(e, Element::Shell(_)) => {
+                    obj.insert(k.clone(), val.clone());
+                    continue;
+                }
+                "sweep" if matches!(e, Element::Shell(_)) => {
+                    let was = obj.get("sweep").and_then(|s| s.get("kind")).cloned();
+                    let whole = val.get("second").is_some() || val.get("kind").is_some_and(|k| Some(k) != was.as_ref());
+                    if whole {
+                        obj.insert(k.clone(), val.clone());
+                        continue;
+                    }
+                    val.clone()
+                }
+                // How far an extruded one goes, the way it goes.
+                "length" if matches!(e, Element::Shell(_)) => {
+                    let Element::Shell(crate::shells::Shell { sweep: crate::shells::Sweep::Extruded { along }, .. }) = e else {
+                        return Err(bad(c, format!("shell {id} isn't extruded: it has no `length`")));
+                    };
+                    let now = crate::view3d::dot(*along, *along).sqrt();
+                    let to = val.as_f64().filter(|v| v.is_finite() && *v > 0. && now > 0.);
+                    let to = to.ok_or_else(|| bad(c, format!("shell {id}: `length` is a length above 0, not {val}")))?;
+                    obj.insert("sweep".into(), json!({"kind": "extruded", "along": along.map(|v| v * to / now)}));
                     continue;
                 }
                 // A component's Offset from Host: its host's offset on a plane, else its height over its level. Its Work Plane
@@ -27153,6 +27290,10 @@ pub(crate) fn transform(c: &str, m: &Model, mut e: Element, id: Id, mo: &Motion,
         Element::Column(col) | Element::StructuralColumn(col) | Element::Footing(col) => (col.at, col.angle) = turned(f, col.at, col.angle),
         // A run keeps its heights at its ends; its section is the same either way round.
         crate::model::run_arm!(r) => (r.start, r.end) = (f(r.start), f(r.end)),
+        Element::Shell(sh) => {
+            let (at, angle) = turned(f, sh.at, sh.angle);
+            sh.stand(at, angle, mo.mirror);
+        }
         // A mirror image is the object's, flipped. A tilt is taken before `angle`, which the mirror reflects across its own
         // line, so what is left of it is a reflection across the object's x and z: its directions' y the other way.
         Element::Component(cp) => {
@@ -30399,6 +30540,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
                 col.attach_top.is_some_and(|g| gone.contains(&g)) || col.attach_base.is_some_and(|g| gone.contains(&g))
             }
             Some(Element::Roof(r)) => r.join.is_some_and(|g| gone.contains(&g)),
+            Some(Element::Shell(x)) => x.solid_cuts.iter().any(|g| gone.contains(g)),
             Some(Element::Beam(r)) => r.solid_cuts.iter().chain(&r.contacts).any(|g| gone.contains(g)),
             Some(Element::Floor(f)) => f.solid_cuts.iter().chain(&f.contacts).chain(&f.upward_cuts).any(|g| gone.contains(g)),
             // A railing loses the hosts that go, beyond the one it is made along.
@@ -30501,6 +30643,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
                 }
             }
             Some(Element::Roof(r)) if r.join.is_some_and(|g| gone.contains(&g)) => r.join = None,
+            Some(Element::Shell(x)) => x.solid_cuts.retain(|g| !gone.contains(g)),
             Some(Element::View3D(v)) if v.work_plane.as_ref().is_some_and(|wp| wp.level.is_some_and(|l| gone.contains(&l))) => {
                 v.work_plane = None
             }
@@ -30693,6 +30836,10 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
             }
             Element::Column(col) | Element::StructuralColumn(col) => vec![&mut col.attach_top, &mut col.attach_base],
             Element::Roof(r) => vec![&mut r.join],
+            Element::Shell(x) => {
+                x.solid_cuts.retain(|g| !gone.contains(g));
+                Vec::new()
+            }
             Element::Component(c) => {
                 c.solid_cuts.retain(|g| !gone.contains(g));
                 Vec::new()
@@ -32729,6 +32876,7 @@ fn inspect(s: &mut Session, p: &Value) -> R {
             + m.types.column.len()
             + m.types.roof.len()
             + m.types.ceiling.len()
+            + m.types.shell.len()
             + m.types.railing.len()
             + m.types.framing.len()
             + m.types.structural_column.len()

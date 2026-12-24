@@ -213,7 +213,7 @@ impl BimApp {
 
     /// The shape `target` draws from now, its points so far dropped: a chain going on from where it is.
     pub(crate) fn set_shape(&mut self, target: Target, shape: Shape) {
-        if target == Target::Sketch && self.editing_roof_profile() && !matches!(shape, Shape::Line | Shape::Polyline) {
+        if target == Target::Sketch && self.editing_straight_profile() && !matches!(shape, Shape::Line | Shape::Polyline) {
             self.status = crate::Status {
                 text: crate::lang::t("An extrusion roof profile supports straight lines and polylines").into(),
                 error: true,
@@ -325,7 +325,7 @@ impl BimApp {
     }
 
     fn geometry_shapes(&self, target: Target) -> Vec<Shape> {
-        let profile = target == Target::Sketch && self.editing_roof_profile();
+        let profile = target == Target::Sketch && self.editing_straight_profile();
         // A curtain wall's profile: straight lines only, as its grid is cut along them.
         let curtain = target == Target::Sketch && self.editing_curtain_profile();
         Shape::ALL
@@ -378,7 +378,7 @@ impl BimApp {
                                 self.set_shape(target, s);
                             }
                         }
-                        if target == Target::Sketch && k == 1 && !self.editing_roof_profile() && !self.editing_curtain_profile() {
+                        if target == Target::Sketch && k == 1 && !self.editing_open_profile() && !self.editing_curtain_profile() {
                             let tip = msg!("Pick Walls: a boundary line along each wall clicked");
                             if small_button(ui, Icon::Wall, "Pick Walls", picking_walls, tip).clicked() {
                                 // Pick Walls is a tool of its own: Walls' Outline's Options Bar closes.

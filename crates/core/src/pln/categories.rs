@@ -55,31 +55,20 @@ impl Project<'_> {
         }
         // Distinguish geometric components by role, independently of
         // their translated names or the material on their first face.
-        for (role, value) in [("shell", "shell"), ("morph", "morph"), ("opening", "void")] {
+        for (role, value) in [("morph", "morph"), ("opening", "void")] {
             for &id in db.ids(role) {
                 if let Some(e @ crate::model::Element::Component(_)) = m.elements.get_mut(native_guid(id))
                     && let Some(params) = e.params_mut()
                 {
                     params.insert(crate::schedule::ROLE.into(), value.into());
-                    if role == "shell" {
-                        let row = db.get(id);
-                        params.insert(crate::schedule::GAUGE.into(), row.mm(135)?.into());
-                        if let Some(name) = self.building_names.get(&row.int(183)?) {
-                            params.insert(crate::schedule::CORE_MATERIAL.into(), name.clone().into());
-                        }
-                    }
                 }
             }
         }
         use crate::model::ParameterKind;
-        for (key, kind) in [
-            (crate::schedule::ROLE, ParameterKind::Text),
-            (crate::schedule::GAUGE, ParameterKind::Length),
-            (crate::schedule::CORE_MATERIAL, ParameterKind::Text),
-        ] {
-            if m.elements.iter().any(|(_, e)| e.params().is_some_and(|p| p.contains_key(key))) {
-                m.parameters.insert(key.into(), ProjectParameter { kind, categories: vec!["component".into()], ..Default::default() });
-            }
+        let role = crate::schedule::ROLE;
+        if m.elements.iter().any(|(_, e)| e.params().is_some_and(|p| p.contains_key(role))) {
+            let kind = ParameterKind::Text;
+            m.parameters.insert(role.into(), ProjectParameter { kind, categories: vec!["component".into()], ..Default::default() });
         }
         for (field, group) in categories {
             m.parameters.insert(field.to_owned(), ProjectParameter { categories: group.into_iter().collect(), ..Default::default() });

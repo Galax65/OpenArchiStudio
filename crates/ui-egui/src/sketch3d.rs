@@ -152,7 +152,7 @@ impl BimApp {
             _ if sheet != Sheet::View3D => None,
             Of::Edit(id) => self.session.model.sketch_plane(id).map(Surface::Plan),
             Of::RailingPath(id) => crate::railingtype::path_plane(&self.session.model, id).map(Surface::Plan),
-            Of::RoofProfile(id) => workplane::roof_profile(&self.session.model, id).map(Surface::Profile),
+            Of::OpenProfile(id) => workplane::open_profile(&self.session.model, id).map(Surface::Profile),
             _ => sk.surface.map(Surface::Plan),
         }
     }
@@ -172,7 +172,7 @@ impl BimApp {
         if let Of::Profile(id) = sk.of {
             return on_lines(&crate::profile::traces(m, id));
         }
-        if matches!(sk.of, Of::RoofProfile(_)) {
+        if matches!(sk.of, Of::OpenProfile(_)) {
             return on_lines(&[]);
         }
         // A region in a section or an elevation: on what the view draws of its own, its levels and grids, and the sketch's
@@ -189,7 +189,7 @@ impl BimApp {
             Of::Contour(draft) => (draft.target.level(), None),
             Of::Ramp(level) | Of::PropertyLine(level) => (Some(level), None),
             Of::RampEdit(id) => (m.elements.get(id).and_then(|e| m.level_of(e)).and_then(|g| m.elements.id(g)), Some(id)),
-            Of::Region { .. } | Of::Form { .. } | Of::Profile(_) | Of::RoofProfile(_) => (None, None),
+            Of::Region { .. } | Of::Form { .. } | Of::Profile(_) | Of::OpenProfile(_) => (None, None),
         };
         let Some(level) = level else { return on_lines(&[]) };
         let sketch = snap::Sketch { view: level, lines: &sk.lines, editing };

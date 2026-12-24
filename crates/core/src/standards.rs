@@ -460,6 +460,7 @@ impl TechnicalStandard {
                 map.insert("column", ObjectStyle { projection: Pen(5), cut: Pen(12) }); // 0.25mm / 0.70mm
                 map.insert("floor", ObjectStyle { projection: Pen(4), cut: Pen(10) }); // 0.20mm / 0.50mm
                 map.insert("roof", ObjectStyle { projection: Pen(5), cut: Pen(10) }); // 0.25mm / 0.50mm
+                map.insert("shell", ObjectStyle { projection: Pen(5), cut: Pen(10) }); // 0.25mm / 0.50mm
                 map.insert("door", ObjectStyle { projection: Pen(3), cut: Pen(7) }); // 0.18mm / 0.35mm
                 map.insert("window", ObjectStyle { projection: Pen(3), cut: Pen(7) }); // 0.18mm / 0.35mm
                 map.insert("railing", ObjectStyle { projection: Pen(5), cut: Pen(7) }); // 0.25mm / 0.35mm
@@ -475,6 +476,7 @@ impl TechnicalStandard {
                 map.insert("column", ObjectStyle { projection: Pen(5), cut: Pen(11) });
                 map.insert("floor", ObjectStyle { projection: Pen(4), cut: Pen(8) });
                 map.insert("roof", ObjectStyle { projection: Pen(4), cut: Pen(10) });
+                map.insert("shell", ObjectStyle { projection: Pen(4), cut: Pen(10) });
                 map.insert("door", ObjectStyle { projection: Pen(2), cut: Pen(6) });
                 map.insert("window", ObjectStyle { projection: Pen(2), cut: Pen(6) });
                 map.insert("railing", ObjectStyle { projection: Pen(4), cut: Pen(7) });
@@ -490,6 +492,7 @@ impl TechnicalStandard {
                 map.insert("column", ObjectStyle { projection: Pen(4), cut: Pen(10) });
                 map.insert("floor", ObjectStyle { projection: Pen(4), cut: Pen(10) });
                 map.insert("roof", ObjectStyle { projection: Pen(4), cut: Pen(10) });
+                map.insert("shell", ObjectStyle { projection: Pen(4), cut: Pen(10) });
                 map.insert("door", ObjectStyle { projection: Pen(4), cut: Pen(6) });
                 map.insert("window", ObjectStyle { projection: Pen(4), cut: Pen(6) });
                 map.insert("railing", ObjectStyle { projection: Pen(6), cut: Pen(10) });

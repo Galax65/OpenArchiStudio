@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::{category, element_json_with};
+use crate::component_geometry::Built;
 use crate::language::Language;
 use crate::model::{Element, Id, MAX_COORD, MAX_TEXT, Model, ParameterKind, Schedule};
 use crate::object::{self, MAX_FORMULA};
@@ -37,7 +38,7 @@ pub fn swatch(s: &str) -> Option<crate::render::Rgb> {
 mod contacts;
 mod finishes;
 mod inventory;
-pub(crate) use inventory::{CORE_MATERIAL, GAUGE, ROLE};
+pub(crate) use inventory::ROLE;
 mod materials;
 mod preview;
 pub use preview::{is_preview, preview};
@@ -598,6 +599,26 @@ const OWN: &[(&str, usize, &[Own])] = &[
             PHASE_DEMOLISHED,
             DESIGN_OPTION,
             (msg!("Top Surface Area"), Kind::Area, From::Faces),
+        ],
+    ),
+    (
+        "shell",
+        5,
+        &[
+            ID,
+            TYPE,
+            LEVEL,
+            AREA,
+            THICKNESS,
+            VOLUME,
+            OFFSET,
+            COUNT,
+            (msg!("All Surfaces"), Kind::Text, From::Faces),
+            (msg!("Surface Area"), Kind::Area, From::Faces),
+            (msg!("Net Volume"), Kind::Volume, From::Faces),
+            PHASE_CREATED,
+            PHASE_DEMOLISHED,
+            DESIGN_OPTION,
         ],
     ),
     (
@@ -1485,6 +1506,10 @@ impl Faces {
                     }
                 }
             }
+            Element::Shell(s) => {
+                out.names.extend(s.solids(m).into_iter().map(|p| p.material));
+                out.values.extend([("Surface Area", s.surface_area(m) / 1e6), ("Net Volume", s.volume(m) / 1e9)]);
+            }
             Element::Component(c) => {
                 let mut parts = crate::component_geometry::Components::new(m);
                 let (mut area, mut volume) = (0., 0.);
@@ -1511,7 +1536,8 @@ impl Faces {
                 if area > 0. {
                     area += crate::object::lattice::meeting_area(m, c).unwrap_or_default();
                 }
-                if area > 0. || (m.component_has_cuts(c) && m.cached_pieces(c, &m.shape_key(c)).is_ok_and(|p| p.is_empty())) {
+                let cut_away = || Built::body(c, m, &m.shape_key(c)).is_ok_and(|p| p.is_empty());
+                if area > 0. || (!c.solid_cuts.is_empty() && cut_away()) {
                     out.values.extend([("Surface Area", area / 1e6), ("Net Volume", volume / 1e9)]);
                 }
             }
@@ -1719,6 +1745,7 @@ impl Row<'_> {
             "roof" => m.types.roof.get(ty).map(|t| &t.layers),
             "ceiling" => m.types.ceiling.get(ty).map(|t| &t.layers),
             "toposolid" => m.types.toposolid.get(ty).map(|t| &t.layers),
+            "shell" => m.types.shell.get(ty).map(|t| &t.layers),
             _ => None,
         };
         let named = |l: &&crate::model::Layer| !l.material.trim().is_empty();

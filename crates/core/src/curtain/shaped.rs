@@ -203,6 +203,11 @@ fn inset_ring(ring: &[P2], width: &dyn Fn(usize) -> f64) -> Vec<P2> {
         .collect()
 }
 
+/// What the lines `segs` part the plane into, those pieces that `keep` keeps by a point inside each.
+pub(crate) fn parted(segs: &[(P2, P2)], min_area: f64, keep: impl Fn(P2) -> bool) -> Vec<Region> {
+    pieces(&geom::faces(segs, NEAR), min_area, keep)
+}
+
 /// The bounded faces of an arrangement `keep` keeps, by a point inside each, each with the rings of the pieces inside it as
 /// its holes.
 fn pieces(faces: &[Vec<P2>], min_area: f64, keep: impl Fn(P2) -> bool) -> Vec<Region> {

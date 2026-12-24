@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cad::{Cad, Colors};
 use crate::cloud::Cloud;
+use crate::component_geometry::Built;
 pub use crate::fills::FilledRegion;
 use crate::fills::{self, FillPattern, FilledRegionType};
 use crate::geom::{self, P2, Region};
@@ -28,6 +29,7 @@ use crate::object::{ObjectDefinition, Piece};
 use crate::phasing::{self, OptionSet, PhaseFilter, Status};
 pub use crate::profiles::Profile;
 use crate::shared::Shared;
+pub use crate::shells::Shell;
 use crate::texture::{Kind, MAX_IMAGES, Picture, Texture};
 use crate::units::Units;
 use crate::walls;
@@ -3564,6 +3566,10 @@ macro_rules! visit_refs {
             Element::RoomSeparator(rs) => f(& $($m)? rs.level),
             Element::PropertyLine(pl) => f(& $($m)? pl.level),
             Element::Toposolid(t) => f(& $($m)? t.level),
+            Element::Shell(sh) => {
+                f(& $($m)? sh.level);
+                for g in & $($m)? sh.solid_cuts { f(g); }
+            }
             Element::Circuit(c) => {
                 f(& $($m)? c.panel);
                 for g in & $($m)? c.devices {
@@ -3919,6 +3925,8 @@ pub enum Element {
     Mass(Mass),
     /// A solid topographic element: the site's ground, on a level.
     Toposolid(Toposolid),
+    /// A surface that a profile sweeps, and the layers laid on it (`shells.rs`).
+    Shell(Shell),
     Door(Opening),
     Window(Opening),
     Room(Room),
@@ -4022,6 +4030,7 @@ impl Element {
             | Element::Roof(Roof { params, .. })
             | Element::Mass(Mass { params, .. })
             | Element::Toposolid(Toposolid { params, .. })
+            | Element::Shell(Shell { params, .. })
             | Element::Door(Opening { params, .. })
             | Element::Window(Opening { params, .. })
             | Element::Room(Room { params, .. })
@@ -4050,6 +4059,7 @@ impl Element {
             | Element::Roof(Roof { params, .. })
             | Element::Mass(Mass { params, .. })
             | Element::Toposolid(Toposolid { params, .. })
+            | Element::Shell(Shell { params, .. })
             | Element::Door(Opening { params, .. })
             | Element::Window(Opening { params, .. })
             | Element::Room(Room { params, .. })
@@ -4249,6 +4259,7 @@ impl Element {
             Element::Shaft(_) => "shaft",
             Element::Mass(_) => "mass",
             Element::Toposolid(_) => "toposolid",
+            Element::Shell(_) => "shell",
             Element::Door(_) => "door",
             Element::Window(_) => "window",
             Element::Room(_) => "room",
@@ -5276,6 +5287,15 @@ pub struct CeilingType {
     pub layers: Vec<Layer>,
 }
 
+/// A shell type: how thick, and its layers from the reference surface out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellType {
+    pub thickness: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
+}
+
 /// A column type: `width` by `depth`, or round, `width` across. A structural column's may have a steel section in that
 /// box (`profiles.rs`), its width along the column's angle.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -5508,6 +5528,9 @@ pub struct Types {
     /// Thickness), from the top down.
     #[serde(default)]
     pub toposolid: BTreeMap<String, FloorType>,
+    /// The shell types: the layers each is made of, from its reference surface out, and so how thick it is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shell: BTreeMap<String, ShellType>,
     /// Room types: what floor and ceiling a room has of its own.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub room: BTreeMap<String, RoomType>,
@@ -5639,11 +5662,12 @@ pub struct Classification {
 pub const MAX_PROJECT_PARAMETERS: usize = 4096;
 
 /// The categories project parameters are for.
-pub const PARAMETER_CATEGORIES: [&str; 34] = [
+pub const PARAMETER_CATEGORIES: [&str; 35] = [
     "wall",
     "floor",
     "ceiling",
     "roof",
+    "shell",
     "toposolid",
     "door",
     "window",
@@ -6938,6 +6962,7 @@ impl Model {
         m.types.framing.insert(crate::framing::EUROPEAN_TYPE.into(), crate::framing::FramingType::european(Some(pine)));
         m.types.floor.insert("Generic - 200mm".into(), FloorType { thickness: 200.0, ..Default::default() });
         m.types.toposolid.insert("Generic - 300mm".into(), FloorType { thickness: 300.0, ..Default::default() });
+        m.types.shell.insert("Generic - 200mm".into(), ShellType { thickness: 200.0, layers: Vec::new() });
         for (n, w) in [("Single 900 x 2100", 900.0), ("Single 800 x 2100", 800.0)] {
             m.types.door.insert(n.into(), OpeningType { width: w, height: 2100.0, sill: 0.0, operation: None });
         }
@@ -7080,24 +7105,26 @@ impl Model {
         let ceilings = t.ceiling.iter().map(|(n, x)| ("ceiling", n.as_str(), x.thickness, x.layers.as_slice()));
         let toposolids = t.toposolid.iter().map(|(n, x)| ("toposolid", n.as_str(), x.thickness, x.layers.as_slice()));
         let ramps = t.ramp.iter().map(|(n, x)| ("ramp", n.as_str(), x.thickness, x.layers.as_slice()));
-        walls.chain(floors).chain(roofs).chain(ceilings).chain(toposolids).chain(ramps)
+        let shells = t.shell.iter().map(|(n, x)| ("shell", n.as_str(), x.thickness, x.layers.as_slice()));
+        walls.chain(floors).chain(roofs).chain(ceilings).chain(toposolids).chain(ramps).chain(shells)
     }
 
-    /// The layers of type `name` of `category`, a wall's from its exterior in, the others' from
-    /// the top down; none for a type without layers.
+    /// The layers of type `name` of `category`, a wall's from its exterior in, a shell's from its reference surface out, the
+    /// others' from the top down; none for a type without layers.
     pub fn type_layers(&self, category: &str, name: &str) -> &[Layer] {
         self.layered_types().find(|(c, n, ..)| *c == category && *n == name).map_or(&[], |(.., l)| l)
     }
 
     /// Every type's layers, to change.
     pub fn layers_mut(&mut self) -> impl Iterator<Item = &mut Layer> {
-        let Types { wall, floor, roof, ceiling, toposolid, ramp, .. } = &mut *self.types;
+        let Types { wall, floor, roof, ceiling, toposolid, ramp, shell, .. } = &mut *self.types;
         (wall.values_mut().flat_map(|t| t.layers.iter_mut()))
             .chain(floor.values_mut().flat_map(|t| t.layers.iter_mut()))
             .chain(roof.values_mut().flat_map(|t| t.layers.iter_mut()))
             .chain(ceiling.values_mut().flat_map(|t| t.layers.iter_mut()))
             .chain(toposolid.values_mut().flat_map(|t| t.layers.iter_mut()))
             .chain(ramp.values_mut().flat_map(|t| t.layers.iter_mut()))
+            .chain(shell.values_mut().flat_map(|t| t.layers.iter_mut()))
     }
 
     /// Thicknesses for the preview of each placed door or window variant. The deepest host
@@ -7314,18 +7341,13 @@ impl Model {
         (c.object.clone(), c.type_name.clone(), c.mirrored, key)
     }
 
-    pub(crate) fn component_has_cuts(&self, c: &Component) -> bool {
-        !c.solid_cuts.is_empty() || !walls::shell_supports(self, c).is_empty()
-    }
-
     pub(crate) fn shape_key(&self, c: &Component) -> crate::component_geometry::Key {
         let mut key = self.uncut_shape_key(c);
-        let supports = walls::shell_supports(self, c);
-        if !c.solid_cuts.is_empty() || !supports.is_empty() {
+        if !c.solid_cuts.is_empty() {
             // Operands can depend on neighbours, openings, levels and joins.
             // Never share a result across placements or different element states.
             use std::fmt::Write;
-            let _ = write!(key.3, "|{:?}|{:?}|{:?}|{supports:?}", self.elements.state(), c.solid_cuts, self.component_placement(c));
+            let _ = write!(key.3, "|{:?}|{:?}|{:?}", self.elements.state(), c.solid_cuts, self.component_placement(c));
         }
         key
     }
@@ -7334,15 +7356,10 @@ impl Model {
     /// outline seen from above, from its bottom to its top over its base, what it's made of; none
     /// for one that doesn't build.
     pub fn component_local_pieces(&self, c: &Component) -> Vec<Piece> {
-        if !self.component_has_cuts(c) {
+        if c.solid_cuts.is_empty() {
             return self.uncut_pieces(c);
         }
-        self.cached_pieces(c, &self.shape_key(c)).map(|parts| (*parts).clone()).unwrap_or_else(|_| self.uncut_pieces(c))
-    }
-
-    pub(crate) fn cached_pieces(&self, c: &Component, key: &crate::component_geometry::Key) -> Result<std::sync::Arc<Vec<Piece>>, String> {
-        self.derived
-            .shape(self, key, || if self.component_has_cuts(c) { crate::solid_cuts::subtract(self, c) } else { Ok(self.uncut_pieces(c)) })
+        Built::body(c, self, &self.shape_key(c)).map(|parts| (*parts).clone()).unwrap_or_else(|_| self.uncut_pieces(c))
     }
 
     pub(crate) fn uncut_pieces(&self, c: &Component) -> Vec<Piece> {
@@ -8514,6 +8531,7 @@ impl Model {
             "ceiling" => names(&self.types.ceiling),
             "railing" => names(&self.types.railing),
             "toposolid" => names(&self.types.toposolid),
+            "shell" => names(&self.types.shell),
             "room" => names(&self.types.room),
             "stair" => names(&self.types.stair),
             "ramp" => names(&self.types.ramp),
@@ -8542,7 +8560,7 @@ impl Model {
             "section" => return crate::headings::default_section_type(&self.section_types).map(String::as_str),
             "elevation" => return crate::headings::default_elevation_type(&self.elevation_types).map(String::as_str),
             "grid" => return crate::grids::default_type(&self.grid_types, self.language).map(String::as_str),
-            "wall" | "floor" => "Generic - 200mm",
+            "wall" | "floor" | "shell" => "Generic - 200mm",
             "toposolid" => "Generic - 300mm",
             "door" => "Single 900 x 2100",
             "column" => "Rectangular 400 x 400",
@@ -9052,6 +9070,7 @@ impl Model {
             Element::Shaft(sh) => Some(sh.level),
             Element::Mass(ms) => Some(ms.level),
             Element::Toposolid(t) => Some(t.level),
+            Element::Shell(sh) => Some(sh.level),
             Element::Room(r) => Some(r.level),
             Element::RoomSeparator(rs) => Some(rs.level),
             Element::PropertyLine(pl) => Some(pl.level),
@@ -9562,7 +9581,7 @@ impl Model {
             .collect()
     }
 
-    /// What a wall, a floor, a ceiling or a roof measures, worked out from its geometry, mm² and
+    /// What a wall, a floor, a ceiling, a roof or a shell measures, worked out from its geometry, mm² and
     /// mm³: none for anything else, for a wall of no known thickness and for a roof whose faces
     /// can't be found.
     pub fn quantities(&self, id: impl Key) -> Option<Quantities> {
@@ -9572,6 +9591,7 @@ impl Model {
             Element::Floor(f) => Some(self.floor_quantities(id, f)),
             Element::Ceiling(c) => Some(self.ceiling_quantities(c)),
             Element::Roof(r) => self.roof_quantities(id, r),
+            Element::Shell(s) => s.quantities(self),
             _ => None,
         }
     }
@@ -9787,7 +9807,7 @@ impl Model {
     }
 
     /// The plane an element's sketch lies on in a model view, where Edit Boundary draws its lines in 3D: a floor's top (a
-    /// sloped one's slope with it), a ceiling's underside, a roof's base, a shaft's bottom. None for anything else: a filled
+    /// sloped one's slope with it), a ceiling's underside, a roof's base, a shaft's bottom, a shell's origin. None for anything else: a filled
     /// region is a view's, and an extruded roof is sketched in elevation.
     pub fn sketch_plane(&self, id: impl Key) -> Option<walls::Plane> {
         let p = match self.elements.get(id)? {
@@ -9795,6 +9815,7 @@ impl Model {
             Element::Ceiling(c) => walls::Plane::flat(self.elevation(c.level) + c.offset),
             Element::Roof(r) if r.extrusion.is_none() => walls::Plane::flat(self.elevation(r.level) + r.offset),
             Element::Shaft(s) => walls::Plane::flat(self.elevation(s.level) + s.base_offset),
+            Element::Shell(s) => walls::Plane::flat(self.elevation(s.level) + s.offset),
             _ => return None,
         };
         (p.z.is_finite() && p.g.0.is_finite() && p.g.1.is_finite()).then_some(p)
@@ -10023,12 +10044,14 @@ impl Model {
         let mut parts = pieces.into_iter().flat_map(|ring| walls::convex_pieces(&ring)).map(|r| (r, top)).collect::<Vec<_>>();
         let depth = self.floor_depth(f);
         for &g in &f.upward_cuts {
-            let Some(Element::Component(c)) = self.elements.get(g) else { continue };
-            if c.host.is_some() || c.adaptive.is_some() {
-                continue;
-            }
-            let Ok(forms) = self.cached_pieces(c, &self.shape_key(c)) else { continue };
-            let frame = self.component_placement(c);
+            let (forms, frame) = match self.elements.get(g) {
+                Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none() => {
+                    (Built::body(c, self, &self.shape_key(c)), self.component_placement(c))
+                }
+                Some(Element::Shell(s)) => (Built::body(s, self, &s.shape_key(self)), s.placement(self)),
+                _ => continue,
+            };
+            let Ok(forms) = forms else { continue };
             for form in forms.iter() {
                 for [a, b, d] in frame.solid(form).tris {
                     let n = crate::view3d::cross(crate::view3d::sub(b, a), crate::view3d::sub(d, a));
@@ -10134,6 +10157,11 @@ impl Model {
     /// [`shape_solid`](Self::shape_solid), open through `openings` only: none for its whole outline.
     pub fn shape_solid_over(&self, f: &Floor, openings: &[Vec<P2>]) -> Option<Polyhedron> {
         self.shaped_solid(f, openings, self.floor_depth(f), self.floor_under(f).map(|(p, _)| p))
+    }
+
+    /// A shell's thickness, mm: its type's, its layers' total.
+    pub fn shell_thickness(&self, sh: &Shell) -> f64 {
+        self.types.shell.get(&sh.type_name).map_or(0.0, |t| t.thickness)
     }
 
     /// A toposolid's thickness, mm: its type's, its layers' total (Revit's Default Thickness).
@@ -10896,6 +10924,7 @@ impl Model {
             }
             Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => Some(c.at),
             Element::Component(c) => Some(c.at),
+            Element::Shell(sh) => crate::shells::middle(self, sh),
             Element::Room(r) => Some(r.point),
             Element::NorthArrow(n) => Some(n.at),
             Element::PropertyLine(pl) => Some(geom::centroid(&pl.points)),
@@ -13071,7 +13100,7 @@ impl Model {
             }
             match layers.iter().filter(|l| l.variable).count() {
                 0 => {}
-                _ if matches!(cat, "wall" | "ceiling" | "toposolid" | "ramp") => {
+                _ if matches!(cat, "wall" | "ceiling" | "toposolid" | "ramp" | "shell") => {
                     return Err(format!("{who}: only a floor's or a roof's layer can be variable, to take up a shaped top's falls"));
                 }
                 1 => {}
@@ -13218,7 +13247,11 @@ impl Model {
         // Rebuilding a cut component can cost more than checking thousands of
         // plain members. Such components often have consecutive IDs, so avoid
         // putting the entire reconstruction on one worker.
-        let expensive = |e: &Element| matches!(e, Element::Component(c) if !c.solid_cuts.is_empty());
+        let expensive = |e: &Element| match e {
+            Element::Component(c) => !c.solid_cuts.is_empty(),
+            Element::Shell(sh) => !sh.solid_cuts.is_empty(),
+            _ => false,
+        };
         let many_cuts = self.elements.len() >= 32 && self.elements.iter().filter(|(_, e)| expensive(e)).nth(31).is_some();
         if !many_cuts && self.elements.len() < 20_000 {
             return None;
@@ -13743,6 +13776,13 @@ impl Model {
                 }
                 shape_ok(&who, &self.toposolid_as_floor(t), None)?;
             }
+            Element::Shell(sh) => {
+                level_ok(sh.level)?;
+                known(&who, &sh.type_name, &self.types.shell)?;
+                sh.check(&who, self.shell_thickness(sh))?;
+                crate::solid_cuts::check_target(self, id, &sh.solid_cuts)?;
+                Built::body(sh, self, &sh.shape_key(self)).map_err(|why| format!("{who}: {why}"))?;
+            }
             Element::RoomSeparator(rs) => {
                 level_ok(rs.level)?;
                 line(&who, rs.start, rs.end)?;
@@ -13921,7 +13961,10 @@ impl Model {
                     if !f.shape.is_empty()
                         || f.imported.is_some()
                         || !f.upward_cuts.iter().all(
-                            |&g| matches!(self.elements.get(g), Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none()),
+                            |&g| match self.elements.get(g) {
+                                Some(Element::Component(c)) => c.host.is_none() && c.adaptive.is_none(),
+                                e => matches!(e, Some(Element::Shell(_))),
+                            },
                         )
                     {
                         return Err(format!("{who}: upward cuts need a plain slab and independent objects"));
@@ -14762,7 +14805,7 @@ impl Model {
             Element::Component(c) => {
                 if !c.solid_cuts.is_empty() {
                     crate::solid_cuts::check(self, id, c)?;
-                    self.cached_pieces(c, &self.shape_key(c)).map_err(|why| format!("{who}: {why}"))?;
+                    Built::body(c, self, &self.shape_key(c)).map_err(|why| format!("{who}: {why}"))?;
                 }
                 let f = self.objects.get(&c.object).ok_or_else(|| {
                     let names: Vec<&str> = self.objects.keys().map(String::as_str).collect();
@@ -15150,9 +15193,16 @@ impl Model {
                     }
                     if !matches!(
                         self.elements.get(*h),
-                        Some(Element::Stair(_) | Element::Ramp(_) | Element::Floor(_) | Element::Roof(_) | Element::Toposolid(_))
+                        Some(
+                            Element::Stair(_)
+                            | Element::Ramp(_)
+                            | Element::Floor(_)
+                            | Element::Roof(_)
+                            | Element::Shell(_)
+                            | Element::Toposolid(_)
+                        )
                     ) {
-                        return Err(format!("{who}: host {} isn't a stair, a ramp, a floor, a roof or a toposolid", self.shown(*h)));
+                        return Err(format!("{who}: host {} isn't a stair, a ramp, a floor, a roof, a shell or a toposolid", self.shown(*h)));
                     }
                 }
                 let line = crate::stairs::railing(self, rl);

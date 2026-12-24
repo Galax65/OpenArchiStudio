@@ -253,6 +253,7 @@ fn construct(s: &mut Session, name: &'static str, p: &Value) -> Result<Value> {
                 | "railing"
                 | "floor"
                 | "roof"
+                | "shell"
                 | "column"
                 | "beam"
                 | "paint"

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="32" height="32" viewBox="0 0 64 64">
+<title>Vault</title>
+<g fill="none" stroke="#353535" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(0.5 -3)">
+<path d="M11 50 A11 11 0 0 1 33 50 Z" fill="#b3b3b1" stroke-width="1"/>
+<path d="M12.4 35.97 L31.4 22.97 A17 17 0 0 1 58 37 L39 50 A17 17 0 0 0 12.4 35.97 Z" fill="#f4f4f2" stroke-width="1"/>
+<path d="M5 50 A17 17 0 0 1 39 50 L33 50 A11 11 0 0 0 11 50 Z" fill="#dededc" stroke-width="1"/>
+<path d="M5 50 A17 17 0 0 1 12.4 35.97 L31.4 22.97 A17 17 0 0 1 58 37 L39 50 Z" fill="none" stroke-width="1.8"/>
+</g>
+</g>
+</svg>

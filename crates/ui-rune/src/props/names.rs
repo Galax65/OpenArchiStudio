@@ -50,6 +50,7 @@ const NAMES: &[(&str, &str, &str)] = &[
     ("mass", msg!("category", "Mass"), msg!("category-plural", "Masses")),
     ("material", msg!("category", "Material"), msg!("category-plural", "Materials")),
     ("toposolid", msg!("category", "Toposolid"), msg!("category-plural", "Toposolids")),
+    ("shell", msg!("category", "Shell"), msg!("category-plural", "Shells")),
     ("region", msg!("category", "Filled Region"), msg!("category-plural", "Filled Regions")),
     ("massfloor", msg!("category", "Mass Floor"), msg!("category-plural", "Mass Floors")),
     ("framing", msg!("category", "Framing"), msg!("category-plural", "Framing Types")),

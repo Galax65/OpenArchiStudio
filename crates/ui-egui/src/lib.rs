@@ -139,6 +139,7 @@ mod select_title_block;
 mod selection_groups;
 pub mod settings;
 mod shape;
+mod shell;
 pub mod shortcuts;
 mod site;
 mod sketch;
@@ -403,6 +404,8 @@ pub enum Tool {
     /// A roof by extrusion, on the level above: its line's start and end, as clicked; the next
     /// click, how far across it's swept.
     ExtrusionRoof(Vec<P2>),
+    /// A shell as its method on the Options Bar takes clicks (`shells::tool`): the points clicked so far.
+    Shell(Vec<P2>),
     /// A dormer where a roof's slope is clicked.
     Dormer,
     /// The roof footprint edge clicked stands upright, a gable end, or slopes again.
@@ -1013,6 +1016,11 @@ pub struct BimApp {
     roof_overhang: String,
     roof_gable: bool,
     roof_shed: bool,
+    /// The Shell tool's method, its profile's shape and height, and how far a revolved one turns.
+    shell_method: openarchistudio_core::shells::tool::Method,
+    shell_shape: openarchistudio_core::shells::tool::Shape,
+    shell_rise: String,
+    shell_turn: String,
     dormer_width: String,
     dormer_height: String,
     dormer_window: bool,
@@ -2206,6 +2214,10 @@ impl BimApp {
             roof_overhang: units.length(500.0),
             roof_gable: false,
             roof_shed: false,
+            shell_method: Default::default(),
+            shell_shape: Default::default(),
+            shell_rise: units.length(2000.0),
+            shell_turn: "360".into(),
             dormer_width: units.length(1600.0),
             dormer_height: units.length(1200.0),
             dormer_window: true,
@@ -2735,6 +2747,7 @@ impl BimApp {
             Tool::Railing(_) => Some(msg!("Create Railing Path")),
             Tool::Roof => Some(msg!("Create Roof Footprint")),
             Tool::ExtrusionRoof(_) => Some(msg!("Create Extrusion Roof")),
+            Tool::Shell(_) => Some(msg!("Create Shell")),
             Tool::Dormer => Some("Dormer"),
             Tool::Floor => Some(msg!("Create Floor")),
             Tool::Ceiling => Some(msg!("Place Ceiling")),
@@ -4062,6 +4075,7 @@ impl BimApp {
             Some(Element::Mass(_)) => Tool::Mass(Vec::new()),
             Some(Element::Roof(r)) if r.extrusion.is_some() => Tool::ExtrusionRoof(Vec::new()),
             Some(Element::Roof(_)) => Tool::Roof,
+            Some(Element::Shell(_)) => Tool::Shell(Vec::new()),
             Some(Element::Column(_)) => Tool::Column,
             Some(Element::StructuralColumn(_)) => Tool::Stand("structuralcolumn"),
             Some(Element::Footing(_)) => Tool::Stand("footing"),
@@ -4222,6 +4236,7 @@ impl BimApp {
                     | Tool::Floor
                     | Tool::Ceiling
                     | Tool::Roof
+                    | Tool::Shell(_)
                     | Tool::Shaft(_)
                     | Tool::Component
                     | Tool::Stair(_)
@@ -4931,6 +4946,7 @@ impl BimApp {
             Tool::SlopeArrow(Some(_)) => Tool::SlopeArrow(None),
             Tool::AddSplitLine(Some(_)) => Tool::AddSplitLine(None),
             Tool::ExtrusionRoof(pts) if !pts.is_empty() => Tool::ExtrusionRoof(Vec::new()),
+            Tool::Shell(pts) if !pts.is_empty() => Tool::Shell(Vec::new()),
             Tool::SketchLine(pts) if !pts.is_empty() => Tool::SketchLine(Vec::new()),
             // Fillet Arc's lines picked so far go first, then the tool.
             Tool::DetailLine(pts) if !self.drawing.fillet.is_empty() => {
@@ -5197,6 +5213,7 @@ impl BimApp {
             | Tool::Ramp(pts)
             | Tool::Railing(pts)
             | Tool::ExtrusionRoof(pts)
+            | Tool::Shell(pts)
             | Tool::Mass(pts)
             | Tool::DetailLine(pts) => pts.clear(),
             Tool::Move(_)
@@ -6105,6 +6122,12 @@ impl BimApp {
                         "Roof by Extrusion: click a line's start and end, then how far across it's swept; its profile rises from the line"
                     ),
                     Tool::ExtrusionRoof(Vec::new()),
+                ),
+                (
+                    Icon::Vault,
+                    "Shell",
+                    msg!("Shell: an extruded, a revolved or a ruled surface in layers; the Options Bar says which, then click its lines"),
+                    Tool::Shell(Vec::new()),
                 ),
                 (Icon::Floor, "Floor", msg!("Floor: click inside the walls to floor them"), Tool::Floor),
                 (Icon::Ceiling, "Ceiling", msg!("Ceiling: click inside a room for a ceiling out to its walls"), Tool::Ceiling),
@@ -7725,6 +7748,7 @@ impl BimApp {
                     ui.add(TextEdit::singleline(&mut self.roof_slope).desired_width(48.0).hint_text("°")).labelled_by(l.id);
                     ui.checkbox(&mut self.roof_shed, t("Shed"));
                 }
+                Tool::Shell(_) => self.shell_options(ui),
                 Tool::Dormer => {
                     let hint = self.session.model.units.name();
                     let l = ui.label(t("Width:"));
@@ -8326,6 +8350,19 @@ impl BimApp {
             Tool::Railing(pts) if pts.is_empty() => msg!("Click a stair or a ramp for a railing down each side, or the start of a path."),
             Tool::Railing(_) => msg!("Click the path's next point. Enter finishes, Esc cancels."),
             Tool::Roof => msg!("Click inside the walls to roof them, on the level above: the overhang runs past their faces."),
+            Tool::Shell(pts) => {
+                use openarchistudio_core::shells::tool::Method;
+                match (self.shell_method, pts.len()) {
+                    (Method::Extruded, 0) => msg!("Click the start of the line the shell's profile runs along."),
+                    (Method::Extruded, 1) => msg!("Click the end of the profile's line. Esc cancels."),
+                    (Method::Extruded, _) => msg!("Click how far across the shell is extruded, to either side of the line. Esc cancels."),
+                    (Method::Revolved, 0) => msg!("Click the axis the shell turns about."),
+                    (Method::Revolved, _) => msg!("Click how far out it goes, where its turn starts. Esc cancels."),
+                    (Method::Ruled, 0) => msg!("Click the start of the shell's first line."),
+                    (Method::Ruled, 2) => msg!("Click the start of its second line. Esc cancels."),
+                    (Method::Ruled, _) => msg!("Click the end of the line. Esc cancels."),
+                }
+            }
             Tool::ExtrusionRoof(pts) if pts.is_empty() => msg!("Click the start of the line the roof's profile runs along."),
             Tool::ExtrusionRoof(pts) if pts.len() == 1 => {
                 msg!("Click the line's end: the profile rises from it at the Options Bar's slope.")

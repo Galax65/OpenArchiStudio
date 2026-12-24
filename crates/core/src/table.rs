@@ -606,6 +606,7 @@ fn type_value(m: &Model, category: &str, name: &str, field: &str) -> String {
             "roof" => m.types.roof.get(name).map(|t| t.thickness),
             "ceiling" => m.types.ceiling.get(name).map(|t| t.thickness),
             "toposolid" => m.types.toposolid.get(name).map(|t| t.thickness),
+            "shell" => m.types.shell.get(name).map(|t| t.thickness),
             _ => None,
         };
         return t.map_or_else(String::new, length);
