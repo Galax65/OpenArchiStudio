@@ -494,7 +494,7 @@ fn a_redirect_may_only_go_where_github_serves_releases() {
         "https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sp=r&sv=2018",
         "https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/2",
         "https://RELEASE-ASSETS.githubusercontent.com/x",
-        "https://GitHub.com/ipedrax/openarchistudio/releases/download/v0.5.0/x.msi",
+        "https://GitHub.com/openarchistudio/openarchistudio/releases/download/v0.5.0/x.msi",
     ];
     for url in ok {
         assert!(net::hop_allowed(url), "{url}");

@@ -89,22 +89,21 @@ wall {"points":[[0,0],[8000,0]],"base_offset":500,"height":7200}"#,
     }
 
     #[test]
-    fn requested_level_outside_host_is_rejected_atomically() {
+    fn requested_level_may_stand_outside_the_host_and_a_missing_one_is_refused() {
         let mut s = Session::new();
         s.script(WALL).unwrap();
         s.execute("level", &json!({"name":"Too high","elevation":9000})).unwrap();
         let wall = *s.model.elements.iter().find(|(_, e)| matches!(e, Element::Wall(_))).unwrap().0;
         let before = serde_json::to_value(&*s.model).unwrap();
-        let error = s.execute("window", &json!({"wall":wall,"level":"Too high"})).unwrap_err();
-        assert!(error.contains("top of wall"), "{error}");
-        assert_eq!(serde_json::to_value(&*s.model).unwrap(), before);
         let error = s.execute("window", &json!({"wall":wall,"level":"Missing"})).unwrap_err();
         assert!(error.contains("no level"), "{error}");
         assert_eq!(serde_json::to_value(&*s.model).unwrap(), before);
         s.execute("level", &json!({"name":"Below","elevation":-1000})).unwrap();
-        let before = serde_json::to_value(&*s.model).unwrap();
-        let error = s.execute("window", &json!({"wall":wall,"level":"Below"})).unwrap_err();
-        assert!(error.contains("under wall"), "{error}");
-        assert_eq!(serde_json::to_value(&*s.model).unwrap(), before);
+        // An opening keeps the height asked for, past its wall's top or base. It cuts the wall only where the wall is.
+        for (level, z) in [("Too high", 9000.0), ("Below", -1000.0)] {
+            let id = s.execute("window", &json!({"wall":wall,"level":level,"sill":0})).unwrap()["id"].as_u64().unwrap();
+            assert_eq!(sill_z(&s, id), z, "{level}");
+            assert_eq!(s.model.check(), Ok(()));
+        }
     }
 }

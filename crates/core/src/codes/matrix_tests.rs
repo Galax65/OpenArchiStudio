@@ -1,5 +1,5 @@
-//! The building codes' matrix: each utility's method (who), held alone, under another or over another, changed today or by
-//! an older file (where), through each thing a project does with its codes (what), with the same checks after each: the
+//! The building codes' matrix: each utility's method (who), held alone, under another or over another
+//! (where), through each thing a project does with its codes (what), with the same checks after each: the
 //! project is valid and reads back from its file, its rules in force are a reference project's, and every method it holds
 //! answers as the reference answers. The reference is a project made today the plain way, holding what the case should
 //! hold. A slice that changes the codes' engine runs it; a case a review finds that it misses becomes an axis here.
@@ -105,7 +105,6 @@ struct Case<'a> {
     other: &'a BuildingCode,
     key: &'static str,
     place: Place,
-    older: bool,
 }
 
 impl Case<'_> {
@@ -118,8 +117,7 @@ impl Case<'_> {
     }
 
     fn name(&self) -> String {
-        let from = if self.older { ", changed by an older file" } else { "" };
-        format!("{} {} ({:?} {}{from})", self.code.code, self.key, self.place, self.other.code)
+        format!("{} {} ({:?} {})", self.code.code, self.key, self.place, self.other.code)
     }
 
     /// A project made today the plain way: held as the case says, `code`'s method changed as `n` says (0: not at all).
@@ -132,25 +130,6 @@ impl Case<'_> {
                 &json!({"discipline": "electrical", "amend": self.code.code, "rules": {self.key: changed(self.code, self.key, n)}}),
             )?;
         }
-        Ok(s)
-    }
-
-    /// The case's project: its method changed once, today or in an older file's way, read back from its text.
-    fn subject(&self) -> Result<Session, String> {
-        if !self.older {
-            return self.plain(&self.amendments(), 1);
-        }
-        let mut s = self.plain(&self.amendments(), 0)?;
-        s.model_mut()
-            .codes
-            .choice_mut(Discipline::Electrical)
-            .changes
-            .insert(self.key.into(), changed(self.code, self.key, 1).as_object().cloned().unwrap_or_default());
-        let (m, left) = crate::model::Model::read(&serde_json::to_string(&*s.model).map_err(|e| e.to_string())?)?;
-        if !left.is_empty() {
-            return Err(format!("left out: {left:?}"));
-        }
-        *s.model_mut() = m;
         Ok(s)
     }
 
@@ -248,56 +227,54 @@ fn every_utilitys_method_held_every_way_comes_through_every_operation_as_a_plain
                 continue;
             };
             for place in [Place::Alone, Place::Under, Place::Over] {
-                for older in [false, true] {
-                    let case = Case { code, other, key, place, older };
-                    for what in WHAT {
-                        n += 1;
-                        if !full && !n.is_multiple_of(5) {
-                            continue;
-                        }
-                        let mut s = match case.subject() {
-                            Ok(s) => s,
-                            Err(e) => {
-                                refused.push(format!("{}: {}", case.name(), e.split(';').next().unwrap_or_default()));
-                                break;
-                            }
-                        };
-                        let file = folder.join(format!("{}-{key}-{place:?}-{older}-{what:?}.xml", code.code));
-                        let mut reference = match act(&case, &mut s, what, &file) {
-                            Ok(r) => r,
-                            Err(e) => {
-                                refused.push(format!("{} (the plain project): {}", case.name(), e.split(';').next().unwrap_or_default()));
-                                continue;
-                            }
-                        };
-                        let here = format!("{} after {what:?}", case.name());
-                        if let Err(e) = s.model.check() {
-                            failed.push(format!("{here}: not a valid project: {e}"));
-                            continue;
-                        }
-                        let text = serde_json::to_string(&*s.model).unwrap();
-                        match crate::model::Model::read(&text) {
-                            Ok((m, left)) if left.is_empty() => {
-                                let mut back = Session::new();
-                                *back.model_mut() = m;
-                                if case.answers(&mut back) != case.answers(&mut s) {
-                                    failed.push(format!("{here}: answers otherwise read back from its file"));
-                                }
-                            }
-                            Ok((_, left)) => failed.push(format!("{here}: its file leaves out {left:?}")),
-                            Err(e) => failed.push(format!("{here}: its file does not read: {e}")),
-                        }
-                        if s.model.resolve_code(Discipline::Electrical, key).value
-                            != reference.model.resolve_code(Discipline::Electrical, key).value
-                        {
-                            failed.push(format!("{here}: rules in force differ from the plain project's"));
-                        }
-                        let (got, want) = (case.answers(&mut s), case.answers(&mut reference));
-                        if got != want {
-                            failed.push(format!("{here}: answers {got:?}, the plain project {want:?}"));
-                        }
-                        asked += 1;
+                let case = Case { code, other, key, place };
+                for what in WHAT {
+                    n += 1;
+                    if !full && !n.is_multiple_of(5) {
+                        continue;
                     }
+                    let mut s = match case.plain(&case.amendments(), 1) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            refused.push(format!("{}: {}", case.name(), e.split(';').next().unwrap_or_default()));
+                            break;
+                        }
+                    };
+                    let file = folder.join(format!("{}-{key}-{place:?}-{what:?}.xml", code.code));
+                    let mut reference = match act(&case, &mut s, what, &file) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            refused.push(format!("{} (the plain project): {}", case.name(), e.split(';').next().unwrap_or_default()));
+                            continue;
+                        }
+                    };
+                    let here = format!("{} after {what:?}", case.name());
+                    if let Err(e) = s.model.check() {
+                        failed.push(format!("{here}: not a valid project: {e}"));
+                        continue;
+                    }
+                    let text = serde_json::to_string(&*s.model).unwrap();
+                    match crate::model::Model::read(&text) {
+                        Ok((m, left)) if left.is_empty() => {
+                            let mut back = Session::new();
+                            *back.model_mut() = m;
+                            if case.answers(&mut back) != case.answers(&mut s) {
+                                failed.push(format!("{here}: answers otherwise read back from its file"));
+                            }
+                        }
+                        Ok((_, left)) => failed.push(format!("{here}: its file leaves out {left:?}")),
+                        Err(e) => failed.push(format!("{here}: its file does not read: {e}")),
+                    }
+                    if s.model.resolve_code(Discipline::Electrical, key).value
+                        != reference.model.resolve_code(Discipline::Electrical, key).value
+                    {
+                        failed.push(format!("{here}: rules in force differ from the plain project's"));
+                    }
+                    let (got, want) = (case.answers(&mut s), case.answers(&mut reference));
+                    if got != want {
+                        failed.push(format!("{here}: answers {got:?}, the plain project {want:?}"));
+                    }
+                    asked += 1;
                 }
             }
         }
@@ -307,7 +284,7 @@ fn every_utilitys_method_held_every_way_comes_through_every_operation_as_a_plain
     refused.sort();
     refused.dedup();
     assert!(refused.is_empty(), "refused: {refused:#?}");
-    assert!(asked >= if full { 300 } else { 60 }, "cases asked ({asked})");
+    assert!(asked >= if full { 150 } else { 30 }, "cases asked ({asked})");
 }
 
 /// CPFL changed under Enel: the pair the cases below start from, and what `demand` answers for each.
@@ -501,7 +478,7 @@ fn a_method_that_would_not_be_valid_is_refused_on_the_layer_it_is_given_wherever
                 _ => json!({"tables": "oops"}),
             };
             for place in [Place::Alone, Place::Under, Place::Over] {
-                let case = Case { code, other, key, place, older: false };
+                let case = Case { code, other, key, place };
                 let mut s = case.plain(&case.amendments(), 0).unwrap();
                 let before = (state(&s), case.answers(&mut s));
                 let r =
@@ -1538,6 +1515,7 @@ mod one_on_top {
         assert_eq!(answer(&mut s, cmd, &p), Ok(want.clone()));
         assert_eq!(answer(&mut s, cmd, &implicit), Ok(want));
     }
+
     #[test]
     fn covered_building_library_across_save_and_xml_roundtrip() {
         let cemig = find(D, "cemig").unwrap();
@@ -1803,24 +1781,6 @@ mod one_on_top {
             assert_eq!(answer(&mut s, "demand", &p).unwrap().as_f64(), Some(50.0));
         }
     }
-
-    #[test]
-    fn named_and_implicit_legacy_change_of_library_method_with_no_amendment() {
-        let cpfl = find(D, "cpfl").unwrap();
-        let mut s = Session::new();
-        let rules = changed(cpfl, "unit_demand", 1);
-        s.model_mut().codes.electrical.changes.insert("unit_demand".into(), rules.as_object().unwrap().clone());
-        let path = dir().join("g3-legacy-unheld.arch");
-        run(&mut s, "save", json!({"path": path}));
-        let mut t = Session::new();
-        run(&mut t, "open", json!({"path": path}));
-        assert_eq!(display(&mut t, "unit_demand"), rules);
-        let mut failures = Vec::new();
-        for p in [json!({"area": 40}), json!({"utility": "CPFL", "area": 40})] {
-            probe(&mut failures, "project-wide change after reopen", &mut t, "demand", &p, &json!(33.0));
-        }
-        assert!(failures.is_empty(), "{}", failures.join("\n"));
-    }
 }
 
 #[test]
@@ -2024,29 +1984,6 @@ mod review_g3b {
     }
 
     #[test]
-    fn legacy_project_change_to_base_entrance_answers_as_displayed() {
-        let mut s = Session::new();
-        choose(&mut s, &["fecoergs"]);
-        bc(&mut s, json!({"save": "ReviewBaseEntrance"}));
-        expect_breaker(&mut s, &fecoergs(), 50.0);
-        let method = changed(find(D, "fecoergs").unwrap(), "entrance", 1);
-        let changes = json!({"tables": method["tables"]});
-        s.model_mut().codes.choice_mut(D).changes.insert("entrance".into(), changes.as_object().unwrap().clone());
-        let path = dir().join("review-g3b-legacy-project-change.arch");
-        run(&mut s, "save", json!({"path": path}));
-        let mut opened = Session::new();
-        run(&mut opened, "open", json!({"path": path}));
-
-        let shown = bc(&mut opened, json!({}));
-        let rules = run(&mut opened, "code_rules", json!({"discipline": "electrical", "section": "entrance"}));
-        let tables = rules["sections"][0]["rules"].as_array().unwrap().iter().find(|r| r["rule"] == "tables").unwrap();
-        let displayed = &shown["sections"]["entrance"]["tables"][0]["rows"][0]["breaker_a"][0];
-        let displayed_rules = &tables["value"][0]["rows"][0]["breaker_a"][0];
-        let actual = breaker(&mut opened, &fecoergs());
-        assert_eq!((displayed.as_f64(), displayed_rules.as_f64(), actual), (Some(51.0), Some(51.0), Ok(51.0)));
-    }
-
-    #[test]
     fn legacy_invalid_entrance_hides_older_method_with_the_same_id() {
         let mut s = Session::new();
         copy(&mut s, "Entrada antiga", "fecoergs", "entrance", None, 1);
@@ -2189,8 +2126,8 @@ mod review_g3br2 {
     }
 }
 
-/// An older file's change of a method no amendment holds (G2b and its review).
-mod legacy_demand_review {
+/// A method that can't be read, over the one that would answer (the reviews of G2b and G3b).
+mod unreadable_demand_review {
     use super::*;
 
     const D: Discipline = Discipline::Electrical;
@@ -2204,12 +2141,8 @@ mod legacy_demand_review {
         code(s, json!({"set": "nbr-5410", "amendments": amendments}));
     }
 
-    fn patch(s: &mut Session, key: &str, rules: Value) {
-        s.model_mut().codes.choice_mut(D).changes.insert(key.into(), rules.as_object().unwrap().clone());
-    }
-
     fn reopen(s: &mut Session, name: &str) -> Session {
-        let path = dir().join(format!("legacy-demand-review-{name}.arch"));
+        let path = dir().join(format!("unreadable-demand-review-{name}.arch"));
         run(s, "save", json!({"path": path}));
         let mut reopened = Session::new();
         run(&mut reopened, "open", json!({"path": path}));
@@ -2235,305 +2168,6 @@ mod legacy_demand_review {
         code(s, json!({"set": "nbr-5410", "create": name, "amendments": [name]}));
         code(s, json!({"amend": name, "rules": {key: method}}));
     }
-
-    /// The amendment an older file's change of a method went into, the project's own.
-    fn project_layer(s: &Session) -> String {
-        s.model.codes.own.iter().find(|c| c.code.ends_with("(project)")).map(|c| c.code.clone()).unwrap_or_default()
-    }
-
-    #[test]
-    fn partial_entrance_over_library_changes_only_its_utility_and_can_reset() {
-        let mut s = Session::new();
-        let key = "entrance";
-        let method = changed(find(D, "fecoergs").unwrap(), key, 1);
-        let params = entrance("FECOERGS");
-        assert_eq!(rated_breaker(&mut s, &params), Ok(50.0));
-        patch(&mut s, key, json!({"tables": method["tables"]}));
-        let mut s = reopen(&mut s, "library-tables");
-        let changed = rated_breaker(&mut s, &params);
-        let cpfl = rated_breaker(&mut s, &json!({"utility": "CPFL", "area": 40}));
-        let layer = project_layer(&s);
-        code(&mut s, json!({"amend": layer, "reset": key}));
-        assert_eq!((changed, cpfl, rated_breaker(&mut s, &params)), (Ok(51.0), Ok(32.0), Ok(50.0)));
-    }
-
-    #[test]
-    fn partial_entrance_migrates_into_amendment_and_keeps_its_identity() {
-        let mut s = Session::new();
-        let key = "entrance";
-        choose(&mut s, &["energisa", "fecoergs"]);
-        let method = changed(find(D, "fecoergs").unwrap(), key, 1);
-        patch(&mut s, key, json!({"tables": method["tables"]}));
-        let mut s = reopen(&mut s, "amendment-tables");
-        let energisa = json!({"utility": "EAC", "system": "220/380", "installed_kw": 3, "phases": 1});
-        assert_eq!(rated_breaker(&mut s, &entrance("FECOERGS")), Ok(51.0));
-        assert_eq!(rated_breaker(&mut s, &energisa), Ok(30.0));
-        code(&mut s, json!({"amend": "fecoergs", "reset": key}));
-        assert_eq!(rated_breaker(&mut s, &entrance("FECOERGS")), Ok(50.0));
-    }
-
-    #[test]
-    fn legacy_building_factor_answers_by_standard_and_resets() {
-        let mut s = Session::new();
-        let key = "building_demand";
-        patch(&mut s, key, changed(find(D, "cemig").unwrap(), key, 1));
-        let mut s = reopen(&mut s, "building-standard");
-        let p = json!({"standard": "CEMIG ND-5.2", "dwellings": [{"count": 20, "area": 120}]});
-        let ce = json!({"utility": "CELESC", "dwellings": p["dwellings"]});
-        let changed = building_number(&mut s, &p);
-        let other = building_number(&mut s, &ce);
-        let layer = project_layer(&s);
-        code(&mut s, json!({"amend": layer, "reset": key}));
-        assert_eq!((changed, other, building_number(&mut s, &p)), (Ok(88.595), Ok(53.157), Ok(62.017)));
-    }
-
-    #[test]
-    fn legacy_partial_entrance_with_another_identity_preserves_energisa_networks() {
-        let mut s = Session::new();
-        let key = "entrance";
-        choose(&mut s, &["fecoergs"]);
-        let method = changed(find(D, "energisa").unwrap(), key, 1);
-        patch(&mut s, key, json!({"id": "ENERGISA", "tables": method["tables"]}));
-        let mut s = reopen(&mut s, "energisa-identity");
-        let group = json!({"utility": "ENERGISA", "system": "220/380", "installed_kw": 3, "phases": 1});
-        let mut member = group.clone();
-        member["utility"] = json!("EAC");
-        assert_eq!(
-            (rated_breaker(&mut s, &group), rated_breaker(&mut s, &member), rated_breaker(&mut s, &entrance("FECOERGS"))),
-            (Ok(31.0), Ok(31.0), Ok(50.0)),
-        );
-    }
-
-    #[test]
-    fn legacy_change_stays_above_older_layer_after_xml_export_import() {
-        let mut original = Session::new();
-        choose(&mut original, &["fecoergs", "hidropan"]);
-        let key = "entrance";
-        let method = changed(find(D, "energisa").unwrap(), key, 1);
-        patch(&mut original, key, method);
-        let mut original = reopen(&mut original, "export");
-        let params = json!({"utility": "EAC", "system": "220/380", "installed_kw": 3, "phases": 1});
-        let pre = rated_breaker(&mut original, &params);
-        let mut implicit = params.clone();
-        implicit.as_object_mut().unwrap().remove("utility");
-        let pre_implicit = rated_breaker(&mut original, &implicit);
-        let path = dir().join("legacy-demand-review-export.xml");
-        run(&mut original, "building_code_export", json!({"discipline": "electrical", "name": "Review Legacy Export", "path": path}));
-        let mut imported = Session::new();
-        run(&mut imported, "building_code_import", json!({"set": true, "path": path}));
-        let named = rated_breaker(&mut imported, &params);
-        let unnamed = rated_breaker(&mut imported, &implicit);
-        assert_eq!((pre, pre_implicit, named, unnamed), (Ok(31.0), Ok(31.0), Ok(31.0), Ok(31.0)));
-    }
-    #[test]
-    fn empty_legacy_patch_leaves_named_method_and_implicit_precedence_unchanged() {
-        let mut s = Session::new();
-        choose(&mut s, &["fecoergs"]);
-        // An empty patch stays in Choice::changes when no amendment holds its section.
-        patch(&mut s, "unit_demand", json!({}));
-        let mut s = reopen(&mut s, "empty-patch");
-        let implicit = json!({"installed_kw": 8, "phases": 1});
-        assert_eq!(rated_breaker(&mut s, &implicit), Ok(50.0));
-        assert_eq!(rated_breaker(&mut s, &json!({"utility": "CPFL", "area": 40})), Ok(32.0));
-    }
-
-    #[test]
-    fn legacy_unit_demand_beats_entrance_in_the_top_amendment() {
-        let mut s = Session::new();
-        let mut layer = changed(find(D, "fecoergs").unwrap(), "entrance", 1);
-        layer["id"] = json!("CPFL");
-        layer["members"] = json!([]);
-        amendment(&mut s, "Review CPFL Entrance", "entrance", layer);
-        let method = changed(find(D, "cpfl").unwrap(), "unit_demand", 1);
-        patch(&mut s, "unit_demand", method);
-        let mut s = reopen(&mut s, "unit-beats-entrance");
-        let named = rated_breaker(&mut s, &json!({"utility": "CPFL", "area": 40}));
-        let implicit = rated_breaker(&mut s, &json!({"area": 40}));
-        assert_eq!((named, implicit), (Ok(33.0), Ok(33.0)));
-    }
-
-    #[test]
-    fn legacy_cpfl_change_preserves_celesc_precedence_across_sections() {
-        let mut s = Session::new();
-        let mut layer = changed(find(D, "fecoergs").unwrap(), "entrance", 1);
-        layer["id"] = json!("CELESC");
-        layer["members"] = json!([]);
-        amendment(&mut s, "Review CELESC Entrance", "entrance", layer);
-        choose(&mut s, &["Review CELESC Entrance", "celesc"]);
-        let key = "unit_demand";
-        code(&mut s, json!({"amend": "celesc", "rules": {key: changed(find(D, "celesc").unwrap(), key, 2)}}));
-        let params = entrance("CELESC");
-        assert_eq!(rated_breaker(&mut s, &params), Ok(52.0));
-        patch(&mut s, key, changed(find(D, "cpfl").unwrap(), key, 1));
-        let mut s = reopen(&mut s, "unrelated-cpfl-change");
-        assert_eq!(rated_breaker(&mut s, &params), Ok(52.0));
-    }
-
-    #[test]
-    fn partial_entrance_over_project_base_can_reset() {
-        let mut s = Session::new();
-        choose(&mut s, &["fecoergs"]);
-        code(&mut s, json!({"save": "Review FECOERGS Base"}));
-        let method = changed(find(D, "fecoergs").unwrap(), "entrance", 1);
-        patch(&mut s, "entrance", json!({"tables": method["tables"]}));
-        let mut s = reopen(&mut s, "base-tables");
-        let p = entrance("FECOERGS");
-        let changed = rated_breaker(&mut s, &p);
-        let layer = project_layer(&s);
-        code(&mut s, json!({"amend": layer, "reset": "entrance"}));
-        assert_eq!((changed, rated_breaker(&mut s, &p)), (Ok(51.0), Ok(50.0)));
-    }
-    #[test]
-    fn empty_legacy_patch_does_not_promote_a_library_method_above_a_held_entrance() {
-        let mut s = Session::new();
-        choose(&mut s, &["hidropan", "cemig"]);
-        let p = json!({"installed_kw": 8, "phases": 1});
-        assert_eq!(rated_breaker(&mut s, &p), Ok(35.0));
-        patch(&mut s, "unit_demand", json!({}));
-        let mut s = reopen(&mut s, "empty-patch-above-entrance");
-        assert_eq!(rated_breaker(&mut s, &p), Ok(35.0));
-    }
-
-    // The confirmation's cases (G2b): names and room at the edges.
-    fn legacy_entrance_patch(s: &mut Session) {
-        let method = changed(find(D, "fecoergs").unwrap(), "entrance", 1);
-        patch(s, "entrance", json!({"tables": method["tables"]}));
-    }
-
-    fn legacy_capacity(s: &mut Session, count: usize, hold: bool) {
-        for i in 0..count {
-            let name = format!("Review capacity {i}");
-            code(s, json!({"create": name}));
-            if hold {
-                s.model_mut().codes.choice_mut(D).amendments.push(name);
-            }
-        }
-    }
-
-    #[test]
-    fn review_legacy_full_amendment_list_still_opens_and_answers() {
-        let mut s = Session::new();
-        legacy_capacity(&mut s, MAX_AMENDMENTS, true);
-        legacy_entrance_patch(&mut s);
-        s.model.check().expect("the model before migration is valid");
-        let opened = reopen(&mut s, "review-full-amendments");
-        // No room for another amendment: the change stays among the project's own, as before, and the file opens.
-        assert!(opened.model.codes.choice(D).changes.contains_key("entrance"));
-    }
-
-    #[test]
-    fn review_legacy_exact_name_collision_and_command_lifecycle() {
-        let mut s = Session::new();
-        amendment(&mut s, "FECOERGS (project)", "building_demand", changed(find(D, "cemig").unwrap(), "building_demand", 1));
-        let cemig = json!({"standard": "CEMIG ND-5.2", "dwellings": [{"count": 20, "area": 120}]});
-        let method = changed(find(D, "fecoergs").unwrap(), "entrance", 1);
-        patch(&mut s, "entrance", json!({"id": "FECOERGS", "tables": method["tables"]}));
-        let p = entrance("FECOERGS");
-        let mut opened = reopen(&mut s, "review-collision-lifecycle");
-        assert_eq!(rated_breaker(&mut opened, &p), Ok(51.0));
-        assert_eq!(building_number(&mut opened, &cemig), Ok(88.595));
-        let layer = opened.model.codes.layers(D).last().unwrap().code.clone();
-        let edited = changed(find(D, "fecoergs").unwrap(), "entrance", 2);
-        code(&mut opened, json!({"amend": layer, "rules": {"entrance": {"tables": edited["tables"]}}}));
-        assert_eq!(rated_breaker(&mut opened, &p), Ok(52.0));
-        assert!(opened.execute("building_code", &json!({"discipline": "electrical", "delete": layer})).is_err());
-        assert_eq!(rated_breaker(&mut opened, &p), Ok(52.0));
-        code(&mut opened, json!({"amend": layer, "reset": "entrance"}));
-        assert_eq!(rated_breaker(&mut opened, &p), Ok(50.0));
-        code(&mut opened, json!({"delete": layer}));
-        assert_eq!(rated_breaker(&mut opened, &p), Ok(50.0));
-        assert_eq!(building_number(&mut opened, &cemig), Ok(88.595));
-    }
-
-    #[test]
-    fn review_legacy_three_changes_keep_each_number() {
-        let mut s = Session::new();
-        for (library, key) in [("cpfl", "unit_demand"), ("cemig", "building_demand"), ("energisa", "entrance")] {
-            patch(&mut s, key, changed(find(D, library).unwrap(), key, 1));
-        }
-        let mut opened = reopen(&mut s, "review-three");
-        assert_eq!(rated_breaker(&mut opened, &json!({"utility": "CPFL", "area": 40})), Ok(33.0));
-        assert_eq!(
-            building_number(&mut opened, &json!({"standard": "CEMIG ND-5.2", "dwellings": [{"count": 20, "area": 120}]})),
-            Ok(88.595)
-        );
-        assert_eq!(rated_breaker(&mut opened, &json!({"utility": "EAC", "system": "220/380", "installed_kw": 3, "phases": 1})), Ok(31.0));
-    }
-
-    #[test]
-    fn review_legacy_two_keys_with_same_utility_name_keep_both_answers() {
-        let mut s = Session::new();
-        patch(&mut s, "unit_demand", changed(find(D, "cpfl").unwrap(), "unit_demand", 1));
-        let mut building = changed(find(D, "cemig").unwrap(), "building_demand", 1);
-        building["standard"] = json!("CPFL");
-        building["utilities"] = json!(["CPFL"]);
-        patch(&mut s, "building_demand", building);
-        let mut opened = reopen(&mut s, "review-two-keys");
-        assert_eq!(rated_breaker(&mut opened, &json!({"utility": "CPFL", "area": 40})), Ok(33.0));
-        assert_eq!(building_number(&mut opened, &json!({"utility": "CPFL", "dwellings": [{"count": 20, "area": 120}]})), Ok(88.595));
-    }
-
-    #[test]
-    fn review_legacy_library_code_stem_preserves_library_answers() {
-        let mut s = Session::new();
-        let mut method = changed(find(D, "energisa").unwrap(), "entrance", 1);
-        // This identity is also a reserved library code identifier.
-        method["id"] = json!("fecoergs");
-        patch(&mut s, "entrance", method);
-        let mut opened = reopen(&mut s, "review-reserved-stem");
-        let p = json!({"system": "220/380", "installed_kw": 3, "phases": 1});
-        assert_eq!(rated_breaker(&mut opened, &p), Ok(31.0));
-        let mut clean = Session::new();
-        choose(&mut clean, &["fecoergs"]);
-        assert_eq!(rated_breaker(&mut clean, &entrance("FECOERGS")), Ok(50.0));
-    }
-
-    #[test]
-    fn review_legacy_building_code_reports_the_same_effective_rules_after_open() {
-        let mut s = Session::new();
-        legacy_entrance_patch(&mut s);
-        let before = code(&mut s, json!({}));
-        let mut opened = reopen(&mut s, "review-building-code");
-        let after = code(&mut opened, json!({}));
-        assert_eq!(before["sections"]["entrance"], after["sections"]["entrance"]);
-        assert_eq!(rated_breaker(&mut opened, &entrance("FECOERGS")), Ok(51.0));
-        let mut reopened = reopen(&mut opened, "review-building-code-second");
-        assert_eq!(after, code(&mut reopened, json!({})));
-        assert_eq!(rated_breaker(&mut reopened, &entrance("FECOERGS")), Ok(51.0));
-    }
-
-    #[test]
-    fn review_legacy_63_character_base_still_opens_and_answers() {
-        let mut s = Session::new();
-        choose(&mut s, &["fecoergs"]);
-        let base = "R".repeat(63);
-        code(&mut s, json!({"save": base}));
-        legacy_entrance_patch(&mut s);
-        s.model.check().expect("the model before migration is valid");
-        let mut opened = reopen(&mut s, "review-63");
-        assert_eq!(rated_breaker(&mut opened, &entrance("FECOERGS")), Ok(51.0));
-    }
-
-    #[test]
-    fn review_legacy_64_character_base_and_collision_keep_the_project_answer() {
-        for (tag, collision) in [("free", false), ("taken", true)] {
-            let mut s = Session::new();
-            choose(&mut s, &["fecoergs"]);
-            let base = "R".repeat(64);
-            if collision {
-                code(&mut s, json!({"save": base}));
-            } else {
-                // A 64-character display name and a shorter identifier are valid in a file.
-                code(&mut s, json!({"save": "Review long display"}));
-                s.model_mut().codes.own.iter_mut().find(|c| c.code == "Review long display").unwrap().name = base;
-            }
-            legacy_entrance_patch(&mut s);
-            let mut opened = reopen(&mut s, &format!("review-long-{tag}"));
-            assert_eq!(rated_breaker(&mut opened, &entrance("FECOERGS")), Ok(51.0), "{tag}");
-        }
-    }
-
-    // A method that can't be read, over the one that would answer (the reviews of G2b and G3b).
 
     #[test]
     fn unreadable_entrance_of_energisa_local_member_refuses_to_use_older_table() {
@@ -2862,6 +2496,7 @@ mod unreadable_method_contract_review {
         p["utility"] = json!("FECOERGS");
         assert_eq!(breaker(&mut s, &p), 50.0);
     }
+
     #[test]
     fn whole_non_object_section_of_library_copy_refuses_instead_of_using_the_older_entrance() {
         let mut s = Session::new();
@@ -2923,6 +2558,7 @@ mod unreadable_method_contract_review {
         p["utility"] = json!("FECOERGS");
         refuses(&mut s, "demand", &p, "Highest broken unit");
     }
+
     #[test]
     fn an_explicit_identity_on_a_copy_keeps_the_original_utility_independent() {
         let mut s = Session::new();

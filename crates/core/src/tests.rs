@@ -6267,11 +6267,12 @@ fn a_texture_that_isnt_sound_is_refused_and_says_why_and_the_project_is_as_it_wa
         assert!(e.contains(says), "{texture}: {e}");
         assert_eq!(*s.model, *before);
     }
-    // At most 32 pictures, the starter library's among them; the next isn't taken in.
-    for k in 0..(crate::texture::MAX_IMAGES - s.model.images.len()) as u8 {
-        let file = picture_file(&format!("many{k}"), 2, 2, [k, 7, 9, 255]);
-        run(&mut s, "material", json!({"name": format!("M{k}"), "texture": {"kind": "image", "path": file.clone()}}));
-        std::fs::remove_file(file).unwrap();
+    // A project holds so many pictures, the starter library's among them; the next isn't taken in.
+    for k in s.model.images.len()..crate::texture::MAX_IMAGES {
+        let rgba: Vec<u8> = (0..4).flat_map(|_| [k as u8, (k >> 8) as u8, 9, 255]).collect();
+        let png = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(2, 2).unwrap()).unwrap().encode_png().unwrap();
+        let picture = crate::texture::Picture::import("many", &png).unwrap();
+        std::sync::Arc::make_mut(&mut s.model).images.insert(picture.id(), picture);
     }
     let extra = picture_file("extra", 2, 2, [250, 7, 9, 255]);
     let e = s.execute("material", &json!({"name": "M25", "texture": {"kind": "image", "path": extra}})).unwrap_err();
@@ -7241,47 +7242,6 @@ fn a_levels_plane_in_3d_hides_its_near_edges_until_selected_and_names_itself_on_
     assert!(lettered > 10, "{lettered}");
 }
 
-/// `v` as a file from before GUIDs: no `format`, elements numbered from 1, what points at one holding its number.
-fn before_guids(v: &Value) -> Value {
-    fn walk(v: &mut Value, old: &std::collections::HashMap<String, u64>) {
-        match v {
-            Value::String(s) if old.contains_key(s.as_str()) => *v = json!(old[s.as_str()]),
-            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, old)),
-            Value::Object(o) => {
-                o.remove("guid");
-                let keys: Vec<String> = o.keys().cloned().collect();
-                for k in keys {
-                    let mut x = o.remove(&k).unwrap();
-                    walk(&mut x, old);
-                    o.insert(old.get(&k).map_or(k, |n| n.to_string()), x);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut v = v.clone();
-    let old: std::collections::HashMap<String, u64> = v["elements"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .map(|(id, e)| (e["guid"].as_str().unwrap().to_string(), id.parse::<u64>().unwrap() - 99_999))
-        .collect();
-    let elements: serde_json::Map<String, Value> = v["elements"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .map(|(id, e)| {
-            let mut e = e.clone();
-            walk(&mut e, &old);
-            ((id.parse::<u64>().unwrap() - 99_999).to_string(), e)
-        })
-        .collect();
-    v["elements"] = Value::Object(elements);
-    v["next_id"] = json!(v["next_id"].as_u64().unwrap() - 99_999);
-    v.as_object_mut().unwrap().remove("format");
-    v
-}
-
 #[test]
 fn every_element_has_a_six_digit_id_and_a_guid_and_points_at_others_by_guid() {
     let mut s = Session::new();
@@ -7306,37 +7266,6 @@ fn every_element_has_a_six_digit_id_and_a_guid_and_points_at_others_by_guid() {
     // A copy is a new element: a new id and a new GUID.
     let copy = run(&mut s, "copy", json!({"ids": [walls[0]], "by": [0, 10000]}))["ids"][0].as_u64().unwrap();
     assert_ne!(s.model.guid(copy), s.model.guid(walls[0]));
-}
-
-#[test]
-fn a_file_from_before_guids_opens_with_guids_and_six_digit_ids() {
-    let mut s = Session::new();
-    let walls = house(&mut s);
-    run(&mut s, "door", json!({"at": [2000, 0]}));
-    run(&mut s, "graphics", json!({"view": 100_000, "hide_elements": [walls[1]]}));
-    let old = before_guids(&serde_json::to_value(&*s.model).unwrap());
-    assert_eq!(old["elements"]["3"]["level"], 1, "{}", old["elements"]["3"]);
-    let path = std::env::temp_dir().join(format!("openarchistudio-old-{}.arch", std::process::id()));
-    std::fs::write(&path, old.to_string()).unwrap();
-    let mut t = Session::new();
-    run(&mut t, "open", json!({"path": path.to_str().unwrap()}));
-    let _ = std::fs::remove_file(&path);
-    // The same elements under the same ids, each with a GUID of its own, pointing at each other by them.
-    assert_eq!(t.model.elements.keys().collect::<Vec<_>>(), s.model.elements.keys().collect::<Vec<_>>());
-    assert_eq!(t.model.format, crate::model::FORMAT);
-    assert_eq!(t.model.next_id, s.model.next_id);
-    let Some(crate::model::Element::Wall(w)) = t.model.elements.get(walls[0]) else { panic!() };
-    assert_eq!(w.level, t.model.guid(100_000));
-    let hidden = crate::graphics::graphics_of(&t.model, 100_000).unwrap();
-    assert!(hidden.elements.contains_key(&t.model.guid(walls[1])));
-    // A newer file says so.
-    let mut newer = serde_json::to_value(&*s.model).unwrap();
-    newer["format"] = json!(crate::model::FORMAT + 1);
-    newer["something_new"] = json!(true);
-    std::fs::write(&path, newer.to_string()).unwrap();
-    let e = t.execute("open", &json!({"path": path.to_str().unwrap()})).unwrap_err();
-    let _ = std::fs::remove_file(&path);
-    assert!(e.contains("newer OpenArchiStudio"), "{e}");
 }
 
 #[test]

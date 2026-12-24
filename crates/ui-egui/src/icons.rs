@@ -2257,8 +2257,8 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             }
         }
         Icon::RotatedRectangle => {
-            g.closed(&[(2., 10.), (16., 3.), (22., 14.), (8., 21.)]);
-            for (x, y) in [(2., 10.), (16., 3.), (22., 14.)] {
+            g.closed(&[(3., 10.), (16., 3.), (21., 14.), (8., 21.)]);
+            for (x, y) in [(3., 10.), (16., 3.), (21., 14.)] {
                 g.closed(&[(x - 1., y - 1.), (x + 1., y - 1.), (x + 1., y + 1.), (x - 1., y + 1.)]);
             }
         }

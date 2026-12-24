@@ -199,10 +199,11 @@ impl Net for Ureq {
                 url = to.to_string();
                 continue;
             }
-            // ureq's limit fails the read after the last byte it allows, so one more than the caller takes: the caller's own
-            // cap is the exact one (a body of exactly `limit` bytes is what a download of the listed size is).
+            // ureq's limit is one byte over what the caller takes, so a body of exactly `limit` bytes is read to its end
+            // and a longer one is told from it.
             let mut body = response.into_body().into_with_config().limit(limit.saturating_add(1)).reader();
-            return io::copy(&mut body, out).map(|_| ()).map_err(|e| format!("{host}: {e}"));
+            let read = io::copy(&mut body, out).map_err(|e| format!("{host}: {e}"))?;
+            return if read > limit { Err(format!("{host}: more than the {limit} bytes expected")) } else { Ok(()) };
         }
         Err("too many redirects".into())
     }

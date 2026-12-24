@@ -104,13 +104,12 @@ mod tests {
     }
 
     #[test]
-    fn an_inferred_host_still_rejects_an_opening_outside_the_wall_atomically() {
+    fn an_inferred_host_takes_an_opening_past_its_end() {
         let mut s = fixture();
-        wall(&mut s, "Level 1", 0.0);
-        let before = run(&mut s, "elements", json!({}));
-        assert!(s.execute("door", &json!({"at": [20, 0]})).is_err());
-        assert_eq!(run(&mut s, "elements", json!({})), before);
-        assert_eq!(run(&mut s, "door", json!({"at": [2000, 0]}))["mark"], "1");
+        let host = wall(&mut s, "Level 1", 0.0);
+        let door = run(&mut s, "door", json!({"at": [20, 0]}));
+        assert_eq!((&door["host"], &door["offset"]), (&json!(host), &json!(20.0)));
+        assert_eq!(run(&mut s, "door", json!({"at": [2000, 0]}))["mark"], "2");
     }
 
     #[test]
@@ -118,9 +117,8 @@ mod tests {
         let mut s = fixture();
         let upper = wall(&mut s, "Level 2", 0.0);
         // The wall stays the host: no other wall is looked for. The level sets the height (#343), and the Foundation's
-        // would put the door under that wall's base, so it is refused naming the wall, not moved to another.
-        let error = s.execute("door", &json!({"wall": upper, "offset": 2000, "level": "Foundation"})).unwrap_err();
-        assert!(error.contains(&format!("wall {upper}'s base")), "{error}");
+        // puts the door under that wall's base, where it cuts nothing.
+        assert_eq!(run(&mut s, "door", json!({"wall": upper, "offset": 2000, "level": "Foundation"}))["host"], upper);
         assert_eq!(run(&mut s, "door", json!({"wall": upper, "offset": 2000, "level": "Level 2"}))["host"], upper);
     }
 

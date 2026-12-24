@@ -1155,9 +1155,6 @@ pub struct Room {
     pub point: P2,
     pub name: String,
     pub number: String,
-    /// Room colours are defined on the type.
-    #[serde(skip)]
-    pub colour: Option<[u8; 3]>,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, serde_json::Value>,
@@ -1246,7 +1243,6 @@ impl Room {
             point,
             name: name.into(),
             number: number.into(),
-            colour: None,
             params: BTreeMap::new(),
             base_offset: 0.0,
             top_level: None,
@@ -14033,11 +14029,6 @@ impl Model {
                 text(&who, "number", &r.number)?;
                 kept(&who, r)?;
                 known(&who, &r.type_name, &self.types.room)?;
-                if r.colour.is_some() {
-                    return Err(format!(
-                        "{who}: a room's colour on plans is its type's; set it with `type {{category: room, name, colour}}`"
-                    ));
-                }
                 for part in Part::BOTH {
                     let Some(g) = r.finish(part).connected() else { continue };
                     let level = match (part, self.elements.get(g)) {

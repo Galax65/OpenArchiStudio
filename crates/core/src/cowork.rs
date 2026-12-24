@@ -317,6 +317,7 @@ fn put_settings(
     }
     // What a model can't be read without, as the copy has it, and the settings over it.
     let mut patch = Map::new();
+    patch.insert("format".into(), Value::from(m.format));
     patch.insert("name".into(), Value::from(m.name.clone()));
     patch.insert("uid".into(), Value::from(m.uid));
     patch.insert("next_id".into(), Value::from(m.next_id));

@@ -100,8 +100,9 @@ mod tests {
         let (mut s, door) = gate("sectional");
         let original = s.model.elements[&door].clone();
         let before = (*s.model).clone();
-        let error = s.execute("type", &json!({"category":"door","name":"Gate","width":13000,"operation":"roller"})).unwrap_err();
-        assert!(error.contains("wall"), "{error}");
+        // An opening may run past its wall, which is cut only where it stands.
+        s.execute("type", &json!({"category":"door","name":"Gate","width":13000,"operation":"roller"})).unwrap();
+        s.execute("undo", &json!({})).unwrap();
         assert_eq!(*s.model, before);
         s.execute("type", &json!({"category":"door","name":"Gate","operation":"roller"})).unwrap();
         assert_eq!(s.model.elements[&door], original);
@@ -138,14 +139,13 @@ mod tests {
     }
 
     #[test]
-    fn old_files_keep_unspecified_swing_and_newer_files_are_refused() {
+    fn files_keep_an_unspecified_swing_and_newer_files_are_refused() {
         let mut s = Session::new();
-        s.execute("type", &json!({"category":"door","name":"Legacy","width":900,"height":2100})).unwrap();
+        s.execute("type", &json!({"category":"door","name":"Plain","width":900,"height":2100})).unwrap();
         let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-        file["format"] = json!(17);
         let (back, left_out) = Model::read(&file.to_string()).unwrap();
         assert!(left_out.is_empty());
-        assert_eq!(back.types.door["Legacy"].operation, None);
+        assert_eq!(back.types.door["Plain"].operation, None);
         assert_eq!(back.library, s.model.library);
         assert_eq!(back.elements, s.model.elements);
         file["format"] = json!(openarchistudio_core::model::FORMAT + 1);

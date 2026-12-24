@@ -70,6 +70,23 @@ fn openings_beyond_the_host_retain_geometry_and_cut_only_their_own_wall() {
     }
 }
 
+#[test]
+fn a_plan_draws_an_opening_its_plane_cuts_over_a_low_wall_and_none_of_a_wall_over_the_plane() {
+    let (mut s, wall, window) = low_wall();
+    let level = s.model.elements.iter().find(|(_, e)| matches!(e, Element::Level(_))).map(|(id, _)| *id).unwrap();
+    // The plane at 1200 passes over the wall, over the window's head at 1130 and through the door.
+    let door = run(&mut s, "door", json!({"wall": wall, "offset": 1000}))["id"].as_u64().unwrap();
+    let drawn = |s: &Session, id| render::plan(&s.model, level, 400, 300).owners.contains(&Some(id));
+    assert!(drawn(&s, door) && !drawn(&s, window));
+    // Raised over the plane the wall isn't in the plan, nor is its door, even let down to the floor.
+    run(&mut s, "modify", json!({"id": wall, "base_offset": 1500}));
+    run(&mut s, "modify", json!({"id": door, "sill": -1500}));
+    assert!(!drawn(&s, door));
+    // Nor does the plan of a storey neither reaches show it.
+    let up = run(&mut s, "level", json!({"name": "Up", "elevation": 6000}))["id"].as_u64().unwrap();
+    assert!(!render::plan(&s.model, up, 400, 300).owners.contains(&Some(door)));
+}
+
 /// Whether `p` lies on triangle `t`, within half a millimetre of its plane.
 fn on(t: &[P3; 3], p: P3) -> bool {
     let sub = |a: P3, b: P3| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

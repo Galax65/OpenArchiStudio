@@ -1663,7 +1663,7 @@ fn plan_filter<'a>(
     candidates
         .filter(|(id, e)| match e {
             Element::Wall(w) => m.base_z(w) <= r.cut && m.top_z(w) > r.depth - TOL,
-            Element::Door(o) | Element::Window(o) => m.wall(o.host).is_some_and(|w| m.spans(w, r.cut)),
+            Element::Door(o) | Element::Window(o) => m.wall(o.host).is_some_and(|w| opening_shows(m, e, w, r)),
             Element::Component(c) => {
                 let (bottom, top) = components.heights_of(c);
                 // Its plan symbols are annotation of its level, whatever height its forms reach.
@@ -1701,6 +1701,13 @@ fn plan_filter<'a>(
             _ => true,
         })
         .collect()
+}
+
+/// Whether plan range `r` shows an opening of wall `w`: its plane cuts the wall, or, of a wall under the plane that the plan
+/// shows, the opening itself, which may stand past the wall's top. A wall over the plane isn't in the plan, nor are its
+/// openings, however far down they reach.
+fn opening_shows(m: &Model, e: &Element, w: &Wall, r: &PlanRange) -> bool {
+    m.spans(w, r.cut) || (m.base_z(w) <= r.cut && m.top_z(w) > r.depth - TOL && m.opening_hole(e, r.cut).is_some())
 }
 
 /// The cut outlines `look` fills in the same colour, together, so no seam shows where two fills
@@ -6144,9 +6151,9 @@ pub(crate) fn plan_raw(
         d.drawing(Some(id));
         // The opening is the wall's: with neither the wall nor the opening shown, there is nothing to leave a gap in.
         if let Element::Door(o) | Element::Window(o) = e
-            && let Some(w) = m.wall(o.host)
+            && let Some(w) = m.wall(o.host).filter(|w| opening_shows(m, e, w, &range))
             && !absent(id, e)
-            && (shown(id) || (m.spans(w, range.cut) && m.elements.id(o.host).is_some_and(shown)))
+            && (shown(id) || m.elements.id(o.host).is_some_and(shown))
         {
             d.owner = Some(id);
             use crate::project_layers::Representation;
@@ -11205,7 +11212,7 @@ mod tests {
         };
         assert_eq!(fills(&s.model), 0);
         // The colour is its type's; a room has none of its own.
-        assert!(s.execute("modify", &serde_json::json!({"ids": [room], "colour": [200, 120, 40]})).unwrap_err().contains("its type's"));
+        assert!(s.execute("modify", &serde_json::json!({"ids": [room], "colour": [200, 120, 40]})).unwrap_err().contains("colour"));
         s.execute("type", &serde_json::json!({"category": "room", "name": "Standard", "colour": [200, 120, 40]})).unwrap();
         assert_eq!(fills(&s.model), 1, "its region, in its colour");
         let (back, left_out) = Model::read(&s.model.to_json().unwrap()).unwrap();

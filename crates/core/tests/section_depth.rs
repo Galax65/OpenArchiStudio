@@ -220,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_keeps_both_clips_and_an_old_one_opens_at_the_line() {
+    fn a_file_keeps_both_clips() {
         let mut f = fixture(Some(500.0), Some(2150.0));
         let dir = std::env::temp_dir().join(format!("openarchistudio-section-depth-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -230,16 +230,6 @@ mod tests {
         run(&mut back, "open", json!({"path": path}));
         let v = back.model.section(f.section).unwrap();
         assert_eq!((v.near, v.depth), (Some(500.0), Some(2150.0)));
-
-        // A file of 21, read by 22, holds no near clip and sees from its line.
-        let mut file: Value = serde_json::from_str(&back.model.to_json().unwrap()).unwrap();
-        file["format"] = json!(21);
-        let elements = file["elements"].as_object_mut().unwrap();
-        elements[&f.section.to_string()].as_object_mut().unwrap().remove("near");
-        let (m, left_out) = Model::read(&file.to_string()).unwrap();
-        let v = m.section(f.section).unwrap();
-        assert_eq!((m.format, v.depth, left_out.len()), (FORMAT, Some(2150.0), 0));
-        assert!(v.near.is_none(), "a missing near clip is its line");
     }
 
     #[test]

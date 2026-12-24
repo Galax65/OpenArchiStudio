@@ -480,7 +480,7 @@ fn the_tools_read_the_model_and_list_commands_by_filter() {
     )
     .unwrap();
     let room = run(&mut s, "execute", json!({"command": "room", "params": {"point": [12000, 2000]}})).unwrap()["id"].clone();
-    run(&mut s, "execute", json!({"command": "component", "values": {"object": "Outlet", "at": [11000, 1000]}})).unwrap();
+    run(&mut s, "execute", json!({"command": "component", "params": {"object": "Outlet", "at": [11000, 1000]}})).unwrap();
     assert_eq!(run(&mut s, "query_elements", json!({"room": room})).unwrap()["count"], 1);
 }
 

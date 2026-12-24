@@ -100,7 +100,8 @@ fn seen_from_below_the_joists_pick_the_floor_and_the_mesh_and_gltf_draw_what_the
     assert_eq!((framed.1, framed.2), (framed.0, framed.0));
     run(&mut s, "graphics", json!({"view": "{3D}", "hide": ["floorframing"]}));
     let whole = shown(&s);
-    assert!(framed.0 > whole.0 + 38 * 12, "{framed:?} {whole:?}");
+    // Each member shows its four sides at least. The ends inside a rim or a trimmer aren't drawn.
+    assert!(framed.0 >= whole.0 + 38 * 8, "{framed:?} {whole:?}");
 }
 
 /// Whether section `sec` fills `owner` at (along, z), mm in its own frame.

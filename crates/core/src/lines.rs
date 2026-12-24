@@ -730,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn a_detail_line_with_no_style_is_drawn_in_thin_lines_whatever_the_language_of_the_project_or_its_file() {
+    fn a_detail_line_with_no_style_is_drawn_in_thin_lines_whatever_the_language_of_the_project() {
         let thin = |s: &Session, id: Id| match s.model.elements.get(id) {
             Some(Element::DetailLine(l)) => l.style.clone(),
             e => panic!("{e:?}"),
@@ -746,20 +746,6 @@ mod tests {
             let Some(Element::FilledRegion(r)) = s.model.elements.get(region["id"].as_u64().unwrap()) else { panic!("a region") };
             assert_eq!(r.line_style.as_deref(), Some(name), "{code}");
         }
-        // A Portuguese file from before line styles holds none: it reads with the English ones, which are named in Portuguese.
-        let file = Model::new_in("p", Language::Portuguese).to_json().unwrap();
-        let mut v: serde_json::Value = serde_json::from_str(&file).unwrap();
-        for key in ["line_styles", "line_patterns"] {
-            assert!(v.as_object_mut().and_then(|o| o.remove(key)).is_some(), "{key}");
-        }
-        let (m, left_out) = Model::read(&v.to_string()).unwrap();
-        assert!(left_out.is_empty(), "{left_out:?}");
-        assert_eq!(m.line_styles, styles(Language::Portuguese));
-        assert_eq!(m.check(), Ok(()));
-        let mut s = Session::new();
-        s.reset(m, None);
-        let id = s.execute("detail_line", &json!({"points": [[0, 0], [1000, 0]]})).unwrap()["id"].as_u64().unwrap();
-        assert_eq!(thin(&s, id), "Linhas finas");
         // Whatever the names, the style that is a thin black solid line is the default; else the first.
         let mut renamed = default_styles();
         let first = renamed.remove(THIN).unwrap();

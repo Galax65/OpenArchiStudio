@@ -157,7 +157,7 @@ fn a_command_that_brings_in_an_object_with_such_a_formula_is_refused() {
     run(&mut s, "object", boxed(json!({})));
     let mut object = s.model.objects.get("Box").cloned().unwrap_or_default();
     object.forms[0].to = Expr::Formula(HIDDEN.into());
-    let mut kept = crate::favorites::Favorites { version: 1, ..Default::default() };
+    let mut kept = crate::favorites::Favorites::default();
     kept.objects.insert("Bad Box".into(), crate::favorites::ObjectEntry { object, materials: Default::default() });
     let path = std::env::temp_dir().join(format!("openarchistudio-formula-favorites-{}.json", std::process::id()));
     kept.write(&path).unwrap_or_else(|e| panic!("{e}"));

@@ -64,7 +64,7 @@ pub fn writable(folder: &Path) -> bool {
 /// [`installed_here`] for the program at `exe`, with Program Files at `program_files`: paths as Windows writes them, case aside.
 pub fn is_installed(exe: &str, program_files: &str) -> bool {
     let plain = |s: &str| s.trim_start_matches("\\\\?\\").replace('\\', "/").trim_end_matches('/').to_lowercase();
-    !program_files.is_empty() && plain(exe) == format!("{}/openarchistudio/OpenArchiStudio.exe", plain(program_files))
+    !program_files.is_empty() && plain(exe) == format!("{}/openarchistudio/openarchistudio.exe", plain(program_files))
 }
 
 /// The arguments the copy is started with, which [`parse`] reads back.

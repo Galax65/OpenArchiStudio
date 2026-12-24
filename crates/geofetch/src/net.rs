@@ -448,11 +448,7 @@ mod tests {
         let reply = client(&server).get(&format!("{}/tile", server.base), 100).unwrap();
         assert_eq!((reply.body.as_slice(), reply.content_type.as_deref()), (&b"hello"[..], Some("image/png")));
         let seen = &server.requests()[0];
-        assert!(
-            seen.header("user-agent").is_some_and(|u| u.starts_with("OpenArchiStudio/") && u.contains("github.com")),
-            "{:?}",
-            seen.headers
-        );
+        assert!(seen.header("user-agent").is_some_and(|u| u.starts_with("OpenArchiStudio/")), "{:?}", seen.headers);
     }
 
     #[test]

@@ -905,13 +905,14 @@ goes from the plan's own level at the height it was (`view_range::rebased`). A t
 (`view_range::relative`).
 
 What a plan draws of an element follows where its heights stand in the range (`PlanRange::zone`, `Zone`): over the cut plane and
-under the top, only doors, windows, casework and generic models (`shown_over_cut`), and the dashed overhead lines of roofs, runs and
-bars; a door or a window all over the cut in a wall the plane cuts is drawn by its jambs and a line between them, the wall not opened
-(`render::opening_over`). What the plane passes through is cut. What lies under it with its top at or over the bottom is seen in
-projection (a floor whose top touches the bottom too). What lies under the bottom with its top over the view depth is the underlay:
-drawn as it would be, then every line and fill of it lightened (`Drawing::fade_owned`, after `Look::dress`). Walls, columns, runs,
-floors, components, curtain walls, roofs, toposolids, railings and ramps of every level are drawn by their heights so; stairs keep
-their storeys' own display.
+under the top, only doors, windows, casework and generic models (`shown_over_cut`), and the dashed overhead lines of roofs, runs
+and bars; a door or a window all over the cut in a wall the plane cuts is drawn by its jambs and a line between them, the wall not
+opened (`render::opening_over`). One the plane cuts where it stands past the top of a wall under the plane is drawn too, and none
+of a wall over the plane, however far down it reaches (`render::opening_shows`). What the plane passes through is cut. What lies
+under it with its top at or over the bottom is seen in projection (a floor whose top touches the bottom too). What lies under the
+bottom with its top over the view depth is the underlay: drawn as it would be, then every line and fill of it lightened
+(`Drawing::fade_owned`, after `Look::dress`). Walls, columns, runs, floors, components, curtain walls, roofs, toposolids, railings
+and ramps of every level are drawn by their heights so; stairs keep their storeys' own display.
 
 Halftone is how far toward the paper (`Model::halftone`, 1 to 100 percent, 50 as a project starts; `graphics::Fade`): the underlay,
 Visibility/Graphics' Halftone, a link and a stair's halftone part all take it (`Look::fade`). The `halftone` command sets it, and Manage >
