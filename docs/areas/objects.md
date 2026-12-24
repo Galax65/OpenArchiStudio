@@ -1982,6 +1982,8 @@ planes, components hosted on them or on faces (Place on Face), and where a compo
 - `object/sketch.rs`: forms' sketches. `object/handles.rs`: shape handles on a profile's edges.
 - `ObjectDefinition::locals` (`object.rs`): named formulas shared by forms, symbols and later locals. They read inputs and the locals
   before them, are worked out for each variant and instance, and are no inputs: Properties and schedules don't list them.
+- `object/cutting.rs`: which forms a void cuts (`group`, `cut_groups`) and how far (`reach`). A void without an end is made just large
+  enough for the forms it takes, each time they are worked out, so no size stands in a definition for `endless`.
 - `object/transform.rs`: a form's `transforms`: moves, turns and scales by formulas, kept as steps so that each stays editable.
   An extrusion takes what it can into its plane, so a circle stays round; the rest maps the finished triangles.
 - `object/forms.rs`: Blend, Sweep and Swept Blend: their kinds, paths, vertex mapping and triangles.

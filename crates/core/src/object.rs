@@ -24,6 +24,7 @@ mod bounds;
 mod catalog;
 pub mod clipboard;
 pub mod constraints;
+mod cutting;
 pub mod forms;
 pub mod grips;
 pub mod handles;
@@ -54,6 +55,7 @@ pub use constraints::{
     DimKind, DimRef, DimView, Extent, MAX_DIMENSIONS, MAX_SWING, ObjectDimension, Pivot, PivotAt, PivotFrom, PivotMark, PivotPoint,
     Pivoted, Spot, Unsat,
 };
+pub use cutting::Reach;
 pub use nested::{Keep, ObjectPart, PartPlacement};
 pub use options::{MAX_OMNICLASS, OPTION_KEYS, OmniClass};
 pub use origin::PlacedOrigin;
@@ -1382,6 +1384,15 @@ pub struct Form {
     /// What a void cuts (F10d): none, [`Cuts::Both`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cuts: Option<Cuts>,
+    /// A solid's group, by which voids name it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// The groups a void cuts, of the forms listed before it: none, all of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_groups: Vec<String>,
+    /// Which way a void goes on without an end. With no sketch it takes its whole plane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<cutting::Reach>,
 }
 
 /// What a void cuts (F10d): the solid forms listed before it that it reaches, and in a door's or a window's object the wall
@@ -1490,17 +1501,25 @@ struct FormIn {
     visibility: Option<Visibility>,
     #[serde(default)]
     cuts: Option<Cuts>,
+    #[serde(default)]
+    group: String,
+    #[serde(default)]
+    cut_groups: Vec<String>,
+    #[serde(default)]
+    reach: Option<cutting::Reach>,
 }
 
 impl TryFrom<FormIn> for Form {
     type Error = String;
     fn try_from(f: FormIn) -> Result<Form, String> {
+        let mut reach = f.reach;
         let (host, from, to) = match (f.host, f.plane) {
             (Some(_), Some(_)) => return Err("a form takes `host` or `plane` (the shorthand for a datum), not both".into()),
             (Some(host), None) => (host, f.from, f.to),
             (None, None) => (PlaneRef::default(), f.from, f.to),
             // Across x and z it swept along +y; Center (Front/Back)'s normal is -y.
             (None, Some(Plane::Xz)) if f.axis.is_none() && !f.sketch.iter().any(|l| l.axis) => {
+                reach = reach.map(cutting::Reach::turned);
                 (Plane::Xz.host(), f.to.negated(), f.from.negated())
             }
             (None, Some(plane)) => (plane.host(), f.from, f.to),
@@ -1551,6 +1570,9 @@ impl TryFrom<FormIn> for Form {
             twist: f.twist,
             visibility: f.visibility,
             cuts: f.cuts,
+            group: f.group,
+            cut_groups: f.cut_groups,
+            reach,
         })
     }
 }
@@ -3005,9 +3027,10 @@ impl ObjectDefinition {
         for (i, form) in self.forms.iter().enumerate() {
             let who = format!("form {}", i + 1);
             let ways = usize::from(form.boundary().next().is_some()) + usize::from(!form.mesh.is_empty());
-            if ways != 1 {
+            if ways != 1 && !(ways == 0 && form.reach.is_some()) {
                 return Err(format!("{who}: it takes a `sketch` (or its `profile` or `circle`) or a `mesh`, one of them"));
             }
+            form.check_cutting(&self.forms[..i]).map_err(|why| format!("{who}: {why}"))?;
             if form.cuts.is_some() && !form.void {
                 return Err(format!("{who}: `cuts` says what a void cuts; a solid form cuts nothing, so leave it out"));
             }
@@ -3546,9 +3569,14 @@ impl ObjectDefinition {
         read: &mut HashMap<&'a str, Result<Node, String>>,
         cuts: &mut csg::Meter,
     ) -> Result<Vec<Piece>, String> {
-        let (mut solids, mut voids) = (Vec::new(), Vec::new());
+        // Each solid with the form it is of, and each void with how many solids precede it.
+        let (mut solids, mut of, mut voids) = (Vec::new(), Vec::new(), Vec::new());
         let mut arrays = array::Budget::default();
         for (i, form) in self.forms.iter().enumerate() {
+            if form.void && form.reach.is_some() {
+                voids.push((i, solids.len(), None));
+                continue;
+            }
             let Some(solid) = kernel.form(self, form, values, read).map_err(|e| format!("form {}: {e}", i + 1))? else {
                 continue;
             };
@@ -3559,14 +3587,22 @@ impl ObjectDefinition {
                     let copy = kernel.copy(&solids[seed], d, &mut arrays).map_err(|e| format!("form {}: {e}", i + 1))?;
                     solids.push(copy);
                 }
+                of.resize(solids.len(), form);
             } else if form.cuts().forms() {
-                voids.push((i, solids.len(), kernel.cutter(solid)));
+                voids.push((i, solids.len(), Some(kernel.cutter(solid))));
             }
         }
         // Each void cuts only the solids that precede it. A host-only void never enters this list.
-        for (i, before, void) in &voids {
-            for solid in &mut solids[..*before] {
-                kernel.cut(solid, void, cuts).map_err(|e| format!("form {}: {e}", i + 1))?;
+        for (i, before, cutter) in voids {
+            let form = &self.forms[i];
+            let mut found: Vec<_> = solids[..before].iter_mut().zip(&of).filter(|(_, solid)| form.takes(solid)).map(|(s, _)| s).collect();
+            let cutter = match (cutter, form.reach) {
+                (None, Some(reach)) => kernel.endless(self, form, reach, &found, values, read).map_err(|e| format!("form {}: {e}", i + 1))?,
+                (cutter, _) => cutter,
+            };
+            let Some(cutter) = cutter else { continue };
+            for solid in &mut found {
+                kernel.cut(solid, &cutter, cuts).map_err(|e| format!("form {}: {e}", i + 1))?;
             }
         }
         Ok(solids.into_iter().map(Into::into).filter(|p: &Piece| !p.tris.is_empty()).collect())
@@ -3581,6 +3617,9 @@ impl ObjectDefinition {
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<Piece>, String> {
         let form = &self.forms[i];
+        if let Some(reach) = form.reach {
+            return self.endless_piece(i, reach, values, read);
+        }
         let Some(piece) = MeshKernel.form(self, form, values, read)? else { return Ok(None) };
         let offsets = form.offsets(|e| number(e, values, read))?;
         piece.selection(offsets).map(Some)

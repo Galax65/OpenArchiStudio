@@ -1277,6 +1277,25 @@ impl Translated {
     }
 }
 
+/// What each solid holds, cubic metres.
+fn volumes(part: &Translated, width: f64) -> Vec<f64> {
+    let pieces = part.0.model.objects["Part"].pieces(&part.values(width)).unwrap();
+    let six = |[a, b, c]: &[[f64; 3]; 3]| {
+        a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+    };
+    pieces.iter().map(|p| p.tris.iter().map(six).sum::<f64>() / 6e9).collect()
+}
+
+fn holds(script: &str, cases: &[(f64, &[f64])]) -> Translated {
+    let part = Translated::new(script, "line2 0,0,A,1");
+    for (width, expected) in cases {
+        let found = volumes(&part, *width);
+        assert_eq!(found.len(), expected.len(), "{script} at {width}: {found:?}");
+        assert!(found.iter().zip(*expected).all(|(a, b)| (a - b).abs() < 1e-6), "{script} at {width}: {found:?} is not {expected:?}");
+    }
+    part
+}
+
 fn close(found: &[[[f64; 2]; 3]], expected: &[[[f64; 2]; 3]], script: &str) {
     assert_eq!(found.len(), expected.len(), "{script}: {found:?}");
     for (a, b) in found.iter().flatten().flatten().zip(expected.iter().flatten().flatten()) {
@@ -1585,6 +1604,129 @@ fn what_no_formula_can_join_is_drawn_for_each_answer() {
     close(&part.boxes(1.), &[unit, [[0., 1.], [0., 1.], [0., 2.]], small(4.)], "shared");
     close(&part.boxes(1.5), &[unit, unit, small(4.)], "shared");
     assert_eq!([part.lines(1.).len(), part.lines(3.).len()], [1, 2]);
+}
+
+#[test]
+fn a_cutting_plane_follows_the_inputs_and_takes_what_stands_in_it() {
+    let slope = |a: f64| a.to_radians().tan();
+    // Above its own XY, the solids before and after it left whole.
+    let part = holds(
+        "block 1,1,4\naddz A\ncutplane\ndel 1\nblock 1,1,2\nif A > 1 then cylind 0.5,0.1\ncutend\naddx 3\nblock 1,1,4",
+        &[(1., &[4., 1., 4.]), (0.5, &[4., 0.5, 4.]), (9., &[4., 2., 0.5 * 0.031_214_451, 4.])],
+    );
+    close(&part.boxes(1.)[1..2], &[[[0., 1.]; 3]], "cut");
+    // About X, by a fixed angle or the input's, each side by the way its Z points.
+    holds("addz 1\ncutplane 45\ndel 1\nblock 1,1,3", &[(1., &[1.5])]);
+    holds("addz 1\ncutplane A\ndel 1\nblock 1,1,3", &[(45., &[1.5]), (30., &[1. + slope(30.) / 2.]), (-30., &[1. - slope(30.) / 2.])]);
+    holds("addz A\ncutplane 180\ndel 1\nblock 1,1,3\ncutend", &[(1., &[2.]), (2.5, &[0.5])]);
+    holds("addz A\nmulz -1\ncutplane\ndel 2\nblock 1,1,3\ncutend", &[(1., &[2.]), (2.5, &[0.5])]);
+    holds("roty A\naddz 1\ncutplane{2} 0, 3\ndel 2\nblock 1,1,4\ncutend", &[(0., &[1.])]);
+    // By where it meets the axes, and to either side.
+    holds("cutplane 2,2\nblock 2,2,A\ncutend", &[(1., &[2.]), (3., &[6.])]);
+    holds("cutplane 0,0.5\nblock 2,2,A\ncutend\ncutplane 0.5,0\nblock 2,2,A\ncutend", &[(1., &[1., 1.])]);
+    holds("cutplane 0,0\nblock 1,1,2\ncutend\naddz -1\nblock 1,1,A\ncutplane 1,1,0,1\naddz -1\nblock 1,1,A", &[(3., &[3., 2.])]);
+    holds("cutplane 1,1,1\nblock A,1,1\ncutend\ncutplane 1,1,1,1\nblock A,1,1\ncutend", &[(1., &[1. / 6., 5. / 6.])]);
+    holds("cutplane 1,1,1,1,3\nblock A,1,1\ncutend\ncutplane{3} 1,1,1,1,3\nblock A,1,1\ncutend", &[(1., &[1. / 6., 5. / 6.])]);
+    // In axes the input turns and stretches, across a solid it turns as well.
+    holds("rotz A\nmulx 2\naddx 0.5\nroty 90\ncutplane\ndel 2\nblock 1,1,1", &[(0., &[1.]), (35., &[1.])]);
+    // One inside the other, one from a macro's own end, one with no end.
+    holds(
+        "addz A\ncutplane\ndel 1\nblock 1,1,3\naddx 0.5\nroty 90\ncutplane\ndel 2\nblock 1,1,3\ncutend\nblock 2,1,3\ncutend\nblock 1,1,1",
+        &[(1., &[1., 0.5, 2., 1.]), (2., &[2., 1., 4., 1.])],
+    );
+    holds("cutend\naddz 1\ncutplane\ndel 1\nblock 1,1,A\nif A > 2 then end\nblock 2,1,A", &[(2., &[1., 2.]), (3., &[1.])]);
+}
+
+#[test]
+fn a_cut_opened_for_some_inputs_takes_for_those_alone() {
+    // Each arm has its own, both ended together.
+    holds(
+        "block 1,1,3\nif A > 1 then\nblock 1,1,3\naddz 1\ncutplane\ndel 1\nelse\nblock 2,1,3\naddz 2\ncutplane\ndel 1\nendif\nblock 1,1,3\ncutend\nblock 1,1,3",
+        &[(1., &[3., 6., 2., 3.]), (2., &[3., 3., 1., 3.])],
+    );
+    // One arm alone has a cut, opened and ended under the same condition.
+    holds(
+        "addz 1\nif A > 1 then cutplane\ndel 1\nblock 1,1,3\nif A > 1 then cutend\nblock 1,1,2",
+        &[(1., &[3., 2.]), (2., &[1., 2.])],
+    );
+    // In coordinates that differ by input.
+    holds(
+        "addz 1\nif A > 1 then\nrotx 45\nelse\nrotx 180\nendif\ncutplane\ndel 2\nblock 1,1,3\ncutend",
+        &[(1., &[2.]), (2., &[1.5])],
+    );
+    // An arm that ends the script ends its cuts, and leaves the others theirs.
+    holds(
+        "addz 1\ncutplane\ndel 1\nblock 1,1,3\nif A > 1 then\nblock 2,1,3\nend\nendif\nblock 3,1,3\ncutend\nblock 1,1,3",
+        &[(1., &[1., 3., 3.]), (2., &[1., 2.])],
+    );
+    // A subroutine that returns early within a cut.
+    holds(
+        "addz 1\ncutplane\ndel 1\ngosub 1\ncutend\nblock 1,1,3\nend\n1:\nblock 1,1,3\nif A > 1 then return\nblock 2,1,3\nreturn",
+        &[(1., &[1., 2., 3.]), (2., &[1., 3.])],
+    );
+}
+
+#[test]
+fn a_cutting_shape_is_a_void_of_its_own_extent() {
+    let square = "0.25,0.25,15, 0.75,0.25,15, 0.75,0.75,15, 0.25,0.75,15";
+    holds("addx A\ncutpoly 4, 0,0, 1,0, 1,1, 0,1\ndel 1\nblock 2,1,2", &[(0., &[2.]), (0.5, &[2.]), (1.5, &[3.]), (5., &[4.])]);
+    holds("cutpoly 3, 0,0, 2,0, 0,2, 1,0,1\naddz -5\nblock 1,1,A", &[(1., &[1.])]);
+    holds("rotx 90\ncutpolya 2,1,0, 0,0,901, 0.5,360,4001\ndel 1\naddy -2\nblock 1,4,A", &[(1., &[4. - 4. * 0.195_090_322 * 0.980_785_28 * 1.])]);
+    for (status, d, left) in [(3, "0.5", [0.875, 1.875]), (19, "0.5", [0.875, 1.875]), (27, "0.5", [0.75, 1.5]), (3, "A/2", [0.875, 1.75])] {
+        holds(&format!("cutform 4,1,{status}, 0,0,1,{d}, {square}\nblock 1,1,A\ncutend"), &[(1., &[left[0]]), (2., &[left[1]])]);
+    }
+    // Down from 0.5 along a leaning direction, its length told along it.
+    holds(&format!("addz 1\ncutform 4,1,3, 0,0,-2,A, {square}\ndel 1\nblock 1,1,1\ncutend"), &[(0.5, &[0.875]), (3., &[0.75])]);
+    holds(&format!("cutform 4,1,3, 0.6,0,0.8,0.5, {square}\nblock 2,1,A\ncutend"), &[(1., &[1.9])]);
+}
+
+#[test]
+fn a_group_is_placed_whole_or_less_another() {
+    let make = "group \"box\"\nblock 1,1,A\nendgroup\ngroup \"hole\"\nadd 0.25,0.25,-1\nblock 0.5,0.5,9\ndel 1\nendgroup\n";
+    holds(
+        &format!("block 1,1,1\n{make}addx 3\nplacegroup subgroup(\"box\", \"hole\")\nkillgroup \"hole\"\nrotx A*20\nplacegroup \"box\"\ndel 2\nblock 1,1,1"),
+        &[(1., &[1., 0.75, 1., 1.]), (2., &[1., 1.5, 2., 1.])],
+    );
+    // A result named by a variable, placed in turned and mirrored axes, and cut again.
+    holds(
+        &format!(
+            "{make}x = subgroup(\"box\", \"hole\")\ny = addgroup{{2}}(x, \"box\", 0, 0, 0)\nkillgroup \"box\"\nplacegroup y\nmulz -1\nroty 90\naddx -5\nplacegroup x\ndel 3\naddz 0.5\ncutplane\ndel 1\nplacegroup y\ncutend"
+        ),
+        &[(1., &[0.75, 1., 0.75, 0.375, 0.5]), (2., &[1.5, 2., 1.5, 0.375, 0.5])],
+    );
+    // A cut within a group ends with it, and one round its definition isn't its own.
+    holds(
+        "addz 1\ncutplane\ngroup \"post\"\nblock 1,1,A\naddx 0.5\nroty 90\ncutplane\ndel 2\nblock 1,1,A\nendgroup\ncutend\ndel 1\nplacegroup \"post\"\naddy 2\nplacegroup \"post\"",
+        &[(2., &[2., 1., 2., 1.])],
+    );
+    // Arms may each make the group, and end it for their inputs alone.
+    holds(
+        "if A > 1 then\ngroup \"leg\"\nblock 1,1,A\nendgroup\nelse\ngroup \"leg\"\nblock 2,1,A\nendgroup\nendif\nplacegroup \"leg\"\nif A > 2 then killgroup \"leg\"\naddx 4\nplacegroup \"leg\"",
+        &[(1., &[2., 2.]), (2., &[2., 2.]), (3., &[3.])],
+    );
+}
+
+#[test]
+fn a_cylinder_may_lean_at_its_ends() {
+    let (r, h) = (0.2_f64, 1.);
+    // The bore of a 32-sided or finer circle's prism is all a leaning end changes.
+    let round = |part: &Translated, width: f64| volumes(part, width)[0];
+    let upright = Translated::new("cylind A,0.2", "");
+    let part = Translated::new("cone 1,0.2,0.2,A,A\naddx 5\ncone A/45,0.2,0.2,60,120\naddx 5\nblock 1,1,1", "");
+    for angle in [30., 60., 90., 135.] {
+        assert!((round(&part, angle) - round(&upright, h)).abs() < 1e-4, "{angle}");
+        let [_, _, z] = part.boxes(angle)[0];
+        let over = r * f64::to_radians(90. - angle).tan().abs();
+        assert!((z[0] + over).abs() < 0.003 && (z[1] - h - over).abs() < 0.003, "{angle}: {z:?}");
+        assert!((volumes(&part, angle)[1] - round(&upright, angle / 45.)).abs() < 1e-4);
+    }
+    // Which side of each end is up: the lower end's planes turn with it about Y.
+    let part = Translated::new("cone 1,0.2,0.2,A,90\nroty 90-A\naddz 1\ncutplane", "");
+    let far = |width: f64| {
+        let pieces = part.0.model.objects["Part"].pieces(&part.values(width)).unwrap();
+        pieces[0].tris.iter().flatten().fold([0., 0., 1e9], |low: [f64; 3], p| if p[2] < low[2] { *p } else { low })
+    };
+    assert!(far(60.)[0] > 190. && far(120.)[0] < -190.);
 }
 
 #[test]

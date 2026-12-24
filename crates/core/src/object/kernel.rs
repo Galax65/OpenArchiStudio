@@ -2,6 +2,7 @@
 //! analytic sketch curves, and borrows the object's formula cache. Only the finished solids need to
 //! become mesh pieces for existing consumers. Adaptive and project-view booleans have separate builders.
 
+use super::cutting::{Reach, round};
 use super::{Form, Node, ObjectDefinition, Piece, Val, heights};
 use crate::csg;
 use crate::view3d::P3;
@@ -23,6 +24,17 @@ pub(super) trait FormKernel {
     /// Place another member before applying cuts to the array.
     fn copy(&self, seed: &Self::Solid, offset: P3, arrays: &mut super::array::Budget) -> Result<Self::Solid, String>;
 
+    /// Build a void with no end of its own, large enough for `solids`. None where it takes nothing of them.
+    fn endless<'a>(
+        &self,
+        object: &'a ObjectDefinition,
+        form: &'a Form,
+        reach: Reach,
+        solids: &[&mut Self::Solid],
+        values: &BTreeMap<String, Val>,
+        read: &mut HashMap<&'a str, Result<Node, String>>,
+    ) -> Result<Option<Self::Cutter>, String>;
+
     /// Keep just the geometry that subtraction needs.
     fn cutter(&self, solid: Self::Solid) -> Self::Cutter;
 
@@ -32,9 +44,15 @@ pub(super) trait FormKernel {
 
 pub(super) struct MeshKernel;
 
+pub(super) struct MeshCutter {
+    tris: Vec<[P3; 3]>,
+    /// It may take a whole side of what it cuts, and its outline from above with it.
+    endless: bool,
+}
+
 impl FormKernel for MeshKernel {
     type Solid = Piece;
-    type Cutter = Vec<[P3; 3]>;
+    type Cutter = MeshCutter;
 
     fn form<'a>(
         &self,
@@ -50,22 +68,38 @@ impl FormKernel for MeshKernel {
         arrays.copy(seed, offset)
     }
 
+    fn endless<'a>(
+        &self,
+        object: &'a ObjectDefinition,
+        form: &'a Form,
+        reach: Reach,
+        solids: &[&mut Piece],
+        values: &BTreeMap<String, Val>,
+        read: &mut HashMap<&'a str, Result<Node, String>>,
+    ) -> Result<Option<MeshCutter>, String> {
+        let Some(around) = round(solids.iter().flat_map(|s| s.tris.iter().flatten())) else { return Ok(None) };
+        Ok(object.endless(form, reach, around, values, read)?.map(|tris| MeshCutter { tris, endless: true }))
+    }
+
     fn cutter(&self, solid: Piece) -> Self::Cutter {
-        solid.tris
+        MeshCutter { tris: solid.tris, endless: false }
     }
 
     fn cut(&self, solid: &mut Piece, cutter: &Self::Cutter, budget: &mut csg::Meter) -> Result<(), String> {
         let tris = if solid.surface {
-            csg::exposed_faces(solid.tris.clone(), cutter, budget, true)?
+            csg::exposed_faces(solid.tris.clone(), &cutter.tris, budget, true)?
         } else {
-            csg::subtract(&solid.tris, cutter, budget)?
+            csg::subtract(&solid.tris, &cutter.tris, budget)?
         };
         if tris != solid.tris {
-            // The outline seen from above is retained after a cut.
+            // The outline seen from above is retained, unless the cut may have taken a side of it.
             (solid.bottom, solid.top) = heights(&tris);
             solid.caps = tris.len();
             solid.round = false;
             solid.tris = tris;
+            if cutter.endless {
+                solid.trim_outline();
+            }
         }
         Ok(())
     }

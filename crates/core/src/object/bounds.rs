@@ -16,7 +16,7 @@ fn include(out: &mut Option<[P3; 2]>, p: P3) -> Option<()> {
 impl ObjectDefinition {
     /// Conservative local bounds for visible swept profiles and imported meshes.
     /// No triangles or boolean results are constructed. None means unknown/empty;
-    /// callers must keep the instance. Visible voids and revolved forms currently
+    /// callers must keep the instance. Visible voids that cut a host and revolved forms currently
     /// return unknown, and so does an adaptive object, whose geometry its instances' points decide. These envelopes must
     /// not replace exact framing extrema.
     pub fn conservative_bounds(&self, values: &BTreeMap<String, Val>) -> Option<[P3; 2]> {
@@ -43,7 +43,11 @@ impl ObjectDefinition {
                 continue;
             }
             if form.void {
-                return None;
+                // What takes from the forms alone leaves them within their boxes.
+                if form.cuts().host() {
+                    return None;
+                }
+                continue;
             }
             let mut deltas = Some([[0.; 3]; 2]);
             for offset in form.offsets(|e| num(e).ok_or_else(String::new)).ok()? {
