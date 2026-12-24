@@ -36,9 +36,9 @@ pub(super) trait FormKernel {
     ) -> Result<Option<Self::Cutter>, String>;
 
     /// Keep just the geometry that subtraction needs.
-    fn cutter(&self, solid: Self::Solid) -> Self::Cutter;
+    fn cutter(&self, solid: Self::Solid, inside: bool) -> Self::Cutter;
 
-    /// Subtract this void using the CSG budget shared by the object build.
+    /// Cut by this void using the CSG budget shared by the object build.
     fn cut(&self, solid: &mut Self::Solid, cutter: &Self::Cutter, budget: &mut csg::Meter) -> Result<(), String>;
 }
 
@@ -48,6 +48,8 @@ pub(super) struct MeshCutter {
     tris: Vec<[P3; 3]>,
     /// It may take a whole side of what it cuts, and its outline from above with it.
     endless: bool,
+    /// It leaves only what is inside it.
+    inside: bool,
 }
 
 impl FormKernel for MeshKernel {
@@ -78,18 +80,19 @@ impl FormKernel for MeshKernel {
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<MeshCutter>, String> {
         let Some(around) = round(solids.iter().flat_map(|s| s.tris.iter().flatten())) else { return Ok(None) };
-        Ok(object.endless(form, reach, around, values, read)?.map(|tris| MeshCutter { tris, endless: true }))
+        Ok(object.endless(form, reach, around, values, read)?.map(|tris| MeshCutter { tris, endless: true, inside: form.inside }))
     }
 
-    fn cutter(&self, solid: Piece) -> Self::Cutter {
-        MeshCutter { tris: solid.tris, endless: false }
+    fn cutter(&self, solid: Piece, inside: bool) -> Self::Cutter {
+        MeshCutter { tris: solid.tris, endless: false, inside }
     }
 
     fn cut(&self, solid: &mut Piece, cutter: &Self::Cutter, budget: &mut csg::Meter) -> Result<(), String> {
-        let tris = if solid.surface {
-            csg::exposed_faces(solid.tris.clone(), &cutter.tris, budget, true)?
-        } else {
-            csg::subtract(&solid.tris, &cutter.tris, budget)?
+        let tris = match (cutter.inside, solid.surface) {
+            (false, true) => csg::exposed_faces(solid.tris.clone(), &cutter.tris, budget, true)?,
+            (false, false) => csg::subtract(&solid.tris, &cutter.tris, budget)?,
+            (true, true) => csg::enclosed_faces(&solid.tris, &cutter.tris, budget)?,
+            (true, false) => csg::enclosed(&solid.tris, &cutter.tris, budget)?,
         };
         if tris != solid.tris {
             // The outline seen from above is retained, unless the cut may have taken a side of it.
@@ -97,7 +100,7 @@ impl FormKernel for MeshKernel {
             solid.caps = tris.len();
             solid.round = false;
             solid.tris = tris;
-            if cutter.endless {
+            if cutter.endless || cutter.inside {
                 solid.trim_outline();
             }
         }

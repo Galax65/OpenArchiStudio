@@ -1393,6 +1393,9 @@ pub struct Form {
     /// Which way a void goes on without an end. With no sketch it takes its whole plane.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reach: Option<cutting::Reach>,
+    /// A void that leaves only what is inside it of the forms it cuts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inside: bool,
 }
 
 /// What a void cuts (F10d): the solid forms listed before it that it reaches, and in a door's or a window's object the wall
@@ -1507,6 +1510,8 @@ struct FormIn {
     cut_groups: Vec<String>,
     #[serde(default)]
     reach: Option<cutting::Reach>,
+    #[serde(default)]
+    inside: bool,
 }
 
 impl TryFrom<FormIn> for Form {
@@ -1573,6 +1578,7 @@ impl TryFrom<FormIn> for Form {
             group: f.group,
             cut_groups: f.cut_groups,
             reach,
+            inside: f.inside,
         })
     }
 }
@@ -1898,8 +1904,8 @@ pub const MAX_TRIANGLES: usize = 100_000;
 
 /// Parameters, forms, symbols and types one object may have.
 pub const MAX_PARAMETERS: usize = 64;
-pub const MAX_FORMS: usize = 256;
-pub const MAX_SYMBOLS: usize = 256;
+pub const MAX_FORMS: usize = 1024;
+pub const MAX_SYMBOLS: usize = 1024;
 pub const MAX_LOCALS: usize = 1024;
 pub const MAX_CONNECTORS: usize = 8;
 /// The highest voltage and load a connector may hold: far past any real device, short of overflow.
@@ -3589,7 +3595,7 @@ impl ObjectDefinition {
                 }
                 of.resize(solids.len(), form);
             } else if form.cuts().forms() {
-                voids.push((i, solids.len(), Some(kernel.cutter(solid))));
+                voids.push((i, solids.len(), Some(kernel.cutter(solid, form.inside))));
             }
         }
         // Each void cuts only the solids that precede it. A host-only void never enters this list.

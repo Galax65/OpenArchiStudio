@@ -49,6 +49,9 @@ impl Form {
                 return Err(format!("it cuts group `{name}`, which no solid form listed before it is in"));
             }
         }
+        if self.inside && (!self.void || self.cuts().host()) {
+            return Err("`inside` is for a void that cuts forms alone: give it `cuts: \"forms\"`".into());
+        }
         let Some(reach) = self.reach else { return Ok(()) };
         if !self.void || self.cuts().host() {
             return Err("`reach` is for a void that cuts forms alone: give it `cuts: \"forms\"`".into());
@@ -112,7 +115,8 @@ impl ObjectDefinition {
             Reach::Through => (below, above),
         };
         if from >= to {
-            return Ok(None);
+            // Nothing is inside a body that isn't there.
+            return Ok(form.inside.then(Vec::new));
         }
         let regions = if form.boundary().next().is_some() {
             form.profile_with_cap(&mut num)?.0
@@ -141,7 +145,7 @@ impl ObjectDefinition {
                 around = round(around.iter().flatten().chain(piece.tris.iter().flatten()));
             }
         }
-        let Some(tris) = around.map(|around| self.endless(form, reach, around, values, read)).transpose()?.flatten() else {
+        let Some(tris) = around.map(|around| self.endless(form, reach, around, values, read)).transpose()?.flatten().filter(|tris| !tris.is_empty()) else {
             return Ok(None);
         };
         let (bottom, top) = heights(&tris);
@@ -162,7 +166,7 @@ impl ObjectDefinition {
 }
 
 impl Piece {
-    /// Draw its outline from above no further than what a cut without an end left of it.
+    /// Draw its outline from above no further than what a cut left of it.
     pub(super) fn trim_outline(&mut self) {
         let left = geom::hull(self.tris.iter().flatten().map(|p| P2(p[0], p[1])).collect());
         let sides: Vec<(P2, P2)> = geom::ring_edges(&left).filter(|(a, b)| a.dist(*b) > 1e-6).map(|(a, b)| (a, (b - a).unit())).collect();
@@ -288,6 +292,41 @@ mod tests {
         let square = json!([[25, 25], [75, 25], [75, 75], [25, 75]]);
         near(&one(json!({"reach":"through","profile":square}), json!({})).unwrap(), 0.75, [0.; 3], whole);
         near(&one(json!({"reach":"below","to":"H","profile":square}), json!({})).unwrap(), 0.875, [0.; 3], whole);
+    }
+
+    #[test]
+    fn a_void_may_leave_only_what_is_inside_it() {
+        let forms = |more: Value| {
+            let mut form = json!({"void":true,"cuts":"forms","inside":true});
+            form.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            json!([block(0., "a"), form, block(0., "b")])
+        };
+        let square = json!([[25, 25], [175, 25], [175, 75], [25, 75]]);
+        let one = |more: Value, sizes: Value| {
+            let mut pieces = built(forms(more), sizes).unwrap();
+            near(&pieces.pop().unwrap(), 1., [0.; 3], [100., 100., 200.]);
+            assert!(pieces.len() < 2);
+            pieces.pop()
+        };
+        let kept = one(json!({"profile":square,"from":50,"to":"H"}), json!({})).unwrap();
+        near(&kept, 1., [25., 25., 50.], [100., 75., 100.]);
+        assert!((geom::area(&kept.outline) - 3750.).abs() < 1e-6, "{:?}", kept.outline);
+        near(&one(json!({"profile":square,"reach":"above","from":"H"}), json!({})).unwrap(), 1., [25., 25., 100.], [100., 75., 200.]);
+        // Away from the form it leaves nothing, and one that isn't there leaves all.
+        assert!(one(json!({"profile":square,"from":300,"to":400}), json!({})).is_none());
+        assert!(one(json!({"profile":square,"reach":"above","from":"H"}), json!({"H":1e8})).is_none());
+        near(&one(json!({"profile":square,"to":10,"visible":"H > 100"}), json!({})).unwrap(), 1., [0.; 3], [100., 100., 200.]);
+        // A surface keeps the faces inside.
+        let sheet = json!([{"profile":[[0,0],[100,0],[100,100],[0,100]],"from":60,"to":60,"allow_surface":true},
+            {"profile":square,"to":100,"void":true,"cuts":"forms","inside":true}]);
+        let [lo, hi] = round(built(sheet, json!({})).unwrap()[0].tris.iter().flatten()).unwrap();
+        assert_eq!((lo, hi), ([25., 25., 60.], [100., 75., 60.]));
+        for more in [json!({"cuts":"both"}), json!({"void":false,"cuts":null})] {
+            let mut more = more;
+            more["profile"] = square.clone();
+            more["to"] = json!(1);
+            assert!(built(forms(more), json!({})).unwrap_err().contains("`inside` is for a void that cuts forms alone"));
+        }
     }
 
     #[test]

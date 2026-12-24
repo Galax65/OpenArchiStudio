@@ -376,6 +376,30 @@ pub(crate) fn exposed_faces(surface: Vec<[P3; 3]>, cutter: &[[P3; 3]], meter: &m
     Ok(outside.iter().flat_map(Poly::triangles).collect())
 }
 
+/// Whether the boxes of two meshes are apart, or one of them is empty.
+fn apart(a: &[[P3; 3]], b: &[[P3; 3]]) -> bool {
+    let ((lo, hi), (from, to)) = (bounds(a), bounds(b));
+    a.is_empty() || b.is_empty() || (0..3).any(|k| from[k] > hi[k] + EPS || to[k] < lo[k] - EPS)
+}
+
+/// What of `solid` lies inside `body`, both closed surfaces turned outward.
+pub(crate) fn enclosed(solid: &[[P3; 3]], body: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
+    if apart(solid, body) { Ok(Vec::new()) } else { intersect(solid, body, meter) }
+}
+
+/// Clip a surface to the inside of a solid without adding closing faces.
+pub(crate) fn enclosed_faces(surface: &[[P3; 3]], body: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
+    if surface.len().max(body.len()) > MAX_TRIANGLES {
+        return Err(TOO_MUCH.into());
+    }
+    if apart(surface, body) {
+        return Ok(Vec::new());
+    }
+    let mut tree = Bsp::of(body, meter)?;
+    tree.invert();
+    Ok(tree.clip(surface.iter().filter_map(Poly::of).collect(), meter)?.iter().flat_map(Poly::triangles).collect())
+}
+
 /// The common volume of two closed, outward-facing meshes, as a surface. Coordinates are translated
 /// close to the origin by the caller for stable plane arithmetic.
 pub(crate) fn intersect(a: &[[P3; 3]], b: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
