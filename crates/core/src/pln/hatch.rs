@@ -464,11 +464,7 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     }
     // Disabling the contour retains its previous pen and line type in
     // the record. Only a visible boundary should create a stroked edge.
-    let outline = if v.byte(style + 17)? != 0 {
-        u8::try_from(v.short(style - 18)?).ok().filter(|n| *n > 0)
-    } else {
-        None
-    };
+    let outline = if v.byte(style + 17)? != 0 { u8::try_from(v.short(style - 18)?).ok().filter(|n| *n > 0) } else { None };
     let mut area = Area {
         pattern,
         bits: *bits,

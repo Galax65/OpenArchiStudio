@@ -93,8 +93,7 @@ impl HiddenEdges {
                         ends.sort_unstable_by(|a, b| a.owner.cmp(&b.owner).then(a.station.total_cmp(&b.station)));
                         if !rest[n..next].iter().any(|e| {
                             let i = ends.partition_point(|p| p.owner < e.owner || p.owner == e.owner && p.station < e.station - tol);
-                            ends[i..].iter().take_while(|p| p.owner == e.owner && p.station <= e.station + tol)
-                                .any(|p| p.start == e.start)
+                            ends[i..].iter().take_while(|p| p.owner == e.owner && p.station <= e.station + tol).any(|p| p.start == e.start)
                         }) {
                             break;
                         }
@@ -153,14 +152,21 @@ impl HiddenEdges {
         // PDF viewers from a crisp hairline to subpixel coverage.
         for (_, [a, b]) in &mut lines {
             let fuzz = 0.001 * density;
-            if (a.0 - b.0).abs() < fuzz { a.0 = (a.0 + b.0) * 0.5; b.0 = a.0; }
-            if (a.1 - b.1).abs() < fuzz { a.1 = (a.1 + b.1) * 0.5; b.1 = a.1; }
+            if (a.0 - b.0).abs() < fuzz {
+                a.0 = (a.0 + b.0) * 0.5;
+                b.0 = a.0;
+            }
+            if (a.1 - b.1).abs() < fuzz {
+                a.1 = (a.1 + b.1) * 0.5;
+                b.1 = a.1;
+            }
         }
         let width = 0.1 * density;
         let color = Rgb(0, 0, 0);
         for (owner, mut pts) in hidden_paths(&lines, dash.is_some()) {
             drawing.own(Some(owner));
-            if !dotted && pts.len() > 2
+            if !dotted
+                && pts.len() > 2
                 && let Some(&[on, off]) = dash.as_deref()
                 && let Some(path) = tangent_path(m, k, owner, &pts, on + off)
             {
@@ -169,7 +175,8 @@ impl HiddenEdges {
                 }
                 continue;
             }
-            if !dotted && pts.len() > 2
+            if !dotted
+                && pts.len() > 2
                 && let Some(&[on, off]) = dash.as_deref()
                 && dash_curve(drawing, &pts, on, off, width, color)
             {
@@ -213,16 +220,22 @@ fn tangent_path(m: &Model, k: &Projector, owner: Id, pts: &[ScreenPoint], period
         let (x, y, _) = k.at([c.0, c.1, 0.]);
         let centre = P2(x, y);
         let radius = r * k.scale;
-        if !pts.iter().all(|&p| (centre.dist(point(p)) - radius).abs() <= tol) { continue }
+        if !pts.iter().all(|&p| (centre.dist(point(p)) - radius).abs() <= tol) {
+            continue;
+        }
         let mut sweep = 0.;
         for pair in pts.windows(2) {
             let (a, b) = (point(pair[0]) - centre, point(pair[1]) - centre);
             let step = a.cross(b).atan2(a.dot(b));
-            if step * sweep < 0. { return None }
+            if step * sweep < 0. {
+                return None;
+            }
             sweep += step;
         }
         let n = (sweep.abs() / crate::sketch::tangent_pitch(r)).round();
-        if !(2.0..=4096.0).contains(&n) { return None }
+        if !(2.0..=4096.0).contains(&n) {
+            return None;
+        }
         let step = sweep / n;
         let outer = radius / (0.5 * step).cos();
         if (outer - radius) > 1.3 * k.scale + tol || 2. * radius * (step.abs() * 0.5).tan() < f64::from(period) {
@@ -249,7 +262,9 @@ fn dash_curve(d: &mut Drawing, pts: &[ScreenPoint], on: f32, off: f32, width: f3
     let total: f64 = pts.windows(2).map(|p| len(p[0], p[1])).sum();
     let (on, off) = (f64::from(on), f64::from(off));
     let count = (total / (on + off)).round();
-    if !(1.0..=100_000.).contains(&count) || on <= 0. || off <= 0. { return false; }
+    if !(1.0..=100_000.).contains(&count) || on <= 0. || off <= 0. {
+        return false;
+    }
     let period = total / count;
     let dash = on * period / (on + off);
     let looped = pts.first() == pts.last();
@@ -259,15 +274,21 @@ fn dash_curve(d: &mut Drawing, pts: &[ScreenPoint], on: f32, off: f32, width: f3
     for pair in pts.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let length = len(a, b);
-        if length == 0. { continue; }
+        if length == 0. {
+            continue;
+        }
         let point = |s: f64| {
             let t = ((s - at) / length).clamp(0., 1.) as f32;
             (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1))
         };
         while start < at + length {
-            if stroke.is_empty() { stroke.push(point(start)); }
+            if stroke.is_empty() {
+                stroke.push(point(start));
+            }
             stroke.push(point(start + dash));
-            if start + dash > at + length && at + length < total { break; }
+            if start + dash > at + length && at + length < total {
+                break;
+            }
             d.push(Prim::Line { pts: std::mem::take(&mut stroke), width, color, dash: None, closed: false });
             start += period;
         }
@@ -606,7 +627,9 @@ fn covered_strokes(lines: &[Stroke], tolerance: f64) -> Vec<bool> {
         }
         let vertical = (v - y).abs() > (u - x).abs();
         let [a, b0, c, d] = if vertical { [y, x, v, u] } else { [x, y, u, v] }.map(f64::from);
-        if a == c { continue }
+        if a == c {
+            continue;
+        }
         let slope = ((d - b0) / (c - a) * 100_000.).round() as i32;
         let offset = ((b0 + d - (a + c) * f64::from(slope) / 100_000.) * 0.5 / tolerance).round() as i64;
         let key = (*pen, *r, *g, *b, vertical, slope, offset);
@@ -765,10 +788,8 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         caps.lines.iter().filter_map(|&([a, b], ink, owner)| Some((owner, ink, k.line_in_front(a, b)?.map(project), false, true)));
     // Separate genuinely offset hidden ends at the same model tolerance
     // as visible joins, independently of the scale of the drawing.
-    let mut hidden_lines = HiddenEdges {
-        axis_tolerance: if k.eye.is_none() { super::FLUSH * k.scale } else { 0.01 },
-        ..HiddenEdges::default()
-    };
+    let mut hidden_lines =
+        HiddenEdges { axis_tolerance: if k.eye.is_none() { super::FLUSH * k.scale } else { 0.01 }, ..HiddenEdges::default() };
     let mut visible = Vec::new();
     let show_edges = look.display().edges || !shaded;
     let model = projected.chain(contacts).filter(|_| show_edges);
@@ -887,7 +908,9 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     // equal strokes after both owners have been tested for visibility.
     let covered = covered_strokes(&visible, (super::FLUSH * 1000. * micron).max(1e-4));
     for ((owner, pts, color, pen), skip) in visible.into_iter().zip(covered) {
-        if skip { continue }
+        if skip {
+            continue;
+        }
         drawing.own(Some(owner));
         drawing.part(pen.map_or(Part::Projection, Part::IndexedPen));
         drawing.push(Prim::Line { pts, width: 0.13 * crate::sheet::DENSITY as f32, color, dash: None, closed: false });

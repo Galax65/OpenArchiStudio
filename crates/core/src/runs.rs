@@ -99,7 +99,15 @@ impl Geom {
         let base = m.elevation(r.level);
         let (z0, z1) = (base + r.offset, base + r.end_offset.unwrap_or(r.offset));
         let depth = if t.round { t.width } else { t.depth };
-        let g = Geom { a: [r.start.0, r.start.1, z0], b: [r.end.0, r.end.1, z1], width: t.width, depth, round: t.round, half_angle: 0.0, tangent_segments: r.tangent_segments };
+        let g = Geom {
+            a: [r.start.0, r.start.1, z0],
+            b: [r.end.0, r.end.1, z1],
+            width: t.width,
+            depth,
+            round: t.round,
+            half_angle: 0.0,
+            tangent_segments: r.tangent_segments,
+        };
         if r.rise != 0.0 && !g.vertical() {
             let angle = 2.0 * (2.0 * r.rise).atan2(g.chord());
             let shift = match r.justify {
@@ -126,7 +134,9 @@ impl Geom {
     }
 
     pub fn length(&self) -> f64 {
-        if self.half_angle == 0.0 { return self.chord() }
+        if self.half_angle == 0.0 {
+            return self.chord();
+        }
         self.chord() * self.half_angle / self.half_angle.sin()
     }
 
@@ -156,13 +166,17 @@ impl Geom {
         let h = self.half_angle;
         let pitch = std::f64::consts::TAU / f64::from(self.tangent_segments?.clamp(12, 256));
         let n = (2. * h.abs() / pitch).round() as usize;
-        if n == 0 { return None; }
+        if n == 0 {
+            return None;
+        }
         let radius = self.chord() / (2. * h.sin());
         let reach = 1. / (0.5 * pitch).cos();
         let mut frames = vec![self.station(-h)];
         for i in 0..n {
             let t = -h + (i as f64 + 0.5) * pitch.copysign(h);
-            if t.abs() >= h.abs() - 1e-10 { continue }
+            if t.abs() >= h.abs() - 1e-10 {
+                continue;
+            }
             let [p, side, up] = self.station(t);
             frames.push([add(p, mul(up, radius * (reach - 1.))), side, mul(up, reach)]);
         }
@@ -248,7 +262,9 @@ impl Geom {
         for i in 0..3 {
             let peak = (d[i] / up[i]).atan();
             for t in [-h, h, peak] {
-                if !t.is_finite() || t.abs() > h { continue }
+                if !t.is_finite() || t.abs() > h {
+                    continue;
+                }
                 let [at, side, normal] = self.station(t);
                 let reach = (side[i].abs() * self.width + normal[i].abs() * self.depth) / 2.0;
                 lo[i] = lo[i].min(at[i] - reach);
@@ -494,8 +510,10 @@ fn arms(m: &Model, id: Id, at_end: bool, g: &Geom, index: Option<&walls::Index>)
         if !oe.join || o.category() != category || !joinable(&og) {
             continue;
         }
-        if category == "beam" && (!m.layers_join(index.combination, id, other)
-            || beam::crossing(m, id, other, Some(index)) || beam::crossing(m, other, id, Some(index)))
+        if category == "beam"
+            && (!m.layers_join(index.combination, id, other)
+                || beam::crossing(m, id, other, Some(index))
+                || beam::crossing(m, other, id, Some(index)))
         {
             continue;
         }
@@ -624,7 +642,9 @@ pub(crate) fn outline_in(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec
 }
 
 pub(crate) fn plan_caps(m: &Model, id: Id, g: &Geom, index: Option<&walls::Index>) -> Vec<P2> {
-    if !joinable(g) { return g.footprint() }
+    if !joinable(g) {
+        return g.footprint();
+    }
     // Its faces are straight, so the caps alone carry the corners, as a straight wall's caps do: each cap's last
     // point lies on the face the next cap's first lies on, and the ring closes along the other face.
     let (start, end) = (cap(m, id, false, g, index), cap(m, id, true, g, index));

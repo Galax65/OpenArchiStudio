@@ -563,8 +563,6 @@ fn every_kind_of_model_element_groups_copies_turns_and_mirrors() {
     }
 }
 
-
-
 #[test]
 fn group_types_rename_and_delete_by_kind() {
     let (mut s, gid, _) = grouped();

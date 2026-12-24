@@ -11,19 +11,19 @@ mod line_types;
 mod marks;
 mod object_definitions;
 pub use library::source_report;
-mod classifications;
-mod properties;
+mod catalogues;
 mod categories;
+mod classifications;
 mod objects;
 mod openings;
 mod overrides;
 mod paper;
+mod properties;
 mod publishers;
-mod resources;
 mod report_fields;
+mod resources;
 mod rof;
 mod schedules;
-mod catalogues;
 mod selection_groups;
 mod shells;
 mod solids;
@@ -228,9 +228,7 @@ fn identify(session: &mut Session, reply: &Value, id: Id) -> Result<()> {
     identify_checked(session, reply, id, |m, key| m.check_import_element(key))
 }
 
-fn identify_checked(
-    session: &mut Session, reply: &Value, id: Id, check: impl FnOnce(&mut Model, u64) -> Result<()>,
-) -> Result<()> {
+fn identify_checked(session: &mut Session, reply: &Value, id: Id, check: impl FnOnce(&mut Model, u64) -> Result<()>) -> Result<()> {
     let key = reply["id"].as_u64().or_else(|| reply["ids"][0].as_u64()).ok_or("PLN: no created element")?;
     let elements = &mut session.model_mut().elements;
     let element = elements.get(key).cloned().ok_or("PLN: missing created element")?;

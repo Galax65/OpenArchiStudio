@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use super::tris::Tris;
 use super::{
-    Faces, P3, Scene, ShapeKey, Span, Tri, bounds, corner_normals, layered, pattern_frames, plane_number, prepare_triangles,
-    rules_of, skins_for, solids_in, whole_model,
+    Faces, P3, Scene, ShapeKey, Span, Tri, bounds, corner_normals, layered, pattern_frames, plane_number, prepare_triangles, rules_of,
+    skins_for, solids_in, whole_model,
 };
 use crate::component_geometry::ComponentInstance;
 use crate::ids::Changed;
@@ -38,7 +38,11 @@ impl Scene {
 
     /// A view changing its intersection groups can change untouched solids as well.
     pub fn update_for_look_cancellable(
-        &self, before: &Model, after: &Model, look: &crate::graphics::Look, cancelled: &(dyn Fn() -> bool + Sync),
+        &self,
+        before: &Model,
+        after: &Model,
+        look: &crate::graphics::Look,
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Option<Scene> {
         if self.fits_joins(look) {
             self.update_cancellable(before, after, cancelled)

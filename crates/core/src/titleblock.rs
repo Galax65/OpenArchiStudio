@@ -762,8 +762,7 @@ pub fn values(m: &Model, id: impl Key, scale: &str) -> BTreeMap<String, String> 
     let mut out = BTreeMap::new();
     let Some(sheet) = m.sheet(id) else { return out };
     let guid = m.guid(id);
-    let mut numbers: Vec<_> = m.sheets().into_iter()
-        .filter_map(|key| m.sheet(key).map(|sh| (key, sh.number.as_str()))).collect();
+    let mut numbers: Vec<_> = m.sheets().into_iter().filter_map(|key| m.sheet(key).map(|sh| (key, sh.number.as_str()))).collect();
     numbers.sort_by(|a, b| natural(a.1, b.1));
     let index = numbers.iter().position(|(key, _)| m.guid(*key) == guid).map_or(0, |i| i + 1);
     // Its views', and its own: the clouds on it and on what it shows.

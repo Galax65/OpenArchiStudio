@@ -697,7 +697,9 @@ pub(crate) fn tangent_pitch(radius: f64) -> f64 {
 /// where successive arcs belong to the same circle. The sketch solver
 /// still decides winding, holes and validity after subdivision.
 pub(crate) fn tangent_profile(lines: &[SketchLine]) -> Option<Region> {
-    if !lines.iter().any(has_arc) { return None }
+    if !lines.iter().any(has_arc) {
+        return None;
+    }
     solve_one(&tangent_lines(lines, tangent_pitch, 0.)?).ok()
 }
 
@@ -736,7 +738,9 @@ pub(crate) fn tangent_lines(lines: &[SketchLine], pitch_for: fn(f64) -> f64, end
             points.push(axis.end);
         }
         let closed = matches!(line.curve, Curve::Poly { closed: true, .. });
-        if closed { points.pop(); }
+        if closed {
+            points.pop();
+        }
         profile.push(SketchLine::from(Curve::Poly { points, arcs: Vec::new(), closed }));
     }
     Some(profile)

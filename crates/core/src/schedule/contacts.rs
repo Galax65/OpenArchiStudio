@@ -76,10 +76,14 @@ impl Contacts {
         let mut pieces = Vec::new();
         let start = masks.reach.partition_point(|&x| x <= face.lo.0);
         for other in &masks.faces[start..] {
-            if other.lo.0 >= face.hi.0 { break; }
+            if other.lo.0 >= face.hi.0 {
+                break;
+            }
             if other.owner == face.owner
-                || face.lo.0 >= other.hi.0 || face.lo.1 >= other.hi.1
-                || face.hi.0 <= other.lo.0 || face.hi.1 <= other.lo.1
+                || face.lo.0 >= other.hi.0
+                || face.lo.1 >= other.hi.1
+                || face.hi.0 <= other.lo.0
+                || face.hi.1 <= other.lo.1
                 || (face.distance + other.distance).abs() > 0.01
                 || dot(face.normal, other.normal) > -1. + 1e-12
             {
@@ -88,23 +92,24 @@ impl Contacts {
             if pieces.is_empty() {
                 pieces.push(face.points.to_vec());
             }
-            pieces = pieces.into_iter().flat_map(|p| {
-                if p.iter().all(|v| v.0 <= other.lo.0) || p.iter().all(|v| v.0 >= other.hi.0)
-                    || p.iter().all(|v| v.1 <= other.lo.1) || p.iter().all(|v| v.1 >= other.hi.1)
-                {
-                    vec![p]
-                } else {
-                    geom::subtract_convex(&p, &other.points)
-                }
-            }).collect();
+            pieces = pieces
+                .into_iter()
+                .flat_map(|p| {
+                    if p.iter().all(|v| v.0 <= other.lo.0)
+                        || p.iter().all(|v| v.0 >= other.hi.0)
+                        || p.iter().all(|v| v.1 <= other.lo.1)
+                        || p.iter().all(|v| v.1 >= other.hi.1)
+                    {
+                        vec![p]
+                    } else {
+                        geom::subtract_convex(&p, &other.points)
+                    }
+                })
+                .collect();
             if pieces.is_empty() {
                 return 0.;
             }
         }
-        if pieces.is_empty() {
-            gross
-        } else {
-            pieces.iter().map(|p| geom::area(p).abs()).sum::<f64>() * face.scale
-        }
+        if pieces.is_empty() { gross } else { pieces.iter().map(|p| geom::area(p).abs()).sum::<f64>() * face.scale }
     }
 }

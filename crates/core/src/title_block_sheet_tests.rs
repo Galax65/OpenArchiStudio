@@ -130,7 +130,6 @@ fn project_parameters_for_sheets_and_title_blocks_are_lettered_by_the_labels_tha
     assert!(e.contains("sheet"), "{e}");
 }
 
-
 /// A sheet with the Default Title Block, to look at: run with `OPENARCHISTUDIO_SHEET_DUMP` a folder.
 #[test]
 fn a_sheet_with_the_default_title_block_to_look_at() {

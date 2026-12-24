@@ -9,8 +9,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 fn finish<'a>(m: &'a Model, name: &'a str) -> &'a str {
-    m.materials.get(name).and_then(|v| v.building.as_ref())
-        .map(|b| b.finish.as_str()).filter(|v| !v.is_empty()).unwrap_or(name)
+    m.materials.get(name).and_then(|v| v.building.as_ref()).map(|b| b.finish.as_str()).filter(|v| !v.is_empty()).unwrap_or(name)
 }
 
 pub(super) fn base<'a>(m: &'a Model, e: &'a Element, face: &str) -> &'a str {
@@ -25,7 +24,8 @@ pub(super) fn base<'a>(m: &'a Model, e: &'a Element, face: &str) -> &'a str {
         "bottom" | "interior" => layers.last(),
         "top" | "exterior" => layers.first(),
         _ => layers.iter().find(|l| matches!(l.function, crate::model::Function::Structure)).or_else(|| layers.first()),
-    }.map_or("", |v| v.material.as_str())
+    }
+    .map_or("", |v| v.material.as_str())
 }
 
 fn paint<'a>(e: &'a Element, key: &str, fallback: &'a str) -> &'a str {
@@ -36,9 +36,10 @@ fn paint<'a>(e: &'a Element, key: &str, fallback: &'a str) -> &'a str {
 type Rows = BTreeMap<(String, bool), f64>;
 
 fn construction(e: &Element) -> bool {
-    matches!(e, Element::Wall(_) | Element::Roof(_) | Element::Floor(_) | Element::Column(_)
-        | Element::StructuralColumn(_) | Element::Beam(_))
-        || super::inventory::role(e) == "shell"
+    matches!(
+        e,
+        Element::Wall(_) | Element::Roof(_) | Element::Floor(_) | Element::Column(_) | Element::StructuralColumn(_) | Element::Beam(_)
+    ) || super::inventory::role(e) == "shell"
 }
 
 fn surfaces(m: &Model, id: Id, e: &Element, mut push: impl FnMut(&str, bool, [P3; 3])) {
@@ -67,8 +68,18 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
     for (&id, e) in m.elements.iter() {
         let opening = matches!(e, Element::Door(_) | Element::Window(_));
         let structure = construction(e);
-        if !opening && !structure && !matches!(e, Element::Component(_) | Element::Ceiling(_) | Element::Footing(_)
-            | Element::Stair(_) | Element::Ramp(_) | Element::Railing(_)) {
+        if !opening
+            && !structure
+            && !matches!(
+                e,
+                Element::Component(_)
+                    | Element::Ceiling(_)
+                    | Element::Footing(_)
+                    | Element::Stair(_)
+                    | Element::Ramp(_)
+                    | Element::Railing(_)
+            )
+        {
             continue;
         }
         let participates = structure && combo.is_some_and(|c| !c.hidden.contains(&m.project_layer(id)));
@@ -80,7 +91,9 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
             };
             !matches!(f.op, super::Op::Equals) || f.value.as_bool() == Some(flag)
         });
-        if !selected && !participates { continue; }
+        if !selected && !participates {
+            continue;
+        }
         if opening || (!structure && matches!(e, Element::Component(_))) {
             // These library solids have already been cut in their own frame.
             let parts = match e {
@@ -89,7 +102,9 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
             };
             for part in parts {
                 let name = paint(e, "all", &part.material);
-                if name.is_empty() { continue; }
+                if name.is_empty() {
+                    continue;
+                }
                 let area = shell_measures(&part.tris, None).0;
                 *areas.entry(id).or_default().entry((name.into(), name != part.material)).or_default() += area;
             }
@@ -114,19 +129,25 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
         let Some(e) = m.elements.get(id) else { continue };
         let mark = super::inventory::mark(e);
         for ((name, changed), area) in rows {
-            if area <= 1e-6 { continue; }
+            if area <= 1e-6 {
+                continue;
+            }
             let mat = m.materials.get(&name);
             let rgb = mat.map(|m| m.color);
             let swatch = rgb.map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}"));
             let channels = rgb.map(|[r, g, b]| format!("{r}, {g}, {b}"));
             let pattern = mat.and_then(|m| m.surface_pattern.as_ref());
-            out.push((id, e, json!({
-                "id": id, "mark": mark, "level": m.level_of(e), "category": e.category(),
-                "finish": name, "changed": changed, "area_m2": area / 1e6,
-                "rgb": channels, "swatch": swatch, "pattern": pattern,
-                "opening": matches!(e, Element::Door(_) | Element::Window(_)),
-                "construction": construction(e),
-            })));
+            out.push((
+                id,
+                e,
+                json!({
+                    "id": id, "mark": mark, "level": m.level_of(e), "category": e.category(),
+                    "finish": name, "changed": changed, "area_m2": area / 1e6,
+                    "rgb": channels, "swatch": swatch, "pattern": pattern,
+                    "opening": matches!(e, Element::Door(_) | Element::Window(_)),
+                    "construction": construction(e),
+                }),
+            ));
         }
     }
     out

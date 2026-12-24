@@ -216,7 +216,9 @@ impl Bsp {
         let mut kept = Vec::new();
         let mut stack = vec![(0, polys)];
         while let Some((i, polys)) = stack.pop() {
-            if polys.is_empty() { continue; }
+            if polys.is_empty() {
+                continue;
+            }
             let Some(node) = self.nodes.get(i) else { continue };
             let (mut front, mut back) = (Vec::new(), Vec::new());
             for p in polys {
@@ -300,7 +302,9 @@ pub(crate) struct Difference {
 
 impl Difference {
     pub(crate) fn new(solid: &[[P3; 3]], meter: &mut Meter) -> Result<Self, String> {
-        if solid.len() > MAX_TRIANGLES { return Err(TOO_MUCH.into()) }
+        if solid.len() > MAX_TRIANGLES {
+            return Err(TOO_MUCH.into());
+        }
         let mut a = Bsp::of(solid, meter)?;
         a.invert();
         // A shared tree can grow detailed even if the original host is a
@@ -309,7 +313,9 @@ impl Difference {
     }
 
     pub(crate) fn remove(&mut self, void: &[[P3; 3]], meter: &mut Meter) -> Result<(), String> {
-        if void.len() > MAX_TRIANGLES { return Err(TOO_MUCH.into()) }
+        if void.len() > MAX_TRIANGLES {
+            return Err(TOO_MUCH.into());
+        }
         let a = &mut self.outside;
         let mut b = Bsp::of(void, meter)?;
         if self.detailed {
@@ -350,10 +356,16 @@ impl Difference {
 /// A co-oriented face survives unless the caller also clips the opposite
 /// winding, as for a contact or a reveal already owned by an earlier cut.
 pub(crate) fn exposed_faces(surface: Vec<[P3; 3]>, cutter: &[[P3; 3]], meter: &mut Meter, both: bool) -> Result<Vec<[P3; 3]>, String> {
-    if surface.is_empty() || cutter.is_empty() { return Ok(surface); }
-    if surface.len().max(cutter.len()) > MAX_TRIANGLES { return Err(TOO_MUCH.into()); }
+    if surface.is_empty() || cutter.is_empty() {
+        return Ok(surface);
+    }
+    if surface.len().max(cutter.len()) > MAX_TRIANGLES {
+        return Err(TOO_MUCH.into());
+    }
     let ((lo, hi), (a, b)) = (bounds(&surface), bounds(cutter));
-    if (0..3).any(|k| a[k] > hi[k] + EPS || b[k] < lo[k] - EPS) { return Ok(surface); }
+    if (0..3).any(|k| a[k] > hi[k] + EPS || b[k] < lo[k] - EPS) {
+        return Ok(surface);
+    }
     let tree = Bsp::of(cutter, meter)?;
     let mut outside = tree.clip(surface.iter().filter_map(Poly::of).collect(), meter)?;
     if both {

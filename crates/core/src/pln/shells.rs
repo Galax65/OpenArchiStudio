@@ -170,7 +170,16 @@ fn folded(v: Data<'_>, tail: usize, thickness: f64) -> Result<Extrusion> {
         p.1 = round(p.1 - low);
     }
     let edges = geom::ring_edges(&ring).map(|(a, b)| Edge { a, b, turn: 0. }).collect();
-    Ok(Extrusion { span_limits: None, edges, reference_edges: path.len() - 1, offset: normal * (dx / 2.), xz, depth: dx, height: round(top - low), base: low })
+    Ok(Extrusion {
+        span_limits: None,
+        edges,
+        reference_edges: path.len() - 1,
+        offset: normal * (dx / 2.),
+        xz,
+        depth: dx,
+        height: round(top - low),
+        base: low,
+    })
 }
 
 /// Sweep a straight or circular profile lying in a vertical plane. The
@@ -288,8 +297,10 @@ impl Project<'_> {
             // A disjoint cutting polygon is not a second solid. Curved
             // contours may extend past their end stations, so trim them later.
             if ring.iter().all(|e| e.turn == 0.)
-                && (ring.iter().all(|e| e.a.0 <= left) || ring.iter().all(|e| e.a.0 >= right)
-                    || ring.iter().all(|e| e.a.1 <= z) || ring.iter().all(|e| e.a.1 >= z + height))
+                && (ring.iter().all(|e| e.a.0 <= left)
+                    || ring.iter().all(|e| e.a.0 >= right)
+                    || ring.iter().all(|e| e.a.1 <= z)
+                    || ring.iter().all(|e| e.a.1 >= z + height))
                 || seen.iter().any(|range| same_cut(&edges[range.clone()], ring))
             {
                 edges.truncate(begin);
@@ -305,7 +316,8 @@ impl Project<'_> {
         }
         let edges = stitch(&edges)?;
         let offset = vector(normal * (thickness / 2.))? + if xz { P2(0., vector(origin + p)?.1) } else { P2(vector(origin + p)?.0, 0.) };
-        let section = Extrusion { span_limits: Some([left, right]), edges, reference_edges: 0, offset, xz, depth: thickness, height, base: z };
+        let section =
+            Extrusion { span_limits: Some([left, right]), edges, reference_edges: 0, offset, xz, depth: thickness, height, base: z };
         self.extrusion(id, v, floor, section, 0.)
     }
 
@@ -355,7 +367,9 @@ impl Project<'_> {
             if curved {
                 form["tangent_arcs"] = json!(true);
             }
-            if curved || lo < left - JOIN || hi > right + JOIN
+            if curved
+                || lo < left - JOIN
+                || hi > right + JOIN
                 || edges.iter().flat_map(|e| [e.a.1, e.b.1]).any(|v| v < -JOIN || v > height + JOIN)
             {
                 let limit = |v| factor(span, (v - centre) / (hi - lo));

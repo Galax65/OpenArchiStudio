@@ -331,7 +331,6 @@ fn a_dimension_s_type_draws_its_ticks_its_lines_and_its_strings() {
     assert!(dark(below), "a to c, one baseline spacing out");
 }
 
-
 #[test]
 fn an_arc_length_dimension_measures_between_two_points_on_its_arc() {
     let mut s = Session::new();

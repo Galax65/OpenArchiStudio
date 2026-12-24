@@ -434,9 +434,8 @@ pub fn mapped(a: &[P2], b: &[P2], twist: i32) -> (Vec<P2>, Vec<P2>) {
         let d = (x - want).rem_euclid(std::f64::consts::TAU);
         d.min(std::f64::consts::TAU - d)
     };
-    let b0 = parallel_start(a, b, a0).unwrap_or_else(|| {
-        (0..b.len()).min_by(|i, j| gap(angle(b, b[*i])).total_cmp(&gap(angle(b, b[*j])))).unwrap_or(0)
-    });
+    let b0 = parallel_start(a, b, a0)
+        .unwrap_or_else(|| (0..b.len()).min_by(|i, j| gap(angle(b, b[*i])).total_cmp(&gap(angle(b, b[*j])))).unwrap_or(0));
     let b0 = if b.is_empty() { 0 } else { (b0 as i64 + i64::from(twist)).rem_euclid(b.len() as i64) as usize };
     let ra: Vec<P2> = (0..a.len()).map(|k| a[(a0 + k) % a.len()]).collect();
     let rb: Vec<P2> = (0..b.len()).map(|k| b[(b0 + k) % b.len()]).collect();

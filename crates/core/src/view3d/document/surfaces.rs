@@ -67,7 +67,9 @@ impl Curves {
             let curve = a.curve.is_some() && a.curve == b.curve;
             // Smooth fine polygonal approximations of round profiles too.
             if cosine > 0.99999999 || cosine < if curve { 0.5 } else { 0.93969 } {
-                if !same { out.edges.push(edge); }
+                if !same {
+                    out.edges.push(edge);
+                }
                 continue;
             }
             let p = a.p[j % 3];
@@ -639,7 +641,9 @@ pub(super) fn paint_faces(
     // Fully transparent faces still participate in coplanar joins.
     // They neither paint nor occlude nor generate intersection contours.
     for (i, f) in faces.iter().enumerate() {
-        if inks[i].alpha >= 100 { continue }
+        if inks[i].alpha >= 100 {
+            continue;
+        }
         let points = clip_to_page(f.p.to_vec(), size);
         if points.len() < 3 {
             continue;
@@ -744,7 +748,9 @@ impl<'a> Joins<'a> {
         if micron > 0. {
             for (f, ink) in faces.iter().zip(inks) {
                 let z = back.entry(ink.owner).or_insert(f64::INFINITY);
-                for p in f.p { *z = z.min(p[2]); }
+                for p in f.p {
+                    *z = z.min(p[2]);
+                }
             }
         }
         Self { faces, inks, bins, size, micron, back, spans: Vec::new(), cuts: Vec::new() }
@@ -756,8 +762,7 @@ impl<'a> Joins<'a> {
     // the joint, or an uninterrupted surface behind it, has no contour.
     fn reveals_edge(&self, i: usize, j: usize, p: P3, along: P3) -> bool {
         let pair = [&self.inks[i], &self.inks[j]];
-        if self.micron <= 0. || pair[0].owner == pair[1].owner
-            || self.faces[j].inside_with_margin([p, p], [0., 1.], self.micron).is_some()
+        if self.micron <= 0. || pair[0].owner == pair[1].owner || self.faces[j].inside_with_margin([p, p], [0., 1.], self.micron).is_some()
         {
             return false;
         }
@@ -766,7 +771,10 @@ impl<'a> Joins<'a> {
             for &k in &self.bins[bin] {
                 let f = &self.faces[k];
                 let z = p[2] + dot(f.normal, sub(f.p[0], p));
-                if self.inks[k].alpha < 100 && z < p[2] - FLUSH && z > back + FLUSH && pair[0].joins(&self.inks[k])
+                if self.inks[k].alpha < 100
+                    && z < p[2] - FLUSH
+                    && z > back + FLUSH
+                    && pair[0].joins(&self.inks[k])
                     && f.inside([p, p], [0., 1.]).is_some()
                 {
                     return false;
@@ -780,7 +788,9 @@ impl<'a> Joins<'a> {
             for bin in cells([q], self.size) {
                 for &k in &self.bins[bin] {
                     let f = &self.faces[k];
-                    if f.forward != self.faces[i].forward || self.inks[k].transparent() { continue }
+                    if f.forward != self.faces[i].forward || self.inks[k].transparent() {
+                        continue;
+                    }
                     let z = p[2] + dot(f.normal, sub(f.p[0], p));
                     if z <= back + FLUSH && z > depth && f.inside([q, q], [0., 1.]).is_some() {
                         nearest = Some(k);
@@ -843,18 +853,26 @@ impl<'a> Joins<'a> {
             }
             // A shelf end pressed against a panel faces the other way
             // and still has a perimeter. A flush join faces the same way.
-            let Some((side, i)) = front.iter().enumerate().find_map(|(side, &f)| {
-                let (i, _) = f?;
-                (inks[i].owner == owner).then_some((side, i))
-            }).or_else(|| {
-                // A third edge ending exactly under a continuous face
-                // belongs to neither of the frontmost triangles.
-                let (i, _) = front[0]?;
-                let (j, _) = front[1]?;
-                (inks[i].joins(&inks[j]) && self.spans.iter().any(|&(k, [lo, hi], _, _)| {
-                    lo <= mid && mid <= hi && inks[k].owner == owner && inks[k].joins(&inks[i])
-                })).then_some((0, i))
-            }) else {
+            let Some((side, i)) = front
+                .iter()
+                .enumerate()
+                .find_map(|(side, &f)| {
+                    let (i, _) = f?;
+                    (inks[i].owner == owner).then_some((side, i))
+                })
+                .or_else(|| {
+                    // A third edge ending exactly under a continuous face
+                    // belongs to neither of the frontmost triangles.
+                    let (i, _) = front[0]?;
+                    let (j, _) = front[1]?;
+                    (inks[i].joins(&inks[j])
+                        && self
+                            .spans
+                            .iter()
+                            .any(|&(k, [lo, hi], _, _)| lo <= mid && mid <= hi && inks[k].owner == owner && inks[k].joins(&inks[i])))
+                    .then_some((0, i))
+                })
+            else {
                 continue;
             };
             let matches_plane = |j: usize| {
@@ -878,7 +896,11 @@ impl<'a> Joins<'a> {
                 } else {
                     s == side && inks[j].owner != owner && faces[i].forward != faces[j].forward
                 };
-                contact && lo <= mid && mid <= hi && matches_plane(j) && inks[i].joins(&inks[j])
+                contact
+                    && lo <= mid
+                    && mid <= hi
+                    && matches_plane(j)
+                    && inks[i].joins(&inks[j])
                     && (across.is_none() || !self.reveals_edge(i, j, add(a, mul(sub(b, a), mid)), sub(b, a)))
             }) {
                 hidden.push([pair[0], pair[1]]);

@@ -275,23 +275,25 @@ impl Object<'_> {
                 _ => format!("Finish_{field}"),
             };
             let surface = self.surfaces.get(&(self.p.get(field) as usize))?;
-            finishes.insert(name.clone(),json!(surface));
+            finishes.insert(name.clone(), json!(surface));
             form["material"] = json!(name);
         }
         for (key, value) in finishes {
-            self.shape.dims[key]=value;
+            self.shape.dims[key] = value;
         }
-        if self.p.has("gs_seat_height") && forms.iter().any(|f| {
-            ["mesh_transform", "mesh_lift"].iter().any(|&key| f.get(key).is_some_and(|v| v.to_string().contains("SeatHeight")))
-        }) {
+        if self.p.has("gs_seat_height")
+            && forms.iter().any(|f| {
+                ["mesh_transform", "mesh_lift"].iter().any(|&key| f.get(key).is_some_and(|v| v.to_string().contains("SeatHeight")))
+            })
+        {
             self.shape.dims["SeatHeight"] = json!(self.p.get("gs_seat_height"));
         }
         self.shape.forms = forms;
         if self.p.has("ichairsymboltype") {
             self.seat_symbol(self.p.get("ichairsymboltype") as u8);
-            Some(("furniture","Кресло"))
+            Some(("furniture", "Кресло"))
         } else {
-            Some(("generic","Библиотечный объект"))
+            Some(("generic", "Библиотечный объект"))
         }
     }
 
@@ -341,11 +343,8 @@ impl Object<'_> {
         // One closed extrusion for solid operations. Measure the internal
         // bar ends separately, after cutting them with the same operators.
         self.shape.dims["Measure Bar Ends"] = json!(true);
-        let (plane, v0, v1, from, to) = if vertical {
-            ("xz", "0", "Height", "-Depth / 2", "Depth / 2")
-        } else {
-            ("xy", "-Depth / 2", "Depth / 2", "0", "Height")
-        };
+        let (plane, v0, v1, from, to) =
+            if vertical { ("xz", "0", "Height", "-Depth / 2", "Depth / 2") } else { ("xy", "-Depth / 2", "Depth / 2", "0", "Height") };
         self.shape.forms.push(json!({
             "plane":plane, "material":mat, "from":from, "to":to,
             "profile":[["-Width / 2",v0],["Width / 2",v0],["Width / 2",v1],["-Width / 2",v1]],
@@ -652,8 +651,11 @@ impl Object<'_> {
         if armchair::build(&mut self.shape, p, [self.w, self.d, self.h], [frame, seat, back]) {
             return "Кресло с мягкими подлокотниками";
         }
-        if p.get("ichairmodelstyle") == 2. && p.get("idetlevel3d") == 1.
-            && self.w > 84. && p.get("gs_seat_height") > 90. && self.h > p.get("gs_seat_height") + 45.
+        if p.get("ichairmodelstyle") == 2.
+            && p.get("idetlevel3d") == 1.
+            && self.w > 84.
+            && p.get("gs_seat_height") > 90.
+            && self.h > p.get("gs_seat_height") + 45.
         {
             let segments = p.first(&["gs_resol"], 24.) as usize;
             self.shape.dims["SeatHeight"] = json!(p.get("gs_seat_height"));

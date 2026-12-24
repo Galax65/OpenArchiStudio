@@ -28,16 +28,23 @@ impl ColumnContacts {
                     Element::Floor(f) if f.shape.is_empty() && f.upward_cuts.is_empty() => (&f.contacts, &f.solid_cuts),
                     _ => continue,
                 };
-                if saved.contains(&g) || explicit.contains(&g) { continue }
+                if saved.contains(&g) || explicit.contains(&g) {
+                    continue;
+                }
                 let intersects = |outline: &[P2]| {
                     let Some([l, bottom, r, top]) = plan_box(outline.iter().copied()) else { return false };
-                    b[0] < r && b[1] < top && b[2] > l && b[3] > bottom
+                    b[0] < r
+                        && b[1] < top
+                        && b[2] > l
+                        && b[3] > bottom
                         && geom::partition_convex(outline, &ring).1.is_some_and(|p| geom::area(&p).abs() > 1e-6)
                 };
                 match e {
                     Element::Wall(_) => {
                         let Some((outline, base, top)) = cutter(m, m.guid(host)) else { continue };
-                        if hi <= base + 1e-5 || lo >= top - 1e-5 || !intersects(&outline) { continue }
+                        if hi <= base + 1e-5 || lo >= top - 1e-5 || !intersects(&outline) {
+                            continue;
+                        }
                     }
                     Element::Floor(f) => {
                         let top = m.floor_top(f);

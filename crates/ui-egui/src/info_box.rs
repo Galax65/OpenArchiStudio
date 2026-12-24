@@ -315,7 +315,17 @@ impl BimApp {
                     let host = if upper { wall.attach_top } else { wall.attach_base };
                     let kind =
                         host.and_then(|g| model.elements.get(g)).map(|e| crate::lang::category(e.category(), false)).unwrap_or_default();
-                    ui.label(format!("{} · {}", t(if upper && wall.trim_top { "Trim top to surface" } else if upper { "Top is Attached" } else { "Base is Attached" }), kind));
+                    ui.label(format!(
+                        "{} · {}",
+                        t(if upper && wall.trim_top {
+                            "Trim top to surface"
+                        } else if upper {
+                            "Top is Attached"
+                        } else {
+                            "Base is Attached"
+                        }),
+                        kind
+                    ));
                     if ui.button(t("Detach Top/Base")).clicked() {
                         let key = if upper { "attach_top" } else { "attach_base" };
                         self.run("modify", json!({"ids":[id],(key):null}));

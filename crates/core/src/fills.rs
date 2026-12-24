@@ -832,7 +832,6 @@ mod tests {
         assert!(e.contains("is of `Earth`"), "{e}");
     }
 
-
     #[test]
     fn a_filled_region_fills_its_outline_round_its_holes_in_its_type_and_draws_its_boundary() {
         let mut s = Session::new();

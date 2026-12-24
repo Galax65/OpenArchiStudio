@@ -17,11 +17,15 @@ pub(super) fn sources(m: &Model) -> Vec<(Id, &Element, Value)> {
             let layer = book.members.get(&m.guid(id)).and_then(|k| book.catalogue.layers.get(k)).map(|l| &l.name);
             let mark = e.params().and_then(|p| p.get("Element ID"));
             let level = m.level_of(e);
-            out.push((id, e, json!({
-                "id": id, "mark": mark, "level": level, "category": e.category(), "layer": layer,
-                "material": material, "code": code, "cut_pattern": pattern,
-                "thickness": thickness, "area_m2": area / 1e6, "volume_m3": volume / 1e9
-            })));
+            out.push((
+                id,
+                e,
+                json!({
+                    "id": id, "mark": mark, "level": level, "category": e.category(), "layer": layer,
+                    "material": material, "code": code, "cut_pattern": pattern,
+                    "thickness": thickness, "area_m2": area / 1e6, "volume_m3": volume / 1e9
+                }),
+            ));
         };
         match e {
             Element::Wall(w) if m.types.wall.get(&w.type_name).is_some_and(|ty| ty.wall_section.is_some()) => {
@@ -49,11 +53,8 @@ pub(super) fn sources(m: &Model) -> Vec<(Id, &Element, Value)> {
                 let cut = crate::walls::column_after_contacts(m, id, e, None);
                 let uncut = cut.is_none();
                 let prisms = cut.unwrap_or_else(|| crate::walls::column_prisms(m, e));
-                let volume = if uncut && prisms.is_empty() {
-                    a * (hi - lo).max(0.)
-                } else {
-                    prisms.iter().map(crate::walls::prism_volume).sum()
-                };
+                let volume =
+                    if uncut && prisms.is_empty() { a * (hi - lo).max(0.) } else { prisms.iter().map(crate::walls::prism_volume).sum() };
                 push(&t.material, t.width, a, volume);
             }
             Element::Beam(_) => {
@@ -63,7 +64,9 @@ pub(super) fn sources(m: &Model) -> Vec<(Id, &Element, Value)> {
             }
             _ => {
                 let Some((_, _, layers)) = crate::takeoff::layers_of(m, e) else { continue };
-                if layers.is_empty() { continue; }
+                if layers.is_empty() {
+                    continue;
+                }
                 let Some(q) = m.quantities(id) else { continue };
                 let depth = layers.iter().map(|l| l.thickness).sum::<f64>();
                 for layer in layers {

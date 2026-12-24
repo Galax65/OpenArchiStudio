@@ -227,14 +227,18 @@ impl TextBox {
     /// mixed sizes and custom leading can all invalidate that assumption.
     fn master_baseline(&self) -> Option<f64> {
         let face = crate::text::resolve(&self.font, self.bold, false);
-        if !face.family().eq_ignore_ascii_case(&self.font) { return None; }
+        if !face.family().eq_ignore_ascii_case(&self.font) {
+            return None;
+        }
         let crate::text::Source::File { path, index, .. } = &face.source else { return None };
         let bytes = crate::text::system::load(path)?;
         let font = ttf_parser::Face::parse(&bytes, *index).ok()?;
         let metric = |v: i16| (48. * f64::from(v) / f64::from(font.units_per_em())).round();
         let cap = metric(font.capital_height()?);
         let (asc, desc) = (metric(font.ascender()), metric(font.descender()).abs());
-        if cap <= 0. || asc < cap || desc > cap { return None; }
+        if cap <= 0. || asc < cap || desc > cap {
+            return None;
+        }
         let unit = self.size / cap;
         let pitch = self.height / self.text.split('\n').count() as f64;
         ((pitch - (asc + desc) * unit).abs() <= 0.001).then_some((asc - desc) * 0.5 * unit)
@@ -404,10 +408,17 @@ impl Project<'_> {
             // substitutions must use the width of their live value.
             let layout = crate::text::layout(style, &t.text, &crate::text::styles(style, &t.text, false, &[]));
             if layout.lines.len() == t.line_widths.len() {
-                let spacing: Vec<_> = layout.lines.iter().zip(&t.line_widths).map(|(line, &width)| {
-                    if line.chars.len() < 2 || !(0.9..=1.1).contains(&(width / line.width)) { return 0. }
-                    round((width - line.width) / (line.chars.len() - 1) as f64 / t.size).clamp(-1., 1.)
-                }).collect();
+                let spacing: Vec<_> = layout
+                    .lines
+                    .iter()
+                    .zip(&t.line_widths)
+                    .map(|(line, &width)| {
+                        if line.chars.len() < 2 || !(0.9..=1.1).contains(&(width / line.width)) {
+                            return 0.;
+                        }
+                        round((width - line.width) / (line.chars.len() - 1) as f64 / t.size).clamp(-1., 1.)
+                    })
+                    .collect();
                 if spacing.iter().any(|s| s.abs() > 1e-5) {
                     label["letter_spacing"] = json!(spacing);
                 }

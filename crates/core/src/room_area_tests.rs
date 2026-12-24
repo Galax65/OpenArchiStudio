@@ -150,7 +150,6 @@ fn a_walls_room_measurement_is_saved_with_the_project() {
     let _ = std::fs::remove_file(path);
 }
 
-
 #[test]
 fn code_check_reports_the_project_against_the_codes_room_area() {
     let mut s = Session::new();

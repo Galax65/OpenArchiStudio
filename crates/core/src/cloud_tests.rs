@@ -664,7 +664,6 @@ fn project_file(test: &str, n: usize) -> Value {
     serde_json::from_str(&s.model.to_json().unwrap()).unwrap()
 }
 
-
 #[test]
 fn a_project_file_with_too_many_scans_is_refused_before_the_extra_one_is_unpacked() {
     use crate::model::Model;

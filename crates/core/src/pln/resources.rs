@@ -108,15 +108,14 @@ impl Project<'_> {
                         let scheme = (!list && item.subject != ReportSubject::ProjectIndex)
                             .then(|| super::schedules::definition(self.db, id, &schemes, &mut item, m, &self.levels));
                         if !live {
-                            let installed = scheme.and_then(Result::ok)
-                                .is_some_and(|(key, mut e)| {
-                                    if let crate::model::Element::Schedule(sc) = &mut e
-                                        && let Ok(scheme) = self.db.get(key).id(56)
-                                    {
-                                        sc.layer_combination = schedule_layers.get(&scheme).copied();
-                                    }
-                                    self.add_paper_element(key, e).is_ok()
-                                });
+                            let installed = scheme.and_then(Result::ok).is_some_and(|(key, mut e)| {
+                                if let crate::model::Element::Schedule(sc) = &mut e
+                                    && let Ok(scheme) = self.db.get(key).id(56)
+                                {
+                                    sc.layer_combination = schedule_layers.get(&scheme).copied();
+                                }
+                                self.add_paper_element(key, e).is_ok()
+                            });
                             self.report.partial(
                                 id,
                                 if installed {

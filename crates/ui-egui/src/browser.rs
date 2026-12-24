@@ -270,7 +270,13 @@ fn report_fields(ctx: &egui::Context, report: &org::SourceReport, live: bool) ->
                         ui.weak(n.to_string());
                         ui.label(&col.heading);
                         ui.label(&col.name);
-                        ui.label(if col.subtotal { "↳" } else if col.sorted { "↑" } else { "" });
+                        ui.label(if col.subtotal {
+                            "↳"
+                        } else if col.sorted {
+                            "↑"
+                        } else {
+                            ""
+                        });
                         ui.label(if col.total { "Σ" } else { "" });
                         if let Some(key) = col.property {
                             ui.monospace(key.to_string());

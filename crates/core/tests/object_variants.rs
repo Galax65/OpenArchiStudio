@@ -686,7 +686,7 @@ fn packages_resolve_dependencies_and_keep_the_same_gsm_in_a_folder_or_archive() 
     assert_eq!(result["totals"], json!({"converted":1}));
     assert_eq!(result["entries"][0]["definition"], both["entries"][0]["definition"]);
     // The inner directory must end within its own entry, even with more files after it.
-    let bad = library_container(&[("package.info", info.as_bytes()), ("example.lcf", &lcf[..lcf.len()-1]), ("next", &[0])]);
+    let bad = library_container(&[("package.info", info.as_bytes()), ("example.lcf", &lcf[..lcf.len() - 1]), ("next", &[0])]);
     std::fs::write(&native, bad).unwrap();
     assert!(openarchistudio_objects::inspect(&native, &|| false).is_err());
     std::fs::write(folder.join("package.info"), info.replace("example.lcf", "../untrusted.lcf")).unwrap();
@@ -886,10 +886,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     let report = s.execute("library_import", &json!({"paths":[turned],"settings":{"sizes_mm":{"A":1000}}})).unwrap();
     assert_eq!(report["totals"], json!({"converted":1}), "{report}");
     let f = &s.model.objects["Tilt"];
-    for (width, lo, hi) in [
-        (1000, [2000., 0., 1000.], [5000., 1000., 3000.]),
-        (2000, [1000., -3000., 0.], [2000., -1000., 3000.]),
-    ] {
+    for (width, lo, hi) in [(1000, [2000., 0., 1000.], [5000., 1000., 3000.]), (2000, [1000., -3000., 0.], [2000., -1000., 3000.])] {
         let v = f.values("Standard", &std::collections::BTreeMap::from([("Width".to_owned(), json!(width))])).unwrap();
         let pieces = f.pieces(&v).unwrap();
         assert_eq!(pieces.len(), 2);

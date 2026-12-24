@@ -126,7 +126,17 @@ pub fn marks_indexed<'a>(object: &'a ObjectDefinition, values: &BTreeMap<String,
             let angle = l.angle.as_ref().map(&mut n).transpose()?.unwrap_or(0.0);
             out.push((
                 i,
-                PaperMark::Label { at, height, text, align: l.align, text_type: l.text_type.clone(), letter_spacing: l.letter_spacing.clone(), valign: l.valign, wrap, angle },
+                PaperMark::Label {
+                    at,
+                    height,
+                    text,
+                    align: l.align,
+                    text_type: l.text_type.clone(),
+                    letter_spacing: l.letter_spacing.clone(),
+                    valign: l.valign,
+                    wrap,
+                    angle,
+                },
             ));
             continue;
         }

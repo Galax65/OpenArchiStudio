@@ -521,8 +521,8 @@ impl BimApp {
                                     for c in d.catalogue.combinations.values_mut() {
                                         c.hidden.remove(&d.layer);
                                         c.locked.remove(&d.layer);
-                                c.wireframe.remove(&d.layer);
-                                c.intersection_groups.remove(&d.layer);
+                                        c.wireframe.remove(&d.layer);
+                                        c.intersection_groups.remove(&d.layer);
                                     }
                                     d.layer = 0;
                                     d.folder.clear();
@@ -725,8 +725,10 @@ fn switches(ui: &mut Ui, c: &mut openarchistudio_core::project_layers::Combinati
         ui.visuals_mut().override_text_color = None;
         let mut group = c.intersection_group(key);
         ui.spacing_mut().interact_size.x = 39.;
-        if ui.add(egui::DragValue::new(&mut group).speed(0.1))
-            .on_hover_text(t(msg!("Intersection group (0 disables wall joins)"))).changed()
+        if ui
+            .add(egui::DragValue::new(&mut group).speed(0.1))
+            .on_hover_text(t(msg!("Intersection group (0 disables wall joins)")))
+            .changed()
         {
             c.set_intersection_group(key, group);
         }

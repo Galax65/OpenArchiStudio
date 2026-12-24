@@ -180,10 +180,7 @@ fn materials(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::repor
         require(count == 7, "unsupported material filter")?;
         for (i, kind) in [1., 2., 3., 8., 9., 71., 70.].into_iter().enumerate() {
             let at = offset + 153 + i * c.stride;
-            require(
-                c.element(at)? == kind && c.flag(at)? == usize::from(i >= 4),
-                "unsupported material criterion",
-            )?;
+            require(c.element(at)? == kind && c.flag(at)? == usize::from(i >= 4), "unsupported material criterion")?;
         }
         // Wall, column, beam, slab and roof. The last two exclusions are
         // non-physical items, absent from a material breakdown.
@@ -216,10 +213,16 @@ fn materials(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::repor
             name: name.into(),
             heading: Some(heading),
             total: f.total,
-            precision: match name { "Volume" => Some(4), "Area" => Some(2), _ => None },
+            precision: match name {
+                "Volume" => Some(4),
+                "Area" => Some(2),
+                _ => None,
+            },
             ..Default::default()
         });
-        if f.sorted { sc.sort.push(Sort { field: name.into(), descending: false }); }
+        if f.sorted {
+            sc.sort.push(Sort { field: name.into(), descending: false });
+        }
     }
     crate::schedule::check(m, &sc)?;
     Ok(Element::Schedule(sc))
@@ -234,10 +237,7 @@ fn surfaces(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report
     let c = Criteria::new(b)?;
     let start = 153 + offset;
     let category = |pos, value: f64, end: bool| -> Result<()> {
-        require(
-            c.element(pos)? == value && c.flag(pos)? == usize::from(end),
-            "unsupported finish category",
-        )
+        require(c.element(pos)? == value && c.flag(pos)? == usize::from(end), "unsupported finish category")
     };
     let last = match count {
         3 => {
@@ -324,8 +324,7 @@ fn inventory(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::repor
     for (i, code) in std::iter::once(0).chain(excluded.iter().copied()).enumerate() {
         let p = 153 + offset + i * c.stride;
         require(
-            c.element(p)? == f64::from(code)
-                && c.flag(p)? == 1 && b.short(p - 7)? == if i == 0 { 1 } else { 6 },
+            c.element(p)? == f64::from(code) && c.flag(p)? == 1 && b.short(p - 7)? == if i == 0 { 1 } else { 6 },
             "unsupported inventory condition",
         )?;
     }

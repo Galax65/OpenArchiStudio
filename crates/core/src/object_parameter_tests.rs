@@ -367,7 +367,6 @@ fn a_deleted_parameter_takes_its_values_and_is_refused_while_named() {
     assert!(crate::element_json(&s.model, id)["local"].get("Note").is_none());
 }
 
-
 #[test]
 fn a_group_is_one_of_revits_by_its_name_or_heading_or_a_heading_of_its_own() {
     assert_eq!(Under::read("identity-data"), Some(Under::Group(Group::IdentityData)));

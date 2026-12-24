@@ -3,7 +3,6 @@
 // A release build on Windows is a window, not a console program: no console opens behind it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -162,9 +161,7 @@ fn main() -> ExitCode {
                 eprintln!("OpenArchiStudio: unknown option `{flag}`\n\n{USAGE}");
                 return ExitCode::FAILURE;
             }
-            file if openarchistudio_ui_egui::pln::is_pln(Path::new(file))
-                || openarchistudio_core::files::is_object(Path::new(file)) =>
-            {
+            file if openarchistudio_ui_egui::pln::is_pln(Path::new(file)) || openarchistudio_core::files::is_object(Path::new(file)) => {
                 later = Some(PathBuf::from(file));
                 Ok(())
             }

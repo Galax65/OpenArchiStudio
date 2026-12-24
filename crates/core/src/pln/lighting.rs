@@ -126,9 +126,13 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
         let (basis, paint) = match element {
             Element::Floor(f) if f.shape.is_empty() => {
                 let Some(paint) = f.params.get(crate::paint::KEY) else { continue };
-                let Some(edge) = crate::geom::ring_edges(&f.boundary).map(|(a, b)| b - a)
-                    .max_by(|a, b| a.length().total_cmp(&b.length())) else { continue };
-                if edge.length() < 1e-5 { continue }
+                let Some(edge) = crate::geom::ring_edges(&f.boundary).map(|(a, b)| b - a).max_by(|a, b| a.length().total_cmp(&b.length()))
+                else {
+                    continue;
+                };
+                if edge.length() < 1e-5 {
+                    continue;
+                }
                 let P2(x, y) = edge.unit();
                 ([[x, y, 0.], [-y, x, 0.], [0., 0., 1.]], Some(paint))
             }
@@ -137,7 +141,9 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
             }
             _ => continue,
         };
-        if basis[2][2] < 1. - 1e-8 { continue }
+        if basis[2][2] < 1. - 1e-8 {
+            continue;
+        }
         let axes = basis.map(|axis| {
             let (x, y) = (dot(r, axis), dot(u, axis));
             let len = x.hypot(y).max(1e-10);
@@ -165,7 +171,9 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
                     let Element::Component(c) = element else { return None };
                     let bodies = m.uncut_pieces(c);
                     let [body] = bodies.as_slice() else { return None };
-                    if body.round { return None }
+                    if body.round {
+                        return None;
+                    }
                     m.materials.get(&body.material).map(|mat| mat.color)
                 })
             };

@@ -100,7 +100,8 @@ pub(crate) fn check_target(m: &Model, id: Id, operators: &[Guid]) -> Result<(), 
         }
         Ok(())
     }
-    visit(m, operators, &mut path, &mut seen).map_err(|why| format!("{} {id}: {why}", m.elements.get(id).map_or("element", Element::category)))
+    visit(m, operators, &mut path, &mut seen)
+        .map_err(|why| format!("{} {id}: {why}", m.elements.get(id).map_or("element", Element::category)))
 }
 
 fn span<const N: usize>(tris: &[[P3; N]]) -> [P3; 2] {
@@ -127,15 +128,17 @@ fn aligned<'a>(mesh: &'a Mesh, bounds: &[P3; 2]) -> std::borrow::Cow<'a, Mesh> {
         for &[a, b, c] in mesh {
             let normal = unit(cross(sub(b, a), sub(c, a)));
             for k in 0..3 {
-                if normal[k].abs() < 1. - 1e-10 { continue; }
-                let radius: f64 = (0..3).filter(|&j| j != k)
-                    .map(|j| normal[j].abs() * (bounds[1][j] - bounds[0][j]) * 0.5).sum();
+                if normal[k].abs() < 1. - 1e-10 {
+                    continue;
+                }
+                let radius: f64 = (0..3).filter(|&j| j != k).map(|j| normal[j].abs() * (bounds[1][j] - bounds[0][j]) * 0.5).sum();
                 for face in bounds {
                     let mut p = centre;
                     p[k] = face[k];
                     if dot(normal, sub(p, a)).abs() + radius > 0.005
                         || [a, b, c].iter().any(|q| (q[k] - p[k]).abs() > 0.05)
-                        || [a, b, c].iter().all(|q| q[k] == p[k]) {
+                        || [a, b, c].iter().all(|q| q[k] == p[k])
+                    {
                         continue;
                     }
                     for q in [a, b, c] {
@@ -160,7 +163,11 @@ struct Cuts {
 }
 
 impl Cuts {
-    fn visit(&mut self, m: &Model, operators: &[Guid], depth: usize,
+    fn visit(
+        &mut self,
+        m: &Model,
+        operators: &[Guid],
+        depth: usize,
         mut cut: impl FnMut(&Mesh, &mut csg::Meter) -> Result<(), String>,
     ) -> Result<(), String> {
         if depth >= MAX_DEPTH {
@@ -216,7 +223,9 @@ impl Cuts {
             let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
             let [lo, hi] = span(&cutter);
             for ((p, b), tree) in pieces.iter_mut().zip(&mut bounds).zip(&mut trees) {
-                if separated(lo, hi, b) { continue }
+                if separated(lo, hi, b) {
+                    continue;
+                }
                 if p.surface {
                     let cut = csg::exposed_faces(std::mem::take(&mut p.tris), &aligned(&cutter, b), meter, true)?;
                     *b = span(&cut);
@@ -288,16 +297,22 @@ fn trim_overlapping(triangles: &mut Mesh, bounds: &mut [P3; 2], cutter: &Mesh, m
 /// both sides. A coplanar cut already contributes its closing face to the
 /// outer mesh. Clip in both directions so it cannot also count as a joint.
 pub(crate) fn contact(m: &Model, c: &Component, mut faces: Mesh, corners: [[P3; 4]; 2]) -> Result<Mesh, String> {
-    if c.solid_cuts.is_empty() { return Ok(faces); }
+    if c.solid_cuts.is_empty() {
+        return Ok(faces);
+    }
     let frame = m.component_placement(c);
     let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
     let bounds = span(&corners);
     let mut cuts = Cuts { placed: HashMap::new(), meter: csg::Meter::default() };
     cuts.visit(m, &c.solid_cuts, 0, |mesh, meter| {
-        if faces.is_empty() { return Ok(()); }
+        if faces.is_empty() {
+            return Ok(());
+        }
         let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
         let [lo, hi] = span(&cutter);
-        if separated(lo, hi, &bounds) { return Ok(()); }
+        if separated(lo, hi, &bounds) {
+            return Ok(());
+        }
         let cutter = aligned(&cutter, &bounds);
         faces = csg::exposed_faces(std::mem::take(&mut faces), &cutter, meter, true)?;
         Ok(())
@@ -307,10 +322,16 @@ pub(crate) fn contact(m: &Model, c: &Component, mut faces: Mesh, corners: [[P3; 
 
 /// A structural sweep is already in world space. Keep the uncut solid
 /// representation when a linked operator has moved clear of the target.
-pub(crate) fn world(m: &Model, id: Id, index: Option<&crate::walls::Index>, run: &crate::model::Run, mut triangles: Mesh) -> Result<Option<Mesh>, String> {
-    let operators: Vec<_> = crate::walls::active_cuts(m, id, &run.solid_cuts, &run.contacts, index).filter(|&g| {
-        !m.elements.id(g).is_some_and(|wall| crate::walls::beam_precedes(m, wall, id, index))
-    }).collect();
+pub(crate) fn world(
+    m: &Model,
+    id: Id,
+    index: Option<&crate::walls::Index>,
+    run: &crate::model::Run,
+    mut triangles: Mesh,
+) -> Result<Option<Mesh>, String> {
+    let operators: Vec<_> = crate::walls::active_cuts(m, id, &run.solid_cuts, &run.contacts, index)
+        .filter(|&g| !m.elements.id(g).is_some_and(|wall| crate::walls::beam_precedes(m, wall, id, index)))
+        .collect();
     let mut bounds = span(&triangles);
     let mut changed = false;
     Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.visit(m, &operators, 0, |mesh, meter| {

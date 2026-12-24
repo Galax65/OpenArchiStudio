@@ -95,10 +95,8 @@ pub fn preview(m: &Model, id: Id, name: &str, width: f32, height: f32) -> Vec<Se
             // An empty opening has no leaf to draw. Slice the void across
             // the jambs instead of projecting every facet of a curved head.
             for mesh in &meshes {
-                let (lo, hi) = mesh.iter().flatten().map(|p| p[2]).fold(
-                    (f64::INFINITY, f64::NEG_INFINITY),
-                    |(lo, hi), z| (lo.min(z), hi.max(z)),
-                );
+                let (lo, hi) =
+                    mesh.iter().flatten().map(|p| p[2]).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
                 if hi > lo {
                     for ring in crate::view3d::level_slice(mesh, lo + (hi - lo) * 0.01) {
                         outline(&mut lines, &ring, true);

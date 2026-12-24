@@ -519,9 +519,7 @@ impl Lookup {
     }
 
     pub(crate) fn floors_overlapping(&self, [x, y, u, v]: [f64; 4]) -> impl Iterator<Item = Id> + '_ {
-        self.floor_boxes.iter().filter_map(move |(&id, &[l, b, r, t])| {
-            (x < r && y < t && u > l && v > b).then_some(id)
-        })
+        self.floor_boxes.iter().filter_map(move |(&id, &[l, b, r, t])| (x < r && y < t && u > l && v > b).then_some(id))
     }
 
     /// The walls whose location lines, grown by `grow` mm, may reach into the box `[x0, y0, x1, y1]`, by id: every one
@@ -1067,10 +1065,13 @@ impl Derived {
         holes: &[Vec<crate::geom::P2>],
         make: impl FnOnce() -> Vec<Vec<crate::geom::P2>>,
     ) -> Vec<Vec<crate::geom::P2>> {
-        let key = std::iter::once(outline).chain(holes.iter().map(Vec::as_slice))
-            .map(|r| r.iter().map(|p| [p.0.to_bits(),p.1.to_bits()]).collect::<Vec<_>>())
+        let key = std::iter::once(outline)
+            .chain(holes.iter().map(Vec::as_slice))
+            .map(|r| r.iter().map(|p| [p.0.to_bits(), p.1.to_bits()]).collect::<Vec<_>>())
             .collect::<Vec<_>>();
-        if let Ok(cache) = self.pierced.lock() && let Some(parts) = cache.get(&key) {
+        if let Ok(cache) = self.pierced.lock()
+            && let Some(parts) = cache.get(&key)
+        {
             return parts.clone();
         }
         let parts = make();

@@ -225,8 +225,10 @@ impl Level {
                 let b = a + if self.h == 1 { 0 } else { 3 * self.w };
                 let dx = if self.w == 1 { 0 } else { 3 };
                 for k in 0..3 {
-                    let sum = u16::from(self.rgb[a + k]) + u16::from(self.rgb[a + dx + k])
-                        + u16::from(self.rgb[b + k]) + u16::from(self.rgb[b + dx + k]);
+                    let sum = u16::from(self.rgb[a + k])
+                        + u16::from(self.rgb[a + dx + k])
+                        + u16::from(self.rgb[b + k])
+                        + u16::from(self.rgb[b + dx + k]);
                     rgb.push(((sum + 2) / 4) as u8);
                 }
             }
@@ -334,7 +336,9 @@ impl Picture {
                     enc.write_header().and_then(|mut w| w.write_image_data(&base.rgb)).map_err(|e| e.to_string())?;
                     out
                 };
-                if encoded.len() <= MAX_BYTES { break encoded }
+                if encoded.len() <= MAX_BYTES {
+                    break encoded;
+                }
             }
             whole = false;
             base = base.halved();
@@ -525,9 +529,13 @@ fn reduce_png(bytes: &[u8], side: usize) -> Result<Level, String> {
         }
     };
     for &(x0, y0, dx, dy) in passes {
-        if x0 >= w { continue }
+        if x0 >= w {
+            continue;
+        }
         for y in (y0..h).step_by(dy) {
-            if y % 256 == 0 && let Some(budget) = &budget {
+            if y % 256 == 0
+                && let Some(budget) = &budget
+            {
                 budget.check()?;
             }
             let row = reader.next_row().map_err(bad)?.ok_or("incomplete PNG")?;
@@ -553,7 +561,9 @@ fn reduce_png(bytes: &[u8], side: usize) -> Result<Level, String> {
             }
         }
     }
-    if reader.next_row().map_err(bad)?.is_some() { return Err("unexpected PNG scanlines".into()) }
+    if reader.next_row().map_err(bad)?.is_some() {
+        return Err("unexpected PNG scanlines".into());
+    }
     reader.finish().map_err(bad)?;
     if interlaced {
         for (y, row) in sums.chunks_exact_mut(cols).enumerate() {
@@ -612,15 +622,21 @@ fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
         let white = |c: u8, a: u8| 255 - (((255 - u16::from(c)) * u16::from(a) + 127) / 255) as u8;
         let mut rgb = Vec::with_capacity(w * h * 3);
         match frame.color_type {
-            png::ColorType::Rgba => for &[r, g, b, a] in pixels.as_chunks::<4>().0 {
-                rgb.extend_from_slice(&[white(r, a), white(g, a), white(b, a)]);
-            },
-            png::ColorType::Grayscale => for c in pixels {
-                rgb.extend_from_slice(&[c; 3]);
-            },
-            png::ColorType::GrayscaleAlpha => for &[c, a] in pixels.as_chunks::<2>().0 {
-                rgb.extend_from_slice(&[white(c, a); 3]);
-            },
+            png::ColorType::Rgba => {
+                for &[r, g, b, a] in pixels.as_chunks::<4>().0 {
+                    rgb.extend_from_slice(&[white(r, a), white(g, a), white(b, a)]);
+                }
+            }
+            png::ColorType::Grayscale => {
+                for c in pixels {
+                    rgb.extend_from_slice(&[c; 3]);
+                }
+            }
+            png::ColorType::GrayscaleAlpha => {
+                for &[c, a] in pixels.as_chunks::<2>().0 {
+                    rgb.extend_from_slice(&[white(c, a); 3]);
+                }
+            }
             _ => return Err("unsupported PNG colour".into()),
         }
         Ok(Level { w, h, rgb })

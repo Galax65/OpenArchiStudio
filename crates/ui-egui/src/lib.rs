@@ -118,7 +118,6 @@ pub mod project_templates;
 mod project_units;
 mod projectinfo;
 mod properties;
-mod wall_section;
 mod purge;
 mod pyaddins;
 mod rebar_detail;
@@ -166,6 +165,7 @@ mod underlay;
 mod updates;
 mod view_house;
 mod view_worker;
+mod wall_section;
 pub mod window;
 mod workplane;
 mod zoom;
@@ -8167,7 +8167,9 @@ impl BimApp {
                 "Click the next point; Enter or Esc ends the chain, Shift keeps it square. Tab steps length and angle, or the wall's lines; Backspace or Ctrl+Z takes back the last point and wall; Q pins a guide."
             ),
             Tool::Attach if self.attachment == AttachmentMode::Trim => msg!("Pick a roof, floor or freestanding canopy to trim the wall."),
-            Tool::Attach if self.attachment == AttachmentMode::Base => msg!("Pick a roof or a floor: the bases of what's selected stand on it."),
+            Tool::Attach if self.attachment == AttachmentMode::Base => {
+                msg!("Pick a roof or a floor: the bases of what's selected stand on it.")
+            }
             Tool::Attach => msg!("Pick a roof or a floor: the tops of what's selected follow its underside."),
             Tool::PickNewHost => msg!("Pick another straight wall on the same level and base. Click to place; Esc cancels."),
             Tool::Door if !self.picked_door_swings() => msg!("This door has no swing to flip. Click a wall to place it."),
@@ -8709,57 +8711,71 @@ impl BimApp {
                         context::menu(&row, &groups, &levels, &mut chosen);
                         self.schedule_rows.push((self.sheet, rect, ids));
                     };
-                    let table_rect = if table.rows.len() > 200 || sc.of == "finish" || sc.fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name)) {
-                        let headings: Vec<_> = table.columns.iter().map(|c| {
-                            let heading = schedule::Column { heading: t(&c.heading).to_string(), kind: c.kind };
-                            schedule::heading_shown(units, &self.session.model.display, show_units, &heading)
-                        }).collect();
+                    let table_rect = if table.rows.len() > 200
+                        || sc.of == "finish"
+                        || sc.fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name))
+                    {
+                        let headings: Vec<_> = table
+                            .columns
+                            .iter()
+                            .map(|c| {
+                                let heading = schedule::Column { heading: t(&c.heading).to_string(), kind: c.kind };
+                                schedule::heading_shown(units, &self.session.model.display, show_units, &heading)
+                            })
+                            .collect();
                         ui.push_id(("catalogue", &sc.name), |ui| {
                             catalogue::show(ui, &self.session.model, &table, &sc.fields, &headings, &selected, &said, |ui, j, rect| {
                                 pick(ui, j, rect, table.ids[j].clone());
                             })
-                        }).inner
+                        })
+                        .inner
                     } else {
                         // One click target for a whole visible row, laid over its cells once the table's width is known:
                         // text, a blank cell, a gap between columns and the strip past the last column all pick the row.
                         let mut rows: Vec<(Rect, Vec<Id>)> = Vec::new();
                         let mut table_rect = Rect::NOTHING;
                         ScrollArea::both().show(ui, |ui| {
-                            let grid = Grid::new(("schedule", &sc.name)).with_row_color(row_color).spacing(vec2(28.0, 6.0)).show(ui, |ui| {
-                                for c in &table.columns {
-                                    let heading = schedule::Column { heading: t(&c.heading).to_string(), kind: c.kind };
-                                    ui.label(
-                                        RichText::new(schedule::heading_shown(units, &self.session.model.display, show_units, &heading))
+                            let grid =
+                                Grid::new(("schedule", &sc.name)).with_row_color(row_color).spacing(vec2(28.0, 6.0)).show(ui, |ui| {
+                                    for c in &table.columns {
+                                        let heading = schedule::Column { heading: t(&c.heading).to_string(), kind: c.kind };
+                                        ui.label(
+                                            RichText::new(schedule::heading_shown(
+                                                units,
+                                                &self.session.model.display,
+                                                show_units,
+                                                &heading,
+                                            ))
                                             .strong(),
-                                    );
-                                }
-                                ui.end_row();
-                                for ((row, ids), &selected) in table.rows.iter().zip(&table.ids).zip(&selected) {
-                                    let mut cells = Rect::NOTHING;
-                                    for (i, (v, c)) in row.iter().zip(&table.columns).enumerate() {
-                                        let said = said(i, c, v);
-                                        let text = RichText::new(&said);
-                                        let text = if ids.is_empty() { text.strong() } else { text };
-                                        let text = if v.is_number() { text.monospace() } else { text };
-                                        let r = ui.add(egui::Label::new(text));
-                                        // Selected or not, for screen readers, as a selectable label says.
-                                        r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, &said));
-                                        cells = cells.union(r.rect);
+                                        );
                                     }
                                     ui.end_row();
-                                    // A row's empty list is no target: a click there does nothing, as it did before.
-                                    rows.push((cells, ids.clone()));
-                                }
-                                if let Some(totals) = &table.totals {
-                                    for (i, (v, c)) in totals.iter().zip(&table.columns).enumerate() {
-                                        match v {
-                                            Value::Null if i == 0 => ui.label(RichText::new(t("Total")).strong()),
-                                            v => ui.monospace(RichText::new(said(i, c, v)).strong()),
-                                        };
+                                    for ((row, ids), &selected) in table.rows.iter().zip(&table.ids).zip(&selected) {
+                                        let mut cells = Rect::NOTHING;
+                                        for (i, (v, c)) in row.iter().zip(&table.columns).enumerate() {
+                                            let said = said(i, c, v);
+                                            let text = RichText::new(&said);
+                                            let text = if ids.is_empty() { text.strong() } else { text };
+                                            let text = if v.is_number() { text.monospace() } else { text };
+                                            let r = ui.add(egui::Label::new(text));
+                                            // Selected or not, for screen readers, as a selectable label says.
+                                            r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, &said));
+                                            cells = cells.union(r.rect);
+                                        }
+                                        ui.end_row();
+                                        // A row's empty list is no target: a click there does nothing, as it did before.
+                                        rows.push((cells, ids.clone()));
                                     }
-                                    ui.end_row();
-                                }
-                            });
+                                    if let Some(totals) = &table.totals {
+                                        for (i, (v, c)) in totals.iter().zip(&table.columns).enumerate() {
+                                            match v {
+                                                Value::Null if i == 0 => ui.label(RichText::new(t("Total")).strong()),
+                                                v => ui.monospace(RichText::new(said(i, c, v)).strong()),
+                                            };
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
                             table_rect = grid.response.rect;
                             let table_right = table_rect.right();
                             for (index, (cells, ids)) in rows.into_iter().enumerate() {

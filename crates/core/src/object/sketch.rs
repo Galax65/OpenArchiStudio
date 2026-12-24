@@ -418,7 +418,8 @@ impl Form {
     }
 
     pub(super) fn profile_with_cap<'a>(
-        &'a self, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
+        &'a self,
+        num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
     ) -> Result<(Vec<Region>, Option<super::Capped>), String> {
         let outline = self.drawn_loops(num)?;
         let Some(pattern) = &self.lattice else { return Ok((outline, None)) };
@@ -455,7 +456,9 @@ impl Form {
                 .collect();
             return Ok(vec![Region { outer: ring, holes: Vec::new() }]);
         }
-        if self.profile_bounds.is_none() && let Some(corners) = self.corner_refs() {
+        if self.profile_bounds.is_none()
+            && let Some(corners) = self.corner_refs()
+        {
             let ring: Vec<P2> = corners.iter().map(|[a, b]| Ok(P2(num(a)?, num(b)?))).collect::<Result<_, String>>()?;
             let flat = ring.len() < 3 || crate::geom::area(&ring).abs() < 1.0;
             let ring: Vec<P2> = if crate::geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
@@ -582,7 +585,9 @@ fn panelled(line: &SketchLine, count: u16) -> SketchLine {
     let angle = turn.abs();
     let pitch = 360. / f64::from(count.clamp(12, 256));
     let n = (angle / pitch).round() as usize;
-    if n == 0 { return chorded(line); }
+    if n == 0 {
+        return chorded(line);
+    }
     let centre = (a + b) * 0.5 + (b - a).perp() * (0.5 / (angle.to_radians() * 0.5).tan());
     let spoke = (a - centre) * (1. / (pitch.to_radians() * 0.5).cos());
     let mut vertices = vec![a];

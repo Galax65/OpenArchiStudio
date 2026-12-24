@@ -4868,9 +4868,14 @@ impl BimApp {
         let (Some(&id), Some(&cat)) = (ids.first(), cats.first()) else { return };
         // Blank across a selection may be values that differ, not none.
         let value = |name: &str| -> Value {
-            let of = |i: &Id| model.elements.get(i)
-                .and_then(|e| openarchistudio_core::parameters::value_of(model, e, name, model.parameters.get(name)?))
-                .cloned().unwrap_or(Value::Null);
+            let of = |i: &Id| {
+                model
+                    .elements
+                    .get(i)
+                    .and_then(|e| openarchistudio_core::parameters::value_of(model, e, name, model.parameters.get(name)?))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            };
             let first = of(&id);
             if ids.iter().all(|i| of(i) == first) { first } else { Value::Null }
         };
@@ -4884,8 +4889,12 @@ impl BimApp {
         };
         let mut groups: BTreeMap<&str, Vec<(&String, &ProjectParameter)>> = BTreeMap::new();
         for (n, p) in &model.parameters {
-            if cats.len() == 1 && p.categories.iter().any(|c| c == cat) && p.scope == Scope::Instance && !objects(n)
-                && (p.available_for.is_empty() || ids.iter().all(|i| model.elements.get(i).is_some_and(|e| p.applies_to(model, e)))) {
+            if cats.len() == 1
+                && p.categories.iter().any(|c| c == cat)
+                && p.scope == Scope::Instance
+                && !objects(n)
+                && (p.available_for.is_empty() || ids.iter().all(|i| model.elements.get(i).is_some_and(|e| p.applies_to(model, e))))
+            {
                 groups.entry(p.group.as_ref().map_or("Project Parameters", |u| u.label())).or_default().push((n, p));
             }
         }
@@ -6335,7 +6344,9 @@ impl BimApp {
                                     let label = ui.label(t(msg!("Subtotals by this field")));
                                     let mut on = fields[i].subtotal;
                                     if ui.checkbox(&mut on, "").labelled_by(label.id).changed() {
-                                        for (j, f) in fields.iter_mut().enumerate() { f.subtotal = i == j && on }
+                                        for (j, f) in fields.iter_mut().enumerate() {
+                                            f.subtotal = i == j && on
+                                        }
                                         change = Some(json!({"fields": fields}));
                                     }
                                     ui.end_row();
@@ -6354,7 +6365,10 @@ impl BimApp {
                                     });
                                     ui.end_row();
                                 }
-                                if matches!(kind, schedule::Kind::Number | schedule::Kind::Length | schedule::Kind::Area | schedule::Kind::Volume) {
+                                if matches!(
+                                    kind,
+                                    schedule::Kind::Number | schedule::Kind::Length | schedule::Kind::Area | schedule::Kind::Volume
+                                ) {
                                     let l = ui.label(t("Calculate totals"));
                                     let mut on = fields[i].total;
                                     let r = ui.checkbox(&mut on, "");

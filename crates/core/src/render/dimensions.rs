@@ -127,11 +127,8 @@ impl Ink {
         let extent = self.letter(d, label, mid, along);
         let step = up * (size * 1.5);
         self.letter(d, above, mid + step, along);
-        let lower = if self.t.text_position == crate::dims::TextPosition::Above {
-            at - up * (self.t.label_height() * self.mm)
-        } else {
-            mid - step
-        };
+        let lower =
+            if self.t.text_position == crate::dims::TextPosition::Above { at - up * (self.t.label_height() * self.mm) } else { mid - step };
         self.letter(d, below, lower, along);
         extent
     }

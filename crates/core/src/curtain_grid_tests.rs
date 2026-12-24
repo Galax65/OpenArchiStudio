@@ -482,7 +482,6 @@ fn a_file_keeps_grids_and_corners_and_reads_them_back() {
     assert_eq!(back.types.corner_mullion, s.model.types.corner_mullion);
 }
 
-
 #[test]
 fn along_a_grid_gives_every_mullion_on_its_line() {
     let mut s = Session::new();

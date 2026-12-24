@@ -110,20 +110,29 @@ impl BimApp {
                 _ => None,
             })
         } else {
-            self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-                Element::Beam(r) if r.imported.is_none() => Some((id, &r.solid_cuts, CutTarget::Beam)),
-                _ => None,
-            }).or_else(|| self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-                Element::Component(c) => Some((id, &c.solid_cuts, CutTarget::Object)),
-                _ => None,
-            })).or_else(|| self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-                Element::Floor(f) if f.imported.is_none() && f.shape.is_empty() => Some((id, &f.solid_cuts, CutTarget::Slab)),
-                _ => None,
-            })).or_else(|| self.selection.iter().find_map(|id| Some((id, &m.wall(*id)?.solid_cuts, CutTarget::Wall))))
+            self.selection
+                .iter()
+                .find_map(|id| match m.elements.get(*id)? {
+                    Element::Beam(r) if r.imported.is_none() => Some((id, &r.solid_cuts, CutTarget::Beam)),
+                    _ => None,
+                })
+                .or_else(|| {
+                    self.selection.iter().find_map(|id| match m.elements.get(*id)? {
+                        Element::Component(c) => Some((id, &c.solid_cuts, CutTarget::Object)),
+                        _ => None,
+                    })
+                })
+                .or_else(|| {
+                    self.selection.iter().find_map(|id| match m.elements.get(*id)? {
+                        Element::Floor(f) if f.imported.is_none() && f.shape.is_empty() => Some((id, &f.solid_cuts, CutTarget::Slab)),
+                        _ => None,
+                    })
+                })
+                .or_else(|| self.selection.iter().find_map(|id| Some((id, &m.wall(*id)?.solid_cuts, CutTarget::Wall))))
         }?;
-        if m.is_pinned(id) || self.layer_id().is_some_and(|view| {
-            m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id)))
-        }) {
+        if m.is_pinned(id)
+            || self.layer_id().is_some_and(|view| m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id))))
+        {
             return None;
         }
         let mut cuts: Vec<_> = target.iter().filter_map(|&g| m.elements.id(g)).collect();
@@ -138,8 +147,13 @@ impl BimApp {
             if !cuts.contains(&other) {
                 let allowed = match kind {
                     CutTarget::Wall => m.can_cut_wall(m.guid(other)),
-                    CutTarget::Upward => matches!(m.elements.get(other)?, Element::Component(c) if c.host.is_none() && c.adaptive.is_none()),
-                    CutTarget::Slab => matches!(m.elements.get(other)?, Element::Floor(_) | Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_)),
+                    CutTarget::Upward => {
+                        matches!(m.elements.get(other)?, Element::Component(c) if c.host.is_none() && c.adaptive.is_none())
+                    }
+                    CutTarget::Slab => matches!(
+                        m.elements.get(other)?,
+                        Element::Floor(_) | Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_)
+                    ),
                     _ => m.elements.get(other)?.can_cut_object(),
                 };
                 if !allowed {
@@ -386,11 +400,8 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
                     continue;
                 }
                 let label = t(item.action.label());
-                let mut button = if let Action::SolidCut(id, ..) = item.action {
-                    Button::new(format!("{label}  #{id}"))
-                } else {
-                    Button::new(label)
-                };
+                let mut button =
+                    if let Action::SolidCut(id, ..) = item.action { Button::new(format!("{label}  #{id}")) } else { Button::new(label) };
                 let live = crate::shortcuts::hint_for_label(match item.action {
                     Action::CreateGroup => "Create Group",
                     Action::Ungroup => "Ungroup",
@@ -601,7 +612,8 @@ impl BimApp {
             Action::SolidCut(target, add, kind) => {
                 let upwards = matches!(kind, CutTarget::Upward);
                 if let Some((id, cuts, active, _)) = self.solid_cut(upwards)
-                    && target == id && add == active
+                    && target == id
+                    && add == active
                 {
                     let field = if upwards { "upward_cuts" } else { "solid_cuts" };
                     self.run("modify", serde_json::json!({"id": id, (field): cuts}));

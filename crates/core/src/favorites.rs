@@ -260,7 +260,10 @@ mod tests {
                 r#"{"version": 2, "materials": {"X": {"material": {"color": [1, 2, 3], "texture": {"kind": "image", "size": [10, 10], "image": "nope"}}}}}"#,
                 "picture",
             ),
-            (r#"{"version": 2, "materials": {"X": {"material": {"color": [1, 2, 3], "texture": {"kind": "brick", "size": [0, 10]}}}}}"#, "tile"),
+            (
+                r#"{"version": 2, "materials": {"X": {"material": {"color": [1, 2, 3], "texture": {"kind": "brick", "size": [0, 10]}}}}}"#,
+                "tile",
+            ),
             (r#"{"extra": 1}"#, "unknown field"),
             (r#"{"version": 0}"#, "unsupported favorites version"),
         ] {

@@ -1314,7 +1314,7 @@ pub(crate) fn witness_geometry(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, 
         return BTreeMap::new();
     }
     let (_, placed, boxes) = solids_and_extremes_among(m, Some(among), 0, &|| false).unwrap_or_default();
-    let mut result: BTreeMap<_,_> = placed
+    let mut result: BTreeMap<_, _> = placed
         .into_iter()
         .zip(boxes)
         .filter_map(|((id, points), bounds)| {
@@ -1665,7 +1665,9 @@ pub(crate) fn cut_wall_body(
     };
     // Slanted, or joined to a slanted wall at an end: its ends move as it rises.
     let joined = |body: Vec<Solid>| {
-        if beams.is_empty() { return body; }
+        if beams.is_empty() {
+            return body;
+        }
         let axis = m.wall(id).filter(|w| w.trim_top).map(|w| (w.end - w.start).unit());
         cut_in_frame(id, WALL, body.clone(), beams, axis).unwrap_or(body)
     };
@@ -1676,11 +1678,7 @@ pub(crate) fn cut_wall_body(
     }
     let pieces = |voided| walls::body_prisms(m, id, index, true, voided, purpose).into_iter().map(prism).collect();
     let prisms = pieces(true);
-    let body = if voids.is_empty() {
-        prisms
-    } else {
-        cut_by_voids(id, WALL, prisms, voids).unwrap_or_else(|| pieces(false))
-    };
+    let body = if voids.is_empty() { prisms } else { cut_by_voids(id, WALL, prisms, voids).unwrap_or_else(|| pieces(false)) };
     let body = joined(body);
     if matches!(purpose, walls::Purpose::Framed) { framed(m, id, body) } else { body }
 }
@@ -2356,7 +2354,18 @@ fn solids_in_with(
                     });
                     if g.half_angle != 0.0 {
                         let (tris, caps) = g.arc_mesh();
-                        out.push(Solid::Mesh { owner: id, color, tex, tris, caps, round: g.round, shared: false, cut: true, vis: 0, part: 0 });
+                        out.push(Solid::Mesh {
+                            owner: id,
+                            color,
+                            tex,
+                            tris,
+                            caps,
+                            round: g.round,
+                            shared: false,
+                            cut: true,
+                            vis: 0,
+                            part: 0,
+                        });
                     } else if !swept.is_empty() {
                         for piece in swept {
                             out.push(match piece {
@@ -2392,7 +2401,16 @@ fn solids_in_with(
                             Solid::Prism { owner: id, color, tex, ring, bottom, top, curve: None, part: 0, vis: 0 }
                         };
                         let mesh = |tris: Vec<[P3; 3]>| Solid::Mesh {
-                            owner: id, color, tex, caps: tris.len(), tris, round: false, shared: false, cut: true, vis: 0, part: 0,
+                            owner: id,
+                            color,
+                            tex,
+                            caps: tris.len(),
+                            tris,
+                            round: false,
+                            shared: false,
+                            cut: true,
+                            vis: 0,
+                            part: 0,
                         };
                         let mut body = if let Some(joint) = crate::runs::beam::mitre(m, id, &g, index) {
                             mesh(joint.triangles(&g))
@@ -2414,7 +2432,18 @@ fn solids_in_with(
                                 if tris.is_empty() {
                                     out.remove(i);
                                 } else {
-                                    out[i] = Solid::Mesh { owner: id, color, tex, caps: tris.len(), tris, round: false, shared: false, cut: true, vis: 0, part: 0 };
+                                    out[i] = Solid::Mesh {
+                                        owner: id,
+                                        color,
+                                        tex,
+                                        caps: tris.len(),
+                                        tris,
+                                        round: false,
+                                        shared: false,
+                                        cut: true,
+                                        vis: 0,
+                                        part: 0,
+                                    };
                                 }
                             }
                         }
@@ -2930,14 +2959,13 @@ impl PlaneTable {
             for b in near(1) {
                 for c in near(2) {
                     for s in slab - 1..=slab + 1 {
-                        let same = self
-                            .found
-                            .get(&([a, b, c, s], owner, t.tex))
-                            .and_then(|v| v.iter().find(|(m, e, _)| {
+                        let same = self.found.get(&([a, b, c, s], owner, t.tex)).and_then(|v| {
+                            v.iter().find(|(m, e, _)| {
                                 // Test at the actual face. A minute tilt far from the
                                 // origin can shift the intercept by several millimetres.
                                 same_orientation(*m, n) && t.p.iter().all(|p| (dot(*m, *p) - e).abs() < FLUSH)
-                            }));
+                            })
+                        });
                         if let Some(&(_, _, id)) = same {
                             self.next -= 1;
                             return id;
@@ -4067,7 +4095,12 @@ impl Scene {
 
     /// The scene of the elements `among` names (none: every one), each as the whole scene has it: what a 3D view of a model too
     /// big for the memory there is holds ([`stream`]).
-    pub(crate) fn new_among_cancellable(m: &Model, among: Option<&BTreeSet<Id>>, joins: u32, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
+    pub(crate) fn new_among_cancellable(
+        m: &Model,
+        among: Option<&BTreeSet<Id>>,
+        joins: u32,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<Scene> {
         Self::new_among_on(m, among, joins, cancelled, render_pool())
     }
 
@@ -5268,7 +5301,13 @@ impl Scene {
         let (back, ..) = cam.axes();
         let normal = if dot(n, back) < 0.0 { mul(n, -1.0) } else { n };
         let plane = self.planes.get(i).copied();
-        let tris = self.tris.iter().zip(&self.planes).filter(|(o, k)| o.owner == t.owner && o.face == t.face && Some(**k) == plane).map(|(o, _)| o.p).collect();
+        let tris = self
+            .tris
+            .iter()
+            .zip(&self.planes)
+            .filter(|(o, k)| o.owner == t.owner && o.face == t.face && Some(**k) == plane)
+            .map(|(o, _)| o.p)
+            .collect();
         Some(Face { at: cam.at_depth(at, z), normal, owner: t.owner, tris })
     }
 
@@ -5931,8 +5970,11 @@ impl Scene {
         // What the view sees through is drawn over what lies behind it, after the opaque surfaces: the
         // nearest of them at each pixel, where nothing opaque is nearer. (Not in a section's hidden line.)
         let see_through = |t: &Tri| !flat && t.alpha(look) > 0;
-        let shown =
-            |t: &Tri| ((plain || t.seen_in(look)) && look.forms_show(t.vis, false)) && (clip.is_some() || !look.wire(t.owner)) && !(clip.is_some() && self.masses.contains(&t.owner));
+        let shown = |t: &Tri| {
+            ((plain || t.seen_in(look)) && look.forms_show(t.vis, false))
+                && (clip.is_some() || !look.wire(t.owner))
+                && !(clip.is_some() && self.masses.contains(&t.owner))
+        };
         let mut depth = vec![f32::NEG_INFINITY; w * h];
         let mut hit = vec![u32::MAX; w * h];
         let mut curve_lit = vec![0.0; w * h];
@@ -6087,7 +6129,9 @@ impl Scene {
                 }
                 a.or(b)
             };
-            if k % w + 1 < w && let Some(t) = between(k + 1) {
+            if k % w + 1 < w
+                && let Some(t) = between(k + 1)
+            {
                 return Some(t);
             }
             if k + w < w * h { between(k + w) } else { None }
@@ -6132,7 +6176,10 @@ impl Scene {
                 }
                 (false, _, None) => PAPER,
             };
-            if edges && through_surfaces && let Some(t) = pane_edge(k) {
+            if edges
+                && through_surfaces
+                && let Some(t) = pane_edge(k)
+            {
                 let edge = tints.get(&t.owner).copied().unwrap_or_else(|| t.edge(look, EDGE));
                 return [edge.0, edge.1, edge.2, 255];
             }
@@ -6193,7 +6240,9 @@ impl Scene {
         if clip.is_none() && !look.wire.is_empty() {
             let Some(edges) = self.edges_cancellable(cancelled) else { return Image::empty() };
             for (n, &(i, line)) in edges.iter().enumerate() {
-                if n % 4096 == 0 && cancelled() { return Image::empty(); }
+                if n % 4096 == 0 && cancelled() {
+                    return Image::empty();
+                }
                 let Some(t) = self.tris.get(i).filter(|t| look.wire(t.owner) && t.seen_in(look) && look.forms_show(t.vis, false)) else {
                     continue;
                 };
@@ -6201,7 +6250,9 @@ impl Scene {
                 let Rgb(r, g, blue) = tints.get(&t.owner).copied().unwrap_or_else(|| t.edge(look, EDGE));
                 let steps = p.dist(q).ceil().max(1.);
                 for (s, (x, y)) in wire_pixels(p, q).enumerate() {
-                    if !(0..w as i64).contains(&x) || !(0..h as i64).contains(&y) { continue; }
+                    if !(0..w as i64).contains(&x) || !(0..h as i64).contains(&y) {
+                        continue;
+                    }
                     let at = y as usize * w + x as usize;
                     let z = (a + (b - a) * s as f64 / steps) as f32;
                     if z >= depth[at] {
@@ -9324,7 +9375,15 @@ mod tests {
     fn a_section_cuts_a_tube_in_its_ring_an_oblique_one_in_an_ellipse_and_leaves_other_meshes_whole() {
         use crate::runs::Geom;
         // A pipe 200 across along east at 500 up, from x = 0 to 4000, and a section 2000 along it, level and then at 45°.
-        let g = Geom { half_angle: 0.0, tangent_segments: None, a: [0.0, 0.0, 500.0], b: [4000.0, 0.0, 500.0], width: 200.0, depth: 200.0, round: true };
+        let g = Geom {
+            half_angle: 0.0,
+            tangent_segments: None,
+            a: [0.0, 0.0, 500.0],
+            b: [4000.0, 0.0, 500.0],
+            width: 200.0,
+            depth: 200.0,
+            round: true,
+        };
         let (tris, caps) = g.tube();
         let tube =
             |cut| Solid::Mesh { owner: 1, color: EDGE, tex: 0, tris: tris.clone(), caps, round: true, shared: false, cut, vis: 0, part: 0 };

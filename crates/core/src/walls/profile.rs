@@ -141,7 +141,9 @@ pub(super) fn split(ring: Vec<P2>, p: Plane, z: f64, lower: bool) -> Vec<(Vec<P2
 
 pub(super) fn limit(ring: Vec<P2>, p: Plane, bound: Plane, lower: bool) -> Vec<(Vec<P2>, Plane)> {
     let sign = if lower { 1.0 } else { -1.0 };
-    if ring.len() < 3 || geom::area(&ring).abs() <= 1e-6 { return Vec::new() }
+    if ring.len() < 3 || geom::area(&ring).abs() <= 1e-6 {
+        return Vec::new();
+    }
     if ring.iter().all(|&q| sign * (bound.at(q) - p.at(q)) >= -1e-8) {
         return vec![(ring, p)];
     }

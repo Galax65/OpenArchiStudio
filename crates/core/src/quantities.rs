@@ -241,11 +241,15 @@ fn column_take(m: &Model, ix: &Index, id: Id, e: &Element) -> Option<Take> {
     let (bottom, top) = m.column_span(e);
     if let Some(parts) = crate::walls::column_after_contacts(m, id, e, None) {
         let volume_m3 = parts.iter().map(crate::walls::prism_volume).sum::<f64>() / 1e9;
-        let formwork_m2 = crate::view3d::construction_faces(m, id, e).iter().map(|&(_, [a, b, c])| {
-            use crate::view3d::{cross, dot, sub};
-            let n = cross(sub(b, a), sub(c, a));
-            if n[2].abs() < 1e-6 { dot(n, n).sqrt() / 2. } else { 0. }
-        }).sum::<f64>() / 1e6;
+        let formwork_m2 = crate::view3d::construction_faces(m, id, e)
+            .iter()
+            .map(|&(_, [a, b, c])| {
+                use crate::view3d::{cross, dot, sub};
+                let n = cross(sub(b, a), sub(c, a));
+                if n[2].abs() < 1e-6 { dot(n, n).sqrt() / 2. } else { 0. }
+            })
+            .sum::<f64>()
+            / 1e6;
         return Some(Take { volume_m3, formwork_m2, ..Take::default() });
     }
     let held = match e {

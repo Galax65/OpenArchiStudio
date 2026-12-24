@@ -633,7 +633,8 @@ fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
         );
         if v.is_boolean() { m.language.word(&s).to_string() } else { s }
     };
-    let mut rows: Vec<Vec<String>> = t.rows.iter().map(|r| r.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v)).collect()).collect();
+    let mut rows: Vec<Vec<String>> =
+        t.rows.iter().map(|r| r.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v)).collect()).collect();
     if let Some(totals) = &t.totals {
         let mut row: Vec<String> = totals.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v)).collect();
         if let Some(first) = row.first_mut().filter(|f| f.is_empty()) {
@@ -756,14 +757,17 @@ fn table(d: &mut Drawing, m: &Model, view: Option<Id>, sc: &Schedule, (x, y): (f
         }
         let mut left = x;
         for (col, (text, width)) in cells.iter().zip(&t.widths).enumerate() {
-            if i > 0 && sc.of == "finish" && sc.fields.get(col).is_some_and(|f| f.name == "Color" && f.formula.is_none())
+            if i > 0
+                && sc.of == "finish"
+                && sc.fields.get(col).is_some_and(|f| f.name == "Color" && f.formula.is_none())
                 && let Some(rgb) = schedule::swatch(text)
             {
                 let (l, r, a, b) = (left + PAD, left + width - PAD, row + PAD, row + row_height - PAD);
                 d.push(Prim::Fill { alpha: 255, rings: vec![vec![(l, a), (r, a), (r, b), (l, b)]], color: rgb });
             } else if let Some(Some(id)) = i.checked_sub(1).and_then(|i| t.previews.get(i))
                 && let Some(field) = sc.fields.get(col)
-                && field.formula.is_none() && schedule::is_preview(&field.name)
+                && field.formula.is_none()
+                && schedule::is_preview(&field.name)
             {
                 for edge in schedule::preview(m, *id, &field.name, width - 2. * PAD, row_height - 2. * PAD) {
                     let [p, q] = edge.map(|(u, v)| (left + PAD + u, row + PAD + v));

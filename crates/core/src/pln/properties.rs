@@ -65,9 +65,13 @@ impl Project<'_> {
                     continue;
                 }
             };
-            if m.parameters.len() >= MAX_PROJECT_PARAMETERS || m.parameters.contains_key(&name)
-                || m.library.by_guid(guid).is_some() || m.elements.contains_key(guid)
-                || crate::paint::reserved(&name) || crate::phasing::reserved(&name) || crate::massing::reserved(&name)
+            if m.parameters.len() >= MAX_PROJECT_PARAMETERS
+                || m.parameters.contains_key(&name)
+                || m.library.by_guid(guid).is_some()
+                || m.elements.contains_key(guid)
+                || crate::paint::reserved(&name)
+                || crate::phasing::reserved(&name)
+                || crate::massing::reserved(&name)
             {
                 self.report.partial(id, "property name or identity conflict");
                 continue;

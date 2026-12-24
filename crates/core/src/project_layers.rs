@@ -189,7 +189,11 @@ impl Book {
                 v.name.trim().is_empty()
                     || !names.insert(v.name.trim().to_lowercase())
                     || (*id == 0 && (!v.hidden.is_empty() || !v.locked.is_empty() || !v.wireframe.is_empty()))
-                    || v.hidden.iter().chain(&v.locked).chain(&v.wireframe).chain(v.intersection_groups.keys())
+                    || v.hidden
+                        .iter()
+                        .chain(&v.locked)
+                        .chain(&v.wireframe)
+                        .chain(v.intersection_groups.keys())
                         .any(|l| *l == 0 || !c.layers.contains_key(l))
             })
         {
@@ -200,9 +204,9 @@ impl Book {
                 .values()
                 .filter_map(crate::graphics::graphics_of_element)
                 .any(|g| !c.combinations.contains_key(&g.layer_combination))
-            || m.elements.values().any(|e| {
-                matches!(e, Element::Schedule(sc) if sc.layer_combination.is_some_and(|k| !c.combinations.contains_key(&k)))
-            })
+            || m.elements
+                .values()
+                .any(|e| matches!(e, Element::Schedule(sc) if sc.layer_combination.is_some_and(|k| !c.combinations.contains_key(&k))))
         {
             return Err("This layer or combination is in use".into());
         }
@@ -311,7 +315,9 @@ impl Model {
     }
     pub(crate) fn layers_join(&self, combination: u32, a: Id, b: Id) -> bool {
         let Some(c) = self.project_layers.catalogue.combinations.get(&combination) else { return true };
-        if c.intersection_groups.is_empty() { return true; }
+        if c.intersection_groups.is_empty() {
+            return true;
+        }
         let group = c.intersection_group(self.project_layer(a));
         group != 0 && group == c.intersection_group(self.project_layer(b))
     }

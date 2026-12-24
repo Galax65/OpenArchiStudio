@@ -83,11 +83,15 @@ impl Section {
         let (lo, hi) = self.bounds();
         let (outer, inner) = faces(m, w);
         let x = |p: &P2| inner + (p.0 - lo.0) * (outer - inner) / (hi.0 - lo.0);
-        let spans = self.skins.iter().map(|skin| {
-            let start = skin.outline.iter().map(x).fold(f64::INFINITY, f64::min);
-            let end = skin.outline.iter().map(x).fold(f64::NEG_INFINITY, f64::max);
-            (start, end)
-        }).collect();
+        let spans = self
+            .skins
+            .iter()
+            .map(|skin| {
+                let start = skin.outline.iter().map(x).fold(f64::INFINITY, f64::min);
+                let end = skin.outline.iter().map(x).fold(f64::NEG_INFINITY, f64::max);
+                (start, end)
+            })
+            .collect();
         Self::clip_spans(w, spans, parts)
     }
 
@@ -125,7 +129,8 @@ impl Section {
         let up = m.top_z(w) - base;
         let (outer, inner) = faces(m, w);
         self.skins.iter().map(move |skin| {
-            skin.outline.iter()
+            skin.outline
+                .iter()
                 .map(|p| P2(inner + (p.0 - lo.0) * (outer - inner) / (hi.0 - lo.0), base + (p.1 - lo.1) * up / (hi.1 - lo.1)))
                 .collect()
         })
@@ -138,13 +143,17 @@ impl Section {
     pub(crate) fn exterior(&self, m: &Model, w: &Wall) -> Vec<(P2, P2)> {
         let mut rings: Vec<_> = self.contours(m, w).collect();
         for r in &mut rings {
-            if geom::area(r) < 0. { r.reverse() }
+            if geom::area(r) < 0. {
+                r.reverse()
+            }
         }
         let mut edges = Vec::new();
         for (i, ring) in rings.iter().enumerate() {
             for (p, q) in geom::ring_edges(ring) {
                 let v = q - p;
-                if v.1 <= 1e-6 { continue }
+                if v.1 <= 1e-6 {
+                    continue;
+                }
                 let others = || rings.iter().enumerate().filter_map(|(j, r)| (i != j).then_some(r));
                 let mut ts = vec![0., 1.];
                 for r in others() {

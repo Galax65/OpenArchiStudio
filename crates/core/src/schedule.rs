@@ -368,29 +368,85 @@ const SHARED: (&str, usize, &[Own]) = (
 /// Each category's own fields, and how many of them, from the first, its schedule shows unless it
 /// chooses.
 const OWN: &[(&str, usize, &[Own])] = &[
-    ("region", 4, &[TYPE, LEVEL, AREA, (msg!("Perimeter"), Kind::Length, From::Key("perimeter")), COUNT, ("Line Style", Kind::Text, From::Key("line_style"))]),
+    (
+        "region",
+        4,
+        &[
+            TYPE,
+            LEVEL,
+            AREA,
+            (msg!("Perimeter"), Kind::Length, From::Key("perimeter")),
+            COUNT,
+            ("Line Style", Kind::Text, From::Key("line_style")),
+        ],
+    ),
     ("inventory", 4, inventory::FIELDS),
-    ("finish", 4, &[
-        (ui_msg!("Surface"), Kind::Text, From::Key("finish")), AREA,
-        (ui_msg!("Color"), Kind::Text, From::Key("swatch")), ("RGB", Kind::Text, From::Key("rgb")),
-        (ui_msg!("Surface Override"), Kind::YesNo, From::Flag("changed")),
-        (ui_msg!("Surface Pattern"), Kind::Text, From::Key("pattern")),
-        (msg!("Category"), Kind::Text, From::Key("category")), MARK, LEVEL,
-        (msg!("Axonometric Preview"), Kind::Text, From::Key("preview_axo")),
-        (ui_msg!("Opening"), Kind::YesNo, From::Flag("opening")), (ui_msg!("Construction"), Kind::YesNo, From::Flag("construction")), COUNT,
-    ]),
-    ("buildingmaterial", 4, &[
-        ("ID", Kind::Text, From::Key("code")),
-        (msg!("Material"), Kind::Text, From::Key("material")), VOLUME, AREA, THICKNESS, MARK, LEVEL,
-        (ui_msg!("Layer"), Kind::Text, From::Key("layer")),
-        (ui_msg!("Cut Pattern"), Kind::Text, From::Key("cut_pattern")),
-        (msg!("Category"), Kind::Text, From::Key("category")), COUNT,
-    ]),
-    ("opening", 6, &[
-        MARK, TYPE, WIDTH, HEIGHT, LEVEL, HOST, OPENING_AREA, OBJECT, OPERATION, COUNT, PHASE_CREATED, PHASE_DEMOLISHED,
-        DESIGN_OPTION, LIBRARY_PART, NOMINAL_SIZE, (msg!("Sill"), Kind::Length, From::Key("sill")), HEAD, HANDING, FROM_ROOM, TO_ROOM,
-        ROOM_NUMBER, PLAN_SYMBOL, FRONT, (msg!("Rear Preview"), Kind::Text, From::Key("preview_rear")),
-    ]),
+    (
+        "finish",
+        4,
+        &[
+            (ui_msg!("Surface"), Kind::Text, From::Key("finish")),
+            AREA,
+            (ui_msg!("Color"), Kind::Text, From::Key("swatch")),
+            ("RGB", Kind::Text, From::Key("rgb")),
+            (ui_msg!("Surface Override"), Kind::YesNo, From::Flag("changed")),
+            (ui_msg!("Surface Pattern"), Kind::Text, From::Key("pattern")),
+            (msg!("Category"), Kind::Text, From::Key("category")),
+            MARK,
+            LEVEL,
+            (msg!("Axonometric Preview"), Kind::Text, From::Key("preview_axo")),
+            (ui_msg!("Opening"), Kind::YesNo, From::Flag("opening")),
+            (ui_msg!("Construction"), Kind::YesNo, From::Flag("construction")),
+            COUNT,
+        ],
+    ),
+    (
+        "buildingmaterial",
+        4,
+        &[
+            ("ID", Kind::Text, From::Key("code")),
+            (msg!("Material"), Kind::Text, From::Key("material")),
+            VOLUME,
+            AREA,
+            THICKNESS,
+            MARK,
+            LEVEL,
+            (ui_msg!("Layer"), Kind::Text, From::Key("layer")),
+            (ui_msg!("Cut Pattern"), Kind::Text, From::Key("cut_pattern")),
+            (msg!("Category"), Kind::Text, From::Key("category")),
+            COUNT,
+        ],
+    ),
+    (
+        "opening",
+        6,
+        &[
+            MARK,
+            TYPE,
+            WIDTH,
+            HEIGHT,
+            LEVEL,
+            HOST,
+            OPENING_AREA,
+            OBJECT,
+            OPERATION,
+            COUNT,
+            PHASE_CREATED,
+            PHASE_DEMOLISHED,
+            DESIGN_OPTION,
+            LIBRARY_PART,
+            NOMINAL_SIZE,
+            (msg!("Sill"), Kind::Length, From::Key("sill")),
+            HEAD,
+            HANDING,
+            FROM_ROOM,
+            TO_ROOM,
+            ROOM_NUMBER,
+            PLAN_SYMBOL,
+            FRONT,
+            (msg!("Rear Preview"), Kind::Text, From::Key("preview_rear")),
+        ],
+    ),
     ("propertyline", 4, &[NAME, LEVEL, AREA, (msg!("Perimeter"), Kind::Length, From::Metres("perimeter_m")), COUNT]),
     (
         "room",
@@ -413,8 +469,28 @@ const OWN: &[(&str, usize, &[Own])] = &[
         "door",
         6,
         &[
-            MARK, TYPE, WIDTH, HEIGHT, LEVEL, HOST, OPENING_AREA, OBJECT, OPERATION, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION,
-            LIBRARY_PART, NOMINAL_SIZE, (msg!("Sill"), Kind::Length, From::Key("sill")), HEAD, HANDING, FROM_ROOM, TO_ROOM, PLAN_SYMBOL, FRONT,
+            MARK,
+            TYPE,
+            WIDTH,
+            HEIGHT,
+            LEVEL,
+            HOST,
+            OPENING_AREA,
+            OBJECT,
+            OPERATION,
+            COUNT,
+            PHASE_CREATED,
+            PHASE_DEMOLISHED,
+            DESIGN_OPTION,
+            LIBRARY_PART,
+            NOMINAL_SIZE,
+            (msg!("Sill"), Kind::Length, From::Key("sill")),
+            HEAD,
+            HANDING,
+            FROM_ROOM,
+            TO_ROOM,
+            PLAN_SYMBOL,
+            FRONT,
         ],
     ),
     (
@@ -435,16 +511,37 @@ const OWN: &[(&str, usize, &[Own])] = &[
             PHASE_CREATED,
             PHASE_DEMOLISHED,
             DESIGN_OPTION,
-            LIBRARY_PART, NOMINAL_SIZE, HEAD, HANDING, FROM_ROOM, TO_ROOM, PLAN_SYMBOL, FRONT,
+            LIBRARY_PART,
+            NOMINAL_SIZE,
+            HEAD,
+            HANDING,
+            FROM_ROOM,
+            TO_ROOM,
+            PLAN_SYMBOL,
+            FRONT,
         ],
     ),
     (
         "wall",
         6,
         &[
-            ID, TYPE, LEVEL, LENGTH, HEIGHT, THICKNESS, AREA, OPENINGS_AREA, VOLUME, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION,
-            PLAN_AREA, (msg!("Perimeter"), Kind::Length, From::Key("plan_perimeter")),
-            (msg!("Net Volume"), Kind::Volume, From::Key("net_volume_m3")), (msg!("Material"), Kind::Text, From::Material),
+            ID,
+            TYPE,
+            LEVEL,
+            LENGTH,
+            HEIGHT,
+            THICKNESS,
+            AREA,
+            OPENINGS_AREA,
+            VOLUME,
+            COUNT,
+            PHASE_CREATED,
+            PHASE_DEMOLISHED,
+            DESIGN_OPTION,
+            PLAN_AREA,
+            (msg!("Perimeter"), Kind::Length, From::Key("plan_perimeter")),
+            (msg!("Net Volume"), Kind::Volume, From::Key("net_volume_m3")),
+            (msg!("Material"), Kind::Text, From::Material),
         ],
     ),
     // A curtain wall's parts have no ids of their own: `host` is its wall, what picking a row selects.
@@ -488,9 +585,20 @@ const OWN: &[(&str, usize, &[Own])] = &[
         &[ID, TYPE, LEVEL, OFFSET, AREA, THICKNESS, OPENINGS_AREA, VOLUME, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION],
     ),
     (
-        "toposolid", 5,
-        &[NAME, LEVEL, AREA, VOLUME, THICKNESS, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION,
-            (msg!("Top Surface Area"), Kind::Area, From::Faces)],
+        "toposolid",
+        5,
+        &[
+            NAME,
+            LEVEL,
+            AREA,
+            VOLUME,
+            THICKNESS,
+            COUNT,
+            PHASE_CREATED,
+            PHASE_DEMOLISHED,
+            DESIGN_OPTION,
+            (msg!("Top Surface Area"), Kind::Area, From::Faces),
+        ],
     ),
     (
         "roof",
@@ -747,7 +855,9 @@ const OWN: &[(&str, usize, &[Own])] = &[
             DESIGN_OPTION,
             ROOM_NUMBER,
             ROOM_NAME,
-            LIBRARY_PART, PLAN_SYMBOL, FRONT,
+            LIBRARY_PART,
+            PLAN_SYMBOL,
+            FRONT,
             (msg!("Axonometric Preview"), Kind::Text, From::Key("preview_axo")),
             (msg!("Length A"), Kind::Length, From::Nominal(0)),
             (msg!("Width B"), Kind::Length, From::Nominal(1)),
@@ -903,7 +1013,23 @@ pub fn all_categories() -> Vec<&'static str> {
 pub fn built() -> Vec<&'static str> {
     categories()
         .into_iter()
-        .filter(|c| !matches!(*c, "room" | "level" | "mass" | "massfloor" | "framingmember" | "propertyline" | "sheet" | "region" | "opening" | "buildingmaterial" | "finish" | "inventory"))
+        .filter(|c| {
+            !matches!(
+                *c,
+                "room"
+                    | "level"
+                    | "mass"
+                    | "massfloor"
+                    | "framingmember"
+                    | "propertyline"
+                    | "sheet"
+                    | "region"
+                    | "opening"
+                    | "buildingmaterial"
+                    | "finish"
+                    | "inventory"
+            )
+        })
         .collect()
 }
 
@@ -935,7 +1061,9 @@ pub fn fields(m: &Model, cat: &str) -> Vec<(String, Kind)> {
             out.push((n.to_string(), k));
         }
     };
-    for (n, p) in m.parameters.iter().filter(|(_, p)| cat == "inventory" || p.categories.iter().any(|c| c == cat || cat == "opening" && matches!(c.as_str(), "door" | "window"))) {
+    for (n, p) in m.parameters.iter().filter(|(_, p)| {
+        cat == "inventory" || p.categories.iter().any(|c| c == cat || cat == "opening" && matches!(c.as_str(), "door" | "window"))
+    }) {
         add(
             n,
             match p.kind {
@@ -1294,8 +1422,11 @@ impl Faces {
         let mut out = Self::default();
         match e {
             Element::Toposolid(t) => {
-                let area = m.toposolid_faces(t).into_iter()
-                    .map(|(r, plane)| crate::geom::area(&r).abs() * (1. + plane.g.dot(plane.g)).sqrt()).sum::<f64>();
+                let area = m
+                    .toposolid_faces(t)
+                    .into_iter()
+                    .map(|(r, plane)| crate::geom::area(&r).abs() * (1. + plane.g.dot(plane.g)).sqrt())
+                    .sum::<f64>();
                 out.values.insert("Top Surface Area", area / 1e6);
             }
             Element::Floor(f) => {
@@ -1344,8 +1475,13 @@ impl Faces {
                     && let Some(t) = m.types.floor.get(&f.type_name)
                 {
                     for layer in &t.layers {
-                        let finish = m.materials.get(&layer.material).and_then(|mat| mat.building.as_ref())
-                            .map(|building| &building.finish).filter(|s| !s.is_empty()).unwrap_or(&layer.material);
+                        let finish = m
+                            .materials
+                            .get(&layer.material)
+                            .and_then(|mat| mat.building.as_ref())
+                            .map(|building| &building.finish)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&layer.material);
                         out.names.insert(finish.clone());
                     }
                 }
@@ -1409,7 +1545,8 @@ fn nominal(m: &Model, id: Option<Id>, v: &Value, axis: usize) -> Value {
         let horizontal = id
             .and_then(|id| m.source_parameters(id))
             .and_then(|(_, inputs)| inputs.iter().find(|f| f.name.eq_ignore_ascii_case("zzyzx")))
-            .and_then(|f| f.value.as_f64()).is_some_and(|h| h.abs() < 1e-6);
+            .and_then(|f| f.value.as_f64())
+            .is_some_and(|h| h.abs() < 1e-6);
         let axes = if horizontal { [length, d, 0.] } else { [0., d, length] };
         return serde_json::json!(axes[axis]);
     }
@@ -1647,9 +1784,7 @@ fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, 
     // expanded element response. In particular do not tessellate every object
     // in the project just to reject most of them by an ID filter.
     if matches!(cat, "component" | "floor") && !sc.fields.is_empty() && sc.fields.iter().all(|f| f.formula.is_none()) {
-        let names = sc.fields.iter().map(|f| &f.name)
-            .chain(sc.filters.iter().map(|f| &f.field))
-            .chain(sc.sort.iter().map(|s| &s.field));
+        let names = sc.fields.iter().map(|f| &f.name).chain(sc.filters.iter().map(|f| &f.field)).chain(sc.sort.iter().map(|s| &s.field));
         let mut values = false;
         let mut simple = true;
         for name in names {
@@ -1659,29 +1794,41 @@ fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, 
                 None if m.parameters.contains_key(name) => {
                     values |= cat == "component" && m.objects.values().any(|o| o.parameters.iter().any(|p| p.name == *name));
                 }
-                _ => { simple = false; break; }
+                _ => {
+                    simple = false;
+                    break;
+                }
             }
         }
         if simple {
-            return m.elements.iter().filter(|(_, e)| e.category() == cat).map(|(&id, e)| {
-                let mut row = serde_json::json!({"id": id});
-                if let Some(origin) = m.source_inputs.placements.get(&m.guid(id)) {
-                    row["library_part_name"] = Value::String(origin.name.clone());
-                }
-                if values && let Element::Component(c) = e
-                    && let Some(v) = m.objects.get(&c.object).and_then(|o| o.values(&c.type_name, &c.params).ok())
-                {
-                    row["values"] = crate::commands::values_json(v);
-                }
-                (id, e, row)
-            }).collect();
+            return m
+                .elements
+                .iter()
+                .filter(|(_, e)| e.category() == cat)
+                .map(|(&id, e)| {
+                    let mut row = serde_json::json!({"id": id});
+                    if let Some(origin) = m.source_inputs.placements.get(&m.guid(id)) {
+                        row["library_part_name"] = Value::String(origin.name.clone());
+                    }
+                    if values
+                        && let Element::Component(c) = e
+                        && let Some(v) = m.objects.get(&c.object).and_then(|o| o.values(&c.type_name, &c.params).ok())
+                    {
+                        row["values"] = crate::commands::values_json(v);
+                    }
+                    (id, e, row)
+                })
+                .collect();
         }
     }
     if cat != "massfloor" {
         let rooms = Rooms::new(m);
-        return m.elements.iter()
+        return m
+            .elements
+            .iter()
             .filter(|(_, e)| e.category() == cat || cat == "opening" && matches!(e, Element::Door(_) | Element::Window(_)))
-            .map(|(id, e)| (*id, e, element_json_with(m, *id, &rooms))).collect();
+            .map(|(id, e)| (*id, e, element_json_with(m, *id, &rooms)))
+            .collect();
     }
     let mut out = Vec::new();
     for (&id, e) in &m.elements {
@@ -1831,31 +1978,32 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
         }
         let mut row = Row { m, id, e, cat: &cat, json, formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
         if sc.filters.iter().all(|f| keeps(f, &row.get(&f.field), kind_of(&f.field), m.units)) {
-            let cells = fields.iter().zip(&columns).map(|(f, c)| {
-                let v = row.get(&f.name);
-                let (Some(places), Some(x)) = (f.precision, v.as_f64()) else { return v };
-                let unit = match c.kind {
-                    Kind::Area => m.display.area(m.units, 1e6).0,
-                    Kind::Volume => m.display.volume(m.units, 1e9).0,
-                    Kind::Number => 1.,
-                    _ => return v,
-                };
-                let scale = unit * 10_f64.powi(i32::from(places.min(6)));
-                // Mesh integration can place an exact half just below the
-                // decimal tie. Snap only at the precision of the calculation.
-                let scaled = x * scale;
-                let half = scaled.trunc() + scaled.signum() * 0.5;
-                // An outline cut or saved at finite coordinate precision can
-                // lose a fraction of a square millimetre even on small faces.
-                // Bound that allowance to one millionth of the displayed step.
-                let tolerance = if matches!(c.kind, Kind::Area) {
-                    (0.01 * scale / 1e6).min(1e-6)
-                } else {
-                    1e-10 * scaled.abs().clamp(1., 1e4)
-                };
-                let value = if (scaled - half).abs() <= tolerance { half } else { scaled };
-                serde_json::json!(value.round() / scale)
-            }).collect();
+            let cells = fields
+                .iter()
+                .zip(&columns)
+                .map(|(f, c)| {
+                    let v = row.get(&f.name);
+                    let (Some(places), Some(x)) = (f.precision, v.as_f64()) else { return v };
+                    let unit = match c.kind {
+                        Kind::Area => m.display.area(m.units, 1e6).0,
+                        Kind::Volume => m.display.volume(m.units, 1e9).0,
+                        Kind::Number => 1.,
+                        _ => return v,
+                    };
+                    let scale = unit * 10_f64.powi(i32::from(places.min(6)));
+                    // Mesh integration can place an exact half just below the
+                    // decimal tie. Snap only at the precision of the calculation.
+                    let scaled = x * scale;
+                    let half = scaled.trunc() + scaled.signum() * 0.5;
+                    // An outline cut or saved at finite coordinate precision can
+                    // lose a fraction of a square millimetre even on small faces.
+                    // Bound that allowance to one millionth of the displayed step.
+                    let tolerance =
+                        if matches!(c.kind, Kind::Area) { (0.01 * scale / 1e6).min(1e-6) } else { 1e-10 * scaled.abs().clamp(1., 1e4) };
+                    let value = if (scaled - half).abs() <= tolerance { half } else { scaled };
+                    serde_json::json!(value.round() / scale)
+                })
+                .collect();
             rows.push((cells, sort.iter().map(|(n, _)| sorts_as(m, &cat, n, row.get(n))).collect(), id));
         }
     }
@@ -1914,7 +2062,10 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
     } else {
         rows.into_iter().map(|(cells, _, id)| (cells, vec![id])).unzip()
     };
-    if !sc.grouped && totals.is_some() && let Some(key) = fields.iter().position(|f| f.subtotal) {
+    if !sc.grouped
+        && totals.is_some()
+        && let Some(key) = fields.iter().position(|f| f.subtotal)
+    {
         let mut detail: Vec<Vec<Value>> = Vec::with_capacity(rows.len());
         let mut targets = Vec::with_capacity(rows.len());
         let mut start = 0;
@@ -1937,9 +2088,7 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
 }
 
 fn subtotal(fields: &[Field], rows: &[Vec<Value>]) -> Vec<Value> {
-    fields.iter().enumerate().map(|(i, f)| {
-        if f.total { sum(rows.iter().map(|r| &r[i])) } else { Value::Null }
-    }).collect()
+    fields.iter().enumerate().map(|(i, f)| if f.total { sum(rows.iter().map(|r| &r[i])) } else { Value::Null }).collect()
 }
 
 /// What field `name` of category `cat` sorts and groups by, where a row's value for it is `v`: a phase, its place

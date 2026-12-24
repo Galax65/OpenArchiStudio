@@ -99,7 +99,9 @@ impl Piece {
             Piece::Sweep { path, width, depth, .. } => path
                 .windows(2)
                 .filter(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) > 1e-6)
-                .map(|w| Geom { half_angle: 0.0, tangent_segments: None, a: w[0], b: w[1], width: *width, depth: *depth, round: false }.prism())
+                .map(|w| {
+                    Geom { half_angle: 0.0, tangent_segments: None, a: w[0], b: w[1], width: *width, depth: *depth, round: false }.prism()
+                })
                 .collect(),
         }
     }
@@ -516,9 +518,15 @@ pub fn build(t: &RailingType, line: Vec<(P2, f64)>, ground: &Ground, flip: bool)
             continue;
         }
         let piece = match p.shape {
-            PartShape::Circle => {
-                Piece::Tube(Geom { half_angle: 0.0, tangent_segments: None, a: [c.0, c.1, bottom], b: [c.0, c.1, up], width: p.width, depth: p.width, round: true })
-            }
+            PartShape::Circle => Piece::Tube(Geom {
+                half_angle: 0.0,
+                tangent_segments: None,
+                a: [c.0, c.1, bottom],
+                b: [c.0, c.1, up],
+                width: p.width,
+                depth: p.width,
+                round: true,
+            }),
             PartShape::Rectangle => {
                 let (a, n) = (u * (section(p.shape, p.width, p.depth) / 2.0), u.perp() * (p.width / 2.0));
                 Piece::Prism(vec![c - a - n, c + a - n, c + a + n, c - a + n], Plane::flat(bottom), Plane::flat(up))

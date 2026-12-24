@@ -265,7 +265,6 @@ fn a_copied_room_has_finishes_of_its_own_and_a_moved_finish_is_put_back() {
     assert_eq!(element(&mut s, floor)["boundary"][0], json!([100.0, 100.0]));
 }
 
-
 #[test]
 fn finishes_survive_a_save_and_a_rename_of_their_types() {
     let mut s = Session::new();

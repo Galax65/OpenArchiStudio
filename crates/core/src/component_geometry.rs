@@ -210,9 +210,9 @@ impl<'a> Components<'a> {
     /// Its pieces in its own axes: kept with the model's copies ([`crate::derived::Derived::shape`]), made once.
     fn local(&mut self, c: &Component) -> &[Piece] {
         let model = self.model;
-        self.local.entry(self.key(c)).or_insert_with_key(|key| {
-            model.cached_pieces(c, key).unwrap_or_else(|_| std::sync::Arc::new(model.uncut_pieces(c)))
-        })
+        self.local
+            .entry(self.key(c))
+            .or_insert_with_key(|key| model.cached_pieces(c, key).unwrap_or_else(|_| std::sync::Arc::new(model.uncut_pieces(c))))
     }
 
     /// The points of its pieces' triangles, where it is placed, that may be the farthest any way: across (along any line

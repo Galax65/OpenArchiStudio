@@ -8,6 +8,7 @@ pub mod align;
 mod align_tests;
 pub mod alignment;
 pub mod assets;
+pub mod assets_file;
 #[cfg(test)]
 mod assets_tests;
 pub mod autosave;
@@ -18,7 +19,6 @@ pub mod background_grid;
 mod background_tests;
 pub mod bath;
 mod bcf;
-pub mod assets_file;
 pub mod bounds;
 pub mod bridge;
 pub mod browser;
@@ -69,7 +69,6 @@ mod cowork_tests;
 pub mod crosscheck;
 pub mod crs;
 mod csg;
-mod solid_cuts;
 pub mod curtain;
 #[cfg(test)]
 mod curtain_grid_tests;
@@ -367,6 +366,7 @@ pub mod site;
 pub mod skeleton;
 pub mod sketch;
 pub mod snap;
+mod solid_cuts;
 #[cfg(test)]
 mod spot_coordinate_tests;
 pub mod spots;
@@ -407,9 +407,9 @@ pub mod view_range;
 mod view_range_tests;
 #[cfg(test)]
 mod wall_mitre_tests;
+pub mod wall_section;
 #[cfg(test)]
 mod wall_top_offset_tests;
-pub mod wall_section;
 pub mod walls;
 pub mod water;
 #[cfg(test)]

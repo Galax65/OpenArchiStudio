@@ -123,7 +123,6 @@ fn a_note_is_of_a_type_and_its_runs_override_its_formatting_where_it_lets_them()
     assert!(e.to_string().contains("Árvíztűrő"), "{e}");
 }
 
-
 #[test]
 fn a_note_is_drawn_in_its_types_font_size_and_weight_and_its_bold_runs_draw_heavier() {
     let (plain, _) = with_note("Heavy text", "5mm", json!({}));

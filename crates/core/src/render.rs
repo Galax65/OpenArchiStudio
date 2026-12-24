@@ -2779,7 +2779,11 @@ impl GeometryKey {
     }
     fn is_of(&self, m: &Model) -> bool {
         self.elements == m.elements.state()
-            && m.project_layers.catalogue.combinations.get(&0).map_or_else(|| self.groups.is_empty(), |c| c.intersection_groups == self.groups)
+            && m.project_layers
+                .catalogue
+                .combinations
+                .get(&0)
+                .map_or_else(|| self.groups.is_empty(), |c| c.intersection_groups == self.groups)
             && self.assignments.as_ref().is_none_or(|a| a == &m.project_layers.members)
             && self.types.is_of(&m.types)
             && self.materials.is_of(&m.materials)
@@ -2866,14 +2870,20 @@ impl SectionWork {
     }
 
     fn for_look<'a>(
-        &'a self, m: &Model, look: &Look, alternate: &'a mut Option<std::sync::Arc<Self>>, cancelled: &(dyn Fn() -> bool + Sync),
+        &'a self,
+        m: &Model,
+        look: &Look,
+        alternate: &'a mut Option<std::sync::Arc<Self>>,
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Option<&'a Self> {
         if look.joins == 0 {
             return Some(self);
         }
-        let cached = self.alternate.lock().ok().and_then(|slot| {
-            slot.as_ref().filter(|(groups, _)| *groups == look.intersection_groups).map(|(_, work)| work.clone())
-        });
+        let cached = self
+            .alternate
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().filter(|(groups, _)| *groups == look.intersection_groups).map(|(_, work)| work.clone()));
         let result = if let Some(work) = cached {
             work
         } else {
@@ -3132,7 +3142,14 @@ fn heights(m: &Model, w: &SectionWork, look: &Look, cancelled: &(dyn Fn() -> boo
     let found = if w.deferred.is_empty() { of(&mut w.heights(look)) } else { w.deferred_heights(m, look, cancelled)? };
     // Its twin, which tests hold it to: of every solid the look shows.
     #[cfg(test)]
-    assert_eq!(found, of(&mut view3d::solids_among_cancellable(m, None, look.joins, cancelled)?.iter().filter(|s| look.shows(s.owner())).map(|s| s.heights())), "a view's heights");
+    assert_eq!(
+        found,
+        of(&mut view3d::solids_among_cancellable(m, None, look.joins, cancelled)?
+            .iter()
+            .filter(|s| look.shows(s.owner()))
+            .map(|s| s.heights())),
+        "a view's heights"
+    );
     Some(found)
 }
 
@@ -3153,8 +3170,8 @@ pub fn crop_region(m: &Model, id: impl Key) -> Option<[P2; 2]> {
 /// reach past them.
 pub(crate) fn section_heights(m: &Model, id: impl Key) -> [f64; 2] {
     let look = Look::of(m, id);
-    let (lo, hi) = SectionWork::with_joins(m, look.joins, &|| false)
-        .and_then(|w| heights(m, &w, &look, &|| false)).unwrap_or((0.0, 3000.0));
+    let (lo, hi) =
+        SectionWork::with_joins(m, look.joins, &|| false).and_then(|w| heights(m, &w, &look, &|| false)).unwrap_or((0.0, 3000.0));
     [lo - GRID_PAST, hi + GRID_PAST]
 }
 
@@ -3400,7 +3417,9 @@ pub fn section_image(m: &Model, scene: &Scene, id: impl Key, view: View, tints: 
     let look = Look::of(m, id);
     let detail = scan_detail_for(m, &cam, &look);
     let fresh;
-    let scene = if scene.fits_joins(&look) { scene } else {
+    let scene = if scene.fits_joins(&look) {
+        scene
+    } else {
         fresh = Scene::for_look(m, &look);
         &fresh
     };
@@ -9736,9 +9755,7 @@ fn typed_label(
             // Paper labels specify tracking to the end of the last cell.
             // Keep the trailing space in the alignment box. No glyph moves
             // relative to the first, and editable auto-text has no fixed box.
-            let trailing = if gaps == 0 { 0. } else {
-                line.width * (1. - 1. / t.tracking) / gaps as f64 + spacing * t.size
-            };
+            let trailing = if gaps == 0 { 0. } else { line.width * (1. - 1. / t.tracking) / gaps as f64 + spacing * t.size };
             let mut x = 0.;
             for (i, glyph) in line.chars.iter_mut().enumerate() {
                 glyph.x = x;

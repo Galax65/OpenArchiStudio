@@ -1741,7 +1741,13 @@ impl Look {
         }
         let each = Each::of(m, &g);
         let (mut hidden, mut paint, mut sub_paint, mut plain) = (BTreeSet::new(), BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
-        let mut into = Into { hidden: &mut hidden, wire: Arc::make_mut(&mut look.wire), paint: &mut paint, sub_paint: &mut sub_paint, plain: &mut plain };
+        let mut into = Into {
+            hidden: &mut hidden,
+            wire: Arc::make_mut(&mut look.wire),
+            paint: &mut paint,
+            sub_paint: &mut sub_paint,
+            plain: &mut plain,
+        };
         for (&id, e) in &m.elements {
             each.put(m, &g, id, e, &mut into);
         }
@@ -2893,7 +2899,6 @@ mod tests {
         run(&mut s, "graphics", json!({"view": 100000, "hide_elements": [walls[0]]}));
         assert_eq!(colour(&s), PAPER);
     }
-
 
     #[test]
     fn graphics_that_make_no_sense_are_refused_saying_what_to_fix() {

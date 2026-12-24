@@ -105,7 +105,12 @@ fn after_the_error_text_is_deselected_ctrl_c_copies_the_model_again() {
     click(&mut h, P2(0.0, 3000.0));
     assert_eq!(h.state().selection.len(), 1, "the wall is selected before copying");
     let copied = ctrl_c(&mut h);
-    assert!(openarchistudio_core::clipboard::is_clipboard(&copied), "expected the selected wall, got {:?}, {}", h.state().selection, h.state().status.text);
+    assert!(
+        openarchistudio_core::clipboard::is_clipboard(&copied),
+        "expected the selected wall, got {:?}, {}",
+        h.state().selection,
+        h.state().status.text
+    );
     assert!(!h.state().status.error, "{}", h.state().status.text);
     assert_eq!(walls(&h), 4);
 }

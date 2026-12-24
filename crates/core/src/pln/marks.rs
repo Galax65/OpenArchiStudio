@@ -75,7 +75,9 @@ impl Project<'_> {
                 && matches!(m.elements.get(through), Some(Element::Beam(s)) if !s.contacts.contains(&target))
                 && let Some(Element::Beam(r)) = m.elements.get_mut(target)
             {
-                if !r.contacts.contains(&through) { r.contacts.push(through); }
+                if !r.contacts.contains(&through) {
+                    r.contacts.push(through);
+                }
             } else {
                 self.report.partial(id, "unresolved beam junction");
             }
@@ -106,7 +108,9 @@ impl Project<'_> {
             // The participants may be stored in either one or two groups.
             let Ok(node) = link.id(link.0.len().saturating_sub(17)) else { continue };
             let walls = db.many(link, "wall");
-            if !(2..=4).contains(&walls.len()) { continue }
+            if !(2..=4).contains(&walls.len()) {
+                continue;
+            }
             if walls.len() >= 3 {
                 let leader = native_guid(walls[0]);
                 for &other in &walls[1..] {
@@ -130,13 +134,17 @@ impl Project<'_> {
         for ((a, b), ends) in nodes {
             for (base, target) in [(native_guid(a), native_guid(b)), (native_guid(b), native_guid(a))] {
                 let (Some(op), Some(w)) = (m.wall(base), m.wall(target)) else { continue };
-                if op.type_name != w.type_name || w.contacts.contains(&base) || !m.can_cut_wall(base)
-                {
+                if op.type_name != w.type_name || w.contacts.contains(&base) || !m.can_cut_wall(base) {
                     continue;
                 }
                 let same_base = (m.own_base(w) - m.own_base(op)).abs() < 0.001;
-                let stacked = ends.len() >= 2 && same_base && w.trim_top && w.level == op.level
-                    && w.location == op.location && w.start.dist(op.start) < 0.001 && w.end.dist(op.end) < 0.001
+                let stacked = ends.len() >= 2
+                    && same_base
+                    && w.trim_top
+                    && w.level == op.level
+                    && w.location == op.location
+                    && w.start.dist(op.start) < 0.001
+                    && w.end.dist(op.end) < 0.001
                     && m.own_top(w) > m.own_top(op);
                 // The smaller wall owns its whole footprint inside a larger
                 // wall on the same storey. Where a pier runs into a wall
@@ -145,16 +153,19 @@ impl Project<'_> {
                     let body = crate::walls::footprint(w);
                     let mask = crate::walls::footprint(op);
                     if same_base && ends.len() >= 2 && (m.own_top(w) - m.own_top(op)).abs() < 0.001 {
-                        crate::geom::area(&body) > crate::geom::area(&mask) + 1.
-                            && crate::walls::minus(&[mask], &body).is_empty()
+                        crate::geom::area(&body) > crate::geom::area(&mask) + 1. && crate::walls::minus(&[mask], &body).is_empty()
                     } else {
-                        m.own_base(op) > m.own_base(w) + 0.001 && m.own_base(op) < m.own_top(w) - 0.001
-                            && m.own_top(op) >= m.own_top(w) && crate::walls::minus(&[body], &mask).is_empty()
+                        m.own_base(op) > m.own_base(w) + 0.001
+                            && m.own_base(op) < m.own_top(w) - 0.001
+                            && m.own_top(op) >= m.own_top(w)
+                            && crate::walls::minus(&[body], &mask).is_empty()
                     }
                 } else {
                     false
                 };
-                if (stacked || nested) && let Some(Element::Wall(current)) = m.elements.get_mut(target) {
+                if (stacked || nested)
+                    && let Some(Element::Wall(current)) = m.elements.get_mut(target)
+                {
                     current.contacts.push(base);
                 }
             }
@@ -171,11 +182,13 @@ impl Project<'_> {
             self.progress.check()?;
             let link = db.get(id);
             if let (Ok(a), Ok(b)) = (link.id(91), link.id(107))
-                && db.is(a, "wall") && (db.is(b, "multi-roof") || db.is(b, "roof") || db.is(b, "shell"))
+                && db.is(a, "wall")
+                && (db.is(b, "multi-roof") || db.is(b, "roof") || db.is(b, "shell"))
                 && let Some(key) = m.elements.id(native_guid(b))
                 && m.can_trim_wall(key)
                 && let Some(Element::Wall(w)) = m.elements.get_mut(native_guid(a))
-                && w.attach_top.is_none() && w.profile.is_empty()
+                && w.attach_top.is_none()
+                && w.profile.is_empty()
             {
                 w.attach_top = Some(native_guid(b));
                 w.trim_top = true;
@@ -209,14 +222,19 @@ impl Project<'_> {
             if mode == Some(3) {
                 if matches!(m.elements.get(operator), Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none())
                     && let Some(Element::Floor(f)) = m.elements.get_mut(target)
-                    && f.imported.is_none() && f.shape.is_empty()
+                    && f.imported.is_none()
+                    && f.shape.is_empty()
                 {
-                    if !f.upward_cuts.contains(&operator) { f.upward_cuts.push(operator) }
+                    if !f.upward_cuts.contains(&operator) {
+                        f.upward_cuts.push(operator)
+                    }
                 } else {
                     self.report.partial(id, "unsupported upward extrusion");
                 }
-            } else if target != operator && m.can_cut_wall(operator)
-                && let Some(key) = m.elements.id(target) && let Some(Element::Wall(w)) = m.elements.get_mut(target)
+            } else if target != operator
+                && m.can_cut_wall(operator)
+                && let Some(key) = m.elements.id(target)
+                && let Some(Element::Wall(w)) = m.elements.get_mut(target)
             {
                 if !w.solid_cuts.contains(&operator) {
                     w.contacts.retain(|&g| g != operator);
@@ -229,7 +247,10 @@ impl Project<'_> {
                     }
                 }
             } else if target != operator
-                && matches!(m.elements.get(operator), Some(Element::Wall(_) | Element::Floor(_) | Element::Column(_) | Element::StructuralColumn(_)))
+                && matches!(
+                    m.elements.get(operator),
+                    Some(Element::Wall(_) | Element::Floor(_) | Element::Column(_) | Element::StructuralColumn(_))
+                )
                 && let Some(key) = m.elements.id(target)
                 && let Some(Element::Floor(f)) = m.elements.get_mut(key)
             {
@@ -245,7 +266,8 @@ impl Project<'_> {
                         self.report.partial(id, &why);
                     }
                 }
-            } else if target != operator && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)
+            } else if target != operator
+                && m.elements.get(operator).is_some_and(crate::solid_cuts::operator)
                 && let Some(key) = m.elements.id(target)
                 && let Some(Element::Beam(r)) = m.elements.get_mut(key)
             {
@@ -295,13 +317,19 @@ impl Project<'_> {
             m.cached_pieces(c, &m.shape_key(c)).map(|_| ())
         };
         let progress = self.progress;
-        let mut results = if targets.len() >= 32 && let Some(pool) = crate::view3d::render_pool() {
+        let mut results = if targets.len() >= 32
+            && let Some(pool) = crate::view3d::render_pool()
+        {
             use rayon::prelude::*;
             let keys: Vec<_> = targets.keys().copied().collect();
-            let found = pool.install(|| keys.into_par_iter().map(|key| {
-                progress.check()?;
-                Ok(validate(m, key))
-            }).collect::<Result<Vec<_>>>())?;
+            let found = pool.install(|| {
+                keys.into_par_iter()
+                    .map(|key| {
+                        progress.check()?;
+                        Ok(validate(m, key))
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })?;
             Some(found.into_iter())
         } else {
             None
@@ -329,9 +357,7 @@ impl Project<'_> {
             plain.contacts.retain(|&g| matches!(m.elements.get(g), Some(Element::Beam(_))));
             let mut parts = crate::component_geometry::Components::new(m);
             let solids = crate::view3d::lazy_solids(m, key, &Element::Beam(plain), &mut parts);
-            let checked = solids.iter().try_for_each(|body| {
-                crate::solid_cuts::world(m, key, None, r, body.triangles()).map(|_| ())
-            });
+            let checked = solids.iter().try_for_each(|body| crate::solid_cuts::world(m, key, None, r, body.triangles()).map(|_| ()));
             if let Err(why) = checked {
                 for id in links {
                     self.report.partial(id, &format!("beam subtraction: {why}"));

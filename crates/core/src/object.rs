@@ -28,9 +28,9 @@ pub mod forms;
 pub mod grips;
 pub mod handles;
 mod kernel;
-pub(crate) mod lattice;
 #[cfg(test)]
 mod kernel_tests;
+pub(crate) mod lattice;
 pub mod nested;
 mod options;
 mod origin;
@@ -4111,11 +4111,7 @@ impl MeshPlacement {
         } else {
             None
         };
-        let lift = if let Some([level, distance]) = form.mesh_lift.as_deref() {
-            Some([num(level)?, num(distance)?])
-        } else {
-            None
-        };
+        let lift = if let Some([level, distance]) = form.mesh_lift.as_deref() { Some([num(level)?, num(distance)?]) } else { None };
         Ok(Self { transform, lift })
     }
 
@@ -4158,18 +4154,7 @@ fn mesh(tris: &[[P3; 3]], material: String, placement: MeshPlacement, surface: b
     let (bottom, top) = tris.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
     // ponytail: the convex hull stands for its outline; trace its silhouette if hulls mislead.
     let outline = crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect());
-    Ok(Piece {
-        caps: tris.len(),
-        tris,
-        outline,
-        holes: Vec::new(),
-        bottom,
-        top,
-        material,
-        round: false,
-        surface,
-        vis: None,
-    })
+    Ok(Piece { caps: tris.len(), tris, outline, holes: Vec::new(), bottom, top, material, round: false, surface, vis: None })
 }
 
 /// The objects a new project starts with, OpenArchiStudio's own: tables, chairs, beds, sofas, desks,
@@ -5163,8 +5148,8 @@ mod tests {
         assert_eq!((pieces[5].bottom, pieces[5].top), (20., 30.));
         assert!(pieces[5].outline.contains(&P2(600., -50.)));
         let cut = json!({"profile":[[599,-51],[641,-51],[641,-29],[599,-29]],"from":19,"to":31,"void":true});
-        assert_eq!(built(json!([base,cut])).unwrap().len(), 5);
-        for bad in [json!([[0,1,1,1]]), json!([[2,0,0,0]]), json!([[200,0,0,10],[200,0,10,0]])] {
+        assert_eq!(built(json!([base, cut])).unwrap().len(), 5);
+        for bad in [json!([[0, 1, 1, 1]]), json!([[2, 0, 0, 0]]), json!([[200, 0, 0, 10], [200, 0, 10, 0]])] {
             base["repeat"] = bad;
             assert!(built(json!([base])).is_err());
         }
@@ -5172,11 +5157,11 @@ mod tests {
 
     #[test]
     fn mesh_axes_follow_type_values_and_reflections_preserve_winding() {
-        let surface = json!([[[0,0,0],[1,0,0],[0,2,1]]]);
+        let surface = json!([[[0, 0, 0], [1, 0, 0], [0, 2, 1]]]);
         let pieces = built(json!([{"mesh":surface, "allow_surface":true, "mesh_transform":[["-R",5,2],[8,7,"R / 2"]]}])).unwrap();
         assert!(pieces[0].surface);
         assert!(built(json!([{"mesh":surface, "allow_surface":true, "void":true}])).is_err());
-        assert_eq!(pieces[0].tris, [[[8.,7.,150.],[8.,17.,152.],[-292.,7.,150.]]]);
+        assert_eq!(pieces[0].tris, [[[8., 7., 150.], [8., 17., 152.], [-292., 7., 150.]]]);
         assert_eq!((pieces[0].bottom, pieces[0].top), (150., 152.));
         assert!(built(json!([{"mesh":surface, "mesh_transform":[[1,0,1],[0,0,0]]}])).is_err());
         let raised = built(json!([{"mesh":surface, "mesh_lift":[0,"R"], "mesh_transform":[[1,1,2],[0,0,10]]}])).unwrap();

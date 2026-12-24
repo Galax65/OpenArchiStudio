@@ -1938,8 +1938,13 @@ impl Model {
             l.names_mut(f);
         }
         // A wall type's framing type, and a floor's or a roof's.
-        for material in t.wall.values_mut().filter_map(|x| x.wall_section.as_mut())
-            .flat_map(|section| &mut section.skins).filter_map(|s| s.material.as_mut()) {
+        for material in t
+            .wall
+            .values_mut()
+            .filter_map(|x| x.wall_section.as_mut())
+            .flat_map(|section| &mut section.skins)
+            .filter_map(|s| s.material.as_mut())
+        {
             f(&Kind::Material, material);
         }
         for framing in t.wall.values_mut().filter_map(|x| x.framing.as_mut()) {
@@ -2730,7 +2735,6 @@ object {"name": "Sofa", "rename": "Couch"}"#,
         assert!(e.contains("a name isn't a GUID"), "{e}");
     }
 
-
     #[test]
     fn insert_from_file_matches_the_library_by_guid_then_by_name_and_brings_the_rest_with_its_guids() {
         // Two projects from one: this one, and the other, which renames a material, makes a type of its own made of it,
@@ -2875,7 +2879,6 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
         assert_eq!(ident(&s.model), after, "the original keeps its own");
         assert_eq!(s.model.check(), Ok(()));
     }
-
 
     #[test]
     fn an_object_renamed_keeps_its_types_and_parameters_guids_and_what_uses_them_is_unchanged_in_a_file() {

@@ -255,7 +255,10 @@ impl Project<'_> {
         for (id, folder) in &order.sheets {
             let v = db.get(*id);
             let number = v.text(65 + 2 * v.int(59)?)?;
-            if !number.is_empty() && let Some(previous) = assigned.insert(number, folder) && previous != folder {
+            if !number.is_empty()
+                && let Some(previous) = assigned.insert(number, folder)
+                && previous != folder
+            {
                 independent.extend(previous.iter().chain(folder.iter()).cloned());
             }
         }

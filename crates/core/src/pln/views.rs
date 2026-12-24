@@ -249,7 +249,9 @@ fn independent_point(data: Data<'_>) -> bool {
 
 fn snap(db: &Records, w: Id) -> Snap {
     let Ok(r) = db.one(db.get(w), "document-element") else {
-        for kind in ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair", "opening", "hatch", "line", "arc"] {
+        for kind in
+            ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair", "opening", "hatch", "line", "arc"]
+        {
             if let Ok(id) = db.link(db.get(w), kind) {
                 return Snap::Model(native_guid(id));
             }
@@ -261,9 +263,10 @@ fn snap(db: &Records, w: Id) -> Snap {
     }
     // With no remaining group link, the document index can be the
     // last record and the database moves one or two links to the left.
-    if r.0.len() >= 116 && [17, 50, 83].into_iter().any(|back| {
-        r.id(r.0.len() - back).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
-    })
+    if r.0.len() >= 116
+        && [17, 50, 83].into_iter().any(|back| {
+            r.id(r.0.len() - back).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
+        })
     {
         Snap::Lost
     } else {
@@ -710,7 +713,9 @@ impl Project<'_> {
                         if let Some(crate::model::WitnessAttachment::Boundary { vertex, .. }) = &mut anchor.attachment {
                             *vertex = P2(origins[i][0], origins[i][1]);
                         }
-                        if anchor.attachment.is_none() && matches!(m.elements.get(g), Some(Element::DetailLine(_) | Element::FilledRegion(_))) {
+                        if anchor.attachment.is_none()
+                            && matches!(m.elements.get(g), Some(Element::DetailLine(_) | Element::FilledRegion(_)))
+                        {
                             return None;
                         }
                         Some(anchor)
@@ -760,11 +765,14 @@ impl Project<'_> {
                     Ok(d)
                 };
                 let built = segment();
-                if let Ok(d) = &built && let Some(c) = d.chain.as_deref() {
+                if let Ok(d) = &built
+                    && let Some(c) = d.chain.as_deref()
+                {
                     if c.detached {
                         self.report.partial(last, "missing model reference, segment retained but hidden");
                     } else if c.witnesses[0] != native_guid(first) {
-                        self.report.partial(last, "dimension continued between surviving witnesses, check original label against measured length");
+                        self.report
+                            .partial(last, "dimension continued between surviving witnesses, check original label against measured length");
                     }
                 }
                 if let Err(e) = built.and_then(|d| self.add_paper_element(last, Element::Dimension3D(d))) {
@@ -1035,8 +1043,11 @@ impl Project<'_> {
             projection.hidden_edges = settings.byte(origin + 163 + extra / 2)? == 1;
             projection.hidden_style = self.line_types.get(&settings.short(origin + 167 + extra)?).cloned();
             projection.hidden_pen = settings.byte(origin + 171 + extra)?.max(1) as u8;
-            v.graphics.sun =
-                crate::graphics::Sun { shadows: settings.byte(origin + 178 + extra)? == 1, contours: settings.byte(origin + 179 + extra)? == 1, ..sun };
+            v.graphics.sun = crate::graphics::Sun {
+                shadows: settings.byte(origin + 178 + extra)? == 1,
+                contours: settings.byte(origin + 179 + extra)? == 1,
+                ..sun
+            };
             if let Some(doc) = &mut v.document {
                 doc.lighting = lighting;
             }

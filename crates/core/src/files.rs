@@ -56,11 +56,7 @@ pub(crate) fn check_model(path: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn require_extension(path: &Path, extension: &str) -> Result<(), String> {
-    if has(path, &[extension]) {
-        Ok(())
-    } else {
-        Err(format!("{}: expected .{extension}", path.display()))
-    }
+    if has(path, &[extension]) { Ok(()) } else { Err(format!("{}: expected .{extension}", path.display())) }
 }
 
 /// The file name a dialog offers for `stem`: no path in it, and `.ext`.

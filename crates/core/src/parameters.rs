@@ -149,9 +149,8 @@ pub fn value_of<'a>(m: &Model, e: &'a Element, name: &str, p: &'a ProjectParamet
 /// Classification properties are addressed by their full name and GUID.
 /// A hyphen in a property label does not change the object formula grammar.
 pub(crate) fn property_name(name: &str) -> bool {
-    crate::object::nameable(name) || (name.contains('-')
-        && !name.starts_with('-') && !name.ends_with('-')
-        && crate::object::nameable(&name.replace('-', "_")))
+    crate::object::nameable(name)
+        || (name.contains('-') && !name.starts_with('-') && !name.ends_with('-') && crate::object::nameable(&name.replace('-', "_")))
 }
 
 /// The category of parameters the library's type entry `kind` and `name` is for.

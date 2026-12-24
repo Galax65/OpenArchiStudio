@@ -6903,7 +6903,9 @@ impl Model {
             layer(Function::Structure, "Concrete block", 140.0),
             layer(Function::Finish, "Plaster", 10.0),
         ];
-        m.types.wall.insert("Exterior - 300mm".into(), WallType { wall_section: None, thickness: 300.0, layers, curtain: None, framing: None });
+        m.types
+            .wall
+            .insert("Exterior - 300mm".into(), WallType { wall_section: None, thickness: 300.0, layers, curtain: None, framing: None });
         // Timber frame walls, siding outside, gypsum board each side of a stud layer of pine, framed: 89 mm of 2x4s, 160 of
         // KVH 60x160.
         let pine = language.word(msg!("Pine")).to_string();
@@ -6917,7 +6919,9 @@ impl Model {
                 layer(Function::Finish, msg!("Gypsum board"), 12.5),
             ];
             let thickness = SIDING + studs + 25.0;
-            m.types.wall.insert(name.into(), WallType { wall_section: None, thickness, layers, curtain: None, framing: Some(framing.into()) });
+            m.types
+                .wall
+                .insert(name.into(), WallType { wall_section: None, thickness, layers, curtain: None, framing: Some(framing.into()) });
         }
         // A framed exterior wall, outside in: siding on rigid insulation over OSB sheathing on 2x6 studs, gypsum board inside.
         let exterior = vec![
@@ -6928,9 +6932,10 @@ impl Model {
             layer(Function::Finish, msg!("Gypsum board"), 13.0),
         ];
         let framing = Some(crate::framing::EXTERIOR_TYPE.into());
-        m.types
-            .wall
-            .insert("Timber Frame Exterior - 235mm".into(), WallType { wall_section: None, thickness: 235.0, layers: exterior, curtain: None, framing });
+        m.types.wall.insert(
+            "Timber Frame Exterior - 235mm".into(),
+            WallType { wall_section: None, thickness: 235.0, layers: exterior, curtain: None, framing },
+        );
         // The framing types a new project starts with: North American 2x4s and 2x6s 16" on centre, and German KVH 60x160 at 625.
         m.types.framing.insert(crate::framing::DEFAULT_TYPE.into(), crate::framing::FramingType::american(Some(pine.clone())));
         m.types.framing.insert(crate::framing::EXTERIOR_TYPE.into(), crate::framing::FramingType::exterior(Some(pine.clone())));
@@ -6943,18 +6948,28 @@ impl Model {
         for (n, w, h, s) in [("Fixed 1200 x 1500", 1200.0, 1500.0, 900.0), ("Fixed 600 x 900", 600.0, 900.0, 1100.0)] {
             m.types.window.insert(n.into(), OpeningType { width: w, height: h, sill: s, operation: None });
         }
-        m.types.column.insert("Rectangular 400 x 400".into(), ColumnType { sides: None, material: String::new(), width: 400.0, depth: 400.0, round: false, profile: None });
-        m.types.column.insert("Round 300".into(), ColumnType { sides: None, material: String::new(), width: 300.0, depth: 300.0, round: true, profile: None });
+        m.types.column.insert(
+            "Rectangular 400 x 400".into(),
+            ColumnType { sides: None, material: String::new(), width: 400.0, depth: 400.0, round: false, profile: None },
+        );
+        m.types.column.insert(
+            "Round 300".into(),
+            ColumnType { sides: None, material: String::new(), width: 300.0, depth: 300.0, round: true, profile: None },
+        );
         // The structure's: concrete columns, footings, beams and strip footings.
         for (n, w, d, round) in [
             ("Concrete 300 x 300", 300.0, 300.0, false),
             ("Concrete 200 x 500", 200.0, 500.0, false),
             ("Concrete Round 400", 400.0, 400.0, true),
         ] {
-            m.types.structural_column.insert(n.into(), ColumnType { sides: None, material: String::new(), width: w, depth: d, round, profile: None });
+            m.types
+                .structural_column
+                .insert(n.into(), ColumnType { sides: None, material: String::new(), width: w, depth: d, round, profile: None });
         }
         for (n, w) in [("Footing 1200 x 1200", 1200.0), ("Footing 1500 x 1500", 1500.0)] {
-            m.types.footing.insert(n.into(), ColumnType { sides: None, material: String::new(), width: w, depth: w, round: false, profile: None });
+            m.types
+                .footing
+                .insert(n.into(), ColumnType { sides: None, material: String::new(), width: w, depth: w, round: false, profile: None });
         }
         let run = |width, depth, round, material: &str| RunType {
             width,
@@ -7330,9 +7345,8 @@ impl Model {
     }
 
     pub(crate) fn cached_pieces(&self, c: &Component, key: &crate::component_geometry::Key) -> Result<std::sync::Arc<Vec<Piece>>, String> {
-        self.derived.shape(self, key, || {
-            if self.component_has_cuts(c) { crate::solid_cuts::subtract(self, c) } else { Ok(self.uncut_pieces(c)) }
-        })
+        self.derived
+            .shape(self, key, || if self.component_has_cuts(c) { crate::solid_cuts::subtract(self, c) } else { Ok(self.uncut_pieces(c)) })
     }
 
     pub(crate) fn uncut_pieces(&self, c: &Component) -> Vec<Piece> {
@@ -9591,13 +9605,16 @@ impl Model {
         let purpose = walls::takeoff(self, id);
         let voids = walls::host_voids_in(self, id, None);
         let exterior = walls::exterior_segments(self, w, purpose, &voids);
-        let gross = walls::body_prisms(self, id, None, false, true, purpose).into_iter().map(|prism| {
-            if let Some(edges) = &exterior {
-                walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles())
-            } else {
-                walls::prism_volume(&prism) / thickness
-            }
-        }).sum::<f64>();
+        let gross = walls::body_prisms(self, id, None, false, true, purpose)
+            .into_iter()
+            .map(|prism| {
+                if let Some(edges) = &exterior {
+                    walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles())
+                } else {
+                    walls::prism_volume(&prism) / thickness
+                }
+            })
+            .sum::<f64>();
         let (lo, hi) = (self.base_z(w), self.top_z(w));
         let cut = self.plan_range(w.level).cut;
         // A hosted sill above the wall's foot does not remove any of its
@@ -9609,27 +9626,38 @@ impl Model {
             let body = walls::body_prisms(self, id, None, true, true, purpose);
             let volume = body.iter().map(walls::prism_volume).sum();
             // Count a shared horizontal boundary on only one side.
-            let area = body.iter().map(|prism| {
-                if !prism.ring.iter().any(|&p| prism.top.at(p) > z) { return 0.; }
-                let r = geom::clip(&prism.ring, |p| z - prism.bottom.at(p));
-                geom::area(&geom::clip(&r, |p| prism.top.at(p) - z)).abs()
-            }).sum();
+            let area = body
+                .iter()
+                .map(|prism| {
+                    if !prism.ring.iter().any(|&p| prism.top.at(p) > z) {
+                        return 0.;
+                    }
+                    let r = geom::clip(&prism.ring, |p| z - prism.bottom.at(p));
+                    geom::area(&geom::clip(&r, |p| prism.top.at(p) - z)).abs()
+                })
+                .sum();
             (volume, area)
         } else {
             // Hosted objects with shaped voids deliberately leave the wall
             // prisms intact. Measure the same difference as the model view.
-            crate::view3d::cut_wall_body(self, id, None, &voids, &beams, purpose).iter().map(|part| {
-                let faces = part.triangles();
-                if let Some(edges) = &exterior {
-                    finish += walls::exterior_area(edges, &faces);
-                }
-                let (_, vol, area) = crate::view3d::shell_measures(&faces, Some(z));
-                (vol, area)
-            }).fold((0., 0.), |(v, a), (dv, da)| (v + dv, a + da))
+            crate::view3d::cut_wall_body(self, id, None, &voids, &beams, purpose)
+                .iter()
+                .map(|part| {
+                    let faces = part.triangles();
+                    if let Some(edges) = &exterior {
+                        finish += walls::exterior_area(edges, &faces);
+                    }
+                    let (_, vol, area) = crate::view3d::shell_measures(&faces, Some(z));
+                    (vol, area)
+                })
+                .fold((0., 0.), |(v, a), (dv, da)| (v + dv, a + da))
         };
         // A low profiled wall is viewed from above. Its topmost section
         // alone can be a single point on a curved surface.
-        if cut >= hi && voids.is_empty() && let Some(section) = self.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref()) {
+        if cut >= hi
+            && voids.is_empty()
+            && let Some(section) = self.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref())
+        {
             plan = section.projected(self, w, vec![walls::outline(self, id)]).iter().map(|r| geom::area(r).abs()).sum();
         }
         let area = exterior.map_or(net / thickness, |_| finish.abs());
@@ -9662,8 +9690,11 @@ impl Model {
         whole.solid_cuts.clear();
         whole.contacts.clear();
         whole.upward_cuts.clear();
-        let gross: f64 =
-            self.floor_body(None, &whole, None, false).into_iter().map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt()).sum();
+        let gross: f64 = self
+            .floor_body(None, &whole, None, false)
+            .into_iter()
+            .map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt())
+            .sum();
         Quantities { areas: Areas { net, openings: (gross - net).max(0.0) }, plan: Some(plan), volume }
     }
 
@@ -9803,8 +9834,13 @@ impl Model {
     /// Order linked slab operators before the floors they cut. A model
     /// loaded from disk can contain a cycle even before it is validated.
     pub(crate) fn floor_cut_order(&self, f: &Floor) -> Result<Vec<Guid>, String> {
-        fn visit(m: &Model, f: &Floor, path: &mut std::collections::BTreeSet<Guid>,
-                 done: &mut std::collections::BTreeSet<Guid>, order: &mut Vec<Guid>) -> Result<(), String> {
+        fn visit(
+            m: &Model,
+            f: &Floor,
+            path: &mut std::collections::BTreeSet<Guid>,
+            done: &mut std::collections::BTreeSet<Guid>,
+            order: &mut Vec<Guid>,
+        ) -> Result<(), String> {
             let mut local = std::collections::BTreeSet::new();
             for &g in &f.solid_cuts {
                 if !local.insert(g) {
@@ -9812,7 +9848,9 @@ impl Model {
                 }
                 match m.elements.get(g) {
                     Some(Element::Floor(other)) => {
-                        if done.contains(&g) { continue }
+                        if done.contains(&g) {
+                            continue;
+                        }
                         if path.len() >= 32 || !path.insert(g) {
                             return Err("circular or too deeply nested slab subtraction".into());
                         }
@@ -9843,19 +9881,22 @@ impl Model {
     // copy used for gross quantities may have the very same outline.
     fn contact_owner(&self, f: &Floor) -> Option<Id> {
         if let Some(first) = f.contacts.first() {
-            return self.lookup().referrers(first).find(|&key| matches!(self.elements.get(key), Some(Element::Floor(other)) if std::ptr::eq(f, other)));
+            return self
+                .lookup()
+                .referrers(first)
+                .find(|&key| matches!(self.elements.get(key), Some(Element::Floor(other)) if std::ptr::eq(f, other)));
         }
         self.derived.column_contacts(self).floor_id(self, f)
     }
 
     fn has_column_cuts(&self, id: Option<Id>, f: &Floor) -> bool {
-        !f.solid_cuts.is_empty() || !f.contacts.is_empty() || id.is_some_and(|id| !self.derived.column_contacts(self).columns(id).is_empty())
+        !f.solid_cuts.is_empty()
+            || !f.contacts.is_empty()
+            || id.is_some_and(|id| !self.derived.column_contacts(self).columns(id).is_empty())
     }
 
     /// The same contact rule for a through hole in a face and a recess ending inside a slab.
-    fn floor_operators<'a>(
-        &'a self, id: Option<Id>, f: &'a Floor, index: Option<&'a walls::Index>,
-    ) -> impl Iterator<Item = Guid> + 'a {
+    fn floor_operators<'a>(&'a self, id: Option<Id>, f: &'a Floor, index: Option<&'a walls::Index>) -> impl Iterator<Item = Guid> + 'a {
         walls::cuts_with_columns(self, id.unwrap_or_default(), &f.solid_cuts, &f.contacts, index)
     }
 
@@ -9875,12 +9916,18 @@ impl Model {
     /// An alternative rim for the physical slab. Keep the source vertices
     /// and sketch intact for snapping, dimensions and subsequent edits.
     fn floor_profile(&self, f: &Floor) -> Option<geom::Region> {
-        if !f.shape.is_empty() { return None }
+        if !f.shape.is_empty() {
+            return None;
+        }
         if !f.sketch.is_empty() {
-            if !self.types.floor.get(&f.type_name)?.tangent_arcs { return None }
+            if !self.types.floor.get(&f.type_name)?.tangent_arcs {
+                return None;
+            }
             let mut r = crate::sketch::tangent_profile(&f.sketch)?;
             // A gross takeoff fills the holes while retaining the outer arc.
-            if f.openings.is_empty() { r.holes.clear(); }
+            if f.openings.is_empty() {
+                r.holes.clear();
+            }
             return (r.holes.len() == f.openings.len()).then_some(r);
         }
         let outer = straight_rim(&f.boundary);
@@ -9890,7 +9937,9 @@ impl Model {
                 holes.get_or_insert_with(|| f.openings.clone())[i] = hole;
             }
         }
-        if outer.is_none() && holes.is_none() { return None }
+        if outer.is_none() && holes.is_none() {
+            return None;
+        }
         let lines = crate::sketch::lines_of(outer.as_ref().unwrap_or(&f.boundary), holes.as_ref().unwrap_or(&f.openings));
         let r = crate::sketch::solve_one(&lines).ok()?;
         (r.holes.len() == f.openings.len()).then_some(r)
@@ -9904,7 +9953,11 @@ impl Model {
     }
 
     fn trimmed_floor(
-        &self, id: Option<Id>, f: &Floor, faces: &BTreeMap<Guid, Vec<(Vec<P2>, walls::Plane)>>, index: Option<&walls::Index>,
+        &self,
+        id: Option<Id>,
+        f: &Floor,
+        faces: &BTreeMap<Guid, Vec<(Vec<P2>, walls::Plane)>>,
+        index: Option<&walls::Index>,
     ) -> Vec<(Vec<P2>, walls::Plane)> {
         if !f.shape.is_empty()
             && let Ok(planes) = self.shape_planes(f)
@@ -9929,7 +9982,9 @@ impl Model {
         }
         let make = || solid(std::slice::from_ref(&outline), &holes);
         let mut parts = if holes.len() >= 4 { self.derived.pierced_slab(&outline, &holes, make) } else { make() };
-        for trim in trims { parts = walls::minus(&parts, &trim); }
+        for trim in trims {
+            parts = walls::minus(&parts, &trim);
+        }
         // Only the part which reaches through both faces makes a hole.
         // Cut with the finished operator, preserving its own openings.
         let depth = self.floor_depth(f);
@@ -9969,18 +10024,21 @@ impl Model {
     /// underside triangle partitions the current top into an unchanged
     /// region and a pocket, or cuts through to the bottom of the slab.
     fn recessed_floor(&self, f: &Floor, pieces: Vec<Vec<P2>>, top: walls::Plane) -> Vec<(Vec<P2>, walls::Plane)> {
-        let mut parts = pieces.into_iter().flat_map(|ring| walls::convex_pieces(&ring))
-            .map(|r| (r, top)).collect::<Vec<_>>();
+        let mut parts = pieces.into_iter().flat_map(|ring| walls::convex_pieces(&ring)).map(|r| (r, top)).collect::<Vec<_>>();
         let depth = self.floor_depth(f);
         for &g in &f.upward_cuts {
             let Some(Element::Component(c)) = self.elements.get(g) else { continue };
-            if c.host.is_some() || c.adaptive.is_some() { continue }
+            if c.host.is_some() || c.adaptive.is_some() {
+                continue;
+            }
             let Ok(forms) = self.cached_pieces(c, &self.shape_key(c)) else { continue };
             let frame = self.component_placement(c);
             for form in forms.iter() {
                 for [a, b, d] in frame.solid(form).tris {
                     let n = crate::view3d::cross(crate::view3d::sub(b, a), crate::view3d::sub(d, a));
-                    if n[2] >= -1e-8 { continue }
+                    if n[2] >= -1e-8 {
+                        continue;
+                    }
                     let face = [a, d, b].map(|p| P2(p[0], p[1]));
                     let slope = P2(-n[0] / n[2], -n[1] / n[2]);
                     let limit = walls::Plane { z: a[2] - slope.dot(face[0]), g: slope };
@@ -10023,7 +10081,9 @@ impl Model {
     /// The flag distinguishes a trim across an edge from a hole inside the outline.
     fn floor_column_cuts(&self, id: Option<Id>, f: &Floor, index: Option<&walls::Index>) -> Vec<(Vec<P2>, bool)> {
         let mut cuts = Vec::new();
-        if !f.shape.is_empty() || !self.has_column_cuts(id, f) { return cuts }
+        if !f.shape.is_empty() || !self.has_column_cuts(id, f) {
+            return cuts;
+        }
         let depth = self.floor_depth(f);
         let top = self.floor_top(f);
         for g in self.floor_operators(id, f, index) {
@@ -10049,7 +10109,9 @@ impl Model {
                     geom::contains(hole, c.at)
                 }
             });
-            if !hidden { cuts.push((ring, trim)) }
+            if !hidden {
+                cuts.push((ring, trim))
+            }
         }
         cuts
     }
@@ -10316,11 +10378,15 @@ impl Model {
     /// and the portion below a recess. Through columns have already been
     /// subtracted from the footprint, together with the other openings.
     pub(crate) fn floor_prisms_in(
-        &self, id: Option<Id>, f: &Floor, index: Option<&walls::Index>,
+        &self,
+        id: Option<Id>,
+        f: &Floor,
+        index: Option<&walls::Index>,
     ) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
         let id = id.or_else(|| self.contact_owner(f)).or_else(|| {
             let bb = walls::plan_box(f.boundary.iter().copied())?;
-            self.lookup().floors_overlapping(bb)
+            self.lookup()
+                .floors_overlapping(bb)
                 .find(|&id| matches!(self.elements.get(id), Some(Element::Floor(other)) if std::ptr::eq(f, other)))
         });
         self.floor_body(id, f, index, true)
@@ -10329,11 +10395,18 @@ impl Model {
     /// The wall side of the junction needs the slab before cuts by
     /// walls. Column, beam and explicit cuts still apply on both sides.
     pub(crate) fn floor_body(
-        &self, id: Option<Id>, f: &Floor, index: Option<&walls::Index>, include_walls: bool,
+        &self,
+        id: Option<Id>,
+        f: &Floor,
+        index: Option<&walls::Index>,
+        include_walls: bool,
     ) -> Vec<(Vec<P2>, walls::Plane, walls::Plane)> {
         let depth = self.floor_depth(f);
         let under = self.slab_underside(f);
-        let raw = self.floor_faces_in(id, f, index).into_iter().map(|(ring, top)| (ring, under.unwrap_or(walls::Plane { z: top.z - depth, ..top }), top));
+        let raw = self
+            .floor_faces_in(id, f, index)
+            .into_iter()
+            .map(|(ring, top)| (ring, under.unwrap_or(walls::Plane { z: top.z - depth, ..top }), top));
         if !f.shape.is_empty() {
             return raw.collect();
         }
@@ -10680,7 +10753,9 @@ impl Model {
             return None;
         }
         let item = crate::browser::Item::View(self.guid(id));
-        self.browser.folders(crate::browser::Tree::Sheets).into_iter()
+        self.browser
+            .folders(crate::browser::Tree::Sheets)
+            .into_iter()
             .find(|f| f.subset.as_ref().is_some_and(|s| s.separate) && f.items.contains(&item))
             .map(|f| f.guid)
     }
@@ -10690,9 +10765,8 @@ impl Model {
     pub fn sheet_numbered(&self, n: &str) -> Option<Id> {
         let ids = self.sheets();
         for number in [true, false] {
-            let mut matching = ids.iter().copied().filter(|&id| {
-                self.sheet(id).is_some_and(|sh| if number { sh.number == n } else { sh.name == n })
-            });
+            let mut matching =
+                ids.iter().copied().filter(|&id| self.sheet(id).is_some_and(|sh| if number { sh.number == n } else { sh.name == n }));
             if let Some(id) = matching.next() {
                 return matching.next().is_none().then_some(id);
             }
@@ -12955,8 +13029,7 @@ impl Model {
             {
                 return Err(format!("{who}: object `{f}` has a parameter of that name; name it otherwise"));
             }
-            if p.available_for.len() > crate::classification::MAX_ITEMS
-                || p.default_value.as_ref().is_some_and(|v| !p.holds(v)) {
+            if p.available_for.len() > crate::classification::MAX_ITEMS || p.default_value.as_ref().is_some_and(|v| !p.holds(v)) {
                 return Err(format!("{who}: invalid availability or default value"));
             }
             p.check_ifc().map_err(|e| format!("{who}: {e}"))?;
@@ -13150,38 +13223,48 @@ impl Model {
         // plain members. Such components often have consecutive IDs, so avoid
         // putting the entire reconstruction on one worker.
         let expensive = |e: &Element| matches!(e, Element::Component(c) if !c.solid_cuts.is_empty());
-        let many_cuts = self.elements.len() >= 32
-            && self.elements.iter().filter(|(_, e)| expensive(e)).nth(31).is_some();
+        let many_cuts = self.elements.len() >= 32 && self.elements.iter().filter(|(_, e)| expensive(e)).nth(31).is_some();
         if !many_cuts && self.elements.len() < 20_000 {
             return None;
         }
         let all: Vec<(Id, &Element)> = self.elements.iter().map(|(id, e)| (*id, e)).collect();
         let (mut size, mut cuts) = (0, 0);
-        let batches: Vec<_> = all.split_inclusive(|(_, e)| {
-            size += 1;
-            if many_cuts && expensive(e) { cuts += 1 }
-            if cuts < 4 && size < 4096 { return false }
-            (size, cuts) = (0, 0);
-            true
-        }).collect();
+        let batches: Vec<_> = all
+            .split_inclusive(|(_, e)| {
+                size += 1;
+                if many_cuts && expensive(e) {
+                    cuts += 1
+                }
+                if cuts < 4 && size < 4096 {
+                    return false;
+                }
+                (size, cuts) = (0, 0);
+                true
+            })
+            .collect();
         // The batches balance the expensive cuts. Counting individual elements here
         // would put the bar near 100% while most of those cuts are still pending.
         if let Some(p) = progress {
             p.count_in_batches(batches.len());
         }
-        let check = || batches.par_iter().map(|chunk| {
-            let mut t = Tally::default();
-            for &(id, e) in *chunk {
-                if progress.is_some_and(crate::progress::Progress::cancelled) {
-                    return None;
-                }
-                self.check_element(id, e, &mut t).ok()?;
-            }
-            if let Some(p) = progress {
-                p.step(1);
-            }
-            Some(t)
-        }).collect::<Vec<_>>();
+        let check = || {
+            batches
+                .par_iter()
+                .map(|chunk| {
+                    let mut t = Tally::default();
+                    for &(id, e) in *chunk {
+                        if progress.is_some_and(crate::progress::Progress::cancelled) {
+                            return None;
+                        }
+                        self.check_element(id, e, &mut t).ok()?;
+                    }
+                    if let Some(p) = progress {
+                        p.step(1);
+                    }
+                    Some(t)
+                })
+                .collect::<Vec<_>>()
+        };
         let parts = if many_cuts { crate::view3d::render_pool()?.install(check) } else { check() };
         let mut whole = Tally::default();
         for part in parts {
@@ -13713,9 +13796,10 @@ impl Model {
                 known(&who, &w.type_name, &self.types.wall)?;
                 level_ok(w.level)?;
                 line(&who, w.start, w.end)?;
-                if w.exterior_edges.as_ref().is_some_and(|edges| {
-                    w.plan_profile.is_empty() || edges.iter().any(|i| !(1..=w.plan_profile.len()).contains(i))
-                }) {
+                if w.exterior_edges
+                    .as_ref()
+                    .is_some_and(|edges| w.plan_profile.is_empty() || edges.iter().any(|i| !(1..=w.plan_profile.len()).contains(i)))
+                {
                     return Err(format!("{who}: exterior edges must identify sides of the plan profile, numbered from one"));
                 }
                 if w.opening_depth.is_some_and(|depth| w.plan_profile.is_empty() || !(0.0 < depth && depth <= 1e6)) {
@@ -13741,7 +13825,10 @@ impl Model {
                     walls::wall_cut_order(self, id)?;
                 }
                 for (what, at) in [("attach_top", w.attach_top), ("attach_base", w.attach_base)] {
-                    if what == "attach_top" && w.trim_top && let Some(a) = at {
+                    if what == "attach_top"
+                        && w.trim_top
+                        && let Some(a) = at
+                    {
                         if !self.elements.id(a).is_some_and(|id| self.can_trim_wall(id)) {
                             return Err(format!("{who}: invalid wall trimming surface {}", self.shown(a)));
                         }
@@ -13835,9 +13922,12 @@ impl Model {
                     self.floor_cut_order(f).map_err(|why| format!("{who}: {why}"))?;
                 }
                 if !f.upward_cuts.is_empty() {
-                    if !f.shape.is_empty() || f.imported.is_some() || !f.upward_cuts.iter().all(|&g| {
-                        matches!(self.elements.get(g), Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none())
-                    }) {
+                    if !f.shape.is_empty()
+                        || f.imported.is_some()
+                        || !f.upward_cuts.iter().all(
+                            |&g| matches!(self.elements.get(g), Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none()),
+                        )
+                    {
                         return Err(format!("{who}: upward cuts need a plain slab and independent objects"));
                     }
                     crate::solid_cuts::check_target(self, id, &f.upward_cuts)?;
@@ -14829,8 +14919,7 @@ impl Model {
                             Some(Element::Column(_) | Element::StructuralColumn(_)) => true,
                             _ => false,
                         };
-                        if !matches!(e, Element::Beam(_)) || r.imported.is_some() || g == self.guid(id) || !seen.insert(g) || !valid
-                        {
+                        if !matches!(e, Element::Beam(_)) || r.imported.is_some() || g == self.guid(id) || !seen.insert(g) || !valid {
                             return Err(format!("{who}: invalid or repeated beam contact {g}"));
                         }
                     }
@@ -15937,7 +16026,9 @@ fn landings(who: &str, landings: &[Landing], risers: Option<f64>) -> Result<(), 
 /// until the next retained point so long chains cannot drift.
 fn straight_rim(ring: &[P2]) -> Option<Vec<P2>> {
     let n = ring.len();
-    if n <= 3 { return None }
+    if n <= 3 {
+        return None;
+    }
     let mut rim = None;
     let mut a = ring[n - 1];
     let mut keep_last = false;
@@ -15957,7 +16048,9 @@ fn straight_rim(ring: &[P2]) -> Option<Vec<P2>> {
                 continue;
             }
         }
-        if let Some(out) = &mut rim { out.push(b); }
+        if let Some(out) = &mut rim {
+            out.push(b);
+        }
         a = b;
         error = 0.;
     }

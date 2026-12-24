@@ -2,13 +2,13 @@
 //! previews and text for the visible rows, with the column names kept in view.
 use crate::{pal, t};
 use egui::{FontId, Rect, ScrollArea, Sense, Ui, pos2, vec2};
+use openarchistudio_core::model::{Id, Schedule};
 use openarchistudio_core::{
     model::Model,
     schedule::{self, Column, Field, Table},
 };
 use serde_json::Value;
 use std::sync::{Arc, Weak};
-use openarchistudio_core::model::{Id, Schedule};
 
 type Input = (Arc<Model>, Schedule);
 type Output = Result<Arc<Table>, String>;
@@ -31,14 +31,7 @@ impl Calculation {
         self.key.as_ref().is_some_and(|(active, view)| *view == sheet && active.ptr_eq(&Arc::downgrade(m)))
     }
 
-    pub(super) fn table(
-        &mut self,
-        ui: &Ui,
-        m: &Arc<Model>,
-        sheet: crate::Sheet,
-        id: Option<Id>,
-        sc: &Schedule,
-    ) -> Option<Output> {
+    pub(super) fn table(&mut self, ui: &Ui, m: &Arc<Model>, sheet: crate::Sheet, id: Option<Id>, sc: &Schedule) -> Option<Output> {
         if cfg!(target_arch = "wasm32") || m.elements.len() < 256 {
             return Some(schedule::table_kept(m, id, sc));
         }
@@ -50,7 +43,9 @@ impl Calculation {
             let ctx = ui.ctx().clone();
             crate::view_worker::Latest::new(
                 |(model, spec): Input, cancel| {
-                    if cancel.cancelled() { return None }
+                    if cancel.cancelled() {
+                        return None;
+                    }
                     let result = schedule::table(&model, &spec).map(Arc::new);
                     (!cancel.cancelled()).then_some(result)
                 },
@@ -62,18 +57,13 @@ impl Calculation {
             self.key = Some((Arc::downgrade(m), sheet));
             worker.request((Arc::clone(m), sc.clone()));
         }
-        self.result = if let Some(error) = worker.start().err().or_else(|| worker.take_error()) {
-            Some(Err(error))
-        } else {
-            worker.take()
-        };
+        self.result = if let Some(error) = worker.start().err().or_else(|| worker.take_error()) { Some(Err(error)) } else { worker.take() };
         if self.result.is_none() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(75));
         }
         self.result.clone()
     }
 }
-
 
 fn width(name: &str) -> f32 {
     match name {
@@ -140,12 +130,17 @@ pub(super) fn show(
     // without spaces to leave the remaining columns reachable.
     let font = FontId::proportional(11.);
     let ink = ui.visuals().text_color();
-    let widths: Vec<_> = headings.iter().enumerate().map(|(i, label)| {
-        let minimum = width(fields.get(i).map_or("", |f| &f.name));
-        label.split_whitespace().map(|word| {
-            (ui.painter().layout_no_wrap(word.into(), font.clone(), ink).size().x.ceil() + 9.).min(146.)
-        }).fold(minimum, f32::max)
-    }).collect();
+    let widths: Vec<_> = headings
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            let minimum = width(fields.get(i).map_or("", |f| &f.name));
+            label
+                .split_whitespace()
+                .map(|word| (ui.painter().layout_no_wrap(word.into(), font.clone(), ink).size().x.ceil() + 9.).min(146.))
+                .fold(minimum, f32::max)
+        })
+        .collect();
     let total = widths.iter().sum::<f32>();
     let scale = ((ui.available_width() - 12.) / total.max(1.)).clamp(1., 1.8);
     let layout = Layout { widths: widths.iter().map(|w| w * scale).collect(), width: total * scale };
@@ -153,9 +148,12 @@ pub(super) fn show(
     let row_height = if tall { 64. } else { 38. };
     let area = ScrollArea::horizontal().id_salt("catalogue columns").show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.;
-        let height = headings.iter().zip(&layout.widths).map(|(label, w)| {
-            ui.painter().layout(label.clone(), font.clone(), ink, *w - 8.).size().y + 6.
-        }).fold(60., f32::max).min(100.);
+        let height = headings
+            .iter()
+            .zip(&layout.widths)
+            .map(|(label, w)| ui.painter().layout(label.clone(), font.clone(), ink, *w - 8.).size().y + 6.)
+            .fold(60., f32::max)
+            .min(100.);
         let header = layout.row(ui, height, ui.visuals().widgets.inactive.bg_fill, |ui, i, rect| {
             label(ui, rect, headings[i].clone(), true, false);
         });
@@ -175,7 +173,9 @@ pub(super) fn show(
                 let rect = layout.row(ui, row_height, color, |ui, i, rect| {
                     let Some(v) = row.get(i) else { return };
                     let field = fields.get(i).filter(|f| f.formula.is_none()).map_or("", |f| f.name.as_str());
-                    if field == "Color" && let Some(rgb) = v.as_str().and_then(schedule::swatch) {
+                    if field == "Color"
+                        && let Some(rgb) = v.as_str().and_then(schedule::swatch)
+                    {
                         ui.painter_at(rect).rect_filled(rect.shrink(5.), 1., egui::Color32::from_rgb(rgb.0, rgb.1, rgb.2));
                     } else if let Some(&id) = ids.first()
                         && schedule::is_preview(field)
@@ -192,7 +192,9 @@ pub(super) fn show(
                             let s = format(i, &table.columns[i], v);
                             match field {
                                 "Handing" => t(&s).to_string(),
-                                "Category" if !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase()) => crate::lang::category(&s, false),
+                                "Category" if !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase()) => {
+                                    crate::lang::category(&s, false)
+                                }
                                 _ => s,
                             }
                         };

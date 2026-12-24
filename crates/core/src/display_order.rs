@@ -62,7 +62,11 @@ impl Model {
             // In plan, covers sit below the drafting strokes at their
             // own level. Cut columns and annotations still cover axes.
             Element::DetailLine(l) if matches!(self.elements.get(l.view), Some(Element::Level(_) | Element::PlanView(_))) => 6,
-            Element::FilledRegion(r) if r.overlay && matches!(self.elements.get(r.view), Some(Element::Level(_) | Element::PlanView(_))) => 5,
+            Element::FilledRegion(r)
+                if r.overlay && matches!(self.elements.get(r.view), Some(Element::Level(_) | Element::PlanView(_))) =>
+            {
+                5
+            }
             // A page hatch and its boundary precede page linework at
             // the same level. A leader's marker on the model plane
             // still covers its shaft.

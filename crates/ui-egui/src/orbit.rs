@@ -2117,12 +2117,11 @@ impl BimApp {
         // The CPU renderer traces solar rays through clipped geometry. The
         // card's screen-space ambient occlusion cannot see off-screen casters.
         // Mixed shaded and wireframe layers share the CPU depth buffer.
-        let cpu = active
-            .or_else(|| model.default_3d())
-            .and_then(|id| openarchistudio_core::graphics::graphics_of(&model, id))
-            .is_some_and(|g| {
+        let cpu =
+            active.or_else(|| model.default_3d()).and_then(|id| openarchistudio_core::graphics::graphics_of(&model, id)).is_some_and(|g| {
                 let g = g.resolved(&model);
-                g.sun.enabled() || model.project_layers.catalogue.combinations.get(&g.layer_combination).is_some_and(|c| !c.wireframe.is_empty())
+                g.sun.enabled()
+                    || model.project_layers.catalogue.combinations.get(&g.layer_combination).is_some_and(|c| !c.wireframe.is_empty())
             });
         let card_ready = !cpu && self.card.ready().is_some();
         if !o.prepare(ui.ctx(), &model, (w, h), lens, card_ready) {

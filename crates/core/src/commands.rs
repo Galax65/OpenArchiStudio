@@ -4731,14 +4731,15 @@ fn plan_param(c: &str, m: &Model, p: &Value, key: &str) -> Result<(Guid, Option<
         v if absent(v) => m.levels().first().map(|(id, _)| *id).ok_or_else(|| bad(c, "the model has no levels"))?,
         Some(Value::String(n)) if Guid::parse(n).is_none() => {
             let levels = m.levels();
-            levels.iter()
-            .find(|(_, l)| l.name == *n)
-            .map(|(id, _)| *id)
-            .or_else(|| m.elements.iter().find_map(|(id, e)| matches!(e, Element::PlanView(v) if v.name == *n).then_some(*id)))
-            .ok_or_else(|| {
-                let names: Vec<&str> = levels.iter().map(|(_, l)| l.name.as_str()).collect();
-                bad(c, format!("no level or plan view named `{n}` (the levels are: {})", names.join(", ")))
-            })?
+            levels
+                .iter()
+                .find(|(_, l)| l.name == *n)
+                .map(|(id, _)| *id)
+                .or_else(|| m.elements.iter().find_map(|(id, e)| matches!(e, Element::PlanView(v) if v.name == *n).then_some(*id)))
+                .ok_or_else(|| {
+                    let names: Vec<&str> = levels.iter().map(|(_, l)| l.name.as_str()).collect();
+                    bad(c, format!("no level or plan view named `{n}` (the levels are: {})", names.join(", ")))
+                })?
         }
         Some(v) => serde_json::from_value::<Guid>(v.clone())
             .ok()
@@ -5289,7 +5290,9 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
         extra.insert("library_part_name".into(), json!(origin.name));
     }
     if e.params().is_some() && m.classification.bindings.iter().any(|b| e.params().is_some_and(|v| v.contains_key(&b.parameter))) {
-        let properties: Map<_, _> = m.parameters.iter()
+        let properties: Map<_, _> = m
+            .parameters
+            .iter()
             .filter(|(_, p)| !p.available_for.is_empty() && p.applies_to(m, e))
             .map(|(name, p)| (name.clone(), crate::parameters::value_of(m, e, name, p).cloned().unwrap_or(Value::Null)))
             .collect();
@@ -6874,9 +6877,8 @@ fn import_assets(s: &mut Session, p: &Value) -> R {
     let sel = asset_selection(c, p)?;
     let existing = match string(c, p, "existing")? {
         None => crate::assets_file::Existing::Skip,
-        Some(e) => {
-            crate::assets_file::Existing::parse(&e).ok_or_else(|| bad(c, format!("`existing` is {}, not `{e}`", crate::assets_file::Existing::NAMES)))?
-        }
+        Some(e) => crate::assets_file::Existing::parse(&e)
+            .ok_or_else(|| bad(c, format!("`existing` is {}, not `{e}`", crate::assets_file::Existing::NAMES)))?,
     };
     let full = beside(s, &path);
     let size = std::fs::metadata(&full).map_err(|e| bad(c, format!("{}: {e}", full.display())))?.len();
@@ -7466,7 +7468,9 @@ fn render_view(s: &mut Session, p: &Value) -> R {
         };
         let mut image = scene.render_in(&cam, &[], &look);
         // What its section box cuts, filled.
-        if look.section_box().is_some() && let Some(source) = view3d::CapSource::for_look_cancellable(m, &look, &|| false) {
+        if look.section_box().is_some()
+            && let Some(source) = view3d::CapSource::for_look_cancellable(m, &look, &|| false)
+        {
             image.capped(&cam, &source.caps_in(m, three.or_else(|| m.default_3d()), &look), &[], &look);
         }
         // Its background where nothing is drawn.
@@ -7546,7 +7550,9 @@ fn render_view(s: &mut Session, p: &Value) -> R {
         Some(Value::String(n)) => m.levels().iter().any(|(_, l)| l.name == *n),
         Some(v) => v.as_u64().is_some_and(|id| m.level(id).is_some()),
     };
-    let paper_of = if level { None } else {
+    let paper_of = if level {
+        None
+    } else {
         view.and_then(|v| v.as_u64().or_else(|| m.sheet_numbered(v.as_str()?))).and_then(|id| {
             let sh = m.sheet(id)?;
             Some((id, sh.number.clone(), sh.paper()?))
@@ -20551,7 +20557,10 @@ fn from_catalogue(s: &mut Session, p: &Value, category: &str) {
         let t = crate::model::RunType { width, depth, round: false, material, profile: Some(profile), clear_section: None };
         m.types.runs.entry("beam".into()).or_default().insert(name.to_string(), t);
     } else {
-        m.types.structural_column.insert(name.to_string(), ColumnType { sides: None, material: String::new(), width, depth, round: false, profile: Some(profile) });
+        m.types.structural_column.insert(
+            name.to_string(),
+            ColumnType { sides: None, material: String::new(), width, depth, round: false, profile: Some(profile) },
+        );
     }
 }
 
@@ -23126,10 +23135,14 @@ fn place(s: &mut Session, p: &Value) -> R {
         .transpose()?;
     let m = &s.model;
     let sheet = match p.get("sheet") {
-        Some(Value::String(n)) if Guid::parse(n).is_none() => m.sheet_numbered(n)
-            .ok_or_else(|| bad(c, format!("no unique sheet `{n}`; use the sheet ID or GUID")))?,
-        Some(v) => serde_json::from_value::<Guid>(v.clone()).ok().and_then(|g| m.elements.id(g))
-            .filter(|id| m.sheet(*id).is_some()).ok_or_else(|| bad(c, format!("`sheet`: {v} is not a sheet")))?,
+        Some(Value::String(n)) if Guid::parse(n).is_none() => {
+            m.sheet_numbered(n).ok_or_else(|| bad(c, format!("no unique sheet `{n}`; use the sheet ID or GUID")))?
+        }
+        Some(v) => serde_json::from_value::<Guid>(v.clone())
+            .ok()
+            .and_then(|g| m.elements.id(g))
+            .filter(|id| m.sheet(*id).is_some())
+            .ok_or_else(|| bad(c, format!("`sheet`: {v} is not a sheet")))?,
         None => return Err(bad(c, "`sheet`, a sheet's number or id, is required")),
     };
     let scale = num(c, p, "scale")?;
@@ -25363,16 +25376,7 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                 .group(&group)
                 .map(|g| g.id)
                 .ok_or_else(|| bad(c, format!("the file has no group `{group}`: make it with `add_group`")))?;
-            let def = Definition {
-                guid,
-                name: name.clone(),
-                kind,
-                of,
-                group: g,
-                visible,
-                description,
-                modifiable,
-            };
+            let def = Definition { guid, name: name.clone(), kind, of, group: g, visible, description, modifiable };
             file.add(def).map_err(|e| bad(c, e))?;
             file.write(&path).map_err(|e| bad(c, e))?;
             Ok(json!({"name": name, "guid": guid, "group": group, "kind": kind, "path": path}))
@@ -25396,8 +25400,9 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                 (Some(g), _) => {
                     file.parameters.iter().find(|q| q.guid == g).ok_or_else(|| bad(c, format!("the file has no parameter {g}")))?
                 }
-                (None, Some(n)) => file.parameters.iter().find(|q| q.name == *n)
-                    .ok_or_else(|| bad(c, format!("the file has no parameter `{n}`")))?,
+                (None, Some(n)) => {
+                    file.parameters.iter().find(|q| q.name == *n).ok_or_else(|| bad(c, format!("the file has no parameter `{n}`")))?
+                }
                 (None, None) => return Err(bad(c, "`name` or `guid` is required: the file's parameter to load")),
             };
             if of.is_some() && of != def.of {
@@ -25501,11 +25506,7 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                 if let Some(d) = file.parameters.iter().find(|d| d.name == q.name) {
                     return Err(bad(
                         c,
-                        format!(
-                            "the file holds `{}` as {}, which object `{fam}` shares as {g}: one name is one GUID",
-                            d.name,
-                            d.guid
-                        ),
+                        format!("the file holds `{}` as {}, which object `{fam}` shares as {g}: one name is one GUID", d.name, d.guid),
                     ));
                 }
                 let id = match group_id {
@@ -26652,8 +26653,10 @@ fn modify(s: &mut Session, p: &Value) -> R {
                     let references = beams.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
                     json!(references)
                 }
-                "solid_cuts" | "upward_cuts" if matches!(e, Element::Floor(_))
-                    || (k == "solid_cuts" && matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_))) => {
+                "solid_cuts" | "upward_cuts"
+                    if matches!(e, Element::Floor(_))
+                        || (k == "solid_cuts" && matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_))) =>
+                {
                     let cuts = val.as_array().ok_or_else(|| bad(c, format!("{k} requires a list of cutting elements")))?;
                     let references = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
                     json!(references)
@@ -26726,7 +26729,8 @@ fn modify(s: &mut Session, p: &Value) -> R {
         }
         let mut e2 = serde_json::from_value::<Element>(v).map_err(|e| bad(c, format!("element {id}: {e}")))?;
         if let Element::Wall(w) = &mut e2
-            && fields.contains_key("attach_top") && !fields.contains_key("trim_top")
+            && fields.contains_key("attach_top")
+            && !fields.contains_key("trim_top")
         {
             w.trim_top = false;
         }
@@ -29390,8 +29394,11 @@ fn split(s: &mut Session, p: &Value) -> R {
     if !first.plan_profile.is_empty() {
         let fraction = along / len;
         let selected = first.exterior_edges.as_ref().map(|edges| {
-            geom::ring_edges(&first.plan_profile).enumerate()
-                .filter(|(i, _)| edges.contains(&(i + 1))).map(|(_, edge)| edge).collect::<Vec<_>>()
+            geom::ring_edges(&first.plan_profile)
+                .enumerate()
+                .filter(|(i, _)| edges.contains(&(i + 1)))
+                .map(|(_, edge)| edge)
+                .collect::<Vec<_>>()
         });
         first.plan_profile = geom::clip(&first.plan_profile, |p| fraction - p.0);
         second.plan_profile = geom::clip(&second.plan_profile, |p| p.0 - fraction);
@@ -29402,14 +29409,20 @@ fn split(s: &mut Session, p: &Value) -> R {
         // coordinates. The new end made by the split is not a finish.
         if let Some(edges) = selected {
             for part in [&mut first, &mut second] {
-                part.exterior_edges = Some(geom::ring_edges(&part.plan_profile).enumerate().filter_map(|(i, (a, b))| {
-                    edges.iter().any(|&(p, q)| {
-                        let d = q - p;
-                        [a, b].iter().all(|&x| {
-                            (x - p).cross(d).abs() <= 1e-8 && (x - p).dot(x - q) <= 1e-8
+                part.exterior_edges = Some(
+                    geom::ring_edges(&part.plan_profile)
+                        .enumerate()
+                        .filter_map(|(i, (a, b))| {
+                            edges
+                                .iter()
+                                .any(|&(p, q)| {
+                                    let d = q - p;
+                                    [a, b].iter().all(|&x| (x - p).cross(d).abs() <= 1e-8 && (x - p).dot(x - q) <= 1e-8)
+                                })
+                                .then_some(i + 1)
                         })
-                    }).then_some(i + 1)
-                }).collect());
+                        .collect(),
+                );
             }
         }
         for p in &mut first.plan_profile {
@@ -30371,8 +30384,11 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
         .iter()
         .flat_map(|g| lookup.referrers(g))
         .filter(|id| match m.elements.get(*id) {
-            Some(Element::Wall(w)) => w.attach_top.is_some_and(|g| gone.contains(&g)) || w.attach_base.is_some_and(|g| gone.contains(&g))
-                || w.solid_cuts.iter().chain(&w.contacts).any(|g| gone.contains(g)),
+            Some(Element::Wall(w)) => {
+                w.attach_top.is_some_and(|g| gone.contains(&g))
+                    || w.attach_base.is_some_and(|g| gone.contains(&g))
+                    || w.solid_cuts.iter().chain(&w.contacts).any(|g| gone.contains(g))
+            }
             Some(Element::Column(col) | Element::StructuralColumn(col)) => {
                 col.attach_top.is_some_and(|g| gone.contains(&g)) || col.attach_base.is_some_and(|g| gone.contains(&g))
             }
@@ -30384,8 +30400,10 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
             // A 3D view whose work plane's level goes sketches on the lowest level again.
             Some(Element::View3D(v)) => v.work_plane.as_ref().is_some_and(|wp| wp.level.is_some_and(|l| gone.contains(&l))),
             // A board supplied by one that goes is left without a supply.
-            Some(Element::Component(c)) => c.solid_cuts.iter().any(|g| gone.contains(g))
-                || c.panel.as_ref().and_then(|p| p.supply_from).is_some_and(|up| gone.contains(&up)),
+            Some(Element::Component(c)) => {
+                c.solid_cuts.iter().any(|g| gone.contains(g))
+                    || c.panel.as_ref().and_then(|p| p.supply_from).is_some_and(|up| gone.contains(&up))
+            }
             // A circuit loses the devices that go, and stays, a spare, when none is left.
             Some(Element::Circuit(x)) => x.devices.iter().any(|d| gone.contains(d)),
             // A framing system loses the members that go; a member gone directly leaves its system.

@@ -2404,7 +2404,8 @@ fn an_object_file_brings_only_an_object_and_nulls_take_values_away() {
     let mut s = Session::new();
     // A file that says to delete or rename: only the object it holds comes in.
     let path = std::env::temp_dir().join(format!("openarchistudio-chair-{}.oas", std::process::id()));
-    let data = openarchistudio_oas::encode(json!({"name": "Chair", "delete": true, "rename": "Gone", "types": {"Tall": {"Height": 1100}}})).unwrap();
+    let data = openarchistudio_oas::encode(json!({"name": "Chair", "delete": true, "rename": "Gone", "types": {"Tall": {"Height": 1100}}}))
+        .unwrap();
     std::fs::write(&path, data.to_string()).unwrap();
     run(&mut s, "object", json!({"path": path}));
     let _ = std::fs::remove_file(&path);

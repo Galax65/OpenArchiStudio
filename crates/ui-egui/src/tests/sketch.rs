@@ -828,7 +828,8 @@ fn unchanged_roof_angle_text_keeps_exact_pitches_and_history_in_all_three_editor
 
 #[test]
 fn roof_edge_edits_keep_pending_scope_and_cancel_without_touching_project_history() {
-    let mut h = app(r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slope":30, "gables":[1,3], "pivot_offsets":[120.25,0,85,0]}"#);
+    let mut h =
+        app(r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slope":30, "gables":[1,3], "pivot_offsets":[120.25,0,85,0]}"#);
     let roof = ids(&h, "roof")[0];
     h.state_mut().selection = vec![roof];
     h.run();

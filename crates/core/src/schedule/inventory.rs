@@ -120,8 +120,7 @@ fn category(e: &Element) -> &'static str {
 }
 
 fn material(m: &Model, e: &Element) -> Value {
-    let name = e.params().and_then(|p| p.get(CORE_MATERIAL)).and_then(Value::as_str)
-        .unwrap_or_else(|| super::finishes::base(m, e, ""));
+    let name = e.params().and_then(|p| p.get(CORE_MATERIAL)).and_then(Value::as_str).unwrap_or_else(|| super::finishes::base(m, e, ""));
     if let Some(index) = m.materials.get(name).and_then(|mat| mat.building.as_ref()).and_then(|b| b.source_index) {
         return Value::String(index.to_string());
     }
@@ -147,7 +146,10 @@ fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Opti
     let (mut area, mut volume) = (0., 0.);
     let siblings = m.hosted_voids(id);
     let at = siblings.iter().position(|(key, _)| *key == opening)?;
-    let others: Vec<_> = siblings.iter().enumerate().filter(|(i, _)| *i != at)
+    let others: Vec<_> = siblings
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != at)
         .flat_map(|(i, (_, voids))| voids.iter().map(move |v| (i < at, v.iter().map(local).collect::<Vec<_>>())))
         .collect();
     // Each opening is measured against its unperforated host. Another
@@ -164,29 +166,39 @@ fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Opti
             let flush = solid.iter().any(|&[x, y, z]| {
                 let v = cross(sub(y, x), sub(z, x));
                 let norm = dot(v, v);
-                if norm < 1e-14 || dot(sub(p, x), v).powi(2) > 1e-8 * norm
-                    || dot(n, v).powi(2) < (1. - 1e-9) * norm * dot(n, n)
-                { return false }
+                if norm < 1e-14 || dot(sub(p, x), v).powi(2) > 1e-8 * norm || dot(n, v).powi(2) < (1. - 1e-9) * norm * dot(n, n) {
+                    return false;
+                }
                 [(x, y), (y, z), (z, x)].iter().all(|&(i, j)| dot(v, cross(sub(j, i), sub(p, i))) >= -1e-8 * norm)
             });
-            if !flush { contact.push([a, b, c]); }
-        }).ok()?;
-        if inside.is_empty() { continue; }
+            if !flush {
+                contact.push([a, b, c]);
+            }
+        })
+        .ok()?;
+        if inside.is_empty() {
+            continue;
+        }
         // A crossing opening interrupts both reveals. Where cuts share a
         // coplanar surface, the first opening owns it and the common volume.
         for (prior, cutter) in &others {
             if *prior {
                 inside = crate::csg::subtract(&inside, cutter, &mut meter).ok()?;
-                if inside.is_empty() { break; }
+                if inside.is_empty() {
+                    break;
+                }
             }
             contact = crate::csg::exposed_faces(contact, cutter, &mut meter, *prior).ok()?;
         }
         let (_, v, _) = shell_measures(&inside, None);
         if v > 1e-6 {
-            area += contact.iter().map(|&[a,b,c]| {
-                let n = cross(sub(b, a), sub(c, a));
-                dot(n, n).sqrt() / 2.
-            }).sum::<f64>();
+            area += contact
+                .iter()
+                .map(|&[a, b, c]| {
+                    let n = cross(sub(b, a), sub(c, a));
+                    dot(n, n).sqrt() / 2.
+                })
+                .sum::<f64>();
             volume += v;
         }
     }
@@ -211,12 +223,16 @@ fn shell_area(m: &Model, c: &crate::model::Component, faces: &Faces) -> Option<f
     let flexed = obj.flexed(&values).ok()?;
     let [form] = flexed.forms.as_slice() else { return None };
     let depth = (worth(&form.to, &values).ok()? - worth(&form.from, &values).ok()?).abs();
-    if depth <= 1e-8 { return None; }
+    if depth <= 1e-8 {
+        return None;
+    }
     let Some(Val::Number(n)) = values.get("Reference Edges") else {
         return Some(faces.values.get("Net Volume")? * 1e3 / depth);
     };
     let lines = form.sketch.get(..*n as usize)?;
-    if lines.is_empty() { return None; }
+    if lines.is_empty() {
+        return None;
+    }
     let drawn = lines.iter().map(|l| l.curve(&mut |expr| worth(expr, &values))).collect::<Result<Vec<_>, _>>().ok()?;
     if !m.component_has_cuts(c) {
         let length = drawn.iter().map(|line| line.curve.length()).sum::<f64>();
@@ -272,7 +288,9 @@ fn glazed_measures(m: &Model, o: &crate::model::Opening, glass: &str) -> Option<
     let mut pieces = def.pieces(&values).ok()?.into_iter();
     let (mut area, mut volume) = (0., 0.);
     for form in def.forms.iter().filter(|form| !form.void) {
-        if let Some(visible) = &form.visible && worth(visible, &values).ok()? == 0. {
+        if let Some(visible) = &form.visible
+            && worth(visible, &values).ok()? == 0.
+        {
             continue;
         }
         let part = pieces.next()?;
@@ -306,7 +324,9 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
             } else {
                 j["volume"] = faces.value(m, "Net Volume");
             }
-            if let Element::Component(c) = e && role(e) == "shell" {
+            if let Element::Component(c) = e
+                && role(e) == "shell"
+            {
                 j["area"] = json!(shell_area(m, c, &faces));
             } else {
                 j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
@@ -331,7 +351,8 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
                 let area = if *reveals != 0. { 2. * (d.width + d.height) * m.thickness(wall) } else { 0. };
                 j["area"] = json!(area / 1e6);
                 j["volume"] = json!(0.);
-            } else if triangles.is_empty() && e.column().is_some()
+            } else if triangles.is_empty()
+                && e.column().is_some()
                 && crate::walls::column_after_contacts(m, id, e, None).is_some_and(|body| body.is_empty())
             {
                 j["area"] = json!(0.);
@@ -342,11 +363,14 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
                     // Column cladding wraps the shaft. End faces contribute
                     // to the enclosed volume but not the lateral area.
                     use crate::view3d::{cross, dot, sub};
-                    area = triangles.iter().map(|&[a, b, c]| {
-                        let n = cross(sub(b, a), sub(c, a));
-                        let len = dot(n, n).sqrt();
-                        if n[2].abs() <= 1e-8 * len { len / 2. } else { 0. }
-                    }).sum();
+                    area = triangles
+                        .iter()
+                        .map(|&[a, b, c]| {
+                            let n = cross(sub(b, a), sub(c, a));
+                            let len = dot(n, n).sqrt();
+                            if n[2].abs() <= 1e-8 * len { len / 2. } else { 0. }
+                        })
+                        .sum();
                 }
                 if !matches!(e, Element::Stair(_) | Element::Railing(_)) {
                     j["area"] = json!(area / 1e6);
@@ -434,18 +458,32 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
 }
 
 pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, Value)> {
-    let names = sc.fields.iter().map(|f| &f.name)
-        .chain(sc.filters.iter().map(|f| &f.field))
-        .chain(sc.sort.iter().map(|s| &s.field));
-    let measure = sc.fields.iter().any(|f| f.formula.is_some()) || names.into_iter().any(|n| {
-        FIELDS.iter().any(|(name, _, from)| n == name && matches!(from, From::Inventory(_, "area" | "volume")))
-    });
+    let names = sc.fields.iter().map(|f| &f.name).chain(sc.filters.iter().map(|f| &f.field)).chain(sc.sort.iter().map(|s| &s.field));
+    let measure = sc.fields.iter().any(|f| f.formula.is_some())
+        || names
+            .into_iter()
+            .any(|n| FIELDS.iter().any(|(name, _, from)| n == name && matches!(from, From::Inventory(_, "area" | "volume"))));
     let mut out = Vec::new();
     for (&id, e) in m.elements.iter() {
-        if !matches!(e, Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_) | Element::Beam(_)
-            | Element::Floor(_) | Element::Roof(_) | Element::Component(_) | Element::Window(_) | Element::Door(_)
-            | Element::Stair(_) | Element::Railing(_) | Element::Ceiling(_) | Element::Ramp(_) | Element::Footing(_)
-            | Element::Toposolid(_) | Element::Room(_)) {
+        if !matches!(
+            e,
+            Element::Wall(_)
+                | Element::Column(_)
+                | Element::StructuralColumn(_)
+                | Element::Beam(_)
+                | Element::Floor(_)
+                | Element::Roof(_)
+                | Element::Component(_)
+                | Element::Window(_)
+                | Element::Door(_)
+                | Element::Stair(_)
+                | Element::Railing(_)
+                | Element::Ceiling(_)
+                | Element::Ramp(_)
+                | Element::Footing(_)
+                | Element::Toposolid(_)
+                | Element::Room(_)
+        ) {
             continue;
         }
         let mut j = json!({"id": id, "mark": mark(e), "level": m.level_of(e), "category": m.language.word(category(e)),
@@ -456,7 +494,9 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
     if measure {
         // Preserve row and reduction order. Only independent geometry
         // queries run concurrently on the bounded modelling workers.
-        if out.len() >= 128 && let Some(pool) = crate::view3d::render_pool() {
+        if out.len() >= 128
+            && let Some(pool) = crate::view3d::render_pool()
+        {
             use rayon::prelude::*;
             pool.install(|| out.par_iter_mut().for_each(|(id, e, j)| measures(m, *id, e, j)));
         } else {

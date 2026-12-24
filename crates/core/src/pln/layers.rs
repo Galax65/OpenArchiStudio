@@ -72,10 +72,15 @@ impl Project<'_> {
                     if owner.is_none() {
                         // A report window points to a scheme through its database.
                         // Match the scheme's internal ID, independent of title or row order.
-                        table = db.one(view, "window-state").ok()
+                        table = db
+                            .one(view, "window-state")
+                            .ok()
                             .and_then(|state| db.one(state, "schedule-db").ok())
-                            .and_then(|table| ["schedule-scheme", "component-scheme", "surface-scheme"]
-                                .into_iter().find_map(|role| db.one(table, role).ok()))
+                            .and_then(|table| {
+                                ["schedule-scheme", "component-scheme", "surface-scheme"]
+                                    .into_iter()
+                                    .find_map(|role| db.one(table, role).ok())
+                            })
                             .and_then(|scheme| Some((scheme.id(49).ok()?, scheme.text(81).ok()?)));
                     }
                     let label = m
@@ -112,7 +117,9 @@ impl Project<'_> {
                         combo.locked.insert(k);
                     }
                     match v.byte(p + 6)? {
-                        1 => { combo.wireframe.insert(k); }
+                        1 => {
+                            combo.wireframe.insert(k);
+                        }
                         0 => {}
                         _ => partial = true,
                     }
