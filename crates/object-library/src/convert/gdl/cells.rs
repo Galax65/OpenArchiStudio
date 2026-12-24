@@ -193,7 +193,9 @@ pub(super) fn write(b: &mut Builder, name: String, value: Binding) -> Result<()>
             match (known, &value) {
                 (Some(known), _) => either(&b.shared, &test, value.clone(), known).inspect_err(|_| b.need(formula))?,
                 // A script reads no cell before it sets it, but a number it has not set is 0.
-                (None, Binding::Number(x)) => Binding::Number(b.shared.keep(format!("if({test},{x},0)"))?),
+                (None, Binding::Number(_) | Binding::Surface(..)) => {
+                    either(&b.shared, &test, value.clone(), Binding::Number("0".into())).inspect_err(|_| b.need(formula))?
+                }
                 (None, value) => value.clone(),
             }
         };
@@ -222,11 +224,22 @@ pub(super) fn either(shared: &Shared, test: &str, a: Binding, c: Binding) -> Res
     match (a, c) {
         (a, c) if a == c => Ok(a),
         (Binding::Number(a), Binding::Number(c)) => number(a, c).map(Binding::Number),
+        (a @ (Binding::Number(_) | Binding::Surface(..)), c @ (Binding::Number(_) | Binding::Surface(..))) => {
+            let parts = |x: Binding| match x {
+                Binding::Surface(value, surface) => (value, surface),
+                Binding::Number(value) => (value, "0".to_owned()),
+                _ => Default::default(),
+            };
+            let ((a, own), (c, other)) = (parts(a), parts(c));
+            Ok(Binding::Surface(number(a, c)?, number(own, other)?))
+        }
         (Binding::Text(a), Binding::Text(c)) if flow::worded("string:", &a, &c) => Ok(Binding::Text(expr::chosen(test))),
         (Binding::Array(size, a), Binding::Array(other, c))
-            if size == other && a.len() == c.len() && a.iter().zip(&c).all(|(x, y)| (x.0, &x.1) == (y.0, &y.1) && (!x.0 || x.2 == y.2)) =>
+            if size == other
+                && a.len() == c.len()
+                && a.iter().zip(&c).all(|(x, y)| (x.0, &x.1) == (y.0, &y.1) && (x.0 != "string:" || x.2 == y.2)) =>
         {
-            let cells = a.into_iter().zip(c).map(|((text, at, x), (_, _, y))| Ok((text, at, number(x, y)?)));
+            let cells = a.into_iter().zip(c).map(|((kind, at, x), (_, _, y))| Ok((kind, at, number(x, y)?)));
             Ok(Binding::Array(size, cells.collect::<Result<_>>()?))
         }
         (Binding::Dictionary(a), Binding::Dictionary(c)) => {
@@ -236,7 +249,7 @@ pub(super) fn either(shared: &Shared, test: &str, a: Binding, c: Binding) -> Res
             for key in a.keys().chain(c.keys()).collect::<BTreeSet<_>>() {
                 let value = match (key.0.as_str(), a.get(key), c.get(key)) {
                     (_, Some(x), Some(y)) if x == y => x.clone(),
-                    ("", x, y) => number(x.cloned().unwrap_or_else(|| "0".into()), y.cloned().unwrap_or_else(|| "0".into()))?,
+                    ("" | SURFACE, x, y) => number(x.cloned().unwrap_or_else(|| "0".into()), y.cloned().unwrap_or_else(|| "0".into()))?,
                     ("string:", Some(x), Some(y)) if flow::worded("string:", x, y) => expr::chosen(test),
                     ("dict:" | OPEN, x, y) => x.or(y).cloned().unwrap_or_default(),
                     _ => return Err("conditional dictionary".into()),

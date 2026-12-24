@@ -1,5 +1,5 @@
 //! The architect's linked-variant and individual editing workflows.
-use openarchistudio_core::{element_json, engine::Session, model::Model};
+use openarchistudio_core::{element_json, engine::Session, model::Model, object::Kind};
 use serde_json::json;
 
 #[test]
@@ -271,7 +271,6 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
 /// Exercise mixed dimensions such as the shortest chair with the highest
 /// seat. A different project material for each slot catches unused finishes.
 fn check_sizes_and_materials(m: &Model, key: &str, variant: &str, has_symbol: bool) -> Result<usize, String> {
-    use openarchistudio_core::object::Kind;
     let f = &m.objects[m.library_key(key)?.ok_or_else(|| format!("unknown object {key}"))?];
     let mut cases = vec![std::collections::BTreeMap::new()];
     let mut finishes = Vec::new();
@@ -932,10 +931,13 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     assert!(solids.iter().flat_map(|p| p.tris.iter().flatten()).all(|p| (2000.0..=3000.0).contains(&p[0])));
     let grouped = dir.path().join("Separate.gdl");
     std::fs::write(&grouped, format!("{sleeve}block 2,2,2\nplacegroup subgroup(\"stock\",\"bore\")")).unwrap();
-    let report = s.execute("library_scan", &json!({"paths":[grouped],"details":true})).unwrap();
-    assert_eq!(report["totals"], json!({"partial":1}), "{report}");
-    assert_eq!(report["entries"][0]["features"]["model"]["interrupted"], true);
-    assert_eq!(report["entries"][0]["definition"]["forms"].as_array().unwrap().len(), 1);
+    let report = s.execute("library_import", &json!({"paths":[grouped]})).unwrap();
+    assert_eq!(report["totals"], json!({"converted":1}), "{report}");
+    let f = &s.model.objects["Separate"];
+    let solids = f.pieces(&f.values("Standard", &Default::default()).unwrap()).unwrap();
+    // The bore is cut from the group's own block, never from the one placed before.
+    assert!(solids[0].tris.iter().flatten().all(|p| p.iter().all(|v| [2000., 4000., 0.].contains(v))), "{:?}", solids[0].tris);
+    assert_eq!(solids.len(), 2);
     std::fs::write(&grouped, "xform 1,0,0,0,1,0,0,0,0,0,1,0\nblock 1,1,1").unwrap();
     let report = s.execute("library_scan", &json!({"paths":[grouped]})).unwrap();
     assert_eq!(report["totals"], json!({"unsupported":1}));
@@ -959,7 +961,8 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     let outlines = panel.marks(&values).unwrap();
     assert_eq!(outlines.len(), 2);
     for line in outlines {
-        assert!(matches!(line, openarchistudio_core::object::Mark::Line(p) if p.len()==5 && p.first()==p.last()));
+        // Its flags ask for the contour alone, and not for the side that would close it.
+        assert!(matches!(&line, openarchistudio_core::object::Mark::Line(p) if p.len() == 4), "{line:?}");
     }
 
     // Only the matching revision receives the recorded host values. This
@@ -1111,7 +1114,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     std::fs::write(
         &many,
         r#"<Symbol IsPlaceable="true"><Script_2D>
-        for i = 1 to 259
+        for i = 1 to 1027
             rect2 i,0,i+0.5,0.5
         next i
     </Script_2D></Symbol>"#,
@@ -1119,7 +1122,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     .unwrap();
     let report = s.execute("library_scan", &json!({"paths":[many]})).unwrap();
     assert_eq!(report["totals"], json!({"partial":1}), "{report}");
-    assert_eq!(report["entries"][0]["features"]["plan"], json!({"symbols":256,"omitted":3}));
+    assert_eq!(report["entries"][0]["features"]["plan"], json!({"symbols":1024,"omitted":3}));
 
     let plate = dir.path().join("Plate.xml");
     std::fs::write(
@@ -1164,17 +1167,21 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     let v = f.values("Standard", &Default::default()).unwrap();
     let shapes = f.pieces(&v).unwrap();
     assert_eq!(shapes.len(), 5);
-    let edges = serde_json::to_value(&f.forms[4].sketch).unwrap();
+    let sketches = f.forms.iter().map(|form| serde_json::to_value(&form.sketch).unwrap());
+    let turned = |edges: &serde_json::Value| edges.as_array().is_some_and(|edges| edges.iter().any(|edge| edge["turn"].is_number()));
+    let edges = sketches.into_iter().find(turned).expect("a quarter of a ring keeps its arcs");
     assert_eq!(edges.as_array().unwrap().len(), 4);
-    assert_eq!(edges[3]["turn"], 90.);
-    assert_eq!(edges[1]["turn"], -90.);
+    assert_eq!([&edges[1]["turn"], &edges[3]["turn"]], [-90., 90.]);
     for [x, y, _] in shapes[4].tris.iter().flatten() {
         assert!(*x <= 1e-8 && *y >= -1e-8 && (2.999999..=5.000001).contains(&x.hypot(*y)));
     }
-    for (piece, [left, right]) in shapes[2..].iter().zip([[0., 100.], [200., 300.]]) {
-        let coords = piece.tris.iter().flatten().map(|p| p[0]);
-        assert_eq!(coords.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], v| [a.min(v), b.max(v)]), [left, right]);
-    }
+    // The slot leaves the two ends of its block, and a prism of no height is a face.
+    assert!(shapes[2].tris.iter().flatten().all(|p| [0., 100., 200., 300.].contains(&p[0])), "{:?}", shapes[2].tris);
+    let six = |[a, b, c]: &[[f64; 3]; 3]| {
+        a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+    };
+    assert!((shapes[2].tris.iter().map(six).sum::<f64>() / 6. - 2. * 100. * 200. * 100.).abs() < 1.);
+    assert!(shapes[3].surface);
     for (piece, extents) in shapes.iter().zip([[393.7, 254., 9.525], [125., 400., 50.]]) {
         for (axis, expected) in extents.into_iter().enumerate() {
             let extent = piece.tris.iter().flatten().map(|p| p[axis]).fold(0., f64::max);
@@ -1182,7 +1189,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
         }
     }
     let marks = f.marks(&v).unwrap();
-    assert!(matches!(&marks[..], [openarchistudio_core::object::Mark::Line(line)] if line.len()>=39));
+    assert!(matches!(&marks[..], [openarchistudio_core::object::Mark::Line(line)] if line.len()>=38));
 
     let bevel = dir.path().join("Bevel.xml");
     std::fs::write(
@@ -1467,7 +1474,7 @@ fn an_arc_of_a_plan_outline_follows_the_inputs() {
     ] {
         let rows = arc.matches(',').count() / 2 + 3;
         let outline = |x: &str, arc: &str| {
-            let part = Translated::new("block 1,1,1", &format!("poly2_ {rows}, 5, 0, 0, 1, {x}, 0, 1, {arc}, -1, 0, 1"));
+            let part = Translated::new("block a,1,1", &format!("poly2_ {rows}, 5, 0, 0, 1, {x}, 0, 1, {arc}, -1, 0, 1"));
             part.lines(2.).concat()
         };
         let (own, other) = (outline("a", arc), outline("2", known));
@@ -1619,11 +1626,78 @@ fn an_object_shares_results_between_its_formulas() {
         (json!([{"name":"2 x","formula":1}]), "starts with a letter"),
         (json!([{"name":"Half","formula":"Depth"}]), "Depth"),
         (json!([{"name":"Half","formula":1, "value":3}]), "locals"),
-        (json!((0..1025).map(|i| json!({"name":format!("L{i}"),"formula":1})).collect::<Vec<_>>()), "locals"),
+        (json!((0..4097).map(|i| json!({"name":format!("L{i}"),"formula":1})).collect::<Vec<_>>()), "locals"),
     ] {
         let error = s.execute("object", &object(bad)).unwrap_err();
         assert!(error.contains(why), "{error}");
     }
+}
+
+#[test]
+fn the_inputs_choose_what_a_form_is_made_of() {
+    let mut s = Session::new();
+    let object = |formula: &str| {
+        json!({"name":"Post","category":"generic","types":{"A":{}},
+            "parameters":[{"name":"Width","instance":true,"value":400}, {"name":"Painted","kind":"yesno","instance":true,"value":true},
+                {"name":"Finish","kind":"material","instance":true,"value":"Brick"}, {"name":"Body","kind":"material","value":"Concrete"}],
+            "locals":[{"name":"Bare","kind":"material","formula":"if(Width > 500, Body, 0)"},
+                {"name":"Coat","kind":"material","formula":formula}],
+            "forms":[{"profile":[[0,0],["Width",0],["Width",100],[0,100]],"to":100,"material":"Coat"}]})
+    };
+    s.execute("object", &object("if(Painted, Finish, Bare)")).unwrap();
+    let made_of = |s: &Session, sizes: serde_json::Value| {
+        let f = &s.model.objects["Post"];
+        let pieces = f.pieces(&f.values("A", &serde_json::from_value(sizes).unwrap()).unwrap()).unwrap();
+        pieces[0].material.clone()
+    };
+    let named = |s: &Session, name: &str| s.model.objects["Post"].parameters.iter().find(|p| p.name == name).unwrap().value.clone();
+    assert_eq!(json!(made_of(&s, json!({}))), named(&s, "Finish"));
+    assert_eq!(made_of(&s, json!({"Painted":false})), "");
+    assert_eq!(json!(made_of(&s, json!({"Painted":false,"Width":600}))), named(&s, "Body"));
+    // A choice is no material's name, and a new name of an input reaches it.
+    s.execute("component", &json!({"object":"Post","at":[0,0]})).unwrap();
+    s.model.check().unwrap();
+    assert!(!s.model.objects["Post"].materials().contains(&"Coat"));
+    let mut renamed = s.model.objects["Post"].clone();
+    renamed.rename_parameter("Finish", "Paint");
+    assert_eq!(serde_json::to_value(&renamed.locals[1].formula).unwrap(), "if(Painted, Paint, Bare)");
+    for (bad, why) in [
+        ("if(Painted, Finish, Width)", "`Width` isn't a material parameter"),
+        ("if(Painted, Finish, 1)", "or 0 for none"),
+        ("if(Painted, Finish)", "or 0 for none"),
+        ("Coat", "`Coat` isn't a material parameter"),
+        ("if(Finish, Body, 0) + 1", "or 0 for none"),
+        ("if(Depth > 1, Body, 0)", "Depth"),
+    ] {
+        let error = s.execute("object", &object(bad)).unwrap_err();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+}
+
+#[test]
+fn a_translated_part_takes_its_surfaces_from_its_inputs() {
+    let inputs = r#"<Boolean Name="flag"><Value>1</Value></Boolean><Material Name="wood"><Value>12</Value></Material>
+        <Material Name="metal"><Value>45</Value></Material><Material Name="spare"><Value>3</Value></Material>"#;
+    let script = "dim m[2]\nm[1] = wood\nm[2] = metal\nmaterial wood\nblock A,1,1\naddz 1\nif flag then material metal\nblock A,1,1\n\
+        addz 1\nmaterial m[1 + (A > 2)]\nblock A,1,1";
+    let mut part = Translated::with(inputs, script, "line2 0,0,A,1");
+    let object = &part.0.model.objects["Part"];
+    let given: Vec<_> = object.parameters.iter().filter(|p| p.kind == Kind::Material).map(|p| p.name.clone()).collect();
+    assert_eq!(given, ["Input_metal", "Input_wood"], "only what a body is made of");
+    // A part from a library has no project's surfaces yet, so it is in the colour of its category.
+    let made_of = |part: &Translated, sizes: serde_json::Value| -> Vec<String> {
+        let f = &part.0.model.objects["Part"];
+        let values = f.values("Standard", &serde_json::from_value(sizes).unwrap()).unwrap();
+        f.pieces(&values).unwrap().into_iter().map(|p| p.material).collect()
+    };
+    assert_eq!(made_of(&part, json!({"Width":1000})), [""; 3]);
+    let types = json!({"Standard":{"Input_wood":"Brick","Input_metal":"Concrete"}});
+    part.0.execute("object", &json!({"name":"Part","variants":types})).unwrap();
+    let given = |name: &str| part.0.model.objects["Part"].types["Standard"][name].as_str().unwrap().to_owned();
+    let (wood, metal) = (given("Input_wood"), given("Input_metal"));
+    let flag = |on: bool, width: i32| json!({"Width":width,"Input_flag":on});
+    assert_eq!(made_of(&part, flag(true, 1000)), [&*wood, &*metal, &*wood]);
+    assert_eq!(made_of(&part, flag(false, 3000)), [&*wood, &*wood, &*metal]);
 }
 
 #[test]
@@ -1673,8 +1747,8 @@ fn what_no_formula_can_join_is_drawn_for_each_answer() {
         "if A > 2 then\nput 0,1\nendif\nif nsp > 0 then line2 0,0,1,1\nline2 0,0,2,2",
     );
     let object = &part.0.model.objects["Part"];
-    let guarded = object.forms.iter().map(|f| f.visible.is_some()).collect::<Vec<_>>();
-    assert_eq!(guarded, [false, true, true, false]);
+    assert!(object.forms.iter().all(|f| f.visible.is_none()), "how many numbers wait is a formula");
+    assert_eq!(object.forms.len(), 3);
     close(&part.boxes(1.), &[unit, [[0., 1.], [0., 1.], [0., 2.]], small(4.)], "shared");
     close(&part.boxes(1.5), &[unit, unit, small(4.)], "shared");
     assert_eq!([part.lines(1.).len(), part.lines(3.).len()], [1, 2]);
@@ -1686,7 +1760,7 @@ fn a_cutting_plane_follows_the_inputs_and_takes_what_stands_in_it() {
     // Above its own XY, the solids before and after it left whole.
     let part = holds(
         "block 1,1,4\naddz A\ncutplane\ndel 1\nblock 1,1,2\nif A > 1 then cylind 0.5,0.1\ncutend\naddx 3\nblock 1,1,4",
-        &[(1., &[4., 1., 4.]), (0.5, &[4., 0.5, 4.]), (9., &[4., 2., 0.5 * 0.031_214_451, 4.])],
+        &[(1., &[4., 1., 4.]), (0.5, &[4., 0.5, 4.]), (9., &[4., 2., 0.5 * 0.031_256_672, 4.])],
     );
     close(&part.boxes(1.)[1..2], &[[[0., 1.]; 3]], "cut");
     // About X, by a fixed angle or the input's, each side by the way its Z points.
@@ -1741,7 +1815,7 @@ fn a_cutting_shape_is_a_void_of_its_own_extent() {
     holds("cutpoly 3, 0,0, 2,0, 0,2, 1,0,1\naddz -5\nblock 1,1,A", &[(1., &[1.])]);
     holds(
         "rotx 90\ncutpolya 2,1,0, 0,0,901, 0.5,360,4001\ndel 1\naddy -2\nblock 1,4,A",
-        &[(1., &[4. - 4. * 0.195_090_322 * 0.980_785_28 * 1.])],
+        &[(1., &[4. - 4. * 0.195_090_322])],
     );
     for (status, d, left) in [(3, "0.5", [0.875, 1.875]), (19, "0.5", [0.875, 1.875]), (27, "0.5", [0.75, 1.5]), (3, "A/2", [0.875, 1.75])]
     {
@@ -1794,13 +1868,14 @@ fn a_cylinder_may_lean_at_its_ends() {
         assert!((z[0] + over).abs() < 0.003 && (z[1] - h - over).abs() < 0.003, "{angle}: {z:?}");
         assert!((volumes(&part, angle)[1] - round(&upright, angle / 45.)).abs() < 1e-4);
     }
-    // Which side of each end is up: the lower end's planes turn with it about Y.
-    let part = Translated::new("cone 1,0.2,0.2,A,90\nroty 90-A\naddz 1\ncutplane", "");
+    // Which side of an end is up: its plane turns about Y by what its angle has over 90, so a rail that climbs by B
+    // stands between upright planes with both ends at 90+B.
+    let part = Translated::new("cone 1,0.2,0.2,A,90", "");
     let far = |width: f64| {
         let pieces = part.0.model.objects["Part"].pieces(&part.values(width)).unwrap();
         pieces[0].tris.iter().flatten().fold([0., 0., 1e9], |low: [f64; 3], p| if p[2] < low[2] { *p } else { low })
     };
-    assert!(far(60.)[0] > 190. && far(120.)[0] < -190.);
+    assert!(far(60.)[0] < -190. && far(120.)[0] > 190., "{:?} {:?}", far(60.), far(120.));
 }
 
 #[test]

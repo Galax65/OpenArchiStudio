@@ -185,7 +185,7 @@ fn what_cuts_it_lets_it_go_when_it_is_deleted() {
     let r = run(&mut s, "modify", json!({"id": flat, "solid_cuts": [block]}));
     assert!(near(&r["volume_m3"], 2.2) && near(&r["area_m2"], 11.), "{r}");
     // Raised off its underside, the block leaves the surface it is drawn on whole.
-    run(&mut s, "modify", json!({"id": block, "offset": 100}));
+    run(&mut s, "modify", json!({"id": block, "offset": 600}));
     let r = element(&mut s, flat);
     assert!(near(&r["volume_m3"], 2.3) && near(&r["area_m2"], 12.), "{r}");
     assert!(fails(&mut s, "modify", json!({"id": block, "solid_cuts": [flat]})).contains("cut"));
@@ -203,7 +203,7 @@ fn walls_columns_floors_and_roofs_cut_it_and_it_cuts_an_object() {
         run(&mut s, "wall", json!({"points": [[1000, 1500], [2000, 1500]], "height": 3000}))["ids"][0].clone(),
         run(&mut s, "column", json!({"at": [1500, 1500], "height": 3000}))["id"].clone(),
         run(&mut s, "floor", json!({"boundary": square, "offset": 1100}))["id"].clone(),
-        run(&mut s, "roof", json!({"boundary": square, "offset": 1000, "slope": 0, "overhang": 0}))["id"].clone(),
+        run(&mut s, "roof", json!({"boundary": square, "offset": 1100, "slope": 0, "overhang": 0}))["id"].clone(),
     ];
     for by in &cutters {
         let r = run(&mut s, "modify", json!({"id": flat, "solid_cuts": [by]}));

@@ -1982,6 +1982,8 @@ planes, components hosted on them or on faces (Place on Face), and where a compo
 - `object/sketch.rs`: forms' sketches. `object/handles.rs`: shape handles on a profile's edges.
 - `ObjectDefinition::locals` (`object.rs`): named formulas shared by forms, symbols and later locals. They read inputs and the locals
   before them, are worked out for each variant and instance, and are no inputs: Properties and schedules don't list them.
+  One of kind `material` (`object/choices.rs`) comes to a material instead of a number: `if(test, one, other)`, each of the two a
+  material parameter, another choice or 0 for none. A form's `material` names it as it names a material parameter.
 - `object/cutting.rs`: which forms a void cuts (`group`, `cut_groups`) and how far (`reach`). A void without an end is made just large
   enough for the forms it takes, each time they are worked out, so no size stands in a definition for `endless`. With `inside` it leaves only what is
   inside it: the forms' intersection with its body. A void that isn't visible leaves them whole.

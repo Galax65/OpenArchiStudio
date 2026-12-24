@@ -40,14 +40,19 @@ enum Projection {
 #[derive(PartialEq, Clone)]
 enum Binding {
     Number(String),
+    /// The number of a surface, and which input's it is.
+    Surface(String, String),
     Text(String),
-    Array(String, Vec<(bool, String, String)>),
+    /// A list's sizes and its cells: what kind of value, where, and the value.
+    Array(String, Vec<(&'static str, String, String)>),
     Dictionary(Vec<(String, String, String)>),
 }
 
 // A field path cannot collide with an ordinary GDL variable name.
 // Store leaves in the same journal as scalar and indexed variables.
-const FIELDS: [&str; 5] = ["", "string:", "dict:", "array:", cells::OPEN];
+const FIELDS: [&str; 6] = ["", "string:", "dict:", "array:", cells::OPEN, SURFACE];
+/// Beside the number of a surface, the object's own input that stands for it, or a choice among several.
+pub(super) const SURFACE: &str = "surface:";
 
 fn descendants(vars: &BTreeMap<String, String>, prefix: String) -> impl Iterator<Item = (&String, &String)> {
     vars.range(prefix.clone()..).take_while(move |(key, _)| key.starts_with(&prefix))
@@ -103,10 +108,9 @@ impl Binding {
             }
             let prefix = format!("{name}[");
             let mut cells = Vec::new();
-            for (key, value) in b.vars.iter() {
-                let raw = key.strip_prefix("string:").unwrap_or(key);
-                if raw.starts_with(&prefix) {
-                    cells.push((key != raw, raw[name.len()..].to_string(), value.clone()));
+            for kind in ["", "string:", SURFACE] {
+                for (key, value) in descendants(&b.vars, format!("{kind}{prefix}")) {
+                    cells.push((kind, key[kind.len() + name.len()..].to_string(), value.clone()));
                 }
             }
             b.steps += cells.len();
@@ -114,7 +118,14 @@ impl Binding {
             return Ok(Self::Array(size, cells));
         }
         let value = expr::rhs(b, source)?;
-        if value.starts_with('"') { Ok(Self::Text(string(&value)?)) } else { Ok(Self::Number(value)) }
+        if value.starts_with('"') {
+            return Ok(Self::Text(string(&value)?));
+        }
+        // Only a variable on its own hands its surface on.
+        let Ok(key) = expr::target(b, source) else { return Ok(Self::Number(value)) };
+        let own = |key: &str| Ok(b.vars.get(&format!("{SURFACE}{key}")).cloned().unwrap_or_else(|| "0".into()));
+        let surface = cells::read(b, &key, &own, &|test, a, c| b.shared.keep(format!("if({test},{a},{c})")))?;
+        Ok(if surface == "0" { Self::Number(value) } else { Self::Surface(value, surface) })
     }
 
     fn set(self, vars: &mut Variables, name: String) -> Result<()> {
@@ -136,9 +147,10 @@ impl Binding {
         }
         vars.remove(&text);
         vars.remove(&name);
+        vars.remove(&format!("{SURFACE}{name}"));
         vars.remove(&format!("{}{name}", cells::OPEN));
         if vars.remove(&array).is_some() {
-            for prefix in [format!("{name}["), format!("string:{name}[")] {
+            for prefix in ["", "string:", SURFACE].map(|kind| format!("{kind}{name}[")) {
                 let keys =
                     vars.range(prefix.clone()..).take_while(|(k, _)| k.starts_with(&prefix)).map(|(k, _)| k.clone()).collect::<Vec<_>>();
                 for key in keys {
@@ -148,6 +160,10 @@ impl Binding {
         }
         match self {
             Self::Number(value) => {
+                vars.insert(name, value);
+            }
+            Self::Surface(value, surface) => {
+                vars.insert(format!("{SURFACE}{name}"), surface);
                 vars.insert(name, value);
             }
             Self::Text(value) => {
@@ -167,8 +183,8 @@ impl Binding {
                     return Err("nested array binding".into());
                 }
                 vars.insert(array, size);
-                for (is_text, index, value) in cells {
-                    vars.insert(format!("{}{index}", if is_text { &text } else { &name }), value);
+                for (kind, index, value) in cells {
+                    vars.insert(format!("{kind}{name}{index}"), value);
                 }
             }
         }
@@ -1050,7 +1066,7 @@ impl Context<'_> {
                         match result {
                             Binding::Array(dimensions, rows) => {
                                 let mut width = dimensions.parse::<usize>().map_err(|_| "multidimensional return list")?;
-                                for (text, index, value) in rows {
+                                for (kind, index, value) in rows {
                                     let i = index
                                         .strip_prefix('[')
                                         .and_then(|v| v.strip_suffix(']'))
@@ -1058,17 +1074,21 @@ impl Context<'_> {
                                         .filter(|i| (1..=32767).contains(i))
                                         .ok_or("invalid flat return index")?;
                                     width = width.max(i);
-                                    cells.push((text, format!("[{}]", offset + i), value));
+                                    cells.push((kind, format!("[{}]", offset + i), value));
                                 }
                                 offset = offset.checked_add(width).ok_or("macro return limit")?;
                             }
                             Binding::Text(v) => {
                                 offset += 1;
-                                cells.push((true, format!("[{offset}]"), v));
+                                cells.push(("string:", format!("[{offset}]"), v));
                             }
                             Binding::Number(v) => {
                                 offset += 1;
-                                cells.push((false, format!("[{offset}]"), v));
+                                cells.push(("", format!("[{offset}]"), v));
+                            }
+                            Binding::Surface(v, surface) => {
+                                offset += 1;
+                                cells.extend([("", format!("[{offset}]"), v), (SURFACE, format!("[{offset}]"), surface)]);
                             }
                             Binding::Dictionary(_) => return Err("nested dynamic return value".into()),
                         }
@@ -1083,6 +1103,22 @@ impl Context<'_> {
             returned.next().unwrap_or_else(|| Binding::Number("0".into())).set(&mut b.vars, k)?;
         }
         Ok(())
+    }
+
+    /// The surface of a solid whose top, bottom and sides are each given one: its sides', where they are not the same.
+    fn coat(&mut self, b: &mut Builder, faces: &[&str]) -> String {
+        let read = |face: &&str| match Binding::read(b, face) {
+            Ok(Binding::Surface(_, surface)) => Some(b.shared.paint(surface)),
+            _ => None,
+        };
+        let found: Vec<_> = faces.iter().map(read).collect();
+        if found.contains(&None) {
+            self.warn("material requires mapping");
+        }
+        if found.windows(2).any(|pair| pair[0] != pair[1]) {
+            self.warn("faces of a solid share the surface of its sides");
+        }
+        found.into_iter().nth(2).flatten().unwrap_or_default()
     }
 
     /// The contours a polygon's rows of coordinates and edge flags draw. A
@@ -1267,6 +1303,18 @@ impl Context<'_> {
             && matches!(kind.to_ascii_lowercase().as_str(), "fill" | "line_type" | "material" | "building_material" | "style")
         {
             return self.statement(b, scope, rest);
+        }
+        if op == "material" {
+            // Of its own inputs only: a name or a number stands for a surface of the source project.
+            let found = if scope.role == "3DSC" { taken(b, rest, &mut scope.buffer, Binding::read).ok() } else { None };
+            b.surface = match found {
+                Some(Binding::Surface(_, surface)) => b.shared.paint(surface),
+                _ => {
+                    self.warn("material requires mapping");
+                    String::new()
+                }
+            };
+            return Ok(());
         }
         if op == "put" {
             let values = operands(b, rest, &mut scope.buffer)?;
@@ -1482,7 +1530,6 @@ impl Context<'_> {
                 | "line_property"
                 | "hotspot"
                 | "hotspot2"
-                | "material"
                 | "building_material"
                 | "resol"
                 | "hotline"
@@ -1661,6 +1708,8 @@ impl Context<'_> {
             // Fill flags and pens belong to the display style. Resolve only
             // geometry when emitting an outline, and report the missing style.
             let mut marks = 5;
+            // What a solid says of its own faces, whatever the script draws with.
+            let mut own = None;
             let fields = if op.starts_with("poly2") {
                 let raw = arguments_up_to(rest, 8192)?;
                 if raw.len() <= start {
@@ -1677,7 +1726,8 @@ impl Context<'_> {
                 if raw.len() <= 3 || raw[..3].iter().any(|a| a.is_empty() || a.contains('(')) {
                     return Err("invalid sloped prism materials".into());
                 }
-                self.warn("sloped prism materials and edge display require mapping");
+                self.warn("prism edge display requires review");
+                own = Some(self.coat(b, &raw[..3]));
                 let pair = op == "sprism_{2}";
                 let mut args = raw[3..].to_vec();
                 // Literal side materials describe appearance only. GET and
@@ -1698,7 +1748,8 @@ impl Context<'_> {
                 if raw.len() <= 4 || raw[..4].iter().any(|a| a.is_empty() || a.contains('(')) {
                     return Err("invalid hilled prism materials".into());
                 }
-                self.warn("prism materials and edge display require mapping");
+                self.warn("prism edge display requires review");
+                own = Some(self.coat(b, &raw[..4]));
                 let values = operands(b, &raw[4..].join(","), &mut scope.buffer)?;
                 self.hilled(b, &mut frame, &values, if op == "hprism_" { 5 } else { 4 })?
             } else if matches!(op.as_str(), "poly" | "poly_" | "rect") {
@@ -1717,7 +1768,8 @@ impl Context<'_> {
                 if raw.len() <= first || raw[..first].iter().any(|a| a.is_empty() || a.contains('(')) {
                     return Err("invalid coloured prism header".into());
                 }
-                self.warn("prism materials and edge display require mapping");
+                self.warn("prism edge display requires review");
+                own = Some(self.coat(b, &raw[..3]));
                 operands(b, &raw[first..].join(","), &mut scope.buffer)?
             } else {
                 operands(b, rest, &mut scope.buffer)?
@@ -1746,7 +1798,10 @@ impl Context<'_> {
                     // Only its face is left.
                     form["allow_surface"] = json!(true);
                 }
-                return frame.extrude(b, form, &mm(&fields[1]));
+                let surface = own.map(|own| std::mem::replace(&mut b.surface, own));
+                let made = frame.extrude(b, form, &mm(&fields[1]));
+                b.surface = surface.unwrap_or_else(|| std::mem::take(&mut b.surface));
+                return made;
             }
             if marks & 1 == 0 {
                 // All there is to see of it is its fill, unless that is the paper's own.

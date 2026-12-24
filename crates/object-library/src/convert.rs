@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 #[cfg(feature = "archicad")]
 mod gdl;
 #[cfg(feature = "archicad")]
+mod search;
+#[cfg(feature = "archicad")]
 pub(super) use gdl::assembly::from_inputs;
 #[cfg(feature = "archicad")]
 pub(super) use gdl::bodies::placements;
@@ -103,6 +105,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                     }
                 }
                 builder.vars.values.extend(scripts.constants.clone());
+                builder.surfaces(&scripts);
                 for (var, &(kind, x)) in &scripts.fields {
                     if builder.vars.contains_key(var) {
                         continue;
@@ -115,7 +118,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                         continue;
                     }
                     let key = format!("Input_{var}");
-                    if held.contains(&key) || builder.data["parameters"].as_array().is_some_and(|v| v.len() >= MAX_INPUTS) {
+                    if held.contains(&key) {
                         builder.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
                         continue;
                     }
@@ -129,86 +132,21 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                 }
                 Ok(builder)
             };
-            let mut builder = draft(&BTreeSet::new())?;
-            let count = builder.data["parameters"].as_array().map_or(0, Vec::len);
+            let run = |held: BTreeSet<String>| {
+                let (mut builder, mut notes) = (draft(&held)?, Vec::new());
+                let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
+                Ok(search::Found { builder, attempt, notes, held })
+            };
+            let names = draft(&BTreeSet::new())?.inputs(|_| true);
+            let count = names.len();
             if part.parameters.is_some_and(|n| n as usize > count) {
                 issues.push("additional source parameters require mapping".into());
             }
             if part.is_opening() {
                 issues.push("wall placement and cut require mapping".into());
             }
-            let mut notes = Vec::new();
-            let mut attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
-            // Hold as few inputs as let both scripts run to their end. Each
-            // round adds those of one formula, and only a gain is kept.
-            let progress = |a: &gdl::Attempt, b: &Builder| {
-                (a.stopped.iter().filter(|s| **s).count(), usize::from(b.is_empty("forms")) + usize::from(b.is_empty("symbols")))
-            };
-            let exceeds_model = |b: &Builder| {
-                b.data["symbols"].as_array().is_some_and(|s| s.len() > MAX_SYMBOLS)
-                    || b.data["forms"].as_array().is_some_and(|s| s.len() > MAX_FORMS)
-                    || b.shared.list.borrow().len() > MAX_LOCALS && b.formulas().len() > MAX_LOCALS
-            };
-            let (mut held, mut tried) = (BTreeSet::new(), BTreeSet::new());
-            let mut needs = builder.structural();
-            let mut spent = builder.steps;
-            let mut again = |held: &BTreeSet<String>| -> Result<_> {
-                let (mut next, mut own) = (draft(held)?, Vec::new());
-                let result = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut own, false)?;
-                spent += next.steps;
-                let left = spent < next.limit * 8;
-                Ok((next, result, own, left))
-            };
-            let mut more = true;
-            for _ in 0..12 {
-                if attempt.stopped == [false; 2] || needs.is_empty() || !more {
-                    break;
-                }
-                tried.extend(needs);
-                let (next, result, own, left) = again(&tried)?;
-                (needs, more) = (next.structural(), left);
-                if progress(&result, &next) < progress(&attempt, &builder) {
-                    (builder, attempt, notes) = (next, result, own);
-                    held.clone_from(&tried);
-                }
-            }
-            // Let go of those that turned out not to matter.
-            for name in held.clone().iter().filter(|_| tried.len() > 1) {
-                if !more {
-                    break;
-                }
-                let mut fewer = held.clone();
-                fewer.remove(name);
-                let (next, result, own, left) = again(&fewer)?;
-                more = left;
-                if progress(&result, &next) <= progress(&attempt, &builder) {
-                    (builder, attempt, notes, held) = (next, result, own, fewer);
-                }
-            }
-            // Every answer to every choice can be more than one object holds.
-            // Keep the answers of the source and let the sizes follow. Then
-            // only the main sizes, and then none.
-            let mut chosen = held.clone();
-            for stage in 0..3 {
-                if !exceeds_model(&builder) || !more {
-                    break;
-                }
-                let known = chosen.len();
-                chosen.extend(match stage {
-                    0 => builder.choices(),
-                    1 => builder.inputs(|name| !MAIN_SIZES.contains(&name)),
-                    _ => builder.inputs(|_| true),
-                });
-                if chosen.len() == known {
-                    continue;
-                }
-                let (next, result, own, left) = again(&chosen)?;
-                more = left;
-                if next.has_geometry() && !exceeds_model(&next) {
-                    (builder, attempt, notes) = (next, result, own);
-                    held.clone_from(&chosen);
-                }
-            }
+            let exceeds_model = search::exceeds_model;
+            let search::Found { mut builder, attempt, notes, held } = search::search(&run, &names)?;
             for note in notes {
                 if !issues.contains(&note) {
                     issues.push(note);
@@ -288,6 +226,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                     }
                 }
                 fixed.vars.values.clone_from(&scripts.constants);
+                fixed.surfaces(&scripts);
                 for (var, &(kind, x)) in &scripts.fields {
                     if !var.starts_with("glob_") {
                         fixed.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
@@ -405,7 +344,12 @@ fn texts<'a>(node: &'a Value, found: &mut Vec<&'a str>) {
         Value::String(text) => found.push(text),
         Value::Array(values) => values.iter().for_each(|v| texts(v, found)),
         Value::Object(values) => {
-            values.iter().filter(|(key, _)| !matches!(key.as_str(), "material" | "plane")).for_each(|(_, v)| texts(v, found))
+            // A material can also be a name of the project's own.
+            let formula = |key: &str, v: &Value| match key {
+                "material" => v.as_str().is_some_and(|name| name.starts_with("Input_") || name.starts_with("Value_")),
+                _ => key != "plane",
+            };
+            values.iter().filter(|(key, v)| formula(key, v)).for_each(|(_, v)| texts(v, found))
         }
         _ => {}
     }
@@ -426,6 +370,7 @@ fn geometry_inputs(def: &mut Value) -> Value {
         inputs.intersection(&found).map(|name| name.to_string()).collect()
     };
     let (plan, model) = (linked(&["symbols", "plan_forms"]), linked(&["forms"]));
+    // Those of its materials are only there because a form has them.
     let known = |name: &String| plan.contains(name) || model.contains(name);
     let count = inputs.len();
     if let Some(inputs) = def["parameters"].as_array_mut() {
@@ -574,6 +519,26 @@ impl Shared {
         self.names.borrow_mut().insert(formula.clone(), name.clone());
         list.push((name.clone(), formula));
         Ok(name)
+    }
+
+    /// The name of a `surface` to draw with: an input's, or that of a choice among several.
+    fn paint(&self, surface: String) -> String {
+        if surface == "0" {
+            return String::new();
+        }
+        if !surface.contains('(') {
+            return surface;
+        }
+        if self.on { self.named(surface, 0).unwrap_or_default() } else { String::new() }
+    }
+
+    /// What to draw with past a `test` whose arms left `yes` and `no`.
+    fn tint(&self, test: &str, yes: String, no: String) -> String {
+        if yes == no {
+            return yes;
+        }
+        let or = |surface: String| if surface.is_empty() { "0".to_owned() } else { surface };
+        self.paint(format!("if({test},{},{})", or(yes), or(no)))
     }
 
     /// `test`, or its answer in this case.
@@ -727,16 +692,29 @@ impl Builder {
         inputs.iter().filter_map(|p| p["name"].as_str()).filter(|name| takes(name)).map(str::to_owned).collect()
     }
 
-    /// The named formulas that what it draws reads.
+    /// All that what it draws reads.
     #[cfg(feature = "archicad")]
-    fn formulas(&self) -> BTreeSet<String> {
+    fn read(&self) -> BTreeSet<String> {
         let mut read = Vec::new();
         for key in ["forms", "symbols", "plan_forms"] {
             texts(&self.data[key], &mut read);
         }
-        let mut names = self.shared.reads(read);
+        self.shared.reads(read)
+    }
+
+    /// The named formulas that what it draws reads.
+    #[cfg(feature = "archicad")]
+    fn formulas(&self) -> BTreeSet<String> {
+        let mut names = self.read();
         names.retain(|name| name.starts_with("Value_"));
         names
+    }
+
+    /// The inputs that what it draws reads.
+    #[cfg(feature = "archicad")]
+    fn used(&self) -> Vec<String> {
+        let names = self.read();
+        self.inputs(|name| names.contains(name))
     }
 
     /// The inputs that choose what is drawn, apart from the dimensions.
@@ -807,6 +785,13 @@ impl Builder {
         result
     }
 
+    /// The part's own surfaces, each an input a user gives a material.
+    fn surfaces(&mut self, scripts: &source::Scripts) {
+        for name in scripts.surfaces.iter().filter(|name| !name.starts_with("ac_") && !name.starts_with("glob_")) {
+            self.vars.values.insert(format!("{}{name}", gdl::SURFACE), format!("Input_{name}"));
+        }
+    }
+
     fn input(&mut self, name: &str, kind: &str, value: Value) -> Result<()> {
         if self.vars.contains_key(name) || name.len() > 128 || name.is_empty() {
             return Err("duplicate or invalid input".into());
@@ -837,15 +822,65 @@ impl Builder {
         }
         let read = self.formulas();
         let list = self.shared.list.take();
+        let coats = self.coats(&list)?;
         let used: Vec<_> = list
             .into_iter()
             .filter(|(name, _)| read.contains(name))
-            .map(|(name, formula)| json!({"name":name,"formula":formula}))
+            .map(|(name, formula)| match coats.get(&name) {
+                Some(choice) => json!({"name":name,"kind":"material","formula":choice}),
+                None => json!({"name":name,"formula":formula}),
+            })
             .collect();
         if !used.is_empty() {
             self.data["locals"] = Value::Array(used);
         }
         Ok(self.data)
+    }
+}
+
+#[cfg(feature = "archicad")]
+impl Builder {
+    /// Add the inputs that what it draws takes its materials from. Returns the named choices among them, each as the
+    /// object's own formula, where no surface at all is an empty text.
+    fn coats(&mut self, list: &[(String, String)]) -> Result<BTreeMap<String, String>> {
+        fn choice(formula: &str, inputs: &mut BTreeSet<String>, next: &mut Vec<String>, depth: u8) -> Result<String> {
+            if formula == "0" {
+                return Ok("0".into());
+            }
+            if let Some(inner) = formula.strip_prefix("if(").and_then(|s| s.strip_suffix(')')) {
+                let [test, yes, no] = arguments(inner)?[..] else { return Err("invalid choice of a surface".into()) };
+                if depth > 32 {
+                    return Err("nested choice of a surface".into());
+                }
+                let mut arm = |formula: &str| choice(formula, inputs, next, depth + 1);
+                return Ok(format!("if({test},{},{})", arm(yes)?, arm(no)?));
+            }
+            if formula.starts_with("Value_") {
+                next.push(formula.into());
+            } else {
+                inputs.insert(formula.into());
+            }
+            Ok(formula.into())
+        }
+        let (mut inputs, mut found, mut next) = (BTreeSet::new(), BTreeMap::new(), Vec::new());
+        for name in self.data["forms"].as_array().into_iter().flatten().filter_map(|form| form["material"].as_str()) {
+            match name {
+                _ if name.starts_with("Input_") => drop(inputs.insert(name.to_owned())),
+                _ if name.starts_with("Value_") => next.push(name.to_owned()),
+                _ => {}
+            }
+        }
+        while let Some(name) = next.pop() {
+            if found.contains_key(&name) {
+                continue;
+            }
+            let formula = list.iter().find(|(known, _)| *known == name).map(|(_, formula)| formula).ok_or("missing choice of a surface")?;
+            let own = choice(formula, &mut inputs, &mut next, 0)?;
+            found.insert(name, own);
+        }
+        let known = self.data["parameters"].as_array_mut().ok_or("expected array")?;
+        known.extend(inputs.into_iter().map(|name| json!({"name":name,"kind":"material","value":""})));
+        Ok(found)
     }
 }
 

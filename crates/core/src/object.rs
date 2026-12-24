@@ -22,6 +22,7 @@ pub mod annotation;
 mod array;
 mod bounds;
 mod catalog;
+mod choices;
 pub mod clipboard;
 pub mod constraints;
 mod cutting;
@@ -568,12 +569,29 @@ pub struct Parameter {
     pub of: Option<Category>,
 }
 
+/// What a [`Local`] comes to: a number, or a material the inputs choose, for forms to be made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalKind {
+    #[default]
+    Number,
+    Material,
+}
+
+impl LocalKind {
+    fn is_number(&self) -> bool {
+        *self == LocalKind::Number
+    }
+}
+
 /// A result several formulas of an object share, by its name. Nothing sets it and no list of inputs shows it: it is worked
 /// out from the parameters and the locals before it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Local {
     pub name: String,
+    #[serde(default, skip_serializing_if = "LocalKind::is_number")]
+    pub kind: LocalKind,
     pub formula: Expr,
 }
 
@@ -2492,7 +2510,9 @@ impl ObjectDefinition {
                 f(&mut node.appearance.material);
             }
         }
-        for form in self.forms.iter_mut().filter(|x| !x.material.is_empty() && !params.contains(&x.material)) {
+        let choices: BTreeSet<&str> = self.locals.iter().filter(|l| !l.kind.is_number()).map(|l| l.name.as_str()).collect();
+        let own = |name: &str| !name.is_empty() && !params.contains(name) && !choices.contains(name);
+        for form in self.forms.iter_mut().filter(|x| own(&x.material)) {
             f(&mut form.material);
         }
         // Its nested objects' own, at every depth, and the materials its instances name that are no parameter of its.
@@ -2642,6 +2662,11 @@ impl ObjectDefinition {
         self.parameters.iter().any(|p| p.name == name && p.kind == Kind::Material)
     }
 
+    /// Whether a form that says `name` takes the material the inputs give or choose, so it is no material's own name.
+    fn names_material(&self, name: &str) -> bool {
+        self.material_parameter(name) || self.locals.iter().any(|l| l.name == name && l.kind == LocalKind::Material)
+    }
+
     /// The materials it names: its material parameters' values, its types', and its forms' own.
     pub fn materials(&self) -> Vec<&str> {
         let mut out = Vec::new();
@@ -2649,7 +2674,7 @@ impl ObjectDefinition {
             out.extend(p.value.as_str());
             out.extend(self.types.values().filter_map(|t| t.get(&p.name)).filter_map(Value::as_str));
         }
-        out.extend(self.forms.iter().filter(|f| !self.material_parameter(&f.material)).map(|f| f.material.as_str()));
+        out.extend(self.forms.iter().filter(|f| !self.names_material(&f.material)).map(|f| f.material.as_str()));
         if let Some(d) = &self.adaptive {
             out.extend(
                 d.nodes
@@ -2691,7 +2716,11 @@ impl ObjectDefinition {
                 node.appearance.material = to.into();
             }
         }
-        self.forms.iter_mut().filter(|f| f.material == from && !params.contains(&f.material)).for_each(|f| f.material = to.into());
+        let choice = self.locals.iter().any(|l| l.name == from && !l.kind.is_number());
+        self.forms
+            .iter_mut()
+            .filter(|f| f.material == from && !choice && !params.contains(&f.material))
+            .for_each(|f| f.material = to.into());
         for i in 0..self.nested_instances.len() {
             let materials = self.instance_materials(i);
             for (k, e) in self.nested_instances[i].params.iter_mut() {
@@ -2774,8 +2803,12 @@ impl ObjectDefinition {
     fn work_out_locals(&self, done: &mut BTreeMap<String, Val>) {
         let mut read = HashMap::new();
         for local in &self.locals {
-            if let Ok(x) = number(&local.formula, done, &mut read) {
-                done.insert(local.name.clone(), Val::Number(x));
+            let value = match local.kind {
+                LocalKind::Number => number(&local.formula, done, &mut read).map(Val::Number),
+                LocalKind::Material => choices::material(&local.formula, done, &mut read).map(Val::Text),
+            };
+            if let Ok(value) = value {
+                done.insert(local.name.clone(), value);
             }
         }
     }
@@ -3011,6 +3044,10 @@ impl ObjectDefinition {
                 if long(f) {
                     return Err(format!("{who}: its formula is longer than {MAX_FORMULA} characters"));
                 }
+                if local.kind == LocalKind::Material {
+                    let known = |n: &str| names.contains(n) && self.names_material(n);
+                    choices::check(&local.formula, &known).map_err(|why| format!("{who}: {why}"))?;
+                }
                 // In order, so none comes back to itself.
                 let later = |n: &String| !names.contains(n.as_str()) && self.locals.iter().any(|l| l.name == *n);
                 if let Some(n) = self::names(f).unwrap_or_default().into_iter().find(later) {
@@ -3085,7 +3122,7 @@ impl ObjectDefinition {
             if !form.faceted() {
                 self.frame(&form.host).map_err(|e| format!("{who}: its host: {e}"))?;
             }
-            if !self.parameters.iter().any(|p| p.name == form.material && p.kind == Kind::Material) {
+            if !self.names_material(&form.material) {
                 material_ok(&who, &form.material)?;
             }
             if form.bounds_array.is_some() && form.profile_bounds.is_none() {
@@ -3686,6 +3723,8 @@ impl ObjectDefinition {
         }
         let material = match values.get(&form.material) {
             Some(Val::Text(m)) => m.clone(),
+            // A choice that these inputs don't come to.
+            _ if self.names_material(&form.material) => String::new(),
             _ => form.material.clone(),
         };
         let mut placement = form.placement(&mut num)?;

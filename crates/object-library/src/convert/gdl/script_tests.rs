@@ -522,3 +522,61 @@ fn a_loop_as_long_as_the_inputs_say_is_an_array() {
         assert!(stop(&script).ends_with("dynamic loop bound"), "{body}: {}", stop(&script));
     }
 }
+
+/// A part with the surfaces `wood` and `metal`, as the object its model script makes.
+fn painted(script: &str) -> (Value, Vec<String>) {
+    let entry = Entry { path: "Part.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+    let mut scripts = source::Scripts::default();
+    for (name, index) in [("wood", "12"), ("metal", "45")] {
+        scripts.constant(name.into(), index.into()).unwrap();
+        scripts.surfaces.insert(name.into());
+    }
+    scripts.by_role.insert("3DSC".into(), script.into());
+    let (mut b, mut issues) = (Builder::new(), Vec::new());
+    b.shared.on = true;
+    b.data["name"] = json!("Part");
+    b.input("Flag", "yesno", json!(true)).unwrap();
+    b.vars.insert("flag".into(), "Flag".into());
+    b.vars.values.extend(scripts.constants.clone());
+    b.surfaces(&scripts);
+    let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+    assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+    (b.finish().unwrap(), issues)
+}
+
+/// The material of each body, a choice among several as its formula.
+fn coats(object: &Value) -> Vec<String> {
+    let locals = object["locals"].as_array().cloned().unwrap_or_default();
+    let choice = |name: &str| {
+        let local = locals.iter().find(|local| local["name"] == name)?;
+        assert_eq!(local["kind"], "material", "{local}");
+        local["formula"].as_str().map(str::to_owned)
+    };
+    let own = |form: &Value| form["material"].as_str().map(|name| choice(name).unwrap_or_else(|| name.to_owned())).unwrap();
+    object["forms"].as_array().unwrap().iter().map(own).collect()
+}
+
+#[test]
+fn a_body_has_the_surface_the_inputs_give_it() {
+    let (object, issues) = painted(
+        "dim mats[2]\nmats[1] = wood\nmats[2] = metal\nother = wood\nif flag then other = metal\nmaterial wood\nblock 1, 1, 1\n\
+         material other\nblock 1, 1, 1\nmaterial mats[2]\nblock 1, 1, 1\nset material 0\nblock 1, 1, 1\n\
+         if flag then\nmaterial metal\nendif\nblock 1, 1, 1\n\
+         cprism_ wood, wood, wood, 4, 1, 0,0,15, 1,0,15, 1,1,15, 0,1,15\nblock 1, 1, 1\n\
+         cprism_ wood, 0, metal, 4, 1, 0,0,15, 1,0,15, 1,1,15, 0,1,15",
+    );
+    let chosen = "if(Flag,Input_metal,Input_wood)";
+    let some = "if(Flag,Input_metal,0)";
+    assert_eq!(coats(&object), ["Input_wood", chosen, "Input_metal", "", some, "Input_wood", some, "Input_metal"]);
+    let inputs: Vec<_> = object["parameters"].as_array().unwrap().iter().skip(1).cloned().collect();
+    assert_eq!(inputs, ["Input_metal", "Input_wood"].map(|name| json!({"name":name,"kind":"material","value":""})));
+    assert!(issues.iter().any(|i| i.contains("material requires mapping")), "{issues:?}");
+    assert!(issues.iter().any(|i| i.contains("share the surface of its sides")), "{issues:?}");
+}
+
+#[test]
+fn a_surface_nothing_is_drawn_with_is_no_input() {
+    let (object, _) = painted("material metal\nmaterial wood\nif wood > 3 then block 1, 1, 1");
+    assert_eq!(coats(&object), ["Input_wood"]);
+    assert_eq!(object["parameters"].as_array().map(Vec::len), Some(2));
+}

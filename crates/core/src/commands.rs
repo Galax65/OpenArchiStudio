@@ -2653,13 +2653,14 @@ pub static ALL: &[Command] = &[
         ui_msg!("Load Object"),
         &[],
         "{name?, id?, names?, category?, inputs?: [{name, kind?, value?, instance?, formula?, group?, shared?}], \
-         locals?: [{name, formula}], variants?: {name: {input: value}}, body?: [form], plan?: [symbol], parts?: [{name, object}], \
+         locals?: [{name, kind?: material, formula}], variants?: {name: {input: value}}, body?: [form], plan?: [symbol], parts?: [{name, object}], \
          placements?: [{object, variant, at?, offset?, angle?, values?}], options?, operation?, connectors?, adaptive?, \
          ref_planes?, ref_lines?, dimensions?, ifc?, rename?, delete?, dry_run?, path?, definition?, overwrite?: no|version|version_and_values} \
          With no arguments list objects. With name alone return the editable OAS source in object, evaluated values and warnings. \
          Define an object or edit the supplied fields. Use id for a permanent library ID and names for translated display names. \
          Lengths are millimetres and angles are degrees. `locals` name formulas that forms, symbols and later locals share, \
-         worked out anew for each variant and instance and never listed as inputs. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
+         worked out anew for each variant and instance and never listed as inputs; one of kind `material` chooses what forms are \
+         made of by `if(test, one, other)`, each of the two a material input, another choice or 0 for none. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
          and delete_form, delete_symbol, delete_parameter, delete_dimension, delete_ref_plane or delete_ref_line to remove items. \
          Load .oas by path or pass an OAS record as definition. Preview with dry_run. \
          Use object_export to write .oas or .oaslib, \

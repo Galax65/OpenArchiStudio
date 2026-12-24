@@ -563,9 +563,10 @@ impl Scope<'_> {
 
     /// Go on with what `early` left where `test` holds.
     fn rejoin(&mut self, b: &mut Builder, test: &str, early: State) -> Result<()> {
-        if b.surface != early.surface || self.faces != early.faces {
+        if self.faces != early.faces {
             return Err("conditional state change".into());
         }
+        b.surface = b.shared.tint(test, early.surface, std::mem::take(&mut b.surface));
         let now = std::mem::take(&mut b.cuts);
         b.cuts = cut::join(b, usize::MAX, early.cuts, now).ok_or("conditional cutting plane")?;
         let now = (std::mem::take(&mut self.offsets), std::mem::take(&mut self.paths));
@@ -650,6 +651,12 @@ fn plain(key: &str, value: &str) -> bool {
     !key.contains([':', '.']) && !value.starts_with(['"', '\u{1}'])
 }
 
+/// The surface of a number that has one or none in either case.
+fn surfaces(test: &str, yes: Option<&String>, no: Option<&String>) -> String {
+    let or = |surface: Option<&String>| surface.map_or("0", String::as_str).to_owned();
+    format!("if({test},{},{})", or(yes), or(no))
+}
+
 /// Two texts to show, neither of them the name of a group.
 pub(super) fn worded(key: &str, a: &str, b: &str) -> bool {
     key.starts_with("string:") && ![a, b].iter().any(|text| text.starts_with('\u{1}'))
@@ -704,6 +711,7 @@ impl Variables {
         for key in early.keys().chain(self.values.keys()).cloned().collect::<BTreeSet<_>>() {
             let joined = match (early.get(&key), self.get(&key)) {
                 (a, now) if a == now => continue,
+                (a, now) if key.starts_with(SURFACE) => shared.keep(surfaces(test, a, now)).ok(),
                 (a, now) if key.starts_with(cells::OPEN) => a.or(now).cloned(),
                 (Some(a), Some(now)) if worded(&key, a, now) => Some(expr::chosen(test)),
                 (Some(a), Some(now)) if !key.starts_with("array:") && !key.starts_with("string:") => {
@@ -715,7 +723,9 @@ impl Variables {
                 Some(value) => self.insert(key, value),
                 None => {
                     self.remove(&key);
-                    self.known.insert(key);
+                    if !key.starts_with(SURFACE) {
+                        self.known.insert(key);
+                    }
                 }
             }
         }
@@ -747,6 +757,10 @@ impl Variables {
             let negative = no.get(key).map_or(before, Option::as_ref);
             match (positive, negative) {
                 (Some(a), Some(b)) if a == b => self.insert(key.clone(), a.clone()),
+                (None, None) if key.starts_with(SURFACE) => {
+                    self.remove(key);
+                }
+                (a, b) if key.starts_with(SURFACE) => self.insert(key.clone(), shared.keep(surfaces(test, a, b))?),
                 (Some(a), _) | (None, Some(a)) if key.starts_with(cells::OPEN) => self.insert(key.clone(), a.clone()),
                 (Some(a), Some(b)) if worded(key, a, b) => self.insert(key.clone(), expr::chosen(test)),
                 (Some(_), Some(_)) if key.starts_with("array:") || key.starts_with("string:") => {
@@ -1189,14 +1203,14 @@ impl Context<'_> {
         scope.called = called;
         let exit = exit?;
         let ended = match exit.next {
-            // The script ends where nothing says to go back.
-            Next::Run if exit.dead.is_none() && exit.back.is_none() && returns.is_empty() => {
-                scope.leave(b)?;
-                return Ok(None);
+            Next::Run | Next::End => {
+                // The script ends where nothing says to go back.
+                if exit.next == Next::Run {
+                    scope.leave(b)?;
+                }
+                let Some(back) = exit.back.as_deref() else { return Ok(None) };
+                Some(negated(back))
             }
-            Next::Run => return Err("subroutine lacks RETURN".into()),
-            Next::End if exit.back.is_none() => return Ok(None),
-            Next::End => exit.back.as_deref().map(negated),
             Next::Return => exit.dead,
         };
         b.guard = match &ended {
@@ -1313,12 +1327,12 @@ impl Context<'_> {
             b.surface = surface;
             b.vars.apply(changes);
         } else {
-            if surface != other_surface || buffer.1 != other_buffer.1 {
+            if buffer.1 != other_buffer.1 {
                 b.choose(test);
                 return Err("conditional state change".into());
             }
             (scope.offsets, scope.paths) = join_stacks(&b.shared, test, stack, other).inspect_err(|_| b.choose(test))?;
-            b.surface = surface;
+            b.surface = b.shared.tint(test, surface, other_surface);
             b.cuts = cut::join(b, opened, cuts, other_cuts).ok_or("conditional cutting plane").inspect_err(|_| b.choose(test))?;
             scope.faces = buffer.1;
             scope.buffer = Buffer::join(&b.shared, test, buffer.0, other_buffer.0).inspect_err(|_| b.choose(test))?;

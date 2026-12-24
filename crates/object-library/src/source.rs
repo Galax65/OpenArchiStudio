@@ -25,6 +25,9 @@ pub(super) struct Scripts {
     /// Literal defaults that cannot yet be exposed as editable scalar controls.
     #[cfg(feature = "archicad")]
     pub(super) constants: BTreeMap<String, String>,
+    /// Those of the constants that number a surface of the source project.
+    #[cfg(feature = "archicad")]
+    pub(super) surfaces: std::collections::BTreeSet<String>,
     /// Every parameter the source lists, whether or not its value was read.
     #[cfg(feature = "archicad")]
     pub(super) names: std::collections::BTreeSet<String>,
@@ -129,9 +132,19 @@ fn parse_xml(data: &str, part: &mut Part, scripts: &mut Scripts, hsf: bool) -> R
                     "Integer" => "integer",
                     "RealNum" | "Real" => "number",
                     "Boolean" => "yesno",
+                    "Material" | "LineType" | "FillPattern" | "PenColor" | "BuildingMaterial" | "Profile" => "",
                     _ => continue,
                 };
                 let Some(raw) = input.children().find(|n| n.has_tag_name("Value")).and_then(|n| n.text()) else { continue };
+                if kind.is_empty() {
+                    // The number of an attribute of the source project.
+                    let index = raw.trim().parse::<i32>().map_err(|_| "invalid attribute input")?;
+                    scripts.constant(key.to_lowercase(), index.to_string())?;
+                    if input.has_tag_name("Material") {
+                        scripts.surfaces.insert(key.to_lowercase());
+                    }
+                    continue;
+                }
                 let value = match raw.trim() {
                     "true" if kind == "yesno" => 1.,
                     "false" if kind == "yesno" => 0.,

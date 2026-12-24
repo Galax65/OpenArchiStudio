@@ -279,11 +279,14 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
             2 => ("length", f64::from_le_bytes(array(record, 16)?) * 1000.),
             3 => ("angle", f64::from_le_bytes(array(record, 16)?)),
             4 => ("number", f64::from_le_bytes(array(record, 16)?)),
-            // PARD surface, pen, fill, building material and profile indices belong to the source
+            // PARD line type, surface, fill, pen, building material and profile indices belong to the source
             // project. Preserve their numeric values in expressions without
             // claiming to have found the corresponding target attributes.
             8..=11 | 16 | 17 => {
                 scripts.constant(name.to_lowercase(), i32::from_le_bytes(array(record, 16)?).to_string())?;
+                if tag == 9 {
+                    scripts.surfaces.insert(name.to_lowercase());
+                }
                 continue;
             }
             // A light's switch, a part of its colour from 0 to 1, and its strength.
