@@ -55,7 +55,7 @@ fn options_merge_round_trip_and_null_takes_one_back_to_its_default() {
     cabinet(&mut s);
     let all = json!({
         "work_plane_based": true, "always_vertical": false, "default_elevation": 450.0, "shared": true,
-        "room_calculation_point": ["Width / 2", 900.0, 0.0], "cut_in_views": true,
+        "room_calculation_point": ["Width / 2", 900.0, 0.0], "cut_in_views": true, "plan_forms": "Count > 1",
         "omniclass": {"number": "23.40.20.00", "title": "General Furniture"}
     });
     let r = run(&mut s, "object", json!({"name": "Cabinet", "options": all}));

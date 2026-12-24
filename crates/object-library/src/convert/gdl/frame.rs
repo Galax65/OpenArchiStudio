@@ -2,20 +2,42 @@
 //! columns. A translation can depend on inputs even when the basis is fixed.
 use super::*;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Frame {
     pub(super) at: [String; 3],
     pub(super) axes: [[f64; 3]; 3],
-    pub(super) rotations: Vec<Value>,
+    /// Steps of the finished form that inputs drive, outermost first. They
+    /// act on what `at` and `axes` have placed.
+    pub(super) transforms: Vec<Value>,
+    /// The plan's own axes, once an input turns or scales them.
+    plan: Option<Plan>,
 }
+
+/// Local plan axes as formulas. Marks have no transforms of their own, so
+/// each of their coordinates is written out.
+#[derive(Clone, PartialEq)]
+struct Plan {
+    axes: [[String; 2]; 2],
+    round: Option<Round>,
+}
+
+/// How a circle comes through axes that keep it round.
+#[derive(Clone, PartialEq)]
+struct Round {
+    scale: String,
+    degrees: String,
+    mirrored: bool,
+}
+
+const LEVEL: [[f64; 3]; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 
 impl Default for Frame {
     fn default() -> Self {
-        Self { rotations: Vec::new(), at: ["0".into(), "0".into(), "0".into()], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] }
+        Self { at: ["0".into(), "0".into(), "0".into()], axes: LEVEL, transforms: Vec::new(), plan: None }
     }
 }
 
-fn scale(a: &str, x: f64) -> String {
+pub(super) fn scale(a: &str, x: f64) -> String {
     if x == 0. || a == "0" {
         return "0".into();
     }
@@ -28,42 +50,303 @@ fn scale(a: &str, x: f64) -> String {
     format!("({a})*({x})")
 }
 
+pub(super) fn product(a: &str, b: &str) -> String {
+    match (number(a), number(b)) {
+        (Ok(x), _) => scale(b, x),
+        (_, Ok(x)) => scale(a, x),
+        _ => format!("({a})*({b})"),
+    }
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn square(a: [f64; 3], b: [f64; 3]) -> bool {
+    dot(a, b).abs() <= 1e-10 * norm(a) * norm(b)
+}
+
+fn determinant([x, y, z]: [[f64; 3]; 3]) -> f64 {
+    x[0] * (y[1] * z[2] - y[2] * z[1]) - x[1] * (y[0] * z[2] - y[2] * z[0]) + x[2] * (y[0] * z[1] - y[1] * z[0])
+}
+
 impl Frame {
-    // Defer a turn about the current local axes. The static basis still
-    // maps all subsequent translations. The object evaluates the turns
-    // from innermost to outermost, including their translated pivots.
+    /// Defer what an input drives. The static basis still maps all subsequent
+    /// translations, and the object evaluates the steps from innermost to
+    /// outermost, including their translated pivots.
     pub(super) fn model_transform(&mut self, op: &str, values: &[String]) -> Result<()> {
-        let [angle] = values else { return self.transform(op, values) };
-        let [i, j, k] = match op {
-            "rotx" => [1, 2, 0],
-            "roty" => [2, 0, 1],
-            "rotz" => [0, 1, 2],
+        let turn = ["rotx", "roty", "rotz"].iter().position(|name| *name == op);
+        if let (Some(k), [angle]) = (turn, values) {
+            // Preserve the existing direct profile for fixed plan rotations
+            // and right-angle sections. They need no extra work at runtime.
+            if number(angle).is_ok_and(|a| k == 2 || a.rem_euclid(90.) == 0.) {
+                return self.transform(op, values);
+            }
+            self.straighten()?;
+            // A reflected basis turns the other way about the same line.
+            let sign = determinant(self.axes).signum() / norm(self.axes[k]);
+            return self.defer(json!({"turn":{"axis":self.axes[k].map(|x| x * sign),"origin":self.at,"degrees":angle}}));
+        }
+        let factors: &[(usize, &String)] = match (op, values) {
+            ("mul", [x, y, z]) => &[(0, x), (1, y), (2, z)],
+            ("mul2", [x, y]) => &[(0, x), (1, y)],
+            ("mulx", [x]) => &[(0, x)],
+            ("muly", [y]) => &[(1, y)],
+            ("mulz", [z]) => &[(2, z)],
             _ => return self.transform(op, values),
         };
-        // Preserve the existing direct profile for fixed plan rotations
-        // and right-angle sections. They need no extra work at runtime.
-        if number(angle).is_ok_and(|a| k == 2 || a.rem_euclid(90.) == 0.) {
+        if factors.iter().all(|(_, by)| number(by).is_ok()) {
             return self.transform(op, values);
         }
-        let (u, v, w) = (self.axes[i], self.axes[j], self.axes[k]);
-        let length = norm(u);
-        let perpendicular = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>().abs() <= 1e-10 * norm(a) * norm(b);
-        if (norm(v) - length).abs() > 1e-10 * length || !perpendicular(u, v) || !perpendicular(u, w) || !perpendicular(v, w) {
-            return Err("rotation in a sheared or unevenly scaled frame".into());
+        let [x, y, z] = self.axes;
+        if !(square(x, y) && square(x, z) && square(y, z)) {
+            self.straighten()?;
         }
-        if self.rotations.len() >= 16 {
-            return Err("rotation limit".into());
+        for &(k, by) in factors {
+            if number(by).is_ok() {
+                self.transform(["mulx", "muly", "mulz"][k], std::slice::from_ref(by))?;
+            } else {
+                let length = norm(self.axes[k]);
+                self.defer(json!({"scale":{"axis":self.axes[k].map(|x| x / length),"origin":self.at,"by":by}}))?;
+            }
         }
-        // The cross product also supplies the sign in a reflected basis.
-        let axis = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]].map(|x| x / (length * length));
-        self.rotations.push(json!({"origin": self.at, "axis":axis, "degrees":angle}));
+        Ok(())
+    }
+
+    fn defer(&mut self, step: Value) -> Result<()> {
+        if self.transforms.len() >= 32 {
+            return Err("transform limit".into());
+        }
+        self.transforms.push(step);
+        Ok(())
+    }
+
+    /// Leave a static basis of equal square axes, and defer what else it did
+    /// as scales along its principal directions. A turn follows the scales
+    /// around it, so a sheared or uneven basis cannot be turned in place.
+    fn straighten(&mut self) -> Result<()> {
+        if self.radius("1", true).is_ok() {
+            return Ok(());
+        }
+        // One-sided Jacobi: turn pairs of columns until all are square. The
+        // turned columns are the principal directions times their scales.
+        let (mut columns, mut turned) = (self.axes, LEVEL);
+        for _ in 0..32 {
+            let mut done = true;
+            for [p, q] in [[0, 1], [0, 2], [1, 2]] {
+                let (a, b) = (columns[p], columns[q]);
+                let skew = dot(a, b);
+                if skew.abs() <= 1e-14 * norm(a) * norm(b) {
+                    continue;
+                }
+                done = false;
+                let tau = (dot(b, b) - dot(a, a)) / (2. * skew);
+                let t = if tau < 0. { -1. } else { 1. } / (tau.abs() + tau.hypot(1.));
+                let c = 1. / t.hypot(1.);
+                for m in [&mut columns, &mut turned] {
+                    let (a, b) = (m[p], m[q]);
+                    m[p] = std::array::from_fn(|i| c * a[i] - c * t * b[i]);
+                    m[q] = std::array::from_fn(|i| c * t * a[i] + c * b[i]);
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        let lengths = columns.map(norm);
+        let same = |a: f64, b: f64| (a - b).abs() <= 1e-12 * a;
+        let alike = |k: &usize| lengths.iter().filter(|v| same(lengths[*k], **v)).count();
+        let base = (0..3).rev().max_by_key(alike).map_or(1., |k| lengths[k]);
+        for (column, length) in columns.iter().zip(lengths) {
+            if !same(base, length) {
+                self.defer(json!({"scale":{"axis":column.map(|x| x / length),"origin":self.at,"by":(length / base).to_string()}}))?;
+            }
+        }
+        self.axes =
+            std::array::from_fn(|j| std::array::from_fn(|i| (0..3).map(|k| columns[k][i] / lengths[k] * turned[k][j]).sum::<f64>() * base));
+        Ok(())
+    }
+
+    /// Defer the turn of equal square axes too, leaving them along the
+    /// object's own. A reflection stays as a downward Z.
+    fn unturn(&mut self) -> Result<()> {
+        self.straighten()?;
+        let length = norm(self.axes[0]);
+        let sign = determinant(self.axes).signum();
+        let mut r = self.axes.map(|axis| axis.map(|x| x / length));
+        r[2] = r[2].map(|x| x * sign);
+        let axis = [r[1][2] - r[2][1], r[2][0] - r[0][2], r[0][1] - r[1][0]];
+        let (sine, cosine) = (norm(axis), r[0][0] + r[1][1] + r[2][2] - 1.);
+        if sine > 1e-14 || cosine < 0. {
+            // Half a turn has no such axis: read it off the longest column.
+            let axis = if sine > 1e-7 {
+                axis.map(|x| x / sine)
+            } else {
+                let k = (0..3).max_by(|&a, &b| r[a][a].total_cmp(&r[b][b])).unwrap_or(0);
+                let mut half = r[k];
+                half[k] += 1.;
+                let length = norm(half);
+                half.map(|x| x / length)
+            };
+            self.defer(json!({"turn":{"axis":axis,"origin":self.at,"degrees":sine.atan2(cosine).to_degrees().to_string()}}))?;
+        }
+        self.axes = [[length, 0., 0.], [0., length, 0.], [0., 0., length * sign]];
+        Ok(())
+    }
+
+    /// The same placement, with whatever an extrusion or a round form can't
+    /// take from the static basis deferred to the finished form.
+    pub(super) fn workable(&self, round: bool) -> Result<Self> {
+        let mut frame = self.clone();
+        if frame.plane().is_err() || round && frame.radius("1", false).is_err() {
+            frame.straighten()?;
+        }
+        if frame.plane().is_err() {
+            frame.unturn()?;
+        }
+        Ok(frame)
+    }
+
+    /// Place a form already drawn in these axes, in millimetres, by
+    /// deferring all of the placement.
+    pub(super) fn hold(&self, form: &mut Value) -> Result<()> {
+        let mut frame = self.clone();
+        frame.unturn()?;
+        if frame.at.iter().any(|v| v != "0") {
+            frame.defer(json!({"move":frame.at}))?;
+        }
+        for (k, axis) in LEVEL.into_iter().enumerate() {
+            let by = frame.axes[k][k];
+            if (by - 1.).abs() > 1e-12 {
+                frame.defer(json!({"scale":{"axis":axis,"origin":[0, 0, 0],"by":by.to_string()}}))?;
+            }
+        }
+        for step in form["transforms"].as_array().into_iter().flatten() {
+            frame.defer(step.clone())?;
+        }
+        frame.orient(form);
         Ok(())
     }
 
     pub(super) fn orient(&self, form: &mut Value) {
-        if !self.rotations.is_empty() {
-            form["rotations"] = json!(self.rotations);
+        if !self.transforms.is_empty() {
+            form["transforms"] = json!(self.transforms);
         }
+    }
+
+    /// This frame where `test` holds and `other` where it doesn't, if they
+    /// differ by a movement alone.
+    pub(super) fn or_moved(&self, test: &str, other: &Self) -> Option<Self> {
+        if self.axes != other.axes || self.transforms != other.transforms || self.plan != other.plan {
+            return None;
+        }
+        let mut frame = self.clone();
+        for (a, b) in frame.at.iter_mut().zip(&other.at) {
+            if a != b {
+                *a = expr::limited(format!("if({test},{a},{b})")).ok()?;
+            }
+        }
+        Some(frame)
+    }
+
+    /// The plan's axes turned or scaled, as formulas once an input drives them.
+    pub(super) fn plan_transform(&mut self, op: &str, args: &[String]) -> Result<()> {
+        if self.plan.is_none() && args.iter().all(|a| number(a).is_ok()) {
+            return self.transform(op, args);
+        }
+        if !matches!((op, args.len()), ("rot2", 1) | ("mul2", 2)) {
+            return Err(format!("dynamic {op}"));
+        }
+        let mut plan = match self.plan.take() {
+            Some(plan) => plan,
+            None => {
+                let [x, y, _] = self.axes;
+                let round = self.radius("1", false).ok().map(|scale| Round {
+                    scale,
+                    degrees: x[1].atan2(x[0]).to_degrees().to_string(),
+                    mirrored: x[0] * y[1] < x[1] * y[0],
+                });
+                Plan { axes: [x, y].map(|axis| [axis[0].to_string(), axis[1].to_string()]), round }
+            }
+        };
+        let [x, y] = plan.axes.clone();
+        match args {
+            [angle] => {
+                let [cos, sin] = match number(angle) {
+                    Ok(a) => [a.to_radians().cos().to_string(), a.to_radians().sin().to_string()],
+                    Err(_) => [format!("cos({angle})"), format!("sin({angle})")],
+                };
+                let mixed = |a: &[String; 2], b: &[String; 2], sine: &str| {
+                    std::array::from_fn(|i| add(&product(&a[i], &cos), &product(&b[i], sine)))
+                };
+                plan.axes = [mixed(&x, &y, &sin), mixed(&y, &x, &scale(&sin, -1.))];
+                if let Some(round) = &mut plan.round {
+                    round.degrees = add(&round.degrees, &scale(angle, if round.mirrored { -1. } else { 1. }));
+                }
+            }
+            [kx, ky] => {
+                plan.axes = [x.map(|v| product(&v, kx)), y.map(|v| product(&v, ky))];
+                let fixed = number(kx).ok().zip(number(ky).ok());
+                plan.round = plan.round.filter(|_| kx == ky || fixed.is_some_and(|(x, y)| x.abs() == y.abs())).map(|mut round| {
+                    round.scale = product(&round.scale, &number(kx).map_or_else(|_| format!("abs({kx})"), |k| k.abs().to_string()));
+                    // A reflection of the local X puts the start of an arc on
+                    // the other side, and one axis alone turns it backwards.
+                    let half = number(kx).map_or_else(|_| format!("if({kx}<0,180,0)"), |k| if k < 0. { "180" } else { "0" }.into());
+                    round.degrees = add(&round.degrees, &half);
+                    round.mirrored ^= fixed.is_some_and(|(x, y)| (x < 0.) != (y < 0.));
+                    round
+                });
+            }
+            _ => return Err(format!("dynamic {op}")),
+        }
+        for v in plan.axes.iter().flatten() {
+            expr::limited(v.clone())?;
+        }
+        self.plan = Some(plan);
+        Ok(())
+    }
+
+    /// A plan arc in degrees, or its chords where the axes make it an ellipse.
+    pub(super) fn arc(&self, centre: [&str; 2], radius: &str, turn: [&str; 2]) -> Result<Value> {
+        let [x, y] = self.profile(centre[0], centre[1])?;
+        let full = turn == ["0", "360"];
+        let circle = match &self.plan {
+            Some(plan) => plan.round.as_ref().map(|round| {
+                let [from, to] = if full {
+                    turn.map(str::to_owned)
+                } else if round.mirrored {
+                    [turn[1], turn[0]].map(|a| add(&round.degrees, &scale(a, -1.)))
+                } else {
+                    turn.map(|a| add(&round.degrees, a))
+                };
+                (product(radius, &round.scale), from, to)
+            }),
+            None => self.radius(radius, false).ok().map(|r| {
+                let [from, to] = if full { turn.map(str::to_owned) } else { self.angles(turn[0], turn[1]) };
+                (r, from, to)
+            }),
+        };
+        if let Some((radius, from, to)) = circle {
+            return Ok(json!({"arc":{"centre":[x, y],"radius":radius,"from":from,"to":to}}));
+        }
+        let fixed = number(turn[0]).ok().zip(number(turn[1]).ok());
+        let steps = fixed.map_or(63, |(a, b)| (((b - a).abs().min(360.) / 6.).ceil() as usize).max(1));
+        let mut line = Vec::with_capacity(steps + 1);
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            let [c, s] = match fixed {
+                Some((a, b)) => {
+                    let (s, c) = (a + (b - a) * t).to_radians().sin_cos();
+                    [c, s].map(|v| scale(radius, v))
+                }
+                None => {
+                    let angle = add(&scale(turn[0], 1. - t), &scale(turn[1], t));
+                    ["cos", "sin"].map(|f| product(radius, &format!("{f}({angle})")))
+                }
+            };
+            line.push(self.profile(&add(centre[0], &c), &add(centre[1], &s))?);
+        }
+        Ok(json!({"line":line}))
     }
 
     pub(super) fn transform(&mut self, op: &str, args: &[String]) -> Result<()> {
@@ -85,10 +368,7 @@ impl Frame {
                         return Err("scaling limit".into());
                     }
                 }
-                let [x, y, z] = axes;
-                let determinant =
-                    x[0] * (y[1] * z[2] - y[2] * z[1]) - x[1] * (y[0] * z[2] - y[2] * z[0]) + x[2] * (y[0] * z[1] - y[1] * z[0]);
-                if determinant.abs() <= 1e-12 * norm(x) * norm(y) * norm(z) {
+                if determinant(axes).abs() <= 1e-12 * axes.map(norm).iter().product::<f64>() {
                     return Err("singular xform".into());
                 }
                 self.at = self.point(&mm(tx), &mm(ty), &mm(tz));
@@ -129,6 +409,14 @@ impl Frame {
 
     pub(super) fn point(&self, x: &str, y: &str, z: &str) -> [String; 3] {
         let mut p = self.at.clone();
+        if let Some(plan) = &self.plan {
+            for (axis, d) in plan.axes.iter().zip([x, y]) {
+                for (i, k) in axis.iter().enumerate() {
+                    p[i] = add(&p[i], &product(d, k));
+                }
+            }
+            return p;
+        }
         for (axis, d) in self.axes.iter().zip([x, y, z]) {
             for (i, k) in axis.iter().enumerate() {
                 if k.abs() > 1e-12 {
@@ -155,19 +443,33 @@ impl Frame {
         Err("oblique extrusion requires a work plane".into())
     }
 
-    /// Rebase an already evaluated group extrusion when PLACEGROUP is reached.
+    /// Rebase an already evaluated group form when PLACEGROUP is reached.
     /// Its own UV axes and signed sweep need not match the placement axes.
     pub(super) fn place(&self, source: &Value) -> Result<Value> {
-        if source.get("rotations").is_some() || source.get("axis").is_some() || source.get("void").is_some() {
-            return Err("unsupported grouped revolution or nested void".into());
+        if source.get("void").is_some() {
+            return Err("unsupported nested void".into());
         }
+        let drawn = |key| source.get(key).is_some();
+        if !drawn("transforms")
+            && !drawn("axis")
+            && !drawn("mesh")
+            && let Ok(form) = self.redraw(source)
+        {
+            return Ok(form);
+        }
+        let mut form = source.clone();
+        self.hold(&mut form)?;
+        Ok(form)
+    }
+
+    fn redraw(&self, source: &Value) -> Result<Value> {
         let [u, v, w] = match source["plane"].as_str() {
             Some("xy") => [0, 1, 2],
             Some("xz") => [0, 2, 1],
             Some("yz") => [1, 2, 0],
             _ => return Err("unknown group plane".into()),
         };
-        let local = Self { rotations: self.rotations.clone(), at: self.at.clone(), axes: [self.axes[u], self.axes[v], self.axes[w]] };
+        let local = Self { axes: [self.axes[u], self.axes[v], self.axes[w]], ..self.clone() };
         let (normal, _, plane) = local.plane()?;
         let mut out = source.clone();
         let k = local.axes[2][normal];
@@ -216,6 +518,11 @@ impl Frame {
     pub(super) fn profile(&self, x: &str, y: &str) -> Result<[String; 2]> {
         let (_, uv, _) = self.plane()?;
         let p = self.point(x, y, "0");
+        if self.plan.is_some() {
+            for v in &p {
+                expr::limited(v.clone())?;
+            }
+        }
         Ok(uv.map(|i| p[i].clone()))
     }
 
@@ -246,6 +553,12 @@ impl Frame {
         form["material"] = json!(b.surface);
         self.orient(&mut form);
         b.push("forms", form)
+    }
+
+    pub(super) fn cylinder(&self, b: &mut Builder, height: &str, radius: &str) -> Result<()> {
+        let frame = self.workable(true)?;
+        let circle = json!({"centre":frame.profile("0", "0")?,"radius":frame.radius(radius, false)?});
+        frame.extrude(b, json!({"circle":circle}), height)
     }
 
     pub(super) fn radius(&self, radius: &str, sphere: bool) -> Result<String> {

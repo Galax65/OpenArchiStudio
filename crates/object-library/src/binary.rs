@@ -193,6 +193,7 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
         if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
             continue;
         }
+        scripts.names.insert(name.to_lowercase());
         let tag = short(record, 0)?;
         if tag == 12 || record[2] != 0 {
             let offset = u64::from(int(record, 56)?);

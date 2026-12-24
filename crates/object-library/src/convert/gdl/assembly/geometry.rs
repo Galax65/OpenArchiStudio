@@ -106,7 +106,9 @@ pub(super) fn tube(sides: usize, args: &[f64], limit: Option<Plane>) -> Result<(
         return Err("invalid tube path".into());
     }
     let points = rest
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| {
             if p[3] != 0. {
                 return Err("twisted tube section");
@@ -185,9 +187,9 @@ pub(super) fn ruled(args: &[f64]) -> Result<Mesh> {
     }
     let (a, b) = rest.split_at(*count as usize * 3);
     let ring = |v: &[f64], base: bool| {
-        v.chunks_exact(3).map(|p| [p[0], p[1], if base { 0. } else { p[2] }].map(|x| x * 1000.)).collect::<Vec<_>>()
+        v.as_chunks::<3>().0.iter().map(|p| [p[0], p[1], if base { 0. } else { p[2] }].map(|x| x * 1000.)).collect::<Vec<_>>()
     };
-    if a.chunks_exact(3).any(|p| !matches!(p[2], 0. | 1.)) {
+    if a.as_chunks::<3>().0.iter().any(|p| !matches!(p[2], 0. | 1.)) {
         return Err("unsupported ruled edge".into());
     }
     let mut mesh = Mesh::new();
@@ -277,7 +279,7 @@ pub(super) fn bent(sides: usize, args: &[f64], limit: Option<Plane>) -> Result<M
         return Err("invalid bend radius or thickness".into());
     }
     let mut profile = Vec::new();
-    for p in rest.chunks_exact(3) {
+    for p in rest.as_chunks::<3>().0 {
         if p[2] < 0. && profile.len() != *n as usize - 1 || p[2].fract() != 0. || !(-1.0..=127.).contains(&p[2]) {
             return Err("unsupported bent prism contour".into());
         }

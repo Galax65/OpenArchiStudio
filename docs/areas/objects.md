@@ -1434,7 +1434,7 @@ An object's options are those of Revit's Object Category and Parameters dialog (
 `ObjectDefinition` left out of a file while it holds its default, so no `FORMAT` step: an older build leaves a field it doesn't know
 out of the file (`lenient.rs`) and opens it, the object then as it was before the option was set (cut by its category, its
 room its insertion point's, no classification). `object {name, options: {…}}` merges what it is given over what the object
-has, `null` taking one back to its default, and every reply that shows an object carries `options` with all eight, defaults
+has, `null` taking one back to its default, and every reply that shows an object carries `options` with all of them, defaults
 too (`ObjectDefinition::options_json`); a dry run lists the ones it would change in `changes.options`. An object file holds them flat,
 as a project does, and `path` reads them back into `options`. The object document edits them (T5b, `editor/options.rs`) in Object Category and
 Parameters' Object Parameters table (Parameter | Value, Revit's order, under the category list and its filter) and in
@@ -1460,6 +1460,9 @@ object is on a plane is refused by the project on Load into Project, said in the
   overrides that. `ObjectDefinition::cuts_in_views` is the one place that decides, for a component's solids in the 3D scene
   (`view3d.rs`), the components a section cuts (`render.rs`) and an object door's or window's forms, which their category
   always cut before.
+- `plan_forms`: whether a plan draws a component's forms from above beside its symbols (`render.rs`,
+  `ObjectDefinition::draws_forms_in_plan`): 1, 0, or a formula of its parameters, renamed with them. None, the placement's
+  representation decides. An object without symbols is always its forms, and so is a placement shown as `projected`.
 - `room_calculation_point`: `[x, y, z]` in the object's axes, mm, numbers or formulas that read only its length
   parameters (a door's or a window's `Wall Thickness` too), worked out for each type by `ObjectDefinition::check` (finite, within
   `MAX_COORD`) and renamed with them. `Model::component_room_point` places it with the component (mirrored, turned, moved,
@@ -1977,6 +1980,8 @@ planes, components hosted on them or on faces (Place on Face), and where a compo
 - `object/title_block.rs`: title block objects: each type's paper (its Sheet Width and Sheet Height), the drawing area, folding marks, the canvas's outlines and the starter ([annotation objects](annotation-objects.md#title-blocks)).
 - `object/views.rs`: an object's plans and elevations.
 - `object/sketch.rs`: forms' sketches. `object/handles.rs`: shape handles on a profile's edges.
+- `object/transform.rs`: a form's `transforms`: moves, turns and scales by formulas, kept as steps so that each stays editable.
+  An extrusion takes what it can into its plane, so a circle stays round; the rest maps the finished triangles.
 - `object/forms.rs`: Blend, Sweep and Swept Blend: their kinds, paths, vertex mapping and triangles.
 - `object/kernel.rs` defines `FormKernel`. Each backend receives the original form sketch and builds its solids in
   object coordinates. The mesh backend keeps just the triangles of each void and spends the object's shared CSG budget

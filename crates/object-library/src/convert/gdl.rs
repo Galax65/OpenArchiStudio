@@ -11,8 +11,20 @@ mod frame;
 mod prism;
 use frame::Frame;
 
+/// When the plan script projects the model: never, always, for the inputs that
+/// pass a test, or in a view of its own that the model's top view is not.
+#[derive(Default, PartialEq)]
+enum Projection {
+    #[default]
+    Never,
+    When(String),
+    Always,
+    Other,
+}
+
 /// Pass values by copy, including all indexed entries of a named array.
 /// A formula is never parsed as a name in the caller's scope.
+#[derive(PartialEq)]
 enum Binding {
     Number(String),
     Text(String),
@@ -135,6 +147,8 @@ impl Binding {
 
 pub(super) struct Attempt {
     pub(super) dialog: bool,
+    /// The model's script placed the bodies stored with the part itself.
+    pub(super) stored: bool,
     pub(super) stopped: [bool; 2],
 }
 
@@ -167,6 +181,7 @@ pub(super) fn translate(
             ctx.warn("no shape with missing view options, retrying in settings dialog preview");
         }
         ctx.dialog = dialog;
+        ctx.projection = Projection::Never;
         stopped.fill(false);
         for (index, role) in ["3DSC", "2DSC"].into_iter().enumerate() {
             b.vars.clone_from(&inputs);
@@ -186,7 +201,21 @@ pub(super) fn translate(
     if let Some(lines) = b.data["symbols"].as_array_mut().filter(|v| v.len() > 64) {
         chain_lines(lines);
     }
-    Ok(Attempt { dialog: ctx.dialog, stopped })
+    if !b.unset.borrow().is_empty() {
+        let names: Vec<_> = b.unset.borrow().iter().take(8).map(|name| short(name)).collect();
+        ctx.warn(&format!("variables nothing sets, read as zero: {}", names.join(", ")));
+    }
+    // A plan script that ran to its end says all there is in the plan. An
+    // opening is drawn by its host.
+    if !stopped[1] && !straight_wall && b.data["symbols"].as_array().is_some_and(|v| !v.is_empty()) {
+        match std::mem::take(&mut ctx.projection) {
+            Projection::Never => b.data["plan_forms"] = json!(0),
+            Projection::When(test) => b.data["plan_forms"] = json!(test),
+            Projection::Always => b.data["plan_forms"] = json!(1),
+            Projection::Other => {}
+        }
+    }
+    Ok(Attempt { dialog: ctx.dialog, stored: ctx.bodies.contains_key(&entry.path), stopped })
 }
 
 // Preserve drawing order, every vertex and each visibility predicate.
@@ -239,6 +268,8 @@ struct Context<'a> {
     opening: Option<&'a Opening>,
     frame_depth: Option<String>,
     assembly: Option<assembly::Assembly>,
+    bodies: BTreeMap<String, std::rc::Rc<Vec<crate::solid::Body>>>,
+    projection: Projection,
 }
 
 impl<'a> Context<'a> {
@@ -257,6 +288,8 @@ impl<'a> Context<'a> {
             view_options_missing: false,
             uses_preview: false,
             assembly: None,
+            bodies: BTreeMap::new(),
+            projection: Projection::Never,
         }
     }
 }
@@ -280,6 +313,8 @@ impl Context<'_> {
             return Ok(vec![]);
         }
         self.stack.push(entry.path.clone());
+        b.vars.known = [master, body].into_iter().flatten().flat_map(|s| flow::written(s)).collect();
+        b.vars.known.extend(scripts.names.iter().cloned());
         if !scripts.constants.is_empty() && !self.issues.iter().any(|s| s == "text, array or attribute parameters kept at defaults") {
             self.issues.push("text, array or attribute parameters kept at defaults".into());
         }
@@ -524,9 +559,8 @@ impl Context<'_> {
                 Binding::read(b, v)?.set(&mut params, key)?;
             }
         }
-        if !scripts.by_role.contains_key(role) && !scripts.by_role.contains_key("1DSC") {
-            return Err(format!("macro lacks {role}"));
-        }
+        // A macro without this view's script draws nothing in it, and its
+        // outputs are then all zero.
         let vars = std::mem::replace(&mut b.vars, params);
         let surface = b.surface.clone();
         let result = self.run(b, item, &scripts, role, origin);
@@ -598,12 +632,40 @@ impl Context<'_> {
             && (matches!(scope.role, "2DSC")
                 && matches!(
                     op.as_str(),
-                    "block" | "cylind" | "sphere" | "prism" | "prism_" | "cprism_" | "cprism_{2}" | "cprism_{3}" | "sprism_" | "sprism_{2}"
+                    "block"
+                        | "cylind"
+                        | "cone"
+                        | "sphere"
+                        | "binary"
+                        | "prism"
+                        | "prism_"
+                        | "cprism_"
+                        | "cprism_{2}"
+                        | "cprism_{3}"
+                        | "sprism_"
+                        | "sprism_{2}"
                 )
                 || matches!(scope.role, "3DSC")
                     && matches!(
                         op.as_str(),
-                        "wallline2" | "wallarc2" | "line2" | "circle2" | "arc2" | "rect2" | "poly2" | "poly2_" | "poly2_a" | "poly2_b"
+                        "wallline2"
+                            | "wallarc2"
+                            | "line2"
+                            | "circle2"
+                            | "arc2"
+                            | "rect2"
+                            | "poly2"
+                            | "poly2_"
+                            | "poly2_a"
+                            | "poly2_b"
+                            | "poly2_b{2}"
+                            | "poly2_b{3}"
+                            | "poly2_b{4}"
+                            | "poly2_b{5}"
+                            | "poly2_b{6}"
+                            | "project2"
+                            | "project2{2}"
+                            | "project2{3}"
                     ))
         {
             return Ok(());
@@ -640,7 +702,7 @@ impl Context<'_> {
                 b.cuts.pop();
                 return Ok(());
             }
-            if !frame.rotations.is_empty() {
+            if !frame.transforms.is_empty() {
                 return Err("variable cutting frame".into());
             }
             if b.cuts.len() >= 16 {
@@ -702,6 +764,23 @@ impl Context<'_> {
                 _ => {}
             }
         }
+        if matches!(op.as_str(), "project2" | "project2{2}" | "project2{3}") {
+            let view = operands(b, rest, &mut scope.buffer)?;
+            // From above at 270 degrees the model lies as in its own axes.
+            let own = frame == Frame::default() && matches!(view.as_slice(), [code, angle, ..] if code == "3" && angle == "270");
+            if !own {
+                self.warn("projection from another side or in turned axes requires mapping");
+            }
+            self.projection = match (std::mem::take(&mut self.projection), &b.guard) {
+                (Projection::Other, _) => Projection::Other,
+                _ if !own => Projection::Other,
+                (Projection::Always, _) | (_, None) => Projection::Always,
+                (Projection::Never, Some(test)) => Projection::When(test.clone()),
+                (Projection::When(known), Some(test)) if known == *test => Projection::When(known),
+                (Projection::When(known), Some(test)) => Projection::When(expr::limited(format!("or({known},{test})"))?),
+            };
+            return Ok(());
+        }
         if op == "model" {
             return match rest.to_ascii_lowercase().as_str() {
                 "solid" => Ok(()),
@@ -723,7 +802,7 @@ impl Context<'_> {
             let n = if rest == "top" || rest.eq_ignore_ascii_case("all") {
                 offsets.len() - 1
             } else {
-                expr::expr(b, rest)?.parse::<usize>().map_err(|_| "invalid stack depth")?
+                b.fixed::<usize>(&expr::expr(b, rest)?, "invalid stack depth")?
             };
             if n == 0 || n >= offsets.len() {
                 return Err("invalid transform stack".into());
@@ -770,9 +849,6 @@ impl Context<'_> {
                 | "material"
                 | "building_material"
                 | "resol"
-                | "project2"
-                | "project2{2}"
-                | "project2{3}"
                 | "hotline"
                 | "hotline2"
                 | "hotarc"
@@ -858,6 +934,11 @@ impl Context<'_> {
                 | "poly2_"
                 | "poly2_a"
                 | "poly2_b"
+                | "poly2_b{2}"
+                | "poly2_b{3}"
+                | "poly2_b{4}"
+                | "poly2_b{5}"
+                | "poly2_b{6}"
                 | "prism"
                 | "prism_"
                 | "cprism_"
@@ -869,12 +950,18 @@ impl Context<'_> {
             let start = match op.as_str() {
                 "poly2_a" => 3,
                 "poly2_b" => 4,
+                // The fill's origin and directions, then its gradient, then
+                // its category and distortion, all of them its appearance.
+                "poly2_b{2}" => 7,
+                "poly2_b{3}" => 10,
+                "poly2_b{4}" => 11,
+                "poly2_b{5}" | "poly2_b{6}" => 13,
                 _ => 2,
             };
             // Fill flags and pens belong to the display style. Resolve only
             // geometry when emitting an outline, and report the missing style.
             let fields = if op.starts_with("poly2") {
-                let raw = arguments(rest)?;
+                let raw = arguments_up_to(rest, 1552)?;
                 if raw.len() <= start {
                     return Err("missing polygon arguments".into());
                 }
@@ -900,6 +987,7 @@ impl Context<'_> {
                     }
                 }
                 let values = operands(b, &args.join(","), &mut scope.buffer)?;
+                frame = frame.workable(false)?;
                 let Some(flat) = prism::translate(b, &mut frame, &values, pair)? else { return Ok(()) };
                 flat
             } else if op.starts_with("cprism_") {
@@ -913,16 +1001,22 @@ impl Context<'_> {
             } else {
                 operands(b, rest, &mut scope.buffer)?
             };
-            let n = fields.first().ok_or("missing vertex count")?.parse::<usize>().map_err(|_| "dynamic vertex count")?;
+            let n = b.fixed::<usize>(fields.first().ok_or("missing vertex count")?, "dynamic vertex count")?;
             let stride = match op.as_str() {
                 "poly2" | "prism" => 2,
                 "cprism_{2}" | "cprism_{3}" => 5,
                 _ => 3,
             };
-            if !(2..=128).contains(&n) || fields.len() != start + n * stride {
+            if !(2..=if op.starts_with("poly2") { 512 } else { 128 }).contains(&n) || fields.len() != start + n * stride {
                 return Err("invalid polygon arguments".into());
             }
             let plan = op.starts_with("poly2");
+            if !plan {
+                let ring = |p: &[String]| {
+                    stride > 2 && p[stride - if stride == 5 { 2 } else { 1 }].starts_with('4') && p[1].trim_start_matches('-') == "360"
+                };
+                frame = frame.workable(fields[start..].chunks_exact(stride).any(ring))?;
+            }
             let direction = if plan { None } else { frame.arc_direction().ok() };
             let mut profile = Vec::new();
             let mut outlines = Vec::new();
@@ -934,7 +1028,7 @@ impl Context<'_> {
                     return Err("inclined prism face".into());
                 }
                 let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
-                let flag = status.parse::<i32>().map_err(|_| "dynamic polygon edge")?;
+                let flag = b.fixed::<i32>(status, "dynamic polygon edge")?;
                 // The low visibility bits and bit 6 are independent of the
                 // additional geometry code. Preserve complete circles as
                 // native sketch rings, including concentric holes.
@@ -944,13 +1038,14 @@ impl Context<'_> {
                 }
                 match code {
                     900 if profile.is_empty() => {
-                        centre = Some(frame.profile(&mm(&point[0]), &mm(&point[1]))?);
+                        centre = Some([mm(&point[0]), mm(&point[1])]);
                         path.centre = number(&point[0]).ok().zip(number(&point[1]).ok()).map(|(x, y)| [x, y]);
+                        path.pivot = Some([point[0].clone(), point[1].clone()]);
                         continue;
                     }
                     4000 if profile.is_empty() && number(&point[1])?.abs() == 360. => {
                         let origin = centre.as_ref().ok_or("missing circle centre")?;
-                        circles.push((origin.clone(), frame.radius(&mm(&point[0]), false)?));
+                        circles.push((origin.clone(), mm(&point[0])));
                         continue;
                     }
                     0 => {
@@ -968,6 +1063,9 @@ impl Context<'_> {
                         }
                     }
                     _ => {
+                        if code == 900 {
+                            path.pivot = Some([point[0].clone(), point[1].clone()]);
+                        }
                         path.curve(code, point, b, &frame, &mut profile, direction)?;
                         if direction.is_none() && !matches!(code, 800 | 900) {
                             self.warn("polygon arcs approximated with chords up to 5 degrees");
@@ -976,6 +1074,9 @@ impl Context<'_> {
                 }
                 if flag != -1 && index + 1 != n {
                     continue;
+                }
+                if !plan && path.unsettled(b) {
+                    return Err("dynamic closing arc".into());
                 }
                 if profile.first() == profile.last() || path.closed(&frame) {
                     profile.pop();
@@ -1013,8 +1114,8 @@ impl Context<'_> {
                             sketch.push(edge);
                         }
                     }
-                    for (origin, radius) in circles {
-                        sketch.push(json!({"centre":origin,"radius":radius}));
+                    for ([u, v], radius) in circles {
+                        sketch.push(json!({"centre":frame.profile(&u, &v)?,"radius":frame.radius(&radius, false)?}));
                     }
                     json!({"sketch":sketch})
                 };
@@ -1022,7 +1123,7 @@ impl Context<'_> {
             }
             self.warn("polygon outline only");
             for ([u, v], r) in circles {
-                b.emit("arc", &[u, v, r, "0".into(), "360".into()])?;
+                b.push("symbols", frame.arc([&u, &v], &r, ["0", "360"])?)?;
             }
             for (outline, _) in outlines {
                 for start in (0..outline.len() - 1).step_by(63) {
@@ -1039,7 +1140,7 @@ impl Context<'_> {
             if scope.role == "3DSC" {
                 frame.model_transform(&op, &args)?;
             } else {
-                frame.transform(&op, &args)?;
+                frame.plan_transform(&op, &args)?;
             }
             if frame.at.iter().any(|s| s.len() > 900) {
                 return Err("transformation limit".into());
@@ -1049,11 +1150,57 @@ impl Context<'_> {
         }
         if !matches!(
             op.as_str(),
-            "sphere" | "add" | "addx" | "addy" | "addz" | "add2" | "block" | "cylind" | "line2" | "rect2" | "arc2" | "circle2"
+            "binary"
+                | "cone"
+                | "sphere"
+                | "add"
+                | "addx"
+                | "addy"
+                | "addz"
+                | "add2"
+                | "block"
+                | "cylind"
+                | "line2"
+                | "rect2"
+                | "arc2"
+                | "circle2"
         ) {
             return Err(format!("unsupported {}", short(&op)));
         }
         let operands = operands(b, rest, &mut scope.buffer)?;
+        if op == "binary" {
+            let (mode, body) = match operands.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+                [mode] | [mode, "1"] => (mode, None),
+                [mode, "1", index] => {
+                    let index = b.fixed::<i32>(index, "dynamic body index")?;
+                    (mode, usize::try_from(index).ok().map(|n| n.checked_sub(1).ok_or("invalid body index")).transpose()?)
+                }
+                _ => return Err("unsupported stored body".into()),
+            };
+            if mode != "0" {
+                self.warn("surfaces of a stored body require mapping");
+            }
+            let bodies = match self.bodies.get(&scope.entry.path) {
+                Some(bodies) => bodies.clone(),
+                None => {
+                    let bodies = std::rc::Rc::new(source::stored_bodies(scope.entry)?);
+                    self.bodies.insert(scope.entry.path.clone(), bodies.clone());
+                    bodies
+                }
+            };
+            // Without an index, or with a negative one, every body is placed.
+            let chosen = match body {
+                Some(n) => bodies.get(n..=n).ok_or("missing stored body")?,
+                None => bodies.as_slice(),
+            };
+            for body in chosen {
+                b.step()?;
+                let mut form = json!({"mesh":body,"material":b.surface});
+                frame.hold(&mut form)?;
+                b.push("forms", form)?;
+            }
+            return Ok(());
+        }
         let args = operands.iter().map(|arg| mm(arg)).collect::<Vec<_>>();
         if matches!((op.as_str(), args.len()), ("block", 3) | ("cylind", 2) | ("sphere", 1)) && args.iter().any(|dim| number(dim) == Ok(0.))
         {
@@ -1067,25 +1214,46 @@ impl Context<'_> {
             ("addy", [a]) => frame.point("0", a, "0"),
             ("addz", [a]) => frame.point("0", "0", a),
             ("block", [w, d, h]) => {
+                let frame = frame.workable(false)?;
                 let profile = [frame.profile("0", "0")?, frame.profile(w, "0")?, frame.profile(w, d)?, frame.profile("0", d)?];
                 return frame.extrude(b, json!({"profile":profile}), h);
             }
-            ("sphere", [r]) if y == "0" => {
-                let r = frame.radius(r, true)?;
+            ("sphere", [r]) => {
+                // An upright ball on the object's own XZ needs no placement.
+                let own = y == "0" && frame.radius(r, true).is_ok();
+                let (centre, r) = if own { ([x.as_str(), z.as_str()], frame.radius(r, true)?) } else { (["0", "0"], r.clone()) };
                 let mut profile = Vec::new();
                 for i in -8..=8 {
                     let a = f64::from(i) * std::f64::consts::PI / 16.;
-                    let u = if i == -8 || i == 8 { x.clone() } else { add(&x, &format!("({r})*{:.12}", a.cos())) };
-                    profile.push([u, add(&z, &format!("({r})*{:.12}", a.sin()))]);
+                    let u = if i == -8 || i == 8 { centre[0].into() } else { add(centre[0], &format!("({r})*{:.12}", a.cos())) };
+                    profile.push([u, add(centre[1], &format!("({r})*{:.12}", a.sin()))]);
                 }
-                let mut form = json!({"plane":"xz","profile":profile,"axis":[[x,0],[x,1]],"to":360,"material":b.surface});
-                frame.orient(&mut form);
+                let axis = [[centre[0], "0"], [centre[0], "1"]];
+                let mut form = json!({"plane":"xz","profile":profile,"axis":axis,"to":360,"material":b.surface});
+                if own {
+                    frame.orient(&mut form);
+                } else {
+                    frame.hold(&mut form)?;
+                }
                 return b.push("forms", form);
             }
-            ("cylind", [h, r]) => {
-                let centre = frame.profile("0", "0")?;
-                let radius = frame.radius(r, false)?;
-                return frame.extrude(b, json!({"circle":{"centre":centre,"radius":radius}}), h);
+            ("cylind", [h, r]) => return frame.cylinder(b, h, r),
+            ("cone", [h, low, high, _, _]) => {
+                // Its ends are square to the axis at 90 degrees.
+                let upright = |a: &String| number(a).is_ok_and(|a| a == 90.);
+                if !(upright(&operands[3]) && upright(&operands[4])) {
+                    return Err("cone cut at an angle".into());
+                }
+                if low == high {
+                    return frame.cylinder(b, h, low);
+                }
+                let mut profile = vec![["0", "0"]];
+                profile.extend((low != "0").then_some([low.as_str(), "0"]));
+                profile.extend((high != "0").then_some([high.as_str(), h.as_str()]));
+                profile.push(["0", h]);
+                let mut form = json!({"plane":"xz","profile":profile,"axis":[["0","0"],["0","1"]],"to":360,"material":b.surface});
+                frame.hold(&mut form)?;
+                return b.push("forms", form);
             }
             ("line2" | "rect2", [a, c, d, e]) => {
                 let (p, q) = (frame.profile(a, c)?, frame.profile(d, e)?);
@@ -1095,15 +1263,8 @@ impl Context<'_> {
                 let (r, s) = (frame.profile(d, c)?, frame.profile(a, e)?);
                 return b.push("symbols", json!({"line":[p,r,q,s,p]}));
             }
-            ("arc2", [a, c, r, _, _]) => {
-                let [u, v] = frame.profile(a, c)?;
-                let [from, to] = frame.angles(&operands[3], &operands[4]);
-                return b.emit("arc", &[u, v, frame.radius(r, false)?, from, to]);
-            }
-            ("circle2", [a, c, r]) => {
-                let [u, v] = frame.profile(a, c)?;
-                return b.emit("arc", &[u, v, frame.radius(r, false)?, "0".into(), "360".into()]);
-            }
+            ("arc2", [a, c, r, _, _]) => return b.push("symbols", frame.arc([a, c], r, [&operands[3], &operands[4]])?),
+            ("circle2", [a, c, r]) => return b.push("symbols", frame.arc([a, c], r, ["0", "360"])?),
             _ => return Err(format!("invalid arguments for {op}")),
         };
         if offsets.len() >= 128 || point.iter().any(|s| s.len() > 900) {
@@ -1121,7 +1282,7 @@ fn mm(s: &str) -> String {
 
 fn operands(b: &mut Builder, rest: &str, buffer: &mut std::collections::VecDeque<String>) -> Result<Vec<String>> {
     let mut values = Vec::new();
-    let args = arguments_up_to(rest, 528)?;
+    let args = arguments_up_to(rest, 1552)?;
     if args.len() > 257 {
         b.steps += args.len() - 257;
         b.step()?;
@@ -1130,7 +1291,7 @@ fn operands(b: &mut Builder, rest: &str, buffer: &mut std::collections::VecDeque
         if let Some((op, inner)) = arg.strip_suffix(')').and_then(|v| v.split_once('('))
             && (op.trim().eq_ignore_ascii_case("get") || op.trim().eq_ignore_ascii_case("use"))
         {
-            let n = expr::expr(b, inner)?.parse::<usize>().map_err(|_| "dynamic buffer count")?;
+            let n = b.fixed::<usize>(&expr::expr(b, inner)?, "dynamic buffer count")?;
             if n > buffer.len() || n > 4096 - values.len() {
                 return Err("invalid parameter buffer count".into());
             }
@@ -1150,4 +1311,44 @@ fn operands(b: &mut Builder, rest: &str, buffer: &mut std::collections::VecDeque
         }
     }
     Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stored_body_stands_in_the_axes_and_under_the_condition_it_is_placed_in() {
+        let entry = Entry { path: "Seat.gsm".into(), ..Entry::default() };
+        let catalog = Catalog::default();
+        let corner = |x: f64| vec![[[x, 0., 0.], [0., x, 0.], [0., 0., x]]];
+        let run = |script: &str| {
+            let mut issues = Vec::new();
+            let mut context = Context::new(&catalog, &mut issues);
+            context.bodies.insert(entry.path.clone(), std::rc::Rc::new(vec![corner(10.), corner(20.)]));
+            let mut b = Builder::new();
+            b.input("Width", "length", json!(1000)).unwrap();
+            b.vars.insert("a".into(), "(Width / 1000)".into());
+            let mut scripts = source::Scripts::default();
+            scripts.by_role.insert("3DSC".into(), script.into());
+            context.run(&mut b, &entry, &scripts, "3DSC", Frame::default()).map(|_| b.data["forms"].take())
+        };
+        let forms = run("binary 0\nif a > 2 then\naddx 1\nmulx a / 2\nbinary 1, 1, 2\ndel 2\nendif").unwrap();
+        let forms = forms.as_array().unwrap();
+        assert_eq!(forms.iter().map(|f| f["mesh"][0][0][0].as_f64().unwrap()).collect::<Vec<_>>(), [10., 20., 20.]);
+        assert!(forms[0].get("transforms").is_none() && forms[0].get("visible").is_none());
+        assert!(forms[2]["visible"].as_str().unwrap().contains("Width"));
+        let steps = forms[2]["transforms"].as_array().unwrap();
+        // It moves first, then stretches about the origin it moved to.
+        let scale = &steps[0]["scale"];
+        assert!(scale["by"].as_str().unwrap().contains("Width") && scale["origin"] == json!(["1000", "0", "0"]));
+        assert_eq!(steps[1..], [json!({"move":["1000", "0", "0"]})]);
+        for (bad, why) in [
+            ("binary 0, 1, 3", "missing stored body"),
+            ("binary 0, 1, a", "dynamic body index"),
+            ("binary 0, 2", "unsupported stored body"),
+        ] {
+            assert!(run(bad).unwrap_err().ends_with(why), "{bad}");
+        }
+    }
 }

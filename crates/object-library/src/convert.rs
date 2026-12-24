@@ -8,6 +8,13 @@ mod gdl;
 pub(super) use gdl::assembly::from_inputs;
 #[cfg(feature = "archicad")]
 pub(super) use gdl::bodies::placements;
+/// What one native object may have.
+#[cfg(feature = "archicad")]
+const MAX_INPUTS: usize = 64;
+#[cfg(feature = "archicad")]
+const MAX_SYMBOLS: usize = 256;
+#[cfg(feature = "archicad")]
+const MAX_FORMS: usize = 256;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
 #[derive(Debug, Serialize)]
@@ -52,57 +59,66 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
         #[cfg(feature = "archicad")]
         {
             let name = Path::new(&entry.path).file_stem().unwrap_or_default().to_string_lossy();
-            let mut builder = Builder::new();
-            builder.data["name"] = json!(name);
-            builder.data["category"] = json!("generic");
-            if !part.guid.is_empty()
-                && part.guid.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
-                && part.guid.bytes().any(|b| b != b'0' && b != b'-')
-            {
-                builder.data["library_id"] = json!(format!("gsm.{}", part.guid));
-            } else {
-                // A loose script has no vendor ID. Keep the same identity across
-                // machines and changes to preview scale or dimension overrides.
-                // Changed source requires explicit reconciliation on a name clash.
-                let id = openarchistudio_oas::revision(&json!([name, scripts.by_role]));
-                builder.data["library_id"] = json!(format!("source.{id}"));
-            }
-            let dimensions = if part.is_opening() {
-                [("A", "Width"), ("B", "Height"), ("ZZYZX", "ObjectZ")]
-            } else {
-                [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")]
-            };
-            for (var, key) in dimensions {
-                if let Some(mm) = part.sizes_mm.get(var) {
-                    builder.input(key, "length", json!(mm))?;
-                    builder.vars.insert(var.to_lowercase(), format!("({key} / 1000)"));
+            // An input a script needs the value of is held at its own instead.
+            let draft = |held: &BTreeSet<String>| -> Result<Builder> {
+                let mut builder = Builder::new();
+                builder.data["name"] = json!(name);
+                builder.data["category"] = json!("generic");
+                if !part.guid.is_empty()
+                    && part.guid.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+                    && part.guid.bytes().any(|b| b != b'0' && b != b'-')
+                {
+                    builder.data["library_id"] = json!(format!("gsm.{}", part.guid));
+                } else {
+                    // A loose script has no vendor ID. Keep the same identity across
+                    // machines and changes to preview scale or dimension overrides.
+                    // Changed source requires explicit reconciliation on a name clash.
+                    let id = openarchistudio_oas::revision(&json!([name, scripts.by_role]));
+                    builder.data["library_id"] = json!(format!("source.{id}"));
                 }
-            }
-            builder.vars.values.extend(scripts.constants.clone());
-            for (var, &(kind, x)) in &scripts.fields {
-                if builder.vars.contains_key(var) {
-                    continue;
-                }
-                // Global response fields are context, not editable object dimensions.
-                if var.starts_with("ac_") || var.starts_with("glob_") {
-                    if !var.starts_with("glob_") {
-                        builder.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
-                    }
-                    continue;
-                }
-                if builder.data["parameters"].as_array().is_some_and(|v| v.len() >= 64) {
-                    builder.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
-                    continue;
-                }
-                let key = format!("Input_{var}");
-                let value = match kind {
-                    "yesno" => json!(x != 0.),
-                    "integer" => json!(x as i64),
-                    _ => json!(x),
+                let dimensions = if part.is_opening() {
+                    [("A", "Width"), ("B", "Height"), ("ZZYZX", "ObjectZ")]
+                } else {
+                    [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")]
                 };
-                builder.input(&key, kind, value)?;
-                builder.vars.insert(var.clone(), if kind == "length" { format!("({key} / 1000)") } else { key });
-            }
+                for (var, key) in dimensions {
+                    if let Some(mm) = part.sizes_mm.get(var) {
+                        if held.contains(key) {
+                            builder.vars.insert(var.to_lowercase(), (mm / 1000.).to_string());
+                            continue;
+                        }
+                        builder.input(key, "length", json!(mm))?;
+                        builder.vars.insert(var.to_lowercase(), format!("({key} / 1000)"));
+                    }
+                }
+                builder.vars.values.extend(scripts.constants.clone());
+                for (var, &(kind, x)) in &scripts.fields {
+                    if builder.vars.contains_key(var) {
+                        continue;
+                    }
+                    // Global response fields are context, not editable object dimensions.
+                    if var.starts_with("ac_") || var.starts_with("glob_") {
+                        if !var.starts_with("glob_") {
+                            builder.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
+                        }
+                        continue;
+                    }
+                    let key = format!("Input_{var}");
+                    if held.contains(&key) || builder.data["parameters"].as_array().is_some_and(|v| v.len() >= MAX_INPUTS) {
+                        builder.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
+                        continue;
+                    }
+                    let value = match kind {
+                        "yesno" => json!(x != 0.),
+                        "integer" => json!(x as i64),
+                        _ => json!(x),
+                    };
+                    builder.input(&key, kind, value)?;
+                    builder.vars.insert(var.clone(), if kind == "length" { format!("({key} / 1000)") } else { key });
+                }
+                Ok(builder)
+            };
+            let mut builder = draft(&BTreeSet::new())?;
             let count = builder.data["parameters"].as_array().map_or(0, Vec::len);
             if part.parameters.is_some_and(|n| n as usize > count) {
                 issues.push("additional source parameters require mapping".into());
@@ -113,7 +129,58 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             if part.sections.iter().any(|s| s == "2DDR") {
                 issues.push("binary drawing not translated".into())
             }
-            let attempt = gdl::translate(catalog, entry, &scripts, &mut builder, &mut issues, false)?;
+            let mut notes = Vec::new();
+            let mut attempt = gdl::translate(catalog, entry, &scripts, &mut builder, &mut notes, false)?;
+            // Hold as few inputs as let both scripts run to their end. Each
+            // round adds those of one formula, and only a gain is kept.
+            let progress = |a: &gdl::Attempt, b: &Builder| (a.stopped.iter().filter(|s| **s).count(), !b.has_geometry());
+            let (mut held, mut tried) = (BTreeSet::new(), BTreeSet::new());
+            let mut needs = builder.structural();
+            let mut spent = builder.steps;
+            let mut again = |held: &BTreeSet<String>| -> Result<_> {
+                let (mut next, mut own) = (draft(held)?, Vec::new());
+                let result = gdl::translate(catalog, entry, &scripts, &mut next, &mut own, false)?;
+                spent += next.steps;
+                let left = spent < next.limit * 8;
+                Ok((next, result, own, left))
+            };
+            let mut more = true;
+            for _ in 0..12 {
+                if attempt.stopped == [false; 2] || needs.is_empty() || !more {
+                    break;
+                }
+                tried.extend(needs);
+                let (next, result, own, left) = again(&tried)?;
+                (needs, more) = (next.structural(), left);
+                if progress(&result, &next) < progress(&attempt, &builder) {
+                    (builder, attempt, notes) = (next, result, own);
+                    held.clone_from(&tried);
+                }
+            }
+            // Let go of those that turned out not to matter.
+            for name in held.clone().iter().filter(|_| tried.len() > 1) {
+                if !more {
+                    break;
+                }
+                let mut fewer = held.clone();
+                fewer.remove(name);
+                let (next, result, own, left) = again(&fewer)?;
+                more = left;
+                if progress(&result, &next) <= progress(&attempt, &builder) {
+                    (builder, attempt, notes, held) = (next, result, own, fewer);
+                }
+            }
+            for note in notes {
+                if !issues.contains(&note) {
+                    issues.push(note);
+                }
+            }
+            let count = count - held.len();
+            if !held.is_empty() {
+                let names: Vec<_> = held.iter().take(8).map(|n: &String| n.trim_start_matches("Input_")).collect();
+                let more = if held.len() > names.len() { ", …" } else { "" };
+                issues.push(format!("{} inputs choose the structure and keep their values: {}{more}", held.len(), names.join(", ")));
+            }
             stopped = attempt.stopped;
             // The script's own typed defaults can also describe a complete
             // assembly without the optional detail-level macro. Do not retain
@@ -144,7 +211,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                     Err(why) => issues.push(format!("detailed assembly: {why}")),
                 }
             }
-            if part.body_section.is_some() {
+            if part.body_section.is_some() && !attempt.stored {
                 if builder.data["forms"].as_array().is_some_and(Vec::is_empty)
                     && !part.is_opening()
                     && ["A", "B", "ZZYZX"].iter().all(|&key| part.sizes_mm.contains_key(key))
@@ -169,7 +236,8 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             // scratch, never mixing frozen geometry and editable parameters.
             let failed = !builder.has_geometry() && issues.iter().any(|i| i.get(1..5) == Some("DSC:") || i.starts_with("dialog: "));
             let exceeds_model = |b: &Builder| {
-                b.data["symbols"].as_array().is_some_and(|s| s.len() > 64) || b.data["forms"].as_array().is_some_and(|s| s.len() > 256)
+                b.data["symbols"].as_array().is_some_and(|s| s.len() > MAX_SYMBOLS)
+                    || b.data["forms"].as_array().is_some_and(|s| s.len() > MAX_FORMS)
             };
             if count != 0 && (failed || exceeds_model(&builder)) {
                 let mut fixed = Builder::new();
@@ -215,8 +283,8 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                     issues.push(STATIC.into());
                     return fixed.finish().map(Some);
                 }
-                if exceeds_model(&fixed) && builder.data["symbols"].as_array().is_none_or(|v| v.len() <= 64) {
-                    return Err("default geometry exceeds the model limit of 64 symbols or 256 forms".into());
+                if exceeds_model(&fixed) && builder.data["symbols"].as_array().is_none_or(|v| v.len() <= MAX_SYMBOLS) {
+                    return Err(format!("default geometry exceeds the model limit of {MAX_SYMBOLS} symbols or {MAX_FORMS} forms"));
                 }
                 for cause in notes {
                     if (cause.get(1..5) == Some("DSC:") || cause.starts_with("dialog: ")) && !issues.contains(&cause) {
@@ -226,12 +294,15 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
             }
             omitted = builder.keep_plan_prefix();
             if exceeds_model(&builder) {
-                return Err("geometry exceeds the model limit of 64 symbols or 256 forms".into());
+                return Err(format!("geometry exceeds the model limit of {MAX_SYMBOLS} symbols or {MAX_FORMS} forms"));
             }
             // A partial script may stop before emitting the shape that
             // needed an input. Inspect the final branches and plan prefix,
             // not the source declarations or the geometry of a retry.
             let mut def = builder.finish()?;
+            if count == 0 && !held.is_empty() {
+                issues.push(STATIC.into());
+            }
             if count > 0 {
                 let usage = geometry_inputs(&mut def);
                 let unused = usage["unlinked"].as_u64().unwrap_or(0);
@@ -271,7 +342,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
         }
         if definition.is_some() && omitted > 0 {
             features["plan"]["omitted"] = json!(omitted);
-            issues.insert(0, format!("Incomplete plan. The 64 symbol limit excluded {omitted} marks."));
+            issues.insert(0, format!("Incomplete plan. The {MAX_SYMBOLS} symbol limit excluded {omitted} marks."));
         }
         if definition.is_some() {
             for (interrupted, key, label) in [(stopped[0], "model", "3D"), (stopped[1], "plan", "2D")] {
@@ -286,6 +357,12 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
     Conversion { path: entry.path.clone(), status, issues, features, definition }
 }
 
+/// The names a formula reads, among its functions.
+#[cfg(feature = "archicad")]
+fn words(formula: &str) -> impl Iterator<Item = &str> {
+    formula.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| w.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+}
+
 /// GDL variables are inlined into the emitted expressions. Track only
 /// complete identifiers in numerical and visibility expressions. A link
 /// describes a reference, not a guarantee of change at every input value.
@@ -295,10 +372,8 @@ fn geometry_inputs(def: &mut Value) -> Value {
     fn visit(node: &Value, flags: &mut BTreeMap<String, u8>, view: u8) {
         match node {
             Value::String(expr) => {
-                for name in expr.split(|ch: char| !ch.is_alphanumeric() && ch != '_') {
-                    if name.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                        && let Some(bits) = flags.get_mut(name)
-                    {
+                for name in words(expr) {
+                    if let Some(bits) = flags.get_mut(name) {
                         *bits |= view;
                     }
                 }
@@ -321,6 +396,7 @@ fn geometry_inputs(def: &mut Value) -> Value {
     let mut flags: BTreeMap<String, u8> =
         def["parameters"].as_array().into_iter().flatten().filter_map(|p| Some((p["name"].as_str()?.to_owned(), 0))).collect();
     visit(&def["symbols"], &mut flags, 1);
+    visit(&def["plan_forms"], &mut flags, 1);
     visit(&def["forms"], &mut flags, 2);
     if let Some(inputs) = def["parameters"].as_array_mut() {
         inputs.retain(|p| p["name"].as_str().is_none_or(|key| flags.get(key) != Some(&0)));
@@ -368,6 +444,9 @@ struct Variables {
     values: BTreeMap<String, String>,
     #[cfg(feature = "archicad")]
     branches: Vec<BTreeMap<String, Option<String>>>,
+    /// Names whose value may exist though it isn't in `values`: the
+    /// parameters, whatever the scripts may set, and joins that failed.
+    known: BTreeSet<String>,
 }
 
 #[cfg(feature = "archicad")]
@@ -391,6 +470,22 @@ impl Variables {
         self.values.insert(key, value);
     }
 
+    /// Become `values`, each change known to an enclosing branch.
+    fn replace(&mut self, values: BTreeMap<String, String>) {
+        let gone: Vec<_> = self.values.keys().filter(|key| !values.contains_key(*key)).cloned().collect();
+        for key in gone {
+            self.remove(&key);
+        }
+        for (key, value) in values {
+            self.insert(key, value);
+        }
+    }
+
+    /// A name nothing sets, which a script reads as zero.
+    fn never_set(&self, name: &str) -> bool {
+        !name.contains('_') && !self.known.contains(name)
+    }
+
     fn remove(&mut self, key: &str) -> Option<String> {
         let value = self.values.remove(key)?;
         #[cfg(feature = "archicad")]
@@ -412,6 +507,10 @@ struct Builder {
     steps: usize,
     limit: usize,
     size: usize,
+    /// Formulas a script stopped at for want of their value, innermost first.
+    needs: std::cell::RefCell<Vec<String>>,
+    /// Names read as zero because nothing sets them.
+    unset: std::cell::RefCell<BTreeSet<String>>,
 }
 
 #[cfg(feature = "archicad")]
@@ -427,16 +526,50 @@ impl Builder {
             steps: 0,
             limit: 8192,
             size: 0,
+            needs: Default::default(),
+            unset: Default::default(),
         }
+    }
+
+    /// A value the script's own course depends on, so not a formula.
+    fn fixed<T: std::str::FromStr>(&self, value: &str, why: &str) -> Result<T> {
+        value.parse().map_err(|_| {
+            self.need(value);
+            why.into()
+        })
+    }
+
+    fn need(&self, formula: &str) {
+        let mut needs = self.needs.borrow_mut();
+        if needs.len() < 64 && !needs.iter().any(|known| known == formula) {
+            needs.push(formula.to_owned());
+        }
+    }
+
+    /// The inputs to hold for the script to go further: those of the first
+    /// formula it stopped at, counts and switches before any dimension.
+    fn structural(&self) -> Vec<String> {
+        let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
+        for dimensions in [false, true] {
+            for formula in self.needs.borrow().iter() {
+                let read =
+                    |p: &&Value| (p["kind"] == "length") == dimensions && words(formula).any(|word| p["name"].as_str() == Some(word));
+                let found: Vec<_> = inputs.iter().filter(read).filter_map(|p| p["name"].as_str().map(str::to_owned)).collect();
+                if !found.is_empty() {
+                    return found;
+                }
+            }
+        }
+        Vec::new()
     }
 
     /// A mark is atomic. Never truncate its path, synthesize connections,
     /// or omit any solid or void to make a definition fit the model.
     #[cfg(feature = "archicad")]
     fn keep_plan_prefix(&mut self) -> usize {
-        let Some(marks) = self.data["symbols"].as_array_mut().filter(|v| v.len() > 64) else { return 0 };
-        let skipped = marks.len() - 64;
-        marks.truncate(64);
+        let Some(marks) = self.data["symbols"].as_array_mut().filter(|v| v.len() > MAX_SYMBOLS) else { return 0 };
+        let skipped = marks.len() - MAX_SYMBOLS;
+        marks.truncate(MAX_SYMBOLS);
         skipped
     }
 
@@ -451,8 +584,8 @@ impl Builder {
     fn push(&mut self, key: &str, v: Value) -> Result<()> {
         #[cfg(feature = "archicad")]
         if key == "forms" && !self.cuts.is_empty() {
-            if v.get("rotations").is_some() {
-                return Err("cut across a rotated form".into());
+            if v.get("transforms").is_some() {
+                return Err("cut across a transformed form".into());
             }
             return gdl::clip(self, v);
         }
@@ -480,24 +613,6 @@ impl Builder {
         self.push("parameters", json!({"name":name,"kind":kind,"value":value}))?;
         self.vars.insert(name.to_owned(), name.to_owned());
         Ok(())
-    }
-
-    fn emit(&mut self, op: &str, args: &[String]) -> Result<()> {
-        let mut form = match (op, args) {
-            ("box", [x, y, _, w, d, _]) => {
-                let u = add(x, w);
-                let v = add(y, d);
-                json!({"profile":[[x,y],[u,y],[u,v],[x,v]]})
-            }
-            ("cylinder", [x, y, _, radius, _]) => json!({"circle":{"centre":[x,y],"radius":radius}}),
-            ("line", [a, b, c, d]) => return self.push("symbols", json!({"line":[[a,b],[c,d]]})),
-            ("arc", [x, y, r, a, b]) => return self.push("symbols", json!({"arc":{"centre":[x,y],"radius":r,"from":a,"to":b}})),
-            _ => return Err(format!("unsupported operation or arity: {}", short(op))),
-        };
-        form["from"] = json!(args[2]);
-        form["to"] = json!(add(&args[2], args.last().ok_or("missing height")?));
-        form["material"] = json!(self.surface);
-        self.push("forms", form)
     }
 
     fn has_geometry(&self) -> bool {

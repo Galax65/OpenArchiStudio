@@ -3,6 +3,7 @@ use super::*;
 
 struct Parser<'a> {
     tail: &'a str,
+    b: &'a Builder,
     vars: &'a BTreeMap<String, String>,
     fuel: usize,
 }
@@ -19,7 +20,7 @@ pub(super) fn rhs(b: &Builder, s: &str) -> Result<String> {
     if s.len() > 2048 {
         return Err("expression limit".into());
     }
-    let mut p = Parser { tail: s, vars: &b.vars, fuel: 384 };
+    let mut p = Parser { tail: s, b, vars: &b.vars, fuel: 384 };
     let result = p.parse(0, 0)?;
     if !p.tail.trim().is_empty() {
         return Err(format!("untranslated expression near {}", short(p.tail)));
@@ -29,7 +30,7 @@ pub(super) fn rhs(b: &Builder, s: &str) -> Result<String> {
 
 pub(super) fn key(b: &Builder, s: &str) -> Result<String> {
     let s = s.to_lowercase();
-    let mut p = Parser { tail: &s, vars: &b.vars, fuel: 128 };
+    let mut p = Parser { tail: &s, b, vars: &b.vars, fuel: 128 };
     let k = p.variable(0)?;
     if !p.tail.trim().is_empty() {
         return Err("invalid assignment".into());
@@ -183,7 +184,8 @@ impl<'a> Parser<'a> {
             if indices > 2 || indices > 1 && key.contains('.') {
                 return Err("invalid array dimensions".into());
             }
-            let i = self.parse(0, depth + 1)?.parse::<usize>().map_err(|_| "dynamic array index")?;
+            let index = self.parse(0, depth + 1)?;
+            let i = self.b.fixed::<usize>(&index, "dynamic array index")?;
             if !self.eat("]") || !(1..=65536).contains(&i) {
                 return Err("invalid array index".into());
             }
@@ -431,7 +433,14 @@ impl<'a> Parser<'a> {
             "pi" => Ok(std::f64::consts::PI.to_string()),
             "true" => Ok("1".into()),
             "false" => Ok("0".into()),
-            _ => self.vars.get(&name).cloned().ok_or_else(|| format!("unknown variable {}", short(&name))),
+            _ => match self.vars.get(&name) {
+                Some(value) => Ok(value.clone()),
+                None if self.b.vars.never_set(&name) => {
+                    self.b.unset.borrow_mut().insert(name);
+                    Ok("0".into())
+                }
+                None => Err(format!("unknown variable {}", short(&name))),
+            },
         }
     }
 

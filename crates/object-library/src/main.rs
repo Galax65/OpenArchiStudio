@@ -5,8 +5,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "oas summary|inspect <sources...> | convert|coverage [--scale 100] [--role 2d|3d] [--size A=1200] <sources...> | sources | live [port]";
+const USAGE: &str = "oas summary|inspect <sources...> | convert|coverage [--scale 100] [--role 2d|3d] [--size A=1200] [--only NAME] <sources...> | sources | live [port]";
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -35,6 +34,7 @@ fn run() -> Result<(), String> {
     }
     let mut settings = serde_json::json!({});
     let mut paths = paths;
+    let mut only = Vec::new();
     while let [flag, value, rest @ ..] = paths {
         if flag == "--scale" {
             settings["scale"] = value.to_string_lossy().parse::<u32>().map_err(|_| "expected a scale denominator")?.into();
@@ -44,6 +44,8 @@ fn run() -> Result<(), String> {
             let pair = value.to_string_lossy();
             let (key, n) = pair.split_once('=').ok_or("expected --size A=1200")?;
             settings["sizes_mm"][key] = n.parse::<f64>().map_err(|_| "expected a size in mm")?.into();
+        } else if flag == "--only" {
+            only.push(value.to_string_lossy().to_lowercase());
         } else {
             break;
         }
@@ -62,7 +64,10 @@ fn run() -> Result<(), String> {
         serde_json::to_writer(&mut out, &catalog)
     } else if cmd == "convert" || cmd == "coverage" {
         let mut totals = BTreeMap::new();
-        for entry in &catalog.entries {
+        // Macros of the chosen parts are found among all the sources.
+        let chosen =
+            |path: &str| only.is_empty() || Path::new(path).file_stem().is_some_and(|s| only.contains(&s.to_string_lossy().to_lowercase()));
+        for entry in catalog.entries.iter().filter(|e| chosen(&e.path)) {
             let item = convert(&catalog, entry);
             *totals.entry(item.status).or_insert(0_usize) += 1;
             if cmd == "convert" {

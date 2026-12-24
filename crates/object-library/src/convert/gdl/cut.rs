@@ -15,7 +15,14 @@ pub(in super::super) struct Plane {
 }
 
 fn scalar(b: &Builder, s: &str) -> Result<f64> {
-    number(s).or_else(|_| number(&expr::expr(b, s)?)).map_err(|_| "dynamic clip coordinate".into())
+    if let Ok(x) = number(s) {
+        return Ok(x);
+    }
+    let value = expr::expr(b, s)?;
+    number(&value).map_err(|_| {
+        b.need(&value);
+        "dynamic clip coordinate".into()
+    })
 }
 
 impl Cut {

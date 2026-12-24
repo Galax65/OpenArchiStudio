@@ -164,6 +164,9 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
     for e in f.room_calculation_point.iter().flatten() {
         add(&mut out, &|| "`room_calculation_point`".to_string(), e);
     }
+    if let Some(e) = &f.plan_forms {
+        add(&mut out, &|| "`plan_forms`".to_string(), e);
+    }
     for (i, c) in f.connectors.iter().enumerate() {
         let loads: &[Expr] = match &c.load_va {
             Load::One(e) => std::slice::from_ref(e),

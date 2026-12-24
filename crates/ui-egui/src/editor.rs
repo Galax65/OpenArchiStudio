@@ -2485,7 +2485,8 @@ mod tests {
     fn the_editor_keeps_an_objects_options_when_it_saves() {
         let mut s = Session::new();
         let options = json!({"work_plane_based": true, "always_vertical": false, "default_elevation": 900.0, "shared": true,
-            "room_calculation_point": ["Width / 2", 100.0, 0.0], "cut_in_views": true, "omniclass": {"number": "23.40.20", "title": "Tables"}});
+            "room_calculation_point": ["Width / 2", 100.0, 0.0], "cut_in_views": true, "omniclass": {"number": "23.40.20", "title": "Tables"},
+            "plan_forms": null});
         s.execute("object", &json!({"name": "Table", "options": options})).unwrap();
         let was = s.model.objects["Table"].clone();
         let p = ObjectEditor::of("Table", &was).command(&s.model).unwrap();

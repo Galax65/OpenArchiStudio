@@ -13,7 +13,7 @@ use crate::editor::select_box::Picked;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::object::sketch::FormCurve;
 use openarchistudio_core::object::views::{Side, Which};
-use openarchistudio_core::object::{DimRef, Expr};
+use openarchistudio_core::object::{DimRef, Expr, MAX_SYMBOLS};
 
 const DIM2: &str = "fe400000-0000-4000-8000-000000000001";
 
@@ -254,11 +254,12 @@ fn a_datum_or_copies_the_checks_refuse_leave_nothing() {
     want.sort();
     assert_eq!(sel, want, "the selection as it was");
     // An object with as many symbols as one holds: a copy of one would be one too many.
-    let symbols: Vec<String> = (0..64).map(|k| format!(r#"{{"line": [[-200, {}], [200, {}]]}}"#, -800 - 10 * k, -800 - 10 * k)).collect();
+    let line = |k: usize| format!(r#"{{"line": [[-200, -{0}], [200, -{0}]]}}"#, 800 + 10 * k);
+    let symbols: Vec<String> = (0..MAX_SYMBOLS).map(line).collect();
     let script = object_with("")
         .replace(r#""symbols": [{"line": [[-200, -800], [200, -800]]}]"#, &format!(r#""symbols": [{}]"#, symbols.join(", ")));
     let mut h = plan_of(&script);
-    assert_eq!(object(&h).symbols.len(), 64);
+    assert_eq!(object(&h).symbols.len(), MAX_SYMBOLS);
     pick(&mut h, &[Picked::Form(0)]);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, 900.0, 0.0]);
     assert_eq!(object(&h).forms.len(), 3, "a form is fine: {}", status(&h));
@@ -266,7 +267,7 @@ fn a_datum_or_copies_the_checks_refuse_leave_nothing() {
     pick(&mut h, &[Picked::Symbol(0)]);
     copy_drag(&mut h, [150.0, -800.0, 0.0], [0.0, 900.0, 0.0]);
     assert!(status(&h).contains("symbols"), "{}", status(&h));
-    assert_eq!((object(&h).symbols.len(), editor(&h).steps()), (64, n));
+    assert_eq!((object(&h).symbols.len(), editor(&h).steps()), (MAX_SYMBOLS, n));
 }
 
 #[test]

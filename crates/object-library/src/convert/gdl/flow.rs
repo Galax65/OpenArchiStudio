@@ -4,6 +4,49 @@ use expr::{expr, key, limited};
 
 type Lines = [(usize, String)];
 type Stack = Vec<Frame>;
+/// Coordinates that differ by input: the test each stack holds under. The
+/// tests exclude each other and cover every input. Empty for a single stack.
+type Paths = Vec<(String, Stack)>;
+
+/// What the inputs that came to the end of a block do next.
+#[derive(Clone, Copy, PartialEq)]
+enum Next {
+    Run,
+    End,
+    Return,
+}
+
+/// How a block was left, and the inputs a branch inside had already taken to
+/// the end of the script or back out of the subroutine.
+struct Exit {
+    next: Next,
+    dead: Option<String>,
+    back: Option<String>,
+}
+
+impl Exit {
+    /// The arm that runs under `test`, as its enclosing block sees it: the
+    /// inputs that ended, and those that returned.
+    fn under(&self, test: &str) -> Result<[Option<String>; 2]> {
+        let part = |own: &Option<String>, all: Next, other: &Option<String>| -> Result<Option<String>> {
+            match (own, other) {
+                (_, None) if self.next == all => Ok(Some(test.to_owned())),
+                (_, Some(other)) if self.next == all => guard(&Some(test.to_owned()), &negated(other)),
+                (Some(own), _) => guard(&Some(test.to_owned()), own),
+                (None, _) => Ok(None),
+            }
+        };
+        Ok([part(&self.dead, Next::End, &self.back)?, part(&self.back, Next::Return, &self.dead)?])
+    }
+}
+
+/// What a script has when some inputs leave it early.
+struct State {
+    vars: BTreeMap<String, String>,
+    stacks: (Stack, Paths),
+    buffer: Buffer,
+    surface: String,
+}
 
 fn label(raw: &str) -> Result<String> {
     let name = raw.trim();
@@ -167,18 +210,93 @@ fn guard(parent: &Option<String>, cond: &str) -> Result<Option<String>> {
     .map(Some)
 }
 
+fn negated(test: &str) -> String {
+    format!("not({test})")
+}
+
+/// `guard`, made inside `outer`, without repeating it.
+fn relative(outer: &Option<String>, guard: &str) -> String {
+    let Some(outer) = outer else { return guard.to_owned() };
+    let head = format!("and({outer},");
+    let Some(at) = guard.find(&head).filter(|&at| "and(".repeat(at / 4) == guard[..at]) else { return guard.to_owned() };
+    let mut depth = 0;
+    for (i, c) in guard.char_indices().skip_while(|(i, _)| *i < at + 3) {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        if depth == 0 {
+            return format!("{}{}{}", &guard[..at], &guard[at + head.len()..i], &guard[i + 1..]);
+        }
+    }
+    guard.to_owned()
+}
+
+fn either(a: Option<String>, b: Option<String>) -> Result<Option<String>> {
+    match (a, b) {
+        (Some(a), Some(b)) => limited(format!("or({a},{b})")).map(Some),
+        (a, b) => Ok(a.or(b)),
+    }
+}
+
+/// Paths that came to the same coordinates are one again.
+fn collapse(paths: Paths) -> Result<(Stack, Paths)> {
+    let mut joined: Paths = Vec::new();
+    for (test, stack) in paths {
+        match joined.iter_mut().find(|(_, other)| *other == stack) {
+            Some((known, _)) => *known = limited(format!("or({known},{test})"))?,
+            None => joined.push((test, stack)),
+        }
+    }
+    if joined.len() > 8 {
+        return Err("conditional coordinate limit".into());
+    }
+    let stack = joined.first().ok_or("coordinate stack")?.1.clone();
+    if joined.len() == 1 {
+        joined.clear();
+    }
+    Ok((stack, joined))
+}
+
+/// One stack where the arms only moved, a path for each otherwise.
+fn join_stacks(test: &str, yes: (Stack, Paths), no: (Stack, Paths)) -> Result<(Stack, Paths)> {
+    if yes.1.is_empty() && no.1.is_empty() && yes.0.len() == no.0.len() {
+        let moved: Option<Stack> = yes.0.iter().zip(&no.0).map(|(a, b)| a.or_moved(test, b)).collect();
+        if let Some(stack) = moved {
+            return Ok((stack, Vec::new()));
+        }
+    }
+    let mut paths = Vec::new();
+    for (test, (stack, inner)) in [(test.to_owned(), yes), (negated(test), no)] {
+        if inner.is_empty() {
+            paths.push((test, stack));
+            continue;
+        }
+        for (own, stack) in inner {
+            paths.push((limited(format!("and({test},{own})"))?, stack));
+        }
+    }
+    collapse(paths)
+}
+
 pub(super) struct Scope<'a> {
     pub(super) entry: &'a Entry,
     pub(super) in_master: bool,
     pub(super) role: &'a str,
     pub(super) offsets: Stack,
+    paths: Paths,
     pub(super) inherited_cuts: usize,
     pub(super) parameters: Vec<String>,
     pub(super) returned: Vec<Binding>,
-    pub(super) buffer: std::collections::VecDeque<String>,
+    pub(super) buffer: Buffer,
     groups: BTreeMap<String, Vec<Value>>,
     grouping: bool,
-    returning: bool,
+    /// Under what test the master script ended early, and its variables then.
+    exits: Vec<(String, BTreeMap<String, String>)>,
+    outer: Option<String>,
+    /// What each way out of this section returns.
+    results: Vec<(String, Vec<Binding>)>,
+    /// The guard the running subroutine was entered under, and what the
+    /// inputs that left it early had.
+    called: Option<String>,
+    returns: Vec<(String, State)>,
     labels: BTreeMap<String, usize>,
     lines: std::sync::Arc<Lines>,
 }
@@ -189,6 +307,7 @@ impl<'a> Scope<'a> {
             entry,
             role,
             offsets: vec![origin],
+            paths: Vec::new(),
             inherited_cuts: 0,
             in_master: false,
             parameters: Vec::new(),
@@ -196,7 +315,11 @@ impl<'a> Scope<'a> {
             buffer: Default::default(),
             groups: BTreeMap::new(),
             grouping: false,
-            returning: false,
+            exits: Vec::new(),
+            outer: None,
+            results: Vec::new(),
+            called: None,
+            returns: Vec::new(),
             labels: BTreeMap::new(),
             lines: Default::default(),
         }
@@ -212,6 +335,41 @@ fn group_name(b: &Builder, raw: &str) -> Result<String> {
 }
 
 impl Scope<'_> {
+    /// Each view's script runs after the master, whichever way it ended.
+    fn leave(&mut self, b: &Builder) -> Result<()> {
+        if self.in_master
+            && b.guard != self.outer
+            && let Some(test) = &b.guard
+        {
+            if self.exits.len() >= 16 {
+                return Err("conditional end limit".into());
+            }
+            self.exits.push((test.clone(), b.vars.values.clone()));
+        }
+        Ok(())
+    }
+
+    fn state(&self, b: &Builder) -> State {
+        State {
+            vars: b.vars.values.clone(),
+            stacks: (self.offsets.clone(), self.paths.clone()),
+            buffer: self.buffer.clone(),
+            surface: b.surface.clone(),
+        }
+    }
+
+    /// Go on with what `early` left where `test` holds.
+    fn rejoin(&mut self, b: &mut Builder, test: &str, early: State) -> Result<()> {
+        if b.surface != early.surface {
+            return Err("conditional state change".into());
+        }
+        let now = (std::mem::take(&mut self.offsets), std::mem::take(&mut self.paths));
+        (self.offsets, self.paths) = join_stacks(test, early.stacks, now)?;
+        self.buffer = join_buffers(test, early.buffer, std::mem::take(&mut self.buffer))?;
+        b.vars.rejoin(test, &early.vars);
+        Ok(())
+    }
+
     fn place_group(&self, b: &mut Builder, source: &str) -> Result<()> {
         let find = |name| -> Result<&Vec<Value>> { self.groups.get(&group_name(b, name)?).ok_or_else(|| "unknown group".into()) };
         let (solids, holes) = if let Some((op, rest)) = source.split_once('(')
@@ -259,6 +417,60 @@ impl Scope<'_> {
     }
 }
 
+type Buffer = std::collections::VecDeque<String>;
+
+fn join_buffers(test: &str, yes: Buffer, no: Buffer) -> Result<Buffer> {
+    if yes.len() != no.len() {
+        return Err("conditional state change".into());
+    }
+    let either = |(a, b)| if a == b { Ok(a) } else { limited(format!("if({test},{a},{b})")) };
+    yes.into_iter().zip(no).map(either).collect()
+}
+
+/// What a macro returns, whichever way out its inputs take.
+fn join_results(test: &str, yes: Vec<Binding>, no: Vec<Binding>) -> Result<Vec<Binding>> {
+    let number = |a: String, b: String| if a == b { Ok(a) } else { limited(format!("if({test},{a},{b})")) };
+    let count = yes.len().max(no.len());
+    let padded = |v: Vec<Binding>| v.into_iter().chain(std::iter::repeat_with(|| Binding::Number("0".into()))).take(count);
+    padded(yes)
+        .zip(padded(no))
+        .map(|pair| match pair {
+            (a, b) if a == b => Ok(a),
+            (Binding::Number(a), Binding::Number(b)) => number(a, b).map(Binding::Number),
+            (Binding::Array(size, a), Binding::Array(other, b))
+                if size == other
+                    && a.len() == b.len()
+                    && a.iter().zip(&b).all(|(x, y)| (x.0, &x.1) == (y.0, &y.1) && (!x.0 || x.2 == y.2)) =>
+            {
+                let cells = a.into_iter().zip(b).map(|((text, at, x), (_, _, y))| Ok((text, at, number(x, y)?)));
+                Ok(Binding::Array(size, cells.collect::<Result<_>>()?))
+            }
+            _ => Err("conditional macro return".into()),
+        })
+        .collect()
+}
+
+/// Every name a script may set, and some it only compares.
+pub(super) fn written(source: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut listing = false;
+    for line in source.lines() {
+        let line = line.to_lowercase();
+        listing |= ["returned_parameters", "request", "application_query", "libraryglobal", "dim", "split", "input", "parameters"]
+            .iter()
+            .any(|word| line.contains(word));
+        if listing {
+            names.extend(words(&line).map(str::to_owned));
+            listing = line.split('!').next().is_some_and(|code| code.trim_end().ends_with(','));
+        } else {
+            for (at, _) in line.match_indices(['=', '[']) {
+                names.extend(words(&line[..at]).last().map(str::to_owned));
+            }
+        }
+    }
+    names
+}
+
 type Changes = BTreeMap<String, Option<String>>;
 
 impl Variables {
@@ -276,6 +488,27 @@ impl Variables {
             };
         }
         Ok(writes)
+    }
+
+    /// Take the variables of the inputs that left early, where `test` holds.
+    /// One that differs in more than a number is not safe to read.
+    fn rejoin(&mut self, test: &str, early: &BTreeMap<String, String>) {
+        for key in early.keys().chain(self.values.keys()).cloned().collect::<BTreeSet<_>>() {
+            let joined = match (early.get(&key), self.get(&key)) {
+                (a, now) if a == now => continue,
+                (Some(a), Some(now)) if !key.starts_with("array:") && !key.starts_with("string:") => {
+                    limited(format!("if({test},{a},{now})")).ok()
+                }
+                _ => None,
+            };
+            match joined {
+                Some(value) => self.insert(key, value),
+                None => {
+                    self.remove(&key);
+                    self.known.insert(key);
+                }
+            }
+        }
     }
 
     fn join_branches(&mut self, test: &str, yes: Changes, no: Changes) -> Result<()> {
@@ -312,20 +545,38 @@ impl Context<'_> {
             }
         }
         let mut n = 1;
-        let old_guard = b.guard.clone();
+        scope.outer.clone_from(&b.guard);
+        scope.called.clone_from(&b.guard);
         let result = self.block(b, scope, &lines, 0, &mut n);
-        b.guard = old_guard;
-        result.map_err(|e| format!("{section}:{n} {e}"))?;
-        if scope.returning {
+        b.guard.clone_from(&scope.outer);
+        let exits = std::mem::take(&mut scope.exits);
+        let mut results = std::mem::take(&mut scope.results);
+        let exit = result.map_err(|e| format!("{section}:{n} {e}"))?;
+        for (test, before) in exits.into_iter().rev() {
+            b.vars.rejoin(&relative(&scope.outer, &test), &before);
+        }
+        if !results.is_empty() {
+            // The last way out is what the others leave, unless the script
+            // ran past its end, where it returns nothing.
+            let last = if exit.next == Next::End { results.pop().map(|(_, values)| values) } else { None };
+            scope.returned = last.unwrap_or_default();
+            for (test, values) in results.into_iter().rev() {
+                scope.returned = join_results(&relative(&scope.outer, &test), values, std::mem::take(&mut scope.returned))
+                    .inspect_err(|_| b.need(&test))
+                    .map_err(|e| format!("{section}:{n} {e}"))?;
+            }
+        }
+        if exit.next == Next::Return || exit.back.is_some() {
             return Err(format!("{section}:{n} RETURN without GOSUB"));
         }
         Ok(())
     }
 
-    fn block(&mut self, b: &mut Builder, scope: &mut Scope<'_>, mut lines: &Lines, depth: u8, n: &mut usize) -> Result<bool> {
+    fn block(&mut self, b: &mut Builder, scope: &mut Scope<'_>, mut lines: &Lines, depth: u8, n: &mut usize) -> Result<Exit> {
         if depth > 16 {
             return Err("control nesting limit".into());
         }
+        let (mut dead, mut back) = (None, None);
         while let Some(((line, code), rest)) = lines.split_first() {
             b.step()?;
             *n = *line;
@@ -337,47 +588,90 @@ impl Context<'_> {
             let name = op(code);
             match name.as_str() {
                 "return" if code.trim().len() == 6 => {
-                    scope.returning = true;
-                    return Ok(true);
+                    // Only inputs that go their own way need their state kept.
+                    if b.guard != scope.called || !scope.returns.is_empty() {
+                        if scope.returns.len() >= 16 {
+                            return Err("conditional return limit".into());
+                        }
+                        let state = scope.state(b);
+                        scope.returns.push((b.guard.clone().unwrap_or_else(|| "1".into()), state));
+                    }
+                    return Ok(Exit { next: Next::Return, dead, back });
                 }
                 "gosub" | "goto" => {
                     let raw = code[name.len()..].trim();
                     let target = match label(raw) {
                         Ok(name) => name,
-                        Err(_) => label(&expr::rhs(b, raw)?).map_err(|_| "dynamic script label")?,
+                        Err(_) => {
+                            let value = expr::rhs(b, raw)?;
+                            label(&value).map_err(|_| {
+                                b.need(&value);
+                                "dynamic script label"
+                            })?
+                        }
                     };
                     let pos = *scope.labels.get(&target).ok_or("missing script label")?;
                     let source = scope.lines.clone();
                     // An explicit jump to an end-of-section label has no
                     // following statements and ends that section.
                     if pos == source.len() {
-                        return Ok(true);
+                        scope.leave(b)?;
+                        return Ok(Exit { next: Next::End, dead, back });
                     }
-                    let stopped = self.block(b, scope, &source[pos..], depth + 1, n)?;
                     if name == "goto" {
-                        return Ok(stopped);
-                    }
-                    if !scope.returning {
-                        if stopped {
-                            return Ok(true);
+                        // Nothing after the jump runs, even when its target
+                        // reached the end of the section on its own.
+                        let mut exit = self.block(b, scope, &source[pos..], depth + 1, n)?;
+                        if exit.next == Next::Run {
+                            scope.leave(b)?;
+                            exit.next = Next::End;
                         }
-                        return Err("subroutine lacks RETURN".into());
+                        return Ok(Exit { next: exit.next, dead: either(dead, exit.dead)?, back: either(back, exit.back)? });
                     }
-                    scope.returning = false;
+                    let entered = b.guard.clone();
+                    let called = std::mem::replace(&mut scope.called, entered.clone());
+                    let outer = std::mem::take(&mut scope.returns);
+                    let exit = self.block(b, scope, &source[pos..], depth + 1, n);
+                    let mut returns = std::mem::replace(&mut scope.returns, outer);
+                    scope.called = called;
+                    let exit = exit?;
+                    let ended = match exit.next {
+                        Next::Run => return Err("subroutine lacks RETURN".into()),
+                        Next::End if exit.back.is_none() => return Ok(Exit { next: Next::End, dead, back }),
+                        Next::End => exit.back.as_deref().map(negated),
+                        Next::Return => exit.dead,
+                    };
+                    b.guard = match &ended {
+                        Some(test) => guard(&entered, &negated(test))?,
+                        None => entered.clone(),
+                    };
+                    if let Some((_, last)) = returns.pop() {
+                        (scope.offsets, scope.paths) = last.stacks;
+                        scope.buffer = last.buffer;
+                        b.surface = last.surface;
+                        b.vars.replace(last.vars);
+                        for (test, early) in returns.into_iter().rev() {
+                            let test = relative(&entered, &test);
+                            scope.rejoin(b, &test, early).inspect_err(|_| b.need(&test))?;
+                        }
+                    }
+                    dead = either(dead, ended)?;
                 }
                 "end" | "exit" => {
-                    scope.returned.clear();
+                    let mut returned = Vec::new();
                     for arg in arguments(code[name.len()..].trim())? {
                         if arg.split_once('(').is_some_and(|(op, _)| matches!(op.trim().to_ascii_lowercase().as_str(), "get" | "use")) {
-                            scope.returned.extend(operands(b, arg, &mut scope.buffer)?.into_iter().map(Binding::Number));
+                            returned.extend(operands(b, arg, &mut scope.buffer)?.into_iter().map(Binding::Number));
                         } else {
-                            scope.returned.push(Binding::read(b, arg)?);
+                            returned.push(Binding::read(b, arg)?);
                         }
-                        if scope.returned.len() > 4096 {
+                        if returned.len() > 4096 {
                             return Err("macro return limit".into());
                         }
                     }
-                    return Ok(true);
+                    scope.results.push((b.guard.clone().unwrap_or_else(|| "1".into()), returned));
+                    scope.leave(b)?;
+                    return Ok(Exit { next: Next::End, dead, back });
                 }
                 "if" => {
                     let (i, alt) = end(rest, "if")?;
@@ -388,77 +682,14 @@ impl Context<'_> {
                         return Err("expected THEN".into());
                     }
                     let test = expr(b, &condition[..condition.len() - 4])?;
-                    if let Ok(value) = number(&test) {
-                        if self.block(b, scope, if value == 0. { no } else { yes }, depth + 1, n)? {
-                            return Ok(true);
-                        }
+                    let exit = if let Ok(value) = number(&test) {
+                        self.block(b, scope, if value == 0. { no } else { yes }, depth + 1, n)?
                     } else {
-                        if let [(_, last)] = yes
-                            && last.eq_ignore_ascii_case("end")
-                            && no.is_empty()
-                        {
-                            b.guard = guard(&b.guard, &format!("not({test})"))?;
-                            lines = &rest[i + 1..];
-                            continue;
-                        }
-                        b.vars.branches.push(Changes::new());
-                        let stack = scope.offsets.clone();
-                        let queue = scope.buffer.clone();
-                        let surface = b.surface.clone();
-                        let parent = b.guard.clone();
-                        b.guard = guard(&parent, &test)?;
-                        let stop = self.block(b, scope, yes, depth + 1, n)?;
-                        if stop
-                            && depth == 0
-                            && !scope.in_master
-                            && no.is_empty()
-                            && !scope.returning
-                            && scope.returned.is_empty()
-                            && yes.last().is_some_and(|(_, cmd)| cmd.eq_ignore_ascii_case("end"))
-                            && !rest[i + 1..]
-                                .iter()
-                                .any(|(_, cmd)| matches!(op(cmd).as_str(), "end" | "exit") && cmd.split_whitespace().count() > 1)
-                        {
-                            // The draft/detail branch has drawn its own view
-                            // and ended. Only its geometry is visible outside.
-                            // The other path continues with the incoming state.
-                            b.vars.finish_branch()?;
-                            scope.offsets = stack;
-                            scope.buffer = queue;
-                            b.surface = surface;
-                            b.guard = guard(&parent, &format!("not({test})"))?;
-                            lines = &rest[i + 1..];
-                            continue;
-                        }
-                        if stop || surface != b.surface {
-                            return Err("conditional state change".into());
-                        }
-                        let yes_stack = std::mem::replace(&mut scope.offsets, stack);
-                        let yes_queue = std::mem::replace(&mut scope.buffer, queue);
-                        let positive = b.vars.finish_branch()?;
-                        b.vars.branches.push(Changes::new());
-                        b.guard = guard(&parent, &format!("not({test})"))?;
-                        if self.block(b, scope, no, depth + 1, n)?
-                            || yes_stack.len() != scope.offsets.len()
-                            || yes_stack.iter().zip(&scope.offsets).any(|(a, b)| a.axes != b.axes || a.rotations != b.rotations)
-                            || surface != b.surface
-                            || scope.buffer.len() != yes_queue.len()
-                        {
-                            return Err("conditional state change".into());
-                        }
-                        b.guard = parent;
-                        for (a, v) in yes_stack
-                            .iter()
-                            .flat_map(|f| &f.at)
-                            .zip(scope.offsets.iter_mut().flat_map(|f| &mut f.at))
-                            .chain(yes_queue.iter().zip(scope.buffer.iter_mut()))
-                        {
-                            if a != v {
-                                *v = limited(format!("if({test},{a},{v})"))?;
-                            }
-                        }
-                        let negative = b.vars.finish_branch()?;
-                        b.vars.join_branches(&test, positive, negative)?;
+                        self.branch(b, scope, &test, [yes, no], depth + 1, n)?
+                    };
+                    (dead, back) = (either(dead, exit.dead)?, either(back, exit.back)?);
+                    if exit.next != Next::Run {
+                        return Ok(Exit { next: exit.next, dead, back });
                     }
                     lines = &rest[i + 1..];
                 }
@@ -472,7 +703,7 @@ impl Context<'_> {
                     }
                     let (start, stop) = bounds.split_once(" to ").ok_or("FOR range")?;
                     let (stop, step) = stop.split_once(" step ").unwrap_or((stop, "1"));
-                    let num = |s: &str| expr(b, s)?.parse::<i32>().map_err(|_| "dynamic loop bound".to_string());
+                    let num = |s: &str| b.fixed::<i32>(&expr(b, s)?, "dynamic loop bound");
                     let (mut current, stop, step) = (num(start)?, num(stop)?, num(step)?);
                     if step == 0 {
                         return Err("zero loop step".into());
@@ -480,10 +711,12 @@ impl Context<'_> {
                     while if step > 0 { current <= stop } else { current >= stop } {
                         b.step()?;
                         b.vars.insert(var.clone(), current.to_string());
-                        if self.block(b, scope, &rest[..i], depth + 1, n)? {
-                            return Ok(true);
+                        let exit = self.block(b, scope, &rest[..i], depth + 1, n)?;
+                        (dead, back) = (either(dead, exit.dead)?, either(back, exit.back)?);
+                        if exit.next != Next::Run {
+                            return Ok(Exit { next: exit.next, dead, back });
                         }
-                        current = b.vars.get(&var).and_then(|v| v.parse().ok()).ok_or("dynamic loop counter")?;
+                        current = b.fixed(b.vars.get(&var).ok_or("dynamic loop counter")?, "dynamic loop counter")?;
                         current = current.checked_add(step).ok_or("loop overflow")?;
                     }
                     b.vars.insert(var, current.to_string());
@@ -498,6 +731,7 @@ impl Context<'_> {
                     // GROUP has its own basis but shares the attribute and
                     // variable state. Even a failed group must leak no solids.
                     let saved = std::mem::replace(&mut scope.offsets, vec![Frame::default()]);
+                    let paths = std::mem::take(&mut scope.paths);
                     scope.grouping = true;
                     let outer_cuts = std::mem::take(&mut b.cuts);
                     let inherited = std::mem::take(&mut scope.inherited_cuts);
@@ -509,7 +743,9 @@ impl Context<'_> {
                     scope.inherited_cuts = inherited;
                     scope.grouping = false;
                     scope.offsets = saved;
-                    if result? || !cuts.is_empty() {
+                    scope.paths = paths;
+                    let exit = result?;
+                    if exit.next != Next::Run || exit.dead.is_some() || exit.back.is_some() || !cuts.is_empty() {
                         return Err("unfinished group".into());
                     }
                     scope.groups.insert(key, std::mem::take(shapes.as_array_mut().ok_or("missing group bodies")?));
@@ -522,7 +758,7 @@ impl Context<'_> {
                     }
                     scope.groups.get_mut(&key).ok_or("unknown group")?.clear();
                 }
-                "placegroup" => scope.place_group(b, code[name.len()..].trim())?,
+                "placegroup" => self.each_path(b, scope, |_, b, scope| scope.place_group(b, code[name.len()..].trim()))?,
                 "vert" if rest.len() >= 4 && rest[..3].iter().all(|(_, cmd)| op(cmd) == "vert") && op(&rest[3].1) == "coor" => {
                     // Four texture axes followed by COOR are not mesh faces.
                     self.warn("texture coordinates require mapping");
@@ -551,11 +787,8 @@ impl Context<'_> {
                             let len = if dim.is_empty() {
                                 0
                             } else {
-                                expr(b, dim)?
-                                    .parse::<usize>()
-                                    .ok()
-                                    .filter(|n| (1..=65536).contains(n))
-                                    .ok_or("unsupported array dimensions")?
+                                let count = b.fixed::<usize>(&expr(b, dim)?, "unsupported array dimensions")?;
+                                Some(count).filter(|n| (1..=65536).contains(n)).ok_or("unsupported array dimensions")?
                             };
                             sizes.push(len.to_string());
                             if sizes.len() > 2 {
@@ -565,9 +798,112 @@ impl Context<'_> {
                         b.vars.insert(format!("array:{k}"), sizes.join(","));
                     }
                 }
-                _ => self.statement(b, scope, code)?,
+                _ if name.starts_with("cut") && !scope.paths.is_empty() => {
+                    if name != "cutend" {
+                        return Err("cut in conditional coordinates".into());
+                    }
+                    self.statement(b, scope, code)?;
+                }
+                _ => self.each_path(b, scope, |context, b, scope| context.statement(b, scope, code))?,
             }
         }
-        Ok(false)
+        Ok(Exit { next: Next::Run, dead, back })
+    }
+
+    /// Run a statement in each set of coordinates an input chooses between.
+    /// It reads the same variables and parameter buffer every time.
+    fn each_path<'a>(
+        &mut self,
+        b: &mut Builder,
+        scope: &mut Scope<'a>,
+        mut run: impl FnMut(&mut Self, &mut Builder, &mut Scope<'a>) -> Result<()>,
+    ) -> Result<()> {
+        if scope.paths.is_empty() {
+            return run(self, b, scope);
+        }
+        let (parent, vars, buffer) = (b.guard.clone(), b.vars.values.clone(), scope.buffer.clone());
+        let mut after = Vec::new();
+        for (test, stack) in std::mem::take(&mut scope.paths) {
+            b.vars.values.clone_from(&vars);
+            scope.buffer.clone_from(&buffer);
+            scope.offsets = stack;
+            b.guard = guard(&parent, &test)?;
+            run(self, b, scope)?;
+            after.push((test, std::mem::take(&mut scope.offsets)));
+        }
+        b.guard = parent;
+        (scope.offsets, scope.paths) = collapse(after)?;
+        Ok(())
+    }
+
+    /// Run both arms from the same state under their own tests, then join
+    /// what they left. An arm that ends the script leaves the rest of it to
+    /// the inputs of the other, wherever the condition is nested.
+    fn branch(
+        &mut self,
+        b: &mut Builder,
+        scope: &mut Scope<'_>,
+        test: &str,
+        [yes, no]: [&Lines; 2],
+        depth: u8,
+        n: &mut usize,
+    ) -> Result<Exit> {
+        let parent = b.guard.clone();
+        let stacks = (scope.offsets.clone(), scope.paths.clone());
+        let (queue, surface) = (scope.buffer.clone(), b.surface.clone());
+        let mut arm = |context: &mut Self, b: &mut Builder, scope: &mut Scope<'_>, test: &str, lines: &Lines| {
+            b.vars.branches.push(Changes::new());
+            b.guard = guard(&parent, test)?;
+            let exit = context.block(b, scope, lines, depth, n)?;
+            b.guard.clone_from(&parent);
+            let left = std::mem::replace(&mut scope.offsets, stacks.0.clone());
+            let paths = std::mem::replace(&mut scope.paths, stacks.1.clone());
+            let buffer = std::mem::replace(&mut scope.buffer, queue.clone());
+            let own = std::mem::replace(&mut b.surface, surface.clone());
+            Ok((exit, (left, paths), buffer, own, b.vars.finish_branch()?))
+        };
+        // What stops one arm may be what the other never does.
+        let mut arm = |context: &mut Self, b: &mut Builder, scope: &mut Scope<'_>, own: &str, lines: &Lines| {
+            arm(context, b, scope, own, lines).inspect_err(|_: &String| b.need(test))
+        };
+        let (on, stack, buffer, surface, changes) = arm(self, b, scope, test, yes)?;
+        let (off, other, other_buffer, other_surface, other_changes) = arm(self, b, scope, &negated(test), no)?;
+        let ([dead, back], [dead_off, back_off]) = (on.under(test)?, off.under(&negated(test))?);
+        let (dead, back) = (either(dead, dead_off)?, either(back, back_off)?);
+        if on.next != Next::Run && off.next != Next::Run {
+            // Whatever did not return has ended, and the other way round.
+            return Ok(match back {
+                Some(_) => Exit { next: Next::Return, dead, back: None },
+                None => Exit { next: Next::End, dead: None, back: None },
+            });
+        }
+        if on.next != Next::Run || off.next != Next::Run {
+            let (stack, buffer, surface, changes) =
+                if on.next != Next::Run { (other, other_buffer, other_surface, other_changes) } else { (stack, buffer, surface, changes) };
+            (scope.offsets, scope.paths) = stack;
+            scope.buffer = buffer;
+            b.surface = surface;
+            for (key, value) in changes {
+                match value {
+                    Some(value) => b.vars.insert(key, value),
+                    None => {
+                        b.vars.remove(&key);
+                    }
+                }
+            }
+        } else {
+            if surface != other_surface {
+                b.need(test);
+                return Err("conditional state change".into());
+            }
+            (scope.offsets, scope.paths) = join_stacks(test, stack, other).inspect_err(|_| b.need(test))?;
+            b.surface = surface;
+            scope.buffer = join_buffers(test, buffer, other_buffer).inspect_err(|_| b.need(test))?;
+            b.vars.join_branches(test, changes, other_changes).inspect_err(|_| b.need(test))?;
+        }
+        if let Some(gone) = either(dead.clone(), back.clone())? {
+            b.guard = guard(&parent, &negated(&gone))?;
+        }
+        Ok(Exit { next: Next::Run, dead, back })
     }
 }

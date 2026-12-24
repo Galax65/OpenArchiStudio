@@ -50,7 +50,9 @@ impl ObjectDefinition {
                 include(&mut deltas, offset)?;
             }
             let [lo, hi] = deltas?;
+            let axes = form.placement(|e| num(e).ok_or_else(String::new)).ok()?;
             let mut corner = |p: P3| {
+                let p = axes.as_ref().map_or(p, |axes| axes.map(p));
                 if form.repeat.is_empty() {
                     return include(&mut out, p);
                 }
@@ -111,7 +113,6 @@ impl ObjectDefinition {
                 return None;
             }
             let frame = self.frame(&form.host).ok()?;
-            let frame = form.oriented(frame, |e| num(e).ok_or_else(String::new)).ok()?;
             for p in profile {
                 corner(frame.point(p, from))?;
                 corner(frame.point(p, to))?;

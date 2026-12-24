@@ -1,5 +1,6 @@
 //! Additional polygon commands. Work in the original coordinates so a
 //! non-uniform scale or a reflection applies to the complete curve.
+use super::frame::scale;
 use super::*;
 
 type Point = [f64; 2];
@@ -10,12 +11,20 @@ pub(super) struct Path {
     current: Option<Point>,
     tangent: Option<Point>,
     pub(super) centre: Option<Point>,
+    /// The centre, and where the last edge ends, as the script wrote them.
+    pub(super) pivot: Option<[String; 2]>,
+    place: Option<[String; 2]>,
     after_arc: bool,
+    followed: bool,
     pub(super) turns: std::collections::BTreeMap<usize, f64>,
 }
 
 fn delta(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
+}
+
+fn known_or_needed(b: &Builder, x: &str) -> Result<()> {
+    b.fixed::<f64>(x, "dynamic or missing arc start").map(|_| ())
 }
 
 fn length([x, y]: Point) -> f64 {
@@ -45,6 +54,12 @@ impl Path {
         self.after_arc && self.current.zip(self.first).is_some_and(|(a, b)| distance_mm(delta(a, b), frame) <= 1e-6)
     }
 
+    /// A ring whose last edge is an arc ending where only its inputs say: it
+    /// may or may not meet the first point.
+    pub(super) fn unsettled(&self, b: &Builder) -> bool {
+        self.followed && self.place.iter().flatten().any(|x| known_or_needed(b, x).is_err())
+    }
+
     /// Endpoints written to six decimals in metres can differ slightly
     /// from a preceding arc. Snap only at the join and in final units.
     pub(super) fn line(&mut self, p: &[String], frame: &Frame, first: bool) -> bool {
@@ -57,9 +72,48 @@ impl Path {
         if !join {
             self.tangent = direction;
         }
-        self.after_arc = false;
+        (self.after_arc, self.followed) = (false, false);
         self.current = next;
+        self.place = Some([p[0].clone(), p[1].clone()]);
         join
+    }
+
+    /// An arc by its centre and a known turn, about places that follow inputs.
+    fn follow(
+        &mut self,
+        degrees: f64,
+        b: &mut Builder,
+        frame: &Frame,
+        profile: &mut Vec<[String; 2]>,
+        direction: Option<f64>,
+    ) -> Result<()> {
+        let centre = self.pivot.as_ref().ok_or("missing polygon centre")?;
+        let start = self.place.as_ref().ok_or("missing arc start")?;
+        if !(1e-9..=360.).contains(&degrees.abs()) {
+            return Err("invalid polygon arc".into());
+        }
+        let radial: [String; 2] = std::array::from_fn(|i| add(&start[i], &scale(&centre[i], -1.)));
+        let steps = (degrees.abs() / if direction.is_some() { 120. } else { 5. }).ceil() as usize;
+        if profile.len() + steps > 512 {
+            return Err("polygon subdivision limit".into());
+        }
+        let mut end = start.clone();
+        for i in 1..=steps {
+            b.step()?;
+            let (s, c) = (degrees * i as f64 / steps as f64).to_radians().sin_cos();
+            let [s, c] = [s, c].map(|x| if x.abs() < 1e-12 { 0. } else { x });
+            end = [
+                add(&centre[0], &add(&scale(&radial[0], c), &scale(&radial[1], -s))),
+                add(&centre[1], &add(&scale(&radial[0], s), &scale(&radial[1], c))),
+            ];
+            if let Some(sign) = direction {
+                self.turns.insert(profile.len().checked_sub(1).ok_or("missing arc start")?, sign * degrees / steps as f64);
+            }
+            profile.push(frame.profile(&mm(&end[0]), &mm(&end[1]))?);
+        }
+        (self.place, self.current, self.tangent, self.after_arc) = (Some(end), None, None, false);
+        self.followed = true;
+        Ok(())
     }
 
     pub(super) fn curve(
@@ -71,7 +125,16 @@ impl Path {
         profile: &mut Vec<[String; 2]>,
         direction: Option<f64>,
     ) -> Result<()> {
-        let arg = [number(&p[0])?, number(&p[1])?];
+        let known = |i: usize| b.fixed::<f64>(&p[i], "dynamic polygon arc");
+        if code == 4000 && (self.current.is_none() || self.centre.is_none()) {
+            let degrees = known(1)?;
+            return self.follow(degrees, b, frame, profile, direction);
+        }
+        if code == 900 && [0, 1].iter().any(|&i| number(&p[i]).is_err()) {
+            self.centre = None;
+            return Ok(());
+        }
+        let arg = [known(0)?, known(1)?];
         match code {
             800 => {
                 self.tangent = Some(unit(arg)?);
@@ -83,7 +146,10 @@ impl Path {
             }
             _ => {}
         }
-        let start = self.current.ok_or("dynamic or missing arc start")?;
+        let Some(start) = self.current else {
+            self.place.iter().flatten().try_for_each(|x| known_or_needed(b, x))?;
+            return Err("dynamic or missing arc start".into());
+        };
         let (origin, angle) = match code {
             1000 | 2000 => {
                 let [tx, ty] = unit(self.tangent.ok_or("missing polygon tangent")?)?;
@@ -148,6 +214,7 @@ impl Path {
                     end = arg;
                 }
                 self.current = Some(end);
+                self.place = Some(end.map(|x| x.to_string()));
                 self.after_arc = true;
                 self.tangent = Some([-y * angle.signum(), x * angle.signum()]);
             }

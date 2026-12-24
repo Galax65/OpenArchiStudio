@@ -41,7 +41,7 @@ pub(super) fn bodies(section: &[u8]) -> Result<Vec<Body>> {
     let mut base = [0; 5];
     let mut result = Vec::new();
     let mut remaining = 100_000usize;
-    for entry in directory.chunks_exact(136) {
+    for entry in directory.as_chunks::<136>().0 {
         let mut end = [0; 5];
         for i in 0..5 {
             end[i] = word(entry, 52 + i * 8)?;
@@ -50,7 +50,7 @@ pub(super) fn bodies(section: &[u8]) -> Result<Vec<Body>> {
             }
         }
         let mut vertices = Vec::new();
-        for row in points[base[3] * 24..end[3] * 24].chunks_exact(24) {
+        for row in points[base[3] * 24..end[3] * 24].as_chunks::<24>().0 {
             let mut point = [0.; 3];
             for (k, x) in point.iter_mut().enumerate() {
                 *x = f64::from_le_bytes(array(row, k * 8)?) * 1000.;
@@ -63,7 +63,7 @@ pub(super) fn bodies(section: &[u8]) -> Result<Vec<Body>> {
         let mut uses = vec![0u8; end[2] - base[2]];
         let mut tris = Vec::new();
         let mut next = 0;
-        for face in polygons[base[0] * 32..end[0] * 32].chunks_exact(32) {
+        for face in polygons[base[0] * 32..end[0] * 32].as_chunks::<32>().0 {
             let lo = word(face, 16)?;
             let hi = word(face, 20)?;
             // No holes, dangling edges, open sheets or arbitrary polygon fans.

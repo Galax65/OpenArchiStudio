@@ -25,6 +25,9 @@ pub(super) struct Scripts {
     /// Literal defaults that cannot yet be exposed as editable scalar controls.
     #[cfg(feature = "archicad")]
     pub(super) constants: BTreeMap<String, String>,
+    /// Every parameter the source lists, whether or not its value was read.
+    #[cfg(feature = "archicad")]
+    pub(super) names: std::collections::BTreeSet<String>,
 }
 
 #[cfg(feature = "archicad")]
@@ -113,6 +116,7 @@ fn parse_xml(data: &str, part: &mut Part, scripts: &mut Scripts, hsf: bool) -> R
             part.parameters = Some(node.children().filter(|n| n.is_element()).count() as u32);
             for input in node.children().filter(|n| n.is_element()) {
                 let key = input.attribute("Name").unwrap_or_default().to_ascii_uppercase();
+                scripts.names.insert(key.to_lowercase());
                 if matches!(input.tag_name().name(), "String" | "Text") && !key.is_empty() {
                     if let Some(value) = input.children().find(|n| n.has_tag_name("Value")) {
                         scripts.constant(format!("string:{}", key.to_lowercase()), value.text().unwrap_or("").into())?;
@@ -281,6 +285,26 @@ pub(super) fn placed_forms(entry: &Entry, part: &Part, scripts: &Scripts) -> Res
     }
 }
 
+/// The part's stored solids, in their own millimetres.
+#[cfg(feature = "archicad")]
+pub(super) fn stored_bodies(entry: &Entry) -> Result<Vec<solid::Body>> {
+    let part = entry.part.as_ref().ok_or("missing part")?;
+    if let Some(data) = &entry.embedded {
+        read_bodies(&mut std::io::Cursor::new(data.as_ref()), part)
+    } else {
+        read_bodies(&mut File::open(&entry.source).map_err(|e| e.to_string())?, part)
+    }
+}
+
+#[cfg(feature = "archicad")]
+fn read_bodies(reader: &mut (impl Read + Seek), part: &Part) -> Result<Vec<solid::Body>> {
+    let (at, len) = part.body_section.ok_or("no binary geometry")?;
+    if len > 16 << 20 {
+        return Err("binary geometry size limit".into());
+    }
+    solid::bodies(&read_at(reader, at, len)?)
+}
+
 #[cfg(feature = "archicad")]
 pub(super) fn read_forms(
     reader: &mut (impl Read + Seek),
@@ -288,13 +312,9 @@ pub(super) fn read_forms(
     scripts: &Scripts,
     budget: &mut Budget,
 ) -> Result<Vec<serde_json::Value>> {
-    let (at, len) = part.body_section.ok_or("no binary geometry")?;
-    if len > 16 << 20 {
-        return Err("binary geometry size limit".into());
-    }
-    budget.take(len)?;
+    budget.take(part.body_section.map_or(0, |(_, len)| len))?;
     let script = scripts.by_role.get("3DSC").ok_or("no placement information")?;
-    let bodies = solid::bodies(&read_at(reader, at, len)?)?;
+    let bodies = read_bodies(reader, part)?;
     convert::placements(script, &bodies, budget)
 }
 

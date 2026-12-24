@@ -2,20 +2,12 @@
 //! Only simple, straight-line placements are eligible. No macro is run.
 use super::*;
 use crate::solid::Body;
+use frame::product;
 
 #[derive(Clone)]
 struct Placement {
     scale: [String; 3],
     at: [String; 3],
-}
-
-fn product(a: &str, b: &str) -> String {
-    match (a, b) {
-        ("0", _) | (_, "0") => "0".into(),
-        ("1", b) => b.into(),
-        (a, "1") => a.into(),
-        _ => format!("({a})*({b})"),
-    }
 }
 
 impl Placement {
@@ -113,7 +105,7 @@ pub(crate) fn placements(source: &str, bodies: &[Body], budget: &mut Budget) -> 
             }
             _ => (),
         }
-        let mut frame = stack.last().unwrap().clone();
+        let mut frame = stack.last().ok_or("missing transform")?.clone();
         let args = operands(&mut b, args, &mut Default::default()).map_err(|why| format!("3DSC:{line_no} {op}: {why}"))?;
         let mut form = match (op, args.as_slice()) {
             ("binary", [mode, flag, index]) if mode == "0" && flag == "1" => {

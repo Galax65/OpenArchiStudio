@@ -42,6 +42,7 @@ pub mod sketch;
 pub mod source;
 pub mod styles;
 pub mod title_block;
+mod transform;
 mod validate;
 pub mod views;
 pub mod visibility;
@@ -56,6 +57,7 @@ pub use constraints::{
 pub use nested::{Keep, ObjectPart, PartPlacement};
 pub use options::{MAX_OMNICLASS, OPTION_KEYS, OmniClass};
 pub use origin::PlacedOrigin;
+pub use transform::{MAX_TRANSFORMS, Transform};
 pub use visibility::Visibility;
 
 pub use planes::{
@@ -1277,52 +1279,6 @@ pub struct ConnectorValues {
     pub classification: String,
 }
 
-/// A right-handed turn of a profile's working plane in object coordinates.
-/// The pivot is in millimetres. Angles, like other object inputs, are degrees.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Rotation {
-    pub axis: P3,
-    pub origin: [Expr; 3],
-    pub degrees: Expr,
-}
-
-impl Rotation {
-    fn direction(&self) -> Result<P3, String> {
-        let length = dot(self.axis, self.axis).sqrt();
-        if !length.is_finite() || length < 1e-10 {
-            return Err("a rotation requires a finite nonzero axis".into());
-        }
-        Ok(mul(self.axis, 1. / length))
-    }
-}
-
-impl Form {
-    /// Inner (later) local turns act first. Build the actual work plane so
-    /// curves, caps, outlines, bounds and cuts all see the same orientation.
-    fn oriented<'a>(&'a self, mut plane: Frame, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Frame, String> {
-        for turn in self.rotations.iter().rev() {
-            let axis = turn.direction()?;
-            let [x, y, z] = &turn.origin;
-            let at = [num(x)?, num(y)?, num(z)?];
-            let angle = num(&turn.degrees)?.rem_euclid(360.);
-            if angle == 0. {
-                continue;
-            }
-            let (s, c) = angle.to_radians().sin_cos();
-            let rotate = |v| add(add(mul(v, c), mul(cross(axis, v), s)), mul(axis, dot(axis, v) * (1. - c)));
-            plane.origin = add(at, rotate(crate::view3d::sub(plane.origin, at)));
-            if plane.origin.iter().any(|v| !v.is_finite() || v.abs() > MAX_COORD) {
-                return Err("rotated plane lies outside coordinate limits".into());
-            }
-            plane.x = rotate(plane.x);
-            plane.y = rotate(plane.y);
-            plane.z = rotate(plane.z);
-        }
-        Ok(plane)
-    }
-}
-
 /// A solid of an object, in its own axes (x along the component's angle, y to its left, z up from
 /// its base): a profile drawn on `host` and swept along its normal from `from` to `to`; or, with an
 /// `axis`, turned about it from `from` to `to` degrees; or triangles, as a file brings them. A
@@ -1397,9 +1353,10 @@ pub struct Form {
     /// displacement to the next occurrence in x, y and z (mm).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeat: Vec<[Expr; 4]>,
-    /// Local profile rotations in the order the axes are established.
+    /// Turns and scales of the whole form, in the order its local axes are
+    /// established: the last acts on it first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rotations: Vec<Rotation>,
+    pub transforms: Vec<Transform>,
     /// A Blend's top (F6): lines in its host plane's axes, at `to` along its normal; its `sketch` is then its base, at `from`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top: Vec<sketch::FormLine>,
@@ -1513,7 +1470,7 @@ struct FormIn {
     #[serde(default)]
     repeat: Vec<[Expr; 4]>,
     #[serde(default)]
-    rotations: Vec<Rotation>,
+    transforms: Vec<Transform>,
     #[serde(default)]
     top: Vec<sketch::FormLine>,
     #[serde(default)]
@@ -1579,7 +1536,7 @@ impl TryFrom<FormIn> for Form {
             mesh_transform: f.mesh_transform,
             mesh_lift: f.mesh_lift,
             repeat: f.repeat,
-            rotations: f.rotations,
+            transforms: f.transforms,
             top: f.top,
             sweep: f.sweep,
             twist: f.twist,
@@ -1682,6 +1639,10 @@ pub struct ObjectDefinition {
     /// Whether sections cut its forms, over its category's rule ([`ObjectDefinition::cuts_in_views`]); none, the category's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_in_views: Option<bool>,
+    /// Whether a plan draws a component's forms from above beside its symbols, a yes/no parameter or a formula: an object whose
+    /// symbols are its whole plan says 0. None, the placement's representation decides. Without symbols, its forms are its plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_forms: Option<Expr>,
     /// Its OmniClass number and title, which IFC writes as a classification reference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omniclass: Option<OmniClass>,
@@ -1752,6 +1713,7 @@ impl Default for ObjectDefinition {
             drawing_area: None,
             folding_marks: true,
             cut_in_views: None,
+            plan_forms: None,
             omniclass: None,
             nested: Vec::new(),
             nested_instances: Vec::new(),
@@ -1902,7 +1864,7 @@ pub const MAX_TRIANGLES: usize = 100_000;
 /// Parameters, forms, symbols and types one object may have.
 pub const MAX_PARAMETERS: usize = 64;
 pub const MAX_FORMS: usize = 256;
-pub const MAX_SYMBOLS: usize = 64;
+pub const MAX_SYMBOLS: usize = 256;
 pub const MAX_CONNECTORS: usize = 8;
 /// The highest voltage and load a connector may hold: far past any real device, short of overflow.
 pub const MAX_VOLTAGE: f64 = 1.0e5;
@@ -2540,10 +2502,7 @@ impl ObjectDefinition {
                 lift.iter_mut().for_each(&mut expr);
             }
             form.repeat.iter_mut().flatten().for_each(&mut expr);
-            for turn in &mut form.rotations {
-                turn.origin.iter_mut().for_each(&mut expr);
-                expr(&mut turn.degrees);
-            }
+            form.transforms.iter_mut().flat_map(Transform::exprs_mut).for_each(&mut expr);
             if let Some(bounds) = &mut form.profile_bounds {
                 bounds.iter_mut().for_each(&mut expr);
             }
@@ -2574,7 +2533,7 @@ impl ObjectDefinition {
             }
             sym.visible.iter_mut().for_each(&mut expr);
         }
-        self.room_calculation_point.iter_mut().flatten().for_each(&mut expr);
+        self.room_calculation_point.iter_mut().flatten().chain(&mut self.plan_forms).for_each(&mut expr);
         self.drawing_area.iter_mut().flatten().flatten().for_each(&mut expr);
         for d in &mut self.dimensions {
             if d.label.as_deref() == Some(old) {
@@ -3013,14 +2972,7 @@ impl ObjectDefinition {
             if !form.repeat.is_empty() && (form.void || form.repeat.len() > 3) {
                 return Err(format!("{who}: only a solid form can repeat on up to three axes"));
             }
-            if !form.rotations.is_empty() {
-                if form.rotations.len() > 16 || !form.mesh.is_empty() || (form.void && form.cuts().host()) {
-                    return Err(format!("{who}: at most 16 rotations on a profile without host cuts"));
-                }
-                for turn in &form.rotations {
-                    turn.direction().map_err(|why| format!("{who}: {why}"))?;
-                }
-            }
+            form.check_transforms().map_err(|why| format!("{who}: {why}"))?;
             if form.sketch.len() > sketch::MAX_SKETCH {
                 return Err(format!("{who}: its sketch has {} lines, more than {}", form.sketch.len(), sketch::MAX_SKETCH));
             }
@@ -3602,11 +3554,11 @@ impl ObjectDefinition {
             Some(Val::Text(m)) => m.clone(),
             _ => form.material.clone(),
         };
-        let piece = if !form.mesh.is_empty() {
+        let mut placement = form.placement(&mut num)?;
+        let mut piece = if !form.mesh.is_empty() {
             mesh(&form.mesh, material, MeshPlacement::read(form, num)?, form.allow_surface)?
         } else if form.kind() != forms::FormKind::Extrusion && form.kind() != forms::FormKind::Revolve {
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
-            let frame = form.oriented(frame, &mut num)?;
             let (tris, plan) = forms::build(form, &frame, &mut num)?.unwrap_or_default();
             let (bottom, top) = heights(&tris);
             // Seen from above: a sweep on a level plane, the band it covers; else the hull of what it builds.
@@ -3622,7 +3574,6 @@ impl ObjectDefinition {
                 return Err(format!("sweeps nothing: from {from} to {to}{unit}"));
             }
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
-            let frame = form.oriented(frame, &mut num)?;
             match form.axis_ends() {
                 Some([p, q]) => {
                     if to - from > 360.0 {
@@ -3645,6 +3596,9 @@ impl ObjectDefinition {
                     }
                 }
                 None => {
+                    // Its plane is placed rather than its triangles, so its outline from above stays its own.
+                    let placed = placement.take();
+                    let frame = placed.map_or(frame, |axes| axes.holding(frame));
                     let capped = match lattice_cap {
                         Some(cap) => vec![cap],
                         None => caps(&regions)?,
@@ -3684,10 +3638,17 @@ impl ObjectDefinition {
                             holes.push(ring);
                         }
                     }
-                    Piece { tris, caps, outline, holes, bottom, top, material, round: form.circle().is_some(), surface, vis: None }
+                    let round = form.circle().is_some() && frame.keeps_circles();
+                    if placed.is_some() {
+                        transform::within(&tris)?;
+                    }
+                    Piece { tris, caps, outline, holes, bottom, top, material, round, surface, vis: None }
                 }
             }
         };
+        if let Some(axes) = placement {
+            axes.place(&mut piece)?;
+        }
         Ok(Some(Piece { vis: form.visibility, ..piece }))
     }
 

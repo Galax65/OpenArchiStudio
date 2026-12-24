@@ -12,7 +12,7 @@ use crate::model::MAX_TEXT;
 pub const MAX_OMNICLASS: usize = 64;
 
 /// The keys of an object's options, as a file and the `object` command's `options` name them.
-pub const OPTION_KEYS: [&str; 12] = [
+pub const OPTION_KEYS: [&str; 13] = [
     "scale_with_view",
     "text_upright",
     "text_rotates",
@@ -22,6 +22,7 @@ pub const OPTION_KEYS: [&str; 12] = [
     "shared",
     "room_calculation_point",
     "cut_in_views",
+    "plan_forms",
     "omniclass",
     "drawing_area",
     "folding_marks",
@@ -91,6 +92,7 @@ impl ObjectDefinition {
             "shared": self.shared,
             "room_calculation_point": self.room_calculation_point,
             "cut_in_views": self.cut_in_views,
+            "plan_forms": self.plan_forms,
             "omniclass": self.omniclass,
         });
         // An annotation object's alone: a component's millimetres are the model's, and `merge_options` refuses it there.
@@ -152,6 +154,14 @@ impl ObjectDefinition {
                         Value::Null => None,
                         Value::Bool(b) => Some(*b),
                         _ => return Err(format!("`options` `cut_in_views` is true or false (null for its category's rule), not {v}")),
+                    }
+                }
+                "plan_forms" => {
+                    self.plan_forms = match v {
+                        Value::Null => None,
+                        v => Some(serde_json::from_value(v.clone()).map_err(|e| {
+                            format!("`options` `plan_forms` is 1 or 0, or a formula of yes or no (null, as its placement says): {e}")
+                        })?),
                     }
                 }
                 "room_calculation_point" => {
@@ -225,6 +235,24 @@ impl ObjectDefinition {
         if let Some(o) = &self.omniclass {
             o.check()?;
         }
+        if let Some(e) = &self.plan_forms {
+            let who = "`plan_forms`";
+            if let Expr::Formula(f) = e {
+                if f.chars().count() > MAX_FORMULA {
+                    return Err(format!("{who}: its formula is longer than {MAX_FORMULA} characters"));
+                }
+                for n in names(f).map_err(|e| format!("{who}: {e}"))? {
+                    if !self.reads(&n) {
+                        return Err(format!("{who}: formula `{f}`: {}", super::not_a_parameter(&n, &self.parameters)));
+                    }
+                }
+            }
+            for t in self.types.keys() {
+                self.values(t, &BTreeMap::new())
+                    .and_then(|v| number(e, &v, &mut HashMap::new()))
+                    .map_err(|e| format!("type `{t}`: {who}: {e}"))?;
+            }
+        }
         let Some(point) = &self.room_calculation_point else { return Ok(()) };
         let who = "`room_calculation_point`";
         for e in point {
@@ -255,6 +283,11 @@ impl ObjectDefinition {
             self.values(t, &BTreeMap::new()).and_then(|v| self.room_point(&v)).map_err(|e| format!("type `{t}`: {who}: {e}"))?;
         }
         Ok(())
+    }
+
+    /// Whether its forms belong in a plan of it for `values`, where it says: [`ObjectDefinition::plan_forms`].
+    pub fn draws_forms_in_plan(&self, values: &BTreeMap<String, Val>) -> Option<bool> {
+        self.plan_forms.as_ref().and_then(|e| number(e, values, &mut HashMap::new()).ok()).map(|on| on != 0.0)
     }
 
     /// Its room calculation point worked out for `values` (a type's, a component's), in its own axes, mm; none when it has

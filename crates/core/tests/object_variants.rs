@@ -901,12 +901,12 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
         assert_eq!((pieces[1].bottom, pieces[1].top), (0., 300.));
     }
 
-    // Identical numeric axes at the join can carry different pending turns.
-    // The following extrusion would depend on which branch the user selects.
+    // Arms that turn differently each place what follows in their own axes.
+    let turned = dir.path().join("Arms.gdl");
     std::fs::write(&turned, "block 1,1,1\nif A > 1 then\nrotx A*30\nelse\nroty A*30\nendif\nblock 1,2,3").unwrap();
     let report = s.execute("library_scan", &json!({"paths":[turned],"settings":{"sizes_mm":{"A":1000}},"details":true})).unwrap();
-    assert_eq!(report["entries"][0]["features"]["model"]["interrupted"], true, "{report}");
-    assert_eq!(report["entries"][0]["features"]["model"]["forms"], 1, "{report}");
+    assert_eq!(report["totals"], json!({"converted":1}), "{report}");
+    assert_eq!(report["entries"][0]["features"]["model"]["forms"], 3, "{report}");
 
     // A group starts in its own frame. Its local hole must not punch a
     // previously placed solid. A singular matrix has no usable local basis.
@@ -1101,7 +1101,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     std::fs::write(
         &many,
         r#"<Symbol IsPlaceable="true"><Script_2D>
-        for i = 1 to 67
+        for i = 1 to 259
             rect2 i,0,i+0.5,0.5
         next i
     </Script_2D></Symbol>"#,
@@ -1109,7 +1109,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     .unwrap();
     let report = s.execute("library_scan", &json!({"paths":[many]})).unwrap();
     assert_eq!(report["totals"], json!({"partial":1}), "{report}");
-    assert_eq!(report["entries"][0]["features"]["plan"], json!({"symbols":64,"omitted":3}));
+    assert_eq!(report["entries"][0]["features"]["plan"], json!({"symbols":256,"omitted":3}));
 
     let plate = dir.path().join("Plate.xml");
     std::fs::write(
@@ -1216,6 +1216,314 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
         let report = s.execute("library_scan", &json!({"paths":[ring]})).unwrap();
         assert_eq!(report["entries"][0]["status"], expected, "{report}");
     }
+}
+
+/// An imported script's object, and what it builds and draws at one width in metres.
+struct Translated(Session, serde_json::Value);
+
+#[allow(clippy::unwrap_used, clippy::panic)] // Test fixture creation must succeed.
+impl Translated {
+    fn new(script: &str, plan: &str) -> Self {
+        Self::with("", script, plan)
+    }
+
+    /// Of a part that has other inputs beside its width.
+    fn with(inputs: &str, script: &str, plan: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("Part.xml");
+        let text = format!(
+            r#"<Symbol IsPlaceable="true"><ParamSection><Parameters><Length Name="A"><Value>1</Value></Length>{inputs}</Parameters></ParamSection>
+            <Script_3D><![CDATA[{script}]]></Script_3D><Script_2D><![CDATA[{plan}]]></Script_2D></Symbol>"#
+        );
+        std::fs::write(&part, text).unwrap();
+        let mut s = Session::new();
+        s.object_reader = Some(openarchistudio_objects::read_sources);
+        let report = s
+            .execute("library_import", &json!({"paths":[part],"allow_partial":true}))
+            .unwrap_or_else(|why| panic!("{script}\n{plan}\n{why}"));
+        assert!(!report.to_string().contains("stopped early"), "{script}\n{plan}\n{report}");
+        assert!(report["totals"]["static"].is_null(), "{script}\n{plan}\n{report}");
+        let report = s.execute("library_scan", &json!({"paths":[part]})).unwrap();
+        assert!(!report.to_string().contains("stopped early"), "{script}\n{plan}\n{report}");
+        Self(s, report)
+    }
+
+    fn values(&self, width: f64) -> std::collections::BTreeMap<String, openarchistudio_core::object::Val> {
+        let sizes = std::collections::BTreeMap::from([("Width".to_owned(), json!(width * 1000.))]);
+        self.0.model.objects["Part"].values("Standard", &sizes).unwrap()
+    }
+
+    /// The box round each solid, metres.
+    fn boxes(&self, width: f64) -> Vec<[[f64; 2]; 3]> {
+        let (f, values) = (&self.0.model.objects["Part"], self.values(width));
+        let pieces = f.pieces(&values).unwrap();
+        if let Some([lo, hi]) = f.conservative_bounds(&values) {
+            assert!(pieces.iter().flat_map(|p| p.tris.iter().flatten()).all(|p| (0..3).all(|i| lo[i] <= p[i] && p[i] <= hi[i])));
+        }
+        let reach = |p: &openarchistudio_core::object::Piece, i: usize| {
+            p.tris.iter().flatten().fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], q| [a.min(q[i] / 1000.), b.max(q[i] / 1000.)])
+        };
+        pieces.iter().map(|p| [reach(p, 0), reach(p, 1), reach(p, 2)]).collect()
+    }
+
+    /// The points of each plan line, metres.
+    fn lines(&self, width: f64) -> Vec<Vec<[f64; 2]>> {
+        let marks = self.0.model.objects["Part"].marks(&self.values(width)).unwrap();
+        let line = |mark| match mark {
+            openarchistudio_core::object::Mark::Line(p) => p.iter().map(|p| [p.0 / 1000., p.1 / 1000.]).collect(),
+            _ => panic!("expected a line"),
+        };
+        marks.into_iter().map(line).collect()
+    }
+}
+
+fn close(found: &[[[f64; 2]; 3]], expected: &[[[f64; 2]; 3]], script: &str) {
+    assert_eq!(found.len(), expected.len(), "{script}: {found:?}");
+    for (a, b) in found.iter().flatten().flatten().zip(expected.iter().flatten().flatten()) {
+        // A round form reaches its radius within the sagitta of one chord.
+        assert!((a - b).abs() < 0.003, "{script}: {found:?} is not {expected:?}");
+    }
+}
+
+#[test]
+fn scales_from_an_input_follow_their_local_axes() {
+    let half = 0.5;
+    let (c, s) = (30_f64.to_radians().cos(), 30_f64.to_radians().sin());
+    for (script, width, expected) in [
+        ("addx 1\nmulx A\nblock 1,2,3\ndel 2\nblock 1,1,1", 1.5, vec![[[1., 2.5], [0., 2.], [0., 3.]], [[0., 1.]; 3]]),
+        ("addx 1\nmulx A\nblock 1,2,3", -2., vec![[[-1., 1.], [0., 2.], [0., 3.]]]),
+        ("muly A\ncylind 1,0.2", 2., vec![[[-0.2, 0.2], [-0.4, 0.4], [0., 1.]]]),
+        ("mulx A\nrotz 90\nblock 1,2,3", 2., vec![[[-4., 0.], [0., 1.], [0., 3.]]]),
+        ("rotz 90\nmulx A\nblock 1,2,3", 2., vec![[[-2., 0.], [0., 2.], [0., 3.]]]),
+        ("mul A,2,A*2\nblock 1,1,1", 3., vec![[[0., 3.], [0., 2.], [0., 6.]]]),
+        // The turn follows an uneven scale: the turned block is stretched.
+        ("mulx 2\nroty A*30\nblock 1,2,3", 1., vec![[[0., 2. * (c + 3. * s)], [0., 2.], [-s, 3. * c]]]),
+        ("mulx A\nroty 30\nblock 1,2,3", 2., vec![[[0., 2. * (c + 3. * s)], [0., 2.], [-s, 3. * c]]]),
+        // A static turn in an uneven scale is a sheared basis.
+        (
+            "mul 1,2,1\nrotz 30\ncylind 1,0.1\nblock A,1,1",
+            1.,
+            vec![[[-0.1, 0.1], [-0.2, 0.2], [0., 1.]], [[-s, c], [0., 2. * (s + c)], [0., 1.]]],
+        ),
+        ("xform 1,0,0.5,0, 0,1,0,0, 0,0,1,0\nmulz A\nblock 1,1,2", 2., vec![[[0., 3.], [0., 1.], [0., 4.]]]),
+        ("add 1,2,3\nmulz A\nsphere 0.5", 2., vec![[[half, 1.5], [1.5, 2.5], [2., 4.]]]),
+        ("sphere A", half, vec![[[-half, half]; 3]]),
+        ("addz 1\nmulx 2\nrotx 90\ncone 2,0.5,A,90,90", 0.25, vec![[[-1., 1.], [-2., 0.], [half, 1.5]]]),
+        (
+            "cone 2,0,A,90,90\ncone A,0.5,0.5,90,90",
+            0.25,
+            vec![[[-0.25, 0.25], [-0.25, 0.25], [0., 2.]], [[-half, half], [-half, half], [0., 0.25]]],
+        ),
+        (
+            "group \"arm\"\naddx 1\nroty A*90\ncylind 1,0.1\nsphere 0.2\nendgroup\naddy 5\nrotz 90\nmulx 3\nplacegroup \"arm\"",
+            1.,
+            vec![[[-0.1, 0.1], [8., 11.], [-0.1, 0.1]], [[-0.2, 0.2], [7.4, 8.6], [-0.2, 0.2]]],
+        ),
+    ] {
+        close(&Translated::new(script, "").boxes(width), &expected, script);
+    }
+}
+
+#[test]
+fn arms_of_a_condition_may_end_the_script_or_keep_their_own_axes() {
+    let unit = [[0., 1.]; 3];
+    let at = |x: f64| [[x, x + 1.], [0., 1.], [0., 1.]];
+    for (script, small, large) in [
+        // Nothing restores the frame an arm leaves behind.
+        ("if A > 1 then\naddx 5\nroty 90\nendif\nblock 1,1,1", vec![unit], vec![[[5., 6.], [0., 1.], [-1., 0.]]]),
+        ("if A > 1 then\naddx 5\naddx 1\nelse\naddx 2\nendif\nblock 1,1,1\ndel 1\nblock 1,1,1", vec![at(2.), unit], vec![at(6.), at(5.)]),
+        ("if A > 1 then\naddx 5\naddx 1\nelse\naddx 2\nendif\nblock 1,1,1\ndel top\nblock 1,1,1", vec![at(2.), unit], vec![at(6.), unit]),
+        ("if A > 1 then\naddx 5\nblock 1,1,1\nend\nelse\naddx 2\nendif\nblock 1,1,1", vec![at(2.)], vec![at(5.)]),
+        // The end of a nested arm ends the whole script for those inputs only.
+        ("if A > 0 then\nx = 3\nif A > 1 then\nend\nendif\naddx x\nblock 1,1,1\ndel 1\nendif\nblock 1,1,1", vec![at(3.), unit], vec![]),
+        ("for i = 1 to 3\nif A * 2 < i then end\naddx i\nblock 1,1,1\ndel 1\nnext i", vec![at(1.), at(2.)], vec![at(1.), at(2.), at(3.)]),
+        (
+            "gosub 10\nblock 1,1,1\nend\n10:\nif A > 1 then goto 20\naddx 2\nblock 1,1,1\ndel 1\nreturn\n20:\naddx 5\nblock 1,1,1",
+            vec![at(2.), unit],
+            vec![at(5.)],
+        ),
+    ] {
+        let part = Translated::new(script, "");
+        close(&part.boxes(1.), &small, script);
+        close(&part.boxes(1.5), &large, script);
+    }
+}
+
+#[test]
+fn some_inputs_may_leave_a_subroutine_early() {
+    let cube = |x: f64, size: f64| [[x, x + size], [0., size], [0., size]];
+    for (script, small, large) in [
+        // What the inputs that returned set, and what the others went on to do.
+        (
+            "h = 1\ngosub 1\nblock h,h,h\nend\n1:\nif A > 1.2 then\nh = 2\nreturn\nendif\nblock 5,5,5\nreturn",
+            vec![cube(0., 5.), cube(0., 1.)],
+            vec![cube(0., 2.)],
+        ),
+        (
+            "gosub 1\nend\n1:\nfor i=1 to 3\nif A < i then return\nblock i,i,i\nnext i\nreturn",
+            vec![cube(0., 1.)],
+            vec![cube(0., 1.), cube(0., 2.)],
+        ),
+        ("gosub 1\nblock 1,1,1\nend\n1:\nif A > 1.2 then end\nblock 2,2,2\nreturn", vec![cube(0., 2.), cube(0., 1.)], vec![]),
+        // The axes each way out leaves behind.
+        ("gosub 1\nblock 1,1,1\nend\n1:\nif A > 1.2 then\naddx 3\nreturn\nendif\naddx 5\nreturn", vec![cube(5., 1.)], vec![cube(3., 1.)]),
+    ] {
+        let part = Translated::new(script, "");
+        close(&part.boxes(1.), &small, script);
+        close(&part.boxes(2.5), &large, script);
+    }
+}
+
+#[test]
+fn only_the_inputs_that_choose_the_structure_are_held() {
+    let inputs = r#"<Integer Name="n"><Value>3</Value></Integer><Length Name="h"><Value>0.5</Value></Length>"#;
+    for script in ["for i=1 to n\nblock A,1,h\naddx 2*A\nnext i", "gosub n\nend\n3:\nfor i=1 to 3\nblock A,1,h\naddx 2*A\nnext i\nreturn"] {
+        let part = Translated::with(inputs, script, "line2 0,0,A,h");
+        let boxes: Vec<_> = (0..3).map(|i| [[4. * i as f64, 4. * i as f64 + 2.], [0., 1.], [0., 0.5]]).collect();
+        close(&part.boxes(2.), &boxes, script);
+        let object = &part.0.model.objects["Part"];
+        let names: Vec<_> = object.parameters.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Width", "Input_h"], "{script}");
+        assert!(part.1.to_string().contains("1 inputs choose the structure and keep their values: n"), "{}", part.1);
+    }
+}
+
+#[test]
+fn a_name_nothing_sets_reads_as_zero_but_an_unread_parameter_stops_the_script() {
+    let part = Translated::new("if A > eps then block A,1,1+eps", "");
+    close(&part.boxes(2.), &[[[0., 2.], [0., 1.], [0., 1.]]], "eps");
+    assert!(part.1.to_string().contains("variables nothing sets, read as zero: eps"), "{}", part.1);
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Part.xml");
+    let text = r#"<Symbol IsPlaceable="true"><ParamSection><Parameters><Length Name="A"><Value>1</Value></Length>
+        <Dictionary Name="q"/></Parameters></ParamSection><Script_3D><![CDATA[block A,1,q]]></Script_3D></Symbol>"#;
+    std::fs::write(&source, text).unwrap();
+    let mut s = Session::new();
+    s.object_reader = Some(openarchistudio_objects::read_sources);
+    let report = s.execute("library_scan", &json!({"paths":[source]})).unwrap();
+    assert!(report.to_string().contains("unknown variable q"), "{report}");
+    assert_eq!(report["totals"], json!({"unsupported":1}), "{report}");
+}
+
+#[test]
+fn polygons_keep_arcs_that_follow_an_input() {
+    let part = Translated::new("prism_ 4, 1, A,0,15, 0,0,915, 0,90,4015, 0,0,-1", "poly2_b 4, 7, 1, 1, A,0,1, 0,0,901, 0,90,4001, 0,0,-1");
+    for width in [1., 2.5] {
+        close(&part.boxes(width), &[[[0., width], [0., width], [0., 1.]]], "sector");
+        let lines = part.lines(width);
+        let [ring] = lines.as_slice() else { panic!("{lines:?}") };
+        let [arc @ .., centre, last] = ring.as_slice() else { panic!("{ring:?}") };
+        assert!(arc.len() > 15 && arc.iter().all(|p| (p[0].hypot(p[1]) - width).abs() < 1e-6), "{ring:?}");
+        assert!(arc[arc.len() - 1][0].abs() < 1e-6 && *centre == [0., 0.] && *last == ring[0], "{ring:?}");
+    }
+    // The fields before the points only say how the area is filled.
+    for (version, fill) in [("", ""), ("{2}", "0,0,45, "), ("{3}", "0,0,1,0,0,1, "), ("{4}", "0,0,1,0,0,1,0, ")] {
+        let plan = format!("poly2_b{version} 4, 7, 1, 1, {fill}0,0,1, A,0,1, A,1,1, 0,1,1");
+        let part = Translated::new("block A,1,1", &plan);
+        assert_eq!(part.lines(2.), [[[0., 0.], [2., 0.], [2., 1.], [0., 1.], [0., 0.]]], "{plan}");
+    }
+    let part = Translated::new("block A,1,1", "poly2_b{5} 4, 7, 0, 0, 1, 1, 0,0,1,0,0,1,0, 0,0,1, A,0,1, A,1,1, 0,1,1");
+    assert_eq!(part.lines(2.)[0].len(), 5);
+}
+
+#[test]
+fn a_plan_turned_or_scaled_by_an_input_keeps_its_shape() {
+    let near = |found: Vec<Vec<[f64; 2]>>, expected: Vec<Vec<[f64; 2]>>, plan: &str| {
+        assert_eq!(found.len(), expected.len(), "{plan}: {found:?}");
+        for (a, b) in found.iter().zip(&expected) {
+            assert!(
+                a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(x, y)| (x - y).abs() < 1e-9),
+                "{plan}: {found:?}"
+            );
+        }
+    };
+    let square = |x: f64| vec![[x, 0.], [x + 1., 0.], [x + 1., 1.], [x, 1.], [x, 0.]];
+    let line = |plan: &str, width: f64| Translated::new("block 1,1,1", plan).lines(width);
+    let plan = "rot2 A*90\nline2 0,0,1,0\nadd2 1,0\nline2 0,0,0,1\ndel 2\nline2 0,0,1,0";
+    near(line(plan, 1.), vec![vec![[0., 0.], [0., 1.]], vec![[0., 1.], [-1., 1.]], vec![[0., 0.], [1., 0.]]], plan);
+    let plan = "add2 1,0\nmul2 A,A*2\nrot2 90\nline2 0,0,1,2";
+    near(line(plan, 2.), vec![vec![[1., 0.], [-3., 4.]]], plan);
+    let plan = "if A > 1 then\nadd2 5,0\nmul2 -1,1\nelse\nadd2 2,0\nendif\nrect2 0,0,1,1\nend";
+    near(line(plan, 1.), vec![square(2.)], plan);
+    near(line(plan, 2.), vec![square(0.).iter().map(|p| [5. - p[0], p[1]]).collect()], plan);
+
+    // An arc's ends and middle, in its own order or reversed by a mirror.
+    for (plan, width, ends) in [
+        ("rot2 A*90\narc2 1,0,0.5,0,90", 1., [[0., 1.5], [-0.5, 1.]]),
+        ("mul2 A,A\narc2 1,0,0.5,0,90", 2., [[3., 0.], [2., 1.]]),
+        ("mul2 A,A\narc2 1,0,0.5,0,90", -2., [[-3., 0.], [-2., -1.]]),
+        ("rot2 A*90\nmul2 -1,1\narc2 1,0,0.5,0,90", 1., [[-0.5, -1.], [0., -1.5]]),
+        ("mul2 A,1\narc2 1,0,0.5,0,90", 2., [[3., 0.], [2., 0.5]]),
+        ("mul2 2,1\nrot2 A*90\narc2 1,0,0.5,0,A*90", 1., [[0., 1.5], [-1., 1.]]),
+    ] {
+        let found = line(plan, width);
+        let [one] = found.as_slice() else { panic!("{plan}: {found:?}") };
+        near(vec![vec![one[0], one[one.len() - 1]]], vec![ends.to_vec()], plan);
+    }
+    let ellipse = line("mul2 A,1\ncircle2 0,0,0.5", 3.);
+    assert!(ellipse[0].iter().all(|[x, y]| ((x / 1.5).hypot(y / 0.5) - 1.).abs() < 1e-9) && ellipse[0].len() > 48);
+}
+
+#[test]
+fn a_plan_script_says_when_its_plan_is_the_model_from_above() {
+    for (plan, small, large) in [
+        ("line2 0,0,1,1", Some(false), Some(false)),
+        ("line2 0,0,1,1\nproject2 3, 270, 2", Some(true), Some(true)),
+        (
+            "if A > 1 then\nproject2{2} 3, 270, 3, 1\nproject2{3} 3, 270, 2 + 32, 2 + 8, 1, 0, 0, 90\nelse\nline2 0,0,1,1\nendif",
+            Some(false),
+            Some(true),
+        ),
+        ("if A > 1 then\nproject2 3, 270, 2\nendif\nif A < 0.5 then\nproject2 3, 270, 2\nendif\nline2 0,0,1,1", Some(false), Some(true)),
+        // A side view, or a plan that turns the model, isn't its forms from above.
+        ("line2 0,0,1,1\nproject2 4, 270, 2", None, None),
+        ("line2 0,0,1,1\nrot2 90\nproject2 3, 270, 2", None, None),
+    ] {
+        let part = Translated::new("block A,1,1", plan);
+        let drawn = |width: f64| part.0.model.objects["Part"].draws_forms_in_plan(&part.values(width));
+        assert_eq!((drawn(1.), drawn(1.5)), (small, large), "{plan}");
+    }
+}
+
+#[test]
+fn an_object_says_whether_its_plan_draws_its_forms_beside_its_symbols() {
+    use openarchistudio_core::render::{self, Prim};
+    let mut s = Session::new();
+    let object = |forms: serde_json::Value| {
+        json!({"name":"Sign","category":"generic","types":{"A":{}},"options":{"plan_forms":forms},
+            "parameters":[{"name":"Tilted","kind":"yesno","instance":true,"value":false}],
+            "forms":[{"profile":[[0,0],[1000,0],[1000,1000],[0,1000]],"to":500}],
+            "symbols":[{"line":[[100,100],[900,900]],"visible":"not(Tilted)"}]})
+    };
+    s.execute("object", &object(json!("Tilted"))).unwrap();
+    let id = s.execute("component", &json!({"object":"Sign","at":[0,0]})).unwrap()["id"].as_u64().unwrap();
+    let level = s.model.levels()[0].0;
+    let view = render::View { scale: 0.2, cx: 500.0, cy: 500.0, width: 400, height: 400, angle: 0.0 };
+    // Whether its square outline and its diagonal are drawn.
+    let drawn = |s: &Session| {
+        let d = render::draw(&s.model, level, view);
+        let own = d.prims.iter().zip(&d.owners).filter(|(_, o)| **o == Some(id)).map(|(p, _)| p);
+        let sides: Vec<bool> = own
+            .filter_map(|p| match p {
+                Prim::Line { pts, .. } => Some(pts.windows(2).any(|w| (w[0].0 - w[1].0).abs() > 1.0 && (w[0].1 - w[1].1).abs() > 1.0)),
+                _ => None,
+            })
+            .collect();
+        [sides.contains(&false), sides.contains(&true)]
+    };
+    assert_eq!(drawn(&s), [false, true]);
+    s.execute("object_edit", &json!({"id":id,"values":{"Tilted":true}})).unwrap();
+    assert_eq!(drawn(&s), [true, false]);
+    // Without its say, both are drawn.
+    s.execute("object_edit", &json!({"id":id,"values":{"Tilted":false}})).unwrap();
+    s.execute("object", &object(json!(null))).unwrap();
+    assert_eq!(drawn(&s), [true, true]);
+    assert!(s.execute("object", &object(json!("Leaning"))).unwrap_err().contains("plan_forms"));
+    // The name of the parameter it reads may change.
+    s.execute("object", &object(json!("Tilted"))).unwrap();
+    let mut f = s.model.objects["Sign"].clone();
+    f.rename_parameter("Tilted", "Leaning");
+    assert_eq!(f.options_json()["plan_forms"], "Leaning");
 }
 
 #[test]

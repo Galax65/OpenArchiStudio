@@ -44,7 +44,7 @@ impl Plane {
 /// Normalise a flat pair into PRISM_ fields, or emit a bevel directly.
 pub(super) fn translate(b: &mut Builder, frame: &mut Frame, args: &[String], pair: bool) -> Result<Option<Vec<String>>> {
     let (header, stride) = if pair { (13, 4) } else { (7, 3) };
-    let n = args.first().ok_or("missing prism size")?.parse::<usize>().map_err(|_| "dynamic prism size")?;
+    let n = b.fixed::<usize>(args.first().ok_or("missing prism size")?, "dynamic prism size")?;
     if !(3..=128).contains(&n) || args.len() != header + n * stride {
         return Err("invalid sloped prism arguments".into());
     }
@@ -79,7 +79,7 @@ pub(super) fn translate(b: &mut Builder, frame: &mut Frame, args: &[String], pai
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
     let mut corners = Vec::with_capacity(n);
     for (i, row) in rows.enumerate() {
-        let mask = row[2].parse::<i32>().map_err(|_| "dynamic prism edge")?;
+        let mask = b.fixed::<i32>(&row[2], "dynamic prism edge")?;
         if !(mask == -1 && i + 1 == n || mask >= 0 && mask & !79 == 0) {
             return Err("curved or compound sloped prism".into());
         }
@@ -103,7 +103,8 @@ pub(super) fn translate(b: &mut Builder, frame: &mut Frame, args: &[String], pai
     }
     let [start, end] = bounds[u];
     let [left, right] = bounds[v];
-    let mut side = Frame { rotations: frame.rotations.clone(), at: frame.at.clone(), axes: [frame.axes[v], frame.axes[2], frame.axes[u]] };
+    let mut side = frame.clone();
+    side.axes = [frame.axes[v], frame.axes[2], frame.axes[u]];
     let mm = |n: f64| (n * 1000.).to_string();
     side.at = side.point("0", "0", &mm(start));
     let mut section = Vec::with_capacity(4);

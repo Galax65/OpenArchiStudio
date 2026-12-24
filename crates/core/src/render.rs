@@ -5781,11 +5781,21 @@ pub(crate) fn plan_raw(
         let mut pieces = components.pieces(c);
         let begin = d.prims.len();
         d.owner = Some(id);
-        let has_marks = m.objects.get(&c.object).is_some_and(|o| !o.symbols.is_empty());
-        let symbol_only = has_marks
-            && symbol.is_some_and(|s| {
-                matches!(s.display, crate::project_layers::Representation::Symbolic | crate::project_layers::Representation::Overhead)
-            });
+        let definition = m.objects.get(&c.object).filter(|o| !o.symbols.is_empty());
+        let has_marks = definition.is_some();
+        // The object may say itself what its plan is; one placed as a projection is always its forms.
+        let shown = symbol.map(|s| s.display);
+        let says = definition.filter(|o| o.plan_forms.is_some() && shown != Some(crate::project_layers::Representation::Projected));
+        let symbol_only = match says.and_then(|o| o.values(&c.type_name, &c.params).ok().and_then(|v| o.draws_forms_in_plan(&v))) {
+            Some(draws) => !draws,
+            None => {
+                has_marks
+                    && matches!(
+                        shown,
+                        Some(crate::project_layers::Representation::Symbolic | crate::project_layers::Representation::Overhead)
+                    )
+            }
+        };
         if !up && !symbol_only && !pieces.is_empty() {
             let (bottom, top) = components.heights(c);
             if explicit || bottom < range.cut && top > range.depth || over_cut(m, e, &range, bottom) {
