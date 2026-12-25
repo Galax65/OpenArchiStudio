@@ -1710,7 +1710,8 @@ impl BimApp {
         // On a whole pixel, as the pane's own top is, so a point on screen stands for the same millimetres as before.
         // And between the Options Bar's row, kept whether or not a card is on it so the view never moves as one comes and
         // goes, and the view-control bar along its foot, so neither a plane's name nor {3D}'s box runs under them.
-        let row = if ed.adaptive.is_none() { f32::from(crate::style::gap()) + crate::OPTIONS_CARD } else { 0.0 };
+        // The card stands four points under the tabs, whatever the look's gap.
+        let row = if ed.adaptive.is_none() { f32::from(crate::style::gap()).max(4.0) + crate::OPTIONS_CARD } else { 0.0 };
         // An adaptive object's canvas fills the pane, as before.
         let bottom = if ed.adaptive.is_none() {
             (pane.bottom() - self.object_bar_cover - f32::from(crate::style::gap()))

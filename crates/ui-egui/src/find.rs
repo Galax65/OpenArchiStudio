@@ -1,4 +1,4 @@
-//! Find (Ctrl+F in the Archicad profile, and the Find button on OpenArchiStudio's title bar): every tool and command the window runs by name
+//! Find (Ctrl+F, and the Find button of the toolbar and the title bar): every tool and command the window runs by name
 //! (`shortcuts::ACTIONS`, the ones a shortcut can be given) and every view the Project Browser opens, found by the words typed.
 //! Enter takes the first, a click the one clicked; Escape or a click elsewhere closes it. On an object tab it lists what the
 //! object document does and its own views, and runs them on the document (`object_find_actions`): never the project's tools,
@@ -39,7 +39,19 @@ pub(crate) fn matches(label: &str, query: &str) -> bool {
     words.peek().is_some() && words.all(|w| label.contains(&crate::lang::fold_case(w)))
 }
 
-/// The Find button on OpenArchiStudio's title bar: a search icon, its name, and Ctrl K.
+/// Where a row named `label` stands among what `query` finds: the one of that very name, those that start with it, the rest.
+fn rank(label: &str, query: &str) -> u8 {
+    let (label, query) = (crate::lang::fold_case(label), crate::lang::fold_case(query.trim()));
+    if label == query {
+        0
+    } else if label.starts_with(&query) {
+        1
+    } else {
+        2
+    }
+}
+
+/// The Find button on OpenArchiStudio's title bar: a search icon, its name, and Ctrl F.
 pub(crate) fn button(ui: &mut egui::Ui) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(vec2(96.0, 24.0), Sense::click());
     let name = t("Find");
@@ -55,15 +67,15 @@ pub(crate) fn button(ui: &mut egui::Ui) -> egui::Response {
     let font = egui::FontId::proportional(12.5);
     let said = p.text(rect.left_center() + vec2(28.0, 0.0), Align2::LEFT_CENTER, name, font.clone(), ink);
     // Its shortcut where a language's word leaves it room.
-    let hint = p.layout_no_wrap("Ctrl K".to_string(), font, pal().app_bar_muted);
+    let hint = p.layout_no_wrap("Ctrl F".to_string(), font, pal().app_bar_muted);
     if said.right() + 4.0 + hint.size().x <= rect.right() - 6.0 {
         p.galley(egui::pos2(rect.right() - 6.0 - hint.size().x, rect.center().y - hint.size().y / 2.0), hint, pal().app_bar_muted);
     }
-    r.on_hover_text(t("Find a tool, a view or a setting (Ctrl+K)"))
+    r.on_hover_text(t("Find a tool, a view or a setting (Ctrl+F)"))
 }
 
 impl BimApp {
-    /// What Find lists for `query`: the tools and commands, then the views, `MOST` at most; each with the bindings it has.
+    /// What Find lists for `query`: the tools and commands, then the views, the ones named as typed first, `MOST` at most; each with the bindings it has.
     pub(crate) fn find_matches(&self, query: &str) -> Vec<(String, Option<String>, Found)> {
         if self.active_object().is_some() {
             return self.object_find_matches(query);
@@ -98,7 +110,7 @@ impl BimApp {
                 Some((format!("{} · {n}", t("Select by ID")), None, Found::Select(query.into())))
             })
             .flatten();
-        select
+        let mut found: Vec<(String, Option<String>, Found)> = select
             .into_iter()
             .chain(actions)
             .chain(plugin_commands)
@@ -122,8 +134,11 @@ impl BimApp {
                         query,
                     )
             })
-            .take(MOST)
-            .collect()
+            .collect();
+        // Enter takes the first: "wall" is the Wall tool before the tools with a wall in their names.
+        found.sort_by_key(|(label, _, what)| if matches!(what, Found::Select(_)) { 0 } else { rank(label, query) });
+        found.truncate(MOST);
+        found
     }
 
     /// What Find lists on an object tab: the object document's commands, then its views.
@@ -134,7 +149,10 @@ impl BimApp {
             .into_iter()
             .chain(Side::ALL.iter().map(|s| Some(Which::Elevation(*s))))
             .map(|w| (crate::editor::views::view_title(w), None, Found::ObjectView(w)));
-        actions.chain(views).filter(|(label, ..)| matches(label, query)).take(MOST).collect()
+        let mut found: Vec<_> = actions.chain(views).filter(|(label, ..)| matches(label, query)).collect();
+        found.sort_by_key(|(label, ..)| rank(label, query));
+        found.truncate(MOST);
+        found
     }
 
     /// Find, while it's open: a field across the top of the window, and under it what matches.

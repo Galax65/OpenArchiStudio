@@ -647,7 +647,7 @@ const DEFAULT_CHORDS: &[(&str, &[&str])] = &[
     ("ui.file.save_as", &["Ctrl+Shift+S"]),
     ("cmd.open", &["Ctrl+O"]),
     ("cmd.new", &["Ctrl+N"]),
-    ("ui.find", &["Ctrl+K", "Ctrl+F"]),
+    ("ui.find", &["Ctrl+F"]),
     ("ui.settings", &["Ctrl+,"]),
     ("ui.settings.shortcuts", &["Ctrl+Shift+K"]),
     ("ui.palette.properties", &["Ctrl+1"]),
@@ -3294,11 +3294,11 @@ impl BimApp {
                 self.toggle_section_box();
                 true
             }
-            "column" | "structural_column" if self.tab == Tab::Structure || (self.tab == Tab::Context && self.back == Tab::Structure) => {
+            "structural_column" => {
                 self.set_tool(Tool::Stand("structuralcolumn"));
                 true
             }
-            "column" | "structural_column" => {
+            "column" => {
                 self.set_tool(Tool::Column);
                 true
             }

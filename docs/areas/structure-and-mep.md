@@ -401,7 +401,7 @@ to its wall (`IfcRelAggregates`, with any bars that reinforce it), in no storey 
 writes them without a predefined type. An IFC import brings the wall back unframed: the members, being its parts, are left out.
 A file with a framed wall type or a framing type is FORMAT 21 (an older build would drop `framing` without a word).
 
-In the window, the Structure tab's Framing panel has Frame (Find, Ctrl+K, has it too): it frames the selected walls, floors and
+In the window, the Structure tab's Framing panel has Frame (Find, Ctrl+F, has it too): it frames the selected walls, floors and
 roofs at once, and of several framing types the button drops them down to pick one, of one or none taking the project's default.
 A wall's framing is its type's, so every wall of the type is framed in the one step. Remove Framing, beside it, takes the framing
 off the selection in one step and leaves the framing types in the project. With nothing to frame, the status box says what to

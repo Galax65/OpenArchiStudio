@@ -145,7 +145,7 @@ object opened from the start page with no project behind it shows no project tab
 project. Object tabs neither float nor tile. On an object tab, Save (the Quick Access Toolbar's, File > Save Object, Ctrl+S) and
 Save As (File > Save Object As…, Ctrl+Shift+S) are the document's, as Revit saves the active document: the project is never
 saved from an object tab. Save writes to the document's file once it has one (opened from it, or saved to it once,
-`ObjectDoc::path`) and asks otherwise; Save As always asks. Either leaves the document clean. Find (Ctrl+K) on an object tab lists the document's own commands
+`ObjectDoc::path`) and asks otherwise; Save As always asks. Either leaves the document clean. Find (Ctrl+F) on an object tab lists the document's own commands
 (Delete, Align and Aligned Dimension in a plan or an elevation, Temporary Hide/Isolate, Zoom to Fit in {3D}), the window's
 (Properties, Project Browser, Keyboard Shortcuts) and the document's views, and runs them on the document
 (`object_find_actions`); the project's tools are left out, so nothing changes the project out of sight. Properties show what is selected, as Revit's do: nothing
@@ -394,7 +394,7 @@ Each of the object document's views ({3D}, the two plans and the four elevations
 (`editor/view_graphics.rs`, `Views::kept`), laid over the scratch project it is drawn of, so the project's drawing does what
 they say. They are the session's, as Temporary Hide/Isolate is: not saved, no step of the history, no unsaved change, gone
 when the object closes. Nothing of them is a field of the object or of the project. None of these commands has a key in the
-object yet; Find (Ctrl+K) lists each on an object's tab (`BimApp::object_find_actions`).
+object yet; Find (Ctrl+F) lists each on an object's tab (`BimApp::object_find_actions`).
 
 - Visibility/Graphics (and the View tab's button): the project's dialog (`VgDialog::for_object`), with only its Model and
   Annotation Categories tabs, listing what the object's views draw: the object's category (a door's or a window's as Doors or
@@ -497,7 +497,7 @@ holds it (formulas, forms, labels, dimensions, type values, visibility formulas,
 nested definitions), it is no reporting or shared parameter, no component or door or window of the project holds a value of it,
 and the object checks as it did without it. What that can't show isn't offered; what a purge frees is offered the next time, as
 the project's purge repeats (`object_purge_tests.rs`, `tests/object_manage.rs`). None of them has a key in the object yet; Find
-(Ctrl+K) lists them on an object's tab (`BimApp::object_find_actions`).
+(Ctrl+F) lists them on an object's tab (`BimApp::object_find_actions`).
 
 ## Shared parameters file
 
@@ -923,7 +923,7 @@ the selection go. What goes from the draft another way (undone, redone, changed 
 has no box: a drag there turns the view, as before.
 
 FE-20: the selection's commands, over that one set (`editor/selection.rs`; what each finds
-is the core's, `object/select.rs`). None has a key of its own in the object yet; Find (Ctrl+K) lists each on an object's tab
+is the core's, `object/select.rs`). None has a key of its own in the object yet; Find (Ctrl+F) lists each on an object's tab
 where it works (`BimApp::object_find_actions`, `object_find_action`), and one with nothing to work on (Filter with nothing
 selected, Select Previous with no selection before this one, any of them while a form is sketched or in an adaptive object)
 does nothing. None is a step of the document's history, and nothing reaches the project.
@@ -1086,7 +1086,7 @@ copy is a new line with a GUID of its own, never the Axis Line. A line a sketch 
 a moved line's do (the sketch dimensions' `driven`); a lock or an Align lock from it to what didn't move with it, added while
 sketching or the form's, is released, the status bar saying how many. Outside a sketch Trim/Extend and Split Element are greyed,
 saying they work on a sketch's lines; in {3D} those that pick from the view say they work in a plan or an elevation (below);
-with nothing selected, what to select. None has a key yet: Find (Ctrl+K) lists each on an object tab (`modify::FIND`), and one that can't be used now says why
+with nothing selected, what to select. None has a key yet: Find (Ctrl+F) lists each on an object tab (`modify::FIND`), and one that can't be used now says why
 there, as its greyed button's tooltip does. Known: Rotate, Mirror and Scale don't take symbols, connectors or nested instances
 yet, and a sketch tool doesn't refuse what a label holds while sketching (Finish solves it as before). Tests:
 `tests/object_modify.rs`, `tests/object_edges_not_hull.rs`, `object_transform_tests.rs`.
@@ -1156,7 +1156,7 @@ It goes through the project's clipboard (`clipboard.rs`, [copy and paste](copy-p
 Ctrl+V come as the window's Copy, Cut and Paste events, which `BimApp::clipboard_events` takes on an object tab as on a
 project's (from `object_keys`), and the ribbon's paste asks the system clipboard for its text as a project's does
 (`ask_paste`, the window's own copy once it has waited; a paste asked on one tab and answered on another is given up); `copy_to_clipboard` and `pasted_text` hand an object tab's to
-`object_copy` and `object_pasted`. Find (Ctrl+K) lists Copy to Clipboard, Cut to Clipboard, Paste from Clipboard and the three
+`object_copy` and `object_pasted`. Find (Ctrl+F) lists Copy to Clipboard, Cut to Clipboard, Paste from Clipboard and the three
 Aligned options an object can use (`clipboard::FIND`), done on the next frame as the right-click menu's are (`Request`). A copy
 puts its text on the system clipboard, as a project's does: the core's (`object::clipboard::text`), marked as an object's
 (`KIND`, apart from a project's, which a project's paste doesn't take for its own) with its object's name and the copy's GUID

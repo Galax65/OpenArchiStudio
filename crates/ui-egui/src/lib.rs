@@ -910,7 +910,7 @@ pub struct BimApp {
     /// File > Settings, while open, at its page; the settings file, when the app was given one, and what it holds; the
     /// theme it asks for, put in force on the next frame.
     settings_page: Option<settings::Page>,
-    /// Find (Ctrl+K), while it's open: what is typed in it.
+    /// Find (Ctrl+F), while it's open: what is typed in it.
     find: Option<String>,
     /// The project's scale, the tools and panels the user took out, whether Edit Tools is on, and the kept presets
     /// (`presets.rs`); with what Settings' preset name field holds and why the last save was refused.
@@ -1922,6 +1922,17 @@ pub(crate) fn stacked_button(ui: &mut Ui, icon: Icon, label: &str, active: bool,
         return edit_tool(ui, r, rect, name);
     }
     r.on_hover_text(tip)
+}
+
+/// How wide the views' note is at most.
+const NOTE_WIDTH: f32 = 380.0;
+
+/// The corner of `view` a note stands in: the bottom right one, unless the pointer is there. A note that came up under the pointer
+/// would take the click meant for the view (Tab lights a chain, says so, and the click takes the chain).
+fn note_corner(view: Rect, pointer: Option<Pos2>) -> Align2 {
+    let room = vec2(NOTE_WIDTH + 40.0, 110.0);
+    let free = |corner: &Align2| pointer.is_none_or(|p| !corner.align_size_within_rect(room, view).contains(p));
+    [Align2::RIGHT_BOTTOM, Align2::LEFT_BOTTOM, Align2::RIGHT_TOP].into_iter().find(free).unwrap_or(Align2::RIGHT_BOTTOM)
 }
 
 /// A small icon button, named for screen readers and tests.
@@ -4135,12 +4146,10 @@ impl BimApp {
                 return;
             }
         };
-        if let Some((id, e)) = picked {
-            if let Some((_, variant)) = e.object_ref() {
-                self.types.insert(e.category(), variant.to_owned());
-            } else if let Some(name) = element_json(&m, id)["type"].as_str() {
-                self.types.insert(e.category(), name.to_owned());
-            }
+        if let Some((id, e)) = picked
+            && let Some(name) = properties::type_in(&element_json(&m, id))
+        {
+            self.types.insert(e.category(), name.to_owned());
         }
         self.set_tool(tool);
         // A structural floor's likeness is structural.
@@ -4184,7 +4193,7 @@ impl BimApp {
             return;
         };
         let src = element_json(&self.session.model, first);
-        let Some(typ) = src["variant"].as_str().or_else(|| src["type"].as_str()).filter(|t| !t.is_empty()) else {
+        let Some(typ) = properties::type_in(&src).filter(|t| !t.is_empty()) else {
             self.status = Status { text: t("The selected element has no type to match").into(), error: true };
             return;
         };
@@ -4495,7 +4504,7 @@ impl BimApp {
     fn shape_tools(&mut self, ui: &mut egui::Ui, id: Id) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.horizontal(|ui| {
+            clipboard::row(ui, |ui| {
                 let tip =
                     msg!("Modify Sub Elements: select a point, a corner or an edge of the top, then type its height on the Options Bar or its label");
                 let active = self.tool == Tool::ModifySubElements;
@@ -4513,7 +4522,7 @@ impl BimApp {
                     self.shape_convert_lines();
                 }
             });
-            ui.horizontal(|ui| {
+            clipboard::row(ui, |ui| {
                 let tip = msg!("Add Split Line: click two points; the top folds along the line between them");
                 let active = matches!(self.tool, Tool::AddSplitLine(_));
                 if small_button(ui, Icon::AddSplitLine, "Add Split Line", active, tip).clicked() {
@@ -4821,6 +4830,8 @@ impl BimApp {
         }
         if let Some(sk) = &self.sketch
             && (sk.simple_outline() && sk.lines.is_empty() || self.tool == Tool::Modify && sk.picked.is_empty() && !sk.chain_active)
+            // The walls picked for Walls' Outline go first, below.
+            && !(self.outline_pending && !self.outline_walls.is_empty())
         {
             self.cancel_sketch();
             return;
@@ -7426,7 +7437,7 @@ impl BimApp {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 for row in rows {
-                    ui.horizontal(|ui| {
+                    clipboard::row(ui, |ui| {
                         let taken = |tool: &Option<Tool>| {
                             !images || matches!(tool, None | Some(Tool::Move(_) | Tool::Copy(_) | Tool::Scale(_) | Tool::Mirror { .. }))
                         };
@@ -8478,15 +8489,21 @@ impl BimApp {
         });
     }
 
-    /// Why the last command failed, in a box over the views' bottom right corner until the next one works. Its text can be
+    /// Why the last command failed, in a box over the views' bottom right corner until the next one works, or over the first other
+    /// corner the pointer isn't at when the message comes ([`note_corner`]). A note, not an error, is words alone while a tool picks
+    /// points in the view: the clicks go to the view under it. Its text can be
     /// copied, so a bug report can quote it (issue 566). It is a layer of the views' own order, so it is raised to the top of it
     /// every frame: the windows a split lays out are layers of that order too, and one of them clicked or dragged after the
     /// note came up would otherwise hide it. Modal dialogs and menus stand above it in orders of their own.
     fn warning(&mut self, ctx: &Context) {
+        let corner_of = egui::Id::new("warning corner");
         if self.status.text.is_empty() {
+            ctx.data_mut(|d| d.remove::<(egui::Id, Align2)>(corner_of));
             return;
         }
         let (title, color) = if self.status.error { (t("Error"), pal().error) } else { (t("Note"), pal().accent_ink) };
+        let picking = self.tool != Tool::Modify || self.work_plane.as_ref().is_some_and(|d| d.picking.is_some());
+        let words = picking && !self.status.error;
         // The whole views' area in Split and Tile, not the one window drawn last, in its corner; the view under the tabs
         // otherwise, above the view-control bar where it floats over the view's foot (an object view is drawn above its own).
         let (view, cover) = if !self.home.shown && !self.object_doc() && self.arrange != dock::Arrange::Tabs {
@@ -8494,12 +8511,23 @@ impl BimApp {
         } else {
             (self.view_rect, self.bar_cover(ctx))
         };
-        let at = view.right_bottom() - vec2(16.0, 16.0 + cover);
+        let view = Rect::from_min_max(view.min, view.max - vec2(0.0, cover));
+        // Chosen when the message comes, and kept while it stands: the note doesn't run from a pointer on its way to its buttons.
+        let message = egui::Id::new(&self.status.text);
+        let kept = ctx.data(|d| d.get_temp::<(egui::Id, Align2)>(corner_of)).filter(|(m, _)| *m == message).map(|(_, c)| c);
+        let corner = kept.unwrap_or_else(|| note_corner(view, ctx.pointer_latest_pos()));
+        ctx.data_mut(|d| d.insert_temp(corner_of, (message, corner)));
+        let at = corner.pos_in_rect(&view.shrink(16.0));
         let copied = egui::Id::new("warning copied");
         let mut was: Option<String> = ctx.data_mut(|d| d.get_temp::<String>(copied));
-        Area::new(UiId::new("warning")).order(Order::Middle).fixed_pos(at).pivot(Align2::RIGHT_BOTTOM).show(ctx, |ui| {
+        Area::new(UiId::new("warning")).order(Order::Middle).fixed_pos(at).pivot(corner).interactable(!words).show(ctx, |ui| {
             Frame::popup(ui.style()).fill(pal().surface).stroke(Stroke::new(1.0, color)).show(ui, |ui| {
-                ui.set_max_width(380.0);
+                ui.set_max_width(NOTE_WIDTH);
+                if words {
+                    ui.label(RichText::new(title).strong().color(color));
+                    ui.add(egui::Label::new(RichText::new(&self.status.text)).selectable(false));
+                    return;
+                }
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(title).strong().color(color));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

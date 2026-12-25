@@ -237,43 +237,52 @@ impl BimApp {
 
     /// The chip on OpenArchiStudio's title bar: the project's scale, and under it the scales and the presets, to switch at any time.
     pub(crate) fn scale_chip(&mut self, ui: &mut Ui) {
+        // In a menu it is a submenu: a menu of its own would close the one it stands in, and itself with it.
+        if egui::containers::menu::is_in_menu(ui) {
+            let row = format!("{} {}", t("Project scale:"), t(self.scale.name()));
+            egui::containers::menu::SubMenuButton::new(row).ui(ui, |ui| self.scale_choices(ui));
+            return;
+        }
         let chip =
             Button::new(RichText::new(t(self.scale.name())).color(pal().app_bar_text)).fill(pal().app_bar_hover).min_size(vec2(64.0, 24.0));
-        MenuButton::from_button(chip).ui(ui, |ui| {
-            ui.label(RichText::new(t("Project scale")).strong());
-            for s in Scale::ALL {
-                if ui.radio(self.scale == s, t(s.name())).clicked() {
-                    self.scale = s;
-                    ui.close();
-                }
+        MenuButton::from_button(chip).ui(ui, |ui| self.scale_choices(ui));
+    }
+
+    /// What the scale's menu offers: the scales, the presets kept, Edit Tools and Manage Presets.
+    fn scale_choices(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(t("Project scale")).strong());
+        for s in Scale::ALL {
+            if ui.radio(self.scale == s, t(s.name())).clicked() {
+                self.scale = s;
+                ui.close();
             }
-            if !self.presets.is_empty() {
-                ui.separator();
-                ui.label(RichText::new(t("Presets")).strong());
-                for p in self.presets.clone() {
-                    let active = self.active_preset.as_deref() == Some(p.name.as_str());
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        // The preset applied is ticked; the others keep the tick's room.
-                        ui.label(if active { RichText::new("✓").color(pal().accent) } else { RichText::new(" ") });
-                        if ui.selectable_label(active, &p.name).clicked() {
-                            self.apply_preset(&p);
-                            ui.close();
-                        }
-                    });
-                }
-            }
+        }
+        if !self.presets.is_empty() {
             ui.separator();
-            let edit = if self.editing_tools { msg!("Done Editing Tools") } else { msg!("Edit Tools") };
-            if ui.button(t(edit)).clicked() {
-                self.edit_tools(!self.editing_tools);
-                ui.close();
+            ui.label(RichText::new(t("Presets")).strong());
+            for p in self.presets.clone() {
+                let active = self.active_preset.as_deref() == Some(p.name.as_str());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    // The preset applied is ticked; the others keep the tick's room.
+                    ui.label(if active { RichText::new("✓").color(pal().accent) } else { RichText::new(" ") });
+                    if ui.selectable_label(active, &p.name).clicked() {
+                        self.apply_preset(&p);
+                        ui.close();
+                    }
+                });
             }
-            if ui.button(t("Manage Presets…")).clicked() {
-                self.settings_page = Some(crate::settings::Page::Interface);
-                ui.close();
-            }
-        });
+        }
+        ui.separator();
+        let edit = if self.editing_tools { msg!("Done Editing Tools") } else { msg!("Edit Tools") };
+        if ui.button(t(edit)).clicked() {
+            self.edit_tools(!self.editing_tools);
+            ui.close();
+        }
+        if ui.button(t("Manage Presets…")).clicked() {
+            self.settings_page = Some(crate::settings::Page::Interface);
+            ui.close();
+        }
     }
 
     /// Settings > User Interface's presets: the project's scale, each preset to use, edit or delete, the layout now kept under a

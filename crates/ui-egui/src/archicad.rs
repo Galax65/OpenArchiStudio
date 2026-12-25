@@ -119,7 +119,7 @@ impl BimApp {
                     }
                     for i in 0..self.plugin_tabs.len() {
                         let tab = Tab::Plugin(i);
-                        SubMenuButton::new(self.tab_name(tab)).ui(ui, |ui| self.ac_menu(ui, tab));
+                        SubMenuButton::new(ribbon::tab_label(&self.tab_name(tab))).ui(ui, |ui| self.ac_menu(ui, tab));
                     }
                 });
                 menu(msg!("Help")).ui(ui, |ui| {
@@ -185,9 +185,11 @@ impl BimApp {
                             self.run("undo", json!({}));
                         }
                     }
+                    self.steps_list(ui, false);
                     if button(ui, Icon::Redo, "Redo") {
                         self.run("redo", json!({}));
                     }
+                    self.steps_list(ui, true);
                     ui.separator();
                     let magnet = self.ac.magnet(ui);
                     if mode_button(ui, Icon::Snaps, msg!("Quick selection · Hold Shift+Space to select by surface"), magnet) {
@@ -457,8 +459,12 @@ impl BimApp {
                 self.set_shape(target, method);
             }
         }
-        let more =
-            if drawing && !methods.contains(&shape) { icon_button(ui, draw::icon(shape), shape.label()) } else { dropdown(ui, "Draw") };
+        // A shape picked from the rest stands beside the usual ones, pressed as they are; a click on it lists the rest again.
+        let more = if drawing && !methods.contains(&shape) {
+            mode_response(ui, draw::icon(shape), shape.label(), true)
+        } else {
+            dropdown(ui, "Draw")
+        };
         egui::Popup::menu(&more).show(|ui| {
             ui.set_width(268.);
             ribbon::rows(ui, |ui| self.draw_panel(ui, target));
@@ -661,6 +667,10 @@ fn dropdown(ui: &mut Ui, label: &str) -> Response {
 }
 
 pub(crate) fn mode_button(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> bool {
+    mode_response(ui, icon, label, selected).clicked()
+}
+
+fn mode_response(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(31., 24.), Sense::click());
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, t(label)));
     let p = ui.painter();
@@ -677,7 +687,7 @@ pub(crate) fn mode_button(ui: &mut Ui, icon: Icon, label: &str, selected: bool) 
         p.rect_stroke(rect, 0., style::focus_ring(), StrokeKind::Inside);
     }
     crate::objects::controls::picture(ui, icon, rect.center(), 18., pal().text);
-    r.on_hover_text(t(label)).clicked()
+    r.on_hover_text(t(label))
 }
 fn group(ui: &mut Ui, label: &str, default: bool) -> bool {
     let id = ui.make_persistent_id(("ac-group", label));

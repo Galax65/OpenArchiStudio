@@ -1413,6 +1413,11 @@ pub(crate) fn grid(ui: &mut Ui, id: impl egui::AsIdSalt, add: impl FnOnce(&mut U
     });
 }
 
+/// The type an element's JSON names: the `variant` of what an object makes (a component, a door, a window, a symbol), else its `type`.
+pub(crate) fn type_in(json: &Value) -> Option<&str> {
+    json["variant"].as_str().or_else(|| json["type"].as_str())
+}
+
 /// The palette's Apply. Fields commit on Enter or when they lose the keyboard, which a click here does.
 fn apply(ui: &mut Ui) {
     let _ = ui.button(t("Apply"));
@@ -2561,7 +2566,7 @@ impl BimApp {
     /// The type the elements the palette shows share, if they do.
     fn shared_type(&self, m: &Model) -> Option<String> {
         let names: BTreeSet<String> =
-            self.elements_json(m, &self.palette_ids()).iter().filter_map(|j| j["type"].as_str().map(String::from)).collect();
+            self.elements_json(m, &self.palette_ids()).iter().filter_map(|j| type_in(j).map(String::from)).collect();
         if names.len() == 1 { names.into_iter().next() } else { None }
     }
 
@@ -3309,7 +3314,7 @@ impl BimApp {
     pub(crate) fn type_selector(&mut self, ui: &mut Ui, model: &Model, subject: Subject, compact: bool) {
         let (category, mut current) = match subject {
             Subject::Element(id) => match model.elements.get(id) {
-                Some(e) => (e.category(), self.elements_json(model, &[id]).first().and_then(|j| j["type"].as_str().map(String::from))),
+                Some(e) => (e.category(), self.elements_json(model, &[id]).first().and_then(|j| type_in(j).map(String::from))),
                 None => return,
             },
             Subject::Elements(category) => (category, self.shared_type(model)),
@@ -5543,7 +5548,11 @@ impl BimApp {
             let key = if d.category == "framing" { "framing" } else { "type" };
             if d.elements.is_empty() {
                 self.types.insert(d.category, d.name.clone());
-            } else if self.elements_json(m, &d.elements).iter().any(|j| j[key].as_str() != Some(d.name.as_str())) {
+            } else if self
+                .elements_json(m, &d.elements)
+                .iter()
+                .any(|j| if key == "type" { type_in(j) } else { j[key].as_str() } != Some(d.name.as_str()))
+            {
                 self.modify_type(json!({"ids": d.elements, key: d.name}));
             }
         }
@@ -5979,7 +5988,7 @@ impl BimApp {
                 } else {
                     self.component = Some((d.object.clone(), d.name.clone()));
                 }
-            } else if self.elements_json(m, &d.elements).iter().any(|j| j["type"].as_str() != Some(d.name.as_str())) {
+            } else if self.elements_json(m, &d.elements).iter().any(|j| type_in(j) != Some(d.name.as_str())) {
                 self.run("modify", json!({"ids": d.elements, "type": d.name}));
             }
         }

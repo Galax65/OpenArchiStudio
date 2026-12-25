@@ -3,7 +3,7 @@
 //! selection (click, Ctrl adds, Shift takes away, Tab for what's underneath, boxes), dragging,
 //! the tools' points, temporary dimensions, and previews of what a click would do.
 
-mod guides;
+pub(crate) mod guides;
 mod object_grips;
 mod slab;
 pub(crate) use guides::Guides;

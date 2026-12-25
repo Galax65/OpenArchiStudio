@@ -2,6 +2,9 @@
 use super::*;
 use openarchistudio_i18n::msg;
 
+/// A guide line's orange, and its tabs' at the view's edges, on a ground of their own.
+pub(crate) const INK: Color32 = Color32::from_rgb(227, 136, 35);
+
 #[derive(Default)]
 pub(crate) struct Guides {
     pub hidden: bool,
@@ -87,7 +90,7 @@ impl Guides {
         if self.hidden || rect.width() < 80.0 || rect.height() < 80.0 {
             return;
         }
-        let ink = Color32::from_rgb(227, 136, 35);
+        let ink = INK;
         let cursor = ui.input(|i| i.pointer.latest_pos());
         let world = |p: Pos2| view.mm((p.x - rect.left(), p.y - rect.top()));
         let draw = |line: LineRef| {

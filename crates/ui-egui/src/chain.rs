@@ -67,7 +67,7 @@ pub(crate) fn element_status(m: &Model, id: Id) -> String {
     match m.elements.get(id) {
         Some(e) => {
             let category = crate::lang::category(e.category(), false);
-            let type_name = serde_json::to_value(e).ok().and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_string));
+            let type_name = serde_json::to_value(e).ok().and_then(|v| crate::properties::type_in(&v).map(str::to_string));
             match type_name {
                 Some(t) => tf("{}: {} ({})", &[&category, &t, &id.to_string()]),
                 None => tf("{} ({})", &[&category, &id.to_string()]),

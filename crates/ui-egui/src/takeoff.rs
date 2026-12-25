@@ -16,7 +16,7 @@ use crate::{BimApp, Sheet};
 /// level (none: the whole project) and the name typed.
 #[derive(Clone, Debug)]
 pub(crate) struct NewTakeoff {
-    categories: [bool; 4],
+    categories: [bool; CATEGORIES.len()],
     by: By,
     waste: f64,
     level: Option<Id>,
@@ -27,7 +27,13 @@ impl NewTakeoff {
     /// A takeoff of every category, by material, with no waste, over the whole project, named as the project's
     /// language names it and as no view is yet.
     pub(crate) fn new(m: &Model) -> NewTakeoff {
-        NewTakeoff { categories: [true; 4], by: By::Material, waste: 0.0, level: None, name: openarchistudio_core::takeoff::free_name(m) }
+        NewTakeoff {
+            categories: [true; CATEGORIES.len()],
+            by: By::Material,
+            waste: 0.0,
+            level: None,
+            name: openarchistudio_core::takeoff::free_name(m),
+        }
     }
 }
 
@@ -51,8 +57,8 @@ impl BimApp {
             popup::body(ui, |ui| {
                 ui.add_space(6.0);
                 ui.label(t("Categories:"));
-                for (i, cat) in CATEGORIES.iter().enumerate() {
-                    ui.checkbox(&mut d.categories[i], lang::category(cat, true));
+                for (cat, on) in CATEGORIES.iter().zip(&mut d.categories) {
+                    ui.checkbox(on, lang::category(cat, true));
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {

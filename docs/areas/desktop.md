@@ -132,7 +132,7 @@ where the project's 0, 0 is, is the Internal Origin's mark, Site's in Visibility
 view's graphics alone say whether it shows (`settings.json`'s `origin_marker` is still read and written, and does nothing). Tests:
 `tests/origin.rs`, in both profiles.
 
-The minimap (`minimap.rs`, the same in both profiles) is at the top of the Navigator, Rev's Project Browser, under a header that folds
+The minimap (`minimap.rs`, the same in both layouts) is at the top of the Navigator, under a header that folds
 it away: folded at first, so the tree keeps its room (the tests that click the tree's entries where they are drawn rely on it), and
 egui keeps the fold for the session. Unfolded, it is as wide as the palette and no taller than a third of what is left of it. For the
 active plan, ceiling plan, section or elevation it draws the whole view small (`render::plan`, `render::ceiling_plan`, or a section's
@@ -164,6 +164,10 @@ applies a draft; so does Escape. A click beside a dialog, on the dimmed window b
 close it. Nested dialogs keep their own positions and close independently. The dialog body scrolls separately from its footer;
 OK, Cancel, Apply and other closing actions stay at the bottom, including on shorter windows and when tabs have different amounts of content.
 Imports and installations keep their close button disabled while they replace the project or application. Native file dialogs keep their system frames.
+
+What the last command says is a note over the view (`BimApp::warning`), in its bottom right corner or, where the pointer is there as it comes,
+the first other corner (`note_corner`), where it stays. While a tool picks points, a note that is no error is words alone, and a click on it
+goes to the view under it.
 
 The system's file dialogs (Open, Save As, the exports, Load Object, Link Model, a material's picture) are asked for through
 `BimApp::ask_file` (`dialog.rs`), never with a blocking `rfd::FileDialog`: a native dialog run inside the window's event
@@ -606,50 +610,44 @@ state and its commands: the project's own types and an object's in `properties.r
 pattern's … opens the Patterns tab. The dialogs are one width, and the table's body one height where the window has room, known from the first frame:
 a body that fitted its rows grew over a few frames, and a click meant for one row landed on the next. A refusal is said in the dialog.
 
-### Archicad profile
+### The workspace
 
-Choose **File > Settings > User Interface > Archicad**. The project keeps its units, language and names.
-The menu bar opens OpenArchiStudio's command panels. **Tools** includes the other disciplines, plugins and keyboard settings.
-The next row has file, editing and view commands. The Info Box below it follows the tool or selection.
+The menu bar opens OpenArchiStudio's command panels: File, Edit, View, Design, Document, Options, Collaborate, Window, Tools and Help
+(`archicad.rs`). **Tools** includes the project scale, the other disciplines, plugins and keyboard settings. **Window** ticks the palettes shown
+and lists the open views.
+The next row has file, editing and view commands. The arrow beside Undo, and the one beside Redo, lists the steps: a click takes back, or
+brings back, all of them down to the one clicked (`BimApp::steps_list`). The Info Box below it follows the tool or selection.
 Use the type picker to change type and the button beside it to edit the type. The toolbox on the left has folding groups. **Marquee** starts a selection
 rectangle on the plan even over an element. **Pointer** restores picking and dragging.
 
-The Navigator includes the mini-map and the same Browser Organization, view icons and sheet placement as the other profiles.
+The Navigator includes the mini-map, the Browser Organization, view icons and sheet placement.
 The default project map lists stories from top to bottom. Custom grouping and manual folders follow the project.
 Search filters the tree. Double-click a view to open it and use
 the tabs to switch or close views. The default 3D tab accompanies a single plan on first entry. The properties
 palette sits below the Navigator. Drag the divider to give it more room. The view controls sit below the drawing.
-Choose **Floating** or **Compact** in Settings. The profile uses the shared theme and accent colours.
-Pick a preset from the project scale menu on the title bar. Use **Edit Tools** to choose toolbox and toolbar buttons.
+Choose **Floating** or **Compact** in Settings.
+Pick a preset from **Tools > Project scale**. Use **Edit Tools** to choose toolbox and toolbar buttons.
 **Done** saves the changes in the active preset.
 The object editor keeps its own ribbon.
 
-The settings file stores this palette arrangement separately from the one shared by OpenArchiStudio and Rev.
-**Reset Palette Layout** restores the current profile's panels. See [keyboard shortcuts](shortcuts.md) for the
-automatic switch and manual overrides. The profile changes the workspace only. File formats are unchanged.
+**Reset Palette Layout** brings the standard panels back. See [keyboard shortcuts](shortcuts.md) for the
+automatic switch and manual overrides.
 
-OpenArchiStudio's tools and Find. OpenArchiStudio has no ribbon: its tools are the Tools palette (`dock::Palette::Tools`, `BimApp::tool_column`), a
-palette like the others, so it docks on any side, floats and closes, and the settings file keeps where (one a file from before it never
-named docks first on the left). Down its left a rail of the ribbon's tabs (`TABS`, each with an icon); beside it, as rows under their panels'
-names (`ribbon::rows`, which draws a tab's own panel code in the list mode a folded panel uses), the Select panel once
-(`ribbon::skip_select`), the contextual tab's rows named for the tool in hand or the selection, and the open tab's. The rows scroll both ways
-and never widen the column. Rev never shows the palette (`show` puts it away each frame) and OpenArchiStudio brings it back. OpenArchiStudio's default
-layout (`Docking::default`) is the Tools palette on the left and Properties over the Project Browser on the right, which OpenArchiStudio calls the
-Inspector and the Navigator (`Palette::label`); Rev resets to Revit's (`Docking::revit`). Find (`find.rs`, Ctrl+K in both profiles, and a
-button on OpenArchiStudio's title bar) lists every action a shortcut can be given (`shortcuts::ACTIONS`, with its keys) and every view the browser
-opens (`BimApp::openable`), by every word typed (`find::matches`); Enter takes the first, a click the one clicked, Escape or a click beside it
-closes it. OpenArchiStudio and Rev share keyboard shortcuts. The tests of what the tools do drive Rev's ribbon (`app` is Rev's, with Revit's
-layout); OpenArchiStudio's own chrome is tested through `openarchistudio` (`tests/profile.rs`, `tests/look.rs`, `tests/smallest.rs`).
+The toolbox is `dock::Palette::Tools`, a palette like the others, so it docks on any side, floats, and the settings file keeps where. The
+default layout (`Docking::default`) has it on the left, and the Navigator over Properties on the right. Find (`find.rs`, Ctrl+F, and a
+button on the toolbar) lists every action a shortcut can be given (`shortcuts::ACTIONS`, with its keys) and every view the browser
+opens (`BimApp::openable`), by every word typed (`find::matches`): what is called just that first, then what begins with it, then the rest
+(`find::rank`), so "wall" and Enter is Wall and not Trim Walls to Roof. Enter takes the first, a click the one clicked, Escape or a click
+beside it closes it.
 
-The profiles differ in looks only: every feature one has, the other has too, the way its look shows it (Find is a wide button on
-OpenArchiStudio's title bar and an icon among Rev's; the tools are the Tools palette or the ribbon). Scale, Edit Tools and presets (`presets.rs`)
-are window settings in `settings.json`, never in a project, and work the same on both. The project's scale (`presets::Scale`: Sketch,
+Scale, Edit Tools and presets (`presets.rs`)
+are window settings in `settings.json`, never in a project. The project's scale (`presets::Scale`: Sketch,
 Studio, Team, Team the default so nobody loses a tool) leaves out panels and tools a project doesn't need yet (`Scale::hides`, by English
-name: below Team design options, links and inquiry, in Sketch also sheets, phasing and view templates); a chip on the title bar of both
-profiles switches it at any time and lists the presets with the one applied ticked, Edit Tools and Manage Presets. Edit Tools turns every
+name: below Team design options, links and inquiry, in Sketch also sheets, phasing and view templates); Tools > Project scale
+switches it at any time and lists the presets with the one applied ticked, Edit Tools and Manage Presets. Edit Tools turns every
 tool, a ribbon button or a
 palette row, into a box to tick (`edit_tool`): a click ticks or clears it and takes no tool, and what is cleared is `tools_hidden`, left
-out of the ribbon and the palette (Find still lists it). A panel's name is a box too: clearing it hides the whole panel, in either profile,
+out of the ribbon and the palette (Find still lists it). A panel's name is a box too: clearing it hides the whole panel
 and keeps its tools in Edit Tools and Find; what is cleared is `panels_hidden`, keyed by `tab:<tab>/<panel>` (a plugin's
 `tab:plugin:<name>/<panel>`). A right click on a panel's name — on the ribbon, on a folded panel's button, in Edit Tools or in the Tools
 palette — opens the panels menu (`ribbon::panel_menu`): the tab's panels, ticked while they are shown, then **Other Tabs** with every
@@ -660,11 +658,9 @@ Current Layout** or **Save Preset** keeps it. Both the menu and the preset edito
 header (or a tab of a stack of palettes, and a floating palette's title) takes the same right click: its menu lists every palette the window
 knows (`Palette::known`), ticked while it is open, and a tick closes or opens it at once through `Docking::show`, as View > User Interface's
 boxes do; the menu stays open for several and closes with the palette it hangs from. The Tools palette is left out of every palette list —
-this menu, Settings, the app bar's Palettes menu, View > User Interface and the preset editor — as the ribbon is: it is the tools' surface,
-the ribbon in Rev and the left column in OpenArchiStudio, not a palette. `Palette::switchable` is that list. Tools has no close box either, and
-OpenArchiStudio keeps it in the layout whatever a file or a preset said: a layout that closed it has it back on the next frame, as the ribbon is
-always there; **Reset Palette Layout** remains for the palettes that do close. A tab every panel of which is hidden says so, with a button that brings them all back. **Done** in Edit
-Tools keeps the palette layout, the panels and the tools in the preset the window wears (the one ticked in the Project scale chip); with
+this menu, Settings, the Window menu, View > User Interface and the preset editor: it is the tools' surface. `Palette::switchable` is that list. Tools has no close box either, and
+OpenArchiStudio keeps it in the layout whatever a file or a preset said: a layout that closed it has it back on the next frame; **Reset Palette Layout** remains for the palettes that do close. A tab every panel of which is hidden says so, with a button that brings them all back. **Done** in Edit
+Tools keeps the palette layout, the panels and the tools in the preset the window wears (the one ticked under Project scale); with
 no preset chosen it changes the window only and says so. The ribbon and the
 palette read both through `ribbon::tool_rules` and `ribbon::panel_rules`, set each frame; `ribbon::panel` leaves out a panel the scale or
 the user does, `big_button`, `small_button`, `stacked_button` and `list_row` a tool. A preset (`presets::Preset`) keeps, by name, where the
@@ -677,36 +673,33 @@ resets its content (the standard layout of its profile, no hidden panels or tool
 profile; the window's own **Reset Palette Layout** is a separate action: the standard docking of its profile, every panel and every tool
 shown again, the project's scale untouched. A settings file's presets are read as hostile: unnamed, over-long
 or repeated ones are left out, 32 at most; a preset from before profiles were kept in them leaves the window's profile alone when applied.
-Rev's ribbon never draws the Tools palette, but the palette stays in the layout as the user's intent: switching profiles no longer
-rewrites the saved palettes or the presets.
 
-Themes, the same in both profiles. The window follows the system's light or dark until the user picks (Settings > User Interface >
-Theme, or View > Dark Mode); beside the profile's own light, dark and dark-with-a-light-canvas are three presets, dark ones (`style::Scheme`:
+Themes. The window follows the system's light or dark until the user picks (Settings > User Interface >
+Theme, or View > Dark Mode); beside the window's own light, dark and dark-with-a-light-canvas are three presets, dark ones (`style::Scheme`:
 Dracula, after the open theme of that name, Midnight and AMOLED), and an accent colour of the user's own over any of them. `style::palette`
-works out the frame's colours from the profile, light or dark, the scheme and the accent, `style::follow` puts them in force each frame (and
+works out the frame's colours from light or dark, the scheme and the accent, `style::follow` puts them in force each frame (and
 the widgets' look once they change) and `pal()` returns them, by value. An accent (`with_accent`) is the fills and strokes, a quarter of it
 over the card for what is picked, and its lettering stepped toward the text's colour until it holds 4.5:1 on every ground it is read on, so
 any accent stays legible; the contrast test runs every theme and an accent of every kind on each. The drawing keeps its own colours
 (`canvas_pal`). `settings.json` keeps the scheme and the accent beside the theme.
 
-Own colours over any theme, the same in both profiles. Beside the accent, Settings > User Interface > Theme takes a panel colour, a
+Own colours over any theme. Beside the accent, Settings > User Interface > Theme takes a panel colour, a
 canvas colour and a text colour of the user's own (`style::Look::panel_colour`, `canvas_colour`, `text_colour`), each with a Reset
 that brings back the scheme's; `settings.json` keeps them as `panel_colour`, `canvas_colour` and `text_colour`, read as the accent is
 (`colour()`), so one this version can't read is left out and the scheme's stands. Two grounds, because the window has two: the
 cards' and the drawing's, which already part in Dark UI, Light Canvas. The panel colour (`with_ground`) is the cards' ground, with
 their bands, buttons and hovered rows a step toward the ink that reads on it (black or white, `ink_on`, whichever holds more: one
-always holds 4.5:1) and never so far that the ink stops reading; in Rev the chrome too, a step darker, as Rev's own is. What is read
+always holds 4.5:1) and never so far that the ink stops reading. What is read
 on it (the text, the muted text, icons, errors, the contextual tabs) is stepped toward that ink until it holds, and the accent's
 tints are made again over it (`with_accent`, whose tint of what is picked now steps back toward the card while the text would not
-read on it). The text colour (`with_text`) is stepped the same way on every ground it is read on (in Rev the chrome's lettering is the
-text's), and the dialog says so when it had to. The canvas colour is the paper the views draw on (`style::canvas_ground`, which
+read on it). The text colour (`with_text`) is stepped the same way on every ground it is read on, and the dialog says so when it had to. The canvas colour is the paper the views draw on (`style::canvas_ground`, which
 `canvas::color` returns for the drawing's white), and the drawing's ink follows it rather than the interface: dark ink on a light
 one, light on a dark one (`canvas_dark`, from its luminance), so never black on black; a section's and the 3D view's pictures are
 kept by their ground's colour, so a new one draws them again. `style::follow` restyles the widgets when anything in `Look` changes.
 The contrast test runs every base with these colours at their worst (white, black, the grey both inks read worst on, a pale yellow,
 a navy, pure red, and a text the panel's own colour).
 
-The Inspector's pictures, the same in both profiles. Under the filter row, the type the palette shows is drawn when it has layers
+The pictures in Properties. Under the filter row, the type the palette shows is drawn when it has layers
 (`properties::layer_picture`, for walls, floors, roofs and ceilings, `LAYERED`): each layer to its thickness in its material's colour, a
 type without layers as one band. A wall's run from its exterior face to its interior one, with the location line the selected walls share
 dashed where it runs (`walls::depth`, the core's own rule) and named under it; a click on the picture sets the line nearest it, through
@@ -735,7 +728,7 @@ and 5%, the one they share lit, a click setting `slope` through `modify` as the 
 floor with no slope arrow says it is flat and how to slope it, with a button that starts the Slope Arrow tool for it: the picture
 never makes up an arrow, since `Model::check` refuses a sloped floor without one.
 
-What an element is tied to, the same in both profiles (Rev's in its ruled grid, OpenArchiStudio's as Inspector rows). Each tie is a link,
+What an element is tied to. Each tie is a link,
 named by the other element's category and id, that makes it the selection, which every view shows. In the element's own rows: a
 door's or a window's Host Wall, a railing's, a spot's and a tag's host (`Kind::Link`), and beside a wall's greyed Top and Base is
 Attached, the roof or floor it is attached to. For one element, a Tied To group (`properties::ties`) lists the rest: a wall's
@@ -780,7 +773,7 @@ drawing's layers, which are a view's own; its OK puts the categories, filters an
 its four offsets, and Background Grids the grid editor. A view's Properties name its template on a button (`properties::wide_button`, as wide as the drop-downs, as Edit… is), which
 opens the same dialog as Assign View Template: <None> first, the view's kind's tab showing, and OK also sets the template the view follows.
 
-Visibility sets (`BimApp::visibility_sets`, `templates.rs`, the same in both profiles) are view templates, switched from the view control bar: no
+Visibility sets (`BimApp::visibility_sets`, `templates.rs`) are view templates, switched from the view control bar: no
 layer is given to an element, and no new kind of entry was needed, because a template already holds what a view shows and its phase and a view
 that stops following one has its own settings back as they were. The bar's Visibility Set menu names the template the view follows (<None> for
 its own), lists <None> and the templates of the view's kind (`listed`), and a pick is one `graphics {template}`. Its Save as field makes one from
@@ -809,7 +802,7 @@ for a face square to the screen); a primary drag from one (`section_box::grip_at
 runs `section_box` when the drag ends. The grip takes the drag, not the camera, and a click on a grip picks nothing behind it. A
 plan's (and a plan view's) Properties have Section Box under Extents too, a `Flag` row: ticked, the plan shows what the box keeps.
 
-Linked 3D View (VIEW-13; `section_box.rs`, a button on a plan's view control bar in both profiles). On, the 3D view floats beside the plan
+Linked 3D View (VIEW-13; `section_box.rs`, a button on a plan's view control bar). On, the 3D view floats beside the plan
 (`float_view`, the plan staying the view the tools work in) and is cut to what the plan shows (`plan_box`): its level, from its view range's
 bottom (the level, unless the range says) up to its top (the model's top over the highest level, which has none), across the part of the plan
 the canvas shows (`Canvas::view`). `BimApp::follow_plan`, run with the active plan's bar, sets it again when the hand rests (no button down,
@@ -986,14 +979,8 @@ window draws): `accent` is for fills, strokes and the drawing, `accent_ink` for 
 (`style::focus_ring`, which on the app bar is the bar's lettering colour), `on_context` for the open contextual tab's lettering. A new pair of
 colours goes in that test.
 
-Profiles. File > Settings > User Interface > Profile picks the interface the window wears (`style::Profile`, kept in `settings.json` as
-`profile`, a name this version doesn't know read as the default): OpenArchiStudio's own, the default, or Rev, the ribbon tool its users know.
-They differ in where things are, never in what the window is drawn in: Rev has the ribbon where OpenArchiStudio has the Tools palette (`BimApp::show`), Revit's
-palette layout and names (`Docking::revit`, `Palette::label`), and Find as an icon among the app bar's. The cards, the colours, the dark
-app bar with File on it, the pills of the ribbon's and the view's tabs, the Options Bar over the view and the Layout choice are one code path and one
-palette in both, so a change to the look reaches both.
-What's left of the difference is read in the frame through `style::rev()`, never a second copy of a widget. Rev copies a layout, never another program's pictures or
-words: its icons are the ones `icons.rs` draws. `tests/profile.rs` drives it, and `tests/smallest.rs` runs the least window in both profiles and both layouts.
+Layouts. File > Settings > User Interface > Layout picks **Floating** or **Compact**. They are one code path and one palette, so a change to the
+look reaches both. `tests/profile.rs` drives them, and `tests/smallest.rs` runs the least window in both.
 
 The [icon catalog preview](../icons/egui-catalog/preview.html) and [A4 cut sheets](../icons/egui-catalog/cut-sheet.pdf) cover every
 command in `Icon::ALL`. The desktop embeds the two SVGs named for each enum variant from `crates/ui-egui/assets/icons`.
