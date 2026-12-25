@@ -5,8 +5,8 @@
 
 use egui::text::{CCursor, CCursorRange};
 use egui::{
-    Align, Button, DragValue, Frame, Grid, Id as UiId, Key, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
-    UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
+    Align, Button, ComboBox, DragValue, Frame, Grid, Id as UiId, Key, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke,
+    TextEdit, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
 use openarchistudio_i18n::msg;
 
@@ -369,6 +369,30 @@ impl Table<'_> {
                 *current = picked;
             }
         });
+    }
+
+    /// A row picking one of `options`, each a word with what it is typed as, and maybe more; the one picked, if it changed.
+    pub(crate) fn choose<'a, T>(
+        &mut self,
+        label: &str,
+        typed: &str,
+        options: &'a [(String, String, T)],
+    ) -> Option<&'a (String, String, T)> {
+        let id = self.salt.with(("choice", self.group_no, label, self.row_no));
+        let word = options.iter().find(|o| o.1 == typed).map_or(typed, |o| &o.0);
+        self.row(label, |ui, l| {
+            let mut picked = None;
+            let c = ComboBox::from_id_salt(id).selected_text(word).width(ui.available_width()).truncate().show_ui(ui, |ui| {
+                for o in options {
+                    if ui.selectable_label(o.1 == typed, &o.0).clicked() && o.1 != typed {
+                        picked = Some(o);
+                    }
+                }
+            });
+            c.response.labelled_by(l);
+            picked
+        })
+        .flatten()
     }
 
     /// A row of a number dragged or typed.

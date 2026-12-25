@@ -136,10 +136,32 @@ pub fn placed_parts(paths: &[PathBuf], tables: &Tables, cancelled: &dyn Fn() -> 
     made.into_inner().map_err(|_| "a part could not be read".into())
 }
 
-/// A translation without the defaults its placements all have values for.
+/// What holds an input to some values only.
+const LIMITS: [&str; 4] = ["choices", "choice_labels", "min", "max"];
+
+/// Let an input be anything where a placement has it at what its list or range leaves out: a project may be older than its library.
+fn loosen(definition: &mut Value, placed: &BTreeMap<u128, BTreeMap<String, Value>>) {
+    for input in definition.get_mut("parameters").and_then(Value::as_array_mut).into_iter().flatten() {
+        let Some(name) = input["name"].as_str().map(str::to_owned) else { continue };
+        let Some(about) = input.get_mut("input").and_then(Value::as_object_mut) else { continue };
+        let number = |key: &str| about.get(key).and_then(Value::as_f64);
+        let (low, high) = (number("min").unwrap_or(f64::MIN), number("max").unwrap_or(f64::MAX));
+        let list = about.get("choices").and_then(Value::as_array);
+        let near = |a: &Value, x: f64| a.as_f64().is_some_and(|a| a == x);
+        let fits = |x: f64| (low..=high).contains(&x) && list.is_none_or(|list| list.iter().any(|a| near(a, x)));
+        if !placed.values().filter_map(|values| values.get(&name)?.as_f64()).all(fits) {
+            LIMITS.iter().for_each(|key| drop(about.remove(*key)));
+        }
+    }
+}
+
+/// A translation without the defaults its placements all have values for, nor what holds them to some values.
 fn shape(definition: Option<&Value>, placed: &BTreeMap<u128, BTreeMap<String, Value>>) -> Option<Value> {
     let mut shape = definition?.clone();
     for input in shape["parameters"].as_array_mut().into_iter().flatten() {
+        if let Some(about) = input.get_mut("input").and_then(Value::as_object_mut) {
+            LIMITS.iter().for_each(|key| drop(about.remove(*key)));
+        }
         if let Some(name) = input["name"].as_str()
             && placed.values().all(|values| values.contains_key(name))
         {
@@ -226,5 +248,32 @@ fn versions(
         shapes.push(shape);
         made.push((json!({"path":result.path,"whole":whole,"issues":result.issues,"definition":result.definition}), placed));
     }
+    for (result, placed) in &mut made {
+        if let Some(definition) = result.get_mut("definition") {
+            loosen(definition, placed);
+        }
+    }
     made
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_a_placement_is_not_on_holds_no_input() {
+        let input = |name: &str, about: Value| json!({"name":name,"kind":"length","value":1.,"input":about});
+        let mut definition = json!({"parameters":[
+            input("on", json!({"id":"on","choices":[1.,2.],"choice_labels":{"und":["a","b"]}})),
+            input("off", json!({"id":"off","labels":{"und":"Off"},"choices":[1.,2.],"choice_labels":{"und":["a","b"]}})),
+            input("low", json!({"id":"low","min":2.})),
+            json!({"name":"plain","value":1.}),
+        ]});
+        let values = |x: f64| ["on", "off", "low"].into_iter().zip([2., x, x]).map(|(name, x)| (name.to_owned(), json!(x))).collect();
+        loosen(&mut definition, &BTreeMap::from([(1, values(2.)), (2, values(1.5))]));
+        let about = |i: usize| definition["parameters"][i].get("input").cloned();
+        assert_eq!(about(0).unwrap()["choices"], json!([1., 2.]));
+        assert_eq!(about(1).unwrap(), json!({"id":"off","labels":{"und":"Off"}}));
+        assert_eq!((about(2).unwrap(), about(3)), (json!({"id":"low"}), None));
+    }
 }

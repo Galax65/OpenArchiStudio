@@ -1120,3 +1120,65 @@ fn a_contour_that_starts_with_an_arc_sets_off_from_the_one_before() {
     let forms = model("add 1, 0, 0\nprism_ 6, 1, 0,0,15, 4,0,15, 4,4,15, 0,4,-1, 1,1,915, 1,360,4015");
     assert_eq!(forms.len(), 1);
 }
+
+/// The inputs of a part with the lengths `depth` and `gap`, the whole number `style` and the angle `turn`, by its parameter script.
+fn inputs(script: &str) -> BTreeMap<String, Value> {
+    let part = Part { signature: "GSYM".into(), placeable: true, ..Part::default() };
+    let entry = Entry { path: "Part.gsm".into(), part: Some(part), ..Entry::default() };
+    let mut scripts = source::Scripts::default();
+    for (name, kind, value) in [("depth", "length", 200.), ("gap", "length", 20.), ("style", "integer", 2.), ("turn", "angle", 30.)] {
+        scripts.scalar(name, kind, value).unwrap();
+    }
+    let title = |text: &str, heading: &str, hidden| source::Title { text: text.into(), heading: heading.into(), hidden };
+    scripts.titles.insert("depth".into(), title("Board depth", "Board", false));
+    scripts.titles.insert("gap".into(), title("Gap", "Board", true));
+    scripts.by_role.insert("3DSC".into(), "rotz turn\nblock depth, gap, style".into());
+    scripts.by_role.insert("VLSC".into(), script.into());
+    let made = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0;
+    let list = made.definition.unwrap()["parameters"].as_array().unwrap().clone();
+    list.into_iter().map(|input| (input["name"].as_str().unwrap().trim_start_matches("Input_").to_owned(), input)).collect()
+}
+
+#[test]
+fn inputs_have_the_titles_and_the_values_of_the_source() {
+    let script = "dim sizes[], words[]
+        sizes[1] = 0.1 : sizes[2] = 0.2 : words[1] = 'thin' : words[2] = 'thick'
+        values{2} 'depth' sizes, words
+        values 'gap' range (0, 0.5 - 0.1]
+        if depth > 0.1 then
+            values{2} 'style' 1, 'plain', 2, 'round'
+        else
+            values 'style' 1, 3
+        endif
+        values 'turn' 0, 30, 60, custom";
+    let all = inputs(script);
+    let depth = &all["depth"];
+    assert_eq!(
+        (&depth["input"]["id"], &depth["input"]["labels"], &depth["group"]),
+        (&json!("depth"), &json!({"und":"Board depth"}), &json!("Board"))
+    );
+    assert_eq!(depth["input"]["choices"], json!([100.0, 200.0]));
+    assert_eq!(depth["input"]["choice_labels"], json!({"und":["thin","thick"]}));
+    let gap = &all["gap"];
+    assert_eq!((&gap["input"]["min"], &gap["input"]["max"], &gap["group"]), (&json!(0.0), &json!(400.0), &Value::Null));
+    // Whichever way the other input takes it.
+    assert_eq!(all["style"]["input"]["choices"], json!([1, 2, 3]));
+    assert_eq!(all["style"]["input"]["choice_labels"], json!({"und":["plain","round","3"]}));
+    assert!(all["turn"].get("input").is_none(), "{:?}", all["turn"]);
+}
+
+#[test]
+fn a_list_that_does_not_always_hold_limits_nothing() {
+    for script in [
+        "if depth > 0.1 then values 'gap' 0.02, 0.03",
+        "values 'gap' 0.02, depth",
+        "values 'gap' 0.05, 0.06",
+        "values 'gap' range [0.05, 1]",
+    ] {
+        let gap = &inputs(script)["gap"]["input"];
+        assert!(["choices", "min", "max"].iter().all(|key| gap.get(key).is_none()), "{script}: {gap}");
+    }
+    // The last one said holds, and the name may be in a variable.
+    let gap = &inputs("own = 'gap'\nvalues own 0.05\nvalues own 0.02, 0.03")["gap"]["input"];
+    assert_eq!(gap["choices"], json!([20.0, 30.0]));
+}

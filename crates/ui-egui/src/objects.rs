@@ -1691,8 +1691,8 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                         }) - if overridden { 25. } else { 0. },
                         21.,
                     ],
-                    egui::Label::new(if let Some(label) = p.input.as_ref().and_then(|i| i.labels.get(crate::lang::get().code())) {
-                        label.as_str()
+                    egui::Label::new(if let Some(label) = p.input.as_ref().and_then(|i| i.title(crate::lang::get().code())) {
+                        label
                     } else if f.category.hosted() && f.parameters.iter().any(|q| q.name == "FrameFace") && !dimensions {
                         match key.as_str() {
                             "Frame" => t("Frame Width"),
@@ -1733,7 +1733,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                     }
                 }
                 if let Some(input) = p.input.as_ref().filter(|input| !input.choices.is_empty()) {
-                    let label = |choice: &Value| choice.as_str().map_or_else(|| choice.to_string(), str::to_owned);
+                    let label = |choice: &Value| crate::properties::choice_word(input, choice);
                     ComboBox::from_id_salt("choice").width(98.).selected_text(label(&v)).show_ui(ui, |ui| {
                         for option in &input.choices {
                             ui.selectable_value(&mut v, option.clone(), label(option));

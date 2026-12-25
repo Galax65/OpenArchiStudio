@@ -388,3 +388,33 @@ fn a_group_is_one_of_revits_by_its_name_or_heading_or_a_heading_of_its_own() {
     assert_eq!(listed, [Under::Group(Group::Constraints), Under::Group(Group::Other), Under::Own("A".into()), Under::Own("b".into())]);
     assert!(Under::Own("two\nlines".into()).check("p").is_err());
 }
+
+#[test]
+fn an_input_has_a_title_and_words_for_its_choices_by_language() {
+    let mut s = Session::new();
+    let object = |words: Value| {
+        json!({"name": "Rail", "types": {"Base": {}}, "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", 40]], "to": 900}], "parameters": [
+            {"name": "Width", "value": 600, "input": {"id": "width", "labels": {"und": "Breite"}}},
+            {"name": "Detail", "kind": "integer", "value": 2,
+             "input": {"id": "detail", "labels": {"und": "Darstellung", "ru": "Детализация"}, "choices": [1, 2, 3], "choice_labels": words}}
+        ]})
+    };
+    let words = json!({"und": ["Grob", "Mittel", "Fein"], "ru": ["Низкая", "Средняя", "Высокая"]});
+    run(&mut s, "object", object(words));
+    let input =
+        |s: &Session, name: &str| s.model.objects["Rail"].parameters.iter().find(|p| p.name == name).and_then(|p| p.input.clone()).unwrap();
+    let detail = input(&s, "Detail");
+    assert_eq!((detail.title("ru"), detail.title("fr")), (Some("Детализация"), Some("Darstellung")));
+    assert_eq!((detail.choice_title("ru", &json!(3)), detail.choice_title("pl", &json!(1.0))), (Some("Высокая"), Some("Grob")));
+    assert_eq!(detail.choice_title("ru", &json!(7)), None);
+    assert_eq!((input(&s, "Width").title("ru"), input(&s, "Width").choice_title("ru", &json!(600))), (Some("Breite"), None));
+    // Kept in the file as they are.
+    let (back, left) = crate::model::Model::read(&s.model.to_archive_json().unwrap()).unwrap();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(back.objects["Rail"], s.model.objects["Rail"]);
+    // Every choice has its word, and a word says something.
+    for bad in [json!({"und": ["Grob", "Fein"]}), json!({"und": ["Grob", " ", "Fein"]}), json!({"": ["a", "b", "c"]})] {
+        let e = err(&mut s, "object", object(bad));
+        assert!(e.contains("choice labels for Detail"), "{e}");
+    }
+}

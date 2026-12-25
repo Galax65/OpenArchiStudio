@@ -31,6 +31,25 @@ pub(super) struct Scripts {
     /// Every parameter the source lists, whether or not its value was read.
     #[cfg(feature = "archicad")]
     pub(super) names: std::collections::BTreeSet<String>,
+    /// What the source calls its parameters, in the language of the library.
+    #[cfg(feature = "archicad")]
+    pub(super) titles: BTreeMap<String, Title>,
+}
+
+/// A parameter's title and the heading it is listed under, either of them maybe empty. A hidden one is the scripts' own.
+#[cfg(feature = "archicad")]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Title {
+    pub(super) text: String,
+    pub(super) heading: String,
+    pub(super) hidden: bool,
+}
+
+/// A title or a word on one line, as an object may have it.
+#[cfg(feature = "archicad")]
+pub(super) fn line(text: &str) -> String {
+    let words: Vec<_> = text.split_whitespace().collect();
+    words.join(" ").chars().filter(|c| !c.is_control()).take(200).collect()
 }
 
 #[cfg(feature = "archicad")]

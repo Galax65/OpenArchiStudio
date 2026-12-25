@@ -130,12 +130,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                     let id = openarchistudio_oas::revision(&json!([name, scripts.by_role]));
                     builder.data["library_id"] = json!(format!("source.{id}"));
                 }
-                let dimensions = if part.is_opening() {
-                    [("A", "Width"), ("B", "Height"), ("ZZYZX", "ObjectZ")]
-                } else {
-                    [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")]
-                };
-                for (var, key) in dimensions {
+                for (var, key) in dimensions(part) {
                     if let Some(mm) = part.sizes_mm.get(var) {
                         if held.contains(key) {
                             builder.vars.insert(var.to_lowercase(), (mm / 1000.).to_string());
@@ -312,6 +307,8 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
             if part.is_opening() {
                 host::stand(&mut def, part, &attempt.depth, &held)?;
             }
+            let mut plain = draft(&held)?;
+            dress(&mut def, &scripts, dimensions(part), &gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain));
             Ok(Some(def))
         }
     })();
@@ -357,6 +354,83 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
     #[cfg(not(feature = "archicad"))]
     let words = BTreeSet::new();
     (Conversion { path: entry.path.clone(), status, issues, features, definition }, words, kept)
+}
+
+/// The part's own three sizes, and what an object calls them.
+#[cfg(feature = "archicad")]
+fn dimensions(part: &crate::Part) -> [(&'static str, &'static str); 3] {
+    if part.is_opening() {
+        [("A", "Width"), ("B", "Height"), ("ZZYZX", "ObjectZ")]
+    } else {
+        [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")]
+    }
+}
+
+/// The language of a title nobody has said the language of: that of the library.
+#[cfg(feature = "archicad")]
+const LIBRARY: &str = "und";
+
+/// Give the inputs the titles, the headings and the values the source has for them.
+#[cfg(feature = "archicad")]
+fn dress(def: &mut Value, scripts: &source::Scripts, sizes: [(&str, &str); 3], lists: &BTreeMap<String, gdl::lists::List>) {
+    for input in def["parameters"].as_array_mut().into_iter().flatten().filter(|input| input["formula"].is_null()) {
+        let Some(name) = input["name"].as_str() else { continue };
+        let size = sizes.iter().find(|(_, own)| *own == name).map(|(own, _)| own.to_lowercase());
+        let Some(own) = size.clone().or_else(|| name.strip_prefix("Input_").map(str::to_owned)) else { continue };
+        if !own.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+            continue;
+        }
+        let mut about = json!({ "id": own });
+        // Sizes have names of their own.
+        if let Some(title) = scripts.titles.get(&own).filter(|_| size.is_none()) {
+            if !title.text.is_empty() {
+                about["labels"] = json!({ LIBRARY: title.text });
+            }
+            if !title.hidden && !title.heading.is_empty() {
+                input["group"] = json!(title.heading);
+            }
+        }
+        if let Some(list) = lists.get(&own) {
+            limit(&mut about, list, input);
+        }
+        if about.as_object().is_some_and(|about| about.len() > 1) {
+            input["input"] = about;
+        }
+    }
+}
+
+/// Hold an input to a list or a range, as long as what it is now is in it.
+#[cfg(feature = "archicad")]
+fn limit(about: &mut Value, list: &gdl::lists::List, input: &Value) {
+    let kind = input["kind"].as_str().unwrap_or("length");
+    let Some(now) = input["value"].as_f64().filter(|_| matches!(kind, "length" | "angle" | "number" | "integer")) else { return };
+    // Free of what is left of a sum in metres.
+    let own = |x: f64| if kind == "length" { (x * 1e9).round() / 1e6 } else { x };
+    let same = |x: f64| (own(x) - now).abs() < 1e-6;
+    if let Some([low, high]) = list.range {
+        if low.is_some_and(|low| own(low) > now + 1e-6) || high.is_some_and(|high| own(high) < now - 1e-6) {
+            return;
+        }
+        for (key, end) in [("min", low), ("max", high)] {
+            if let Some(end) = end {
+                about[key] = json!(if same(end) { now } else { own(end) });
+            }
+        }
+    } else if list.items.iter().any(|(x, _)| same(*x)) {
+        let value = |x: f64| match kind {
+            _ if same(x) => input["value"].clone(),
+            "integer" => json!(x as i64),
+            _ => json!(own(x)),
+        };
+        if kind == "integer" && list.items.iter().any(|(x, _)| x.fract() != 0. || x.abs() > 1e9) {
+            return;
+        }
+        about["choices"] = list.items.iter().map(|(x, _)| value(*x)).collect();
+        if list.items.iter().any(|(_, word)| !word.is_empty()) {
+            let word = |(x, word): &(f64, String)| if word.is_empty() { value(*x).to_string() } else { word.clone() };
+            about["choice_labels"] = json!({ LIBRARY: list.items.iter().map(word).collect::<Vec<_>>() });
+        }
+    }
 }
 
 /// The names a formula reads, among its functions.

@@ -117,11 +117,9 @@ impl Draft {
                 let mut value = values.get(&p.name).unwrap_or(&p.value).clone();
                 let previous = value.clone();
                 ui.push_id(&p.name, |ui| {
-                    ui.label(
-                        p.input.as_ref().and_then(|s| s.labels.get(crate::lang::get().code())).map_or_else(|| t(&p.name), |s| s.as_str()),
-                    );
+                    ui.label(p.input.as_ref().and_then(|s| s.title(crate::lang::get().code())).unwrap_or_else(|| t(&p.name)));
                     if let Some(data) = p.input.as_ref().filter(|s| !s.choices.is_empty()) {
-                        let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                        let text = |v: &Value| crate::properties::choice_word(data, v);
                         ComboBox::from_id_salt("choices").selected_text(text(&value)).show_ui(ui, |ui| {
                             for v in &data.choices {
                                 ui.selectable_value(&mut value, v.clone(), text(v));

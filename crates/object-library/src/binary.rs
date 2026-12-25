@@ -190,7 +190,48 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
         return Err("unavailable parameter table".into());
     }
     let (bytes, end) = parameter_block(bytes)?;
+    scripts.titles = titles(bytes, end).unwrap_or_default();
     values(bytes, end, scripts)
+}
+
+/// The titles of the parameters. After the values come two words of 1, a zero, the length and one text for each record in turn.
+fn titles(bytes: &[u8], end: usize) -> Option<BTreeMap<String, source::Title>> {
+    let records = bytes.get(16..end)?.as_chunks::<72>().0;
+    let ends = records.iter().map(|record| Some(int(record, 56).ok()? as usize + int(record, 60).ok()? as usize));
+    let start = ends.collect::<Option<Vec<_>>>()?.into_iter().max()?.max(end);
+    let length = int(bytes, start.checked_add(8)?).ok()? as usize;
+    let texts = bytes.get(start + 12..)?.get(..length)?;
+    let units: Vec<_> = texts.as_chunks::<2>().0.iter().map(|unit| u16::from_le_bytes(*unit)).collect();
+    let texts: Vec<_> = units.split(|unit| *unit == 0).collect();
+    if texts.len() < records.len() {
+        return None;
+    }
+    let mut found = BTreeMap::new();
+    // A row in bold heads those set in from it, and itself.
+    let (mut heading, mut bold) = (String::new(), String::new());
+    for (record, text) in records.iter().zip(texts) {
+        let text = source::line(&String::from_utf16_lossy(text));
+        let hidden = record[3] & 0x80 != 0;
+        if short(record, 0).ok()? == HEADING {
+            if !hidden {
+                (heading, bold) = (text, String::new());
+            }
+            continue;
+        }
+        if !hidden {
+            match record[3] & 3 {
+                2 | 3 => bold.clone_from(&text),
+                0 => bold.clear(),
+                _ => {}
+            }
+        }
+        let heading = if bold.is_empty() { &heading } else { &bold };
+        let name = record[24..56].split(|unit| *unit == 0).next().and_then(|name| std::str::from_utf8(name).ok()).unwrap_or_default();
+        if !name.is_empty() {
+            found.insert(name.to_lowercase(), source::Title { text, heading: heading.clone(), hidden });
+        }
+    }
+    Some(found)
 }
 
 /// The values a project stores for a part it places, over those of the part itself. The table is the part's own, without its header.
@@ -216,6 +257,9 @@ pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Script
     scripts.names.extend(own.names);
     Ok(())
 }
+
+/// A row of the parameter list that holds no value and heads those after it.
+const HEADING: u16 = 15;
 
 fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()> {
     for record in bytes[16..end].as_chunks::<72>().0 {
@@ -345,6 +389,37 @@ mod tests {
         record[16..24].copy_from_slice(&1.25f64.to_le_bytes());
         record[24] = b'A';
         data
+    }
+
+    #[test]
+    fn titles_and_headings_follow_the_values() {
+        let mut data = vec![0u8; 16 + 72 * 6];
+        let end = data.len();
+        for (record, (tag, hidden, name)) in data[16..].as_chunks_mut::<72>().0.iter_mut().zip([
+            (15u16, 0, ""),
+            (2, 0, "Depth"),
+            (0, 0x81, "style"),
+            (2, 2, "gap"),
+            (2, 1, "edge"),
+            (2, 0, "end"),
+        ]) {
+            record[..2].copy_from_slice(&tag.to_le_bytes());
+            record[3] = hidden;
+            record[24..24 + name.len()].copy_from_slice(name.as_bytes());
+        }
+        // The values of the last record end where the titles start.
+        data[16 + 72 * 5 + 56..][..8].copy_from_slice(&[end as u32, 8].map(u32::to_le_bytes).concat());
+        let texts: Vec<u8> = "Доска\0Board\u{1}\n depth\0Style\0Gap\0Edge\0\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        data.extend([0; 8].into_iter().chain([1, 0, 1, 0, 0, 0, 0, 0]).chain((texts.len() as u32).to_le_bytes()).chain(texts));
+        let all = titles(&data, end).unwrap();
+        let title = |text: &str, heading: &str, hidden| source::Title { text: text.into(), heading: heading.into(), hidden };
+        assert_eq!((&all["depth"], &all["style"]), (&title("Board depth", "Доска", false), &title("Style", "Доска", true)));
+        assert_eq!(
+            (&all["gap"], &all["edge"], &all["end"]),
+            (&title("Gap", "Gap", false), &title("Edge", "Gap", false), &title("", "Доска", false))
+        );
+        data.truncate(data.len() - 4);
+        assert!(titles(&data, end).is_none(), "titles outside the table");
     }
 
     #[test]

@@ -8,6 +8,12 @@ const MOST: usize = 32;
 /// A value set, a number or a formula, or none where it can't be told, and where it holds.
 type Set = (Option<String>, Option<String>);
 
+/// Whether one of the `tests` holds whatever the inputs are. No test is one that always does.
+pub(super) fn always<'a>(b: &Builder, tests: impl Iterator<Item = Option<&'a str>>) -> bool {
+    let tests: Option<Vec<&str>> = tests.collect();
+    tests.is_none_or(|tests| settled(&b.shared, &None, &format!("or({},0)", tests.join(","))) == Some(1.))
+}
+
 /// What the script has set by name.
 #[derive(Default)]
 pub(super) struct Settings(BTreeMap<String, Vec<Set>>);
@@ -37,8 +43,7 @@ impl Settings {
     /// The value each name comes to, one that some of the inputs leave alone over what it was `before`.
     fn finish(self, b: &Builder, before: &Variables) -> BTreeMap<String, String> {
         let one = |name: &str, own: Vec<Set>| {
-            let tests: Option<Vec<&str>> = own.iter().map(|(_, test)| test.as_deref()).collect();
-            let always = tests.is_none_or(|tests| settled(&b.shared, &None, &format!("or({},0)", tests.join(","))) == Some(1.));
+            let always = always(b, own.iter().map(|(_, test)| test.as_deref()));
             let mut own = own.into_iter();
             let mut value = if always { own.next()?.0? } else { before.get(name)?.clone() };
             for (next, test) in own {
@@ -55,7 +60,13 @@ impl Settings {
 
 impl Context<'_> {
     /// What the parameter script sets with the values `vars`. One that can't be read to its end has set what comes before that.
-    fn settings(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, vars: &Variables) -> BTreeMap<String, String> {
+    pub(super) fn settings(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        vars: &Variables,
+    ) -> BTreeMap<String, String> {
         let marks = ["forms", "symbols"].map(|key| b.data[key].as_array().map_or(0, Vec::len));
         let own = (b.steps, b.size, b.needs.take(), b.unset.take(), self.projection.clone(), self.issues.len());
         let told = (self.seen.clone(), self.remaining, self.view_options_missing, self.uses_preview);

@@ -17,6 +17,7 @@ mod faces;
 mod flow;
 mod frame;
 mod leaning;
+pub(super) mod lists;
 mod mass;
 mod prism;
 mod reckon;
@@ -470,6 +471,8 @@ struct Context<'a> {
     projection: Projection,
     /// What the parameter script has set, while it runs.
     settings: Option<settings::Settings>,
+    /// What the parameter script lets the inputs be, while that is what it is run for.
+    lists: Option<lists::Lists>,
     /// The parameter buffer on its way into a macro or out of it.
     handed: queue::Buffer,
     /// How many conditions, loops and subroutines stand in one another now, those of the macros together.
@@ -498,6 +501,7 @@ impl<'a> Context<'a> {
             drawings: BTreeMap::new(),
             projection: Projection::Never,
             settings: None,
+            lists: None,
             handed: queue::Buffer::default(),
             deep: 0,
         }
@@ -1645,6 +1649,13 @@ impl Context<'_> {
         {
             let read = settings.read(b, rest);
             self.settings = Some(settings);
+            return read;
+        }
+        if matches!(op.as_str(), "values" | "values{2}")
+            && let Some(mut lists) = self.lists.take()
+        {
+            let read = lists.read(b, rest, op == "values{2}");
+            self.lists = Some(lists);
             return read;
         }
         if matches!(

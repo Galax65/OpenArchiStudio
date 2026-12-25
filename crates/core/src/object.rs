@@ -603,6 +603,7 @@ pub struct Input {
     pub role: Option<InputRole>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grip: Option<grips::PlanGrip>,
+    /// Its title by language code. The one under `und` is in the language of the library it came from, and stands in for the rest.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub labels: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -611,7 +612,13 @@ pub struct Input {
     pub max: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Value>,
+    /// What each of the choices is called, in their order, by language code as in `labels`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub choice_labels: BTreeMap<String, Vec<String>>,
 }
+
+/// The language code of what a library calls things in a language it doesn't name.
+const ANY_LANGUAGE: &str = "und";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -634,12 +641,10 @@ impl Input {
         {
             return Err(format!("invalid input ID for {}", p.name));
         }
-        if self.labels.len() > 64
-            || self
-                .labels
-                .iter()
-                .any(|(k, v)| k.is_empty() || k.len() > 32 || v.trim().is_empty() || v.len() > 1024 || v.chars().any(char::is_control))
-        {
+        let words = |k: &str, v: &str| {
+            !k.is_empty() && k.len() <= 32 && !v.trim().is_empty() && v.len() <= 1024 && !v.chars().any(char::is_control)
+        };
+        if self.labels.len() > 64 || !self.labels.iter().all(|(k, v)| words(k, v)) {
             return Err(format!("invalid labels for {}", p.name));
         }
         if let Some(role) = self.role {
@@ -670,7 +675,23 @@ impl Input {
             }
             read(p, item)?;
         }
+        if self.choice_labels.len() > 64
+            || !self.choice_labels.iter().all(|(k, all)| all.len() == self.choices.len() && all.iter().all(|v| words(k, v)))
+        {
+            return Err(format!("invalid choice labels for {}: a language gives each of the choices its own", p.name));
+        }
         Ok(())
+    }
+
+    /// Its title in the language of this code, else as the library it came from has it.
+    pub fn title(&self, language: &str) -> Option<&str> {
+        self.labels.get(language).or_else(|| self.labels.get(ANY_LANGUAGE)).map(String::as_str)
+    }
+
+    /// What a value among its choices is called in the language of this code, else as the library it came from has it.
+    pub fn choice_title(&self, language: &str, value: &Value) -> Option<&str> {
+        let at = self.choices.iter().position(|item| same_choice(item, value))?;
+        self.choice_labels.get(language).or_else(|| self.choice_labels.get(ANY_LANGUAGE))?.get(at).map(String::as_str)
     }
 
     fn accepts(&self, name: &str, v: &Value) -> Result<(), String> {

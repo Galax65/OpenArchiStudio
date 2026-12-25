@@ -1319,6 +1319,41 @@ pub(crate) fn combo(ui: &mut Ui, salt: (Id, &str), label: UiId, current: &str, o
     picked
 }
 
+/// What a value among an input's choices is called in the window's language; the value itself where it has no word.
+pub(crate) fn choice_word(input: &openarchistudio_core::object::Input, value: &Value) -> String {
+    let own = || value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+    input.choice_title(crate::lang::get().code(), value).map_or_else(own, str::to_owned)
+}
+
+/// A parameter's title in the window's language, or its name.
+fn parameter_title(p: &openarchistudio_core::object::Parameter) -> &str {
+    p.input.as_ref().and_then(|input| input.title(crate::lang::get().code())).unwrap_or(&p.name)
+}
+
+/// [`combo`] of an input's choices, each by its word, or as `plain` writes it; the value picked, if it changed.
+fn choice_combo(
+    ui: &mut Ui,
+    salt: (Id, &str),
+    label: UiId,
+    input: &openarchistudio_core::object::Input,
+    current: &Value,
+    plain: impl Fn(&Value) -> String,
+) -> Option<Value> {
+    let word = |v: &Value| input.choice_title(crate::lang::get().code(), v).map_or_else(|| plain(v), str::to_owned);
+    let same = |v: &Value| v == current || v.as_f64().is_some_and(|x| current.as_f64() == Some(x));
+    let shown = if current.is_null() { String::new() } else { word(current) };
+    let mut picked = None;
+    let c = ComboBox::from_id_salt(salt).selected_text(shown).width(ui.available_width()).truncate().show_ui(ui, |ui| {
+        for v in &input.choices {
+            if ui.selectable_label(same(v), word(v)).clicked() && !same(v) {
+                picked = Some(v.clone());
+            }
+        }
+    });
+    c.response.labelled_by(label);
+    picked
+}
+
 /// [`combo`] of line styles: each row with a sample of the line its style draws (`linestyles::style_row`); `options` that
 /// aren't a style (Invisible) have none.
 fn style_combo(ui: &mut Ui, salt: (Id, &str), label: UiId, current: &str, options: &[String], model: &Model) -> Option<String> {
@@ -4648,7 +4683,11 @@ impl BimApp {
         let mut change = None;
         for p in params {
             let val = shared(&p.name);
-            let name = ui.label(&p.name);
+            let title = parameter_title(p);
+            let name = ui.label(title);
+            if title != p.name {
+                name.clone().on_hover_text(&p.name);
+            }
             let kind = match p.kind {
                 Holds::Length => Length,
                 Holds::Area => Mm2Shown,
@@ -4661,6 +4700,14 @@ impl BimApp {
                 _ if p.formula.is_some() || p.reporting => {
                     ui.label(RichText::new(shown(kind, &val, fmt)).color(pal().muted));
                 }
+                _ if p.input.as_ref().is_some_and(|input| !input.choices.is_empty()) => {
+                    let plain = |v: &Value| if p.kind.text() { v.as_str().unwrap_or_default().to_owned() } else { shown(kind, v, fmt) };
+                    if let Some(input) = &p.input
+                        && let Some(v) = choice_combo(ui, (id, &p.name), name.id, input, &val, plain)
+                    {
+                        change = Some((p.name.clone(), Ok(v)));
+                    }
+                }
                 Holds::ObjectVariant => {
                     ui.label(RichText::new(val.as_str().unwrap_or_default()).color(pal().muted));
                 }
@@ -4672,7 +4719,7 @@ impl BimApp {
                 Holds::YesNo => {
                     let mut on = val.as_f64().is_some_and(|x| x != 0.0);
                     let r = ui.checkbox(&mut on, "");
-                    r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, &p.name));
+                    r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, title));
                     if r.labelled_by(name.id).changed() {
                         change = Some((p.name.clone(), Ok(json!(on))));
                     }
@@ -5684,6 +5731,21 @@ fn layer_editor(
     }
 }
 
+/// A type parameter in [`ObjectDialog`].
+struct ObjectField {
+    name: String,
+    /// What the row says: its title in the window's language, or its name.
+    title: String,
+    kind: Holds,
+    typed: String,
+    /// A formula's or a reporting parameter's, which is shown and not typed.
+    computed: bool,
+    group: Under,
+    original: Option<OriginalLength>,
+    /// The words of the values it may have, with what each is typed as.
+    choices: Vec<(String, String, Option<OriginalLength>)>,
+}
+
 /// Type Properties for an object's variant: its type parameters as typed (a length in the project's
 /// units, a material's name, yes or no), what its formulas work out shown; Duplicate, OK, Cancel
 /// and Apply, each a `object` command.
@@ -5694,8 +5756,7 @@ pub(crate) struct ObjectDialog {
     show_units: bool,
     /// The components that were on the type when the dialog opened; OK puts them on the type shown.
     elements: Vec<Id>,
-    /// Each type parameter: name, kind, text, computed flag, group, and original length if it has one.
-    fields: Vec<(String, Holds, String, bool, Under, Option<OriginalLength>)>,
+    fields: Vec<ObjectField>,
     /// A new name being typed, for a duplicate or a rename.
     naming: Naming,
     /// What stopped OK, Apply, Duplicate or Rename.
@@ -5719,7 +5780,7 @@ impl ObjectDialog {
                     let show = o.show_units.unwrap_or(show_units) && !m.units.imperial() && !has_length_unit(&text);
                     if show { o.with_unit(text, m.units.name()) } else { text }
                 };
-                let typed = |p: &openarchistudio_core::object::Parameter| match values.get(&p.name) {
+                let typed = |p: &openarchistudio_core::object::Parameter, value: Option<&Val>| match value {
                     Some(Val::Number(x)) if p.kind == Holds::Length => length(*x),
                     Some(Val::Number(x)) if matches!(p.kind, Holds::Area | Holds::Volume | Holds::Angle) => {
                         object_shown(p.kind, &plain(*x), m.units, show_units, &m.display)
@@ -5729,17 +5790,30 @@ impl ObjectDialog {
                     Some(Val::Text(t)) => t.clone(),
                     None => String::new(),
                 };
+                let original = |p: &openarchistudio_core::object::Parameter, value: Option<&Val>| match value {
+                    Some(Val::Number(x)) if p.kind == Holds::Length => Some(OriginalLength { text: length(*x), value: *x, edited: false }),
+                    _ => None,
+                };
                 f.parameters
                     .iter()
                     .filter(|p| !p.instance)
                     .map(|p| {
-                        let original = match values.get(&p.name) {
-                            Some(Val::Number(x)) if p.kind == Holds::Length => {
-                                Some(OriginalLength { text: length(*x), value: *x, edited: false })
-                            }
-                            _ => None,
+                        let choice = |v: &Value| {
+                            let value = v.as_f64().map(Val::Number).or_else(|| v.as_str().map(|s| Val::Text(s.to_owned())));
+                            let text = typed(p, value.as_ref());
+                            let word = p.input.as_ref().and_then(|input| input.choice_title(crate::lang::get().code(), v));
+                            (word.map_or_else(|| text.clone(), str::to_owned), text, original(p, value.as_ref()))
                         };
-                        (p.name.clone(), p.kind, typed(p), p.formula.is_some() || p.reporting, p.group(), original)
+                        ObjectField {
+                            name: p.name.clone(),
+                            title: parameter_title(p).to_owned(),
+                            kind: p.kind,
+                            typed: typed(p, values.get(&p.name)),
+                            computed: p.formula.is_some() || p.reporting,
+                            group: p.group(),
+                            original: original(p, values.get(&p.name)),
+                            choices: p.input.iter().flat_map(|input| &input.choices).map(choice).collect(),
+                        }
                     })
                     .collect()
             })
@@ -5762,7 +5836,9 @@ impl ObjectDialog {
     /// aren't what they hold.
     fn params(&self, name: &str, units: Units) -> Result<Value, String> {
         let mut set = serde_json::Map::new();
-        for (key, kind, typed, _, _, original) in self.fields.iter().filter(|f| !f.3 && f.1 != Holds::ObjectVariant) {
+        for ObjectField { name: key, kind, typed, original, .. } in
+            self.fields.iter().filter(|f| !f.computed && f.kind != Holds::ObjectVariant)
+        {
             let v = match kind {
                 Holds::Length => json!(
                     original
@@ -5798,14 +5874,21 @@ impl BimApp {
                 asked = typeprops::head(ui, "object-type", &d.object, &names, &d.name, &mut d.naming, true, true);
                 let below = typeprops::foot_height(ui, d.error.is_some());
                 // Each parameter under its group: its own, else the one its kind goes under.
-                let groups = Under::listed(d.fields.iter().map(|f| f.4.clone()));
+                let groups = Under::listed(d.fields.iter().map(|f| f.group.clone()));
                 typeprops::table(ui, "object-type", below, |tb| {
                     for g in groups {
                         tb.group(g.label());
-                        for (key, kind, typed, computed, _, original) in d.fields.iter_mut().filter(|f| f.4 == g) {
+                        for ObjectField { title: key, kind, typed, computed, original, choices, .. } in
+                            d.fields.iter_mut().filter(|f| f.group == g)
+                        {
                             match kind {
                                 // What a formula works out, shown as Revit greys it.
                                 _ if *computed => tb.shown(key, typed),
+                                _ if !choices.is_empty() => {
+                                    if let Some((_, text, length)) = tb.choose(key, typed, choices) {
+                                        (*typed, *original) = (text.clone(), length.clone());
+                                    }
+                                }
                                 Holds::YesNo => {
                                     let mut on = typed == "1";
                                     tb.check(key, &mut on);
