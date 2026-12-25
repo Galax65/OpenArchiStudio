@@ -1,8 +1,6 @@
 //! The object document's own keys, while it is the window's: Ctrl+Z and Ctrl+Y or Ctrl+Shift+Z undo and redo its own history (never the
-//! project's), Delete deletes what is selected, Escape gives up what is in hand (`object_escape`), then lets the selection go. A plain letter
-//! is a shortcut's (`scene.rs`: HH, HC, HI, IC, HR and ZF are slice 3's, RP, CM, ME, MV, CO, RO, RE, OF, MM and DM slice 6's, AL and DI slice
-//! 7's). With a question or a dialog open the keys are its: Escape says no, and a letter is never a shortcut's. Ctrl+S needs the window's
-//! file dialog, so it is `ui/object/window.rs`'s.
+//! project's), Delete deletes what is selected, Escape gives up what is in hand (`object_escape`), then lets the selection go. With a
+//! question or a dialog open the keys are its: Escape says no. Ctrl+S needs the window's file dialog, so it is `ui/object/window.rs`'s.
 
 use rune::{Key, KeyEvent};
 
@@ -40,13 +38,9 @@ impl App {
         }
     }
 
-    /// Escape: the letters of a shortcut that wait (slice 3) are dropped first, so a tool in hand is never put down under a half-typed code;
-    /// else a sketch's shape and tool (slice 8), a handle held, a dimension tool in hand and Align's padlock (slice 7), a drag or the tool
-    /// in hand (slice 6), in that order; else what is selected is let go. False when nothing was.
+    /// Escape: a sketch's shape and tool (slice 8), a handle held, a dimension tool in hand and Align's padlock (slice 7), a drag or the
+    /// tool in hand (slice 6) are given up, in that order; else what is selected is let go. False when nothing was.
     pub fn object_escape(&mut self) -> bool {
-        if self.drop_typed() {
-            return true;
-        }
         // While a form is sketched, Escape is the sketch's: its shape's points, then its tool (slice 8).
         if self.object_sketching() {
             return self.object_sketch_escape();
@@ -97,8 +91,7 @@ impl App {
             }
             return false;
         }
-        // Slice 7's two dialogs (Create Parameter, "Constraints are not satisfied") are over the window as well: Escape closes them, and a
-        // letter is the box's, never a shortcut's.
+        // Slice 7's two dialogs (Create Parameter, "Constraints are not satisfied") are over the window as well: Escape closes them.
         if self.objects.active_doc().is_some_and(|d| d.dims.creating.is_some() || d.dims.unsatisfied.is_some()) {
             if matches!(key.key, Key::Escape) {
                 self.object_create_cancel();
@@ -124,13 +117,6 @@ impl App {
                 self.object_delete();
             }
             (Key::Escape, false, _) => return self.object_escape(),
-            // A letter or digit typed plainly, with no key held but Shift, is a shortcut's (HH, HC, HI, IC, HR, ZF).
-            (Key::Text(text), false, _) if !key.mods.alt && !key.mods.ctrl && !key.mods.logo => {
-                return match (text.chars().next(), text.chars().count()) {
-                    (Some(c), 1) => self.object_type(c),
-                    _ => false,
-                };
-            }
             _ => return false,
         }
         true

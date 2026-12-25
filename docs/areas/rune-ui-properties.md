@@ -164,7 +164,7 @@ ui/properties.rs    the palette: title, filter, type selector, groups   ui/prope
 the electrical group of a board and a circuit, the project's parameters, a sheet's title block, phasing, camera, section box, underlay,
 schedule fields, a site point's panel), the greyed rows of a group's member, several views picked in the browser, a field committing when it loses
 the keyboard (the kit's `TextInput` gives Enter only), the Framing drop-down's Type Properties button, `Apply` (a field commits on Enter, as in egui),
-and the layer sample beside a wall type. Round 4 built none of these: it went to the dialogs and the scripts. The Revit shortcuts wait for the shared registry.
+and the layer sample beside a wall type. Round 4 built none of these: it went to the dialogs and the scripts.
 
 ## Round 2: the Options Bar
 
@@ -242,11 +242,11 @@ keeps in its window crate is copied into each dialog's module (`ui-egui` is unto
 - **Opening**: `App::open_discipline(Kind)`, from Find (rows of the same name come before the generic command's form, so Reinforce, Materials, Steel List and Cut Plan open
   their dialog), `Discipline::opened` asks the project for what the dialog shows at once. The dialog is taken out of `Dialogs` while it works, so it may run commands, and put
   back unless it asked to close (`Outcome`). A button that asks for a file (`Foot::file`, Export) opens the system's dialog first and `Discipline::saved` is told where.
-- **Reinforce** (`discipline/reinforce.rs`, RF): egui's groups of fields for a beam, a column, a round column, a footing and a floor as data, the cover, the steel, and the
+- **Reinforce** (`discipline/reinforce.rs`): egui's groups of fields for a beam, a column, a round column, a footing and a floor as data, the cover, the steel, and the
   standard to check against (NBR 6118's aggressiveness class, EN 1992's exposure class and fyk). The fields filled become the `reinforce` command's parameters (a number that is none
   is refused naming its group and what was typed); presets are the core's `reinforcement_preset` (save under a name, load into the fields, delete); the check's notes keep the dialog open
   with the bars made, and Remove Bars deletes what the command made for the host. Not kept: what was typed for the next host of the same kind (egui keeps it).
-- **Quantities** (`discipline/quantities.rs`, QT, BL and CU): Materials, Steel List and Cut Plan as three tabs over `quantities`, `steel_list` and `cut_plan`, each result as tables (300 rows
+- **Quantities** (`discipline/quantities.rs`): Materials, Steel List and Cut Plan as three tabs over `quantities`, `steel_list` and `cut_plan`, each result as tables (300 rows
   at most, the rest are in the file), Calculate, Export (CSV or Excel through the command's own `path`), and Create Schedules as one undo step. A cut plan waits for the stock length typed.
   Not here: the schedule made is not opened as a view.
 - **Electrical Settings** (`discipline/electrical.rs`, `renames.rs`): the voltages, distribution systems and wire types as three tabs, each a table with rows to add and delete, edited as a
@@ -290,7 +290,7 @@ keeps in its window crate is copied into each dialog's module (`ui-egui` is unto
   functions, loaded, disabled or failed and why, its palettes), switches it off and on, shows the file access its manifest asks for and lets the user allow it or take it back (kept in the folder's
   `state.json`), lists the folders that could not be read and the plugin log (the plugins' own words are not translated), and Refresh reads the folder again. Find lists the loaded plugins' functions by label
   and plugin name and runs one with no parameters (`App::run_plugin_function`): a reply with a `report` opens it (`report.rs`), a refusal is the status bar's. Round 5 added the ribbon tabs and the panels a plugin declares. Not here: the form of a function's parameters, and the file dialog before a function that needs a path.
-- **Reinforcement Detail** (`discipline/rebardetail.rs`, DD): the dialog over `rebar_detail` for the reinforced beams, columns, footings or floors selected: where the sections are cut (stations, in
+- **Reinforcement Detail** (`discipline/rebardetail.rs`): the dialog over `rebar_detail` for the reinforced beams, columns, footings or floors selected: where the sections are cut (stations, in
   the project's units, blank for the default), the scale, whether the steel list is on it, and which sheet it goes on (none, a new one, or one of the project's). Make makes the details, with the sheet
   first when a new one is asked, as one undo step; a refusal stays in the dialog. Round 5 shows what it made: the sheet it went on, else the detail itself (a reinforcement detail is not drawn in this window yet, so that view says so).
 
@@ -328,7 +328,6 @@ Remove Framing on the selected walls, floors and roofs (one step, the core's wor
 5. Fixture tools place the first object of the kind where the click is: no Space to turn it, no ghost before the click (only a structural column and a footing have one), no hosting on a wall (devices, boards, panels), a roof (air terminal), a pipe's height (fittings, accessories) or the level's depth (electrode, inspection box).
 6. Runs have no ghost before the second click (`render::sketch` draws no run), Down Conductor's upright form (the same point twice with two heights) and Earthing Conductor's depth under the level are the command's defaults, and a run's ends cannot be lifted in a 3D view.
 7. Cable Tray is in the Electrical tab only (egui has it in Data as well).
-8. The fixture tools' shortcuts (PX, PF, PA, EE, DV, LF, AT, EG, IB, DT, VO, RK, PB) are not commands of the core, so they wait for the shared registry.
 
 **Left from the lead's list**: the palette's extra panels (layers picture, floor slope presets, stair and ramp flights, parameters, electrical, title block, phasing, camera, underlay), the curtain module picture and its plan tools, and the previews of beams
 and other runs, and of components.
@@ -352,8 +351,7 @@ and other runs, and of components.
   so a Reinforce left open would have armed another project's element. Tests also read a dialog over a model that something else (the Assistant's tools, a plugin) changed: the core's refusal is said in the dialog.
 
 Still open from the audit above: Frame's drop-down of framing types; Create Circuit, Panel Schedule and Load IEC 60617 Symbols acting on the selection and the library at once (they open the command's form); a fixture's Space turn
-and its hosting on a wall, a roof or a pipe's height; Down Conductor's upright form and Earthing Conductor's depth; lifting a run's ends in a 3D view; Cable Tray in the Data tab; the fixtures' shortcuts, which wait for the
-shared registry.
+and its hosting on a wall, a roof or a pipe's height; Down Conductor's upright form and Earthing Conductor's depth; lifting a run's ends in a 3D view; Cable Tray in the Data tab.
 
 ## Round 7: drawings under the rows, the View Template list and View Range
 

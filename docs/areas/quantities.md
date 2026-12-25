@@ -63,7 +63,7 @@ the warnings (`area undefined`, `no layers`, `layer_without_material`, `no densi
 each time the view is drawn and each time `refresh_takeoff` is called, so an edit changes them and nothing goes stale.
 
 In the window it is **View > Schedules > Material Takeoff…** (its categories, grouping, waste, level and name) or
-**Structure > Quantities (QT) > Materials > Material Takeoff…**; OK makes the view and opens its table, which the Project
+**Structure > Quantities > Materials > Material Takeoff…**; OK makes the view and opens its table, which the Project
 Browser lists under Schedules/Quantities (all) like any schedule's.
 
 Densities come with the starter library (brick, concrete, timber, mineral wool, gypsum board, membrane) and a project of an
@@ -152,7 +152,7 @@ file means the same thing to every version (there is no FORMAT step for it).
 
 ## On the desktop
 
-`ui-egui/src/steel.rs`. The Structure tab's Quantities panel has Materials (QT), Steel List (BL) and Cut Plan (CU), and all three open one
+`ui-egui/src/steel.rs`. The Structure tab's Quantities panel has Materials, Steel List and Cut Plan, and all three open one
 dialog, Quantities, on its page. The dialog runs the page's command and shows what it returns: the level (or the whole project), only the
 selected elements, and for each page its own fields. **Materials** (`quantities`) has Split by, a project parameter (or none), and shows a
 line with the project's totals and a table of each level and category (and value) with its count, volume, formwork (in the project's area
@@ -164,5 +164,4 @@ made makes it. Export… writes the page's rows to a .csv or .xlsx file, and Cre
 the Materials Summary, for the level chosen and not split, which a schedule cannot be) as schedules of the project in one undo step and opens the first. The dialog
 draws the first 300 rows; the file has them all. A bar's Properties show its Mark, Host Mark, Length and Shape, and a beam's, column's,
 structural column's, footing's, strip footing's and floor's a Quantities group (Volume, Formwork Area, Rebar Weight, Rebar Ratio), read
-only. BL, CU and QT are aliases of the commands too, so a script or an agent writes them as well; the desktop answers them with the dialog
-(`BimApp::shortcut`), which a listed shortcut must do.
+only. The actions of the three commands (`cmd.steel_list`, `cmd.cut_plan`, `cmd.quantities`) open the dialog on their page.

@@ -166,7 +166,7 @@ every tool on the ribbon it is painted, and no button (`ribbon::panel`, on an `o
 Undo and Redo are the document's own (`Draft`), and never undo the project.
 Find/Replace, beside Text on Annotate's Detail panel (`editor/find_replace.rs`), works on the object's text: Find and Replace
 with, Match case, Match whole word only; Find All selects the texts it is found in, Replace All replaces it in every one, the dialog's visit one step of the history. What a text names in braces (`{Width}`, a parameter) is
-neither found nor changed. It has no key in an object yet (the project's FR is Filled Region); Find lists it.
+neither found nor changed. It has no key in an object yet; Find lists it.
 Object Variants is Revit's (`editor/types_dialog.rs`): Type name, a drop-down of the types with New Type (a name asked, the type
 shown copied), Rename Type and Delete Type (refused for the last, saying why); Search parameters (by name, case aside); one table,
 Parameter, Value, Formula and Lock, under the groups' headings in `Group::ALL`'s order (the Properties palette's), each folding.
@@ -370,8 +370,8 @@ its name over it. The camera is fitted to every form either way, so the toggle d
 toggle is the document's (`document::State`), off when an object opens, and no part of the draft: not saved, no unsaved change, no
 step of its history. A void hidden in a type cuts nothing in either.
 
-Temporary Hide/Isolate works in the object document's view as in the project's (`editor/temp_hide.rs`): Hide Element (HH), Hide
-Category (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR), from the keys (or what Keyboard Shortcuts made them) or
+Temporary Hide/Isolate works in the object document's view as in the project's (`editor/temp_hide.rs`): Hide Element, Hide
+Category, Isolate Element, Isolate Category and Reset, from the keys Keyboard Shortcuts gave them or
 the view control bar's Temporary Hide/Isolate menu. Its Apply Hide/Isolate to View hides the forms and planes hidden for now,
 and Forms as a category, in the view shown for good (*View graphics*, below); what an object's view can't keep (reference planes
 or the wall as a category) stays hidden for now. In an adaptive object, whose views hide for now only, it is greyed. It acts on
@@ -379,14 +379,14 @@ what is selected: the form selected in an object that isn't adaptive, the points
 the modelling view; the selection goes. An object has no categories of elements, so the view's own stand for them, as Revit's
 object editor names them: Forms (solid and void alike: forms have no subcategory), Reference Points, Lines, Reference Planes (the
 datums and the object's planes the modelling view draws) and, in a door's or a window's preview, the wall it stands in. Only forms,
-points and lines are selected, so they are what HC hides; IC hides every other category the view draws, and HI the reference
+points and lines are selected, so they are what Hide Category hides; Isolate Category hides every other category the view draws, and Isolate Element the reference
 planes or the wall with the other elements. The preview leaves a hidden solid form out of what it draws (`temp_hide::without`; a
 hidden void still cuts, being never drawn) and hides the wall by its category; the modelling view neither draws nor picks a
 hidden element (`adaptive_view::Hidden`), the datums staying placed round everything. A form is known by a `tag` the document
 gives it, so a hidden one stays hidden as forms move in the list. A hidden form stays in the browser's Forms. What is hidden is the
 document's (`document::State::temp`), as Preview Visibility: not saved, no step of the history, no unsaved change, gone when the
 object closes. While it hides anything the view wears the project's cyan frame (`footer::FRAME`) and the bar says
-"Temporary Hide/Isolate (HR resets)"; Preview Visibility's orange frame is then drawn just inside it, so both show.
+"Temporary Hide/Isolate"; Preview Visibility's orange frame is then drawn just inside it, so both show.
 
 ### View graphics
 
@@ -421,7 +421,7 @@ object yet; Find (Ctrl+F) lists each on an object's tab (`BimApp::object_find_ac
 - Hide in View: Hide Element hides the forms and reference planes selected in the view shown, by their GUIDs (the view's own
   `Graphics::elements`, `hidden`); Hide Category hides the forms' category, Visibility/Graphics' row, which the dialog then
   shows unticked. Hide Category on a plane alone says it has no category to hide. A hidden form or plane is neither drawn nor
-  picked there, by a click, a box, Dimension or Align (a form hidden for now, HH, alike); the selection goes. An adaptive
+  picked there, by a click, a box, Dimension or Align (a form hidden for now alike); the selection goes. An adaptive
   object's views hide for now only.
 - Reveal Hidden Elements (and the view control bar's button): the view draws what it hides in magenta, a form and a plane's
   trace alike, inside the project's cyan frame, where it can be picked; Unhide Elements and Unhide Category show what is
@@ -648,14 +648,14 @@ or patched by id or GUID) and `delete_dimension`, and reads a type's solve with 
 object hasn't is refused, unless `invalid_dimensions: "delete"` (T14's Delete Dimension(s)); a file opened leaves it out and
 lists it in `left_out` (`Model::read`). Part of FORMAT 18.
 
-In the object document (`editor/dimensions.rs`), Create > Dimension > Aligned Dimension (DI) picks reference planes (by the
+In the object document (`editor/dimensions.rs`), Create > Dimension > Aligned Dimension picks reference planes (by the
 view's drawing) and extrusion ends seen edge on (`constraints::end_faces`), parallel to the first, and a click on nothing
 places the string (its line through the click); a dimension being placed follows the pointer. The marks are the core's
 (`constraints::marks`), painted over the view's picture: its line, ticks, each segment's length (or EQ, or `Label = length`),
 read up the page. A click on one selects it ("Modify | Dimensions"): a padlock under each segment locks it at its length or
 unlocks it, the EQ toggle over a string turns equality on or off, and the Options Bar's Label gives it `<None>`, a length
 parameter or Create Parameter… (Parameter Properties: name, Type or Instance, reporting). A label, lock or EQ that adds
-nothing to the constraints is refused, "The dimension is over-constrained" (T19). Delete takes it away. Align (AL, Modify)
+nothing to the constraints is refused, "The dimension is over-constrained" (T19). Delete takes it away. Align (Modify)
 picks a reference then what moves onto it (a plane, or an extrusion's end); a padlock waits beside it, and a click on it locks
 them; an Align lock's padlock unlocks it when clicked. A plane its dimensions hold is dragged through them (`drag_plane`); a
 refusal, like Object Variants' values a type can't hold, asks "Constraints are not satisfied" with Remove Constraints (their
@@ -663,8 +663,8 @@ labels, locks and EQ taken off, and what was being done done) or Cancel. An extr
 Properties and the Options Bar's Depth. A reload whose object has dimensions measuring to nothing (`exists.rs`) asks Invalid
 Dimensions first: Delete Dimension(s) or Cancel, and nothing passes it over. Angular dimensions and reference lines that turn
 are F7c's (below).
-Edit Witness Lines (the Options Bar's button on an aligned dimension selected in a plan or an elevation, and Find; no key in a
-object yet, as the project's EW is Wire) adds and takes off a dimension's references: a click on one the Dimension tool takes adds it, in
+Edit Witness Lines (the Options Bar's button on an aligned dimension selected in a plan or an elevation, and Find; no key in an
+object yet) adds and takes off a dimension's references: a click on one the Dimension tool takes adds it, in
 order along the dimension, or takes it off where the dimension has it; a click on nothing or Esc ends it; each click is a step
 (`dimensions::witnessed`, then the solve). It refuses the last two references, one not parallel to the others, and a labelled
 dimension (a label measures one segment). A lock is never lost without a word: taking off a reference a locked segment needs
@@ -693,7 +693,7 @@ face), a circle's centre and a reference line (the face the view sees edge on): 
 `line_faces`. Create > Dimension's Radial and Diameter pick a circle by its edge, then where the dimension goes; its mark is a
 leader with an arrow and `R`/`⌀` (or `Label = length`) level beyond it. Align on a finished form's line moves it, the lines
 joined to it stretching, through the constraints (refused where they hold it), and leaves Align's padlock. While a form is
-sketched (Modify > Align or AL in a plan or an elevation), Align takes a plane, a reference line or another line, then a line of
+sketched (Modify > Align in a plan or an elevation), Align takes a plane, a reference line or another line, then a line of
 the sketch, moved with `align::sketch_lines`; its open padlock locks them, and the padlocks of the form's locks show beside their
 lines, a click unlocking one. They are written at Finish (a refusal by the constraints keeps sketch mode open) and dropped by
 Cancel. An Align padlock, on a finished form and while sketching, sits beside the line it locks, a few pixels off it to the side away from the
@@ -866,7 +866,7 @@ selected plane's trace drawn heavier. The outline is the form's own edges as the
 edge between a face toward the eye and one not, and each crease between two faces toward it, where no face of the form lies in
 front of it: an L's notch, a hole seen from above, a Blend's top, and an elevation's real silhouette; it is picked and boxed by
 them too, FE-20). A plane of the object's own, selected, moves square to itself by a drag; a datum doesn't.
-Reference Plane (RP, the Create tab's Datum) draws one by two clicks: in plan upright (`up` the vertical), in an elevation
+Reference Plane (the Create tab's Datum) draws one by two clicks: in plan upright (`up` the vertical), in an elevation
 `up` the way it looks, so its normal lies in the elevation's plane (`views::new_plane`); it has no name, is Weak, and is a step
 of the document's history (`Draft` keeps the planes). Work Plane on the Create tab: each view has its own work plane for the
 session (Ref. Level in plan, the Center plane an elevation faces), which Set sets through Revit's Work Plane dialog (T12, below); Show
@@ -1170,10 +1170,9 @@ is the window's, so it outlives views, ribbon tabs and document tabs. Nothing of
 
 ### Snap overrides (FE-21)
 
-Object tabs share the project's snap shortcuts. Type **SE** for Endpoint, **SM** for Midpoint, **SI** for Intersection,
-**SC** for Centre, **SP** for Perpendicular, **SQ** for Quadrant, **ST** for Tangent, or **SN** for Nearest. **SO** disables
-snapping for the next point and **SS** clears the override. Find lists the same actions, and Keyboard Shortcuts can assign a
-sequence or chord to each. The status bar shows the override that is waiting.
+Object tabs share the project's snap actions (`ui.snap.*`): Endpoint, Midpoint, Intersection, Centre, Perpendicular, Quadrant,
+Tangent or Nearest takes the next point alone, Snaps Off disables snapping for it, and Turn Snap Override Off clears the
+override. Find lists them, and Keyboard Shortcuts can give each a key. The status bar shows the override that is waiting.
 
 The next point taken by a form sketch, a symbolic drawing tool, Modify, or Measure uses the override. In a plan or elevation,
 a selection or reference plane drag uses a pending override at its start. An override armed while a drag is underway applies
@@ -1211,7 +1210,7 @@ an elevation, always edge-on there, goes through Go To View, as in Revit. From a
 `edit_work_plane` through the draft, as before, and the form moves with its plane; nothing is asked. While Preview Visibility is off, the solid forms the type hides are a second component of a
 object of their own in the scratch model, drawn halftone, as {3D} ghosts them (not for a door or a window, whose wall holds one
 opening); on, they are left out. Temporary Hide/Isolate leaves a form hidden for now out of every view; a selected plane can be
-hidden (HH), isolated or hidden with every plane (HC). It keeps **one state for the whole object document**, every view showing
+hidden, isolated or hidden with every plane. It keeps **one state for the whole object document**, every view showing
 what it hides, a deliberate limit; Apply Hide/Isolate to View keeps it in the view shown for good (*View graphics*). An adaptive object's
 plans and elevations show its test placement and nothing more (no selection, no Reference Plane, no drag); its tools stay in
 {3D}, its modelling view. None of this is a field of the object or a step of FORMAT: what a view keeps is the session's.
@@ -1240,7 +1239,7 @@ and, for a revolve, Axis Line; Line, Rectangle, the polygons, Circle, the three 
 Pick Lines: in a plan or an elevation a plane's or reference line's trace (where the type previewed puts it, as the view draws
 it), or another form's edge; in {3D} another form's edge (`snap::creases`), a reference line or the line a reference plane was
 drawn as, which {3D} draws while sketching, seen square on to the work plane, an edge square to it refused with a message; no
-spline or ellipse), Modify (pick, Delete, a picked line's end dragged; Trim/Extend to Corner, TR, two lines trimmed or extended
+spline or ellipse), Modify (pick, Delete, a picked line's end dragged; Trim/Extend to Corner, two lines trimmed or extended
 to where they meet, each keeping the part clicked, `draw::corner`, F10a) and Work Plane (Set, the Work Plane dialog for the sketch: the plane taken, its lines go with it in the plane's own
 axes; Show). The pointer snaps as a project's view snaps (`snap::among`, the same switches, guides, order and
 markers, `canvas::snap_mark`) to the reference planes' traces across the work plane, where they cross, the other forms' edges
@@ -1564,8 +1563,8 @@ Level and Elevation from Level (the same `offset`). Selected work plane-based co
 Work Plane panel on their contextual tab: Edit Work Plane opens the Work Plane dialog (T12) on them, naming the first one's plane,
 and runs `edit_work_plane {ids, host}`: Name puts them on a level or a named reference plane, Pick a plane on the face of a wall,
 a floor, a ceiling or a roof clicked in the 3D view (`Model::face_role`), Pick a line on the level of a line clicked; their
-Offset from Host is kept, and there is no Pick three points, Offset or Dissociate for them. The Reference Plane tool (`Tool::ReferencePlane`: RP, the `reference_plane`
-command's alias, as Revit's; Architecture > Datum's Ref Plane, beside Set, where Revit's Work Plane panel has it; Find or
+Offset from Host is kept, and there is no Pick three points, Offset or Dissociate for them. The Reference Plane tool (`Tool::ReferencePlane`: the `reference_plane`
+command's action; Architecture > Datum's Ref Plane, beside Set, where Revit's Work Plane panel has it; Find or
 Create Similar) draws an upright plane through two clicks in plan. A 3D view's work plane may be a reference plane of the
 project, which it then follows (T12, [views and graphics](views-and-graphics.md)). Picking a sloped plane in plan and drawing
 planes in sections are not here.
@@ -1798,7 +1797,7 @@ by an instance `Swing Angle` and finds it, and the door's IFC body, as drawn by 
 read an instance parameter.
 
 In the object document (`editor/nested.rs`): Insert > Load Object loads an object file into the object, asking Object Already
-Exists and Shared Object Already Loaded against its nested objects (`exists.rs`'s `After::Nest`); Create > Component (CM) places
+Exists and Shared Object Already Loaded against its nested objects (`exists.rs`'s `After::Nest`); Create > Component places
 an instance of one, picked in the Options Bar, by a click in a plan or an elevation, on that view's work plane (from {3D} the floor
 plan opens); a click on an instance selects it ("Modify | Nested Instance"), its outline drawn, and Delete takes it away. Its
 Properties: the type (any nested object's), the Work Plane, X, Y, Offset and Angle, Visible, and its object's parameters under
@@ -1932,7 +1931,7 @@ Generic components go to IFC as `IfcBuildingElementProxy`.
 
 The zoom commands work in each of the document's views, plans, the ceiling plan, elevations and {3D} (an adaptive object's
 modelling view or the preview), on the view shown and never on the project's (`editor/zoom.rs`, over the window's own
-`zoom.rs`). The view control bar has three beside Zoom to Fit. Zoom to Fit (and its keys, ZF, ZE and ZA, and Find) fits the
+`zoom.rs`). The view control bar has three beside Zoom to Fit. Zoom to Fit (and its key, and Find) fits the
 view shown afresh: before, it left a plan or an elevation as it was. Zoom Out (2x) halves the view about its middle. Zoom In
 Region arms a drag over the view, drawn over it so the view's own drag neither turns, pans nor selects, and the view fits the
 rectangle let go (a drag under 4 points either way is a click, and leaves it armed); while it is armed the status bar asks for
@@ -1940,9 +1939,8 @@ the rectangle, the wheel and the middle button (and Alt with the primary button,
 and turn the view (handed to its own navigation from the region's widget, about what the picture shows), and Escape, another view shown, another tool picked or the tab left gives it up (and a drag of the middle button with it). Previous Pan/Zoom steps
 back through a short history each view keeps, a step left by each of those commands that changes the view (Zoom to Fit on a
 view fitted already leaves none) and none by the wheel or the middle button. Previous in {3D} gives up a fit still being worked out (`Orbit::cancel_fit`), so the fit never
-comes back over the camera it restored. The three new commands have no keys yet: the project has no such commands, so they
-are not in `shortcuts::ACTIONS` or `SHORTCUTS`, and their keys (ZR and ZZ, ZO and ZV, ZP and ZC) wait for an object document
-to have keys of its own. Tests: `tests/object_zoom.rs`.
+comes back over the camera it restored. The three new commands have no keys: the project has no such commands, so they
+are not in `shortcuts::ACTIONS`. Tests: `tests/object_zoom.rs`.
 
 What a fit shows: the document's plan, elevation and {3D} are drawn in the view's pane below the tabs that float over its top
 (`object_central`, from where the tabs were last drawn, on a whole pixel; the canvas above; the window's `view_rect` is that

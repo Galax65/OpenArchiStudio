@@ -1,4 +1,4 @@
-//! Manage > Purge Unused (PU), egui's `purge.rs`: what nothing in the project uses, by kind, taken out together. The command is `purge`: a
+//! Manage > Purge Unused, egui's `purge.rs`: what nothing in the project uses, by kind, taken out together. The command is `purge`: a
 //! dry run lists what the kinds checked would take out, and Purge runs the same. Types and objects start checked, as Revit's does.
 
 use openarchistudio_core::library::PURGE_KINDS;

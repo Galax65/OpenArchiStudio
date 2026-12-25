@@ -53,30 +53,23 @@ mod writer;
 
 type R = Result<Value, String>;
 
-const fn edit(id: &'static str, label: &'static str, aliases: &'static [&'static str], params: &'static str, run: Run) -> Command {
-    Command { id, label, aliases, params, run, undoable: true, menu: None, files: Files::None }
+const fn edit(id: &'static str, label: &'static str, params: &'static str, run: Run) -> Command {
+    Command { id, label, params, run, undoable: true, menu: None, files: Files::None }
 }
 
 /// A command that is no undo step: it only reads, or replaces the whole project.
 const fn other(id: &'static str, label: &'static str, params: &'static str, run: Run) -> Command {
-    Command { id, label, aliases: &[], params, run, undoable: false, menu: None, files: Files::None }
+    Command { id, label, params, run, undoable: false, menu: None, files: Files::None }
 }
 
 /// An [`edit`] that touches the disk.
-const fn edit_files(
-    id: &'static str,
-    label: &'static str,
-    aliases: &'static [&'static str],
-    params: &'static str,
-    run: Run,
-    files: Files,
-) -> Command {
-    Command { id, label, aliases, params, run, undoable: true, menu: None, files }
+const fn edit_files(id: &'static str, label: &'static str, params: &'static str, run: Run, files: Files) -> Command {
+    Command { id, label, params, run, undoable: true, menu: None, files }
 }
 
 /// An [`other`] that touches the disk.
 const fn other_files(id: &'static str, label: &'static str, params: &'static str, run: Run, files: Files) -> Command {
-    Command { id, label, aliases: &[], params, run, undoable: false, menu: None, files }
+    Command { id, label, params, run, undoable: false, menu: None, files }
 }
 
 pub static ALL: &[Command] = &[
@@ -104,7 +97,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "library_import",
         ui_msg!("Import Object Library"),
-        &[],
         "{paths:[file or folder,...] or collection:\"starter\", settings?:{guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, select?:[relative paths], allow_partial?, allow_static?, update?} allow_static accepts fixed geometry at default input values. Load the selected library objects in one undo step. Missing geometry is skipped, and so is a part that fails unless `select` names it. Any number of guids. Existing definitions and partial results are skipped by default",
         objects::import,
         Files::Read,
@@ -112,28 +104,24 @@ pub static ALL: &[Command] = &[
     edit(
         "object_load",
         ui_msg!("Load Objects"),
-        &[],
         "{objects:[definition,...], update?, materials?, skip_failed?} install validated object definitions in one transaction. With skip_failed one that fails is left out and told of in `skipped`. Reuses the permanent ID. Existing definitions are kept unless update is requested",
         objects::load,
     ),
     edit(
         "object_replace",
         ui_msg!("Replace Objects"),
-        &[],
         "{ids:[placement,...], object?, variant?, apply?, allow_loss?} preview a batch replacement. Match shared parameters by GUID and other inputs by ID, unique role or name within the same kind and scope. If object is omitted, use the exact PLN library part ID. Set apply to commit in one undo step. Unmatched inputs require allow_loss",
         objects::replace,
     ),
     edit(
         "object_place",
         ui_msg!("Place Object"),
-        &[],
         "{object, variant?, values?: {input: value}, at?: [x,y], level?, angle?, offset?, mirrored?, wall?, sill?, frame_offset?, flip_hand?, flip_facing?, sheet?, view?, fit?, adaptive?} place by permanent ID or name. A hosted object takes a wall and offset or a point on a wall. An annotation takes a sheet or view. A title block takes a sheet and optional fit. Adaptive frames use project coordinates. Values apply to this placement only",
         objects::place,
     ),
     edit(
         "object_compose",
         ui_msg!("Create Object from Selection"),
-        &[],
         "{name, ids:[placement,...]} create a reusable object from free-standing components. Anchor at the first one, preserving variants, individual values, rotation and height. Leave original placements untouched",
         objects::compose,
     ),
@@ -146,14 +134,12 @@ pub static ALL: &[Command] = &[
     edit(
         "object_edit",
         ui_msg!("Edit Object"),
-        &[],
         "{id?, object?, variant?, values?: {input: value | null}, reset?, shared?, save_as?} change one placement by id. Null restores an inherited value, reset clears local overrides before editing. A new variant or object resets variant overrides. shared changes the linked variant, preserving individual values. save_as creates a named variant from the current settings. Without an id specify object and variant with shared or save_as",
         objects::edit_object,
     ),
     edit(
         "pick_new_host",
         ui_msg!("Pick New Host"),
-        &[],
         "{id, wall, offset} move one existing door/window to another ordinary straight wall, by id or GUID; offset is its insertion point in mm from the target wall's start (the opening centre for a default object origin). Keeps identity, mark, object/type, instance parameters, sill and hand/facing relative to the target wall's interior/exterior faces. Walls must share a level and base elevation. Pinned openings, curved/slanted/profiled/curtain hosts and group contexts are refused. One undo step; invalid fit changes nothing",
         pick_new_host,
     ),
@@ -166,14 +152,12 @@ pub static ALL: &[Command] = &[
     edit(
         "adaptive_place",
         ui_msg!("Place Adaptive Instances"),
-        &[],
         "{object,variant?,placements:[{adaptive:{frames,context?,bindings?},at?:[x,y],level?,angle?,offset?,values?}]} batch placement, up to 1000 instances, in one undo step. The frames are the project's (as adaptive_capture gives them): each instance builds on them wherever it stands, holding them in its own axes; `at` defaults to the first frame's point",
         adaptive_place,
     ),
     edit(
         "adaptive_move",
         ui_msg!("Move Adaptive Point"),
-        &[],
         "{id, number, to: [x,y,z]} adaptive point `number` of adaptive component `id` moved to project point `to`, its axes kept: \
          what dragging its grip does",
         adaptive_move,
@@ -252,7 +236,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "insert",
         ui_msg!("Insert from File"),
-        &[],
         "{path, ids?: [id, …], same_parameters?: [name, …]} elements of another project (.arch or .ifc) brought into this one: those `ids` names \
          (their ids there), else all of them, and what they point at that this project hasn't (a level not asked for is \
          this project's of the same name, where it has one). A whole file reuses a level of the same name only at the same \
@@ -269,7 +252,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "link",
         ui_msg!("Link Model"),
-        &["LK"],
         "{path, name?, at?: [x, y], angle?: degrees, by?: manual|base|shared, location?} another project (.arch or .ifc) \
          shown in this one as a reference that \
          can't be edited: its walls, floors, roofs, columns, stairs and the rest of what it builds are \
@@ -296,7 +278,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "reload_from",
         ui_msg!("Reload From"),
-        &[],
         "{id, path} Reload From, as Manage Links has it: the file `path` (an .arch or .ifc) read in place of the one \
          link `id` reads, for every link of that file, each staying where it stands and loaded again if it was unloaded. A \
          relative `path` is relative to this project's file. A file that can't be read changes nothing. Returns `path`, \
@@ -307,7 +288,6 @@ pub static ALL: &[Command] = &[
     edit(
         "unload",
         ui_msg!("Unload Link"),
-        &[],
         "{id} unloads link `id`'s file, as Manage Links does: every link of that file stays where it stands and draws \
          nothing, and opening the project doesn't read it, until `reload` names one of them. Returns `unloaded` (the links' \
          names) and `path`",
@@ -329,7 +309,6 @@ pub static ALL: &[Command] = &[
     edit(
         "delete_assets",
         ui_msg!("Delete Assets"),
-        &[],
         "{materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?} takes the named assets \
          out of the project, as the Asset Manager's Delete does: refused, saying what uses it, for one something else uses \
          (what is among those named, as a material's own picture, goes with it). Returns `deleted` ({kind, name})",
@@ -350,7 +329,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "import_assets",
         ui_msg!("Import Assets"),
-        &[],
         "{path, materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?, existing?: \
          skip|replace|rename} brings the assets of a .oasassets file (`export_assets`) into the project: those the lists name (true \
          for every asset of a kind), or with none, all of them, and what they need. An asset whose name the project has is \
@@ -446,7 +424,6 @@ pub static ALL: &[Command] = &[
     edit(
         "level",
         ui_msg!("Level"),
-        &["LL"],
         "{elevation, name?, type?, extent?: [[x,y],[x,y]], elevation_base?: base|survey} a level at an elevation in mm (internal); \
          `extent`, the rectangle in plan its plane stretches over (south-west corner, then north-east), where sections, \
          elevations and the 3D view show it (without one, the model's, a metre past it); `elevation_base`, what its head shows \
@@ -458,7 +435,6 @@ pub static ALL: &[Command] = &[
     edit(
         "grid",
         ui_msg!("Grid"),
-        &["GR"],
         "{start: [x,y], end: [x,y], name?, type?} a grid line of the project's grid type `type` (its default type \
          without one); names follow the last grid: 1, 2… or A, B…",
         grid,
@@ -467,7 +443,6 @@ pub static ALL: &[Command] = &[
     edit(
         "reference_plane",
         ui_msg!("Reference Plane"),
-        &["RP"],
         "{start, end, up?: [x,y,z], name?, level?} a reference plane of the project: drawn along the line from `start` to `end` \
          ([x, y] on `level`, the lowest by default, or [x, y, z]), its other direction `up` (the vertical by default, so a line \
          drawn in plan makes an upright plane; tilt `up` for a sloped one). Work plane-based components are placed on it \
@@ -478,7 +453,6 @@ pub static ALL: &[Command] = &[
     edit(
         "edit_work_plane",
         ui_msg!("Edit Work Plane"),
-        &[],
         "{ids, host: {level: name|id} | {plane: name|id|GUID} | {face: {element: id|GUID, face}}} puts components on a level \
          (at their plan point, on it), a reference plane of the project or a face of a wall, a floor, a ceiling or a roof \
          (taken onto it; one from another plane or face keeps its Offset from Host). \
@@ -492,7 +466,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "point_cloud",
         ui_msg!("Point Cloud"),
-        &[],
         "{path | cloud, name?, level?, at?: [x, y], offset?, angle?, units?, spacing?, origin?, acquire?, index?, index_dir?} brings in a laser scan (`path`: \
          PTS, XYZ, PLY, LAS, LAZ (COPC too) or E57 (each of its scans placed by its pose), or a list of the files of one scan's stations, brought in as one; `units` of its coordinates mm, \
          cm, m (the default), in or ft; one point kept in each cube `spacing` mm wide) or places one the project holds again \
@@ -510,7 +483,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "point_cloud_index",
         ui_msg!("Point Cloud Index"),
-        &[],
         "{cloud?, action?: find | info | rebuild | move | copy | delete | purge, path?, to?} looks after a scan's index (a \
          `.oaspc` file, which `point_cloud` with `index` built). `find` (the default) finds it again: at `path`, which must be \
          that scan's index, or where the project holds it, where it was built, or in the session's folder of indexes; a view \
@@ -527,7 +499,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "import_mesh",
         ui_msg!("Import Mesh"),
-        &[],
         "{path, name?, level?, at?: [x, y], units?, up?} uses `name` for otherwise unnamed objects and brings in the 3D objects of an OBJ (with the MTL library it names) or a glTF \
          2.0 (`.gltf` with its buffers, or `.glb`): each object of the file (an OBJ's `o` or `g`, a glTF's node with a mesh) a \
          Generic Model object of its name, made of its triangles grouped by material, and placed where the file has it, on \
@@ -542,7 +513,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "reload_mesh",
         ui_msg!("Reload 3D Model"),
-        &[],
         "{path, from?} reads the 3D model `path` again (an OBJ or glTF brought in by `import_mesh`, its path as `links` lists it \
          under `models`), or with `from` another file in its place (Reload From): each object made from it has its forms \
          rebuilt from the object of its name, about the point it stood on, so its components stay where they are and show what \
@@ -554,7 +524,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "import_cad",
         ui_msg!("Import CAD"),
-        &[],
         "{path | cad, name?, level?, view?, at?: [x, y], position?, acquire?, units?, scale?, angle?, layers?, colors?, link?} brings in a \
          DXF drawing (`path`: an ASCII DXF of any version, or a DWG, which the desktop and the command line read as DXF) or places one the project holds again (`cad`, \
          its name), as an element in every plan of `level`, or with `view` (a plan) in that view only. `units` of the drawing: \
@@ -575,7 +544,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "image",
         ui_msg!("Image"),
-        &[],
         "{path | picture, name?, level?, view?, sheet?, at?: [x, y], width?, crop?: [left,bottom,right,top], link?, page?, front?, snaps?} places a picture (frame in source fractions, with blank margins beyond the page) on a `sheet` in paper mm, or in the plans of `level` (the \
          first unless given), or with `view` (a plan) in that view only. A PDF's \
          `page` (the first unless given) is drawn over white at up to 150 dpi and 4096 px a side, and placed at its paper's \
@@ -603,7 +571,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "reload_image",
         ui_msg!("Reload Image"),
-        &[],
         "{id, path?, page?} or {master, slot, path?, page?} reads the linked file again (a PDF's page again, or `page`), for every image placed from it; with `path`, Reload From: that file \
          in its place (an image brought in unlinked too), linked to it from then on. Each keeps its middle and its width. \
          Returns `picture`, `images` (element ids) and `masters` (master names and one-based picture slots)",
@@ -613,7 +580,6 @@ pub static ALL: &[Command] = &[
     edit(
         "cad_layers",
         ui_msg!("CAD Layers"),
-        &[],
         "{id, hide?: [layer, …], show?: [layer, …], view?} a CAD import's layers, each with its colour and linetype and whether \
          it's shown; `hide` and `show` change which it shows in every view, or with `view` in that view only (its \
          Visibility/Graphics, by the drawing's name)",
@@ -622,7 +588,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "reload_cad",
         ui_msg!("Reload CAD"),
-        &[],
         "{cad, path?} reads a linked CAD drawing's file again, so every import of it shows what the file holds now (opening the \
          project does too); with `path`, Reload From: reads that file in its place (an imported drawing too), linked to it from \
          then on. Returns whether it changed",
@@ -640,7 +605,6 @@ pub static ALL: &[Command] = &[
     edit(
         "wall",
         msg!("Wall"),
-        &["WA"],
         "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, attach_top?, \
          attach_base?, trim_top?, room_bounding?, room_area?, plan_profile?, exterior_edges?, takeoff_order?} `takeoff_order` is [group, position]. \
          For ordered square corners count the overlap towards the thicker wall, breaking ties by earlier group then position. \
@@ -662,7 +626,6 @@ pub static ALL: &[Command] = &[
     edit(
         "door",
         ui_msg!("Door"),
-        &["DR"],
         "{at: [x,y] | wall: id, offset?, sill?, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?, merge_cut?} in the wall under `at`, \
          or in `wall` centred `offset` mm from its start; without `level`, prefer the lowest level at or above elevation 0 \
          whose plan cuts a wall there, then the highest below 0; with `object`, choose its `variant` (the first by default), \
@@ -675,7 +638,6 @@ pub static ALL: &[Command] = &[
     edit(
         "window",
         ui_msg!("Window"),
-        &["WN"],
         "{at: [x,y] | wall: id, offset?, sill?, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?, merge_cut?} like door; `sill` defaults to the \
          type's (an object's `Sill Height`) and must be under the wall's top. The head may rise above it \
          (the wall is cut up to its top)",
@@ -685,7 +647,6 @@ pub static ALL: &[Command] = &[
     edit(
         "floor",
         ui_msg!("Floor"),
-        &[],
         "{boundary?: [[x,y],…], openings?: [[[x,y],…],…] | sketch?: [[[x,y],[x,y]],…], level?, type?, offset?, slope?, arrow?: \
          [[x,y],[x,y]], structural?, outline?: \"centre\" | \"exterior-finish\" | \"interior-finish\" | \"exterior-core\" | \
          \"interior-core\", outline_offset?} a slab (a structural one with `structural`), its top at \
@@ -706,7 +667,6 @@ pub static ALL: &[Command] = &[
     edit(
         "ceiling",
         ui_msg!("Ceiling"),
-        &[],
         "{point: [x,y] | boundary: [[x,y],…], openings?: [[[x,y],…],…] | sketch: [[[x,y],[x,y]],…], level?, type?, offset?} a ceiling, its underside \
          `offset` mm (2600) above the level, open through `openings` (holes inside it, apart): in the room around `point`, out \
          to its walls' faces and round the walls standing inside it, or along `boundary`. Reflected ceiling plans show it",
@@ -733,7 +693,6 @@ pub static ALL: &[Command] = &[
     edit(
         "shaft",
         ui_msg!("Shaft Opening"),
-        &[],
         "{boundary: [[x,y],…], openings?: [[[x,y],…],…] | sketch: [[[x,y],[x,y]],…], level?, top_level?, height?, base_offset?} a hole through the \
          floors, ceilings and roofs it passes through, from `base_offset` above the level up to the next level, or `height` \
          mm, or up to `top_level`, open there through `openings` (holes inside it, apart)",
@@ -743,7 +702,6 @@ pub static ALL: &[Command] = &[
     edit(
         "edit_boundary",
         ui_msg!("Edit Boundary"),
-        &[],
         "{id, sketch?: [[[x,y],[x,y]],…]} redraws a floor's, a ceiling's, a roof's footprint's or a shaft's outline and its \
          holes (a floor's or a ceiling's openings, a roof's courtyards; a shaft has none) as a sketch, all at once (see \
          `sketch`); a roof's gable edges stay gables where the new footprint has the same edge. Roof lines may carry \
@@ -760,7 +718,6 @@ pub static ALL: &[Command] = &[
     edit(
         "room_finish",
         ui_msg!("Room Finish"),
-        &[],
         "{id, part?: floor|ceiling, action: disconnect|regenerate} a room's own floor or ceiling, the one its type makes for it \
          (`type {category: room, floor, ceiling}`) and keeps along its boundary at the walls' faces. `id` is the room (then \
          `part` says which) or the floor or the ceiling itself. `disconnect` lets it go: it stays as it is, an ordinary floor \
@@ -773,7 +730,6 @@ pub static ALL: &[Command] = &[
     edit(
         "edit_shape",
         ui_msg!("Modify Sub Elements"),
-        &[],
         "{id, points?: [{at: [x,y], z, id?}, …], lines?: [{a: [x,y], b: [x,y], id?}, …], absolute?} gives a floor's top, or a \
          flat roof's by footprint (its underside following), its shape anew, all at once: points `z` mm above (negative, below) where its top would be without them (with `absolute`, \
          at that elevation), and split lines it folds along, between which it's flat triangles, merged where neighbours lie \
@@ -787,7 +743,6 @@ pub static ALL: &[Command] = &[
     edit(
         "add_point",
         ui_msg!("Add Point"),
-        &[],
         "{id, at: [x,y], z?, absolute?, offset?} a point on a floor's or flat roof's top: `offset` mm over the top as it is \
          there now, or `z` mm above where it would be without its shape (with `absolute`, at that \
          elevation); with neither, at the height the top has there now. Within a millimetre of a point it has, sets that \
@@ -797,7 +752,6 @@ pub static ALL: &[Command] = &[
     edit(
         "add_split_line",
         ui_msg!("Add Split Line"),
-        &[],
         "{id, a: [x,y], b: [x,y]} a line a floor's or flat roof's top folds along; an end that is no point of its shape and no corner of its \
          outline or an opening becomes a point, at the height the top has there now",
         add_split_line,
@@ -805,14 +759,12 @@ pub static ALL: &[Command] = &[
     edit(
         "reset_shape",
         ui_msg!("Reset Shape"),
-        &[],
         "{id} takes a floor's or roof's points and split lines all off: it's flat at its offset again",
         reset_shape,
     ),
     edit(
         "falls",
         ui_msg!("Falls"),
-        &[],
         "{id, drains: [[x,y], …], fall: 1.5, ridges?: [[[x,y], [x,y]], …]} gives a floor's or flat roof's top falls to its \
          drains, at no less than `fall` %: `ridges` (each from the outline, an opening or another ridge to another) split it \
          into parts, each needing a drain; in a part each drain takes what is nearest it, a ridge runs at the top's height \
@@ -826,7 +778,6 @@ pub static ALL: &[Command] = &[
     edit(
         "mass",
         ui_msg!("Mass"),
-        &["MS"],
         "{boundary: [[x,y],…], level?, top_level?, height?, base_offset?, top?: [[x,y],…], lean?: [dx,dy], name?} a mass, a \
          conceptual volume: the footprint extruded from `base_offset` above the level up to the next level, or `height` mm, or up \
          to `top_level`. With `top`, an outline of as many points as the footprint (twin for twin, running the same way round), \
@@ -841,7 +792,6 @@ pub static ALL: &[Command] = &[
     edit(
         "mass_floors",
         ui_msg!("Mass Floors"),
-        &["MF"],
         "{mass?, type?, prune?} a floor of the footprint at each level the mass crosses, from the one at its base up to, not \
          including, the one at its top; every mass when no `mass`. The floors it makes hold their mass and level (`Mass Floor`), \
          so a second run makes no second floor: it gives the ones there the mass's footprint now (and the `type` if given), \
@@ -853,7 +803,6 @@ pub static ALL: &[Command] = &[
     edit(
         "wall_by_face",
         ui_msg!("Wall by Face"),
-        &["WB"],
         "{mass, faces?: [edge, …], type?, location?} a wall on each edge of the mass's footprint (numbered from its first \
          point), or the `faces` given, as tall as the mass; its exterior finish on the edge, facing out (`location` changes \
          that line). Ordinary walls from then on",
@@ -862,7 +811,6 @@ pub static ALL: &[Command] = &[
     edit(
         "curtain_part",
         ui_msg!("Curtain Part"),
-        &[],
         "{wall, part: panel|vertical|horizontal|corner|edge, column, row | parts: [{part, column, row}, …], type: name|null | reset: true} \
          gives one part of a curtain wall, or several in one step, another type, or with null none at all, or with `reset` what its \
          pattern says. A `corner` is the corner mullion at the wall's start (column 0) or end (1), row 0, on the wall that holds it; \
@@ -874,7 +822,6 @@ pub static ALL: &[Command] = &[
     edit(
         "curtain_grid",
         ui_msg!("Curtain Grid"),
-        &["CG"],
         "{wall, way: vertical|horizontal, at | line, at | line, reset: true} adds a grid line to one curtain wall, `at` mm along it \
          from its start or up from its base; with the mullion of the pattern's A1. Or moves `line`, a grid's column or row as \
          `curtain_parts` lists it, to `at`. A grid added or moved is `manual`, and stays when the pattern changes, which moves all the \
@@ -884,7 +831,6 @@ pub static ALL: &[Command] = &[
     edit(
         "curtain_segment",
         ui_msg!("Add/Remove Segments"),
-        &["AS"],
         "{wall, parts: [{part: vertical|horizontal, column, row}, …] | part, column, row, restore?: true} takes segments of a curtain \
          wall's grid lines off: a segment is the stretch of a line beside one cell, named as `curtain_parts` \
          names the mullion on it. The cells either side make one panel, of the first cell's type, and its mullion goes. A merge must be a \
@@ -902,7 +848,6 @@ pub static ALL: &[Command] = &[
     edit(
         "curtain_panel_wall",
         ui_msg!("Replace Panel with Wall"),
-        &["PW"],
         "{wall, column, row, type?} a real wall of a plain type in place of a panel, which hosts doors and windows. It stays \
          fitted to its cell (a merged panel's whole, named by any of its cells), joins nothing and bounds no room; delete it to have the panel back. If its cell goes from the \
          wall it goes too, with a `warning`, and the command is refused if it holds anything. Returns its `id`",
@@ -911,7 +856,6 @@ pub static ALL: &[Command] = &[
     edit(
         "floor_by_face",
         ui_msg!("Floor by Face"),
-        &["FB"],
         "{mass, type?} a floor on the mass's top face: its top at the mass's top level, or `height` over its base. An ordinary \
          floor from then on",
         floor_by_face,
@@ -919,7 +863,6 @@ pub static ALL: &[Command] = &[
     edit(
         "roof_by_face",
         ui_msg!("Roof by Face"),
-        &["RB"],
         "{mass, type?, slope?, overhang?} a roof on the mass's top face, flat unless it has a `slope` (degrees), over the mass's \
          top level or `height` over its base. An ordinary roof from then on",
         roof_by_face,
@@ -927,7 +870,6 @@ pub static ALL: &[Command] = &[
     edit(
         "building_shell",
         ui_msg!("Building Shell"),
-        &[],
         "{ids: [mass, …], storeys?, storey_height?, walls?, floors?, roof?, doors?, shape?, angle?, height?, orientation?} the outer \
          walls, the floors at each storey and the roof of each mass, as OpenStreetMap's Simple 3D Buildings describe a \
          building: a wall on each plumb edge of the footprint; a floor at the base and over each storey (`storeys` of them, \
@@ -944,7 +886,6 @@ pub static ALL: &[Command] = &[
     edit(
         "fetch_osm",
         ui_msg!("Fetch OpenStreetMap"),
-        &[],
         "{bbox? | radius?, level?, level_height?, default_height?, parts?, entrances?, detail?, replace?} fetches the buildings of an \
          area from OpenStreetMap (Overpass) and makes them as `import_osm` does: `bbox` [south, west, north, east] degrees, or \
          `radius` metres each way round the project's origin (1000 by default); at most 25 km². The project's site must have a \
@@ -956,7 +897,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "import_osm",
         ui_msg!("Import OpenStreetMap"),
-        &[],
         "{path | data, bbox?, level?, level_height?, default_height?, parts?, entrances?, detail?, replace?} brings the buildings of an \
          OpenStreetMap file in as masses on the ground: `path` (relative to the project's folder) or `data` (the text, or Overpass's \
          JSON itself) of Overpass JSON (`[out:json]`, with `out geom;` or with `out body; >; out skel qt;`) or OSM XML. The project \
@@ -976,7 +916,6 @@ pub static ALL: &[Command] = &[
     edit(
         "update_by_face",
         ui_msg!("Update to Face"),
-        &["UF"],
         "{mass?, ids?} rebuilds what `wall_by_face`, `floor_by_face` and `roof_by_face` made from the mass as it is now: \
          the walls on its edges, as tall as it is, a floor and a roof on its top face. The ones of `mass`, or the \
          `ids` given, or every one in the project; what was done to them since (their type, a roof's slope) stays. A face that \
@@ -987,7 +926,6 @@ pub static ALL: &[Command] = &[
     edit(
         "show_mass",
         ui_msg!("Show Mass"),
-        &["MH"],
         "{view?, show?} hides the masses in a view if it shows them, shows them if it hides them (or as `show`, a yes or no, \
          says): the `mass` category of `graphics {hide|show}`, in one step. The reply has `shown` and `hidden`, the categories \
          the view hides",
@@ -996,7 +934,6 @@ pub static ALL: &[Command] = &[
     edit(
         "room",
         ui_msg!("Room"),
-        &["RM"],
         "{point: [x,y], level?, type?, name?, number?, top_level?, limit_offset?, base_offset?, frozen?} bounded by the walls and the \
          room separation lines around the point (walls the level's `computation_height` cuts; separation lines whatever their \
          height). Placed where nothing encloses it, or in a space another room has (two rooms can't share one; the first \
@@ -1014,7 +951,6 @@ pub static ALL: &[Command] = &[
     edit(
         "property_line",
         ui_msg!("Property Line"),
-        &[],
         "{points: [[x,y],…] | sketch: lines as a floor's, name?, level?} a named closed property boundary (mm), on the lowest \
          level unless given; a sketch is solved into one ring, as Massing > Property Line draws it. \
          A repeated closing point is accepted. The outline must be simple, without crossings, spikes or repeated corners. \
@@ -1027,7 +963,6 @@ pub static ALL: &[Command] = &[
     edit(
         "scope_box",
         ui_msg!("Scope Box"),
-        &[],
         "{min: [x,y], max: [x,y], rotation?, name?, bottom?, top?} a named scope box: always a \
          rectangle in plan, the one from corner `min` to corner `max` turned `rotation` degrees counter-clockwise about its \
          middle, standing from elevation `bottom` to `top` (mm; 1000 under the lowest level and 4000 over the highest unless \
@@ -1054,7 +989,6 @@ pub static ALL: &[Command] = &[
     edit(
         "scope_box_edge",
         ui_msg!("Scope Box Edge"),
-        &[],
         "{id, edge, offset? | to?: [x,y]} moves edge `edge` of scope box `id` (edge k runs from outline corner k to the \
          next; `elements` lists them) square to itself, `offset` mm out of the box (negative: in), or out to the line \
          through point `to`. The edges either side keep their lines, so a rectangle stays one, turned or not. What is on \
@@ -1064,7 +998,6 @@ pub static ALL: &[Command] = &[
     edit(
         "shell",
         ui_msg!("Shell"),
-        &[],
         "{profile: {points: [[x,z],…], arcs?: [degrees, …]}, sweep?, at?: [x,y], type?, level?, offset?, angle?, tilt?, roll?, \
          flip?, edge?, edge_angle?, segments?, outline?, holes?, solid_cuts?} a shell: a surface its `profile` sweeps, and \
          the layers of its `type` laid on it. The profile is drawn in the shell's own upright plane, x to the right and z \
@@ -1085,8 +1018,6 @@ pub static ALL: &[Command] = &[
     edit(
         "toposolid",
         ui_msg!("Toposolid"),
-        // No `TS` until the Massing tab's Toposolid tool lands: a shortcut the keyboard lists has to do something.
-        &[],
         "{type?, boundary?: [[x,y],…], sketch?: […], points?: [[x,y,z],…], level?, offset?, interval?, name?} a solid \
          topographic element: its boundary in plan, as `sketch` (the Editor's lines, solved into one \
          ring as a floor's are) or `boundary`, its `type` (the layers it is made of, and so how thick it is), \
@@ -1108,7 +1039,6 @@ pub static ALL: &[Command] = &[
     edit(
         "room_separator",
         ui_msg!("Room Separator"),
-        &[],
         "{points: [[x,y],…], level?, closed?} room separation lines along `points`, one per segment (`closed` joins the last \
          to the first): they bound rooms as walls do, to split an open space (a living room and its corridor) into rooms, \
          and are nothing else, with no solid, no cut and no area. Returns their ids",
@@ -1117,7 +1047,6 @@ pub static ALL: &[Command] = &[
     edit(
         "rebar",
         ui_msg!("Rebar"),
-        &[],
         "{points: [[x,y,z],…], diameter, host?, grade?, layer?, closed?, count?, step?, level?} a reinforcing bar bent along `points` \
          (mm; z over the level), `diameter` mm thick (3 to 100), of steel `grade` (CA-50 unless told). `host` is the beam, \
          column, footing or floor it reinforces (the level is then its level) and it goes with; `closed` joins the last point \
@@ -1129,7 +1058,6 @@ pub static ALL: &[Command] = &[
     edit(
         "reinforce",
         ui_msg!("Reinforce"),
-        &[],
         "{host | hosts: [id, …], preset?, cover?, grade?, grade_stirrup?, clearance?, …} bars by rules for a beam, a column, a footing or a floor: the engineer \
          says how many, how thick and how far apart (no standard's number sets them) and it lays them inside the cover and checks \
          that they fit, saying what to change. All: `cover` (mm: one number, or {top, bottom, sides}, top and bottom the faces of a \
@@ -1153,8 +1081,6 @@ pub static ALL: &[Command] = &[
     Command {
         id: "steel_list",
         label: ui_msg!("Steel List"),
-        // The desktop's Steel List dialog answers BL (`BimApp::shortcut`), as a listed shortcut must.
-        aliases: &["BL"],
         params: "{level?, ids?, coil_to?, stock_length?, path?} the steel list of the project's bars: each bar's mark (N1, N2, numbered inside its host: bottom \
                  bars first, bars drawn by hand last, bars of one grade, diameter and shape sharing one), its shape (the legs in mm and the angles it turns), \
                  and rows by host and mark with count, length, total length and weight. `level` is a level's name or id and `ids` hosts or bars (a host \
@@ -1172,7 +1098,6 @@ pub static ALL: &[Command] = &[
     Command {
         id: "cut_plan",
         label: ui_msg!("Cut Plan"),
-        aliases: &["CU"],
         params: "{stock_length, level?, ids?, kerf?, min_offcut?, coil_to?, path?} how many stock bars of `stock_length` mm to buy for the project's bars \
                  and which pieces go in which: each grade and diameter on its own, longest piece first into the stock bar whose free length is the \
                  smallest that holds it (best fit decreasing; it claims no optimum). There is no default `stock_length`: it is a purchase, and the engineer \
@@ -1189,8 +1114,6 @@ pub static ALL: &[Command] = &[
     Command {
         id: "quantities",
         label: ui_msg!("Quantities"),
-        // The desktop's Materials page answers QT (`BimApp::shortcut`), as a listed shortcut must.
-        aliases: &["QT"],
         params: "{level?, ids?, by?, categories?, path?} what the project's beams, columns, structural columns, footings, strip footings and floors \
                  come to in concrete (`volume_m3`), formwork (`formwork_m2`) and steel (`rebar_kg`, the bars that name the member as their host, \
                  and `rebar_ratio`, kg per m³ of its concrete): by level, in elevation order, and by category. `level` is a level's name or id \
@@ -1211,7 +1134,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "takeoff",
         ui_msg!("Material Takeoff"),
-        &[],
         "{id?, name?, category?, categories?: [wall, floor, roof, ceiling, shell], by?: material|layer|type, waste?: percent, level?, path?} \
          a material takeoff: the layers of the walls, floors, roofs, ceilings and shells of `categories` (none: all of them) in rows, each \
          material's net area (`area_m2`), volume (`volume_m3`) and mass (`mass_kg`, by its density or, for a sheet, its mass per m²) \
@@ -1241,7 +1163,6 @@ pub static ALL: &[Command] = &[
     edit(
         "reinforcement_preset",
         ui_msg!("Reinforcement Presets"),
-        &[],
         "{name?, kind?: beam|column|footing|floor, params?, rename?, delete?: true} a named set of the parameters `reinforce` takes for \
          one kind of host (`params`: its `cover`, `grade`, `grade_stirrup`, `clearance` and what its kind takes, and not `host`), kept in \
          the project; `reinforce` with `preset` takes it and lets what is given with it replace its own. Without `name`, lists them. \
@@ -1251,7 +1172,6 @@ pub static ALL: &[Command] = &[
     edit(
         "rebar_detail",
         ui_msg!("Reinforcement Detail"),
-        &["DD"],
         "{host | hosts, stations?, scale?, list?, sheet?, replace?} the detail drawing of reinforced beams, columns, footings and floors \
          (`hosts` up to 1,000): one view for each, named in the project's language, which goes on a sheet and prints with it. It draws a \
          beam's elevation, or a column's standing up, with every set of bars (bars that are copies one step apart: the stirrups of a zone, \
@@ -1270,7 +1190,6 @@ pub static ALL: &[Command] = &[
     edit(
         "demand_factors",
         ui_msg!("Demand Factors"),
-        &[],
         "{class?, factor?, delete?: true} the project's demand factors by classification: the share (above 0 up to 1) of the load of the \
          circuits of a `class` (lighting, receptacle…, as their devices' connectors name it) that counts in a board's demand load and \
          its panel schedule, on top of each circuit's own `demand_factor`. A class with none counts whole. Without `class`, lists them",
@@ -1279,7 +1198,6 @@ pub static ALL: &[Command] = &[
     edit(
         "panel_schedule",
         ui_msg!("Panel Schedule"),
-        &[],
         concat!(
             "{panel: id, name?, template?: branch|list, show_spare?, show_space?, phase_columns?, scale?, notes?} makes the panel schedule \
              (quadro de cargas) of a distribution board: a view that goes on a sheet with `place` and prints with it, listed in the Project \
@@ -1300,7 +1218,6 @@ pub static ALL: &[Command] = &[
     edit(
         "print_set",
         ui_msg!("View/Sheet Set"),
-        &[],
         "{name?, views?: [id, GUID, view name or sheet number, …], add?: [...], remove?: [...], rename?, delete?: true} a print set. \
          A named list of views and sheets (plans, sections, elevations, 3D views, schedules and sheets, any mix) printed or \
          exported together, in the order given. `views` gives the whole list. Instead of ids, use \
@@ -1311,7 +1228,6 @@ pub static ALL: &[Command] = &[
     edit(
         "browser_organization",
         ui_msg!("Browser Organization"),
-        &[],
         "{mode?: \"parameters\" | \"folders\", views?: scheme name or null, sheets?: ..., schedules?: ...} how the Project \
          Browser organizes its three trees. `parameters` groups each \
          tree by the scheme in force for it (`browser_scheme`; null, the default: views and schedules by type, sheets one \
@@ -1324,7 +1240,6 @@ pub static ALL: &[Command] = &[
     edit(
         "browser_scheme",
         ui_msg!("Browser Organization Scheme"),
-        &[],
         "{name?, tree?: \"views\" | \"sheets\" | \"schedules\", by?: [field or {by: field, chars?: n}, …], rename?, delete?: true} \
          a named way to group one tree of the Project Browser, outermost first, up to six levels; `chars` groups by a value's \
          first n characters (a sheet number's discipline letter). Views group by type, level, scale, detail, template, phase, \
@@ -1334,14 +1249,13 @@ pub static ALL: &[Command] = &[
         crate::browser::run::browser_scheme,
     ),
     edit(
-        "master_layout", ui_msg!("Master Layout"), &[],
+        "master_layout", ui_msg!("Master Layout"),
         "{name, definition?: {size, orientation, title_block, settings?}, previous?, delete?, sheets?: [id]} Shared paper, stamp and drawing placement. Empty name detaches sheets.", master_layout,
     ),
-    edit("layout_settings",ui_msg!("Layout Settings"),&[],"{book? | folder?, subset? | sheet?, info?} Set layout numbering, issues and metadata.",layout_settings),
+    edit("layout_settings",ui_msg!("Layout Settings"),"{book? | folder?, subset? | sheet?, info?} Set layout numbering, issues and metadata.",layout_settings),
     edit(
         "browser_folder",
         ui_msg!("Browser Folder"),
-        &[],
         "{tree?, name?, in?: folder, folder?: id, GUID or path (\"Plans/Level 1\", with `tree`), rename?, delete?: true} a folder \
          of the Project Browser organized by hand (`browser_organization {mode: \"folders\"}` first): `name` makes one at the top \
          of `tree` or `in` another; `folder` with `rename` renames it, with `delete` takes it away, what it held going up to the \
@@ -1352,7 +1266,6 @@ pub static ALL: &[Command] = &[
     edit(
         "browser_move",
         ui_msg!("Move to Folder"),
-        &[],
         "{views?: [id, GUID, {ceiling: level or plan view}, \"{3D}\", a schedule every project has by name or category, a view's \
          name or a sheet's number, …], folders?: [folder, …], to: folder or null, tree?} puts rows and folders of the Project \
          Browser into folder `to`, or with null at the top of their tree, out of whichever folder held them; a folder takes what \
@@ -1363,7 +1276,6 @@ pub static ALL: &[Command] = &[
     edit(
         "publish_set",
         ui_msg!("Publisher"),
-        &[],
         "{name?, folder?, folders?: [{name, entries: [{print_set, format, name?, combine?, options?}]}], overwrite?: true, timings?, rename?, \
          duplicate?, delete?: true} a publishing set, the Publisher's preset: folders that hold print sets (`print_set`), each \
          written as a `format` (an id or an extension from `export_formats`). A print set may be in a folder once for each \
@@ -1381,7 +1293,6 @@ pub static ALL: &[Command] = &[
     edit(
         "voltage",
         ui_msg!("Voltage Definitions"),
-        &[],
         "{name?, nominal?, min?, max?, rename?, delete?: true} a voltage of the project's electrical settings, in volts: `nominal`, and the \
          band a device may read within, `min` to `max` (10 per cent either way unless given). Without `name`, lists them. A voltage a \
          distribution system names cannot be deleted; renamed, the systems follow",
@@ -1390,7 +1301,6 @@ pub static ALL: &[Command] = &[
     edit(
         "distribution_system",
         ui_msg!("Distribution Systems"),
-        &[],
         "{name?, phases?: 1|2|3, wires?, l_l?, l_n?, l_g?, ground?, rename?, delete?: true} a distribution system of the project's \
          electrical settings. `wires` counts the line conductors and the neutral, not the protective one (3 phases: 3 or 4). `l_l`, `l_n` \
          and `l_g` name the voltages between two lines, a line and the neutral, and a line and earth (at least one; `l_l` from 2 phases; with 3 \
@@ -1401,7 +1311,6 @@ pub static ALL: &[Command] = &[
     edit(
         "wire_type",
         ui_msg!("Wire Types"),
-        &[],
         "{name?, material?: copper|aluminium, temperature?, insulation?, note?, sizes?: [{section, ampacity, label?}], rename?, delete?: true} \
          a wire type of the project's electrical settings: a conductor's `material`, working `temperature` (°C) and `insulation`, and \
          its table, `sizes`: the `section` of each row in mm² (smallest first, never less than the row before) and the `ampacity` it \
@@ -1412,7 +1321,6 @@ pub static ALL: &[Command] = &[
     edit(
         "panel",
         ui_msg!("Panel"),
-        &[],
         "{id?, distribution?, mains?, slots?, supply_from?} the electrical data of a distribution board, an equipment component: \
          `distribution` one of the project's distribution systems (`distribution_system` lists them), `mains` the main breaker in \
          amperes, `slots` how many single-pole breakers it takes (Max #1 Pole Breakers) and `supply_from` the board that supplies it, \
@@ -1423,7 +1331,6 @@ pub static ALL: &[Command] = &[
     edit(
         "coordinates",
         ui_msg!("Coordinates"),
-        &[],
         "{base?: [x,y,z], survey?: [x,y,z], move?: point|system, acquire?: link or CAD id, reset?: true} the project's \
          coordinates. `reset` puts the active location back on the internal origin (shared coordinates the file's own) and both \
          points on it, and pins every link placed by base points or shared coordinates by hand where it stands, so none moves. `acquire` takes \
@@ -1441,7 +1348,6 @@ pub static ALL: &[Command] = &[
     edit(
         "location",
         ui_msg!("Location"),
-        &[],
         "{name?, east?, north?, elevation?, latitude?, longitude?, angle?, scale?, crs?, rename?, activate?: true, delete?: true, \
          shift?: [de, dn, dz]} a named site of the project, one position of the building in the shared coordinates: \
          the Survey Point's shared `east`, `north` and `elevation` (mm), or its `latitude` and `longitude` through the site's map \
@@ -1456,7 +1362,6 @@ pub static ALL: &[Command] = &[
     edit(
         "specify_coordinates",
         ui_msg!("Specify Coordinates at a Point"),
-        &["CP"],
         "{at: [x,y,z] | [x,y], on?, level?, east, north, elevation, angle?} sets the active site so that internal point `at` \
          has the shared coordinates given (mm), turned to `angle` (degrees from project north to true north, east positive) when \
          given. A point picked in plan, `at: [x, y]`, takes its height from `on`, the element picked: a wall's bottom, a floor's, \
@@ -1467,7 +1372,6 @@ pub static ALL: &[Command] = &[
     edit(
         "rotate_project_north",
         ui_msg!("Rotate Project North"),
-        &["TN"],
         "{angle?: degrees, true_north?: true, about?: [x, y]} turns the whole model `angle` degrees counter-clockwise about \
          `about` (default the Project Base Point): every element that has a place in plan, \
          the Project Base Point and the Survey Point, and links placed by hand or by base points; and turns every location's \
@@ -1487,7 +1391,6 @@ pub static ALL: &[Command] = &[
     edit(
         "column",
         ui_msg!("Column"),
-        &["CL"],
         "{at: [x,y], type?, angle?, level?, top_level?, top_offset?, height?, base_offset?, attach_top?, attach_base?} a column, \
          its width along `angle` degrees; up to the next level, or `height` mm tall, or up to `top_level` (`top_offset` mm above \
          it). `attach_top`, `attach_base`: a roof or floor (id) its top follows from below, or its base stands on, as a wall's do",
@@ -1497,7 +1400,6 @@ pub static ALL: &[Command] = &[
     edit(
         "structural_column",
         ui_msg!("Structural Column"),
-        &["CL"],
         "{at: [x,y], type?, angle?, level?, top_level?, top_offset?, height?, base_offset?, attach_top?, attach_base?} a column of \
          the structure, as `column` makes one but in its own category with its own types (`type` with category structural column): \
          up to the next level, or `height` mm tall, or up to `top_level`, with `column`'s `top_offset`, `attach_top` and \
@@ -1507,7 +1409,6 @@ pub static ALL: &[Command] = &[
     edit(
         "footing",
         ui_msg!("Isolated Footing"),
-        &["FI"],
         "{at: [x,y], type?, thickness?, offset?, angle?, level?} an isolated (pad) footing, its plan the type's (category \
          footing), `thickness` mm thick (400) with its top `offset` mm over the level (0: at it), so it hangs below",
         footing,
@@ -1515,7 +1416,6 @@ pub static ALL: &[Command] = &[
     edit(
         "beam",
         ui_msg!("Beam"),
-        &["BM"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, rise?, justify?: top|centre|bottom, system?} signed rise in mm for a single vertical arc, zero for straight. A beam for each \
          segment of the points: its section the type's (category beam: `width` across, `depth` deep, or round), its `justify` \
          line (top by default) `offset` mm over the level at its start (0: at the level, so it hangs below) and `end_offset` at \
@@ -1525,7 +1425,6 @@ pub static ALL: &[Command] = &[
     edit(
         "strip_footing",
         ui_msg!("Wall Footing"),
-        &["FW"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, system?} a continuous footing under a wall for each segment of the \
          points, its section the type's (category stripfooting), its top `offset` mm over the level (0: at it)",
         strip_footing,
@@ -1533,7 +1432,6 @@ pub static ALL: &[Command] = &[
     edit(
         "pipe",
         ui_msg!("Pipe"),
-        &["PI"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} a pipe for each \
          segment of the points: its section the type's (category pipe: round, `width` the outside diameter), its `justify` line \
          (centre by default) `offset` mm over the level at its start (0: at the level) and `end_offset` at its end (the same: level), \
@@ -1544,7 +1442,6 @@ pub static ALL: &[Command] = &[
     edit(
         "duct",
         ui_msg!("Duct"),
-        &["DU"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} a duct for each \
          segment of the points: its section the type's (category duct: `width` across by `depth` deep, or round, `width` the \
          diameter), its `justify` line (centre by default) `offset` mm over the level at its start (0: at the level) and \
@@ -1555,7 +1452,6 @@ pub static ALL: &[Command] = &[
     edit(
         "conduit",
         ui_msg!("Conduit"),
-        &["CN"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} a conduit (eletroduto) \
          for each segment of the points, as `pipe` lays them: round, `width` its outside diameter; `system` names its circuit",
         conduit,
@@ -1563,7 +1459,6 @@ pub static ALL: &[Command] = &[
     edit(
         "cable_tray",
         ui_msg!("Cable Tray"),
-        &["CT"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} a cable tray (eletrocalha) \
          for each segment of the points, as `pipe` lays them: its section the type's `width` across by `depth` deep",
         cable_tray,
@@ -1571,7 +1466,6 @@ pub static ALL: &[Command] = &[
     edit(
         "wire",
         ui_msg!("Wire"),
-        &["EW"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} a wire (condutor) for \
          each segment of the points, as `pipe` lays them: round, `width` its outside diameter; `system` names its circuit",
         wire,
@@ -1579,7 +1473,6 @@ pub static ALL: &[Command] = &[
     edit(
         "down_conductor",
         ui_msg!("Down Conductor"),
-        &["DC"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} a down conductor \
          (condutor de descida, NBR 5419) for each segment of the points, as `pipe` lays them: round, or a flat strip; the same point \
          twice and two heights make one stand upright down a wall; `system` names the protection system it belongs to",
@@ -1588,7 +1481,6 @@ pub static ALL: &[Command] = &[
     edit(
         "ground_conductor",
         ui_msg!("Earthing Conductor"),
-        &["GC"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} an earthing conductor \
          (condutor de aterramento, the ring or mesh of NBR 5419) for each segment of the points, as `pipe` lays them, usually under \
          the level (a negative `offset`)",
@@ -1597,7 +1489,6 @@ pub static ALL: &[Command] = &[
     edit(
         "cabling",
         ui_msg!("Cabling"),
-        &["CB"],
         "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, justify?: top|centre|bottom, system?} structured cabling \
          (cabeamento estruturado, NBR 14565) for each segment of the points, as `pipe` lays them: round, `width` the cable's outside \
          diameter; `system` names the link or the network it belongs to",
@@ -1606,7 +1497,6 @@ pub static ALL: &[Command] = &[
     edit(
         "stair",
         ui_msg!("Stair"),
-        &[],
         "{start: [x,y], end?: [x,y] | angle?, level?, top_level?, height?, width?, riser?, tread?, landings?: [{at, turn?, winders?, balance?, length?, width?}, …], \
          line?, offset?, path?, spiral?, sketch?, type?, multistorey?, base_offset?, top_offset?, lock_going?, railings?} a stair from the middle of its first riser at `start`, climbing toward `end` (or `angle` degrees) up to the next level: \
          as many risers as keep each at most `riser` mm, treads `tread` deep (the project's building code's, 180 and 280 with \
@@ -1661,7 +1551,6 @@ pub static ALL: &[Command] = &[
     edit(
         "ramp",
         ui_msg!("Ramp"),
-        &[],
         "{start: [x,y], end?: [x,y] | angle?, level?, top_level?, height?, width?, slope?, landings?: [{at, turn?}, …], railings?} a ramp \
          from the middle of its foot at `start`, climbing toward `end` (or `angle` degrees) up to the next level, or `height` mm, \
          `width` wide (1200), at `slope` percent (8.33, 1 in 12), as long as that makes it; with landings `at` mm up, turning \
@@ -1677,7 +1566,6 @@ pub static ALL: &[Command] = &[
     edit(
         "railing",
         ui_msg!("Railing"),
-        &[],
         "{host: a stair or a ramp, side?: left|right, type?} | {path: [[x,y],…], level?, base_offset?, node_offsets?: [mm,…], hosts?: [id,…], type?} a \
          railing along the stair's or the ramp's sides (both, or the one going up it on `side`), 50 mm in from its edges and \
          climbing with it, going where it goes; or along `path`, `base_offset` mm above the level, or above the stairs, ramps \
@@ -1689,7 +1577,6 @@ pub static ALL: &[Command] = &[
     edit(
         "railing_hosts",
         ui_msg!("Railing Hosts"),
-        &[],
         "{id, add?: [id,…], remove?: [id,…]} the stairs, ramps, floors, roofs and toposolids railing `id` follows: where its line passes over \
          one it stands on that one's top (the stair or ramp it is made along first, then the rest in the order added), and \
          where over none it keeps the height it had last. Removing the stair or ramp it is made along keeps its line where it \
@@ -1699,7 +1586,6 @@ pub static ALL: &[Command] = &[
     edit(
         "railing_part",
         ui_msg!("Railing Part"),
-        &[],
         "{id, part?: {kind: rail|post|baluster|panel, name?, index}, parts?: [part, …], exclude?, height?: mm|null, extend_start?, \
          extend_end?, material?: name|null, params?: {name: value|null}, reset?} changes one part of railing `id` (or each of \
          `parts`) apart from its type: `exclude` leaves it out (true) or puts it back; `height` is a post's or a baluster's \
@@ -1714,7 +1600,6 @@ pub static ALL: &[Command] = &[
     edit(
         "roof",
         ui_msg!("Roof"),
-        &[],
         "{level?, boundary?: [[x,y],…], courtyards?: [[[x,y],…],…] | sketch?: [[[x,y],[x,y]],…], slope?, slopes?: [degrees, …], overhang?, pivot_offsets?: [inset from each eave, …], gables?: [edge, …], gable?, offset?, \
          extrusion?, openings?: [[[x,y],…],…], join?, type?} a roof on `level` (by default the one above the lowest), its \
          base `offset` mm above it. Over the walls of the level below, `overhang` mm (500) past their faces; over an explicit \
@@ -1737,7 +1622,6 @@ pub static ALL: &[Command] = &[
     edit(
         "dormer",
         ui_msg!("Dormer"),
-        &[],
         "{host, at: [x, y], width?, height?, slope?, window?, type?} a dormer on roof `host`, its front wall across the \
          slope through `at`: walls of `type` `width` mm (1600) apart, standing on the roof and `height` mm (1200) tall at \
          the front, under a gable roof of its own sloping `slope` degrees (30) that runs back into the host; the host open \
@@ -1748,7 +1632,6 @@ pub static ALL: &[Command] = &[
     edit(
         "dimension",
         ui_msg!("Aligned Dimension"),
-        &["DI"],
         "{refs: [ref, …], at: [x, y], level?, view?, ceiling?, kind?: aligned|linear|angular|radial|diameter|arc_length, orient?: \
          horizontal|vertical} `level` is the plan it is in: a level's, a plan view or a detail of a plan; `ceiling: true`, that \
          plan's reflected ceiling plan rather than its floor plan. With a section/elevation `view`, `at` is [along, height] \
@@ -1792,19 +1675,17 @@ pub static ALL: &[Command] = &[
     edit(
         "dimension_3d",
         ui_msg!("Aligned Dimension in 3D"),
-        &[],
         "{refs: [ref, ref], at: [x, y, z], view?, type?} an aligned dimension in a 3D view (the default 3D view unless `view` \
          names another, by name or id), kept by the view and drawn in it and on a sheet that holds it: how far apart its two \
          references are, along a line through `at` moved square off them. A ref is {at: [x, y, z]}, a point of the model, or \
          {at, edge: [[x, y, z], [x, y, z]]}, a point on an edge, which it measures square to (from a point, to the edge's line; \
          between two parallel edges, how far apart they are). `type` is a dimension type, the aligned one's unless told. On the \
-         desktop, Aligned Dimension (DI) in the 3D view runs it. Returns its id and its length",
+         desktop, Aligned Dimension in the 3D view runs it. Returns its id and its length",
         dimension_3d,
     ),
     edit(
         "text",
         ui_msg!("Text"),
-        &["TX"],
         "{text, at: [x, y], view?, ceiling?, type?, angle?, align?: left | center | right, alignment_width?: paper mm, leader?: [x, y], leader_kind?, override_format?, runs?: [{from, to, \
          bold?, italic?, underline?, font?, size?, align?}, …]} a text note. A run's `align` sets justification on each line it touches. \
          The first line's top left is at `at`, in a view by name or id: a level's \
@@ -1822,7 +1703,6 @@ pub static ALL: &[Command] = &[
     edit(
         "annotation",
         ui_msg!("Annotation Symbol"),
-        &[],
         "{object, variant?, sheet? | view?, at: [x, y], angle?, mirrored?, values?: {parameter: value}} an annotation \
          variant placed in a sheet or a flat view: a level's plan, a plan view, a ceiling plan, a section, an \
          elevation or a detail view. `object` must be of category `annotation`. The first variant is the default. `at` is \
@@ -1837,7 +1717,6 @@ pub static ALL: &[Command] = &[
     edit(
         "table",
         ui_msg!("TextTable"),
-        &[],
         "{id?, sheet?, view?, at: [x, y], columns?: [{heading, width?, align?}], rows?: [[text | {value, source}]], \
          merges?: [{row, col, span}], style?, title?, width?} a table on a sheet (paper mm) or in a view: columns with \
          widths (0: as wide as its cells) and alignment, rows of literal text or sources — {parameter: name}, \
@@ -1848,7 +1727,6 @@ pub static ALL: &[Command] = &[
     edit(
         "legend",
         ui_msg!("Legend"),
-        &[],
         "{id?, sheet?, view?, at: [x, y], category, types?: [name], columns?: [heading | {heading, width?, align?}], \
          title?, width?, style?} a legend of a category's types: a sample beside each name, then the columns asked for \
          (Type, Thickness, Width, Height, Size, Material). None of `types`, every type of the category",
@@ -1857,7 +1735,6 @@ pub static ALL: &[Command] = &[
     edit(
         "note_block",
         ui_msg!("Note Block"),
-        &[],
         "{id?, sheet?, view?, at: [x, y], width?, items: [text], title?, style?} a numbered note block: one column, each \
          item numbered and wrapped at `width` mm; edited as a table with `table` and `refresh_table`",
         note_block,
@@ -1865,7 +1742,6 @@ pub static ALL: &[Command] = &[
     edit(
         "refresh_table",
         ui_msg!("Refresh Table"),
-        &[],
         "{id | ids} read every table, legend and note block named again from the model: a legend's types, a note block's \
          items, and every cell's parameter, schedule total or formula. Returns the tables as they now read",
         refresh_table,
@@ -1873,7 +1749,6 @@ pub static ALL: &[Command] = &[
     edit(
         "text_type",
         ui_msg!("Text Types"),
-        &[],
         "{name?, font?, size?, bold?, italic?, underline?, width_factor?, tracking?, line_spacing?, color?, border?, border_offset?, border_pen?, border_size?: [width_mm,height_mm] or null, \
          like?, rename?, delete?: true} a text type of the project's: its `font`, any the system has, or one OpenArchiStudio carries \
          (IBM Plex Sans, IBM Plex Mono, OpenArchiStudio Lettering: single-stroke capitals); Arial, the default, letters on any system \
@@ -1891,7 +1766,6 @@ pub static ALL: &[Command] = &[
     edit(
         "dimension_constraint",
         ui_msg!("Dimension Constraints"),
-        &[],
         "{id, equal?: bool, locked?: [segment, …]} an aligned or linear dimension's constraints: \
          `equal` keeps its segments equal (what it measures to between its first and last moves to keep them so, its ends \
          staying); `locked` lists the segments (counted from 0, west to east or south to north) kept at the lengths they \
@@ -1902,7 +1776,6 @@ pub static ALL: &[Command] = &[
     edit(
         "dimension_segment",
         ui_msg!("Delete Dimension Segment"),
-        &[],
         "{id, segment} takes one segment out of an aligned or a linear dimension's chain: the chains either side of it stay, \
          each measured to the references it had, so the deleted segment's measures are not made one with a neighbour; the left \
          chain keeps this dimension, the right one is new at the same line. A chain left with one segment loses its equality, \
@@ -1913,7 +1786,6 @@ pub static ALL: &[Command] = &[
     edit(
         "dimension_text",
         ui_msg!("Dimension Text"),
-        &[],
         "{id, segment?, prefix?, suffix?, above?, below?, replace?, offset?, lettering?} a dimension's text: what goes \
          before and after its numbers, over and under them, or in place of them. With `segment` (its numbers counted from 0, \
          west to east or south to north, as `labels` lists them), that one's own, over the dimension's where it says \
@@ -1927,7 +1799,6 @@ pub static ALL: &[Command] = &[
     edit(
         "dimension_type",
         ui_msg!("Dimension Types"),
-        &[],
         "{name?, like?, rename?, delete?: true, …values} a project dimension type, \
          lengths mm on paper. Graphics: `string` continuous|baseline|ordinate (Dimension String Type; baseline lines \
          `baseline_spacing` apart, 7), `tick` diagonal|half_diagonal|right_angle|crossbar|chevron|ring|crossed_ring|target|dot|none or \
@@ -1952,7 +1823,6 @@ pub static ALL: &[Command] = &[
     edit(
         "grid_type",
         ui_msg!("Grid Types"),
-        &[],
         "{name?, like?, rename?, delete?: true, …values} a project grid type: `symbol` \
          bubble|annotation_object|none and `heading` {object?: {name, variant?, offset?, values?, bindings?}}; Graphics: `line_pattern` (a \
          line pattern of the project's, mm on paper; null, a solid line), `line_pen` (0 to 16; 4), `color` \
@@ -1966,7 +1836,6 @@ pub static ALL: &[Command] = &[
     edit(
         "spot",
         ui_msg!("Spot Elevation"),
-        &["EL"],
         "{at: [x, y], view?, host?, origin?: base|survey, type?} a spot elevation: in a level's plan (the lowest by default), the \
          height of the top of what stands on the level at `at` (or of `host`), following it; in a section or an elevation, \
          of its point `at`, along and up. It reads from `origin`: the Project Base Point (the default) or the Survey Point, \
@@ -1978,7 +1847,6 @@ pub static ALL: &[Command] = &[
     edit(
         "spot_coordinate",
         ui_msg!("Spot Coordinate"),
-        &["PC"],
         "{at: [x, y], view?, ceiling?, type?, origin?: base|survey|internal, host?, end?: [x, y], leader?, shoulder?} a spot \
          coordinate in a level's plan (the lowest by default): the north and east of `at`, and its elevation, as its type \
          (`spot_coordinate_type`) says. Without `type`, the project's type that reads from `origin`: the Survey Point (the \
@@ -1992,7 +1860,6 @@ pub static ALL: &[Command] = &[
     edit(
         "north_arrow",
         ui_msg!("North Arrow"),
-        &[],
         "{at: [x, y], view?} place an arrow pointing to true north in a plan (the lowest by default). Its direction \
          follows the active project location and its size stays fixed on paper",
         north_arrow,
@@ -2000,7 +1867,6 @@ pub static ALL: &[Command] = &[
     edit(
         "spot_coordinate_type",
         ui_msg!("Spot Coordinate Types"),
-        &[],
         "{name?, like?, rename?, delete?: true, …values} a project spot coordinate type, \
          lengths mm on paper. Constraints: `rotate_with_component` (its text turns with the component it reads). \
          Graphics: `leader_arrowhead` filled|empty|dot|empty_dot|none, `arrowhead_size` (2.5), `leader_pen` and \
@@ -2020,7 +1886,6 @@ pub static ALL: &[Command] = &[
     edit(
         "spot_elevation_type",
         ui_msg!("Spot Elevation Types"),
-        &[],
         "{name?, like?, rename?, delete?: true, …values} a spot elevation type of the project's: `units` (mm, cm, m, in, ft, \
          ft-in; null for the project's), `decimals` (0 to 6; null for the project's precision; not in inches or feet and \
          inches), `symbol` none|triangle|rectangle|annotation_object (rectangle puts the label in a rectangular frame, as \
@@ -2036,7 +1901,6 @@ pub static ALL: &[Command] = &[
     edit(
         "level_type",
         ui_msg!("Level Types"),
-        &[],
         "{name?, like?, rename?, delete?: true, …values} a level type of the project's: `units` (mm, cm, m, in, ft, ft-in; \
          null for the project's), `decimals` (0 to 6; null for the project's precision; not in inches or feet and inches), \
          `show_name` (true), `symbol` none|triangle|circle|annotation_object, `symbol_size` (5), `heading` {object?, type?, offset?, \
@@ -2050,7 +1914,6 @@ pub static ALL: &[Command] = &[
     edit(
         "section_type",
         ui_msg!("Section Types"),
-        &[],
         "{name?, like?, rename?, delete?: true, …values} a section type of the project's: `start_marker` \
          flag|tick|annotation_object|none, `end_marker` flag|tick|annotation_object|none, `start_object` and \
          `end_object` {name, variant?, offset?, values?, bindings?} when that end is annotation_object, `heading` \
@@ -2066,7 +1929,6 @@ pub static ALL: &[Command] = &[
     edit(
         "elevation_type",
         ui_msg!("Elevation Types"),
-        &[],
         "{name?, like?, rename?, delete?: true, …values} an elevation type of the project's: `marker` \
          circle_flag|arrow|annotation_object|none, `heading` {object?: {name, variant?, offset?, values?, bindings?}, text_offset?, \
          label?}, `numbering` {mode manual|auto, \
@@ -2080,7 +1942,6 @@ pub static ALL: &[Command] = &[
     edit(
         "spot_slope",
         ui_msg!("Spot Slope"),
-        &[],
         "{at: [x, y], view?, ceiling?, host?} a spot slope in a level's plan (the lowest by default; `ceiling: true`, its \
          reflected ceiling plan): how steeply the top of the floor \
          or roof at `at` (or `host`) falls there, %, an arrow pointing downhill; it follows the top. The reply gives `slope` \
@@ -2090,7 +1951,6 @@ pub static ALL: &[Command] = &[
     edit(
         "tag",
         ui_msg!("Tag by Category"),
-        &["TG"],
         "{ids?: [id,…], label?, level?, ceiling?, category?, offset?: [dx, dy], leader?} tags elements with a field of theirs: a door's or \
          window's mark, a room's name, else the type, or `label`, any field its category's schedule has (`Height`, `Area`, a \
          project parameter); doors, windows, walls, columns, components, floors, ceilings, roofs, rooms, runs and stairs. `offset` \
@@ -2102,7 +1962,6 @@ pub static ALL: &[Command] = &[
     edit(
         "section",
         ui_msg!("Section"),
-        &["CR"],
         "{start: [x,y], end: [x,y], near?, depth?, name?, type?, number?} a section view along the line, looking to its left \
          (drawn west to east, it looks north): it cuts the model at the line and sees from `near` mm past it (0, its line, \
          without one) to `depth` mm past it, or everything without a far clip. `type` names a section type; at an automatic \
@@ -2112,7 +1971,6 @@ pub static ALL: &[Command] = &[
     edit(
         "elevation",
         ui_msg!("Elevation"),
-        &[],
         "{on?: id, reference?: [[x,y],[x,y]], facing?: north|south|east|west, at?: [x,y], start?, end?, near?, depth?, name?, \
          type?, number?} an elevation view. It sees from `near` mm past its line (0, its line, without one) to `depth` mm \
          past it, or everything without a far clip. With `on` (a wall, a line, a floor's, roof's or ceiling's edge, a grid or any element with a straight \
@@ -2128,7 +1986,6 @@ pub static ALL: &[Command] = &[
     edit(
         "sheet",
         ui_msg!("Sheet"),
-        &[],
         "{number?, name?, size?: ISO A0–A4|ISO B1–B4|ARCH A–E|ARCH E1–E3|ANSI A–E|SUPER B|width x height in mm, \
          orientation?: landscape|portrait, title_block?, params?} a sheet, with a title block object placed on it at its \
          paper's origin: `title_block` \"Object: Variant\" (or the object's name), the project's first title block \
@@ -2145,7 +2002,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "title_block",
         ui_msg!("Title Block"),
-        &["TB"],
         "{sheet?, type?, name?, starter?, path?, units?: auto|mm|cm|m|in|ft, sizes?} title blocks, objects of the \
          `title_block` category (`object` makes and edits one in full). With `sheet` (an id or a number), puts the title block \
          `type` (\"Object: Type\", or an object's name for its type of the standard's paper, else its first) on that sheet at \
@@ -2166,7 +2022,6 @@ pub static ALL: &[Command] = &[
     edit(
         "place",
         ui_msg!("Place View"),
-        &[],
         "{sheet: number or id, view: a level's, section's, elevation's, schedule's or 3D view's name or id, at?: [x, y], \
          scale?, angle?, azimuth?, elevation?, detail_number?: positive integer} puts the view on the sheet at 1 : `scale` (by \
          default the view's own, see `scale`; an \
@@ -2185,7 +2040,6 @@ pub static ALL: &[Command] = &[
     edit(
         "detail_view",
         ui_msg!("Callout"),
-        &[],
         "{parent: a plan's, section's or elevation's name or id, region: [[x, y], [x, y]], scale?: 1–50, name?, number?} a \
          callout: a fragment of its parent drawn larger, at 1 : `scale` (5 by default), cropped to `region` (in the \
          parent's coordinates: its south-west and north-east corners in a plan, its distance along the line and its heights in \
@@ -2197,7 +2051,6 @@ pub static ALL: &[Command] = &[
     edit(
         "crop",
         ui_msg!("Crop View"),
-        &[],
         "{view, region?: [[x, y], [x, y]] | null} crops a level's plan to the region's south-west and north-east corners \
          (plan mm), or a section or an elevation to its bottom left and top right (along its line from its start, and up: \
          its line then runs between them, and the notes in it stay put); null uncrops it; without a region, it crops to \
@@ -2207,7 +2060,6 @@ pub static ALL: &[Command] = &[
     edit(
         "duplicate_view",
         ui_msg!("Duplicate View"),
-        &["DP"],
         "{view, mode?: duplicate|detailing|dependent, name?} duplicates a plan (a level's own plan, or a plan view), a section \
          or an elevation. A section or an elevation accepts only `duplicate`: a new independent one with the same cut line or \
          direction, reference, mark, depth, crop, graphics, assigned template, scale and underlay, without annotation. \
@@ -2222,7 +2074,6 @@ pub static ALL: &[Command] = &[
     edit(
         "underlay",
         ui_msg!("Underlay"),
-        &[],
         "{view, source?: view | null, on?, color?: \"#rrggbb\" | [r, g, b], fills?, hide_annotation?, front?, offset?: [x, y], \
          move?: [dx, dy], angle?, rotate?: degrees, about?: [x, y], reset?} another view drawn under plan, section or elevation \
          `view`, as Archicad's Trace & Reference: any plan (a level's or a plan view), section or elevation but itself, as its own \
@@ -2242,7 +2093,6 @@ pub static ALL: &[Command] = &[
     edit(
         "scale",
         ui_msg!("View Scale"),
-        &[],
         "{view, scale?: 1 | … | 100000} a plan's, section's or elevation's scale, 1 : `scale`: the paper the view stands for, \
          1 mm of paper being `scale` mm of the model. Its annotation (lettering, grid bubbles, tags, dimension ticks…) and its \
          line weights (pens) are that paper's, so a screen shows them as the paper would at its zoom. Every view has one: \
@@ -2254,7 +2104,6 @@ pub static ALL: &[Command] = &[
     edit(
         "detail",
         ui_msg!("Detail Level"),
-        &[],
         "{view, detail?: coarse | medium | fine} how much a plan, a section or an elevation draws of what it cuts: coarse, one \
          poché and openings as their gaps; medium, compound layers with the lines between them and an opening's leaf, swing and \
          glass; fine (the default), the layers' patterns and a floor's surface pattern too. An object's forms and symbols with \
@@ -2266,7 +2115,6 @@ pub static ALL: &[Command] = &[
     edit(
         "stair_storeys",
         ui_msg!("Separate Storeys"),
-        &[],
         "{id} makes multistorey stair `id` a stair for each storey it climbs, each on its own level up to the next, so any one \
          of them can be changed apart from the others. The first stays stair `id`; the answer lists the others. The stairs are \
          as they were, storey by storey",
@@ -2275,7 +2123,6 @@ pub static ALL: &[Command] = &[
     edit(
         "stair_display",
         ui_msg!("Stair Display"),
-        &[],
         "{view, below?, same?, above?, by_type?: true} how stairs show in a plan view, in place of what each stair's type says: \
          `below`, `same` and `above` for the level under a stair, its own level and the level it climbs to, each \
          break_visible_hidden, no_break_visible, below_visible, above_visible, no_break_hidden, above_hidden, below_hidden, \
@@ -2286,7 +2133,6 @@ pub static ALL: &[Command] = &[
     edit(
         "visual_style",
         ui_msg!("Visual Style"),
-        &[],
         "{view?: \"{3D}\" | a 3D view's name or id, style?: shaded | hidden_line | wireframe} how a 3D view draws its surfaces: \
          shaded (lit, in their materials' colours and textures, the default); hidden_line (paper-white with their edges, what \
          a face hides staying hidden); wireframe (every edge, seen through the faces). Without `style` it only says what the \
@@ -2296,7 +2142,6 @@ pub static ALL: &[Command] = &[
     edit(
         "type",
         ui_msg!("Edit Type"),
-        &[],
         "{category: wall|floor|ceiling|door|window|column|structuralcolumn|footing|roof|railing|room|toposolid|framing|beam|stripfooting|pipe|duct|conduit|\
          cabletray|wire|downconductor|groundconductor|cable|curtainpanel|mullion|cornermullion, name, thickness?, tangent_arcs? (floors, build arc faces on tangents) | width?, height?, sill?, operation? | width?, depth?, round?, sides? (round columns, 8 to 256), \
          material?, profile?, shape?, web?, flange?, radius?, clear_section? | height?, spacing?, rails?, posts?, panel?, transition?, extra?, extension?, plan?, line_visible?, line_hidden? | floor?, floor_offset?, ceiling?, ceiling_offset?, colour?\
@@ -2358,7 +2203,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "material",
         ui_msg!("Materials"),
-        &[],
         "{name, color?: \"#rrggbb\" | [r, g, b], transparency?: 0-100, cut?, cut_color?, cut_background?, cut_background_color?, surface?, \
          surface_color?, surface_background?, surface_background_color?, texture?: {kind?, size?: [w, h], angle?, offset?: [x, y], path?, \
          image?} | null, cut_image?: {size?, angle?, offset?, path?, image?} | null, surface_image?: (the same) | null, \
@@ -2390,7 +2234,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "standard_color",
         ui_msg!("Standard Colors"),
-        &[],
         "{action?: list|create|import|remove, collection?, search?, code?, name?, file?, source?, replace?, path?} collections of named \
          colours, as near as a screen comes: `RAL` (RAL Classic, the default) and `CSS` ship with OpenArchiStudio, and each says its `source`. \
          `list` (the default) gives a collection's colours, those whose code or name holds every word of `search`, and the \
@@ -2406,7 +2249,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "favorite",
         ui_msg!("Favorites"),
-        &[],
         "{action?: list|save|load|delete, kind?: material|object, name?, as?, replace?, path?} save objects with their materials and \
          textures to your personal library, or load a favorite into the project. Use as to choose another name and replace to \
          update an existing item. Title blocks are objects. The default action lists favorites",
@@ -2417,7 +2259,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "shared_parameters",
         ui_msg!("Shared Parameters"),
-        &[],
         "{path, action?: list|create|add_group|add|load|export, group?, name?, guid?, kind?, of?, description?, visible?, \
          modifiable?, object?, instance?, under?, replace?} manages a native .oasshared file for object parameters. \
          List returns the groups, their parameters and the project objects using each GUID. Create writes \
@@ -2432,7 +2273,6 @@ pub static ALL: &[Command] = &[
     edit(
         "paint",
         ui_msg!("Paint"),
-        &["PT"],
         "{id | ids, face?, material} paints a face of the elements with a material of the library: its \
          colour and texture show in the 3D view over what their types are made of. `face`: a wall's `exterior` or `interior`, a \
          floor's `sides`, a floor's, roof's or ceiling's `top` or `bottom`, and `all` for a column, a component, a door, a window, a stair, a ramp or \
@@ -2442,7 +2282,6 @@ pub static ALL: &[Command] = &[
     edit(
         "parameter",
         ui_msg!("Project Parameters"),
-        &[],
         "{name, kind?: text|number|integer|length|area|volume|angle|yesno, categories?: [wall|floor|ceiling|roof|door|window|room|\
          column|component|stair|ramp|railing|railingrail|railingpost|railingbaluster|railingpanel|mass, …], sets?: {category: property set name|null}, classification?: {system, \
          edition?}|null, rename?, delete?: true, description?, group?, read_only?: bool, scope?: instance|type, dictionary?: null, \
@@ -2473,7 +2312,6 @@ pub static ALL: &[Command] = &[
     edit(
         "parameter_batch",
         ui_msg!("Parameter Batch"),
-        &[],
         "{ops: [{op?: set, …`parameter`'s params} | {op: delete, name} | {op: duplicate, name, as?} | {op: rename, names: [..], \
          prefix?, suffix?, find?, replace?}], dry_run?: true} several changes to project parameters, all or none and one undo step. \
          A duplicate is a parameter of its own, with its own GUID; its values don't come with it. `dry_run` says what would be done \
@@ -2483,7 +2321,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "parameter_import",
         ui_msg!("Import Parameters"),
-        &[],
         "{path, dry_run?: true, map?: {their category: ours | null}, categories?: [..], resolve?: {name: same|separate|skip}, \
          scopes?: {name: instance|type}, names?: [..], replace_categories?: true, skip_conflicts?: true} parameter definitions from a .xlsx \
          or .csv table (columns GUID, Name, Kind, Categories, Group, Description, Instance/Type, User Modifiable) or a .oasparams \
@@ -2520,7 +2357,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "dictionary_mount",
         ui_msg!("Load Parameter Dictionary"),
-        &[],
         "{path} or {name, remove: true}: a dictionary's file loaded in the project, which remembers it and saves it as part of the \
          project; several can be. Nothing comes into the project until `parameter_import`. A dictionary moved is found by its GUID, and \
          takes its new path; another dictionary of a name already loaded is refused. `remove` is refused while a parameter comes from it",
@@ -2531,7 +2367,6 @@ pub static ALL: &[Command] = &[
     edit(
         "parameter_merge",
         ui_msg!("Merge Parameters"),
-        &[],
         "{from, into, overwrite?: true} parameter `from`'s values, and the schedules, filters, tags and formulas that name it, moved to \
          `into`, of the same kind; `from` goes, and files holding its GUID mean `into` from then on. Elements holding both with different \
          values stop it unless `overwrite` takes `from`'s",
@@ -2540,7 +2375,6 @@ pub static ALL: &[Command] = &[
     edit(
         "parameter_purge",
         ui_msg!("Purge Parameters"),
-        &[],
         "{dry_run?: true} takes out the project parameters nothing uses (no value, schedule, view filter, tag or calculated field); \
          answers the names",
         crate::parameters::purge,
@@ -2548,14 +2382,12 @@ pub static ALL: &[Command] = &[
     edit(
         "object_parameter_transfer",
         ui_msg!("Transfer Object Parameters"),
-        &[],
         "{from, to: [objects], names: [..], prefix?, suffix?, find?, replace?} copy object inputs and their formula dependencies. Existing names are skipped and listed",
         crate::parameters::object_transfer,
     ),
     edit(
         "object_parameter_add",
         ui_msg!("Add Object Parameters"),
-        &[],
         "{objects: [..], inputs: [{name, kind?: length|number|angle|yesno|material|text, instance?: true, value?, formula?, group?, \
          definition?: GUID}]} add inputs to all selected objects in one step. A variant inherits the default until it sets its own value. \
          Use definition to link a dictionary or project parameter. Existing names are skipped and listed",
@@ -2564,7 +2396,6 @@ pub static ALL: &[Command] = &[
     edit(
         "type_parameter",
         ui_msg!("Type Parameter Values"),
-        &[],
         "{category, type, values?: {parameter: value | null}, copy_to?: type} or {object, variant, ...}: a type's values of the project's \
          type parameters (scope `type`), which every element of the type reads; null takes one away. `copy_to` gives another type of \
          the same category the values this one has. With neither, answers the values it has",
@@ -2582,7 +2413,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "classification_table",
         ui_msg!("Load Classification Table"),
-        &[],
         "{path, system, table?, name?, edition?, prefix?, dry_run?} a classification table read into the project from its .csv or \
          .xlsx (columns by heading: Code or Number, Title or Description, Parent optional; or the first two), kept in the project. \
          `table` is the system's key (Ss, Pr, 23, 3E…); `system` custom with a `name` loads a table of your own. A file holding \
@@ -2594,7 +2424,6 @@ pub static ALL: &[Command] = &[
     edit(
         "classification_parameters",
         ui_msg!("Load Classification Parameters"),
-        &[],
         "{system, tables?: [keys], scopes?: {key: instance|type}, categories?: {key: [categories]}, cobie?: {Type: table, Space: \
          table}, sheets?: [Type, Component, Space], dry_run?} a system's parameters made in the project, with the same GUIDs in every \
          project, and bound to its tables: each table's `<table> Number` and `<table> Title` (Uniclass Ss Number…). COBie's fields \
@@ -2605,7 +2434,6 @@ pub static ALL: &[Command] = &[
     edit(
         "classify",
         ui_msg!("Classify"),
-        &[],
         "{assign: [{target, table? | parameter?, code | null}], dry_run?} codes written from the tables: `target` is an element's id \
          or GUID, or a type's GUID; a type parameter's code goes on the element's type. The code must be in the table its parameter \
          is bound to, and its title is written with it from the table. All or none: `dry_run` says what each would write and what \
@@ -2638,7 +2466,6 @@ pub static ALL: &[Command] = &[
     edit(
         "project_info",
         ui_msg!("Project Information"),
-        &[],
         "{name?, number?, client?, address?, status?, issue_date?, author?, organization?, organization_description?, building?, \
          params?: {parameter: value | null}}: the project's information. Each field is text (`\"\"` \
          empties it; only `address` has lines, by `\\n`); `name` is the project's name. `params` sets its values of the project \
@@ -2651,7 +2478,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "object",
         ui_msg!("Load Object"),
-        &[],
         "{name?, id?, names?, category?, inputs?: [{name, kind?, value?, instance?, formula?, group?, shared?}], \
          locals?: [{name, kind?: material, formula}], variants?: {name: {input: value}}, body?: [form], plan?: [symbol], parts?: [{name, object}], \
          placements?: [{object, variant, at?, offset?, angle?, values?}], options?, operation?, connectors?, adaptive?, \
@@ -2674,7 +2500,6 @@ pub static ALL: &[Command] = &[
     edit(
         "symbol_set",
         ui_msg!("Load Symbol Set"),
-        &[],
         "{set: iec60617, names?: en|nl|fr} loads a set of objects drawn as plan symbols: `iec60617` (`arei`, its old name, \
          still works) is IEC 60617's graphical symbols as the Belgian AREI/RGIE prints them (Table 2.23: switches, sockets, \
          light points, appliances, sources, domotics, protection), 54 objects, switches in the switch category, sockets in \
@@ -2694,7 +2519,6 @@ pub static ALL: &[Command] = &[
     edit(
         "component",
         ui_msg!("Component"),
-        &["CM"],
         "{object, variant?, at: [x,y], level?, angle?, offset?, mirrored?, values?: {parameter: value}, adaptive?: {frames: {number: {origin,x,y,z}}, context?}, host?: {level: name|id} | \
          {plane: name|id|GUID} | {face: {element: id|GUID, face: exterior|interior|top|bottom}}} an object variant placed, the first by default: at a point on a level, turned `angle` degrees \
          counter-clockwise, `offset` mm up from the level (none: the object's Default Elevation, unless work plane-based), and \
@@ -2718,7 +2542,6 @@ pub static ALL: &[Command] = &[
     edit(
         "flip",
         ui_msg!("Flip"),
-        &[],
         "{ids: [wall | stair | door | window, …], hand?, facing?, cycle?} turns walls round about their location lines: \
          their exterior sides go to the other side, their doors and windows stay where they are. A stair climbs the \
          other way: from where its top was, down the same runs, landings and winders, to where its foot was. A door or a window in \
@@ -2731,7 +2554,6 @@ pub static ALL: &[Command] = &[
     edit(
         "modify",
         ui_msg!("Modify"),
-        &[],
         "{id | ids: [id,…], …fields} change fields as `elements` shows them, of one element or several; `level` and `top_level` may be names. \
          `join: false` on a wall or a run turns off its joins: its ends stay square and it neither stretches with its neighbours nor pulls \
          them. A wall given another `location` keeps that line where it is and moves across it; with \
@@ -2757,7 +2579,6 @@ pub static ALL: &[Command] = &[
     edit(
         "match_properties",
         ui_msg!("Match Properties"),
-        &["MA"],
         "{from: id, ids: [id,…]} gives the elements in `ids` the type of `from` (and, for components, its object). \
          Only elements of `from`'s category take it, the rest come back in `skipped`. Returns {modified, skipped}",
         match_properties,
@@ -2765,7 +2586,6 @@ pub static ALL: &[Command] = &[
     edit(
         "pin",
         ui_msg!("Pin"),
-        &["PN"],
         "{ids: [id,…]} pins elements where they are: `move`, `rotate`, `mirror`, `align`, `delete`, `flip`, `split`, \
          `corner`, `trim_extend`, `fillet`, `offset` with `copy` false and the detail line tools refuse them until `unpin`. \
          A pinned element is marked `pinned` in `elements` and kept in the file. Returns {pinned: [ids]}",
@@ -2774,14 +2594,12 @@ pub static ALL: &[Command] = &[
     edit(
         "unpin",
         ui_msg!("Unpin"),
-        &["UP"],
         "{ids: [id,…]} unpins elements that `pin` pinned, so they can be moved, drawn or deleted again; returns {unpinned: [ids]}",
         unpin,
     ),
     edit(
         "align",
         ui_msg!("Align"),
-        &["AL"],
         "{id, reference: [[x,y],[x,y]], line: [[x,y],[x,y]], lock?: true, to?: id} aligns an element's picked line with a \
          reference in plan: turns by the smaller angle about the picked line's midpoint, then moves it onto the reference, keeping \
          its size. Doors and windows slide along their host wall; they cannot turn independently. With `lock`, \
@@ -2793,7 +2611,6 @@ pub static ALL: &[Command] = &[
     edit(
         "dimension_value",
         ui_msg!("Dimension Value"),
-        &[],
         "{id, value, segment?, hold?: start|end|both|ref} types a length into an aligned or a linear dimension's segment (the \
          first unless told), as a click on its number does: with `hold` `start` (the default), the segment's first reference \
          stays and its second moves along the dimension so the segment is `value` mm; with `end`, the second stays and the \
@@ -2808,7 +2625,6 @@ pub static ALL: &[Command] = &[
     edit(
         "move",
         ui_msg!("Move"),
-        &["MV"],
         "{ids: [id,…], by: [dx, dy] | [dx, dy, dz], view?, end?: start|end} A `dz` raises what moves (lowers it, below none): \
          its offset from its level takes the rise, a door's or a window's sill, a level's elevation (a level moves only up or \
          down, and what stands on it with it); what has no height of its own (annotation, grids) moves in plan only. With a \
@@ -2827,7 +2643,6 @@ pub static ALL: &[Command] = &[
     edit(
         "wall_length",
         ui_msg!("Wall Length"),
-        &[],
         "{id, value} gives one wall a length, as a temporary dimension beside it types one: both ends free or both joined \
          move evenly, one joined moves its free end alone; a curved wall keeps its turn, its end moving along its chord. \
          Returns {moved, by, length}",
@@ -2836,7 +2651,6 @@ pub static ALL: &[Command] = &[
     edit(
         "copy",
         msg!("Copy"),
-        &["CO"],
         "{ids: [id,…], by: [dx, dy] | [dx, dy, dz]} copies elements, with the doors and windows of copied walls, `dz` mm higher \
          (lower, below none) as `move` raises them; a level is copied only up or down, as a new level that much higher, named \
          after it. Returns the copies' ids",
@@ -2855,7 +2669,6 @@ pub static ALL: &[Command] = &[
     edit(
         "cut_to_clipboard",
         msg!("Cut to Clipboard"),
-        &[],
         "{ids: [id,…], view?} Cut (Ctrl+X): `copy_to_clipboard`, and the elements deleted, in one step. Returns \
          {clipboard, count, left_out, deleted}",
         cut_to_clipboard,
@@ -2863,7 +2676,6 @@ pub static ALL: &[Command] = &[
     edit(
         "paste",
         msg!("Paste"),
-        &[],
         "{clipboard?, mode?, view?, at?: [x, y], by?: [dx, dy], levels?: [level,…], level?, views?: [view,…]} Paste \
          (Ctrl+V) of what `copy_to_clipboard` kept (or the text `clipboard` gives, from another OpenArchiStudio), into `view` (the open \
          one: a level's plan, a plan view, a section, an elevation, a sheet or a 3D view). `mode`: `manual` (Paste from \
@@ -2881,7 +2693,6 @@ pub static ALL: &[Command] = &[
     edit(
         "rotate",
         ui_msg!("Rotate"),
-        &["RO"],
         "{ids: [id,…], about?: [x, y], angle, copy?} turns elements about a point by `angle` degrees, counter-clockwise; walls \
          joined to them stay joined, and doors and windows turn with their walls. A viewport turns on its sheet about its own \
          middle (or `about`), its title staying horizontal; it is never copied or mirrored, and it turns apart from model \
@@ -2891,7 +2702,6 @@ pub static ALL: &[Command] = &[
     edit(
         "change_level",
         ui_msg!("Change Base Level"),
-        &[],
         "{ids: [id,…], level} puts each element on `level` where it stands: its base offset (or its offset) takes up the \
          difference between the two levels, so nothing moves; a top tied to a level stays tied to it, and an unconnected \
          height stays as tall. For what stands on a level and has an offset from it: walls, floors, ceilings, roofs, \
@@ -2903,7 +2713,6 @@ pub static ALL: &[Command] = &[
     edit(
         "mirror",
         ui_msg!("Mirror"),
-        &["MM", "DM"],
         "{ids: [id,…], axis: [[x, y], [x, y]], copy?} mirrors elements across the line through two points; mirrored doors \
          and windows face the other way; a viewport is turned, not mirrored",
         mirror,
@@ -2911,7 +2720,6 @@ pub static ALL: &[Command] = &[
     edit(
         "scale_elements",
         ui_msg!("Scale"),
-        &["RE"],
         "{ids: [id,…], about: [x, y], factor} makes annotation, CAD drawings, images and PDFs `factor` times their size \
          about `about`, which stays, in the terms they're drawn in (a plan's x and y; a section's or an elevation's along \
          and up). Detail lines and filled regions (their arcs' and circles' radii too), a repeating detail's path, a \
@@ -2930,7 +2738,6 @@ pub static ALL: &[Command] = &[
     edit(
         "corner",
         ui_msg!("Trim/Extend to Corner"),
-        &["TR"],
         "{ids: [a, b], keep?: [[x, y], [x, y]]} trims or extends two walls, or two detail lines (lines or arcs), to meet where \
          their lines (or circles) cross; `keep` is a point on the part of each to keep",
         corner,
@@ -2938,7 +2745,6 @@ pub static ALL: &[Command] = &[
     edit(
         "offset",
         ui_msg!("Offset"),
-        &["OF"],
         "{id, distance, toward: [x, y], copy?} a detail line drawn again `distance` mm beside itself on the side `toward` is, \
          arcs round the same centres, an ellipse or a spline as a spline through points within 0.05 mm of the true offset \
          as a copy (the default), or with `copy` false moved",
@@ -2947,7 +2753,6 @@ pub static ALL: &[Command] = &[
     edit(
         "trim_extend",
         ui_msg!("Trim/Extend Single Element"),
-        &[],
         "{boundary, ids: [id, …], keep: [[x, y], …]} trims or extends each detail line of `ids` (lines and arcs) to where it \
          meets `boundary` (a detail line, a wall's location line or a grid), keeping the part of each its `keep` point is on. \
          Select one or more elements",
@@ -2956,7 +2761,6 @@ pub static ALL: &[Command] = &[
     edit(
         "split",
         ui_msg!("Split"),
-        &["SL"],
         "{id, at: [x, y]} splits a wall or a detail line in two at `at`: a wall's doors and windows go with their part; a \
          detail line of any shape splits where it passes nearest `at` (a spline by its control points exactly, one through \
          points into two through points within 0.05 mm of it), and a closed one (a circle, a whole ellipse, a closed \
@@ -2966,7 +2770,6 @@ pub static ALL: &[Command] = &[
     edit(
         "join_polyline",
         ui_msg!("Join into Polyline"),
-        &["PJ"],
         "{ids: [id, …]} joins detail lines of one view, lines, arcs and polylines that meet end to end, into one polyline in \
          the first's line style (closed when they come round); the first keeps its id, the rest are deleted, and a dimension \
          that measured one of the rest loses that reference (and is deleted, left with fewer than two): the reply's `notes` \
@@ -2976,7 +2779,6 @@ pub static ALL: &[Command] = &[
     edit(
         "fillet",
         ui_msg!("Fillet Arc"),
-        &["FL"],
         "{ids: [a, b], radius} rounds the corner where two straight detail lines, or two straight walls, meet (or would, \
          extended) with an arc of `radius` mm, in the first's line style or of the first's type: each is cut back to the arc",
         fillet,
@@ -2984,7 +2786,6 @@ pub static ALL: &[Command] = &[
     edit(
         "vertex",
         ui_msg!("Add/Delete Vertex"),
-        &[],
         "{id, at: [x, y], delete?} a detail line (a polyline, or a spline of either kind) with a vertex more where it passes \
          nearest `at` (a spline by its control points gains a control point and keeps its shape exactly), or with `delete` \
          one fewer: the corner, control point or point passed through nearest `at`; `at` is within 100 mm of the line (of a \
@@ -2994,7 +2795,6 @@ pub static ALL: &[Command] = &[
     edit(
         "convert_spline",
         ui_msg!("Convert Spline"),
-        &[],
         "{id} a detail line that is a spline through points becomes the same curve by its control points, exactly; one by \
          its control points becomes a spline through points within 0.05 mm of it",
         convert_spline,
@@ -3002,7 +2802,6 @@ pub static ALL: &[Command] = &[
     edit(
         "explode",
         ui_msg!("Explode Polyline"),
-        &["EX"],
         "{id} takes a detail line that is a polyline apart into a line or an arc for each segment, in its view and style; \
          the first keeps its id.",
         explode,
@@ -3010,7 +2809,6 @@ pub static ALL: &[Command] = &[
     edit(
         "delete",
         ui_msg!("Delete"),
-        &["DE"],
         "{ids: [id,…], keep_finishes?} deleting a wall deletes its doors and windows, deleting those their tags; a view takes its notes and \
          spot elevations, and what a spot elevation reads takes it; dimensions lose what's deleted. A room takes the floor and \
          the ceiling connected to it (see `room_finish`), unless `keep_finishes`: then they stay, as ordinary ones",
@@ -3019,7 +2817,6 @@ pub static ALL: &[Command] = &[
     edit(
         "line_pattern",
         ui_msg!("Line Patterns"),
-        &[],
         "{name?, segments?: [{dash: mm} | {space: mm} | \"dot\" | {dot_length: mm} | {offset: {length, count, distance}} | {wave: {length, frequency, amplitude}} | {zigzag: {length, frequency, amplitude}} | {text: {length, size, text}} | {symbol: {length, strokes: [[[x,y],[x,y]], …]}}, …], model_size?: bool, rename?, delete?: true} a line pattern of the project's: \
          1–32 graphic segments, each 0.05–100 mm on paper, or up to 100000 mm in the model with model_size. Offsets have 2–9 lines spaced symmetrically; frequency is cycles per segment, 0.1–100; \
          amplitude and spacing are mm. Text uses bundled IBM Plex Sans, size is maximum capital height (shrinks to fit length), \
@@ -3031,7 +2828,6 @@ pub static ALL: &[Command] = &[
     edit(
         "line_style",
         ui_msg!("Line Styles"),
-        &[],
         "{name?, pen?, color?: \"#rrggbb\" | [r, g, b], pattern?: name | \"Solid\", rename?, delete?: true} a line style of \
          the project's: the pen (0, a hairline, to 16) its lines draw in, their colour (black unless told) and \
          their line pattern. A new one needs `pen`; one changed keeps what it isn't given. A project starts with Hairline, \
@@ -3043,7 +2839,6 @@ pub static ALL: &[Command] = &[
     edit(
         "fill_pattern",
         ui_msg!("Fill Patterns"),
-        &[],
         "{name?, target?: drafting|model, lines?: [{angle, spacing, origin?: [x, y], shift?, dashes?: [mm, -mm, …]}, …], \
          drawn?: scale | null, paint?: {kind: linear|radial|image, source?, picture?, size?, angle?} | null, rename?, delete?: true} a fill pattern of the project's: families of parallel lines, each at \
          `angle` degrees through `origin`, its lines `spacing` apart and each `shift` along from the last, whole or dashed \
@@ -3060,7 +2855,6 @@ pub static ALL: &[Command] = &[
     edit(
         "make_fill_pattern",
         ui_msg!("Make Fill Pattern"),
-        &[],
         "{ids, from: [x, y], to: [x, y], name, target?: model|drafting} a fill pattern made of the detail lines `ids` (all of \
          one view): the rectangle between corners `from` and `to` (in the view's terms) \
          is the tile the pattern repeats, and what of the lines lies outside it is cut off. Each line becomes a family that \
@@ -3073,14 +2867,12 @@ pub static ALL: &[Command] = &[
     edit(
         "make_line_pattern",
         ui_msg!("Make Line Pattern"),
-        &[],
         "{ids, from: [x, y], to: [x, y], name} a line pattern made of the detail lines `ids` (all of one view), as          `make_fill_pattern` makes a fill pattern: the line from `from` to `to` (in the view's terms) is one repeat, the lines          drawn along it are its dashes and the gaps between them its spaces. Lines that overlap are one dash, one shorter than          0.25 mm on paper is a dot, what runs past the repeat is cut off, and a line more than 2% of the repeat off it is          refused. The pattern starts with its first dash or dot, its lengths on paper at the view's scale, at most 32 pieces.          It returns the pattern's `name` and the `pattern`, which a line style then names",
         make_line_pattern,
     ),
     edit(
         "linework",
         ui_msg!("Linework"),
-        &["LW"],
         "{view?, id, at: [x, y], style? | invisible?: true, remove?: true} Linework: the edge of element `id` that a \
          plan (`view`, a level's or a plan view; the lowest level's by default) draws nearest `at` (within 200 mm), drawn in \
          that view only in line style `style`, or not at all with `invisible`; `remove` takes the Linework nearest `at` off \
@@ -3092,7 +2884,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "import_fill_patterns",
         ui_msg!("Import Fill Patterns"),
-        &[],
         "{path | text, replace?: false} the fill patterns of a PAT file, from the file at `path` or \
          as `text`: each `*Name` and its families of lines, in mm unless the file says `;%UNITS=INCH`, drafting unless a \
          pattern says `;%TYPE=MODEL`. A pattern the project already has is left as it is unless `replace`; one that can't \
@@ -3132,7 +2923,6 @@ pub static ALL: &[Command] = &[
     edit(
         "filled_region_type",
         ui_msg!("Filled Region Types"),
-        &[],
         "{name?, foreground?: pattern | null, foreground_color?, background?: pattern | null, background_color?, masking?, \
          rename?, delete?: true} a filled region type of the project's: its foreground pattern over its background one, each \
          in its colour (\"#rrggbb\" or [r, g, b], black unless told), over the paper when `masking` (it hides what's under \
@@ -3144,7 +2934,6 @@ pub static ALL: &[Command] = &[
     edit(
         "filled_region",
         ui_msg!("Filled Region"),
-        &["FR"],
         "{sketch: [[[x,y],[x,y]],…], view?, ceiling?, type?, line_style?: name | null, foreground_pen?, background_pen?, border_pen?, overlay?} a filled region in a view (a plan, a section, an \
          elevation or a sheet, in its own terms; the lowest plan by default; `ceiling: true`, a plan's reflected ceiling plan): the loops its sketch closes into (see \
          `sketch`: any number of outlines, a loop inside one a hole, one inside that an island), filled as type `type` \
@@ -3156,7 +2945,6 @@ pub static ALL: &[Command] = &[
     edit(
         "create_group",
         ui_msg!("Create Group"),
-        &["GP"],
         "{ids, name?, origin?: [x,y], level?, only?: model|detail} a group made of elements `ids`: all model elements make a \
          model group (walls with their doors and windows, floors, ceilings, roofs, rooms, columns, beams, pipes and the other runs, \
          stairs, ramps, railings, components on a level…), standing on the lowest level they name (or `level`); all of one view's \
@@ -3172,7 +2960,6 @@ pub static ALL: &[Command] = &[
     edit(
         "detail_group",
         ui_msg!("Place Detail Group"),
-        &[],
         "{type, at: [x,y], angle?, mirrored?, view?} a detail group of type `type` placed in a view (the lowest plan by \
          default): its members made there with their origin at `at`, turned `angle` degrees counter-clockwise, mirrored across \
          their x axis first when `mirrored`. Move, copy, rotate, mirror and delete take it whole; `ceiling: true` is refused: a \
@@ -3182,7 +2969,6 @@ pub static ALL: &[Command] = &[
     edit(
         "model_group",
         ui_msg!("Place Model Group"),
-        &["MG"],
         "{type, at: [x,y], angle?, mirrored?, level? | levels?: [level, …], flexible?} a model group of type `type` placed \
          with its origin at `at`, turned and mirrored as `detail_group`, on `level` (the lowest by default), or one on each of \
          `levels`. A member naming a level above the group's own names the level as \
@@ -3193,7 +2979,6 @@ pub static ALL: &[Command] = &[
     edit(
         "repeating_detail",
         ui_msg!("Repeating Detail"),
-        &[],
         "{type, start: [x,y], end: [x,y], spacing, mirrored?, view?} detail group `type` repeated along the line from \
          `start` to `end`, every `spacing` mm from `start` (at most 2000 of them), each turned along the line. \
          Use for brick coursing, blocking, batt ties. A view draws up to 10000 group members in all (a \
@@ -3204,14 +2989,12 @@ pub static ALL: &[Command] = &[
     edit(
         "ungroup",
         ui_msg!("Ungroup"),
-        &["UG"],
         "{id | ids} each group's members as plain elements again, where they are; the group goes, its type stays. Returns {ids}",
         crate::groups::commands::ungroup,
     ),
     edit(
         "group_type",
         ui_msg!("Groups"),
-        &[],
         "{name?, kind?: model|detail, rename?, delete?: true} a group type (detail unless `kind` or the name says model): \
          `rename` renames it, its groups following; `delete` takes it away while none of it is placed. Without `name`, it lists \
          each kind's types with their members and how many are placed: {groups (detail), model_groups}",
@@ -3220,8 +3003,6 @@ pub static ALL: &[Command] = &[
     edit(
         "exclude_member",
         ui_msg!("Exclude"),
-        // EX is Explode Polyline's.
-        &["EM"],
         "{ids} members of groups taken out of their groups here: each element goes (a wall with its doors \
          and windows), and its group remembers it, never a change to its type; `restore_excluded` puts it back. Returns {excluded}",
         crate::groups::commands::exclude_member,
@@ -3229,15 +3010,12 @@ pub static ALL: &[Command] = &[
     edit(
         "restore_excluded",
         ui_msg!("Restore All Excluded"),
-        &["RA"],
         "{id | ids} every excluded member of groups `ids` put back as their type has it. Returns {restored, ids}",
         crate::groups::commands::restore_excluded,
     ),
     Command {
         id: "edit_group",
         label: ui_msg!("Edit Group"),
-        // Revit's EG is the Earthing Electrode's on the desktop.
-        aliases: &["GE"],
         params: "{id} starts editing group `id`: its members change freely (one changed outside it is a \
                  conflict), and what is made meanwhile of its kind (in its view, for a detail group) joins it; `add_to_group` and \
                  `remove_from_group` add elements and take members out, `finish_group` makes its type what it now is and places \
@@ -3263,7 +3041,6 @@ pub static ALL: &[Command] = &[
     edit(
         "finish_group",
         ui_msg!("Finish Group"),
-        &[],
         "{} ends Edit Group: the group's type becomes what the group now is (what was removed out, what was added in), and every \
          other group of the type is placed again. Returns {finished, members, removed, updated}",
         crate::groups::commands::finish_group,
@@ -3286,7 +3063,6 @@ pub static ALL: &[Command] = &[
     edit(
         "detail_line",
         ui_msg!("Detail Line"),
-        &["DL"],
         "{view?, ceiling?, style?, and a curve: `points` [[x, y], …] (with `arcs`, each segment's turn in degrees counter-clockwise, \
          and `closed`), `start` and `end` (with `arc` degrees or a `through` point), `centre` and `radius` (a circle), \
          `centre` and `radii` [a, b] (an ellipse, with `angle` degrees and `span` [from, to] degrees for part of one), \
@@ -3307,7 +3083,6 @@ pub static ALL: &[Command] = &[
     edit(
         "rename",
         ui_msg!("Rename"),
-        &[],
         "{id | view | level (+ plan) | schedule | sheet | object (+ variant)? | category, type; rename} renames a view, a level, \
          a schedule, a sheet, an object, variant or system type. Exactly one selector: `id` (a view, a \
          schedule, a sheet or a level), `view` (a name, an id, or `{3D}`/`3D`), `level` with `plan: floor|ceiling` (the level's \
@@ -3321,7 +3096,6 @@ pub static ALL: &[Command] = &[
     edit(
         "delete_type",
         ui_msg!("Delete Type"),
-        &[],
         "{category, type} or {object, variant?} deletes an unused type, object or variant. A category must retain a type \
          and an object must retain a variant.",
         delete_type,
@@ -3329,7 +3103,6 @@ pub static ALL: &[Command] = &[
     edit(
         "rename_type",
         ui_msg!("Rename Type"),
-        &[],
         "{category, type, name} or {object, variant, name} renames a system type or an object variant to `name`. \
          References follow the new name and the GUID stays the same. The name must be unique. \
          Text types and filled region types rename with `rename` on `text_type` and `filled_region_type`",
@@ -3338,7 +3111,6 @@ pub static ALL: &[Command] = &[
     edit(
         "purge",
         ui_msg!("Purge Unused"),
-        &["PU"],
         "{kinds?: [type|object|material|picture|filter|template, …], keep?: [{kind, name}, …], dry_run?} removes unused entries \
          and their unused dependencies. Defaults to types and objects. Each category keeps a type and each object a variant. \
          Copy entries from `removed` to `keep` to retain them and their dependencies. Use dry_run to preview the result.",
@@ -3348,7 +3120,6 @@ pub static ALL: &[Command] = &[
     edit(
         "line_weights",
         ui_msg!("Line Weights"),
-        &[],
         "{model?: [{scale, widths}, …], annotation?: [16 widths], reset?: true} the project's line weights, \
          what each pen draws on paper, mm. `model` gives, whole, the model's pens 1 to 16 at each of \
          its scales (1 to 32 of them, 1 : `scale`): a view draws its walls, doors, patterns and the rest of the model in the \
@@ -3364,7 +3135,6 @@ pub static ALL: &[Command] = &[
     edit(
         "halftone",
         ui_msg!("Halftone/Underlay"),
-        &[],
         "{fade?: 1..100} how far toward the paper halftone draws, percent: what Visibility/Graphics \
          marks Halftone, a linked model, and what a plan sees between its view range's bottom and its view depth (the \
          underlay), every line and fill of it lightened, still seen. 50, as a project starts, is halfway; 100 is the paper. \
@@ -3375,7 +3145,6 @@ pub static ALL: &[Command] = &[
     edit(
         "object_styles",
         ui_msg!("Object Styles"),
-        &[],
         "{categories?: {category: {projection?: pen, cut?: pen}, …}, reset?: true} the project's object styles, \
          the pen (0, a hairline, to 16) each model category draws its lines in where it is seen \
          (`projection`) and where a view cuts it (`cut`), in every plan and section; a view's Visibility/Graphics overrides \
@@ -3391,7 +3160,6 @@ pub static ALL: &[Command] = &[
     edit(
         "units",
         ui_msg!("Project Units"),
-        &["UN"],
         "{length?: mm|cm|m|in|ft|ft-in, decimals?: 0..5|null, rounding?: 1..6|null, signs?: {positive: always|never, zero: signed|plain, suffix?: true|false, text?: string}|null, area?: mm2|cm2|m2|in2|ft2|null, volume?: mm3|cm3|m3|in3|ft3|null, slope?: deg|percent|null, mass_density?: kg-m3|lb-ft3|null, time?: s|min|h|null, speed?: m-s|km-h|ft-s|mph|null, currency?: string|null} how drawings, schedules and the desktop show lengths, and read typed ones: \
          millimetres, centimetres, metres, fractional inches, decimal feet, or feet and fractional inches (to 1/16\"); areas \
          in m², or ft² with inches and feet. The model, and every command, keep millimetres. `decimals` is how many places \
@@ -3416,7 +3184,6 @@ pub static ALL: &[Command] = &[
     edit(
         "room_area",
         ui_msg!("Area and Volume Computations"),
-        &[],
         "{at?: centre|finish|wall} where the project measures its rooms' areas, perimeters and IFC spaces, \
          at the walls' centre lines (`centre`, as a project starts), at their finish faces \
          (`finish`, the floor inside the walls: the área útil Brazilian codes ask for), or each wall as its own \
@@ -3428,7 +3195,6 @@ pub static ALL: &[Command] = &[
     edit(
         "georeference",
         ui_msg!("Project Location"),
-        &[],
         "{crs?, eastings?, northings?, height?, rotation?, scale?, description?, geodetic_datum?, vertical_datum?, map_projection?, \
          map_zone?, clear?: true} where the project lies on a map, as IFC's map conversion to a projected coordinate reference \
          system: the CRS by name (an EPSG code, `EPSG:31983`; \"\" for none, a local grid) and what else is known of it, the map \
@@ -3450,7 +3216,6 @@ pub static ALL: &[Command] = &[
     edit(
         "language",
         ui_msg!("Project Language"),
-        &[],
         "{code?: en|pt|es|sv|cs|fr|de|nl|it|pl|vi|ru} the language the project's drawings speak (a stair's UP, a title block's SCALE, a \
          schedule's headings) and new names come in (levels, sections, elevations, sheets, rooms, schedules): English, Brazilian \
          Portuguese, Spanish, Swedish, Czech, French, German, Dutch, Italian, Polish, Vietnamese or Russian. What's already named stays named",
@@ -3460,7 +3225,6 @@ pub static ALL: &[Command] = &[
     edit(
         "custom_standard",
         ui_msg!("Custom Technical Standard"),
-        &[],
         "{name?, like?, from_project?, set?, rename?, delete?: true, …fields} a technical standard of the project's own, which is \
          editable where a built-in one (NBR, ISO, ANSI, EU, JIS, UA) is read-only. Without `name`, it lists the project's standards and the \
          built-ins. A new one starts from `like` (a built-in code or one of the project's, ISO when none) and takes the fields given: \
@@ -3490,7 +3254,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "custom_standard_import",
         ui_msg!("Import Standard"),
-        &[],
         "{path, name?, set?, replace?} reads a .oasstd file into the project as a technical standard of its own: `name` renames \
          it, `replace: true` writes over one of the same name, and `set: true` makes it the project's standard and applies it",
         custom_standard_import,
@@ -3500,7 +3263,6 @@ pub static ALL: &[Command] = &[
     edit(
         "standard",
         ui_msg!("Technical Standards"),
-        &[],
         "{set?: nbr|iso|ansi|eu|jis|<one of the project's>, adapt_all?: bool, adapt_line_weights?: bool, \
          adapt_object_styles?: bool, adapt_units?: bool, adapt_annotation_types?: bool, adopt_dimension_types?: bool} configures the project's technical standard \
          (NBR, ISO, ANSI, EU, JIS, UA — ДСТУ Б А.2.4-4:2009, or one of its own: `custom_standard` makes and edits those) and adapts line weights (pens), sheet \
@@ -3518,7 +3280,6 @@ pub static ALL: &[Command] = &[
     edit(
         "building_code",
         ui_msg!("Building Codes"),
-        &[],
         "{discipline?: architectural|structural|electrical|mechanical|plumbing, set?, amendments?: [code, …], keep_rules?: bool, \
          rules?: {section: {rule: value, …}, …}, stairs?: {…}, reset?: true|section, save?: name, delete?: name, amend?: code, \
          create?: name, over?: code} the project's \
@@ -3562,7 +3323,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "building_code_import",
         ui_msg!("Import Building Code"),
-        &[],
         "{path, name?, set?: bool} reads building codes from an XML file `building_code_export` wrote (one, or a file of all \
          five; or #386's stairs-only file, or one written by hand: <building-code name=\"…\"><stairs><rule name=\"riser_max\" \
          value=\"180\"/>…</stairs></building-code>) and keeps each as one of the project's own, under its name or, the first, \
@@ -3585,7 +3345,6 @@ pub static ALL: &[Command] = &[
     edit(
         "site_climate",
         ui_msg!("Site and Climate"),
-        &[],
         "{rain_intensity?, rain_return_period?, thunderstorms?: AQ1|AQ2|AQ3, wind_speed?, ground_snow?, seismic_zone?, \
          frost_depth?, climate_zone?, altitude?, cooling_design?, heating_design?, sources?: {key: text}} the numbers a code's \
          maps give for the project's place, shared by every discipline: rainfall mm/h for its return period in years, basic wind \
@@ -3608,7 +3367,6 @@ pub static ALL: &[Command] = &[
     edit(
         "stair_sketch",
         ui_msg!("Convert Stair to Sketch"),
-        &[],
         "{id} makes stair `id`, made by its runs, landings and winders, a stair drawn by hand: a `sketch` of its risers, each a \
          line where it is, the landings and winders the outlines of the treads after them. It looks as it did; from then on any \
          riser is moved by its ends (`modify` with `sketch`), and it has no `landings`. A spiral converts too, each tread its \
@@ -3619,7 +3377,6 @@ pub static ALL: &[Command] = &[
     edit(
         "stair_opening",
         ui_msg!("Stair Opening"),
-        &[],
         "{id, headroom?} cuts the floors over stair `id` open where they leave less than the headroom over its steps (the \
          building code's, or `headroom` mm): a shaft through each such floor alone, round the steps short of it. The reply \
          names the `floors` and the `shafts` made; none when the stair has its headroom. The shafts are elements of their own: \
@@ -3630,7 +3387,6 @@ pub static ALL: &[Command] = &[
     edit(
         "stair_solve",
         ui_msg!("Solve Stair"),
-        &[],
         "{id, lock?: [risers | tread | width | landings, …], apply?: n} the stairs nearest stair `id` that are inside the project's \
          building code, the one that changes least first: each a count of `risers` and their height `riser`, a `tread`, a `width` \
          and `landings`, with its `changes` said and the `findings` it would still have (none for one that fits; when none fits, \
@@ -3650,7 +3406,6 @@ pub static ALL: &[Command] = &[
     edit(
         "frame",
         ui_msg!("Framing"),
-        &[],
         "{ids | id, type?, angle?} frames walls, floors and roofs: gives each wall's type (every wall of it), each floor and each roof a framing type (`type`, one of the project's, see \
          `type` {category: framing}; else the project's default: a new project has `2x4 @ 406` and `KVH 60x160 @ 625`, both of \
          Pine, and one with none is given `2x4 @ 406`), and \
@@ -3684,7 +3439,6 @@ pub static ALL: &[Command] = &[
     edit(
         "framing_system",
         ui_msg!("Framing System"),
-        &[],
         "{id? | name?, host?, path?, at?, envelope?, outline?, holes?, type?, kind: wall|joists|rafters|manual, rule?, generate?, members?} a \
          framing system, made or changed: the owner of a set of framing members (`framing_members`). `kind` says what it frames: a `wall` \
          system's `host` is a wall, a `joists` system's a floor, a `rafters` system's a roof (or a `path` between two points for joists \
@@ -3703,7 +3457,6 @@ pub static ALL: &[Command] = &[
     edit(
         "framing_members",
         ui_msg!("Framing Members"),
-        &[],
         "{system?, host?, members: [{key, role, start, end, width, depth, plies?, plies_axis?, width_axis, depth_axis, material?, \
          density?, params?}, …], prune?: true} framing members made or changed by their keys, all in one undo step, up to 5000. Each \
          spec's `key` is unique within its system (or, with no system, within its manual group of the same host), and a member found \
@@ -3716,7 +3469,6 @@ pub static ALL: &[Command] = &[
     edit(
         "unframe",
         ui_msg!("Remove Framing"),
-        &[],
         "{ids | id} walls (their types: every wall of each), floors and roofs framed no more: their framing type is left in the project",
         crate::framing::unframe,
     )
@@ -3758,7 +3510,6 @@ pub static ALL: &[Command] = &[
     edit(
         "framing_member",
         ui_msg!("Framing Member"),
-        &[],
         "{id, key | keys, section?, plies?, exclude?, reset?} a framed wall's members edited one by one (`framing` lists their \
          keys): `section` [thickness, depth] mm gives one ply another size and `plies` another number of plies; `exclude: true` \
          leaves the member out, `exclude: false` takes it back; `reset: true` drops its edits. A member keeps its place: an \
@@ -3808,7 +3559,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "schedule",
         ui_msg!("Schedule"),
-        &[],
         "{name?, category?, categories?, fields?, filters?, sort?, grouped?, template?, host?, level?, show?, path?} a schedule view \
          and its table: columns, rows, the `elements` each row lists, and totals (and a .csv file with a path, or an .xlsx workbook for a path ending .xlsx). A new one needs `name` and `category`: rooms, \
          doors, windows, walls, floors, ceilings, roofs, columns, structural columns, footings, beams, strip footings, components, \
@@ -3845,16 +3595,15 @@ pub static ALL: &[Command] = &[
         schedule,
         Files::Write,
     ),
-    edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
-    edit("selection_groups",ui_msg!("Grouping"),&[],"{ids?: element ids, action?: group | ungroup | members}. Group independent elements, dissolve one nesting level, or expand the selection. With no parameters inspect the project hierarchy.",selection_groups),
-    edit("renovation_filters", ui_msg!("Renovation Filters"), &[], "{catalogue?: {name: phase filter}, renamed?: {old: new}, target?: view or viewport id, set?: name | null}. With ids instead of target, restrict elements to one filter, or null for all. Drawings inherit on null. An empty string disables. Omit parameters to inspect the project filters.",renovation_filters),
-    edit("graphic_overrides",ui_msg!("Graphic Overrides"),&[],"{catalogue?: {rules, combinations}, target?: view or viewport id, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
-    edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
-    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, display_order?: 1..14 | front | forward | backward | back | null, symbol?: {stories?, display?: projected | projected_overhead | symbolic | overhead, or a shell's projected | outlines, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
+    edit("document_3d",ui_msg!("3D Document"),"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
+    edit("selection_groups",ui_msg!("Grouping"),"{ids?: element ids, action?: group | ungroup | members}. Group independent elements, dissolve one nesting level, or expand the selection. With no parameters inspect the project hierarchy.",selection_groups),
+    edit("renovation_filters", ui_msg!("Renovation Filters"), "{catalogue?: {name: phase filter}, renamed?: {old: new}, target?: view or viewport id, set?: name | null}. With ids instead of target, restrict elements to one filter, or null for all. Drawings inherit on null. An empty string disables. Omit parameters to inspect the project filters.",renovation_filters),
+    edit("graphic_overrides",ui_msg!("Graphic Overrides"),"{catalogue?: {rules, combinations}, target?: view or viewport id, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
+    edit("pen_sets",ui_msg!("Pen set"),"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
+    edit("layers",ui_msg!("Layers"),"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, display_order?: 1..14 | front | forward | backward | back | null, symbol?: {stories?, display?: projected | projected_overhead | symbolic | overhead, or a shell's projected | outlines, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
     edit(
         "graphics",
         ui_msg!("Visibility/Graphics"),
-        &[],
         "{view?: a level's, section's or elevation's name or id, or {3D} (the lowest level's plan unless given), hide?: [category, \
          …], show?: […], hide_elements?: [id, …], show_elements?: […], categories?: {category: override | null, …}, elements?: \
          {id: override | null, …}, filters?: [{filter, hidden?, projection?, cut?, halftone?, transparency?, scan?}, …], phase?: name \
@@ -3908,7 +3657,6 @@ pub static ALL: &[Command] = &[
     edit(
         "section_box",
         ui_msg!("Section Box"),
-        &[],
         "{view?: a 3D view's name or id ({3D} unless given), on?: true | false (true unless given), min?: [x, y, z], max?: \
          [x, y, z]} the box a 3D view is cut to: six planes square to the axes, keeping what lies \
          between `min` and `max` (mm; each at least 10 mm past the other on every axis), the model's surfaces and its point \
@@ -3920,7 +3668,6 @@ pub static ALL: &[Command] = &[
     edit(
         "orient_to_view",
         ui_msg!("Orient to View"),
-        &[],
         "{view?: a 3D view's name or id ({3D} unless given), to: a view's name or id, ceiling?: true | false, box?: true | false \
          (true unless given)} turns a 3D view to look as view `to` does: a floor \
          plan from above and a ceiling plan (a level's with `ceiling: true`) from below, a degree short of straight and facing \
@@ -3935,7 +3682,6 @@ pub static ALL: &[Command] = &[
     edit(
         "perspective",
         ui_msg!("Perspective"),
-        &[],
         "{view?: a 3D view's name or id ({3D} unless given), on?: true | false (true unless given), lens?: mm} a 3D view seen \
          in perspective, as through a camera, or with `on: false` parallel (axonometric) again, as the ViewCube's Toggle to \
          Perspective and Toggle to Parallel do. `lens` is the focal length it is seen through, 10 to 600 mm on a 35 mm camera \
@@ -3946,7 +3692,6 @@ pub static ALL: &[Command] = &[
     edit(
         "graphic_display_options",
         ui_msg!("Graphic Display Options"),
-        &["GD"],
         "{view?: a 3D view's name or id ({3D} unless given), edges?: true | false, silhouette?: px, ambient_shadows?: true | \
          false, eye_dome?: true | false, \
          sun?: {shadows?, contours?, azimuth?: 0..360, altitude?: 0.1..90, strength?: 0..100}} how a 3D view draws its edges and shadows: `edges`, the lines where its \
@@ -3961,7 +3706,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "background",
         ui_msg!("Background"),
-        &[],
         "{view?: a 3D view's name or id ({3D} unless given), kind?: none | solid | two_color | gradient | image, color?, top?, \
          bottom?, stops?: [[percent, colour], …], path? | picture?, fit?: fill | fit | stretch, ground?: colour | false} what a \
          3D view shows where the model doesn't. Colours are \"#rrggbb\" or \
@@ -3980,7 +3724,6 @@ pub static ALL: &[Command] = &[
     edit(
         "camera",
         ui_msg!("Camera"),
-        &[],
         "{eye?: [x, y, z], target?: [x, y, z], lens?: mm, view?: a 3D view's name or id, name?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}} a 3D camera with independent lighting copied from the 3D window. \
          With `eye` (where the camera stands, mm) and `target` (what it looks at, mm) it makes a new \
          named perspective 3D view looking from `eye` at `target` through `lens` (35 mm unless given, 10 to 600), named \
@@ -3994,7 +3737,6 @@ pub static ALL: &[Command] = &[
     edit(
         "work_plane",
         ui_msg!("Work Plane"),
-        &[],
         "{view?: a 3D view's name or id ({3D} unless given), level?: a level's name or id, points?: [[x, y, z], [x, y, z], \
          [x, y, z]], surface?: {point: [x, y, z], normal: [x, y, z]}, offset?: mm} what a 3D view sketches on: \
          a level; the plane through three `points` (not along a line), facing up unless upright; or a \
@@ -4013,7 +3755,6 @@ pub static ALL: &[Command] = &[
     edit(
         "filter",
         ui_msg!("View Filter"),
-        &[],
         "{name, categories?: [category, …], rules?: [{field, op, value}, …], delete?: true} a view filter, \
          the elements of its categories (any a schedule can be of: walls, doors, rooms, components…) that hold \
          every rule, a schedule filter's (`field` of the category, `op`: equals, not-equals, greater, greater-or-equal, less, \
@@ -4026,7 +3767,6 @@ pub static ALL: &[Command] = &[
     edit(
         "template",
         ui_msg!("View Template"),
-        &[],
         "{name, from?: a level's, section's, elevation's or 3D view's name or id, like?: another template's name, \
          kind?: plan | section | 3d | null, rename?, controls?: [categories, filters, range, \
          phase, options, scale, detail, style, background_grid, stairs], stairs?: {below?, same?, above?} | null, view_range?: {top?, cut?, bottom?, depth?, top_from?, bottom_from?, depth_from?}, phase?, phase_filter?, options?, \
@@ -4049,7 +3789,6 @@ pub static ALL: &[Command] = &[
     edit(
         "phase",
         ui_msg!("Phasing"),
-        &[],
         "{name?, before?, after?, rename?, delete?, into?, now?, overrides?} the project's phases, in order. \
          A project starts with Existing and New Construction. `name` alone adds a phase at the end (or `before` \
          or `after` another); with `rename`, renames it (its elements, views and templates follow); with `delete`, takes it \
@@ -4068,7 +3807,6 @@ pub static ALL: &[Command] = &[
     edit(
         "renovation",
         ui_msg!("Renovation"),
-        &[],
         "{status?, ids?, phase?} the status of the work, as a renovation palette sets it, over the project's phases: `phase` \
          is the work's (the project's last unless it says; a view's), the one before it what stands. `status` (existing, \
          demolished or new) alone is what this session's commands make from now on: existing is made in the phase before, \
@@ -4085,7 +3823,6 @@ pub static ALL: &[Command] = &[
     edit(
         "phase_filter",
         ui_msg!("Phase Filter"),
-        &[],
         "{name, new?, existing?, demolished?, temporary?, delete?} a phase filter: how a view shows each status of what's in \
          its phase, each `by-category` (as its category and the view's overrides say), `overridden` (as the project's \
          overrides for that status say) or `not-displayed`. A project has Show All, Show Complete, Show New, Show Previous + \
@@ -4097,7 +3834,6 @@ pub static ALL: &[Command] = &[
     edit(
         "option",
         ui_msg!("Design Options"),
-        &[],
         "{set?, options?, primary?, option?, rename?, delete?, accept?, now?} sets of design options. \
          `set` with `options` ([names]; no colons) makes a set or changes its options (one with elements in \
          it stays), `primary` is the option a view shows unless it chooses (the first by default). An element is in an option \
@@ -4113,7 +3849,6 @@ pub static ALL: &[Command] = &[
     Command {
         id: "measure",
         label: ui_msg!("Measure"),
-        aliases: &["ME"],
         params: "{from: [x, y], to: [x, y]} what a ruler laid between two points reads (mm): its `length`, its parts `dx` and `dy`, \
                  and its `angle` in degrees from east, counter-clockwise; it changes nothing",
         run: measure,
@@ -4124,7 +3859,6 @@ pub static ALL: &[Command] = &[
     edit(
         "circuit",
         ui_msg!("Circuit"),
-        &[],
         concat!(
             "Two commands in one id. (1) A circuit of the model: {devices: [ids], panel: id, name?, number?, rating?, poles?, voltage?, \
              classification?, demand_factor?, wires?} makes one: the devices (components of an object with a power connector, each in one \
@@ -4516,7 +4250,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "catalogue_import",
         ui_msg!("Import ODS Catalogue"),
-        &[],
         "{path:ODS} apply the first sheet of a catalogue_export workbook. Keep GUIDs for existing types and leave them blank for new types. Dimensions in millimetres. One undo step",
         catalogue::catalogue_import,
         Files::Read,
@@ -4545,7 +4278,6 @@ pub static ALL: &[Command] = &[
     edit_files(
         "bcf_view",
         ui_msg!("Open BCF Viewpoint"),
-        &[],
         "{path, topic:GUID, viewpoint?:GUID} create a project 3D view from this BCF viewpoint (the topic's first camera if omitted); return view id, selected elements and unresolved component references",
         crate::bcf::open,
         Files::Read,

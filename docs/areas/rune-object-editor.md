@@ -127,7 +127,7 @@ history nor an unsaved change), and slice 2's plans and elevations now read it.
   on; a void is a part only while it is the one thing selected, drawn see-through; what Temporary Hide/Isolate hides is left out, and a door's
   wall is hidden through the view's graphics. The view the picture is looked at through is a `{3D}` of the scratch model, with the Detail
   Level and the level hidden. `ghosts` is the plans' version of the same rule.
-- **`object/scene/hide.rs`, `Temp`.** Hide Element (HH), Hide Category (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR), as
+- **`object/scene/hide.rs`, `Temp`.** Hide Element, Hide Category, Isolate Element, Isolate Category and Reset, as
   egui's `temp_hide.rs` has them for an object that is not adaptive. The forms (solid and void), the object's own reference planes and, in a
   door's or a window's preview, the wall are the categories; forms are kept by GUID, where egui keeps a `tag`. The plans and elevations leave
   the same forms and planes out (`Made::hidden`, the scene's `hidden`: no click picks them, no box takes them) and hide the wall.
@@ -139,12 +139,11 @@ history nor an unsaved change), and slice 2's plans and elevations now read it.
 - **`app/object/scene.rs`.** `object_show_3d`, `ask_object_scene`, the wheel (`object_scene_zoom`), the camera's press, drag and release
   (`object_scene_grab`, `_drag`, `_release`: the middle button pans, Shift with it orbits, the primary button orbits once it has travelled
   past a click), the click (`object_scene_click`: the same `Picked` selection the plans make), the hover, `object_detail`,
-  `object_preview_visibility`, `object_temp` and `object_type` (the two letters HH, HC, HI, IC, HR and ZF typed in the document; the project's
-  other shortcuts do nothing there). `poll_objects` asks and polls both threads and wakes the window while either works.
+  `object_preview_visibility` and `object_temp`. `poll_objects` asks and polls both threads and wakes the window while either works.
 - **`ui/object/scene.rs`, `controls.rs`.** The {3D} canvas as the project's 3D view is made (the picture moved through the live offset and
   scale, the marks over it projected through the camera the picture was taken with and moved with it); two rows of buttons under the views'
   (`object-detail-*`, `object-preview`, `object-hide-element` and the others, and the cyan and orange frames, Preview Visibility's name
-  and the note "Temporary Hide/Isolate (HR resets)"). The insertion point is a ring with a cross in the plans and elevations and a tripod in
+  and the note "Temporary Hide/Isolate"). The insertion point is a ring with a cross in the plans and elevations and a tripod in
   {3D}.
 
 ### Not in slice 3
@@ -224,8 +223,6 @@ document's own Undo takes it back. Rune's fields commit on Enter, so none of egu
   Trim/Extend Single Element, Trim/Extend Multiple Elements and Split Element.
 - The Connectors panel has five buttons where egui has one Connector button with a list, and the Annotate panel has a separate Symbolic Arc where
   egui has Symbolic Line with a Line and Arc list.
-- A button has no tooltip or shortcut hint, so egui's hints (Modify MD, Properties PP, Reference Plane RP, Aligned Dimension DI, Component CM,
-  Align AL, Move MV, Copy CO, Rotate RO, Delete DE) have nowhere to live.
 - These English strings are new compared with egui's catalogs and fall back to English through `lang::t`: "A datum is pinned: it can't be changed",
   "An object needs a name", "It has no id yet: apply what is open first", "Its start is not a number", "Locked", "That is no longer what is selected",
   "`{}` is not a name a parameter can have", "The document has no object.", "`{}` is out of range", "`{}` is too long".
@@ -300,11 +297,11 @@ the system clipboard) and the press or drag now held.
   are pure functions of an `ObjectDefinition`. A copy goes right after its original in the forms (so a void cuts what its original cuts), the rest at the
   end; a refusal names the original, never its copy. A trap: a part with no id and a nil GUID at the place of an old one takes the old one's id
   (`keep_parts`), so every copy carries a fresh GUID (the core makes them).
-- **Create** (`create.rs`, `make.rs`): Reference Plane (RP) and Reference Line by two clicks (Shift keeps it square; the line lies on the work
+- **Create** (`create.rs`, `make.rs`): Reference Plane and Reference Line by two clicks (Shift keeps it square; the line lies on the work
   plane Work Plane > Set gave the document, else the view's own: Ref. Level in plan, the Center plane an elevation faces), each selected
   when made and the tool going on until Escape; Symbolic Line, Symbolic Arc, Text and Dot and a connector of each of the five kinds made at the
   origin and selected (their numbers are Properties', slice 4); Load Object (`object {nest}` of a file, the core's refusal said in the
-  strip), and Component (CM), which places the nested object and type in hand by one click on the work plane.
+  strip), and Component, which places the nested object and type in hand by one click on the work plane.
 - **Modify** (`modify.rs`, `click.rs`): Move, Copy (with Multiple), Rotate (two clicks, Place Centre, or an angle typed in the box and Enter),
   Mirror - Pick Axis (a plane's trace, a reference line or a form's edge under the pointer) and Draw Axis, Scale (Graphical: three clicks;
   Numerical: the typed factor) and Offset (the typed distance toward the side clicked, a copy at first). Their points land on the references
@@ -319,10 +316,9 @@ the system clipboard) and the press or drag now held.
   to Current View for dimensions copied alone). The core's `Clip` is held in the document with a copy GUID that its text on the system
   clipboard carries, so a copy made in another window, or a project's, is refused naming where it came from. Paste following the pointer puts
   the copies' middle where the click is; its preview is a box round them.
-- **Measure** (`measure.rs`, ME): a ruler by two snapped clicks, read in the strip and beside the ruler (length, angle, across and up), which
+- **Measure** (`measure.rs`): a ruler by two snapped clicks, read in the strip and beside the ruler (length, angle, across and up), which
   stays on show until the next first click or Escape; no step of the history.
-- **Keys** (`app/object/tools.rs`): RP, CM, ME, MV, CO, RO, RE and OF are the core commands' two letters, MM and DM both the core's `mirror`
-  (told apart by what was typed); Escape lets the drag, the points clicked and the tool go in that order.
+- **Escape** lets the drag, the points clicked and the tool go in that order.
 
 How it is tested: `object/tools/tests.rs` drives the pure functions on a table of two boxes of numbers (each tool's object, one undo step,
 the refusals, the state machines, Measure, what Create makes, the clipboard and its text); `app/object/tools/tests.rs` makes a plan on its
@@ -542,7 +538,7 @@ the window around them.
 - A point's Properties rows (Constraints, Adaptive Component, Graphics, Identity Data) and the "=" Associate Object Parameter (slice 4: they
   read `doc.adaptive.modeller.selection` and change the definition with `ObjectDoc::set_adaptive`), egui's raw tree of every element and its
   evaluation, and its fields for the test placement's frames by hand (the placement changes by Replay, Capture and Reset only).
-- The ViewCube, Temporary Hide/Isolate of an adaptive object's elements (HH, HC, HI, IC, HR still act on the forms of an object that is not
+- The ViewCube, Temporary Hide/Isolate of an adaptive object's elements (the buttons still act on the forms of an object that is not
   adaptive), a right click that ends a chain, the greyed tools of Revit's tabs (Rectangle, Circle, Pick Faces, Align, Offset, Mirror, Split) and
   the Draw gallery, and slice 4's tabs: the three rows of buttons stand in for them.
 - The grips of an adaptive instance selected alone in a plan (a drag of one is `adaptive_move`; the project's `grips.rs` knows only the ends
@@ -571,24 +567,19 @@ button of the ribbon with the same key.
   canvas (`shown` in `ui/object/window.rs` picks the sketch, then the modelling view, then {3D}, then the plan).
 - **One tool in hand.** A Create or Modify tool (slice 6) puts a dimension tool, Align or Pivot (slice 7) down and the other way round
   (`ObjectDoc::tool_down`, `Dims::drop_tools`); starting a sketch puts both down, and while a form is sketched slice 6's tools and paste
-  refuse ("Finish or cancel the sketch first."), slice 7's tools do not start, and DI is the sketch's own Aligned Dimension. Shape handles,
+  refuse ("Finish or cancel the sketch first."), slice 7's tools do not start, and the sketch has its own Aligned Dimension. Shape handles,
   grips and padlocks are off while a slice 6 tool is in hand, and a click is the tool's.
 - **Keys** (`app/object/keys.rs`, `object_key`): the questions, then slice 5's dialogs, slice 4's Associate Object Parameter, slice 7's two
-  dialogs (a letter typed into any of them never reaches a shortcut), then slice 9's `adaptive_key`, then Undo, Redo, Delete and Escape.
-  Undo, Redo and Delete are the sketch's while one is open. Escape gives up, in this order: the letters of a shortcut that wait (so a tool in
-  hand survives a half-typed code, as in slices 3, 4 and 9), the sketch's shape and tool, a handle held, a dimension tool or Align's
-  padlock, a drag or the tool in hand, then the selection.
-- **Shortcuts** (`object_type`): HH, HC, HI, IC, HR and ZF are slice 3's, RP, CM, ME, MV, CO, RO, RE, OF, MM and DM slice 6's, AL and DI
-  slice 7's. They are the core table's codes for `reference_plane`, `component`, `measure`, `move`, `copy`, `rotate`, `scale_elements`,
-  `offset`, `mirror` (MM and DM both: the code typed tells them apart), `align` and `dimension`. No code is taken twice. Slice 7's arms come
-  before slice 6's `Target::Command` arm, which takes every other command.
+  dialogs, then slice 9's `adaptive_key`, then Undo, Redo, Delete and Escape.
+  Undo, Redo and Delete are the sketch's while one is open. Escape gives up, in this order: the sketch's shape and tool, a handle held, a
+  dimension tool or Align's padlock, a drag or the tool in hand, then the selection.
 - **The ribbon is the one chrome.** Every button that has a feature is a button of the ribbon, lit by naming its id in `ribbon::WIRED` and
   an arm of `App::object_tool` (which calls the method the older row's button called; Load Object's file dialog and Copy's and Cut's text for
   the system clipboard are the window's `press` in `ui/object/panel/tabs.rs`, which needs the `Tx`), and keyed as the older row's button was
   (`Button::key`), so a test finds it by the key it always used. A button of a tool in hand is lit (`ribbon::lit`). Where each went:
   - **View**: Graphics has Preview Visibility (`object-preview`); Detail Level has Coarse, Medium and Fine (`object-detail-*`); Temporary
     Hide/Isolate has the five of slice 3 (`object-hide-element`, `-hide-category`, `object-isolate-element`, `-isolate-category`,
-    `object-temp-reset`). The note "Temporary Hide/Isolate (HR resets)" (`object-temp-note`) moved to the views bar, over every tab.
+    `object-temp-reset`). The note "Temporary Hide/Isolate" (`object-temp-note`) moved to the views bar, over every tab.
   - **Create**: Forms (`object-create-extrusion`, `-blend`, `-revolve`, `-sweep`, `-swept-blend`), Void Forms, a panel of the five void ones
     (`object-create-void-*`; egui has one Void Forms button with a list), Model (Component, `object-tool-component`), Datum (`object-tool-plane`,
     `object-tool-ref-line`), Dimension (`object-tool-dimension`, `-angular`, `-radial`, `-diameter`), Work Plane (Set is the Work Plane dialog,
@@ -627,9 +618,7 @@ button of the ribbon with the same key.
   placement number), new `Editor` kinds or reuse of the form rows' for a node's fields, an edit that is a change of the definition sent
   through `ObjectDoc::set_adaptive` (one command, as every modelling edit), the "=" dialog over a node's fields and a test for each kind of
   row. Left for a slice of their own.
-- **Round 7's ribbon work.** A button that has a typed shortcut in this window says its name and the letters as keycaps for a tooltip
-  (`ribbon::shortcut`: MD, PP, RP, CM, ME, AL, DI, MV, CO, RO, MM, DM, RE, OF, HH, HC, HI, IC, HR; MD and PP were wired in `object_tool_label`
-  for it, and the View tab's labels lost their "(HH)"), and a greyed button says "... is not in this window yet". The lists egui drops down
+- **Round 7's ribbon work.** A greyed button's tooltip says "... is not in this window yet". The lists egui drops down
   from one button are one button here too: Void Forms, Connector, Symbolic Line and Paste's Aligned options (`Button::list`, `ribbon::slots`;
   the table keeps every member as a button of its own with its key, the window draws a run of members as one button and a kit `Menu` whose
   rows are keyed as the buttons were, `Ribbon::list` says which is down). The panels row is still held at 202 points on every tab (Create

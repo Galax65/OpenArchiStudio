@@ -2,7 +2,7 @@
 //! {3D}. Each is the project's own drawing of a scratch model the object stands in (`object::views`: its planes made project
 //! reference planes there, mapped back by GUID), drawn on the interface's thread (a one-object model is small) and kept until
 //! what it shows changes. In an object that isn't adaptive a click selects a form (its Properties, as T11) or a plane, a
-//! selected plane of the object's own moves by a drag, and Reference Plane (RP) draws one by two clicks: upright in plan,
+//! selected plane of the object's own moves by a drag, and Reference Plane draws one by two clicks: upright in plan,
 //! facing across an elevation. Work Plane Set and Show work over the planes. An adaptive object's plans and elevations show
 //! its test placement and nothing more: its tools are in {3D}. What each view keeps (how close, where, its work plane) is the
 //! session's, never the object's. Each view shows the object as the type previewed flexes it, and its dimensions, Aligned
@@ -321,14 +321,14 @@ pub(crate) struct Views {
     room_fit: std::collections::HashMap<Which, (u64, View)>,
     /// The picture shown, and what it was drawn of.
     pub(super) cache: Option<Cached>,
-    /// Aligned Dimension (DI): on, with the references picked so far; Radial or Diameter Dimension too (`dim_kind`), its
+    /// Aligned Dimension: on, with the references picked so far; Radial or Diameter Dimension too (`dim_kind`), its
     /// circle picked once it is.
     pub(crate) dimensioning: Option<Vec<DimRef>>,
     /// Edit Witness Lines: on, on this dimension.
     pub(crate) witnessing: Option<Guid>,
     /// What the dimension tool on measures: aligned, or a circle's radius or diameter (F7b).
     pub(crate) dim_kind: openarchistudio_core::object::DimKind,
-    /// Align (AL): on, with the reference picked first once it is.
+    /// Align: on, with the reference picked first once it is.
     pub(crate) aligning: Option<Option<DimRef>>,
     /// The padlock Align leaves until the next click: the two references, where it shows (the view's mm), in which view.
     pub(crate) align_lock: Option<(DimRef, DimRef, P2, Which)>,
@@ -678,7 +678,7 @@ impl ObjectEditor {
         }
     }
 
-    /// Reference Plane (RP): the tool, in a plan or an elevation of an object that isn't adaptive; the selection goes.
+    /// Reference Plane: the tool, in a plan or an elevation of an object that isn't adaptive; the selection goes.
     pub(crate) fn reference_plane_tool(&mut self) {
         self.datum_tool(false);
     }

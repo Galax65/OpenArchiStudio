@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::context::Action;
+use crate::keys::Target;
 
 /// Two walls of their own, away from the house's: the house's are held to its roof, which a group of them would leave outside.
 fn two_walls() -> (App, Vec<u64>) {
@@ -79,17 +80,11 @@ fn the_plans_menu_offers_the_group_items_before_the_clipboards_and_an_item_does_
 }
 
 #[test]
-fn gp_and_ug_typed_act_on_the_selection_instead_of_asking_for_ids() {
+fn the_group_commands_act_on_the_selection_instead_of_asking_for_ids() {
     let (mut app, _) = two_walls();
-    for (i, c) in "GP".chars().enumerate() {
-        app.tick(0.1 * i as f64);
-        app.type_key(c);
-    }
-    assert_eq!(app.groups_selected().len(), 1, "GP is Create Group: {:?}", app.message);
+    assert!(app.run_target(Target::Command("create_group")));
+    assert_eq!(app.groups_selected().len(), 1, "{:?}", app.message);
     assert!(!app.dialogs.any(), "no form of ids opens");
-    for (i, c) in "UG".chars().enumerate() {
-        app.tick(1.0 + 0.1 * i as f64);
-        app.type_key(c);
-    }
-    assert!(core_groups::instances(&app.session.model).is_empty(), "UG is Ungroup");
+    assert!(app.run_target(Target::Command("ungroup")));
+    assert!(core_groups::instances(&app.session.model).is_empty(), "{:?}", app.message);
 }

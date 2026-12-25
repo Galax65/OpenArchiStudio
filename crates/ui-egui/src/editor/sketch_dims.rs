@@ -1,5 +1,5 @@
 //! The Dimension tool while a form is sketched. In a plan or an elevation that sees the
-//! sketch's plane flat, Aligned (DI, DD), Angular (AN), Radial and Diameter dimensions pick the sketch's own lines and circles
+//! sketch's plane flat, Aligned, Angular (AN), Radial and Diameter dimensions pick the sketch's own lines and circles
 //! (unfinished: each line has its GUID as it is drawn), reference planes, reference lines and other forms' lines, as
 //! they do outside sketch mode (`dimensions.rs`). What is made, changed or taken off while sketching is held with the sketch
 //! (`FormSketch::dims`, `changed`, `unlocked`, as Align's `locks`) and drawn with it, with the draft's own dimensions that

@@ -1,11 +1,12 @@
-//! Fly mode of the 3D view through the app, with no window: FY begins it over the picture's camera, the keys held fly it frame by frame,
-//! the drag looks round, and Escape, FY or a dialog end it.
+//! Fly mode of the 3D view through the app, with no window: Fly Mode begins it over the picture's camera, the keys held fly it frame by
+//! frame, the drag looks round, and Escape, Fly Mode again or a dialog end it.
 
 use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent, Mods};
 
 use crate::app::App;
+use crate::keys::Target;
 use crate::views::ViewKind;
 
 fn key(text: &str) -> KeyEvent {
@@ -16,11 +17,8 @@ fn escape() -> KeyEvent {
     KeyEvent { key: Key::Escape, mods: Mods::default() }
 }
 
-fn type_letters(app: &mut App, letters: &str, from: f64) {
-    for (i, c) in letters.chars().enumerate() {
-        app.tick(from + 0.1 * i as f64);
-        app.type_key(c);
-    }
+fn fly_mode(app: &mut App) {
+    app.run_target(Target::Desktop("Fly Mode"));
 }
 
 /// A 3D view that has its picture, so it has a camera, and is flown.
@@ -33,7 +31,7 @@ fn flying() -> App {
         assert!(Instant::now() < deadline, "the 3D view did not answer");
         std::thread::sleep(Duration::from_millis(2));
     }
-    type_letters(&mut app, "FY", 0.0);
+    fly_mode(&mut app);
     app
 }
 
@@ -46,11 +44,11 @@ fn fly_for(app: &mut App, from: f64, frames: usize) {
 }
 
 #[test]
-fn fy_turns_a_parallel_view_to_perspective_and_the_keys_fly_it_until_they_come_up() {
+fn fly_mode_turns_a_parallel_view_to_perspective_and_the_keys_fly_it_until_they_come_up() {
     let mut app = App::sample();
     assert!(app.open_view(ViewKind::View3D(None)));
     assert!(!app.orbit_perspective_on() && !app.orbit_flying());
-    type_letters(&mut app, "FY", 0.0);
+    fly_mode(&mut app);
     assert!(app.orbit_flying() && app.orbit_perspective_on(), "a parallel view has no eye to fly: {:?}", app.message);
     assert!(app.message.as_deref().is_some_and(|m| m.contains("W A S D")), "the status bar says how: {:?}", app.message);
 }
@@ -96,16 +94,16 @@ fn a_drag_looks_round_the_eye_standing_still_and_the_wheel_sets_the_speed() {
 }
 
 #[test]
-fn fy_again_or_a_dialog_ends_it_and_a_plan_says_the_3d_view_flies() {
+fn fly_mode_again_or_a_dialog_ends_it_and_a_plan_says_the_3d_view_flies() {
     let mut app = flying();
-    type_letters(&mut app, "FY", 20.0);
-    assert!(!app.orbit_flying(), "FY again lands");
-    type_letters(&mut app, "FY", 30.0);
+    fly_mode(&mut app);
+    assert!(!app.orbit_flying(), "Fly Mode again lands");
+    fly_mode(&mut app);
     assert!(app.orbit_flying());
     app.toggle_find();
     assert!(app.orbit_fly_tick() && !app.orbit_flying(), "a dialog takes the keys: the flight ends");
 
     let mut plan = App::sample();
-    type_letters(&mut plan, "FY", 0.0);
+    fly_mode(&mut plan);
     assert!(!plan.orbit_flying() && plan.message.as_deref().is_some_and(|m| m.contains("3D view")), "{:?}", plan.message);
 }

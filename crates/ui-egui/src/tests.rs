@@ -621,16 +621,179 @@ fn shift_key(h: &mut Harness<BimApp>, k: Key) {
     h.run();
 }
 
-/// Letters typed over the view: a two-letter shortcut, read from the physical keys as the window does.
-/// The keys go down and up in turn, as a hand does, with no modifier: a sequence is typed plainly, and Ctrl is left to the
-/// combinations Keyboard Shortcuts assigned.
-fn shortcut(h: &mut Harness<BimApp>, letters: &str) {
-    let keys: Vec<Key> = letters.chars().filter_map(|c| Key::from_name(&c.to_ascii_uppercase().to_string())).collect();
-    assert_eq!(keys.len(), letters.chars().count(), "every letter of {letters} is a key");
-    for key in keys {
-        for pressed in [true, false] {
-            h.input_mut().events.push(Event::Key { key, pressed, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
-        }
+/// Short names the tests give the window's actions; no key types them.
+const TOOLS: &[(&str, &str)] = &[
+    ("3D", "ui.view.3d"),
+    ("AG", "ui.view.alignment_guides"),
+    ("AI", "ui.assistant"),
+    ("AL", "cmd.align"),
+    ("AS", "cmd.curtain_segment"),
+    ("AT", "legacy.air_terminal"),
+    ("BC", "cmd.building_code"),
+    ("BL", "cmd.steel_list"),
+    ("BM", "cmd.beam"),
+    ("BX", "cmd.section_box"),
+    ("CB", "cmd.cabling"),
+    ("CG", "cmd.curtain_grid"),
+    ("CI", "legacy.classification_manager"),
+    ("CK", "legacy.code_check"),
+    ("CL", "cmd.column"),
+    ("CM", "cmd.component"),
+    ("CN", "cmd.conduit"),
+    ("CO", "cmd.copy"),
+    ("CP", "cmd.specify_coordinates"),
+    ("CR", "cmd.section"),
+    ("CS", "legacy.create_similar"),
+    ("CT", "cmd.cable_tray"),
+    ("CU", "cmd.cut_plan"),
+    ("CW", "legacy.co_work"),
+    ("DC", "cmd.down_conductor"),
+    ("DD", "cmd.rebar_detail"),
+    ("DE", "cmd.delete"),
+    ("DI", "cmd.dimension"),
+    ("DL", "cmd.detail_line"),
+    ("DM", "ui.tool.mirror_draw"),
+    ("DO", "ui.manage.design_options"),
+    ("DP", "cmd.duplicate_view"),
+    ("DR", "cmd.door"),
+    ("DT", "legacy.data_outlet"),
+    ("DU", "cmd.duct"),
+    ("DV", "legacy.device"),
+    ("DW", "legacy.demolish"),
+    ("EE", "legacy.electrical_equipment"),
+    ("EG", "legacy.earthing_electrode"),
+    ("EH", "ui.view.hide_element"),
+    ("EL", "cmd.spot"),
+    ("EM", "cmd.exclude_member"),
+    ("EO", "ui.view.override_graphics"),
+    ("EU", "ui.view.unhide_elements"),
+    ("EW", "cmd.wire"),
+    ("EX", "cmd.explode"),
+    ("FB", "cmd.floor_by_face"),
+    ("FI", "cmd.footing"),
+    ("FL", "cmd.fillet"),
+    ("FR", "cmd.filled_region"),
+    ("FT", "ui.view.filters"),
+    ("FW", "cmd.strip_footing"),
+    ("FY", "legacy.fly_mode"),
+    ("GC", "cmd.ground_conductor"),
+    ("GD", "cmd.graphic_display_options"),
+    ("GE", "cmd.edit_group"),
+    ("GP", "cmd.create_group"),
+    ("GR", "cmd.grid"),
+    ("HC", "ui.view.temp_hide_category"),
+    ("HH", "ui.view.temp_hide_element"),
+    ("HI", "ui.view.temp_isolate_element"),
+    ("HL", "ui.view.hidden_line"),
+    ("HR", "ui.view.temp_reset"),
+    ("IB", "legacy.inspection_box"),
+    ("IC", "ui.view.temp_isolate_category"),
+    ("KS", "ui.settings.shortcuts"),
+    ("LF", "legacy.lighting_fixture"),
+    ("LK", "cmd.link"),
+    ("LL", "cmd.level"),
+    ("LO", "ui.view.location"),
+    ("LS", "legacy.reload"),
+    ("LW", "cmd.linework"),
+    ("MA", "cmd.match_properties"),
+    ("MD", "ui.edit.modify"),
+    ("ME", "cmd.measure"),
+    ("MF", "cmd.mass_floors"),
+    ("MG", "cmd.model_group"),
+    ("MH", "cmd.show_mass"),
+    ("MM", "ui.tool.mirror_pick"),
+    ("MS", "cmd.mass"),
+    ("MV", "cmd.move"),
+    ("NP", "ui.palette.browser"),
+    ("NS", "legacy.new_script"),
+    ("OF", "cmd.offset"),
+    ("OG", "ui.view.orthogonal_guides"),
+    ("PA", "legacy.pipe_accessory"),
+    ("PB", "legacy.patch_panel"),
+    ("PC", "cmd.spot_coordinate"),
+    ("PF", "legacy.pipe_fitting"),
+    ("PH", "ui.manage.phasing"),
+    ("PI", "cmd.pipe"),
+    ("PJ", "cmd.join_polyline"),
+    ("PN", "cmd.pin"),
+    ("PP", "ui.palette.properties"),
+    ("PT", "cmd.paint"),
+    ("PU", "cmd.purge"),
+    ("PW", "cmd.curtain_panel_wall"),
+    ("PX", "legacy.plumbing_fixture"),
+    ("PY", "legacy.player"),
+    ("QT", "cmd.quantities"),
+    ("RA", "cmd.restore_excluded"),
+    ("RB", "cmd.roof_by_face"),
+    ("RE", "cmd.scale_elements"),
+    ("RF", "cmd.reinforce"),
+    ("RH", "ui.view.reveal_hidden"),
+    ("RK", "legacy.rack"),
+    ("RM", "cmd.room"),
+    ("RO", "cmd.rotate"),
+    ("RP", "cmd.reference_plane"),
+    ("RS", "ui.manage.run_script"),
+    ("SA", "ui.edit.select_all_instances"),
+    ("SB", "ui.tool.floor_structural"),
+    ("SC", "ui.snap.centres"),
+    ("SD", "ui.view.shaded"),
+    ("SE", "ui.snap.endpoints"),
+    ("SI", "ui.snap.intersections"),
+    ("SL", "cmd.split"),
+    ("SM", "ui.snap.midpoints"),
+    ("SN", "ui.snap.nearest"),
+    ("SO", "ui.snap.off"),
+    ("SP", "ui.snap.perpendiculars"),
+    ("SQ", "ui.snap.quadrants"),
+    ("SS", "ui.snap.reset"),
+    ("ST", "ui.snap.tangents"),
+    ("SY", "cmd.stair_storeys"),
+    ("TB", "cmd.title_block"),
+    ("TG", "cmd.tag"),
+    ("TL", "ui.view.thin_lines"),
+    ("TN", "cmd.rotate_project_north"),
+    ("TR", "cmd.corner"),
+    ("TS", "legacy.convert_to_sketch"),
+    ("TX", "cmd.text"),
+    ("UD", "legacy.underlay_settings"),
+    ("UE", "ui.view.unhide_elements"),
+    ("UF", "cmd.update_by_face"),
+    ("UG", "cmd.ungroup"),
+    ("UN", "cmd.units"),
+    ("UP", "cmd.unpin"),
+    ("VG", "cmd.graphics"),
+    ("VH", "ui.view.hide_category"),
+    ("VO", "legacy.voice_outlet"),
+    ("VP", "ui.palette.properties"),
+    ("VT", "ui.view.templates"),
+    ("VU", "ui.view.unhide_category"),
+    ("VV", "cmd.graphics"),
+    ("WA", "cmd.wall"),
+    ("WB", "cmd.wall_by_face"),
+    ("WF", "ui.view.wireframe"),
+    ("WN", "cmd.window"),
+    ("XS", "legacy.stop"),
+    ("ZA", "ui.view.zoom_fit"),
+    ("ZE", "ui.view.zoom_fit"),
+    ("ZF", "ui.view.zoom_fit"),
+];
+
+/// The id of the action a test names by its short name.
+#[track_caller]
+fn action_named(name: &str) -> &'static str {
+    TOOLS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).unwrap_or_else(|| panic!("{name} names no action")).1
+}
+
+/// Runs an action as its key does: the active tab's own, in an object's tab.
+#[track_caller]
+fn shortcut(h: &mut Harness<BimApp>, name: &str) {
+    let action = action_named(name);
+    let ctx = h.ctx.clone();
+    let app = h.state_mut();
+    if app.active_object().is_some() && BimApp::object_takes(action) {
+        app.object_shortcut_action(&ctx, action);
+    } else {
+        app.run_shortcut(&ctx, &crate::shortcuts::resolve_action(action).unwrap());
     }
     h.run();
 }
@@ -1300,14 +1463,14 @@ fn a_schedule_pick_is_shown_in_the_plan_the_section_and_the_3d_view() {
 }
 
 #[test]
-fn a_ctrl_chord_runs_at_once_and_ctrl_is_never_part_of_a_sequence() {
+fn a_ctrl_chord_runs_at_once_and_one_with_no_action_does_nothing() {
     let mut h = app("");
     for y in [0, 3000, 6000] {
         h.state_mut().session.execute("wall", &json!({"points": [[0, y], [4000, y]]})).unwrap();
     }
     h.run();
     let walls = |h: &Harness<BimApp>| ids(h, "wall").len();
-    // Ctrl+Z is the Undo chord: it runs the moment the key goes down, with no wait for a second letter.
+    // Ctrl+Z is the Undo chord: it runs the moment the key goes down.
     let chord = |h: &mut Harness<BimApp>, key: Key, command: Modifiers| {
         for pressed in [true, false] {
             h.input_mut().events.push(Event::Key { key, pressed, modifiers: command, repeat: false, physical_key: None });
@@ -1317,13 +1480,13 @@ fn a_ctrl_chord_runs_at_once_and_ctrl_is_never_part_of_a_sequence() {
     chord(&mut h, Key::Z, Modifiers::COMMAND);
     h.step();
     assert_eq!(walls(&h), 2, "undone at once");
-    // Ctrl held and J is Ctrl+J, which no action has: nothing happens, and no sequence is typed either.
+    // Ctrl held and J is Ctrl+J, which no action has: nothing happens.
     chord(&mut h, Key::J, Modifiers::COMMAND);
     h.input_mut().events.push(Event::ModifiersChanged(Modifiers::NONE));
     h.run();
     assert_eq!(walls(&h), 2, "Ctrl+J does nothing");
-    // A sequence is typed plainly: W and A are Wall, with no Ctrl.
-    shortcut(&mut h, "WA");
+    // W alone is Wall, with no Ctrl.
+    key(&mut h, Key::W);
     assert!(matches!(h.state().tool, Tool::Wall(_)));
 }
 
@@ -1341,7 +1504,7 @@ fn a_ctrl_combination_assigned_in_the_dialog_runs_and_one_that_was_never_assigne
 
     // Assigned in the dialog, the same combination runs: Door on Ctrl+J.
     let door = crate::shortcuts::resolve_action("Door").unwrap();
-    let ctrl_j = crate::shortcuts::Binding::Chord(crate::shortcuts::KeyChord::new(Key::J, true, false, false, false));
+    let ctrl_j = crate::shortcuts::KeyChord::new(Key::J, true, false, false, false);
     h.state_mut().shortcuts.add_binding(&door, ctrl_j, true).unwrap();
     h.run();
     h.input_mut().events.push(Event::ModifiersChanged(Modifiers::COMMAND));
@@ -1354,43 +1517,42 @@ fn a_ctrl_combination_assigned_in_the_dialog_runs_and_one_that_was_never_assigne
 }
 
 #[test]
-fn a_plain_letter_bound_to_wall_runs_after_an_unmatched_prefix() {
+fn a_letter_alone_runs_its_action_at_once_whatever_was_typed_before() {
     let mut h = app(BOX);
-    // Q can start QT, but must not swallow a separate W when QW has no binding.
-    h.input_mut().events.push(Event::Key { key: Key::Q, pressed: true, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
-    h.input_mut().events.push(Event::Key { key: Key::Q, pressed: false, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
-    h.input_mut().events.push(Event::Key { key: Key::W, pressed: true, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
-    h.input_mut().events.push(Event::Key { key: Key::W, pressed: false, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
+    let press = |h: &mut Harness<BimApp>, key: Key| {
+        for pressed in [true, false] {
+            h.input_mut().events.push(Event::Key { key, pressed, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
+        }
+    };
+    // Q marks a reference and H is nobody's: neither swallows the W after it.
+    for before in [Key::Q, Key::H] {
+        press(&mut h, before);
+        press(&mut h, Key::W);
+        h.run();
+        assert!(matches!(h.state().tool, Tool::Wall(_)), "W starts Wall after {before:?}");
+        key(&mut h, Key::Escape);
+    }
+    // Two letters in a row are two keys: the second runs its own action, not one of the pair.
+    press(&mut h, Key::W);
+    h.step();
+    assert!(matches!(h.state().tool, Tool::Wall(_)), "W waits for no second letter");
+    press(&mut h, Key::M);
     h.run();
-    assert!(matches!(h.state().tool, Tool::Wall(_)), "W starts Wall immediately");
-    key(&mut h, Key::Escape);
-    // A configured sequence sent in one input batch still works.
-    shortcut(&mut h, "WA");
-    assert!(matches!(h.state().tool, Tool::Wall(_)));
+    assert!(matches!(h.state().tool, Tool::Measure(_)), "M is Measure, whatever came before it");
 }
 
 #[test]
-fn typed_shortcuts_pick_tools_like_revit() {
+fn actions_pick_their_tools() {
     let mut h = app(SAMPLE);
     // Text events are no shortcut: the keys themselves are, read from their physical keys.
-    h.event(Event::Text("WA".into()));
+    h.event(Event::Text("W".into()));
     h.run();
     assert!(matches!(h.state().tool, Tool::Modify));
-    // Two letters, a letter a frame as well as together, without Ctrl.
-    let down = |key| Event::Key { key, pressed: true, modifiers: Modifiers::NONE, repeat: false, physical_key: None };
-    let up = |key| Event::Key { key, pressed: false, modifiers: Modifiers::NONE, repeat: false, physical_key: None };
-    h.input_mut().events.push(down(Key::W));
-    h.step();
-    h.input_mut().events.push(down(Key::A));
-    h.step();
-    h.input_mut().events.extend([up(Key::W), up(Key::A)]);
-    h.run();
-    assert!(matches!(h.state().tool, Tool::Wall(_)));
-    shortcut(&mut h, "dr");
+    shortcut(&mut h, "DR");
     assert!(matches!(h.state().tool, Tool::Door));
     shortcut(&mut h, "DI");
     assert!(matches!(h.state().tool, Tool::Dimension(..)));
-    shortcut(&mut h, "tg");
+    shortcut(&mut h, "TG");
     assert!(matches!(h.state().tool, Tool::Tag));
     shortcut(&mut h, "CR");
     assert!(matches!(h.state().tool, Tool::Section(None)));
@@ -1401,7 +1563,7 @@ fn typed_shortcuts_pick_tools_like_revit() {
 }
 
 #[test]
-fn copy_cut_and_paste_are_no_letters_of_a_sequence() {
+fn copy_cut_and_paste_type_no_letter() {
     fn press(h: &mut Harness<BimApp>, command: Modifiers, key: Key) {
         for pressed in [true, false] {
             h.input_mut().events.push(Event::Key { key, pressed, modifiers: command, repeat: false, physical_key: None });
@@ -1409,29 +1571,17 @@ fn copy_cut_and_paste_are_no_letters_of_a_sequence() {
     }
     let mut h = app(SAMPLE);
     let command = Modifiers::COMMAND;
-    // A key held with Ctrl is no part of a sequence, and the window turns Ctrl+C, Ctrl+X and Ctrl+V into Copy, Cut and
-    // Paste events, not key events: none of them types a letter, so CW, VV and TX are not reached this way.
+    // The window turns Ctrl+C, Ctrl+X and Ctrl+V into Copy, Cut and Paste events, not key events: none of them types a letter.
     h.input_mut().events.extend([Event::ModifiersChanged(command), Event::Copy, Event::ModifiersChanged(Modifiers::NONE)]);
     press(&mut h, Modifiers::NONE, Key::W);
     h.run();
-    assert!(h.state().cowork_dialog.is_none(), "Ctrl+C, W is no sequence");
-    assert!(matches!(h.state().tool, Tool::Wall(_)), "W alone is Wall");
+    assert!(matches!(h.state().tool, Tool::Wall(_)), "W after Ctrl+C is Wall");
+    key(&mut h, Key::Escape);
     h.input_mut().events.extend([Event::ModifiersChanged(command), Event::Paste("x".into())]);
     press(&mut h, command, Key::V);
     h.input_mut().events.push(Event::ModifiersChanged(Modifiers::NONE));
     h.run();
-    assert!(h.state().vg_dialog.is_none(), "Ctrl+V, V is no sequence");
-    // Typed plainly, the same letters are the sequences they name.
-    shortcut(&mut h, "CW");
-    assert!(h.state().cowork_dialog.is_some(), "CW is Co-Work");
-    h.state_mut().cowork_dialog = None;
-    h.run();
-    shortcut(&mut h, "VV");
-    assert!(h.state().vg_dialog.is_some(), "VV is Visibility/Graphics");
-    h.state_mut().vg_dialog = None;
-    h.run();
-    shortcut(&mut h, "TX");
-    assert!(matches!(h.state().tool, Tool::Text), "TX is Text");
+    assert!(matches!(h.state().tool, Tool::Modify), "Ctrl+V types no V");
 }
 
 #[test]
@@ -1456,7 +1606,7 @@ fn copy_and_paste_stay_the_clipboard_in_a_text_field() {
         })
         .collect();
     assert_eq!(copied, ["ab"], "the field's selection is copied, not taken as the letter C");
-    assert!(matches!(h.state().tool, Tool::Modify), "nothing in a field types a sequence");
+    assert!(matches!(h.state().tool, Tool::Modify), "nothing in a field runs an action");
 }
 
 #[test]
@@ -1487,7 +1637,7 @@ fn create_similar_starts_the_selected_elements_tool_placing_its_type() {
 }
 
 #[test]
-fn pp_shows_and_hides_the_properties_palette() {
+fn its_action_shows_and_hides_the_properties_palette() {
     let mut h = app(BOX);
     assert!(h.query_by_label("Type Selector").is_some());
     shortcut(&mut h, "PP");
@@ -1498,24 +1648,22 @@ fn pp_shows_and_hides_the_properties_palette() {
 }
 
 #[test]
-fn zf_ze_and_za_zoom_to_fit() {
+fn the_action_zooms_to_fit_as_the_navigation_bar_does() {
     let mut h = app(SAMPLE);
     let p = P2(0.0, 0.0);
     press(&mut h, "Zoom to Fit");
     let fitted = h.state().screen(p);
-    for letters in ["ZF", "ZE", "ZA"] {
-        h.hover_at(h.state().screen(P2(8000.0, 3500.0)));
-        h.event(Event::MouseWheel {
-            unit: MouseWheelUnit::Point,
-            delta: vec2(0.0, 120.0),
-            phase: TouchPhase::Move,
-            modifiers: Modifiers::NONE,
-        });
-        h.run();
-        assert!((h.state().screen(p) - fitted).length() > 10.0, "zoomed in");
-        shortcut(&mut h, letters);
-        assert!((h.state().screen(p) - fitted).length() < 1.0, "{letters} fits the plan, as the navigation bar does");
-    }
+    h.hover_at(h.state().screen(P2(8000.0, 3500.0)));
+    h.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, 120.0),
+        phase: TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    assert!((h.state().screen(p) - fitted).length() > 10.0, "zoomed in");
+    shortcut(&mut h, "ZF");
+    assert!((h.state().screen(p) - fitted).length() < 1.0, "it fits the plan, as the navigation bar does");
 }
 
 #[test]
@@ -1555,69 +1703,48 @@ fn sa_selects_every_element_of_the_selected_ones_type_the_view_shows() {
 }
 
 #[test]
-fn ks_lists_every_shortcut_and_every_one_it_lists_works() {
+fn keyboard_shortcuts_takes_the_keys_while_it_is_open() {
     let mut h = app(BOX);
     shortcut(&mut h, "KS");
-    for label in ["Create Similar", "CS", "Select All Instances", "SA", "CR", "WA", "KS", "ZF", "ZE", "ZA", "Demolish", "DW"] {
+    for label in ["Create Similar", "Select All Instances", "Demolish", "W"] {
         assert!(h.query_by_label(label).is_some(), "{label}");
     }
-    shortcut(&mut h, "WA");
+    key(&mut h, Key::W);
     assert!(matches!(h.state().tool, Tool::Modify), "the dialog takes the keys while it's open");
     press(&mut h, "Close");
     assert!(h.query_by_label("Create Similar").is_none());
-    // UN, as Revit's opens Project Units: the dialog with every kind of value.
+    key(&mut h, Key::W);
+    assert!(matches!(h.state().tool, Tool::Wall(_)));
+    // Project Units: the dialog with every kind of value.
     shortcut(&mut h, "UN");
     assert!(h.state().project_units.is_some(), "Project Units opens");
     press(&mut h, "OK");
-    // Any two letters do something exactly when the dialog lists them, and it names each in every language.
-    let listed: Vec<&str> = crate::shortcuts().iter().map(|(letters, _)| *letters).collect();
-    // One key, one thing: a fixture's (the Plumbing Fixture's PX, once Explode's too) or an alias that a desktop key
-    // takes first would be listed twice and reach only the first.
-    let mut seen = std::collections::BTreeMap::new();
-    for (letters, name) in crate::shortcuts() {
-        if let Some(other) = seen.insert(letters, name) {
-            assert_eq!(letters, "CL", "{letters} is both {other} and {name}");
-        }
-    }
-    for a in 'A'..='Z' {
-        for b in 'A'..='Z' {
-            let mut app = BimApp::new(Session::new());
-            app.typed = format!("{a}{b}");
-            assert_eq!(app.shortcut(), listed.contains(&format!("{a}{b}").as_str()), "{a}{b}");
-        }
-    }
-    use crate::lang::Lang;
-    // Names the catalogs don't have yet: KS shows them in English until a translator gives them, as any missing translation.
-    let awaiting = [
-        "Graphic Display Options",
-        "Pin",
-        "Unpin",
-        "Duct",
-        "Down Conductor",
-        "Earthing Conductor",
-        "Cabling",
-        "Filled Region",
-        "Detail Line",
-        "Join into Polyline",
-        "Explode Polyline",
-        "Wall Footing",
-        "Co-Work",
-        "Building Codes",
-        "Code Check",
-        "Convert to Sketch",
-        "Separate Storeys",
-        "Curtain Grid",
-        "Add/Remove Segments",
-        "Replace Panel with Wall",
-        "Player",
-        "Run Script",
-        "New Script",
-        "Underlay Settings",
-    ];
-    for (_, name) in crate::shortcuts().into_iter().filter(|(_, name)| !awaiting.contains(name)) {
-        for l in [Lang::Portuguese, Lang::Spanish] {
-            assert!(crate::lang::translated_in(l, name).is_some(), "{name} in {l:?}");
-        }
+}
+
+#[test]
+fn every_tool_has_an_action_find_lists_and_a_key_can_be_given_to() {
+    use crate::shortcuts::{KeyChord, Profile, Shortcuts, registry};
+    let mut actions: Vec<&str> = TOOLS.iter().map(|(_, action)| *action).collect();
+    actions.sort_unstable();
+    actions.dedup();
+    for id in actions {
+        let action = registry().get(id).unwrap_or_else(|| panic!("{id} is no action"));
+        // A key given to it is its own.
+        let mut set = Shortcuts::defaults(Profile::Empty);
+        let f12 = KeyChord::new(Key::F12, true, true, false, false);
+        set.add_binding(&action.id, f12, false).unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert_eq!(set.action_for_chord(&f12).map(|a| a.to_string()).as_deref(), Some(id));
+        // It is found by its name.
+        let mut h = app(BOX);
+        let ctx = h.ctx.clone();
+        assert!(
+            h.state().find_matches(crate::lang::t(action.label)).iter().any(|(label, _, _)| label == crate::lang::t(action.label)),
+            "Find lists {id} ({})",
+            action.label
+        );
+        // The window answers it: a tool, a dialog, or a status saying what it wants, never that it has nothing to do.
+        let known = h.state_mut().execute_action(&ctx, id);
+        assert!(known, "{id} runs");
     }
 }
 
@@ -1637,7 +1764,7 @@ fn manage_tab_opens_keyboard_shortcuts_dialog() {
 }
 
 #[test]
-fn typed_3d_opens_the_3d_view() {
+fn its_action_opens_the_3d_view() {
     let mut h = app(BOX);
     assert_ne!(h.state().sheet, Sheet::View3D);
     shortcut(&mut h, "3D");
@@ -1667,16 +1794,6 @@ fn ma_gives_the_walls_selected_after_the_first_its_type_in_one_undo_step() {
     h.state_mut().selection.clear();
     shortcut(&mut h, "MA");
     assert!(h.state().status.error);
-}
-
-#[test]
-fn keys_for_tools_openarchistudio_lacks_are_bound_to_nothing_rather_than_to_another_tool() {
-    // RL is Revit's Reload Latest and SX its Snap to Points, so PyAddins' Reload is LS and its Stop XS.
-    for keys in ["SU", "LI", "SF", "BR", "BS", "RN", "CV", "TF", "DA", "FD", "RL", "SX"] {
-        let mut app = BimApp::new(Session::new());
-        app.typed = keys.into();
-        assert!(!app.shortcut(), "{keys}");
-    }
 }
 
 #[test]
@@ -2246,12 +2363,12 @@ fn the_view_control_bar_sets_the_3d_views_visual_style_and_wf_hl_and_sd_do_too()
     assert_eq!(style(&h), VisualStyle::Wireframe);
     assert!(painted_text(&h).contains(&"Wireframe".to_string()));
     assert_eq!(h.state().session.history().last(), Some(&"Visual Style"));
-    // Revit's letters: hidden line, shading, wireframe.
+    // The actions of the three styles.
     for (letters, want) in [("HL", VisualStyle::HiddenLine), ("SD", VisualStyle::Shaded), ("WF", VisualStyle::Wireframe)] {
         shortcut(&mut h, letters);
         assert_eq!(style(&h), want, "{letters}");
     }
-    // A plan has no visual style: the letters say so, and the 3D view keeps its own.
+    // A plan has no visual style: the actions say so, and the 3D view keeps its own.
     h.state_mut().open_sheet(Sheet::Plan(100000));
     h.run();
     h.state_mut().status = crate::Status { text: String::new(), error: false };
@@ -4012,20 +4129,9 @@ fn nothing_a_translated_interface_shows_is_left_in_english() {
     use egui_kittest::kittest::{By, NodeT};
     // A label in English that the table translates is a string the window forgot to translate: a
     // widget's name, or a plain label's text, which egui gives screen readers as its value.
-    // A shortcut key (PR, UP) is not English prose: the Keyboard Shortcuts window shows it as it is in every language.
-    let mut keys: Vec<String> = crate::shortcuts().into_iter().map(|(k, _)| k.to_string()).collect();
-    for a in crate::shortcuts::registry().actions() {
-        for b in &a.defaults {
-            if let Ok(b) = crate::shortcuts::parse_binding(b) {
-                keys.push(crate::shortcuts::display_binding(b));
-            }
-        }
-    }
-    for (_, list) in crate::shortcuts::Shortcuts::defaults(crate::shortcuts::Profile::Archicad).actions() {
-        for b in list {
-            keys.push(crate::shortcuts::display_binding(*b));
-        }
-    }
+    // A shortcut key (W, Ctrl+T) is not English prose: the Keyboard Shortcuts window shows it as it is in every language.
+    let set = crate::shortcuts::Shortcuts::defaults(crate::shortcuts::Profile::Archicad);
+    let keys: Vec<String> = set.actions().flat_map(|(_, list)| list.iter().map(|b| crate::shortcuts::display_binding(*b))).collect();
     let english = |h: &Harness<BimApp>, l: Lang| -> Vec<String> {
         h.query_all(By::new())
             .filter_map(|n| n.accesskit_node().label().or_else(|| n.accesskit_node().value()))
@@ -5599,7 +5705,6 @@ fn ctrl_a_selects_the_field_in_hand_for_overwrite() {
     h.key_combination_modifiers(Modifiers::COMMAND, &[Key::A]);
     h.run();
     assert!(h.state().drawing.selected, "the field in hand is selected");
-    assert!(h.state().typed.is_empty(), "Ctrl+A neither starts nor joins a two-letter shortcut");
     let chain = h.state().points().cloned().unwrap_or_default();
     let reading = h.state().line_reading(&h.state().session.model, &chain, P2(3000.0, 1000.0)).expect("a reading");
     assert!(!reading.caret, "the whole field is selected, so no caret");
@@ -5992,7 +6097,7 @@ fn a_snap_shortcut_overrides_the_snaps_for_the_next_pick_only() {
     shortcut(&mut h, "SM");
     assert_eq!(kind(&mut h, P2(8030.0, 20.0)), Some(Kind::Free));
     assert_eq!(kind(&mut h, P2(4030.0, 20.0)), Some(Kind::Midpoint));
-    // Each letter takes its own snap; SO takes none, SS puts them all back.
+    // Each action takes its own snap; Snaps Off takes none, and the last puts them all back.
     for (letters, once) in [
         ("SE", Once::Only(Kind::Endpoint)),
         ("SM", Once::Only(Kind::Midpoint)),
@@ -6257,24 +6362,24 @@ fn temporary_hide_and_isolate_change_what_a_view_shows_and_nothing_in_the_projec
     let mut h = app(&format!("{BOX}\ndoor {{\"at\": [2000, 0]}}"));
     let (walls, door) = (ids(&h, "wall"), ids(&h, "door")[0]);
     let (model, steps) = (Arc::clone(&h.state().session.model), h.state().session.history().len());
-    // Hide Element (HH): the south wall is gone from the view, and the selection with it.
+    // Hide Element: the south wall is gone from the view, and the selection with it.
     click(&mut h, P2(5000.0, 0.0));
     assert_eq!(h.state().selection, [walls[0]]);
     shortcut(&mut h, "HH");
     assert!(h.state().selection.is_empty());
     assert!(!plan_shows(&mut h, walls[0]) && plan_shows(&mut h, walls[1]));
-    // Hide Category (HC), from the bar: every wall.
+    // Hide Category, from the bar: every wall.
     click(&mut h, P2(8000.0, 3000.0));
     press(&mut h, "Temporary Hide/Isolate");
-    press(&mut h, "Hide Category (HC)");
+    press(&mut h, "Hide Category");
     assert!(walls.iter().all(|w| !plan_shows(&mut h, *w)) && plan_shows(&mut h, door));
     // Nothing of it is the project's: no new model, no undo step, nothing to save.
     assert!(Arc::ptr_eq(&model, &h.state().session.model) && h.state().session.history().len() == steps);
     assert!(!h.state().dirty());
-    // Reset (HR) brings it all back.
+    // Reset brings it all back.
     shortcut(&mut h, "HR");
     assert!(walls.iter().all(|w| plan_shows(&mut h, *w)));
-    // Isolate Element (HI): only the door.
+    // Isolate Element: only the door.
     click(&mut h, P2(2000.0, 0.0));
     assert_eq!(h.state().selection, [door]);
     shortcut(&mut h, "HI");
@@ -6285,7 +6390,7 @@ fn temporary_hide_and_isolate_change_what_a_view_shows_and_nothing_in_the_projec
     shortcut(&mut h, "HI");
     assert!(plan_shows(&mut h, walls[0]) && walls[1..].iter().all(|w| !plan_shows(&mut h, *w)) && !plan_shows(&mut h, door));
     shortcut(&mut h, "HR");
-    // Isolate Category (IC): the walls, and not the door.
+    // Isolate Category: the walls, and not the door.
     click(&mut h, P2(8000.0, 3000.0));
     shortcut(&mut h, "IC");
     assert!(walls.iter().all(|w| plan_shows(&mut h, *w)) && !plan_shows(&mut h, door));
@@ -6298,13 +6403,13 @@ fn temporary_hide_and_isolate_change_what_a_view_shows_and_nothing_in_the_projec
 #[test]
 fn the_temporary_hide_menu_greys_out_what_needs_a_selection_as_revits_does() {
     let mut h = app(BOX);
-    let items = ["Hide Element (HH)", "Hide Category (HC)", "Isolate Element (HI)", "Isolate Category (IC)"];
+    let items = ["Hide Element", "Hide Category", "Isolate Element", "Isolate Category"];
     // Nothing selected: nothing to hide or isolate, and the menu says so before it is tried.
     press(&mut h, "Temporary Hide/Isolate");
     for label in items {
         assert!(is_disabled(&h, Role::Button, label), "{label}");
     }
-    assert!(is_disabled(&h, Role::Button, "Reset Temporary Hide/Isolate (HR)"));
+    assert!(is_disabled(&h, Role::Button, "Reset Temporary Hide/Isolate"));
     key(&mut h, Key::Escape);
     // Something drawn selected: all four work.
     click(&mut h, P2(5000.0, 0.0));
@@ -6335,13 +6440,13 @@ fn isolating_leaves_out_the_annotation_the_selection_isnt_too() {
         openarchistudio_core::graphics::Look::of(&model, 100000).shows(id)
     };
     assert!(seen(&mut h, grid));
-    // Isolate Category (IC) on a wall: the walls, and neither the grid nor anything else.
+    // Isolate Category on a wall: the walls, and neither the grid nor anything else.
     click(&mut h, P2(5000.0, 0.0));
     shortcut(&mut h, "IC");
     assert!(walls.iter().all(|w| seen(&mut h, *w)) && !seen(&mut h, grid));
     shortcut(&mut h, "HR");
     assert!(seen(&mut h, grid));
-    // So does Isolate Element (HI).
+    // So does Isolate Element.
     click(&mut h, P2(5000.0, 0.0));
     shortcut(&mut h, "HI");
     assert!(seen(&mut h, walls[0]) && !seen(&mut h, grid) && !seen(&mut h, walls[1]));
@@ -6426,7 +6531,7 @@ fn a_3d_view_following_a_template_shows_its_visual_style_greyed_out() {
     assert!(painted_text(&h).contains(&"Wireframe".to_string()) && !painted_text(&h).contains(&"Shaded".to_string()));
     assert!(is_disabled(&h, Role::Button, "Visual Style") && is_disabled(&h, Role::ComboBox, "Visual Style"));
     assert_eq!(combo_value(&h, "Visual Style"), "Wireframe");
-    // WF, HL and SD are refused the same way, and say why.
+    // The actions of the three styles are refused the same way, and say why.
     shortcut(&mut h, "HL");
     assert!(h.state().status.error && h.state().status.text.contains("`Wire`"), "{}", h.state().status.text);
 }
@@ -6434,26 +6539,27 @@ fn a_3d_view_following_a_template_shows_its_visual_style_greyed_out() {
 #[test]
 fn a_view_that_hides_isolates_or_reveals_wears_a_frame_and_lights_the_bar_and_says_so() {
     let mut h = app(BOX);
-    let note = |h: &Harness<BimApp>| painted_text(h).into_iter().find(|t| t.contains("(HR resets)") || t.contains("Revealing"));
+    let note =
+        |h: &Harness<BimApp>| painted_text(h).into_iter().find(|t| t.starts_with("Temporary Hide/Isolate") || t.starts_with("Revealing"));
     assert!(!framed(&h) && !lit(&h, "Temporary Hide/Isolate") && !lit(&h, "Reveal Hidden Elements") && note(&h).is_none());
     click(&mut h, P2(5000.0, 0.0));
     shortcut(&mut h, "HH");
     assert!(framed(&h) && lit(&h, "Temporary Hide/Isolate") && !lit(&h, "Reveal Hidden Elements"));
-    assert_eq!(note(&h).as_deref(), Some("Temporary Hide/Isolate (HR resets)"));
+    assert_eq!(note(&h).as_deref(), Some("Temporary Hide/Isolate"));
     // Revealing too: still hiding, and it says so.
     shortcut(&mut h, "RH");
     assert!(framed(&h) && lit(&h, "Reveal Hidden Elements"));
-    assert_eq!(note(&h).as_deref(), Some("Temporary Hide/Isolate (HR resets)"));
+    assert_eq!(note(&h).as_deref(), Some("Temporary Hide/Isolate"));
     shortcut(&mut h, "HR");
     assert!(!framed(&h) && !lit(&h, "Temporary Hide/Isolate") && !lit(&h, "Reveal Hidden Elements") && note(&h).is_none());
     // Only revealing: framed, and the button's Reset takes it off.
     shortcut(&mut h, "RH");
     assert!(framed(&h) && lit(&h, "Reveal Hidden Elements") && !lit(&h, "Temporary Hide/Isolate"));
-    assert_eq!(note(&h).as_deref(), Some("Revealing hidden elements (HR resets)"));
+    assert_eq!(note(&h).as_deref(), Some("Revealing hidden elements"));
     press(&mut h, "Temporary Hide/Isolate");
-    assert!(!is_disabled(&h, Role::Button, "Reset Temporary Hide/Isolate (HR)"), "there is something to reset");
+    assert!(!is_disabled(&h, Role::Button, "Reset Temporary Hide/Isolate"), "there is something to reset");
     assert!(is_disabled(&h, Role::Button, "Apply Hide/Isolate to View"), "but nothing to apply");
-    press(&mut h, "Reset Temporary Hide/Isolate (HR)");
+    press(&mut h, "Reset Temporary Hide/Isolate");
     assert!(!framed(&h) && h.state().temporary().is_none());
 }
 
@@ -6602,7 +6708,7 @@ fn unhide_element_and_unhide_category_bring_back_what_the_selection_hides_while_
     shortcut(&mut h, "EU");
     assert!(plan_graphics(&h, 100000).elements.is_empty());
     assert!(h.query_by_label("Visibility/Graphics Overrides for Level 1").is_none(), "the dialog stays shut");
-    // A category hidden whole: Unhide Category (VU) brings back all its elements.
+    // A category hidden whole: Unhide Category brings back all its elements.
     shortcut(&mut h, "VH");
     assert!(plan_graphics(&h, 100000).hides("wall"));
     click(&mut h, P2(0.0, 3000.0));
@@ -6647,7 +6753,7 @@ fn hide_element_hide_category_and_the_elements_tab_work_on_the_selection() {
     click(&mut h, P2(0.0, 3000.0));
     press(&mut h, "Hide Element");
     assert!(plan_graphics(&h, 100000).elements[&gid(&h, walls[3])].hidden);
-    // Override Graphics by Element (EO): the selection goes on the Elements tab, picked, to be drawn its own way.
+    // Override Graphics by Element: the selection goes on the Elements tab, picked, to be drawn its own way.
     click(&mut h, P2(8000.0, 3000.0));
     shortcut(&mut h, "EO");
     assert!(h.query_by_role_and_label(Role::CheckBox, "Wall 100003").is_some(), "listed, though it has no override yet");
@@ -7376,7 +7482,7 @@ fn pt_picks_the_paint_tool_in_3d_from_any_view_and_ks_lists_it() {
     assert_eq!(h.state().sheet, Sheet::View3D, "Paint works in the 3D view: it opens it");
     key(&mut h, Key::Escape);
     shortcut(&mut h, "KS");
-    assert!(h.query_by_label("PT").is_some() && h.query_by_label("Paint").is_some());
+    assert!(h.query_by_label("Paint").is_some());
 }
 
 #[test]

@@ -269,7 +269,7 @@ impl BimApp {
         };
     }
 
-    /// View Templates (VT): the project's templates, on the tab for the active view's kind, the one it follows picked.
+    /// View Templates: the project's templates, on the tab for the active view's kind, the one it follows picked.
     pub(crate) fn open_templates(&mut self) {
         let kind = self.view_kind().unwrap_or(ViewKind::Plan);
         let followed = self.graphic_view().and_then(|_| self.graphics_now().template);

@@ -149,7 +149,7 @@ impl BimApp {
             return;
         }
         if self.sheet != Sheet::View3D || self.vector_document().is_some() {
-            self.status = Status { text: t("fly mode is for the 3D view: open it (3D) first").into(), error: true };
+            self.status = Status { text: t("fly mode is for the 3D view: open it first").into(), error: true };
             return;
         }
         // A parallel view has no eye: it is seen in perspective first, as Revit's walk is.

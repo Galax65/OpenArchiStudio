@@ -170,11 +170,11 @@ fn exclude_and_restore_all_excluded_from_the_group_panel() {
 }
 
 #[test]
-fn exclude_restore_edit_group_and_place_model_group_have_their_shortcuts() {
+fn exclude_restore_edit_group_and_place_model_group_have_their_actions() {
     let mut h = app(CORNER);
     let group = ids(&h, "modelgroup");
     let walls = ids(&h, "wall");
-    // EM excludes the member selected; RA puts back what the group selected has excluded.
+    // Exclude takes the member selected; Restore All Excluded puts back what the group selected has excluded.
     h.state_mut().selection = vec![walls[0]];
     h.run();
     shortcut(&mut h, "EM");
@@ -183,7 +183,7 @@ fn exclude_restore_edit_group_and_place_model_group_have_their_shortcuts() {
     h.run();
     shortcut(&mut h, "RA");
     assert_eq!(ids(&h, "wall").len(), 3, "{}", h.state().status.text);
-    // GE edits the group selected (EG is the Earthing Electrode's), and MG picks Place Model Group.
+    // Edit Group edits the group selected, and Place Model Group picks its tool.
     h.state_mut().selection = group.clone();
     h.run();
     shortcut(&mut h, "GE");

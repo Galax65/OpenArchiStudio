@@ -6,7 +6,7 @@ the crate are in [crates/ui-rune/CLAUDE.md](../../crates/ui-rune/CLAUDE.md).
 
 ## Piece 1: the generic command form, and Find
 
-Every command in `engine::commands()` (282 of them) has an id, a Revit-style shortcut, a params doc written for agents and a JSON `run`.
+Every command in `engine::commands()` (282 of them) has an id, a params doc written for agents and a JSON `run`.
 Instead of one dialog written by hand for each, the dialog is made from that table: a command's doc is read as typed fields, what a
 person types is read back as the JSON the command takes, and `Session::execute` runs it. The 18,000 lines of egui's manage dialogs are
 the later, hand-built forms (Type Properties, Materials, Parameters: pieces 3 and on) for the commands where a generated form is not
@@ -15,7 +15,7 @@ enough; the generated one covers all the rest from the first day.
 | Module | What it owns | Tests |
 |---|---|---|
 | `forms.rs` | the schema layer, pure: `Form::of(&Command)` reads the doc's leading `{…}` into `Field`s (`Kind`: number, text, id, ids, point, points, strings, choice, bool, any), `Form::params` reads the typed text back as JSON | 10, one of them a sweep over every command |
-| `finder.rs` | Find, pure: the tools, the commands (by label, id, shortcut and menu) and the levels that have every word typed, best label first, 12 at most | 4 |
+| `finder.rs` | Find, pure: the tools, the window's own actions (`keys::ACTIONS`), the commands (by label, id and menu) and the levels that have every word typed, best label first, 12 at most | 4 |
 | `app/dialogs.rs` | the dialogs' state (`Dialogs` on `App`) and handlers: `toggle_find`, `pick_found`, `open_command`, `choose`, `run_form` | 8, no window |
 | `ui/dialog.rs`, `ui/find.rs` | the two modal dialogs, as the kit's `Dialog`, `TextInput` and `Select` | 7, Rune's headless `Runtime` (`ui/dialog_tests.rs`) |
 
@@ -51,8 +51,7 @@ dialogs that are written by hand.
 row, Escape or a press outside closes it. A tool is put in hand through `App::set_tool` (and left there when it already is), a command
 opens its form, a level shows its plan. While a dialog is open the window's own keys (Delete, Ctrl+Z, Tab) are not read, so a key typed
 in a field cannot delete the selection under it. egui's Find also lists the plugins' functions and the object document's own commands:
-not here yet. The Revit shortcuts are matched as text (typing `WA` finds Wall) but are not bound to keys: they wait for the shared
-registry.
+not here yet.
 
 **Words.** The dialogs' own messages are first written in this crate, and `cargo i18n` does not read it, so they show in English until
 the tool learns this folder: Find, Close, Run, yes, no, More parameters, Find a tool, a view or a command, Nothing by that name, Tool, View, A
@@ -93,8 +92,7 @@ once it has held still for half a second (the window's root reports its layout: 
 kept, as in egui (Wayland tells an app no place). Maximized is applied at start (`rune::App::maximized`) and kept as the poll reads it of the window (round 7). Not done: a window too big
 for a smaller screen is not brought within it (Rune does not say the monitor's size), and the place.
 
-**Keys.** Ctrl+K is Find and Ctrl+, is Settings (both also buttons on the top bar, and Settings is in Find). The Revit shortcuts wait
-for the shared registry.
+**Keys.** Ctrl+K is Find and Ctrl+, is Settings (both also buttons on the top bar, and Settings is in Find).
 
 **Words.** Written first here, so English until the tool learns this folder: Settings (in the catalogs already), Language, Units,
 Theme, Profile, Dark, Light, Project Information and Close are in them (egui's), so those show translated; System, OpenArchiStudio, Rev and Dialog
@@ -174,7 +172,7 @@ name: Materials, Phases…) and then the commands the menu puts under Manage; ev
 **Not done.** The tables egui draws (a Visibility/Graphics grid of categories by projection, cut, halftone and detail; a materials browser
 with a swatch and an asset library; a pattern's drawn preview); colour and pen pickers (a colour is typed as a list of numbers or JSON);
 pickers inside a manager's fields (a line style's `pattern` is a text box, not a list of the project's line patterns); nested entries (a
-filter's rules, a pattern's lines, a material's textures) are rows, edited through the command's form; the shortcuts. New messages first
+filter's rules, a pattern's lines, a material's textures) are rows, edited through the command's form. New messages first
 written here: Manage, Entry, Nothing here yet: use New, New name, A new name for it, New, There is no entry to change: use New, This kind
 of entry is not deleted here.
 
@@ -186,7 +184,7 @@ Find lists them under the word Manage, and by name.
 
 | Dialog | In egui | Here |
 |---|---|---|
-| Coordinates (Location, LO) | `coordinates.rs`: five tabs, a dial, a world map, a map-system search | `Source::Locations`: the project's sites, each with its shared east, north, elevation, angle, scale and map system (`crs`), changed through `location`; **Make active** (`activate`); the forms of `coordinates` (the Project Base Point and Survey Point, reset, acquire), `specify_coordinates` (CP), `rotate_project_north` (TN), `georeference` (its `search` finds a map system) and `convert_coordinates` as buttons (`Source::also`). PC is `spot_coordinate`, a tool command, found by Find. |
+| Coordinates (Location) | `coordinates.rs`: five tabs, a dial, a world map, a map-system search | `Source::Locations`: the project's sites, each with its shared east, north, elevation, angle, scale and map system (`crs`), changed through `location`; **Make active** (`activate`); the forms of `coordinates` (the Project Base Point and Survey Point, reset, acquire), `specify_coordinates`, `rotate_project_north`, `georeference` (its `search` finds a map system) and `convert_coordinates` as buttons (`Source::also`). `spot_coordinate` is a tool command, found by Find. |
 | Classification | `classification.rs`: setup, by hand and agent tabs | `Source::Classification`: the loaded tables (system, key, edition, source file, rows), taken out with `remove`; **New** is Load Classification Table (the file's path typed); the forms of `classification_systems`, `classification_parameters`, `classify` (`assign` as JSON), `classification_check`, `classification_brief` and `classification_answer` as buttons. |
 | Title Blocks | `titleblocks.rs`: a preview and tabs of fields, texts, lines, size, logos | `Source::TitleBlocks`: the blocks, with `width`, `height` and `font` typed, rename, delete; New is `title_block`'s form (`starter`, `like`, `path` for a DXF, and `fields`, `texts`, `lines` as JSON); `title_values` (the project's values) as a button. |
 | Publisher | `publisher.rs`: sets, folders, print sets, Publish with a bar | `Source::PublishSets`: the sets, with `folder` and `overwrite` typed, rename, delete; the folders are rows; the forms of `publish`, `print_set` and `export_formats` as buttons. |
@@ -245,7 +243,7 @@ here edits a code: until slices 2 and 3, the `building_code` form (Find: buildin
 
 **Not done in this round.** The Coordinates dial, world map and map-system picker; Fill Patterns' drawn preview and line editor (the manager
 changes a pattern's scalar fields and the `fill_pattern` form takes its lines); Reload From in Manage Links; Grid snapping in Snaps; Building
-Codes slices 2 to 6; the shortcuts of the new dialogs (egui has none for them). New messages first written here: Select the elements to
+Codes slices 2 to 6. New messages first written here: Select the elements to
 filter first, Check what stays selected; OK leaves just that., What a picked point sticks to. A change is in force at once., Snap tolerance,
 Guides from grids, Mark on hover, Guides from the whole model, Region, Default units, Projection, References, The project's standard,
 Applied, Nothing is linked here, Used, Path, Reload, Unload, Link Model, Check, Selected elements only, Not checked yet, Nothing is outside a
@@ -259,11 +257,11 @@ Fast-forwarded onto `work/Rune-GUI` (8ad388468, the three round 4 branches merge
 
 **The seams of the merge**, each with a test:
 
-- **PY, RS, BC, CK and DD open their dialogs.** A typed code arrives as a command (`Target::Command`) when a command has the label of the desktop's entry, else as the desktop's label (`Target::Desktop`). So the dialog is found from either: `Kind::command` names the command a dialog stands in for (`reinforce`, `quantities`, `steel_list`, `cut_plan`, `rebar_detail`, `building_code`), `Kind::of_command` is that the other way and `Kind::of_desktop` names the three codes no command has the label of (Player is PY, Run Script is RS, Code Check is CK). `run_shortcut_command` and `run_desktop` ask them first, so a chord of a command (`cmd.building_code`) opens the dialog too. `Kind::shortcut` lists BC and CK for Building Codes ("BC, CK"), and a test types the shortcut of every `Kind` and checks it opens that dialog, or says why it cannot, and never the generic form.
-- **Find lists each dialog once.** `ranked` leaves out the command row of a dialog that stands in for it (`Kind::of_command`), so DD is one row. The Quantities dialog (QT) was called Materials in Find, which is also Manage > Materials; its label is Quantities now, the name of its command and of its window.
+- **A command with a dialog of its own opens it.** `Kind::command` names the command a dialog stands in for (`reinforce`, `quantities`, `steel_list`, `cut_plan`, `rebar_detail`, `building_code`) and `Kind::of_command` is that the other way. `App::run_command` asks it first, so an action of a command (`cmd.building_code`) opens the dialog too, and a test runs the command of every `Kind` and checks it opens that dialog, or says why it cannot, and never the generic form.
+- **Find lists each dialog once.** `ranked` leaves out the command row of a dialog that stands in for it (`Kind::of_command`), so Reinforcement Detail is one row. The Quantities dialog was called Materials in Find, which is also Manage > Materials; its label is Quantities now, the name of its command and of its window.
 - **A dialog that opens another is not put back over it.** `discipline_tick`, `discipline_choose`, `discipline_press`, `discipline_saved` and the new `discipline_picked` give the dialog back through `discipline_put_back`, which does nothing when `Dialogs::any` says something opened meanwhile (a report, a command's form).
 - **The paste lists close the dialog that was open** (`Mode::SelectedLevels` and `SelectedViews` in `app/clip.rs` did not call `Dialogs::clear`).
-- `Kind::PyAddins` opens no real folder under `cfg!(test)`: the shortcut test would have seeded the user's own PyAddins folder.
+- `Kind::PyAddins` opens no real folder under `cfg!(test)`: a test that opens every dialog would have seeded the user's own PyAddins folder.
 
 **`Cell::Open`** is a button that asks the system's Open dialog (the kinds of file it offers, by extension) and tells `Discipline::picked` which file was chosen, through `App::discipline_picked`. `Foot` gained `filters`, the kinds a foot button's Save dialog offers (it was CSV and Excel for every foot, which was Quantities'), so Building Codes' export offers XML.
 
@@ -285,7 +283,6 @@ Fast-forwarded onto `work/Rune-GUI` (8ad388468, the three round 4 branches merge
 - Building Codes slice 4: tables, the rooms' kinds and cards (`codes/tree.rs`) are shown as text, not edited; an amendment's own rules (`amend`); delete one of the project's own codes (`delete`); the findings window a Properties sign opens.
 - The Coordinates dial and world map, and Fill Patterns' drawn preview: they are drawn widgets (a dial, a map, a pattern) and the dialogs framework has no canvas. The map's job is done by typing latitude and longitude in Map System, the dial's by the Locations manager's angle box.
 - Grid snapping and Guide style in Snaps: Rune has no background grid and no drawn guides in any branch; they are the views' (`background_grid.rs` is the core's).
-- The shortcuts LS, NS and XS (Reload, New Script, Stop) are the properties' PyAddins; the viewing codes VV, VG, HH, HI, HR and RH are the views'.
 
 **Signatures.** `Cell::Open` is a new variant of `Cell` (a `match` on a cell needs an arm), `Discipline::picked` is a new defaulted method, and `Foot` has a new field (`Foot::new` fills it; a literal without `..Foot::new(..)` needs it). `linkset::reload_of` has a third argument (private).
 
@@ -296,7 +293,7 @@ The user allowed on 2026-11-30 that the Rune crate depend on the three network c
 
 **The updater** (`app/updater.rs`, `ui/updater.rs`). A window starts with `updater: None`, as `BimApp` does with `updates: None`; `lib.rs`'s `start` attaches `Updater::desktop` (none when `OPENARCHISTUDIO_NO_UPDATE_CHECK` is set or in a Flatpak) and starts the check at startup, which the user's `update.json` can switch off. The crate's `Updater` holds the state and does the work; the window reads it (`App::updater_banner`: Available, Downloading with its percent, Ready, Installing; a check that finds nothing says nothing there) and passes the presses on (`Press`: Update now, Later, Skip this version, Restart and install; Download and What's new open the release page through `Tx::open_url`). A check's end, a failure and "up to date" go to the status bar. A thread cannot wake the window, so `ui::poll` asks for a frame every 200 ms while a check, a download or an install is under way (`updater_busy`), and `Tx::quit` closes the window when an install went through. Settings has the check at startup, Check for Updates Now, and the version skipped (`Prefs` from `update.json`, beside `settings.json`). Not done: Restart and install does not ask to save first, because Rune has no unsaved-changes guard yet (the banner says to save first); no way to stop skipping a version.
 
-**The Assistant** (`assistant.rs` the state, `assistant/persist.rs` the file, `app/assistant.rs` its slice of `App`, `ui/assistant.rs` the panel and `ui/assistant/` its parts). AI (the shortcut) or Find shows a column between the plan and Properties; a window with no network says so in it. The chat, the provider clients and the tools are the crate's `Chat`; the turn is taken in the frame (`App::poll_assistant`, from `ui::poll`, which asks for a frame every 50 ms while the chat is busy), and what the model asks for runs on the window's `Session` through `bridge::run` (`Access::Edit`), so nothing changes the project but `Session::execute`, and the turn is one undo step named `Assistant: …`. A new project (New, Open, the sample) ends the conversation (`assistant_project_replaced`), so a reply on its way never acts on it.
+**The Assistant** (`assistant.rs` the state, `assistant/persist.rs` the file, `app/assistant.rs` its slice of `App`, `ui/assistant.rs` the panel and `ui/assistant/` its parts). The Assistant row of Find shows a column between the plan and Properties; a window with no network says so in it. The chat, the provider clients and the tools are the crate's `Chat`; the turn is taken in the frame (`App::poll_assistant`, from `ui::poll`, which asks for a frame every 50 ms while the chat is busy), and what the model asks for runs on the window's `Session` through `bridge::run` (`Access::Edit`), so nothing changes the project but `Session::execute`, and the turn is one undo step named `Assistant: …`. A new project (New, Open, the sample) ends the conversation (`assistant_project_replaced`), so a reply on its way never acts on it.
 
 - **The thread** (`ui/assistant/thread.rs`) and **the composer** (`composer.rs`) hold nothing of the Assistant's: the lines, the checklist, the unfolded lines and what a press on one does come in as `Thread`, and the box, the files picked and what each button does as `Composer` (function pointers over `App`), so Co-Work's shared chat draws with them. What the thread shows: the user's message in a box, the model's reasoning folded under Thinking, its words, each tool call with its result under it (red when it failed), a note, and the `todo_write` checklist as a panel with a marker for each step.
 - **The key.** Read from the provider's environment variable first, else typed in a box that shows dots. Remember keeps it in `settings.json`, only sealed (`seal.rs`: scrambled under the secret built in, or with a passphrase encrypted under the passphrase alone, typed once a session); a locked key asks for its passphrase; nothing logs it, shows it back or writes it as typed (a test reads the file and the elements for it). `Secret` prints as nothing and the state has no `Debug`.
@@ -335,22 +332,22 @@ Fast-forwarded onto `work/Rune-GUI` (3c4c8b7be, round 5 and the network ports me
 
 New messages first written here: World map, Preview, True north is {}° from project north, clockwise, Edit…, Only the first boxes are shown: the rest of the rule is kept as it is., {} cannot be read: {}, Delete, Add Row, Back, Grid snapping and its note, Save and restart, Restart without saving, Cancel, OpenArchiStudio {} is ready, and this project has changes that are not saved., Save the project first (Save As): it has no file yet.
 
-## Round 7: typed shortcuts that were "not in this window yet", Underlay Settings and Purge Unused
+## Round 7: snap overrides, Underlay Settings and Purge Unused
 
-Lane C of round 7, on `work/Rune-GUI-dialogs` from `af0b1e449`. Every typed code and chord of the core's table was checked against `App::run_desktop`: what still said "not in this window yet" and has a dialog or a command here now does it.
+Lane C of round 7, on `work/Rune-GUI-dialogs` from `af0b1e449`. Every action of the window's own was checked against `App::run_desktop`: what still said "not in this window yet" and has a dialog or a command here now does it. Those with no button are rows of Find (`keys::ACTIONS`).
 
-- **A snap override** (SE, SM, SI, SC, SP, SQ, ST, SN, SO; SS takes it away): `Snapper::once` (`snapping.rs`, `Once`, `Snapper::now`) replaces `Manage > Snaps` for the next point picked, as egui's `snap_once` does. `land` and the guides read `now()`; the status bar says "Snap: Endpoint (next point)" or "Snaps off (next point)" (`Snapper::note`) before the rest of the status line. It is spent by the click or the typed point that makes the point (`tool_took_point`), by Escape (first, before the points picked), by a tool put in hand and by Modify.
-- **AG, OG and F8** switch `Snaps::alignment_guides` (Orthogonal Guides is the same switch, as in egui). **A tool named by its words** (PX, PF, PA, EE, LF, AT, EG, IB, DT, VO, RK, PB and SB) is put in hand (`tools::id_of_label`; MM and DM are the `mirror` command's, DW (Demolish) has no tool here).
-- **The managers by their codes**: a library command's shortcut (LO Location, TB Title Blocks, PH Phasing and the others of `library::ALL`) opens the manager, as Find's first row does, not the generic form; FT (Filters), VT (View Templates) and CI (Classification Manager) are desktop codes and open theirs. Design Options (DO) has no manager: it stays the generic form of `option`.
-- **Keyboard Shortcuts** (KS, Ctrl+Shift+K): a report of every typed code and chord with what it does, in the interface's words (`keys::listing`, in the Report dialog). It is read-only: egui's dialog also rebinds keys, which waits for profiles.
-- **Underlay Settings** (UD; `discipline/underlayset.rs`, `Kind::UnderlaySettings`, `Host::plan_shown`): the plan on screen's underlay: Show Underlay, the view it shows (a list of the plans, sections and elevations but itself), its colour (the eight swatches, by their hex), fills, annotation, in front, and its place typed (east and north in millimetres, the angle in degrees; Apply, Reset Position), Remove Underlay. Each change is one `underlay` command. egui's Move and Rotate pick two points in the view, which a dialog cannot do, and the boxes are millimetres, not the project's units. Only plans are offered as the view shown (a section's picture is drawn by a worker in egui, not on the frame), and the dialog is of the plan on screen.
-- **Purge Unused** (PU; `discipline/purge.rs`, `Kind::PurgeUnused`, which stands in for `purge`): the seven kinds as boxes, what they would take out listed from a dry run (200 at most, the count whole), Purge N in one undo step.
-- **Convert to Sketch** (TS, a desktop code) and **Separate Storeys** (SY, the `stair_storeys` command's own) run `stair_sketch` and `stair_storeys` on the selected stair; with nothing selected they say so, and the core refuses anything but a stair.
+- **A snap override** (Snap to Endpoints and the seven other snaps alone, Snaps Off; Turn Snap Override Off takes it away): `Snapper::once` (`snapping.rs`, `Once`, `Snapper::now`) replaces `Manage > Snaps` for the next point picked, as egui's `snap_once` does. `land` and the guides read `now()`; the status bar says "Snap: Endpoint (next point)" or "Snaps off (next point)" (`Snapper::note`) before the rest of the status line. It is spent by the click or the typed point that makes the point (`tool_took_point`), by Escape (first, before the points picked), by a tool put in hand and by Modify.
+- **Alignment Guides** and F8 switch `Snaps::alignment_guides`.
+- **The managers by their commands**: a library's command run by its id (`location`, `phase` and the others of `library::ALL`) opens the manager, as Find's first row does, not the generic form. Design Options has no manager: it stays the generic form of `option`.
+- **Keyboard Shortcuts** (Ctrl+Shift+K): a report of every chord with what it does, in the interface's words (`keys::listing`, in the Report dialog). It is read-only: egui's dialog also rebinds keys, which waits for profiles.
+- **Underlay Settings** (`discipline/underlayset.rs`, `Kind::UnderlaySettings`, `Host::plan_shown`): the plan on screen's underlay: Show Underlay, the view it shows (a list of the plans, sections and elevations but itself), its colour (the eight swatches, by their hex), fills, annotation, in front, and its place typed (east and north in millimetres, the angle in degrees; Apply, Reset Position), Remove Underlay. Each change is one `underlay` command. egui's Move and Rotate pick two points in the view, which a dialog cannot do, and the boxes are millimetres, not the project's units. Only plans are offered as the view shown (a section's picture is drawn by a worker in egui, not on the frame), and the dialog is of the plan on screen.
+- **Purge Unused** (`discipline/purge.rs`, `Kind::PurgeUnused`, which stands in for `purge`): the seven kinds as boxes, what they would take out listed from a dry run (200 at most, the count whole), Purge N in one undo step.
+- **Convert to Sketch** and **Separate Storeys** (Find's rows) run `stair_sketch` and `stair_storeys` on the selected stair; with nothing selected they say so, and the core refuses anything but a stair.
 - **The window's maximized state** is applied at start and kept (`App::window_maximized`, read from `Tx` by the poll); a maximized window's size is not the one kept.
 - **Runtime tests** now tap through the Coordinates map (a press puts the degrees in the boxes, a drag pans and is no press, the wheel zooms) and Restart and install (one tap on a project as saved; the question, its three answers and the file saved first on a modified one).
 
-**Left out, and why.** PP and NP (hide the Properties palette and the Project Browser): the window has no state for either, and the panels belong to the properties lane. TL (Thin Lines): a paint flag of the plan, the views lane's. EU, UE, VU, EO, VV, VG, HH, HI, HR, RH are the views'; LS, NS and XS the properties' PyAddins. DO (Design Options), MM, DM and DW (no tool). MD and PP in the object window are wired (round 7's ribbon work).
+**Left out, and why.** Hiding the Properties palette and the Project Browser: the window has no state for either, and the panels belong to the properties lane. Thin Lines: a paint flag of the plan, the views lane's. Unhide Elements and Category and Override Graphics by Element are the views'; Reload, New Script and Stop the properties' PyAddins. Demolish has no tool here.
 
-**Signatures.** `Kind` has two new variants (`UnderlaySettings`, `PurgeUnused`; `Kind::ALL` is 21) and `Kind::of_desktop` knows "Underlay Settings"; `Host` has one new defaulted method, `plan_shown`; `Snapper` has a field `once` and methods `now` and `note`, and `snapping::Once` is new; `tools::id_of_label`, `keys::listing` and `App::window_maximized` are new. No `App` field and no required `Host` method.
+**Signatures.** `Kind` has two new variants (`UnderlaySettings`, `PurgeUnused`; `Kind::ALL` is 21); `Host` has one new defaulted method, `plan_shown`; `Snapper` has a field `once` and methods `now` and `note`, and `snapping::Once` is new; `keys::listing` and `App::window_maximized` are new. No `App` field and no required `Host` method.
 
-New messages first written here (the ones the egui catalogs may already hold are English until `cargo i18n` learns this folder): Type the letters one after the other:, Keys:, {}: select a stair, The underlay of {}, Underlay Settings is for a plan: open one first., East, north (mm), Angle (degrees), East, North, Angle, Apply, Remove Underlay, Unused, and {} more, Paste Aligned, Connector.
+New messages first written here (the ones the egui catalogs may already hold are English until `cargo i18n` learns this folder): {}: select a stair, The underlay of {}, Underlay Settings is for a plan: open one first., East, north (mm), Angle (degrees), East, North, Angle, Apply, Remove Underlay, Unused, and {} more, Paste Aligned, Connector.

@@ -572,11 +572,8 @@ centres and makes each corner where the moved sides cross; it gives nothing wher
 corner is so sharp its mitre would be 50 offsets long, and it does not trim a fold it makes in a concave shape (Revit's
 does); an ellipse or a spline offsets to a fitted spline within 0.05 mm. Fillet on walls keeps their doors and windows
 where they stand and refuses to cut one off, but does not stretch a third wall that ended on the corner. A detail line with
-no style gets Thin Lines by the project's name, else the English one, else the thin black solid style. Of the line tools,
-Revit has default shortcuts for Trim/Extend to Corner (TR), Offset (OF), Fillet (FL), Split (SL) and Detail Line (DL), which
-`corner`, `offset`, `fillet`, `split` and `detail_line` have; it has none for Trim/Extend to a boundary, vertices, Convert
-Spline, Edit Boundary, line patterns and styles or fill patterns, which have none here. Explode Polyline is EX, ours (PX is
-the desktop's Plumbing Fixture).
+no style gets Thin Lines by the project's name, else the English one, else the thin black solid style. Each line
+tool is an action Find lists and Keyboard Shortcuts can give a key.
 
 ## Framing members
 

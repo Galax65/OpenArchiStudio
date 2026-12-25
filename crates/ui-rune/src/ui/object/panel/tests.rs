@@ -120,12 +120,12 @@ fn a_list_button_drops_its_menu_down_and_a_row_does_the_work_its_button_did() {
 }
 
 #[test]
-fn a_button_says_its_name_and_shortcut_for_a_tooltip_and_a_greyed_one_says_why() {
+fn a_button_has_no_tooltip_that_repeats_its_name_and_a_greyed_one_says_why() {
     let rt = window();
     let help = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.help);
-    assert!(help("object-tool-plane").is_some_and(|h| h.contains("Reference Plane")), "{:?}", help("object-tool-plane"));
-    assert!(help("object-ribbon-modify").is_some_and(|h| h.contains("Modify")));
-    assert!(help("object-create-extrusion").is_none(), "no shortcut: a tooltip that only repeats the name says nothing");
+    for key in ["object-tool-plane", "object-ribbon-modify", "object-create-extrusion"] {
+        assert!(rt.find(key).is_some() && help(key).is_none(), "{key}: {:?}", help(key));
+    }
     assert!(
         help("object-ribbon-model-text").is_some_and(|h| h.ends_with("is not in this window yet")),
         "{:?}",

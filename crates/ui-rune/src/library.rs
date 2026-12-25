@@ -25,7 +25,7 @@ pub enum Source {
     TextTypes,
     Parameters,
     ObjectStyles,
-    /// The project's named sites (Revit's Location, `LO`): the Survey Point's shared coordinates, true north, map system.
+    /// The project's named sites (Revit's Location): the Survey Point's shared coordinates, true north, map system.
     Locations,
     /// The classification tables the project holds (Uniclass, OmniClass, a table of the user's own), loaded from the user's files.
     Classification,

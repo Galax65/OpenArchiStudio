@@ -325,23 +325,18 @@ fn points_snap_to_detail_lines_ends_centres_quadrants_tangents_and_their_nearest
 }
 
 #[test]
-fn every_command_is_listed_once_and_every_shortcut_names_one_command_but_the_one_documented() {
+fn every_command_is_listed_once() {
     let mut ids = std::collections::BTreeSet::new();
-    let mut keys: std::collections::BTreeMap<String, &str> = std::collections::BTreeMap::new();
     for c in crate::engine::commands() {
         assert!(ids.insert(c.id), "command `{}` is listed twice", c.id);
-        for a in c.aliases {
-            if let Some(other) = keys.insert(a.to_uppercase(), c.id) {
-                // CL is Column's and Structural Column's by the help of both; the desktop's Structure tab takes it for its own.
-                assert_eq!(a.to_uppercase(), "CL", "{a} is both `{other}`'s and `{}`'s", c.id);
-            }
-        }
     }
-    // Explode Polyline kept clear of the Plumbing Fixture's PX, which the desktop tries first.
-    assert!(!keys.contains_key("PX"));
+}
+
+#[test]
+fn an_exploded_polyline_is_a_line_for_each_segment() {
     let mut s = Session::new();
     let pl = line(&mut s, json!({"points": [[0, 0], [1000, 0], [1000, 1000]]}));
-    assert_eq!(run(&mut s, "EX", json!({"id": pl}))["ids"].as_array().map(Vec::len), Some(2));
+    assert_eq!(run(&mut s, "explode", json!({"id": pl}))["ids"].as_array().map(Vec::len), Some(2));
 }
 
 #[test]

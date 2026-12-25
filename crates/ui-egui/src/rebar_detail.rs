@@ -1,4 +1,4 @@
-//! Structure > Reinforcement > Detail (DD): the Reinforcement Detail dialog over the `rebar_detail` command, and a detail's own tab. A
+//! Structure > Reinforcement > Detail: the Reinforcement Detail dialog over the `rebar_detail` command, and a detail's own tab. A
 //! detail is a view like a panel schedule: it opens read-only as a `Sheet::Table` tab, is listed in the Project Browser, and goes on
 //! a sheet, where the sheet's own tools move it. What it shows is the beam's and its bars' as they are, so there is nothing to edit in
 //! it: a refusal is the command's words, said inside the dialog.
@@ -80,7 +80,7 @@ impl BimApp {
         }
     }
 
-    /// Detail (DD): the dialog for the members selected, which must be beams, columns, footings or floors, all of them.
+    /// Detail: the dialog for the members selected, which must be beams, columns, footings or floors, all of them.
     pub(crate) fn open_rebar_detail(&mut self) {
         let m = &self.session.model;
         let hosts: Vec<Id> = self

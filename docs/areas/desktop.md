@@ -329,7 +329,7 @@ Straight, Two Segment (a shoulder level with the note, its lettering's height lo
 that shoulder's corner (`LeaderKind`, the note's `leader_kind`). The same row appears while a note with a leader is rewritten, so a
 placed note's leader changes its shape there.
 
-Align (AL) highlights the exact edge or axis under the cursor before either pick, leaving the selected reference as an
+Align highlights the exact edge or axis under the cursor before either pick, leaving the selected reference as an
 extended dashed line. It searches the candidates under the pointer for a usable line rather than letting annotation mask
 one. `align::lines` in the core supplies wall faces and ends, opening jambs, grids, column faces and axes, structural and
 MEP runs, components, slab and roof boundaries, stairs, ramps, railings and detail geometry. Straight segments of a
@@ -376,7 +376,7 @@ plan view of the level answers with its own graphics. Rotate's Place Centre runs
 running from the centre), and the angle is the exact one between the snapped points. Digits typed over the view while Rotate
 (or Rotate Project North) waits for its angle are the angle (`BimApp::typed_angle`, a leading minus turns clockwise), shown
 on the ghost as "45° (Enter)", and Enter turns by it.
-Scale (RE, `scale.rs`) is `Tool::Scale(Step)`: `Choose` while its popup asks how (`BimApp::scaling` keeps the choice, the
+Scale (`scale.rs`) is `Tool::Scale(Step)`: `Choose` while its popup asks how (`BimApp::scaling` keeps the choice, the
 percentage and the length from one use to the next), `Base(factor)` waiting for the point that stays, `First` and `Second(a)` for
 the two points (snapped through `found`, Shift squaring the second, a line and its length following the cursor), and
 `Length(a, b)` while the popup at the second click asks the length they come to. It starts only in a plan, a ceiling plan, a
@@ -389,7 +389,7 @@ points go at their own size, stairs and ramps moved whole, section and elevation
 The plan's preview draws what it scales grown about the point (`ghost_of` with the factor, the percentage's at the cursor, the
 length's as typed). What the core leaves out goes in the status bar, each with why. The 3D view and sheets show nothing it
 takes, so it says so there.
-Revit's Quadrants (SQ) and Tangents (ST) are snaps of their own, in Manage > Snaps with the rest. The desktop's `BimApp::snap` gives
+Revit's Quadrants and Tangents are snaps of their own, in Manage > Snaps with the rest. The desktop's `BimApp::snap` gives
 it the reach in px (`SNAP`, `PICK`) and the snaps in force (Manage > Snaps, kept while the window is open, or for one point
 a shortcut's override: `snap_once`, `Snaps::only`, `Snaps::none`); `found` and
 `show_snap` draw what a pick would land on (a line's or a wall's length is typed at the cursor; `Tab` arms the length and
@@ -472,7 +472,7 @@ selection box, as in a plan, adding to the selection with Shift held (the object
 them is drawn, the far edges of each plane and its head (`Orbit::select`, drawn by `canvas::box_shapes`), which picks what `Scene::in_box` finds: from the left what lies wholly
 inside, from the right what it touches, by where the model is rather than what's in front, so what's behind is boxed too.
 
-On a sheet, Rotate (RO) turns the selected viewports and sheet notes about the middle of the selection (a viewport's
+On a sheet, Rotate turns the selected viewports and sheet notes about the middle of the selection (a viewport's
 `at`): the Options Bar's Angle and Enter, or two clicks, give the angle; Place Centre moves the centre; Space and
 Shift+Space turn ±90° and keep the tool. Properties shows a viewport's Rotation as a number and as 0°, 90°, 180° and
 270°.
@@ -505,16 +505,16 @@ Both gestures (`orbit/placement.rs`) preview the existing `modify` or `move` com
 commit once through `BimApp::run`. An invalid placement, lost focus, changed selection or intervening model edit
 drops the pending gesture. A valid release adds one Undo step. Curved-host window dragging, rehosting, multiple
 selection dragging, drag-time numeric entry and snapping are outside this interaction.
-Fly mode (FY, or the wing on the 3D view's control bar; `fly.rs`) flies the active 3D view as a game's camera: W and S forward and
+Fly mode (E, or the wing on the 3D view's control bar; `fly.rs`) flies the active 3D view as a game's camera: W and S forward and
 back where it looks, A and D to the side, Q up and E down, the mouse turning it about the eye (`Camera::flown` in the core), the wheel
 setting the speed (it starts at what crosses the model in about eight seconds) and Shift flying four times as fast. A parallel view is
 turned to perspective as it begins (`perspective`), since only a perspective view has an eye. While it flies the window holds the
 pointer, hidden (locked where the system can, else confined to the window; the mouse's own motion, egui's `pointer.motion`, turns the
 view), and a banner over the view says so. Clicks are dropped while it flies (`raw_input_hook`): X11 can't lock the pointer, and the
 hidden one would click whatever it roamed over. The letters fly only with no Ctrl, Cmd or Alt held, so Ctrl+S saves and Alt+drag still
-turns the view. Esc, FY or the wing again end it, and so do leaving the 3D view, opening an object, a dialog that takes the keys
+turns the view. Esc or the wing again end it, and so do leaving the 3D view, opening an object, a dialog that takes the keys
 (`keys_taken`) or the window losing focus (`BimApp::fly_frame`). A camera view writes where it flew to back to its camera once, as fly
-mode ends however it ends, so a flight is one step to undo. It is the 3D view's only: elsewhere FY says so.
+mode ends however it ends, so a flight is one step to undo. It is the 3D view's only: elsewhere its action says so.
 
 A wall or column selected alone in Modify has handles in the 3D view (core `handles.rs`, drawn by `orbit::draw_handle`): a wall's two
 ends at its base on its location line, which is drawn dashed along its base (`handles::location_line`), a column's place, and an arrow on the top and under the base of each, as a section box's faces have. A drag previews the element
@@ -754,7 +754,7 @@ lacks together, among one `Rooms`, so a level's rooms are found once for the who
 a storey, 50 selected components cost 180 ms a frame read afresh; kept, 0.004 ms, and the frame after a change 3 ms on one level, 27 ms
 over all twenty.
 
-Select All Instances offers **Visible in View** (also SA) and **In Entire Project** in the canvas's context menu and on a
+Select All Instances offers **Visible in View** (its action too) and **In Entire Project** in the canvas's context menu and on a
 system or loadable-object variant in the Project Browser. Browser selection needs no selected instance and leaves the placement
 tool unchanged. Both use the read-only `select_instances` command: selected `ids` (ids or GUIDs) identify types, or `category`
 and `type` / `object` and `variant` name a browser type. Optional `within` restricts matching to candidate ids (empty means none);
@@ -762,7 +762,7 @@ omitting it searches the project. Matching uses library type identity, including
 computing rooms or serializing every candidate. View candidates follow the active view's graphics and temporary visibility;
 the project scope includes hidden instances. Selecting creates no model edit or undo step.
 
-View Templates (`templates.rs`). VT and View > View Templates open it as Revit's does, in the look Type Properties has: on the left a tab for each
+View Templates (`templates.rs`). View > View Templates opens it as Revit's does, in the look Type Properties has: on the left a tab for each
 kind of view (`ViewKind`: Plan, Elevation/Section, 3D; a template of no kind is on every tab), the templates of the one showing, and Duplicate…,
 Rename… and Delete, with New from This View… (enabled on the tab of the active view's kind) under them, each opening a Name row; they run at once
 (`template` with `like`, `rename`, `delete`, `from`). On the right the template picked: a table of Parameter, Value and Include, its rows the groups
@@ -795,7 +795,7 @@ Length runs `perspective` with its `lens`; Eye Elevation is the camera's on scre
 the box behind the eye isn't drawn.
 
 The section box (`section_box.rs`). The 3D view's Properties have an Extents group: Section Box, a checkbox, and while it's on the
-West, East, South, North, Bottom and Top faces as lengths in the project's units; BX turns it on or off (opening the 3D view). They run
+West, East, South, North, Bottom and Top faces as lengths in the project's units; the `section_box` action (Ctrl+Y) turns it on or off (opening the 3D view). They run
 `section_box`. In the view, `orbit.rs` draws the box's edges and, in Modify, an arrow on each face pointing out along its axis (a square
 for a face square to the screen); a primary drag from one (`section_box::grip_at`, within `GRIP` points) moves that face by
 `Camera::along` and `move_box_face`, the picture cut to the box as it goes (`Look::with_section_box`, part of the `Shot` it caches), and
@@ -933,9 +933,9 @@ Floor goes into sketch mode at once, in a plan as in 3D, as Revit's does (`set_t
 (`walls_outline_panel`), which puts the outline the level's walls enclose, and its courtyards, in the sketch as lines to edit
 (`floor_outline`): what the tool's one click inside the walls made before.
 
-Unhide. Only Reveal Hidden Elements lets what a view hides be picked, so the Modify tab's View panel offers Unhide Element and Unhide Category (EU, VU) for a selection
+Unhide. Only Reveal Hidden Elements lets what a view hides be picked, so the Modify tab's View panel offers Unhide Element and Unhide Category for a selection
 `BimApp::hidden_selection` finds the active view hiding: the elements hidden one by one, and the categories hidden whole. They run `graphics` with `show_elements` or `show`
-(`unhide_selection`), the selection stays, and with nothing of it hidden EU opens the Elements tab as before and VU says so.
+(`unhide_selection`), the selection stays, and with nothing of it hidden Unhide Element opens the Elements tab as before and Unhide Category says so.
 
 Filter. While something is selected, every tab's Select panel has Filter, and the funnel by the status bar's count opens it too
 (`filter.rs`): Revit's Filter, the selection counted by category, each checked to keep or cleared to leave out, with Check All,
@@ -1018,35 +1018,31 @@ OpenArchiStudio yet); one drawn with `ribbon::kept` is asked last, once every ot
 into Project). Once every panel has made what room it can, `ribbon::tab` asks no frame more. A tool that drops a list of choices down (Project
 Units, Schedules, Duplicate View...) goes through `ribbon::choices`, never `Popup::menu` on its own button: egui keeps one
 popup open, so a popup of a row's own closes the panel's list that holds the row, and with it itself. In a list the choices are a
-submenu of the row; a request to open them at once (UN) opens the panel's list when the tool has no button, and waits for a tab's second
+submenu of the row; a request to open them at once opens the panel's list when the tool has no button, and waits for a tab's second
 frame, since its first lays out every tool (`a_tool_with_choices_of_its_own_opens_them_from_a_panels_list`).
 
-Keyboard Shortcuts. Manage > Shortcuts (or KS, or Ctrl+Shift+K) opens `shortcuts_window` (`shortcuts.rs`): every action in the registry
-(`ui_actions` plus `engine::commands()`, and the old names kept as legacy actions), with the bindings it has. A binding is a chord
-(`Ctrl+D`, `Ctrl+Shift+D`, `F8`) or a two-key sequence (`WA`, `MV`); an action may have several, and the dialog's chips add, edit and remove them.
-Sequences are typed plainly, without Ctrl, as the user chose on 2026-11-15: `sequence_letters` takes the letters and digits out of the frame's
-events (a key held with Ctrl, Alt or Cmd is never one of them), and `BimApp::sequences` feeds them to the registry's sequences. A letter that begins
-no sequence is dropped, and one that begins one waits for the next (`SEQUENCE_WAIT`, two seconds) before it is forgotten. A combination with Ctrl runs
-only when Keyboard Shortcuts assigned it (`action_for_chord`), at once and with no wait. Digits and a unit still make a typed length while a tool takes one,
-and a letter typed after them is the length's too, so a length never becomes a sequence.
-Bindings are read from `Event::Key`'s `physical_key`, never from `Event::Text`, so `Ctrl+D` and `Ctrl+В` are the same key and the two letters work on a
+Keyboard Shortcuts. Manage > Shortcuts (or Ctrl+Shift+K) opens `shortcuts_window` (`shortcuts.rs`): every action in the registry
+(`ui_actions` plus `engine::commands()`, and the old names kept as legacy actions), with the bindings it has. A binding is a `KeyChord`:
+a key with its modifiers (`Ctrl+D`, `Ctrl+Shift+D`, `F8`) or a letter alone (`W`); an action may have several, and the dialog's chips
+add, edit and remove them. There are no sequences: each key runs its own action as it goes down, and nothing waits for a second one.
+A letter alone comes after a typed length (`letter_keys`): digits and a unit make the length while a tool takes one, and a letter typed
+after them is the length's too. A digit alone can't be bound.
+Bindings are read from `Event::Key`'s `physical_key`, never from `Event::Text`, so `Ctrl+D` and `Ctrl+В` are the same key and a letter works on a
 Russian layout; modifiers match exactly (`matches_exact`), so `Ctrl+Shift+D` never runs `Ctrl+D`. Ctrl+C, Ctrl+X and Ctrl+V stay the clipboard's
-everywhere, on a view too, because egui-winit turns them into Copy, Cut and Paste events rather than key events. The object document's keys come the same way,
-through `sequence_letters` (never while a text field has the keys), its two-letter actions are looked up in the same registry (`object_shortcut`), and its
-Ctrl chords (Save, Save As, Find, Undo, Redo) are the registry's too (`object_shortcut_action`). The registry's actions have stable ids
-(`cmd.move`, `ui.file.save_as`, `legacy.…`) and are saved in `settings.json` as `Settings::shortcuts` (`version`, `profile`, `bindings`), a full effective
-set, so a default the user deleted does not creep back. Controls: All, Assigned, Without keys and Changed; category and profile; Import (`bks`, `txt`, `json`, Revit XML),
-Export (`txt`/`json`), Help (Markdown) and Reset All. The text format is `action = binding`, one line per binding, `#` comments; the same parser reads the old
-`{"WA": "Wall"}` JSON, `<Shortcut … Shortcuts="WA#W1"/>` and `WA - Wall` / `WA = Wall` lines. Import has a preview with line-numbered errors and conflicts,
+everywhere, on a view too, because egui-winit turns them into Copy, Cut and Paste events rather than key events. The object document's keys come the
+same way (`object_keys`, never while a text field has the keys): the actions it answers itself (`BimApp::object_takes`) go to
+`object_shortcut_action`, so a project's tool never starts out of sight. The registry's actions have stable ids
+(`cmd.move`, `ui.file.save_as`, `legacy.…`) and the user's edits of the profile are saved in `settings.json` as `Settings::shortcuts` (`version`,
+`profile`, `overrides`), an action with no keys being one the user cleared. Controls: All, Assigned, Without keys and Changed; category and profile;
+Import (`bks`, `txt`, `json`), Export (`txt`), Help (Markdown) and Reset All. The text format is `action = binding`, one line per binding, `#`
+comments. Import has a preview with line-numbered errors and conflicts,
 replace and merge modes, and writes `shortcuts.bak` beside the settings before applying; Markdown is a read-only cheat sheet and is refused on import.
-The OpenArchiStudio profile keeps the Revit-style sequences and adds chords; Home is `Ctrl+D`, `Ctrl+U` is free, and the guides are
-`F8` only. `F2` is the Project Browser's Rename, a fixed function key beside F8 that Keyboard Shortcuts does not configure. A text field keeps its letters but allows Save, Save As, Open, New, Find, Settings, Export PDF and Properties (Ctrl+P and Ctrl+1); dialogs and
-menus keep all global bindings away. A key never carries Revit's name for a tool OpenArchiStudio lacks (Sun Settings, Detail and Model Line, Split Face, Brace, Beam System,
-Reference Plane, the duct tools): it waits for the tool.
+A text field keeps its letters but allows Save, Save As, Open, New, Find, Settings, Export PDF and Properties; dialogs and
+menus keep all global bindings away.
 `BimApp::keys` checks bindings before the tool's contextual keys, and a binding that finds nothing to run reports it in the status bar rather than falling through.
-Tests: `tests/shortcuts_kept.rs` and the unit tests in `shortcuts.rs`. Match Properties (MA) is the `match_properties`
+Tests: `tests/shortcuts_kept.rs` and the unit tests in `shortcuts.rs`. Match Properties is the `match_properties`
 command; with one element selected the window remembers its type for the next one drawn, with several it gives the others of the first's category its type.
-The user-facing format, the ЙЦУКЕН table and the migration are described in [`shortcuts.md`](shortcuts.md).
+The user-facing format and the ЙЦУКЕН table are described in [`shortcuts.md`](shortcuts.md).
 
 Annotation dialogs and draw tools. Manage > Annotation Settings lists Line Weights, Line Styles, Line Patterns (Line Styles on its
 Patterns tab) and Fill Patterns. Fill Patterns (`fillpatterns.rs`, also Edit Type of a filled region) and Line Styles
@@ -1124,7 +1120,7 @@ seven segment kinds, paper units, text fitting and centerline semantics.
 The following interaction details describe plan dimensions; [vertical drawing tools](#drawing-tools-in-sections-and-elevations)
 have their own supported references and restrictions.
 
-Annotate > Dimension has Aligned (DI) and Linear, and Angular, Radial, Diameter, Arc Length, Spot Elevation and Spot Slope small beside
+Annotate > Dimension has Aligned and Linear, and Angular, Radial, Diameter, Arc Length, Spot Elevation and Spot Slope small beside
 them (`BimApp::dimension_panel`); Spot Slope (`Tool::SpotSlope`) runs `spot_slope` where a floor or a roof is clicked in a plan. Aligned and Linear are one tool, `Tool::Dimension(mode, refs)`: a click near an endpoint picks it before the line
 it ends (`canvas::dimension_pick`), marked with a square; a click on a reference already picked takes it out, Backspace the last, and Esc starts the chain over; after two, a click away places the dimension the Options Bar's Place says (Auto,
 Aligned, Horizontal, Vertical; Space steps them), drawn as it would be while the cursor moves. `Tool::Round(kind, picked)` is Radial, Diameter
@@ -1249,13 +1245,13 @@ spacing, divisions, pens or rotation, and commands roll back the whole edit.
 
 ## Placing and editing in the 3D view
 
-Door (DR) and Window (WN) work in the 3D view (`orbit/openings.rs`): the wall under the cursor takes the opening where the cursor
+Door and Window work in the 3D view (`orbit/openings.rs`): the wall under the cursor takes the opening where the cursor
 is on it, the middle of its stretch of wall within the snap's reach, a door swinging into the side the cursor is on and a window
 facing out of it (Space flips them, as in a plan), a window at its type's sill. Before the click its shadow shows there: the box it
 would fill, as wide and tall as its type and as deep as the wall, drawn over the picture. Nothing is made again for it, so the view
 never waits on the cursor and a click is never lost to a picture being made. The click runs `door` or `window`, one undo step.
 
-Move (MV), Copy (CO), Rotate (RO) and Mirror (MM, DM) work there too (`orbit/tools3d.rs`), through the same handlers as a plan's
+Move, Copy, Rotate and Mirror work there too (`orbit/tools3d.rs`), through the same handlers as a plan's
 (`shift_selection`, `turn`, `reflect`). Their points are taken as the drawing tools take theirs, on the face under the cursor and
 snapped as its level's plan snaps; on an upright face (a wall's side) the point of it at its own height. The second point stays on
 the first's plane, and while it is wanted the selection's shadow shows where a click would leave it (each element's box, a wall's
@@ -1265,7 +1261,7 @@ the wall, line or grid clicked.
 Turned to a side with the triad (Front, Back, Left or Right: `tools3d::facing`), the view works on a plane facing it for now, as
 an elevation does: through the camera's target, square to the way it looks, said in the view's corner. Move and Copy then take
 their points on that plane, so what they move goes up and down as well as along (`move` and `copy` with `by: [dx, dy, dz]`), and
-Level (LL) places a level at the height clicked, its line drawn across the view until then. Away from a side, Level takes the
+Level places a level at the height clicked, its line drawn across the view until then. Away from a side, Level takes the
 height of the surface under the cursor. Orbited away, the view's own work plane is back.
 
 Right-click > Change Base Level lists the levels for what is selected when everything selected stands on a level and has an
@@ -1283,7 +1279,7 @@ detail lines, regions, notes, spots and dimensions, the levels and grids across 
 their ends, middles and crossings (a floor's top on a wall's face) and the nearest point on them, as Manage > Snaps says; else the
 background grid when grid snapping is on; else the nearest 10 mm.
 
-Filled Region and Masking Region (FR) sketch in a section or an elevation too: the sketch lies on the view's drawing plane
+Filled Region and Masking Region sketch in a section or an elevation too: the sketch lies on the view's drawing plane
 (`sketch3d::Surface::of_view`), as Edit Profile's lies on a wall's face, and Finish makes the region in the view.
 
 Each annotation tool makes what it makes in the view it is used in: a plan view's own (not its level's plan), a ceiling plan's own
@@ -1292,7 +1288,7 @@ checks where it landed.
 
 Commands: `dimension {view, refs, at:[along,height], ...}` and `move {view, ids, by:[along,up]}`; all other mutations retain existing commands. A vertical dimension's `level` anchor is its view GUID, also stored in `view`. Format 21 prevents older readers from resolving it as a plan dimension or dropping it. Format 20 needs no data conversion.
 
-Level (LL) places a level where the click is, its line across the view at the cursor's height until then; the Options Bar's
+Level places a level where the click is, its line across the view at the cursor's height until then; the Options Bar's
 elevation and Create still work. Move takes levels too, up or down only, and what stands on them goes with them. Copy copies
 what is selected as far along and up in the model as the view says (`copy` with a `dz`); a level is copied only up or down, as a
 new level named after it (`Level 2` gives `Level 3`).
@@ -1329,7 +1325,7 @@ paths. Object Editor, the separate stair-rule table and other dialogs are outsid
 
 ## Units in values and signs
 
-**Manage > Project Units** (UN) opens Revit's dialog: a discipline (Common), a table of the kinds of value a project shows —
+**Manage > Project Units** opens Revit's dialog: a discipline (Common), a table of the kinds of value a project shows —
 Length, Area, Volume, Angle, Slope, Mass Density, Time, Speed and Currency — each with the format it is shown in, and a format
 dialog of its own for the row picked. Length takes its units, rounding and places; Area and Volume take their own square and
 cubic units; Slope degrees or percent; Mass Density kg/m³ or lb/ft³; Time s, min or h; Speed m/s, km/h, ft/s or mph; Currency
@@ -1365,7 +1361,8 @@ shows on its own thread, with the card, the workers and the compositor as they a
 ```text
 idle 2                       two seconds of frames with nothing asked
 select wall                  every element of a category selected (`select 100003 100004`, those ids)
-keys HH                      the letters typed, as a keyboard shortcut is
+key Ctrl+Z                   a key pressed, with its modifiers, as a keyboard shortcut is
+action cmd.wall              an action run by its id, whether a key has it or not
 click 640 520                a primary click at that point of the window, in points (`rclick`, the secondary button)
 hover 700 500                the pointer moved there, nothing pressed
 open /path/tower.arch        File > Open (a big file opens on a thread, with its progress box)

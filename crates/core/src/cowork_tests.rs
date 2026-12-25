@@ -538,7 +538,7 @@ fn a_guests_window_runs_what_reads_itself_and_sends_what_edits() {
     let none = json!({});
     for (command, params, want) in [
         ("wall", json!({"points": [[0, 0], [1000, 0]]}), Place::Host),
-        ("WA", none.clone(), Place::Host),
+        ("WALL", none.clone(), Place::Host),
         ("undo", none.clone(), Place::Host),
         ("redo", json!({"count": 2}), Place::Host),
         ("my_plugin_command", none.clone(), Place::Host),

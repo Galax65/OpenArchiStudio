@@ -90,7 +90,7 @@ the desktop wires it in slice 3.
   of the host's project to put in the window; `exec` and `batch` run what only reads on it and send what edits to the host
   (`cowork::place`), waiting up to 10 seconds for the answer and taking in the deltas before it; `pump` takes in the rest in
   order, asks for the whole model again on a gap or a delta that doesn't fit, and says `Over` when the host ended or went.
-- **The window** (`crates/ui-egui/src/cowork.rs`): Collaborate > Work Together > Co-Work, CW and Find open the Co-Work
+- **The window** (`crates/ui-egui/src/cowork.rs`): Collaborate > Work Together > Co-Work and Find open the Co-Work
   dialog, in both profiles. Not in a session, it hosts this project (Start Co-Work) or joins one: the sessions found on the
   network are listed (asked every 3 seconds while it is open), and the code alone picks the host on this network; from another
   network the host's address goes in too, with a port after a colon if it isn't 41730. Joining with unsaved changes is refused:

@@ -1,13 +1,10 @@
-//! The two Run Script actions: `RS` opens Manage > Macros > Run Script, and PyAddins keeps its own action without `RS`.
+//! The two Run Script actions: Manage > Macros > Run Script, and PyAddins, which keeps its own.
 
 use super::*;
-use crate::shortcuts::{
-    ActionKind, Category, Config, Profile, Shortcuts, parse_binding, parse_shortcuts, publish, registry, resolve_action, tip_with_shortcuts,
-};
+use crate::shortcuts::{ActionKind, Category, Config, Profile, Shortcuts, parse_binding, registry, resolve_action};
 
 #[test]
-fn the_two_run_script_actions_have_distinct_ids_labels_and_hints() {
-    publish(&Shortcuts::defaults(Profile::Archicad));
+fn the_two_run_script_actions_have_distinct_ids_and_labels() {
     let manage = registry().get("ui.manage.run_script").expect("Manage > Macros > Run Script is an action");
     assert_eq!(manage.label, "Run Script");
     assert_eq!(manage.category, Category::Manage);
@@ -19,11 +16,6 @@ fn the_two_run_script_actions_have_distinct_ids_labels_and_hints() {
     assert_eq!(registry().by_label("Run Script").map(|a| a.id.to_string()), Some("ui.manage.run_script".to_string()));
     assert_eq!(registry().by_label("Run PyAddin Script").map(|a| a.id.to_string()), Some("ui.pyaddins.run_script".to_string()));
     assert_eq!(registry().actions().iter().filter(|a| a.label == "Run Script").count(), 1);
-    let set = Shortcuts::defaults(Profile::Archicad);
-    assert_eq!(set.hints("ui.manage.run_script", 2), ["RS"]);
-    assert!(set.hints("ui.pyaddins.run_script", 2).is_empty(), "PyAddins starts with no shortcut");
-    assert!(tip_with_shortcuts("Run Script", "tip").ends_with("(RS)"));
-    assert!(!tip_with_shortcuts("Run PyAddin Script", "tip").contains("RS"));
 }
 
 #[test]
@@ -54,30 +46,14 @@ fn execute_shortcut_action_runs_the_legacy_names_by_their_new_meaning() {
 }
 
 #[test]
-fn rs_opens_macros_and_never_runs_the_pyaddin_open_in_the_player() {
+fn run_script_opens_macros_and_never_runs_the_pyaddin_open_in_the_player() {
     let mut h = app(BOX);
     h.state_mut().pyaddins.open = Some("Row".into());
     h.state_mut().pyaddins.run_open = false;
     shortcut(&mut h, "RS");
-    assert!(h.state().run_script.is_some(), "RS opens Manage > Macros > Run Script");
-    assert!(!h.state().pyaddins.run_open, "RS does not ask PyAddins to run");
+    assert!(h.state().run_script.is_some(), "it opens Manage > Macros > Run Script");
+    assert!(!h.state().pyaddins.run_open, "it does not ask PyAddins to run");
     assert!(h.state().pyaddins.running.is_none());
-}
-
-#[test]
-fn the_macros_button_tooltip_shows_rs() {
-    let mut h = app(BOX);
-    topmost(&mut h, "Options");
-    // Macros is the last group in the scrollable Options menu.
-    h.get_by_label("Run Script").scroll_to_me();
-    h.run();
-    let at = h.get_by_label("Run Script").rect().center();
-    h.hover_at(at);
-    for _ in 0..30 {
-        h.step();
-    }
-    let text = painted_text(&h);
-    assert!(text.iter().any(|t| t.contains("Run Script: commands") && t.contains("(RS)")), "Run Script at {at:?}: {text:?}");
 }
 
 #[test]
@@ -87,22 +63,17 @@ fn macro_and_addin_shortcuts_have_distinct_ids() {
         "version": 2,
         "profile": "custom",
         "overrides": [
-            {"action": "ui.manage.run_script", "keys": ["RS"]},
-            {"action": "ui.pyaddins.run_script", "keys": ["ZL"]},
-            {"action": "unknown.foo", "keys": ["QQ"]}
+            {"action": "ui.manage.run_script", "keys": ["Alt+F8"]},
+            {"action": "ui.pyaddins.run_script", "keys": ["Alt+F9"]},
+            {"action": "unknown.foo", "keys": ["Alt+F10"]}
         ]
     });
     let config = Config::from_json(&version_two, &base);
-    assert!(config.bindings.iter().any(|(action, keys)| action == "ui.manage.run_script" && keys == &["RS"]));
-    assert!(config.bindings.iter().any(|(action, keys)| action == "ui.pyaddins.run_script" && keys == &["ZL"]));
+    assert!(config.bindings.iter().any(|(action, keys)| action == "ui.manage.run_script" && keys == &["Alt+F8"]));
+    assert!(config.bindings.iter().any(|(action, keys)| action == "ui.pyaddins.run_script" && keys == &["Alt+F9"]));
     let set = Shortcuts::from_config(&config);
     let manage = resolve_action("ui.manage.run_script").unwrap();
     let pyaddin = resolve_action("ui.pyaddins.run_script").unwrap();
-    assert!(set.bindings(&manage).contains(&parse_binding("RS").unwrap()));
-    assert!(set.bindings(&pyaddin).contains(&parse_binding("ZL").unwrap()));
-    let old = parse_shortcuts(r#"{"RS": "Run Script"}"#);
-    assert_eq!(old.bindings.len(), 1);
-    assert_eq!(old.bindings[0].0.to_string(), "ui.manage.run_script");
-    let old_py = parse_shortcuts(r#"{"ZL": "Run PyAddin Script"}"#);
-    assert_eq!(old_py.bindings[0].0.to_string(), "ui.pyaddins.run_script");
+    assert!(set.bindings(&manage).contains(&parse_binding("Alt+F8").unwrap()));
+    assert!(set.bindings(&pyaddin).contains(&parse_binding("Alt+F9").unwrap()));
 }

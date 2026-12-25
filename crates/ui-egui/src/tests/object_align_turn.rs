@@ -54,7 +54,7 @@ fn on_slant(p: [f64; 2]) -> bool {
     (p[0] - 450.0 - 0.15 * p[1]).abs() < 2e-3
 }
 
-/// Align (AL): a click at `reference`, then at `target` (object points).
+/// Align: a click at `reference`, then at `target` (object points).
 fn align(h: &mut Harness<BimApp>, reference: [f64; 3], target: [f64; 3]) {
     shortcut(h, "AL");
     click_object(h, reference);

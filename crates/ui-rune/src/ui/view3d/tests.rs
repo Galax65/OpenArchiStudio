@@ -130,7 +130,7 @@ fn a_right_click_on_the_3d_view_opens_the_menu_of_the_selection_as_the_plan_has_
 }
 
 #[test]
-fn flying_the_keys_are_the_flights_not_a_shortcuts_and_the_window_sees_them_come_up() {
+fn flying_the_keys_are_the_flights_and_the_window_sees_them_come_up() {
     use rune::{Key, KeyEvent, Mods};
     let mut rt = window();
     rt.on_key = Some(crate::ui::on_key);
@@ -145,7 +145,7 @@ fn flying_the_keys_are_the_flights_not_a_shortcuts_and_the_window_sees_them_come
     assert!(rt.state.orbit_flying());
     rt.key(KeyEvent { key: Key::Text("w".into()), mods: Mods::default() });
     rt.frame(0.0);
-    assert!(rt.state.orbit_fly_moving() && rt.state.letters.is_empty(), "W flies: it begins no shortcut");
+    assert!(rt.state.orbit_fly_moving(), "W flies");
     assert!(rt.key_up(KeyEvent { key: Key::Text("w".into()), mods: Mods::default() }), "the window's root takes the release");
     rt.frame(0.0);
     assert!(!rt.state.orbit_fly_moving());

@@ -3363,7 +3363,7 @@ pub fn align_ref_3d_flexed(
     }
 }
 
-/// Align (AL): `target` moved onto `reference` (parallel to it), as Revit's Align moves it, for `values`: the edits that
+/// Align: `target` moved onto `reference` (parallel to it), as Revit's Align moves it, for `values`: the edits that
 /// do it. A plane is dragged ([`ObjectDefinition::drag_plane`]); an extrusion end the constraints don't set takes the new value; a
 /// sketch's line or circle centre moves there and the lines joined to it follow, through the constraints (refused where they
 /// hold it); a reference line moves, and what is drawn on it with it. A reference that isn't parallel turns a plane or a line

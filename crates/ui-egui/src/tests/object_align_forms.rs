@@ -1,5 +1,5 @@
 //! Align on a finished form's faces, as a tester hit it: a blank Generic object's starter box, and a box drawn with Create >
-//! Extrusion and Rectangle. Align (AL) to a reference plane and the box's edge in plan, its side and its end in an elevation,
+//! Extrusion and Rectangle. Align to a reference plane and the box's edge in plan, its side and its end in an elevation,
 //! with the padlock; the reverse order; one form's face to another's; a reference line; and the paths that pick the same
 //! edge (click-select, Aligned Dimension).
 use super::object_views::{click_object, editor, open};
@@ -118,7 +118,7 @@ fn reference_plane(h: &mut Harness<BimApp>, a: [f64; 3], b: [f64; 3]) -> Guid {
     g
 }
 
-/// Align (AL): a click at `reference`, then at `target` (object points), and the padlock it offers clicked.
+/// Align: a click at `reference`, then at `target` (object points), and the padlock it offers clicked.
 fn align(h: &mut Harness<BimApp>, reference: [f64; 3], target: [f64; 3]) {
     shortcut(h, "AL");
     assert!(editor(h).views.aligning.is_some(), "Align is on");

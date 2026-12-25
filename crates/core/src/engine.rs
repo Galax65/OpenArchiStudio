@@ -39,7 +39,6 @@ pub type ExternalRun = Arc<dyn Fn(&mut Session, &Value) -> Result<Value, String>
 pub struct ExternalCommand {
     pub id: String,
     pub label: String,
-    pub aliases: Vec<String>,
     pub params: String,
     pub menu: Option<String>,
     /// The plugin it belongs to, as the catalog marks it.
@@ -48,25 +47,23 @@ pub struct ExternalCommand {
 }
 
 impl ExternalCommand {
-    /// Whether `name` is this command's id or one of its aliases, in any case.
+    /// Whether `name` is this command's id, in any case.
     pub fn matches(&self, name: &str) -> bool {
-        self.id.eq_ignore_ascii_case(name) || self.aliases.iter().any(|a| a.eq_ignore_ascii_case(name))
+        self.id.eq_ignore_ascii_case(name)
     }
 }
 
 pub struct Command {
-    /// Lower-case id, after Revit's tool name.
+    /// Lower-case id.
     pub id: &'static str,
     pub label: &'static str,
-    /// Typed shortcuts, Revit style (WA, DR, WN…).
-    pub aliases: &'static [&'static str],
     /// The JSON parameters, documented for agents.
     pub params: &'static str,
     pub run: Run,
     /// Whether a change it makes is an undo step.
     pub undoable: bool,
     /// Where the command sits in the ribbon: `"Manage > Object Editor"`. `None` for what has no
-    /// place in the interface (a shortcut, or a command no menu reaches) — the field is always
+    /// place in the interface — the field is always
     /// read, filled in as the catalog learns the interface.
     pub menu: Option<&'static str>,
     /// Whether it reads or writes files, and so needs a plugin's `files` permission. A command that only
@@ -108,7 +105,6 @@ impl Command {
         Command {
             id: self.id,
             label: self.label,
-            aliases: self.aliases,
             params: self.params,
             run: self.run,
             undoable: self.undoable,
@@ -303,9 +299,9 @@ pub fn commands() -> &'static [Command] {
     crate::commands::ALL
 }
 
-/// A command by id or alias, in any case.
+/// A command by id, in any case.
 pub fn find(name: &str) -> Option<&'static Command> {
-    commands().iter().find(|c| c.id.eq_ignore_ascii_case(name) || c.aliases.iter().any(|a| a.eq_ignore_ascii_case(name)))
+    commands().iter().find(|c| c.id.eq_ignore_ascii_case(name))
 }
 
 /// The command catalog as agents read it.
@@ -313,7 +309,7 @@ pub fn catalog() -> Value {
     commands()
         .iter()
         .map(|c| {
-            let mut entry = json!({"id": c.id, "label": c.label, "aliases": c.aliases, "params": c.params, "menu": c.menu});
+            let mut entry = json!({"id": c.id, "label": c.label, "params": c.params, "menu": c.menu});
             if let Some(files) = c.files.as_str() {
                 entry["files"] = json!(files);
             }
@@ -705,18 +701,11 @@ impl Session {
         from.iter().rev().map(|(st, _)| st).collect()
     }
 
-    /// Registers a plugin's command. A command may not take the id or an alias of one there already, static
+    /// Registers a plugin's command. A command may not take the id of one there already, static
     /// or of another plugin: a plugin is refused, not allowed to shadow OpenArchiStudio.
     pub fn register(&mut self, command: ExternalCommand) -> Result<(), String> {
-        let taken = |s: &str| {
-            find(s).is_some()
-                || self.external.iter().any(|c| c.id.eq_ignore_ascii_case(s) || c.aliases.iter().any(|a| a.eq_ignore_ascii_case(s)))
-        };
-        if taken(&command.id) {
+        if find(&command.id).is_some() || self.external_command(&command.id).is_some() {
             return Err(format!("the command `{}` is already taken", command.id));
-        }
-        if let Some(alias) = command.aliases.iter().find(|a| taken(a)) {
-            return Err(format!("the command `{}` would take the alias `{alias}`, already taken", command.id));
         }
         self.external.push(command);
         Ok(())
@@ -742,19 +731,19 @@ impl Session {
     pub fn catalog(&self) -> Value {
         let mut all = catalog();
         if let (Some(list), false) = (all.as_array_mut(), self.external.is_empty()) {
-            list.extend(self.external.iter().map(
-                |c| json!({"id": c.id, "label": c.label, "aliases": c.aliases, "params": c.params, "menu": c.menu, "plugin": c.plugin}),
-            ));
+            list.extend(
+                self.external.iter().map(|c| json!({"id": c.id, "label": c.label, "params": c.params, "menu": c.menu, "plugin": c.plugin})),
+            );
         }
         all
     }
 
-    /// A command from outside by id or alias, in any case.
+    /// A command from outside by id, in any case.
     pub fn external_command(&self, name: &str) -> Option<&ExternalCommand> {
         self.external.iter().find(|c| c.matches(name))
     }
 
-    /// Run a command by id or alias with JSON parameters. A command that fails, panics, or leaves
+    /// Run a command by id with JSON parameters. A command that fails, panics, or leaves
     /// the model failing [`Model::check`] changes nothing. In a session that may only read ([`Session::read_only`]), one that would
     /// change the project is refused, and changes nothing either.
     pub fn execute(&mut self, name: &str, params: &Value) -> Result<Value, String> {

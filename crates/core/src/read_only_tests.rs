@@ -62,7 +62,6 @@ fn a_session_that_may_only_read_refuses_what_would_change_the_project_and_change
     let wall = json!({"points": [[0, 9000], [4000, 9000]]});
     for (command, params) in [
         ("wall", wall.clone()),
-        ("WA", wall.clone()),
         ("delete", json!({"ids": [100002]})),
         ("modify", json!({"id": 100002, "height": 2500})),
         ("schedule", json!({"name": "Doors by Level", "category": "doors"})),

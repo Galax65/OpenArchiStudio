@@ -1,4 +1,4 @@
-//! Structure > Quantities > Materials (QT), Steel List (BL) and Cut Plan (CU): one dialog over the `quantities`, `steel_list` and
+//! Structure > Quantities > Materials, Steel List and Cut Plan: one dialog over the `quantities`, `steel_list` and
 //! `cut_plan` commands, which read the project and change nothing. It asks which members or bars (a level, or what is selected),
 //! shows what the command returned, writes it to a .csv or .xlsx file, or makes the schedules of it (one undo step). A refusal is the
 //! command's words, said inside the dialog. Nothing is calculated until Calculate, except the page the dialog opens on: a cut plan is
@@ -344,7 +344,7 @@ fn materials_view(ui: &mut Ui, r: &Value, units: Units, by: &str) {
 }
 
 impl BimApp {
-    /// Materials (QT), Steel List (BL) or Cut Plan (CU): the dialog, on that page. What is not yet calculated for the page, except a
+    /// Materials, Steel List or Cut Plan: the dialog, on that page. What is not yet calculated for the page, except a
     /// cut plan, is made at once.
     pub(crate) fn open_steel(&mut self, page: Page) {
         let first = self.steel_dialog.is_none();

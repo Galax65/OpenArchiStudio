@@ -1,5 +1,5 @@
-//! F7a: an object's dimensions in its plans and elevations. Aligned Dimension (DI) between reference planes, the Options Bar's
-//! Label (T19) with Create Parameter… and the over-constrained refusal, the padlocks and EQ of a selected dimension, Align (AL)
+//! F7a: an object's dimensions in its plans and elevations. Aligned Dimension between reference planes, the Options Bar's
+//! Label (T19) with Create Parameter… and the over-constrained refusal, the padlocks and EQ of a selected dimension, Align
 //! and its padlock, a labelled plane dragged changing its parameter, Object Types' Lock (T21), "Constraints are not
 //! satisfied" with Remove Constraints or Cancel, and a reload whose dimensions measure to nothing (T14).
 use super::object_views::{click_object, editor, open, view};

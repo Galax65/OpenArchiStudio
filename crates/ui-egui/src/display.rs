@@ -1,4 +1,4 @@
-//! Graphic Display Options (GD), as Revit's for a 3D view: whether it shows its edges, a silhouette round what stands in front
+//! Graphic Display Options, as Revit's for a 3D view: whether it shows its edges, a silhouette round what stands in front
 //! of what is behind and how wide, and ambient shadows where faces meet. GD opens it, and so does the view control bar's Visual
 //! Style menu, in both looks of the window; OK and Apply run `graphic_display_options` on the view the 3D tab shows, which both
 //! painters (the processor's and the card's) draw as it says.
@@ -71,7 +71,7 @@ impl BimApp {
         }
     }
 
-    /// Graphic Display Options (GD) for the 3D view; in another view, says they are the 3D view's.
+    /// Graphic Display Options for the 3D view; in another view, says they are the 3D view's.
     pub(crate) fn open_display(&mut self) {
         if self.sheet == Sheet::View3D {
             self.display_dialog =

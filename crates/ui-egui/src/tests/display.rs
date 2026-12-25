@@ -1,4 +1,4 @@
-//! Graphic Display Options (GD): the 3D view's edges, silhouettes and ambient shadows, set in the dialog that GD and the view
+//! Graphic Display Options: the 3D view's edges, silhouettes and ambient shadows, set in the dialog that GD and the view
 //! control bar's Visual Style menu open, alike in both looks of the window.
 
 use super::*;

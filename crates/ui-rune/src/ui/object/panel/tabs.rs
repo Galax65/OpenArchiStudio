@@ -1,9 +1,9 @@
-//! The ribbon, the window's one chrome: a row of tabs (Create, Insert, Annotate, View, Manage, Modify, and the contextual one named for what
-//! is selected), and under it the panels of the tab shown, each its buttons over its name. Every tool and dialog of the object editor is a
-//! button here, keyed as the older row's button was; a button of Revit's that OpenArchiStudio has not is drawn greyed and does nothing. A button
-//! says its name and its typed shortcut when it hovers; a run of buttons that are one list in egui (Void Forms, Connector, Symbolic Line,
-//! Paste's Aligned options) is one button that drops a menu of them down, each row keyed as its button was. While a form is sketched the
-//! sketch's bars are the contextual tab: the tabs go, and the panels are Select and Properties alone.
+//! The ribbon, the window's one chrome: a row of tabs (Create, Insert, Annotate, View, Manage, Modify, and the contextual one named for
+//! what is selected), and under it the panels of the tab shown, each its buttons over its name. Every tool and dialog of the object editor
+//! is a button here, keyed as the older row's button was; a button of Revit's that OpenArchiStudio has not is drawn greyed and does
+//! nothing. A run of buttons that are one list in egui (Void Forms, Connector, Symbolic Line, Paste's Aligned options) is one button that
+//! drops a menu of them down, each row keyed as its button was. While a form is sketched the sketch's bars are the contextual tab: the tabs
+//! go, and the panels are Select and Properties alone.
 
 use rune::tok::{Theme, type_};
 use rune::{El, Tx, col, el, row, text};
@@ -51,24 +51,19 @@ fn dim(key: String, label: &str, th: &Theme) -> El {
         .child(text(words).font(type_::LABEL).color(th.text_secondary))
 }
 
-/// One button of a panel: lit or not, with its name and its shortcut for a tooltip, or greyed.
+/// One button of a panel: lit or not, or greyed.
 fn one(doc: &ObjectDoc, b: &Button, th: &Theme) -> El {
     let id = doc.id;
     if !ribbon::enabled(&b.act, doc) {
         return dim(b.key.clone(), b.label, th);
     }
     let pressed = b.clone();
-    let words = t(b.label).to_string();
-    let made = button(b.key.clone(), words.clone(), ribbon::lit(&b.act, doc), th, move |s: &mut App, tx: &mut Tx| {
+    button(b.key.clone(), t(b.label).to_string(), ribbon::lit(&b.act, doc), th, move |s: &mut App, tx: &mut Tx| {
         press(s, tx, id, &pressed);
-    });
-    match ribbon::shortcut(b) {
-        Some(code) => made.help(words).help_keys(code.chars()),
-        None => made,
-    }
+    })
 }
 
-/// A list's button and, while it is down, its menu: a row for each member, keyed as the member's button is, with its shortcut beside it.
+/// A list's button and, while it is down, its menu: a row for each member, keyed as the member's button is.
 fn dropdown(doc: &ObjectDoc, list: &'static str, title: &str, items: &[&Button], th: &Theme, kit: &Kit, layer: &mut Vec<El>) -> El {
     let id = doc.id;
     let open = doc.ribbon.list == Some(list);
@@ -80,15 +75,12 @@ fn dropdown(doc: &ObjectDoc, list: &'static str, title: &str, items: &[&Button],
         Menu::new(format!("object-list-{list}")).trigger(trigger).open(open).on_close(|s: &mut App| s.object_ribbon_list_close());
     for b in items {
         let pressed = (*b).clone();
-        let mut row = MenuItem::new(t(b.label).to_string()).key(b.key.clone()).disabled(!ribbon::enabled(&b.act, doc)).on_select_tx(
+        let row = MenuItem::new(t(b.label).to_string()).key(b.key.clone()).disabled(!ribbon::enabled(&b.act, doc)).on_select_tx(
             move |s: &mut App, tx: &mut Tx| {
                 press(s, tx, id, &pressed);
                 s.object_ribbon_list_close();
             },
         );
-        if let Some(code) = ribbon::shortcut(b) {
-            row = row.shortcut(code);
-        }
         menu = menu.item(row);
     }
     menu.build(kit, layer)

@@ -118,12 +118,10 @@ fn the_insert_tab_offers_link_model_once_and_the_linked_models_group_reloads_the
 }
 
 #[test]
-fn lk_asks_for_the_file_on_the_next_frame_and_is_listed_in_ks() {
+fn link_model_asks_for_the_file_on_the_next_frame() {
     let mut app = BimApp::new(Session::new());
-    app.typed = "LK".into();
-    assert!(app.shortcut());
-    assert!(app.link_dialog, "the dialog is asked for, not opened where the shortcut is typed");
-    assert!(crate::shortcuts().iter().any(|(letters, name)| *letters == "LK" && *name == "Link Model"));
+    assert!(app.execute_action(&egui::Context::default(), "cmd.link"));
+    assert!(app.link_dialog, "the dialog is asked for, not opened where the action runs");
 }
 
 #[test]

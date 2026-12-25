@@ -1,6 +1,6 @@
 # Classification
 
-Manage > Classification Manager (CI) classifies a project's elements by the systems the industry uses, by hand or with the
+Manage > Classification Manager classifies a project's elements by the systems the industry uses, by hand or with the
 AI assistant's model. The core is `crates/core/src/classification.rs`; the window is `crates/ui-egui/src/classification.rs`,
 which asks the model through `crates/assistant` ([the assistant](assistant.md)). The plan and the owner's decisions:
 [the plan](../classification-plan.md).

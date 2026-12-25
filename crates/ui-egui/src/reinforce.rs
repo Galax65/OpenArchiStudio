@@ -1,4 +1,4 @@
-//! Structure > Reinforce (RF): a dialog that arms the selected beam, column, footing or floor by the `reinforce` command. The
+//! Structure > Reinforce: a dialog that arms the selected beam, column, footing or floor by the `reinforce` command. The
 //! engineer types how many bars, how thick and how far apart; the dialog builds the command's parameters from the fields that are
 //! filled and the command checks them, so a refusal is the command's words, said inside the dialog. What was typed for a kind of
 //! host is kept for the next of that kind.
@@ -408,7 +408,7 @@ pub(crate) fn edit(ui: &mut Ui, text: &mut String, name: String, width: f32, hin
 }
 
 impl BimApp {
-    /// Reinforce (RF): the dialog for the elements selected, if they are ones that can be armed, all of one kind.
+    /// Reinforce: the dialog for the elements selected, if they are ones that can be armed, all of one kind.
     pub(crate) fn open_reinforce(&mut self) {
         let m = &self.session.model;
         let picked: Vec<(Id, &'static str, Form)> = self

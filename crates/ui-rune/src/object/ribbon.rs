@@ -285,36 +285,6 @@ pub fn slots(panel: &Panel) -> Vec<Slot<'_>> {
     out
 }
 
-/// The typed shortcut a button has in the object window (`App::object_type` takes it): the hint its tooltip and its menu row show, as
-/// egui's do. Only a code that does the button's work here: the project's others do nothing in this window.
-pub fn shortcut(b: &Button) -> Option<&'static str> {
-    Some(match b.act {
-        Act::Select => "MD",
-        Act::Properties => "PP",
-        Act::Tool(id) => match id {
-            "ref-plane" => "RP",
-            "component" => "CM",
-            "measure" => "ME",
-            "align" => "AL",
-            "dimension" => "DI",
-            "move" => "MV",
-            "copy" => "CO",
-            "rotate" => "RO",
-            "mirror-pick" => "MM",
-            "mirror-draw" => "DM",
-            "scale" => "RE",
-            "offset" => "OF",
-            "hide-element" => "HH",
-            "hide-category" => "HC",
-            "isolate-element" => "HI",
-            "isolate-category" => "IC",
-            "temp-reset" => "HR",
-            _ => return None,
-        },
-        _ => return None,
-    })
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
     /// In English.

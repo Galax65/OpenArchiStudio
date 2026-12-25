@@ -442,8 +442,7 @@ pub(super) fn dimension_panel(ui: &mut Ui, ed: &mut ObjectEditor) {
     let usable = ed.editing_2d() && why.is_none();
     let why = t(why.unwrap_or(msg!("Dimensions are drawn in a plan or an elevation, not in {3D}.")));
     ribbon::panel(ui, msg!("Dimension"), |ui| {
-        let tip =
-            msg!("Aligned Dimension (DI): pick parallel reference planes, extrusion ends or lines of forms, then click where it goes");
+        let tip = msg!("Aligned Dimension: pick parallel reference planes, extrusion ends or lines of forms, then click where it goes");
         let on = ed.views.dimensioning.is_some();
         let aligned = ed.views.dim_kind == openarchistudio_core::object::DimKind::Aligned;
         if ui
@@ -819,7 +818,7 @@ impl BimApp {
                 });
                 ribbon::yielding(ui, msg!("Datum"), |ui| {
                     // Drawn in a plan or an elevation of an object that isn't adaptive, as Revit's (F4).
-                    let tip = msg!("Reference Plane (RP): a plane drawn by two clicks in a plan or an elevation");
+                    let tip = msg!("Reference Plane: a plane drawn by two clicks in a plan or an elevation");
                     let on = ed.views.drawing.is_some() && !ed.views.drawing_line;
                     if ui
                         .add_enabled_ui(ed.editing_2d(), |ui| big_button(ui, Icon::RefPlane, msg!("Reference Plane"), on, tip))
@@ -1056,7 +1055,7 @@ impl BimApp {
                     // Align, in a plan or an elevation of an object that isn't adaptive (F7): what is picked second onto what is
                     // picked first, and a padlock that locks them.
                     if ed.editing_2d() || ed.aligns_in_3d() {
-                        let tip = msg!("Align (AL): pick a reference, then what moves onto it; its padlock locks them");
+                        let tip = msg!("Align: pick a reference, then what moves onto it; its padlock locks them");
                         if crate::small_button(ui, Icon::Align, "Align", ed.views.aligning.is_some(), tip).clicked() {
                             ed.align_tool();
                         }
@@ -1073,7 +1072,7 @@ impl BimApp {
                             modify = Some(tool);
                         }
                         let why = t("Trim/Extend to Corner works on a sketch's lines: edit a form's sketch (double-click the form) first.");
-                        let tip = msg!("Trim/Extend to Corner (TR): pick two lines, on the parts to keep");
+                        let tip = msg!("Trim/Extend to Corner: pick two lines, on the parts to keep");
                         ui.add_enabled_ui(false, |ui| crate::small_button(ui, Icon::Trim, "Trim/Extend to Corner", false, tip))
                             .inner
                             .on_disabled_hover_text(why);
@@ -1090,7 +1089,7 @@ impl BimApp {
                         later_small(ui, Icon::MirrorDraw, msg!("Mirror - Draw Axis"));
                         // Move, Copy and Rotate: two clicks in the view.
                         let tool = ed.modeller.tool.clone();
-                        let tip = msg!("Move (MV): what is selected, from a point clicked to another");
+                        let tip = msg!("Move: what is selected, from a point clicked to another");
                         if ui
                             .add_enabled_ui(some, |ui| {
                                 crate::small_button(ui, Icon::Move, "Move", matches!(tool, Draw::Move { copy: false, .. }), tip)
@@ -1101,7 +1100,7 @@ impl BimApp {
                             ed.modeller.tool = Draw::Move { from: None, copy: false };
                             ed.last_tool = None;
                         }
-                        let tip = msg!("Copy (CO): copies of what is selected, from a point clicked to another");
+                        let tip = msg!("Copy: copies of what is selected, from a point clicked to another");
                         if ui
                             .add_enabled_ui(some, |ui| {
                                 crate::small_button(ui, Icon::Copy, "Copy", matches!(tool, Draw::Move { copy: true, .. }), tip)
@@ -1112,7 +1111,7 @@ impl BimApp {
                             ed.modeller.tool = Draw::Move { from: None, copy: true };
                             ed.last_tool = None;
                         }
-                        let tip = msg!("Rotate (RO): what is selected, about its centre, by the angle between two clicks");
+                        let tip = msg!("Rotate: what is selected, about its centre, by the angle between two clicks");
                         if ui
                             .add_enabled_ui(some, |ui| {
                                 crate::small_button(ui, Icon::Rotate, "Rotate", matches!(tool, Draw::Rotate { .. }), tip)
@@ -1126,7 +1125,7 @@ impl BimApp {
                             ed.last_tool = None;
                         }
                     }
-                    let tip = msg!("Delete (DE): what is selected, with what depends on it");
+                    let tip = msg!("Delete: what is selected, with what depends on it");
                     if ui.add_enabled_ui(some || ed.deletable(), |ui| big_button(ui, Icon::Delete, "Delete", false, tip)).inner.clicked()
                         && let Err(e) = ed.delete_selected()
                     {
@@ -1249,7 +1248,7 @@ impl BimApp {
     /// Revit's Select and Properties panels, which Create, Modify and the contextual tab begin with.
     fn select_and_properties(&mut self, ui: &mut Ui, ed: &mut ObjectEditor) {
         ribbon::panel(ui, msg!("Select"), |ui| {
-            let tip = msg!("Modify (MD): select elements");
+            let tip = msg!("Modify: select elements");
             if big_button(ui, Icon::Modify, "Modify", ed.modeller.tool == Draw::Modify && ed.views.drawing.is_none(), tip).clicked() {
                 ed.modify_tool();
             }
@@ -1258,7 +1257,7 @@ impl BimApp {
         });
         let shown = self.docking.shown(Palette::Properties);
         ribbon::panel(ui, msg!("Properties"), |ui| {
-            if big_button(ui, Icon::Properties, "Properties", shown, msg!("Properties (PP): show or hide the palette")).clicked() {
+            if big_button(ui, Icon::Properties, "Properties", shown, msg!("Properties: show or hide the palette")).clicked() {
                 self.show_palette(Palette::Properties, !shown);
             }
             let tip = msg!("Change the object name and category");
@@ -2394,7 +2393,8 @@ impl BimApp {
     }
 
     /// The chords an object tab takes from the registry: its own Save, Save As, Find, Undo and Redo, and the window's palettes
-    /// and dialogs, which act the same there. A project tool's chord is the project's, and an object tab leaves it.
+    /// and dialogs, which act the same there; Temporary Hide/Isolate and the drawing tools the document has of its own. Any
+    /// other project tool's chord is the project's, and an object tab leaves it.
     const OBJECT_CHORDS: &'static [&'static str] = &[
         "cmd.save",
         "ui.file.save_as",
@@ -2407,8 +2407,22 @@ impl BimApp {
         "ui.settings.shortcuts",
         "ui.view.3d",
         "ui.view.zoom_fit",
+        "ui.view.temp_hide_element",
+        "ui.view.temp_hide_category",
+        "ui.view.temp_isolate_element",
+        "ui.view.temp_isolate_category",
+        "ui.view.temp_reset",
         "ui.assistant",
+        "cmd.reference_plane",
+        "cmd.dimension",
+        "cmd.align",
+        "cmd.corner",
     ];
+
+    /// Whether an object tab takes `action`'s key: one of [`OBJECT_CHORDS`](Self::OBJECT_CHORDS) or a snap override.
+    pub(crate) fn object_takes(action: &str) -> bool {
+        Self::OBJECT_CHORDS.contains(&action) || crate::shortcuts::is_snap_override(action)
+    }
 
     /// Save and Save As on an object tab (the Quick Access Toolbar's Save, File > Save Object and Save Object As…, Ctrl+S and
     /// Ctrl+Shift+S): the active object document to its file, as Revit saves the active document; the project never.
@@ -2423,8 +2437,7 @@ impl BimApp {
     }
 
     /// The object document's keys: the chords Keyboard Shortcuts assigned (Ctrl+S saves the object, Ctrl+Shift+S asks where,
-    /// Ctrl+F opens Find, Ctrl+Z and Ctrl+Shift+Z undo and redo a step of the document's own), and the two letters of Temporary
-    /// Hide/Isolate (`temp_hide.rs`), unless a field being typed in (whose own they are) or a dialog has them; Ctrl+S and
+    /// Ctrl+F opens Find, Ctrl+Z and Ctrl+Shift+Z undo and redo a step of the document's own) and the letters alone, unless a field being typed in (whose own they are) or a dialog has them; Ctrl+S and
     /// Ctrl+F work while a field has the keyboard, as on a project's tab.
     pub(crate) fn object_keys(&mut self, ctx: &Context) {
         let Some(ed) = self.active_object() else { return };
@@ -2443,17 +2456,19 @@ impl BimApp {
                 let Some(action) = self.shortcuts.action_for_chord(&chord).cloned() else { continue };
                 let accepted = if crate::shortcuts::is_snap_override(&action) {
                     !focused
+                } else if modifiers.ctrl || modifiers.alt || modifiers.command || modifiers.mac_cmd {
+                    (!focused || matches!(physical, egui::Key::S | egui::Key::K)) && Self::object_takes(&action)
                 } else {
-                    // The document's own handlers still take its ordinary bare keys.
-                    (modifiers.ctrl || modifiers.alt || modifiers.command || modifiers.mac_cmd)
-                        && (!focused || matches!(physical, egui::Key::S | egui::Key::K))
-                        && Self::OBJECT_CHORDS.contains(&action.as_ref())
+                    // The document's own handlers still take its other bare keys (Delete, Escape); a menu has its letters.
+                    crate::shortcuts::is_letter_or_digit(physical)
+                        && !focused
+                        && !egui::Popup::is_any_open(ctx)
+                        && Self::object_takes(&action)
                 };
                 if !accepted {
                     continue;
                 }
                 handled.push((*key, *physical_key, *modifiers));
-                self.typed.clear();
                 self.object_shortcut_action(ctx, &action);
             }
             crate::consume_key_events(ctx, &handled);
@@ -2465,10 +2480,6 @@ impl BimApp {
         if self.snap_once.is_some() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.snap_once = None;
             return;
-        }
-        // Letters typed, but not while a menu has the keys.
-        if !egui::Popup::is_any_open(ctx) {
-            self.object_typed(ctx);
         }
         // Ctrl+C, Ctrl+X and Ctrl+V in an object that isn't adaptive: the window's Copy, Cut and Paste, taken as on a
         // project's tab (`BimApp::clipboard_events`), for the object's clipboard.
@@ -2563,8 +2574,8 @@ impl BimApp {
 
     /// One of the registry's actions done on the active object document where the document does it itself, else as the window
     /// does everywhere: Save saves the object (asking where when its file is unknown), Find opens, Undo and Redo step through
-    /// the document's own history, and its two-letter actions are the document's.
-    fn object_shortcut_action(&mut self, ctx: &Context, action: &str) {
+    /// the document's own history, and its drawing tools and Temporary Hide/Isolate are the document's.
+    pub(crate) fn object_shortcut_action(&mut self, ctx: &Context, action: &str) {
         match action {
             "cmd.save" => self.object_save(false),
             "ui.file.save_as" => self.object_save(true),
@@ -2572,11 +2583,38 @@ impl BimApp {
             "cmd.undo" => self.object_undo(),
             "cmd.redo" => self.object_redo(),
             _ => {
-                if !self.execute_action(ctx, action) {
+                let done = match action {
+                    "cmd.reference_plane" | "cmd.dimension" | "cmd.align" | "cmd.corner" => self.object_drawing_tool(action),
+                    _ if action.starts_with("ui.view.temp_") => {
+                        crate::shortcuts::registry().get(action).is_some_and(|a| self.object_find_action(a.label))
+                    }
+                    _ => self.execute_action(ctx, action),
+                };
+                if !done {
                     self.status = Status { text: t("That shortcut has nothing to do here").to_string(), error: true };
                 }
             }
         }
+    }
+
+    /// The document's own drawing tool an action names: Reference Plane, Aligned Dimension and Align in a plan or an elevation
+    /// (F4, F7), Trim/Extend to Corner while a form is sketched (F10a). False where the view shown has none, so the project's
+    /// tool of that name never starts out of sight.
+    fn object_drawing_tool(&mut self, action: &str) -> bool {
+        let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet) else { return false };
+        match action {
+            "cmd.corner" => {
+                let Some(s) = ed.sketch.as_mut() else { return false };
+                s.trim_tool();
+                ed.views.aligning = None;
+            }
+            _ if !ed.editing_2d() => return false,
+            "cmd.reference_plane" => ed.reference_plane_tool(),
+            "cmd.dimension" => ed.dimension_tool(),
+            "cmd.align" => ed.align_tool(),
+            _ => return false,
+        }
+        true
     }
 
     /// The dialogs an object document's ribbon opens: Object Types (its types and one table of its parameters: `types_dialog`) and Object

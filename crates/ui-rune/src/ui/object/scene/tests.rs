@@ -1,13 +1,13 @@
 //! The object window's {3D} driven as a person drives it, headless: Rune's `Runtime` on the app's real state and view, with the window's
-//! poll and frames of 0.2 s so the threads' answers come in. The picture arrives, a click on the piece selects it, the view control bars
-//! reach the document, and the two letters of a shortcut are the document's.
+//! poll and frames of 0.2 s so the threads' answers come in. The picture arrives, a click on the piece selects it, and the view control
+//! bars reach the document.
 
 use std::time::Duration;
 
 use openarchistudio_core::graphics::Detail;
 use openarchistudio_core::object::Category;
 use openarchistudio_core::object::select::Picked;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Runtime};
 
 use crate::app::App;
 use crate::ui::object::tests::find_on_ribbon;
@@ -150,7 +150,7 @@ fn the_control_bars_set_the_detail_level_preview_visibility_and_what_is_hidden_f
     click(&mut rt, at);
     tap(&mut rt, "object-isolate-element");
     assert!(rt.find("object-frame-temp").is_some() && rt.find("object-temp-note").is_some(), "the cyan frame and its note");
-    assert_eq!(text_of(&rt, "object-temp-note").as_deref(), Some("Temporary Hide/Isolate (HR resets)"));
+    assert_eq!(text_of(&rt, "object-temp-note").as_deref(), Some("Temporary Hide/Isolate"));
     tap(&mut rt, "object-temp-reset");
     assert!(rt.find("object-frame-temp").is_none() && rt.find("object-temp-note").is_none());
     assert!(rt.find("object-frame-preview").is_some(), "Preview Visibility stays on");
@@ -159,20 +159,14 @@ fn the_control_bars_set_the_detail_level_preview_visibility_and_what_is_hidden_f
 }
 
 #[test]
-fn hh_and_hr_typed_in_the_document_hide_the_selected_form_and_bring_it_back() {
+fn hide_element_takes_the_selected_form_out_of_the_picture_and_reset_brings_it_back() {
     let mut rt = shown();
     let at = middle(&rt);
     click(&mut rt, at);
-    for c in ['H', 'H'] {
-        rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
-        rt.frame(0.0);
-    }
-    assert!(rt.find("object-frame-temp").is_some(), "HH hid the form: the view wears the cyan frame");
+    tap(&mut rt, "object-hide-element");
+    assert!(rt.find("object-frame-temp").is_some(), "the form is hidden: the view wears the cyan frame");
     until(&mut rt, "the form gone", |s| s.objects.active_doc().is_some_and(|d| d.scene.staged.as_ref().is_some_and(|s| s.part.is_empty())));
-    for c in ['H', 'R'] {
-        rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
-        rt.frame(0.0);
-    }
-    assert!(rt.find("object-frame-temp").is_none(), "HR reset it");
+    tap(&mut rt, "object-temp-reset");
+    assert!(rt.find("object-frame-temp").is_none(), "reset");
     until(&mut rt, "the form back", |s| s.objects.active_doc().is_some_and(|d| d.scene.staged.as_ref().is_some_and(|s| s.part.len() == 1)));
 }

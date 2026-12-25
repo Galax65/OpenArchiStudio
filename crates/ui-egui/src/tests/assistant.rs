@@ -1,4 +1,4 @@
-//! The Assistant palette (AI) in both profiles: opened by its shortcut, the agreement before the first send, the key from the
+//! The Assistant palette in both profiles: opened by its shortcut, the agreement before the first send, the key from the
 //! environment or typed, a message that makes a wall as one undo step the Undo list names, what the settings file keeps of the key,
 //! and that a window with no network (every test's, until it is given a fake) says so. No test reaches a provider.
 
@@ -112,8 +112,6 @@ fn ai_opens_and_closes_the_palette_in_both_profiles_and_typing_it_in_the_box_doe
         click(&mut h, P2(-5000.0, -5000.0));
         shortcut(&mut h, "AI");
         assert!(!h.state().docking.shown(Palette::Assistant), "{profile}: closed again");
-        let listed = crate::shortcuts().iter().any(|(keys, what)| *keys == "AI" && *what == "Assistant");
-        assert!(listed, "{profile}: Keyboard Shortcuts lists it");
     }
 }
 

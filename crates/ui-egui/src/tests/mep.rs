@@ -32,7 +32,6 @@ struct RunTool {
     /// The command that makes it.
     command: &'static str,
     context: &'static str,
-    letters: &'static str,
     default_type: &'static str,
     width: f64,
     /// Another type the Type Selector lists.
@@ -48,7 +47,6 @@ const RUN_TOOLS: &[RunTool] = &[
         category: "pipe",
         command: "pipe",
         context: "Modify | Place Pipe",
-        letters: "PI",
         default_type: "PVC 50",
         width: 50.0,
         other: "Copper 22",
@@ -60,7 +58,6 @@ const RUN_TOOLS: &[RunTool] = &[
         category: "conduit",
         command: "conduit",
         context: "Modify | Place Conduit",
-        letters: "CN",
         default_type: "PVC 25",
         width: 25.0,
         other: "Steel 25",
@@ -72,7 +69,6 @@ const RUN_TOOLS: &[RunTool] = &[
         category: "cabletray",
         command: "cable_tray",
         context: "Modify | Place Cable Tray",
-        letters: "CT",
         default_type: "Perforated 100 x 50",
         width: 100.0,
         other: "Perforated 200 x 50",
@@ -84,7 +80,6 @@ const RUN_TOOLS: &[RunTool] = &[
         category: "wire",
         command: "wire",
         context: "Modify | Place Wire",
-        letters: "EW",
         default_type: "Wire 2.5",
         width: 4.0,
         other: "Wire 4",
@@ -96,7 +91,6 @@ const RUN_TOOLS: &[RunTool] = &[
         category: "downconductor",
         command: "down_conductor",
         context: "Modify | Place Down Conductor",
-        letters: "DC",
         default_type: "Steel 8",
         width: 8.0,
         other: "Copper 8",
@@ -108,7 +102,6 @@ const RUN_TOOLS: &[RunTool] = &[
         category: "groundconductor",
         command: "ground_conductor",
         context: "Modify | Place Earthing Conductor",
-        letters: "GC",
         default_type: "Copper 9",
         width: 9.0,
         other: "Steel 8",
@@ -120,7 +113,6 @@ const RUN_TOOLS: &[RunTool] = &[
         category: "cable",
         command: "cabling",
         context: "Modify | Place Cabling",
-        letters: "CB",
         default_type: "Cat6",
         width: 6.0,
         other: "Cat6A",
@@ -137,7 +129,6 @@ struct FixtureTool {
     button: &'static str,
     key: &'static str,
     context: &'static str,
-    letters: &'static str,
     /// A "Object: Type" the Type Selector lists, and one it doesn't.
     listed: &'static str,
     not_listed: &'static str,
@@ -151,7 +142,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Plumbing Fixture",
         key: "plumbing",
         context: "Modify | Place Plumbing Fixture",
-        letters: "PX",
         listed: "WC: 400 x 650",
         not_listed: "Table: 1600 x 900",
         first: "Bathtub",
@@ -161,7 +151,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Pipe Fitting",
         key: "fitting",
         context: "Modify | Place Pipe Fitting",
-        letters: "PF",
         listed: "Tee: 50",
         not_listed: "WC: 400 x 650",
         first: "Elbow 90",
@@ -171,7 +160,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Pipe Accessory",
         key: "accessory",
         context: "Modify | Place Pipe Accessory",
-        letters: "PA",
         listed: "Gate Valve: 25",
         not_listed: "Tee: 50",
         first: "Gate Valve",
@@ -181,7 +169,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Electrical Equipment",
         key: "equipment",
         context: "Modify | Place Electrical Equipment",
-        letters: "EE",
         listed: "Distribution Board: 24 circuits",
         not_listed: "Outlet: Low 300",
         first: "Distribution Board",
@@ -191,7 +178,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Device",
         key: "device",
         context: "Modify | Place Device",
-        letters: "DV",
         listed: "Switch: Medium 1100",
         not_listed: "Ceiling Luminaire: 300",
         first: "Outlet",
@@ -201,7 +187,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Lighting Fixture",
         key: "lighting",
         context: "Modify | Place Lighting Fixture",
-        letters: "LF",
         listed: "Recessed Luminaire: 600 x 600",
         not_listed: "Switch: Medium 1100",
         first: "Ceiling Luminaire",
@@ -211,7 +196,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Air Terminal",
         key: "airterminal",
         context: "Modify | Place Air Terminal",
-        letters: "AT",
         listed: "Air Terminal: 1000",
         not_listed: "Distribution Board: 24 circuits",
         first: "Air Terminal",
@@ -221,7 +205,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Earthing Electrode",
         key: "earthing",
         context: "Modify | Place Earthing Electrode",
-        letters: "EG",
         listed: "Earthing Electrode: 3000",
         not_listed: "Air Terminal: 500",
         first: "Earthing Electrode",
@@ -231,7 +214,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Inspection Box",
         key: "inspection",
         context: "Modify | Place Inspection Box",
-        letters: "IB",
         listed: "Inspection Box: 300",
         not_listed: "Earthing Electrode: 3000",
         first: "Inspection Box",
@@ -241,7 +223,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Data Outlet",
         key: "dataoutlet",
         context: "Modify | Place Data Outlet",
-        letters: "DT",
         listed: "Data Outlet: Medium 1100",
         not_listed: "Rack: 600 x 1000",
         first: "Data Outlet",
@@ -251,7 +232,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Voice Outlet",
         key: "voiceoutlet",
         context: "Modify | Place Voice Outlet",
-        letters: "VO",
         listed: "Voice Outlet: Medium 1100",
         not_listed: "Data Outlet: Medium 1100",
         first: "Voice Outlet",
@@ -261,7 +241,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Rack",
         key: "rack",
         context: "Modify | Place Rack",
-        letters: "RK",
         listed: "Rack: 800 x 1000",
         not_listed: "Patch Panel: 24 ports",
         first: "Rack",
@@ -271,7 +250,6 @@ const FIXTURE_TOOLS: &[FixtureTool] = &[
         button: "Patch Panel",
         key: "patchpanel",
         context: "Modify | Place Patch Panel",
-        letters: "PB",
         listed: "Patch Panel: 48 ports",
         not_listed: "Rack: 600 x 1000",
         first: "Patch Panel",
@@ -457,23 +435,24 @@ fn the_fixture_tool_shows_the_fixture_a_click_would_place() {
 }
 
 #[test]
-fn discipline_shortcuts_pick_the_corresponding_tools() {
+fn actions_pick_the_discipline_tools() {
     let mut h = app(BOX);
+    let run = |h: &mut Harness<BimApp>, name: &str| {
+        // Each is listed by its button's name, which the command's label (Conduit, Cable Tray, Wire…) is.
+        let action = crate::shortcuts::resolve_action(name).unwrap_or_else(|| panic!("{name} is an action"));
+        let ctx = h.ctx.clone();
+        h.state_mut().run_shortcut(&ctx, &action);
+        h.run();
+    };
     for c in RUN_TOOLS {
-        shortcut(&mut h, c.letters);
-        assert_eq!(h.state().tool, Tool::Run(c.category, None), "{}", c.letters);
+        run(&mut h, c.button);
+        assert_eq!(h.state().tool, Tool::Run(c.category, None), "{}", c.button);
         key(&mut h, Key::Escape);
     }
     for c in FIXTURE_TOOLS {
-        shortcut(&mut h, c.letters);
-        assert_eq!(h.state().tool, Tool::Fixture(c.key), "{}", c.letters);
+        run(&mut h, c.button);
+        assert_eq!(h.state().tool, Tool::Fixture(c.key), "{}", c.button);
         key(&mut h, Key::Escape);
-    }
-    let listed: Vec<(&str, &str)> = crate::shortcuts();
-    // Each is listed by its button's name, which the command's label (Conduit, Cable Tray, Wire…) is.
-    let names = RUN_TOOLS.iter().map(|c| (c.letters, c.button)).chain(FIXTURE_TOOLS.iter().map(|c| (c.letters, c.button)));
-    for (letters, name) in names {
-        assert!(listed.contains(&(letters, name)), "{letters} {name}");
     }
 }
 

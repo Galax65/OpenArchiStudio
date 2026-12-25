@@ -3,7 +3,7 @@
 Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the map, and this file is read when the area is touched.
 
 A view's scale, detail level and visual style are in its `Graphics` (`scale`, `detail`, `style`; the `scale`, `detail` and `visual_style`
-commands, which the view control bar's menus, Properties' View Scale, Scale Value 1:, Detail Level and Visual Style, and WF, HL and SD run). A
+commands, which the view control bar's menus, Properties' View Scale, Scale Value 1:, Detail Level and Visual Style, and the Wireframe, Hidden Line and Shaded actions run). A
 3D view has a detail level too (F8), which only an object's forms' Visibility Settings read; its bar's Detail Level menu and its Properties' row run `detail` on it ([objects](objects.md), *Visibility Settings*). A
 view template controls them as groups of their own (`Group::Scale`, `Detail`, `Style`, in `Graphics::resolved`, `check_followed` and the three
 commands, which refuse what a template controls); `render::scale_of`, `detail_of` and `Look::with` read the value in force, never the view's own, and
@@ -210,7 +210,7 @@ drawn in one view, as a text note is: a level's plan or its ceiling plan (`ceili
 terms, and goes with it. `render::detail_line` draws it in its style's pen with the model's line weights, its colour and its
 pattern's dashes in pixels at the view's paper (`LinePattern::dash`); a repeat under two pixels draws solid. A primitive's dash is
 any list of on and off lengths (`Prim::Line::dash`), which SVG, PDF, the PNG and the canvas all take. The desktop has Annotate >
-Detail Line (DL; a line a click, as walls are, chained until Enter or the first point again; the Options Bar's Line Style and
+Detail Line (a line a click, as walls are, chained until Enter or the first point again; the Options Bar's Line Style and
 Chain; the Draw panel's other shapes, below). While a wall or a detail line chains, Backspace and Ctrl+Z take back its last point
 and the segment built to it (`BimApp::undo_chain_point`), so a point cannot outlive its wall or line; a shape still being clicked (an
 arc, a spline, a polyline or a revision cloud's line) has made nothing yet, so it loses the point alone. Manage > Line Styles
@@ -242,9 +242,9 @@ span does, and a control-point spline gets the knot inserted to the degree's mul
 control points are the original's; a spline through points becomes two through the original's points on each side and the
 cut, leaving it along the original's tangent, with points of the original added where it strays most until it is within
 `FIT_TOL` (QCAD turns the halves into control-point splines instead; Revit won't split a spline at all). A closed curve opens
-where it's cut. Commands: `split` (detail lines as walls), `join_polyline` (PJ), `explode` (EX), `fillet` (FL), `corner`
-(TR, two detail lines as two walls), `trim_extend` (detail lines to a boundary: Revit's Trim/Extend Single and Multiple
-Elements) and `offset` (OF; `draw::offset` keeps arcs concentric and mitres a polyline's corners). `draw::meet` finds where two
+where it's cut. Commands: `split` (detail lines as walls), `join_polyline`, `explode`, `fillet`, `corner`
+(two detail lines as two walls), `trim_extend` (detail lines to a boundary: Revit's Trim/Extend Single and Multiple
+Elements) and `offset` (`draw::offset` keeps arcs concentric and mitres a polyline's corners). `draw::meet` finds where two
 lines or arcs cross, run on along their lines or circles, and `draw::trim_to` brings one to it, keeping the part picked.
 `draw.rs` is Revit's Draw panel as data: each `Shape` (Line, Rectangle, Inscribed and Circumscribed Polygon, Circle,
 Start-End-Radius, Center-ends and Tangent End Arc, Fillet Arc, Spline, Spline Through Points, Ellipse, Partial Ellipse,
@@ -280,7 +280,7 @@ point, and Finish makes one cloud for every separate closed loop or line that jo
 or an elevation, where sketch mode isn't drawn, it still places clouds by clicks as before. `centre_mark` is Revit's Center Mark Visible: a 3 mm cross at each of `Curve::centres`, the Options Bar's Show
 Centre for new arcs and circles.
 
-Linework (`linework`, LW) is Revit's: an edge of a model element drawn in a line style in one plan, or hidden there. The
+Linework (`linework`) is Revit's: an edge of a model element drawn in a line style in one plan, or hidden there. The
 plan's `Graphics::linework` holds each as the element's GUID, the edge's two ends and a style (`None` hidden).
 `render::edge_at` finds the edge picked: the plan drawn again around the point without its linework, the nearest
 segment of the element's lines within `LINEWORK_REACH`. `render::linework` restyles, after `Look::dress`, the parts of the
@@ -338,14 +338,14 @@ A file of format 7 has notes with a `size`: reading it gives each a type of that
 refuses a `size` left on one. A note holds up to `MAX_NOTE` (4,000) characters and `MAX_RUNS` (1,000) runs.
 
 Detail groups (`groups.rs`) are Revit's, and so are model groups: both are written up in [groups](groups.md). `create_group`
-(GP) makes the detail lines, filled regions, text notes and dimensions given, all of one view (a dimension only with what it
+ makes the detail lines, filled regions, text notes and dimensions given, all of one view (a dimension only with what it
 measures), into a group type (`Model::detail_groups`) holding them as `Member`s about the middle of them, with their view a
 token, and puts one `DetailGroup` element in their place whose members are those elements, kept as they are. Members are parts
 (`HasPart`, `parts_now`): each has its own id and GUID, and their line styles and region types are library references like an
 element's (`lib_refs_mut`), so renames reach them; `Model::check` holds each to what the same element in a view must be
 (`annotation_ok`). A placed group is an origin, an angle and `mirrored`; `groups::place` makes its members from its type
 (through `commands::transform`, as Move and Rotate take elements), and they are drawn, picked and snapped to as any element:
-a click on one picks its group (`groups::group_picks`), Tab the member. `ungroup` (UG) leaves its members as plain elements;
+a click on one picks its group (`groups::group_picks`), Tab the member. `ungroup` leaves its members as plain elements;
 `group_type` renames a type (its groups follow) or deletes it while nothing is of it. A `RepeatingDetail` places a group's type
 along a line every `spacing` from its start, each turned along it (at most `MAX_REPEATS`), as Revit's Repeating Detail
 Component does with a detail component; those are drawn, never elements. A view draws every member of every group and repeat in
@@ -555,7 +555,7 @@ camera view's mark is drawn on its level's plan
 click opens the view (`Action::OpenView`) or a double click does. The mark is of the annotation category `camera`, Cameras in
 Visibility/Graphics, as Revit's (`graphics::ANNOTATION`; `category_of` gives it to a `View3D` with a camera, while `Element::category`
 stays `view3d`, which the lookup and the commands ask by): a plan hides it with the category, as an element (Hide in View, the
-`graphics` command's `hide_elements`, `camera`/`cameras` in its `hide`) or for the moment (HH, HC, HI, IC), and then
+`graphics` command's `hide_elements`, `camera`/`cameras` in its `hide`) or for the moment, and then
 neither draws nor picks it, nor snaps to it (`render::camera_at` asks the plan's `Look`); other plans of the level still show it.
 `graphics::draws` is what every hide path asks of an element (whether views draw its `category_of`), not of its `category()`. Orbiting, panning or zooming a camera view writes its eye and target back
 once the hand and the wheel have let it be (`view3d` reads the on-screen `Camera::eye` back into the view), so leaving it and returning comes
@@ -634,10 +634,10 @@ The card is made the first time it is wanted (`Card::ready`: compiling its shade
 A device error is caught
 in the card's own error scopes, never left to wgpu's handler (which ends the program), and hands the view to the processor for good.
 
-A 3D view's **Graphic Display Options** (Revit's GD) are `View3D::display`, a `view3d::DisplayOptions`: `edges` (on unless turned
+A 3D view's **Graphic Display Options** are `View3D::display`, a `view3d::DisplayOptions`: `edges` (on unless turned
 off; only Shaded leaves them out, as Hidden Line and Wireframe always draw them), `silhouette` (an outline that many px wide, 0 to
 `MAX_SILHOUETTE`, 10, checked in `Model::check`; 0 for none) and `ambient_shadows` (off unless turned on), set by the
-`graphic_display_options` command (GD; it makes the default 3D view as `section_box` does, keeps what is left out, and with
+`graphic_display_options` command (it makes the default 3D view as `section_box` does, keeps what is left out, and with
 nothing given reads them back). `Look::of` carries them (`Look::display`), so the desktop, a sheet's 3D viewport and `render`
 draw them alike; a section's picture ignores them. Both come off the opaque depth the rasterizer already has, before a scan's
 dots are in it, in nearness as `Camera::project` gives it, measured in pixels' worth (`Camera::slack`), so they read the
@@ -654,7 +654,7 @@ no pass is added: `the_card_draws_edges_silhouettes_and_ambient_shadows_as_the_p
 scan's points in the same pass as the surfaces, so a pixel a point covers is asked of no neighbour for a silhouette and counts as
 nothing for ambient shadows, as the processor, which finds both before its points are drawn, has it: the two can differ only under
 a point. Hidden Line on the card draws its edges whatever `edges` says, as the processor's does. Cast shadows
-from a sun are not drawn yet. The desktop's dialog (`display.rs`) opens by GD and from the view control bar's Visual Style
+from a sun are not drawn yet. The desktop's dialog (`display.rs`) opens by its action and from the view control bar's Visual Style
 menu, alike in both looks of the window, and runs the command on the 3D view on screen.
 
 The 3D scene can be exported as glTF 2.0 binary, for Blender and other viewers (`gltf.rs`: `save` to a `.glb`, which the CLI's `--save` and
@@ -688,14 +688,14 @@ element's own level, a level's plane that level, else the highest level at or be
 with nothing under the cursor, the lowest level's plane, the ground. A face that isn't level, or is turned down, gives none, and
 the status line says what the tool draws on. Every drawing tool takes its points so in the 3D view (`orbit.rs`'s `aim`), and each
 point snaps as its level's plan snaps (`snap3d`: `snap::snap` on the plane's level, from the points the tool has picked, Shift squaring
-the step, within the snap's points as the plane is foreshortened there; else the nearest 10 mm). The Wall tool (WA): the first
+the step, within the snap's points as the plane is foreshortened there; else the nearest 10 mm). The Wall tool: the first
 point's plane holds for the rest of the chain, whatever the cursor passes over, and each wall goes through `place` as in a plan, with
 `base_offset` from `Orbit::wall_base`, which `wall_params` reads while the 3D view places a point. A run's tool (beams, wall footings,
 pipes, ducts, conduits, cable trays, wires, conductors, cabling) takes each end on the face it is clicked on, so a run from a floor's
 top to a wall's or a column's top climbs (`place_run_lifted`: `offset` and `end_offset` over the start's level, the Options Bar's
-offset over each): that is a brace; where nothing is under the cursor, its end stays on its start's plane. Column (CL), Structural
+offset over each): that is a brace; where nothing is under the cursor, its end stays on its start's plane. Column, Structural
 Column and Isolated Footing stand on the face (`place_column`, `place_stand_lifted`: `base_offset`, or a footing's top `offset`, its
-height over the level), and Component (CM) and the MEP fixtures run `component` with that level and offset. `Orbit::plane` keeps the
+height over the level), and Component and the MEP fixtures run `component` with that level and offset. `Orbit::plane` keeps the
 last point clicked and its plane, which a chain or a run's end takes only while it is the tool's own point before. The point under the
 cursor is drawn as a plan's snap, naming what it snapped to (a free point: Nearest, of the element whose face it is), with the wall
 or run from the point before and its length. Where neither a level face nor the ground meets the line of sight, the tool says what
@@ -720,7 +720,7 @@ detail isn't placed in a ceiling plan (its members are the floor plan's): the co
 group holding a ceiling plan's annotation. A snap doesn't know which of the two drawings it is asked in, and takes the annotation of both. A dependent view (`parent`) follows
 its parent's view range and graphics (`plan_source`; `graphics`, `scale`, `detail` and `visual_style` refuse it, naming the parent), has a crop
 of its own and draws its parent's annotation as well as its own. Deleting a view deletes what is annotated in it and its dependents; a level
-takes its plan views with it. A project that has none writes the same file as before. A plan's own name, lettered at its bottom left, is in the drawings that make an image (`plan`, `ceiling_plan`: `titled`), not in the window's (`draw`, `draw_ceiling`) or a sheet's (`draw_at`), where the tab and the viewport's title say it. The desktop: View > Duplicate View, DP, and the Project
+takes its plan views with it. A project that has none writes the same file as before. A plan's own name, lettered at its bottom left, is in the drawings that make an image (`plan`, `ceiling_plan`: `titled`), not in the window's (`draw`, `draw_ceiling`) or a sheet's (`draw_at`), where the tab and the viewport's title say it. The desktop: View > Duplicate View, and the Project
 Browser's right-click, which also has Delete for a plan view; `Sheet::Plan` and `Sheet::Ceiling` hold the key.
 
 Sections also accept plain `duplicate_view` (the default mode): **Project Browser > right-click a section > Duplicate**.
@@ -729,7 +729,7 @@ the supplied `name`. Its cut line, far clip depth, crop, graphics (including sca
 underlay start as the source's. Rename and view edits affect the copy alone; template-controlled settings still follow the
 assigned template. The Browser opens the copy as `Sheet::Section`, even from a plan or ceiling plan. Plain duplication leaves
 annotations behind in the source view; `detailing` and `dependent` modes are refused for sections. Duplication of
-3D views, schedules and sheets remains unsupported. The View tab's Duplicate View menu and DP shortcut remain plan-only.
+3D views, schedules and sheets remains unsupported. The View tab's Duplicate View menu and action remain plan-only.
 
 Elevations support plain **Duplicate** from their Project Browser right-click menu, or `duplicate_view` with the elevation's
 name or id and `mode: "duplicate"` (the default). The copy opens as an elevation under Elevations, named `<view> Copy 1`
@@ -738,7 +738,7 @@ line, reference, mark, far clip depth, crop, scale, detail level, graphics, assi
 view settings can be edited independently; template-controlled settings still follow the assigned template. Both views
 show the same building model, and the copy and its settings survive saving and reopening the project. Plain duplication
 leaves view-specific annotations, including text and detail lines, in the source. Elevation **Duplicate with Detailing**
-and **Duplicate as Dependent** are unsupported and are not offered. View > Duplicate View and DP remain plan-only.
+and **Duplicate as Dependent** are unsupported and are not offered. View > Duplicate View remains plan-only.
 `Element::Elevation` holds its own `Section` settings and opens through `Sheet::Section`; the existing file format stores it.
 
 Fill patterns, filled region types and filled regions (`fills.rs`) follow line patterns and styles. A `FillPattern` is
@@ -760,7 +760,7 @@ and sheets likewise), so a masking region hides the walls under it but not the n
 its view (`Model::annotation_plan`, so a duplicated plan has its own) and its sketch is a `sketch::SketchLine` list, solved
 when drawn, any number of outlines; Edit Boundary edits it as any other. Patterns and region types are library entries,
 renamed with their references (a type follows its patterns, a region its type and line style) and refused deleted while
-used. The desktop has Annotate > Region (Filled Region, FR, and Masking Region, sketch mode with the type and the line style
+used. The desktop has Annotate > Region (Filled Region, and Masking Region, sketch mode with the type and the line style
 in the Options Bar), Properties (the Type Selector above the instance fields, Line Style with invisible lines), and Manage >
 Annotation Settings > Fill Patterns (`fillpatterns.rs`: the patterns as one draft, each a name, drafting or model and a
 swatch; one of whole lines (Simple Lines, `FillPattern::whole_lines`) edited line by line with Edit Lines (an angle, an origin
@@ -1200,7 +1200,7 @@ witness line from each end of what it measures to its line, its line, a tick at 
 (`font.rs`), reading from the left, on the side away from what it measures; nothing hides them. `dims3d::paint` paints marks into the
 processor's picture, which the `render` command does for a 3D view; a sheet draws them as its own lines over the view's picture, so they print
 in its PDF; the window draws them over the picture on either painter (the card's too) with the theme's ink, the selection's colour when
-picked. Visibility/Graphics hides them with Dimensions (`category_of`). In the window the Aligned Dimension tool (DI) in the 3D view picks a
+picked. Visibility/Graphics hides them with Dimensions (`category_of`). In the window the Aligned Dimension tool in the 3D view picks a
 corner seen within the snap's reach (`Scene::corner_near`), else an edge within a pick's (`Scene::edge_near`, the point of it nearest the
 cursor), else the point of the face there; after two, a click places the line where it meets the plane through the two that faces the
 camera most (`dims3d::line_through`), and the status line says how long it is. In Modify a click on a dimension's lines picks it before what
@@ -1246,7 +1246,7 @@ places it and says so in its reply's `warning` (`sheet::off_paper`). A schedule 
 title block's lines (`sheet::title_corners`).
 
 **In the desktop**, New Sheet asks which title block (Select Title Block, `select_title_block.rs`: each title block object's
-types and None, and Load… for an object file), as Revit's does; the Title Block tool (TB) asks again for the open sheet; a
+types and None, and Load… for an object file), as Revit's does; the Title Block tool asks again for the open sheet; a
 sheet's Properties pick it (Title Block), and a selected title block's Type Selector swaps its type.
 
 ## Callout: detail views and callouts
@@ -1395,7 +1395,7 @@ about `about`, and `reset`.
   changes nothing costs a draw call. Behind the view it is painted over the paper and the background grid and under the
   drawing (a section's picture lets it through, its paper clear, as under a background grid); in front, over the drawing.
   Properties' Underlay group has Show Underlay (on with nothing chosen yet, a plan's starts with the level below, else above),
-  the view it shows and Underlay Settings (UD opens it for the view on screen), which has the rest and says an underlay is a
+  the view it shows and Underlay Settings (its action opens it for the view on screen), which has the rest and says an underlay is a
   working aid, not printed or exported; Move (two points) and Rotate (a centre and two rays) pick in
   the view while the dialog stands aside, Esc stops them, and Reset Position puts it back. The Project Browser's right-click
   Show as Underlay puts a plan, section or elevation under the view on screen. A ceiling plan shows none.

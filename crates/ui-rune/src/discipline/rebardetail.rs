@@ -1,7 +1,7 @@
-//! Structure > Reinforcement > Detail (DD): the Reinforcement Detail dialog over the `rebar_detail` command, for the reinforced beams, columns, footings
-//! or floors selected. It asks where the sections are cut (stations), the scale, whether the steel list is on it and which sheet it goes on (none, a new one,
-//! or one of the project's), and makes the details, with the sheet if asked, as one undo step. egui's `rebar_detail.rs` is the model; what the detail looks
-//! like as a view is the sheet and schedule views'.
+//! Structure > Reinforcement > Detail: the Reinforcement Detail dialog over the `rebar_detail` command, for the reinforced beams, columns,
+//! footings or floors selected. It asks where the sections are cut (stations), the scale, whether the steel list is on it and which sheet
+//! it goes on (none, a new one, or one of the project's), and makes the details, with the sheet if asked, as one undo step. egui's
+//! `rebar_detail.rs` is the model; what the detail looks like as a view is the sheet and schedule views'.
 
 use openarchistudio_core::ids::Id;
 use openarchistudio_core::model::{Element, Model};

@@ -113,13 +113,11 @@ fn place_on_face_in_the_3d_view_puts_it_on_the_wall_face_clicked() {
 }
 
 #[test]
-fn rp_starts_the_reference_plane_tool_as_revits_does() {
+fn its_action_starts_the_reference_plane_tool() {
     let mut h = app(BOX);
     shortcut(&mut h, "RP");
     assert!(matches!(h.state().tool, Tool::ReferencePlane(None)), "{:?}", h.state().tool);
     assert!(in_context(&h, "Modify | Place Reference Plane"));
-    // Keyboard Shortcuts lists it, by its name.
-    assert!(crate::shortcuts().iter().any(|(letters, name)| *letters == "RP" && *name == "Reference Plane"));
 }
 
 #[test]

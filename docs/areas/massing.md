@@ -18,7 +18,7 @@ a straight one as a slab and a lofted one as `massing::tris`, a closed skin turn
 edges are parallel, which makes it flat; a side that twists is cut into `massing::STRIPS` strips up its height, so a twisted loft's volume
 in 3D and IFC is a percent or two under the exact one, while the areas and volumes the model reports are exact),
 see-through by `graphics::MASS_TRANSPARENCY` unless the view's graphics say otherwise (`Look::with` starts a mass's override there, so a
-project with masses never takes its plain shortcut). Show Mass (`show_mass`, MH) is `graphics {hide|show: [mass]}` on one view.
+project with masses never takes its plain shortcut). Show Mass (`show_mass`) is `graphics {hide|show: [mass]}` on one view.
 `Model::mass_slices` is the levels it crosses, from its base up to, not including, its top, each with how far the mass goes up from
 there: `mass_floors` and the rows of the `massfloor` schedule (`schedule::sources`; a `Row` carries the schedule's category, not its
 element's) come from it.
@@ -30,7 +30,7 @@ as `stale` the ones on levels the mass no longer crosses and deletes those only 
 `roof_by_face` build their element by running `wall`, `floor` and `roof` with the face's parameters, so those commands' checks stay the
 one place, and leave `Mass Face`, `{mass, face}`: an edge number (numbered from the first point, counter-clockwise) for a wall, `"top"`
 for a floor or a roof. A wall stands plumb, so only on a face whose top edge is right over its bottom edge (`massing::plumb`); a floor
-and a roof lie on the top outline. `update_by_face` (UF; Revit's Update to Face has no default shortcut) rebuilds the geometry of the
+and a roof lie on the top outline. `update_by_face` (Revit's Update to Face) rebuilds the geometry of the
 ones asked for, a mass's, or all of them (`massing::follow`: a wall's ends, level, offset and height or top level; a floor's or roof's
 boundary, level and offset; a roof's eaves keep its overhang past the mass's top outline; the type, a roof's slope and the rest stay)
 and refuses the lot, naming each, when a face is gone or too small for a roof's overhang. A failed update changes no element or undo step. A mass

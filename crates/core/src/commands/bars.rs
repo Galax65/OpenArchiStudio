@@ -1,4 +1,4 @@
-//! The steel list and the cut plan (BL, CU): `steel_list` and `cut_plan` read the project's bars and change nothing in it. Both
+//! The steel list and the cut plan: `steel_list` and `cut_plan` read the project's bars and change nothing in it. Both
 //! take the bars of a level, of some hosts or bars, or of the whole project, and may write what they return as a .csv or .xlsx file.
 
 use super::*;

@@ -1,4 +1,4 @@
-//! Structure > Reinforcement > Detail (DD): the Reinforcement Detail dialog over `rebar_detail`, and a detail's own tab.
+//! Structure > Reinforcement > Detail: the Reinforcement Detail dialog over `rebar_detail`, and a detail's own tab.
 
 use super::*;
 use crate::rebar_detail::Onto;

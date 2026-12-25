@@ -1,10 +1,11 @@
-//! Find (Ctrl+K), the pure part: every tool of the palette, every command of the core's table and every view (the levels) that has
-//! the words typed in its name, its id or its Revit-style shortcut, best matches first. egui's `find.rs` is the model for it; the
-//! dialog (`ui/find.rs`) draws the list and `App::pick_found` does what a row says.
+//! Find (Ctrl+K), the pure part: every tool of the palette, every action of the window's own (`keys::ACTIONS`), every command of the core's
+//! table and every view (the levels) that has the words typed in its name or its id, best matches first. egui's `find.rs` is the model for
+//! it; the dialog (`ui/find.rs`) draws the list and `App::pick_found` does what a row says.
 
 use openarchistudio_core::engine;
 use openarchistudio_core::ids::Id;
 
+use crate::keys;
 use crate::lang::t;
 use crate::library::{self, Source};
 use crate::object::DocId;
@@ -18,6 +19,8 @@ pub const MOST: usize = 16;
 pub enum Found {
     /// Puts the tool in hand (`App::set_tool`).
     Tool(&'static str),
+    /// Does one of the window's own actions (`keys::ACTIONS`), by its English label.
+    Action(&'static str),
     /// Opens the command's form.
     Command(&'static str),
     /// Shows the level's plan.
@@ -55,7 +58,7 @@ pub struct PluginFn {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub label: String,
-    /// What kind of row it is, or the shortcut a command has, said beside the label.
+    /// What kind of row it is, or the id of a command, said beside the label.
     pub note: String,
     pub found: Found,
 }
@@ -108,8 +111,8 @@ pub fn find_with(query: &str, levels: &[(Id, String)], plugins: &[PluginFn]) -> 
     hits
 }
 
-/// Every tool, command and level with all the words of `query`: the label that is the word first, then one that starts with it, and
-/// within each rank tools, then commands, then views.
+/// Every tool, action, command and level with all the words of `query`: the label that is the word first, then one that starts with it, and
+/// within each rank tools, then actions and commands, then views.
 fn ranked(query: &str, levels: &[(Id, String)], plugins: &[PluginFn]) -> Vec<Hit> {
     let first = query.split_whitespace().next().map(str::to_lowercase).unwrap_or_default();
     // (rank, group, row)
@@ -132,10 +135,23 @@ fn ranked(query: &str, levels: &[(Id, String)], plugins: &[PluginFn]) -> Vec<Hit
     // Before the commands: a dialog of its own is what a row of the same name should open, not the generic form.
     for kind in crate::discipline::Kind::ALL {
         let label = t(kind.label());
-        let shortcut = kind.shortcut();
-        if matches(&format!("{label} {shortcut}"), query) {
-            let note = if shortcut.is_empty() { t("Dialog").to_string() } else { shortcut.to_string() };
-            rows.push((rank(label, &first), 1, Hit { label: label.to_string(), note, found: Found::Discipline(kind) }));
+        if matches(label, query) {
+            rows.push((
+                rank(label, &first),
+                1,
+                Hit { label: label.to_string(), note: t("Dialog").to_string(), found: Found::Discipline(kind) },
+            ));
+        }
+    }
+    // Before the commands too: Select All Instances reads the selection here, and the command of that name asks for ids.
+    for &english in keys::ACTIONS {
+        let label = t(english);
+        if matches(label, query) {
+            rows.push((
+                rank(label, &first),
+                1,
+                Hit { label: label.to_string(), note: t("Command").to_string(), found: Found::Action(english) },
+            ));
         }
     }
     for cmd in engine::commands() {
@@ -144,10 +160,8 @@ fn ranked(query: &str, levels: &[(Id, String)], plugins: &[PluginFn]) -> Vec<Hit
             continue;
         }
         let label = t(cmd.label);
-        let shortcuts = cmd.aliases.join(", ");
-        if matches(&format!("{label} {} {} {}", cmd.id, shortcuts, cmd.menu.unwrap_or_default()), query) {
-            let note = if shortcuts.is_empty() { cmd.id.to_string() } else { shortcuts };
-            rows.push((rank(label, &first), 1, Hit { label: label.to_string(), note, found: Found::Command(cmd.id) }));
+        if matches(&format!("{label} {} {}", cmd.id, cmd.menu.unwrap_or_default()), query) {
+            rows.push((rank(label, &first), 1, Hit { label: label.to_string(), note: cmd.id.to_string(), found: Found::Command(cmd.id) }));
         }
     }
     let settings = t("Settings");
@@ -231,11 +245,22 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_or_an_id_finds_its_command() {
-        let hits = ranked("wa", &[], &[]);
-        let wall = hits.iter().find(|h| h.found == Found::Command("wall")).expect("WA is Wall's shortcut");
-        assert!(wall.note.contains("WA"), "the shortcut is said beside it: {}", wall.note);
-        assert!(ranked("adaptive_move", &[], &[]).iter().any(|h| h.found == Found::Command("adaptive_move")), "by id");
+    fn an_id_finds_its_command_and_is_said_beside_it() {
+        let hits = ranked("adaptive_move", &[], &[]);
+        let found = hits.iter().find(|h| h.found == Found::Command("adaptive_move")).expect("by id");
+        assert_eq!(found.note, "adaptive_move");
+    }
+
+    #[test]
+    fn every_action_of_the_window_is_one_row_before_the_command_of_the_same_name() {
+        for &label in keys::ACTIONS {
+            let hits = ranked(label, &[], &[]);
+            assert_eq!(hits.iter().filter(|h| h.found == Found::Action(label)).count(), 1, "{label}: {hits:?}");
+        }
+        let hits = ranked("select all instances", &[], &[]);
+        let at = |found: &Found| hits.iter().position(|h| h.found == *found);
+        let (action, command) = (at(&Found::Action("Select All Instances")), at(&Found::Command("select_instances")));
+        assert!(action.is_some() && action < command, "{hits:?}");
     }
 
     #[test]
@@ -280,16 +305,8 @@ mod tests {
             if let Some(id) = kind.command() {
                 assert!(!hits.iter().any(|h| h.found == Found::Command(id)), "{kind:?} stands in for {id}: {hits:?}");
             }
-            for code in kind.shortcut().split(", ").filter(|c| !c.is_empty()) {
-                let hits = ranked(code, &[], &[]);
-                assert!(hits.iter().any(|h| h.found == Found::Discipline(kind)), "{code} finds {kind:?}: {hits:?}");
-                assert!(kind.command().is_none_or(|id| !hits.iter().any(|h| h.found == Found::Command(id))), "{code}: {hits:?}");
-            }
         }
-        // DD is one row, the dialog's; Materials is Manage > Materials and the command, and the Quantities dialog is not called by it.
-        let dd = ranked("dd", &[], &[]);
-        assert_eq!(dd.iter().filter(|h| h.note.contains("DD")).count(), 1, "{dd:?}");
-        assert_eq!(dd.iter().filter(|h| h.found == Found::Discipline(Kind::RebarDetail)).count(), 1, "{dd:?}");
+        // Materials is Manage > Materials and the command, and the Quantities dialog is not called by it.
         let materials = ranked("materials", &[], &[]);
         assert!(!materials.iter().any(|h| matches!(h.found, Found::Discipline(_))), "{materials:?}");
         assert_eq!(ranked("quantities", &[], &[]).first().map(|h| &h.found), Some(&Found::Discipline(Kind::Materials)));

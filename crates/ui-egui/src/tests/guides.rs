@@ -90,9 +90,9 @@ fn snap_settings_switches_each_snap_and_the_angle_steps() {
     use openarchistudio_core::snap::Kind;
     let mut h = app(BOX);
     press(&mut h, "Snaps");
-    // The window takes the keys while it's open: a shortcut typed does nothing.
+    // The window takes the keys while it's open: the wall's does nothing.
     assert!(h.state().show_snaps && h.query_by_label("Object Snaps").is_some());
-    shortcut(&mut h, "WA");
+    key(&mut h, Key::W);
     assert_eq!(h.state().tool, Tool::Modify);
     pick(&mut h, Role::CheckBox, "Midpoint");
     press(&mut h, "Close");

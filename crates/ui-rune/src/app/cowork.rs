@@ -83,7 +83,7 @@ impl App {
         self.session.history().iter().filter(|label| **label != "Camera").count()
     }
 
-    /// Collaborate > Co-Work (CW and Find): opens the dialog.
+    /// Collaborate > Co-Work, and Find's row: opens the dialog.
     pub fn cowork_open(&mut self) {
         self.close_menu();
         self.dialogs.clear();

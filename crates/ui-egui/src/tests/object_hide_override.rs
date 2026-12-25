@@ -265,16 +265,18 @@ fn object_hide_and_override_in_three_looks() {
 fn keys_are_the_override_dialogs_while_it_is_open() {
     let (mut h, _) = open(BOXES, "Boxes");
     let before = snapshot(&h);
+    let f12 = crate::shortcuts::parse_binding("F12").unwrap();
+    h.state_mut().shortcuts.add_binding("ui.view.temp_hide_element", f12, false).unwrap();
     view(&mut h, Some(Which::Plan));
     select_form(&mut h, 1);
     command(&mut h, "Override Graphics by Element");
     assert!(h.query_by_label("View-Specific Element Graphics").is_some());
     key(&mut h, Key::Delete);
-    shortcut(&mut h, "HH");
+    key(&mut h, Key::F12);
     h.key_combination_modifiers(Modifiers::COMMAND, &[Key::Z]);
     h.run();
     assert_eq!(editor(&h).draft_object().map(|f| f.forms.len()).unwrap_or(0), 2, "Delete under the dialog deletes nothing");
-    assert!(!editor(&h).temporary().hides(), "nor does HH hide");
+    assert!(!editor(&h).temporary().hides(), "nor does a key hide");
     assert!(editor(&h).views.kept.graphics_of(Some(Which::Plan)).elements.is_empty());
     press(&mut h, "Cancel");
     assert!(untouched(&h, &before));
@@ -407,7 +409,7 @@ fn dimension_and_align_pick_no_hidden_form() {
     h.run();
     click_object(&mut h, edge);
     assert!(matches!(editor(&h).views.aligning, Some(None)), "Align picked the hidden form's edge");
-    // Hidden for now (HH), the same.
+    // Hidden for now, the same.
     let ed = h.state_mut().active_object_mut().unwrap();
     ed.views.aligning = None;
     ed.views.kept.set_graphics(Some(Which::Plan), Default::default());

@@ -1830,7 +1830,7 @@ impl BimApp {
         self.orbit.fit();
     }
 
-    /// Paint (PT): the face clicked of element `id` takes the material in the Options Bar, or with `remove` loses its paint.
+    /// Paint: the face clicked of element `id` takes the material in the Options Bar, or with `remove` loses its paint.
     pub(crate) fn paint_face(&mut self, id: openarchistudio_core::model::Id, face: Option<&'static str>, remove: bool) {
         let Some(face) = face else {
             self.status = Status { text: crate::lang::t("there's no face to paint there").into(), error: true };

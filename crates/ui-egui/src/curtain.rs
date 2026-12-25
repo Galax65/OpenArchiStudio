@@ -681,7 +681,7 @@ impl BimApp {
         }
     }
 
-    /// Replace Panel with Wall (PW): a wall in place of the panel Tab picked, selected.
+    /// Replace Panel with Wall: a wall in place of the panel Tab picked, selected.
     pub(crate) fn replace_panel_with_wall(&mut self) {
         let Some((id, Address::Cell { column, row })) = self.curtain_part else { return };
         let made = self.run("curtain_panel_wall", json!({"wall": id, "column": column, "row": row}));
@@ -691,7 +691,7 @@ impl BimApp {
         }
     }
 
-    /// The curtain wall alone selected: what Curtain Grid's (CG) and Add/Remove Segments' (AS) shortcuts work on.
+    /// The curtain wall alone selected: what Curtain Grid's and Add/Remove Segments' shortcuts work on.
     pub(crate) fn curtain_alone(&self) -> Option<Id> {
         match self.selection.as_slice() {
             &[id] if is_curtain(&self.session.model, id) => Some(id),

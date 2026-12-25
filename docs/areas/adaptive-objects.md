@@ -48,7 +48,7 @@ point, the view's buttons by label).
    a profile.
 3. **Create Form** > **Solid Form** with the profile selected. **Modify**: select the points (Ctrl adds) in the order they should
    be numbered; on **Modify | Reference Points**, **Make Adaptive**. Drag a gizmo arrow to see the form follow.
-4. **Load into Project and Close**, then in a plan **Component** (CM) with the object: click its adaptive points in order;
+4. **Load into Project and Close**, then in a plan **Component** with the object: click its adaptive points in order;
    select the instance and drag its numbered grips.
 
 `samples/adaptive-panel.json` (the project's Load Object, then Edit Object; an object document's Insert > Load Object nests it, T6a) is a ready panel with four adaptive points on the object's axes (two raised), a warped

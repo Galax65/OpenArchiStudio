@@ -158,7 +158,7 @@ impl Form {
         Form { id: cmd.id, label: cmd.label, fields, rest, prose: cut(after.trim(), MAX_PROSE) }
     }
 
-    /// The form of the command with this id or alias.
+    /// The form of the command with this id.
     pub fn named(name: &str) -> Option<Form> {
         openarchistudio_core::engine::find(name).map(Form::of)
     }
@@ -562,7 +562,6 @@ mod tests {
         let cmd = Command {
             id: "probe",
             label: "Probe",
-            aliases: &[],
             params: doc,
             run: nothing,
             undoable: true,
@@ -812,7 +811,7 @@ mod tests {
     }
 
     #[test]
-    fn commands_found_by_id_or_shortcut_have_the_forms_a_person_expects() {
+    fn commands_found_by_id_have_the_forms_a_person_expects() {
         let wall = Form::named("modify").expect("modify is a command");
         assert!(wall.rest, "modify takes `…fields`");
         assert_eq!(wall.fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["id", "ids"]);

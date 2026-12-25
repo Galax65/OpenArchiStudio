@@ -170,48 +170,34 @@ figures include what the view's own thread makes of each notch: the picture of t
 interface's thread costs a state update and a live offset. Linux only: the Windows script (`measure-ui.ps1`) has none, so the views have not
 been measured on WARP. The numbers go in `rune-ui.md`'s table when a run has them.
 
-## 6. Revit shortcuts (`crates/core/src/shortcuts.rs`, `keys.rs`, `app/keys.rs`, `ui/mod.rs`)
+## 6. The chords (`crates/core/src/shortcuts.rs`, `keys.rs`, `app/keys.rs`, `ui/mod.rs`)
 
-**The table is the core's.** The two-letter shortcuts were the egui window's alone: the commands' own aliases (`WA` Wall, `CR` Section) are
-in `commands::ALL`, and the desktop's other 70 (`ZF`, `3D`, `MD`, the snaps), 27 more the command catalog names, the MEP fixtures' 13 letters
-and the 26 default chords (`Ctrl+Z`, `F3`) sat in egui's `lib.rs`, `shortcuts.rs` and `mep.rs`. `shortcuts.rs` in the core holds them as data
-(`DESKTOP`, `EXTRA`, `FIXTURES`, `CHORDS`) and answers `target(code)` (a core command by id, or one of the desktop's own by its English
-label), `begins(prefix)` and `chord(written)`. A code is claimed by the first of the commands' aliases (in the command table's order), the
-codes the lists give a command's label, then the desktop's own. **A test reads the egui sources** (`include_str!`, so it costs nothing at
-run time) and fails when a list differs from egui's, so neither front end can have a shortcut the other lacks: a shortcut is added to
-egui's list and the core's in one change. `crates/ui-egui` is untouched. egui's own registry on top of the table (profiles, user bindings,
-the Keyboard Shortcuts dialog, `settings.json`) is not here: the table is the OpenArchiStudio profile's starting set, and the window has no way
-to change a binding yet.
+**The table is the core's.** `shortcuts::CHORDS` holds the 26 default chords (`Ctrl+Z`, `F3`, `Delete`) by the action each runs, and
+`chord(written)` answers which: a command (`cmd.undo`) or one of the window's own (`ui.view.3d`). A chord is written the way the table writes
+it (`Ctrl+Shift+Z`: `keys::written`) and looked up the same. With a dialog open the keys are the dialog's; a letter typed with nothing open
+does nothing. egui's own registry (profiles, user bindings, `settings.json`) is not here: the table is the OpenArchiStudio profile's starting set,
+and the window has no way to change a binding yet. Keyboard Shortcuts (`Ctrl+Shift+K`, or Find) lists the table (`keys::listing`).
 
-**The matcher.** `keys::Typed` is the typed letters and when the last came (the window's clock). A plain letter or digit, Shift allowed and
-no other key held, that begins a shortcut waits two seconds for the next (`WAIT`); the second completes one and it runs, or it does not and
-the first is dropped and the second waits in its place (`QWA` is `WA`); a letter that begins none is the window's. Escape drops what waits,
-time drops it (`ui::poll`, which asks for a frame when it is due), and the status bar shows the letters waiting before its line. With a dialog
-open the keys are the dialog's, so Find or a command's form takes `WA` as text. A chord is written the way the table writes it (`Ctrl+Shift+Z`,
-`F3`, `Delete`: `keys::written`) and looked up the same.
+**What a chord does** is done by the methods the buttons use (`app/keys.rs`): a command that is a tool of the palette puts it in hand
+(run again it stays there, as with Find), `undo`, `redo` and `delete` act at once, any other command opens its dialog or its form
+(`open_command`, the dialogs' generic form of the core's table). What the window cannot do yet says `<name>: not in this window yet` in the
+status bar and changes nothing. They work in every view: the plan, a section, a sheet, a schedule and the 3D view (Zoom to Fit hands over to
+the view shown, as the button does). `F3` is the 3D view, `F2` the plan, `Ctrl+0` Zoom to Fit, `Ctrl+R`, `Ctrl+M`, `Ctrl+T` and the rest
+Modify's tools, `F8` the alignment guides, and the four that ask for a file, `Ctrl+S`, `Ctrl+Shift+S`, `Ctrl+O` and `Ctrl+P` (PDF), call the
+top bar's own functions (`topbar::open`, `save`, `save_as`, `export::ask`).
 
-**What a shortcut does** is done by the methods the buttons use (`app/keys.rs`): a command that is a tool of the palette puts it in hand
-(typing it again leaves it there, as Find does), `undo`, `redo` and `delete` act at once, any other command opens the command's form
-(`open_command`, the dialogs' generic form of the core's table); of the desktop's own, `3D` opens the 3D view, `MD` puts the tool down, `ZF` (and
-`ZE`, `ZA`) is Zoom to Fit, `CS` Create Similar (the tool of the selected element's category) and `SA` Select All Instances (its category and
-type). Any other says `<name>: not in this window yet` in the status bar and changes nothing, so a shortcut is never silent. They work in
-every view: the plan, a section, a sheet, a schedule and the 3D view (Zoom to Fit hands over to the view shown, as the button does). Chords:
-`F3` the 3D view, `F2` the plan, `Ctrl+0` Zoom to Fit, `Ctrl+R`, `Ctrl+M`, `Ctrl+T` and the rest of Modify's tools, `Ctrl+Z`, `Ctrl+Y`,
-`Delete`, `Ctrl+K`, and the three that ask for a file, `Ctrl+S`, `Ctrl+Shift+S`, `Ctrl+O` and `Ctrl+P` (PDF), which call the top bar's own
-functions (`topbar::open`, `save`, `save_as`, `export::ask`). `Ctrl+N` (a new project needs the unsaved-changes guard) and the palette and
-home chords wait.
+**The window's own actions** (`keys::ACTIONS`) are the ones that are no core command by themselves: Modify, 3D View, Zoom to Fit, Fly Mode, the
+visual styles, Hide Element and Hide Category, the temporary hide and isolate, Reveal Hidden Elements, Create Similar (the tool of the
+selected element's category), Select All Instances (its category and type), Convert to Sketch and Separate Storeys (the selected stair),
+Alignment Guides, the snap overrides and Keyboard Shortcuts. Find lists each by its label (`Found::Action`) and `App::run_target` does it
+(`Target::Desktop`); a core command is run the same way by its id (`Target::Command`).
 
-**Tested:** the core table (the egui parity, two letters, one owner, every alias resolves, every chord names a command or a `ui.` action);
-the matcher (`keys/tests.rs`: waiting, the second that makes nothing, the wait that ran out, a clock that is no number); the actions
-(`app/keys/tests.rs`: tools, Zoom to Fit, the dialog's letters, every kind of view, and a test that walks **the whole table** and asserts that each entry does
-what it names or says it cannot, and that every command's shortcut puts its tool in hand or opens its form); and the window
-(`ui/keys_tests.rs`: typed through Rune's `Runtime`, the status bar, the timeout, the chords, `Ctrl+S` and `Ctrl+O` through the file dialogs).
+**Tested:** a chord written as the table writes it and the listing (`keys/tests.rs`); the actions (`app/keys/tests.rs`: tools, Zoom to Fit,
+every kind of view, and a test that walks **every action** and asserts that it does what it names or says why it cannot); Find's rows
+(`finder.rs`); and the window (`ui/keys_tests.rs`: the chords through Rune's `Runtime`, `Ctrl+S` and `Ctrl+O` through the file dialogs, a
+letter that does nothing).
 
-**Not done:** the desktop's own that need what this window lacks (the snaps' one-shot overrides, the Hide and Isolate object, Thin Lines and the
-visual styles, Properties and Project Browser toggles, Keyboard Shortcuts, Settings pages): each says so. Letters are read as typed, not as
-the physical key (egui reads the key's place, so `WA` works on a Russian layout): on a layout whose letters are not Latin, a shortcut is
-typed with the Latin ones, until Rune's key events say which key it was. A tool that takes a typed length (digits and a unit) has no
-such typing here, so digits are only ever `3D`'s.
+**Not done:** Thin Lines, the Properties and Project Browser toggles, Unhide Elements and Category and Override Graphics by Element.
 
 ## 7. The Project Browser's leftovers (`views.rs`, `views/find.rs`, `app/browser.rs`, `ui/browser.rs`, `context.rs`)
 
@@ -252,7 +238,7 @@ The editing and reference pieces around the canvas, each from egui's version (`c
 does for egui (`clipboard`, `underlay`, `groups` and `workplane` modules, the commands). All are items of the plan's right-click menu (`context::items`), through `App::act`.
 
 **Clipboard.** Ctrl+C and Ctrl+X (`copy_to_clipboard`, `cut_to_clipboard` over the selection, in the view shown) and Ctrl+V are read by `ui::on_key`: they are
-not in the shortcuts' table, because egui has them as the system's copy, cut and paste events, and a field that has the focus takes them itself. The text a copy
+not in the chords' table, because egui has them as the system's copy, cut and paste events, and a field that has the focus takes them itself. The text a copy
 makes is kept by the window (`clip_text`) and queued for the system clipboard (`clip_out`); a paste asks for the system's (`paste_asked`), and both go through `ui::clipboard_io`,
 which has the `Tx` (called after a key and from every `poll`, so a menu item reaches it too). The system's text is used when it is OpenArchiStudio's clipboard text,
 else the window's own copy, as egui's `pasted_text` does. Paste (the menu's, Ctrl+V): by hand in a plan (the text waits in `pasting`; the next click in the plan puts the middle of the
@@ -268,15 +254,15 @@ it is on, where egui uses a worker) and the plan canvas lays it under the plan's
 window's thread at every redraw (egui's is a worker's), and the underlay of a section or an elevation is not drawn here. Not here: Properties' Underlay group and the Underlay Settings (colour, fills, annotation, front, Move and
 Rotate by picks; the `underlay` command's form takes them all), and snapping to the underlay's lines.
 
-**Groups.** Create Group (GP), Ungroup (UG), Edit Group (GE) and, while one is edited, Add, Remove, Finish and Cancel, and Exclude (EM) and Restore All Excluded (RA), in the plan's menu where
-the selection allows them (`App::group_items`) and typed as the shortcuts, which act on the selection instead of opening a form of ids. A selection of both kinds asks to be of one;
+**Groups.** Create Group, Ungroup, Edit Group and, while one is edited, Add, Remove, Finish and Cancel, and Exclude and Restore All Excluded, in the plan's menu where
+the selection allows them (`App::group_items`). A selection of both kinds asks to be of one;
 a selection with some of one kind only makes a group of that kind. Add and Remove act on the selection (select what is to join or leave, then the item), where egui picks them with clicks
 on the canvas. Not here: Place Model Group and Place Detail Group, Repeating Detail, the canvas's greyed look and the selection kept to the group in Edit Group, and the question a change
 that would break a group asks (the engine's refusal is the status bar's).
 
 **Work plane and reference planes.** The top bar names the 3D view's work plane (`Level : Level 1`, with the offset) while a 3D view is shown, and a press opens the Work Plane dialog:
 Current Work Plane, Dissociate (a work plane on a reference plane left where it is), and a name (a level or a named reference plane, `workplane::choices`) with an offset in the project's
-units, set by `work_plane`. The Reference Plane tool (RP) is in the Architecture palette: two clicks, `reference_plane {start, end, level}`. Not here: Show (the plane's grid in the 3D
+units, set by `work_plane`. The Reference Plane tool is in the Architecture palette: two clicks, `reference_plane {start, end, level}`. Not here: Show (the plane's grid in the 3D
 picture), the three picks (a face, a line, three points, which need the 3D view's depth under the pointer), the components' Edit Work Plane, and egui's Snap References (`guide_refs.rs`, the
 `Q` marks that lend a guide).
 
@@ -287,7 +273,7 @@ in a 3D view only) turns the view shown between Axonometric and Perspective; `Or
 where it stood (`Camera::sized`), and the request carries the lens a first fit goes through. A fit through the lens (Zoom to Fit) keeps it. *A camera view's own camera:* a 3D view with a
 `camera` (Revit's Camera tool) stands at it as soon as it is shown (`Camera::at`), and again when the model changes it; navigating moves this window's camera, and the view's own is written back once the camera has been
 still (round 5, section 10). *The hover tint:* the element under the pointer is tinted (`section::HOVER`) in the picture beside the selection's tint, a picture asked for
-only when the element under the pointer changes (`App::orbit_tint_hovered`), in a section's picture too. *The section box:* the top bar's Section Box button and BX turn it on and off
+only when the element under the pointer changes (`App::orbit_tint_hovered`), in a section's picture too. *The section box:* the top bar's Section Box button turns it on and off
 (`section_box`, fitted round the model the first time); it is drawn over the picture as a frame with a square on each face's middle (`paint::section_box_frame`, from the camera as it is
 now), and a drag of a square moves that face along its axis (`Camera::along`, `move_box_face`: the frame follows the pointer, the cut and the project's box change when it is let go, one
 `section_box`). *Handles:* the wall or column selected alone has its handles (`handles::of`): a wall's two ends and its top and base, a column's place, top and base; a drag moves an end
@@ -303,9 +289,8 @@ changed. A right click on a row opens the plan's menu of the selection (`menu_it
 **Sheets.** A press with no tool in hand on a view or a note takes it, selected; the drag shows its frame where it would be put down, and letting go runs one `move` by the paper between
 the two points in millimetres, as egui's. A press that comes to a click picks, as before. Esc gives it up.
 
-**Shortcuts.** WF, HL and SD set the 3D view's visual style (`visual_style`), EH and VH hide the selected elements, or their categories, in the view shown (`graphics`); in a view they do not
-fit the status bar says so. The rest of the desktop's own codes still answer "not in this window yet" (Unhide Elements and Category, Override Graphics by Element, Graphic Display Options,
-Thin Lines, the palettes' toggles, the snap overrides); the temporary hide and isolate and Fly Mode are round 5's.
+**The view's graphics from Find.** Wireframe, Hidden Line and Shaded set the 3D view's visual style (`visual_style`), Hide Element and Hide Category hide the selected elements, or their
+categories, in the view shown (`graphics`); in a view they do not fit the status bar says so. The temporary hide and isolate and Fly Mode are round 5's.
 
 **Not done in round 4:** the section's vertical drawing tools; round 5 has Move (section 10).
 
@@ -325,20 +310,20 @@ sort test presses the column header (the element of role `columnheader`) instead
 rest was checked: a script resolves every `mod` declaration, `#[path]` ones included, from `lib.rs` and `main.rs` and lists the `.rs` files under `src` and `tests` that none reaches;
 the only one was this file (`tests/layout.rs` is its own integration test and needs no `mod`). Nothing here has run on a machine: CI is the first compile, so these tests are the first to run.
 
-**Temporary Hide/Isolate and Reveal Hidden Elements** (HH, HC, HI, IC, HR, RH; `tempview.rs` pure, `app/tempview.rs` its slice of `App`). What a view hides for now is the window's, one
+**Temporary Hide/Isolate and Reveal Hidden Elements** (Find's rows; `tempview.rs` pure, `app/tempview.rs` its slice of `App`). What a view hides for now is the window's, one
 setting for each view: not in the project, never saved, never undone. The view is drawn from a copy of the model whose graphics the core's own `graphics` command changed (`tempview::shadow`,
 which is egui's `footer.rs` logic over `ViewKind`: a dependent plan hides what its parent does, Reveal draws what the view hides for good in magenta by `show` and an element override), made
 once for each model and each setting (`Views::model`) and used by the plan's `redraw`, the section's `ask_section` and the 3D view's `ask_orbit` (`App::tempview_model`); the 3D thread's
 scene is brought up to date from the copy, not built again. A setting the project's view template refuses ends it and the status bar says why. A view that hides, isolates or reveals has
-Revit's cyan frame (`ui/canvas.rs`, the element `tempview-frame`). Not here: the control bar's menu and its Reveal button (the codes and the frame are the way in), Apply Hide/Isolate to View,
-and the object editor's own temporary hide. The generic command form (Find, VV and VG, `graphics` is the command named Visibility/Graphics) is the dialog this window has for the view's graphics:
-there is no tabbed Visibility/Graphics dialog yet, only that form, which VV and VG already opened.
+Revit's cyan frame (`ui/canvas.rs`, the element `tempview-frame`). Not here: the control bar's menu and its Reveal button (Find is the way in), Apply Hide/Isolate to View,
+and the object editor's own temporary hide. The generic command form (Find: `graphics` is the command named Visibility/Graphics) is the dialog this window has for the view's graphics:
+there is no tabbed Visibility/Graphics dialog yet, only that form.
 
 **The cut while a face is dragged.** The request to the 3D thread carries the box the held grip has (`orbit::Request::section`, applied with the core's `Look::with_section_box`), so the
 picture is cut to it at each move, the newest request replacing the older, and the project's box is set only when the grip is let go. Escape asks for the picture back.
 
-**Fly mode** (FY, the top bar's Fly Mode; `orbit/fly.rs` pure, `app/orbit_fly.rs`). W, A, S and D fly where the view looks, Q rises and E falls, Shift flies four times as fast, the wheel sets the
-speed, Escape, FY or the button leave it, as opening a dialog or leaving the 3D view does; a parallel view is turned to perspective first (`perspective`), since it has no eye. The camera is
+**Fly mode** (the top bar's Fly Mode; `orbit/fly.rs` pure, `app/orbit_fly.rs`). W, A, S and D fly where the view looks, Q rises and E falls, Shift flies four times as fast, the wheel sets the
+speed, Escape or the button leaves it, as opening a dialog or leaving the 3D view does; a parallel view is turned to perspective first (`perspective`), since it has no eye. The camera is
 the core's `Camera::flown`; the keys are held from their press to their release (`Held`; the release is the window root's `on_key_up`) and each frame of `ui::poll` flies for the time since the
 last, at most 50 ms. **One difference from egui:** Rune cannot hold or hide the pointer, so the mouse looks round while the primary button is down (a drag, whose travel since the last move
 turns the view about the eye) and not by moving; a pointer lock would need Rune to offer one.
@@ -363,7 +348,7 @@ Co-Work in the Rune window, after egui's `cowork.rs` and `cowork/door.rs` (the r
 2026-11-30 that this crate may use the three network crates). The numbering skips 10, which the views branch's round 5 holds.
 
 **The session.** `App::cowork` (`cowork::State`) holds the window's session (`Live::Host(Hosting)` or `Live::Guest(Joined)`), the dialog's boxes, and the channels of the threads a join, a knock and
-the list of hosts run on, so closing the dialog drops none of it. The dialog (CW, Find's Co-Work, `App::cowork_open`) hosts this project (Start Co-Work: Guests may edit, Others may ask to join, the
+the list of hosts run on, so closing the dialog drops none of it. The dialog (Find's Co-Work, `App::cowork_open`) hosts this project (Start Co-Work: Guests may edit, Others may ask to join, the
 code with Copy, this machine's address and port, each guest with Kick and Make Host, End Session) or joins one: a name, the code and an address typed, or a session of the list picked (the list is
 asked of the LAN every 3 seconds while the dialog is open, `openarchistudio_cowork::discover`, and only in the real window: `State::discover` is off until `lib.rs`'s `setup` turns it on, so no test
 touches the network); Join, and Ask to Join, which knocks without the code (`cowork/door.rs`): both windows show six digits, the host's window asks Let In or Turn Away over whatever is open, and
@@ -404,7 +389,7 @@ Pointers on sheets, the list of Undo and Redo as each person's, and lighting wha
 host's pump relays what they changed and a guest's script is refused on its copy; Rune does the same, and `the_ways_around_the_funnel_are_the_two_the_hosts_pump_relays_and_no_other` and
 `what_the_host_changes_on_its_session_by_those_ways_reaches_its_guests...` pin it. **The camera kept** is a step named Camera in the history; egui's model it changes counts as its dirty flag and is saved
 with the project, and here the join guard counts the steps that are not named Camera (this window has no saved flag). **`open_path`** runs `open` through `exec` and not `run`, which settled before the
-old project's state was forgotten. **With a dialog open,** shortcuts and Escape do not reach the plan or the 3D grips, which is what egui does (`keys_taken`: the window's shortcuts wait, Escape is the
+old project's state was forgotten. **With a dialog open,** chords and Escape do not reach the plan or the 3D grips, which is what egui does (`keys_taken`: the window's keys wait, Escape is the
 dialog's); a test pins it, and nothing was changed.
 
 **Not done in round 6:** the level and window grips, which round 7 built (section 13: egui's level grips set the level's extent, not its elevation, and its window grips are the plan's drag of the selection).
@@ -444,4 +429,4 @@ it is built (a wrapper round the plan doubled the wheel's cost). It is left unti
 **Left from egui's views, found and not built:** the grips of a crop region and a callout (`crop_grips`, `callout_grips`: `modify` with `crop`, `move` of a callout), of a stair's path, a spot elevation, a placed image and a
 shape's points (`stair_grip_drag`, `spot_grip_drag`, `image_grip_drag`, `shape_grip_drag`), each its own piece with its own preview; Tab through what lies under the pointer in a section; Previous Pan/Zoom over a section, a
 sheet and a 3D view (the plan has it); the coordinates in the status bar over a section; Dimension, Detail Line and Trim in a section; Unhide Elements and Category, Override Graphics by Element, Graphic Display Options and Thin
-Lines (the shortcuts' lane); the ViewCube; a pointer lock in Fly Mode; the Compositor pass and docking.
+Lines; the ViewCube; a pointer lock in Fly Mode; the Compositor pass and docking.

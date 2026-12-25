@@ -343,7 +343,7 @@ impl App {
                     Ok(())
                 });
             }
-            Key::Escape if self.letters.is_empty() => {
+            Key::Escape => {
                 self.adaptive_edit(|m, d, _| {
                     handled = m.escape(d);
                     Ok(())

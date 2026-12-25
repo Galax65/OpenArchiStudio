@@ -1,4 +1,4 @@
-//! Slice 7, dimensions (egui's `editor/dimensions.rs`): Aligned Dimension (DI), Radial, Diameter and Angular Dimension, Align (AL), a
+//! Slice 7, dimensions (egui's `editor/dimensions.rs`): Aligned, Radial, Diameter and Angular Dimension, Align, a
 //! dimension's label (an object parameter), its locks and EQ, "Constraints are not satisfied" with Remove Constraints, and Create Parameter.
 //!
 //! What a dimension is, the solving and the marks are the core's (`object::constraints`); this is what the window needs on top of them and

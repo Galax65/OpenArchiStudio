@@ -1,6 +1,6 @@
-//! Fly mode (FY, the top bar's Fly Mode) of the 3D view, after egui's `fly.rs`: W, A, S and D fly where the view looks, Q rises and E falls,
+//! Fly mode (the top bar's Fly Mode) of the 3D view, after egui's `fly.rs`: W, A, S and D fly where the view looks, Q rises and E falls,
 //! a drag looks round (Rune cannot hold the pointer in place, as egui's window does, so the mouse looks while the primary button is down),
-//! the wheel sets the speed and Shift flies faster; Escape, FY or the button leave it, as leaving the 3D view or opening a dialog does.
+//! the wheel sets the speed and Shift flies faster; Escape or the button leaves it, as leaving the 3D view or opening a dialog does.
 //! The flight is the 3D view's only: a parallel view is turned to perspective as it begins, since it has no eye to fly. A camera view keeps
 //! where it was left once it has been still (`orbit_camera.rs`), so a flight is one step to undo. A child of `app` so it reaches the
 //! private handlers.
@@ -21,14 +21,14 @@ impl App {
         self.orbit.fly.is_some()
     }
 
-    /// FY and the button: fly mode begins over the 3D view shown, or ends. Elsewhere it says it is the 3D view's. True: it was understood.
+    /// The button: fly mode begins over the 3D view shown, or ends. Elsewhere it says it is the 3D view's. True: it was understood.
     pub fn orbit_fly_toggle(&mut self) -> bool {
         if self.orbit.fly.is_some() {
             self.orbit_fly_land();
             return true;
         }
         let ViewKind::View3D(_) = self.view else {
-            self.message = Some(t("fly mode is for the 3D view: open it (3D) first").to_string());
+            self.message = Some(t("fly mode is for the 3D view: open it first").to_string());
             return true;
         };
         // A parallel view has no eye: it is seen in perspective first, as Revit's walk is.

@@ -1,4 +1,4 @@
-//! The Assistant's panel (AI): a column beside the plan, as egui docks its palette. A header with the model and the buttons that matter,
+//! The Assistant's panel: a column beside the plan, as egui docks its palette. A header with the model and the buttons that matter,
 //! then the conversation (`thread.rs`), the agreement said before the first send, and the box the user writes in (`composer.rs`); or,
 //! with Assistant settings pressed, the page of the provider, the model and the key (`page.rs`). A handler only calls a method of `App`
 //! (`app/assistant.rs`); the chat, its provider clients and its tools are `openarchistudio-assistant`'s.

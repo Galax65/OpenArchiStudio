@@ -338,12 +338,12 @@ fn a_click_on_the_view_control_bar_keeps_the_selection_for_its_menus() {
     let glasses = h.get_by_label("Temporary Hide/Isolate").rect().center();
     click_at(&mut h, glasses);
     assert_eq!(h.state().selection, [front], "the selection stays");
-    let isolate = h.get_by_label("Isolate Element (HI)").rect().center();
+    let isolate = h.get_by_label("Isolate Element").rect().center();
     click_at(&mut h, isolate);
     assert!(h.state().temporary().is_some_and(|t| t.hides()), "isolated from the bar's menu");
     // A press anywhere on the bar's card, between its buttons, is no click on the view either.
     h.state_mut().selection = vec![front];
-    let bar = h.get_by_label("Temporary Hide/Isolate").rect();
+    let bar = h.get_by_role_and_label(Role::Button, "Temporary Hide/Isolate").rect();
     click_at(&mut h, bar.left_center() - egui::vec2(3.0, 0.0));
     assert_eq!(h.state().selection, [front]);
 }

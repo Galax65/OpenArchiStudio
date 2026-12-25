@@ -75,15 +75,16 @@ fn the_others_are_badges_in_their_colours_and_a_press_follows_one() {
 }
 
 #[test]
-fn find_lists_co_work_and_cw_opens_the_dialog() {
+fn find_lists_co_work_and_a_row_opens_the_dialog() {
     let mut app = App::sample();
     let hits = crate::finder::find("co-work", &[]);
     assert!(hits.iter().any(|h| h.found == crate::finder::Found::CoWork), "{hits:?}");
-    app.cowork_open();
+    app.toggle_find();
+    app.dialogs.find_edit().text = "co-work".to_string();
+    app.pick_found(0);
     assert!(app.dialogs.cowork && app.dialogs.any());
     app.close_dialogs();
     assert!(!app.dialogs.cowork, "closing every dialog closes it");
-    assert!(app.run_target(openarchistudio_core::shortcuts::Target::Desktop("Co-Work")) && app.dialogs.cowork, "the CW code");
 }
 
 #[test]

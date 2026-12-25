@@ -1,4 +1,4 @@
-//! Modify > Scale (RE), driven as a user drives it: a popup asks how, by a percentage or by a length between two points;
+//! Modify > Scale, driven as a user drives it: a popup asks how, by a percentage or by a length between two points;
 //! then the point that stays, or two points with a line between them and a field for their new length. What keeps its size
 //! (text, tags, groups) is left as it is and said; in a plan model elements are laid out bigger, at their heights; a view
 //! with nothing Scale takes says so.

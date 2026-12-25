@@ -1,4 +1,4 @@
-//! Scale (RE) through the `scale` command: annotation, CAD drawings, images and PDFs `factor` times their size about a point
+//! Scale through the `scale` command: annotation, CAD drawings, images and PDFs `factor` times their size about a point
 //! that stays; text, tags, groups, objects and model elements left out, each with why.
 
 use serde_json::{Value, json};

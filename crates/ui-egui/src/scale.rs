@@ -1,4 +1,4 @@
-//! Modify > Scale (RE): the selection's annotation, CAD drawings, images and PDFs made bigger or smaller, as Revit's Scale;
+//! Modify > Scale: the selection's annotation, CAD drawings, images and PDFs made bigger or smaller, as Revit's Scale;
 //! in a plan or a ceiling plan its model elements too, laid out bigger or smaller in plan at the heights they have, objects
 //! going where their points go at their own size.
 //! A popup asks how, by a percentage or by a length between two points; then the clicks: the point that stays, or two

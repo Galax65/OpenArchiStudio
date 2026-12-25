@@ -1,6 +1,6 @@
-//! What a view's graphics are asked of by shortcut: Wireframe (WF), Hidden Line (HL) and Shaded (SD) for the 3D view (`visual_style`), and Hide Element
-//! (EH) and Hide Category (VH) for the selection in the view shown (`graphics`, as egui's `graphics.rs` runs them). A child of `app` so it reaches
-//! the private handlers. The dialogs behind Visibility/Graphics, the temporary hide and isolate, and the unhide commands are not here yet.
+//! What Find asks of a view's graphics: Wireframe, Hidden Line and Shaded for the 3D view (`visual_style`), and Hide Element and Hide
+//! Category for the selection in the view shown (`graphics`, as egui's `graphics.rs` runs them). A child of `app` so it reaches the private
+//! handlers. The dialogs behind Visibility/Graphics, the temporary hide and isolate, and the unhide commands are not here yet.
 
 use std::collections::BTreeSet;
 
@@ -14,7 +14,8 @@ use crate::lang::t;
 use crate::views::ViewKind;
 
 impl App {
-    /// WF, HL and SD: how the 3D view draws its surfaces. In another view it says there is none to set. True: the shortcut was understood.
+    /// Wireframe, Hidden Line and Shaded: how the 3D view draws its surfaces. In another view it says there is none to set. True: it was
+    /// understood.
     pub fn orbit_visual_style(&mut self, style: VisualStyle) -> bool {
         match self.view {
             ViewKind::View3D(view) => {
@@ -25,8 +26,9 @@ impl App {
         true
     }
 
-    /// EH and VH: the selected elements, or with `category` all the selected elements' categories, hidden in the view shown (a plan, a ceiling
-    /// plan, a section or an elevation, a 3D view). In any other view it says there are no graphics to override. True: it was understood.
+    /// Hide Element and Hide Category: the selected elements, or with `category` all their categories, hidden in the view shown (a plan, a
+    /// ceiling plan, a section or an elevation, a 3D view). In any other view it says there are no graphics to override. True: it was
+    /// understood.
     pub fn view_hide_selection(&mut self, category: bool) -> bool {
         let view = match self.view {
             ViewKind::Plan(_) | ViewKind::Ceiling(_) | ViewKind::Section(_) | ViewKind::View3D(_) => clip::view_value(self.view),

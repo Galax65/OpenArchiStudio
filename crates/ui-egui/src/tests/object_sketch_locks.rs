@@ -285,7 +285,7 @@ fn object_sketch_locks_screenshots() {
 }
 
 /// F10a: Pick Lines' Lock, on the Options Bar: a line picked from a reference plane is locked to it, as Align's padlock
-/// locks one, and follows it as the type flexes. Trim/Extend to Corner (TR) closes the lines picked and drawn into a loop.
+/// locks one, and follows it as the type flexes. Trim/Extend to Corner closes the lines picked and drawn into a loop.
 #[test]
 fn pick_lines_with_lock_locks_each_line_to_the_plane_it_was_picked_from() {
     let mut h = in_plan("");

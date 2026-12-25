@@ -65,7 +65,11 @@ impl Renderer {
         }
         let m = &request.model;
         let look = Look::of_3d_view(m, request.view);
-        let kept = self.scene.as_ref().filter(|(model, scene)| Arc::ptr_eq(model, m) && scene.fits_joins(&look)).map(|(_, scene)| Arc::clone(scene));
+        let kept = self
+            .scene
+            .as_ref()
+            .filter(|(model, scene)| Arc::ptr_eq(model, m) && scene.fits_joins(&look))
+            .map(|(_, scene)| Arc::clone(scene));
         let scene = match kept {
             Some(scene) => scene,
             None => {

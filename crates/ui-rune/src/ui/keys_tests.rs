@@ -1,5 +1,5 @@
-//! Shortcuts typed in the window, driven as a person drives it, headless: Revit's two letters over every kind of view, the chords of
-//! the core's table, the keys a dialog has, and the wait a letter makes for its second.
+//! The window's keys, driven as a person drives it, headless: the chords of the core's table, letters that do nothing by themselves, and
+//! the keys a dialog has.
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
@@ -34,62 +34,19 @@ fn ctrl() -> Mods {
     Mods { cmd: true, ..Mods::default() }
 }
 
-fn status(rt: &Runtime<App>) -> String {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some("status-line")).and_then(|e| e.text).unwrap_or_default()
-}
-
 #[test]
-fn two_typed_letters_pick_a_tool_and_the_first_shows_in_the_status_bar_while_it_waits() {
+fn letters_typed_with_no_field_open_do_nothing() {
     let mut rt = window();
-    type_letters(&mut rt, "W");
-    assert!(status(&rt).starts_with("W   |"), "{}", status(&rt));
+    type_letters(&mut rt, "WA");
     assert_eq!(rt.state.tool, None);
-    type_letters(&mut rt, "A");
-    assert_eq!(rt.state.tool, Some("wall"), "WA is Wall");
-    assert!(status(&rt).contains("Tool: Wall") && !status(&rt).starts_with("W   |"), "{}", status(&rt));
-    type_letters(&mut rt, "MD");
-    assert_eq!(rt.state.tool, None, "MD is Modify");
+    assert!(!rt.state.dialogs.any());
 }
 
 #[test]
-fn a_letter_waits_two_seconds_for_the_next_and_then_the_status_bar_forgets_it() {
-    let mut rt = window();
-    type_letters(&mut rt, "W");
-    assert!(status(&rt).starts_with("W   |"));
-    for _ in 0..4 {
-        rt.frame(1.0);
-    }
-    assert!(rt.state.letters.is_empty(), "dropped once it had waited");
-    assert!(!status(&rt).starts_with("W   |"), "{}", status(&rt));
-    type_letters(&mut rt, "A");
-    assert_eq!(rt.state.tool, None, "WA was not typed in time");
-    press(&mut rt, Key::Escape, Mods::default());
-    assert!(rt.state.letters.is_empty(), "Escape drops it");
-}
-
-#[test]
-fn the_shortcuts_work_in_every_kind_of_view() {
-    for name in ["section", "sheet", "schedule", "3d", "ceiling"] {
-        let mut rt = window();
-        rt.update(|s, _| {
-            assert!(s.open_named(name));
-        });
-        rt.frame(0.0);
-        type_letters(&mut rt, "BM");
-        assert_eq!(rt.state.tool, Some("beam"), "BM in the {name}");
-        type_letters(&mut rt, "ZF");
-        type_letters(&mut rt, "MD");
-        assert_eq!(rt.state.tool, None, "MD in the {name}");
-    }
-}
-
-#[test]
-fn a_dialog_has_the_letters_and_a_chord_still_toggles_it() {
+fn a_chord_opens_find_and_closes_it_again() {
     let mut rt = window();
     press(&mut rt, Key::Command('k'), ctrl());
     assert!(rt.state.dialogs.any(), "Ctrl+K opens Find");
-    type_letters(&mut rt, "WA");
-    assert_eq!((rt.state.tool, rt.state.letters.is_empty()), (None, true), "the letters went to the dialog");
     press(&mut rt, Key::Command('k'), ctrl());
     assert!(!rt.state.dialogs.any());
 }
@@ -134,19 +91,19 @@ fn ctrl_s_saves_through_the_dialog_a_project_with_no_file_asks_for_and_ctrl_o_as
 }
 
 #[test]
-fn with_a_dialog_open_the_windows_shortcuts_wait_and_escape_is_the_dialogs_as_egui_has_it() {
-    // egui's `keys_taken`: a dialog, Find or a menu has the keys and the window's shortcuts wait; Escape closes the dialog and is nothing of the
+fn with_a_dialog_open_the_windows_keys_wait_and_escape_is_the_dialogs_as_egui_has_it() {
+    // egui's `keys_taken`: a dialog, Find or a menu has the keys and the window's own wait; Escape closes the dialog and is nothing of the
     // plan's or the 3D view's while it is open. This window decided the same, and what a press held on the canvas does is the pointer's.
     let mut rt = window();
-    type_letters(&mut rt, "WA");
+    rt.update(|s, _| {
+        s.set_tool("wall");
+    });
     assert_eq!(rt.state.tool, Some("wall"));
     rt.update(|s, _| s.toggle_find());
     for _ in 0..3 {
         rt.frame(0.0);
     }
     assert!(rt.state.dialogs.any());
-    type_letters(&mut rt, "MD");
-    assert!(rt.state.letters.is_empty() && rt.state.tool == Some("wall"), "no shortcut waits or runs: the letters are the dialog's");
     press(&mut rt, Key::Escape, Mods::default());
     assert_eq!(rt.state.tool, Some("wall"), "Escape is the dialog's while it is open: the tool is still in hand");
     rt.update(|s, _| s.close_dialogs());

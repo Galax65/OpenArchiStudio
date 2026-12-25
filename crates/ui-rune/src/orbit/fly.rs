@@ -1,4 +1,4 @@
-//! Fly mode (FY) of the 3D view, pure: how fast it flies, the keys held, and the camera one step of a flight makes, after egui's `fly.rs`.
+//! Fly mode of the 3D view, pure: how fast it flies, the keys held, and the camera one step of a flight makes, after egui's `fly.rs`.
 //! W and S fly forward and back where the view looks, A and D to the side, Q rises and E falls; the mouse looks round, the eye standing
 //! still; the wheel sets how fast it flies and Shift flies faster. The camera is the core's (`Camera::flown`).
 

@@ -25,7 +25,7 @@ impl App {
             self.framing_place_point();
             return;
         }
-        // A click spends what was typed, and a snap override typed for it.
+        // A click spends what was typed, and a snap override.
         self.forget_typed();
         let overridden = self.snapper.once.take().is_some();
         self.drive(true);

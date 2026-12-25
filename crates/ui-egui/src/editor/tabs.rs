@@ -281,7 +281,6 @@ impl BimApp {
                         self.open_sheet(sheet);
                     } else {
                         self.snap_once = None;
-                        self.typed.clear();
                         self.sheet = self.front;
                     }
                 }

@@ -102,7 +102,7 @@ impl ObjectEditor {
         self.zoom.previous.entry(self.views.shown).or_default().push(now);
     }
 
-    /// The view control bar's Zoom to Fit (ZF, ZE, ZA): the view shown fitted afresh, a plan, an elevation or {3D}. A step for
+    /// The view control bar's Zoom to Fit: the view shown fitted afresh, a plan, an elevation or {3D}. A step for
     /// Previous unless the view is fitted already (or its fit is still to come).
     pub(crate) fn zoom_to_fit(&mut self) {
         let now = self.look();

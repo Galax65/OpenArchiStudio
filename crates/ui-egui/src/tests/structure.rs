@@ -207,7 +207,7 @@ fn the_structure_tabs_floor_is_a_structural_one_and_the_architecture_tabs_is_not
 }
 
 #[test]
-fn revits_shortcuts_pick_the_structure_tools() {
+fn actions_pick_the_structure_tools() {
     let mut h = app(BOX);
     for (letters, tool) in [("BM", Tool::Run("beam", None)), ("FI", Tool::Stand("footing")), ("FW", Tool::Run("stripfooting", None))] {
         shortcut(&mut h, letters);
@@ -234,14 +234,6 @@ fn revits_shortcuts_pick_the_structure_tools() {
     assert!(h.state_mut().execute_action(&ctx, "cmd.structural_column"));
     h.run();
     assert_eq!(h.state().tool, Tool::Stand("structuralcolumn"));
-    // They are on the list, too.
-    key(&mut h, Key::Escape);
-    let listed: Vec<(&str, &str)> = crate::shortcuts();
-    for pair in
-        [("BM", "Beam"), ("FI", "Isolated Footing"), ("FW", "Wall Footing"), ("SB", "Floor: Structural"), ("CL", "Structural Column")]
-    {
-        assert!(listed.contains(&pair), "{pair:?}");
-    }
 }
 
 #[test]

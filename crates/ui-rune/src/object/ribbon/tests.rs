@@ -460,23 +460,3 @@ fn a_list_goes_up_when_a_tab_is_shown_and_down_when_its_button_is_pressed_again(
     r.follow(Some("Modify | Extrusion"));
     assert_eq!(r.list, None, "the contextual tab came up");
 }
-
-#[test]
-fn a_hint_is_a_shortcut_of_the_core_and_every_tool_and_panel_that_has_one_is_hinted() {
-    let d = doc(Category::Furniture);
-    let mut codes: Vec<(&str, &'static str)> =
-        buttons(&d).into_iter().filter_map(|(_, b)| shortcut(&b).map(|code| (b.label, code))).collect();
-    codes.sort_unstable();
-    codes.dedup();
-    for (label, code) in &codes {
-        assert!(openarchistudio_core::shortcuts::target(code).is_some(), "{label}: {code} is no shortcut of the core");
-    }
-    let mut only: Vec<&str> = codes.iter().map(|(_, c)| *c).collect();
-    only.sort_unstable();
-    only.dedup();
-    assert_eq!(
-        only,
-        ["AL", "CM", "CO", "DI", "DM", "HC", "HH", "HI", "HR", "IC", "MD", "ME", "MM", "MV", "OF", "PP", "RE", "RO", "RP"],
-        "one code for each button, and no two buttons the same"
-    );
-}

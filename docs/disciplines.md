@@ -124,20 +124,18 @@ back (`runs::from_ifc`); the same for a family's category (`object::Category::if
 ## (e) The tabs
 
 Each tab is a ribbon tab with the panels a Revit user expects, built with the `tools` helper the Architecture tab uses.
-A tool is a `Tool` value, a click handler, a preview and a tooltip with its shortcut. Shortcuts are Autodesk's published
-defaults where there is one; where OpenArchiStudio has already given the letters to something else, the tool gets two others
-and says so.
+A tool is a `Tool` value, a click handler, a preview and a tooltip with the key it has. Keyboard Shortcuts
+gives a key to any of them.
 
-| Tab (EN / PT / ES) | Tools and shortcuts | Brazilian vocabulary |
+| Tab (EN / PT / ES) | Tools | Brazilian vocabulary |
 |---|---|---|
-| **Structure** / Estrutura / Estructura | Column CL, Beam BM, Floor (Structural) SB; Foundation: Isolated FI, Wall FW (Revit's FT is Filters here) | pilar, viga, laje, sapata, sapata corrida, baldrame |
-| **Plumbing** / Hidrossanitário / Fontanería | Pipe PI, Plumbing Fixture PX, Pipe Fitting PF, Pipe Accessory PA (built) | tubulação, peça sanitária, ramal, prumada, água fria (NBR 5626), esgoto (NBR 8160) |
-| **Electrical** / Elétrico / Eléctrico | Conduit CN, Cable Tray CT, Wire EW, Electrical Equipment EE, Lighting Fixture LF, Device DV (built) | eletroduto, eletrocalha, quadro de distribuição, luminária, tomada, circuito (NBR 5410) |
-| **Lightning Protection (SPDA)** / SPDA / SPDA | Air Terminal AT, Down Conductor DC, Earthing Electrode EG, Inspection Box IB, Earthing Conductor GC (built) | captor, condutor de descida, haste de aterramento, caixa de inspeção, malha (NBR 5419) |
-| **Data** / Lógica, Dados e Voz / Datos y Voz | Data Outlet DT, Voice Outlet VO, Rack RK, Patch Panel PB, Cable Tray CT, Cabling CB (built) | ponto de dados, ponto de voz, rack, patch panel, cabeamento estruturado (NBR 14565) |
+| **Structure** / Estrutura / Estructura | Column, Beam, Floor (Structural); Foundation: Isolated, Wall | pilar, viga, laje, sapata, sapata corrida, baldrame |
+| **Plumbing** / Hidrossanitário / Fontanería | Pipe, Plumbing Fixture, Pipe Fitting, Pipe Accessory (built) | tubulação, peça sanitária, ramal, prumada, água fria (NBR 5626), esgoto (NBR 8160) |
+| **Electrical** / Elétrico / Eléctrico | Conduit, Cable Tray, Wire, Electrical Equipment, Lighting Fixture, Device (built) | eletroduto, eletrocalha, quadro de distribuição, luminária, tomada, circuito (NBR 5410) |
+| **Lightning Protection (SPDA)** / SPDA / SPDA | Air Terminal, Down Conductor, Earthing Electrode, Inspection Box, Earthing Conductor (built) | captor, condutor de descida, haste de aterramento, caixa de inspeção, malha (NBR 5419) |
+| **Data** / Lógica, Dados e Voz / Datos y Voz | Data Outlet, Voice Outlet, Rack, Patch Panel, Cable Tray, Cabling (built) | ponto de dados, ponto de voz, rack, patch panel, cabeamento estruturado (NBR 14565) |
 
-The English stays Revit's words; the Portuguese uses the terms the standards use. Revit has no SPDA, so its tools have
-no Autodesk shortcut, and take free letters.
+The English stays Revit's words; the Portuguese uses the terms the standards use.
 
 ## Not in this design, on purpose
 

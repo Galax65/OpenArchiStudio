@@ -172,5 +172,5 @@ fn a_view_that_hides_for_now_has_revits_cyan_frame_and_loses_it_when_reset() {
     for _ in 0..3 {
         rt.frame(0.0);
     }
-    assert!(rt.find("tempview-frame").is_none(), "HR takes it away");
+    assert!(rt.find("tempview-frame").is_none(), "reset takes it away");
 }

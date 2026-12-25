@@ -586,12 +586,7 @@ impl Server {
                 let all = b.catalog().map_err(|e| (INVALID_PARAMS, e))?;
                 Ok(all
                     .as_array()
-                    .map(|cmds| {
-                        cmds.iter()
-                            .filter(|c| has(&c["id"]) || has(&c["label"]) || c["aliases"].as_array().is_some_and(|a| a.iter().any(has)))
-                            .cloned()
-                            .collect()
-                    })
+                    .map(|cmds| cmds.iter().filter(|c| has(&c["id"]) || has(&c["label"])).cloned().collect())
                     .unwrap_or_default())
             }
             "inspect_model" => b.execute("inspect", &json!({})),

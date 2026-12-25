@@ -1,4 +1,4 @@
-//! Scale (RE): annotation, CAD drawings, images and PDFs made `k` times their size about a point that stays, as Revit's
+//! Scale: annotation, CAD drawings, images and PDFs made `k` times their size about a point that stays, as Revit's
 //! Scale makes them; and a plan's model elements laid out `k` times as far apart, so a floor plan grows or shrinks whole.
 //! What's drawn by lines or a sketch in plan (walls, grids, runs, floors, ceilings, roofs, …) is scaled in plan; what's
 //! placed by a point (objects, columns, doors and windows along their walls) goes where its point goes and keeps its

@@ -14,7 +14,7 @@ fn with_camera() -> (Harness<'static, BimApp>, Id) {
 fn hide_element_and_hide_category_hide_a_selected_camera() {
     let (mut h, camera) = with_camera();
     assert!(plan_shows(&mut h, camera));
-    // Hide Element (EH): this camera.
+    // Hide Element: this camera.
     click(&mut h, P2(5000.0, 5000.0));
     assert_eq!(h.state().selection, [camera]);
     shortcut(&mut h, "EH");
@@ -22,7 +22,7 @@ fn hide_element_and_hide_category_hide_a_selected_camera() {
     assert!(plan_graphics(&h, 100000).elements[&gid(&h, camera)].hidden);
     h.state_mut().run("graphics", json!({"view": 100000, "reset": true}));
     assert!(plan_shows(&mut h, camera));
-    // Hide Category (VH): every camera.
+    // Hide Category: every camera.
     click(&mut h, P2(5000.0, 5000.0));
     assert_eq!(h.state().selection, [camera]);
     shortcut(&mut h, "VH");

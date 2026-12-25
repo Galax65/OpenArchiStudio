@@ -133,7 +133,7 @@ pub(crate) struct FormSketch {
     history: Vec<Snap>,
     /// Pick Lines' Lock, on the Options Bar (F10a): a line picked from a reference is locked to it, as Align's padlock locks.
     pub(crate) lock: bool,
-    /// Trim/Extend to Corner (TR), on: the first line picked, where it was clicked (the part kept).
+    /// Trim/Extend to Corner, on: the first line picked, where it was clicked (the part kept).
     pub(crate) trim: Option<Option<(usize, P2)>>,
     /// A Modify tool on the lines (`modify.rs`): Move, Copy, Rotate, Mirror, Scale, Offset, Trim/Extend Single or
     /// Multiple Elements, Split Element, with what has been clicked on the plane.
@@ -540,7 +540,7 @@ impl FormSketch {
         self.pasting = None;
     }
 
-    /// Trim/Extend to Corner (TR) on: the next two lines picked meet at a corner.
+    /// Trim/Extend to Corner on: the next two lines picked meet at a corner.
     pub(crate) fn trim_tool(&mut self) {
         self.set_tool(None, false);
         self.trim = Some(None);
@@ -2133,7 +2133,7 @@ impl BimApp {
         ribbon::panel(ui, msg!("Modify"), |ui| {
             ui.vertical(|ui| {
                 crate::clipboard::row(ui, |ui| {
-                    let tip = msg!("Modify (MD): pick lines of the sketch, and drag their ends");
+                    let tip = msg!("Modify: pick lines of the sketch, and drag their ends");
                     let trimming = s.trim.is_some();
                     let dimensioning = ed.views.dimensioning.is_some();
                     let free = s.tool.is_none() && s.edit.is_none() && !aligning && !trimming && !dimensioning;
@@ -2142,15 +2142,15 @@ impl BimApp {
                         modify = true;
                     }
                     // Trim/Extend to Corner: two lines trimmed or extended to where they meet, each keeping the part clicked.
-                    let tip = msg!("Trim/Extend to Corner (TR): pick two lines, on the parts to keep");
+                    let tip = msg!("Trim/Extend to Corner: pick two lines, on the parts to keep");
                     if crate::small_button(ui, Icon::Trim, "Trim/Extend to Corner", trimming, tip).clicked() {
                         trim = true;
                     }
                     tool = super::modify::buttons(ui, sketch_tools);
                     // Align: a line of the sketch onto a plane, a reference line or another line; its padlock locks them.
-                    let tip = msg!("Align (AL): pick a reference, then a line of the sketch that moves onto it; its padlock locks them");
+                    let tip = msg!("Align: pick a reference, then a line of the sketch that moves onto it; its padlock locks them");
                     align = !region && crate::small_button(ui, Icon::Align, "Align", aligning, tip).clicked();
-                    let tip = msg!("Delete (DE): the lines picked");
+                    let tip = msg!("Delete: the lines picked");
                     let can = !s.sketch.picked.is_empty() || s.selected_dim.is_some();
                     if ui.add_enabled_ui(can, |ui| crate::small_button(ui, Icon::Delete, "Delete", false, tip)).inner.clicked() {
                         match s.selected_dim {

@@ -482,7 +482,7 @@ fn drag_elements_on_selection_lets_a_drag_from_a_face_not_selected_select_and_mo
     h.run();
     command(&mut h, "Select Elements by Face");
     assert!(h.state().select_by_face);
-    // A form hidden for now (HH) is taken by neither its face nor a drag from it: a box, which moves nothing.
+    // A form hidden for now is taken by neither its face nor a drag from it: a box, which moves nothing.
     click_object(&mut h, [-700.0, 400.0, 0.0]);
     shortcut(&mut h, "HH");
     assert!(editor(&h).temporary().hides() && selected(&h).is_empty(), "HH");
@@ -859,7 +859,7 @@ fn a_slow_or_shaky_click_is_a_click_and_not_a_tiny_box() {
     assert_eq!(project(&h), before, "nothing of it reaches the project");
 }
 
-/// What the view leaves out is picked by nothing, as no box takes it: a form hidden for now (HH), neither by a click on its
+/// What the view leaves out is picked by nothing, as no box takes it: a form hidden for now, neither by a click on its
 /// face with Select Elements by Face on nor by one on its edge with it off, and a drag from its edge draws a box, moving
 /// nothing; and while Preview Visibility shows the object as placed, a form its Visibility Settings leave out of the view.
 #[test]

@@ -191,7 +191,7 @@ fn plan_box(m: &Model, key: Id, view: Option<View>) -> Option<([f64; 3], [f64; 3
     Some(([x.0, y.0, z.0], [x.1, y.1, z.1]))
 }
 
-const TIP: &str = msg!("Section Box: cut the 3D view to a box, each face moved by its grip in the view or typed here (BX)");
+const TIP: &str = msg!("Section Box: cut the 3D view to a box, each face moved by its grip in the view or typed here");
 
 /// The grip of section box `b` within [`GRIP`] of `at` on screen, if any, as `box_grips` orders them.
 pub(crate) fn grip_at(b: (P3, P3), at: Pos2, screen: impl Fn(P3) -> Pos2) -> Option<usize> {

@@ -1,7 +1,7 @@
-//! F7a: an object's dimensions in its plans and elevations, as Revit's object editor has them. Aligned Dimension (DI) picks
+//! F7a: an object's dimensions in its plans and elevations, as Revit's object editor has them. Aligned Dimension picks
 //! reference planes and extrusion ends one after another and a click on nothing places the string; a dimension selected shows
 //! a padlock under each segment and, with two or more, the EQ toggle over it, and the Options Bar's Label gives it a length
-//! parameter (or Create Parameter…). Align (AL) moves what is picked second onto what is picked first and leaves a padlock,
+//! parameter (or Create Parameter…). Align moves what is picked second onto what is picked first and leaves a padlock,
 //! which locks them. Flexing a type solves them (`openarchistudio_core::object::constraints`); what can't hold says "Constraints are
 //! not satisfied", with Remove Constraints or Cancel; a label, lock or EQ that adds nothing to the others is refused as
 //! over-constrained. The marks are the core's (`constraints::marks`), painted over the view's picture. Angular Dimension
@@ -627,7 +627,7 @@ pub(super) fn drawn_as(
 }
 
 impl ObjectEditor {
-    /// Aligned Dimension (DI): the tool, in a plan or an elevation of an object that isn't adaptive; the selection goes.
+    /// Aligned Dimension: the tool, in a plan or an elevation of an object that isn't adaptive; the selection goes.
     pub(crate) fn dimension_tool(&mut self) {
         // While a form is sketched, where the view sees its plane flat.
         if self.sketch.is_some() {
@@ -661,7 +661,7 @@ impl ObjectEditor {
         }
     }
 
-    /// Align (AL): the tool, as Aligned Dimension's. While a form is sketched, its lines are aligned (F7b): Modify's picks
+    /// Align: the tool, as Aligned Dimension's. While a form is sketched, its lines are aligned (F7b): Modify's picks
     /// stay, the Draw panel's shape goes.
     pub(crate) fn align_tool(&mut self) {
         // {3D}: on what the picture shows, as seen on the work plane.

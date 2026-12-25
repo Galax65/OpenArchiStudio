@@ -263,11 +263,10 @@ fn with_no_key_the_ai_button_says_so_and_offers_the_assistant_settings() {
 }
 
 #[test]
-fn ci_opens_the_classification_manager_and_ks_lists_it() {
+fn its_action_opens_the_classification_manager() {
     let mut h = app(BOX);
     shortcut(&mut h, "CI");
-    assert!(h.state().classification.is_some(), "CI opens Manage > Classification Manager, as its tooltip says");
-    assert!(crate::shortcuts().contains(&("CI", "Classification Manager")), "and Keyboard Shortcuts (KS) lists it");
+    assert!(h.state().classification.is_some(), "it opens Manage > Classification Manager");
 }
 
 #[test]

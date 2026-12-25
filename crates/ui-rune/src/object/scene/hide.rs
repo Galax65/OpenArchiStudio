@@ -1,6 +1,6 @@
-//! Temporary Hide/Isolate in the object document's views (egui's `editor/temp_hide.rs`, for an object that is not adaptive): Hide Element
-//! (HH), Hide Category (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR). What is hidden is the views' for now: no part of
-//! the draft, so neither saved, nor a step of its history, nor an unsaved change; it goes when the object closes.
+//! Temporary Hide/Isolate in the object document's views (egui's `editor/temp_hide.rs`, for an object that is not adaptive): Hide Element,
+//! Hide Category, Isolate Element, Isolate Category and Reset. What is hidden is the views' for now: no part of the draft, so neither
+//! saved, nor a step of its history, nor an unsaved change; it goes when the object closes.
 //!
 //! An object has no categories of elements as a project has, so its views' own stand for them, as Revit's object editor names them: the
 //! forms (solid and void alike), the reference planes (the object's own and the center datums; Ref. Level, which every view stands on, is left alone) and, in the
@@ -38,11 +38,11 @@ pub struct Temp {
 /// What Temporary Hide/Isolate was asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Asked {
-    /// Hide Element (HH), or with `category` Hide Category (HC).
+    /// Hide Element, or with `category` Hide Category.
     Hide { category: bool },
-    /// Isolate Element (HI), or with `category` Isolate Category (IC).
+    /// Isolate Element, or with `category` Isolate Category.
     Isolate { category: bool },
-    /// Reset Temporary Hide/Isolate (HR).
+    /// Reset Temporary Hide/Isolate.
     Reset,
 }
 

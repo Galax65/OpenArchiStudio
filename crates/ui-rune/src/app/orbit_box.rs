@@ -1,4 +1,4 @@
-//! The 3D view's section box (`section_box` command, egui's `section_box.rs`): turned on and off from the top bar and by BX, drawn as a frame
+//! The 3D view's section box (`section_box` command, egui's `section_box.rs`): turned on and off from the top bar, drawn as a frame
 //! round what it keeps with a grip in the middle of each face, and a drag of a grip moves that face along its axis (`move_box_face`, the
 //! drag's part along the axis as the picture shows it, `Camera::along`). The frame follows the pointer while the grip is held, the picture
 //! is cut to the box as the drag has it (the request carries it, `orbit::Request::section`; the project's box is untouched), and the
@@ -41,7 +41,7 @@ impl App {
         self.orbit.box_now.or_else(|| self.orbit_section_box().filter(|b| b.on).map(|b| (b.min, b.max)))
     }
 
-    /// BX and the top bar's button: the box turned off if it is on, else on (fitted round the model the first time).
+    /// The top bar's button: the box turned off if it is on, else on (fitted round the model the first time).
     pub fn orbit_toggle_box(&mut self) -> bool {
         let ViewKind::View3D(view) = self.view else {
             self.message = Some(t("The section box is a 3D view's: open one first.").to_string());

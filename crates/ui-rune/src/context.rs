@@ -146,7 +146,7 @@ impl Action {
         }
     }
 
-    /// The key that does the same, shown beside it: only the plain keys, the Revit shortcuts wait for the shared registry.
+    /// The key that does the same, shown beside it: the plain keys and the clipboard's chords.
     pub fn key(self) -> Option<&'static str> {
         match self {
             Action::Finish => Some("Enter"),

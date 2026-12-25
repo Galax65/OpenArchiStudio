@@ -139,11 +139,6 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
     if busy {
         tx.wake_after(Duration::from_millis(16));
     }
-    // The letters of a shortcut that waited too long are dropped, and the status bar stops showing them.
-    let typed = s.expire_typed();
-    if let Some(due) = s.typed_in() {
-        tx.wake_after(Duration::from_secs_f64(due));
-    }
     // The plugin folder, read on a thread: its plugins are taken in when the thread is done.
     let plugged = s.poll_plugins();
     if s.plugins_loading() {
@@ -179,14 +174,13 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
     let designed = s.poll_objects(tx) || startup;
     // The recovery copies' worker and timer, the swap warning, and a close that waited for an object document's answer.
     let guarded = guard::poll(s, tx);
-    drawn || made || typed || ran || plugged || updated || flew || kept || talked || chatted || designed || guarded || agents || zoomed
+    drawn || made || ran || plugged || updated || flew || kept || talked || chatted || designed || guarded || agents || zoomed
 }
 
 /// Ctrl+K opens Find (or closes it) and Ctrl+, the settings. Delete deletes the selection; Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y do again
-/// (Cmd on a Mac); Tab and Shift+Tab step through what lies under the pointer; Escape drops the letters of a shortcut that wait, then puts
-/// the tool down, then clears the selection; with a tool in hand Enter finishes what it has picked and Backspace gives the last point back.
-/// With a dialog open the keys are its. Then Revit's two-letter shortcuts, typed plainly (`WA`), and the chords the core's table names
-/// (`Ctrl+0`, `F3`, `Ctrl+S`), in every view. A key none of these takes goes on to the window.
+/// (Cmd on a Mac); Tab and Shift+Tab step through what lies under the pointer; Escape puts the tool down, then clears the selection; with a
+/// tool in hand Enter finishes what it has picked and Backspace gives the last point back. With a dialog open the keys are its. Then the
+/// chords the core's table names (`Ctrl+0`, `F3`, `Ctrl+S`), in every view. A key none of these takes goes on to the window.
 pub fn on_key(s: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     s.tick(tx.clock());
     // While an object document is shown its keys are its own (a project dialog Manage opened over it is `object_key`'s too).
@@ -229,13 +223,13 @@ pub fn on_key(s: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     match (&key.key, key.mods.cmd, key.mods.shift) {
         (Key::Tab, false, false) if s.typed_tab() => return true,
         (Key::Tab, false, back) => return s.step(back),
-        (Key::Escape, false, _) => return s.drop_typed() || s.escape(),
+        (Key::Escape, false, _) => return s.escape(),
         (Key::Enter, false, _) => return s.finish_tool(),
         (Key::Backspace, false, _) => return s.back_point(),
         (Key::Delete, false, _) => {
             s.delete_selection();
         }
-        // The clipboard's keys are not in the shortcuts' table (egui has them as the system's copy, cut and paste events): what a field
+        // The clipboard's keys are not in the chords' table (egui has them as the system's copy, cut and paste events): what a field
         // has focused takes them itself, and these are for the model's selection.
         (Key::Command('c'), true, false) => {
             s.copy_selection(false);
@@ -249,13 +243,6 @@ pub fn on_key(s: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         }
         (Key::Command('z'), true, true) | (Key::Command('y'), true, _) => {
             s.redo();
-        }
-        // A letter or digit typed plainly, with no key held but Shift, is a shortcut's.
-        (Key::Text(text), false, _) if !key.mods.alt && !key.mods.ctrl && !key.mods.logo => {
-            return match (text.chars().next(), text.chars().count()) {
-                (Some(c), 1) => s.type_key(c),
-                _ => false,
-            };
         }
         _ => return chord(s, key, tx),
     }

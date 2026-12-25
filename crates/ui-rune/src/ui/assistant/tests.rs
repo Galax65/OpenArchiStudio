@@ -78,14 +78,14 @@ fn the_panel_is_drawn_only_when_shown_and_says_so_in_a_window_with_no_network() 
     assert!(rt.find("assistant").is_none(), "Close hides it");
 
     let mut rt = window(Fake::default());
-    assert!(rt.find("assistant").is_none(), "hidden until AI");
+    assert!(rt.find("assistant").is_none(), "hidden until it is asked for");
     rt.update(|s, _| {
-        s.run_target(openarchistudio_core::shortcuts::Target::Desktop("Assistant"));
+        s.toggle_assistant();
     });
     rt.frame(0.0);
     assert!(
         rt.find("assistant").is_some() && rt.find("assistant-composer").is_some() && rt.find("assistant-offline").is_none(),
-        "AI shows it"
+        "and shown"
     );
 }
 

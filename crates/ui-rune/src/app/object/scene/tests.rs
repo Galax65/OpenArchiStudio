@@ -6,7 +6,6 @@ use std::time::Duration;
 use openarchistudio_core::object::Category;
 use openarchistudio_core::object::select::Picked;
 use openarchistudio_core::object::views::{Part, Which};
-use rune::{Key, KeyEvent, Mods};
 
 use super::*;
 use crate::object::ObjectDoc;
@@ -53,14 +52,6 @@ fn middle(app: &App) -> Pt {
     let cam = doc(app).scene.camera().expect("a picture");
     let (x, y, _) = cam.project([0.0, 0.0, 375.0]);
     (x as f32, y as f32)
-}
-
-fn type_letters(app: &mut App, letters: &str) {
-    for c in letters.chars() {
-        let key = KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() };
-        app.tick(0.0);
-        assert!(app.object_key(&key), "{c} is a shortcut's");
-    }
 }
 
 #[test]
@@ -146,24 +137,6 @@ fn temporary_hide_and_isolate_take_the_selection_and_leave_the_picture_without_i
     assert!(app.object_temp(Asked::Reset));
     until(&mut app, |d| d.scene.staged.as_ref().is_some_and(|s| s.part.len() == 1));
     assert!(!doc(&app).scene.display.temp.hides());
-}
-
-#[test]
-fn the_two_letter_shortcuts_are_the_documents_and_the_projects_do_nothing_here() {
-    let mut app = shown();
-    let at = middle(&app);
-    app.object_scene_click(at, at, How::Replace);
-    type_letters(&mut app, "HH");
-    assert!(doc(&app).scene.display.temp.hides(), "HH hides the form selected");
-    type_letters(&mut app, "HR");
-    assert!(!doc(&app).scene.display.temp.hides(), "HR resets");
-    app.object_scene_click(at, at, How::Replace);
-    type_letters(&mut app, "HI");
-    assert!(doc(&app).scene.display.temp.hides(), "HI isolates what is selected");
-    type_letters(&mut app, "HR");
-    // The project's shortcuts do nothing here: WA is the Wall tool there.
-    type_letters(&mut app, "WA");
-    assert!(app.tool.is_none(), "a tool of the project's is not taken in the document");
 }
 
 #[test]

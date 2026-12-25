@@ -16,9 +16,11 @@ const ORANGE: Rgb = Rgb(232, 128, 0);
 
 /// What says Temporary Hide/Isolate is in force, beside the views' buttons: none while nothing is hidden for now.
 pub fn note(doc: &ObjectDoc, th: &Theme) -> Option<El> {
-    doc.scene.display.temp.hides().then(|| {
-        text(t("Temporary Hide/Isolate (HR resets)").to_string()).key("object-temp-note").font(type_::LABEL).color(th.text_secondary)
-    })
+    doc.scene
+        .display
+        .temp
+        .hides()
+        .then(|| text(t("Temporary Hide/Isolate").to_string()).key("object-temp-note").font(type_::LABEL).color(th.text_secondary))
 }
 
 /// The frames over a view: the cyan one while it hides anything for now, inside it the orange one while Preview Visibility is on, and the

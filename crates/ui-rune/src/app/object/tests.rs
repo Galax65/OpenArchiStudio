@@ -232,10 +232,7 @@ fn the_documents_keys_are_its_own_and_the_projects_history_is_not_touched() {
     app.objects.get_mut(id).expect("open").selection.apply(&[Picked::Form(1)], How::Replace);
     assert!(app.object_key(&key(Key::Escape, false, false)) && app.objects.get(id).is_some_and(|d| d.selection.is_empty()));
     assert!(!app.object_key(&key(Key::Escape, false, false)), "nothing selected: Escape is not taken");
-    assert!(!app.object_key(&key(Key::Text("-".into()), false, false)), "a key that is no shortcut's is not taken");
-    // A letter that begins a shortcut waits for the next, and Escape drops it before it lets go of anything.
-    assert!(app.object_key(&key(Key::Text("x".into()), false, false)) && app.object_key(&key(Key::Escape, false, false)));
-    assert!(!app.object_key(&key(Key::Escape, false, false)));
+    assert!(!app.object_key(&key(Key::Text("-".into()), false, false)), "a letter is not taken");
 }
 
 #[test]

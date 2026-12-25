@@ -349,12 +349,12 @@ impl BimApp {
         (elements, categories.into_iter().collect())
     }
 
-    /// Unhide Element (EU) and Unhide Category (VU): what the selection hides in the view comes back. It stays selected.
+    /// Unhide Element and Unhide Category: what the selection hides in the view comes back. It stays selected.
     pub(crate) fn unhide_selection(&mut self, category: bool) {
         let Some(view) = self.graphic_view() else { return };
         let (elements, categories) = self.hidden_selection();
         if if category { categories.is_empty() } else { elements.is_empty() } {
-            let text = t("Nothing selected is hidden in this view. Reveal Hidden Elements (RH) draws what is, to select it.");
+            let text = t("Nothing selected is hidden in this view. Reveal Hidden Elements draws what is, to select it.");
             self.status = Status { text: text.to_string(), error: false };
             return;
         }

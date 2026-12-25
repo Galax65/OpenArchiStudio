@@ -1,7 +1,7 @@
-//! Structure > Reinforce (RF) as a discipline dialog: arms the selected beam, column, footing or floor by the `reinforce` command. The engineer types how
-//! many bars, how thick and how far apart; the dialog builds the command's parameters from the fields that are filled and the command
-//! checks them, so a refusal is the command's words, said inside the dialog. Presets save and load the fields for a kind of host. The groups
-//! of fields for each kind are the removed egui dialog's, kept here as data.
+//! Structure > Reinforce as a discipline dialog: arms the selected beam, column, footing or floor by the `reinforce` command. The engineer
+//! types how many bars, how thick and how far apart; the dialog builds the command's parameters from the fields that are filled and the
+//! command checks them, so a refusal is the command's words, said inside the dialog. Presets save and load the fields for a kind of host.
+//! The groups of fields for each kind are the removed egui dialog's, kept here as data.
 
 use openarchistudio_core::ids::Id;
 use openarchistudio_core::model::{Element, Model};

@@ -82,8 +82,7 @@ selected wall or run would change); Zoom to Fit, In and Out. `App::act` does the
 `context.rs` is a copy of the part of the egui window's `context_items` and `Action` that is about the plan and the selection, **a
 duplicate to fold into the core when egui adopts it**. Not in it from there: Edit Object and Type, Select All Instances, the groups'
 items, Hide Element, Hide Category and Override Graphics (a view's), Reload CAD, Create Circuit, Edit Dimension References and the
-clipboard's Cut, Copy and Paste. The Revit shortcuts the egui menu shows beside an item wait for the shared registry; Esc, Enter and Del
-are shown.
+clipboard's Cut, Copy and Paste. Esc, Enter and Del are shown beside their items.
 
 ## Grips
 
@@ -123,7 +122,7 @@ of the view there), and a dimension's locks and equality.
   a door that swings and the face of a door or window (the pointer's side of the wall, turned by Space for the next one), and the roof or floor a
   click made selected with the tool put down (`options.rs`, `Settings::feed`; `app/tooling.rs`). Still egui's alone: a wall's fixed-grid ends, a stair's
   or ramp's path with landings and winders (a stair is its two ends), the rafters of a roof by extrusion, dormers, shafts, slope arrows,
-  mass, detail lines, grids, reference planes, sections and cameras, and the Revit shortcuts (they wait for the shared registry). The typed length
+  mass, detail lines, grids, reference planes, sections and cameras. The typed length
   and angle of a line, and a shape's own numbers (a rectangle's width and height, a radius, an angle), are built
   ([the palette doc](rune-ui-properties.md#round-2-the-typed-length-and-angle)).
 - **Shapes that pick elements**: Pick Lines (the line of the element clicked, beside it by the shape options' offset), Pick Faces (a mass's face,

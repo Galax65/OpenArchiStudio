@@ -302,8 +302,7 @@ pub(super) fn read_file(e: &mut Editing, path: &str) {
         e.read = None;
         return;
     }
-    let read = SharedFile::read(Path::new(path))
-        .map(|f| f.parameters.into_iter().map(|d| (d.guid, d.name, d.kind, d.of)).collect());
+    let read = SharedFile::read(Path::new(path)).map(|f| f.parameters.into_iter().map(|d| (d.guid, d.name, d.kind, d.of)).collect());
     e.read = Some((path.to_string(), read));
 }
 

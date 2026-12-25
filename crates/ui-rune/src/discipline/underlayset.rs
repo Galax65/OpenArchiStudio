@@ -1,4 +1,4 @@
-//! Underlay Settings (UD), egui's `underlay_window`: the view shown under the plan on screen, whether it is shown, its colour, its fills and
+//! Underlay Settings, egui's `underlay_window`: the view shown under the plan on screen, whether it is shown, its colour, its fills and
 //! annotation, whether it is drawn in front, and where it lies. Every change is one `underlay` command of the core on the plan, so the plan
 //! draws it at once and it is saved with the view. egui's Move and Rotate pick two points in the view; a dialog cannot pick in the plan, so
 //! the place is typed here (millimetres east and north, degrees), and Reset Position puts it back on the internal origin.

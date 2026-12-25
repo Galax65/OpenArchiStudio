@@ -1,5 +1,5 @@
-//! T28: Temporary Hide/Isolate in the object document's view, as the project's view has it: Hide Element (HH), Hide Category
-//! (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR), in the 3D preview of an object that isn't adaptive and in an
+//! T28: Temporary Hide/Isolate in the object document's view, as the project's view has it: Hide Element, Hide Category
+//!, Isolate Element, Isolate Category and Reset, in the 3D preview of an object that isn't adaptive and in an
 //! adaptive object's modelling view. The view's own for now: not saved, no step of the history, no unsaved change, gone when the
 //! object closes; the view wears the project's cyan frame while it hides anything, beside Preview Visibility's orange one.
 use super::preview_visibility::{Pictures, differ, outlines, preview, toggle};
@@ -85,10 +85,10 @@ fn the_view_control_bar_has_the_projects_temporary_hide_menu() {
     let shown = preview(&h, &pictures);
     // Nothing selected: what needs a selection is greyed, and so is Reset with nothing to reset.
     press(&mut h, "Temporary Hide/Isolate");
-    for item in ["Hide Element (HH)", "Hide Category (HC)", "Isolate Element (HI)", "Isolate Category (IC)"] {
+    for item in ["Hide Element", "Hide Category", "Isolate Element", "Isolate Category"] {
         assert!(is_disabled(&h, Role::Button, item), "{item}");
     }
-    assert!(is_disabled(&h, Role::Button, "Reset Temporary Hide/Isolate (HR)"));
+    assert!(is_disabled(&h, Role::Button, "Reset Temporary Hide/Isolate"));
     assert!(is_disabled(&h, Role::Button, "Apply Hide/Isolate to View"), "an object's views keep nothing hidden for good yet");
     key(&mut h, Key::Escape);
     // A shortcut with nothing selected says why, and hides nothing.
@@ -97,11 +97,11 @@ fn the_view_control_bar_has_the_projects_temporary_hide_menu() {
     assert!(h.state().status.error && h.state().status.text.contains("select what to hide or isolate first"), "{}", h.state().status.text);
     select_form(&mut h, 1);
     press(&mut h, "Temporary Hide/Isolate");
-    press(&mut h, "Isolate Element (HI)");
+    press(&mut h, "Isolate Element");
     assert!(hiding(&h));
     assert!(lit(&h, "Temporary Hide/Isolate"));
     press(&mut h, "Temporary Hide/Isolate");
-    press(&mut h, "Reset Temporary Hide/Isolate (HR)");
+    press(&mut h, "Reset Temporary Hide/Isolate");
     assert!(!hiding(&h));
     assert_eq!(differ(&preview(&h, &pictures), &shown), Vec::<usize>::new());
 }
@@ -181,7 +181,7 @@ fn temporary_hide_is_not_saved_no_step_and_no_unsaved_change_and_goes_with_the_o
 #[test]
 fn the_view_wears_the_projects_cyan_frame_and_note_beside_preview_visibilitys_orange_one() {
     let (mut h, _) = cabinet();
-    let note = |h: &Harness<BimApp>| painted_text(h).into_iter().any(|t| t == "Temporary Hide/Isolate (HR resets)");
+    let note = |h: &Harness<BimApp>| painted_text(h).into_iter().any(|t| t == "Temporary Hide/Isolate");
     assert!(!framed_in(&h, CYAN) && !note(&h));
     select_form(&mut h, 1);
     shortcut(&mut h, "HH");

@@ -30,12 +30,12 @@ impl App {
         self.objects.active_doc().is_some_and(|d| !d.scene.on && !d.sketching())
     }
 
-    /// Aligned Dimension (DI), Radial, Diameter or Angular Dimension (`kind`): the tool in a plan or an elevation; the selection goes.
+    /// Aligned Dimension, Radial, Diameter or Angular Dimension (`kind`): the tool in a plan or an elevation; the selection goes.
     pub fn object_dimension_tool(&mut self, kind: DimKind) -> bool {
         self.object_take_tool(Tool::Dimension(kind))
     }
 
-    /// Align (AL): the tool, as Aligned Dimension's.
+    /// Align: the tool, as Aligned Dimension's.
     pub fn object_align_tool(&mut self) -> bool {
         self.object_take_tool(Tool::Align)
     }

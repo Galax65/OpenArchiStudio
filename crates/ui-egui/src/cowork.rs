@@ -1,4 +1,4 @@
-//! Co-Work in the window (COWORK-PLAN.md, [Co-Work](../../../docs/areas/cowork.md)): Collaborate > Co-Work (CW) hosts this
+//! Co-Work in the window (COWORK-PLAN.md, [Co-Work](../../../docs/areas/cowork.md)): Collaborate > Co-Work hosts this
 //! window's project or joins another's, and Settings > Co-Work keeps the name, the address and port, and whether the host is
 //! visible on the network. The session itself is `openarchistudio_cowork::live`: the window pumps it once a pass ([`BimApp::pump`]),
 //! and a guest's commands go through it from [`BimApp::exec`]. A guest's project is the host's, kept read-only in this
@@ -140,7 +140,7 @@ fn look_up(name: &str) -> Option<SocketAddr> {
 }
 
 impl BimApp {
-    /// Collaborate > Co-Work (CW).
+    /// Collaborate > Co-Work.
     pub(crate) fn open_cowork(&mut self) {
         if self.cowork_dialog.is_none() {
             self.cowork_dialog = Some(Dialog::default());
@@ -499,7 +499,7 @@ impl BimApp {
         };
         ui.separator();
         let button = egui::Button::new(RichText::new(text).size(12.0).color(pal().accent)).frame(false).min_size(egui::vec2(0.0, 25.0));
-        if ui.add(button).on_hover_text(t("Co-Work: who is in this session (CW)")).clicked() {
+        if ui.add(button).on_hover_text(t("Co-Work: who is in this session")).clicked() {
             self.open_cowork();
         }
         // A badge for each of the others: where they are, and a click follows them.
@@ -787,7 +787,7 @@ impl BimApp {
     /// File > Settings > Co-Work: the name the others see, where a host listens, and whether it is visible on the network.
     pub(crate) fn cowork_page(&mut self, ui: &mut Ui) {
         let p = &mut self.cowork_prefs;
-        ui.label(t("Co-Work lets others on OpenArchiStudio work on this project with you, live (Collaborate > Co-Work, CW)."));
+        ui.label(t("Co-Work lets others on OpenArchiStudio work on this project with you, live (Collaborate > Co-Work)."));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(t("Your name:"));

@@ -1,5 +1,5 @@
 //! The object window's tools in the app with no window: a plan of a table of two boxes made on its thread, then the clicks, presses and drags
-//! the canvas hands to the tool in hand or to the drag from an element, the clipboard, the shortcuts that start a tool, and Escape.
+//! the canvas hands to the tool in hand or to the drag from an element, the clipboard, and Escape.
 
 use std::time::Duration;
 
@@ -276,7 +276,7 @@ fn an_object_file_loaded_into_the_document_is_placed_with_component() {
 }
 
 #[test]
-fn symbols_and_connectors_are_made_selected_and_shortcuts_start_the_tools() {
+fn symbols_and_connectors_are_made_selected_and_one_tool_takes_anothers_place() {
     let mut app = shown();
     assert!(app.object_add_symbol(Part::Line) && selected(&app) == [Picked::Symbol(0)]);
     assert!(app.object_add_connector(ConnectorKind::Data) && selected(&app) == [Picked::Connector(0)]);
@@ -284,23 +284,15 @@ fn symbols_and_connectors_are_made_selected_and_shortcuts_start_the_tools() {
     select(&mut app, &[Picked::Symbol(0), Picked::Connector(0)]);
     assert!(app.object_delete());
     assert!(object(&app).symbols.is_empty() && object(&app).connectors.is_empty());
-    // RP, ME and MV are the core commands' shortcuts; MM a desktop action's.
-    for c in ['R', 'P'] {
-        assert!(app.object_type(c));
-    }
+    // A tool put in hand takes the place of the one before it.
+    assert!(app.object_datum_tool(false));
     assert!(matches!(hand(&app), Some(Hand::Datum { line: false, .. })));
-    for c in ['M', 'E'] {
-        assert!(app.object_type(c));
-    }
+    assert!(app.object_measure_tool());
     assert!(matches!(hand(&app), Some(Hand::Measure(_))));
     select(&mut app, &[Picked::Form(0)]);
-    for c in ['M', 'V'] {
-        assert!(app.object_type(c));
-    }
+    assert!(app.object_modify_tool(modify::ALL[0]));
     assert!(matches!(hand(&app), Some(Hand::Modify(Tool::Move { copy: false, .. }))), "{:?}", app.message);
-    for c in ['M', 'M'] {
-        assert!(app.object_type(c));
-    }
+    assert!(app.object_modify_tool(modify::ALL[3]));
     assert!(matches!(hand(&app), Some(Hand::Modify(Tool::Mirror { draw: false, .. }))));
 }
 
@@ -309,61 +301,17 @@ fn properties_shown(app: &App) -> bool {
 }
 
 #[test]
-fn md_and_pp_are_the_modify_and_properties_buttons_and_every_hint_is_the_code_of_its_tool() {
-    use crate::object::ribbon::{self, Act, Tab};
+fn the_modify_button_puts_the_tool_down_and_properties_hides_and_shows_the_palette() {
+    use crate::object::ribbon::Act;
     let mut app = shown();
-    for c in ['R', 'P'] {
-        assert!(app.object_type(c));
-    }
-    assert!(hand(&app).is_some());
-    for c in ['M', 'D'] {
-        assert!(app.object_type(c));
-    }
-    assert!(hand(&app).is_none(), "MD is the Modify button: the tool in hand is put down");
+    assert!(app.object_datum_tool(false) && hand(&app).is_some());
+    app.object_act(Act::Select, "Modify");
+    assert!(hand(&app).is_none(), "Modify: the tool in hand is put down");
     assert!(properties_shown(&app));
-    for c in ['P', 'P'] {
-        assert!(app.object_type(c));
-    }
-    assert!(!properties_shown(&app), "PP is the Properties button: it hides the palette");
-    for c in ['P', 'P'] {
-        assert!(app.object_type(c));
-    }
-    assert!(properties_shown(&app));
-    // For each tool with a hint: the button and its code leave the same tool in hand.
-    let buttons: Vec<ribbon::Button> = {
-        let doc = app.objects.active_doc().expect("a document");
-        [Tab::Create, Tab::Modify].into_iter().flat_map(|t| ribbon::panels(t, doc)).flat_map(|p| p.buttons).collect()
-    };
-    // Component needs an object to nest and Scale takes no form: their hints are checked, their tools are other tests'.
-    for (id, code) in [("component", "CM"), ("scale", "RE")] {
-        let b = buttons.iter().find(|b| b.act == Act::Tool(id)).unwrap_or_else(|| panic!("a button for {id}"));
-        assert_eq!(ribbon::shortcut(b), Some(code), "{id}");
-    }
-    for (id, code) in [
-        ("ref-plane", "RP"),
-        ("measure", "ME"),
-        ("move", "MV"),
-        ("copy", "CO"),
-        ("rotate", "RO"),
-        ("mirror-pick", "MM"),
-        ("mirror-draw", "DM"),
-        ("offset", "OF"),
-    ] {
-        let b = buttons.iter().find(|b| b.act == Act::Tool(id)).unwrap_or_else(|| panic!("a button for {id}"));
-        assert_eq!(ribbon::shortcut(b), Some(code), "{id}");
-        let put_down = |app: &mut App| while hand(app).is_some() && app.object_tools_escape() {};
-        select(&mut app, &[Picked::Form(0)]);
-        put_down(&mut app);
-        assert!(app.object_act(b.act, b.label), "{id}: {:?}", app.message);
-        let by_button = format!("{:?}", hand(&app));
-        put_down(&mut app);
-        select(&mut app, &[Picked::Form(0)]);
-        for c in code.chars() {
-            app.object_type(c);
-        }
-        assert_eq!(format!("{:?}", hand(&app)), by_button, "{id} typed as {code}");
-        put_down(&mut app);
-    }
+    app.object_act(Act::Properties, "Properties");
+    assert!(!properties_shown(&app), "Properties hides the palette");
+    app.object_act(Act::Properties, "Properties");
+    assert!(properties_shown(&app), "and shows it again");
 }
 
 #[test]
@@ -402,5 +350,5 @@ fn with_no_document_shown_the_tools_do_nothing() {
     app.object_tool_press((1.0, 1.0), How::Replace);
     app.object_tool_hover(1.0, 1.0);
     app.object_tool_cancel();
-    assert!(app.take_object_clip_out().is_none() && !app.object_tool_command("move", "MV") && !app.object_tool_label("Mirror Pick Axis"));
+    assert!(app.take_object_clip_out().is_none());
 }

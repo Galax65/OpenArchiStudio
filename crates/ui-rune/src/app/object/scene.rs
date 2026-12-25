@@ -1,14 +1,12 @@
 //! The object window's {3D} and its view control bar in the app (slice 3): showing {3D}, asking its threads, and what the pointer, the wheel
-//! and the camera's buttons do to the picture and to the selection; the Detail Level, Preview Visibility and Temporary Hide/Isolate (HH, HC,
-//! HI, IC, HR) that every view of the document takes. The staging and the picking are `object::scene`'s: this reaches the document shown.
+//! and the camera's buttons do to the picture and to the selection; the Detail Level, Preview Visibility and Temporary Hide/Isolate that
+//! every view of the document takes. The staging and the picking are `object::scene`'s: this reaches the document shown.
 
 use std::sync::Arc;
 
 use openarchistudio_core::graphics::Detail;
-use openarchistudio_core::shortcuts::Target;
 
 use crate::app::{App, CLICK};
-use crate::keys::Step;
 use crate::lang::t;
 use crate::object::scene::{Asked, picked_of, void_of};
 use crate::object::select::{How, Pt};
@@ -159,55 +157,6 @@ impl App {
         self.ask_object_view();
         self.ask_object_scene();
         done.is_ok()
-    }
-
-    /// A plain letter or digit typed over the object window: true when it belongs to a shortcut (it waits for the next letter, or it ran
-    /// one), so the window's own keys leave it. HH, HC, HI, IC and HR are the document's Temporary Hide/Isolate, and ZF Zoom to Fit; RP, CM,
-    /// ME, MV, CO, RO, RE, OF, MM and DM start slice 6's tools, AL and DI slice 7's (DI is the sketch's Aligned Dimension while a form is
-    /// sketched); MD and PP are the ribbon's Modify and Properties; the project's other shortcuts do nothing here.
-    pub fn object_type(&mut self, c: char) -> bool {
-        // What was waiting and this letter: the code that ran, which tells MM from DM (the core's table gives both to `mirror`).
-        let code = format!("{}{}", self.letters.text(), c.to_ascii_uppercase());
-        match self.letters.push(c, self.now) {
-            Step::Waiting => true,
-            Step::Run(Target::Desktop(label)) => {
-                match label {
-                    "Temporary Hide Element" => self.object_temp(Asked::Hide { category: false }),
-                    "Temporary Hide Category" => self.object_temp(Asked::Hide { category: true }),
-                    "Temporary Isolate Element" => self.object_temp(Asked::Isolate { category: false }),
-                    "Temporary Isolate Category" => self.object_temp(Asked::Isolate { category: true }),
-                    "Reset Temporary Hide/Isolate" => self.object_temp(Asked::Reset),
-                    "Zoom to Fit" => {
-                        self.object_fit();
-                        true
-                    }
-                    // Slice 6's tools: MM and DM.
-                    other => self.object_tool_label(other),
-                };
-                true
-            }
-            // Aligned Dimension (DI) and Align (AL) are the core's `dimension` and `align` commands, slice 7's here: before slice 6's arm,
-            // which takes every other command.
-            Step::Run(Target::Command("dimension")) => {
-                // While a form is sketched DI is the sketch's own Aligned Dimension (slice 8), which makes the dimension the sketch keeps.
-                if self.object_sketching() {
-                    self.object_sketch_dimension(openarchistudio_core::object::DimKind::Aligned);
-                } else {
-                    self.object_dimension_tool(openarchistudio_core::object::DimKind::Aligned);
-                }
-                true
-            }
-            Step::Run(Target::Command("align")) => {
-                self.object_align_tool();
-                true
-            }
-            // Slice 6's tools: RP, CM, ME, MV, CO, RO, RE, OF, MM and DM are the core commands' shortcuts.
-            Step::Run(Target::Command(id)) => {
-                self.object_tool_command(id, &code);
-                true
-            }
-            Step::Nothing => false,
-        }
     }
 }
 

@@ -226,7 +226,7 @@ pub fn page(s: &App, k: &Kit, th: &Theme, layer: &mut Vec<El>) -> El {
         c = c.child(button(k, "assistant-delete-chats", t("Delete the saved chats"), true, |s| s.assistant_delete_chats()));
     }
     c.child(note(
-        t("The assistant sends your messages, and what it reads of the open project, to this provider, and only when you send a message. The Assistant panel (AI) asks once before the first.")
+        t("The assistant sends your messages, and what it reads of the open project, to this provider, and only when you send a message. The Assistant panel asks once before the first.")
             .to_string(),
         k,
     ))

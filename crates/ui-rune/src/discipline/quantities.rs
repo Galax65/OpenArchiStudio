@@ -1,4 +1,4 @@
-//! Structure > Quantities > Materials (QT), Steel List (BL) and Cut Plan (CU) as one dialog over the `quantities`, `steel_list` and `cut_plan`
+//! Structure > Quantities > Materials, Steel List and Cut Plan as one dialog over the `quantities`, `steel_list` and `cut_plan`
 //! commands, which read the project and change nothing. It asks which members or bars (a level, or what is selected), shows what the
 //! command returned, writes it to a .csv or .xlsx file, or makes the schedules of it (one undo step). A refusal is the command's words,
 //! said inside the dialog. Nothing is calculated until Calculate, except the page the dialog opens on: a cut plan is a purchase, so it waits

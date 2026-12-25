@@ -62,7 +62,7 @@ pub fn all() -> Vec<Tool> {
             about: "Run an OpenArchiStudio command with JSON params, e.g. wall {points: [[0,0],[5000,0]]}, door {at: [2500, 0]}, room {point: [x, y], name}, \
                     modify {id, ...fields}, delete {ids}. list_commands shows every command with its parameters. A command that fails changes nothing.",
             schema: json!({"type": "object", "properties": {
-                "command": {"type": "string", "description": "a command id such as wall, or its shortcut"},
+                "command": {"type": "string", "description": "a command id such as wall"},
                 "params": {"type": "object", "description": "the command's parameters, as JSON"},
             }, "required": ["command"]}),
         },
@@ -156,15 +156,7 @@ pub fn run(session: &mut Session, call: &Call, access: Access) -> Result<Value, 
             let filter = args["filter"].as_str().map(str::to_ascii_lowercase).unwrap_or_default();
             let has = |v: &Value| v.as_str().is_some_and(|t| t.to_ascii_lowercase().contains(&filter));
             let all = bridge::run(session, &Request::Catalog, access)?;
-            Ok(all
-                .as_array()
-                .map(|cmds| {
-                    cmds.iter()
-                        .filter(|c| has(&c["id"]) || has(&c["label"]) || c["aliases"].as_array().is_some_and(|a| a.iter().any(has)))
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default())
+            Ok(all.as_array().map(|cmds| cmds.iter().filter(|c| has(&c["id"]) || has(&c["label"])).cloned().collect()).unwrap_or_default())
         }
         "inspect_model" => exec(session, "inspect", json!({}), access),
         "query_elements" => {

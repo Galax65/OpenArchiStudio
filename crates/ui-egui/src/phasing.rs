@@ -158,7 +158,7 @@ impl BimApp {
         }
     }
 
-    /// Demolish (DW): element `id` comes down in the phase of the view on screen, the project's last unless the view has
+    /// Demolish: element `id` comes down in the phase of the view on screen, the project's last unless the view has
     /// its own, or, when it comes down in that phase already, goes back up: one `modify`, one undo step. A door or window
     /// with no phase of its own follows its wall, so only a note says so.
     pub(crate) fn demolish(&mut self, id: Id) {

@@ -16,12 +16,12 @@
 //! orbit 60                     Shift and the middle button dragged 6 px a frame for 60 frames
 //! view level Level 2           the plan of the level of that name (`view section`, `view elevation`: the first in id order)
 //! hover 200 0 40               the pointer moved 200 px right over 40 frames, no button held: what drafting does between clicks
-//! key WA                       a shortcut's letters typed (`key Escape`, `key Ctrl+Shift+G` for a chord)
+//! key Ctrl+Shift+G             a key pressed, with its modifiers (`key Escape`, `key W`)
 //! click                        the primary button pressed and let go where the pointer is
 //! idle 2                       two seconds of frames with nothing asked
 //! view 100018                  open a specific saved view, sheet or schedule by project id
 //! select wall                  every element of a category selected (`select 100003 100004` those ids)
-//! keys HH                      the letters typed, as a keyboard shortcut is
+//! action Zoom to Fit           an action of Keyboard Shortcuts done, by its name or its id (`action ui.view.zoom_fit`)
 //! click 640 520                a primary click at that point of the window, in points (`rclick` the secondary button)
 //! hover 700 500                the pointer moved there, nothing pressed
 //! screenshot /tmp/plan.png     the window as it shows now
@@ -77,15 +77,15 @@ pub enum Step {
         dy: f32,
         frames: u32,
     },
-    /// Keys typed, a frame apart: a shortcut's letters, or one named key.
-    Keys(Vec<egui::Key>, Modifiers),
+    /// A key pressed and let go, with its modifiers.
+    Key(egui::Key, Modifiers),
     /// The primary button pressed and let go where the pointer is.
     Click,
     Idle(Duration),
     /// Every element of a category, or these ids.
     Select(String),
-    /// A shortcut's letters typed at once.
-    Letters(String),
+    /// An action of Keyboard Shortcuts, by its id.
+    Action(crate::shortcuts::ActionId),
     /// A click at this point of the view, with the secondary button or not.
     ClickAt {
         at: Pos2,
@@ -156,20 +156,12 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 let v = numbers(3)?;
                 Step::Hover { dx: v[0] as f32, dy: v[1] as f32, frames: count(v[2])? }
             }
-            "key" if rest.contains('+') && rest.len() > 1 => {
-                let Ok(crate::shortcuts::Binding::Chord(c)) = crate::shortcuts::parse_binding(rest) else {
-                    return Err(bad("a shortcut such as Ctrl+G expected"));
-                };
-                Step::Keys(vec![c.key], Modifiers {
-                    ctrl: c.ctrl, command: c.ctrl, shift: c.shift, alt: c.alt, mac_cmd: c.meta,
-                })
-            }
             "key" if !rest.is_empty() => {
-                let keys: Option<Vec<egui::Key>> = match egui::Key::from_name(rest) {
-                    Some(k) if rest.chars().count() > 1 => Some(vec![k]),
-                    _ => rest.chars().map(|c| egui::Key::from_name(&c.to_ascii_uppercase().to_string())).collect(),
+                let Ok(c) = crate::shortcuts::parse_binding(rest) else {
+                    return Err(bad("a key such as Escape, W or Ctrl+G expected"));
                 };
-                Step::Keys(keys.ok_or_else(|| bad("a shortcut's letters or a key's name expected"))?, Modifiers::NONE)
+                let modifiers = Modifiers { ctrl: c.ctrl, command: c.ctrl, shift: c.shift, alt: c.alt, mac_cmd: c.meta };
+                Step::Key(c.key, modifiers)
             }
             "click" if rest.is_empty() => Step::Click,
             "command" if !rest.is_empty() => {
@@ -187,10 +179,12 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 let v = numbers(2)?;
                 Step::ClickAt { at: Pos2::new(v[0] as f32, v[1] as f32), secondary: word == "rclick" }
             }
-            "keys" if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphabetic()) => Step::Letters(rest.to_ascii_uppercase()),
+            "action" if !rest.is_empty() => {
+                Step::Action(crate::shortcuts::resolve_action(rest).ok_or_else(|| bad("an action of Keyboard Shortcuts expected"))?)
+            }
             _ => {
                 return Err(bad(
-                    "not a step: open, wait, zoom, pan, drag, view, orbit, hover, key, keys, click, rclick, select, idle, screenshot, command or quit",
+                    "not a step: open, wait, zoom, pan, drag, view, orbit, hover, key, action, click, rclick, select, idle, screenshot, command or quit",
                 ));
             }
         });
@@ -406,21 +400,22 @@ impl Bench {
                     self.finish(None);
                 }
             }
-            Step::Keys(keys, modifiers) => match keys.get(self.progress as usize) {
-                Some(&key) => {
-                    if !modifiers.is_none() {
-                        self.events.push(Event::ModifiersChanged(modifiers));
-                    }
-                    for pressed in [true, false] {
-                        self.events.push(Event::Key { key, pressed, modifiers, repeat: false, physical_key: Some(key) });
-                    }
-                    if !modifiers.is_none() {
-                        self.events.push(Event::ModifiersChanged(Modifiers::NONE));
-                    }
-                    self.progress += 1;
+            Step::Key(key, modifiers) => {
+                if self.progress > 0 {
+                    self.finish(None);
+                    return;
                 }
-                None => self.finish(None),
-            },
+                if !modifiers.is_none() {
+                    self.events.push(Event::ModifiersChanged(modifiers));
+                }
+                for pressed in [true, false] {
+                    self.events.push(Event::Key { key, pressed, modifiers, repeat: false, physical_key: Some(key) });
+                }
+                if !modifiers.is_none() {
+                    self.events.push(Event::ModifiersChanged(Modifiers::NONE));
+                }
+                self.progress += 1;
+            }
             Step::Click => {
                 if self.progress == 0 {
                     self.events.push(Event::PointerMoved(pointer));
@@ -479,13 +474,9 @@ impl Bench {
                 }
                 self.progress += 1;
             }
-            Step::Letters(letters) => {
-                for key in letters.chars().filter_map(|c| egui::Key::from_name(&c.to_string())) {
-                    for pressed in [true, false] {
-                        self.events.push(Event::Key { key, pressed, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
-                    }
-                }
-                self.finish(None);
+            Step::Action(id) => {
+                let done = app.execute_action(ctx, &id);
+                self.finish((!done).then(|| "nothing to do here".to_string()));
             }
             Step::Screenshot(path) => {
                 if self.shot.is_none() {
@@ -634,7 +625,7 @@ mod tests {
 
     #[test]
     fn a_scenario_reads_its_steps_and_says_which_line_is_not_one() {
-        let s = parse("open /a b.arch\n# a comment\nwait 60\nzoom in 3\nzoom out 2\npan 10 -5 4\nview 3d\norbit 9\nidle 1.5\nselect wall\nkeys hh\nclick 10 20\nrclick 1 2\nhover 5 6\nscreenshot x.png\nquit\n")
+        let s = parse("open /a b.arch\n# a comment\nwait 60\nzoom in 3\nzoom out 2\npan 10 -5 4\nview 3d\norbit 9\nidle 1.5\nselect wall\naction Zoom to Fit\nkey W\nkey ctrl+shift+g\nclick 10 20\nrclick 1 2\nhover 5 6\nscreenshot x.png\nquit\n")
             .unwrap();
         assert_eq!(
             s,
@@ -648,7 +639,9 @@ mod tests {
                 Step::Orbit(9),
                 Step::Idle(Duration::from_secs_f64(1.5)),
                 Step::Select("wall".into()),
-                Step::Letters("HH".into()),
+                Step::Action("ui.view.zoom_fit".into()),
+                Step::Key(egui::Key::W, Modifiers::NONE),
+                Step::Key(egui::Key::G, Modifiers { ctrl: true, command: true, shift: true, ..Modifiers::NONE }),
                 Step::ClickAt { at: Pos2::new(10.0, 20.0), secondary: false },
                 Step::ClickAt { at: Pos2::new(1.0, 2.0), secondary: true },
                 Step::HoverAt(Pos2::new(5.0, 6.0)),
@@ -673,7 +666,8 @@ mod tests {
             "view 4d",
             "command",
             "command move {",
-            "keys H1",
+            "key WA",
+            "action Jump",
             "select",
         ] {
             let e = parse(&format!("wait\n{bad}")).unwrap_err();

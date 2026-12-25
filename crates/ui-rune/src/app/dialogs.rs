@@ -12,6 +12,7 @@ use super::guard::Pending;
 use crate::discipline::report;
 use crate::finder::{self, Found, Hit};
 use crate::forms::{self, Form, Kind};
+use crate::keys::Target;
 use crate::lang::t;
 
 /// The most characters of a command's reply the dialog shows.
@@ -220,7 +221,7 @@ impl App {
         }
     }
 
-    /// Does what row `i` of Find says: puts a tool in hand, opens a command's form or shows a level. Find closes.
+    /// Does what row `i` of Find says: puts a tool in hand, does an action, opens a command's form or shows a level. Find closes.
     pub fn pick_found(&mut self, i: usize) {
         let Some(hit) = self.found().into_iter().nth(i) else { return };
         self.dialogs.find = None;
@@ -229,6 +230,9 @@ impl App {
                 if self.tool != Some(id) {
                     self.set_tool(id);
                 }
+            }
+            Found::Action(label) => {
+                self.run_target(Target::Desktop(label));
             }
             Found::Command(id) => {
                 self.open_command(id);
@@ -271,7 +275,7 @@ impl App {
         }
     }
 
-    /// Opens the form of the command with this id or shortcut; false for one the core does not have.
+    /// Opens the form of the command with this id; false for one the core does not have.
     pub fn open_command(&mut self, name: &str) -> bool {
         let Some(mut form) = Form::named(name) else { return false };
         // A field picked from the project's own names offers them; with none to offer it is typed, as it was before it was picked.

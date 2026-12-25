@@ -1,14 +1,13 @@
 //! The object window's tools in the app (slice 6): putting a Create or Modify tool or Measure in hand, what a press, a drag and a click over
-//! the canvas do with one in hand or with none (a drag from an element moves the selection, with Ctrl copies it), the Clipboard, and the
-//! shortcuts that start a tool (RP, CM, ME, MV, CO, RO, RE, OF, MM, DM). The tools themselves are `object::tools`' (methods of `ObjectDoc`,
-//! each worked out on an object and put in the draft as one step): this reaches the document shown and says what came of it in the strip.
+//! the canvas do with one in hand or with none (a drag from an element moves the selection, with Ctrl copies it), and the Clipboard. The
+//! tools themselves are `object::tools`' (methods of `ObjectDoc`, each worked out on an object and put in the draft as one step): this
+//! reaches the document shown and says what came of it in the strip.
 
 use std::path::Path;
 
 use openarchistudio_core::object::ConnectorKind;
 
 use crate::app::{App, CLICK};
-use crate::object::ribbon::Act;
 use crate::object::select::{How, Pt};
 use crate::object::tools::create::Part;
 use crate::object::tools::{Hand, Paste, Tool, modify};
@@ -215,37 +214,6 @@ impl App {
     /// The text a copy left for the system clipboard, once.
     pub fn take_object_clip_out(&mut self) -> Option<String> {
         self.objects.active_doc_mut().and_then(|d| d.tools.clip_out.take())
-    }
-
-    /// What a core command's shortcut starts in the object window (`MV`, `CO`, `RO`, `RE`, `OF`, `RP`, `CM`, `ME`, and `MM` and `DM`, which
-    /// the core's table gives to `mirror` both: `code`, what was typed, says which). False for one it doesn't.
-    pub fn object_tool_command(&mut self, id: &str, code: &str) -> bool {
-        match id {
-            "move" => self.object_modify_tool(modify::ALL[0]),
-            "copy" => self.object_modify_tool(modify::ALL[1]),
-            "rotate" => self.object_modify_tool(modify::ALL[2]),
-            "mirror" if code.ends_with("DM") => self.object_modify_tool(modify::ALL[4]),
-            "mirror" => self.object_modify_tool(modify::ALL[3]),
-            "scale_elements" => self.object_modify_tool(modify::ALL[5]),
-            "offset" => self.object_modify_tool(modify::ALL[6]),
-            "reference_plane" => self.object_datum_tool(false),
-            "component" => self.object_component_tool(),
-            "measure" => self.object_measure_tool(),
-            _ => false,
-        }
-    }
-
-    /// What a desktop action's shortcut starts in the object window (`MM`, `DM`). False for one it doesn't.
-    pub fn object_tool_label(&mut self, label: &str) -> bool {
-        match label {
-            "Mirror Pick Axis" => self.object_modify_tool(modify::ALL[3]),
-            "Mirror Draw Axis" => self.object_modify_tool(modify::ALL[4]),
-            "Offset" => self.object_modify_tool(modify::ALL[6]),
-            // MD and PP are the ribbon's Modify and Properties.
-            "Modify" => self.object_act(Act::Select, label),
-            "Properties" => self.object_act(Act::Properties, label),
-            _ => false,
-        }
     }
 }
 

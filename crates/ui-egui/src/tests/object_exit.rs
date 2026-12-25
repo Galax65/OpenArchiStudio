@@ -164,7 +164,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     assert!(editor(&h).sketching());
     assert_eq!(editor(&h).sketch.as_ref().unwrap().host, PlaneRef::Plane(CENTER_FRONT_BACK));
     // The outline picked from the planes with Pick Lines and its Lock (F10a): Left, Right, Head and Sill (Tab picks it off Ref.
-    // Level), each a line locked to its plane, then trimmed to the corners where they meet (TR).
+    // Level), each a line locked to its plane, then trimmed to the corners where they meet.
     button(&mut h, "Pick Lines");
     h.get_by_label("Lock").click();
     h.run();

@@ -362,9 +362,9 @@ pub enum Kind {
     PyAddins,
     Plugins,
     RebarDetail,
-    /// Underlay Settings (UD): the plan on screen's underlay.
+    /// Underlay Settings: the plan on screen's underlay.
     UnderlaySettings,
-    /// Manage > Purge Unused (PU).
+    /// Manage > Purge Unused.
     PurgeUnused,
     /// Structure > Framing > Framing System.
     FramingSystem,
@@ -402,7 +402,7 @@ impl Kind {
         Kind::FrameRule,
     ];
 
-    /// Its name in Find, and Revit's shortcut where egui has one.
+    /// Its name in Find.
     pub fn label(self) -> &'static str {
         match self {
             Kind::Reinforce => "Reinforce",
@@ -433,37 +433,7 @@ impl Kind {
         }
     }
 
-    pub fn shortcut(self) -> &'static str {
-        match self {
-            Kind::Reinforce => "RF",
-            Kind::Materials => "QT",
-            Kind::SteelList => "BL",
-            Kind::CutPlan => "CU",
-            Kind::PyAddins => "PY",
-            Kind::RebarDetail => "DD",
-            Kind::BuildingCodes => "BC, CK",
-            Kind::RunScript => "RS",
-            Kind::UnderlaySettings => "UD",
-            Kind::PurgeUnused => "PU",
-            Kind::FramingSystem
-            | Kind::FramingMembers
-            | Kind::FrameRule
-            | Kind::Electrical
-            | Kind::StairType
-            | Kind::CurtainPattern
-            | Kind::Snaps
-            | Kind::SelectionFilter
-            | Kind::TechnicalStandards
-            | Kind::ManageLinks
-            | Kind::MapSystem
-            | Kind::PatternLines
-            | Kind::RampType
-            | Kind::Plugins => "",
-        }
-    }
-
-    /// The command whose generic form this dialog stands in for: Find leaves that command's row out, and its shortcut or chord opens the
-    /// dialog.
+    /// The command whose generic form this dialog stands in for: Find leaves that command's row out, and running it opens the dialog.
     pub fn command(self) -> Option<&'static str> {
         match self {
             Kind::Reinforce => Some("reinforce"),
@@ -482,17 +452,6 @@ impl Kind {
     /// The dialog a command stands in for (`command`'s other way).
     pub fn of_command(id: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.command() == Some(id))
-    }
-
-    /// The dialog a desktop shortcut's label names: the codes no command has the label of (PY, RS, CK and UD).
-    pub fn of_desktop(label: &str) -> Option<Kind> {
-        match label {
-            "Underlay Settings" => Some(Kind::UnderlaySettings),
-            "Player" => Some(Kind::PyAddins),
-            "Run Script" => Some(Kind::RunScript),
-            "Code Check" => Some(Kind::BuildingCodes),
-            _ => None,
-        }
     }
 
     /// The dialog opened on the project: what is selected says which host. Why not, in words.

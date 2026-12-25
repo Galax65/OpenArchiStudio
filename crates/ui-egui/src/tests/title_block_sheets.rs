@@ -1,4 +1,4 @@
-//! New Sheet asks for a title block. The Title Block tool (TB) and Properties can change it later. Project
+//! New Sheet asks for a title block. The Title Block tool and Properties can change it later. Project
 //! parameters for Sheets and Title Blocks, the same parameters in a title block object loaded from its file, take the values
 //! typed in the sheet's Properties and the title block's, which its labels letter.
 use super::*;

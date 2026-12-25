@@ -622,15 +622,8 @@ impl Plugins {
                     let call = runtime::Call { files, update: update.clone(), params, log: &log };
                     session.transaction(&step, |s| rt.invoke_call(s, &plugin_id, &function, call))
                 };
-                let command = ExternalCommand {
-                    id,
-                    label: f.label.clone(),
-                    aliases: Vec::new(),
-                    params,
-                    menu,
-                    plugin: plugin.manifest.id.clone(),
-                    run: Arc::new(run),
-                };
+                let command =
+                    ExternalCommand { id, label: f.label.clone(), params, menu, plugin: plugin.manifest.id.clone(), run: Arc::new(run) };
                 if let Err(e) = session.register(command) {
                     self.log.note(&plugin.manifest.id, Level::Error, e);
                 }

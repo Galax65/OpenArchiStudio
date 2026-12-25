@@ -1,4 +1,4 @@
-//! Move (MV), Copy (CO), Rotate (RO), Mirror (MM, DM) and Level (LL) in the 3D view. Their points are taken as the drawing
+//! Move, Copy, Rotate, Mirror and Level in the 3D view. Their points are taken as the drawing
 //! tools take theirs: on the face under the cursor, snapped as its level's plan snaps, the second on the plane of the first. While
 //! a second point is wanted the selection's shadow shows where a click would leave it: each element's box (a wall's outline)
 //! moved, turned or mirrored as the command would, drawn over the picture, so nothing is made again while the cursor moves; the

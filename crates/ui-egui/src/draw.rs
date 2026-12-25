@@ -733,7 +733,7 @@ impl BimApp {
         let drawing = matches!(self.tool, Tool::DetailLine(_));
         panel(ui, msg!("Detail"), |ui| {
             let tip = msg!(
-                "Detail Line (DL): each click makes a line from the one before, in the Options Bar's line style; the Draw panel has the other shapes"
+                "Detail Line: each click makes a line from the one before, in the Options Bar's line style; the Draw panel has the other shapes"
             );
             let plain = self.drawing.insulation.is_none() && self.drawing.cloud.is_none();
             if crate::big_button(ui, Icon::Line, "Detail Line", drawing && plain, tip).clicked() {
@@ -767,7 +767,7 @@ impl BimApp {
                 if crate::stacked_button(ui, Icon::RepeatingDetail, msg!("Repeating Detail"), on, tip).clicked() {
                     self.set_tool(Tool::RepeatingDetail(None));
                 }
-                let tip = msg!("Create Group (GP): the selected detail lines, filled regions, notes and dimensions made one detail group");
+                let tip = msg!("Create Group: the selected detail lines, filled regions, notes and dimensions made one detail group");
                 if crate::stacked_button(ui, Icon::CreateGroup, "Create Group", false, tip).clicked() {
                     self.create_group();
                 }
@@ -993,7 +993,7 @@ impl BimApp {
         self.picked_curve_at(id, at)
     }
 
-    /// Join into Polyline (PJ): the detail lines selected, or while sketching the lines picked, joined end to end into one.
+    /// Join into Polyline: the detail lines selected, or while sketching the lines picked, joined end to end into one.
     pub(crate) fn join_polyline(&mut self) {
         if let Some(sk) = &mut self.sketch {
             let picked: Vec<usize> = sk.picked.iter().copied().collect();
@@ -1019,7 +1019,7 @@ impl BimApp {
         }
     }
 
-    /// Explode Polyline (EX): the polyline selected, or while sketching those picked, taken apart into lines and arcs.
+    /// Explode Polyline: the polyline selected, or while sketching those picked, taken apart into lines and arcs.
     pub(crate) fn explode_polyline(&mut self) {
         if let Some(sk) = &mut self.sketch {
             let picked: Vec<usize> = sk.picked.iter().copied().collect();

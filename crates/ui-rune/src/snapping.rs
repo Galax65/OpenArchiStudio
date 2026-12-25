@@ -53,7 +53,7 @@ struct Whole {
     service: AlignmentGuideService,
 }
 
-/// A snap override typed as a shortcut, for the next point picked: Revit's SE, SM, SI, SC, SP, SQ, ST and SN (that snap alone) and SO (none).
+/// A snap override, for the next point picked: one snap alone, or none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Once {
     Only(Kind),
@@ -61,8 +61,8 @@ pub enum Once {
 }
 
 impl Once {
-    /// The override a desktop shortcut's label names: none for a label that is no override (`Turn Snap Override Off` is none too, it
-    /// takes the override away).
+    /// The override an action's label names (`keys::ACTIONS`): none for a label that is no override (`Turn Snap Override Off` is none too,
+    /// it takes the override away).
     pub fn of_label(label: &str) -> Option<Once> {
         Some(match label {
             "Snap to Endpoints" => Once::Only(Kind::Endpoint),
@@ -93,7 +93,7 @@ pub struct Snapper {
 }
 
 impl Snapper {
-    /// The snaps in force for the next point: Manage > Snaps, unless a shortcut has overridden them for it.
+    /// The snaps in force for the next point: Manage > Snaps, unless an override replaces them for it.
     pub fn now(&self) -> Snaps {
         match self.once {
             Some(Once::Only(kind)) => Snaps::only(kind),
@@ -286,7 +286,7 @@ mod tests {
         assert!(s.note().is_none());
         assert_ne!(kind(&mut s), Some(Kind::Free), "a corner snaps by default");
         s.once = Some(Once::Off);
-        assert_eq!(kind(&mut s), Some(Kind::Free), "SO: the same pointer lands on nothing");
+        assert_eq!(kind(&mut s), Some(Kind::Free), "Snaps Off: the same pointer lands on nothing");
         assert_eq!(s.note().as_deref(), Some("Snaps off (next point)"));
         s.once = Some(Once::Only(Kind::Endpoint));
         assert_eq!(s.now(), Snaps::only(Kind::Endpoint));
@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn the_labels_of_the_override_shortcuts_name_one_each_and_no_other_does() {
+    fn the_labels_of_the_overrides_name_one_each_and_no_other_does() {
         let labels = [
             "Snap to Endpoints",
             "Snap to Midpoints",

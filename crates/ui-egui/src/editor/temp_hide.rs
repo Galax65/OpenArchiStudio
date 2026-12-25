@@ -1,6 +1,6 @@
 //! Temporary Hide/Isolate in the object document's view, as the project's view has it (`footer.rs`) and Revit's object editor
-//! does: Hide Element (HH), Hide Category (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR), from the view control
-//! bar's menu or the keys. What is hidden is the view's for now: no part of the draft, so neither saved, nor a step of its
+//! does: Hide Element, Hide Category, Isolate Element, Isolate Category and Reset, from the view control
+//! bar's menu, Find or the keys Keyboard Shortcuts gave them. What is hidden is the view's for now: no part of the draft, so neither saved, nor a step of its
 //! history, nor an unsaved change; it goes when the object closes. While it hides anything, the view wears the project's cyan
 //! frame and the bar says so.
 //!
@@ -62,11 +62,11 @@ fn kind_of(n: &openarchistudio_core::adaptive::Node) -> Kind {
 /// What the object document's temporary hide was asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Asked {
-    /// Hide Element (HH), or with `category` Hide Category (HC).
+    /// Hide Element, or with `category` Hide Category.
     Hide { category: bool },
-    /// Isolate Element (HI), or with `category` Isolate Category (IC).
+    /// Isolate Element, or with `category` Isolate Category.
     Isolate { category: bool },
-    /// Reset Temporary Hide/Isolate (HR).
+    /// Reset Temporary Hide/Isolate.
     Reset,
 }
 
@@ -246,10 +246,10 @@ impl BimApp {
         let mut asked = None;
         egui::Popup::menu(&r).show(|ui| {
             for (label, hide, category) in [
-                (msg!("Hide Element (HH)"), true, false),
-                (msg!("Hide Category (HC)"), true, true),
-                (msg!("Isolate Element (HI)"), false, false),
-                (msg!("Isolate Category (IC)"), false, true),
+                (msg!("Hide Element"), true, false),
+                (msg!("Hide Category"), true, true),
+                (msg!("Isolate Element"), false, false),
+                (msg!("Isolate Category"), false, true),
             ] {
                 if ui.add_enabled(picked, egui::Button::new(t(label))).clicked() {
                     asked = Some(if hide { Asked::Hide { category } } else { Asked::Isolate { category } });
@@ -260,7 +260,7 @@ impl BimApp {
             if ui.add_enabled(hides && ed.adaptive.is_none(), egui::Button::new(t("Apply Hide/Isolate to View"))).clicked() {
                 ed.apply_temp_to_view();
             }
-            if ui.add_enabled(hides, egui::Button::new(t("Reset Temporary Hide/Isolate (HR)"))).clicked() {
+            if ui.add_enabled(hides, egui::Button::new(t("Reset Temporary Hide/Isolate"))).clicked() {
                 asked = Some(Asked::Reset);
             }
         });
@@ -271,96 +271,7 @@ impl BimApp {
         }
         if ed.temporary().hides() {
             ui.add_space(8.0);
-            ui.label(RichText::new(tf("{} (HR resets)", &[t("Temporary Hide/Isolate")])).color(crate::footer::FRAME));
+            ui.label(RichText::new(t("Temporary Hide/Isolate")).color(crate::footer::FRAME));
         }
-    }
-
-    /// The object document's shortcut sequences, including Temporary Hide/Isolate and snap overrides.
-    pub(super) fn object_typed(&mut self, ctx: &Context) {
-        for ch in crate::sequence_letters(ctx) {
-            self.typed.push(ch);
-            self.typed_at = ctx.input(|i| i.time);
-            // A letter that begins no binding is no part of a sequence, and is dropped at once.
-            let started = self.typed.chars().next().and_then(crate::shortcuts::key_of_char);
-            if started.is_some_and(|k| !self.shortcuts.sequence_starts_with(k)) {
-                self.typed.remove(0);
-                continue;
-            }
-            if self.typed.len() < 2 {
-                continue;
-            }
-            if self.object_shortcut(ctx) {
-                self.typed.clear();
-                continue;
-            }
-            // Not a shortcut: the first begins no binding, and the second waits in its place.
-            if !(self.typed.len() == 2 && self.shortcuts.text_starts_three(&self.typed)) {
-                self.typed.remove(0);
-            }
-        }
-        // A letter left waiting is forgotten after the wait, so a stray key never completes a pair much later.
-        if self.typed.len() == 1 {
-            let now = ctx.input(|i| i.time);
-            let left = crate::SEQUENCE_WAIT - (now - self.typed_at);
-            if left > 0.0 {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
-            } else {
-                self.typed.clear();
-            }
-        }
-    }
-
-    /// Whether the two letters in `typed` are one of the object document's shortcuts, which it then does.
-    fn object_shortcut(&mut self, ctx: &Context) -> bool {
-        let action = self.shortcuts.action_for_text(&self.typed);
-        if let Some(id) = action.as_deref().filter(|id| crate::shortcuts::is_snap_override(id)) {
-            return self.execute_action(ctx, id);
-        }
-        // Reference Plane, in an object's plan or elevation (F4): the object document's own.
-        if self.typed == "RP"
-            && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
-            && ed.editing_2d()
-        {
-            ed.reference_plane_tool();
-            return true;
-        }
-        // Trim/Extend to Corner while a form is sketched (F10a).
-        if self.typed == "TR"
-            && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
-            && let Some(s) = ed.sketch.as_mut()
-        {
-            s.trim_tool();
-            ed.views.aligning = None;
-            return true;
-        }
-        // Aligned Dimension and Align there too (F7).
-        if matches!(self.typed.as_str(), "DI" | "AL")
-            && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
-            && ed.editing_2d()
-        {
-            if self.typed == "DI" {
-                ed.dimension_tool();
-            } else {
-                ed.align_tool();
-            }
-            return true;
-        }
-        // The view control bar's Zoom to Fit (ZF, ZE, ZA), in the view shown (`zoom.rs`).
-        if action.as_deref() == Some("ui.view.zoom_fit")
-            && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
-        {
-            ed.zoom_to_fit();
-            return true;
-        }
-        let asked = match action.as_deref() {
-            Some("ui.view.temp_hide_element") => Asked::Hide { category: false },
-            Some("ui.view.temp_hide_category") => Asked::Hide { category: true },
-            Some("ui.view.temp_isolate_element") => Asked::Isolate { category: false },
-            Some("ui.view.temp_isolate_category") => Asked::Isolate { category: true },
-            Some("ui.view.temp_reset") => Asked::Reset,
-            _ => return false,
-        };
-        self.object_temp(asked);
-        true
     }
 }

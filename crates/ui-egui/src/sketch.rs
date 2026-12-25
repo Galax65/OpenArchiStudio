@@ -1490,11 +1490,11 @@ impl BimApp {
     /// Editing tools must remain available in the sketch's contextual ribbon.
     pub(crate) fn sketch_modify_panel(&mut self, ui: &mut Ui) {
         let tools = [
-            (Icon::Align, msg!("Align"), msg!("Align (AL): pick a reference line, then what to line up with it"), Tool::Align(None)),
+            (Icon::Align, msg!("Align"), msg!("Align: pick a reference line, then what to line up with it"), Tool::Align(None)),
             (
                 Icon::Trim,
                 msg!("Trim/Extend to Corner"),
-                msg!("Trim/Extend to Corner (TR): pick two walls or two lines, on the parts to keep"),
+                msg!("Trim/Extend to Corner: pick two walls or two lines, on the parts to keep"),
                 Tool::Trim(None),
             ),
             (
@@ -1509,8 +1509,8 @@ impl BimApp {
                 msg!("Trim/Extend Multiple Elements: pick the line to trim or extend to, then each line to change, on the part to keep"),
                 Tool::TrimTo { boundary: None, many: true },
             ),
-            (Icon::Split, msg!("Split Element"), msg!("Split Element (SL): click a wall or a line where to split it"), Tool::Split),
-            (Icon::Offset, msg!("Offset"), msg!("Offset (OF): pick a wall or a line; a copy goes to the cursor's side"), Tool::Offset),
+            (Icon::Split, msg!("Split Element"), msg!("Split Element: click a wall or a line where to split it"), Tool::Split),
+            (Icon::Offset, msg!("Offset"), msg!("Offset: pick a wall or a line; a copy goes to the cursor's side"), Tool::Offset),
         ];
         let profile = self.editing_open_profile();
         let tools: Vec<_> = tools.into_iter().filter(|(_, _, _, tool)| !profile || !matches!(tool, Tool::Align(_))).collect();
@@ -1935,7 +1935,7 @@ impl BimApp {
                 (
                     Icon::FilledRegion,
                     msg!("Filled Region"),
-                    msg!("Filled Region (FR): sketch an area filled with a pattern, in this view"),
+                    msg!("Filled Region: sketch an area filled with a pattern, in this view"),
                     false,
                 ),
                 (

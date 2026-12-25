@@ -182,7 +182,7 @@ impl BimApp {
         self.session.seen()
     }
 
-    /// Temporary Hide Element (HH), or with `category`, Hide Category (HC), of what is selected.
+    /// Temporary Hide Element, or with `category`, Hide Category, of what is selected.
     pub(crate) fn temp_hide(&mut self, category: bool) {
         let Some(picked) = self.temp_picked() else { return };
         let t = self.temporary.entry(self.sheet).or_default();
@@ -193,7 +193,7 @@ impl BimApp {
         self.selection.clear();
     }
 
-    /// Temporary Isolate Element (HI), or with `category`, Isolate Category (IC): all but what is selected goes.
+    /// Temporary Isolate Element, or with `category`, Isolate Category: all but what is selected goes.
     pub(crate) fn temp_isolate(&mut self, category: bool) {
         let Some((elements, categories)) = self.temp_picked() else { return };
         let m = &self.session.model;
@@ -225,12 +225,12 @@ impl BimApp {
         Some((elements, categories))
     }
 
-    /// Reset Temporary Hide/Isolate (HR): what the view hid or isolated for now comes back, and Reveal Hidden Elements goes off.
+    /// Reset Temporary Hide/Isolate: what the view hid or isolated for now comes back, and Reveal Hidden Elements goes off.
     pub(crate) fn temp_reset(&mut self) {
         self.temporary.remove(&self.sheet);
     }
 
-    /// Reveal Hidden Elements (RH): what the view hides for good is drawn in magenta, or hidden again.
+    /// Reveal Hidden Elements: what the view hides for good is drawn in magenta, or hidden again.
     pub(crate) fn temp_reveal(&mut self) {
         if self.graphic_view().is_some() {
             let t = self.temporary.entry(self.sheet).or_default();
@@ -338,7 +338,7 @@ impl BimApp {
         ui.separator();
     }
 
-    /// Visual Style (WF, HL, SD): how the 3D view draws its surfaces; in another view, says there is none to set.
+    /// Visual Style: how the 3D view draws its surfaces; in another view, says there is none to set.
     pub(crate) fn set_visual_style(&mut self, style: VisualStyle) {
         if self.sheet == Sheet::View3D {
             let view = self.active_3d().map_or_else(|| json!("{3D}"), |id| json!(id));
@@ -379,218 +379,217 @@ impl BimApp {
                 .show(ui, |ui| {
                     // Onto a second row where the view is narrower than the bar, never under the palettes beside it.
                     ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    {
-                        if self.sheet == Sheet::View3D && icon_button(ui, Icon::View3D, "Home View").clicked() {
-                            self.home3d();
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        {
+                            if self.sheet == Sheet::View3D && icon_button(ui, Icon::View3D, "Home View").clicked() {
+                                self.home3d();
+                            }
+                            if icon_button(ui, Icon::ZoomIn, "Zoom In").clicked() {
+                                self.zoom_view(1.25);
+                            }
+                            if icon_button(ui, Icon::ZoomOut, "Zoom Out").clicked() {
+                                self.zoom_view(0.8);
+                            }
+                            if icon_button(ui, Icon::Fit, "Zoom to Fit").clicked() {
+                                self.fit();
+                            }
+                            ui.separator();
                         }
-                        if icon_button(ui, Icon::ZoomIn, "Zoom In").clicked() {
-                            self.zoom_view(1.25);
-                        }
-                        if icon_button(ui, Icon::ZoomOut, "Zoom Out").clicked() {
-                            self.zoom_view(0.8);
-                        }
-                        if icon_button(ui, Icon::Fit, "Zoom to Fit").clicked() {
-                            self.fit();
-                        }
-                        ui.separator();
-                    }
-                    if let Some(key) = self.plan_key()
-                        && let Some(view) = self.canvas.view(key)
-                    {
-                        // At 100% a printed millimetre occupies 96 / 25.4 logical pixels.
-                        let denominator = self.graphics_shown().scale_n(self.session.model.units);
-                        let zoom = view.scale * denominator * 25.4 / 96.;
-                        if zoom.is_finite() && zoom > 0. {
-                            let r = menu_button(ui, "Zoom", &format!("{:.0}%", zoom * 100.), "Zoom", None);
-                            Popup::menu(&r).show(|ui| {
-                                for percent in [25, 50, 75, 100, 150, 200, 400] {
-                                    if ui.button(format!("{percent}%")).clicked() {
-                                        self.zoom_view(percent as f64 / (zoom * 100.));
-                                        ui.close();
-                                    }
-                                }
-                                if ui.button(t("Zoom to Fit")).clicked() {
-                                    self.fit();
-                                    ui.close();
-                                }
-                            });
-                        }
-                        ui.separator();
-                        let angle = egui::Button::new(format!("{:.2}°", view.angle)).frame_when_inactive(false);
-                        if ui.add(angle).on_hover_text(t("Visibility/Graphics")).clicked() {
-                            self.open_graphics(0);
-                        }
-                        ui.separator();
-                    }
-                    match (self.graphic_view(), self.sheet == Sheet::View3D) {
-                        (Some(view), false) => self.scale_and_detail(ui, &view),
-                        (_, true) => {
-                            if self.vector_document().is_none() {
-                                let perspective = self.perspective_on();
-                                let now = if perspective { msg!("3D Perspective") } else { msg!("3D Axonometry") };
-                                let projection = menu_button(ui, "3D View", now, now, None);
-                                Popup::menu(&projection).show(|ui| {
-                                    for (on, label, keys) in [(true, "3D Perspective", "Shift+F3"), (false, "3D Axonometry", "Ctrl+F3")] {
-                                        if ui.selectable_label(perspective == on, format!("{}    {keys}", t(label))).clicked() {
-                                            self.ac_projection(on);
+                        if let Some(key) = self.plan_key()
+                            && let Some(view) = self.canvas.view(key)
+                        {
+                            // At 100% a printed millimetre occupies 96 / 25.4 logical pixels.
+                            let denominator = self.graphics_shown().scale_n(self.session.model.units);
+                            let zoom = view.scale * denominator * 25.4 / 96.;
+                            if zoom.is_finite() && zoom > 0. {
+                                let r = menu_button(ui, "Zoom", &format!("{:.0}%", zoom * 100.), "Zoom", None);
+                                Popup::menu(&r).show(|ui| {
+                                    for percent in [25, 50, 75, 100, 150, 200, 400] {
+                                        if ui.button(format!("{percent}%")).clicked() {
+                                            self.zoom_view(percent as f64 / (zoom * 100.));
                                             ui.close();
                                         }
                                     }
+                                    if ui.button(t("Zoom to Fit")).clicked() {
+                                        self.fit();
+                                        ui.close();
+                                    }
                                 });
-                                self.fly_button(ui);
                             }
-                            let now = self.graphics_shown().style;
-                            let tip = msg!(
-                                "Visual Style: how the 3D view draws surfaces: Shaded, Hidden Line (WF, HL and SD set them) or Wireframe"
-                            );
-                            let r = menu_button(ui, "Visual Style", now.name(), tip, self.controlled_by(Group::Style).as_deref());
-                            Popup::menu(&r).show(|ui| {
-                                for v in VisualStyle::ALL {
-                                    if ui.selectable_label(now == v, t(v.name())).clicked() {
-                                        self.set_visual_style(v);
-                                    }
+                            ui.separator();
+                            let angle = egui::Button::new(format!("{:.2}°", view.angle)).frame_when_inactive(false);
+                            if ui.add(angle).on_hover_text(t("Visibility/Graphics")).clicked() {
+                                self.open_graphics(0);
+                            }
+                            ui.separator();
+                        }
+                        match (self.graphic_view(), self.sheet == Sheet::View3D) {
+                            (Some(view), false) => self.scale_and_detail(ui, &view),
+                            (_, true) => {
+                                if self.vector_document().is_none() {
+                                    let perspective = self.perspective_on();
+                                    let now = if perspective { msg!("3D Perspective") } else { msg!("3D Axonometry") };
+                                    let projection = menu_button(ui, "3D View", now, now, None);
+                                    Popup::menu(&projection).show(|ui| {
+                                        for (on, label, keys) in [(true, "3D Perspective", "Shift+F3"), (false, "3D Axonometry", "Ctrl+F3")]
+                                        {
+                                            if ui.selectable_label(perspective == on, format!("{}    {keys}", t(label))).clicked() {
+                                                self.ac_projection(on);
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                    self.fly_button(ui);
                                 }
+                                let now = self.graphics_shown().style;
+                                let tip = msg!("Visual Style: how the 3D view draws surfaces: Shaded, Hidden Line or Wireframe");
+                                let r = menu_button(ui, "Visual Style", now.name(), tip, self.controlled_by(Group::Style).as_deref());
+                                Popup::menu(&r).show(|ui| {
+                                    for v in VisualStyle::ALL {
+                                        if ui.selectable_label(now == v, t(v.name())).clicked() {
+                                            self.set_visual_style(v);
+                                        }
+                                    }
+                                    ui.separator();
+                                    if ui.button(t("Graphic Display Options...")).clicked() {
+                                        self.open_display();
+                                    }
+                                });
+                                // F8: a 3D view's Detail Level, which an object's forms with Visibility Settings read.
+                                let detail = self.graphics_shown().detail;
+                                let tip = msg!("Choose the detail level for the 3D preview");
+                                let r = menu_button(ui, "Detail Level", detail.name(), tip, self.controlled_by(Group::Detail).as_deref());
+                                Popup::menu(&r).show(|ui| {
+                                    for d in Detail::ALL {
+                                        if ui.selectable_label(detail == d, t(d.name())).clicked() {
+                                            let view = self.active_3d().map_or_else(|| json!("{3D}"), |id| json!(id));
+                                            self.run("detail", json!({"view": view, "detail": d.name()}));
+                                        }
+                                    }
+                                });
+                                self.work_plane_button(ui);
                                 ui.separator();
-                                if ui.button(t("Graphic Display Options...")).clicked() {
-                                    self.open_display();
-                                }
-                            });
-                            // F8: a 3D view's Detail Level, which an object's forms with Visibility Settings read.
-                            let detail = self.graphics_shown().detail;
-                            let tip = msg!("Choose the detail level for the 3D preview");
-                            let r = menu_button(ui, "Detail Level", detail.name(), tip, self.controlled_by(Group::Detail).as_deref());
-                            Popup::menu(&r).show(|ui| {
-                                for d in Detail::ALL {
-                                    if ui.selectable_label(detail == d, t(d.name())).clicked() {
-                                        let view = self.active_3d().map_or_else(|| json!("{3D}"), |id| json!(id));
-                                        self.run("detail", json!({"view": view, "detail": d.name()}));
+                            }
+                            _ => {}
+                        }
+
+                        if let Some(view) = self.layer_view() {
+                            self.combination_picker(ui, view, 128.);
+                            ui.separator();
+                            self.pen_picker(ui);
+                            self.graphic_picker(ui);
+                            ui.separator();
+                        }
+                        self.renovation_menu(ui);
+                        self.visibility_sets(ui);
+                        if matches!(self.sheet, Sheet::Plan(_)) {
+                            let tip = msg!(
+                                "Linked 3D View: the 3D view beside this plan, cut to its level and to what it shows as it pans or changes \
+                             level; again to put the 3D view back as it was"
+                            );
+                            if small_button(ui, Icon::View3D, "Linked 3D View", self.linked_3d.is_some(), tip).clicked() {
+                                self.toggle_linked_3d();
+                            }
+                        }
+                        let tip = msg!(
+                            "Temporary Hide/Isolate: hide or isolate what is selected, or its categories, in this view until you reset it"
+                        );
+                        let r = small_button(ui, Icon::TempHide, "Temporary Hide/Isolate", temp.hides(), tip);
+                        // Revit greys out what needs a selection until there is one.
+                        let picked = !self.drawn_selection(&self.session.model).is_empty();
+                        Popup::menu(&r).show(|ui| {
+                            for (label, hide, category) in [
+                                (msg!("Hide Element"), true, false),
+                                (msg!("Hide Category"), true, true),
+                                (msg!("Isolate Element"), false, false),
+                                (msg!("Isolate Category"), false, true),
+                            ] {
+                                if ui.add_enabled(picked, egui::Button::new(t(label))).clicked() {
+                                    match hide {
+                                        true => self.temp_hide(category),
+                                        false => self.temp_isolate(category),
                                     }
                                 }
-                            });
-                            self.work_plane_button(ui);
-                            ui.separator();
-                        }
-                        _ => {}
-                    }
-
-                    if let Some(view) = self.layer_view() {
-                        self.combination_picker(ui, view, 128.);
-                        ui.separator();
-                        self.pen_picker(ui);
-                        self.graphic_picker(ui);
-                        ui.separator();
-                    }
-                    self.renovation_menu(ui);
-                    self.visibility_sets(ui);
-                    if matches!(self.sheet, Sheet::Plan(_)) {
-                        let tip = msg!(
-                            "Linked 3D View: the 3D view beside this plan, cut to its level and to what it shows as it pans or changes \
-                             level; again to put the 3D view back as it was"
-                        );
-                        if small_button(ui, Icon::View3D, "Linked 3D View", self.linked_3d.is_some(), tip).clicked() {
-                            self.toggle_linked_3d();
-                        }
-                    }
-                    let tip = msg!(
-                        "Temporary Hide/Isolate: hide or isolate what is selected, or its categories, in this view until you reset it"
-                    );
-                    let r = small_button(ui, Icon::TempHide, "Temporary Hide/Isolate", temp.hides(), tip);
-                    // Revit greys out what needs a selection until there is one.
-                    let picked = !self.drawn_selection(&self.session.model).is_empty();
-                    Popup::menu(&r).show(|ui| {
-                        for (label, hide, category) in [
-                            (msg!("Hide Element (HH)"), true, false),
-                            (msg!("Hide Category (HC)"), true, true),
-                            (msg!("Isolate Element (HI)"), false, false),
-                            (msg!("Isolate Category (IC)"), false, true),
-                        ] {
-                            if ui.add_enabled(picked, egui::Button::new(t(label))).clicked() {
-                                match hide {
-                                    true => self.temp_hide(category),
-                                    false => self.temp_isolate(category),
-                                }
                             }
-                        }
-                        ui.separator();
-                        if ui.add_enabled(temp.hides(), egui::Button::new(t("Apply Hide/Isolate to View"))).clicked() {
-                            self.temp_apply();
-                        }
-                        if ui.add_enabled(temp.hides() || temp.reveal, egui::Button::new(t("Reset Temporary Hide/Isolate (HR)"))).clicked()
-                        {
-                            self.temp_reset();
-                        }
-                    });
-                    if let Some(view) = self.grid_view() {
-                        let mut grid = self.background_grid();
-                        let before = grid;
-                        let controlled = self.grid_controlled(view);
-                        let r = small_button(
-                            ui,
-                            Icon::BackgroundGrid,
-                            "Background Grids",
-                            grid.shown() || self.grid_snapping,
-                            msg!("Show background grids, change their settings, or toggle grid snapping"),
-                        );
-                        Popup::menu(&r).show(|ui| {
-                            if let Some(note) = &controlled {
-                                ui.label(note);
-                            }
-                            ui.add_enabled_ui(controlled.is_none(), |ui| {
-                                ui.checkbox(&mut grid.visible, t("Show grids"));
-                                ui.checkbox(&mut grid.main.enabled, t("Main grid"));
-                                ui.checkbox(&mut grid.sub.enabled, t("Subgrid"));
-                                if ui.button(t("Grid settings…")).clicked() {
-                                    self.open_background_grid();
-                                    ui.close();
-                                }
-                            });
                             ui.separator();
-                            ui.checkbox(&mut self.grid_snapping, t("Grid snapping")).on_hover_text(t(
-                                "Applies to all views; snaps to the active view's enabled main grid or subgrid, even when hidden",
-                            ));
+                            if ui.add_enabled(temp.hides(), egui::Button::new(t("Apply Hide/Isolate to View"))).clicked() {
+                                self.temp_apply();
+                            }
+                            if ui.add_enabled(temp.hides() || temp.reveal, egui::Button::new(t("Reset Temporary Hide/Isolate"))).clicked() {
+                                self.temp_reset();
+                            }
                         });
-                        if grid != before {
-                            self.set_background_grid(grid);
+                        if let Some(view) = self.grid_view() {
+                            let mut grid = self.background_grid();
+                            let before = grid;
+                            let controlled = self.grid_controlled(view);
+                            let r = small_button(
+                                ui,
+                                Icon::BackgroundGrid,
+                                "Background Grids",
+                                grid.shown() || self.grid_snapping,
+                                msg!("Show background grids, change their settings, or toggle grid snapping"),
+                            );
+                            Popup::menu(&r).show(|ui| {
+                                if let Some(note) = &controlled {
+                                    ui.label(note);
+                                }
+                                ui.add_enabled_ui(controlled.is_none(), |ui| {
+                                    ui.checkbox(&mut grid.visible, t("Show grids"));
+                                    ui.checkbox(&mut grid.main.enabled, t("Main grid"));
+                                    ui.checkbox(&mut grid.sub.enabled, t("Subgrid"));
+                                    if ui.button(t("Grid settings…")).clicked() {
+                                        self.open_background_grid();
+                                        ui.close();
+                                    }
+                                });
+                                ui.separator();
+                                ui.checkbox(&mut self.grid_snapping, t("Grid snapping")).on_hover_text(t(
+                                    "Applies to all views; snaps to the active view's enabled main grid or subgrid, even when hidden",
+                                ));
+                            });
+                            if grid != before {
+                                self.set_background_grid(grid);
+                            }
                         }
-                    }
-                    let tip = msg!("Reveal Hidden Elements (RH): draw what this view hides in magenta; again to hide it");
-                    if small_button(ui, Icon::Reveal, "Reveal Hidden Elements", temp.reveal, tip).clicked() {
-                        self.temp_reveal();
-                    }
-                    // Only where there is a scan to show: the project's or a link's. A command drops a scan nothing places, so one held
-                    // is one placed.
-                    if !self.linked_model().clouds.is_empty() {
-                        let filled = self.scans_filled();
-                        let set_by = self.controlled_by(Group::Categories);
-                        let tip = msg!(
-                            "High Contrast Point Clouds: draw this view's scans in one strong colour, so what they show reads; \
+                        let tip = msg!("Reveal Hidden Elements: draw what this view hides in magenta; again to hide it");
+                        if small_button(ui, Icon::Reveal, "Reveal Hidden Elements", temp.reveal, tip).clicked() {
+                            self.temp_reveal();
+                        }
+                        // Only where there is a scan to show: the project's or a link's. A command drops a scan nothing places, so one held
+                        // is one placed.
+                        if !self.linked_model().clouds.is_empty() {
+                            let filled = self.scans_filled();
+                            let set_by = self.controlled_by(Group::Categories);
+                            let tip = msg!(
+                                "High Contrast Point Clouds: draw this view's scans in one strong colour, so what they show reads; \
                              again for their own colours. A scan given a colour of its own in Visibility/Graphics keeps it."
-                        );
-                        let r = ui
-                            .add_enabled_ui(set_by.is_none(), |ui| {
-                                small_button(ui, Icon::PointCloud, "High Contrast Point Clouds", filled, tip)
-                            })
-                            .inner;
-                        let r = match &set_by {
-                            Some(template) => r.on_disabled_hover_text(controlled_note(template)),
-                            None => r,
-                        };
-                        if r.clicked() {
-                            self.toggle_scan_contrast();
+                            );
+                            let r = ui
+                                .add_enabled_ui(set_by.is_none(), |ui| {
+                                    small_button(ui, Icon::PointCloud, "High Contrast Point Clouds", filled, tip)
+                                })
+                                .inner;
+                            let r = match &set_by {
+                                Some(template) => r.on_disabled_hover_text(controlled_note(template)),
+                                None => r,
+                            };
+                            if r.clicked() {
+                                self.toggle_scan_contrast();
+                            }
+                            self.scan_colour_menu(ui, set_by.as_deref());
                         }
-                        self.scan_colour_menu(ui, set_by.as_deref());
-                    }
-                    if temp.hides() || temp.reveal {
-                        ui.add_space(8.0);
-                        let note = if temp.reveal && !temp.hides() { msg!("Revealing hidden elements") } else { "Temporary Hide/Isolate" };
-                        ui.label(RichText::new(tf("{} (HR resets)", &[t(note)])).color(FRAME));
-                    }
-                    // The control port: off, listening, the agents connected, read-only.
-                    ui.separator();
-                    self.agents_indicator(ui);
-                    self.cowork_indicator(ui);
-                })
+                        if temp.hides() || temp.reveal {
+                            ui.add_space(8.0);
+                            let note =
+                                if temp.reveal && !temp.hides() { msg!("Revealing hidden elements") } else { "Temporary Hide/Isolate" };
+                            ui.label(RichText::new(t(note)).color(FRAME));
+                        }
+                        // The control port: off, listening, the agents connected, read-only.
+                        ui.separator();
+                        self.agents_indicator(ui);
+                        self.cowork_indicator(ui);
+                    })
                 })
                 .response
                 .rect;

@@ -1,9 +1,8 @@
 //! Keyboard shortcuts: the action registry, the bindings, keyboard input, the management dialog,
 //! and the text, JSON and Markdown files the user can read and write.
 //!
-//! A binding is either a chord (`Ctrl+Shift+D`, `F8`) or a two-key sequence (`WA`, `MV`). Chords
-//! are matched on the physical key, so `Ctrl+D` works on every layout; sequences are read from
-//! physical keys too, which is what makes `WA` work on a Russian layout.
+//! A binding is one key with its modifiers (`Ctrl+Shift+D`, `F8`, `W`), matched on the physical key,
+//! so `Ctrl+D` and `W` work on every layout.
 
 use crate::popup::Modal;
 
@@ -43,7 +42,7 @@ const BUILTIN_PREFIX: &str = "builtin:";
 /// An action's stable id: `cmd.move`, `ui.file.save_as`, `legacy.<name>`.
 pub type ActionId = Arc<str>;
 
-/// A physical key with its modifiers. `ctrl` is the platform's primary modifier (Ctrl or Cmd).
+/// A binding: a physical key with its modifiers. `ctrl` is the platform's primary modifier (Ctrl or Cmd).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct KeyChord {
     pub key: Key,
@@ -63,15 +62,6 @@ impl KeyChord {
     pub fn from_event(key: Key, modifiers: Modifiers) -> Self {
         KeyChord { key, ctrl: modifiers.command, shift: modifiers.shift, alt: modifiers.alt, meta: modifiers.mac_cmd && !modifiers.command }
     }
-}
-
-/// One keyboard binding.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Binding {
-    Chord(KeyChord),
-    Sequence([Key; 2]),
-    /// Three keys, for a user who wants `BMM` beside Revit's two-letter `BM`.
-    Sequence3([Key; 3]),
 }
 
 /// What kind of thing an action is.
@@ -332,8 +322,6 @@ pub struct ActionDef {
     pub label: &'static str,
     pub category: Category,
     pub kind: ActionKind,
-    /// The sequence bindings a starting profile gives it.
-    pub defaults: Vec<&'static str>,
     pub menu: Option<&'static str>,
     /// The name the old executor knows it by.
     pub legacy: Option<&'static str>,
@@ -404,6 +392,7 @@ const TOOL_COMMANDS: &[&str] = &[
     "door",
     "window",
     "floor",
+    "roof",
     "ceiling",
     "shell",
     "shaft",
@@ -448,6 +437,7 @@ const TOOL_COMMANDS: &[&str] = &[
     "sketch",
     "point_cloud",
     "title_block",
+    "measure",
 ];
 
 const DIALOG_COMMANDS: &[&str] = &[
@@ -504,6 +494,30 @@ const IMMEDIATE_COMMANDS: &[&str] = &[
     "purge",
     "reinforce",
     "title_block",
+    "reference_plane",
+    "curtain_grid",
+    "curtain_segment",
+    "curtain_panel_wall",
+    "specify_coordinates",
+    "rotate_project_north",
+    "structural_column",
+    "strip_footing",
+    "down_conductor",
+    "ground_conductor",
+    "cabling",
+    "spot_coordinate",
+    "tag",
+    "pin",
+    "unpin",
+    "scale_elements",
+    "fillet",
+    "model_group",
+    "edit_group",
+    "exclude_member",
+    "restore_excluded",
+    "steel_list",
+    "cut_plan",
+    "quantities",
 ];
 
 /// The window's own actions, which are not core commands.
@@ -578,7 +592,7 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.edit.modify", "Modify", Category::Edit, ActionKind::Tool, "Modify"),
     ("ui.edit.select_all_instances", "Select All Instances", Category::Edit, ActionKind::Immediate, "Select All Instances"),
     ("ui.tool.floor_structural", "Floor: Structural", Category::Structure, ActionKind::Tool, "Floor: Structural"),
-    ("ui.tool.mirror_pick", "Mirror Pick Axis", Category::Edit, ActionKind::Tool, "Mirror Pick Axis"),
+    ("ui.tool.mirror_pick", msg!("Mirror Pick Axis"), Category::Edit, ActionKind::Tool, "Mirror Pick Axis"),
     ("ui.tool.mirror_draw", "Mirror Draw Axis", Category::Edit, ActionKind::Tool, "Mirror Draw Axis"),
     ("ui.view.3d", "3D View", Category::View, ActionKind::Immediate, "3D View"),
     ("ui.view.plan", "Floor Plan", Category::View, ActionKind::Immediate, "Floor Plan"),
@@ -602,7 +616,7 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.view.zoom_fit", "Zoom to Fit", Category::View, ActionKind::Immediate, "Zoom to Fit"),
     ("ui.view.thin_lines", "Thin Lines", Category::View, ActionKind::Immediate, "Thin Lines"),
     ("ui.view.alignment_guides", "Alignment Guides", Category::View, ActionKind::Immediate, "Alignment Guides"),
-    ("ui.view.orthogonal_guides", "Orthogonal Guides", Category::View, ActionKind::Immediate, "Orthogonal Guides"),
+    ("ui.view.orthogonal_guides", msg!("Orthogonal Guides"), Category::View, ActionKind::Immediate, "Orthogonal Guides"),
     ("ui.view.hide_element", "Hide Element", Category::View, ActionKind::Immediate, "Hide Element"),
     ("ui.view.hide_category", "Hide Category", Category::View, ActionKind::Immediate, "Hide Category"),
     ("ui.view.temp_hide_element", "Temporary Hide Element", Category::View, ActionKind::Immediate, "Temporary Hide Element"),
@@ -611,9 +625,15 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.view.temp_isolate_category", "Temporary Isolate Category", Category::View, ActionKind::Immediate, "Temporary Isolate Category"),
     ("ui.view.temp_reset", "Reset Temporary Hide/Isolate", Category::View, ActionKind::Immediate, "Reset Temporary Hide/Isolate"),
     ("ui.view.reveal_hidden", "Reveal Hidden Elements", Category::View, ActionKind::Immediate, "Reveal Hidden Elements"),
-    ("ui.view.unhide_elements", "Unhide Elements", Category::View, ActionKind::Immediate, "Unhide Elements"),
+    ("ui.view.unhide_elements", msg!("Unhide Elements"), Category::View, ActionKind::Immediate, "Unhide Elements"),
     ("ui.view.unhide_category", "Unhide Category", Category::View, ActionKind::Immediate, "Unhide Category"),
-    ("ui.view.override_graphics", "Override Graphics by Element", Category::View, ActionKind::Immediate, "Override Graphics by Element"),
+    (
+        "ui.view.override_graphics",
+        msg!("Override Graphics by Element"),
+        Category::View,
+        ActionKind::Immediate,
+        "Override Graphics by Element",
+    ),
     ("ui.view.wireframe", "Wireframe", Category::View, ActionKind::Immediate, "Wireframe"),
     ("ui.view.hidden_line", "Hidden Line", Category::View, ActionKind::Immediate, "Hidden Line"),
     ("ui.view.shaded", "Shaded", Category::View, ActionKind::Immediate, "Shaded"),
@@ -640,8 +660,7 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.snap.reset", "Turn Snap Override Off", Category::Snaps, ActionKind::Immediate, "Turn Snap Override Off"),
 ];
 
-/// The chords the OpenArchiStudio profile starts with. The two-letter sequences come from the desktop's
-/// own table and the commands' aliases.
+/// The chords the built-in profile starts with, before Archicad's own ([`ARCHICAD_CHORDS`]).
 const DEFAULT_CHORDS: &[(&str, &[&str])] = &[
     ("cmd.save", &["Ctrl+S"]),
     ("ui.file.save_as", &["Ctrl+Shift+S"]),
@@ -762,37 +781,6 @@ const ARCHICAD_CHORDS: &[(&str, &[&str])] = &[
     ("ui.view.story_down", &["Ctrl+ArrowDown"]),
 ];
 
-/// Two-letter bindings the Revit-style table does not have but the command catalog names.
-const EXTRA_SEQUENCES: &[(&str, &str)] = &[
-    ("DU", "Duct"),
-    ("FI", "Isolated Footing"),
-    ("FW", "Wall Footing"),
-    ("BM", "Beam"),
-    ("PI", "Pipe"),
-    ("CN", "Conduit"),
-    ("CT", "Cable Tray"),
-    ("DC", "Down Conductor"),
-    ("GC", "Earthing Conductor"),
-    ("CB", "Cabling"),
-    ("DL", "Detail Line"),
-    ("FR", "Filled Region"),
-    ("GP", "Create Group"),
-    ("UG", "Ungroup"),
-    ("LW", "Linework"),
-    ("PT", "Paint"),
-    ("PJ", "Join into Polyline"),
-    ("EX", "Explode Polyline"),
-    ("DE", "Delete"),
-    ("UN", "Project Units"),
-    ("GD", "Graphic Display Options"),
-    ("PU", "Purge Unused"),
-    ("LK", "Link Model"),
-    ("DP", "Duplicate View"),
-    ("CR", "Section"),
-    ("TG", "Tag by Category"),
-    ("MA", "Match Properties"),
-];
-
 fn build_registry() -> Registry {
     let mut actions: Vec<ActionDef> = Vec::new();
     let mut seen_ids: HashSet<String> = HashSet::new();
@@ -803,7 +791,7 @@ fn build_registry() -> Registry {
     };
 
     for &(id, label, category, kind, legacy) in UI_ACTIONS {
-        push(ActionDef { id: Arc::from(id), label, category, kind, defaults: Vec::new(), menu: None, legacy: Some(legacy) }, &mut actions);
+        push(ActionDef { id: Arc::from(id), label, category, kind, menu: None, legacy: Some(legacy) }, &mut actions);
     }
 
     for c in openarchistudio_core::engine::commands() {
@@ -811,22 +799,14 @@ fn build_registry() -> Registry {
             ActionKind::Tool
         } else if DIALOG_COMMANDS.contains(&c.id) {
             ActionKind::Dialog
-        } else if IMMEDIATE_COMMANDS.contains(&c.id) || !c.aliases.is_empty() {
+        } else if IMMEDIATE_COMMANDS.contains(&c.id) {
             ActionKind::Immediate
         } else {
             ActionKind::Input
         };
         let id: Arc<str> = Arc::from(format!("cmd.{}", c.id));
         push(
-            ActionDef {
-                id,
-                label: c.label,
-                category: command_category(c.id, c.menu),
-                kind,
-                defaults: c.aliases.to_vec(),
-                menu: c.menu,
-                legacy: Some(c.label),
-            },
+            ActionDef { id, label: c.label, category: command_category(c.id, c.menu), kind, menu: c.menu, legacy: Some(c.label) },
             &mut actions,
         );
     }
@@ -840,39 +820,11 @@ fn build_registry() -> Registry {
         let slug = label.to_ascii_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), "_");
         let id: Arc<str> = Arc::from(format!("legacy.{slug}"));
         push(
-            ActionDef {
-                id,
-                label,
-                category: Category::Other,
-                kind: ActionKind::Immediate,
-                defaults: Vec::new(),
-                menu: None,
-                legacy: Some(label),
-            },
+            ActionDef { id, label, category: Category::Other, kind: ActionKind::Immediate, menu: None, legacy: Some(label) },
             &mut actions,
         );
     }
 
-    // The desktop's own table can name actions the old dialog did not list. Their sequences must resolve too.
-    for &(_, label) in crate::SHORTCUTS.iter() {
-        if actions.iter().any(|a| a.label == label) {
-            continue;
-        }
-        let slug = label.to_ascii_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), "_");
-        let id: Arc<str> = Arc::from(format!("legacy.{slug}"));
-        push(
-            ActionDef {
-                id,
-                label,
-                category: Category::Other,
-                kind: ActionKind::Immediate,
-                defaults: Vec::new(),
-                menu: None,
-                legacy: Some(label),
-            },
-            &mut actions,
-        );
-    }
     for f in crate::mep::FIXTURES {
         if actions.iter().any(|a| a.label == f.label) {
             continue;
@@ -880,34 +832,9 @@ fn build_registry() -> Registry {
         let slug = f.label.to_ascii_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), "_");
         let id: Arc<str> = Arc::from(format!("legacy.{slug}"));
         push(
-            ActionDef {
-                id,
-                label: f.label,
-                category: Category::Mep,
-                kind: ActionKind::Immediate,
-                defaults: Vec::new(),
-                menu: None,
-                legacy: Some(f.label),
-            },
+            ActionDef { id, label: f.label, category: Category::Mep, kind: ActionKind::Immediate, menu: None, legacy: Some(f.label) },
             &mut actions,
         );
-    }
-
-    // The starting sequences: the desktop's own table, the MEP fixtures, then the extras.
-    let mut defaults: HashMap<String, Vec<&'static str>> = HashMap::new();
-    for (keys, label) in crate::SHORTCUTS.iter().map(|(k, l)| (*k, *l)) {
-        defaults.entry(label.to_string()).or_default().push(keys);
-    }
-    for f in crate::mep::FIXTURES {
-        defaults.entry(f.label.to_string()).or_default().push(f.letters);
-    }
-    for (keys, label) in EXTRA_SEQUENCES {
-        defaults.entry(label.to_string()).or_default().push(keys);
-    }
-    for a in &mut actions {
-        if let Some(keys) = defaults.remove(a.label) {
-            a.defaults.extend(keys);
-        }
     }
 
     let mut registry = Registry { actions, by_id: HashMap::new(), by_label: HashMap::new() };
@@ -1151,6 +1078,15 @@ pub const ACTIONS: &[&str] = &[
     "Snap to Nearest",
     "Snaps Off",
     "Turn Snap Override Off",
+    msg!("Fly Mode"),
+    msg!("Code Check"),
+    msg!("Convert to Sketch"),
+    msg!("Player"),
+    msg!("Reload"),
+    msg!("New Script"),
+    msg!("Stop"),
+    msg!("Classification Manager"),
+    msg!("Underlay Settings"),
 ];
 
 /// Whether this action can override the next snap in either the project or an object.
@@ -1230,11 +1166,6 @@ pub(crate) fn key_of_char(c: char) -> Option<Key> {
     }
 }
 
-/// The physical keys a sequence's text names (`WA`, `3D`), its letters and digits alone.
-fn keys_of_text(text: &str) -> Option<Vec<Key>> {
-    text.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| key_of_char(c.to_ascii_uppercase())).collect()
-}
-
 /// The canonical name of a key, for a file and the dialog.
 pub fn key_name(key: Key) -> &'static str {
     match key {
@@ -1261,29 +1192,20 @@ fn modifier_count(chord: KeyChord) -> usize {
     usize::from(chord.ctrl) + usize::from(chord.shift) + usize::from(chord.alt) + usize::from(chord.meta)
 }
 
-/// The canonical form: `Ctrl+Shift+Alt+Meta+Key`, and sequences without a `+`.
-pub fn display_binding(b: Binding) -> String {
-    match b {
-        Binding::Sequence([a, z]) => format!("{}{}", key_name(a), key_name(z)),
-        Binding::Sequence3([a, z, c]) => format!("{}{}{}", key_name(a), key_name(z), key_name(c)),
-        Binding::Chord(c) => {
-            let mut s = String::new();
-            if c.ctrl {
-                s.push_str("Ctrl+");
-            }
-            if c.shift {
-                s.push_str("Shift+");
-            }
-            if c.alt {
-                s.push_str("Alt+");
-            }
-            if c.meta {
-                s.push_str("Meta+");
-            }
-            s.push_str(key_name(c.key));
-            s
-        }
-    }
+/// The canonical form: `Ctrl+Shift+Alt+Meta+Key`.
+pub fn display_binding(b: KeyChord) -> String {
+    let mut s = modifiers_text(b);
+    s.push_str(key_name(b.key));
+    s
+}
+
+/// The modifiers of a chord, each with its `+`.
+fn modifiers_text(b: KeyChord) -> String {
+    [(b.ctrl, "Ctrl+"), (b.shift, "Shift+"), (b.alt, "Alt+"), (b.meta, "Meta+")]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, name)| *name)
+        .collect()
 }
 
 /// The glyphs the interface language's keyboard layout prints on the physical keys where they differ from the US
@@ -1462,127 +1384,58 @@ fn altgr_glyph(key: Key, lang: Lang) -> Option<char> {
     ALTGR_LETTERS.iter().find(|(l, _)| *l == lang)?.1.iter().find(|(k, _)| *k == key).map(|(_, glyph)| *glyph)
 }
 
-/// A sequence as the interface language's layout prints it, `None` when none of its keys differ from the US ones.
-fn layout_text(keys: &[Key], lang: Lang) -> Option<String> {
-    let mut text = String::new();
-    let mut differs = false;
-    for key in keys {
-        match layout_glyph(*key, lang) {
-            Some(glyph) => {
-                differs = true;
-                text.push(glyph);
-            }
-            None => text.push_str(key_name(*key)),
-        }
-    }
-    differs.then_some(text)
-}
-
 /// The canonical form, followed in parentheses by what the interface language's layout prints on the same physical
-/// keys, when any differ: `Ctrl+Z (Ctrl+Y)` on a German or Czech QWERTZ, `WA (ZQ)` on a French AZERTY, `Ctrl+1
+/// key, when it differs: `Ctrl+Z (Ctrl+Y)` on a German or Czech QWERTZ, `W (Z)` on a French AZERTY, `Ctrl+1
 /// (Ctrl+Ă)` on a Vietnamese one. A Polish layout prints the US keys but names the national letter a key carries on
 /// `AltGr`, as `Ctrl+A (AltGr+Ą)`; a language whose layout prints the US keys, as English and Chinese do, shows the
 /// canonical form alone.
-pub fn display_binding_localized(b: Binding, lang: Lang) -> String {
+pub fn display_binding_localized(b: KeyChord, lang: Lang) -> String {
     let canonical = display_binding(b);
-    let localized = match b {
-        Binding::Chord(c) => {
-            let glyph = match layout_glyph(c.key, lang) {
-                Some(glyph) => glyph,
-                None => {
-                    return match altgr_glyph(c.key, lang) {
-                        Some(letter) => format!("{canonical} (AltGr+{letter})"),
-                        None => canonical,
-                    };
-                }
-            };
-            let mut text = String::new();
-            if c.ctrl {
-                text.push_str("Ctrl+");
-            }
-            if c.shift {
-                text.push_str("Shift+");
-            }
-            if c.alt {
-                text.push_str("Alt+");
-            }
-            if c.meta {
-                text.push_str("Meta+");
-            }
-            text.push(glyph);
-            text
-        }
-        Binding::Sequence([a, z]) => match layout_text(&[a, z], lang) {
-            Some(text) => text,
-            None => return canonical,
-        },
-        Binding::Sequence3([a, z, c]) => match layout_text(&[a, z, c], lang) {
-            Some(text) => text,
-            None => return canonical,
-        },
-    };
-    format!("{canonical} ({localized})")
+    if let Some(glyph) = layout_glyph(b.key, lang) {
+        format!("{canonical} ({}{glyph})", modifiers_text(b))
+    } else if let Some(letter) = altgr_glyph(b.key, lang) {
+        format!("{canonical} (AltGr+{letter})")
+    } else {
+        canonical
+    }
 }
 
-/// A binding as a file writes it: `Ctrl+D`, `WA`, `Plus`.
-pub fn parse_binding(text: &str) -> Result<Binding, String> {
+/// A binding as a file writes it: `Ctrl+D`, `W`, `Plus`.
+pub fn parse_binding(text: &str) -> Result<KeyChord, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err(t("An empty binding").to_string());
     }
-    if text.contains('+') {
-        let parts: Vec<&str> = text.split('+').map(str::trim).collect();
-        if parts.iter().any(|p| p.is_empty()) {
-            return Err(tf("Not a key: \"{}\"", &[text]).to_string());
-        }
-        let (key, mods) = parts.split_last().ok_or_else(|| t("An empty binding").to_string())?;
-        let (mut ctrl, mut shift, mut alt, mut meta) = (false, false, false, false);
-        for m in mods {
-            match m.to_ascii_lowercase().as_str() {
-                "ctrl" | "control" | "primary" => ctrl = true,
-                "shift" => shift = true,
-                "alt" | "option" => alt = true,
-                "meta" | "cmd" | "command" | "super" | "win" => meta = true,
-                _ => return Err(tf("Unknown modifier: \"{}\"", &[m]).to_string()),
-            }
-        }
-        let key = if key.chars().count() == 1 { key_of_char(key.chars().next().unwrap_or('\0')) } else { Key::from_name(key) }
-            .ok_or_else(|| tf("Unknown key: \"{}\"", &[text]).to_string())?;
-        if matches!(
-            key,
-            Key::ControlLeft
-                | Key::ControlRight
-                | Key::ShiftLeft
-                | Key::ShiftRight
-                | Key::AltLeft
-                | Key::AltRight
-                | Key::SuperLeft
-                | Key::SuperRight
-        ) {
-            return Err(t("A modifier alone is not a binding").to_string());
-        }
-        return Ok(Binding::Chord(KeyChord::new(key, ctrl, shift, alt, meta)));
+    let parts: Vec<String> = text.split('+').map(|p| p.chars().filter(|c| !c.is_whitespace()).collect()).collect();
+    if parts.iter().any(String::is_empty) {
+        return Err(tf("Not a key: \"{}\"", &[text]).to_string());
     }
+    let (name, mods) = parts.split_last().ok_or_else(|| t("An empty binding").to_string())?;
+    let mut chord = KeyChord::new(Key::Escape, false, false, false, false);
+    for m in mods {
+        match m.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" | "primary" => chord.ctrl = true,
+            "shift" => chord.shift = true,
+            "alt" | "option" => chord.alt = true,
+            "meta" | "cmd" | "command" | "super" | "win" => chord.meta = true,
+            _ => return Err(tf("Unknown modifier: \"{}\"", &[m]).to_string()),
+        }
+    }
+    let mut letters = name.chars();
+    let key = match (letters.next(), letters.next()) {
+        (Some(c), None) => key_of_char(c),
+        _ => Key::from_name(name),
+    };
+    chord.key = key.ok_or_else(|| tf("Unknown key: \"{}\"", &[text]).to_string())?;
+    if is_modifier(chord.key) {
+        return Err(t("A modifier alone is not a binding").to_string());
+    }
+    Ok(chord)
+}
 
-    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    let count = compact.chars().count();
-    // A named key (`F2`, `Esc`, `PageUp`) wins over its length: only what is no key's name can
-    // be a sequence.
-    if (count == 2 || count == 3) && Key::from_name(&compact).is_none() {
-        let keys: Option<Vec<Key>> = compact.chars().map(key_of_char).collect();
-        if let Some(keys) = keys
-            && keys.iter().all(|k| is_sequence_key(*k))
-        {
-            return match keys.as_slice() {
-                [a, z] => Ok(Binding::Sequence([*a, *z])),
-                [a, z, c] => Ok(Binding::Sequence3([*a, *z, *c])),
-                _ => Err(tf("Unknown key: \"{}\"", &[text]).to_string()),
-            };
-        }
-    }
-    let key = if count == 1 { key_of_char(compact.chars().next().unwrap_or('\0')) } else { Key::from_name(&compact) }
-        .ok_or_else(|| tf("Unknown key: \"{}\"", &[text]).to_string())?;
-    if matches!(
+/// Whether a key is a modifier, which is no binding by itself.
+fn is_modifier(key: Key) -> bool {
+    matches!(
         key,
         Key::ControlLeft
             | Key::ControlRight
@@ -1592,55 +1445,49 @@ pub fn parse_binding(text: &str) -> Result<Binding, String> {
             | Key::AltRight
             | Key::SuperLeft
             | Key::SuperRight
-    ) {
-        return Err(t("A modifier alone is not a binding").to_string());
-    }
-    if is_sequence_key(key) && key.name().as_bytes()[0].is_ascii_digit() {
-        return Err(tf("\"{}\" needs a modifier or a second key", &[text]).to_string());
-    }
-    Ok(Binding::Chord(KeyChord::new(key, false, false, false, false)))
+    )
 }
 
-pub(crate) fn is_sequence_key(key: Key) -> bool {
+/// Whether a key types a letter or a digit, which a tool taking a typed length keeps for itself.
+pub(crate) fn is_letter_or_digit(key: Key) -> bool {
     let name = key.name();
     name.len() == 1 && name.as_bytes()[0].is_ascii_alphanumeric()
 }
 
-/// Whether a binding may be assigned: the reserved keys are refused, and a system shortcut is
-/// accepted with a warning.
-/// Whether a chord is the system's copy, cut or paste: the primary modifier with C, X or V alone. A sequence may use
-/// those letters (`CO`, `MV`, `TX`), but no action may take the chord itself.
+/// Whether a key types a digit.
+pub(crate) fn is_digit(key: Key) -> bool {
+    let name = key.name();
+    name.len() == 1 && name.as_bytes()[0].is_ascii_digit()
+}
+
+/// Whether a chord is the system's copy, cut or paste: the primary modifier with C, X or V alone. No action may take it.
 fn is_clipboard_chord(c: &KeyChord) -> bool {
     c.ctrl && !c.shift && !c.alt && !c.meta && matches!(c.key, Key::C | Key::X | Key::V)
 }
 
-pub fn check_assignable(b: Binding) -> Result<Option<&'static str>, String> {
-    if let Binding::Chord(c) = b {
-        let bare = modifier_count(c) == 0;
-        let reserved = matches!(
-            c.key,
-            Key::Escape
-                | Key::Enter
-                | Key::Tab
-                | Key::Backspace
-                | Key::Space
-                | Key::ArrowUp
-                | Key::ArrowDown
-                | Key::ArrowLeft
-                | Key::ArrowRight
-        );
-        if bare && reserved {
-            return Err(tf("\"{}\" is reserved by the application", &[key_name(c.key)]).to_string());
-        }
-        if is_clipboard_chord(&c) {
-            return Err(tf("\"{}\" is reserved by the application", &[&display_binding(b)]).to_string());
-        }
-        if is_sequence_key(c.key) && bare && c.key.name().as_bytes()[0].is_ascii_digit() {
-            return Err(t("A letter or digit needs a modifier or a second key").to_string());
-        }
-        return Ok(system_warning(c));
+/// Whether a binding may be assigned: the reserved keys are refused, and a system shortcut is
+/// accepted with a warning. A digit alone is a typed length's.
+pub fn check_assignable(b: KeyChord) -> Result<Option<&'static str>, String> {
+    let bare = modifier_count(b) == 0;
+    let reserved = matches!(
+        b.key,
+        Key::Escape
+            | Key::Enter
+            | Key::Tab
+            | Key::Backspace
+            | Key::Space
+            | Key::ArrowUp
+            | Key::ArrowDown
+            | Key::ArrowLeft
+            | Key::ArrowRight
+    );
+    if (bare && reserved) || is_clipboard_chord(&b) {
+        return Err(tf("\"{}\" is reserved by the application", &[&display_binding(b)]).to_string());
     }
-    Ok(None)
+    if bare && is_digit(b.key) {
+        return Err(tf("\"{}\" needs a modifier", &[key_name(b.key)]).to_string());
+    }
+    Ok(system_warning(b))
 }
 
 /// A warning for a chord the system may take before the window sees it.
@@ -1774,10 +1621,8 @@ impl Default for Config {
 #[derive(Clone, Debug)]
 pub struct Shortcuts {
     pub profile: Profile,
-    by_action: BTreeMap<ActionId, Vec<Binding>>,
+    by_action: BTreeMap<ActionId, Vec<KeyChord>>,
     by_chord: HashMap<KeyChord, ActionId>,
-    by_sequence: HashMap<[Key; 2], ActionId>,
-    by_sequence3: HashMap<[Key; 3], ActionId>,
 }
 
 impl Default for Shortcuts {
@@ -1787,23 +1632,11 @@ impl Default for Shortcuts {
 }
 
 impl Shortcuts {
-    /// The starting bindings of `profile`, from the registry's sequences and the profile's chords.
+    /// The starting bindings of `profile`.
     pub fn defaults(profile: Profile) -> Shortcuts {
         let mut s = Shortcuts::empty(profile);
         if profile != Profile::Archicad {
             return s;
-        }
-        for a in registry().actions() {
-            if !a.kind.bindable() {
-                continue;
-            }
-            for spec in &a.defaults {
-                if let Ok(b) = parse_binding(spec) {
-                    // The registry's order is the precedence: a command that also claims an alias
-                    // never takes a starting binding from the action listed before it.
-                    let _ = s.add_binding(&a.id, b, false);
-                }
-            }
         }
         for (action, specs) in DEFAULT_CHORDS.iter().chain(ARCHICAD_CHORDS) {
             if let Some(id) = registry().resolve(action) {
@@ -1820,20 +1653,14 @@ impl Shortcuts {
 
     /// A session with no bindings.
     pub fn empty(profile: Profile) -> Shortcuts {
-        Shortcuts {
-            profile,
-            by_action: BTreeMap::new(),
-            by_chord: HashMap::new(),
-            by_sequence: HashMap::new(),
-            by_sequence3: HashMap::new(),
-        }
+        Shortcuts { profile, by_action: BTreeMap::new(), by_chord: HashMap::new() }
     }
 
-    pub fn bindings(&self, id: &str) -> &[Binding] {
+    pub fn bindings(&self, id: &str) -> &[KeyChord] {
         self.by_action.get(id).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    pub fn actions(&self) -> impl Iterator<Item = (&ActionId, &Vec<Binding>)> {
+    pub fn actions(&self) -> impl Iterator<Item = (&ActionId, &Vec<KeyChord>)> {
         self.by_action.iter()
     }
 
@@ -1841,66 +1668,8 @@ impl Shortcuts {
         self.by_chord.get(chord)
     }
 
-    pub fn action_for_sequence(&self, keys: [Key; 2]) -> Option<&ActionId> {
-        self.by_sequence.get(&keys)
-    }
-
-    /// The action a two- or three-character text names, for the object document and the tests.
-    pub fn action_for_text(&self, text: &str) -> Option<ActionId> {
-        match keys_of_text(text)?.as_slice() {
-            [a, z] => self.by_sequence.get(&[*a, *z]).cloned(),
-            [a, z, c] => self.by_sequence3.get(&[*a, *z, *c]).cloned(),
-            _ => None,
-        }
-    }
-
-    /// Whether a physical key starts a two- or three-key binding, so a letter typed plainly begins a shortcut.
-    pub fn sequence_starts_with(&self, key: Key) -> bool {
-        self.by_sequence.keys().any(|k| k[0] == key) || self.by_sequence3.keys().any(|k| k[0] == key)
-    }
-
-    /// Whether a two-character text starts a three-key binding, so a third letter may still come.
-    pub fn text_starts_three(&self, text: &str) -> bool {
-        match keys_of_text(text).as_deref() {
-            Some([a, z]) => self.by_sequence3.keys().any(|k| k[0] == *a && k[1] == *z),
-            _ => false,
-        }
-    }
-
-    pub fn binding_owner(&self, b: Binding) -> Option<&ActionId> {
-        match b {
-            Binding::Chord(c) => self.by_chord.get(&c),
-            Binding::Sequence(k) => self.by_sequence.get(&k),
-            Binding::Sequence3(k) => self.by_sequence3.get(&k),
-        }
-    }
-
-    fn insert_binding(&mut self, id: &ActionId, b: Binding) {
-        match b {
-            Binding::Chord(c) => {
-                self.by_chord.insert(c, id.clone());
-            }
-            Binding::Sequence(k) => {
-                self.by_sequence.insert(k, id.clone());
-            }
-            Binding::Sequence3(k) => {
-                self.by_sequence3.insert(k, id.clone());
-            }
-        }
-    }
-
-    fn remove_binding_everywhere(&mut self, b: Binding) {
-        match b {
-            Binding::Chord(c) => {
-                self.by_chord.remove(&c);
-            }
-            Binding::Sequence(k) => {
-                self.by_sequence.remove(&k);
-            }
-            Binding::Sequence3(k) => {
-                self.by_sequence3.remove(&k);
-            }
-        }
+    fn remove_binding_everywhere(&mut self, b: KeyChord) {
+        self.by_chord.remove(&b);
         for list in self.by_action.values_mut() {
             list.retain(|x| *x != b);
         }
@@ -1908,8 +1677,8 @@ impl Shortcuts {
 
     /// Adds a binding to `id`. A binding another action has is refused unless `replace`, in which
     /// case it is taken from the other action.
-    pub fn add_binding(&mut self, id: &str, b: Binding, replace: bool) -> Result<(), ActionId> {
-        if let Some(owner) = self.binding_owner(b)
+    pub fn add_binding(&mut self, id: &str, b: KeyChord, replace: bool) -> Result<(), ActionId> {
+        if let Some(owner) = self.action_for_chord(&b)
             && owner.as_ref() != id
         {
             if !replace {
@@ -1928,26 +1697,16 @@ impl Shortcuts {
             }
             list.push(b);
         }
-        self.insert_binding(&id, b);
+        self.by_chord.insert(b, id);
         Ok(())
     }
 
-    pub fn remove_binding(&mut self, id: &str, b: Binding) {
+    pub fn remove_binding(&mut self, id: &str, b: KeyChord) {
         if let Some(list) = self.by_action.get_mut(id) {
             list.retain(|x| *x != b);
         }
-        if self.binding_owner(b).is_some_and(|owner| owner.as_ref() == id) {
-            match b {
-                Binding::Chord(c) => {
-                    self.by_chord.remove(&c);
-                }
-                Binding::Sequence(k) => {
-                    self.by_sequence.remove(&k);
-                }
-                Binding::Sequence3(k) => {
-                    self.by_sequence3.remove(&k);
-                }
-            }
+        if self.action_for_chord(&b).is_some_and(|owner| owner.as_ref() == id) {
+            self.by_chord.remove(&b);
         }
     }
 
@@ -1955,18 +1714,8 @@ impl Shortcuts {
     pub fn remove_all(&mut self, id: &str) {
         let list = self.by_action.remove(id).unwrap_or_default();
         for b in list {
-            if self.binding_owner(b).is_some_and(|owner| owner.as_ref() == id) {
-                match b {
-                    Binding::Chord(c) => {
-                        self.by_chord.remove(&c);
-                    }
-                    Binding::Sequence(k) => {
-                        self.by_sequence.remove(&k);
-                    }
-                    Binding::Sequence3(k) => {
-                        self.by_sequence3.remove(&k);
-                    }
-                }
+            if self.action_for_chord(&b).is_some_and(|owner| owner.as_ref() == id) {
+                self.by_chord.remove(&b);
             }
         }
     }
@@ -2049,7 +1798,7 @@ impl Shortcuts {
 }
 
 /// The starting bindings of one action under `profile`.
-pub fn defaults_for_action(profile: Profile, id: &str) -> Vec<Binding> {
+pub fn defaults_for_action(profile: Profile, id: &str) -> Vec<KeyChord> {
     if profile == Profile::Archicad {
         // Only the winning command may recover an overridden chord on Reset.
         static DEFAULTS: OnceLock<Shortcuts> = OnceLock::new();
@@ -2072,7 +1821,7 @@ pub fn publish(shortcuts: &Shortcuts) {
     }
 }
 
-/// A tooltip with the action's bindings after it: `Move (Ctrl+D, MV)`.
+/// A tooltip with the action's bindings after it: `Move (Ctrl+D)`.
 pub fn tip_with_shortcuts(label: &str, tip: &str) -> String {
     let keys = hint_for_label(label);
     if keys.is_empty() { tip.to_string() } else { format!("{tip} ({})", keys.join(", ")) }
@@ -2110,12 +1859,12 @@ pub struct ParseIssue {
 pub struct ParsedProfile {
     pub version: u32,
     pub profile: Option<Profile>,
-    pub bindings: Vec<(ActionId, Binding)>,
+    pub bindings: Vec<(ActionId, KeyChord)>,
     pub warnings: Vec<ParseIssue>,
     pub errors: Vec<ParseIssue>,
 }
 
-/// Reads a shortcuts file: the v2 text, old Revit XML lines, `KEY - Name`, or JSON.
+/// Reads a shortcuts file: its text, a line for each binding, or JSON.
 pub fn parse_shortcuts(text: &str) -> ParsedProfile {
     let text = text.trim_start_matches('\u{feff}');
     let mut out = ParsedProfile::default();
@@ -2127,32 +1876,12 @@ pub fn parse_shortcuts(text: &str) -> ParsedProfile {
     if let Ok(value) = serde_json::from_str::<Value>(text) {
         return parse_json_file(&value, out);
     }
-    let mut owner: HashMap<Binding, ActionId> = HashMap::new();
+    let mut owner: HashMap<KeyChord, ActionId> = HashMap::new();
     let mut version_seen = false;
     for (index, raw) in lines.iter().enumerate() {
         let line_no = index + 1;
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line.contains("<Shortcut") {
-            let attr = |name: &str| {
-                let pattern = format!("{name}=\"");
-                line.split(pattern.as_str()).nth(1).and_then(|s| s.split('"').next())
-            };
-            if let (Some(cmd), Some(keys)) = (attr("CommandName").or_else(|| attr("CommandId")), attr("Shortcuts")) {
-                let Some(id) = resolve_action(cmd) else {
-                    out.errors.push(ParseIssue { line: line_no, message: tf("Unknown action: \"{}\"", &[cmd]) });
-                    continue;
-                };
-                for key in keys.split('#') {
-                    match parse_binding(key) {
-                        Ok(b) if check_assignable(b).is_ok() => add_parsed(&mut out, &mut owner, id.clone(), b, line_no),
-                        Ok(_) => out.errors.push(ParseIssue { line: line_no, message: tf("Reserved key: \"{}\"", &[key]) }),
-                        Err(e) => out.errors.push(ParseIssue { line: line_no, message: e }),
-                    }
-                }
-            }
             continue;
         }
         if let Some((name, value)) = line.split_once('=').map(|(a, b)| (a.trim(), b.trim()))
@@ -2174,34 +1903,16 @@ pub fn parse_shortcuts(text: &str) -> ParsedProfile {
             out.profile = Profile::from_code(value);
             continue;
         }
-        // `action = binding`, `action: binding`, or the old `KEY - Name`.
-        let split = line.find('=').map(|i| (i, 1)).or_else(|| line.find(':').map(|i| (i, 1))).or_else(|| line.find(" - ").map(|i| (i, 3)));
-        let Some((at, width)) = split else {
+        // `action = binding` or `action: binding`.
+        let Some((left, right)) = line.split_once('=').or_else(|| line.split_once(':')).map(|(a, b)| (a.trim(), b.trim())) else {
             out.errors.push(ParseIssue { line: line_no, message: tf("Not a binding: \"{}\"", &[line]) });
             continue;
         };
-        let (left, right) = (line[..at].trim(), line[at + width..].trim());
-        let action = resolve_action(left);
-        if let Some(id) = action {
-            match parse_binding(right) {
-                Ok(b) => match check_assignable(b) {
-                    Ok(Some(warning)) => {
-                        out.warnings.push(ParseIssue { line: line_no, message: warning.to_string() });
-                        add_parsed(&mut out, &mut owner, id, b, line_no);
-                    }
-                    Ok(None) => add_parsed(&mut out, &mut owner, id, b, line_no),
-                    Err(e) => out.errors.push(ParseIssue { line: line_no, message: e }),
-                },
-                Err(e) => out.errors.push(ParseIssue { line: line_no, message: e }),
-            }
-        } else if let (Ok(b), Some(id)) = (parse_binding(left), resolve_action(right)) {
-            // The old line `WA = Wall`: left is the key, right the action.
-            add_parsed(&mut out, &mut owner, id, b, line_no);
-        } else if width == 3 {
-            out.errors.push(ParseIssue { line: line_no, message: tf("Unknown action: \"{}\"", &[right]) });
-        } else {
+        let Some(id) = resolve_action(left) else {
             out.errors.push(ParseIssue { line: line_no, message: tf("Unknown action: \"{}\"", &[left]) });
-        }
+            continue;
+        };
+        read_binding(&mut out, &mut owner, id, right, line_no);
     }
     if !version_seen && !out.bindings.is_empty() {
         out.version = 2;
@@ -2209,7 +1920,19 @@ pub fn parse_shortcuts(text: &str) -> ParsedProfile {
     out
 }
 
-fn add_parsed(out: &mut ParsedProfile, owner: &mut HashMap<Binding, ActionId>, id: ActionId, b: Binding, line: usize) {
+/// One binding of a file as it is written, kept when it is a key the user may assign.
+fn read_binding(out: &mut ParsedProfile, owner: &mut HashMap<KeyChord, ActionId>, id: ActionId, text: &str, line: usize) {
+    let read = parse_binding(text).and_then(|b| check_assignable(b).map(|warning| (b, warning)));
+    match read {
+        Ok((b, warning)) => {
+            out.warnings.extend(warning.map(|w| ParseIssue { line, message: w.to_string() }));
+            add_parsed(out, owner, id, b, line);
+        }
+        Err(message) => out.errors.push(ParseIssue { line, message }),
+    }
+}
+
+fn add_parsed(out: &mut ParsedProfile, owner: &mut HashMap<KeyChord, ActionId>, id: ActionId, b: KeyChord, line: usize) {
     if let Some(other) = owner.get(&b)
         && other != &id
     {
@@ -2237,25 +1960,10 @@ fn parse_json_file(value: &Value, mut out: ParsedProfile) -> ParsedProfile {
                     continue;
                 };
                 for key in entry.get("keys").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-                    match parse_binding(key) {
-                        Ok(b) => add_parsed(&mut out, &mut owner, id.clone(), b, i + 1),
-                        Err(e) => out.errors.push(ParseIssue { line: i + 1, message: e }),
-                    }
+                    read_binding(&mut out, &mut owner, id.clone(), key, i + 1);
                 }
             }
         }
-        return out;
-    }
-    if let Some(obj) = value.as_object() {
-        let mut owner = HashMap::new();
-        for (i, (key, action)) in obj.iter().enumerate() {
-            let Some(action) = action.as_str() else { continue };
-            let Some(id) = resolve_action(action) else { continue };
-            if let Ok(b) = parse_binding(key) {
-                add_parsed(&mut out, &mut owner, id, b, i + 1);
-            }
-        }
-        out.version = 2;
         return out;
     }
     out.errors.push(ParseIssue { line: 1, message: t("Not a shortcuts file").to_string() });
@@ -2419,7 +2127,7 @@ fn binding_list(shortcuts: &Shortcuts, id: &str, lang: Lang) -> String {
     binding_list_of(shortcuts.bindings(id), lang)
 }
 
-fn binding_list_of(bindings: &[Binding], lang: Lang) -> String {
+fn binding_list_of(bindings: &[KeyChord], lang: Lang) -> String {
     if bindings.is_empty() {
         return "—".to_string();
     }
@@ -2479,9 +2187,8 @@ impl Filter {
 #[derive(Clone, Debug)]
 pub struct Capture {
     pub action: ActionId,
-    pub current: Option<Binding>,
-    pub keys: Vec<Key>,
-    pub conflict: Option<(Binding, ActionId)>,
+    pub current: Option<KeyChord>,
+    pub conflict: Option<(KeyChord, ActionId)>,
     pub error: Option<String>,
     pub warning: Option<String>,
 }
@@ -2625,7 +2332,7 @@ fn binding_chip(ui: &mut egui::Ui, text: &str, name: &str, editable: bool) -> (b
 }
 
 impl BimApp {
-    /// Project Browser (NP): shown, or hidden.
+    /// Project Browser: shown, or hidden.
     pub(crate) fn toggle_browser(&mut self) {
         let p = crate::dock::Palette::Browser;
         self.show_palette(p, !self.docking.shown(p));
@@ -3871,7 +3578,7 @@ impl BimApp {
                 ui.separator();
                 let mut reset_action: Option<ActionId> = None;
                 let mut remove_action: Option<ActionId> = None;
-                let mut edit_binding: Option<(ActionId, Binding)> = None;
+                let mut edit_binding: Option<(ActionId, KeyChord)> = None;
                 let mut start_capture: Option<ActionId> = None;
                 let term = self.shortcuts_dialog.search.trim().to_lowercase();
                 let mut rows: Vec<&ActionDef> = registry()
@@ -4001,11 +3708,11 @@ impl BimApp {
                 }
                 if let Some((id, b)) = edit_binding {
                     self.shortcuts_dialog.capture =
-                        Some(Capture { action: id, current: Some(b), keys: Vec::new(), conflict: None, error: None, warning: None });
+                        Some(Capture { action: id, current: Some(b), conflict: None, error: None, warning: None });
                 }
                 if let Some(id) = start_capture {
                     self.shortcuts_dialog.capture =
-                        Some(Capture { action: id, current: None, keys: Vec::new(), conflict: None, error: None, warning: None });
+                        Some(Capture { action: id, current: None, conflict: None, error: None, warning: None });
                 }
 
                 ui.add_space(4.0);
@@ -4029,8 +3736,7 @@ impl BimApp {
         });
 
         if import_asked {
-            let dialog =
-                rfd::AsyncFileDialog::new().add_filter("Shortcut files (*.bks, *.txt, *.json, *.xml)", &["bks", "txt", "json", "xml"]);
+            let dialog = rfd::AsyncFileDialog::new().add_filter("Shortcut files (*.bks, *.txt, *.json)", &["bks", "txt", "json"]);
             self.ask_file(ctx, dialog, false, |app, path| app.preview_shortcuts_file(&path));
         }
         if export_asked {
@@ -4088,17 +3794,7 @@ impl BimApp {
         let mut handled: Vec<(Key, Modifiers, bool)> = Vec::new();
         for event in &events {
             if let Event::Key { key, physical_key, pressed: true, repeat: false, modifiers, .. } = event {
-                if matches!(
-                    key,
-                    Key::ControlLeft
-                        | Key::ControlRight
-                        | Key::ShiftLeft
-                        | Key::ShiftRight
-                        | Key::AltLeft
-                        | Key::AltRight
-                        | Key::SuperLeft
-                        | Key::SuperRight
-                ) {
+                if is_modifier(*key) {
                     continue;
                 }
                 let physical = physical_key.unwrap_or(*key);
@@ -4107,34 +3803,10 @@ impl BimApp {
                     self.shortcuts_dialog.capture = None;
                     return true;
                 }
-                if *key == Key::Backspace {
-                    capture.keys.clear();
-                    capture.conflict = None;
-                    capture.error = None;
-                    continue;
-                }
-                if *key == Key::Enter && capture.keys.len() == 1 {
-                    let one = capture.keys[0];
-                    self.finish_capture(&mut capture, Binding::Chord(KeyChord::new(one, false, false, false, false)));
-                    continue;
-                }
                 if matches!(*key, Key::Tab | Key::Enter) {
                     continue;
                 }
-                let has_command = modifiers.ctrl || modifiers.alt || modifiers.command || modifiers.mac_cmd;
-                if has_command || (is_sequence_key(physical) && modifiers.shift) {
-                    let chord = KeyChord::from_event(physical, *modifiers);
-                    self.finish_capture(&mut capture, Binding::Chord(chord));
-                } else if is_sequence_key(physical) {
-                    capture.keys.push(physical);
-                    if capture.keys.len() == 2 {
-                        let pair = [capture.keys[0], capture.keys[1]];
-                        self.finish_capture(&mut capture, Binding::Sequence(pair));
-                    }
-                } else {
-                    let chord = KeyChord::from_event(physical, *modifiers);
-                    self.finish_capture(&mut capture, Binding::Chord(chord));
-                }
+                self.finish_capture(&mut capture, KeyChord::from_event(physical, *modifiers));
                 if self.shortcuts_dialog.capture.is_none() {
                     break;
                 }
@@ -4145,7 +3817,7 @@ impl BimApp {
                     Event::Cut => Key::X,
                     _ => Key::V,
                 };
-                self.finish_capture(&mut capture, Binding::Chord(KeyChord::new(key, true, false, false, false)));
+                self.finish_capture(&mut capture, KeyChord::new(key, true, false, false, false));
                 if self.shortcuts_dialog.capture.is_none() {
                     break;
                 }
@@ -4166,13 +3838,9 @@ impl BimApp {
         if let Some(capture) = self.shortcuts_dialog.capture.clone() {
             ui.group(|ui| {
                 ui.label(RichText::new(t("Press a combination…")).strong());
-                ui.label(t("A chord such as Ctrl+D, or two keys such as WA. Esc cancels; Backspace clears."));
-                let shown = if capture.keys.is_empty() { capture.current.map(|b| display_binding_localized(b, self.lang)) } else { None };
-                if let Some(shown) = shown {
-                    ui.label(RichText::new(shown).monospace());
-                }
-                if !capture.keys.is_empty() {
-                    ui.label(RichText::new(capture.keys.iter().map(|k| key_name(*k)).collect::<String>()).monospace());
+                ui.label(t("A key with its modifiers such as Ctrl+D, or a letter such as W. Esc cancels."));
+                if let Some(current) = capture.current {
+                    ui.label(RichText::new(display_binding_localized(current, self.lang)).monospace());
                 }
                 if let Some(err) = &capture.error {
                     ui.label(RichText::new(err).color(pal().error));
@@ -4213,11 +3881,12 @@ impl BimApp {
         false
     }
 
-    fn finish_capture(&mut self, capture: &mut Capture, binding: Binding) {
+    fn finish_capture(&mut self, capture: &mut Capture, binding: KeyChord) {
+        (capture.conflict, capture.warning, capture.error) = (None, None, None);
         match check_assignable(binding) {
             Err(e) => capture.error = Some(e),
             Ok(warning) => {
-                if let Some(owner) = self.shortcuts_dialog.pending.binding_owner(binding).cloned()
+                if let Some(owner) = self.shortcuts_dialog.pending.action_for_chord(&binding).cloned()
                     && owner != capture.action
                 {
                     capture.conflict = Some((binding, owner));
@@ -4343,10 +4012,6 @@ impl BimApp {
                 self.shortcuts_dialog.error = Some(t("Markdown is a help file; use Help (Markdown)… to write it.").to_string());
                 return;
             }
-            Some(e) if e == "xml" => {
-                self.shortcuts_dialog.error = Some(t("Revit XML import is supported; export it from Revit.").to_string());
-                return;
-            }
             _ => serialize_shortcuts(&set, ExportMode::All),
         };
         match write_atomic(path, &text) {
@@ -4382,29 +4047,33 @@ mod tests {
     use openarchistudio_core::engine::Session;
 
     #[test]
-    fn chords_and_sequences_parse_in_the_canonical_form() {
-        let ctrl_d = Binding::Chord(KeyChord::new(Key::D, true, false, false, false));
-        assert_eq!(parse_binding("BMM"), Ok(Binding::Sequence3([Key::B, Key::M, Key::M])));
-        assert_eq!(display_binding(Binding::Sequence3([Key::B, Key::M, Key::M])), "BMM");
+    fn bindings_parse_in_the_canonical_form() {
+        let ctrl_d = KeyChord::new(Key::D, true, false, false, false);
         assert_eq!(parse_binding("Ctrl+D"), Ok(ctrl_d));
         assert_eq!(parse_binding("Ctrl+В"), Ok(ctrl_d));
         assert_eq!(parse_binding("Primary+d"), Ok(ctrl_d));
         assert_ne!(parse_binding("Ctrl+Shift+D").unwrap(), ctrl_d);
-        assert_eq!(parse_binding("WA"), Ok(Binding::Sequence([Key::W, Key::A])));
-        assert_eq!(parse_binding("WА"), Ok(Binding::Sequence([Key::W, Key::F])), "Cyrillic А is the physical F");
-        assert_eq!(parse_binding("WФ"), Ok(Binding::Sequence([Key::W, Key::A])), "Cyrillic Ф is the physical A");
-        assert_eq!(parse_binding("F2"), Ok(Binding::Chord(KeyChord::new(Key::F2, false, false, false, false))));
+        let w = KeyChord::new(Key::W, false, false, false, false);
+        assert_eq!(parse_binding("W"), Ok(w));
+        assert_eq!(parse_binding("Page Up"), parse_binding("PageUp"));
+        for keys in ["WA", "BMM", "3D", "W A"] {
+            assert!(parse_binding(keys).unwrap_err().contains("Unknown key"), "{keys}: letters one after another are no binding");
+        }
+        assert_eq!(parse_binding("F2"), Ok(KeyChord::new(Key::F2, false, false, false, false)));
         assert!(parse_binding("Ctrl++").is_err());
         assert!(parse_binding("Ctrl+").is_err());
+        assert!(parse_binding("+").is_err());
+        assert!(parse_binding(" ").is_err());
+        assert!(parse_binding("Hyper+D").is_err());
         assert!(parse_binding("Ctrl+№").is_err());
         assert_eq!(parse_binding("D"), parse_binding("в"));
         assert_eq!(display_binding(ctrl_d), "Ctrl+D");
-        let ctrl_z = Binding::Chord(KeyChord::new(Key::Z, true, false, false, false));
-        let ctrl_w = Binding::Chord(KeyChord::new(Key::W, true, false, false, false));
-        let ctrl_1 = Binding::Chord(KeyChord::new(Key::Num1, true, false, false, false));
-        let ctrl_semicolon = Binding::Chord(KeyChord::new(Key::Semicolon, true, false, false, false));
-        let ctrl_quote = Binding::Chord(KeyChord::new(Key::Quote, true, false, false, false));
-        let ctrl_backtick = Binding::Chord(KeyChord::new(Key::Backtick, true, false, false, false));
+        let ctrl_z = KeyChord::new(Key::Z, true, false, false, false);
+        let ctrl_w = KeyChord::new(Key::W, true, false, false, false);
+        let ctrl_1 = KeyChord::new(Key::Num1, true, false, false, false);
+        let ctrl_semicolon = KeyChord::new(Key::Semicolon, true, false, false, false);
+        let ctrl_quote = KeyChord::new(Key::Quote, true, false, false, false);
+        let ctrl_backtick = KeyChord::new(Key::Backtick, true, false, false, false);
         // The hint follows the interface language's keyboard layout, not the Russian one, and is left out when the
         // layout prints the US keys.
         assert_eq!(display_binding_localized(ctrl_d, Lang::English), "Ctrl+D", "the US layout needs no hint");
@@ -4412,34 +4081,29 @@ mod tests {
         assert_eq!(display_binding_localized(ctrl_z, Lang::German), "Ctrl+Z (Ctrl+Y)");
         assert_eq!(display_binding_localized(ctrl_z, Lang::Czech), "Ctrl+Z (Ctrl+Y)");
         assert_eq!(
-            display_binding_localized(Binding::Chord(KeyChord::new(Key::Num2, true, false, false, false)), Lang::Czech),
+            display_binding_localized(KeyChord::new(Key::Num2, true, false, false, false), Lang::Czech),
             "Ctrl+2 (Ctrl+Ě)",
             "a Czech layout keeps its letters on the number row"
         );
         assert_eq!(display_binding_localized(ctrl_w, Lang::French), "Ctrl+W (Ctrl+Z)");
-        assert_eq!(display_binding_localized(Binding::Sequence([Key::W, Key::A]), Lang::French), "WA (ZQ)");
-        assert_eq!(display_binding_localized(Binding::Sequence([Key::W, Key::A]), Lang::German), "WA");
+        assert_eq!(display_binding_localized(w, Lang::French), "W (Z)");
+        assert_eq!(display_binding_localized(w, Lang::German), "W");
         assert_eq!(display_binding_localized(ctrl_semicolon, Lang::Spanish), "Ctrl+; (Ctrl+Ñ)");
         assert_eq!(display_binding_localized(ctrl_quote, Lang::Italian), "Ctrl+' (Ctrl+À)");
         assert_eq!(display_binding_localized(ctrl_backtick, Lang::Dutch), "Ctrl+` (Ctrl+@)");
         assert_eq!(display_binding_localized(ctrl_semicolon, Lang::Portuguese), "Ctrl+; (Ctrl+Ç)");
         assert_eq!(display_binding_localized(ctrl_1, Lang::Vietnamese), "Ctrl+1 (Ctrl+Ă)");
-        assert_eq!(display_binding_localized(Binding::Sequence([Key::W, Key::A]), Lang::Vietnamese), "WA");
         assert_eq!(display_binding_localized(ctrl_z, Lang::Polish), "Ctrl+Z (AltGr+Ż)", "a Polish AltGr letter");
-        assert_eq!(
-            display_binding_localized(Binding::Chord(KeyChord::new(Key::A, true, false, false, false)), Lang::Polish),
-            "Ctrl+A (AltGr+Ą)"
-        );
-        assert_eq!(display_binding_localized(Binding::Sequence([Key::W, Key::A]), Lang::Polish), "WA", "no AltGr in a sequence");
+        assert_eq!(display_binding_localized(KeyChord::new(Key::A, true, false, false, false), Lang::Polish), "Ctrl+A (AltGr+Ą)");
         assert_eq!(display_binding_localized(ctrl_1, Lang::Chinese), "Ctrl+1", "a Chinese layout prints the US keys");
         assert_eq!(display_binding_localized(ctrl_1, Lang::TraditionalChinese), "Ctrl+1");
-        assert_eq!(display_binding(Binding::Sequence([Key::W, Key::A])), "WA");
+        assert_eq!(display_binding(w), "W");
     }
 
     #[test]
     fn every_key_has_a_name_that_does_not_panic() {
         for key in Key::ALL {
-            let _ = display_binding(Binding::Chord(KeyChord::new(*key, true, false, false, false)));
+            let _ = display_binding(KeyChord::new(*key, true, false, false, false));
         }
     }
 
@@ -4449,39 +4113,32 @@ mod tests {
         assert!(check_assignable(parse_binding("Space").unwrap()).is_err());
         assert!(check_assignable(parse_binding("Delete").unwrap()).is_ok());
         assert!(check_assignable(parse_binding("Alt+F4").unwrap()).is_ok());
-        // The system's copy, cut and paste are no action's chord, though a sequence may use their letters.
+        // The system's copy, cut and paste are no action's chord.
         for key in ["Ctrl+C", "Ctrl+X", "Ctrl+V", "Primary+C"] {
             let refused = check_assignable(parse_binding(key).unwrap());
             assert!(refused.is_err(), "{key} is the clipboard's");
             assert!(refused.unwrap_err().contains("reserved"), "{key}");
         }
         assert!(check_assignable(parse_binding("Ctrl+Shift+C").unwrap()).is_ok(), "another binding");
-        assert!(check_assignable(parse_binding("CO").unwrap()).is_ok(), "a sequence, not the chord");
-        assert!(system_warning(parse_binding("Alt+F4").unwrap().chord().unwrap()).is_some());
-        assert!(system_warning(parse_binding("Ctrl+Alt+E").unwrap().chord().unwrap()).is_some());
+        assert!(check_assignable(parse_binding("C").unwrap()).is_ok(), "a letter alone");
+        assert!(check_assignable(parse_binding("1").unwrap()).unwrap_err().contains("needs a modifier"), "a digit is a typed length's");
+        assert!(check_assignable(parse_binding("Ctrl+1").unwrap()).is_ok());
+        assert!(system_warning(parse_binding("Alt+F4").unwrap()).is_some());
+        assert!(system_warning(parse_binding("Ctrl+Alt+E").unwrap()).is_some());
     }
 
     #[test]
-    fn a_clipboard_chord_in_the_settings_is_dropped() {
+    fn a_clipboard_chord_and_letters_in_a_row_in_the_settings_are_dropped() {
         let id = registry().resolve("cmd.move").unwrap();
         let config = Config {
             version: 2,
             profile: Profile::Custom,
-            bindings: vec![(id.to_string(), vec!["Ctrl+C".to_string(), "MV".to_string()])],
+            bindings: vec![(id.to_string(), vec!["Ctrl+C".to_string(), "MV".to_string(), "Ctrl+J".to_string()])],
             active_preset: None,
             presets: Vec::new(),
         };
         let loaded = Shortcuts::from_config(&config);
-        assert_eq!(loaded.bindings(&id), [parse_binding("MV").unwrap()], "Ctrl+C is not loaded");
-    }
-
-    impl Binding {
-        fn chord(self) -> Option<KeyChord> {
-            match self {
-                Binding::Chord(c) => Some(c),
-                Binding::Sequence(_) | Binding::Sequence3(_) => None,
-            }
-        }
+        assert_eq!(loaded.bindings(&id), [parse_binding("Ctrl+J").unwrap()], "neither Ctrl+C nor MV is loaded");
     }
 
     #[test]
@@ -4512,12 +4169,12 @@ mod tests {
     #[test]
     fn the_archicad_profile_has_move_on_ctrl_d_and_f8_for_layouts() {
         let s = Shortcuts::defaults(Profile::Archicad);
-        assert_eq!(s.binding_owner(parse_binding("Ctrl+U").unwrap()).map(|x| x.as_ref()), Some("ui.edit.multiply"));
+        assert_eq!(s.action_for_chord(&parse_binding("Ctrl+U").unwrap()).map(|x| x.as_ref()), Some("ui.edit.multiply"));
         let guides = registry().resolve("ui.view.alignment_guides").unwrap();
         assert!(s.bindings(&guides).contains(&parse_binding("S").unwrap()));
-        assert_eq!(s.binding_owner(parse_binding("F8").unwrap()).map(|x| x.as_ref()), Some("ui.view.last_sheet"));
+        assert_eq!(s.action_for_chord(&parse_binding("F8").unwrap()).map(|x| x.as_ref()), Some("ui.view.last_sheet"));
         assert!(!s.bindings(&guides).contains(&parse_binding("F11").unwrap()));
-        assert_eq!(s.binding_owner(parse_binding("Ctrl+D").unwrap()).map(|x| x.as_ref()), Some("cmd.move"));
+        assert_eq!(s.action_for_chord(&parse_binding("Ctrl+D").unwrap()).map(|x| x.as_ref()), Some("cmd.move"));
     }
 
     #[test]
@@ -4526,28 +4183,19 @@ mod tests {
         let move_id = registry().resolve("cmd.move").unwrap();
         let copy_id = registry().resolve("cmd.copy").unwrap();
         s.add_binding(&move_id, parse_binding("Ctrl+D").unwrap(), true).unwrap();
-        s.add_binding(&move_id, parse_binding("MV").unwrap(), true).unwrap();
+        s.add_binding(&move_id, parse_binding("Ctrl+J").unwrap(), true).unwrap();
         assert_eq!(s.bindings(&move_id).len(), 2);
         assert_eq!(s.add_binding(&copy_id, parse_binding("Ctrl+D").unwrap(), false), Err(move_id.clone()));
         s.add_binding(&copy_id, parse_binding("Ctrl+D").unwrap(), true).unwrap();
         assert_eq!(s.bindings(&move_id).len(), 1);
-        assert_eq!(s.binding_owner(parse_binding("Ctrl+D").unwrap()), Some(&copy_id));
-    }
-
-    #[test]
-    fn a_three_key_sequence_is_read_when_no_two_key_binding_starts_it() {
-        let mut s = Shortcuts::empty(Profile::Custom);
-        let id = registry().resolve("cmd.beam").unwrap();
-        s.add_binding(&id, parse_binding("BMM").unwrap(), true).unwrap();
-        assert!(s.text_starts_three("BM"), "the pair waits for a third key");
-        assert_eq!(s.action_for_text("BMM"), Some(id));
+        assert_eq!(s.action_for_chord(&parse_binding("Ctrl+D").unwrap()), Some(&copy_id));
     }
 
     #[test]
     fn version_two_files_round_trip_and_keep_the_order_of_bindings() {
         let mut s = Shortcuts::empty(Profile::Custom);
         let id = registry().resolve("cmd.move").unwrap();
-        for key in ["Ctrl+D", "Ctrl+Shift+M", "MV"] {
+        for key in ["Ctrl+D", "Ctrl+Shift+M", "V"] {
             s.add_binding(&id, parse_binding(key).unwrap(), true).unwrap();
         }
         let text = serialize_shortcuts(&s, ExportMode::All);
@@ -4562,13 +4210,33 @@ mod tests {
     }
 
     #[test]
-    fn legacy_json_xml_and_lines_are_read() {
-        let json = parse_shortcuts(r#"{"ZW": "Wall", "ZD": "Door"}"#);
-        assert_eq!(json.bindings.len(), 2);
-        let xml = parse_shortcuts(r#"<Shortcut CommandName="Wall" CommandId="ID_OBJECTS_WALL" Shortcuts="ZW#Z1" />"#);
-        assert_eq!(xml.bindings.len(), 2);
-        let lines = parse_shortcuts("ZW - Wall\nZZ = Door\n");
-        assert_eq!(lines.bindings.len(), 2);
+    fn a_file_is_lines_of_actions_or_json() {
+        let lines = parse_shortcuts("Wall = Ctrl+J\ncmd.door: Ctrl+Shift+J\n");
+        assert_eq!((lines.bindings.len(), lines.errors.len()), (2, 0), "{:?}", lines.errors);
+        let json = parse_shortcuts(r#"{"version": 2, "bindings": [{"action": "cmd.wall", "keys": ["Ctrl+J", "WA", "Ctrl+C"]}]}"#);
+        assert_eq!((json.bindings.len(), json.errors.len()), (1, 2), "letters in a row and the clipboard's chord are refused");
+        for other in [r#"{"ZW": "Wall"}"#, "ZW - Wall", r#"<Shortcut CommandName="Wall" Shortcuts="ZW" />"#] {
+            let read = parse_shortcuts(other);
+            assert!(read.bindings.is_empty() && !read.errors.is_empty(), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_built_in_profile_has_no_letters_in_a_row_and_every_tool_can_be_given_a_key() {
+        for (id, keys) in Shortcuts::defaults(Profile::Archicad).actions() {
+            for b in keys {
+                assert!(check_assignable(*b).is_ok(), "{id}: {}", display_binding(*b));
+            }
+        }
+        // Every action the desktop's tables name, by its label.
+        for label in ACTIONS.iter().copied().chain(crate::mep::FIXTURES.iter().map(|f| f.label)) {
+            assert!(registry().by_label(label).is_some_and(|a| a.kind.bindable()), "{label} takes no key");
+        }
+        for id in TOOL_COMMANDS.iter().chain(DIALOG_COMMANDS).chain(IMMEDIATE_COMMANDS) {
+            if let Some(a) = registry().get(&format!("cmd.{id}")) {
+                assert!(a.kind.bindable(), "{id}");
+            }
+        }
     }
 
     #[test]
@@ -4638,7 +4306,7 @@ mod tests {
         config.presets.push(ShortcutPreset {
             name: "Work".into(),
             base: Profile::Archicad,
-            bindings: vec![("cmd.wall".into(), vec!["WA".into()])],
+            bindings: vec![("cmd.wall".into(), vec!["W".into()])],
         });
         config.active_preset = Some("Work".into());
         assert_eq!(Config::from_json(&config.to_json(), &base), config);
@@ -4673,10 +4341,10 @@ mod tests {
         let preset = ShortcutPreset {
             name: "Hostile".into(),
             base: Profile::Custom,
-            bindings: vec![("cmd.move".into(), vec!["Ctrl+C".into(), "MV".into()]), ("no.such.action".into(), vec!["QQ".into()])],
+            bindings: vec![("cmd.move".into(), vec!["Ctrl+C".into(), "Ctrl+J".into()]), ("no.such.action".into(), vec!["Ctrl+Q".into()])],
         };
         let set = preset.to_shortcuts();
-        assert_eq!(set.bindings("cmd.move"), [parse_binding("MV").unwrap()], "the clipboard chord is dropped");
+        assert_eq!(set.bindings("cmd.move"), [parse_binding("Ctrl+J").unwrap()], "the clipboard chord is dropped");
         assert!(set.bindings("no.such.action").is_empty());
     }
 }

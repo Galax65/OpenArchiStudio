@@ -238,8 +238,8 @@ fn zoom_to_fit_fits_the_view_shown() {
         bar(&mut h, FIT);
         settle(&mut h);
         let fitted = look(&h);
-        // The bar's button, and the project's keys for it, which an object tab shares.
-        for how in [FIT, "ZF", "ZE", "ZA"] {
+        // The bar's button, and the project's action for it, which an object tab shares.
+        for how in [FIT, "ZF"] {
             // Zoomed by the wheel, which a plan's own fit used to leave as it was.
             wheel(&mut h);
             assert_ne!(look(&h), fitted, "the wheel zooms {which:?}");
@@ -459,11 +459,10 @@ fn a_drag_thin_either_way_is_a_click_and_leaves_the_region_armed() {
 fn another_tool_or_the_projects_tab_gives_the_region_up() {
     let mut h = open();
     view(&mut h, Some(Which::Plan));
-    // Reference Plane, Aligned Dimension and Align, by their keys; and Escape put each down again.
+    // Reference Plane, Aligned Dimension and Align, by their actions; and Escape put each down again.
     for keys in ["RP", "DI", "AL"] {
         bar(&mut h, REGION);
         assert!(prompted(&h));
-        h.state_mut().typed.clear();
         shortcut(&mut h, keys);
         assert!(!prompted(&h), "{keys}: no region");
         let ed = editor(&h);

@@ -37,7 +37,7 @@ impl App {
         }
     }
 
-    /// AI: shows the panel or hides it.
+    /// Shows the panel or hides it.
     pub fn toggle_assistant(&mut self) {
         self.assistant.shown = !self.assistant.shown;
         self.assistant.open = None;

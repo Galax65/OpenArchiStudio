@@ -1,4 +1,4 @@
-//! The shortcuts the user made in Keyboard Shortcuts (KS), kept in `settings.json` so they last past the window: what is written, what
+//! The shortcuts the user made in Keyboard Shortcuts, kept in `settings.json` so they last past the window: what is written, what
 //! the next window does with it, what Reset All leaves, and what a file edited by hand or damaged cannot make the window do.
 
 use super::*;
@@ -32,17 +32,18 @@ fn a_shortcut_made_is_kept_in_the_settings_and_works_in_the_next_window() {
         let file = dir.path().join("settings.json");
         let mut h = build("");
         h.state_mut().use_settings(file.clone());
-        assert!(!has(&h, "ZW", "Door"), "{profile}: not until one is made");
-        add_in_the_dialog(&mut h, "ZW", "Door");
+        assert!(!has(&h, "Ctrl+Alt+W", "Door"), "{profile}: not until one is made");
+        add_in_the_dialog(&mut h, "Ctrl+Alt+W", "Door");
         h.run();
-        assert!(has(&h, "ZW", "Door"), "{profile}");
+        assert!(has(&h, "Ctrl+Alt+W", "Door"), "{profile}");
         assert_eq!(kept(&file)["shortcuts"]["version"], json!(2), "{profile}: written in version 2");
 
         let mut again = build("");
         again.state_mut().use_settings(file.clone());
         again.run();
-        assert!(has(&again, "ZW", "Door"), "{profile}");
-        shortcut(&mut again, "ZW");
+        assert!(has(&again, "Ctrl+Alt+W", "Door"), "{profile}");
+        again.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::W);
+        again.run();
         assert!(matches!(again.state().tool, Tool::Door), "{profile}: the key made last time picks the Door tool");
     }
 }
@@ -53,16 +54,16 @@ fn reset_all_in_the_dialog_is_kept_too() {
     let file = dir.path().join("settings.json");
     let mut h = app("");
     h.state_mut().use_settings(file.clone());
-    add_in_the_dialog(&mut h, "ZW", "Door");
+    add_in_the_dialog(&mut h, "Ctrl+Alt+W", "Door");
     h.run();
-    assert!(has(&h, "ZW", "Door"));
+    assert!(has(&h, "Ctrl+Alt+W", "Door"));
 
     press(&mut h, "Reset All");
     h.state_mut().shortcuts_dialog.pending = Shortcuts::defaults(crate::shortcuts::Profile::Archicad);
     press(&mut h, "Apply Changes");
-    assert!(!has(&h, "ZW", "Door"));
+    assert!(!has(&h, "Ctrl+Alt+W", "Door"));
     press(&mut h, "Close");
-    shortcut(&mut h, "WA");
+    key(&mut h, Key::W);
     assert!(matches!(h.state().tool, Tool::Wall(_)), "and the defaults work");
 }
 
@@ -72,14 +73,14 @@ fn a_key_edited_in_the_dialog_replaces_the_old_one_in_the_file() {
     let file = dir.path().join("settings.json");
     let mut h = app("");
     h.state_mut().use_settings(file.clone());
-    add_in_the_dialog(&mut h, "ZW", "Door");
+    add_in_the_dialog(&mut h, "Ctrl+Alt+W", "Door");
     h.run();
     // The pending set swaps one binding for another, then Apply writes it.
     let id = resolve_action("Door").unwrap();
-    h.state_mut().shortcuts_dialog.pending.remove_binding(&id, parse_binding("ZW").unwrap());
-    h.state_mut().shortcuts_dialog.pending.add_binding(&id, parse_binding("ZQ").unwrap(), true).unwrap();
+    h.state_mut().shortcuts_dialog.pending.remove_binding(&id, parse_binding("Ctrl+Alt+W").unwrap());
+    h.state_mut().shortcuts_dialog.pending.add_binding(&id, parse_binding("Ctrl+Alt+Q").unwrap(), true).unwrap();
     press(&mut h, "Apply Changes");
-    assert!(has(&h, "ZQ", "Door") && !has(&h, "ZW", "Door"));
+    assert!(has(&h, "Ctrl+Alt+Q", "Door") && !has(&h, "Ctrl+Alt+W", "Door"));
 }
 
 #[test]
@@ -89,12 +90,13 @@ fn file_new_and_open_keep_the_shortcuts_and_do_not_wipe_them_from_the_file() {
     let mut h = app("");
     h.state_mut().use_settings(file.clone());
     let id = resolve_action("Wall").unwrap();
-    h.state_mut().shortcuts.add_binding(&id, parse_binding("ZW").unwrap(), true).unwrap();
+    h.state_mut().shortcuts.add_binding(&id, parse_binding("Ctrl+Alt+W").unwrap(), true).unwrap();
     h.run();
     h.state_mut().reopened();
     h.run();
-    assert!(has(&h, "ZW", "Wall"), "still there in the new project");
-    shortcut(&mut h, "ZW");
+    assert!(has(&h, "Ctrl+Alt+W", "Wall"), "still there in the new project");
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::W);
+    h.run();
     assert!(matches!(h.state().tool, Tool::Wall(_)));
     assert_eq!(kept(&file)["shortcuts"]["version"], json!(2), "and in the file");
 }
@@ -108,8 +110,8 @@ fn a_settings_file_keeps_only_edits_to_the_selected_profile() {
         "version": 2,
         "profile": "custom",
         "overrides": [
-            {"action": "cmd.wall", "keys": ["WA", "Ctrl+Shift+E"]},
-            {"action": "cmd.door", "keys": ["DR"]}
+            {"action": "cmd.wall", "keys": ["W", "Ctrl+Shift+E"]},
+            {"action": "cmd.door", "keys": ["Alt+D"]}
         ]
     }));
     assert_eq!(found.version, 2);
@@ -124,7 +126,7 @@ fn a_settings_file_keeps_only_edits_to_the_selected_profile() {
     assert!(groups.bindings("ui.edit.group").contains(&parse_binding("Ctrl+G").unwrap()));
 
     // Something that is not an object keeps the base.
-    for hostile in [json!("Wall"), json!(5), json!(null), json!(["ZW", "Wall"]), json!(true)] {
+    for hostile in [json!("Wall"), json!(5), json!(null), json!(["Ctrl+Alt+W", "Wall"]), json!(true)] {
         assert_eq!(read(hostile.clone()), base.shortcuts, "{hostile}");
     }
 }
@@ -151,7 +153,7 @@ fn a_binding_assigned_twice_belongs_to_the_first_action() {
         presets: Vec::new(),
     };
     let set = Shortcuts::from_config(&config);
-    assert_eq!(set.binding_owner(parse_binding("Ctrl+D").unwrap()).map(|s| s.to_string()), Some("cmd.move".to_string()));
+    assert_eq!(set.action_for_chord(&parse_binding("Ctrl+D").unwrap()).map(|s| s.to_string()), Some("cmd.move".to_string()));
     assert!(set.bindings("cmd.copy").is_empty());
 }
 

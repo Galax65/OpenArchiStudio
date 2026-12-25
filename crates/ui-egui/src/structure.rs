@@ -84,14 +84,14 @@ impl BimApp {
 
     /// The Structure tab: Revit's Structure panel (a column, a beam, a structural floor) and its Foundation panel.
     pub(crate) fn structure_tab(&mut self, ui: &mut Ui) {
-        self.tools(ui, "Select", &[(Icon::Modify, "Modify", "Modify (MD): select elements", Tool::Modify)]);
+        self.tools(ui, "Select", &[(Icon::Modify, "Modify", "Modify: select elements", Tool::Modify)]);
         panel(ui, "Structure", |ui| {
             let tools: [(Icon, &str, &str, Tool); 2] = [
-                (Icon::Column, "Column", msg!("Structural Column (CL): click where it stands"), Tool::Stand("structuralcolumn")),
+                (Icon::Column, "Column", msg!("Structural Column: click where it stands"), Tool::Stand("structuralcolumn")),
                 (
                     Icon::Beam,
                     "Beam",
-                    msg!("Beam (BM): click its start and its end; a chain of clicks makes a beam for each step"),
+                    msg!("Beam: click its start and its end; a chain of clicks makes a beam for each step"),
                     Tool::Run("beam", None),
                 ),
             ];
@@ -100,18 +100,18 @@ impl BimApp {
                     self.set_tool(tool);
                 }
             }
-            let tip = msg!("Floor: Structural (SB): click inside the walls to floor them with a slab that carries load");
+            let tip = msg!("Floor: Structural: click inside the walls to floor them with a slab that carries load");
             if big_button(ui, Icon::Floor, "Floor: Structural", self.tool == Tool::Floor && self.floor_structural, tip).clicked() {
                 self.structural_floor();
             }
         });
         panel(ui, msg!("Reinforcement"), |ui| {
-            let tip = msg!("Reinforce (RF): bars by rules for the selected beam, column, footing or floor");
+            let tip = msg!("Reinforce: bars by rules for the selected beam, column, footing or floor");
             if big_button(ui, Icon::Rebar, "Reinforce", self.reinforce_dialog.is_some(), tip).clicked() {
                 self.open_reinforce();
             }
             let tip = msg!(
-                "Detail (DD): the detail drawing of the selected reinforced beams, columns, footings or floors: elevation or plan, tagged bars, sections and steel list"
+                "Detail: the detail drawing of the selected reinforced beams, columns, footings or floors: elevation or plan, tagged bars, sections and steel list"
             );
             if big_button(ui, Icon::Schedule, "Detail", self.detail_dialog.is_some(), tip).clicked() {
                 self.open_rebar_detail();
@@ -119,18 +119,17 @@ impl BimApp {
         });
         panel(ui, msg!("Quantities"), |ui| {
             let open = self.steel_dialog.as_ref().map(|d| d.page);
-            let tip =
-                msg!("Materials (QT): what the beams, columns, footings and floors come to in concrete, formwork and steel, by level");
+            let tip = msg!("Materials: what the beams, columns, footings and floors come to in concrete, formwork and steel, by level");
             if big_button(ui, Icon::Beam, "Materials", open == Some(Page::Materials), tip).clicked() {
                 self.open_steel(Page::Materials);
             }
             let tip = msg!(
-                "Steel List (BL): every bar's mark, shape, count, length and weight, by level or for the project, as a list or as schedules"
+                "Steel List: every bar's mark, shape, count, length and weight, by level or for the project, as a list or as schedules"
             );
             if big_button(ui, Icon::Schedule, "Steel List", open == Some(Page::List), tip).clicked() {
                 self.open_steel(Page::List);
             }
-            let tip = msg!("Cut Plan (CU): how many stock bars of the length you type to buy for the bars, and which pieces go in each");
+            let tip = msg!("Cut Plan: how many stock bars of the length you type to buy for the bars, and which pieces go in each");
             if big_button(ui, Icon::Rebar, "Cut Plan", open == Some(Page::Plan), tip).clicked() {
                 self.open_steel(Page::Plan);
             }
@@ -187,11 +186,11 @@ impl BimApp {
         });
         panel(ui, msg!("Foundation"), |ui| {
             let tools: [(Icon, &str, &str, Tool); 2] = [
-                (Icon::Footing, "Isolated Footing", msg!("Isolated Footing (FI): click where the footing goes"), Tool::Stand("footing")),
+                (Icon::Footing, "Isolated Footing", msg!("Isolated Footing: click where the footing goes"), Tool::Stand("footing")),
                 (
                     Icon::WallFooting,
                     "Wall Footing",
-                    msg!("Wall Footing (FW): click its start and its end, or a chain of clicks, under a wall"),
+                    msg!("Wall Footing: click its start and its end, or a chain of clicks, under a wall"),
                     Tool::Run("stripfooting", None),
                 ),
             ];
@@ -260,7 +259,7 @@ impl BimApp {
         self.run("unframe", json!({"ids": hosts}));
     }
 
-    /// The Floor tool, making structural floors (SB).
+    /// The Floor tool, making structural floors.
     pub(crate) fn structural_floor(&mut self) {
         self.set_tool(Tool::Floor);
         self.floor_structural = true;

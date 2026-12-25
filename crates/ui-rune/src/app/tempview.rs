@@ -1,7 +1,7 @@
-//! Temporary Hide Element (HH), Hide Category (HC), Isolate Element (HI), Isolate Category (IC), Reset Temporary Hide/Isolate (HR) and
-//! Reveal Hidden Elements (RH) as egui's `footer.rs` has them: a view is drawn from a copy of the model with its graphics changed
-//! (`tempview.rs`), made once for each model and each setting. The window's, per view: not in the project, saved or undone. A child of
-//! `app` so it reaches the private handlers.
+//! Temporary Hide Element, Hide Category, Isolate Element, Isolate Category, Reset Temporary Hide/Isolate and Reveal Hidden Elements as
+//! egui's `footer.rs` has them: a view is drawn from a copy of the model with its graphics changed (`tempview.rs`), made once for each
+//! model and each setting. The window's, per view: not in the project, saved or undone. A child of `app` so it reaches the private
+//! handlers.
 
 use std::sync::Arc;
 
@@ -57,7 +57,8 @@ impl App {
         Some(picked)
     }
 
-    /// HH, or with `category` HC: what is selected, or all of its categories, goes from the view for now. True: it was understood.
+    /// Hide Element, or with `category` Hide Category: what is selected, or all of its categories, goes from the view for now. True: it was
+    /// understood.
     pub fn tempview_hide(&mut self, category: bool) -> bool {
         if let Some(picked) = self.tempview_picked() {
             self.tempview.of(self.view).hide(&picked, category);
@@ -66,7 +67,8 @@ impl App {
         true
     }
 
-    /// HI, or with `category` IC: all but what is selected, or all but its categories, goes from the view for now.
+    /// Isolate Element, or with `category` Isolate Category: all but what is selected, or all but its categories, goes from the view for
+    /// now.
     pub fn tempview_isolate(&mut self, category: bool) -> bool {
         if let Some(picked) = self.tempview_picked() {
             let model = Arc::clone(&self.session.model);
@@ -76,7 +78,7 @@ impl App {
         true
     }
 
-    /// HR: what the view hid or isolated for now comes back, and Reveal Hidden Elements goes off.
+    /// Reset: what the view hid or isolated for now comes back, and Reveal Hidden Elements goes off.
     pub fn tempview_reset(&mut self) -> bool {
         if self.tempview.reset(self.view) {
             self.tempview_redraw(false);
@@ -84,7 +86,7 @@ impl App {
         true
     }
 
-    /// RH: what the view hides for good is drawn in magenta, or hidden again.
+    /// Reveal Hidden Elements: what the view hides for good is drawn in magenta, or hidden again.
     pub fn tempview_reveal(&mut self) -> bool {
         if !has_graphics(self.view) {
             self.message = Some(t("This view has no graphics to override.").to_string());

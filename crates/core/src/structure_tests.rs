@@ -34,7 +34,7 @@ fn a_beam_runs_between_points_one_for_each_segment_its_top_at_the_level() {
     assert_eq!(b["axis"], json!([[0.0, 0.0, -250.0], [6000.0, 0.0, -250.0]]));
     assert_eq!(element_json(&s.model, beams[1])["length"], 4000.0);
     // Revit's shortcut for it; and closed, a ring.
-    let ring = run(&mut s, "BM", json!({"points": [[0, 0], [1000, 0], [1000, 1000]], "closed": true}));
+    let ring = run(&mut s, "beam", json!({"points": [[0, 0], [1000, 0], [1000, 1000]], "closed": true}));
     assert_eq!(ids(&ring).len(), 3);
     assert_eq!(run(&mut s, "elements", json!({"category": "beams"}))["count"], 5);
 }
@@ -140,7 +140,7 @@ fn structural_columns_and_footings_are_columns_with_a_category_and_types_of_thei
     );
     // Radial dimensions and the rest still know only the architectural kind; CL is the column's, as in Revit.
     assert_eq!(
-        run(&mut s, "CL", json!({"at": [9000, 0]}))["id"].as_u64().map(|id| element_json(&s.model, id)["category"].clone()),
+        run(&mut s, "column", json!({"at": [9000, 0]}))["id"].as_u64().map(|id| element_json(&s.model, id)["category"].clone()),
         Some(json!("column"))
     );
 }

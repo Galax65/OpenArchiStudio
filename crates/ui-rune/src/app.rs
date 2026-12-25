@@ -11,7 +11,6 @@ use rune::{Live, Pixels, TextEdit};
 use serde_json::{Value, json};
 
 use crate::camera::Camera;
-use crate::keys::Typed;
 use crate::orbit::Orbit;
 use crate::paper::Paper;
 use crate::profile::Profile;
@@ -140,8 +139,6 @@ pub struct App {
     pub views_find: TextEdit,
     /// The section or elevation shown, with the thread that makes its picture (`section.rs`).
     pub cut: Cut,
-    /// The letters of a shortcut typed and waiting for the next (`keys.rs`).
-    pub letters: Typed,
     /// The text of the last copy, for a system clipboard that has lost it; what waits to go on the system clipboard; the paste asked of
     /// it; and a paste by hand waiting for its click, as the text it will paste (`app/clip.rs`).
     pub clip_text: Option<String>,
@@ -286,7 +283,6 @@ impl App {
             views: Views::default(),
             views_find: TextEdit::new(""),
             cut: Cut::new(),
-            letters: Typed::default(),
             clip_text: None,
             clip_out: None,
             plugin_host: openarchistudio_plugin::Plugins::empty(),
@@ -941,7 +937,7 @@ impl App {
         self.framing.outline = None;
         self.framing.place = None;
         self.cut.base = None;
-        // An override typed was for a point of the tool that was in hand.
+        // An override was for a point of the tool that was in hand.
         self.snapper.once = None;
         self.reland();
     }
@@ -1016,12 +1012,10 @@ impl App {
     pub fn status(&self) -> String {
         let line = self.status_line();
         // A snap override waiting for its point is said before the rest of the line, which a message would otherwise hide.
-        let line = match self.snapper.note() {
+        match self.snapper.note() {
             Some(note) => format!("{note}   |   {line}"),
             None => line,
-        };
-        // The letters of a shortcut waiting for the next come first.
-        if self.letters.is_empty() { line } else { format!("{}   |   {line}", self.letters.text()) }
+        }
     }
 
     fn status_line(&self) -> String {

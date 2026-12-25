@@ -67,7 +67,7 @@ impl ObjectDoc {
         Ok(())
     }
 
-    /// Reference Plane (RP), or Reference Line (`line`): the tool; the selection goes.
+    /// Reference Plane, or Reference Line (`line`): the tool; the selection goes.
     pub fn tool_datum_on(&mut self, line: bool) -> Result<(), String> {
         self.tool_in(Hand::Datum { line, first: None })?;
         self.selection.clear();
@@ -75,7 +75,7 @@ impl ObjectDoc {
         Ok(())
     }
 
-    /// Measure (ME): the tool; the selection goes.
+    /// Measure: the tool; the selection goes.
     pub fn tool_measure_on(&mut self) -> Result<(), String> {
         self.tool_in(Hand::Measure(Measuring::default()))?;
         self.selection.clear();
@@ -83,7 +83,7 @@ impl ObjectDoc {
         Ok(())
     }
 
-    /// Component (CM): the first nested object's first type in hand; or why there is none.
+    /// Component: the first nested object's first type in hand; or why there is none.
     pub fn tool_component_on(&mut self) -> Result<(), String> {
         let first = self.object_definition().and_then(|f| create::nested_types(f).into_iter().next());
         let Some((object, type_name)) = first else {

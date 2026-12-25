@@ -289,7 +289,7 @@ pub fn parse(line: &str, token: &str) -> Result<Request, Error> {
     }
 }
 
-/// Refuses a command that would replace the project, by whatever name (an id or a shortcut, in any case).
+/// Refuses a command that would replace the project, its id in any case.
 fn refuse(command: &str) -> Result<(), String> {
     match find(command) {
         Some(c) if REFUSED.contains(&c.id) => Err(format!(
@@ -581,13 +581,6 @@ mod tests {
                 assert!(e.contains("would replace the project"), "{name}: {e}");
             }
         }
-        // By a shortcut: whatever an alias of a refused command is.
-        for c in REFUSED.iter().filter_map(|n| find(n)) {
-            for alias in c.aliases {
-                let e = run(&mut s, &execute(alias, json!({})), Access::Edit).unwrap_err();
-                assert!(e.contains("would replace the project"), "{alias}: {e}");
-            }
-        }
         // A script with one such line runs none of its lines, and says which.
         let text = "wall {\"points\": [[0, 5000], [4000, 5000]]}\n# a comment\nnew {}\n";
         for atomic in [false, true] {
@@ -623,7 +616,7 @@ mod tests {
         let script = |text: &str, atomic| Request::Script { text: text.into(), atomic, dry_run: false, read_only: false };
         for request in [
             wall(5000),
-            execute("WA", json!({"points": [[0, 5000], [4000, 5000]]})),
+            execute("WALL", json!({"points": [[0, 5000], [4000, 5000]]})),
             execute("undo", json!({})),
             script("inspect\nwall {\"points\": [[0, 5000], [4000, 5000]]}", false),
             script("inspect\nwall {\"points\": [[0, 5000], [4000, 5000]]}", true),

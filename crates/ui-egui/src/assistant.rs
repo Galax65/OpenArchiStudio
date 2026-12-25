@@ -1,4 +1,4 @@
-//! The Assistant palette (AI): a chat with a model of the user's choice (Anthropic, OpenAI, Google or OpenRouter, whose own list of
+//! The Assistant palette: a chat with a model of the user's choice (Anthropic, OpenAI, Google or OpenRouter, whose own list of
 //! models is read from the router) that manages the project open
 //! in this window. The chat, its provider clients and its tools are `openarchistudio-assistant`'s; this is the palette that holds the
 //! user's provider, model and key, says before the first send that the project's contents go to the provider, and takes the
@@ -617,7 +617,7 @@ impl BimApp {
         }
         ui.add_space(10.0);
         ui.label(
-            RichText::new(t("The assistant sends your messages, and what it reads of the open project, to this provider, and only when you send a message. The Assistant palette (AI) asks once before the first."))
+            RichText::new(t("The assistant sends your messages, and what it reads of the open project, to this provider, and only when you send a message. The Assistant palette asks once before the first."))
                 .color(pal().muted),
         );
     }

@@ -393,14 +393,14 @@ impl BimApp {
         }
     }
 
-    /// Player (PY): the Script Automation palette, shown or put away.
+    /// Player: the Script Automation palette, shown or put away.
     pub(crate) fn toggle_player(&mut self) {
         let shown = self.docking.shown(Palette::Scripts);
         self.show_palette(Palette::Scripts, !shown);
         self.pyaddins.reload();
     }
 
-    /// Reload (LS): the scripts and buttons read again, and Python looked for again.
+    /// Reload: the scripts and buttons read again, and Python looked for again.
     pub(crate) fn reload_pyaddins(&mut self) {
         self.pyaddins.python = None;
         self.pyaddins.described.clear();

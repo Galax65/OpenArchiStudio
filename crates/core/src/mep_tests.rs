@@ -11,9 +11,8 @@ use crate::render::{self, Drawing, POCHE, Prim, View};
 /// A run category and what is true of it.
 struct Case {
     category: &'static str,
-    /// The command that makes it, and its Revit shortcut (or the letters OpenArchiStudio gives it).
+    /// The command that makes it.
     command: &'static str,
-    alias: &'static str,
     /// The type a new one gets, and whether its section is round.
     default_type: &'static str,
     round: bool,
@@ -31,7 +30,6 @@ const CASES: &[Case] = &[
     Case {
         category: "pipe",
         command: "pipe",
-        alias: "PI",
         default_type: "PVC 50",
         round: true,
         columns: &["System", "Length", "Diameter"],
@@ -42,7 +40,6 @@ const CASES: &[Case] = &[
     Case {
         category: "duct",
         command: "duct",
-        alias: "DU",
         default_type: "Rectangular 400 x 300",
         round: false,
         columns: &["System", "Length", "Width", "Depth"],
@@ -53,7 +50,6 @@ const CASES: &[Case] = &[
     Case {
         category: "conduit",
         command: "conduit",
-        alias: "CN",
         default_type: "PVC 25",
         round: true,
         columns: &["System", "Length", "Diameter"],
@@ -64,7 +60,6 @@ const CASES: &[Case] = &[
     Case {
         category: "cabletray",
         command: "cable_tray",
-        alias: "CT",
         default_type: "Perforated 100 x 50",
         round: false,
         columns: &["System", "Length", "Width", "Depth"],
@@ -75,7 +70,6 @@ const CASES: &[Case] = &[
     Case {
         category: "wire",
         command: "wire",
-        alias: "EW",
         default_type: "Wire 2.5",
         round: true,
         columns: &["System", "Length", "Diameter"],
@@ -86,7 +80,6 @@ const CASES: &[Case] = &[
     Case {
         category: "downconductor",
         command: "down_conductor",
-        alias: "DC",
         default_type: "Steel 8",
         round: true,
         columns: &["System", "Length", "Width", "Depth"],
@@ -97,7 +90,6 @@ const CASES: &[Case] = &[
     Case {
         category: "groundconductor",
         command: "ground_conductor",
-        alias: "GC",
         default_type: "Copper 9",
         round: true,
         columns: &["System", "Length", "Width", "Depth"],
@@ -108,7 +100,6 @@ const CASES: &[Case] = &[
     Case {
         category: "cable",
         command: "cabling",
-        alias: "CB",
         default_type: "Cat6",
         round: true,
         columns: &["System", "Length", "Diameter"],
@@ -172,9 +163,9 @@ fn a_run_of_the_mep_is_made_between_points_one_for_each_segment_centred_on_its_h
             c.category
         );
         assert_eq!(element_json(&s.model, made[1])["length"], 4000.0);
-        // The shortcut; closed, a ring; the plural finds them.
-        let ring = run(&mut s, c.alias, json!({"points": [[0, 0], [1000, 0], [1000, 1000]], "closed": true}));
-        assert_eq!(ids(&ring).len(), 3, "{}", c.alias);
+        // Closed, a ring; the plural finds them.
+        let ring = run(&mut s, c.command, json!({"points": [[0, 0], [1000, 0], [1000, 1000]], "closed": true}));
+        assert_eq!(ids(&ring).len(), 3, "{}", c.command);
         assert_eq!(run(&mut s, "elements", json!({"category": plural(c)}))["count"], 5, "{}", c.category);
     }
 }
@@ -1165,9 +1156,9 @@ fn a_placed_device_is_written_to_ifc_with_the_electrical_device_property_set() {
 #[test]
 fn measured_carrier_fill_keeps_the_existing_carrier_commands_and_type_guids() {
     let mut s = Session::new();
-    for (alias, category, name) in [("CN", "conduit", "Measured pipe"), ("CT", "cabletray", "Measured box")] {
+    for (command, category, name) in [("conduit", "conduit", "Measured pipe"), ("cable_tray", "cabletray", "Measured box")] {
         run(&mut s, "type", json!({"category":category,"name":name,"width":100,"depth":60,"round":category == "conduit"}));
-        let made = run(&mut s, alias, json!({"type":name,"points":[[0,0],[6000,0]]}));
+        let made = run(&mut s, command, json!({"type":name,"points":[[0,0],[6000,0]]}));
         let id = ids(&made)[0];
         let guid = s.model.library.guid(&crate::library::Kind::Type(category.into()), name).unwrap();
         assert_eq!(element_json(&s.model, id)["category"], category);
@@ -1194,7 +1185,7 @@ fn measured_carrier_fill_keeps_the_existing_carrier_commands_and_type_guids() {
 #[test]
 fn measured_carrier_fill_checks_the_selected_enclosure_and_dimensions() {
     let mut s = Session::new();
-    let made = run(&mut s, "CT", json!({"points":[[0,0],[6000,0]]}));
+    let made = run(&mut s, "cable_tray", json!({"points":[[0,0],[6000,0]]}));
     let id = ids(&made)[0];
     for params in [
         json!({"id":id,"profile":"nbr5410_2004","inside_diameter":40,"areas":[20]}),
@@ -1211,13 +1202,14 @@ fn carrier_type_measurements_survive_save_and_keep_type_guids() {
     let mut s = Session::new();
     let files = tempfile::tempdir().unwrap();
     let path = files.path().join("carriers.arch");
-    for (alias, category, section) in
-        [("CN", "conduit", json!({"diameter":40})), ("CT", "cabletray", json!({"width":80,"depth":40,"enclosure":"lidded_box"}))]
-    {
+    for (command, category, section) in [
+        ("conduit", "conduit", json!({"diameter":40})),
+        ("cable_tray", "cabletray", json!({"width":80,"depth":40,"enclosure":"lidded_box"})),
+    ] {
         let kind = crate::library::Kind::Type(category.into());
         run(&mut s, "type", json!({"category":category,"name":"Measured","width":100,"depth":60,"round":category == "conduit"}));
         let guid = s.model.library.guid(&kind, "Measured").unwrap();
-        let made = run(&mut s, alias, json!({"type":"Measured","points":[[0,0],[6000,0]]}));
+        let made = run(&mut s, command, json!({"type":"Measured","points":[[0,0],[6000,0]]}));
         let id = ids(&made)[0];
         let profile = if category == "conduit" { "nbr5410_2004" } else { "ru_sp76_2016_max_fill" };
         let fill = json!({"id":id,"profile":profile,"areas":[150,200]});

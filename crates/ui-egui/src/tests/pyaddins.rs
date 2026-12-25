@@ -218,24 +218,21 @@ fn stop_ends_a_script_that_would_run_forever() {
     start(&mut h, "Stop");
     until_done(&mut h);
     assert!(h.state().status.text.contains("stopped") || h.state().status.error, "{}", h.state().status.text);
-    // Its shortcut, XS, stops it too: frames are stepped, as the window repaints while it runs.
+    // A key given to it stops it too: frames are stepped, as the window repaints while it runs.
+    let f12 = crate::shortcuts::parse_binding("F12").unwrap();
+    h.state_mut().shortcuts.add_binding("legacy.stop", f12, false).unwrap();
     if h.query_by_label("Spin").is_none() {
         press(&mut h, "PyAddins");
     }
     start(&mut h, "Spin");
     h.run_steps(3);
     assert!(h.state().pyaddins.running.is_some());
-    // With no menu open, which would take the letters.
+    // With no menu open, which would take the key.
     if egui::Popup::is_any_open(&h.ctx) {
         h.key_press(Key::Escape);
         h.run_steps(3);
     }
-    // Both in one frame: X alone is a tool's.
-    for key in [Key::X, Key::S] {
-        for pressed in [true, false] {
-            h.input_mut().events.push(Event::Key { key, pressed, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
-        }
-    }
+    h.key_press(Key::F12);
     h.step();
     until_done(&mut h);
     assert!(h.state().status.text.contains("stopped") || h.state().status.error, "{}", h.state().status.text);

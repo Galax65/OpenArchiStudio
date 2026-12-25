@@ -297,7 +297,7 @@ impl BimApp {
         }
     }
 
-    /// Manage > Classification Manager (CI), opened; one already open stays as it is.
+    /// Manage > Classification Manager, opened; one already open stays as it is.
     pub(crate) fn open_classification(&mut self) {
         if self.classification.is_none() {
             self.classification = Some(ClassificationManager::new(&self.session.model));

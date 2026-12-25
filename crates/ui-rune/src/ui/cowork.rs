@@ -353,7 +353,7 @@ pub fn bar(s: &App, th: &Theme) -> Vec<El> {
     let mut items = vec![
         el().key("cowork-indicator")
             .role("button")
-            .label(t("Co-Work: who is in this session (CW)").to_string())
+            .label(t("Co-Work: who is in this session").to_string())
             .focusable(true)
             .px(12.0)
             .h(26.0)

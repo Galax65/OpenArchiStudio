@@ -93,12 +93,12 @@ Repeating details still draw their type's members, as before.
 
 ## On the desktop
 
-The Modify tab's Create panel has Create Group (GP), always there: a selection that can't make one group asks which kind to
+The Modify tab's Create panel has Create Group, always there: a selection that can't make one group asks which kind to
 make of it (`groups::group_split_window`: Model elements only, Detail elements only, each with how many it takes, or Cancel), and
-runs `create_group {only}`. Place Group (Place Model Group, MG, with the type and Flexible on the Options Bar) is there once there is
+runs `create_group {only}`. Place Group (Place Model Group, with the type and Flexible on the Options Bar) is there once there is
 a model group. Flexible's hover note (`groups::FLEXIBLE_TIP`, on the Options Bar and on the Properties row) says what it does. With a
-group selected, the Group panel has Edit Group (GE), Ungroup (UG) and Restore All Excluded (RA); with a member selected (Tab),
-Exclude (EM), and Properties sets only its parameters that vary by group instance, the rest greyed (`groups::held`).
+group selected, the Group panel has Edit Group, Ungroup and Restore All Excluded; with a member selected (Tab),
+Exclude, and Properties sets only its parameters that vary by group instance, the rest greyed (`groups::held`).
 
 In Edit Group the window says so: a frame in the edit's colour round every view and a banner at its top naming the group and what
 may be changed (`edit_group_frame`), and the prompt line. Only the group's own picks, in plans, sections and the 3D view

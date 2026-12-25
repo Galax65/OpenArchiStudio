@@ -51,9 +51,8 @@ isolated footing are `Column`s in their own categories (`Element::StructuralColu
 top at the level (the command's `thickness` and `offset`). A floor is `structural` or not, the one flag, and its schedule and IFC say it.
 `runs_of` and `stood_of` build what a command would make, so a tool's sketch is the element its click makes. The desktop's
 `Tool::Run(category, start)` and `Tool::Stand(category)` serve every category: a tab adds a ribbon button and its rows in
-`structure.rs`, `properties.rs` and `lang.rs`, not a tool. The Floor tool makes structural floors while `floor_structural` is set (SB,
-the Structure tab's button; every other `set_tool` clears it); CL is the structural column on the Structure tab and the architectural one
-elsewhere, as in Revit. IFC writes a run as an extrusion along its own axis (`Step::body_along`, `aim`) of the class and predefined type
+`structure.rs`, `properties.rs` and `lang.rs`, not a tool. The Floor tool makes structural floors while `floor_structural` is set (the
+Structure tab's button; every other `set_tool` clears it). IFC writes a run as an extrusion along its own axis (`Step::body_along`, `aim`) of the class and predefined type
 the one table `runs::IFC` gives its category (import reads the same table back, `runs::from_ifc`), each structural element with
 `LoadBearing` in its `Pset_*Common`, a run's system as an `IfcSystem` (named for it, its GlobalIds following the name) the runs in it
 are assigned to by an `IfcRelAssignsToGroup`, its `Justification` and `Category` in `OpenArchiStudio_Run`, and its material as an `IfcMaterial`. A beam, a column, a structural column and a
@@ -83,13 +82,13 @@ where a class has several; `LoadBearing` makes a column or a floor structural.
 
 On the desktop, Manage > Electrical Settings (`ui-egui/src/electrical.rs`) opens the Building Codes' Electrical tab, whose first three sections are the tables: rows to add and delete, a voltage chosen from the project's own for each line of a system, and a wire type's table of sections below its fields. It is a draft, applied by the dialog's OK or Apply as one undo step (`Session::transaction`) through the three commands, in an order the core accepts (`renames::plan`, which the other Manage dialogs use, orders each table's renames and deletes; the voltages are made before the systems that name them and taken away after the systems that no longer do). A system's voltages are held by their rows' keys, so one renamed in the dialog is still the one named. A blank or repeated name, a voltage a system supplies being deleted, and what the core refuses are said inside the dialog, which stays open. Not yet: Revit's tiered demand factors, and a panel schedule's own templates beyond the two.
 
-The discipline tabs after Structure add data to this, no engine code of their own. Plumbing: `pipe` (PI), types in PVC and copper
-(`Types::runs["pipe"]`, outside diameters, so a pipe's `width` is its diameter and its schedule says Diameter). Electrical: `conduit`
-(CN), `duct` (DU: a rectangular or round duct, written as `IfcDuctSegment`; only a Revit import makes them in practice) `cabletray` (CT, `cable_tray`: the one rectangular run) and `wire` (EW), by their outside size. Lightning protection (NBR 5419):
-`downconductor` (DC, may stand: a riser down a wall) and `groundconductor` (GC), two runs of one IFC class that `OpenArchiStudio_Run`'s `Category`
+The discipline tabs after Structure add data to this, no engine code of their own. Plumbing: `pipe`, types in PVC and copper
+(`Types::runs["pipe"]`, outside diameters, so a pipe's `width` is its diameter and its schedule says Diameter). Electrical: `conduit`,
+`duct` (a rectangular or round duct, written as `IfcDuctSegment`; only a Revit import makes them in practice) `cabletray` (`cable_tray`: the one rectangular run) and `wire`, by their outside size. Lightning protection (NBR 5419):
+`downconductor` (may stand: a riser down a wall) and `groundconductor`, two runs of one IFC class that `OpenArchiStudio_Run`'s `Category`
 tells apart; an air terminal, an earthing electrode and an inspection box are components of their own family categories, written as
 `IfcBuildingElementProxy` of the object type `Category::ifc` names, so the product's name (not its object type) holds `Family:Type` and
-import reads it from there. Data (NBR 14565): `cable` (CB, `cabling`), a run like a wire, so a file's `IfcCableSegment` is a wire unless its
+import reads it from there. Data (NBR 14565): `cable` (`cabling`), a run like a wire, so a file's `IfcCableSegment` is a wire unless its
 `Category` says cable; data and voice outlets (`IfcOutlet` `DATAOUTLET`, `TELEPHONEOUTLET`; one of no type reads as the power outlet,
 `Category::from_ifc` taking the first of equals), a patch panel (`IfcCommunicationsAppliance`) and a rack (a proxy of object type `Rack`);
 the Cable Tray tool is the Electrical tab's, on the Data tab too. A fixture or a
@@ -103,7 +102,7 @@ category's `.NOTDEFINED.`; the import reads it back with `Category::kind_of`, th
 pipe's height lines them up; a wall device, a board and a luminaire carry their `Mounting Height` in their type, so the Fixture tool
 places them at the level and they stand where they hang). The desktop's `mep.rs` has one tool for every fixture and device, `Tool::Fixture(key)`: the families of the
 kinds its `FixtureTool` names, listed in its Type Selector and placed as the Component tool places them (`placing` takes the tool's
-kinds), and the tabs' ribbon panels; a fixture's two-letter shortcut is in `mep::FIXTURES`, not `SHORTCUTS`, since no command makes
+kinds), and the tabs' ribbon panels; a fixture's action is a legacy one (`legacy.device`), since no command makes
 one. Edit Type of a run type also sets whether it is round (a diameter, no depth) and its material.
 
 Reinforcement (`rebar.rs`, `model::Rebar`, `Element::Rebar`, category `rebar`, the `rebar` command; tests in `rebar_tests.rs`). A bar is one
@@ -195,7 +194,7 @@ guides, which a National Annex may change; the column's least steel that needs t
 kept at the XD2 and XS2 values until a public text confirms the step up, so a note about it errs low. A third standard that has tables (cover by class, steel ratios) would be
 the time to lift them into the structural code's Concrete section, as NBR 6118's are.
 
-The Reinforce dialog (`crates/ui-egui/src/reinforce.rs`, Structure > Reinforcement, RF; tests in `tests/reinforce.rs`). It opens on the one beam, column,
+The Reinforce dialog (`crates/ui-egui/src/reinforce.rs`, Structure > Reinforcement; tests in `tests/reinforce.rs`). It opens on the one beam, column,
 structural column, footing or floor selected (anything else says what to select), with the form of its kind (`BEAM`, `COLUMN`, `FOOTING`, `FLOOR`: tables of
 groups of fields, each field the path of the parameter it sets, such as `bottom.count`). Every field is text: a count is a whole number, a bar size is mm,
 a length is read in the project's units (`Units::parse`); a field left empty is not sent, a group with none filled is left out, and the command is the one
@@ -832,4 +831,4 @@ With a complete section on the type, omit the measurement parameters from
 `carrier_fill`. Supplying the full measurement set overrides the stored values
 for one check. Use `clear_section: null` to remove the saved measurements.
 Existing projects can keep using explicit measurements.
-Use `conduit` (CN) and `cable_tray` (CT) to place the elements.
+Use `conduit` and `cable_tray` to place the elements.

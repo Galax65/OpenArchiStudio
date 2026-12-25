@@ -100,16 +100,16 @@ fn temporary_hide_leaves_a_part_out_and_isolate_leaves_the_others_out() {
     );
     display.temp.apply(Asked::Hide { category: false }, &object, &select(&[Picked::Form(0)])).expect("hidden");
     assert!(display.temp.hides() && display.temp.form(&object, 0) && !display.temp.form(&object, 1));
-    assert_eq!(parts(&staged(&doc, "A", display.clone(), None)), [Part::Form(1)], "HH on the first form");
+    assert_eq!(parts(&staged(&doc, "A", display.clone(), None)), [Part::Form(1)], "Hide Element on the first form");
     display.temp.apply(Asked::Reset, &object, &Selection::default()).expect("reset");
     assert!(!display.temp.hides());
     display.temp.apply(Asked::Isolate { category: false }, &object, &select(&[Picked::Form(1)])).expect("isolated");
-    assert_eq!(parts(&staged(&doc, "A", display.clone(), None)), [Part::Form(1)], "HI on the second form: it alone");
+    assert_eq!(parts(&staged(&doc, "A", display.clone(), None)), [Part::Form(1)], "Isolate Element on the second form: it alone");
     display.temp.apply(Asked::Reset, &object, &Selection::default()).expect("reset");
     display.temp.apply(Asked::Hide { category: true }, &object, &select(&[Picked::Form(0)])).expect("hidden");
-    assert!(parts(&staged(&doc, "A", display.clone(), None)).is_empty(), "forms are the category: HC takes every form");
+    assert!(parts(&staged(&doc, "A", display.clone(), None)).is_empty(), "forms are the category: Hide Category takes every form");
     display.temp.apply(Asked::Reset, &object, &Selection::default()).expect("reset");
-    assert_eq!(parts(&staged(&doc, "A", display, None)).len(), 2, "HR: as it was");
+    assert_eq!(parts(&staged(&doc, "A", display, None)).len(), 2, "Reset: as it was");
 }
 
 #[test]
@@ -123,13 +123,13 @@ fn a_doors_wall_is_a_category_of_its_own() {
     let seen = staged(&doc, "900", Display::default(), None);
     assert_eq!(seen.part.len(), 3, "a door's three forms");
     assert!(!wall_hidden(&seen) && seen.model.elements.values().any(|e| matches!(e, Element::Wall(_))), "the wall is there");
-    // IC on a form: the forms stay, the wall goes.
+    // Isolate Category on a form: the forms stay, the wall goes.
     let mut display = Display::default();
     display.temp.apply(Asked::Isolate { category: true }, &object, &select(&[Picked::Form(0)])).expect("isolated");
     let forms = staged(&doc, "900", display, None);
     assert_eq!(forms.part.len(), 3);
     assert!(wall_hidden(&forms), "Isolate Category hides the wall");
-    // HC on a form: every form goes, the wall stays.
+    // Hide Category on a form: every form goes, the wall stays.
     let mut display = Display::default();
     display.temp.apply(Asked::Hide { category: true }, &object, &select(&[Picked::Form(0)])).expect("hidden");
     let walls = staged(&doc, "900", display, None);

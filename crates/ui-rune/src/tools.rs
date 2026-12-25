@@ -1,6 +1,6 @@
 //! The Tools palette's table: OpenArchiStudio's own profile has no ribbon, a column of tools by discipline. Data, no widget. This is the
 //! piece of the migration plan that goes to the core first (docs/areas/rune-ui.md, "what stays shared"): a table of tabs, panels and
-//! tools with their command ids and shortcuts that both front ends draw. Here it is a short table of the first tools, kept by id.
+//! tools with their command ids that both front ends draw. Here it is a short table of the first tools, kept by id.
 
 /// (section, tools) in the order the palette shows them; a tool is its id and its English label (translated by `lang::t`).
 pub const TOOLS: &[(&str, &[(&str, &str)])] = &[
@@ -98,11 +98,6 @@ fn every() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
 /// The English label of the tool with this id.
 pub fn label(id: &str) -> Option<&'static str> {
     every().find(|(tool, _)| *tool == id).map(|(_, label)| *label)
-}
-
-/// The id of the tool with this English label: the desktop shortcuts that name a tool by its words (PX, PF, LF, AT…).
-pub fn id_of_label(label: &str) -> Option<&'static str> {
-    every().find(|(_, english)| *english == label).map(|(tool, _)| *tool)
 }
 
 /// The id a tool is picked by, for an id that is in the table (a tool that is not has no entry, so a stale id picks nothing).

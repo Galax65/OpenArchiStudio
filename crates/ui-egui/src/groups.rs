@@ -1,5 +1,5 @@
-//! Groups on the desktop ([groups](../../../docs/areas/groups.md)): Create Group (GP) of a selection all of one kind, Place
-//! Model Group and Place Detail Group with the type on the Options Bar, Repeating Detail, Ungroup (UG), Edit Group with its
+//! Groups on the desktop ([groups](../../../docs/areas/groups.md)): Create Group of a selection all of one kind, Place
+//! Model Group and Place Detail Group with the type on the Options Bar, Repeating Detail, Ungroup, Edit Group with its
 //! Add, Remove, Finish and Cancel, Exclude and Restore All Excluded, and what the window asks when a change would break a
 //! group: Revit's Ungroup, Create New Type or Cancel. The core makes and keeps them (`openarchistudio_core::groups`).
 
@@ -371,10 +371,10 @@ impl BimApp {
         // Create Group, and Place Model Group once there is a model group to place.
         panel(ui, msg!("Create"), |ui| {
             let tip = match kind {
-                Some(Kind::Model) => msg!("Create Group (GP): the selected model elements made one model group"),
-                Some(Kind::Detail) => msg!("Create Group (GP): the selected lines, regions, notes and dimensions made one detail group"),
+                Some(Kind::Model) => msg!("Create Group: the selected model elements made one model group"),
+                Some(Kind::Detail) => msg!("Create Group: the selected lines, regions, notes and dimensions made one detail group"),
                 None => msg!(
-                    "Create Group (GP): select model elements, or a view's detail lines, regions, notes and dimensions; of a mixed \
+                    "Create Group: select model elements, or a view's detail lines, regions, notes and dimensions; of a mixed \
                      selection, it asks which kind to group"
                 ),
             };
@@ -402,7 +402,7 @@ impl BimApp {
                 if ui.add_enabled_ui(one, |ui| big_button(ui, Icon::EditGroup, msg!("Edit Group"), false, tip)).inner.clicked() {
                     self.edit_group();
                 }
-                let tip = msg!("Ungroup (UG): its members as plain elements, where they are");
+                let tip = msg!("Ungroup: its members as plain elements, where they are");
                 if big_button(ui, Icon::Ungroup, "Ungroup", false, tip).clicked() {
                     self.ungroup();
                 }

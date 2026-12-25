@@ -74,7 +74,7 @@ pub(crate) fn own_type(m: &mut Model, id: Id) -> Result<(), String> {
     Ok(())
 }
 
-/// Create Group (GP): elements `ids`, all model elements or all of one view's annotation, made a group type `name` (Group 1,
+/// Create Group: elements `ids`, all model elements or all of one view's annotation, made a group type `name` (Group 1,
 /// 2… unless told) and one group of it, their origin the middle of them (or `origin`). The elements stay where they are, and
 /// are its members.
 pub(crate) fn create_group(s: &mut Session, p: &Value) -> R {
@@ -272,7 +272,7 @@ pub(crate) fn model_group(s: &mut Session, p: &Value) -> R {
     Ok(json!({"ids": ids, "members": all}))
 }
 
-/// Ungroup (UG): each group's members, plain elements where they are; the group goes, its type stays.
+/// Ungroup: each group's members, plain elements where they are; the group goes, its type stays.
 pub(crate) fn ungroup(s: &mut Session, p: &Value) -> R {
     let c = "ungroup";
     only(c, p, &["id", "ids"])?;

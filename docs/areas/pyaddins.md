@@ -71,11 +71,11 @@ wrong kind, one out of its range, or one `main` doesn't take is an error that na
 
 ## The desktop
 
-The **PyAddins** tab (after Manage; in OpenArchiStudio's profile, on the Tools palette's rail): Player (PY: the Script Automation
-palette), Reload (LS: the folder, and Python, again), Python (the path, what was found, the editor scripts open in, where the
-scripts are, and the skill for agents), New Script (NS: the Dummy Script, a dummy of every kind of field, to copy from, under
+The **PyAddins** tab (after Manage; in OpenArchiStudio's profile, on the Tools palette's rail): Player (the Script Automation
+palette), Reload (the folder, and Python, again), Python (the path, what was found, the editor scripts open in, where the
+scripts are, and the skill for agents), New Script (the Dummy Script, a dummy of every kind of field, to copy from, under
 the first free name), Folder (Open Folder: the scripts folder in the system's file manager, to add, rename or remove a
-file by hand; Change Folder…: keep the scripts somewhere else; Use Default Folder); Stop (XS), and Restart (the last script again,
+file by hand; Change Folder…: keep the scripts somewhere else; Use Default Folder); Stop, and Restart (the last script again,
 with the same values, its selection as the selection is now); then a panel for each ribbon panel the buttons name (PyAddins when they name none), a button
 each. A button runs its script with the values it keeps (the rest their defaults); a click on one that is running stops it;
 right-click: Show in Player, Remove Button (the same `Store::remove_button`, and the same status, as the script's Delete
@@ -89,9 +89,8 @@ one, it is chosen as the row opens, with several the list starts on New button; 
 Ribbon panel, and changing either by hand starts a new one; Make Button: a ribbon button of the form's values, in the panel
 named, which replaces the chosen one; Delete Button: takes the chosen button off the ribbon, disabled with no button; Edit;
 Delete Script: the file to the system's Trash; where the file is, and Open Folder), Run Script (runs the open one; with none open it shows the palette; its action is Run
-PyAddin Script, without a starting shortcut, and `RS` opens Manage > Macros > Run Script), and the last
-run's log and result. The status bar says how a run ended. Revit has no PyAddins, so the letters are free ones: Revit's RL
-(Reload Latest) and SX (Snap to Points) stay unbound.
+PyAddin Script, without a starting shortcut, as is Manage > Macros > Run Script), and the last
+run's log and result. The status bar says how a run ended.
 
 **Edit** (`editor.rs`) opens the script to edit it, never to run it: the editor set in PyAddins > Python, else on Windows the
 Edit verb, on macOS `open -t`, and on Linux the `.py` handler when it is an editor, else the plain-text one, through `gio

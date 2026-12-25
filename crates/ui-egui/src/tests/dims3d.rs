@@ -1,4 +1,4 @@
-//! Dimensions in the 3D view: the Aligned Dimension tool (DI) picks two corners or edges of the model and then where its
+//! Dimensions in the 3D view: the Aligned Dimension tool picks two corners or edges of the model and then where its
 //! line goes; the dimension is the view's, drawn over its picture on either painter, and stays as the view turns.
 
 use super::*;

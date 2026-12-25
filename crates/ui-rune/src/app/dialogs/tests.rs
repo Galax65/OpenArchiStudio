@@ -19,7 +19,7 @@ fn asked(app: &mut App, text: &str) {
 #[test]
 fn a_form_runs_its_command_through_the_engine_and_says_what_it_replied() {
     let mut app = App::sample();
-    assert!(app.open_command("LL"), "a shortcut opens the command's form");
+    assert!(app.open_command("level"), "the id opens the command's form");
     typed(&mut app, "elevation", "9000");
     typed(&mut app, "name", "Attic");
     assert!(app.run_form(), "{:?}", app.dialogs.form.as_ref().map(|f| &f.error));
@@ -120,6 +120,13 @@ fn find_puts_a_tool_in_hand_opens_a_form_and_shows_a_level() {
     asked(&mut app, "adaptive_move");
     app.pick_current();
     assert_eq!(app.dialogs.form.as_ref().map(|f| f.form.id), Some("adaptive_move"));
+    assert!(app.dialogs.find.is_none());
+
+    app.toggle_find();
+    asked(&mut app, "snaps off");
+    app.pick_current();
+    assert_eq!(app.snapper.once, Some(crate::snapping::Once::Off), "an action of the window's own, done");
+    assert_eq!(app.tool, Some("wall"), "with the tool still in hand");
     assert!(app.dialogs.find.is_none());
 
     let (other, name) = app.levels.iter().find(|(id, _)| Some(*id) != app.level).cloned().expect("a second level");

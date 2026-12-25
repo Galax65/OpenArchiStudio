@@ -64,11 +64,11 @@ Eberick's.
 `rebar_detail {host | hosts, stations?, scale?, list?, sheet?, replace?}`: makes a detail for each member (up to 1,000), or changes the
 one it has and keeps its name and its place; `sheet` places it through `place`; `replace` takes the values back to the defaults. A
 member with no bars is refused, saying to reinforce it; so is `stations` for a footing or a floor. The reply lists each view's `sets` (mark, layer, diameter, count, spacing,
-length, tag, the ids of the bars), so an agent can read what the drawing says. `render {"view": <its name>}` draws it. Its shortcut is DD.
+length, tag, the ids of the bars), so an agent can read what the drawing says. `render {"view": <its name>}` draws it.
 
 ## The desktop
 
-`crates/ui-egui/src/rebar_detail.rs`. The Structure tab's Detail (DD) opens the Reinforcement Detail dialog for the members selected (all
+`crates/ui-egui/src/rebar_detail.rs`. The Structure tab's Detail opens the Reinforcement Detail dialog for the members selected (all
 of the selection must be beams, columns, footings or floors: it says what to select otherwise): Stations in the project's unit, the scale as a 1 : n, whether the
 steel list is in, and where it goes (no sheet, a sheet, or a new one). Make runs `rebar_detail` (with a `sheet` command before it for a
 new one, numbered A101, A102 and so on, in one undo step) and opens what it made: the sheet, or the detail's own tab. A refusal (a

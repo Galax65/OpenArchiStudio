@@ -42,27 +42,22 @@ fn object_shortcuts_arm_each_snap_kind_and_show_the_pending_override() {
     shortcut(&mut h, "SS");
     assert_eq!(h.state().snap_once, None);
     assert!(h.query_by_label("Snap: Endpoint (next point)").is_none());
-    for letters in ["SX", "SW"] {
-        shortcut(&mut h, letters);
-        assert_eq!(h.state().snap_once, None, "{letters}");
-    }
 }
 
 #[test]
-fn snap_overrides_accept_custom_sequences_and_chords_in_the_project_and_object() {
+fn snap_overrides_accept_custom_keys_in_the_project_and_object() {
     let mut h = plan();
     let project = h.state().views.iter().copied().find(|sheet| matches!(sheet, Sheet::Plan(_))).unwrap();
     let object = h.state().sheet;
     let quadrants = "ui.snap.quadrants";
     let tangents = "ui.snap.tangents";
-    for (id, binding) in [(quadrants, "JX"), (tangents, "Ctrl+Shift+Q"), (quadrants, "F12"), (tangents, "Shift+F9")] {
+    for (id, binding) in [(quadrants, "N"), (tangents, "Ctrl+Shift+Q"), (quadrants, "F12"), (tangents, "Shift+F9")] {
         h.state_mut().shortcuts.add_binding(id, parse_binding(binding).unwrap(), false).unwrap();
     }
     for sheet in [project, object] {
         h.state_mut().open_sheet(sheet);
         h.run();
-        // The project reserves a bare Q for pinning a temporary reference.
-        shortcut(&mut h, "JX");
+        key(&mut h, Key::N);
         assert_eq!(h.state().snap_once, Some(Once::Only(Kind::Quadrant)), "{sheet:?}");
         h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Q);
         h.run();
@@ -73,9 +68,6 @@ fn snap_overrides_accept_custom_sequences_and_chords_in_the_project_and_object()
         h.run();
         assert_eq!(h.state().snap_once, Some(Once::Only(Kind::Tangent)));
     }
-    h.state_mut().shortcuts.add_binding(quadrants, parse_binding("QQ").unwrap(), false).unwrap();
-    shortcut(&mut h, "QQ");
-    assert_eq!(h.state().snap_once, Some(Once::Only(Kind::Quadrant)));
 }
 
 #[test]

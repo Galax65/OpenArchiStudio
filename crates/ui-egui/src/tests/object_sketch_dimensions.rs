@@ -67,7 +67,7 @@ fn made(h: &Harness<BimApp>) -> Vec<ObjectDimension> {
     editor(h).sketch.as_ref().unwrap().dims.clone()
 }
 
-/// The slab's west and east lines dimensioned with Aligned Dimension (DI), the dimension placed below the slab; the tool
+/// The slab's west and east lines dimensioned with Aligned Dimension, the dimension placed below the slab; the tool
 /// put down.
 fn dimension_west_to_east(h: &mut Harness<BimApp>) -> ObjectDimension {
     press(h, "Aligned Dimension");

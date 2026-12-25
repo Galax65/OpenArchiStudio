@@ -1,4 +1,4 @@
-//! Door (DR) and Window (WN) in the 3D view: the wall under the cursor takes the opening where the cursor is on it, and its
+//! Door and Window in the 3D view: the wall under the cursor takes the opening where the cursor is on it, and its
 //! shadow shows there before the click: the box it would fill in the wall, as wide and tall as its type and as deep as the wall,
 //! drawn over the picture (nothing is made again for it, so the view never waits on the cursor). A click places it with the same
 //! parameters, as one `door` or `window` command; a door's hinge and a window's face are the plan's (Space flips them), its sill

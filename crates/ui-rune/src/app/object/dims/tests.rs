@@ -445,32 +445,25 @@ fn with_no_document_shown_the_handlers_do_nothing() {
     app.object_answer_unsatisfied(true);
 }
 
-fn typed(app: &mut App, letters: &str) {
-    for c in letters.chars() {
-        app.object_key(&KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
-    }
-}
-
 #[test]
-fn with_the_constraints_dialog_open_a_letter_arms_no_tool_and_escape_closes_it() {
+fn with_the_constraints_dialog_open_a_letter_goes_on_to_its_box_and_escape_closes_it() {
     let mut app = boxed(json!([]));
     if let Some(d) = app.objects.active_doc_mut() {
         let why = Unsat { message: "Constraints are not satisfied: test".into(), dims: Vec::new(), over: false };
         d.ask_unsatisfied(why, Retry::Patch(json!({})));
     }
-    typed(&mut app, "ALDI");
-    assert!(doc(&app).dims.tool.is_none(), "a letter under the dialog arms nothing");
+    assert!(!app.object_key(&KeyEvent { key: Key::Text("a".into()), mods: Mods::default() }), "a letter is not taken");
     assert!(doc(&app).dims.unsatisfied.is_some());
     assert!(app.object_key(&KeyEvent { key: Key::Escape, mods: Mods::default() }));
     assert!(doc(&app).dims.unsatisfied.is_none(), "Escape closed it");
 }
 
 #[test]
-fn di_and_al_are_the_documents_shortcuts_and_escape_puts_the_tool_down() {
+fn one_dimension_tool_takes_the_place_of_another_and_escape_puts_it_down() {
     let mut app = boxed(json!([]));
-    typed(&mut app, "DI");
+    assert!(app.object_dimension_tool(DimKind::Aligned));
     assert_eq!(doc(&app).dims.tool, Some(Tool::Dimension(DimKind::Aligned)));
-    typed(&mut app, "AL");
+    assert!(app.object_align_tool());
     assert_eq!(doc(&app).dims.tool, Some(Tool::Align));
     assert!(app.object_key(&KeyEvent { key: Key::Escape, mods: Mods::default() }));
     assert!(doc(&app).dims.tool.is_none());

@@ -177,7 +177,7 @@ fn doors_and_windows_find_the_wall_under_a_point() {
     let ids = house(&mut s);
     let d = run(&mut s, "door", json!({"at": [2000, 30]}));
     assert_eq!((id_of(&s, &d["host"]), d["offset"].as_f64(), d["mark"].as_str()), (Some(ids[0]), Some(2000.0), Some("1")));
-    let w = run(&mut s, "WN", json!({"at": [8000, 3000]}));
+    let w = run(&mut s, "window", json!({"at": [8000, 3000]}));
     assert_eq!(id_of(&s, &w["host"]), Some(ids[1]));
     let e = s.execute("door", &json!({"at": [4000, 3000]})).unwrap_err();
     assert!(e.contains("no wall"), "{e}");
@@ -517,7 +517,7 @@ fn rooms_need_walls_around_them_and_follow_the_walls() {
     let made = run(&mut s, "room", json!({"point": [9000, 1000]}));
     assert!(made["warning"].as_str().is_some_and(|w| w.contains("enclosed")), "{made}");
     run(&mut s, "undo", json!({}));
-    let r = run(&mut s, "RM", json!({"point": [4000, 3000], "name": "Living"}));
+    let r = run(&mut s, "room", json!({"point": [4000, 3000], "name": "Living"}));
     assert_eq!((r["number"].as_str(), r["area_m2"].as_f64()), (Some("1"), Some(48.0)));
     // A partition splits the box; the room keeps the part around its point.
     run(&mut s, "wall", json!({"points": [[5000, 0], [5000, 6000]], "type": "Interior - 100mm"}));
@@ -787,7 +787,7 @@ fn moving_a_wall_drags_the_walls_joined_to_it_and_the_rooms_follow() {
     let door = run(&mut s, "door", json!({"at": [2000, 0]}))["id"].as_u64().unwrap();
     let window = run(&mut s, "window", json!({"at": [8000, 1500]}))["id"].as_u64().unwrap();
     assert_eq!(element(&mut s, room)["area_m2"], 24.0);
-    run(&mut s, "MV", json!({"ids": [ids[1]], "by": [1000, 0]}));
+    run(&mut s, "move", json!({"ids": [ids[1]], "by": [1000, 0]}));
     assert_eq!(ends(&mut s, ids[1]), (json!([9000.0, 0.0]), json!([9000.0, 6000.0])));
     assert_eq!(ends(&mut s, ids[0]).1, json!([9000.0, 0.0]), "the corners followed");
     assert_eq!(ends(&mut s, ids[2]).0, json!([9000.0, 6000.0]));
@@ -890,7 +890,7 @@ fn doors_move_along_their_walls_and_copies_bring_their_doors() {
     let door = run(&mut s, "door", json!({"at": [2000, 0]}))["id"].as_u64().unwrap();
     run(&mut s, "move", json!({"ids": [door], "by": [1500, 700]}));
     assert_eq!(element(&mut s, door)["at"], json!([3500.0, 0.0]), "only the part along the wall counts");
-    let made = run(&mut s, "CO", json!({"ids": [ids[0]], "by": [0, -2000]}))["ids"].clone();
+    let made = run(&mut s, "copy", json!({"ids": [ids[0]], "by": [0, -2000]}))["ids"].clone();
     let (wall, copy) = (made[0].as_u64().unwrap(), made[1].as_u64().unwrap());
     assert_eq!(ends(&mut s, wall), (json!([0.0, -2000.0]), json!([8000.0, -2000.0])));
     let copy = element(&mut s, copy);
@@ -911,7 +911,7 @@ fn rotating_turns_elements_about_a_point_and_joined_walls_stay_joined() {
     let ids = house(&mut s);
     let part = run(&mut s, "wall", json!({"points": [[4000, 0], [4000, 6000]], "type": "Interior - 100mm"}))["ids"][0].as_u64().unwrap();
     // The partition turned 10° about its middle: its ends slide back onto the walls it met.
-    run(&mut s, "RO", json!({"ids": [part], "about": [4000, 3000], "angle": 10}));
+    run(&mut s, "rotate", json!({"ids": [part], "about": [4000, 3000], "angle": 10}));
     let (a, b) = ends(&mut s, part);
     assert!(near(&a, [4529.0, 0.0]) && near(&b, [3471.0, 6000.0]), "{a} {b}");
     // The whole box a quarter turn: whole numbers stay whole, and so do the joins.
@@ -926,7 +926,7 @@ fn mirror_copies_with_doors_swinging_the_mirrored_way() {
     let mut s = Session::new();
     let ids = house(&mut s);
     let door = run(&mut s, "door", json!({"at": [2000, 0]}))["id"].as_u64().unwrap();
-    let made = run(&mut s, "MM", json!({"ids": [ids[0]], "axis": [[10000, -5000], [10000, 5000]], "copy": true}))["ids"].clone();
+    let made = run(&mut s, "mirror", json!({"ids": [ids[0]], "axis": [[10000, -5000], [10000, 5000]], "copy": true}))["ids"].clone();
     let (wall, twin) = (made[0].as_u64().unwrap(), made[1].as_u64().unwrap());
     // A mirror image runs back the other way, so its exterior side mirrors the original's.
     assert_eq!(ends(&mut s, wall), (json!([12000.0, 0.0]), json!([20000.0, 0.0])));
@@ -945,7 +945,7 @@ fn trim_to_corner_extends_or_trims_two_walls_to_meet() {
     let mut s = Session::new();
     let a = run(&mut s, "wall", json!({"points": [[0, 0], [4000, 0]]}))["ids"][0].as_u64().unwrap();
     let b = run(&mut s, "wall", json!({"points": [[5000, 1000], [5000, 6000]]}))["ids"][0].as_u64().unwrap();
-    run(&mut s, "TR", json!({"ids": [a, b]}));
+    run(&mut s, "corner", json!({"ids": [a, b]}));
     assert_eq!((ends(&mut s, a).1, ends(&mut s, b).0), (json!([5000.0, 0.0]), json!([5000.0, 0.0])));
     // Crossing walls: `keep` says which part of each stays.
     let c = run(&mut s, "wall", json!({"points": [[-2000, 3000], [3000, 3000]]}))["ids"][0].as_u64().unwrap();
@@ -964,7 +964,7 @@ fn split_cuts_a_wall_in_two_and_its_doors_go_with_their_part() {
     let room = run(&mut s, "room", json!({"point": [4000, 3000]}))["id"].as_u64().unwrap();
     let door = run(&mut s, "door", json!({"at": [2000, 0]}))["id"].as_u64().unwrap();
     let window = run(&mut s, "window", json!({"at": [6000, 0]}))["id"].as_u64().unwrap();
-    let pieces = run(&mut s, "SL", json!({"id": ids[0], "at": [4000, 20]}))["ids"].clone();
+    let pieces = run(&mut s, "split", json!({"id": ids[0], "at": [4000, 20]}))["ids"].clone();
     let new = pieces[1].as_u64().unwrap();
     assert_eq!(ends(&mut s, ids[0]), (json!([0.0, 0.0]), json!([4000.0, 0.0])));
     assert_eq!(ends(&mut s, new), (json!([4000.0, 0.0]), json!([8000.0, 0.0])));
@@ -1001,7 +1001,7 @@ fn match_properties_gives_the_walls_one_wall_type_and_leaves_other_categories_al
     let thick = |s: &mut Session| [ids[0], ids[1], ids[2]].map(|id| element(s, id)["thickness"].as_f64().unwrap());
     assert_eq!(thick(&mut s), [300.0, 200.0, 200.0]);
     // MA is its alias; the door is a different category, so it's skipped and named.
-    let r = run(&mut s, "MA", json!({"from": ids[0], "ids": [ids[1], ids[2], door, ids[0]]}));
+    let r = run(&mut s, "match_properties", json!({"from": ids[0], "ids": [ids[1], ids[2], door, ids[0]]}));
     assert_eq!((&r["modified"], &r["skipped"]), (&json!([ids[1], ids[2]]), &json!([door])));
     assert_eq!(thick(&mut s), [300.0, 300.0, 300.0]);
     assert_eq!(s.history().last(), Some(&"Match Properties"));
@@ -1036,7 +1036,7 @@ fn a_pinned_element_keeps_its_place_and_its_pin_until_unpinned() {
     let wall = ids[0];
     let before = ends(&mut s, wall);
     // Pin it: the reply names it and `elements` says so, in one undo step.
-    assert_eq!(run(&mut s, "PN", json!({"ids": [wall]}))["pinned"], json!([wall]));
+    assert_eq!(run(&mut s, "pin", json!({"ids": [wall]}))["pinned"], json!([wall]));
     assert_eq!(element(&mut s, wall)["pinned"], json!(true));
     assert_eq!(s.history().last(), Some(&"Pin"));
     let steps = s.history().len();
@@ -1076,7 +1076,7 @@ fn a_pinned_element_keeps_its_place_and_its_pin_until_unpinned() {
     let reopened: Model = serde_json::from_value(saved).unwrap();
     assert!(reopened.is_pinned(guid), "the pin survives the file");
     // Unpin it: it moves again.
-    assert_eq!(run(&mut s, "UP", json!({"ids": [wall]}))["unpinned"], json!([wall]));
+    assert_eq!(run(&mut s, "unpin", json!({"ids": [wall]}))["unpinned"], json!([wall]));
     assert_eq!(element(&mut s, wall).get("pinned"), None);
     run(&mut s, "move", json!({"ids": [wall], "by": [0, 100]}));
     assert_ne!(ends(&mut s, wall), before);
@@ -1117,7 +1117,7 @@ fn deleting_a_wall_takes_its_openings_and_used_levels_stay() {
     let mut s = Session::new();
     let ids = house(&mut s);
     run(&mut s, "door", json!({"at": [2000, 0]}));
-    let d = run(&mut s, "DE", json!({"ids": [ids[0]]}));
+    let d = run(&mut s, "delete", json!({"ids": [ids[0]]}));
     assert_eq!(d["deleted"].as_array().map(Vec::len), Some(2));
     assert_eq!(count(&mut s, "door"), 0);
     let e = s.execute("delete", &json!({"ids": [100000]})).unwrap_err();
@@ -1142,7 +1142,7 @@ fn levels_and_grids_name_themselves() {
     let mut s = Session::new();
     assert_eq!(run(&mut s, "level", json!({"elevation": 6000}))["name"], "Level 3");
     assert_eq!(run(&mut s, "grid", json!({"start": [0, -1000], "end": [0, 7000]}))["name"], "1");
-    assert_eq!(run(&mut s, "GR", json!({"start": [8000, -1000], "end": [8000, 7000]}))["name"], "2");
+    assert_eq!(run(&mut s, "grid", json!({"start": [8000, -1000], "end": [8000, 7000]}))["name"], "2");
     assert_eq!(run(&mut s, "grid", json!({"start": [-1000, 0], "end": [9000, 0], "name": "A"}))["name"], "A");
     assert_eq!(run(&mut s, "grid", json!({"start": [-1000, 6000], "end": [9000, 6000]}))["name"], "B");
 }
@@ -1309,7 +1309,7 @@ fn dimensions_measure_between_parallel_walls_and_grids_and_follow_them() {
     let (right, left) = (ids[1], ids[3]);
     let grid = run(&mut s, "grid", json!({"start": [3000, -2000], "end": [3000, 8000]}))["id"].as_u64().unwrap();
     // Centre line to grid to centre line: a chain of two, west to east whatever order the refs come in.
-    let r = run(&mut s, "DI", json!({"refs": [{"id": right, "face": "centre"}, {"id": grid}, {"id": left}], "at": [0, -1000]}));
+    let r = run(&mut s, "dimension", json!({"refs": [{"id": right, "face": "centre"}, {"id": grid}, {"id": left}], "at": [0, -1000]}));
     let dim = r["id"].as_u64().unwrap();
     assert_eq!(r["values"], json!([3000.0, 5000.0]));
     // Faces, by points on them. The left wall runs from [0, 6000] down to [0, 0]: its left face is inside.
@@ -1343,7 +1343,7 @@ fn mirrored_walls_keep_their_dimensions_on_the_same_faces() {
     let mut s = Session::new();
     let ids = house(&mut s);
     // The bottom wall's outer face (its right, going east) to the top wall's centre line.
-    let dim = run(&mut s, "DI", json!({"refs": [[4000, -100], [4000, 6000]], "at": [-1000, 0]}))["id"].as_u64().unwrap();
+    let dim = run(&mut s, "dimension", json!({"refs": [[4000, -100], [4000, 6000]], "at": [-1000, 0]}))["id"].as_u64().unwrap();
     assert_eq!(element(&mut s, dim)["values"], json!([6100.0]));
     // The whole box mirrored across x = 10000: each wall runs back the other way, so the bottom one
     // still runs east, its outer face on its right.
@@ -1359,7 +1359,7 @@ fn tags_name_doors_and_windows_and_go_where_they_go() {
     let door = run(&mut s, "door", json!({"at": [2000, 0]}))["id"].as_u64().unwrap();
     run(&mut s, "window", json!({"at": [8000, 3000], "mark": ""}));
     // Beside the wall, on the side the door doesn't swing to: outside, below the bottom wall.
-    let t = run(&mut s, "TG", json!({"ids": [door]}))["ids"][0].as_u64().unwrap();
+    let t = run(&mut s, "tag", json!({"ids": [door]}))["ids"][0].as_u64().unwrap();
     assert_eq!((element(&mut s, t)["text"].clone(), element(&mut s, t)["at"].clone()), (json!("1"), json!([2000.0, -500.0])));
     // Without ids, the doors and windows not tagged yet: Tag All. A window with no mark shows `?`.
     let all = run(&mut s, "tag", json!({}))["ids"].clone();
@@ -1435,8 +1435,7 @@ fn measure_reads_the_length_parts_and_angle_between_two_points_and_changes_nothi
     assert_eq!(run(&mut s, "measure", json!({"from": [0, 0], "to": [-1000, 0]}))["angle"], json!(180.0));
     assert_eq!(run(&mut s, "measure", json!({"from": [500, 500], "to": [500, -500]}))["angle"], json!(270.0));
     assert_eq!(run(&mut s, "measure", json!({"from": [7, 7], "to": [7, 7]}))["length"], json!(0.0));
-    // Its ME shortcut runs it, and it's no undo step.
-    assert_eq!(openarchistudio_core_find("ME"), Some("measure"));
+    // It's no undo step.
     assert_eq!(run(&mut s, "inspect", json!({}))["history"], before);
     for (bad, says) in [
         (json!({"from": [0, 0]}), "to"),
@@ -1447,10 +1446,6 @@ fn measure_reads_the_length_parts_and_angle_between_two_points_and_changes_nothi
         let e = s.execute("measure", &bad).unwrap_err();
         assert!(e.contains(says), "{bad}: {e}");
     }
-}
-
-fn openarchistudio_core_find(alias: &str) -> Option<&'static str> {
-    crate::engine::find(alias).map(|c| c.id)
 }
 
 #[test]
@@ -2559,7 +2554,7 @@ fn text_notes_go_in_plans_sections_and_sheets() {
     let mut s = Session::new();
     house(&mut s);
     // In the lowest level's plan by default, 2.5 mm capitals on paper.
-    let n = run(&mut s, "TX", json!({"text": "Tiled floor\nfalls to the drain", "at": [1000, 5000]}))["id"].as_u64().unwrap();
+    let n = run(&mut s, "text", json!({"text": "Tiled floor\nfalls to the drain", "at": [1000, 5000]}))["id"].as_u64().unwrap();
     let e = element(&mut s, n);
     assert_eq!((id_of(&s, &e["view"]), e["size"].as_f64(), id_of(&s, &e["level"])), (Some(100000), Some(2.5), Some(100000)));
     // In a section along it and up, with a leader; on a sheet, in paper mm.
@@ -2591,8 +2586,11 @@ fn dimensions_measure_to_wall_ends_and_openings() {
     let door = run(&mut s, "door", json!({"at": [2000, 0]}))["id"].as_u64().unwrap();
     // From the bottom wall's west end (its outline reaches the corner, 100 mm past the centre line)
     // to the door's centre and its jamb toward the wall's end.
-    let r =
-        run(&mut s, "DI", json!({"refs": [{"id": ids[0], "face": "start"}, {"id": door}, {"id": door, "face": "end"}], "at": [0, -1000]}));
+    let r = run(
+        &mut s,
+        "dimension",
+        json!({"refs": [{"id": ids[0], "face": "start"}, {"id": door}, {"id": door, "face": "end"}], "at": [0, -1000]}),
+    );
     assert_eq!(r["values"], json!([2100.0, 450.0]));
     let dim = r["id"].as_u64().unwrap();
     // By points: the door's other jamb, then the bottom wall's east end.
@@ -2640,7 +2638,7 @@ fn spot_elevations_read_the_height_of_what_they_stand_on() {
     let floor = run(&mut s, "floor", json!({}))["id"].as_u64().unwrap();
     run(&mut s, "roof", json!({}));
     // In Level 1's plan, the top of the highest thing standing on the level there: the floor.
-    let spot = run(&mut s, "EL", json!({"at": [4000, 3000]}));
+    let spot = run(&mut s, "spot", json!({"at": [4000, 3000]}));
     assert_eq!((spot["elevation"].as_f64(), id_of(&s, &spot["host"])), (Some(0.0), Some(floor)));
     // In Level 2's, the roof's top 100 mm short of its ridge: 3000 mm in from the walls' faces at 30°, and its thickness upright.
     let roof = run(&mut s, "spot", json!({"at": [4000, 2900], "view": "Level 2"}));
@@ -2798,7 +2796,7 @@ fn sheets_hold_views_at_a_scale_and_print_to_pdf() {
 fn columns_stand_from_their_level_to_the_next_and_turn_with_rotate() {
     let mut s = Session::new();
     house(&mut s);
-    let c = run(&mut s, "CL", json!({"at": [4000, 3000]}))["id"].as_u64().unwrap();
+    let c = run(&mut s, "column", json!({"at": [4000, 3000]}))["id"].as_u64().unwrap();
     let e = element(&mut s, c);
     assert_eq!((e["type"].as_str(), e["height"].as_f64(), e["width"].as_f64()), (Some("Rectangular 400 x 400"), Some(3000.0), Some(400.0)));
     let round = run(&mut s, "column", json!({"at": [2000, 3000], "type": "Round 300", "height": 2500}))["id"].as_u64().unwrap();
@@ -3690,7 +3688,7 @@ fn project_units_change_what_is_shown_not_the_model() {
     let ids = house(&mut s);
     // Millimetres by default; feet and inches on request, an undo step like any change.
     assert_eq!(run(&mut s, "inspect", json!({}))["project_units"], "mm");
-    assert_eq!(run(&mut s, "UN", json!({"length": "ft-in"}))["length"], "ft-in");
+    assert_eq!(run(&mut s, "units", json!({"length": "ft-in"}))["length"], "ft-in");
     assert_eq!(run(&mut s, "inspect", json!({}))["project_units"], "ft-in");
     // The model, and every command, keep millimetres.
     assert_eq!(element(&mut s, ids[0])["length"], 8000.0);
@@ -5138,7 +5136,7 @@ fn paint_gives_a_face_a_material_and_takes_it_off_and_a_material_painted_on_stay
     // A wall's faces are its exterior and its interior; paint a face, or all of them.
     run(&mut s, "paint", json!({"id": 100002, "face": "exterior", "material": "Brick"}));
     assert_eq!(paint(&s, 100002), json!({"exterior": "Brick"}));
-    run(&mut s, "PT", json!({"ids": [100002, 100003], "material": "Plaster"}));
+    run(&mut s, "paint", json!({"ids": [100002, 100003], "material": "Plaster"}));
     assert_eq!(
         (paint(&s, 100002), paint(&s, 100003)),
         (json!({"exterior": "Plaster", "interior": "Plaster"}), json!({"exterior": "Plaster", "interior": "Plaster"}))
@@ -5298,7 +5296,7 @@ fn a_mass_is_a_footprint_extruded_from_a_level_up_to_a_level_or_a_height() {
     assert_eq!((id_of(&s, &e["level"]), id_of(&s, &e["top_level"]), e["name"].as_str()), (Some(100000), Some(100001), Some("Block")));
     assert_eq!(e["boundary"], json!([[10000.0, 0.0], [10000.0, 6000.0], [0.0, 6000.0], [0.0, 0.0]]));
     // Named in the project's language, 500 mm over its level and `height` tall.
-    let tall = run(&mut s, "MS", json!({"boundary": block(), "height": 9000, "base_offset": 500}));
+    let tall = run(&mut s, "mass", json!({"boundary": block(), "height": 9000, "base_offset": 500}));
     assert_eq!(tall["volume_m3"], 540.0);
     let tall = tall["id"].as_u64().unwrap();
     assert_eq!(element(&mut s, tall)["name"], "Mass");
@@ -5330,7 +5328,7 @@ fn a_mass_is_a_footprint_extruded_from_a_level_up_to_a_level_or_a_height() {
     let made = run(&mut s, "copy", json!({"ids": [id], "by": [0, 8000]}))["ids"][0].as_u64().unwrap();
     assert_eq!(element(&mut s, made)["boundary"][0], json!([11000.0, 8500.0]));
     assert_eq!(element(&mut s, made)["params"]["Use"], "Housing");
-    let mirrored = run(&mut s, "MM", json!({"ids": [id], "axis": [[0, 0], [0, 1000]], "copy": true}))["ids"][0].as_u64().unwrap();
+    let mirrored = run(&mut s, "mirror", json!({"ids": [id], "axis": [[0, 0], [0, 1000]], "copy": true}))["ids"][0].as_u64().unwrap();
     assert_eq!(element(&mut s, mirrored)["area_m2"], 60.0, "still counter-clockwise");
     run(&mut s, "rotate", json!({"ids": [id], "about": [0, 0], "angle": 90}));
     assert_eq!(element(&mut s, id)["area_m2"], 60.0);
@@ -5355,7 +5353,7 @@ fn mass_floors_make_a_floor_for_each_level_the_mass_crosses() {
     let mut s = Session::new();
     let (id, [l1, l2, l3, l4]) = tower(&mut s);
     // At Levels 1, 2 and 3; the top level is the mass's roof, not a floor.
-    let r = run(&mut s, "MF", json!({"mass": id}));
+    let r = run(&mut s, "mass_floors", json!({"mass": id}));
     let floors: Vec<u64> = r["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
     assert_eq!(floors.len(), 3);
     assert_eq!(count(&mut s, "floor"), 3);
@@ -5398,7 +5396,7 @@ fn mass_floors_run_again_update_what_they_made_and_remove_the_stale_ones_only_wh
     }
     assert_eq!((ids_of(&first["made"]), first["updated"].clone()), (floors.clone(), json!([])));
     // Again: the same floors, and nothing made or changed.
-    let again = run(&mut s, "MF", json!({"mass": id}));
+    let again = run(&mut s, "mass_floors", json!({"mass": id}));
     assert_eq!((ids_of(&again["ids"]), again["made"].clone(), again["updated"].clone()), (floors.clone(), json!([]), json!([])));
     assert_eq!(count(&mut s, "floor"), 3);
     // A floor of the same level nobody made from the mass stays as it is, and so does a mass's floor after `modify`.
@@ -5535,7 +5533,8 @@ fn walls_floors_and_roofs_by_face_follow_a_mass() {
     let id = run(&mut s, "mass", json!({"boundary": block()}))["id"].as_u64().unwrap();
     // A wall on each edge, with its exterior finish on it and facing out, up to the mass's top: so together they
     // stand inside the footprint, filling it out to its edges.
-    let walls: Vec<u64> = run(&mut s, "WB", json!({"mass": id}))["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+    let walls: Vec<u64> =
+        run(&mut s, "wall_by_face", json!({"mass": id}))["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
     assert_eq!(walls.len(), 4);
     let w = element(&mut s, walls[0]);
     assert_eq!(
@@ -5567,13 +5566,13 @@ fn walls_floors_and_roofs_by_face_follow_a_mass() {
         assert!(e.contains(says), "{p}: {e}");
     }
     // A floor on the top face: at the top level, or `height` over the base; a roof the same, flat unless it has a slope.
-    let f = run(&mut s, "FB", json!({"mass": id}))["id"].as_u64().unwrap();
+    let f = run(&mut s, "floor_by_face", json!({"mass": id}))["id"].as_u64().unwrap();
     let e = element(&mut s, f);
     assert_eq!((id_of(&s, &e["level"]), e["offset"].as_f64().unwrap_or(0.0), e["area_m2"].as_f64()), (Some(100001), 0.0, Some(60.0)));
     let f = run(&mut s, "floor_by_face", json!({"mass": tall}))["id"].as_u64().unwrap();
     let e = element(&mut s, f);
     assert_eq!((id_of(&s, &e["level"]), e["offset"].as_f64()), (Some(100000), Some(4200.0)));
-    let r = run(&mut s, "RB", json!({"mass": id}))["id"].as_u64().unwrap();
+    let r = run(&mut s, "roof_by_face", json!({"mass": id}))["id"].as_u64().unwrap();
     let e = element(&mut s, r);
     assert_eq!((id_of(&s, &e["level"]), e["slope"].as_f64().unwrap_or(0.0), e["boundary"].clone()), (Some(100001), 0.0, block_ccw()));
     let r = run(&mut s, "roof_by_face", json!({"mass": tall, "slope": 20}))["id"].as_u64().unwrap();
@@ -5628,9 +5627,9 @@ fn masses_show_in_plans_sections_and_the_3d_view_and_a_category_hides_them() {
 fn update_by_face_rebuilds_what_was_made_by_face_from_the_mass_as_it_is_now() {
     let mut s = Session::new();
     let (id, [_, _, l3, l4]) = tower(&mut s);
-    let walls = ids_of(&run(&mut s, "WB", json!({"mass": id}))["ids"]);
-    let floor = run(&mut s, "FB", json!({"mass": id}))["id"].as_u64().unwrap();
-    let roof = run(&mut s, "RB", json!({"mass": id}))["id"].as_u64().unwrap();
+    let walls = ids_of(&run(&mut s, "wall_by_face", json!({"mass": id}))["ids"]);
+    let floor = run(&mut s, "floor_by_face", json!({"mass": id}))["id"].as_u64().unwrap();
+    let roof = run(&mut s, "roof_by_face", json!({"mass": id}))["id"].as_u64().unwrap();
     // Each holds its mass and its face: an edge number for a wall, "top" for a floor or a roof.
     for (i, w) in walls.iter().enumerate() {
         assert_eq!(element(&mut s, *w)["params"]["Mass Face"], json!({"mass": s.model.guid(id), "face": i}));
@@ -5647,7 +5646,7 @@ fn update_by_face_rebuilds_what_was_made_by_face_from_the_mass_as_it_is_now() {
     assert_eq!(element(&mut s, walls[0])["start"], json!([10000.0, 0.0]));
     // Update to face: the walls stand on the edges as they are, as tall as the mass, the floor and the roof on its top.
     run(&mut s, "wall", json!({"points": [[0, 0], [100, 0]]}));
-    let done = run(&mut s, "UF", json!({"mass": id}));
+    let done = run(&mut s, "update_by_face", json!({"mass": id}));
     let mut every: Vec<u64> = walls.iter().copied().chain([floor, roof]).collect();
     assert_eq!(ids_of(&done["updated"]), every);
     let w = element(&mut s, walls[0]);
@@ -5754,7 +5753,7 @@ fn a_mass_with_a_top_outline_is_lofted_straight_between_it_and_its_footprint() {
     assert_eq!(e["top"], json!([[2000.0, 2000.0], [8000.0, 2000.0], [8000.0, 4000.0], [2000.0, 4000.0]]));
     assert_eq!((e["volume_m3"].as_f64(), e["gross_floor_area_m2"].as_f64()), (Some(200.0), Some(92.0)));
     // A floor at each level it crosses is the outline between the two there: Level 2 is halfway up.
-    let floors = ids_of(&run(&mut s, "MF", json!({"mass": id}))["ids"]);
+    let floors = ids_of(&run(&mut s, "mass_floors", json!({"mass": id}))["ids"]);
     assert_eq!(floors.len(), 2);
     let f = element(&mut s, floors[1]);
     assert_eq!(f["boundary"], json!([[1000.0, 1000.0], [9000.0, 1000.0], [9000.0, 5000.0], [1000.0, 5000.0]]));
@@ -5922,7 +5921,7 @@ fn show_mass_toggles_the_mass_category_in_one_view_in_one_step() {
     };
     assert!(dashed(&s.model, 100000) > 0 && dashed(&s.model, 100001) > 0);
     // With no say, it flips what the view does now: masses shown, so hidden, and shown again.
-    let r = run(&mut s, "MH", json!({"view": 100000}));
+    let r = run(&mut s, "show_mass", json!({"view": 100000}));
     assert_eq!((r["shown"].clone(), r["hidden"].clone()), (json!(false), json!(["mass"])));
     assert_eq!((dashed(&s.model, 100000), dashed(&s.model, 100001) > 0), (0, true), "only the view it was asked for");
     let r = run(&mut s, "show_mass", json!({"view": 100000}));

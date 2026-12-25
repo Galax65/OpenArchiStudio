@@ -9667,7 +9667,7 @@ mod tests {
         let v = s.model.default_3d().unwrap();
         assert_eq!(r, json!({"view": v, "edges": true, "silhouette": 3, "ambient_shadows": true, "eye_dome": true, "sun": sun}));
         // What is left out stays; by GD, as Revit's shortcut, and by the view's name.
-        let r = s.execute("GD", &json!({"view": "{3D}", "edges": false})).unwrap();
+        let r = s.execute("graphic_display_options", &json!({"view": "{3D}", "edges": false})).unwrap();
         assert_eq!(r, json!({"view": v, "edges": false, "silhouette": 3, "ambient_shadows": true, "eye_dome": true, "sun": sun}));
         let shown = Look::of_3d(&s.model).display();
         assert_eq!(shown, DisplayOptions { edges: false, silhouette: 3, ambient_shadows: true, eye_dome: true });
