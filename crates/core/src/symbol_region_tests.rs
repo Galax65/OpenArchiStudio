@@ -151,9 +151,66 @@ fn a_region_is_worked_out_from_its_formulas_for_each_type() {
     assert_eq!(small.len(), 1);
     let (Mark::Fill { rings, pattern, .. }, sub, color) = &small[0] else { panic!("a fill: {small:?}") };
     assert_eq!(rings, &vec![vec![P2(0.0, 0.0), P2(300.0, 0.0), P2(300.0, 150.0), P2(0.0, 150.0)]]);
-    assert_eq!((pattern, sub, color), (&None, &None, &Some([0, 128, 255])));
+    assert_eq!((pattern, sub, color), (&None, &None, &crate::object::Ink { color: Some([0, 128, 255]), pen: None }));
     let (Mark::Fill { rings, .. }, ..) = &marks("Large")[0] else { panic!() };
     assert_eq!(rings[0][2], P2(500.0, 250.0));
+}
+
+#[test]
+fn a_symbol_draws_in_a_pen_of_the_views_set_that_its_object_chooses() {
+    let mut s = Session::new();
+    let object = |pen: Value| {
+        json!({"name": "Marked", "category": "generic", "types": {"A": {}},
+            "parameters": [{"name": "Outline Pen", "kind": "integer", "value": 3, "instance": true}],
+            "symbols": [
+                {"fill": {"rings": [[[-200, -200], [200, -200], [200, 200], [-200, 200]]]}, "mask": true, "pen": 4},
+                {"line": [[-200, 0], [200, 0]], "pen": pen},
+                {"line": [[0, -200], [0, 200]], "pen": 0},
+                {"dot": {"centre": [0, 0], "radius": 20}}]})
+    };
+    run(&mut s, "object", object(json!("if(Outline Pen > 9, 0, Outline Pen)")));
+    place(&mut s, "Marked");
+    let id = *s.model.elements.iter().find(|(_, e)| matches!(e, crate::model::Element::Component(_))).unwrap().0;
+    let drawn = |s: &Session| -> Vec<Rgb> {
+        owned(&plan(s), id)
+            .iter()
+            .map(|p| match p {
+                Prim::Line { color, .. } | Prim::Fill { color, .. } => *color,
+                _ => PAPER,
+            })
+            .collect()
+    };
+    // The project's own set to begin with; what names no pen is as it always was.
+    let numbered = |n: u8| {
+        let [r, g, b] = s.model.pen_sets.sets[&s.model.pen_set(100000)].entry(n).unwrap().rgb;
+        Rgb(r, g, b)
+    };
+    assert_eq!(drawn(&s), [numbered(4), numbered(3), INK, INK]);
+    let entry = |number: u8, rgb: [u8; 3]| json!({"number": number, "entry": {"rgb": rgb, "mm": 0.5, "description": ""}});
+    let mut first = entry(3, [200, 0, 0]);
+    (first["view"], first["save_as"]) = (json!(100000), json!("Plan"));
+    let set = run(&mut s, "pen_sets", first)["set"].clone();
+    for (number, rgb) in [(4, [240, 230, 200]), (7, [0, 0, 200])] {
+        let mut next = entry(number, rgb);
+        next["set"] = if set.is_null() { json!(s.model.pen_set(100000)) } else { set.clone() };
+        run(&mut s, "pen_sets", next);
+    }
+    run(&mut s, "pen_sets", json!({"ids": [id], "number": 7}));
+    let (beige, red, blue) = (Rgb(240, 230, 200), Rgb(200, 0, 0), Rgb(0, 0, 200));
+    let own = drawn(&s);
+    assert_eq!(own[..3], [beige, red, blue], "a mask in its pen, a line in its own and one in the element's");
+    run(&mut s, "modify", json!({"id": id, "params": {"Outline Pen": 12}}));
+    assert_eq!(drawn(&s)[1], blue, "a number under 1 leaves the element's pen");
+    // Renamed with its parameter, and kept in the file.
+    run(&mut s, "object", json!({"name": "Marked", "parameter": {"name": "Outline Pen", "rename": "Pen"}}));
+    let pen = serde_json::to_value(&s.model.objects["Marked"].symbols[1]).unwrap()["pen"].clone();
+    assert_eq!(pen, "if(Pen > 9, 0, Pen)");
+    let bad = s.execute("object", &object(json!("Nothing"))).unwrap_err();
+    assert!(bad.contains("symbol 2") && bad.contains("Nothing"), "{bad}");
+    let mut paper = object(json!(1));
+    paper["category"] = json!("annotation");
+    let bad = s.execute("object", &paper).unwrap_err();
+    assert!(bad.contains("symbol"), "{bad}");
 }
 
 #[test]
@@ -316,7 +373,7 @@ fn a_doors_region_in_opening_goes_with_doors_opening() {
     run(&mut s, "wall", json!({"points": [[0, 1000], [2000, 1000]]}));
     let id = run(&mut s, "door", json!({"at": [1000, 1000], "object": "Marked Door"}))["id"].as_u64().unwrap();
     let marks = s.model.opening_marks(&s.model.elements[&id]);
-    assert!(marks.iter().any(|(m, sub, c)| matches!(m, Mark::Fill { .. }) && *sub == Some("dooropening") && *c == Some(YELLOW)));
+    assert!(marks.iter().any(|(m, sub, c)| matches!(m, Mark::Fill { .. }) && *sub == Some("dooropening") && c.color == Some(YELLOW)));
     let fills = |s: &Session| owned(&plan(s), id).iter().filter(|p| matches!(p, Prim::Fill { color, .. } if is_yellow(*color))).count();
     assert_eq!(fills(&s), 1);
     run(&mut s, "graphics", json!({"view": "Level 1", "hide": ["dooropening"]}));

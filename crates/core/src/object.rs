@@ -1099,9 +1099,15 @@ pub enum Mark {
     Mask(Vec<Vec<P2>>),
 }
 
-/// A mark, the subcategory key it is drawn in (`dooropening`; none, its object's category) and the colour its symbol gives
-/// it (none, the element's).
-pub type Tagged = (Mark, Option<&'static str>, Option<[u8; 3]>);
+/// What a symbol says it is drawn in: a colour of its own and a pen of the view's set. What it leaves out is the element's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ink {
+    pub color: Option<[u8; 3]>,
+    pub pen: Option<u8>,
+}
+
+/// A mark, the subcategory key it is drawn in (`dooropening`; none, its object's category) and its symbol's ink.
+pub type Tagged = (Mark, Option<&'static str>, Ink);
 
 impl Mark {
     /// The same mark with every point taken through `f`.
@@ -1208,6 +1214,10 @@ pub struct Symbol {
     pub visible: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    /// The number of the pen it is drawn in, 1 to 255 in the pen set of the view, whose colour and width it takes; a formula may
+    /// say 0, or any other number no pen has, for the element's own. A component's only; without a set it changes nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<Expr>,
     /// The subcategory of its object's category it is drawn in, by its English name (`Opening`: a door's swing, a window's
     /// opening lines), which a view hides and restyles apart from the rest ([`crate::graphics::SUBCATEGORIES`]); none, the
     /// category itself.
@@ -2702,7 +2712,7 @@ impl ObjectDefinition {
             if let Some(f) = &mut sym.fill {
                 f.exprs_mut().for_each(&mut expr);
             }
-            sym.visible.iter_mut().chain(sym.repeat.iter_mut().flatten()).for_each(&mut expr);
+            sym.visible.iter_mut().chain(&mut sym.pen).chain(sym.repeat.iter_mut().flatten()).for_each(&mut expr);
         }
         self.room_calculation_point.iter_mut().flatten().chain(&mut self.plan_forms).for_each(&mut expr);
         self.drawing_area.iter_mut().flatten().flatten().for_each(&mut expr);
@@ -3296,6 +3306,7 @@ impl ObjectDefinition {
                 .iter()
                 .flatten()
                 .chain(&y.visible)
+                .chain(&y.pen)
                 .chain(y.repeat.iter().flatten())
                 .chain(y.arc.iter().flat_map(|c| c.centre.iter().chain([&c.radius, &c.from, &c.to])))
                 .chain(label)
@@ -3314,6 +3325,12 @@ impl ObjectDefinition {
                     "symbol {}: a component's symbol repeats on up to {} axes, an annotation's on none",
                     i + 1,
                     Symbol::AXES
+                ));
+            }
+            if y.pen.is_some() && self.is_paper() {
+                return Err(format!(
+                    "symbol {}: `pen` is for a component's symbol; an annotation's takes a line style, a filled region type or a text type",
+                    i + 1
                 ));
             }
             let pattern = y.fill.as_ref().is_some_and(|f| f.pattern.is_some());
@@ -3617,10 +3634,10 @@ impl ObjectDefinition {
         let mut read = HashMap::new();
         let (mut out, mut left) = (Vec::new(), array::MAX_POINTS);
         for (i, sym) in self.symbols.iter().enumerate() {
-            let Some((seed, sub, color)) = self.symbol_read(i, values, detail, &mut read)? else { continue };
+            let Some((seed, sub, ink)) = self.symbol_read(i, values, detail, &mut read)? else { continue };
             let copies = sym.copies(&seed, &mut left, |e| number(e, values, &mut read)).map_err(|e| format!("symbol {}: {e}", i + 1))?;
-            out.push((seed, sub, color));
-            out.extend(copies.into_iter().map(|mark| (mark, sub, color)));
+            out.push((seed, sub, ink));
+            out.extend(copies.into_iter().map(|mark| (mark, sub, ink)));
         }
         out.extend(self.nested_marks(values, detail, meter)?);
         Ok(out)
@@ -3682,17 +3699,18 @@ impl ObjectDefinition {
             return Ok(None);
         }
         let sub = sym.subcategory.as_deref().and_then(|n| self.subcategory_key(n));
-        let color = sym.color;
         let mut n = |e: &'a Expr| number(e, values, read).map_err(said);
+        let pen = sym.pen.as_ref().map(&mut n).transpose()?.map(f64::round).filter(|pen| (1.0..=255.0).contains(pen));
+        let ink = Ink { color: sym.color, pen: pen.map(|pen| pen as u8) };
         if let Some(c) = &sym.dot {
             let (centre, r) = (P2(n(&c.centre[0])?, n(&c.centre[1])?), n(&c.radius)?);
             if r <= 0.0 {
                 return Err(said(format!("its dot has radius {r}; it needs a radius above zero")));
             }
             if sym.mask {
-                return Ok(Some((Mark::Mask(vec![disc(centre, r)]), sub, color)));
+                return Ok(Some((Mark::Mask(vec![disc(centre, r)]), sub, ink)));
             }
-            return Ok(Some((Mark::Dot { centre, radius: r }, sub, color)));
+            return Ok(Some((Mark::Dot { centre, radius: r }, sub, ink)));
         }
         if let Some(f) = &sym.fill {
             let mut rings = Vec::with_capacity(f.rings.len());
@@ -3705,7 +3723,7 @@ impl ObjectDefinition {
             }
             // Where a mask encloses nothing for these values there is nothing to hide.
             if sym.mask {
-                return Ok(Some((Mark::Mask(rings), sub, color)));
+                return Ok(Some((Mark::Mask(rings), sub, ink)));
             }
             // Nested as a drafting filled region's sketch is: a ring that crosses another, or one that encloses nothing, is refused.
             if let Err(problems) = fill_profile(&rings) {
@@ -3713,7 +3731,7 @@ impl ObjectDefinition {
                 return Err(said(crate::sketch::say(&problems, &name)));
             }
             let mark = Mark::Fill { rings, pattern: f.pattern.clone(), origin: P2(0.0, 0.0), x: P2(1.0, 0.0) };
-            return Ok(Some((mark, sub, color)));
+            return Ok(Some((mark, sub, ink)));
         }
         if let Some(l) = &sym.text {
             let (at, height) = (P2(n(&l.at[0])?, n(&l.at[1])?), n(&l.height)?);
@@ -3721,7 +3739,7 @@ impl ObjectDefinition {
                 return Err(said(format!("its text has height {height}; it needs a height above zero")));
             }
             let text = label_text(l, values, &self.parameters, self.samples, self.is_paper()).map_err(said)?;
-            return Ok(Some((Mark::Label { at, height, text, align: l.align }, sub, color)));
+            return Ok(Some((Mark::Label { at, height, text, align: l.align }, sub, ink)));
         }
         let mut pts = Vec::new();
         for [a, b] in &sym.line {
@@ -3740,7 +3758,7 @@ impl ObjectDefinition {
                 P2(centre.0 + r * c, centre.1 + r * s)
             }));
         }
-        Ok(Some((Mark::Line(pts), sub, color)))
+        Ok(Some((Mark::Line(pts), sub, ink)))
     }
 
     /// Its visible forms' solids, sized by `values`, less what its voids cut; `read`, its formulas as

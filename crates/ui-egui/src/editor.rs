@@ -467,6 +467,8 @@ struct SymbolText {
     pattern: String,
     /// The colour it is drawn in; none, the element's.
     color: Option<[u8; 3]>,
+    /// The number of its pen in the view's set, or a formula of it; blank, the element's.
+    pen: String,
     /// Whether it only hides what is under it, and its array: both as the object has them.
     mask: bool,
     repeat: Vec<[Expr; 3]>,
@@ -499,6 +501,7 @@ impl SymbolText {
             visibility: None,
             pattern: String::new(),
             color: None,
+            pen: String::new(),
             mask: false,
             repeat: Vec::new(),
         };
@@ -521,6 +524,7 @@ impl SymbolText {
         t.subcategory = y.subcategory.clone().unwrap_or_default();
         t.visibility = y.visibility;
         t.color = y.color;
+        t.pen = y.pen.as_ref().map(expr_text).unwrap_or_default();
         (t.mask, t.repeat) = (y.mask, y.repeat.clone());
         if let Some(c) = &y.arc {
             (t.part, t.centre, t.radius, t.from, t.to) =
@@ -554,7 +558,8 @@ impl SymbolText {
         let subcategory = (!self.subcategory.trim().is_empty()).then(|| self.subcategory.clone());
         let style = (!self.style.trim().is_empty()).then(|| self.style.clone());
         let (visibility, color, mask, repeat) = (self.visibility, self.color, self.mask, self.repeat.clone());
-        let base = Symbol { visible, id, guid, subcategory, visibility, style, color, mask, repeat, ..Symbol::default() };
+        let pen = (!self.pen.trim().is_empty()).then(|| text_expr(&self.pen));
+        let base = Symbol { visible, id, guid, subcategory, visibility, style, color, pen, mask, repeat, ..Symbol::default() };
         Ok(match self.part {
             Part::Arc => Symbol {
                 arc: Some(Curve { centre, radius: text_expr(&self.radius), from: text_expr(&self.from), to: text_expr(&self.to) }),
@@ -1828,6 +1833,11 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
             });
             ui.end_row();
         }
+        if !annotation {
+            ui.label(t("Pen")).on_hover_text(t("A pen of the view's set, 1 to 255, or a formula. Blank or 0, the element's own."));
+            field(ui, format!("{} {n}", t("Symbol Pen")), &mut y.pen, w);
+            ui.end_row();
+        }
         // F8: the detail levels it is drawn at (Object Element Visibility Settings), named short so the column stays narrow.
         ui.label(t("Detail Levels"));
         let r = ui.add_sized([w, ui.spacing().interact_size.y], egui::Button::new(t("Edit…")));
@@ -2628,7 +2638,7 @@ mod tests {
         let hides =
             Symbol { fill: Some(fill), mask: true, repeat: vec![[n(3.0), Expr::Formula("Width".into()), n(0.0)]], ..Symbol::default() };
         assert_eq!(SymbolText::of(&hides).symbol().unwrap(), hides);
-        let red = Symbol { color: Some([200, 0, 0]), ..line.clone() };
+        let red = Symbol { color: Some([200, 0, 0]), pen: Some(Expr::Formula("Outline Pen".into())), ..line.clone() };
         assert_eq!(SymbolText::of(&red).symbol().unwrap(), red);
         for part in [Part::Line, Part::Arc, Part::Text, Part::Dot, Part::Fill] {
             assert_eq!(SymbolText::of(&SymbolText::blank(part).symbol().unwrap()).part, part);

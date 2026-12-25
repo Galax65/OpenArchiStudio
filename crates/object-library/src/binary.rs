@@ -254,6 +254,7 @@ pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Script
     scripts.constants.extend(own.constants);
     scripts.fields.extend(own.fields);
     scripts.surfaces.extend(own.surfaces);
+    scripts.pens.extend(own.pens);
     scripts.names.extend(own.names);
     Ok(())
 }
@@ -356,8 +357,10 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
             // claiming to have found the corresponding target attributes.
             8..=11 | 16 | 17 => {
                 scripts.constant(name.to_lowercase(), i32::from_le_bytes(array(record, 16)?).to_string())?;
-                if tag == 9 {
-                    scripts.surfaces.insert(name.to_lowercase());
+                match tag {
+                    9 => drop(scripts.surfaces.insert(name.to_lowercase())),
+                    11 => drop(scripts.pens.insert(name.to_lowercase())),
+                    _ => {}
                 }
                 continue;
             }

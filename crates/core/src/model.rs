@@ -7382,18 +7382,18 @@ impl Model {
     }
 
     /// Component `c`'s plan marks in the model: its object's symbols in its own axes, mirrored if it is, turned and moved to
-    /// where it stands, each with the colour its symbol gives it (none, the component's). A label is lettered upright in the
+    /// where it stands, each with what its symbol says it is drawn in. A label is lettered upright in the
     /// object's axes, so it turns (and mirrors) with the component.
-    pub fn component_marks(&self, c: &Component) -> Vec<(crate::object::Mark, Option<[u8; 3]>)> {
+    pub fn component_marks(&self, c: &Component) -> Vec<(crate::object::Mark, crate::object::Ink)> {
         self.component_marks_at(c, None)
     }
 
     /// [`Model::component_marks`] that a plan at detail level `detail` draws ([`crate::object::ObjectDefinition::marks_in`]).
-    pub fn component_marks_in(&self, c: &Component, detail: crate::graphics::Detail) -> Vec<(crate::object::Mark, Option<[u8; 3]>)> {
+    pub fn component_marks_in(&self, c: &Component, detail: crate::graphics::Detail) -> Vec<(crate::object::Mark, crate::object::Ink)> {
         self.component_marks_at(c, Some(detail))
     }
 
-    fn component_marks_at(&self, c: &Component, detail: Option<crate::graphics::Detail>) -> Vec<(crate::object::Mark, Option<[u8; 3]>)> {
+    fn component_marks_at(&self, c: &Component, detail: Option<crate::graphics::Detail>) -> Vec<(crate::object::Mark, crate::object::Ink)> {
         let Some(f) = self.objects.get(&c.object) else { return Vec::new() };
         if f.symbols.is_empty() {
             return Vec::new();
@@ -7419,7 +7419,7 @@ impl Model {
             let p = placed.place([q.0 + by.0, flip * (q.1 + by.1), 0.0]);
             P2(p[0], p[1])
         };
-        marks.iter().map(|(k, _, color)| (k.map(place), *color)).collect()
+        marks.iter().map(|(k, _, ink)| (k.map(place), *ink)).collect()
     }
 
     /// Where component `c`'s plan symbols have their origin, when its Symbol Offset ([`crate::object::SYMBOL_OFFSET_X`]) moves
@@ -8883,7 +8883,7 @@ impl Model {
                 Piece { tris: tris.collect(), outline: if mirrored { outline.into_iter().rev().collect() } else { outline }, holes, ..pc }
             })
             .collect();
-        let marks = marks.iter().map(|(k, sub, color)| (k.map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)), *sub, *color)).collect();
+        let marks = marks.iter().map(|(k, sub, ink)| (k.map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)), *sub, *ink)).collect();
         Some((pieces, marks))
     }
 
@@ -8944,7 +8944,7 @@ impl Model {
             let p = placed.place([q.0, q.1, 0.0]);
             P2(p[0], p[1])
         };
-        marks.iter().map(|(k, sub, color)| (k.map(place), *sub, *color)).collect()
+        marks.iter().map(|(k, sub, ink)| (k.map(place), *sub, *ink)).collect()
     }
 
     /// The level an element stands on: a door's or window's is its wall's, a tag's its door's or

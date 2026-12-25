@@ -587,6 +587,12 @@ fn a_symbols_properties_pick_a_regions_pattern_and_set_a_colour() {
     h.get_by_label("By Category 1").click();
     h.run();
     assert_eq!(symbol(&h).color, None, "By Category again");
+    // Its pen, a number of the view's set or a formula, until the field is blank again.
+    assert_eq!(symbol(&h).pen, None);
+    type_into(&mut h, "Symbol Pen 1", "7");
+    assert_eq!(symbol(&h).pen, Some(Expr::Number(7.0)));
+    type_into(&mut h, "Symbol Pen 1", " ");
+    assert_eq!(symbol(&h).pen, None);
     // A line's too.
     topmost(&mut h, "Annotate");
     topmost(&mut h, "Symbolic Line");

@@ -2661,7 +2661,8 @@ pub static ALL: &[Command] = &[
          Lengths are millimetres and angles are degrees. `locals` name formulas that forms, symbols and later locals share, \
          worked out anew for each variant and instance and never listed as inputs; one of kind `material` chooses what forms are \
          made of by `if(test, one, other)`, each of the two a material input, another choice or 0 for none. A plan symbol's `fill` or \
-         `dot` with mask: true is blank paper over the symbols before it and what lies under the object. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
+         `dot` with mask: true is blank paper over the symbols before it and what lies under the object. A component symbol's `pen` is a \
+         number of the view's pen set, 1 to 255, or a formula of one; any other is the element's own. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
          and delete_form, delete_symbol, delete_parameter, delete_dimension, delete_ref_plane or delete_ref_line to remove items. \
          Load .oas by path or pass an OAS record as definition. Preview with dry_run. \
          Use object_export to write .oas or .oaslib, \

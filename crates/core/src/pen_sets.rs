@@ -158,7 +158,8 @@ impl Drawing {
             if viewport || self.parts.get(i) == Some(&crate::render::Part::Paper) {
                 continue;
             }
-            if let Some(crate::render::Part::IndexedPen(index)) = self.parts.get(i) {
+            use crate::render::Part;
+            if let Some(Part::IndexedPen(index) | Part::PaperPen(index)) = self.parts.get(i) {
                 if let Some(pen) = set.entry(*index) {
                     apply(p, pen, k, true);
                 }

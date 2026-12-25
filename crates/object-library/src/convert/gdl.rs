@@ -299,12 +299,12 @@ pub(super) fn translate(
     Ok(Attempt { dialog: ctx.dialog, depth, stored: ctx.bodies.contains_key(&entry.path), stopped })
 }
 
-// Preserve drawing order, every vertex and each visibility predicate.
+// Preserve drawing order, every vertex, each pen and visibility predicate.
 // Closed paths stay separate, even when two outlines share a corner.
 fn chain_lines(lines: &mut Vec<Value>) {
     for mut item in std::mem::take(lines) {
         if let Some(last) = lines.last_mut()
-            && ["visible", "repeat"].iter().all(|key| last.get(key) == item.get(key))
+            && ["visible", "repeat", "pen"].iter().all(|key| last.get(key) == item.get(key))
             && let Some(previous) = last.get_mut("line").and_then(Value::as_array_mut)
             && let Some(next) = item.get_mut("line").and_then(Value::as_array_mut)
             && next.len() == 2
@@ -443,6 +443,10 @@ const RESOL: &str = "\u{2}resol";
 const FILL: &str = "\u{2}fill";
 /// How high the letters of the text style are, in millimetres of the drawing. The styles a script describes add their names.
 const STYLE: &str = "\u{2}style";
+/// The pen a plan draws with: a number, or a formula of one.
+const PEN: &str = "\u{2}pen";
+/// The pen the placement of the object has of its own, which no part of a library knows.
+const OWN: &str = "-1";
 /// The fill Archicad paints the background with.
 const BACKGROUND: f64 = 65.;
 
@@ -831,13 +835,16 @@ impl Context<'_> {
         for &name in PREVIEW_PLACEMENT {
             b.vars.insert(name.into(), "0".into());
         }
-        for &name in SYMBOL_ATTRIBUTES {
+        b.vars.insert(PEN.into(), OWN.into());
+        let mut attribute = |name: &str| {
             b.vars.insert(name.into(), "1".into());
-        }
-        if self.straight_wall {
-            for &name in WALL_ATTRIBUTES {
-                b.vars.insert(name.into(), "1".into());
+            if name.ends_with("_pen") {
+                b.vars.insert(format!("{SURFACE}{name}"), OWN.into());
             }
+        };
+        SYMBOL_ATTRIBUTES.iter().for_each(|name| attribute(name));
+        if self.straight_wall {
+            WALL_ATTRIBUTES.iter().for_each(|name| attribute(name));
             b.vars.insert("wall_direction".into(), "0".into());
             b.vars.insert("wall_resol".into(), "36".into());
         }
@@ -1119,7 +1126,7 @@ impl Context<'_> {
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
-        for setting in [WIRE, RESOL, FILL, STYLE] {
+        for setting in [WIRE, RESOL, FILL, STYLE, PEN] {
             if let Some(value) = b.vars.get(setting) {
                 params.insert(setting.into(), value.clone());
             }
@@ -1419,7 +1426,8 @@ impl Context<'_> {
             // Of its own inputs only: a name or a number stands for a surface of the source project.
             let found = if scope.role == "3DSC" { taken(b, rest, &mut scope.buffer, Binding::read).ok() } else { None };
             b.surface = match found {
-                Some(Binding::Surface(_, surface)) => b.shared.paint(surface),
+                // A pen is no surface.
+                Some(Binding::Surface(_, surface)) if surface != OWN && !b.vars.contains_key(&surface) => b.shared.paint(surface),
                 _ => {
                     self.warn("material requires mapping");
                     String::new()
@@ -1643,6 +1651,13 @@ impl Context<'_> {
                     b.vars.remove(FILL);
                 }
             }
+        }
+        if op == "pen"
+            && scope.role != "3DSC"
+            && let Ok(pen) = pen(b, rest, &mut scope.buffer)
+        {
+            b.vars.insert(PEN.into(), pen);
+            return Ok(());
         }
         if op == "parameters"
             && let Some(mut settings) = self.settings.take()
@@ -1874,8 +1889,9 @@ impl Context<'_> {
             // Fill flags and pens belong to the display style. Resolve only
             // geometry when emitting an outline, and report the missing style.
             let mut marks = 5;
-            // Whether the fill lets through what is under it.
+            // Whether the fill lets through what is under it, and the pens of its lines and of its ground.
             let mut clear = false;
+            let mut inks = [None, None];
             // What a solid says of its own faces, whatever the script draws with.
             let mut own = None;
             let fields = if op.starts_with("poly2") {
@@ -1894,10 +1910,10 @@ impl Context<'_> {
                     "poly2_b{5}" | "poly2_b{6}" => Some(5),
                     _ => None,
                 };
-                if marks & 2 != 0
-                    && let Some(at) = back
-                {
-                    clear = expr::expr(b, raw[at]).is_ok_and(|pen| number(&pen) == Ok(0.));
+                if marks & 2 != 0 {
+                    let at = back.map(|at| at - 1).or((op == "poly2_a").then_some(2));
+                    inks = [at, back].map(|at| pen(b, raw[at?], &mut scope.buffer).ok());
+                    clear = inks[1].as_deref() == Some("0");
                 }
                 let mut fields = vec![expr::expr(b, raw[0])?];
                 fields.resize(start, String::new());
@@ -2026,6 +2042,18 @@ impl Context<'_> {
                     });
                 }
                 if solid || !clear {
+                    let [lines, ground] = inks;
+                    let ink = if solid { lines } else { Some(ground.unwrap_or_else(|| OWN.into())) };
+                    // Whoever sets the pen of a ground to none lets through what is under it.
+                    let guard = b.guard.clone();
+                    if let Some(ink) = ink.as_deref().filter(|ink| !solid && number(ink).is_err()) {
+                        let none = expr::equal(b, ink, 0)?;
+                        b.guard = flow::both(&b.shared, &guard, &Some(flow::negated(&none)))?;
+                    }
+                    let before = b.vars.get(PEN).cloned();
+                    if let Some(ink) = ink {
+                        b.vars.insert(PEN.into(), ink);
+                    }
                     let mut draw = |mut mark: Value| {
                         if !solid {
                             mark["mask"] = json!(true);
@@ -2044,6 +2072,10 @@ impl Context<'_> {
                             // Scaled more one way than the other it is no circle.
                             draw(json!({"fill":{"rings":[line[..line.len().saturating_sub(1)]]}}))?;
                         }
+                    }
+                    b.guard = guard;
+                    if let Some(before) = before {
+                        b.vars.insert(PEN.into(), before);
                     }
                 }
             }
@@ -2374,6 +2406,30 @@ fn calls(source: &str, names: &'static [&'static str]) -> impl Iterator<Item = (
         })
         .collect();
     found.into_iter()
+}
+
+/// The number of a pen, that of an input where the script has it from one; [`OWN`], the placement's.
+fn pen(b: &mut Builder, source: &str, buffer: &mut std::collections::VecDeque<String>) -> Result<String> {
+    match taken(b, source, buffer, Binding::read)? {
+        Binding::Number(value) => Ok(value),
+        // Of several, one with no input has its own number.
+        Binding::Surface(value, input) if [",0,", ",0)", "Value_"].iter().any(|some| input.contains(some)) => {
+            let none = expr::equal(b, &input, 0)?;
+            b.shared.keep(format!("if({none},{value},{input})"))
+        }
+        Binding::Surface(_, input) => Ok(input),
+        _ => Err("invalid pen".into()),
+    }
+}
+
+/// Give a mark of the plan the pen the script draws with, unless that is the placement's own.
+pub(super) fn inked(vars: &Variables, mark: &mut Value) {
+    let Some(pen) = vars.get(PEN) else { return };
+    match number(pen) {
+        Ok(pen) if (1.0..=255.0).contains(&pen) => mark["pen"] = json!(pen as u8),
+        Ok(_) => {}
+        Err(_) => mark["pen"] = json!(pen),
+    }
 }
 
 /// Read a formula with the values it takes of the parameter buffer, each under a name of its own meanwhile.

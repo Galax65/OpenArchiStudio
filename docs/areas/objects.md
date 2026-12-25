@@ -1634,9 +1634,9 @@ new is in a file. A void object placed alone (T23) and Cut Geometry are not here
 
 An object's `symbols`, of any category, are what its plan draws besides its forms, in its own axes: each is exactly one of a
 `line` (up to `MAX_PROFILE` points), an `arc`, a `text`, a `dot` or a `fill`, with `visible` (a yes/no parameter or a formula)
-and `color` for any. `ObjectDefinition::marks` works them out, for a type's values, as `Mark`s: a `Mark::Line` (an arc as chords of
+and `color` for any, and `pen` for a component's. `ObjectDefinition::marks` works them out, for a type's values, as `Mark`s: a `Mark::Line` (an arc as chords of
 `ARC_STEP` degrees; a label as a `Mark::Label`, lettered with `font.rs` by `lettering` where it is drawn), a `Mark::Dot` or a
-`Mark::Fill`, or, with `mask`, a `Mark::Mask`; `ObjectDefinition::marks_tagged` gives each with its subcategory and its colour (`Tagged`). A `text` is `{at, height, value, align?}`: capitals `height` mm
+`Mark::Fill`, or, with `mask`, a `Mark::Mask`; `ObjectDefinition::marks_tagged` gives each with its subcategory and its `Ink`: its colour and its pen (`Tagged`). A `text` is `{at, height, value, align?}`: capitals `height` mm
 tall, `at` the middle of the line, started, centred or ended there (`Align`); `{Parameter Name}` in `value` reads that parameter
 (`said_text`: a number as plainly as it reads, a material by its name), an unknown name or an unclosed `{` is refused by
 `ObjectDefinition::check`, and the lettered text is at most `MAX_TEXT` characters. `at` is the middle of the line of text vertically, and `align`
@@ -1670,6 +1670,11 @@ the element, its category or its subcategory (Visibility/Graphics or a filter) s
 (`Look::dress`): its line colour recolours lines and lettering, its fill colour a dot and a solid fill, and halftone fades them
 all; a patterned fill's lines, as a filled region's patterns, take only halftone. So a luminaire draws its quadrants yellow
 under a black outline, and a filter that colours sockets red still does.
+
+A component symbol's `pen` is a number of the view's pen set, 1 to 255, or a formula of one, so an integer parameter can choose it
+for each placement; it is rounded, and any other number leaves the symbol the element's own pen. `render::marks` marks what the symbol drew `Part::IndexedPen`, which `Drawing::apply_set` colours and weighs. A
+mask's pen is its paper's colour (`Part::PaperPen`), which a graphical override leaves alone. A placement's own pens
+(`PlanSymbol.pen` and `fill_pen`) win over the symbol's. An annotation's symbols refuse it: their styles and types say how they draw.
 
 A symbol may name the subcategory of its object's category it is drawn in (`subcategory`, by its English name, any case:
 `Opening` for a door or a window; `ObjectDefinition::check` refuses a name its category has none of, saying which it has); a view hides and

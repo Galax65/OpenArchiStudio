@@ -709,6 +709,68 @@ fn a_filled_outline_hides_what_is_under_it() {
 }
 
 #[test]
+fn a_mark_has_the_pen_the_script_draws_it_with() {
+    let part = Part {
+        signature: "GSYM".into(),
+        placeable: true,
+        sizes_mm: [("A", 900.), ("B", 600.), ("ZZYZX", 100.)].map(|(name, mm)| (name.to_owned(), mm)).into(),
+        ..Part::default()
+    };
+    let entry = Entry { path: "Part.gsm".into(), part: Some(part), ..Entry::default() };
+    let drawn = |script: &str| {
+        let mut own = source::Scripts::default();
+        own.by_role.insert("2DSC".into(), script.into());
+        for (name, pen) in [("edge", "7"), ("ground", "19"), ("nothing", "0"), ("spare", "4")] {
+            own.constant(name.into(), pen.into()).unwrap();
+            own.pens.insert(name.into());
+        }
+        own.scalar("thick", "yesno", 1.).unwrap();
+        for n in 0..61 {
+            own.scalar(&format!("n{n}"), "number", f64::from(n)).unwrap();
+        }
+        crate::convert::translated(&Catalog::default(), &entry, Some((own, None))).0.definition.unwrap()
+    };
+    let pens = |object: &Value| -> Vec<Value> {
+        let locals = object["locals"].as_array().cloned().unwrap_or_default();
+        let whole = |pen: &Value| locals.iter().find(|own| own["name"] == *pen).map_or_else(|| pen.clone(), |own| own["formula"].clone());
+        object["symbols"].as_array().unwrap().iter().map(|mark| whole(&mark["pen"])).collect()
+    };
+    let line = "line2 0, 0, a, 0";
+    // One of the script's own, that of an input, a choice, and the pen of the placement before any and once it asks for it.
+    let object = drawn(&format!(
+        "{line}\npen 3\n{line}\npen edge\n{line}\nif thick then pen 5\n{line}\npen symb_view_pen\n{line}\nother = symb_view_pen\n\
+         if thick then other = edge\npen other\n{line}"
+    ));
+    let chosen = ["if(Input_thick,5,Input_edge)", "if(Input_thick,Input_edge,-1)"].map(|pen| json!(pen));
+    assert_eq!(pens(&object), [json!(null), json!(3), json!("Input_edge"), chosen[0].clone(), json!(null), chosen[1].clone()], "{object}");
+    let input = |name: &str| object["parameters"].as_array().unwrap().iter().find(|own| own["name"] == name).cloned();
+    assert_eq!(input("Input_edge").map(|own| (own["kind"].clone(), own["value"].clone())), Some((json!("integer"), json!(7))));
+    assert_eq!(input("Input_spare"), None, "one nothing is drawn with is no input");
+    // The ground of a fill has its own, and with none lets through what is under it.
+    let ring = "0,0,1, a,0,1, a,b,1, 0,b,1, 0,0,-1";
+    let object = drawn(&format!("fill 65\npen 2\npoly2_b 5, 3, edge, ground, {ring}\npoly2_b 5, 3, edge, 21, {ring}"));
+    assert_eq!(pens(&object), [json!("Input_ground"), json!(2), json!(21), json!(2)], "{object}");
+    assert_eq!(object["symbols"][0]["visible"], "not((Input_ground)=(0))");
+    assert!(object["symbols"][1]["visible"].is_null() && object["symbols"][2]["visible"].is_null(), "{object}");
+    let object = drawn(&format!("fill 65\npoly2_b 5, 3, edge, nothing, {ring}\nfill 12\npoly2_b 5, 2, edge, ground, {ring}"));
+    assert_eq!(pens(&object), [json!("Input_nothing"), json!(null), json!("Input_edge")], "{object}");
+    assert_eq!(object["symbols"][0]["visible"], "not((Input_nothing)=(0))", "none until it is given one");
+    // An object holds so many inputs. Those of its shape come first, then the pens that draw the most.
+    let many: String = (0..61).map(|n| format!("line2 0, n{n}, a, 0\n")).collect();
+    let last = |object: &Value| pens(object).into_iter().skip_while(Value::is_null).collect::<Vec<_>>();
+    let object =
+        drawn(&format!("{many}pen spare\n{line}\npen ground\n{line}\npen nothing\n{line}\npen edge\n{line}\n{line}\nline2 1, 1, 2, 2"));
+    let inputs = object["parameters"].as_array().unwrap();
+    assert_eq!(
+        (inputs.len(), inputs.iter().filter(|own| own["name"].as_str().unwrap().starts_with("Input_n")).count()),
+        (64, 61),
+        "{object}"
+    );
+    // Lines in one pen are joined, those in another are not.
+    assert_eq!(last(&object), [json!("Input_spare"), json!(19), json!(null), json!("Input_edge"), json!("Input_edge")], "{object}");
+}
+
+#[test]
 fn a_plan_with_too_many_marks_keeps_its_lines_before_its_blank_fills() {
     let mut b = Builder::new();
     for i in 0..700 {

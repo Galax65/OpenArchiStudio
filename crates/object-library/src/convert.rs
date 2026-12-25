@@ -145,6 +145,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                 }
                 builder.vars.values.extend(scripts.constants.clone());
                 builder.surfaces(&scripts);
+                builder.pens(&scripts, held)?;
                 for (var, &(kind, x)) in &scripts.fields {
                     if builder.vars.contains_key(var) {
                         continue;
@@ -176,19 +177,21 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                 let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                 Ok(search::Found { builder, attempt, notes, held })
             };
-            let names = draft(&BTreeSet::new())?.inputs(|_| true);
+            let whole = draft(&BTreeSet::new())?;
+            let (pens, names) = whole.inputs(|_| true).into_iter().partition::<Vec<_>, _>(|name| whole.pens.contains(name));
             let count = names.len();
-            if part.parameters.is_some_and(|n| n as usize > count) {
+            if part.parameters.is_some_and(|n| n as usize > count + pens.len()) {
                 issues.push("additional source parameters require mapping".into());
             }
             let exceeds_model = search::exceeds_model;
-            let search::Found { mut builder, attempt, notes, held } = search::search(&run, &names, like)?;
+            let search::Found { mut builder, attempt, notes, held } = search::search(&run, &names, &pens, like)?;
             for note in notes {
                 if !issues.contains(&note) {
                     issues.push(note);
                 }
             }
             kept.clone_from(&held);
+            let held: BTreeSet<_> = held.into_iter().filter(|name| !whole.pens.contains(name)).collect();
             let count = count - held.len();
             if !held.is_empty() {
                 let names: Vec<_> = held.iter().take(8).map(|n: &String| n.trim_start_matches("Input_")).collect();
@@ -307,7 +310,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
             if part.is_opening() {
                 host::stand(&mut def, part, &attempt.depth, &held)?;
             }
-            let mut plain = draft(&held)?;
+            let mut plain = draft(&kept)?;
             dress(&mut def, &scripts, dimensions(part), &gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain));
             Ok(Some(def))
         }
@@ -724,6 +727,8 @@ struct Builder {
     /// Names read as zero because nothing sets them.
     unset: std::cell::RefCell<BTreeSet<String>>,
     shared: Shared,
+    /// The inputs that number a pen.
+    pens: BTreeSet<String>,
 }
 
 #[cfg(feature = "archicad")]
@@ -743,6 +748,7 @@ impl Builder {
             needs: Default::default(),
             unset: Default::default(),
             shared: Default::default(),
+            pens: Default::default(),
         }
     }
 
@@ -834,6 +840,21 @@ impl Builder {
         self.inputs(|name| names.contains(name))
     }
 
+    /// How many marks have a pen that each input numbers.
+    #[cfg(feature = "archicad")]
+    fn marked(&self) -> BTreeMap<String, usize> {
+        let (mut pens, mut inputs) = (BTreeMap::<&str, usize>::new(), BTreeMap::new());
+        for pen in self.data["symbols"].as_array().into_iter().flatten().filter_map(|mark| mark["pen"].as_str()) {
+            *pens.entry(pen).or_default() += 1;
+        }
+        for (pen, marks) in pens {
+            for name in self.shared.reads(vec![pen]) {
+                *inputs.entry(name).or_default() += marks;
+            }
+        }
+        inputs
+    }
+
     /// The inputs that choose what is drawn, apart from the dimensions.
     #[cfg(feature = "archicad")]
     fn choices(&self) -> Vec<String> {
@@ -881,6 +902,10 @@ impl Builder {
         {
             v["visible"] = json!(expr);
         }
+        #[cfg(feature = "archicad")]
+        if key == "symbols" {
+            gdl::inked(&self.vars, &mut v);
+        }
         self.size += v.to_string().len();
         if self.size > 8 << 20 {
             return Err("generated definition too large".into());
@@ -913,6 +938,19 @@ impl Builder {
         for name in scripts.surfaces.iter().filter(|name| !name.starts_with("ac_") && !name.starts_with("glob_")) {
             self.vars.values.insert(format!("{}{name}", gdl::SURFACE), format!("Input_{name}"));
         }
+    }
+
+    /// The part's own pens, each an input that numbers one. A script goes its way by what they are here.
+    fn pens(&mut self, scripts: &source::Scripts, held: &BTreeSet<String>) -> Result<()> {
+        for name in scripts.pens.iter().filter(|name| !name.starts_with("ac_") && !name.starts_with("glob_")) {
+            let (key, own) = (format!("Input_{name}"), scripts.constants.get(name).and_then(|own| own.parse::<i64>().ok()));
+            if let Some(own) = own.filter(|_| !held.contains(&key)) {
+                self.input(&key, "integer", json!(own))?;
+                self.vars.values.insert(format!("{}{name}", gdl::SURFACE), key.clone());
+                self.pens.insert(key);
+            }
+        }
+        Ok(())
     }
 
     fn input(&mut self, name: &str, kind: &str, value: Value) -> Result<()> {

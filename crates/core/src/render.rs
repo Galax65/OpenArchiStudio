@@ -91,6 +91,8 @@ pub enum Part {
     IndexedPen(u8),
     /// Opaque paper under a label, independent of the pen used for its glyphs.
     Paper,
+    /// What hides, as paper does, in the colour of a pen of its own. An override of the lines' pen leaves it.
+    PaperPen(u8),
     /// What a placed image or PDF draws: its fills by the non-zero rule (a letter's counters and a frame's opening stay open),
     /// and kept in their own colours when it is selected or hovered, which a front end shows over the whole of it.
     Picture,
@@ -6813,15 +6815,16 @@ fn toposolid_seen(m: &Model, t: &crate::model::Toposolid, r: &PlanRange) -> Opti
     }
 }
 
-/// An object's plan marks, in the model's axes, each in its symbol's colour (none, ink): its fills first, under the
-/// rest, as a drafting filled region's patterns are drawn (`fill_pattern`); then its lines and lettering in the category's pen,
-/// its dots solid. A view's override of the element or its subcategory that sets a colour recolours them all
-/// ([`crate::graphics::Look::dress`]), a symbol's colour included, and halftone fades them.
-fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, Option<[u8; 3]>)]) {
+/// An object's plan marks, in the model's axes, each in its symbol's colour (none, ink) and pen (none, the element's): its
+/// fills first, under the rest, as a drafting filled region's patterns are drawn (`fill_pattern`); then its lines and lettering
+/// in the category's pen, its dots solid. A mask is paper, or what the pen of its own makes of it. A view's override of the
+/// element or its subcategory that sets a colour recolours them all ([`crate::graphics::Look::dress`]), a symbol's colour
+/// included, and halftone fades them.
+fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, crate::object::Ink)]) {
     use crate::object::Mark;
-    let ink = |c: &Option<[u8; 3]>| c.map_or(INK, |[r, g, b]| Rgb(r, g, b));
-    for (mark, color) in layered(marks, |(mark, _)| mark) {
-        let ink = ink(color);
+    for (mark, own) in layered(marks, |(mark, _)| mark) {
+        let ink = own.color.map_or(INK, |[r, g, b]| Rgb(r, g, b));
+        let begin = d.prims.len();
         match mark {
             Mark::Fill { rings, pattern, origin, x } => fill_mark(d, m, rings, pattern.as_deref(), (*origin, *x), ink),
             Mark::Mask(rings) => {
@@ -6839,6 +6842,10 @@ fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, Option<[u8; 
                 }
             }
             Mark::Dot { centre, radius } => d.fill(&[crate::object::disc(*centre, *radius)], ink),
+        }
+        if let Some(pen) = own.pen {
+            let hides = matches!(mark, Mark::Mask(_));
+            d.parts[begin..].fill(if hides { Part::PaperPen(pen) } else { Part::IndexedPen(pen) });
         }
     }
 }
@@ -8105,9 +8112,9 @@ fn opening(
         }
         // Each in its subcategory, which the view may hide (Doors > Opening: the swing) or draw its own way.
         let shown: Vec<_> = symbols.into_iter().filter(|(_, sub, _)| !sub.is_some_and(hides)).collect();
-        for (mark, sub, color) in layered(&shown, |(mark, ..)| mark) {
+        for (mark, sub, ink) in layered(&shown, |(mark, ..)| mark) {
             d.sub(*sub);
-            marks(d, m, &[(mark.clone(), *color)]);
+            marks(d, m, &[(mark.clone(), *ink)]);
         }
         d.sub(None);
         d.part(Part::Cut);

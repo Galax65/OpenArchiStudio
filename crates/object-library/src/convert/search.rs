@@ -41,9 +41,9 @@ impl Found {
     }
 }
 
-/// The part `names` are the inputs of, with as many of them as let both scripts run to their end. `like` are the inputs held in
-/// the same part with other values, which do as well here if they do at all.
-pub(super) fn search(run: Run, names: &[String], like: Option<&BTreeSet<String>>) -> Result<Found> {
+/// The part `names` are the inputs of, with as many of them as let both scripts run to their end, and then `pens` in the room they
+/// leave. `like` are the inputs held in the same part with other values, which do as well here if they do at all.
+pub(super) fn search(run: Run, names: &[String], pens: &[String], like: Option<&BTreeSet<String>>) -> Result<Found> {
     if let Some(like) = like {
         let found = run(like.clone())?;
         if found.attempt.stopped == [false; 2] && !exceeds_model(&found.builder) {
@@ -51,11 +51,35 @@ pub(super) fn search(run: Run, names: &[String], like: Option<&BTreeSet<String>>
         }
     }
     let late = names.get(FEW..).unwrap_or_default().to_vec();
-    let found = narrow(run, run(late.iter().cloned().collect())?)?;
-    if late.is_empty() {
+    let mut found = narrow(run, run(late.iter().chain(pens).cloned().collect())?)?;
+    if !late.is_empty() {
+        found = give_back(&mut |held| Ok((run(held.clone())?, true)), found, late, TRIES)?;
+    }
+    inked(run, found, pens)
+}
+
+/// With its pens let go, but for those that draw the least where the object would have too many inputs.
+fn inked(run: Run, found: Found, pens: &[String]) -> Result<Found> {
+    if pens.is_empty() || found.builder.is_empty("symbols") {
         return Ok(found);
     }
-    give_back(&mut |held| Ok((run(held.clone())?, true)), found, late, TRIES)
+    let mut held: BTreeSet<_> = found.held.iter().filter(|name| !pens.contains(name)).cloned().collect();
+    for _ in 0..2 {
+        let next = run(held.clone())?;
+        let used = next.builder.used();
+        if let Some(over) = used.len().checked_sub(MAX_INPUTS).filter(|over| *over > 0) {
+            let marked = next.builder.marked();
+            let mut least: Vec<_> = used.into_iter().filter(|name| pens.contains(name)).collect();
+            least.sort_by_key(|name| marked.get(name));
+            held.extend(least.into_iter().take(over));
+            continue;
+        }
+        if next.lacks() <= found.lacks() && exceeds_model(&next.builder) <= exceeds_model(&found.builder) {
+            return Ok(next);
+        }
+        break;
+    }
+    Ok(found)
 }
 
 /// Give back those the scripts can go on without the value of, a group at a time. One that

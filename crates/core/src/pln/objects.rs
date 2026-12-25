@@ -54,6 +54,34 @@ pub(super) fn coat(v: Data<'_>) -> Option<usize> {
     v.int(212).and_then(|len| v.int(219 + 2 * len)).ok().filter(|_| v.byte(196) == Ok(0))
 }
 
+/// What a part's plan is drawn with.
+#[derive(Clone, Copy, Default)]
+struct Drawn {
+    /// Marks of its own, rather than what is seen of its body.
+    symbolic: bool,
+    /// Some of them in pens the part chooses, and the grounds of its fills among those.
+    pens: bool,
+    grounds: bool,
+}
+
+impl Drawn {
+    fn of(definition: &Value) -> Self {
+        let marks = || definition["symbols"].as_array().into_iter().flatten();
+        let inked = |mark: &Value| !mark["pen"].is_null();
+        Self {
+            symbolic: marks().next().is_some(),
+            pens: marks().any(inked),
+            grounds: marks().any(|mark| mark["mask"] == true && inked(mark)),
+        }
+    }
+}
+
+/// The pen a placement has for the whole of its symbol.
+pub(super) fn instance_pen(v: Data<'_>) -> Option<u8> {
+    let name = v.int(212).ok()?;
+    v.short(223 + name * 2).ok().and_then(|n| u8::try_from(n).ok()).filter(|n| *n > 0)
+}
+
 impl Project<'_> {
     /// The objects that stand on their own, not as a piece of a stair or of another element, each with its part.
     pub(super) fn placed_parts(&mut self) -> Result<Vec<(Id, Id)>> {
@@ -91,7 +119,7 @@ impl Project<'_> {
     }
 
     // The part as its library has it, where the translation covers the same ground as the placement does in the project.
-    fn library_object(&mut self, id: Id, v: Data<'_>, p: &Params) -> Option<bool> {
+    fn library_object(&mut self, id: Id, v: Data<'_>, p: &Params) -> Option<Drawn> {
         let level = self.databases.get(&self.db.link(v, "database").ok()?)?;
         let at = |i| v.number(i).ok().filter(|x| x.is_finite());
         let [x, y, a, z, w, d] = [at(129)?, at(137)?, at(145)?, at(153)?, at(161)?, at(169)?];
@@ -108,24 +136,28 @@ impl Project<'_> {
         let item = json!({"at":stand.at.map(round),"level":native_guid(self.levels[level].source),"offset":round(z * 1000.),
             "angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
         let definition = self.library.definition(taken.definition);
-        let symbolic = definition["symbols"].as_array().is_some_and(|marks| !marks.is_empty());
+        let drawn = Drawn::of(definition);
         let size = size.map(round);
         let part = library::main_guid(self.db.get(self.db.link(v, "part").ok()?));
         self.objects.place(part, (taken.definition, definition), taken.values, &size, ("component", id, item));
-        Some(symbolic)
+        Some(drawn)
     }
 
     // What the placement says of its outline and its fill in a plan.
-    fn plan_symbol(&mut self, id: Id, v: Data<'_>, p: &Params, symbolic: bool) {
+    fn plan_symbol(&mut self, id: Id, v: Data<'_>, p: &Params, drawn: Drawn) {
         let contour = p.get("gs_cont_pen") as usize;
-        if v.byte(197) == Ok(1) && (1..=255).contains(&contour) {
+        // Whether the part draws in the pens of its own rather than all in one.
+        let own = v.byte(197) == Ok(1);
+        if own && (1..=255).contains(&contour) {
             self.objects.pens.insert(id, contour);
         }
         let background = p.get("gs_back_pen") as usize;
-        let fill_pen = (p.get("gs_fill_type") == 65. && (1..=255).contains(&background)).then_some(background as u8);
+        let filled = !drawn.grounds && p.get("gs_fill_type") == 65. && (1..=255).contains(&background);
+        let fill_pen = filled.then_some(background as u8);
+        let pen = if own || !drawn.pens { None } else { instance_pen(v) };
         use crate::project_layers::{PlanSymbol, Representation, Stories};
-        let display = if symbolic { Representation::Symbolic } else { Representation::ProjectedOverhead };
-        let symbol = PlanSymbol { stories: Stories::Home, display, fill_pen, ..Default::default() };
+        let display = if drawn.symbolic { Representation::Symbolic } else { Representation::ProjectedOverhead };
+        let symbol = PlanSymbol { stories: Stories::Home, display, fill_pen, pen, ..Default::default() };
         self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol);
     }
 
@@ -150,9 +182,9 @@ impl Project<'_> {
                     continue;
                 }
             };
-            if let Some(symbolic) = self.library_object(id, v, &p) {
+            if let Some(drawn) = self.library_object(id, v, &p) {
                 self.report.partial(id, "translated library object");
-                self.plan_symbol(id, v, &p, symbolic);
+                self.plan_symbol(id, v, &p, drawn);
                 continue;
             }
             let cylinder = p.has("radius_1")
@@ -251,7 +283,7 @@ impl Project<'_> {
             }
             self.report.partial(id, if name == "Габарит" { "bounding box" } else { "reconstructed object" });
             let shape = obj.shape;
-            self.plan_symbol(id, v, &p, !shape.symbols.is_empty());
+            self.plan_symbol(id, v, &p, Drawn { symbolic: !shape.symbols.is_empty(), ..Default::default() });
             self.objects.register(category, name, shape, Some((id, item)));
         }
         Ok(())

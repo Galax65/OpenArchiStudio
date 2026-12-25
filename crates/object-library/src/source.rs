@@ -28,6 +28,9 @@ pub(super) struct Scripts {
     /// Those of the constants that number a surface of the source project.
     #[cfg(feature = "archicad")]
     pub(super) surfaces: std::collections::BTreeSet<String>,
+    /// Those of them that number a pen.
+    #[cfg(feature = "archicad")]
+    pub(super) pens: std::collections::BTreeSet<String>,
     /// Every parameter the source lists, whether or not its value was read.
     #[cfg(feature = "archicad")]
     pub(super) names: std::collections::BTreeSet<String>,
@@ -161,6 +164,8 @@ fn parse_xml(data: &str, part: &mut Part, scripts: &mut Scripts, hsf: bool) -> R
                     scripts.constant(key.to_lowercase(), index.to_string())?;
                     if input.has_tag_name("Material") {
                         scripts.surfaces.insert(key.to_lowercase());
+                    } else if input.has_tag_name("PenColor") {
+                        scripts.pens.insert(key.to_lowercase());
                     }
                     continue;
                 }

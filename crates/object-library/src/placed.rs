@@ -78,6 +78,9 @@ impl Placement {
         if kind == "material" {
             return self.scripts.constants.get(own)?.parse::<u32>().ok().map(Value::from);
         }
+        if self.scripts.pens.contains(own) {
+            return self.scripts.constants.get(own)?.parse::<i64>().ok().map(Value::from);
+        }
         let x = self.scripts.fields.get(own)?.1;
         Some(match kind {
             "yesno" => json!(x != 0.),
@@ -223,8 +226,14 @@ fn versions(
         // The wall's thickness goes on into the object's formulas, or the scripts needed it.
         let live = result.definition.as_ref().is_some_and(|d| d["locals"][0]["formula"] == "Wall Thickness");
         let wall = first.wall(&words, live, &inputs);
-        let alike =
-            |own: &Placement| fixed.iter().all(|name| own.value(name) == first.value(name)) && own.wall(&words, live, &inputs) == wall;
+        // A script may draw nothing where a pen is none.
+        let none = |own: &Placement, name: &String| own.scripts.constants.get(name).is_none_or(|pen| pen == "0");
+        let pens: Vec<_> = first.scripts.pens.iter().filter(|name| words.contains(*name) && given(name)).cloned().collect();
+        let alike = |own: &Placement| {
+            fixed.iter().all(|name| own.value(name) == first.value(name))
+                && pens.iter().all(|name| none(own, name) == none(&first, name))
+                && own.wall(&words, live, &inputs) == wall
+        };
         let (same, others) = left.into_iter().partition::<Vec<_>, _>(alike);
         left = others;
         let mut placed = BTreeMap::new();
