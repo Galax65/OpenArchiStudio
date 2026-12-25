@@ -27,6 +27,8 @@ const CORE: &str = "openarchistudio-core";
 const LONG: f64 = 60.0;
 const SETTINGS: [&str; 5] = ["--locked", "--config", "ci/fast-build.toml", "--config", "ci/local-tests.toml"];
 const CORE_PROFILE: &str = "ci/core-tests.toml";
+/// With this much free above the reserve, MB, a build runs all its threads.
+const ROOMY: u64 = 12500;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Part {
@@ -61,9 +63,9 @@ struct Build {
 fn build(part: Part) -> Option<Build> {
     Some(match part {
         Part::Objects => Build { select: &["-p", "openarchistudio-objects"], memory: 5000, tests: 3000 },
-        Part::Integration => Build { select: &["--workspace", "--test", "*"], memory: 11500, tests: 2500 },
-        Part::Window => Build { select: &["--workspace", "--exclude", CORE, "--lib", "--bins"], memory: 11500, tests: 7500 },
-        Part::Core => Build { select: &["--config", CORE_PROFILE, "-p", CORE, "--lib"], memory: 12500, tests: 7500 },
+        Part::Integration => Build { select: &["--workspace", "--test", "*"], memory: 15000, tests: 4000 },
+        Part::Window => Build { select: &["--workspace", "--exclude", CORE, "--lib", "--bins"], memory: 15000, tests: 10000 },
+        Part::Core => Build { select: &["--config", CORE_PROFILE, "-p", CORE, "--lib"], memory: 16000, tests: 12000 },
         Part::Fmt | Part::Lint => return None,
     })
 }
@@ -175,7 +177,7 @@ impl Run {
             args.extend(["--bin", *bin]);
         }
         let start = Instant::now();
-        let (_, peak) = self.cargo("build", 11500, &[12, 4], "build", &args)?;
+        let (_, peak) = self.cargo("build", 15000, &[12, 4], "build", &args)?;
         println!("ok     build: {} in {:.1} s, {peak} MB at most", bins.join(", "), start.elapsed().as_secs_f64());
         Ok(true)
     }
@@ -221,13 +223,8 @@ impl Run {
             let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
             cargo.arg(command).current_dir(&self.root).env("CARGO_INCREMENTAL", "1");
             if let Some(n) = left.next() {
-                let jobs = if room.available()? < memory {
-                    (*n).div_ceil(3)
-                } else if cold {
-                    (*n).min(8)
-                } else {
-                    *n
-                };
+                // What a build holds with all its threads, not the most it may take.
+                let jobs = if room.available()? < memory.min(ROOMY) { (*n).div_ceil(3) } else { *n };
                 cargo.args(["-j", &jobs.min(self.build_jobs).to_string()]);
             }
             let done = room.run(name, cargo.args(args), Some(&log), memory, None)?;
@@ -270,9 +267,9 @@ impl Run {
                 // the plain libraries aren't: they have the features no test asks for.
                 let lint = |select: &[&str], threads: usize| {
                     let start = ["--message-format=short", "--keep-going", "--workspace", "--all-targets"];
-                    self.cargo(name, 9000, &[threads, 1], "clippy", &[&start, &SETTINGS[..], select, &["--", "-D", "warnings"]].concat())
+                    self.cargo(name, 14000, &[threads, 1], "clippy", &[&start, &SETTINGS[..], select, &["--", "-D", "warnings"]].concat())
                 };
-                lint(&["--exclude", CORE], 4).and_then(|_| lint(&[], 2)).map(|_| Vec::new())
+                lint(&["--exclude", CORE], 8).and_then(|_| lint(&[], 4)).map(|_| Vec::new())
             }
         };
         match result {
@@ -416,7 +413,7 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
     run.quick = !all && run.filters.iter().all(|f| f.starts_with('-'));
     // A build and the preceding tests can overlap. Divide the budget instead of giving both the whole machine.
     if parts.iter().filter(|&&p| p != Part::Fmt).count() > 1 {
-        run.build_jobs = (jobs / 3).max(1);
+        run.build_jobs = (jobs / 2).max(1);
     }
     let start = Instant::now();
     std::thread::scope(|scope| {
