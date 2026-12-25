@@ -103,10 +103,22 @@ impl Context<'_> {
     /// A prism bent onto a cylinder below the axes' own plane. No native form is one, so it is drawn as faces that follow the
     /// axes; what it is made of must not depend on the inputs.
     pub(super) fn bent(&mut self, b: &mut Builder, frame: &Frame, args: &[String]) -> Result<()> {
-        let [_, _, _, shape @ ..] = args else { return Err("invalid bent prism".into()) };
-        let shape = shape.iter().map(|x| b.fixed::<f64>(x, "dynamic bent prism")).collect::<Result<Vec<_>>>()?;
+        let [count, depth, radius, rows @ ..] = args else { return Err("invalid bent prism".into()) };
+        let count = b.fixed::<usize>(count, "dynamic vertex count")?;
+        if !(2..=512).contains(&count) || rows.len() != count * 3 {
+            return Err("invalid bent prism".into());
+        }
+        let [depth, radius] = [b.fixed::<f64>(depth, "dynamic bent prism")? * 1000., b.fixed::<f64>(radius, "dynamic bent prism")? * 1000.];
+        if depth == 0. || radius == 0. {
+            self.warn("zero-volume primitive omitted");
+            return Ok(());
+        }
+        let lines = self.lines(b, rows, true)?;
+        let rings = lines.iter().map(|line| line.plain(b, "dynamic bent prism")).collect::<Result<Vec<_>>>()?;
+        b.steps += rings.iter().map(Vec::len).sum::<usize>();
+        b.step()?;
         let sides = b.vars.get(RESOL).and_then(|n| number(n).ok()).map_or(36, |n| n.clamp(3., 256.) as usize);
-        let mesh = bent::bent(sides, &shape)?;
+        let mesh = bent::bent(sides, depth, radius, &rings)?;
         if mesh.is_empty() || !bent::closed(&mesh) {
             return Err("open bent prism".into());
         }
@@ -317,6 +329,10 @@ impl Context<'_> {
         let corners = b.fixed::<usize>(corners, "dynamic vertex count")?;
         let stations = b.fixed::<usize>(stations, "dynamic vertex count")?;
         let mask = b.fixed::<i32>(mask, "dynamic face mask")?;
+        if corners < 2 || stations < 4 {
+            self.warn("tubes with nowhere to go not drawn");
+            return Ok(());
+        }
         if !(2..=256).contains(&corners) || !(4..=256).contains(&stations) || rest.len() != corners * 3 + stations * 4 {
             return Err("invalid tube".into());
         }
@@ -334,8 +350,8 @@ impl Context<'_> {
                 points.push(station);
             }
         }
-        if points.len() < 4 {
-            return Err("invalid tube".into());
+        if points.len() < stations {
+            return self.pipe(b, frame, mask, section, path);
         }
         let straight = |a: &[String], b: &[String], c: &[String]| {
             let part = |p: &[String], k: usize| number(&p[k]).ok();

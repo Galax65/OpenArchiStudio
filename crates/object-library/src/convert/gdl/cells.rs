@@ -77,6 +77,53 @@ fn come(shared: &Shared, formula: &str, known: &mut BTreeMap<String, BTreeSet<i6
     Some(found)
 }
 
+/// Whether a formula gives whole numbers only, whatever the inputs are.
+fn counts(b: &Builder, formula: &str, known: &mut BTreeMap<String, bool>, depth: usize) -> bool {
+    if let Ok(x) = number(formula) {
+        return x.fract() == 0.;
+    }
+    if depth > 256 {
+        return false;
+    }
+    if let Some(&found) = known.get(formula) {
+        return found;
+    }
+    let mut all = |parts: &[&str]| parts.iter().all(|part| counts(b, part, known, depth + 1));
+    let found = if algebra::is_test(formula) {
+        true
+    } else if let Some(inner) = algebra::inner(formula) {
+        all(&[inner])
+    } else if let Some((x, op, y)) = algebra::sides(formula) {
+        matches!(op, "+" | "-" | "*") && all(&[x, y])
+    } else if let Some((call, parts)) = formula.strip_suffix(')').and_then(|f| f.split_once('(')) {
+        match (call, arguments(parts).as_deref()) {
+            ("round" | "rounddown", Ok([_])) => true,
+            ("if", Ok([_, x, y])) => all(&[x, y]),
+            ("min" | "max" | "abs", Ok(parts)) => all(parts),
+            _ => false,
+        }
+    } else {
+        let local = b.shared.list.borrow().iter().find(|(name, _)| name == formula).map(|(_, formula)| formula.clone());
+        let input = |p: &Value| p["name"] == formula && matches!(p["kind"].as_str(), Some("integer" | "yesno"));
+        match local {
+            Some(local) => all(&[&local]),
+            None => b.data["parameters"].as_array().is_some_and(|inputs| inputs.iter().any(input)),
+        }
+    };
+    known.insert(formula.to_owned(), found);
+    found
+}
+
+/// What a parameter that counts takes a value as: the nearest whole number.
+pub(super) fn nearest(b: &Builder, value: &str) -> Result<String> {
+    match number(value) {
+        Ok(x) if x.fract() == 0. => Ok(value.to_owned()),
+        Ok(x) => Ok((x.round() + 0.).to_string()),
+        Err(_) if counts(b, value, &mut BTreeMap::new(), 0) => Ok(value.to_owned()),
+        Err(_) => b.shared.keep(format!("round({value})")),
+    }
+}
+
 pub(super) fn whole(b: &Builder, formula: &str) -> Option<BTreeSet<i64>> {
     come(&b.shared, formula, &mut BTreeMap::new(), 0)
 }
@@ -216,6 +263,37 @@ pub(super) fn closed(b: &Builder, list: &str) -> Result<()> {
         }
         _ => Ok(()),
     }
+}
+
+/// Every value of a list named on its own among others, row by row. What nobody has set is 0.
+pub(super) fn spread(b: &mut Builder, name: &str) -> Result<Option<Vec<String>>> {
+    let name = name.trim().to_lowercase();
+    let Some(size) = b.vars.get(&format!("array:{name}")).cloned() else { return Ok(None) };
+    closed(b, &name)?;
+    let mut values: BTreeMap<[usize; 2], String> = BTreeMap::new();
+    for kind in ["", "string:"] {
+        let head = format!("{kind}{name}[");
+        for (key, value) in b.vars.range(head.clone()..).take_while(|(key, _)| key.starts_with(&head)) {
+            let mut at = key[head.len()..].trim_end_matches(']').split("][").map(str::parse::<usize>);
+            if let (Some(Ok(row)), column @ (None | Some(Ok(_))), None) = (at.next(), at.next(), at.next()) {
+                let value = if kind.is_empty() { value.clone() } else { json!(value).to_string() };
+                values.insert([row, column.and_then(std::result::Result::ok).unwrap_or(1)], value);
+            }
+        }
+    }
+    let mut sizes = [1, 1];
+    for (dim, given) in size.split(',').enumerate().take(2) {
+        // One that grows is as long as it is written.
+        let written = || values.keys().map(|at| at[dim]).max().unwrap_or(0);
+        sizes[dim] = given.parse::<usize>().ok().filter(|n| *n != 0).unwrap_or_else(written);
+    }
+    if sizes[0].saturating_mul(sizes[1]) > 4096 {
+        return Err("operand limit".into());
+    }
+    b.steps += sizes[0] * sizes[1];
+    b.step()?;
+    let every = (1..=sizes[0]).flat_map(|row| (1..=sizes[1]).map(move |column| [row, column]));
+    Ok(Some(every.map(|at| values.remove(&at).unwrap_or_else(|| "0".into())).collect()))
 }
 
 /// `a` where `test` holds and `c` where it does not.

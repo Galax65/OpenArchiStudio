@@ -242,7 +242,7 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
                 if let Ok(value) = String::from_utf16(&units) {
                     scripts.constant(format!("string:{name}"), value)?;
                 }
-            } else if record[2] == 1 && matches!(tag, 0 | 2..=4 | 8..=13) {
+            } else if record[2] == 1 && matches!(tag, 0 | 2..=13 | 16 | 17) {
                 let rows = int(record, 4)? as usize;
                 let columns = int(record, 8)? as usize;
                 let Some(count) = rows.checked_mul(columns.max(1)).filter(|n| *n > 0 && *n <= 1024) else { continue };

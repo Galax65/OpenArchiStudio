@@ -27,7 +27,7 @@ impl Faces {
 
     pub(super) fn point(&mut self, frame: &Frame, at: &[String]) -> Result<()> {
         let [x, y, z, ..] = at else { return Err("invalid vertex".into()) };
-        if self.points.len() >= 4096 {
+        if self.points.len() >= Body::CORNERS {
             return Err("body limit".into());
         }
         self.points.push((frame.clone(), [mm(x), mm(y), mm(z)]));
@@ -36,7 +36,7 @@ impl Faces {
 
     pub(super) fn edge(&mut self, args: &[String]) -> Result<()> {
         let [from, to, ..] = args else { return Err("invalid edge".into()) };
-        if self.edges.len() >= 8192 {
+        if self.edges.len() >= 2 * Body::CORNERS {
             return Err("body limit".into());
         }
         let count = self.points.len();
@@ -46,7 +46,7 @@ impl Faces {
 
     /// A face by its edges. One taken backwards is negative, and a zero starts a hole.
     pub(super) fn face(&mut self, edges: &[String]) -> Result<()> {
-        if self.rings.len() >= 4096 {
+        if self.rings.len() >= Body::CORNERS {
             return Err("body limit".into());
         }
         let edges = edges.iter().map(|e| index(e)).collect::<Result<Vec<_>>>()?;

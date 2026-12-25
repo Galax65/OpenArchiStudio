@@ -352,7 +352,8 @@ impl Path {
             }
             _ => {}
         }
-        let arg = [known(0)?, known(1)?];
+        // Of a turn about a centre only the angle counts.
+        let arg = [if code == 4000 { 0. } else { known(0)? }, known(1)?];
         match code {
             800 => {
                 self.tangent = Some(unit(arg)?);
@@ -375,7 +376,12 @@ impl Path {
                     let [x, y] = delta(arg, start);
                     let projection = tx * y - ty * x;
                     if projection.abs() < 1e-12 {
-                        return Err("undefined tangent arc".into());
+                        // Straight ahead there is nothing to turn.
+                        if self.line(p, frame, false) {
+                            profile.pop();
+                        }
+                        profile.push(frame.profile(&mm(&p[0]), &mm(&p[1]))?);
+                        return Ok(());
                     }
                     (x * x + y * y) / (2. * projection)
                 } else {
@@ -411,14 +417,21 @@ impl Path {
             _ => return Err(format!("unsupported polygon code {code}")),
         };
         let radial = delta(start, origin);
-        if !(1e-10..=1e6).contains(&length(radial)) || !(1e-10..=std::f64::consts::TAU).contains(&angle.abs()) {
+        if angle.abs() < 1e-10 || length(radial) < 1e-10 {
+            return Ok(());
+        }
+        if length(radial) > 1e6 || angle.abs() > std::f64::consts::TAU + 1e-9 {
             return Err("invalid polygon arc".into());
         }
         // Keep arc endpoints for a native sketch. Split long turns so a
         // nearly complete circle cannot collapse to a zero-length edge.
         let span = if direction.is_some() { 120. } else { self.chord.unwrap_or(5.) };
-        let steps = (angle.to_degrees().abs() / span).ceil() as usize;
-        if profile.len() + steps > 512 {
+        let mut steps = (angle.to_degrees().abs() / span).ceil() as usize;
+        // An outline of many arcs has coarser ones.
+        if direction.is_none() && profile.len() + steps > 256 {
+            steps = steps.div_ceil(4);
+        }
+        if profile.len() + steps > 1024 {
             return Err("polygon subdivision limit".into());
         }
         for i in 1..=steps {

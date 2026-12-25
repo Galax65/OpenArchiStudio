@@ -53,8 +53,31 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
 pub(super) type Given<'a> = (source::Scripts, Option<&'a BTreeSet<String>>);
 
 /// A part as its library has it, or as `given`. With it, the names its scripts read and the inputs it holds.
+///
+/// Scripts call one another and nest as deep as they like within the limits, so they are read on a stack of a known size.
 pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, BTreeSet<String>, BTreeSet<String>) {
+    let failed = |why: &str| {
+        (
+            Conversion { path: entry.path.clone(), status: "unsupported", issues: vec![why.into()], features: json!({}), definition: None },
+            BTreeSet::new(),
+            BTreeSet::new(),
+        )
+    };
+    std::thread::scope(|scope| {
+        let work = std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(scope, || read(catalog, entry, given));
+        match work.map(std::thread::ScopedJoinHandle::join) {
+            Ok(Ok(made)) => made,
+            Ok(Err(_)) => failed("the part could not be read"),
+            Err(_) => failed("not enough memory to read the part"),
+        }
+    })
+}
+
+fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, BTreeSet<String>, BTreeSet<String>) {
     let (given, like) = given.map_or((None, None), |(scripts, like)| (Some(scripts), like));
+    #[cfg(not(feature = "archicad"))]
+    let (kept, _) = (BTreeSet::new(), like);
+    #[cfg(feature = "archicad")]
     let mut kept = BTreeSet::new();
     let mut issues = Vec::new();
     #[cfg(feature = "archicad")]
@@ -641,7 +664,7 @@ impl Builder {
             surface: String::new(),
             guard: None,
             steps: 0,
-            limit: 8192,
+            limit: 98_304,
             size: 0,
             needs: Default::default(),
             unset: Default::default(),
@@ -658,6 +681,11 @@ impl Builder {
             self.need(value);
             why.into()
         })
+    }
+
+    /// A flag. One written with a fraction counts as the nearest whole number.
+    fn whole(&self, value: &str, why: &str) -> Result<i32> {
+        Ok(self.fixed::<f64>(value, why)?.clamp(-1e9, 1e9).round() as i32)
     }
 
     fn need(&self, formula: &str) {
@@ -689,6 +717,15 @@ impl Builder {
             }
         }
         Vec::new()
+    }
+
+    /// The inputs of every formula whose value was asked for, but for dimensions.
+    #[cfg(feature = "archicad")]
+    fn switches(&self) -> Vec<String> {
+        let names = self.shared.reads(self.needs.borrow().iter().map(String::as_str).collect());
+        let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
+        let found = inputs.iter().filter(|p| p["kind"] != "length").filter_map(|p| p["name"].as_str());
+        found.filter(|name| names.contains(*name)).map(str::to_owned).collect()
     }
 
     /// The names of its inputs that `takes` picks.

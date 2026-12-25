@@ -128,6 +128,8 @@ fn label(raw: &str) -> Result<String> {
 
 pub(super) fn lines(source: &str) -> Result<Vec<(usize, String)>> {
     let mut result = Vec::new();
+    // Where a line that says what its ELSE does has ended.
+    let mut short: Vec<usize> = Vec::new();
     let mut code = String::new();
     let mut first = 0;
     for (i, line) in source.replace("\r\n", "\n").split(['\n', '\r']).enumerate() {
@@ -183,6 +185,14 @@ pub(super) fn lines(source: &str) -> Result<Vec<(usize, String)>> {
             if code.ends_with(',') {
                 continue;
             }
+            if op(&code) == "let" {
+                code.drain(..4);
+            }
+            let inline = op(&code) == "else" && code.trim_end().len() > 4;
+            if inline {
+                result.push((first, "else".to_owned()));
+                code = code[4..].trim_start().to_owned();
+            }
             let lower = code.to_ascii_lowercase();
             if op(&lower) == "if" {
                 // Compact conditional jumps also allow IF condition THEN 100,
@@ -202,11 +212,17 @@ pub(super) fn lines(source: &str) -> Result<Vec<(usize, String)>> {
                         }
                         result.push((first, "endif".into()));
                         code.clear();
+                        if inline {
+                            short.push(result.len());
+                        }
                         continue;
                     }
                 }
             }
             result.push((first, std::mem::take(&mut code)));
+            if inline {
+                short.push(result.len());
+            }
         }
     }
     // The end of a script ends its last list.
@@ -214,7 +230,38 @@ pub(super) fn lines(source: &str) -> Result<Vec<(usize, String)>> {
     if !code.is_empty() {
         result.push((first, code.to_owned()));
     }
+    // One line of ELSE may end its condition without a word. It does so where the conditions don't come out even otherwise.
+    if !short.is_empty() && !even(&result) {
+        let mut closed = result.clone();
+        for at in short.into_iter().rev() {
+            if closed.get(at).is_none_or(|(_, code)| op(code) != "endif") {
+                let line = closed[at - 1].0;
+                closed.insert(at, (line, "endif".into()));
+            }
+        }
+        if even(&closed) {
+            return Ok(closed);
+        }
+    }
     Ok(result)
+}
+
+/// Whether each condition and each loop has its end.
+fn even(lines: &Lines) -> bool {
+    let mut stack = Vec::new();
+    for (_, code) in lines {
+        match op(code).as_str() {
+            name @ ("if" | "for" | "repeat" | "do") => stack.push(name.to_owned()),
+            "while" if opens(code) => stack.push("while".into()),
+            "endif" if stack.pop().as_deref() != Some("if") => return false,
+            "next" if stack.pop().as_deref() != Some("for") => return false,
+            "endwhile" if stack.pop().as_deref() != Some("while") => return false,
+            "while" if stack.pop().as_deref() != Some("do") => return false,
+            "until" if stack.pop().as_deref() != Some("repeat") => return false,
+            _ => {}
+        }
+    }
+    stack.is_empty()
 }
 
 fn inline_statement(code: &str) -> Result<String> {
@@ -222,6 +269,12 @@ fn inline_statement(code: &str) -> Result<String> {
         return Err("empty inline branch".into());
     }
     Ok(if label(code).is_ok() { format!("goto {code}") } else { code.to_owned() })
+}
+
+/// Whether this ends with a number, which a keyword may follow at once.
+fn counted(before: &str) -> bool {
+    let rest = before.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    rest.len() < before.len() && !rest.ends_with(|c: char| c.is_alphanumeric() || c == '_')
 }
 
 fn word(lower: &str, keyword: &str) -> Option<usize> {
@@ -233,7 +286,7 @@ fn word(lower: &str, keyword: &str) -> Option<usize> {
             if matches!(c, '"' | '\'' | '\u{60}') && !unit_suffix(lower, i, c) {
                 quote = Some(c)
             } else if lower[i..].starts_with(keyword)
-                && lower[..i].ends_with(|c: char| c.is_whitespace() || c == ')')
+                && (lower[..i].ends_with(|c: char| c.is_whitespace() || c == ')') || keyword == "then" && counted(&lower[..i]))
                 && (i + keyword.len() == lower.len() || lower[i + keyword.len()..].starts_with(char::is_whitespace))
             {
                 return Some(i);
@@ -481,6 +534,9 @@ impl<'a> Scope<'a> {
 
 fn group_name(b: &Builder, raw: &str) -> Result<String> {
     let name = string(&expr::rhs(b, raw.trim())?)?;
+    if !expr::settled(b, &name) {
+        return Err("group the inputs choose".into());
+    }
     if name.is_empty() || name.len() > 256 {
         return Err("invalid group name".into());
     }
@@ -491,6 +547,9 @@ fn group_name(b: &Builder, raw: &str) -> Result<String> {
 pub(super) fn group_call(source: &str) -> Option<(String, &str)> {
     let (op, inner) = source.trim().strip_suffix(')')?.split_once('(')?;
     let op = op.trim().to_ascii_lowercase();
+    if op.is_empty() {
+        return group_call(inner);
+    }
     let name = op.split_once('{').map_or(op.as_str(), |(name, _)| name);
     let known = ["addgroup", "subgroup", "isectgroup", "isectlines", "sweepgroup", "creategroupwithmaterial"].contains(&name);
     known.then(|| (name.to_owned(), inner))
@@ -756,7 +815,24 @@ impl Variables {
         } else {
             Vec::new()
         };
+        // A text in one arm and nothing in the other, where an unset name stands for an empty one.
+        let after = |changes: &Changes, key: &str| changes.get(key).map_or_else(|| self.get(key).cloned(), Clone::clone);
+        let mut texts = BTreeMap::new();
+        for key in yes.keys().chain(no.keys()) {
+            let Some(name) = key.strip_prefix("string:") else { continue };
+            let (text, other) = match (after(&yes, key), after(&no, key)) {
+                (Some(text), None) => (text, &no),
+                (None, Some(text)) => (text, &yes),
+                _ => continue,
+            };
+            if !text.starts_with('\u{1}') && !name.contains(['[', '.']) && after(other, name).is_none_or(|value| value == "0") {
+                texts.insert(name.to_owned(), if text.is_empty() { text } else { expr::chosen(test) });
+            }
+        }
         for key in yes.keys().chain(no.keys()).collect::<BTreeSet<_>>() {
+            if texts.contains_key(key.strip_prefix("string:").unwrap_or(key)) {
+                continue;
+            }
             let before = self.get(key);
             let positive = yes.get(key).map_or(before, Option::as_ref);
             let negative = no.get(key).map_or(before, Option::as_ref);
@@ -784,6 +860,10 @@ impl Variables {
         }
         for (list, length) in lengths {
             self.insert(list, length);
+        }
+        for (name, text) in texts {
+            self.remove(&name);
+            self.insert(format!("string:{name}"), text);
         }
         Ok(())
     }
@@ -843,10 +923,17 @@ impl Context<'_> {
         Ok(number(&shown?).is_ok_and(|x| x != 0.))
     }
 
-    pub(super) fn block(&mut self, b: &mut Builder, scope: &mut Scope<'_>, mut lines: &Lines, depth: u8, n: &mut usize) -> Result<Exit> {
-        if depth > 16 {
+    pub(super) fn block(&mut self, b: &mut Builder, scope: &mut Scope<'_>, lines: &Lines, depth: u8, n: &mut usize) -> Result<Exit> {
+        if depth > 40 || self.deep > 200 {
             return Err("control nesting limit".into());
         }
+        self.deep += 1;
+        let exit = self.steps(b, scope, lines, depth, n);
+        self.deep -= 1;
+        exit
+    }
+
+    fn steps(&mut self, b: &mut Builder, scope: &mut Scope<'_>, mut lines: &Lines, depth: u8, n: &mut usize) -> Result<Exit> {
         let (mut dead, mut back) = (None, None);
         while let Some(((line, code), rest)) = lines.split_first() {
             b.step()?;
@@ -891,13 +978,13 @@ impl Context<'_> {
                 "gosub" | "goto" => {
                     let raw = code[name.len()..].trim();
                     let target = match label(raw) {
-                        Ok(name) => name,
-                        Err(_) => {
+                        // Without quotes it is a name that holds one, unless the script has a label written so.
+                        Ok(name) if raw.starts_with(['"', '\'', '\u{60}']) || !raw.contains(char::is_alphabetic) => name,
+                        Ok(name) if scope.labels.contains_key(&name) || scope.shared.0.contains_key(&name) => name,
+                        _ => {
                             let value = expr::rhs(b, raw)?;
-                            label(&value).map_err(|_| {
-                                b.need(&value);
-                                "dynamic script label"
-                            })?
+                            let known = label(&value).inspect_err(|_| b.need(&value)).ok();
+                            known.filter(|text| expr::settled(b, text)).ok_or("dynamic script label")?
                         }
                     };
                     // Further down the same block there is nothing to come back from.
@@ -971,23 +1058,35 @@ impl Context<'_> {
                     let mut no = alt.map_or(&rest[..0], |a| &rest[a + 1..i]);
                     let mut after = &rest[i + 1..];
                     // An arm that ends by jumping further down this block goes past what the other still does.
-                    let (mut other, longer);
-                    for arm in 0..2 {
-                        let (jumps, stays) = if arm == 0 { (yes, no) } else { (no, yes) };
-                        let Some(at) = jumps.last().and_then(|(_, code)| forward(after, code)) else { continue };
-                        other = stays.to_vec();
-                        other.extend_from_slice(&after[..at]);
-                        longer = other;
-                        let shorter = &jumps[..jumps.len() - 1];
-                        (yes, no) = if arm == 0 { (shorter, &longer[..]) } else { (&longer[..], shorter) };
-                        after = &after[at + 1..];
-                        break;
+                    let mut arms: [Vec<(usize, String)>; 2];
+                    let jumps = |arm: &Lines, after: &Lines| arm.last().and_then(|(_, code)| forward(after, code));
+                    if jumps(yes, after).or_else(|| jumps(no, after)).is_some() {
+                        arms = [yes.to_vec(), no.to_vec()];
+                        for _ in 0..16 {
+                            // The nearest label first.
+                            let next = (0..2).filter_map(|k| Some((jumps(&arms[k], after)?, k))).min();
+                            let Some((at, k)) = next else { break };
+                            arms[k].pop();
+                            let away =
+                                arms[1 - k].last().is_some_and(|(_, code)| matches!(op(code).as_str(), "goto" | "return" | "end" | "exit"));
+                            if !away {
+                                arms[1 - k].extend_from_slice(&after[..at]);
+                            }
+                            after = &after[at + 1..];
+                        }
+                        (yes, no) = (&arms[0], &arms[1]);
                     }
                     let condition = code[2..].trim();
                     if !condition.to_ascii_lowercase().ends_with("then") {
                         return Err("expected THEN".into());
                     }
-                    let test = b.shared.answered(expr(b, &condition[..condition.len() - 4])?);
+                    let test = match expr(b, &condition[..condition.len() - 4]) {
+                        Err(why) if why.starts_with("undeclared dictionary") => {
+                            self.warn("tests of a dictionary nobody has passed read as false");
+                            "0".into()
+                        }
+                        test => b.shared.answered(test?),
+                    };
                     // What the arms around this one say already.
                     let known = if number(&test).is_err() { cases::settled(&b.shared, &b.guard, &test) } else { None };
                     let mut test = known.map_or(test, |x| u8::from(x != 0.).to_string());
@@ -1150,9 +1249,10 @@ impl Context<'_> {
                         let name = key(b, var)?;
                         // Repeating DICT resets the previous dictionary, for
                         // example a fresh result record inside a loop.
-                        if name.contains(['.', '[']) || has_field(&b.vars, &name) && !b.vars.contains_key(&format!("dict:{name}")) {
+                        if name.contains(['.', '[']) {
                             return Err("invalid dictionary declaration".into());
                         }
+                        b.vars.insert(format!("dict:{name}"), String::new());
                         Binding::Dictionary(Vec::new()).set(&mut b.vars, name)?;
                     }
                 }
@@ -1189,7 +1289,7 @@ impl Context<'_> {
                     }
                 }
                 "cutplane" | "cutplane{2}" | "cutplane{3}" | "cutpoly" | "cutpolya" | "cutform" | "cutform{2}" | "cutshape" => {
-                    if b.cuts.len() >= 64 {
+                    if b.cuts.len() >= 256 {
                         return Err("cutting plane limit".into());
                     }
                     let mut voids = Vec::new();

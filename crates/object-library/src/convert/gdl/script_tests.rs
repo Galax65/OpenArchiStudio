@@ -852,3 +852,271 @@ fn a_door_cuts_its_wall() {
     let test = cuts[1]["visible"].as_str().unwrap();
     assert_eq!(cuts[0]["visible"], format!("not(or({test},0))"));
 }
+
+#[test]
+fn a_tube_that_runs_back_along_itself_ends_there_and_starts_anew() {
+    let square = "0, 0, 0, 0.1, 0, 0, 0.1, 0.1, 0, 0, 0.1, 0, 0, 0, 0";
+    let back = model(&format!("tube 5, 5, 51, {square}, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0.5, 0, 0, 0, 0.4, 0, 0, 0"));
+    assert_eq!(back.len(), 2);
+    assert!(back.iter().all(|form| form.get("allow_surface").is_none()), "{back:?}");
+}
+
+#[test]
+fn flat_faces_and_their_edges_are_read_as_loosely_as_they_are_written() {
+    // A disc, and a hole that says where it starts.
+    let disc = model("circle a");
+    assert_eq!((disc[0]["allow_surface"].clone(), disc[0]["sketch"].as_array().map(Vec::len)), (json!(true), Some(1)));
+    let tray = |start: &str| {
+        let hole = format!("0.3,0.1,{start}, 1.7,0.1,0, 1.7,0.9,0, 0.3,0.9,0, 0.3,0.1,-1");
+        model(&format!("poly_ 10, 0,0,0, 2,0,0, 2,1,0, 0,1,0, 0,0,-1, {hole}"))[0]["sketch"].clone()
+    };
+    assert!(tray("0").is_array());
+    assert_eq!(tray("600"), tray("0"));
+    // Flags that mean nothing change nothing.
+    let plain = |flag: &str| model(&format!("prism_ 4, 1, 0,0,15, 1,0,{flag}, 1,1,15, 0,1,15"))[0]["profile"].clone();
+    assert_eq!(plain("15"), plain("31"));
+}
+
+/// Whether every side of a body's faces meets another one the other way round.
+fn is_solid(form: &Value) -> bool {
+    form.get("polyhedron").is_some() && form.get("allow_surface").is_none()
+}
+
+#[test]
+fn an_upright_section_keeps_its_width_round_the_corners_of_its_path() {
+    let square = "0, 0, 0, 0.1, 0, 0, 0.1, 0.2, 0, 0, 0.2, 0, 0, 0, 0";
+    // Along X, then along Y. The first and the last point only say which way the ends look.
+    let path = "-1, 0, 0, 0, 0, 0, 1, 0, 0.5, 1, 1, 0.5, 1, 2, 0.5";
+    let tube = model(&format!("tubea 5, 5, 3, {square}, {path}"));
+    assert!(is_solid(&tube[0]), "{tube:?}");
+    let points: Vec<P3> = serde_json::from_value(tube[0]["polyhedron"]["points"].clone()).unwrap();
+    let has = |p: P3| points.iter().any(|q| p.iter().zip(q).all(|(a, b)| (a - b).abs() < 1e-6));
+    let side = 100. * 0.5_f64.sqrt();
+    assert!(has([0., 0., 0.]) && has([0., 100., 200.]), "{points:?}");
+    assert!(has([1000., 0., 500.]) && has([1000. - side, side, 700.]) && has([900., 1000., 500.]), "{points:?}");
+    // One that comes back to its start needs no ends.
+    let ring = "0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0";
+    assert!(is_solid(&model(&format!("tubea 5, 7, 0, {square}, {ring}"))[0]));
+}
+
+#[test]
+fn a_net_of_heights_is_a_body_with_a_base_and_sides() {
+    let heights = "0.1, 0.2, 0.1, 0.1, 0.3, 0.1";
+    let net = model(&format!("mesh a, 1, 3, 2, 5, {heights}"));
+    assert!(is_solid(&net[0]), "{net:?}");
+    assert_eq!(net[0]["polyhedron"]["points"].as_array().unwrap().len(), 12);
+    assert_eq!(model(&format!("mesh 1, 1, 3, 2, 0, {heights}"))[0]["allow_surface"], true);
+}
+
+/// The bodies of a script that calls the macro `Rows`, and that macro's.
+fn with_macro(script: &str, rows: &str) -> Vec<Value> {
+    let part = |script: &str| {
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("3DSC".into(), script.into());
+        scripts
+    };
+    let entry = |path: &str| Entry { path: path.into(), part: Some(Part::default()), ..Entry::default() };
+    let catalog = Catalog { entries: vec![entry("Rows.gsm")], ..Catalog::default() };
+    let loaded = Loaded::default();
+    let mut called = part(rows);
+    called.scalar("count", "integer", 1.).unwrap();
+    called.scalar("share", "number", 1.).unwrap();
+    loaded.macros.borrow_mut().insert(("rows".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
+    let mut issues = Vec::new();
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    let mut b = Builder::new();
+    b.input("Width", "length", json!(1000)).unwrap();
+    b.input("Rows", "integer", json!(3)).unwrap();
+    b.vars.insert("a".into(), "(Width / 1000)".into());
+    b.vars.insert("rows".into(), "Rows".into());
+    context.run(&mut b, &entry("Part.gsm"), &part(script), "3DSC", Frame::default()).unwrap();
+    b.data["forms"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_macro_and_its_caller_share_the_values_put_aside() {
+    let caller = "put 0.2\ncall 'Rows'\nblock 1, 1, get(1)\nblock nsp, 1, get(1)";
+    let forms = with_macro(caller, "block 1, 1, get(1)\nput 0.3, 0.4");
+    let tops: Vec<_> = forms.iter().map(|form| form["to"].as_str().unwrap().parse::<f64>().unwrap()).collect();
+    assert_eq!(tops, [200., 300., 400.]);
+    assert_eq!(forms[2]["profile"][1][0], "1000");
+}
+
+#[test]
+fn a_count_of_a_macro_takes_the_nearest_whole_number() {
+    let wide = |given: &str| {
+        let forms = with_macro(&format!("call 'Rows' parameters {given}"), "block count, share, 1");
+        [forms[0]["profile"][1][0].clone(), forms[0]["profile"][2][1].clone()].map(|x| x.as_str().unwrap_or_default().to_owned())
+    };
+    assert_eq!(wide("count = 29 / 4, share = 29 / 4"), ["7000", "7250"]);
+    assert_eq!(wide("count = 6.96")[0], "7000");
+    // One the inputs make is rounded as they change, unless it's whole in any case.
+    assert!(wide("count = a / 0.3")[0].contains("round("), "{:?}", wide("count = a / 0.3"));
+    for whole in ["rows", "rows * 2 + 1", "int(a / 0.3)", "max(2, rows)", "(a > 2)"] {
+        assert!(!wide(&format!("count = {whole}"))[0].contains("round("), "{whole}: {:?}", wide(&format!("count = {whole}")));
+    }
+}
+
+#[test]
+fn a_line_of_else_may_end_its_condition() {
+    let forms = model("if a > 2 then\nx = 1\nelse x = 2\nif flag then\nblock x, 1, 1\nendif\nblock 1, 1, 1");
+    assert_eq!(forms.len(), 2);
+    assert!(forms[0]["profile"][1][0].as_str().unwrap().contains("Width"));
+    // With its end said it is an ordinary one.
+    let forms = model("x = 0\nif x > 2 then\nx = 1\nelse x = 2\nendif\nblock x, 1, 1");
+    assert_eq!(forms[0]["profile"][1][0], "2000");
+}
+
+#[test]
+fn a_text_has_about_the_width_of_its_letters() {
+    let style = "define style 'note' 'Arial', 5, 1, 0\n";
+    let wide = |text: &str| size(&format!("{style}style 'note'"), &format!("stw({text}) / 1000")) / 5.;
+    assert!((0.7..0.85).contains(&wide("'0'")), "{}", wide("'0'"));
+    assert!(wide("'WW'") > 2. * wide("'il'"));
+    assert_eq!(size("", "stw('') / 1000 + 1"), 1000.);
+}
+
+#[test]
+fn a_shape_that_narrows_to_a_point_may_have_no_end() {
+    let forms = model("cutform 2, 2, 25, 0, 0, 0.5, 0.2, 0, 0, 900, 0.1, 360, 4000\nblock 1, 1, 1\ncutend");
+    let cut = forms.iter().find(|form| form["void"] == true).unwrap();
+    let ends = ["from", "to"].map(|key| cut[key].as_str().unwrap().parse::<f64>().unwrap());
+    assert!(ends[0] < -999. && (499.0..500.).contains(&ends[1]), "{cut}");
+    assert_eq!(cut["sketch"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_turn_about_any_axis_is_one() {
+    let forms = model("rot 1, 1, 0, 30\nblock 1, 1, 1");
+    let turn = &forms[0]["transforms"][0]["turn"];
+    assert!(turn["degrees"] == "30" && (turn["axis"][0].as_f64().unwrap() - 0.5_f64.sqrt()).abs() < 1e-12, "{turn}");
+}
+
+#[test]
+fn a_bent_prism_may_have_steps_holes_and_curves() {
+    let form = |rows: &str, n: usize| model(&format!("bprism_ 1, 1, 1, {n}, 0.02, 1, {rows}")).remove(0);
+    let volume = |form: &Value| {
+        let mesh: Vec<[P3; 3]> = serde_json::from_value(form["mesh"].clone()).unwrap();
+        mesh.iter()
+            .map(|[a, b, c]| (0..3).map(|i| a[i] * (b[(i + 1) % 3] * c[(i + 2) % 3] - b[(i + 2) % 3] * c[(i + 1) % 3])).sum::<f64>())
+            .sum::<f64>()
+            / 6e9
+    };
+    // A step, then two spans one over the other.
+    let step = form("0, 0, 15, 0.5, 0, 15, 0.5, 0.2, 15, 0.2, 0.2, 15, 0.2, 0.6, 15, 0, 0.6, 15, 0, 0, -1", 7);
+    assert!((volume(&step) / (0.18 * 0.02) - 1.).abs() < 0.03, "{}", volume(&step));
+    let cup = form("0, 0, 15, 0.5, 0, 15, 0.5, 0.2, 15, 0.2, 0.2, 15, 0.2, 0.4, 15, 0.5, 0.4, 15, 0.5, 0.6, 15, 0, 0.6, 15, 0, 0, -1", 9);
+    assert!((volume(&cup) / (0.24 * 0.02) - 1.).abs() < 0.03, "{}", volume(&cup));
+    let hole = form("0, 0, 15, 0.5, 0, 15, 0.5, 0.6, 15, 0, 0.6, 15, 0, 0, -1, 0.1, 0.1, 15, 0.1, 0.2, 15, 0.2, 0.2, 15, 0.1, 0.1, -1", 9);
+    assert!((volume(&hole) / (0.295 * 0.02) - 1.).abs() < 0.03, "{}", volume(&hole));
+    let round = form("0, 0.1, 15, 0, 0, 900, 0.1, 360, 4015", 3);
+    assert!((volume(&round) / (std::f64::consts::PI * 0.01 * 0.02) - 1.).abs() < 0.05, "{}", volume(&round));
+}
+
+#[test]
+fn a_mass_rises_to_its_ridges() {
+    let rows = "0, 0, 0, 15, 2, 0, 0, 15, 2, 1, 0, 15, 0, 1, 0, 15, 0, 0, 0, -1";
+    let mass = model(&format!("mass 1, 1, 1, 5, 2, 5, 0.1, {rows}, 0.5, 0.5, 0.5, 0, 1.5, 0.5, 0.5, -1"));
+    assert!(is_solid(&mass[0]), "{mass:?}");
+    let points: Vec<P3> = serde_json::from_value(mass[0]["polyhedron"]["points"].clone()).unwrap();
+    assert!(points.len() == 10 && points.contains(&[500., 500., 500.]) && points.contains(&[2000., 1000., -100.]));
+    let slab = model("cslab_ 1, 1, 1, 4, 0.2, 0, 0, 0, 15, 2, 0, 0, 15, 2, 1, 1, 15, 0, 1, 1, 15");
+    assert!(is_solid(&slab[0]) && slab[0]["polyhedron"]["points"].as_array().unwrap().len() == 8);
+    let tube = model(
+        "tube{2} 1, 1, 1, 5, 4, 3, 0, 0, 0, 1, 0.1, 0, 0, 1, 0.1, 0.1, 0, 1, 0, 0.1, 0, 1, 0, 0, -1, 1, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0",
+    );
+    assert!(is_solid(&tube[0]), "{tube:?}");
+}
+
+#[test]
+fn curves_go_through_their_points_the_way_they_are_told() {
+    let line = |script: &str| -> Vec<[f64; 2]> {
+        let marks = plan(script);
+        let points: Vec<[Value; 2]> = serde_json::from_value(marks[0]["line"].clone()).unwrap();
+        points.iter().map(|p| p.each_ref().map(|x| x.as_f64().unwrap_or_else(|| x.as_str().unwrap().parse().unwrap()))).collect()
+    };
+    let wave = line("spline2a 2, 0, 0, 0, 90, 0, 0.5, 1, 0, -90, 0.5, 0");
+    assert_eq!((wave.len(), wave[0]), (9, [0., 0.]));
+    assert!((wave[4][0] - 500.).abs() < 1e-6 && (wave[4][1] - 375.).abs() < 1e-6, "{wave:?}");
+    let ring = line("spline2 3, 1, 0, 0, 0, 1, 0, 120, 0.5, 0.8, 240");
+    assert!(ring.len() == 25 && ring[0] == ring[24]);
+}
+
+#[test]
+fn a_text_unset_in_one_arm_is_an_empty_one_there() {
+    let forms = model("if flag then note = ''\nboth = note + ''\nif both = '' then block 1, 1, 1");
+    assert_eq!(forms.len(), 1);
+}
+
+#[test]
+fn jumps_past_one_another_leave_each_arm_its_own_lines() {
+    let script = "for t = 1 to 2\nif a > t then goto 20\nblock 1, 1, 1\ngoto 30\n20: block 2, 1, 1\n30: next t\nblock 3, 1, 1";
+    let forms = model(script);
+    assert_eq!(forms.len(), 5);
+    assert_eq!(forms.iter().filter(|form| form.get("visible").is_none()).count(), 1);
+    let forms =
+        model("where = 'SPOT_' + str('%.0m', 2)\ngosub where\nend\n'SPOT_1':\nblock 1, 1, 1\nreturn\n'SPOT_2':\nblock 2, 1, 1\nreturn");
+    assert_eq!((forms.len(), &forms[0]["profile"][1][0]), (1, &json!("2000")));
+}
+
+#[test]
+fn a_tube_told_nothing_about_its_ends_has_square_ones() {
+    let ends = |rows: &str| -> Vec<P3> {
+        let forms = model(&format!("tube 4, 4, 63, 0, 0, 0, 0.1, 0, 0, 0.1, 0.1, 0, 0, 0.1, 0, {rows}"));
+        serde_json::from_value(forms[0]["polyhedron"]["points"].clone()).unwrap()
+    };
+    let told = ends("-1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0");
+    assert_eq!(told, ends("0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0"));
+    assert!(model("tube 4, 4, 63, 0, 0, 0, 0.1, 0, 0, 0.1, 0.1, 0, 0, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0").is_empty());
+}
+
+#[test]
+fn an_outline_without_points_draws_nothing() {
+    let marks = plan(
+        "if kind = 1 then put 0, 0, 1, 1, 0, 1, 1, 1, 1\nif kind = 2 then put 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1\npoly2_b nsp / 3, 1, 1, 1, get(nsp)",
+    );
+    assert!(marks.is_empty(), "{marks:?}");
+}
+
+#[test]
+fn a_list_among_values_stands_for_all_of_its_cells() {
+    let script = "dim rows[3][2], more[]\nrows[1][1] = 0.5\nrows[2][2] = 1\nrows[3][1] = 0.5\nmore[1] = 0\nmore[2] = 1\nput rows, more\nprism 4, 1, get(nsp)";
+    assert_eq!(model(script)[0]["profile"], json!([["500", "0"], ["0", "1000"], ["500", "0"], ["0", "1000"]]));
+}
+
+#[test]
+fn prisms_lean_at_the_top_or_at_their_sides() {
+    let corners = |script: &str| -> Vec<P3> {
+        let forms = model(script);
+        assert!(forms.len() == 1 && is_solid(&forms[0]), "{script}: {forms:?}");
+        serde_json::from_value(forms[0]["polyhedron"]["points"].clone()).unwrap()
+    };
+    // The top rises to the left of the X axis by one in one.
+    let top = corners("sprism_ 1, 1, 1, 3, 0, 0, 1, 0, 0.5, 45, 0, 0, 15, 2, 0, 15, 0, 1, 15");
+    assert!(top.contains(&[0., 1000., 1500.]) && top.contains(&[2000., 0., 500.]) && top.contains(&[0., 1000., 0.]), "{top:?}");
+    let roof = corners("croof_ 1, 1, 1, 4, 0, 0, 1, 0, 0, 45, sqr(2), 0, 0, 0, 15, 2, 0, 0, 15, 2, 1, 0, 15, 0, 1, 0, 15");
+    let near = |list: &[P3], p: P3| list.iter().any(|q| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-6));
+    assert!(near(&roof, [2000., 1000., 1000.]) && near(&roof, [2000., 0., 2000.]), "{roof:?}");
+    let hip = corners("cprism_{2} 1, 1, 1, 5, 1, 0, 0, -45, 15, 1, 4, 0, 0, 15, 1, 4, 4, 0, 15, 1, 0, 4, 0, 15, 1, 0, 0, -45, -1, 1");
+    assert!(near(&hip, [0., 1000., 0.]) && near(&hip, [0., 0., 1000.]) && near(&hip, [4000., 4000., 0.]), "{hip:?}");
+    let wall = model("cwall_ 1, 1, 1, 3, 0, 5, 5, 0, 0.2, 15, 15, 15, 15, 1, 1, 1, 2, 2, 1, 0");
+    assert_eq!(wall.len(), 1);
+}
+
+#[test]
+fn small_liberties_of_a_script_are_understood() {
+    assert_eq!(size("size = 0\nif 2 < 180then size = 3", "size"), 3000.);
+    assert_eq!(size("dim list[3][2]\nlist[2][1] = 4\nk = 1", "list[k + 1.0][1]"), 4000.);
+    assert_eq!(size("dict shape\nshape.at[1] = 2", "shape.at[0] + 1"), 1000.);
+    assert_eq!(plan("text2 0, 0, str (y~, 6, 3)").len(), plan("text2 0, 0, '0'").len());
+    let moved = model("rotz(90)\nblock 1, 2, 3");
+    assert_eq!(moved.len(), 1);
+}
+
+#[test]
+fn a_contour_that_starts_with_an_arc_sets_off_from_the_one_before() {
+    let marks = plan("poly2_ 6, 7, 0,0,1, 4,0,1, 4,4,1, 0,4,-1, 0,5,900, 0,90,4001");
+    assert!(!marks.is_empty());
+    let forms = model("add 1, 0, 0\nprism_ 6, 1, 0,0,15, 4,0,15, 4,4,15, 0,4,-1, 1,1,915, 1,360,4015");
+    assert_eq!(forms.len(), 1);
+}

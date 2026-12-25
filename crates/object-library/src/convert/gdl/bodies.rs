@@ -115,9 +115,12 @@ pub(crate) fn placements(source: &str, bodies: &[Body], budget: &mut Budget) -> 
                     .and_then(|n| n.checked_sub(1))
                     .and_then(|i| bodies.get(i))
                     .ok_or("invalid binary body index")?;
-                budget.take(body.len() * 512)?;
+                if !body.closed {
+                    return Err("open 3DBN body".into());
+                }
+                budget.take(body.triangles.len() * 512)?;
                 has_body = true;
-                json!({"mesh":body, "mesh_transform":[frame.scale,frame.at]})
+                json!({"mesh":body.triangles, "mesh_transform":[frame.scale,frame.at]})
             }
             ("cylind", [height, radius]) => frame.cylinder(height, radius),
             _ => {
@@ -160,7 +163,7 @@ mod tests {
     #[test]
     fn counter_on_a_hotspot_line_does_not_change_the_body_placement() {
         let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
-        let bodies = [vec![[[0.; 3]; 3]]];
+        let bodies = [Body { triangles: vec![[[0.; 3]; 3]], closed: true }];
         let code = "counter = 4\nhotspot 0,0,0,counter : counter = counter+1\nmulx a/2\naddz 0.02\nbinary 0,1,1";
         let forms = placements(code, &bodies, &mut budget).unwrap();
         let transform = &forms[0]["mesh_transform"];

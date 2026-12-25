@@ -19,10 +19,10 @@ pub(super) fn expr(b: &Builder, s: &str) -> Result<String> {
 }
 
 pub(super) fn rhs(b: &Builder, s: &str) -> Result<String> {
-    if s.len() > 2048 {
+    if s.len() > 8192 {
         return Err("expression limit".into());
     }
-    let mut p = Parser { tail: s, b, vars: &b.vars, fuel: 384, open: false };
+    let mut p = Parser { tail: s, b, vars: &b.vars, fuel: 1024, open: false };
     let result = p.parse(0, 0)?;
     if !p.tail.trim().is_empty() {
         return Err(format!("untranslated expression near {}", short(p.tail)));
@@ -83,6 +83,34 @@ pub(super) fn settled(b: &Builder, text: &str) -> bool {
         }
     }
     !text.contains([CHOSEN, FOLLOWS])
+}
+
+/// A text in quotes at the start of `source`, and what follows it.
+pub(super) fn quoted(source: &str) -> Option<(&str, &str)> {
+    let source = source.trim_start();
+    let quote = source.chars().next().filter(|c| matches!(c, '"' | '\'' | '\u{60}'))?;
+    source[1..].split_once(quote)
+}
+
+/// About how wide a text is in letters `size` high, in the units of `size`. What the inputs write in it counts as four digits.
+fn width(shared: &Shared, text: &str, size: &str) -> Result<String> {
+    let mut letters = String::new();
+    for (i, part) in text.split([CHOSEN, FOLLOWS]).enumerate() {
+        letters.push_str(if i % 2 == 0 { part } else { "0000" });
+    }
+    let em: f64 = letters
+        .chars()
+        .map(|c| match c {
+            'i' | 'j' | 'l' | '\'' | '|' => 0.22,
+            ' ' | '.' | ',' | ':' | ';' | '!' | '/' | '\\' | 't' | 'f' | 'I' | '[' | ']' => 0.28,
+            '(' | ')' | '-' | 'r' | '\u{60}' => 0.33,
+            'm' | 'w' | 'M' | 'W' | '%' | '@' | 'ж' | 'м' | 'ш' | 'щ' | 'ю' | 'Ж' | 'М' | 'Ш' | 'Щ' | 'Ю' => 0.85,
+            c if c.is_uppercase() => 0.7,
+            _ => 0.55,
+        })
+        .sum();
+    // The size of a letter is that of a capital, about 0.72 of the em.
+    shared.keep(frame::scale(size, em / 0.72))
 }
 
 /// What SPLIT reads of a text until something does not fit: `%s` words, `%n` numbers and the text between them.
@@ -170,6 +198,9 @@ pub(super) fn combine(a: &str, op: &str, b: &str) -> Result<String> {
         return match op {
             "=" => Ok("0".into()),
             "#" | "<>" => Ok("1".into()),
+            // Nothing but a text is ever added to one: a name nobody has set stands for an empty one.
+            "+" if b == "0" => Ok(a.to_owned()),
+            "+" if a == "0" => Ok(b.to_owned()),
             _ => Err("text used as a number".into()),
         };
     }
@@ -257,7 +288,8 @@ fn dimension(format: &str, x: f64) -> Result<String> {
         return fraction(format, x);
     }
     let unsupported = "unsupported STR format";
-    let body = format.strip_prefix('%').ok_or(unsupported)?;
+    // Without a format it is written as the project writes lengths.
+    let body = if format.is_empty() { "%.3m" } else { format }.strip_prefix('%').ok_or(unsupported)?;
     let digits = |text: &str| text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
     let start = body.find(|c: char| !matches!(c, '-' | '+' | ' ' | '#' | '0' | '~' | '^' | '*')).unwrap_or(body.len());
     let (flags, rest) = body.split_at(start);
@@ -353,7 +385,14 @@ impl<'a> Parser<'a> {
         }
         self.tail = &self.tail[name.len()..];
         let mut key = name.to_lowercase();
-        let mut indices = 0;
+        // The place of a part went by short names once.
+        if matches!(key.as_str(), "x" | "y" | "z")
+            && let Some(tail) = self.tail.strip_prefix('~')
+        {
+            key = format!("symb_pos_{key}");
+            self.tail = tail;
+        }
+        let (mut indices, mut field_of) = (0, false);
         loop {
             if self.eat(".") {
                 if !any && !self.vars.contains_key(&format!("dict:{}", name.to_lowercase())) {
@@ -369,14 +408,14 @@ impl<'a> Parser<'a> {
                     return Err("dictionary path limit".into());
                 }
                 self.tail = &self.tail[field.len()..];
-                indices = 0;
+                (indices, field_of) = (0, true);
                 continue;
             }
             if !self.eat("[") {
                 break;
             }
             indices += 1;
-            if indices > 2 || indices > 1 && key.contains('.') {
+            if indices > 2 || indices > 1 && field_of {
                 return Err("invalid array dimensions".into());
             }
             let open = std::mem::take(&mut self.open);
@@ -390,7 +429,8 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let i = self.b.fixed::<usize>(&index, "dynamic array index")?;
-            if !self.eat("]") || !(1..=65536).contains(&i) {
+            // A list in a dictionary has no first cell before its first. It reads as nothing.
+            if !self.eat("]") || !(usize::from(!field_of)..=65536).contains(&i) {
                 return Err("invalid array index".into());
             }
             key.push_str(&format!("[{i}]"));
@@ -570,6 +610,21 @@ impl<'a> Parser<'a> {
                     return Err("unclosed function".into());
                 }
                 return self.text(&name, &args);
+            }
+            if name == "ind" {
+                // The attributes of the library have no index here.
+                self.variable(depth + 1, true)?;
+                let named = self.eat(",").then(|| self.parse(0, depth + 1)).transpose()?;
+                return if named.is_some() && self.eat(")") { Ok("0".into()) } else { Err("invalid IND".into()) };
+            }
+            if name == "stw" {
+                let text = self.parse(0, depth + 1)?;
+                if !self.eat(")") {
+                    return Err("unclosed function".into());
+                }
+                let size = self.vars.get(super::STYLE).map_or("3", String::as_str);
+                let text = if text.starts_with('"') { string(&text)? } else { format!("{FOLLOWS}{text}{FOLLOWS}") };
+                return width(&self.b.shared, &text, size);
             }
             if matches!(name.as_str(), "vardim1" | "vardim2") {
                 let key = self.variable(depth + 1, true)?;
@@ -760,6 +815,7 @@ impl<'a> Parser<'a> {
             "false" => Ok("0".into()),
             _ => match self.vars.get(name) {
                 Some(value) => Ok(value.clone()),
+                None if name.contains("[0]") => Ok("0".into()),
                 None if self.b.vars.never_set(name.split(['.', '[']).next().unwrap_or(name)) => {
                     self.b.unset.borrow_mut().insert(name.to_owned());
                     Ok("0".into())

@@ -109,6 +109,19 @@ fn solids(forms: &[Value]) -> Vec<(&Value, Vec<&Value>)> {
     found
 }
 
+/// The solids of `forms` nothing cuts, and each of the others with its own voids.
+fn parted(forms: &[Value]) -> (Vec<Value>, Vec<Vec<Value>>) {
+    let (mut whole, mut cut) = (Vec::new(), Vec::new());
+    for (solid, voids) in solids(forms) {
+        if voids.is_empty() {
+            whole.push(solid.clone());
+        } else {
+            cut.push(std::iter::once(solid).chain(voids).cloned().collect());
+        }
+    }
+    (whole, cut)
+}
+
 /// What each tool does to a solid: takes what is inside of it, or leaves only that.
 #[derive(Clone, Copy, PartialEq)]
 enum Side {
@@ -160,6 +173,16 @@ fn bodies<'a>(voids: &[&'a Value]) -> Result<Vec<&'a Value>> {
 
 /// `forms` less the bodies of `others`. Where one of them is cut itself, what its own voids take of it stays.
 pub(super) fn difference(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>) -> Result<Vec<Value>> {
+    // Those that are cut themselves one after another, after the whole ones.
+    let (whole, cut): (Vec<_>, Vec<_>) = parted(&others);
+    if cut.len() > 1 {
+        let mut made = if whole.is_empty() { forms } else { difference(b, forms, whole)? };
+        for other in cut {
+            made = difference(b, made, other)?;
+        }
+        return Ok(made);
+    }
+    let others: Vec<Value> = whole.into_iter().chain(cut.into_iter().flatten()).collect();
     let others = solids(&others);
     let all: Vec<_> = others.iter().map(|(solid, _)| (*solid, Side::Out)).collect();
     let mut made = worked(b, &forms, &all)?;
@@ -417,10 +440,13 @@ impl Context<'_> {
                     frame.lean([way[0], way[1], way[2]])?;
                 }
                 // How far it goes along its direction: a polygon's cut has no
-                // end, unless it starts at some distance.
-                if op == "cutpolya" && b.fixed::<f64>(&values[2], "dynamic cutting extent")? != 0. {
-                    return Err("cutting tube with an end".into());
-                }
+                // end, and may start at some distance.
+                let start_at = match values.get(2).filter(|_| op == "cutpolya").map(|at| (at, number(at))) {
+                    None | Some((_, Ok(0.))) => None,
+                    Some((at, Ok(_))) => Some(mm(at)),
+                    // Nought is no start at all: from so far back that nothing reaches it.
+                    Some((at, Err(_))) => Some(b.shared.keep(format!("if(({at})=(0),-100000,({at})*1000)"))?),
+                };
                 let mut rows: Vec<String> = rows.chunks_exact(stride).flat_map(|row| &row[..stride.min(3)]).cloned().collect();
                 // Bit 5 says which edges of the cut show their line.
                 for status in rows.iter_mut().skip(2).step_by(3).filter(|_| start == 7) {
@@ -433,15 +459,27 @@ impl Context<'_> {
                 }
                 if method != 1 {
                     let mut outline = self.outline(b, &mut Frame::default(), &rows, stride.min(3), false)?.filled()?;
+                    // A circle is two halves of itself.
+                    if let Some(([x, y], r)) = outline.circles.pop() {
+                        let side = |sign: f64| -> Result<[String; 2]> { Ok([b.shared.keep(add(&x, &frame::scale(&r, sign)))?, y.clone()]) };
+                        let ends: [[String; 2]; 2] = [side(1.)?, side(-1.)?];
+                        let turns = BTreeMap::from([(0, json!(180)), (1, json!(180))]);
+                        outline.rings.push((vec![ends[0].clone(), ends[1].clone(), ends[0].clone()], turns));
+                    }
                     // Arcs stay arcs on the way to a point, and not on the way to an edge.
                     let ring = outline.rings.pop().filter(|(_, turns)| method == 2 || turns.is_empty());
-                    let Some(ring) = ring.filter(|_| status & 8 == 0 && outline.is_empty()) else {
+                    let Some(ring) = ring.filter(|_| outline.is_empty()) else {
                         return Err("tapered cutting shape".into());
                     };
                     // The other way from its end it has none: far enough to come out of any wall.
                     let back =
                         (status & 16 != 0).then(|| b.vars.get("wall_thickness").map_or_else(|| "10".to_owned(), |wall| add("1", wall)));
-                    let mut form = tapered(b, &ring, method == 2, &values[3..7], back.as_deref())?;
+                    // Without an end it goes as far as it narrows.
+                    let mut tip = values[3..7].to_vec();
+                    if status & 8 != 0 {
+                        tip[3] = "0".into();
+                    }
+                    let mut form = tapered(b, &ring, method == 2, &tip, back.as_deref())?;
                     frame.hold(&mut form)?;
                     if status & 32 != 0 {
                         form["inside"] = json!(true);
@@ -458,7 +496,7 @@ impl Context<'_> {
                         frame.sweep(form, &depth)?
                     }
                     (16, depth @ Some(_)) => frame.void(form, [None, depth])?,
-                    (24, _) => frame.void(form, [None, None])?,
+                    (24, _) => frame.void(form, [start_at, None])?,
                     _ => return Err("unsupported cutting extent".into()),
                 };
                 if status & 32 != 0 {
@@ -482,21 +520,45 @@ impl Context<'_> {
         void
     }
 
-    /// A cylinder whose ends lean on its axis by `angles`: one that reaches
-    /// past both, less what lies beyond their planes.
-    pub(super) fn leaning(&mut self, b: &mut Builder, frame: &Frame, height: &str, radius: &str, angles: [&str; 2]) -> Result<()> {
+    /// A cylinder or a cone whose ends lean on its axis by `angles`: one that
+    /// reaches past both, less what lies beyond their planes.
+    pub(super) fn leaning(&mut self, b: &mut Builder, frame: &Frame, height: &str, radii: [&str; 2], angles: [&str; 2]) -> Result<()> {
+        // How much wider it gets with each step up, and at each end how far past it the leaning plane meets the side.
+        let slope = match (radii.map(number), number(height)) {
+            _ if radii[0] == radii[1] => "0".to_owned(),
+            ([Ok(low), Ok(high)], Ok(height)) if height != 0. => ((high - low) / height).to_string(),
+            _ => b.shared.keep(format!("(({})-({}))/({height})", radii[1], radii[0]))?,
+        };
         let mut over = Vec::new();
-        for angle in angles {
-            over.push(match number(angle) {
-                Ok(a) if a > 0. && a < 180. => frame::scale(radius, (90. - a).to_radians().tan().abs()),
+        for (angle, (radius, sign)) in angles.into_iter().zip(radii.into_iter().zip([1., -1.])) {
+            let lean = match number(angle) {
+                Ok(a) if a > 0. && a < 180. => (90. - a).to_radians().tan().abs().to_string(),
                 Ok(_) => return Err("invalid cone end".into()),
-                Err(_) => frame::product(radius, &format!("abs(tan(90-({angle})))")),
+                Err(_) => format!("abs(tan(90-({angle})))"),
+            };
+            let straight = frame::product(radius, &lean);
+            over.push(match (number(&slope), number(&lean)) {
+                (Ok(0.), _) => straight,
+                (Ok(slope), Ok(lean)) if 1. + sign * slope * lean <= 1e-6 => return Err("cone cut along its side".into()),
+                (Ok(slope), Ok(lean)) => frame::scale(&straight, 1. / (1. + sign * slope * lean)),
+                _ => b.shared.keep(format!("({straight})/max(0.001,1+({sign})*({slope})*({lean}))"))?,
             });
         }
+        let wide = |radius: &str, by: &str, sign: f64| match (number(radius), number(&slope), number(by)) {
+            (_, Ok(0.), _) => radius.to_owned(),
+            (Ok(radius), Ok(slope), Ok(by)) => (radius + sign * slope * by).max(0.).to_string(),
+            _ => format!("max(0,({radius})+({sign})*({slope})*({by}))"),
+        };
+        let ends = [wide(radii[0], &over[0], -1.), wide(radii[1], &over[1], 1.)];
         let start = b.data["forms"].as_array().ok_or("missing forms")?.len();
         let mut below = frame.clone();
         below.at = frame.point("0", "0", &frame::scale(&over[0], -1.));
-        below.cylinder(b, &limited(add(&add(&over[0], height), &over[1]))?, radius)?;
+        let whole = limited(add(&add(&over[0], height), &over[1]))?;
+        if radii[0] == radii[1] {
+            below.cylinder(b, &whole, radii[0])?;
+        } else {
+            below.cone(b, &whole, [&ends[0], &ends[1]])?;
+        }
         let mut voids = Vec::new();
         for (at, angle, side) in [("0", angles[0], -1.), (height, angles[1], 1.)] {
             let lean = number(angle).map_or_else(|_| add(angle, "-90"), |a| (a - 90.).to_string());

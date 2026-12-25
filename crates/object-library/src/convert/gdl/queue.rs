@@ -96,7 +96,12 @@ impl Context<'_> {
             b.guard = guard(&b.shared, &parent, &test)?;
             b.vars.insert("nsp".into(), values.len().to_string());
             scope.buffer.now = values;
-            self.each_path(b, scope, &mut run)?;
+            self.each_path(b, scope, &mut run).inspect_err(|_| {
+                // With the inputs held another count may be the one there is.
+                if !only {
+                    b.choose(&test);
+                }
+            })?;
             if !only && scope.place(b) != before {
                 b.choose(&test);
                 return Err("conditional state change".into());

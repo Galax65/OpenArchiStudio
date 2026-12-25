@@ -7,6 +7,9 @@ use super::{Builder, MAIN_SIZES, MAX_FORMS, MAX_INPUTS, MAX_LOCALS, MAX_SYMBOLS,
 const FEW: usize = 64;
 /// How often to try giving inputs back.
 const TRIES: usize = 10;
+/// How many rounds hold the inputs of one formula each. A part that needs more has the inputs of all it asked for held at once.
+const PATIENCE: usize = 4;
+const ROUNDS: usize = 32;
 
 /// What a part's scripts came to with the inputs `held`.
 pub(super) struct Found {
@@ -48,16 +51,23 @@ pub(super) fn search(run: Run, names: &[String], like: Option<&BTreeSet<String>>
         }
     }
     let late = names.get(FEW..).unwrap_or_default().to_vec();
-    let mut found = narrow(run, run(late.iter().cloned().collect())?)?;
+    let found = narrow(run, run(late.iter().cloned().collect())?)?;
     if late.is_empty() {
         return Ok(found);
     }
-    // Give back those the scripts can go on without the value of, a group at a time. One that
-    // stops them loses the inputs of the formula they stopped at, or is halved.
+    give_back(&mut |held| Ok((run(held.clone())?, true)), found, late, TRIES)
+}
+
+/// Give back those the scripts can go on without the value of, a group at a time. One that
+/// stops them loses the inputs of the formula they stopped at, or is halved.
+fn give_back(again: Again, mut found: Found, late: Vec<String>, tries: usize) -> Result<Found> {
     let mut groups = std::collections::VecDeque::from([late]);
-    for _ in 0..TRIES {
+    for _ in 0..tries {
         let Some(mut group) = groups.pop_front() else { break };
-        let next = run(found.held.iter().filter(|name| !group.contains(name)).cloned().collect())?;
+        let (next, more) = again(&found.held.iter().filter(|name| !group.contains(name)).cloned().collect())?;
+        if !more {
+            groups.clear();
+        }
         if next.lacks() <= found.lacks() && exceeds_model(&next.builder) <= exceeds_model(&found.builder) {
             found = next;
             continue;
@@ -75,33 +85,42 @@ pub(super) fn search(run: Run, names: &[String], like: Option<&BTreeSet<String>>
     Ok(found)
 }
 
+/// Run with these inputs held, and whether there is work left to do so again.
+type Again<'a> = &'a mut dyn FnMut(&BTreeSet<String>) -> Result<(Found, bool)>;
+
 /// Hold as few more inputs as let both scripts run to their end. Each round
 /// adds those of one formula, and only a gain is kept.
 fn narrow(run: Run, first: Found) -> Result<Found> {
     let start = first.held.clone();
-    let limit = first.builder.limit * 8;
+    let limit = first.builder.limit * 4;
     let mut spent = first.builder.steps;
     let mut again = |held: &BTreeSet<String>| -> Result<_> {
         let next = run(held.clone())?;
         spent += next.builder.steps;
         Ok((next, spent < limit))
     };
-    let mut needs = first.builder.structural();
+    let (mut needs, mut asked) = (first.builder.structural(), first.builder.switches());
     let (mut found, mut tried, mut more) = (first, start.clone(), true);
-    for _ in 0..12 {
+    for round in 0..ROUNDS {
         if found.attempt.stopped == [false; 2] || needs.is_empty() || !more {
             break;
         }
         tried.extend(needs);
+        if round >= PATIENCE {
+            tried.extend(asked);
+        }
         let (next, left) = again(&tried)?;
-        (needs, more) = (next.builder.structural(), left);
+        (needs, asked, more) = (next.builder.structural(), next.builder.switches(), left);
         if next.lacks() < found.lacks() {
             found = next;
         }
     }
     // Let go of those that turned out not to matter.
     let added: Vec<_> = found.held.difference(&start).cloned().collect();
-    for name in added.iter().filter(|_| tried.len() > start.len() + 1) {
+    if added.len() > ROUNDS / 2 {
+        found = give_back(&mut again, found, added.clone(), ROUNDS)?;
+    }
+    for name in added.iter().filter(|_| (2..=ROUNDS / 2).contains(&added.len())) {
         if !more {
             break;
         }

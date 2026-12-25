@@ -106,6 +106,21 @@ impl Frame {
             let sign = determinant(self.axes).signum() / norm(self.axes[k]);
             return self.defer(json!({"turn":{"axis":self.axes[k].map(|x| x * sign),"origin":self.at,"degrees":angle}}));
         }
+        if let ("rot", [x, y, z, angle]) = (op, values) {
+            let mut axis = [0.; 3];
+            for (by, own) in [x, y, z].into_iter().zip(self.axes) {
+                let by = number(by).map_err(|_| "dynamic rot")?;
+                for (sum, k) in axis.iter_mut().zip(own) {
+                    *sum += by * k;
+                }
+            }
+            if norm(axis) < 1e-9 {
+                return Err("undefined axis of rot".into());
+            }
+            self.straighten()?;
+            let sign = determinant(self.axes).signum() / norm(axis);
+            return self.defer(json!({"turn":{"axis":axis.map(|x| x * sign),"origin":self.at,"degrees":angle}}));
+        }
         let factors: &[(usize, &String)] = match (op, values) {
             ("mul", [x, y, z]) => &[(0, x), (1, y), (2, z)],
             ("mul2", [x, y]) => &[(0, x), (1, y)],
@@ -638,6 +653,17 @@ impl Frame {
         }
         self.orient(&mut form);
         Ok(form)
+    }
+
+    /// A cone between two radii, millimetres. One of them may be nought.
+    pub(super) fn cone(&self, b: &mut Builder, height: &str, [low, high]: [&str; 2]) -> Result<()> {
+        let mut profile = vec![["0", "0"]];
+        profile.extend((low != "0").then_some([low, "0"]));
+        profile.extend((high != "0").then_some([high, height]));
+        profile.push(["0", height]);
+        let mut form = json!({"plane":"xz","profile":profile,"axis":[["0","0"],["0","1"]],"to":360,"material":b.surface});
+        self.hold(&mut form)?;
+        b.body(form)
     }
 
     pub(super) fn extrude(&self, b: &mut Builder, form: Value, height: &str) -> Result<()> {

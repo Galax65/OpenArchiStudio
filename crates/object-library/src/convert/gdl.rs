@@ -16,6 +16,8 @@ mod expr;
 mod faces;
 mod flow;
 mod frame;
+mod leaning;
+mod mass;
 mod prism;
 mod reckon;
 #[cfg(test)]
@@ -23,6 +25,7 @@ mod script_tests;
 mod section;
 mod settings;
 mod skin;
+mod spline;
 use frame::Frame;
 
 /// When the plan script projects the model: never, always, for the inputs that
@@ -129,12 +132,16 @@ impl Binding {
         Ok(if surface == "0" { Self::Number(value) } else { Self::Surface(value, surface) })
     }
 
-    fn set(self, vars: &mut Variables, name: String) -> Result<()> {
+    fn set(mut self, vars: &mut Variables, name: String) -> Result<()> {
         let text = format!("string:{name}");
         let array = format!("array:{name}");
         let dict = format!("dict:{name}");
         if vars.contains_key(&dict) && !name.contains('.') && !matches!(&self, Self::Dictionary(_)) {
-            return Err("cannot change dictionary type".into());
+            // What nobody has set has no fields.
+            if !matches!(&self, Self::Number(value) if value == "0") {
+                return Err("cannot change dictionary type".into());
+            }
+            self = Self::Dictionary(Vec::new());
         }
         if vars.remove(&dict).is_some() || name.contains('.') {
             for prefix in FIELDS {
@@ -319,8 +326,7 @@ fn chain_lines(lines: &mut Vec<Value>) {
     }
 }
 
-const PREVIEW_PLACEMENT: &[&str] = &["symb_rotangle", "symb_mirrored", "symb_pos_x", "symb_pos_y", "symb_pos_z"];
-// Straight opening with no built-in reveal or additional jambs.
+const PREVIEW_PLACEMENT: &[&str] = &["symb_rotangle", "symb_mirrored", "symb_pos_x", "symb_pos_y", "symb_pos_z", "wido_position"];
 /// Attributes a placement takes from its settings and its wall. A library part alone has neither, so each is the first.
 const SYMBOL_ATTRIBUTES: &[&str] =
     &["symb_linetype", "symb_fill", "symb_fill_pen", "symb_fbgd_pen", "symb_sect_pen", "symb_view_pen", "symb_mat"];
@@ -335,6 +341,7 @@ const WALL_ATTRIBUTES: &[&str] = &[
     "wall_mat_b",
     "wall_mat_edge",
 ];
+/// Straight opening with no built-in reveal or additional jambs.
 const PREVIEW_REVEAL: &[&str] =
     &["wido_reveal_side", "wido_reveal_on", "wido_right_jamb", "wido_left_jamb", "wido_thres_depth", "wido_head_depth"];
 /// What a script reads the thickness of a straight wall by, and how deep in it a door or a window sits.
@@ -433,6 +440,8 @@ pub(super) const WIRE: &str = "\u{2}wire";
 const RESOL: &str = "\u{2}resol";
 /// The index of the fill that areas of a plan are drawn with.
 const FILL: &str = "\u{2}fill";
+/// How high the letters of the text style are, in millimetres of the drawing. The styles a script describes add their names.
+const STYLE: &str = "\u{2}style";
 /// The fill Archicad paints the background with.
 const BACKGROUND: f64 = 65.;
 
@@ -461,6 +470,10 @@ struct Context<'a> {
     projection: Projection,
     /// What the parameter script has set, while it runs.
     settings: Option<settings::Settings>,
+    /// The parameter buffer on its way into a macro or out of it.
+    handed: queue::Buffer,
+    /// How many conditions, loops and subroutines stand in one another now, those of the macros together.
+    deep: usize,
 }
 
 impl<'a> Context<'a> {
@@ -485,6 +498,8 @@ impl<'a> Context<'a> {
             drawings: BTreeMap::new(),
             projection: Projection::Never,
             settings: None,
+            handed: queue::Buffer::default(),
+            deep: 0,
         }
     }
 }
@@ -785,6 +800,9 @@ impl Context<'_> {
         }
         let mut scope = flow::Scope::new(entry, role, origin);
         scope.inherited_cuts = b.cuts.len();
+        // A part placed on its own starts with nothing put aside.
+        let handed = std::mem::take(&mut self.handed);
+        scope.buffer = if self.stack.len() > 1 { handed } else { Default::default() };
         scope.parameters.extend(b.vars.keys().cloned());
         // This is the library preview of an opening. Nested calls inherit
         // the same host, irrespective of the signature of the helper part.
@@ -877,6 +895,7 @@ impl Context<'_> {
             Ok(std::mem::take(&mut scope.returned))
         })();
         self.stack.pop();
+        self.handed = std::mem::take(&mut scope.buffer);
         let mut closed = Ok(());
         while b.cuts.len() > scope.inherited_cuts
             && let Some(cut) = b.cuts.pop()
@@ -896,6 +915,15 @@ impl Context<'_> {
         }
         if lower.contains("glob_structure_display") {
             self.warn("preview shows the entire structure including finishes");
+        }
+        if lower.contains("wido_position") {
+            self.warn("drawn as at the start of its wall");
+        }
+        if calls(source, &["ind"]).next().is_some() {
+            self.warn("attributes asked for by name require mapping");
+        }
+        if lower.contains("stw") {
+            self.warn("widths of texts estimated from the usual width of letters");
         }
         if lower.contains("glob_scale") {
             let warning = format!("glob_scale evaluated at 1:{scale}");
@@ -1009,7 +1037,7 @@ impl Context<'_> {
         scripts.constants.get(&format!("string:{key}")).map(|text| Binding::Text(text.clone()))
     }
 
-    fn call(&mut self, b: &mut Builder, scope: &flow::Scope<'_>, origin: Frame, args: &str) -> Result<()> {
+    fn call(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, origin: Frame, args: &str) -> Result<()> {
         let (entry, role) = (scope.entry, scope.role);
         let args = args.trim_start();
         let (name, rest) = if let Some(quote @ ('"' | '\'' | '\u{60}')) = args.chars().next() {
@@ -1077,18 +1105,29 @@ impl Context<'_> {
                 let key = expr::key(b, k)?;
                 Binding::read(b, v)?.set(&mut params, key)?;
             }
+            // A parameter that counts takes the nearest whole number.
+            for (key, _) in scripts.fields.iter().filter(|(_, (kind, _))| *kind == "integer") {
+                if let Some(value) = params.get(key) {
+                    let near = cells::nearest(b, value)?;
+                    params.insert(key.clone(), near);
+                }
+            }
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
-        for setting in [WIRE, RESOL, FILL] {
+        for setting in [WIRE, RESOL, FILL, STYLE] {
             if let Some(value) = b.vars.get(setting) {
                 params.insert(setting.into(), value.clone());
             }
         }
         let vars = std::mem::replace(&mut b.vars, params);
         let surface = b.surface.clone();
+        // What PUT has left is there for the macro, and what the macro leaves is there for its caller.
+        self.handed = std::mem::take(&mut scope.buffer);
         let result = self.run(b, item, &scripts, role, origin);
+        scope.buffer = std::mem::take(&mut self.handed);
         b.vars = vars;
+        b.vars.insert("nsp".into(), scope.buffer.count(&b.shared)?);
         b.surface = surface;
         let mut returned = result?.into_iter();
         for k in outputs {
@@ -1180,16 +1219,35 @@ impl Context<'_> {
         let mut open = false;
         let (mut hidden, mut unseen, mut seen) = (Vec::new(), BTreeSet::new(), true);
         let mut path = contour::Path::default();
+        let mut corner: Option<&[String]> = None;
         for (index, point) in points.chunks_exact(stride).enumerate() {
-            if stride == 5 && number(&point[2])? != 0. {
+            if stride == 5 && b.fixed::<f64>(&point[2], "inclined prism face")? != 0. {
                 return Err("inclined prism face".into());
             }
             let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
-            let flag = b.fixed::<i32>(status, "dynamic polygon edge")?;
+            let flag = b.whole(status, "dynamic polygon edge")?;
             // The low visibility bits and bit 6 are independent of the
             // additional geometry code. Preserve complete circles as
             // native sketch rings, including concentric holes.
             let (mut code, mask) = (flag / 100 * 100, flag % 100);
+            // Where a contour starts is said as its first corner is.
+            if code == 600 && profile.is_empty() {
+                code = 0;
+            }
+            // One that starts with an arc sets off from where the contour before it ended.
+            if profile.is_empty()
+                && !rings.is_empty()
+                && matches!(code, 1000 | 2000 | 3000 | 4000)
+                && !(code == 4000 && number(&point[1]).is_ok_and(|turn| turn.abs() == 360.))
+                && let Some(start) = corner
+            {
+                centre = None;
+                path.line(start, frame, true);
+                profile.push(frame.profile(&mm(&start[0]), &mm(&start[1]))?);
+            }
+            if code == 0 {
+                corner = Some(point);
+            }
             let before = profile.len();
             let onward = path.onward(code, point, b)?.map(|end| [&end[..], &point[2..]].concat());
             let point = match &onward {
@@ -1201,11 +1259,18 @@ impl Context<'_> {
             };
             // The contour goes back to where it began.
             let flag = if code == 700 { -1 } else { flag };
-            if flag < -1 || !plan && flag >= 0 && mask & !79 != 0 {
+            if flag < -1 {
                 return Err("unsupported polygon mask".into());
             }
+            if matches!(flag / 100, 4 | 5) {
+                self.warn("polygon rows of no known kind left out");
+                continue;
+            }
+            if !plan && flag >= 0 && mask & !79 != 0 {
+                self.warn("edge flags without a meaning left out");
+            }
             // An edge's side is there where its flag has 8. A centre has no edge.
-            open |= stride > 2 && flag >= 0 && !matches!(code, 700 | 800 | 900) && mask & 8 == 0;
+            open |= stride > 2 && flag >= 0 && !matches!(flag / 100, 6..=9) && mask & 8 == 0;
             match code {
                 900 if profile.is_empty() => {
                     centre = Some([mm(&point[0]), mm(&point[1])]);
@@ -1214,8 +1279,9 @@ impl Context<'_> {
                     continue;
                 }
                 4000 if profile.is_empty() && number(&point[1])?.abs() == 360. => {
-                    let origin = centre.as_ref().ok_or("missing circle centre")?;
-                    circles.push((origin.clone(), mm(&point[0])));
+                    // It may turn about the centre of the contour before.
+                    let origin = path.pivot.as_ref().ok_or("missing circle centre")?.each_ref().map(|x| mm(x));
+                    circles.push((origin, mm(&point[0])));
                     continue;
                 }
                 0 => {
@@ -1287,7 +1353,7 @@ impl Context<'_> {
     fn statement(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, code: &str) -> Result<()> {
         let offsets = &mut scope.offsets;
         // A sign may follow at once, as in MULY-1.
-        let (op, rest) = code.split_at(code.find(|c: char| c.is_whitespace() || matches!(c, '-' | '+')).unwrap_or(code.len()));
+        let (op, rest) = code.split_at(code.find(|c: char| c.is_whitespace() || matches!(c, '-' | '+' | '(')).unwrap_or(code.len()));
         let rest = rest.trim();
         let op = if op.eq_ignore_ascii_case("brick") { "block".into() } else { op.to_ascii_lowercase() };
         // The master is evaluated in both contexts. A shape intended for
@@ -1485,6 +1551,9 @@ impl Context<'_> {
             };
             return Ok(());
         }
+        if op == "print" {
+            return Ok(());
+        }
         if op == "file_dependence" {
             if !self.issues.iter().any(|w| w == "external resource dependency") {
                 self.issues.push("external resource dependency".into());
@@ -1494,7 +1563,11 @@ impl Context<'_> {
         if matches!(op.as_str(), "del" | "del2") {
             // Both DEL TOP and DEL 0 may have nothing to remove.
             let all = rest.eq_ignore_ascii_case("top") || rest.eq_ignore_ascii_case("all");
-            let n = if all { offsets.len() - 1 } else { b.fixed::<usize>(&expr::expr(b, rest)?, "invalid stack depth")? };
+            let n = if all {
+                offsets.len() - 1
+            } else {
+                b.fixed::<f64>(&expr::expr(b, rest)?, "dynamic stack depth")?.round().max(0.) as usize
+            };
             let known = offsets.len() - 1;
             offsets.truncate(1.max(offsets.len() - n.min(known)));
             if n > known {
@@ -1540,7 +1613,24 @@ impl Context<'_> {
         }
         if op == "define" {
             self.warn("local attribute definition requires mapping");
+            let (kind, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            if matches!(kind.to_ascii_lowercase().as_str(), "style" | "style{2}")
+                && let Some((name, rest)) = expr::quoted(rest)
+                && let Some(size) = arguments(rest.trim_start().trim_start_matches(','))?.get(1)
+                && let Ok(size) = expr::expr(b, size)
+            {
+                b.vars.insert(format!("{STYLE}{}", name.to_lowercase()), size);
+            }
             return Ok(());
+        }
+        if op == "style" {
+            let name = expr::rhs(b, rest).and_then(|name| string(&name)).unwrap_or_default().to_lowercase();
+            match b.vars.get(&format!("{STYLE}{name}")).cloned() {
+                Some(size) => b.vars.insert(STYLE.into(), size),
+                None => {
+                    b.vars.remove(STYLE);
+                }
+            };
         }
         if op == "fill" {
             match expr::rhs(b, rest) {
@@ -1590,6 +1680,12 @@ impl Context<'_> {
             let warning = format!("{op} requires mapping");
             if !self.issues.contains(&warning) {
                 self.issues.push(warning)
+            }
+            // It takes its share of the buffer all the same.
+            for arg in arguments(rest).unwrap_or_default() {
+                if taking(arg) == Some((0, arg.len())) {
+                    operands(b, arg, &mut scope.buffer)?;
+                }
             }
             return Ok(());
         }
@@ -1751,6 +1847,7 @@ impl Context<'_> {
                 | "poly"
                 | "poly_"
                 | "rect"
+                | "circle"
         ) {
             let start = match op.as_str() {
                 "poly2_a" => 3,
@@ -1772,11 +1869,15 @@ impl Context<'_> {
             let mut own = None;
             let fields = if op.starts_with("poly2") {
                 let raw = arguments_up_to(rest, 8192)?;
+                // The buffer may hold what comes before the points too.
+                let whole = raw.iter().take(start).any(|arg| taking(arg) == Some((0, arg.len())));
+                let all = if whole { operands(b, rest, &mut scope.buffer)? } else { Vec::new() };
+                let raw = if whole { all.iter().map(String::as_str).collect() } else { raw };
                 if raw.len() <= start {
                     return Err("missing polygon arguments".into());
                 }
                 // Whether it has a contour, a fill, and an edge back to its start.
-                marks = number(&expr::expr(b, raw[1])?).map_or(5, |x| x as i32);
+                marks = b.fixed::<f64>(&expr::expr(b, raw[1])?, "dynamic polygon display").map_or(5, |x| x as i32);
                 let back = match op.as_str() {
                     "poly2_b" | "poly2_b{2}" | "poly2_b{3}" | "poly2_b{4}" => Some(3),
                     "poly2_b{5}" | "poly2_b{6}" => Some(5),
@@ -1811,7 +1912,14 @@ impl Context<'_> {
                 }
                 let values = operands(b, &args.join(","), &mut scope.buffer)?;
                 frame = frame.workable(false)?;
-                let Some(flat) = prism::translate(b, &mut frame, &values, pair)? else { return Ok(()) };
+                let before = own.as_ref().map(|own| std::mem::replace(&mut b.surface, own.clone()));
+                let made = prism::translate(b, &mut frame, &values, pair).and_then(|made| match made {
+                    prism::Made::Flat(fields) => Ok(Some(fields)),
+                    prism::Made::Drawn => Ok(None),
+                    prism::Made::Tilted([low, high], corners) => self.tilted(b, &frame, [&low, &high], &corners).map(|()| None),
+                });
+                b.surface = before.unwrap_or_default();
+                let Some(flat) = made? else { return Ok(()) };
                 flat
             } else if matches!(op.as_str(), "fprism_" | "hprism_") {
                 let raw = arguments_up_to(rest, 528)?;
@@ -1827,9 +1935,13 @@ impl Context<'_> {
                 own = Some(coat);
                 let Some(fields) = rest? else { return Ok(()) };
                 fields
-            } else if matches!(op.as_str(), "poly" | "poly_" | "rect") {
+            } else if matches!(op.as_str(), "poly" | "poly_" | "rect" | "circle") {
                 // A face in the axes' own plane is a prism with no height.
                 let mut fields = operands(b, rest, &mut scope.buffer)?;
+                if op == "circle" {
+                    let [radius] = fields.as_slice() else { return Err("invalid circle".into()) };
+                    fields = ["2", "0", "0", "900", radius, "360", "4001"].map(str::to_owned).to_vec();
+                }
                 if op == "rect" {
                     let [x, y] = fields.as_slice() else { return Err("invalid rectangle".into()) };
                     let none = "0".to_owned();
@@ -1855,8 +1967,18 @@ impl Context<'_> {
                 "cprism_{2}" | "cprism_{3}" => 5,
                 _ => 3,
             };
+            if n == 0 && fields.len() <= start {
+                self.warn("outlines without area not drawn");
+                return Ok(());
+            }
             if !(2..=512).contains(&n) || fields.len() != start + n * stride {
                 return Err("invalid polygon arguments".into());
+            }
+            if stride == 5 && fields[start..].as_chunks::<5>().0.iter().any(|row| !section::same(&row[2], "0")) {
+                let before = own.map(|own| std::mem::replace(&mut b.surface, own));
+                let made = self.spread(b, &frame, &fields[1], &fields[start..]);
+                b.surface = before.unwrap_or_else(|| std::mem::take(&mut b.surface));
+                return made;
             }
             let plan = op.starts_with("poly2");
             let outline = self.outline(b, &mut frame, &fields[start..], stride, plan)?;
@@ -1905,8 +2027,12 @@ impl Context<'_> {
                         draw(json!({"fill":{"rings":rings}}))?;
                     }
                     for (centre, radius) in &outline.circles {
-                        let centre = frame.profile(&centre[0], &centre[1])?;
-                        draw(json!({"dot":{"centre":centre,"radius":frame.radius(radius, false)?}}))?;
+                        if let Ok(radius) = frame.radius(radius, false) {
+                            draw(json!({"dot":{"centre":frame.profile(&centre[0], &centre[1])?,"radius":radius}}))?;
+                        } else if let Some(line) = frame.arc([&centre[0], &centre[1]], radius, ["0", "360"])?["line"].as_array() {
+                            // Scaled more one way than the other it is no circle.
+                            draw(json!({"fill":{"rings":[line[..line.len().saturating_sub(1)]]}}))?;
+                        }
                     }
                 }
             }
@@ -1921,18 +2047,29 @@ impl Context<'_> {
             }
             return Ok(());
         }
-        if matches!(op.as_str(), "xform" | "rot2" | "rotx" | "roty" | "rotz" | "mul2" | "mul" | "mulx" | "muly" | "mulz") {
+        if matches!(op.as_str(), "spline2" | "spline2a") {
+            let args = operands(b, rest, &mut scope.buffer)?;
+            let line = spline::line(b, &frame, &args, op == "spline2a")?;
+            return b.push("symbols", json!({"line":line}));
+        }
+        if matches!(op.as_str(), "xform" | "rot" | "rot2" | "rotx" | "roty" | "rotz" | "mul2" | "mul" | "mulx" | "muly" | "mulz") {
             if offsets.len() >= 128 {
                 return Err("transformation limit".into());
             }
-            let args = operands(b, rest, &mut scope.buffer)?;
+            let mut args = operands(b, rest, &mut scope.buffer)?;
+            if op == "xform" {
+                // Which way its axes go is no formula.
+                for (_, factor) in args.iter_mut().enumerate().filter(|(k, _)| k % 4 != 3) {
+                    *factor = b.fixed::<f64>(factor, "dynamic xform")?.to_string();
+                }
+            }
             if scope.role == "3DSC" {
                 frame.model_transform(&op, &args)?;
             } else {
                 frame.plan_transform(&op, &args)?;
             }
-            if frame.at.iter().any(|s| s.len() > 900) {
-                return Err("transformation limit".into());
+            for part in &mut frame.at {
+                *part = b.shared.keep(std::mem::take(part))?;
             }
             offsets.push(frame);
             return Ok(());
@@ -1954,11 +2091,50 @@ impl Context<'_> {
                 | "ruled{2}"
                 | "sweep"
                 | "tube"
+                | "tube{2}"
+                | "tubea"
+                | "mesh"
+                | "mass"
+                | "slab_"
+                | "cslab_"
+                | "roof_"
+                | "croof_"
+                | "cwall_"
         ) {
+            if matches!(op.as_str(), "bprism_" | "tube{2}" | "mass" | "cslab_" | "croof_" | "cwall_") {
+                let raw = arguments_up_to(rest, 8192)?;
+                if raw.len() <= 3 || raw[..3].iter().any(|a| a.is_empty() || a.contains('(')) {
+                    return Err(format!("invalid surfaces of {op}"));
+                }
+                let coat = self.coat(b, &raw[..3]);
+                let mut args = operands(b, &raw[3..].join(","), &mut scope.buffer)?;
+                let before = std::mem::replace(&mut b.surface, coat);
+                let made = match op.as_str() {
+                    "bprism_" => self.bent(b, &frame, &args),
+                    "mass" => self.mass(b, &frame, &args),
+                    "cslab_" => self.slab(b, &frame, &args),
+                    "croof_" => self.pitched(b, &frame, &args),
+                    "cwall_" => self.straight(b, frame, &args),
+                    _ => {
+                        // Each side has a surface of its own after its status.
+                        let count = args.first().map(|n| b.fixed::<usize>(n, "dynamic vertex count")).transpose()?.unwrap_or(0);
+                        if count > 256 || args.len() < 3 + count * 4 {
+                            return Err("invalid tube".into());
+                        }
+                        let mut k = 0;
+                        args.retain(|_| {
+                            k += 1;
+                            k <= 3 || k > 3 + count * 4 || k % 4 != 3
+                        });
+                        self.tube(b, &frame, &args)
+                    }
+                };
+                b.surface = before;
+                return made;
+            }
             let args = operands(b, rest, &mut scope.buffer)?;
             return match op.as_str() {
                 "armc" | "arme" => self.arm(b, frame, &args),
-                "bprism_" => self.bent(b, &frame, &args),
                 "coons" => self.coons(b, &frame, &args),
                 "elbow" => self.elbow(b, &frame, &args),
                 "ellips" => self.ellipsoid(b, frame, &args),
@@ -1968,6 +2144,10 @@ impl Context<'_> {
                 "revolve" => self.revolve(b, &frame, &args),
                 "sweep" => self.sweep(b, &frame, &args),
                 "tube" => self.tube(b, &frame, &args),
+                "tubea" => self.level_pipe(b, &frame, &args),
+                "mesh" => self.net(b, &frame, &args),
+                "slab_" => self.slab(b, &frame, &args),
+                "roof_" => self.pitched(b, &frame, &args),
                 _ => self.ruled(b, &frame, &args),
             };
         }
@@ -1999,7 +2179,7 @@ impl Context<'_> {
         let operands = operands(b, rest, &mut scope.buffer)?;
         if op == "binary" {
             let (mode, body) = match operands.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-                [mode] | [mode, "1"] => (mode, None),
+                [mode] | [mode, "1"] | [mode, "0", _] => (mode, None),
                 [mode, "1", index] => {
                     let index = b.fixed::<i32>(index, "dynamic body index")?;
                     (mode, usize::try_from(index).ok().map(|n| n.checked_sub(1).ok_or("invalid body index")).transpose()?)
@@ -2023,10 +2203,21 @@ impl Context<'_> {
                 None => bodies.as_slice(),
             };
             for body in chosen {
+                b.steps += body.triangles.len() / 16;
                 b.step()?;
-                let mut form = json!({"mesh":body,"material":b.surface});
-                frame.hold(&mut form)?;
-                b.body(form)?;
+                if body.closed {
+                    let mut form = json!({"mesh":body.triangles,"material":b.surface});
+                    frame.hold(&mut form)?;
+                    b.body(form)?;
+                    continue;
+                }
+                // A sheet holds no volume.
+                let mut sheet = reckon::Body::default();
+                for corners in &body.triangles {
+                    let ring = corners.iter().map(|p| sheet.corner(&reckon::numbers(*p))).collect::<Result<Vec<_>>>()?;
+                    sheet.face([ring]);
+                }
+                sheet.draw(b, &frame)?;
             }
             return Ok(());
         }
@@ -2071,24 +2262,12 @@ impl Context<'_> {
                 // Its ends are square to the axis at 90 degrees.
                 let upright = |a: &String| number(a).is_ok_and(|a| a == 90.);
                 if !(upright(&operands[3]) && upright(&operands[4])) {
-                    if low == high {
-                        return self.leaning(b, &frame, h, low, [&operands[3], &operands[4]]);
-                    }
-                    if let Some(angle) = operands[3..].iter().find(|a| number(a).is_err()) {
-                        b.choose(angle);
-                    }
-                    return Err("cone cut at an angle".into());
+                    return self.leaning(b, &frame, h, [low, high], [&operands[3], &operands[4]]);
                 }
                 if low == high {
                     return frame.cylinder(b, h, low);
                 }
-                let mut profile = vec![["0", "0"]];
-                profile.extend((low != "0").then_some([low.as_str(), "0"]));
-                profile.extend((high != "0").then_some([high.as_str(), h.as_str()]));
-                profile.push(["0", h]);
-                let mut form = json!({"plane":"xz","profile":profile,"axis":[["0","0"],["0","1"]],"to":360,"material":b.surface});
-                frame.hold(&mut form)?;
-                return b.body(form);
+                return frame.cone(b, h, [low, high]);
             }
             ("line2" | "rect2", [a, c, d, e]) => {
                 let (p, q) = (frame.profile(a, c)?, frame.profile(d, e)?);
@@ -2139,8 +2318,10 @@ fn operands(b: &mut Builder, rest: &str, buffer: &mut std::collections::VecDeque
             } else {
                 values.extend(buffer.iter().take(n).cloned());
             }
+        } else if let Some(list) = cells::spread(b, arg)? {
+            values.extend(list);
         } else {
-            if values.len() == 4096 {
+            if values.len() >= 4096 {
                 return Err("operand limit".into());
             }
             values.push(taken(b, arg, buffer, |b, arg| expr::expr(b, arg))?);
@@ -2248,7 +2429,7 @@ mod tests {
     fn a_stored_body_stands_in_the_axes_and_under_the_condition_it_is_placed_in() {
         let entry = Entry { path: "Seat.gsm".into(), ..Entry::default() };
         let catalog = Catalog::default();
-        let corner = |x: f64| vec![[[x, 0., 0.], [0., x, 0.], [0., 0., x]]];
+        let corner = |x: f64| crate::solid::Body { triangles: vec![[[x, 0., 0.], [0., x, 0.], [0., 0., x]]], closed: true };
         let run = |script: &str| {
             let mut issues = Vec::new();
             let loaded = Loaded::default();
