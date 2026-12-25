@@ -1,0 +1,18 @@
+[package]
+name = "openarchistudio-verify"
+description = "The checks of a change to OpenArchiStudio, held to the memory the machine has free"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+sysinfo = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

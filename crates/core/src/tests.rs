@@ -3504,15 +3504,20 @@ fn hostile_params_never_panic_or_break_the_model() {
     // A beam armed by `reinforce`, and `rebar_detail`'s payloads.
     targeted.extend(crate::rebar_detail_tests::sweep_payloads(&mut base));
     let hostile: Vec<Value> = hostile.into_iter().chain(finishes).collect();
-    // Each command against each value, on a copy of the same session; the commands shared out between the cores.
+    // Each command against each value, on a copy of the same session; the commands shared out between the cores. The session as it
+    // stands is checked and drawn once: most values are refused or read something, and leave the very model they were given.
+    let untouched = |base: &Session, s: &Session| std::sync::Arc::ptr_eq(&s.model, &base.model);
+    assert_eq!(base.model.check(), Ok(()));
+    draw_plans(&base.model);
     let cmds: Vec<_> = commands().iter().filter(|c| !matches!(c.id, "open" | "save")).collect();
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    // Not all of them: whoever runs the tests works on the machine meanwhile.
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(4).max(2));
+    let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        for share in 0..threads {
-            let (cmds, hostile, base) = (&cmds, &hostile, &base);
-            scope.spawn(move || {
-                for cmd in cmds.iter().skip(share).step_by(threads) {
-                    for p in hostile {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(cmd) = cmds.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    for p in &hostile {
                         // A picture as small as it comes, unless the value is about its size: drawing 1600 x 1000 px each time
                         // took most of the sweep.
                         let small = match p {
@@ -3526,6 +3531,9 @@ fn hostile_params_never_panic_or_break_the_model() {
                         let p = small.as_ref().unwrap_or(p);
                         let mut s = base.clone();
                         let made = s.execute(cmd.id, p).is_ok();
+                        if untouched(&base, &s) {
+                            continue;
+                        }
                         assert_eq!(s.model.check(), Ok(()), "{} {p} left a broken model", cmd.id);
                         // What a command made is drawn too (a revision cloud round a circle 1,000 km across once listed
                         // 16 GB of scallops and aborted the plan, and nothing here drew it): the plans, sections and
@@ -3560,9 +3568,14 @@ fn hostile_params_never_panic_or_break_the_model() {
         ("modify", json!({"id": ground, "type": "Nope"})),
         ("reset_shape", json!({"id": ground})),
     ]);
+    assert_eq!(base.model.check(), Ok(()));
+    draw_plans(&base.model);
     for (cmd, p) in &targeted {
         let mut s = base.clone();
         let made = s.execute(cmd, p).is_ok();
+        if untouched(&base, &s) {
+            continue;
+        }
         assert_eq!(s.model.check(), Ok(()), "{cmd} {p} left a broken model");
         if made {
             draw_plans(&s.model);
@@ -3643,8 +3656,9 @@ fn draw_plans(m: &Model) {
         }
     }
     // (Not their pictures: the rasterizer is the plans' too, and a section's drawing costs a third as much without it.)
+    let work = crate::render::SectionWork::new(m);
     for (id, _) in m.elements.iter().filter(|(_, e)| matches!(e, crate::model::Element::Section(_) | crate::model::Element::Elevation(_))) {
-        let _ = crate::render::section(m, *id, crate::render::section_fit(m, *id, 16, 16));
+        let _ = crate::render::section_with(m, &work, *id, crate::render::section_fit_with(m, &work, *id, 16, 16));
     }
 }
 

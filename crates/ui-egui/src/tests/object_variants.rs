@@ -126,12 +126,17 @@ fn a_library_of_many_parts_is_listed_and_the_chosen_ones_read_and_brought_in() {
     wait(&mut h, &|h| h.query_by_label("Select All").is_some());
     let objects = h.state().session.model.objects.len();
     // The one looked at is read, the others are names still.
-    press(&mut h, "Rail 03");
+    // Clicked without waiting for the window to settle: it doesn't while a spinner turns.
+    let click = |h: &mut Harness<BimApp>, label: &str| {
+        h.get_by_label(label).click();
+        h.run_steps(2);
+    };
+    click(&mut h, "Rail 03");
     wait(&mut h, &|h| h.query_all_by_label("Ready to import").count() > 0);
     assert!(h.query_all_by_label("Not read yet").count() > 0);
     assert_eq!(h.state().session.model.objects.len(), objects);
     press(&mut h, "Select All");
-    press(&mut h, "Import · 60");
+    click(&mut h, "Import · 60");
     wait(&mut h, &|h| h.state().session.model.objects.len() == objects + 59);
     assert!(h.state().session.model.objects.contains_key("Rail 59") && !h.state().session.model.objects.contains_key("Rail 07"));
     // The one that isn't ready stays on the list.

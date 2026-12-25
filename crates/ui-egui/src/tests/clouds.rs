@@ -596,7 +596,7 @@ fn keep_full_detail_brings_a_scan_in_with_its_index_beside_the_saved_project() {
     assert!(!h.state().cloud_box.as_ref().unwrap().index, "off for small files");
     pick(&mut h, Role::CheckBox, KEEP);
     assert!(h.state().cloud_box.as_ref().unwrap().index);
-    press(&mut h, "OK");
+    press_index_button(&mut h, "OK");
     read_in(&mut h);
     assert_eq!(scans(&h).len(), 1, "{}", h.state().status.text);
     let cloud = h.state().session.model.clouds.get("survey").unwrap();
@@ -743,7 +743,7 @@ fn keep_full_detail_in_a_project_without_a_file_keeps_the_index_beside_the_scan(
     h.run();
     pick(&mut h, Role::CheckBox, KEEP);
     assert!(h.query_by_label("The project has no file yet: the index is kept beside the scan's file.").is_some());
-    press(&mut h, "OK");
+    press_index_button(&mut h, "OK");
     read_in(&mut h);
     let cloud = h.state().session.model.clouds.get("survey").unwrap();
     assert!(cloud.indexed().is_some(), "indexed beside the scan");
@@ -759,7 +759,7 @@ fn a_scan_whose_index_is_missing_says_so_in_the_browser_and_find_index_reads_it_
     h.state_mut().point_cloud_paths(vec![face("missing", "survey.xyz", 0.0)]);
     h.run();
     pick(&mut h, Role::CheckBox, KEEP);
-    press(&mut h, "OK");
+    press_index_button(&mut h, "OK");
     read_in(&mut h);
     assert!(h.state_mut().save_to(&project));
     type_into(&mut h, "Search the Project Browser", "survey");

@@ -20,7 +20,7 @@ Import reads external `IfcGrid` U, V and W axes, transforms their curves through
 read separately. Distinct axis entities are kept even when their geometry coincides. Ordinary annotations are not
 treated as native grids.
 
-The command-level save/open regressions are `crates/core/tests/ifc_grids.rs`. CI validates the sample, the representative
+The command-level save/open regressions are `crates/core/tests/integration/ifc_grids.rs`. CI validates the sample, the representative
 axes in `ci/ifc-coverage.txt`, a lone-axis annotation and an all-parallel grid with IfcOpenShell 0.8.5 and EXPRESS rules,
 then builds every represented product's shape (`ci/validate_ifc.py`). This adds no native file fields or migration.
 

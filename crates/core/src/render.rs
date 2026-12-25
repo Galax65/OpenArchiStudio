@@ -3693,7 +3693,12 @@ pub(crate) fn section_picture_in(m: &Model, w: &SectionWork, id: impl Key, view:
 /// the solids, in poché; its levels, named past its end; the grids it crosses; its notes and spot
 /// elevations; and its name. Cropped, only what lies between its crop's heights.
 pub fn section(m: &Model, id: impl Key, view: View) -> Drawing {
-    section_in(m, &SectionWork::new(m), id, view, annotation(m, id, view), scale_of(m, id), None)
+    section_with(m, &SectionWork::new(m), id, view)
+}
+
+/// [`section`] from work retained with the same immutable model snapshot.
+pub fn section_with(m: &Model, work: &SectionWork, id: impl Key, view: View) -> Drawing {
+    section_in(m, work, id, view, annotation(m, id, view), scale_of(m, id), None)
 }
 
 /// [`section`], over `picture`, which [`section_image`] drew (at `view`'s size or a multiple of it): what its regions keep of

@@ -2031,6 +2031,7 @@ planes, components hosted on them or on faces (Place on Face), and where a compo
   the copies a Ctrl+drag makes; `object/constraints/transform.rs`, what Rotate, Mirror and Scale do.
 - `object/clipboard.rs`: what the clipboard holds, its text, and what each paste adds.
 - `object/nested.rs`: nested objects and their instances, built into the host.
+- `object/passed.rs`: the definitions that passed their check, known by their allocation, so that a command that changes none builds none.
 - `object/visibility.rs`: Visibility Settings: which views and detail levels draw a form, a symbol or a nested instance.
 - `object/select.rs`: what an object document selects (`Picked`), and what its selection's commands find: Filter's kinds,
   Select by ID's parts and the names of one (FE-20).

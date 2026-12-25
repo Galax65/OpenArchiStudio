@@ -13,7 +13,7 @@ mod tests {
     use openarchistudio_core::render::{self, Drawing, PAPER, Prim, View};
     use openarchistudio_core::walls;
 
-    const CORNER: &str = include_str!("../../../samples/compound-corner.txt");
+    const CORNER: &str = include_str!("../../../../samples/compound-corner.txt");
 
     fn fixture(script: &str) -> (Session, Id, Id) {
         let mut session = Session::new();

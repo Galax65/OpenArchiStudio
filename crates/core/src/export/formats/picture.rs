@@ -302,29 +302,6 @@ mod tests {
     }
 
     #[test]
-    fn a_jpeg_xl_is_the_png_picture_to_the_pixel() {
-        let png = decode(&Png.write(&[plan().1], &a4(Colour::Colour), &Ctx::quiet()).unwrap()[0].bytes);
-        for colour in [Colour::Colour, Colour::Grey] {
-            let png = if colour == Colour::Grey {
-                decode(&Png.write(&[plan().1], &a4(colour), &Ctx::quiet()).unwrap()[0].bytes)
-            } else {
-                png.clone()
-            };
-            let out = Jxl.write(&[plan().1], &a4(colour), &Ctx::quiet()).unwrap();
-            let image = jxl_oxide::JxlImage::builder().read(out[0].bytes.as_slice()).unwrap();
-            assert_eq!((image.width(), image.height()), (png.width(), png.height()));
-            let fb = image.render_frame(0).unwrap().image_all_channels();
-            let want: Vec<u8> = match colour {
-                Colour::Grey => png.data().as_chunks::<4>().0.iter().map(|p| p[0]).collect(),
-                _ => png.data().as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect(),
-            };
-            assert_eq!(fb.channels(), if colour == Colour::Grey { 1 } else { 3 });
-            let got: Vec<u8> = fb.buf().iter().map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8).collect();
-            assert!(got == want, "lossless: {} pixels differ", got.iter().zip(&want).filter(|(a, b)| a != b).count());
-        }
-    }
-
-    #[test]
     fn an_svg_is_the_drawing_as_lines() {
         let (_s, p) = plan();
         let out = Svg.write(&[p], &Options::default(), &Ctx::quiet()).unwrap();

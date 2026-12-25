@@ -22,4 +22,4 @@ tool `desktop_screenshot` does ([the desktop](../docs/areas/desktop.md#pictures-
 - A release build on Windows has no console: a start that fails says so through `startup::note`, not `eprintln!` alone.
 - `wgpu_log.rs` installs the one `log` logger: wgpu's, egui-wgpu's and eframe's warnings go to `openarchistudio.log`, the first 20 of a start
   and then a count a minute (software rendering, under Startup in [the desktop](../docs/areas/desktop.md)).
-- `cargo test -p openarchistudio -p openarchistudio-cli` runs in a few seconds.
+- The command line's tests are one program, `openarchistudio-cli/tests/integration/`, a module for each subject; `cargo verify integration` runs it.

@@ -11,7 +11,7 @@
 //! A failure prints its seed, sequence and the sequence shrunk to what it needs.
 //!
 //! A short run goes with `cargo test`; a long one:
-//!   P_SEQS=5000 cargo test -p openarchistudio-core --release --test property -- --nocapture --test-threads=1
+//!   P_SEQS=5000 cargo test -p openarchistudio-core --release --test integration property:: -- --nocapture --test-threads=1
 //! Knobs: P_SEQS (200), P_SEED (1), P_THREADS (the cores), P_TMP, P_OUT (a file for the report), P_ONLY (changes|nochange).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // A test: a fixture that fails is the test failing.

@@ -36,6 +36,7 @@ pub(crate) mod lattice;
 pub mod nested;
 mod options;
 mod origin;
+pub(crate) mod passed;
 mod planes;
 mod polyhedron;
 pub mod purge;

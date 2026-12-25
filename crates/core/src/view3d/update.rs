@@ -837,7 +837,7 @@ mod tests {
     #[test]
     fn random_edits_of_a_tower_bring_its_scene_up_to_date_as_made_whole() {
         let model = crate::sample::tower::small_tower(1).unwrap();
-        for seed in [1u64, 2] {
+        crate::oracle_tests::at_once([1u64, 2], |seed| {
             let mut s = Session::new();
             s.reset(model.clone(), None);
             crate::oracle_tests::frame_some(&mut s);
@@ -847,7 +847,7 @@ mod tests {
                 let (cmd, p) = edit(&mut s, &mut dice);
                 scene = held(&mut s, scene, &cmd, &p);
             }
-        }
+        });
     }
 
     /// The other kinds and commands (3D dimensions, camera views, shaped floors, roofs with a slope for each edge, a wall's top
@@ -855,7 +855,7 @@ mod tests {
     #[test]
     fn random_edits_of_the_other_kinds_bring_the_scene_up_to_date_as_made_whole() {
         let model = crate::sample::tower::small_tower(1).unwrap();
-        for seed in [1u64, 2] {
+        crate::oracle_tests::at_once([1u64, 2], |seed| {
             let mut s = Session::new();
             s.reset(model.clone(), None);
             let mut scene = Scene::new(&s.model);
@@ -864,7 +864,7 @@ mod tests {
                 let (cmd, p) = crate::oracle_tests::edit_more(&mut s, &mut dice);
                 scene = held(&mut s, scene, &cmd, &p);
             }
-        }
+        });
     }
 
     #[test]

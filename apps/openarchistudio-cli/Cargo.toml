@@ -32,3 +32,8 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 # DWG files made from DXF text, for the test of the child that reads them.
 openarchistudio-dwg = { workspace = true, features = ["testing"] }
+# The reader of Archicad's library parts, which the core's tests don't link: a change of it rebuilds only what uses it.
+openarchistudio-objects = { workspace = true, features = ["archicad"] }
+# Decodes the JPEG XL pictures exports write, to check they are lossless.
+jxl-oxide = { version = "0.12", default-features = false }
+tiny-skia = { workspace = true }

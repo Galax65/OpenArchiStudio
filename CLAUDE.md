@@ -51,11 +51,8 @@ The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roa
 
 ## Before you finish
 
-```sh
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
+`cargo verify all` ([crates/verify](crates/verify/CLAUDE.md)): formatting, Clippy with warnings denied and every test, as fast as
+the machine's memory allows. While you work, `cargo verify` checks what the change can break.
 
 
 ## Looking at the result
@@ -136,6 +133,8 @@ PyAddins, the user's scripts: [notes](crates/pyaddins/CLAUDE.md), [area](docs/ar
 
 `crates/i18n` (`openarchistudio-i18n`; [notes](crates/i18n/CLAUDE.md)): embedded lookup, build-time PO compilation and the
 `cargo i18n` extraction, merge and validation tools. Area: [translations](docs/areas/translations.md).
+
+`crates/verify` (`cargo verify`): [notes](crates/verify/CLAUDE.md).
 
 `crates/geofetch`: [notes](crates/geofetch/CLAUDE.md), [area](docs/areas/geofetch.md).
 

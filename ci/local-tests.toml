@@ -1,7 +1,19 @@
-# Opt in only through the local Cargo test aliases. A new commit or a Git
-# index refresh alone should not relink the tests. Changed inputs still do.
+# The settings of every local build and test run (the aliases of .cargo/config.toml), one set, so the command line, the window
+# and all the tests share one build of the core instead of making their own.
+
+# A new commit or a Git index refresh alone should not relink the tests. Changed inputs still do.
 [env]
 OPENARCHISTUDIO_TEST_SOURCE_ID = "1"
 
+# Outside crates are built once and used by every test: the window's tests draw thousands of frames through them.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Said outright, since Cargo otherwise picks it for each selection of packages: a build script's library that the selection also uses
+# elsewhere keeps its debug info, and with another debug info comes another build of all that stands on it, the core too.
+[profile.dev.build-override]
+debug = 0
+
+# Between the two: the tests run the core for minutes, and every change builds it again.
 [profile.dev.package.openarchistudio-core]
-opt-level = 0
+opt-level = 1

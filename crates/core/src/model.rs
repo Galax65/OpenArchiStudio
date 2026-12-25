@@ -12565,6 +12565,11 @@ impl Model {
     }
 
     pub(crate) fn check_with_progress(&self, progress: Option<&crate::progress::Progress>) -> Result<(), String> {
+        self.check_after(None, progress)
+    }
+
+    /// [`Model::check`] of what a command made of `before`, whose object definitions, where they passed, aren't built again.
+    fn check_after(&self, before: Option<&Model>, progress: Option<&crate::progress::Progress>) -> Result<(), String> {
         if let Some(p) = progress {
             p.check()?;
         }
@@ -12974,13 +12979,13 @@ impl Model {
                 }
             }
         }
-        for (n, f) in &self.objects {
+        for n in self.objects.keys() {
             text(&format!("object `{n}`"), "name", n)?;
             if n.trim().is_empty() {
                 return Err("an object needs a name".into());
             }
-            f.check_in(&|m| self.materials.contains_key(m), &mut vec![n.clone()], &mut 0).map_err(|e| format!("object `{n}`: {e}"))?;
         }
+        crate::object::passed::check(&self.objects, before.map(|b| &b.objects), &|m| self.materials.contains_key(m))?;
         self.check_shared_parameters()?;
         if self.parameters.len() > MAX_PROJECT_PARAMETERS {
             return Err(format!("the project has {} parameters; it holds up to {MAX_PROJECT_PARAMETERS}", self.parameters.len()));
@@ -13384,7 +13389,7 @@ impl Model {
     /// name every element of a kind keeps apart, a setting or a type) or isn't known. A view, a sheet or a viewport is
     /// checked with the whole drawing set.
     pub fn check_changed(&self, before: &Model) -> Result<(), String> {
-        let Changed::Ids(changed) = self.changed_since(before) else { return self.check_all() };
+        let Changed::Ids(changed) = self.changed_since(before) else { return self.check_all(before) };
         // Circuits are held to each other, their boards and their devices, so all of them are checked, as `check` does before
         // the elements.
         crate::electrical::check_circuits(self)?;
@@ -13424,12 +13429,12 @@ impl Model {
             for m in [self, before] {
                 let Some(e) = m.elements.get(id) else { continue };
                 if shared(e) {
-                    return self.check_all();
+                    return self.check_all(before);
                 }
                 frontier.extend(m.elements.guid(id));
                 // A wall of no usable extent may meet any: the check says what is wrong with it.
                 if let Element::Wall(w) = e {
-                    let Some(b) = walls::reach(m, w) else { return self.check_all() };
+                    let Some(b) = walls::reach(m, w) else { return self.check_all(before) };
                     boxes.push((b, m.base_z(w), m.top_z(w)));
                 }
             }
@@ -13509,7 +13514,7 @@ impl Model {
         for &id in &affected {
             let Some(e) = self.elements.get(id) else { continue };
             if shared(e) {
-                return self.check_all();
+                return self.check_all(before);
             }
             self.check_element(id, e, &mut t)?;
         }
@@ -13547,10 +13552,10 @@ impl Model {
     }
 
     /// [`Model::check`], where [`Model::check_changed`] can't tell what an edit reaches; tests count how often.
-    fn check_all(&self) -> Result<(), String> {
+    fn check_all(&self, before: &Model) -> Result<(), String> {
         #[cfg(test)]
         FALLBACKS.with(|n| n.set(n.get() + 1));
-        self.check()
+        self.check_after(Some(before), None)
     }
 
     /// What [`Model::check`] asks of element `id`, `e`, keeping in `t` what it must hold in common with the others.

@@ -3066,6 +3066,7 @@ name = "openarchistudio-cli"
 version = "0.1.0"
 dependencies = [
  "cap",
+ "jxl-oxide",
  "openarchistudio-core",
  "openarchistudio-dwg",
  "openarchistudio-objects",
@@ -3074,6 +3075,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tempfile",
+ "tiny-skia",
 ]
 
 [[package]]
@@ -3087,12 +3089,10 @@ dependencies = [
  "getrandom 0.4.4",
  "hayro",
  "jpeg-encoder",
- "jxl-oxide",
  "krilla",
  "laz",
  "openarchistudio-i18n",
  "openarchistudio-oas",
- "openarchistudio-objects",
  "png 0.17.16",
  "proj4rs",
  "quick-xml",
@@ -3244,6 +3244,15 @@ dependencies = [
  "semver",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "openarchistudio-verify"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sysinfo",
+ "tempfile",
 ]
 
 [[package]]

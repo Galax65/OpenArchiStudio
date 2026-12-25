@@ -141,6 +141,11 @@ fn the_map_asks_for_the_tiles_it_shows_once_each_and_opens_at_the_sites_place() 
     let mut h = area_map(fake.clone());
     until_tiles(&mut h);
     let m = h.state().map().unwrap();
+    // Each is asked for on a thread, which may not have begun yet.
+    let start = Instant::now();
+    while fake.tiles.lock().unwrap().len() < m.asked() && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let asked = fake.tiles.lock().unwrap().clone();
     assert!(!asked.is_empty() && asked.len() <= 40, "{}", asked.len());
     assert!(asked.iter().all(|(z, _, _)| *z == 15), "the zoom it opens at: {asked:?}");

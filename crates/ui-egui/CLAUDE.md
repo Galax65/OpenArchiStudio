@@ -46,8 +46,9 @@ startup, tags) is [the desktop](../../docs/areas/desktop.md).
 - The app is driven as a user drives it (egui_kittest): `app(script)` builds one on a script's model, then `click(&mut h, P2(x, y))` at
   a model point, `press(&mut h, "Label")` for a button, `shortcut(&mut h, "EH")`, `key`, `type_into(&mut h, "Label:", "text")`, `pick`
   for a check box or radio button, and `h.state()` to read the app. New behaviour gets a test in `tests.rs` or, for an area, in `tests/<area>.rs`.
-- Filter while you work: `cargo test -p openarchistudio-ui-egui <part of a name>` (`dock`, `browser`, `autosave`, `unhide`, `tag_by_category`).
-  The whole crate runs in about 35 seconds.
+- Filter while you work: `cargo verify window <part of a name>` (`dock`, `browser`, `autosave`, `unhide`, `tag_by_category`).
+- A test never counts on a frame taking time: `Harness::run` gives up after 32 frames, which a window that shows a file's progress
+  draws before the file is read. Step and wait for the state, as `clouds.rs`'s `read_in` does.
 - Traps: `press("X")` panics when two nodes carry the label (a menu and a toolbox group; a palette and a window): check
   `h.state()` or set the state; a status box in the view's corner can lie over a modal's buttons, so a modal says its errors
   inside itself; a field inside a `Grid` comes out narrow, so use `ui.add_sized`.

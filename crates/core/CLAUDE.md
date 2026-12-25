@@ -20,7 +20,7 @@ is in the root `CLAUDE.md`; the write-ups by area are in `docs/areas/`, which th
 - **Scripts can reference results**: `@name = command {params}` names a line; later whole-string values `@name`, `$last`,
   `$-2` use an earlier result's `id`, or a path such as `@walls.ids.0` reads a field. `engine::script_line` reads the same
   syntax for execution and control-port preflight. Expand parameters before calling `execute`, keeping validation,
-  plugin permissions and read-only checks there. `tests/script_references.rs` covers public session and bridge flows.
+  plugin permissions and read-only checks there. `tests/integration/script_references.rs` covers public session and bridge flows.
   Expansion charges 128 bytes per value plus UTF-8 string/key bytes against 16 MiB per line before cloning, and limits
   depth to 128, including external replies. Keep reference diagnostics bounded; never print an entire earlier reply.
 - **References hold GUIDs**, never ids (`ids.rs`, the root rules); library entries are named in memory and held by GUID in a file. The detail is in *Ids and GUIDs* below.
@@ -75,17 +75,21 @@ changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID a
 
 ## Testing
 
-- Filter while you work: `cargo test -p openarchistudio-core <part of a name>`. A module's own tests carry its path, so `schedule::`,
+- Filter while you work: `cargo verify core <part of a name>`. A module's own tests carry its path, so `schedule::`,
   `view3d::`, `phasing::`, `graphics::`, `render::`, `library::`, `walls::` and `snap::` each run one area; the engine tests in
-  `tests.rs`, `mep_tests.rs` and `structure_tests.rs` are named for what they check (`cargo test -p openarchistudio-core tags`). They drive the engine through commands, as a front end drives it.
-- The quick tier is every test but one: `cargo test --workspace -- --skip hostile_params_never_panic_or_break_the_model`. The core's
-  share runs in about 25 seconds, the whole workspace's in a couple of minutes once built.
-- That one, `hostile_params_never_panic_or_break_the_model` (`tests.rs`), sweeps every command with every hostile input and takes about a
-  minute on twelve cores; its cost grows with the commands and the payloads. Run it before you finish (`cargo test --workspace`); CI
-  runs it on Linux only, with the two random-edit oracles of the 3D scene (`view3d::update::tests::random_edits_*`): they check the
-  model's logic, and were two thirds of the core's test time on Windows. A new command gets payloads with its real keys and a
-  target in the sweep's base project (the detailing commands' are `detail_tests::sweep_payloads`, which also makes the base's
-  detail lines, regions, group and Linework).
+  `tests.rs`, `mep_tests.rs` and `structure_tests.rs` are named for what they check (`cargo verify core tags`). They drive the engine through commands, as a front end drives it.
+- A test through the public interface is a module of `tests/integration/main.rs`: one program, since each holds the whole core. A test
+  that reads library parts goes to the command line's, `apps/openarchistudio-cli/tests/integration/`, so that a change of the
+  reader doesn't build the core's tests again: the core depends on `openarchistudio-objects` nowhere, not even for tests.
+- `Model::check` runs after every command, several times over in tests, so what it repeats is dear. Object definitions are built once
+  and remembered while they stay as they passed (`object/passed.rs`).
+- `hostile_params_never_panic_or_break_the_model` (`tests.rs`) sweeps every command with every hostile input, on every processor for
+  minutes; its cost grows with the commands and the payloads. A command that left the very model it was given is not checked or
+  drawn again. `cargo verify all` runs it, and `cargo verify core hostile_params`; the quick tier leaves it out. CI runs it on Linux
+  only, with the two random-edit oracles of the 3D scene (`view3d::update::tests::random_edits_*`): they check the model's logic,
+  and were two thirds of the core's test time on Windows. A new command gets payloads with its real keys and a target in the
+  sweep's base project (the detailing commands' are `detail_tests::sweep_payloads`, which also makes the base's detail lines,
+  regions, group and Linework).
 - Drawings and IFC are tested through their output (pixels of the PNG, entity references in the STEP file), not through the
   structures that make them.
 
@@ -145,7 +149,7 @@ an `Arc<Model>` or whole old library maps. Cached level/model extents also check
 using names and numeric metadata, retaining none of their entities/points. Authoritative model snapshots still
 share definition ownership.
 
-The cache regression target is `crates/core/tests/spatial_cache.rs`. It covers direct type/object edits, shared snapshot
+The cache regression target is `crates/core/tests/integration/spatial_cache.rs`. It covers direct type/object edits, shared snapshot
 isolation, undo/redo branches and serialization compatibility. Persistent geometry fragments and their byte-budgeted
 eviction remain separate work; a correct reusable-work key alone does not complete spatial-plan piece 6.
 
@@ -154,7 +158,7 @@ eviction remain separate work; a correct reusable-work key alone does not comple
 `Elements::revision_snapshot` retains only copy-on-write stamp columns, with no old elements or model ownership.
 Compare snapshots across skipped edits, undo and branches with `changed_since`; mutable access conservatively
 revises an element, while mutable iterators revise only yielded items. These stamps never enter serialized files
-or semantic equality. `tests/revision_metadata.rs` covers the contract. Deletion's indexed production path is
+or semantic equality. `tests/integration/revision_metadata.rs` covers the contract. Deletion's indexed production path is
 compared with its retained full-scan implementation in unit tests; avoid mutable sweeps for read-only filtering.
 
 `bounds::BoundsCache` offers lazy column/footing, straight-run and supported component bounds under a configurable
@@ -175,12 +179,12 @@ Run appearance is applied from the current snapshot, including material ordinals
 releases cache ownership while an active work object remains valid. `stats()` distinguishes primitive hits/builds,
 uncached preparation, and all elements visited; assembly still scans the model, and unsupported categories still
 use the full path. Desktop adoption and the complete spatial dependency contract are pending. The output target
-is `tests/primitive_fragments.rs`, with fresh pixels, picking, faces, coverage and overlays as the oracle.
+is `tests/integration/primitive_fragments.rs`, with fresh pixels, picking, faces, coverage and overlays as the oracle.
 
 `SectionWork::new_deferred[_cancellable]` is a separate opt-in core path: supported components begin with form
 envelopes, and fitting/datum queries resolve only extrema that can affect an exact endpoint. Unsupported objects
 keep full preparation. `new` remains the full oracle. `preparation_stats()` counts deferred/resolved extrema,
-independently of visible mesh generation. `tests/component_preparation.rs` compares exact framing, datum ends,
+independently of visible mesh generation. `tests/integration/component_preparation.rs` compares exact framing, datum ends,
 pixels, picking, face names and coverage, including tower views. Lazy fitting, datum and extent queries are cancellable
 (`section_fit_cancellable`, `SectionOverlay::new_cancellable`): cancelled, a component's extrema are whole or unresolved
 and the model's extent stays unset, so the same work goes on to the exact answer; the tests sweep the checkpoints. The
