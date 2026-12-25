@@ -25,16 +25,24 @@ fn number(h: &Harness<BimApp>, id: Id, key: &str) -> f64 {
 #[test]
 fn each_method_takes_its_clicks_and_makes_a_shell() {
     let mut h = app("");
-    let vault = drawn(&mut h, Method::Extruded, Shape::Arched, &[P2(0.0, 0.0), P2(4000.0, 0.0), P2(1000.0, 5000.0)]);
-    assert!((number(&h, vault, "area_m2") - std::f64::consts::TAU * 5.0).abs() < 0.05, "{}", field(&h, vault, "area_m2"));
+    let vault = drawn(&mut h, Method::Extruded, Shape::Arched, &[P2(0.0, 0.0), P2(4000.0, 0.0), P2(4000.0, 5000.0)]);
+    assert!((number(&h, vault, "area_m2") - std::f64::consts::TAU * 5.0).abs() < 0.05, "{}", element_json(&h.state().session.model, vault));
     assert_eq!(field(&h, vault, "sweep"), json!({"kind": "extruded", "along": [0.0, 5000.0, 0.0]}));
-    let dome = drawn(&mut h, Method::Revolved, Shape::Arched, &[P2(8000.0, 2000.0), P2(10000.0, 2000.0)]);
+    let undone = |mut h: Harness<BimApp>| {
+        h.state_mut().run("undo", json!({}));
+        assert!(ids(&h, "shell").is_empty(), "one step");
+    };
+    undone(h);
+    let mut h = app("");
+    let dome = drawn(&mut h, Method::Revolved, Shape::Arched, &[P2(2000.0, 2000.0), P2(4000.0, 2000.0)]);
     assert_eq!(field(&h, dome, "sweep")["turn"], json!(360.0));
-    let sheet = [P2(0.0, 7000.0), P2(4000.0, 7000.0), P2(4000.0, 9000.0), P2(0.0, 9000.0)];
+    undone(h);
+    let mut h = app("");
+    // Both lines drawn the same way, so the slopes over them are parallel.
+    let sheet = [P2(0.0, 0.0), P2(4000.0, 0.0), P2(0.0, 2000.0), P2(4000.0, 2000.0)];
     let ruled = drawn(&mut h, Method::Ruled, Shape::Slanted, &sheet);
     assert_eq!(field(&h, ruled, "sweep")["kind"], "ruled");
-    h.state_mut().run("undo", json!({}));
-    assert_eq!(ids(&h, "shell").len(), 2, "one step each");
+    undone(h);
 }
 
 #[test]
@@ -42,7 +50,7 @@ fn a_wrong_height_is_said_and_makes_nothing() {
     let mut h = app("");
     tool(&mut h, "Shell");
     type_into(&mut h, "Height:", "0");
-    for p in [P2(0.0, 0.0), P2(4000.0, 0.0), P2(1000.0, 5000.0)] {
+    for p in [P2(0.0, 0.0), P2(4000.0, 0.0), P2(4000.0, 5000.0)] {
         click(&mut h, p);
     }
     assert!(ids(&h, "shell").is_empty() && h.state().status.error, "{}", h.state().status.text);
@@ -51,7 +59,7 @@ fn a_wrong_height_is_said_and_makes_nothing() {
 #[test]
 fn its_properties_change_it() {
     let mut h = app("");
-    let id = drawn(&mut h, Method::Extruded, Shape::Flat, &[P2(0.0, 0.0), P2(4000.0, 0.0), P2(1000.0, 5000.0)]);
+    let id = drawn(&mut h, Method::Extruded, Shape::Flat, &[P2(0.0, 0.0), P2(4000.0, 0.0), P2(4000.0, 5000.0)]);
     type_into(&mut h, "Length", "3000");
     key(&mut h, Key::Enter);
     assert_eq!(field(&h, id, "sweep")["along"], json!([0.0, 3000.0, 0.0]));
@@ -65,26 +73,31 @@ fn its_properties_change_it() {
 #[test]
 fn its_boundary_and_its_profile_are_drawn_again() {
     let mut h = app("");
-    let id = drawn(&mut h, Method::Extruded, Shape::Arched, &[P2(0.0, 0.0), P2(4000.0, 0.0), P2(1000.0, 5000.0)]);
+    let id = drawn(&mut h, Method::Extruded, Shape::Arched, &[P2(0.0, 0.0), P2(4000.0, 0.0), P2(4000.0, 5000.0)]);
     let whole = number(&h, id, "area_m2");
-    press(&mut h, "Edit Boundary");
+    let menu = |h: &mut Harness<BimApp>, item: &str| {
+        let on_it = h.state().screen(P2(2000.0, 2500.0));
+        right_click_at(h, on_it);
+        press(h, item);
+    };
+    menu(&mut h, "Edit Boundary");
     let sketch = h.state_mut().sketch.as_mut().unwrap();
     assert_eq!(sketch.lines.len(), 4, "its edge from above");
     let corners = [P2(1000.0, 1000.0), P2(3000.0, 1000.0), P2(3000.0, 2000.0), P2(1000.0, 2000.0)];
     sketch.lines.extend(openarchistudio_core::sketch::lines_of(&corners, &[]));
     h.run();
-    press(&mut h, "Finish Edit Mode");
+    press(&mut h, "Finish contour · Enter");
     assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
     assert_eq!(field(&h, id, "holes").as_array().map(Vec::len), Some(1));
     let least = 2.0 * 2.0 * 0.5f64.asin();
     assert!((whole - number(&h, id, "area_m2") - least).abs() < 0.05);
-    press(&mut h, "Edit Profile");
+    menu(&mut h, "Edit Profile");
     assert_eq!(h.state().sheet, Sheet::View3D);
     let sketch = h.state_mut().sketch.as_mut().unwrap();
     assert_eq!(sketch.lines.len(), 1, "one arc");
     sketch.lines = vec![openarchistudio_core::sketch::SketchLine::new(P2(0.0, 0.0), P2(4000.0, 1000.0))];
     h.run();
-    press(&mut h, "Finish Edit Mode");
+    press(&mut h, "Finish contour · Enter");
     assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
     assert_eq!(field(&h, id, "profile"), json!({"points": [[0.0, 0.0], [4000.0, 1000.0]]}));
     assert_eq!(field(&h, id, "holes").as_array().map(Vec::len), Some(1), "its opening stays");

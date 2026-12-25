@@ -1,4 +1,5 @@
 use super::*;
+use egui_kittest::kittest::NodeT;
 
 #[test]
 fn object_settings_keep_a_local_size_and_let_the_architect_reset_it() {
@@ -135,7 +136,11 @@ fn a_library_of_many_parts_is_listed_and_the_chosen_ones_read_and_brought_in() {
     assert!(h.state().session.model.objects.contains_key("Rail 59") && !h.state().session.model.objects.contains_key("Rail 07"));
     // The one that isn't ready stays on the list.
     h.run();
-    assert!(h.query_by_label("Rail 07").is_some() && h.query_by_label("Rail 08").is_none());
+    let listed: Vec<String> = h
+        .query_all_by(|n| n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with("Rail ")))
+        .filter_map(|n| n.accesskit_node().label())
+        .collect();
+    assert_eq!(listed, ["Rail 07.xml"]);
     h.state_mut().session.execute("undo", &json!({})).unwrap();
     assert_eq!(h.state().session.model.objects.len(), objects);
 }

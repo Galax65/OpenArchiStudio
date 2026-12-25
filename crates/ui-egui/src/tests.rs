@@ -88,8 +88,31 @@ fn object_insert_tab(h: &mut Harness<BimApp>) {
 }
 
 fn press(h: &mut Harness<BimApp>, label: &str) {
+    if h.query_all_by_label(label).next().is_none() && open_tab(h, label) {
+        return;
+    }
     h.get_by_label(label).click();
     h.run();
+}
+
+/// The panels of ribbon tab `label`, in the menu that has them now. False for what is no tab.
+fn open_tab(h: &mut Harness<BimApp>, label: &str) -> bool {
+    let (menu, within) = match label {
+        "Architecture" => ("Design", None),
+        "Annotate" => ("Document", None),
+        "Manage" => ("Options", None),
+        "Massing" | "PyAddins" | "Insert" | "Data" => ("Tools", Some(label)),
+        _ => return false,
+    };
+    // The palettes below the menu bar have headings by the same names.
+    let Some(bar) = h.query_all_by_label(menu).min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())) else { return false };
+    bar.click();
+    h.run();
+    if let Some(tab) = within {
+        h.get_by_label(tab).click();
+        h.run();
+    }
+    true
 }
 
 /// Sheet tools may start outside the horizontal scroll area on a narrow display.
@@ -176,6 +199,8 @@ fn tool(h: &mut Harness<BimApp>, label: &str) {
         other => other,
     };
     if matches!(label, "Level" | "Grid" | "Section" | "Elevation" | "Callout") && h.query_by_label(label).is_none() {
+        h.get_by_label("Projection").scroll_to_me();
+        h.run();
         press(h, "Projection");
     }
     if label == "Window" {

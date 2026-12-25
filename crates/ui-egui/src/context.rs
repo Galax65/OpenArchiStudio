@@ -209,6 +209,10 @@ pub(crate) enum Action {
     Reset3D,
     /// The Object Editor on the object of what is selected.
     EditObject,
+    /// The outline and the holes of a floor, a roof, a shell and the like drawn again; and the profile of a wall, a shell or
+    /// an extruded roof.
+    EditBoundary,
+    EditProfile,
     EditType,
     PickNewHost,
     SelectAllInstances,
@@ -271,6 +275,8 @@ impl Action {
             Action::Isolate3D => msg!("Show Selection"),
             Action::Reset3D => msg!("Show All"),
             Action::EditObject => "Edit Object",
+            Action::EditBoundary => "Edit Boundary",
+            Action::EditProfile => msg!("Edit Profile"),
             Action::EditType => "Edit Type",
             Action::PickNewHost => msg!("Pick New Host"),
             Action::SelectAllInstances => msg!("Select All Instances"),
@@ -453,6 +459,13 @@ impl BimApp {
                 if object {
                     edits.push(Item::new(Action::EditObject, true));
                 }
+                // One that follows a room has the room's outline.
+                if self.boundary_selected() {
+                    edits.push(Item::new(Action::EditBoundary, !self.follows_a_room(&self.selection)));
+                }
+                if self.open_profile_selected().is_some() || self.profiled_wall().is_some() {
+                    edits.push(Item::new(Action::EditProfile, true));
+                }
                 edits.extend([
                     Item::new(Action::EditType, self.type_subject().is_some()),
                     Item::new(
@@ -603,6 +616,11 @@ impl BimApp {
                     self.edit_object(&f);
                 }
             }
+            Action::EditBoundary => self.edit_boundary(),
+            Action::EditProfile => match self.profiled_wall() {
+                Some(id) => self.edit_profile(id),
+                None => self.edit_open_profile(),
+            },
             Action::EditType => self.edit_type(),
             Action::SelectAllInstances => self.select_all_instances(),
             Action::SelectInstances(scope) => self.select_instances(serde_json::json!({"ids": self.selection}), scope),

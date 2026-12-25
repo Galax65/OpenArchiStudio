@@ -93,6 +93,12 @@ pub(crate) fn views_facing(m: &Model, id: Id) -> Vec<(Sheet, String)> {
 }
 
 impl BimApp {
+    /// The wall selected alone, when Edit Profile can sketch its shape.
+    pub(crate) fn profiled_wall(&self) -> Option<Id> {
+        let &[id] = self.selection.as_slice() else { return None };
+        profile_editable(&self.session.model, id).then_some(id)
+    }
+
     /// Edit Profile on wall `id`: in a view that looks at it, sketch mode on its face with its outline and holes as lines; in a
     /// plan, Go To View first.
     pub(crate) fn edit_profile(&mut self, id: Id) {

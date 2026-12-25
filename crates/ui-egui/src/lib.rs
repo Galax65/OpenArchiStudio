@@ -7353,11 +7353,7 @@ impl BimApp {
             if mode { ribbon::yielding(ui, title, body) } else { panel(ui, title, body) }
         }
         // One straight, upright wall: Revit's Mode panel of Modify | Walls, its shape in elevation sketched again.
-        if let [id] = self.selected_walls().as_slice()
-            && self.tool == Tool::Modify
-            && profile::profile_editable(&self.session.model, *id)
-        {
-            let id = *id;
+        if let Some(id) = self.profiled_wall().filter(|_| self.tool == Tool::Modify) {
             panel(ui, msg!("Mode"), |ui| {
                 let tip =
                     msg!("Edit Profile: sketch the wall's outline, and any holes, on its face in an elevation, a section or the 3D view");
