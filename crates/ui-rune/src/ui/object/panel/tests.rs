@@ -58,7 +58,7 @@ fn the_window_has_a_ribbon_and_the_properties_of_the_object_itself() {
         assert!(rt.find(key).is_some(), "{key}");
     }
     assert!(rt.find("object-ribbon-tab-context").is_none(), "nothing is selected: no contextual tab");
-    assert_eq!(text_of(&rt, "object-heading").as_deref(), Some("Object: Door"));
+    assert_eq!(text_of(&rt, "object-heading").as_deref(), Some("Object · Door"));
     for key in ["fprop-name", "fprop-workplanebased", "fprop-alwaysvertical", "fprop-omninumber"] {
         assert!(rt.find(key).is_some(), "{key}");
     }
@@ -191,7 +191,7 @@ fn a_box_typed_in_commits_and_the_name_follows_through_the_window() {
     });
     settle(&mut rt);
     assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Gate"));
-    assert_eq!(text_of(&rt, "object-heading").as_deref(), Some("Object: Door"));
+    assert_eq!(text_of(&rt, "object-heading").as_deref(), Some("Object · Door"));
     assert!(rt.state.message.is_none());
 }
 

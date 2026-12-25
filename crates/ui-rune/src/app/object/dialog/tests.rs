@@ -116,7 +116,7 @@ fn manage_opens_the_projects_own_dialog_over_the_document_with_its_note_and_esca
     app.open_object_manage(Manage::Materials);
     assert!(app.dialogs.library.is_some());
     let note = app.object_manage_note().expect("a note");
-    assert!(note.contains("Materials") && note.contains("changes the project now"), "{note}");
+    assert!(note.contains("Materials") && note.contains("updates the project immediately"), "{note}");
     assert!(!app.object_key(&key(Key::Delete)), "the keys go on to the dialog's boxes");
     assert!(app.object_key(&key(Key::Escape)) && !app.dialogs.any() && app.object_manage_note().is_none());
     app.open_object_manage(Manage::ProjectUnits);

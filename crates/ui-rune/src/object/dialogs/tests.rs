@@ -224,7 +224,7 @@ fn new_rename_and_delete_type_and_the_last_type_stays_and_cancel_puts_every_type
     press(&mut app, "rename_type", 0);
     type_into(&mut app, "Name:", "A");
     press(&mut app, "sub_ok", 0);
-    assert!(error(&app).contains("named A already"), "{}", error(&app));
+    assert!(error(&app).contains("already has a variant named A"), "{}", error(&app));
     assert!(has_field(&app, "Name:"), "still asking");
     type_into(&mut app, "Name:", "D");
     press(&mut app, "sub_ok", 0);
@@ -237,7 +237,7 @@ fn new_rename_and_delete_type_and_the_last_type_stays_and_cancel_puts_every_type
     assert_eq!(draft(&app).types.len(), 1);
     press(&mut app, "delete_type", 0);
     assert_eq!(draft(&app).types.len(), 1, "the last type stays");
-    assert!(error(&app).contains("The last type can't be deleted"), "{}", error(&app));
+    assert!(error(&app).contains("Keep at least one variant"), "{}", error(&app));
     // Cancel puts every type back.
     assert!(!press(&mut app, "cancel", 0));
     assert_eq!(draft(&app).types.keys().collect::<Vec<_>>(), ["A", "B"]);
@@ -290,7 +290,7 @@ fn new_edit_and_delete_parameter_and_a_parameter_in_use_is_not_deleted() {
     press(&mut app, "new_param", 0);
     type_into(&mut app, "Name:", "Depth");
     press(&mut app, "sub_ok", 0);
-    assert!(error(&app).contains("parameter named Depth already"), "{}", error(&app));
+    assert!(error(&app).contains("already has a parameter named Depth"), "{}", error(&app));
     press(&mut app, "sub_cancel", 0);
     // Edit Parameter on Width: renamed, and every formula and form saying it follows.
     let at = place(&app, "Width");

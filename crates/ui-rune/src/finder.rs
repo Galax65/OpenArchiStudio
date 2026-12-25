@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn new_object_and_the_open_documents_are_found_by_their_words() {
         let docs = [(DocId(1), "Table".to_string()), (DocId(2), "Chair".to_string())];
-        let hits = object_hits("new fam", &docs);
+        let hits = object_hits("new obj", &docs);
         assert_eq!(hits.iter().map(|h| &h.found).collect::<Vec<_>>(), [&Found::NewObject]);
         let hits = object_hits("chair", &docs);
         assert_eq!(hits, [Hit { label: "Chair".into(), note: "Object".into(), found: Found::Object(DocId(2)) }]);

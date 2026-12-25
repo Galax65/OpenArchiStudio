@@ -70,12 +70,12 @@ fn what_is_typed_in_the_search_keeps_the_list_to_what_it_finds_and_opens_the_gro
     assert!(rt.find(&format!("ceiling-{level}")).is_some(), "the ceiling plan of the level");
     assert!(rt.find(&format!("level-{level}")).is_none() && rt.find("group-Floor Plans").is_none(), "the floor plans do not match");
     assert!(rt.find("browser-find").is_some());
-    rt.update(|s, _| s.views_find = TextEdit::new("fam* wall"));
+    rt.update(|s, _| s.views_find = TextEdit::new("obj* wall"));
     for _ in 0..3 {
         rt.frame(0.3);
     }
     assert!(rt.find("group-Objects").is_some(), "a search opens the group it finds something in, folded or not");
-    let wall = rt.state.views.rows("fam* wall").into_iter().flat_map(|(_, e)| e).map(|e| e.key.clone()).next().expect("a wall type");
+    let wall = rt.state.views.rows("obj* wall").into_iter().flat_map(|(_, e)| e).map(|e| e.key.clone()).next().expect("a wall type");
     assert!(rt.find(&wall).is_some());
 }
 
