@@ -5,9 +5,13 @@ use serde_json::{Value, json};
 #[cfg(feature = "archicad")]
 mod gdl;
 #[cfg(feature = "archicad")]
+mod host;
+#[cfg(feature = "archicad")]
 mod search;
 #[cfg(feature = "archicad")]
-pub(super) use gdl::bodies::placements;
+pub(super) use gdl::{WALL_REVEAL, WALL_THICKNESS, bodies::placements};
+#[cfg(feature = "archicad")]
+pub(super) use host::{REVEAL, frame_depth};
 /// What one native object may have.
 #[cfg(feature = "archicad")]
 const MAX_INPUTS: usize = 64;
@@ -45,8 +49,13 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
     translated(catalog, entry, None).0
 }
 
-/// A part as its library has it, or with the scripts and the values given for it. With it, the names its scripts read.
-pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source::Scripts>) -> (Conversion, BTreeSet<String>) {
+/// The scripts and the values of one placement of a part, and the inputs held in another placement of it.
+pub(super) type Given<'a> = (source::Scripts, Option<&'a BTreeSet<String>>);
+
+/// A part as its library has it, or as `given`. With it, the names its scripts read and the inputs it holds.
+pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, BTreeSet<String>, BTreeSet<String>) {
+    let (given, like) = given.map_or((None, None), |(scripts, like)| (Some(scripts), like));
+    let mut kept = BTreeSet::new();
     let mut issues = Vec::new();
     #[cfg(feature = "archicad")]
     let loaded = gdl::Loaded::default();
@@ -113,6 +122,9 @@ pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source:
                         builder.vars.insert(var.to_lowercase(), format!("({key} / 1000)"));
                     }
                 }
+                if part.is_opening() {
+                    host::inputs(&mut builder, part, held)?;
+                }
                 builder.vars.values.extend(scripts.constants.clone());
                 builder.surfaces(&scripts);
                 for (var, &(kind, x)) in &scripts.fields {
@@ -151,16 +163,14 @@ pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source:
             if part.parameters.is_some_and(|n| n as usize > count) {
                 issues.push("additional source parameters require mapping".into());
             }
-            if part.is_opening() {
-                issues.push("wall placement and cut require mapping".into());
-            }
             let exceeds_model = search::exceeds_model;
-            let search::Found { mut builder, attempt, notes, held } = search::search(&run, &names)?;
+            let search::Found { mut builder, attempt, notes, held } = search::search(&run, &names, like)?;
             for note in notes {
                 if !issues.contains(&note) {
                     issues.push(note);
                 }
             }
+            kept.clone_from(&held);
             let count = count - held.len();
             if !held.is_empty() {
                 let names: Vec<_> = held.iter().take(8).map(|n: &String| n.trim_start_matches("Input_")).collect();
@@ -215,6 +225,9 @@ pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source:
                 for (key, n) in &part.sizes_mm {
                     fixed.vars.insert(key.to_lowercase(), (n / 1000.).to_string());
                 }
+                if part.is_opening() {
+                    host::inputs(&mut fixed, part, &host::whole())?;
+                }
                 let mut notes = Vec::new();
                 // If missing view options hid the part, spend the static retry
                 // on the fallback view instead of re-running both hidden views.
@@ -235,7 +248,11 @@ pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source:
                         }
                     }
                     issues.push(STATIC.into());
-                    return fixed.finish().map(Some);
+                    let mut def = fixed.finish()?;
+                    if part.is_opening() {
+                        host::stand(&mut def, part, &retry.depth, &host::whole())?;
+                    }
+                    return Ok(Some(def));
                 }
                 if exceeds_model(&fixed) && !search::crowded(&builder) {
                     return Err(format!("default geometry exceeds the model limit of {MAX_SYMBOLS} symbols or {MAX_FORMS} forms"));
@@ -253,12 +270,13 @@ pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source:
             // A partial script may stop before emitting the shape that
             // needed an input. Inspect the final branches and plan prefix,
             // not the source declarations or the geometry of a retry.
-            let mut def = builder.finish()?;
+            let hole = part.is_opening() && !stopped.contains(&true);
+            let mut def = if hole { builder.empty_or_not()? } else { builder.finish()? };
             if count == 0 && !held.is_empty() {
                 issues.push(STATIC.into());
             }
             if count > 0 {
-                let usage = geometry_inputs(&mut def);
+                let usage = geometry_inputs(&mut def, attempt.depth.as_str());
                 let unused = usage["unlinked"].as_u64().unwrap_or(0);
                 if unused > 0 {
                     issues.push(format!("{unused} inputs absent from the transferred plan and model. Excluded from editing."));
@@ -267,6 +285,9 @@ pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source:
                     }
                 }
                 links = Some(usage);
+            }
+            if part.is_opening() {
+                host::stand(&mut def, part, &attempt.depth, &held)?;
             }
             Ok(Some(def))
         }
@@ -312,7 +333,7 @@ pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source:
     let words = loaded.words.take();
     #[cfg(not(feature = "archicad"))]
     let words = BTreeSet::new();
-    (Conversion { path: entry.path.clone(), status, issues, features, definition }, words)
+    (Conversion { path: entry.path.clone(), status, issues, features, definition }, words, kept)
 }
 
 /// The names a formula reads, among its functions.
@@ -344,11 +365,12 @@ fn texts<'a>(node: &'a Value, found: &mut Vec<&'a str>) {
 /// describes a reference, not a guarantee of change at every input value.
 /// Never prune typed native objects, which can have schedule-only fields.
 #[cfg(feature = "archicad")]
-fn geometry_inputs(def: &mut Value) -> Value {
+fn geometry_inputs(def: &mut Value, depth: &str) -> Value {
     let inputs: BTreeSet<_> = def["parameters"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).collect();
     let linked = |keys: &[&str]| -> Vec<String> {
         let mut formulas = Vec::new();
         keys.iter().for_each(|key| texts(&def[*key], &mut formulas));
+        formulas.push(depth);
         let shared = def["locals"].as_array().map_or(&[][..], Vec::as_slice);
         let found = reads(formulas, shared.iter().filter_map(|local| Some((local["name"].as_str()?, local["formula"].as_str()?))));
         inputs.intersection(&found).map(|name| name.to_string()).collect()
@@ -389,8 +411,8 @@ fn inventory(entry: &Entry, def: Option<&Value>, status: &str) -> Value {
         "plan":{"symbols":symbols},
         "model":{"forms":body},
         "section":if body > 0 { "from_model" } else { "no_body" },
-        "placement":if host { "wall_mapping_required" } else { behaviour },
-        "cut":if host { "not_translated" } else { behaviour },
+        "placement":if host && def.is_some() { "hosted" } else { behaviour },
+        "cut":behaviour,
         "materials":behaviour,
         "properties":behaviour,
         "schedules":behaviour
@@ -800,12 +822,17 @@ impl Builder {
         ["forms", "symbols"].iter().any(|k| self.data[k].as_array().is_some_and(|v| !v.is_empty()))
     }
 
-    fn finish(mut self) -> Result<Value> {
-        if self.data["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
-            return Err("missing object name".into());
-        }
+    fn finish(self) -> Result<Value> {
         if !self.has_geometry() {
             return Err("no supported geometry".into());
+        }
+        self.empty_or_not()
+    }
+
+    /// A definition that may draw nothing, as an opening without a leaf does.
+    fn empty_or_not(mut self) -> Result<Value> {
+        if self.data["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
+            return Err("missing object name".into());
         }
         if let Some(forms) = self.data["forms"].as_array_mut() {
             gdl::settle(forms);

@@ -9620,7 +9620,27 @@ impl Model {
         }
         let purpose = walls::takeoff(self, id);
         let voids = walls::host_voids_in(self, id, None);
-        let exterior = walls::exterior_segments(self, w, purpose, &voids);
+        let beams = walls::beam_seats(self, id, None);
+        let measured = |body: &[crate::view3d::Solid], z: f64, edges: Option<&[walls::Finish]>| {
+            let sums = body.iter().map(|part| {
+                let faces = part.triangles();
+                let (_, volume, area) = crate::view3d::shell_measures(&faces, Some(z));
+                (volume, area, edges.map_or(0., |edges| walls::exterior_area(edges, &faces)))
+            });
+            sums.fold((0., 0., 0.), |(v, a, f), (dv, da, df)| (v + dv, a + da, f + df))
+        };
+        // Hosted objects with shaped voids deliberately leave the wall
+        // prisms intact. Measure the same difference as the model view.
+        let cut_body = |voids: &[Vec<[crate::view3d::P3; 3]>]| crate::view3d::cut_wall_body(self, id, None, voids, &beams, purpose);
+        let body = (!voids.is_empty() || !beams.is_empty()).then(|| cut_body(&voids));
+        let stepped = walls::stepped_cut(self, w, &voids)
+            && body.as_ref().zip(walls::exterior_segments(self, w, purpose, true)).is_none_or(|(body, edges)| {
+                // Two halves of a hole may meet within the wall. What takes as much of
+                // the face as of any depth behind it is one plain hole.
+                let ((v, _, f), (whole, _, face)) = (measured(body, 0., Some(&edges)), measured(&cut_body(&[]), 0., Some(&edges)));
+                ((whole - v) - (face.abs() - f.abs()) * thickness).abs() > 1e-6 * whole
+            });
+        let exterior = walls::exterior_segments(self, w, purpose, stepped);
         let gross = walls::body_prisms(self, id, None, false, true, purpose)
             .into_iter()
             .map(|prism| {
@@ -9636,9 +9656,7 @@ impl Model {
         // A hosted sill above the wall's foot does not remove any of its
         // footprint. The view cut plane still controls the drawn symbol.
         let z = if voids.is_empty() { cut.max(lo) } else { lo + 0.001 }.min(hi - 1e-6);
-        let beams = walls::beam_seats(self, id, None);
-        let mut finish = 0.;
-        let (net, mut plan): (f64, f64) = if voids.is_empty() && beams.is_empty() && exterior.is_none() {
+        let (net, mut plan, finish): (f64, f64, f64) = if body.is_none() && exterior.is_none() {
             let body = walls::body_prisms(self, id, None, true, true, purpose);
             let volume = body.iter().map(walls::prism_volume).sum();
             // Count a shared horizontal boundary on only one side.
@@ -9652,21 +9670,9 @@ impl Model {
                     geom::area(&geom::clip(&r, |p| prism.top.at(p) - z)).abs()
                 })
                 .sum();
-            (volume, area)
+            (volume, area, 0.)
         } else {
-            // Hosted objects with shaped voids deliberately leave the wall
-            // prisms intact. Measure the same difference as the model view.
-            crate::view3d::cut_wall_body(self, id, None, &voids, &beams, purpose)
-                .iter()
-                .map(|part| {
-                    let faces = part.triangles();
-                    if let Some(edges) = &exterior {
-                        finish += walls::exterior_area(edges, &faces);
-                    }
-                    let (_, vol, area) = crate::view3d::shell_measures(&faces, Some(z));
-                    (vol, area)
-                })
-                .fold((0., 0.), |(v, a), (dv, da)| (v + dv, a + da))
+            measured(&body.unwrap_or_else(|| cut_body(&voids)), z, exterior.as_deref())
         };
         // A low profiled wall is viewed from above. Its topmost section
         // alone can be a single point on a curved surface.

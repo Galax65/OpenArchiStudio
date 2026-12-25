@@ -43,8 +43,17 @@ pub(super) struct LibraryObjects {
 const FINISH: &str = "Finish";
 /// The sizes each part has, read by its scripts or not: schedules list them.
 const SIZES: [&str; 3] = ["Width", "Depth", "Height"];
+/// Those of a door or a window.
+const HOLE: [&str; 3] = [crate::object::WIDTH, crate::object::HEIGHT, crate::object::SILL];
+/// Whether a hole with nothing in it is scheduled by the faces it leaves in its wall.
+const MEASURED: &str = "Measure Reveals";
 
 impl Part {
+    /// Whether it only cuts its wall.
+    fn hollow(&self) -> bool {
+        self.object.forms.iter().all(|form| form.void)
+    }
+
     fn new(mut definition: Value, coated: bool) -> Result<Self> {
         if let Some(fields) = definition.as_object_mut() {
             fields.insert("types".into(), json!({}));
@@ -59,8 +68,13 @@ impl Part {
                 inputs.push(json!({"name":FINISH,"kind":"material","value":""}));
             }
         }
+        let sizes = match definition["category"].as_str() {
+            Some("door") => &HOLE[..2],
+            Some("window") => &HOLE,
+            _ => &SIZES,
+        };
         if let Some(inputs) = definition["parameters"].as_array_mut() {
-            for name in SIZES {
+            for &name in sizes {
                 if inputs.len() < crate::object::MAX_PARAMETERS && !inputs.iter().any(|input| input["name"] == name) {
                     inputs.push(json!({"name":name,"kind":"length","value":0}));
                 }
@@ -141,6 +155,42 @@ impl LibraryObjects {
 
     /// Placement `id` of a part, whose materials are the numbers of `surfaces`, where it is what the project has there.
     pub fn take(&mut self, id: Id, stand: &Stand, coat: Option<usize>, surfaces: &HashMap<usize, String>) -> Option<Placement> {
+        let (part, taken) = self.values(id, SIZES.into_iter().zip(stand.size), coat, surfaces)?;
+        let covers = part.cover(&taken.values).ok()?;
+        covers.into_iter().flatten().any(|own| stand.fits(own)).then_some(taken)
+    }
+
+    /// The part of door or window `id`, `size` being its width, height and sill, in a wall `thickness` thick. A hole with nothing
+    /// in it is scheduled by its reveals when `measured`.
+    pub fn take_opening(
+        &mut self,
+        id: Id,
+        size: [f64; 3],
+        thickness: f64,
+        measured: bool,
+        surfaces: &HashMap<usize, String>,
+    ) -> Option<Placement> {
+        let (part, mut taken) = self.values(id, HOLE.into_iter().zip(size), None, surfaces)?;
+        if part.hollow() {
+            if !part.object.parameters.iter().any(|p| p.name == MEASURED) {
+                let input = json!({"name":MEASURED,"kind":"yesno","value":false});
+                part.object.parameters.push(serde_json::from_value(input.clone()).ok()?);
+                part.definition["parameters"].as_array_mut()?.push(input);
+            }
+            taken.values.insert(MEASURED.into(), json!(measured));
+        }
+        let values = part.object.values_in("Standard", &taken.values, thickness).ok()?;
+        (part.object.pieces(&values).is_ok() && part.object.marks(&values).is_ok()).then_some(taken)
+    }
+
+    /// Placement `id`'s own values, its part's `sizes` among them.
+    fn values(
+        &mut self,
+        id: Id,
+        sizes: impl Iterator<Item = (&'static str, f64)>,
+        coat: Option<usize>,
+        surfaces: &HashMap<usize, String>,
+    ) -> Option<(&mut Part, Placement)> {
         let (definition, mut values) = self.placed.remove(&id)?;
         let part = self.parts.get_mut(definition)?;
         for name in &part.materials {
@@ -154,13 +204,13 @@ impl LibraryObjects {
                 *value = json!(round(x));
             }
         }
-        for (name, own) in SIZES.into_iter().zip(stand.size) {
-            if part.object.parameters.iter().any(|p| p.name == name) {
+        for (name, own) in sizes {
+            // One the part works out of itself is that already.
+            if part.object.parameters.iter().any(|p| p.name == name && p.formula.is_none()) {
                 values.entry(name.to_owned()).or_insert(json!(round(own)));
             }
         }
-        let covers = part.cover(&values).ok()?;
-        covers.into_iter().flatten().any(|own| stand.fits(own)).then_some(Placement { definition, values })
+        Some((part, Placement { definition, values }))
     }
 
     pub fn definition(&self, index: usize) -> &Value {
@@ -212,6 +262,35 @@ mod tests {
         assert!(objects.take(2, &Stand { bounds: None, ..stand([0.; 4]) }, None, &surfaces).is_some());
         // Half a script is no translation.
         assert!(LibraryObjects::new(found(false), |_| None).take(1, &stand([-1100., 100., 200., 700.]), None, &surfaces).is_none());
+    }
+
+    #[test]
+    fn an_opening_takes_the_translation_that_can_be_built_in_its_wall() {
+        let part = |category: &str, forms: Value| {
+            json!({"whole":true,"definition":{"name":"Hatch","library_id":"gsm.hatch","category":category,"types":{"Standard":{}},
+                "parameters":[{"name":"Width","value":900}],"locals":[{"name":"Face","formula":"Wall Thickness / 2 - 20"}],"forms":forms}})
+        };
+        let take = |row: Value, measured: bool| {
+            let placed = BTreeMap::from([(1, BTreeMap::from([("Width".to_owned(), json!(1200.0000001))]))]);
+            let found = BTreeMap::from([(("guid".into(), "revision".into()), vec![(row, placed)])]);
+            let mut objects = LibraryObjects::new(found, |_| None);
+            let taken = objects.take_opening(1, [1200., 2100., 850.], 300., measured, &HashMap::new());
+            taken.map(|taken| (taken.values, objects.parts[0].definition["parameters"].as_array().unwrap().len()))
+        };
+        let ring = json!([["-Width / 2", 0], ["Width / 2", 0], ["Width / 2", 2100], ["-Width / 2", 2100]]);
+        let leaf = json!([{"plane":"xz","profile":ring,"from":"Face - 40","to":"Face"}]);
+        // A window tells how high it stands too.
+        let (window, inputs) = take(part("window", leaf.clone()), false).unwrap();
+        assert_eq!(json!(window), json!({"Width":1200.,"Height":2100.,"Sill Height":850.}));
+        assert_eq!(inputs, 3);
+        assert_eq!(json!(take(part("door", leaf), true).unwrap().0), json!({"Width":1200.,"Height":2100.}));
+        // Only a hole: whether its reveals are scheduled goes with it.
+        let hole = json!([{"plane":"xz","profile":ring,"from":"-Wall Thickness / 2 - 1","to":"Wall Thickness / 2 + 1","void":true}]);
+        let (door, inputs) = take(part("door", hole), true).unwrap();
+        assert_eq!((&door["Measure Reveals"], inputs), (&json!(true), 3));
+        // What can't be built in this wall is no translation.
+        let thin = json!([{"plane":"xz","profile":ring,"from":"Face","to":"130"}]);
+        assert!(take(part("door", thin), false).is_none());
     }
 
     #[test]

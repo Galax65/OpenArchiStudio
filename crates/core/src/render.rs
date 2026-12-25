@@ -6092,7 +6092,6 @@ pub(crate) fn plan_raw(
         }
     }
     let mut edges = cut_edges(&outlines, 1.0 / d.view.scale, &drawn);
-    let past = 3.0 / d.view.scale;
     d.stage(stage::CUT_EDGE);
     for (id, runs) in edges.iter_mut().filter(|(id, _)| drawn(*id)) {
         d.drawing(Some(*id));
@@ -6243,11 +6242,11 @@ pub(crate) fn plan_raw(
             let cuts = walls::wall_operations(m, id, None);
             if !cuts.is_empty() {
                 d.owner = Some(id);
-                wall_voids(&mut d, &Axis::of(w), walls::faces_at(m, w, Some(range.cut)), past, &cuts, range.cut, !look.no_fill(id, true));
+                wall_voids(&mut d, &Axis::of(w), walls::faces_at(m, w, Some(range.cut)), &cuts, range.cut, !look.no_fill(id, true));
             }
             for (by, voids) in m.hosted_voids(id) {
                 d.owner = Some(by).filter(|c| shown(*c));
-                wall_voids(&mut d, &Axis::of(w), walls::faces_at(m, w, Some(range.cut)), past, &voids, range.cut, !look.no_fill(id, true));
+                wall_voids(&mut d, &Axis::of(w), walls::faces_at(m, w, Some(range.cut)), &voids, range.cut, !look.no_fill(id, true));
             }
         }
     }
@@ -7774,18 +7773,15 @@ fn quad(r: &[P2]) -> Option<[P2; 4]> {
 }
 
 /// Where the cut plane at height `cut` passes through `voids` in a wall along `axis` with faces `ext` and `int` off it: the
-/// wall cleared there, inside its faces (and `past` beyond them, where the outlines' outer halves are), so a void deeper than
-/// the wall clears no more than the wall; its edges across the wall, the jambs.
-fn wall_voids(d: &mut Drawing, axis: &Axis, (ext, int): (f64, f64), past: f64, voids: &[Vec<[view3d::P3; 3]>], cut: f64, paint_gap: bool) {
+/// wall cleared there, inside its faces, so a void deeper than the wall clears no more than the wall and leaves the floor
+/// beside it (the wall's outline has its own gap); its edges across the wall, the jambs.
+fn wall_voids(d: &mut Drawing, axis: &Axis, (ext, int): (f64, f64), voids: &[Vec<[view3d::P3; 3]>], cut: f64, paint_gap: bool) {
     let off = |q: P2| axis.project(q).1;
     for ring in voids.iter().flat_map(|v| view3d::level_slice(v, cut)) {
-        if paint_gap {
-            let clear = void_gap(axis, (ext, int), past, &ring);
-            if clear.len() >= 3 {
-                d.fill(&[clear], PAPER);
-            }
-        }
         let inside = void_gap(axis, (ext, int), 0.0, &ring);
+        if paint_gap && inside.len() >= 3 {
+            d.fill(std::slice::from_ref(&inside), PAPER);
+        }
         // An edge along a face is the face's; one across the wall, from face to face, is a jamb (F10: a ring whose jambs
         // ran straight from one face to the other lost them).
         let on = |q: P2, face: f64| (off(q) - face).abs() < 1e-6;
@@ -8024,7 +8020,6 @@ fn opening(
     // A slanted wall's faces where the plane cuts it.
     let (axis, (ext, int)) = (Axis::of(w), walls::faces_at(m, w, Some(cut)));
     let (s0, s1) = (h.s0, h.s1);
-    let past = 3.0 / d.view.scale;
     // The opening is the wall's: a hidden door or window leaves it, outlined, owned by no one.
     let owner = d.owner;
     if !shown {
@@ -8036,13 +8031,13 @@ fn opening(
     let cuts = m.spans(w, cut) && h.bottom < m.top_z(w) && h.top > m.base_z(w);
     if cuts && voids.is_empty() {
         if paint_gap && s0 < axis.length() && s1 > 0. {
-            d.fill(&[opening_gap(&axis, (s0, s1), (ext, int), past)], PAPER);
+            d.fill(&[opening_gap(&axis, (s0, s1), (ext, int), 0.)], PAPER);
         }
         for s in [s0, s1].into_iter().filter(|s| (0.0..=axis.length()).contains(s)) {
             d.line(&[axis.at(s, int), axis.at(s, ext)], Pen::HEAVY, INK, false);
         }
     } else if cuts {
-        wall_voids(d, &axis, (ext, int), past, &voids, cut, paint_gap);
+        wall_voids(d, &axis, (ext, int), &voids, cut, paint_gap);
     }
     d.own(owner);
     if !shown {
@@ -8058,7 +8053,9 @@ fn opening(
         };
         // Where it is cut, as the plane cuts it (F10: a frame extruded across the wall is cut as its two jambs, not
         // outlined whole); its outline where the cut finds no ring.
-        let pieces = m.opening_pieces(e);
+        // One shown by its symbol is drawn by that alone, where it has one.
+        let symbols = m.opening_marks_in(e, detail);
+        let pieces = if symbolic && !symbols.is_empty() { Vec::new() } else { m.opening_pieces(e) };
         let mut cut_rings: Vec<Vec<P2>> = Vec::new();
         for piece in pieces.iter().filter(|p| p.bottom <= cut && cut < p.top && drawn(p)) {
             let outlines = view3d::level_outlines(&piece.tris, cut);
@@ -8107,7 +8104,7 @@ fn opening(
             d.line(&[a, b], BY_CATEGORY, INK, false);
         }
         // Each in its subcategory, which the view may hide (Doors > Opening: the swing) or draw its own way.
-        let shown: Vec<_> = m.opening_marks_in(e, detail).into_iter().filter(|(_, sub, _)| !sub.is_some_and(hides)).collect();
+        let shown: Vec<_> = symbols.into_iter().filter(|(_, sub, _)| !sub.is_some_and(hides)).collect();
         for (mark, sub, color) in layered(&shown, |(mark, ..)| mark) {
             d.sub(*sub);
             marks(d, m, &[(mark.clone(), *color)]);

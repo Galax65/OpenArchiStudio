@@ -283,6 +283,18 @@ fn the_corners_of_a_body_may_follow_the_inputs() {
 }
 
 #[test]
+fn a_prism_without_its_sides_encloses_nothing() {
+    let marked = |script: &str| model(script)[0].get("no_volume").is_some();
+    assert!(!marked("prism_ 4, 0.02, 0,0,15, a,0,15, a,a,13, 0,a,15"));
+    // A pane shows its two faces alone.
+    assert!(marked("prism_ 4, 0.02, 0,0,5, a,0,5, a,a,5, 0,a,5"));
+    // A centre is no edge, and neither is the way back to the start.
+    assert!(!marked("prism_ 6, 0.02, 0,0,15, a,0,15, a,a,15, a/2,a,900, 0,a,4015, 0,0,-1"));
+    assert!(marked("prism_ 6, 0.02, 0,0,15, a,0,15, a,a,15, a/2,a,900, 0,a,3005, 0,0,-1"));
+    assert!(!marked("prism 4, 0.02, 0,0, a,0, a,a, 0,a"));
+}
+
+#[test]
 fn surfaces_between_lines_meet_them() {
     let flat = model("ruled 2, 16, 0, 0, 0, 2, 0, 0, 0, 0, 3, 2, 0, 3");
     near(area(&flat[0]), 6., 1e-9);
@@ -382,18 +394,35 @@ fn a_cutting_shape_may_narrow_to_a_point_or_an_edge() {
     let cut = |shape: &str| {
         let forms = model(&format!("cutform 4, {shape}, 0, 0, 7, a, 0, 7, a, 2, 7, 0, 2, 7\nblock 5, 5, 1\ncutend"));
         let void = forms.iter().find(|f| f["void"] == true).unwrap().clone();
-        assert_eq!((&void["cuts"], &void["from"]), (&json!("forms"), &json!("0")), "{shape}");
+        assert_eq!(void["cuts"], "forms", "{shape}");
         void
     };
-    // Half of the way to a point over the middle.
-    let point = cut("2, 1 + 2, 0.5, 1, 2, 1");
-    assert_eq!((&point["to"], &point["top"][0]["start"]), (&json!("1000"), &json!(["250", "500"])), "{point}");
+    // Half of the way to a point, which is three metres off.
+    let point = cut("2, 1 + 2, 2, 1, 2, 1.5");
+    assert_eq!((&point["from"], &point["to"]), (&json!("0"), &json!("1000")), "{point}");
+    assert_eq!(point["top"][0]["start"], json!(["1000", "500"]), "{point}");
     assert!(point["top"][0]["end"].to_string().contains("Width"));
+    // An arch narrows to a smaller one, however wide it is.
+    let arch = "cutform 5, 2, 1 + 2, 0, 0, 2, 1, -a, 0, 7, -a, 1, 7, 0, 1, 907, a, 1, 3007, a, 0, 7\nblock 5, 5, 1\ncutend";
+    let forms = model(arch);
+    let [low, high] = ["sketch", "top"].map(|key| forms.iter().find(|f| f["void"] == true).unwrap()[key].clone());
+    assert_eq!(low.as_array().map(Vec::len), Some(5), "{low}");
+    for ring in [&low, &high] {
+        assert_eq!([&ring[1]["turn"], &ring[2]["turn"]], [&json!(-90.), &json!(-90.)], "{ring}");
+    }
+    let over = low[2]["start"][1].as_str().unwrap();
+    assert_eq!(algebra::together(over, -1., "((1)+((Width / 1000)))*(1000)"), Some(0.), "{over}");
+    assert!(stop(&arch.replacen("2, 1 + 2", "3, 1 + 2", 1)).ends_with("tapered cutting shape"));
     // To an edge along the Y axis: only X narrows.
     let edge = cut("3, 1 + 2, 0.5, 1, 2, 1");
     assert_eq!(edge["top"][0]["start"], json!(["250", "0"]), "{edge}");
     // All the way it ends just short of nothing.
     assert_eq!(cut("2, 1 + 2, 0.5, 1, 2, 0")["to"], "1999.8");
+    // The other way from there it has no end, and only widens.
+    let open = cut("2, 1 + 2 + 16, 0, 0, 2, 1");
+    assert_eq!((&open["from"], &open["to"], &open["sketch"][1]["end"][1]), (&json!("-10000"), &json!("1000"), &json!("12000")), "{open}");
+    let down = cut("2, 1 + 2 + 16, 0, 0, -2, 1");
+    assert_eq!((&down["from"], &down["to"], &down["top"][1]["end"][1]), (&json!("-1000"), &json!("10000"), &json!("12000")), "{down}");
     assert!(
         stop("cutform 4, 2, 1 + 2, 0, 0, 1, 2, 0, 0, 7, a, 0, 7, a, 2, 7, 0, 2, 7\nblock 5, 5, 1\ncutend")
             .ends_with("invalid cutting shape")
@@ -457,6 +486,26 @@ fn a_branch_knows_what_its_test_says_of_other_formulas() {
     assert_eq!(known("Flag", "(Width)>(2)"), None);
     assert_eq!(known("(Width)>(2)", "Width"), None);
     assert_eq!(known("(Rows)=(3)", "(Rows)*(2)"), None);
+    // A choice between two is never a third, whatever the inputs.
+    assert_eq!(cases::settled(&shared, &None, "(if((Width)>(2),1,5))=(7)"), Some(0.));
+    assert_eq!(known("Flag", "if((Width)>(2),4,4)"), Some(4.));
+    // One kept in bounds never gets past them, whatever is made of it.
+    let kept = "if(((Width / 1000))<(0.2),0.2,(Width / 1000))";
+    assert_eq!(cases::settled(&shared, &None, &format!("(({kept})/(2))<(0.0001)")), Some(0.));
+    assert_eq!(cases::settled(&shared, &None, &format!("if((max({kept},1))>(0.5),3,Width)")), Some(3.));
+    assert_eq!(cases::settled(&shared, &None, &format!("((0)-({kept}))>=(0)")), Some(0.));
+    assert_eq!(cases::settled(&shared, &None, "(1)/(if((Width)>(3),3,Width))=(0)"), None);
+    for open in [format!("(({kept})/(2))<(0.2)"), "(if((Width)<(3),Width,3))>(1)".into(), "(if((Width)<(3),Depth,3))<(1)".into()] {
+        assert_eq!(cases::settled(&shared, &None, &open), None, "{open}");
+    }
+    let bent = format!("(sqrt((({kept})+(1))^(2)))-(0.5)");
+    assert_eq!(cases::settled(&shared, &None, &format!("(abs({bent}))>(0.001)")), Some(1.));
+    // The same length by two ways is one length.
+    let same = "(sqrt(((((Width)/(2))+((Width)/(2)))-(0.1))^(2)))";
+    assert_eq!(algebra::together(same, -1., "sqrt(((Width)+(-0.1))^(2))"), Some(0.));
+    assert_eq!(algebra::together(same, -1., "sqrt(((Width)+(0.1))^(2))"), None);
+    let shapes = model("shape = 2\nif a < 1 then shape = 1\nif shape = 7 then\nsphere a / 0\nendif\nblock 2, 1, 1");
+    assert_eq!(shapes, model("block 2, 1, 1"));
     // As many axes to take back as the inputs moved.
     let steps = model("n = 1 + (a > 2)\nfor i = 1 to n\naddx 1\nblock 1, 1, 1\nnext i\ndel n\nblock 2, 1, 1");
     let whole = model("block 2, 1, 1");
@@ -670,4 +719,136 @@ fn a_plan_with_too_many_marks_keeps_its_lines_before_its_blank_fills() {
     assert!(!search::crowded(&b));
     assert_eq!(b.keep_plan_prefix(&mut issues), 0);
     assert_eq!((b.data["symbols"].as_array().map(Vec::len), issues.len()), (Some(700), 1));
+}
+
+/// A door or a window of our own, 900 by 2100, translated as a library part. `place` is what a project says of its wall.
+fn hosted(signature: &str, scripts: [&str; 2], place: Value) -> Value {
+    let opening = (!place.is_null()).then(|| serde_json::from_value(place).unwrap());
+    let sizes_mm = [("A", 900.), ("B", 2100.)].map(|(name, mm)| (name.to_owned(), mm)).into();
+    let part = Part { signature: signature.into(), placeable: true, sizes_mm, opening, ..Part::default() };
+    let entry = Entry { path: "Part.gsm".into(), part: Some(part), ..Entry::default() };
+    let mut own = source::Scripts::default();
+    for (role, script) in ["3DSC", "2DSC"].into_iter().zip(scripts) {
+        own.by_role.insert(role.into(), script.into());
+    }
+    own.scalar("gs_frame_thk", "length", 70.).unwrap();
+    let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+    result.definition.unwrap_or_else(|| panic!("{:?}: {scripts:?}", result.issues))
+}
+
+#[test]
+fn what_the_parameter_script_works_out_follows_the_others() {
+    let run = |top: f64, vl: &str| {
+        let sizes_mm = [("A", 900.), ("B", 2100.)].map(|(name, mm)| (name.to_owned(), mm)).into();
+        let part = Part { signature: "GSYM".into(), placeable: true, sizes_mm, ..Part::default() };
+        let entry = Entry { path: "Part.gsm".into(), part: Some(part), ..Entry::default() };
+        let mut own = source::Scripts::default();
+        own.by_role.insert("3DSC".into(), "block a, top, 1".into());
+        own.by_role.insert("VLSC".into(), vl.into());
+        own.scalar("top", "length", top).unwrap();
+        let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+        let object = result.definition.unwrap_or_else(|| panic!("{:?}: {vl}", result.issues));
+        let names = object["parameters"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        (names, object["forms"][0]["profile"][2][1].as_str().unwrap().to_owned())
+    };
+    let tied = "values 'a' range [0.1,]\nif GLOB_MODPAR_NAME = 'top' then\nparameters b = top + 0.1\nelse\ntop = b - 0.1\n\
+                parameters top = top\nendif\nlock 'top'";
+    let (names, top) = run(2000., tied);
+    assert_eq!(names, ["Width", "Depth"]);
+    assert!(top.contains("Depth") && top.contains("0.1"), "{top}");
+    // One value or another, whatever the inputs.
+    let (names, top) = run(1000., "if a < 2 then parameters top = 1 else parameters top = 3");
+    assert_eq!(names, ["Width"]);
+    assert!(top.contains("<(2)") && top.contains("if(") && top.contains('3'), "{top}");
+    // One the part has another value of was set otherwise, and one kept in bounds is still typed in.
+    for (value, vl) in [(1900., tied), (1000., "if top < 0.5 then parameters top = 0.5"), (1000., "parameters top = 'text'")] {
+        let (names, top) = run(value, vl);
+        assert_eq!(names, ["Width", "Input_top"], "{vl}");
+        assert!(top.contains("Input_top"), "{top}");
+    }
+}
+
+#[test]
+fn a_door_stands_in_its_wall() {
+    let scripts = ["addx -a / 2\nblock a, b, gs_frame_thk", "rect2 -a / 2, 0, a / 2, -gs_frame_thk"];
+    let door = hosted("DSYM", scripts, Value::Null);
+    assert_eq!(door["category"], "door");
+    // Its height goes up and its depth into the wall, which lies towards smaller y.
+    let form = &door["forms"][0];
+    assert_eq!(form["plane"], "xz", "{form}");
+    assert!(form["profile"][2][1].as_str().unwrap().contains("Height"), "{form}");
+    let [from, to] = ["from", "to"].map(|key| form[key].as_str().unwrap());
+    assert!(from.starts_with("(Face)+(min(0,") && from.contains("Input_gs_frame_thk") && to.starts_with("(Face)+(max(0,"), "{form}");
+    assert!(door["symbols"].to_string().contains("Face"), "{door}");
+    let local = |def: &Value, name: &str| {
+        let own = def["locals"].as_array().unwrap().iter().find(|l| l["name"] == name).unwrap();
+        own["formula"].as_str().unwrap().to_owned()
+    };
+    assert_eq!([local(&door, "Wall_Thickness"), local(&door, "Face")], ["Wall Thickness", "Wall Thickness / 2 - Reveal"]);
+    let names =
+        |def: &Value| def["parameters"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect::<BTreeSet<_>>();
+    assert_eq!(names(&door), ["Height", "Input_gs_frame_thk", "Reveal", "Width"].map(String::from).into());
+    // One set back from the other side has its frame's far face there.
+    let turned = hosted("DSYM", scripts, json!({"kind":"window","reveal_side":true,"reveal_mm":40,"wall_thickness_mm":300}));
+    assert_eq!(turned["category"], "window");
+    let face = local(&turned, "Face");
+    assert!(face.starts_with("Reveal + (") && face.contains("Input_gs_frame_thk") && face.ends_with("- Wall Thickness / 2"), "{face}");
+    let reveal = turned["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Reveal").unwrap();
+    assert_eq!(reveal["value"], 40.);
+}
+
+#[test]
+fn a_door_reads_its_wall() {
+    // A lining as deep as the wall is, however thick that comes to be.
+    let door = hosted("DSYM", ["addz -wido_sill\nblock 0.02, b, wall_thickness", ""], Value::Null);
+    let form = door["forms"][0].to_string();
+    assert!(form.contains("Wall_Thickness") && form.contains("Reveal"), "{form}");
+    // One that counts by it keeps the wall and the depth it has.
+    let door =
+        hosted("DSYM", ["for i = 1 to wall_thickness * 10\nblock 0.02, b, 0.05\naddx 0.1\nnext i", ""], json!({"wall_thickness_mm":300}));
+    assert_eq!(door["forms"].as_array().unwrap().len(), 3);
+    assert_eq!(door["locals"], json!([{"name":"Face","formula":"Wall Thickness / 2 - Reveal"}]));
+    let door = hosted("DSYM", ["for i = 1 to wido_sill * 10\nblock 0.02, b, 0.05\naddx 0.1\nnext i", ""], json!({"reveal_mm":200}));
+    assert!(door["parameters"].as_array().unwrap().contains(&json!({"name":"Reveal","kind":"length","formula":"200"})), "{door}");
+}
+
+#[test]
+fn the_view_options_nobody_has_chosen_hide_nothing_of_a_part() {
+    let detail = "if glob_preview_mode = 1 | glob_preview_mode = 3 then\ndetail = 2\nelse\ndetail = 0\n\
+                  found = libraryglobal('view', 'detail', detail)\nendif\nif detail = 0 then end\nblock a, b, detail";
+    let forms = |script: &str| hosted("DSYM", [script, "line2 0, 0, a, 0"], Value::Null)["forms"].as_array().unwrap().clone();
+    let door = forms(detail);
+    assert_eq!(door.len(), 1, "{door:?}");
+    // What only the dialog shows is no part of the door.
+    let sample = "block a, b, 0.05\nif glob_preview_mode = 1 then\nblock a, b, 1\nelse\nfound = 0\nendif";
+    assert_eq!(forms(sample).len(), 1);
+}
+
+#[test]
+fn a_door_cuts_its_wall() {
+    // Nothing but a hole is an opening all the same.
+    let empty = hosted("DSYM", ["", ""], Value::Null);
+    let holes = |def: &Value| def["forms"].as_array().unwrap().iter().filter(|f| f["cuts"] == "host").cloned().collect::<Vec<_>>();
+    assert_eq!((holes(&empty).len(), empty["forms"].as_array().unwrap().len()), (1, 1));
+    // A door with a body of its own has the hole every door has, unsaid.
+    assert!(holes(&hosted("DSYM", ["block a, b, 0.05", ""], Value::Null)).is_empty());
+    // Its own holes stand for that one. A wider one goes through the wall and a niche as far as it says.
+    let own = "wallhole 4, 1, -a, 0, 15, a, 0, 15, a, b, 15, -a, b, 15\nwallniche 4, 1, 2, 0, 0, 1, 0.12, -a, 0, 15, a, 0, 15, a, b, 15, -a, b, 15\nblock a, b, 0.05";
+    let door = hosted("DSYM", [own, ""], Value::Null);
+    let cuts = holes(&door);
+    assert_eq!(cuts.len(), 2, "{cuts:?}");
+    assert!(cuts.iter().all(|cut| cut["void"] == true && cut["plane"] == "xz" && cut.get("reach").is_none()), "{cuts:?}");
+    assert_eq!([&cuts[0]["from"], &cuts[0]["to"]], ["-Wall Thickness / 2 - 2", "Wall Thickness / 2 + 2"]);
+    assert!(cuts[1]["from"].as_str().unwrap().contains("Face") && cuts[1]["to"] == "Face", "{}", cuts[1]);
+    // One without an end goes past the wall, and has a length where it starts beyond a thin one.
+    let endless = "wallniche 4, 1, 18, 0, 0, 1, 0.12, -a, 0, 15, a, 0, 15, a, b, 15, -a, b, 15\nblock a, b, 0.05";
+    let cuts = holes(&hosted("DSYM", [endless, ""], Value::Null));
+    let ends = ["from", "to"].map(|key| cuts[0][key].as_str().unwrap());
+    assert!(ends.iter().any(|end| end.starts_with("max(Wall Thickness / 2 + 2, (") && end.ends_with(") + 1)")), "{ends:?}");
+    // One of its own for some inputs only leaves the usual one for the others.
+    let some = "if a > 1 then wallhole 4, 1, -a, 0, 15, a, 0, 15, a, b, 15, -a, b, 15\nblock a, b, 0.05";
+    let cuts = holes(&hosted("DSYM", [some, ""], Value::Null));
+    assert_eq!(cuts.len(), 2);
+    let test = cuts[1]["visible"].as_str().unwrap();
+    assert_eq!(cuts[0]["visible"], format!("not(or({test},0))"));
 }

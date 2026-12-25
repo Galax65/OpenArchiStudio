@@ -319,13 +319,10 @@ impl Form {
         one_circle(self.boundary())
     }
 
-    /// The one circle that is extruded, or carried along a path, and may say how many sides it has.
-    pub(super) fn round_section(&self) -> bool {
-        match (self.kind(), &self.sweep) {
-            (super::forms::FormKind::Extrusion, _) => self.circle_ref().is_some(),
-            (super::forms::FormKind::Sweep, Some(sweep)) => one_circle(&sweep.profile).is_some(),
-            _ => false,
-        }
+    /// Whether anything of it is round, and so may say how many sides a whole turn of it has.
+    pub(super) fn round(&self) -> bool {
+        let curved = |l: &FormLine| !matches!(&l.curve, FormCurve::Line { turn: None, .. });
+        self.kind() == super::forms::FormKind::Revolve || self.plane_lines().any(curved)
     }
 
     /// Its profile made these corners, a closed loop of straight lines: the lines it had keep their ids and GUIDs by place.
@@ -428,17 +425,26 @@ impl Form {
         if self.sketch.iter().filter(|l| l.axis).count() > 1 {
             return Err("its sketch has more than one axis: a revolve turns about one".into());
         }
+        let sides = self.sides(num)?;
         // A circle or a single untrimmed polygon can be meshed directly.
         if let Some(circle) = self.circle_ref() {
-            return Ok(vec![Region { outer: circle_ring(circle, self.circle_segments.as_ref(), num)?, holes: Vec::new() }]);
+            return Ok(vec![Region { outer: circle_ring(circle, sides, num)?, holes: Vec::new() }]);
         }
         if self.profile_bounds.is_none()
             && let Some(corners) = self.corner_refs()
         {
             let ring: Vec<P2> = corners.iter().map(|[a, b]| Ok(P2(num(a)?, num(b)?))).collect::<Result<_, String>>()?;
             let flat = ring.len() < 3 || crate::geom::area(&ring).abs() < 1.0;
-            let ring: Vec<P2> = if crate::geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
+            let mut ring: Vec<P2> = if crate::geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
             if !flat && super::cap(&ring).is_ok() {
+                return Ok(vec![Region { outer: ring, holes: Vec::new() }]);
+            }
+            // Without the sides the numbers leave no length.
+            ring.dedup_by(|a, b| a.dist(*b) <= TOL);
+            while ring.len() > 1 && ring[0].dist(ring[ring.len() - 1]) <= TOL {
+                ring.pop();
+            }
+            if !flat && ring.len() < corners.len() && super::cap(&ring).is_ok() {
                 return Ok(vec![Region { outer: ring, holes: Vec::new() }]);
             }
             // A loop that crosses itself is named where, as any sketch's lines are; one that only folds flat has no area.
@@ -458,13 +464,17 @@ impl Form {
         }
         let mut drawn = Vec::with_capacity(lines.len());
         for l in &lines {
-            drawn.push(l.curve(num)?);
+            let line = l.curve(num)?;
+            // A side the numbers leave no length is no side: what is on either side of it meets.
+            if !nothing(&line) {
+                drawn.push(line);
+            }
         }
         let solution = if self.tangent_arcs || self.tangent_segments.is_some() {
             let panels = self.extrusion_panels(&drawn)?;
             crate::sketch::solve_contours(&panels)
         } else {
-            solve_profile(&drawn)
+            solve_profile(&drawn, sides)
         };
         let solved = solution.map_err(|problems| {
             let named: Vec<SketchLine> =
@@ -507,9 +517,24 @@ impl Form {
         } else if let Some(count) = self.tangent_segments {
             Ok(drawn.iter().map(|line| panelled(line, count)).collect())
         } else {
-            Ok(drawn.iter().map(chorded).collect())
+            Ok(drawn.iter().map(|line| chorded(line, SEGMENTS)).collect())
         }
     }
+
+    /// How many sides a whole turn of its circles and arcs, and its own turn about an axis, is built with.
+    pub(crate) fn sides<'a>(&'a self, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Result<usize, String> {
+        let Some(count) = &self.circle_segments else { return Ok(SEGMENTS) };
+        let n = num(count)?;
+        if n.fract() != 0. || !(3.0..=MAX_CIRCLE_SEGMENTS as f64).contains(&n) {
+            return Err(format!("a circle needs 3 to {MAX_CIRCLE_SEGMENTS} segments"));
+        }
+        Ok(n as usize)
+    }
+}
+
+/// Whether a straight line or an arc of a sketch ends where it starts.
+fn nothing(line: &SketchLine) -> bool {
+    matches!(&line.curve, crate::curves::Curve::Poly { points, closed: false, .. } if matches!(points.as_slice(), [a, b] if a.dist(*b) <= TOL))
 }
 
 /// Observed on both outer and inner contours. The angle giving a 5 mm
@@ -555,14 +580,14 @@ fn trim_regions(regions: Vec<Region>, [l, b, r, t]: [f64; 4]) -> Result<Vec<Regi
 /// thickness, including the short panel at the end of a partial turn.
 fn panelled(line: &SketchLine, count: u16) -> SketchLine {
     use crate::curves::Curve;
-    let Curve::Poly { points, arcs, closed: false } = &line.curve else { return chorded(line) };
+    let Curve::Poly { points, arcs, closed: false } = &line.curve else { return chorded(line, SEGMENTS) };
     let ([a, b], [turn]) = (points.as_slice(), arcs.as_slice()) else { return line.clone() };
     let (a, b) = if *turn > 0. { (*a, *b) } else { (*b, *a) };
     let angle = turn.abs();
     let pitch = 360. / f64::from(count.clamp(12, 256));
     let n = (angle / pitch).round() as usize;
     if n == 0 {
-        return chorded(line);
+        return chorded(line, SEGMENTS);
     }
     let centre = (a + b) * 0.5 + (b - a).perp() * (0.5 / (angle.to_radians() * 0.5).tan());
     let spoke = (a - centre) * (1. / (pitch.to_radians() * 0.5).cos());
@@ -581,7 +606,7 @@ fn panelled(line: &SketchLine, count: u16) -> SketchLine {
     SketchLine { curve: Curve::Poly { points: vertices, arcs: Vec::new(), closed: false }, ..line.clone() }
 }
 
-fn solve_profile(lines: &[SketchLine]) -> Result<crate::sketch::Profile, Vec<Problem>> {
+fn solve_profile(lines: &[SketchLine], sides: usize) -> Result<crate::sketch::Profile, Vec<Problem>> {
     use crate::curves::Curve;
     let curved = lines.iter().any(|l| match &l.curve {
         Curve::Poly { arcs, .. } => arcs.iter().any(|a| *a != 0.),
@@ -591,7 +616,7 @@ fn solve_profile(lines: &[SketchLine]) -> Result<crate::sketch::Profile, Vec<Pro
     if !curved {
         return crate::sketch::solve(lines);
     }
-    let drawn: Vec<_> = lines.iter().map(chorded).collect();
+    let drawn: Vec<_> = lines.iter().map(|line| chorded(line, sides)).collect();
     crate::sketch::solve_contours(&drawn)
 }
 
@@ -599,7 +624,7 @@ fn solve_profile(lines: &[SketchLine]) -> Result<crate::sketch::Profile, Vec<Pro
 /// [`crate::sketch::solve`] finds wrong (lines that don't close into loops, cross or overlap, no lines at all), with each
 /// line's place in `lines`; then, for a revolve, its `axis` (none, more than one) and loops that cross it.
 pub fn finish_check(lines: &[SketchLine], axis: Option<[P2; 2]>, revolve: bool) -> Result<(), Finish> {
-    let solved = solve_profile(lines).map_err(Finish::Problems)?;
+    let solved = solve_profile(lines, SEGMENTS).map_err(Finish::Problems)?;
     if revolve {
         let [a, b] = axis.ok_or(Finish::NoAxis)?;
         if a.dist(b) <= TOL {
@@ -640,26 +665,16 @@ pub(super) fn one_circle<'a>(lines: impl IntoIterator<Item = &'a FormLine>) -> O
     }
 }
 
-/// A circle's corners, counter-clockwise: as many as `count` says.
+/// A circle's corners, counter-clockwise, `segments` of them.
 pub(super) fn circle_ring<'a>(
     (centre, radius): (&'a [Expr; 2], &'a Expr),
-    count: Option<&'a Expr>,
+    segments: usize,
     num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
 ) -> Result<Vec<P2>, String> {
     let (x, y, r) = (num(&centre[0])?, num(&centre[1])?, num(radius)?);
     if r <= 0.0 {
         return Err(format!("its circle's radius is {r}; it needs one above zero"));
     }
-    let segments = match count {
-        Some(count) => {
-            let n = num(count)?;
-            if n.fract() != 0. || !(3.0..=MAX_CIRCLE_SEGMENTS as f64).contains(&n) {
-                return Err(format!("a circle needs 3 to {MAX_CIRCLE_SEGMENTS} segments"));
-            }
-            n as usize
-        }
-        None => SEGMENTS,
-    };
     let corner = |k: usize| (k as f64 * std::f64::consts::TAU / segments as f64).sin_cos();
     Ok((0..segments).map(corner).map(|(s, c)| P2(x + r * c, y + r * s)).collect())
 }
@@ -681,11 +696,11 @@ pub(super) fn corners<'a>(lines: &[&'a FormLine]) -> Option<Vec<&'a [Expr; 2]>> 
     Some(out)
 }
 
-/// A line or an arc as straight pieces, an arc's [`SEGMENTS`] to a whole turn (at least one), a circle's all round: what a
+/// A line or an arc as straight pieces, an arc's `sides` to a whole turn (at least one), a circle's all round: what a
 /// form is built of, and what its loops are found from. It keeps its id and GUID.
-pub(crate) fn chorded(l: &SketchLine) -> SketchLine {
+pub(crate) fn chorded(l: &SketchLine, sides: usize) -> SketchLine {
     use crate::curves::Curve;
-    let steps = |turn: f64| ((turn.abs() / 360.0 * SEGMENTS as f64) - 1e-9).ceil().max(1.0) as usize;
+    let steps = |turn: f64| ((turn.abs() / 360.0 * sides as f64) - 1e-9).ceil().max(1.0) as usize;
     let curve = match &l.curve {
         Curve::Poly { points, arcs, closed: false } if points.len() == 2 && arcs.first().is_some_and(|t| *t != 0.0) => {
             let ax = Axis::new(points[0], points[1], arcs[0]);
@@ -697,8 +712,8 @@ pub(crate) fn chorded(l: &SketchLine) -> SketchLine {
             Curve::Poly { points: pts, arcs: Vec::new(), closed: false }
         }
         Curve::Circle { centre, radius } => {
-            let ring = (0..SEGMENTS)
-                .map(|k| (k as f64 * std::f64::consts::TAU / SEGMENTS as f64).sin_cos())
+            let ring = (0..sides)
+                .map(|k| (k as f64 * std::f64::consts::TAU / sides as f64).sin_cos())
                 .map(|(s, c)| P2(centre.0 + radius * c, centre.1 + radius * s))
                 .collect();
             Curve::Poly { points: ring, arcs: Vec::new(), closed: true }

@@ -51,7 +51,7 @@ pub(super) fn build(s: &mut Shape, p: &Params, frame: f64, depth: f64, sash: &st
     ] {
         s.dims[name] = json!(value);
     }
-    s.dims["Measure Glass Volume"] = json!(false);
+    s.bare_panes = true;
     s.dims["TrimFinish"] = json!(trim);
     s.dims["SashFinish"] = json!(sash);
     let left = "-Width / 2 + Frame - Rebate";

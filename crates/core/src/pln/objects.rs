@@ -1,7 +1,6 @@
 //! Build placed objects from project descriptors and validated native
 //! forms supplied by the optional reader for an exact library revision.
 use super::*;
-use library_objects::LibraryObjects;
 use object_definitions::Shape;
 use std::f64::consts::TAU;
 
@@ -51,7 +50,7 @@ fn anchors(db: &Records) -> Anchors {
 }
 
 // The surface a placement has all over, in place of its parts' own.
-fn coat(v: Data<'_>) -> Option<usize> {
+pub(super) fn coat(v: Data<'_>) -> Option<usize> {
     v.int(212).and_then(|len| v.int(219 + 2 * len)).ok().filter(|_| v.byte(196) == Ok(0))
 }
 
@@ -92,7 +91,7 @@ impl Project<'_> {
     }
 
     // The part as its library has it, where the translation covers the same ground as the placement does in the project.
-    fn library_object(&mut self, id: Id, v: Data<'_>, p: &Params, parts: &mut LibraryObjects) -> Option<bool> {
+    fn library_object(&mut self, id: Id, v: Data<'_>, p: &Params) -> Option<bool> {
         let level = self.databases.get(&self.db.link(v, "database").ok()?)?;
         let at = |i| v.number(i).ok().filter(|x| x.is_finite());
         let [x, y, a, z, w, d] = [at(129)?, at(137)?, at(145)?, at(153)?, at(161)?, at(169)?];
@@ -105,14 +104,14 @@ impl Project<'_> {
         let angle = (a.to_degrees() + if mirrored { 180. } else { 0. }).rem_euclid(360.);
         let size = [w * 1000., d * 1000., p.get("zzyzx")];
         let stand = library_objects::Stand { at: [x * 1000., y * 1000.], angle, mirrored, size, bounds };
-        let taken = parts.take(id, &stand, coat(v), &self.surfaces)?;
+        let taken = self.library.take(id, &stand, coat(v), &self.surfaces)?;
         let item = json!({"at":stand.at.map(round),"level":native_guid(self.levels[level].source),"offset":round(z * 1000.),
             "angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
-        let definition = parts.definition(taken.definition);
+        let definition = self.library.definition(taken.definition);
         let symbolic = definition["symbols"].as_array().is_some_and(|marks| !marks.is_empty());
         let size = size.map(round);
         let part = library::main_guid(self.db.get(self.db.link(v, "part").ok()?));
-        self.objects.place(part, (taken.definition, definition), taken.values, size, (id, item));
+        self.objects.place(part, (taken.definition, definition), taken.values, &size, ("component", id, item));
         Some(symbolic)
     }
 
@@ -130,10 +129,9 @@ impl Project<'_> {
         self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol);
     }
 
-    pub(super) fn objects(&mut self, found: crate::engine::PlacedParts) -> Result<()> {
+    pub(super) fn objects(&mut self) -> Result<()> {
         let db = self.db;
         let known = std::cell::OnceCell::new();
-        let mut library = LibraryObjects::new(found, |id| coat(db.get(id)));
         for &id in db.ids("object") {
             if db.many(db.get(id), "part").len() != 1 && !db.many(db.get(id), "database").is_empty() {
                 self.report.skip("object", id, "ambiguous part");
@@ -152,7 +150,7 @@ impl Project<'_> {
                     continue;
                 }
             };
-            if let Some(symbolic) = self.library_object(id, v, &p, &mut library) {
+            if let Some(symbolic) = self.library_object(id, v, &p) {
                 self.report.partial(id, "translated library object");
                 self.plan_symbol(id, v, &p, symbolic);
                 continue;

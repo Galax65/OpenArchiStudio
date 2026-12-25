@@ -147,16 +147,17 @@ impl Form {
     }
 }
 
-/// Lines as straight pieces, an arc's [`SEGMENTS`] to a whole turn (`sketch::chorded`).
-fn drawn<'a>(lines: &'a [FormLine], num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<SketchLine>, String> {
-    lines.iter().map(|l| Ok(super::sketch::chorded(&l.curve(num)?))).collect()
+/// Lines as straight pieces, an arc's `sides` to a whole turn (`sketch::chorded`).
+fn drawn<'a>(lines: &'a [FormLine], sides: usize, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<SketchLine>, String> {
+    lines.iter().map(|l| Ok(super::sketch::chorded(&l.curve(num)?, sides))).collect()
 }
 
 /// The loops a profile's `lines` make, read by `num`, as a sketch's are ([`Form::loops`]): each outline counter-clockwise
-/// with its holes clockwise. `what` names the profile in what is said.
+/// with its holes clockwise, a whole turn of an arc in `sides`. `what` names the profile in what is said.
 pub fn profile_loops<'a>(
     lines: &'a [FormLine],
     what: &str,
+    sides: usize,
     num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
 ) -> Result<Vec<Region>, String> {
     if lines.is_empty() {
@@ -168,7 +169,7 @@ pub fn profile_loops<'a>(
     if lines.iter().any(|l| l.axis) {
         return Err(format!("its {what} has an axis line: only a revolve's sketch has one"));
     }
-    let lines_drawn = drawn(lines, num).map_err(|e| format!("its {what}: {e}"))?;
+    let lines_drawn = drawn(lines, sides, num).map_err(|e| format!("its {what}: {e}"))?;
     let ccw = |ring: Vec<P2>, want: bool| if (crate::geom::area(&ring) > 0.0) == want { ring } else { ring.into_iter().rev().collect() };
     let solved = match crate::sketch::solve(&lines_drawn) {
         Ok(solved) => solved,
@@ -207,8 +208,13 @@ pub fn profile_loops<'a>(
 }
 
 /// The one loop a Blend's end or a Swept Blend's profile makes, counter-clockwise: refused for several or a hole, as Revit's.
-pub fn one_loop<'a>(lines: &'a [FormLine], what: &str, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<P2>, String> {
-    let regions = profile_loops(lines, what, num)?;
+pub fn one_loop<'a>(
+    lines: &'a [FormLine],
+    what: &str,
+    sides: usize,
+    num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
+) -> Result<Vec<P2>, String> {
+    let regions = profile_loops(lines, what, sides, num)?;
     match regions.as_slice() {
         [one] if one.holes.is_empty() => Ok(one.outer.clone()),
         _ => Err(format!(
@@ -233,6 +239,11 @@ pub struct Path {
 /// `lines` (a sweep's sketch) chained end to end into one path, read by `num`: refused, saying why, where they make no
 /// single chain (a gap, a branch, two pieces), where a line has no length, or where it crosses itself.
 pub fn path<'a>(lines: &'a [FormLine], num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Result<Path, String> {
+    path_in(lines, SEGMENTS, num)
+}
+
+/// [`path`] with a whole turn of its circle or arcs in `sides`.
+fn path_in<'a>(lines: &'a [FormLine], sides: usize, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Result<Path, String> {
     if lines.is_empty() {
         return Err("its path has no lines: draw it (Sketch Path) or pick it (Pick Path)".into());
     }
@@ -247,8 +258,8 @@ pub fn path<'a>(lines: &'a [FormLine], num: &mut dyn FnMut(&'a Expr) -> Result<f
     if let [one] = curves.as_slice()
         && let crate::curves::Curve::Circle { centre, radius } = &one.curve
     {
-        let points: Vec<P2> = (0..SEGMENTS)
-            .map(|k| (k as f64 * std::f64::consts::TAU / SEGMENTS as f64).sin_cos())
+        let points: Vec<P2> = (0..sides)
+            .map(|k| (k as f64 * std::f64::consts::TAU / sides as f64).sin_cos())
             .map(|(s, c)| P2(centre.0 + radius * c, centre.1 + radius * s))
             .collect();
         let way = (points[1] - points[0]).unit();
@@ -259,7 +270,7 @@ pub fn path<'a>(lines: &'a [FormLine], num: &mut dyn FnMut(&'a Expr) -> Result<f
         return Err("its path has a circle among other lines: a path is one chain of lines and arcs, or one circle".into());
     }
     // Each line's chords, start to end.
-    let pieces: Vec<Vec<P2>> = curves.iter().map(|c| super::sketch::chorded(c).curve.points()).collect();
+    let pieces: Vec<Vec<P2>> = curves.iter().map(|c| super::sketch::chorded(c, sides).curve.points()).collect();
     for (k, p) in pieces.iter().enumerate() {
         let len: f64 = p.windows(2).map(|w| w[0].dist(w[1])).sum();
         if p.len() < 2 || len <= TOL {
@@ -871,11 +882,15 @@ pub(crate) fn build<'a>(
     host: &Frame,
     num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
 ) -> Result<Option<Built>, String> {
+    if matches!(form.kind(), FormKind::Extrusion | FormKind::Revolve) {
+        return Ok(None);
+    }
+    let sides = form.sides(num)?;
     let tris = match form.kind() {
         FormKind::Extrusion | FormKind::Revolve => return Ok(None),
         FormKind::Blend => {
-            let base = one_loop(&form.sketch, "base", num)?;
-            let top = one_loop(&form.top, "top", num)?;
+            let base = one_loop(&form.sketch, "base", sides, num)?;
+            let top = one_loop(&form.top, "top", sides, num)?;
             let (from, to) = (num(&form.from)?, num(&form.to)?);
             if (to - from).abs() < 0.01 {
                 return Err(format!("its ends are at one place: first end {from}, second end {to}"));
@@ -883,11 +898,11 @@ pub(crate) fn build<'a>(
             (blend(&base, &top, (from, to), form.twist, host)?, None)
         }
         FormKind::Sweep => {
-            let p = path(&form.sketch, num)?;
+            let p = path_in(&form.sketch, sides, num)?;
             let spec = form.sweep.as_ref().ok_or("missing sweep profile")?;
-            let regions = match form.circle_segments.as_ref().zip(super::sketch::one_circle(&spec.profile)) {
-                Some((count, circle)) => vec![Region { outer: super::sketch::circle_ring(circle, Some(count), num)?, holes: Vec::new() }],
-                None => profile_loops(&spec.profile, "profile", num)?,
+            let regions = match form.circle_segments.as_ref().and(super::sketch::one_circle(&spec.profile)) {
+                Some(circle) => vec![Region { outer: super::sketch::circle_ring(circle, sides, num)?, holes: Vec::new() }],
+                None => profile_loops(&spec.profile, "profile", sides, num)?,
             };
             if let Some(radius) = &form.end_radius {
                 let r = num(radius)?;
@@ -908,10 +923,10 @@ pub(crate) fn build<'a>(
             if form.sketch.len() != 1 {
                 return Err(format!("its path has {} lines: a swept blend's path is one line or one arc", form.sketch.len()));
             }
-            let p = path(&form.sketch, num)?;
+            let p = path_in(&form.sketch, sides, num)?;
             let (profile, end) = form.sweep.as_ref().map(|s| (s.profile.as_slice(), s.end.as_slice())).unwrap_or_default();
-            let a = one_loop(profile, "first profile", num)?;
-            let b = one_loop(end, "second profile", num)?;
+            let a = one_loop(profile, "first profile", sides, num)?;
+            let b = one_loop(end, "second profile", sides, num)?;
             swept_blend(&a, &b, form.twist, &p, host)?
         }
     };
@@ -921,7 +936,7 @@ pub(crate) fn build<'a>(
 /// The profile planes of form `form` on `host` as numbers `num` read it: a Sweep's one, a Swept Blend's two (start, end);
 /// none for another kind or a path that doesn't chain.
 pub fn profile_frames<'a>(form: &'a Form, host: &Frame, num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>) -> Vec<Frame> {
-    let Ok(p) = path(&form.sketch, num) else { return Vec::new() };
+    let Ok(p) = form.sides(num).and_then(|sides| path_in(&form.sketch, sides, num)) else { return Vec::new() };
     match form.kind() {
         FormKind::Sweep => vec![profile_frame(host, p.at, p.way)],
         FormKind::SweptBlend => {

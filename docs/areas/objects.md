@@ -547,6 +547,9 @@ A line may be drawn on an earlier line's plane, never a later one's.
 
 An extrusion can opt into `allow_surface` (Keep surface at zero depth). Equal start and end values then give a single triangulated face. Positive depth makes a solid again. Negative depth remains invalid. A void needs actual depth to cut. A planar face can be trimmed by a solid cutter and contributes its exposed area once and zero volume to a hosted opening. It cannot remove material from another solid.
 
+`no_volume` marks a solid that has a surface but no volume to count, a pane or a panel that a source schedules by its faces only. It
+is drawn, cut and exported as any solid; the element's volume leaves it out (`Piece::fills`).
+
 A form's `host` is a `PlaneRef`, `{"plane": guid}` or `{"line": guid, "face": …}`, Ref. Level when none: its profile is
 drawn in the host's axes and `from` and `to` run along its normal (Revit's Extrusion Start and End); a revolve turns in it
 (`ObjectDefinition::frame`, `sweep`, `revolve`, whose triangles turn round where a frame is mirrored). `plane` (`xy`, `xz`, `yz`) is the
@@ -1228,6 +1231,8 @@ counter-clockwise with its holes clockwise, an island an outline again, several 
 is capped by the constrained triangulation (`triangulation::constrained`), every ring gets its sides, and a revolve turns them all.
 Only a lone circle is `round` in plan. `edit_work_plane`'s `keep` maps the sketch's points, a mirroring plane turning its arcs the
 other way; `rename_parameter` and `every_formula` reach its formulas; the conservative bounds box an arc by its circle.
+A form's `circle_segments` replaces the 32: the sides a whole turn has in every circle and arc of the sketch, and in a revolve's
+own turn. Sides that the parameters leave no length are dropped, so a corner may come and go with a value.
 
 In the object document (`editor/sketch.rs`), Create > Extrusion or Revolve, or Void Forms > Void Extrusion or Void Revolve, sketch
 on the view's work plane: "Modify | Create Extrusion" and the like, its Mode (Finish and Cancel Edit Mode), Draw (Boundary Line
@@ -1389,7 +1394,7 @@ A Swept Blend's rings are interpolated along the path's length. Every solid is c
 (`Piece::holes` carries the hole of one round a closed path, which `render::component` draws), else the hull of its
 triangles, as for any form not flat on a level plane. IFC writes the triangles as every form's (a closed face set).
 
-`circle_segments` says how many sides a circle has that is a Sweep's whole profile, as it does an extrusion's. `end_radius`
+`circle_segments` says how many sides a circle or an arc of a Sweep's profile has to a whole turn, as it does an extrusion's. `end_radius`
 rounds the far end of a Sweep along one straight line (`forms::rounded_sweep`), up to its whole length: a cushion's edge. A
 profile that turns out everywhere may lose its short sides on the way in, so a corner smaller than the radius closes to a
 point. One that turns in somewhere keeps every side, and is refused where the radius would take one.
@@ -2005,7 +2010,8 @@ planes, components hosted on them or on faces (Place on Face), and where a compo
   one way as the other, whatever the parameters are. Its faces are turned out as it is worked out, and corners that come
   together leave a face without area out.
 - `object/transform.rs`: a form's `transforms`: moves, turns and scales by formulas, kept as steps so that each stays editable.
-  An extrusion takes what it can into its plane, so a circle stays round; the rest maps the finished triangles.
+  An extrusion takes what it can into its plane, so a circle stays round; the rest maps the finished triangles. A void that cuts
+  the host may have them too: the area it takes of the wall is known as long as it isn't tilted (`host_void_area`).
 - `object/forms.rs`: Blend, Sweep and Swept Blend: their kinds, paths, vertex mapping and triangles.
 - `object/kernel.rs` defines `FormKernel`. Each backend receives the original form sketch and builds its solids in
   object coordinates. The mesh backend keeps just the triangles of each void and spends the object's shared CSG budget

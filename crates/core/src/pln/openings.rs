@@ -1,5 +1,6 @@
 //! Hosted openings. Keep widths, host and sill even without usable panels.
 use super::*;
+use crate::project_layers::Representation;
 use object_definitions::Shape;
 mod arch;
 mod arched_door;
@@ -97,6 +98,13 @@ pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
     }
 }
 
+/// Whether the part says how thick its frame is. One measured from the face opposite to the one it opens to is set
+/// back by that. A niche and a bare hole have no frame: they stay at the face they open to.
+pub(super) fn framed(v: Data<'_>) -> Result<bool> {
+    const THICKNESS_IS_PARAMETER: usize = 1 << 5;
+    Ok(v.byte(116)? & THICKNESS_IS_PARAMETER != 0)
+}
+
 impl Project<'_> {
     pub(super) fn opening(&mut self, id: Id, v: Data<'_>, kind: &str, floor: i32) -> Result<()> {
         let p = Params::load(self.db, self.db.link(v, "part")?, kind)?;
@@ -121,25 +129,36 @@ impl Project<'_> {
         } else if v.byte(118)? != 0 {
             item["flip_hand"] = json!(true);
         }
+        // A library's opening lines may have a separate, very fine pen.
+        let symbol_pen = if !p.panels.is_empty() { p.get(if window { "gs_frame_pen" } else { "or_oplinepen" }) as usize } else { 0 };
+        let pen = (1..=255).contains(&symbol_pen).then_some(symbol_pen as u8);
+        let symbol = |display| crate::project_layers::PlanSymbol { display, pen, ..Default::default() };
+        let thickness = wall_dimensions(self.db, self.db.one(v, "wall")?).map_or(crate::object::DEFAULT_WALL, |(thickness, _)| thickness);
+        if let Some(taken) = self.library.take_opening(id, [width, height, z], thickness, measured(&p), &self.surfaces) {
+            item["flip_hand"] = json!(v.byte(118)? != 0);
+            item["flip_facing"] = json!((v.byte(119)? == 0) ^ host.reversed);
+            let definition = self.library.definition(taken.definition);
+            let drawn = definition["symbols"].as_array().is_some_and(|marks| !marks.is_empty());
+            let display = if drawn { Representation::Symbolic } else { Representation::Projected };
+            self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol(display));
+            let part = library::main_guid(self.db.one(v, "part")?);
+            let command = if window { "window" } else { "door" };
+            self.objects.place(part, (taken.definition, definition), taken.values, &[width, height], (command, id, item));
+            self.report.partial(id, "translated library opening");
+            return Ok(());
+        }
         let mut s = Shape { dims: dims.clone(), ..Shape::default() };
-        if p.has("gs_fill_niche") && p.get("dep") > 0. {
+        if is_niche(&p) {
             item["flip_facing"] = json!((v.byte(119)? == 0) ^ host.reversed);
         }
         // The cut-only door symbol uses its whole nominal opening. The window
         // or a niche may instead have a partial cut on this storey.
         let display = if !window && (p.get("gs_masonry_arch_int") == 5. || !p.panels.is_empty()) {
-            crate::project_layers::Representation::Symbolic
+            Representation::Symbolic
         } else {
-            crate::project_layers::Representation::Projected
+            Representation::Projected
         };
-        // A library's opening lines may have a separate, very fine pen.
-        let symbol_pen = if !p.panels.is_empty() { p.get(if window { "gs_frame_pen" } else { "or_oplinepen" }) as usize } else { 0 };
-        let pen = (1..=255).contains(&symbol_pen).then_some(symbol_pen as u8);
-        self.session
-            .model_mut()
-            .project_layers
-            .symbols
-            .insert(native_guid(id), crate::project_layers::PlanSymbol { display, pen, ..Default::default() });
+        self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol(display));
         let result = if let Some(label) = opening_cut(&mut s, &p, height, width) {
             Ok(label)
         } else {
@@ -161,6 +180,7 @@ impl Project<'_> {
         if s.dims.get("Depth").is_some() && s.dims.get(PANEL).is_some() {
             item["flip_facing"] = json!((v.byte(119)? != 0) ^ host.reversed);
         }
+        s.finish_panes(if window { PANEL } else { "Glazing" });
         s.source = library::main_guid(self.db.one(v, "part")?);
         self.report.partial(id, "reconstructed opening");
         self.objects.register(kind, &name, s, Some((id, item)));
@@ -283,11 +303,21 @@ impl Project<'_> {
     }
 }
 
+/// Whether the reveals an opening leaves in its wall are scheduled. A plain one reports them. Library niches and cut-only symbols
+/// have no body or scheduled finishing surface.
+fn measured(p: &Params) -> bool {
+    !is_niche(p) && p.get("openingarchheight") <= 0.01 && p.has("gs_wcont_line_int")
+}
+
+fn is_niche(p: &Params) -> bool {
+    p.has("gs_fill_niche") && p.get("dep") > 0.
+}
+
 /// A library opening without a frame is a cut, not an opaque panel.
 /// Keep its rise relative to the head so edits to Width and Height
 /// rebuild the cut in the hosted object's own XZ plane.
 fn opening_cut(s: &mut Shape, p: &Params, height: f64, width: f64) -> Option<String> {
-    let niche = p.has("gs_fill_niche") && p.get("dep") > 0.;
+    let niche = is_niche(p);
     let no_frame = p.has("gs_frame_thk") && p.get("gs_frame_thk") == 0.;
     let empty = p.panels.is_empty()
         && p.has("gs_window_frame")
@@ -296,9 +326,7 @@ fn opening_cut(s: &mut Shape, p: &Params, height: f64, width: f64) -> Option<Str
         return None;
     }
     let rise = p.get("openingarchheight");
-    // A plain wall opening reports the four reveals. Library niches and
-    // cut-only symbols have no body or scheduled finishing surface.
-    s.dims["Measure Reveals"] = json!(!niche && rise <= 0.01 && p.has("gs_wcont_line_int"));
+    s.dims["Measure Reveals"] = json!(measured(p));
     let (name, profile) = if rise > 0.01 {
         s.dims["RatioRise"] = json!(rise.min(height) / height);
         ("Арочный проём", arch::opening(p, height, rise, width))

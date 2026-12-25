@@ -18,11 +18,65 @@ enum Node {
     If([usize; 3]),
 }
 
+type Span = (f64, f64);
+
+/// Anything at all.
+const ANY: Span = (f64::NEG_INFINITY, f64::INFINITY);
+
+/// What a sum, a product or the like of two others can be.
+fn span(op: &str, a: Span, b: Span) -> Span {
+    // Nothing times whatever there is.
+    let times = |x: f64, y: f64| if x == 0. || y == 0. { 0. } else { x * y };
+    let product = |b: Span| {
+        let all = [times(a.0, b.0), times(a.0, b.1), times(a.1, b.0), times(a.1, b.1)];
+        (all.into_iter().fold(f64::INFINITY, f64::min), all.into_iter().fold(f64::NEG_INFINITY, f64::max))
+    };
+    let span = match op {
+        "+" => (a.0 + b.0, a.1 + b.1),
+        "-" => (a.0 - b.1, a.1 - b.0),
+        "*" => product(b),
+        "/" if b.0 > 0. || b.1 < 0. => product((1. / b.1, 1. / b.0)),
+        "min" => (a.0.min(b.0), a.1.min(b.1)),
+        "max" => (a.0.max(b.0), a.1.max(b.1)),
+        _ => ANY,
+    };
+    if span.0.is_nan() || span.1.is_nan() { ANY } else { span }
+}
+
+/// What the square of one can be.
+fn squared((a, b): Span) -> Span {
+    let most = (a * a).max(b * b);
+    if a <= 0. && b >= 0. { (0., most) } else { ((a * a).min(b * b), most) }
+}
+
+/// How two that stay well apart stand to each other.
+fn apart(op: &str, a: Span, b: Span) -> Option<f64> {
+    let gap = 1e-9 * [a.0, a.1, b.0, b.1].into_iter().filter(|x| x.is_finite()).fold(1., |most: f64, x| most.max(x.abs()));
+    let sign = if a.1 < b.0 - gap {
+        -1.
+    } else if a.0 > b.1 + gap {
+        1.
+    } else {
+        return None;
+    };
+    compared(op, false).map(|f| f(sign, 0.))
+}
+
+/// A formula out of the brackets around all of it.
+fn bare(mut text: &str) -> &str {
+    while let Some(inner) = algebra::inner(text) {
+        text = inner;
+    }
+    text
+}
+
 struct Cases<'a> {
     shared: &'a Shared,
     nodes: Vec<Node>,
     /// Whether each comes to a number however the inputs stand, and which of them it asks.
     tells: Vec<(bool, u64)>,
+    /// The least and the most each can be, whatever the inputs.
+    spans: Vec<Span>,
     named: BTreeMap<String, usize>,
     /// What stands to its levels in the tests.
     inputs: Vec<(String, Vec<f64>)>,
@@ -56,9 +110,41 @@ impl Cases<'_> {
             Node::Two(_, a, b) => (self.tells[*a].0 && self.tells[*b].0, self.tells[*a].1 | self.tells[*b].1),
             Node::If(of) => (of.iter().all(|i| self.tells[*i].0), of.iter().fold(0, |all, i| all | self.tells[*i].1)),
         };
+        let span = match &node {
+            Node::Number(x) => (*x, *x),
+            Node::Input(..) => (0., 1.),
+            _ => ANY,
+        };
         self.nodes.push(node);
         self.tells.push(tells);
+        self.spans.push(span);
         (self.nodes.len() <= PARTS).then_some(self.nodes.len() - 1)
+    }
+
+    /// `a op b` worked out.
+    fn both(&mut self, op: &str, f: fn(f64, f64) -> f64, a: usize, b: usize) -> Option<usize> {
+        let span = span(op, self.spans[a], self.spans[b]);
+        let i = self.push(Node::Two(f, a, b))?;
+        self.spans[i] = span;
+        Some(i)
+    }
+
+    /// The formula of a shared result.
+    fn shared(&self, name: &str) -> Option<String> {
+        let n: usize = name.strip_prefix("Value_")?.parse().ok()?;
+        self.shared.list.borrow().get(n.checked_sub(1)?).filter(|(own, _)| own == name).map(|(_, formula)| formula.clone())
+    }
+
+    /// What `arm` can be where `test` holds, or where it does not. A choice that keeps something in bounds asks of the thing itself.
+    fn bound(&mut self, test: &str, arm: &str, holds: bool, depth: usize) -> Option<Span> {
+        let formula = self.shared(bare(test));
+        let (a, op, b) = algebra::sides(bare(formula.as_deref().unwrap_or(test)))?;
+        let (own, other) = [(a, b), (b, a)].into_iter().find(|(own, _)| bare(own) == bare(arm) && number(own).is_err())?;
+        let other = self.node(other, depth + 1)?;
+        let (least, most) = self.spans[other];
+        let below = matches!(op, "<" | "<=") == holds;
+        matches!(op, "<" | "<=" | ">" | ">=").then_some(())?;
+        Some(if below == (bare(own) == bare(a)) { (f64::NEG_INFINITY, most) } else { (least, f64::INFINITY) })
     }
 
     /// `a op b`, where the inputs have a say in it.
@@ -82,7 +168,11 @@ impl Cases<'_> {
     /// A formula that is asked whether it holds.
     fn test(&mut self, text: &str, depth: usize) -> Option<usize> {
         let node = self.node(text, depth)?;
-        if self.tells[node].0 { Some(node) } else { self.compare(text, "<>", "0") }
+        match apart("<>", self.spans[node], (0., 0.)) {
+            _ if self.tells[node].0 => Some(node),
+            Some(x) => self.push(Node::Number(x)),
+            None => self.compare(text, "<>", "0"),
+        }
     }
 
     fn node(&mut self, text: &str, depth: usize) -> Option<usize> {
@@ -99,13 +189,27 @@ impl Cases<'_> {
             let (x, y) = (self.node(a, depth + 1)?, self.node(b, depth + 1)?);
             let told = self.tells[x].0 && self.tells[y].0;
             return match op {
-                "+" => self.push(Node::Two(|x, y| x + y, x, y)),
-                "-" => self.push(Node::Two(|x, y| x - y, x, y)),
-                "*" => self.push(Node::Two(|x, y| x * y, x, y)),
-                "/" => self.push(Node::Two(|x, y| x / y, x, y)),
+                "+" => self.both(op, |x, y| x + y, x, y),
+                "-" => self.both(op, |x, y| x - y, x, y),
+                "*" => self.both(op, |x, y| x * y, x, y),
+                "/" => self.both(op, |x, y| x / y, x, y),
+                op if apart(op, self.spans[x], self.spans[y]).is_some() => {
+                    self.push(Node::Number(apart(op, self.spans[x], self.spans[y])?))
+                }
                 op if told => self.push(Node::Two(compared(op, false)?, x, y)),
                 op => self.compare(a, op, b),
             };
+        }
+        if let Some((a, times)) = algebra::power(text) {
+            let (a, Ok(times)) = (self.node(a, depth + 1)?, number(times)) else { return self.push(Node::Open) };
+            if let Node::Number(x) = self.nodes[a] {
+                return self.push(Node::Number(x.powf(times)));
+            }
+            let i = self.push(Node::Open)?;
+            if times == 2. {
+                self.spans[i] = squared(self.spans[a]);
+            }
+            return Some(i);
         }
         if let Some((call, parts)) = text.strip_suffix(')').and_then(|text| text.split_once('('))
             && let Ok(parts) = arguments(parts)
@@ -126,12 +230,33 @@ impl Cases<'_> {
                     Some(all)
                 }
                 ("if", [test, a, b]) => {
-                    let of = [self.test(test, depth + 1)?, self.node(a, depth + 1)?, self.node(b, depth + 1)?];
-                    self.push(Node::If(of))
+                    let asked = self.test(test, depth + 1)?;
+                    if let Node::Number(x) = self.nodes[asked] {
+                        return self.node(if x != 0. { a } else { b }, depth + 1);
+                    }
+                    let of = [asked, self.node(a, depth + 1)?, self.node(b, depth + 1)?];
+                    let [a, b] = [(a, of[1], true), (b, of[2], false)].map(|(arm, node, holds)| {
+                        let (own, bound) = (self.spans[node], self.bound(test, arm, holds, depth).unwrap_or(ANY));
+                        (own.0.max(bound.0), own.1.min(bound.1))
+                    });
+                    let i = self.push(Node::If(of))?;
+                    self.spans[i] = (a.0.min(b.0), a.1.max(b.1));
+                    Some(i)
                 }
                 ("min" | "max", [a, b]) => {
                     let (a, b) = (self.node(a, depth + 1)?, self.node(b, depth + 1)?);
-                    self.push(Node::Two(if call == "min" { f64::min } else { f64::max }, a, b))
+                    self.both(call, if call == "min" { f64::min } else { f64::max }, a, b)
+                }
+                ("abs" | "sqrt", [a]) => {
+                    let a = self.node(a, depth + 1)?;
+                    let f = if call == "abs" { f64::abs } else { f64::sqrt };
+                    if let Node::Number(x) = self.nodes[a] {
+                        return self.push(Node::Number(f(x)));
+                    }
+                    let (least, most) = if call == "abs" { squared(self.spans[a]) } else { self.spans[a] };
+                    let i = self.push(Node::Open)?;
+                    self.spans[i] = (least.max(0.).sqrt(), most.max(0.).sqrt());
+                    Some(i)
                 }
                 _ => self.push(Node::Open),
             };
@@ -139,12 +264,8 @@ impl Cases<'_> {
         if let Some(node) = self.named.get(text) {
             return Some(*node);
         }
-        let formula = text
-            .strip_prefix("Value_")
-            .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| self.shared.list.borrow().get(n.checked_sub(1)?).cloned());
-        let node = match formula.filter(|(name, _)| name == text) {
-            Some((_, formula)) => self.node(&formula, depth + 1)?,
+        let node = match self.shared(text) {
+            Some(formula) => self.node(&formula, depth + 1)?,
             None => self.push(Node::Open)?,
         };
         self.named.insert(text.to_owned(), node);
@@ -200,7 +321,7 @@ impl Cases<'_> {
 }
 
 fn ask(shared: &Shared, test: &str, formula: &str) -> Option<f64> {
-    let mut cases = Cases { shared, nodes: vec![], tells: vec![], named: BTreeMap::new(), inputs: vec![] };
+    let mut cases = Cases { shared, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
     let asked = cases.node(formula, 0)?;
     let mut inputs = cases.tells[asked].1;
     let mut parts = Vec::new();
@@ -214,9 +335,6 @@ fn ask(shared: &Shared, test: &str, formula: &str) -> Option<f64> {
         let part = parts.swap_remove(i);
         inputs |= cases.tells[part].1;
         known.push(part);
-    }
-    if known.is_empty() && inputs != 0 {
-        return None;
     }
     let ways = cases.ways(inputs)?;
     let mut at = vec![0.; cases.inputs.len()];
@@ -238,10 +356,10 @@ fn ask(shared: &Shared, test: &str, formula: &str) -> Option<f64> {
     found
 }
 
-/// The number `formula` is wherever `test` holds.
+/// The number `formula` is wherever `test` holds, or however the inputs stand.
 pub(in crate::convert) fn settled(shared: &Shared, test: &Option<String>, formula: &str) -> Option<f64> {
-    let test = test.as_ref()?;
-    let question = (test.clone(), formula.to_owned());
+    let test = test.as_deref().unwrap_or("1");
+    let question = (test.to_owned(), formula.to_owned());
     if let Some(answer) = shared.settled.borrow().get(&question) {
         return *answer;
     }

@@ -43,6 +43,15 @@ impl Default for Frame {
     }
 }
 
+impl Frame {
+    /// Where a door or a window starts to draw its model and its plan: in the middle of the wall's `face`, the model's y up
+    /// and its z into the wall.
+    pub(super) fn on_wall(face: &str) -> [Self; 2] {
+        let upright = [[1., 0., 0.], [0., 0., 1.], [0., -1., 0.]];
+        [upright, LEVEL].map(|axes| Self { at: ["0".into(), face.into(), "0".into()], axes, ..Self::default() })
+    }
+}
+
 pub(super) fn scale(a: &str, x: f64) -> String {
     if x == 0. || a == "0" {
         return "0".into();
@@ -117,10 +126,17 @@ impl Frame {
                 self.transform(["mulx", "muly", "mulz"][k], std::slice::from_ref(by))?;
             } else {
                 let length = norm(self.axes[k]);
-                self.defer(json!({"scale":{"axis":self.axes[k].map(|x| x / length),"origin":self.at,"by":by}}))?;
+                self.stretch(self.axes[k].map(|x| x / length), by)?;
             }
         }
         Ok(())
+    }
+
+    /// Stretch what is drawn `by` so many times along `axis` from where the axes are. How far off they are across it does not matter.
+    fn stretch(&mut self, axis: [f64; 3], by: &str) -> Result<()> {
+        let origin: [&str; 3] = std::array::from_fn(|i| if axis[i] == 0. { "0" } else { &self.at[i] });
+        let step = json!({"scale":{"axis":axis,"origin":origin,"by":by}});
+        self.defer(step)
     }
 
     fn defer(&mut self, step: Value) -> Result<()> {
@@ -169,7 +185,7 @@ impl Frame {
         let base = (0..3).rev().max_by_key(alike).map_or(1., |k| lengths[k]);
         for (column, length) in columns.iter().zip(lengths) {
             if !same(base, length) {
-                self.defer(json!({"scale":{"axis":column.map(|x| x / length),"origin":self.at,"by":(length / base).to_string()}}))?;
+                self.stretch(column.map(|x| x / length), &(length / base).to_string())?;
             }
         }
         self.axes =

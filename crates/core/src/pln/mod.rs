@@ -211,6 +211,7 @@ struct Project<'a> {
     walls: HashMap<Id, Wall>,
     floor_styles: HashMap<Id, (usize, usize)>,
     objects: ObjectDefinitions,
+    library: library_objects::LibraryObjects,
     skipped_drawings: usize,
     report: Compatibility,
 }
@@ -617,6 +618,7 @@ impl<'a> Project<'a> {
             walls: HashMap::new(),
             floor_styles: HashMap::new(),
             objects: ObjectDefinitions::default(),
+            library: Default::default(),
             skipped_drawings: 0,
             report: Compatibility::default(),
         })
@@ -635,7 +637,8 @@ impl<'a> Project<'a> {
         let (pictures, placed) = self.fill_attributes(source)?;
         self.attributes(pictures)?;
         self.line_types()?;
-        self.objects(placed)?;
+        self.library = library_objects::LibraryObjects::new(placed, |id| objects::coat(db.get(id)));
+        self.objects()?;
         for kind in ["elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
                 if db.link(db.get(id), "interior-plane").is_ok() {

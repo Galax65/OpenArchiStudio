@@ -30,7 +30,7 @@ pub(super) fn configure(s: &mut Shape, p: &Params, frame: f64, leaf: f64, rebate
     if let Some(dims) = s.dims.as_object_mut() {
         dims.remove("Rail");
     }
-    s.dims["Measure Glass Volume"] = json!(false);
+    s.bare_panes = true;
     for (name, value) in [
         ("TransomRail", p.get("ifc_transomthickness")),
         ("LightInset", inset),

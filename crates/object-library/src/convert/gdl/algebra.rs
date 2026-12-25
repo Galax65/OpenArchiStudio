@@ -38,6 +38,47 @@ pub(super) fn sides(text: &str) -> Option<(&str, &str, &str)> {
     Some((&text[1..end], op, other))
 }
 
+/// `(a)^(b)` taken apart.
+pub(super) fn power(text: &str) -> Option<(&str, &str)> {
+    let end = text.starts_with('(').then(|| close(text, 0)).flatten()?;
+    Some((&text[1..end], inner(text[end + 1..].strip_prefix('^')?)?))
+}
+
+/// One way to write a formula, whatever order its sums came about in.
+fn plain(text: &str, depth: usize) -> String {
+    let mut sum = Sum::default();
+    if sum.add(text, 1., depth + 1).is_none() {
+        return text.to_owned();
+    }
+    sum.parts.retain(|_, by| by.abs() >= 1e-12);
+    let mut all: Vec<_> = sum.parts.into_iter().map(|(part, by)| if by == 1. { part } else { format!("{by}*{part}") }).collect();
+    if sum.constant != 0. || all.is_empty() {
+        all.push(sum.constant.to_string());
+    }
+    all.join("+")
+}
+
+/// The same of what a sum can't be taken apart into.
+fn part(text: &str, depth: usize) -> String {
+    let both = |a: &str, op: &str, b: &str| format!("({}){op}({})", plain(a, depth), plain(b, depth));
+    if depth > 24 {
+        return text.to_owned();
+    }
+    if let Some((a, op, b)) = sides(text) {
+        return both(a, op, b);
+    }
+    if let Some((a, b)) = power(text) {
+        return both(a, "^", b);
+    }
+    match text.strip_suffix(')').and_then(|text| text.split_once('(')) {
+        Some((call, list)) if !call.is_empty() => match arguments(list) {
+            Ok(list) => format!("{call}({})", list.into_iter().map(|a| plain(a, depth)).collect::<Vec<_>>().join(",")),
+            Err(_) => text.to_owned(),
+        },
+        _ => text.to_owned(),
+    }
+}
+
 /// What stands in the brackets around a whole formula.
 pub(super) fn inner(text: &str) -> Option<&str> {
     (text.starts_with('(') && close(text, 0) == Some(text.len() - 1)).then(|| &text[1..text.len() - 1])
@@ -62,7 +103,7 @@ impl Sum {
             Some((a, "*", b)) if number(b).is_ok() => self.add(a, by * number(b).ok()?, depth + 1),
             Some((a, "/", b)) if number(b).is_ok_and(|x| x != 0.) => self.add(a, by / number(b).ok()?, depth + 1),
             _ => {
-                *self.parts.entry(text.to_owned()).or_default() += by;
+                *self.parts.entry(part(text, depth)).or_default() += by;
                 Some(())
             }
         }

@@ -3849,7 +3849,7 @@ pub static ALL: &[Command] = &[
     edit("renovation_filters", ui_msg!("Renovation Filters"), &[], "{catalogue?: {name: phase filter}, renamed?: {old: new}, target?: view or viewport id, set?: name | null}. With ids instead of target, restrict elements to one filter, or null for all. Drawings inherit on null. An empty string disables. Omit parameters to inspect the project filters.",renovation_filters),
     edit("graphic_overrides",ui_msg!("Graphic Overrides"),&[],"{catalogue?: {rules, combinations}, target?: view or viewport id, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
-    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, display_order?: 1..14 | front | forward | backward | back | null, symbol?: {stories?, display?, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
+    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, display_order?: 1..14 | front | forward | backward | back | null, symbol?: {stories?, display?: projected | projected_overhead | symbolic | overhead, or a shell's projected | outlines, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
     edit(
         "graphics",
         ui_msg!("Visibility/Graphics"),
@@ -8720,12 +8720,19 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
         for id in ids_param(c, &s.model, p)? {
             let e = s.model.elements.get(id).ok_or_else(|| bad(c, "missing element"))?;
             let object = matches!(e, Element::Component(_) | Element::Door(_) | Element::Window(_));
+            let shell = matches!(e, Element::Shell(_));
             let home = s.model.plan_home(id, view);
             if !object
                 && !v.is_null()
-                && (home.is_none() || v.as_object().is_none_or(|fields| fields.len() != 1 || !fields.contains_key("stories")))
+                && (home.is_none()
+                    || v.as_object().is_none_or(|f| f.is_empty() || f.keys().any(|k| k != "stories" && !(shell && k == "display"))))
             {
-                return Err(bad(c, "choose an element on a story and set its stories"));
+                return Err(bad(c, "choose an element on a story and set its stories, or a shell and set its display too"));
+            }
+            if let Some(display) = v.get("display").filter(|d| **d == "outlines" || shell)
+                && !(shell && (*display == "outlines" || *display == "projected"))
+            {
+                return Err(bad(c, "a shell displays `projected` or by its `outlines`, which no other element does"));
             }
             let global = s.model.level_of(e).is_none() && !matches!(e, Element::Dimension3D(_));
             if view.and_then(|k| s.model.layer_state(k)).is_some_and(|x| x.locked.contains(&s.model.project_layer(id))) {

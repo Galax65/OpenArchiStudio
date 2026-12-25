@@ -162,6 +162,7 @@ impl ObjectDefinition {
             material: String::new(),
             round: false,
             surface: false,
+            no_volume: false,
             vis: None,
             layer: None,
         }))

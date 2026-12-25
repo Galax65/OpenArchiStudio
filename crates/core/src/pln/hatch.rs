@@ -221,11 +221,24 @@ impl Project<'_> {
         }
         let mut placed = crate::engine::PlacedParts::new();
         let mut tables = crate::engine::PlacedTables::new();
-        for (id, part) in self.placed_parts()? {
-            if let Some(key) = library::revision(self.db, self.db.get(id), self.db.get(part))
-                && let Some(table) = Params::table(self.db, part)
+        let db = self.db;
+        let mut wanted = |id: Id, part: Id, wall: Value| {
+            if let Some(key) = library::revision(db, db.get(id), db.get(part))
+                && let Some(table) = Params::table(db, part)
             {
-                tables.entry(key).or_default().insert(id, table.to_vec());
+                tables.entry(key).or_default().insert(id, (table.to_vec(), wall));
+            }
+        };
+        for (id, part) in self.placed_parts()? {
+            wanted(id, part, Value::Null);
+        }
+        let hosts = library::HostIndex::read(db, &|| self.progress.cancelled())?;
+        for kind in ["door", "window"] {
+            for &id in db.ids(kind) {
+                self.progress.check()?;
+                if let Ok(part) = db.link(db.get(id), "part") {
+                    wanted(id, part, hosts.placed(db, db.get(id), part, kind));
+                }
             }
         }
         if !requests.is_empty() || !tables.is_empty() {

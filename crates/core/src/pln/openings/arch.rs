@@ -272,7 +272,7 @@ pub(super) fn build(s: &mut Shape, p: &Params, frame: f64, depth: f64, sash_fini
         s.dims[key] = json!(value);
     }
     s.dims[SASH] = json!(sash_finish);
-    s.dims["Measure Glass Volume"] = json!(false);
+    s.bare_panes = true;
     if !reveal(s, p, steps) {
         s.forms.push(json!({"void":true,"cuts":"host","plane":"xz","profile":light("0","0",steps),
             "from":"-Wall Thickness / 2 - 1","to":"Wall Thickness / 2 + 1"}));

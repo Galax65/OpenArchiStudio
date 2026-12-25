@@ -137,6 +137,8 @@ pub enum Representation {
     ProjectedOverhead,
     Symbolic,
     Overhead,
+    /// Of a shell: the lines of its outline alone, without what the plan's plane cuts of it.
+    Outlines,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

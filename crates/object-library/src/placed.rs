@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 /// A part's GUID and revision.
 type Key = (String, String);
-/// The table of parameters a project stores for each placement.
-pub type Tables = BTreeMap<Key, BTreeMap<u128, Vec<u8>>>;
+/// The table of parameters a project stores for each placement, and what it says of the wall of a door or a window.
+pub type Tables = BTreeMap<Key, BTreeMap<u128, (Vec<u8>, Value)>>;
 /// A translation, and the values of its inputs in each placement it is of.
 pub type Placed = (Value, BTreeMap<u128, BTreeMap<String, Value>>);
 
@@ -32,6 +32,29 @@ struct Placement {
 }
 
 impl Placement {
+    fn opening(&self) -> Option<&Opening> {
+        self.entry.part.as_ref()?.opening.as_ref()
+    }
+
+    /// What scripts that read `words` make of the wall, apart from the object's own `inputs`.
+    fn wall(&self, words: &BTreeSet<String>, live: bool, inputs: &BTreeMap<String, String>) -> Vec<Option<f64>> {
+        let Some(o) = self.opening() else { return Vec::new() };
+        let read = |names: &[&str], value: Option<f64>| value.filter(|_| names.iter().any(|name| words.contains(*name)));
+        let number = |n: Option<u32>| n.map(f64::from);
+        vec![
+            o.kind.as_ref().map(|kind| f64::from(u8::from(matches!(kind, OpeningKind::Window)))),
+            o.reveal_side.map(|side| f64::from(u8::from(side))),
+            read(convert::WALL_THICKNESS, o.wall_thickness_mm.filter(|_| !live)),
+            read(convert::WALL_REVEAL, o.reveal_mm.filter(|_| !inputs.contains_key(convert::REVEAL))),
+            convert::frame_depth(o, &self.scripts),
+            read(&["wall_height"], o.wall_height_mm),
+            read(&["wido_sill_height"], o.sill_mm),
+            read(&["symb_mirrored"], o.flip_hand.map(|hand| f64::from(u8::from(hand)))),
+            read(&["wall_bmat"], number(o.building_material)),
+            read(&["wall_mat_a", "wall_mat_b", "wall_mat_edge"], number(o.base_surface)),
+        ]
+    }
+
     /// What a script reads for `name`, in all its cells.
     fn value(&self, name: &str) -> Read<'_> {
         let cells = |start: String| self.scripts.constants.range(start.clone()..).take_while(move |(key, _)| key.starts_with(&start));
@@ -45,6 +68,11 @@ impl Placement {
 
     /// The value of input `name` of `kind`, as the object takes it. A material is its number in the project.
     fn input(&self, name: &str, kind: &str) -> Option<Value> {
+        if name == convert::REVEAL
+            && let Some(opening) = self.opening()
+        {
+            return Some(json!(opening.reveal_mm.unwrap_or(0.)));
+        }
         let own =
             sizes(&self.entry).iter().find(|(input, _)| *input == name).map(|(_, own)| *own).or_else(|| name.strip_prefix("Input_"))?;
         if kind == "material" {
@@ -121,17 +149,29 @@ fn shape(definition: Option<&Value>, placed: &BTreeMap<u128, BTreeMap<String, Va
     Some(shape)
 }
 
-fn versions(catalog: &Catalog, entry: &Entry, tables: &BTreeMap<u128, Vec<u8>>, stop: &std::sync::atomic::AtomicBool) -> Vec<Placed> {
-    let mut same = BTreeMap::<&[u8], Vec<u128>>::new();
-    for (id, table) in tables {
-        same.entry(table).or_default().push(*id);
+fn versions(
+    catalog: &Catalog,
+    entry: &Entry,
+    tables: &BTreeMap<u128, (Vec<u8>, Value)>,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Vec<Placed> {
+    let mut same = BTreeMap::<(&[u8], String), Vec<u128>>::new();
+    for (id, (table, wall)) in tables {
+        same.entry((table, wall.to_string())).or_default().push(*id);
     }
     let Ok(scripts) = source::load(entry) else { return Vec::new() };
     let mut left: Vec<_> = same
         .into_iter()
-        .filter_map(|(table, ids)| {
+        .filter_map(|((table, wall), ids)| {
             let mut own = Placement { ids, entry: entry.clone(), scripts: scripts.clone() };
-            binary::placed(table, own.entry.part.as_mut()?, &mut own.scripts).ok()?;
+            let part = own.entry.part.as_mut()?;
+            binary::placed(table, part, &mut own.scripts).ok()?;
+            part.opening = serde_json::from_str(&wall).ok()?;
+            if let Some(opening) = &part.opening {
+                for (name, size) in [("A", opening.width_mm), ("B", opening.height_mm)] {
+                    part.sizes_mm.extend(size.filter(|mm| mm.is_finite() && *mm > 0.).map(|mm| (name.to_owned(), mm)));
+                }
+            }
             Some(own)
         })
         .collect();
@@ -139,13 +179,15 @@ fn versions(catalog: &Catalog, entry: &Entry, tables: &BTreeMap<u128, Vec<u8>>, 
     left.sort_by_key(|own| std::cmp::Reverse(own.ids.len()));
     let mut made: Vec<Placed> = Vec::new();
     let mut shapes = Vec::new();
+    let mut like = None;
     while !left.is_empty() && made.len() < MOST && !stop.load(std::sync::atomic::Ordering::Relaxed) {
         let first = left.remove(0);
-        let (result, words) = convert::translated(catalog, &first.entry, Some(first.scripts.clone()));
+        let (result, words, held) = convert::translated(catalog, &first.entry, Some((first.scripts.clone(), like.as_ref())));
         let inputs: BTreeMap<String, String> = result
             .definition
             .iter()
             .flat_map(|d| d["parameters"].as_array().into_iter().flatten())
+            .filter(|p| p["formula"].is_null())
             .filter_map(|p| Some((p["name"].as_str()?.to_owned(), p["kind"].as_str().unwrap_or("length").to_owned())))
             .collect();
         let sizes = sizes(entry);
@@ -156,10 +198,15 @@ fn versions(catalog: &Catalog, entry: &Entry, tables: &BTreeMap<u128, Vec<u8>>, 
                 .map_or_else(|| inputs.contains_key(&format!("Input_{name}")), |(input, _)| inputs.contains_key(*input))
         };
         let fixed: Vec<_> = first.scripts.names.iter().filter(|name| words.contains(*name) && !given(name)).cloned().collect();
-        let (like, others) = left.into_iter().partition::<Vec<_>, _>(|own| fixed.iter().all(|name| own.value(name) == first.value(name)));
+        // The wall's thickness goes on into the object's formulas, or the scripts needed it.
+        let live = result.definition.as_ref().is_some_and(|d| d["locals"][0]["formula"] == "Wall Thickness");
+        let wall = first.wall(&words, live, &inputs);
+        let alike =
+            |own: &Placement| fixed.iter().all(|name| own.value(name) == first.value(name)) && own.wall(&words, live, &inputs) == wall;
+        let (same, others) = left.into_iter().partition::<Vec<_>, _>(alike);
         left = others;
         let mut placed = BTreeMap::new();
-        for own in std::iter::once(&first).chain(&like) {
+        for own in std::iter::once(&first).chain(&same) {
             let values: BTreeMap<_, _> = inputs.iter().filter_map(|(name, kind)| Some((name.clone(), own.input(name, kind)?))).collect();
             placed.extend(own.ids.iter().map(|id| (*id, values.clone())));
         }
@@ -167,6 +214,9 @@ fn versions(catalog: &Catalog, entry: &Entry, tables: &BTreeMap<u128, Vec<u8>>, 
         let whole = result.definition.is_some()
             && result.features["plan"]["omitted"].is_null()
             && ["plan", "model"].iter().all(|part| result.features[part]["interrupted"].is_null());
+        if whole {
+            like = Some(held);
+        }
         // The scripts may come another way to what is drawn already.
         let shape = (whole, shape(result.definition.as_ref(), &placed));
         if let Some(i) = shapes.iter().position(|known| *known == shape) {

@@ -16,8 +16,9 @@ pub type Run = fn(&mut Session, &Value) -> Result<Value, String>;
 pub type ObjectSources = fn(Option<u16>) -> Result<Value, String>;
 pub type ObjectReader = fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool) -> Result<Value, String>;
 pub type PartRevision = (String, String);
-/// The table of parameters a project stores for each of its placements of a part.
-pub type PlacedTables = std::collections::BTreeMap<PartRevision, std::collections::BTreeMap<u128, Vec<u8>>>;
+/// The table of parameters a project stores for each of its placements of a part, and what it says of the wall of a door or a
+/// window.
+pub type PlacedTables = std::collections::BTreeMap<PartRevision, std::collections::BTreeMap<u128, (Vec<u8>, Value)>>;
 /// What a part was translated into, `{definition, whole, issues}`, and the values of its inputs in each placement.
 pub type PlacedPart = (Value, std::collections::BTreeMap<u128, std::collections::BTreeMap<String, Value>>);
 pub type PlacedParts = std::collections::BTreeMap<PartRevision, Vec<PlacedPart>>;

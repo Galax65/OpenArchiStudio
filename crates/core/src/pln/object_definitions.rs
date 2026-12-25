@@ -126,9 +126,18 @@ pub(super) struct Shape {
     pub formulas: Vec<(String, &'static str, String)>,
     pub forms: Vec<Value>,
     pub symbols: Vec<Value>,
+    /// Whether schedules leave the volume of its panes out.
+    pub bare_panes: bool,
 }
 
 impl Shape {
+    /// Mark the panes made of `glass` where their volume isn't scheduled.
+    pub fn finish_panes(&mut self, glass: &str) {
+        for form in self.forms.iter_mut().filter(|form| self.bare_panes && form["material"] == glass) {
+            form["no_volume"] = json!(true);
+        }
+    }
+
     pub fn derive<const N: usize>(&mut self, values: [(&str, &'static str, &str); N]) {
         self.formulas.extend(values.into_iter().map(|(name, kind, formula)| (name.to_owned(), kind, formula.to_owned())));
     }
@@ -145,7 +154,7 @@ impl ObjectDefinitions {
     // One formula graph can serve many sizes. Do not mix geometries just
     // because their measured dimensions happen to be equal.
     pub fn register(&mut self, category: &str, label: &str, shape: Shape, instance: Option<(Id, Value)>) {
-        let Shape { source, dims, formulas, forms, symbols } = shape;
+        let Shape { source, dims, formulas, forms, symbols, .. } = shape;
         let mut parameters = Vec::new();
         let mut schema = Vec::new();
         if let Some(fields) = dims.as_object() {
@@ -266,8 +275,8 @@ impl ObjectDefinitions {
         part: Option<String>,
         (translation, definition): (usize, &Value),
         values: BTreeMap<String, Value>,
-        size: [f64; 3],
-        (id, item): (Id, Value),
+        size: &[f64],
+        instance: (&'static str, Id, Value),
     ) {
         let label = definition["name"].as_str().unwrap_or("Object");
         let key = format!("translation {translation}");
@@ -293,8 +302,8 @@ impl ObjectDefinitions {
             self.shapes.insert(key, self.definitions.len() - 1);
             self.definitions.len() - 1
         });
-        let size = size.map(|x| x.to_string()).join(" x ");
-        self.stand(index, &size, values, Some(("component", id, item)));
+        let size = size.iter().map(f64::to_string).collect::<Vec<_>>().join(" x ");
+        self.stand(index, &size, values, Some(instance));
     }
 
     pub fn install(&mut self, session: &mut Session, progress: &Progress, report: &mut Compatibility) -> Result<()> {

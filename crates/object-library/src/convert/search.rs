@@ -38,8 +38,15 @@ impl Found {
     }
 }
 
-/// The part `names` are the inputs of, with as many of them as let both scripts run to their end.
-pub(super) fn search(run: Run, names: &[String]) -> Result<Found> {
+/// The part `names` are the inputs of, with as many of them as let both scripts run to their end. `like` are the inputs held in
+/// the same part with other values, which do as well here if they do at all.
+pub(super) fn search(run: Run, names: &[String], like: Option<&BTreeSet<String>>) -> Result<Found> {
+    if let Some(like) = like {
+        let found = run(like.clone())?;
+        if found.attempt.stopped == [false; 2] && !exceeds_model(&found.builder) {
+            return Ok(found);
+        }
+    }
     let late = names.get(FEW..).unwrap_or_default().to_vec();
     let mut found = narrow(run, run(late.iter().cloned().collect())?)?;
     if late.is_empty() {

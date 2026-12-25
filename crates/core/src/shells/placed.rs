@@ -61,6 +61,7 @@ impl Shell {
                     caps: tris.len(),
                     tris,
                     surface: false,
+                    no_volume: false,
                     outline: Vec::new(),
                     holes: Vec::new(),
                     bottom: lo[2],

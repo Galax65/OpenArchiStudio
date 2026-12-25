@@ -278,6 +278,15 @@ fn a_plan_cuts_it_at_its_plane_and_a_section_shows_its_layers() {
     // Cut at 1200 mm the arc stands 1.6 m from its middle, and the layers over it out to 1.84 m.
     let cut = |x: f64| rings.iter().any(|r| contains(r, P2(x, 2500.)));
     assert!(cut(-1720.) && cut(1720.) && !cut(0.) && !cut(1500.) && !cut(1950.), "{rings:?}");
+    // By its outlines only the plan leaves the cut out, and nothing but a shell shows so.
+    run(&mut s, "layers", json!({"ids": [v], "symbol": {"display": "outlines"}}));
+    let outlines = render::plan(&s.model, level, 1200, 900);
+    assert!(filled(&outlines, v).is_empty() && outlines.owners.contains(&Some(v)));
+    run(&mut s, "layers", json!({"ids": [v], "symbol": {"display": "projected"}}));
+    assert_eq!(filled(&render::plan(&s.model, level, 1200, 900), v).len(), rings.len());
+    assert!(s.execute("layers", &json!({"ids": [v], "symbol": {"display": "symbolic"}})).is_err());
+    let wall = run(&mut s, "wall", json!({"points": [[9000, 0], [9000, 3000]]}))["ids"][0].clone();
+    assert!(s.execute("layers", &json!({"ids": [wall], "symbol": {"display": "outlines"}})).is_err());
     let sec = run(&mut s, "section", json!({"start": [-4000, 2500], "end": [4000, 2500]}));
     let sec = sec["id"].as_u64().or_else(|| sec["ids"][0].as_u64()).unwrap();
     let view = render::section_fit(&s.model, sec, 1600, 1000);

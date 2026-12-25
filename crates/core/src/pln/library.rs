@@ -71,13 +71,13 @@ impl OpeningGroup {
     }
 }
 
-struct HostIndex {
+pub(super) struct HostIndex {
     storeys: Option<Storeys>,
     materials: HashMap<usize, Option<usize>>,
 }
 
 impl HostIndex {
-    fn read(db: &Records, cancelled: &dyn Fn() -> bool) -> Result<Self> {
+    pub(super) fn read(db: &Records, cancelled: &dyn Fn() -> bool) -> Result<Self> {
         let mut materials = HashMap::new();
         for &id in db.ids("building") {
             if cancelled() {
@@ -136,6 +136,21 @@ impl HostIndex {
             && let Ok(sill) = openings::sill(owner, floor, base + offset)
         {
             data["sill_mm"] = json!(sill);
+        }
+        data
+    }
+
+    /// What the scripts of `part` read of its wall where `owner` stands, and how deep it sits there.
+    pub(super) fn placed(&self, db: &Records, owner: Data<'_>, part: Id, kind: &str) -> Value {
+        let mut data = self.opening(db, owner, part, kind);
+        if let Ok(reveal) = owner.mm(295) {
+            data["reveal_mm"] = json!(reveal);
+        }
+        if let (Ok(side), Ok(from), Ok(framed)) = (owner.byte(119), owner.byte(120), openings::framed(owner)) {
+            data["reveal_side"] = json!(side != from && framed);
+        }
+        if let Ok(hand @ 0..=1) = owner.byte(118) {
+            data["flip_hand"] = json!(hand != 0);
         }
         data
     }

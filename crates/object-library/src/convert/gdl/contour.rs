@@ -17,6 +17,8 @@ pub(super) struct Path {
     /// formulas. The way only where `tangent` can't tell.
     pub(super) pivot: Option<Place>,
     place: Option<Place>,
+    /// Where it began, as formulas.
+    began: Option<Place>,
     heading: Option<Place>,
     after_arc: bool,
     followed: bool,
@@ -87,10 +89,37 @@ impl Path {
         self.after_arc && self.current.zip(self.first).is_some_and(|(a, b)| distance_mm(delta(a, b), frame) <= 1e-6)
     }
 
+    /// Whether an arc by formulas has come back to where the contour began, if that is the same whatever the inputs.
+    pub(super) fn returned(&self, b: &Builder) -> Option<bool> {
+        let (end, start) = self.place.as_ref().zip(self.began.as_ref()).filter(|_| self.followed)?;
+        let mut same = true;
+        for (a, c) in end.iter().zip(start) {
+            match algebra::together(a, -1., c) {
+                Some(apart) if apart.abs() > 1e-9 => return Some(false),
+                Some(_) => {}
+                None if cases::settled(&b.shared, &b.guard, &format!("({a})<>({c})")) == Some(1.) => return Some(false),
+                None => same = false,
+            }
+        }
+        same.then_some(true)
+    }
+
+    /// Whether an arc about a centre goes to right across it, half way round.
+    fn half(&self, to: &[String]) -> Option<()> {
+        let (start, centre) = self.place.as_ref().zip(self.pivot.as_ref())?;
+        let (from, ray) = (less(start, centre), less(&[to[0].clone(), to[1].clone()], centre));
+        if from.iter().zip(&ray).all(|(a, c)| algebra::together(a, 1., c).is_some_and(|apart| apart.abs() < 1e-12)) {
+            return Some(());
+        }
+        let known = |place: Place| Some([number(&place[0]).ok()?, number(&place[1]).ok()?]);
+        let (from, ray) = (unit(known(from)?).ok()?, unit(known(ray)?).ok()?);
+        ((from[0] * ray[1] - from[1] * ray[0]).abs() < 1e-12 && from[0] * ray[0] + from[1] * ray[1] < 0.).then_some(())
+    }
+
     /// A ring whose last edge is an arc ending where only its inputs say: it
     /// may or may not meet the first point.
     pub(super) fn unsettled(&self, b: &Builder) -> bool {
-        self.followed && self.place.iter().flatten().any(|x| known_or_needed(b, x).is_err())
+        self.followed && self.returned(b).is_none() && self.place.iter().flatten().any(|x| known_or_needed(b, x).is_err())
     }
 
     /// Endpoints written to six decimals in metres can differ slightly
@@ -100,6 +129,7 @@ impl Path {
         let direction = next.zip(self.current).map(|(b, a)| delta(b, a));
         if first {
             self.first = next;
+            self.began = Some([p[0].clone(), p[1].clone()]);
         }
         let join = self.after_arc && direction.is_some_and(|d| distance_mm(d, frame) <= 0.002);
         if !join {
@@ -299,6 +329,10 @@ impl Path {
             3000 | 4000 => self.centre.is_none(),
             _ => false,
         };
+        if code == 3000 && self.half(p).is_some() {
+            // Either way round is as near. Arched windows draw theirs from left to right, over the top.
+            return self.follow(-180., b, frame, profile, direction);
+        }
         match code {
             800 | 900 if !(fixed(0) && fixed(1)) => {
                 if code == 800 {

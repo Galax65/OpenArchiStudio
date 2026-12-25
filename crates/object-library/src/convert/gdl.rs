@@ -21,6 +21,7 @@ mod reckon;
 #[cfg(test)]
 mod script_tests;
 mod section;
+mod settings;
 mod skin;
 use frame::Frame;
 
@@ -197,6 +198,8 @@ impl Binding {
 
 pub(super) struct Attempt {
     pub(super) dialog: bool,
+    /// How thick the frame of a door or a window is, in millimetres.
+    pub(super) depth: String,
     /// The model's script placed the bodies stored with the part itself.
     pub(super) stored: bool,
     pub(super) stopped: [bool; 2],
@@ -213,11 +216,20 @@ pub(super) fn translate(
 ) -> Result<Attempt> {
     let straight_wall = entry.part.as_ref().is_some_and(Part::is_opening);
     let opening = entry.part.as_ref().and_then(|part| part.opening.as_ref());
-    let frame_depth =
-        opening.and_then(|o| o.frame_depth_mm).map(|mm| (mm / 1000.).to_string()).or_else(|| b.vars.get("gs_frame_thk").cloned());
+    let frame_depth = opening
+        .and_then(|o| super::host::frame_depth(o, scripts))
+        .map(|mm| (mm / 1000.).to_string())
+        .or_else(|| b.vars.get(super::host::FRAME).cloned());
+    let depth = frame_depth.as_deref().map_or("0".to_owned(), mm);
     let hosted = straight_wall || entry.part.as_ref().is_some_and(|part| part.signature != "GSYM");
     let mut ctx = Context { straight_wall, hosted, frame_depth, opening, ..Context::new(catalog, loaded, issues) };
-    let inputs = b.vars.clone();
+    let mut inputs = b.vars.clone();
+    if straight_wall {
+        ctx.origins = Frame::on_wall(super::host::FACE);
+        let own = |name: &&str| Some(((*name).to_owned(), inputs.get(*name)?.clone()));
+        ctx.wall = WALL_THICKNESS.iter().chain(WALL_REVEAL).filter_map(own).collect();
+    }
+    ctx.settle(b, entry, scripts, &mut inputs);
     let mut stopped = [false; 2];
     for dialog in [false, true] {
         // Some parts intentionally draw nothing without a model view option.
@@ -252,10 +264,11 @@ pub(super) fn translate(
         }
     }
     // A part without a plan script shows its stored drawing.
+    let level = ctx.origins[1].clone();
     let scripted = scripts.by_role.get("2DSC").is_some_and(|script| !script.trim().is_empty());
     if !scripted && !dialog_only && b.is_empty("symbols") && entry.part.as_ref().is_some_and(|part| part.drawing_section.is_some()) {
         b.guard = None;
-        if let Err(why) = ctx.fragment(b, entry, &Frame::default(), None) {
+        if let Err(why) = ctx.fragment(b, entry, &level, None) {
             ctx.warn(&why);
         }
     }
@@ -266,9 +279,8 @@ pub(super) fn translate(
         let names: Vec<_> = b.unset.borrow().iter().take(8).map(|name| short(name)).collect();
         ctx.warn(&format!("variables nothing sets, read as zero: {}", names.join(", ")));
     }
-    // A plan script that ran to its end says all there is in the plan. An
-    // opening is drawn by its host.
-    if !stopped[1] && !straight_wall && b.data["symbols"].as_array().is_some_and(|v| !v.is_empty()) {
+    // A plan script that ran to its end says all there is in the plan.
+    if !stopped[1] && b.data["symbols"].as_array().is_some_and(|v| !v.is_empty()) {
         match std::mem::take(&mut ctx.projection) {
             Projection::Never => b.data["plan_forms"] = json!(0),
             Projection::When(test) => b.data["plan_forms"] = json!(test),
@@ -276,7 +288,7 @@ pub(super) fn translate(
             Projection::Other => {}
         }
     }
-    Ok(Attempt { dialog: ctx.dialog, stored: ctx.bodies.contains_key(&entry.path), stopped })
+    Ok(Attempt { dialog: ctx.dialog, depth, stored: ctx.bodies.contains_key(&entry.path), stopped })
 }
 
 // Preserve drawing order, every vertex and each visibility predicate.
@@ -324,7 +336,10 @@ const WALL_ATTRIBUTES: &[&str] = &[
     "wall_mat_edge",
 ];
 const PREVIEW_REVEAL: &[&str] =
-    &["wido_reveal_side", "wido_reveal_on", "wido_sill", "wido_right_jamb", "wido_left_jamb", "wido_thres_depth", "wido_head_depth"];
+    &["wido_reveal_side", "wido_reveal_on", "wido_right_jamb", "wido_left_jamb", "wido_thres_depth", "wido_head_depth"];
+/// What a script reads the thickness of a straight wall by, and how deep in it a door or a window sits.
+pub(crate) const WALL_THICKNESS: &[&str] = &["wall_thickness", "wall_start_thickness", "wall_end_thickness"];
+pub(crate) const WALL_REVEAL: &[&str] = &["wido_sill"];
 
 type MacroKey = (String, String, String);
 type LoadedMacro = (usize, std::rc::Rc<source::Scripts>);
@@ -437,9 +452,15 @@ struct Context<'a> {
     hosted: bool,
     opening: Option<&'a Opening>,
     frame_depth: Option<String>,
+    /// Where the model's and the plan's script start.
+    origins: [Frame; 2],
+    /// What the scripts read of the wall it stands in, by name.
+    wall: Vec<(String, String)>,
     bodies: BTreeMap<String, std::rc::Rc<Vec<crate::solid::Body>>>,
     drawings: BTreeMap<String, std::rc::Rc<crate::drawing::Drawing>>,
     projection: Projection,
+    /// What the parameter script has set, while it runs.
+    settings: Option<settings::Settings>,
 }
 
 impl<'a> Context<'a> {
@@ -455,12 +476,15 @@ impl<'a> Context<'a> {
             hosted: false,
             frame_depth: None,
             opening: None,
+            origins: Default::default(),
+            wall: Vec::new(),
             dialog: false,
             view_options_missing: false,
             uses_preview: false,
             bodies: BTreeMap::new(),
             drawings: BTreeMap::new(),
             projection: Projection::Never,
+            settings: None,
         }
     }
 }
@@ -541,6 +565,8 @@ struct Outline {
     /// The edges of each ring that are not drawn, and whether its corners came back to the first.
     hidden: Vec<(BTreeSet<usize>, bool)>,
     circles: Vec<([String; 2], String)>,
+    /// Whether a solid it draws lacks a side.
+    open: bool,
 }
 
 impl Outline {
@@ -573,7 +599,8 @@ impl Outline {
         lines
     }
 
-    fn sketch(self, frame: &Frame) -> Result<Value> {
+    /// The outline as a form's profile, a whole turn of its arcs drawn with `sides`.
+    fn sketch(self, frame: &Frame, sides: Value) -> Result<Value> {
         let Self { mut rings, circles, .. } = self;
         if rings.len() == 1
             && circles.is_empty()
@@ -584,6 +611,7 @@ impl Outline {
             return Ok(json!({"profile":contour}));
         }
         let mut sketch = Vec::new();
+        let curved = !circles.is_empty() || rings.iter().any(|(_, turns)| !turns.is_empty());
         for (contour, turns) in rings {
             for (i, segment) in contour.windows(2).enumerate() {
                 let mut edge = json!({"start":segment[0],"end":segment[1]});
@@ -596,7 +624,7 @@ impl Outline {
         for ([u, v], radius) in circles {
             sketch.push(json!({"centre":frame.profile(&u, &v)?,"radius":frame.radius(&radius, false)?}));
         }
-        Ok(json!({"sketch":sketch}))
+        Ok(if curved { json!({"sketch":sketch,"circle_segments":sides}) } else { json!({"sketch":sketch}) })
     }
 }
 
@@ -640,7 +668,8 @@ impl Context<'_> {
         b.cuts.clear();
         b.groups = 0;
         b.shared.choice.take();
-        let Err(why) = self.run(b, entry, scripts, role, Frame::default()) else { return Ok(()) };
+        let origin = self.origins[usize::from(role == "2DSC")].clone();
+        let Err(why) = self.run(b, entry, scripts, role, origin) else { return Ok(()) };
         let Some(test) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on) else { return Err(why) };
         let stopped = self.drawn(b, marks);
         let mut sides = Vec::new();
@@ -767,12 +796,14 @@ impl Context<'_> {
             if let Some(depth) = &self.frame_depth {
                 b.vars.insert("wido_frame_thickness".into(), depth.clone());
             }
-            let thickness = self.opening.and_then(|o| o.wall_thickness_mm).unwrap_or(200.) / 1000.;
-            for key in ["wall_thickness", "wall_start_thickness", "wall_end_thickness"] {
-                b.vars.insert(key.into(), thickness.to_string());
+            for (name, value) in &self.wall {
+                b.vars.insert(name.clone(), value.clone());
             }
             for &name in PREVIEW_REVEAL {
                 b.vars.insert(name.into(), "0".into());
+            }
+            if self.opening.is_some_and(|o| o.reveal_side == Some(true)) {
+                b.vars.insert("wido_reveal_side".into(), "1".into());
             }
         }
         for &name in PREVIEW_PLACEMENT {
@@ -808,7 +839,12 @@ impl Context<'_> {
                 }
             }
         }
-        b.vars.insert("glob_script_type".into(), if role == "2DSC" { "2".into() } else { "3".into() });
+        let kind = match role {
+            "2DSC" => "2",
+            "VLSC" => "5",
+            _ => "3",
+        };
+        b.vars.insert("glob_script_type".into(), kind.into());
         b.vars.insert("glob_structure_display".into(), "0".into());
         b.vars.insert("glob_seo_tool_mode".into(), "0".into());
         b.vars.insert("glob_preview_mode".into(), u8::from(self.dialog).to_string());
@@ -884,7 +920,7 @@ impl Context<'_> {
             }
         }
         if self.straight_wall && PREVIEW_REVEAL.iter().any(|name| lower.contains(name)) {
-            self.warn("opening preview without reveal or flip");
+            self.warn("jambs and thresholds of the wall itself read as none");
         }
         let known = |name: &&&str| self.opening.is_some_and(|o| o.base_surface.is_some()) && name.starts_with("wall_mat_");
         if SYMBOL_ATTRIBUTES.iter().chain(WALL_ATTRIBUTES).filter(|name| !known(name)).any(|name| lower.contains(name)) {
@@ -895,13 +931,6 @@ impl Context<'_> {
                 self.warn("preview at origin without rotation, reflection estimated from PLN door handing");
             } else {
                 self.warn("library preview at origin without rotation or reflection");
-            }
-        }
-        if self.straight_wall && ["wall_thickness", "wall_start_thickness", "wall_end_thickness"].iter().any(|key| lower.contains(key)) {
-            if let Some(mm) = self.opening.and_then(|o| o.wall_thickness_mm) {
-                self.warn(&format!("opening preview uses PLN wall thickness {mm} mm"));
-            } else {
-                self.warn("opening preview uses a 200 mm wall");
             }
         }
         if lower.contains("wall_mat_")
@@ -921,6 +950,63 @@ impl Context<'_> {
         {
             self.warn("opening evaluated on a straight unflipped single-layer wall");
         }
+    }
+
+    /// The part a script calls by `name`, `link` being what it was saved to mean by that.
+    fn part(&self, name: &str, link: Option<&crate::Dependency>) -> Result<(usize, std::rc::Rc<source::Scripts>)> {
+        // Repeated macro calls share only immutable source data. The cache
+        // belongs to this translation, not to the catalog or another project.
+        let target = link.filter(|d| !d.guid.is_empty());
+        let cache_key = target.map_or_else(
+            || (name.to_ascii_lowercase(), String::new(), String::new()),
+            |d| (String::new(), d.guid.clone(), d.revision.clone()),
+        );
+        let known = self.loaded.macros.borrow().get(&cache_key).cloned();
+        if let Some(hit) = known {
+            return Ok(hit);
+        }
+        let find = |exact: bool| {
+            let mut found = self.catalog.entries.iter().enumerate().filter(|(_, item)| {
+                let Some(p) = &item.part else { return false };
+                if let Some(target) = target {
+                    return p.guid == target.guid && (!exact || target.revision.is_empty() || p.revision == target.revision);
+                }
+                Path::new(&item.path).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(name))
+            });
+            match (found.next(), found.next()) {
+                (Some(_), Some(_)) => Err(format!("ambiguous macro {}", short(name))),
+                (one, _) => Ok(one),
+            }
+        };
+        // As in Archicad, a loaded library's own revision of the same
+        // part stands in for the one the caller was saved with.
+        let (index, item) = match find(true)? {
+            Some(found) => found,
+            None => find(false)?.ok_or_else(|| format!("missing macro {}", short(name)))?,
+        };
+        let scripts = std::rc::Rc::new(source::load(item)?);
+        if self.loaded.macros.borrow().len() < 64 {
+            let bytes = scripts.by_role.values().map(String::len).sum::<usize>()
+                + scripts.fields.keys().map(|k| k.len() + 96).sum::<usize>()
+                + scripts.constants.iter().map(|(k, v)| k.len() + v.len() + 96).sum::<usize>()
+                + scripts.native.as_ref().map_or(0, String::len);
+            let bytes = self.loaded.bytes.get() + bytes;
+            if bytes <= 4 << 20 {
+                self.loaded.bytes.set(bytes);
+                self.loaded.macros.borrow_mut().insert(cache_key, (index, scripts.clone()));
+            }
+        }
+        Ok((index, scripts))
+    }
+
+    /// What the library's own part of view options says `option` is, for the views nobody has set it in.
+    fn view_option(&self, part: &str, option: &str) -> Option<Binding> {
+        let (_, scripts) = self.part(part, None).ok()?;
+        let key = option.to_ascii_lowercase();
+        if let Some(&(kind, x)) = scripts.fields.get(&key) {
+            return Some(Binding::Number(if kind == "length" { x / 1000. } else { x }.to_string()));
+        }
+        scripts.constants.get(&format!("string:{key}")).map(|text| Binding::Text(text.clone()))
     }
 
     fn call(&mut self, b: &mut Builder, scope: &flow::Scope<'_>, origin: Frame, args: &str) -> Result<()> {
@@ -946,50 +1032,7 @@ impl Context<'_> {
         let extra = extra.trim().trim_end_matches(',');
         let refs = entry.part.as_ref().ok_or("missing source")?;
         let link = refs.dependencies.iter().find(|r| r.name.eq_ignore_ascii_case(name));
-        // Repeated macro calls share only immutable source data. The cache
-        // belongs to this translation, not to the catalog or another project.
-        let target = link.filter(|d| !d.guid.is_empty());
-        let cache_key = target.map_or_else(
-            || (name.to_ascii_lowercase(), String::new(), String::new()),
-            |d| (String::new(), d.guid.clone(), d.revision.clone()),
-        );
-        let known = self.loaded.macros.borrow().get(&cache_key).cloned();
-        let (index, scripts) = if let Some(hit) = known {
-            hit
-        } else {
-            let find = |exact: bool| {
-                let mut found = self.catalog.entries.iter().enumerate().filter(|(_, item)| {
-                    let Some(p) = &item.part else { return false };
-                    if let Some(target) = target {
-                        return p.guid == target.guid && (!exact || target.revision.is_empty() || p.revision == target.revision);
-                    }
-                    Path::new(&item.path).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(name))
-                });
-                match (found.next(), found.next()) {
-                    (Some(_), Some(_)) => Err(format!("ambiguous macro {}", short(name))),
-                    (one, _) => Ok(one),
-                }
-            };
-            // As in Archicad, a loaded library's own revision of the same
-            // part stands in for the one the caller was saved with.
-            let (index, item) = match find(true)? {
-                Some(found) => found,
-                None => find(false)?.ok_or_else(|| format!("missing macro {}", short(name)))?,
-            };
-            let scripts = std::rc::Rc::new(source::load(item)?);
-            if self.loaded.macros.borrow().len() < 64 {
-                let bytes = scripts.by_role.values().map(String::len).sum::<usize>()
-                    + scripts.fields.keys().map(|k| k.len() + 96).sum::<usize>()
-                    + scripts.constants.iter().map(|(k, v)| k.len() + v.len() + 96).sum::<usize>()
-                    + scripts.native.as_ref().map_or(0, String::len);
-                let bytes = self.loaded.bytes.get() + bytes;
-                if bytes <= 4 << 20 {
-                    self.loaded.bytes.set(bytes);
-                    self.loaded.macros.borrow_mut().insert(cache_key, (index, scripts.clone()));
-                }
-            }
-            (index, scripts)
-        };
+        let (index, scripts) = self.part(name, link)?;
         let item = &self.catalog.entries[index];
         if let (Some(d), Some(p)) = (link, &item.part)
             && !d.revision.is_empty()
@@ -1134,6 +1177,7 @@ impl Context<'_> {
         let mut rings = Vec::new();
         let mut centre = None;
         let mut circles = Vec::new();
+        let mut open = false;
         let (mut hidden, mut unseen, mut seen) = (Vec::new(), BTreeSet::new(), true);
         let mut path = contour::Path::default();
         for (index, point) in points.chunks_exact(stride).enumerate() {
@@ -1160,6 +1204,8 @@ impl Context<'_> {
             if flag < -1 || !plan && flag >= 0 && mask & !79 != 0 {
                 return Err("unsupported polygon mask".into());
             }
+            // An edge's side is there where its flag has 8. A centre has no edge.
+            open |= stride > 2 && flag >= 0 && !matches!(code, 700 | 800 | 900) && mask & 8 == 0;
             match code {
                 900 if profile.is_empty() => {
                     centre = Some([mm(&point[0]), mm(&point[1])]);
@@ -1210,7 +1256,7 @@ impl Context<'_> {
             if !plan && path.unsettled(b) {
                 return Err("dynamic closing arc".into());
             }
-            let back = profile.len() > 1 && (profile.first() == profile.last() || path.closed(frame));
+            let back = profile.len() > 1 && (profile.first() == profile.last() || path.closed(frame) || path.returned(b) == Some(true));
             if back {
                 profile.pop();
             } else if !seen {
@@ -1235,7 +1281,7 @@ impl Context<'_> {
         if centre.is_some() && circles.is_empty() {
             return Err("missing circular contour".into());
         }
-        Ok(Outline { rings, hidden, circles })
+        Ok(Outline { rings, hidden, circles, open })
     }
 
     fn statement(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, code: &str) -> Result<()> {
@@ -1343,6 +1389,7 @@ impl Context<'_> {
                     self.warn("wall outline drawn without the host's line attributes");
                     return self.statement(b, scope, &format!("{drawn} {rest}"));
                 }
+                "wallhole" | "wallniche" if self.straight_wall => return self.wall_cut(b, scope, op == "wallniche", rest),
                 "wallhole" | "wallniche" | "wallhole2" | "wallhole2{2}" | "wallniche2" | "wallblock2" | "wallblock2{2}" => {
                     // Host cuts and masks are not positive object solids. Do not
                     // draw them on the detached preview. GET still consumes the
@@ -1378,7 +1425,7 @@ impl Context<'_> {
                 self.warn("projection of the model with other parameters requires mapping");
             }
             // From above at 270 degrees the model lies as in its own axes.
-            let own = frame == Frame::default() && matches!(view.as_slice(), [code, angle, ..] if code == "3" && angle == "270");
+            let own = frame == self.origins[1] && matches!(view.as_slice(), [code, angle, ..] if code == "3" && angle == "270");
             if !own {
                 self.warn("projection from another side or in turned axes requires mapping");
             }
@@ -1503,6 +1550,13 @@ impl Context<'_> {
                 }
             }
         }
+        if op == "parameters"
+            && let Some(mut settings) = self.settings.take()
+        {
+            let read = settings.read(b, rest);
+            self.settings = Some(settings);
+            return read;
+        }
         if matches!(
             op.as_str(),
             "parameters"
@@ -1608,8 +1662,17 @@ impl Context<'_> {
             }
             if trimmed.split_once('(').is_some_and(|(op, _)| op.trim().eq_ignore_ascii_case("libraryglobal"))
                 && let Some(inner) = trimmed.strip_suffix(')').and_then(|v| v.split_once('(').map(|p| p.1))
-                && arguments(inner)?.len() == 3
+                && let [part, option, output] = arguments(inner)?.as_slice()
             {
+                let names = [part, option].map(|name| expr::rhs(b, name).and_then(|name| string(&name)).ok());
+                if let [Some(part), Some(option)] = names
+                    && let Some(value) = self.view_option(&part, &option)
+                {
+                    self.warn("view options read as their library has them");
+                    let output = expr::key(b, output)?;
+                    value.set(&mut b.vars, output)?;
+                    return Binding::Number("1".into()).set(&mut b.vars, key);
+                }
                 // No view-option object is loaded. Honor the source's own
                 // failure branch, leaving its output parameter untouched.
                 self.view_options_missing = true;
@@ -1805,10 +1868,13 @@ impl Context<'_> {
                 if op == "prism_" {
                     self.warn("prism edge display requires review");
                 }
-                let mut form = outline.sketch(&frame)?;
+                let open = outline.open;
+                let mut form = outline.sketch(&frame, frame::sides(b))?;
                 if number(&fields[1]) == Ok(0.) {
                     // Only its face is left.
                     form["allow_surface"] = json!(true);
+                } else if open {
+                    form["no_volume"] = json!(true);
                 }
                 let surface = own.map(|own| std::mem::replace(&mut b.surface, own));
                 let made = frame.extrude(b, form, &mm(&fields[1]));

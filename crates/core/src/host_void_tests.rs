@@ -50,6 +50,117 @@ fn wall_with(s: &mut Session, thickness: f64, object: &str) -> (Id, Id) {
     (wall, window)
 }
 
+/// Two walls that meet at a corner, so that the outer face of the first is longer than its middle, and a window in the
+/// first whose voids are `(half width, from, to)` across the wall, 1000 tall. The wall's net area, in m².
+fn corner_with(voids: &[(f64, &str, &str)]) -> f64 {
+    let mut s = Session::new();
+    let forms: Vec<Value> = voids
+        .iter()
+        .map(|&(x, from, to)| {
+            json!({"void": true, "cuts": "host", "plane": "xz", "profile": [[-x, 0], [x, 0], [x, 1000], [-x, 1000]], "from": from, "to": to})
+        })
+        .collect();
+    run(
+        &mut s,
+        "object",
+        json!({"name": "Hole", "category": "window", "types": {"A": {}}, "forms": forms,
+            "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "value": 1000}, {"name": "Sill Height", "value": 900}]}),
+    );
+    run(&mut s, "type", json!({"category": "wall", "name": "Thick", "thickness": 400}));
+    let wall =
+        run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0], [6000, -4000]], "type": "Thick", "height": 3000}))["ids"][0].clone();
+    run(&mut s, "window", json!({"at": [3000, 0], "object": "Hole"}));
+    s.model.areas(wall.as_u64().unwrap()).unwrap().net / 1e6
+}
+
+#[test]
+fn a_hole_in_two_halves_measures_as_one_right_through() {
+    let whole = corner_with(&[(500., "-Wall Thickness / 2 - 2", "Wall Thickness / 2 + 2")]);
+    let halves = corner_with(&[(500., "-Wall Thickness / 2 - 2", "50"), (500., "50", "Wall Thickness / 2 + 2")]);
+    assert!((whole - halves).abs() < 1e-6, "{whole} {halves}");
+    // One wider on one side has no single section: the area is the outer face's own.
+    let narrow = corner_with(&[(500., "-Wall Thickness / 2 - 2", "50"), (700., "50", "Wall Thickness / 2 + 2")]);
+    let wide = corner_with(&[(700., "-Wall Thickness / 2 - 2", "50"), (500., "50", "Wall Thickness / 2 + 2")]);
+    assert!(((narrow - wide).abs() - 0.4).abs() < 1e-6, "{narrow} {wide}");
+}
+
+/// The area and the volume of a window with the forms given, as an inventory lists them.
+fn measured(name: &str, forms: Value) -> [Option<f64>; 2] {
+    let mut s = Session::new();
+    run(
+        &mut s,
+        "object",
+        json!({"name": name, "category": "window", "types": {"A": {}}, "forms": forms,
+            "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "value": 1000}, {"name": "Sill Height", "value": 900}]}),
+    );
+    wall_with(&mut s, 200., name);
+    let list =
+        run(&mut s, "schedule", json!({"name": "All", "category": "inventory", "fields": ["Category", "Surface Area", "Net Volume"]}));
+    let rows = list["rows"].as_array().unwrap();
+    let row = rows.iter().find(|row| row[0] == "Window").unwrap_or_else(|| panic!("{list}"));
+    [row[1].as_f64(), row[2].as_f64()]
+}
+
+#[test]
+fn a_pane_without_volume_counts_by_its_faces_and_a_bare_hole_by_nothing() {
+    let pane = |no_volume: bool| {
+        json!([
+            {"profile": [[-500, -50], [500, -50], [500, 50], [-500, 50]], "from": 0, "to": 100},
+            {"plane": "xz", "no_volume": no_volume, "profile": [[-500, 100], [500, 100], [500, 1000], [-500, 1000]], "from": -10, "to": 10}
+        ])
+    };
+    let frame = [2. * (0.1 + 0.1 + 0.01), 0.01];
+    let glass = [2. * (0.9 + 0.02 + 0.018), 0.018];
+    let near = |[area, volume]: [Option<f64>; 2], expected: [f64; 2]| {
+        assert!((area.unwrap() - expected[0]).abs() < 0.0051 && (volume.unwrap() - expected[1]).abs() < 0.00051, "{area:?} {volume:?}");
+    };
+    near(measured("Full", pane(false)), [frame[0] + glass[0], frame[1] + glass[1]]);
+    near(measured("Pane", pane(true)), [frame[0] + glass[0], frame[1]]);
+    let hole = json!([{"void": true, "cuts": "host", "plane": "xz", "profile": [[-500, 0], [500, 0], [500, 1000], [-500, 1000]], "from": -200, "to": 200}]);
+    near(measured("Hole", hole), [0., 0.]);
+}
+
+#[test]
+fn a_void_deeper_than_its_wall_leaves_the_floor_beside_it() {
+    let mut s = Session::new();
+    arched(&mut s);
+    let (_, window) = wall_with(&mut s, 200., "Arched");
+    let plan = render::plan(&s.model, s.model.levels()[0].0, 1200, 900);
+    let cleared: Vec<P2> = plan
+        .prims
+        .iter()
+        .zip(&plan.owners)
+        .filter(|(_, o)| **o == Some(window))
+        .filter_map(|(p, _)| match p {
+            Prim::Fill { rings, color, .. } if *color == render::PAPER => Some(rings.iter().flatten().map(|q| plan.view.mm(*q))),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(!cleared.is_empty() && cleared.iter().all(|q| q.1.abs() < 101.), "{cleared:?}");
+}
+
+#[test]
+fn a_window_shown_by_its_symbol_draws_no_cut_of_its_frame() {
+    let lines = |symbols: Value, display: &str| {
+        let mut s = Session::new();
+        run(
+            &mut s,
+            "object",
+            json!({"name": "Marked", "category": "window", "types": {"A": {}}, "symbols": symbols,
+                "forms": [{"profile": [[-400, -20], [400, -20], [400, 20], [-400, 20]], "from": 0, "to": 2000}],
+                "parameters": [{"name": "Width", "value": 900}, {"name": "Height", "value": 2100}, {"name": "Sill Height", "value": 0}]}),
+        );
+        let (_, window) = wall_with(&mut s, 200., "Marked");
+        run(&mut s, "layers", json!({"ids": [window], "symbol": {"display": display}}));
+        let plan = render::plan(&s.model, s.model.levels()[0].0, 1200, 900);
+        plan.prims.iter().zip(&plan.owners).filter(|(p, o)| **o == Some(window) && matches!(p, Prim::Line { closed: true, .. })).count()
+    };
+    let swing = json!([{"line": [[-400, 0], [-400, 800]]}]);
+    assert_eq!([lines(swing.clone(), "projected"), lines(swing, "symbolic")], [1, 0]);
+    assert_eq!(lines(json!([]), "symbolic"), 1, "with no symbol its body is all there is to show");
+}
+
 /// Whether the wall is filled in the section along it `across` mm off its middle at (x, z): a point inside one of its fills.
 fn wall_filled_at(s: &mut Session, wall: Id, across: f64) -> impl Fn(f64, f64) -> bool + use<> {
     let sec = id_of(run(s, "section", json!({"start": [0, across], "end": [6000, across]})));

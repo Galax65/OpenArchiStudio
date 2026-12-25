@@ -1521,9 +1521,8 @@ impl Faces {
                     out.names.insert(part.material.clone());
                     let (surface, net, _) = crate::view3d::shell_measures(&part.tris, None);
                     area += surface;
-                    if part.surface {
-                        open = true;
-                    } else {
+                    open |= part.surface;
+                    if part.fills() {
                         volume += net;
                     }
                 }

@@ -19,6 +19,9 @@ composite), and matches Archicad's Shell tool.
 - `solid_cuts`: elements whose bodies are cut out of it, as a wall's and an object's are.
 - `at`, `offset` and `angle` stand it; `roll` (about its y) and `tilt` (about its x) turn it first.
 
+A plan draws its outline from above and, filled layer by layer, what the plan's plane cuts. `layers {ids, symbol: {display:
+"outlines"}}`, **Floor plan display > Outlines only** in the window, leaves the cut out; `projected` brings it back.
+
 ## Where the code lives
 
 - `shells.rs`: the data, its axes (`Frame`, `Sheet`), what is checked, mirror and scale. `shells/surface.rs`: the surface as

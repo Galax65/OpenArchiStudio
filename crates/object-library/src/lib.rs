@@ -64,6 +64,9 @@ struct Opening {
     wall_height_mm: Option<f64>,
     frame_depth_mm: Option<f64>,
     sill_mm: Option<f64>,
+    /// How deep it sits, from the face it opens to or, with `reveal_side`, from the other.
+    reveal_mm: Option<f64>,
+    reveal_side: Option<bool>,
     flip_hand: Option<bool>,
     building_material: Option<u32>,
     base_surface: Option<u32>,

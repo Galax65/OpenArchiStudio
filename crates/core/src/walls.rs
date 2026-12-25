@@ -1054,7 +1054,21 @@ pub(crate) struct Finish {
     length: Option<f64>,
 }
 
-pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, voids: &[Vec<[crate::view3d::P3; 3]>]) -> Option<Vec<Finish>> {
+/// Whether a hole has an edge within the thickness, as a recess and a stepped reveal do. The volume
+/// divided by the thickness cannot give the finished face area then.
+pub(crate) fn stepped_cut(m: &Model, w: &Wall, voids: &[Vec<[crate::view3d::P3; 3]>]) -> bool {
+    let left = (w.end - w.start).unit().perp();
+    let (outer, inner) = faces(m, w);
+    w.arc == 0.
+        && w.slant == 0.
+        && w.plan_profile.is_empty()
+        && voids.iter().flatten().flatten().any(|p| {
+            let at = (P2(p[0], p[1]) - w.start).dot(left);
+            inner + 0.001 < at && at < outer - 0.001
+        })
+}
+
+pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, stepped: bool) -> Option<Vec<Finish>> {
     let d = w.end - w.start;
     let axis = d.unit();
     let left = axis.perp();
@@ -1077,18 +1091,8 @@ pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, voids: &[
         );
     }
     let vertical = |p: P2, u: P2, length| Finish { origin: [p.0, p.1, 0.], along: [u.0, u.1, 0.], across: [0., 0., 1.], length };
-    // A recess or a stepped reveal changes section within the thickness.
-    // The volume divided by thickness cannot give the finished face area.
-    let (outer, inner) = faces(m, w);
-    let variable_cut = w.arc == 0.
-        && w.slant == 0.
-        && w.plan_profile.is_empty()
-        && voids.iter().flatten().flatten().any(|p| {
-            let at = (P2(p[0], p[1]) - w.start).dot(left);
-            inner + 0.001 < at && at < outer - 0.001
-        });
-    if variable_cut || matches!(purpose, Purpose::Takeoff(_)) {
-        let origin = w.start + left * outer;
+    if stepped || matches!(purpose, Purpose::Takeoff(_)) {
+        let origin = w.start + left * faces(m, w).0;
         return Some(vec![vertical(origin, axis, None)]);
     }
     let selected = w.exterior_edges.as_ref()?;

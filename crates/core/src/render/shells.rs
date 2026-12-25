@@ -2,7 +2,7 @@
 use super::{BY_CATEGORY, Detail, Drawing, INK, Look, Model, P2, POCHE, Part, Pen, cut_layer, geom, ink_cut, override_patterns};
 use crate::shells::Shell;
 
-/// Shell `s` in a plan cut at `z`: its outline, then what the plane cuts of it.
+/// Shell `s` in a plan cut at `z`: its outline, then what the plane cuts of it unless it shows by its outlines only.
 pub(super) fn plan(d: &mut Drawing, m: &Model, s: &Shell, z: f64, look: &Look) {
     let id = d.owner.unwrap_or_default();
     let outlines = s.outlines(m);
@@ -11,6 +11,9 @@ pub(super) fn plan(d: &mut Drawing, m: &Model, s: &Shell, z: f64, look: &Look) {
     }
     for ring in &outlines {
         d.line(ring, BY_CATEGORY, INK, true);
+    }
+    if m.plan_symbol(id).is_some_and(|symbol| symbol.display == crate::project_layers::Representation::Outlines) {
+        return;
     }
     let cut = s.cut_at(m, z);
     if cut.is_empty() {

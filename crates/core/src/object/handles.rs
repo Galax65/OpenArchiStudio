@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use super::sketch::{FormCurve, FormLine, chorded};
+use super::sketch::{FormCurve, FormLine, SEGMENTS, chorded};
 use super::{DimRef, Expr, Extent, ObjectDefinition, ObjectDimension, Val, constraints};
 use crate::geom::P2;
 use crate::ids::Guid;
@@ -105,7 +105,7 @@ fn rings(lines: &[FormLine], num: &mut dyn FnMut(&Expr) -> Result<f64, String>) 
     let mut chords = Vec::new();
     let mut drawn = Vec::new();
     for (i, l) in lines.iter().enumerate().filter(|(_, l)| !l.axis) {
-        let sl = chorded(&l.curve(&mut |e| num(e)).ok()?);
+        let sl = chorded(&l.curve(&mut |e| num(e)).ok()?, SEGMENTS);
         let pts = match &sl.curve {
             crate::curves::Curve::Poly { points, closed, .. } => {
                 let mut p = points.clone();

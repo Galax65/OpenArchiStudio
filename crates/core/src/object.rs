@@ -1389,7 +1389,7 @@ pub struct Form {
     /// Rectangular grid of bars. Counts on the two sketch axes and their common width in millimetres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lattice: Option<[Expr; 3]>,
-    /// Number of chords in a circle that is extruded or swept, when specified by its designer.
+    /// How many sides a whole turn of its circles and arcs has, and of a revolve about its axis, when its designer says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub circle_segments: Option<Expr>,
     /// Tangent panels per full turn for a bent sheet with a circular generator.
@@ -1417,6 +1417,9 @@ pub struct Form {
     /// mesh as an open surface. Neither contributes volume or cuts solids.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_surface: bool,
+    /// Its faces count in schedules and its volume doesn't, as for a pane drawn without its edges.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_volume: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub void: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1559,6 +1562,8 @@ struct FormIn {
     #[serde(default)]
     allow_surface: bool,
     #[serde(default)]
+    no_volume: bool,
+    #[serde(default)]
     axis: Option<[[Expr; 2]; 2]>,
     #[serde(default)]
     void: bool,
@@ -1646,6 +1651,7 @@ impl TryFrom<FormIn> for Form {
             from,
             to,
             allow_surface: f.allow_surface,
+            no_volume: f.no_volume,
             void: f.void,
             material: f.material,
             visible: f.visible,
@@ -1922,6 +1928,8 @@ pub struct Piece {
     pub caps: usize,
     /// An open face has area but no volume and cannot close a cut.
     pub surface: bool,
+    /// Whether schedules leave its volume out ([`Form::no_volume`]).
+    pub no_volume: bool,
     pub outline: Vec<P2>,
     /// The holes in its outline seen from above (F6: a sweep round a closed path on a level plane), each clockwise.
     pub holes: Vec<Vec<P2>>,
@@ -1933,6 +1941,13 @@ pub struct Piece {
     pub vis: Option<Visibility>,
     /// Which of its type's layers it is, a shell's; none for an object's.
     pub layer: Option<usize>,
+}
+
+impl Piece {
+    /// Whether schedules count its volume.
+    pub fn fills(&self) -> bool {
+        !self.surface && !self.no_volume
+    }
 }
 
 /// Where one form lies before any void cuts it: its box in the object's own axes (x along a
@@ -3189,14 +3204,17 @@ impl ObjectDefinition {
             {
                 return Err(format!("{who}: tangent panels need an extrusion and 12 to 256 divisions per turn"));
             }
-            if form.circle_segments.is_some() && !form.round_section() {
-                return Err(format!("{who}: circle_segments requires one circle, extruded or swept"));
+            if form.circle_segments.is_some() && !form.round() {
+                return Err(format!("{who}: circle_segments requires a circle, an arc or a revolve"));
             }
             if form.lattice.is_some() && (form.kind() != forms::FormKind::Extrusion || form.void || form.faceted()) {
                 return Err(format!("{who}: a lattice needs a solid extrusion"));
             }
             if form.allow_surface && (form.kind() != forms::FormKind::Extrusion || form.void) {
                 return Err(format!("{who}: allow_surface requires a non-void extrusion, mesh or polyhedron"));
+            }
+            if form.no_volume && form.void {
+                return Err(format!("{who}: no_volume is for a form that isn't a void"));
             }
             let mut exprs = form.sketch_exprs().chain([&form.from, &form.to]).chain(&form.visible);
             if exprs.any(|e| matches!(e, Expr::Formula(f) if long(f))) {
@@ -3815,6 +3833,7 @@ impl ObjectDefinition {
                 material,
                 round: false,
                 surface: form.open_sweep(),
+                no_volume: false,
                 vis: None,
                 layer: None,
             }
@@ -3833,7 +3852,7 @@ impl ObjectDefinition {
                         return Err(format!("turns more than all the way round: from {from} to {to} degrees, 360 at most"));
                     }
                     let axis = [P2(num(&p[0])?, num(&p[1])?), P2(num(&q[0])?, num(&q[1])?)];
-                    let (tris, outline) = revolve(&regions, axis, (from, to), &frame)?;
+                    let (tris, outline) = revolve(&regions, axis, (from, to), form.sides(&mut num)?, &frame)?;
                     let (bottom, top) = heights(&tris);
                     Piece {
                         caps: tris.len(),
@@ -3845,6 +3864,7 @@ impl ObjectDefinition {
                         material,
                         round: false,
                         surface: false,
+                        no_volume: false,
                         vis: None,
                         layer: None,
                     }
@@ -3896,14 +3916,14 @@ impl ObjectDefinition {
                     if placed.is_some() {
                         transform::within(&tris)?;
                     }
-                    Piece { tris, caps, outline, holes, bottom, top, material, round, surface, vis: None, layer: None }
+                    Piece { tris, caps, outline, holes, bottom, top, material, round, surface, no_volume: false, vis: None, layer: None }
                 }
             }
         };
         if let Some(axes) = placement {
             axes.place(&mut piece)?;
         }
-        Ok(Some(Piece { vis: form.visibility, ..piece }))
+        Ok(Some(Piece { vis: form.visibility, no_volume: form.no_volume, ..piece }))
     }
 
     /// Where each of its forms lies, sized by `values`, before any void cuts it: its place in
@@ -3966,7 +3986,15 @@ impl ObjectDefinition {
             }
             let from = number(&form.from, values, &mut read).ok()?;
             let to = number(&form.to, values, &mut read).ok()?;
-            let length = to - from;
+            let mut length = to - from;
+            if let Some(axes) = form.placement(|e| number(e, values, &mut read)).ok()? {
+                // How far across the wall it goes, where both its ends are square to that.
+                let placed = axes.holding(self.frame(&form.host).ok()?);
+                if placed.x[1].abs() > 1e-9 || placed.y[1].abs() > 1e-9 {
+                    return None;
+                }
+                length *= placed.z[1].abs();
+            }
             if !length.is_finite() || length <= 0.0 {
                 return None;
             }
@@ -4222,6 +4250,7 @@ fn revolve(
     regions: &[crate::geom::Region],
     [p0, p1]: [P2; 2],
     (from, to): (f64, f64),
+    sides: usize,
     frame: &Frame,
 ) -> Result<(Vec<[P3; 3]>, Vec<P2>), String> {
     if p0.dist(p1) < 1e-6 {
@@ -4248,7 +4277,7 @@ fn revolve(
     let w = cross(u, n);
     let turn = to - from;
     let full = turn > 360.0 - 1e-9;
-    let steps = (turn / 360.0 * SEGMENTS as f64 - 1e-9).ceil().max(1.0) as usize;
+    let steps = (turn / 360.0 * sides as f64 - 1e-9).ceil().max(1.0) as usize;
     let angle = |k: usize| (from + turn * (if full { k % steps } else { k }) as f64 / steps as f64).to_radians().sin_cos();
     let at = |c: P2, k: usize| -> P3 {
         let (t, r) = reach_of(c);
@@ -4377,7 +4406,20 @@ fn surfaced(tris: Vec<[P3; 3]>, material: String, surface: bool) -> Result<Piece
     let (bottom, top) = heights(&tris);
     // ponytail: the convex hull stands for its outline; trace its silhouette if hulls mislead.
     let outline = crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect());
-    Ok(Piece { caps: tris.len(), tris, outline, holes: Vec::new(), bottom, top, material, round: false, surface, vis: None, layer: None })
+    Ok(Piece {
+        caps: tris.len(),
+        tris,
+        outline,
+        holes: Vec::new(),
+        bottom,
+        top,
+        material,
+        round: false,
+        surface,
+        no_volume: false,
+        vis: None,
+        layer: None,
+    })
 }
 
 /// The objects a new project starts with, OpenArchiStudio's own: tables, chairs, beds, sofas, desks,

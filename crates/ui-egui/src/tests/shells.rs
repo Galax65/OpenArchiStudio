@@ -71,6 +71,23 @@ fn its_properties_change_it() {
 }
 
 #[test]
+fn a_plan_shows_its_cut_or_its_outlines_only() {
+    use openarchistudio_core::project_layers::Representation;
+    let mut h = app("");
+    let id = drawn(&mut h, Method::Extruded, Shape::Arched, &[P2(0.0, 0.0), P2(4000.0, 0.0), P2(4000.0, 5000.0)]);
+    for (option, display) in [("Outlines only", Representation::Outlines), ("Projected", Representation::Projected)] {
+        // The list stays open after a choice made without the pointer.
+        if h.query_by_label(option).is_none() {
+            h.get_by_role_and_label(Role::ComboBox, "Floor plan display").click_accesskit();
+            h.run();
+        }
+        h.get_by_label(option).click_accesskit();
+        h.run();
+        assert_eq!(h.state().session.model.plan_symbol(id).map(|s| s.display), Some(display), "{}", h.state().status.text);
+    }
+}
+
+#[test]
 fn its_boundary_and_its_profile_are_drawn_again() {
     let mut h = app("");
     let id = drawn(&mut h, Method::Extruded, Shape::Arched, &[P2(0.0, 0.0), P2(4000.0, 0.0), P2(4000.0, 5000.0)]);

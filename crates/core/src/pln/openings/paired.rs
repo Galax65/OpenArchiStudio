@@ -177,7 +177,7 @@ pub(super) fn build(s: &mut Shape, p: &Params, jamb: f64, depth: f64, sash: &str
     }
     s.dims[SASH] = json!(sash);
     s.dims[GRILLE] = json!(grille);
-    s.dims["Measure Glass Volume"] = json!(false);
+    s.bare_panes = true;
     // Complete all rebates before inserting the leaves.
     frame(s, true);
     frame(s, false);

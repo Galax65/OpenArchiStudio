@@ -127,7 +127,7 @@ pub(super) fn glazing(s: &mut Shape, p: &Params, frame: f64, finish: &str) -> Op
         s.dims[name] = json!(value);
     }
     s.dims["RailFinish"] = json!(finish);
-    s.dims["Measure Glass Volume"] = json!(false);
+    s.bare_panes = true;
     Some(rows)
 }
 

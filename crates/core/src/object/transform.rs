@@ -91,9 +91,6 @@ impl Form {
         if self.transforms.len() > MAX_TRANSFORMS {
             return Err(format!("it has {} transforms, more than {MAX_TRANSFORMS}", self.transforms.len()));
         }
-        if self.void && self.cuts().host() {
-            return Err("a void that cuts its host takes no transforms: give it `cuts: \"forms\"`".into());
-        }
         self.transforms.iter().try_for_each(|step| match step {
             Transform::Move(_) => Ok(()),
             Transform::Turn { axis, .. } | Transform::Scale { axis, .. } => direction(*axis).map(|_| ()),
@@ -264,6 +261,33 @@ mod tests {
     }
 
     #[test]
+    fn a_void_that_cuts_the_wall_is_turned_and_scaled_too() {
+        let hole = |steps: serde_json::Value| -> ObjectDefinition {
+            serde_json::from_value(json!({"category":"window","types":{"Base":{}},
+                "parameters":[{"name":"Width","value":800},{"name":"Height","value":1000},{"name":"T","kind":"angle","instance":true,"value":0}],
+                "forms":[{"void":true,"cuts":"host","plane":"xz","profile":[[-400,0],[400,0],[400,1000],[-400,1000]],
+                    "from":"-Wall Thickness / 2 - 2","to":"Wall Thickness / 2 + 2","transforms":steps}]}))
+            .unwrap()
+        };
+        let cut = |f: &ObjectDefinition, sizes: serde_json::Value| {
+            f.check(&|_| true).unwrap();
+            let values = f.values("Base", &serde_json::from_value(sizes).unwrap()).unwrap();
+            let [void] = f.host_voids(&values).unwrap().try_into().ok().unwrap();
+            (Shape::of(0, true, &void).unwrap(), f.host_void_area(&values))
+        };
+        let (scaled, area) = cut(&hole(json!([{"scale":{"axis":[0,0,1],"origin":[0,0,0],"by":1.5}}])), json!({}));
+        assert!((scaled.max[2] - 1500.).abs() < 1e-6 && (area.unwrap() - 800. * 1500.).abs() < 1.);
+        // Stretched through the wall it takes as much of its face.
+        let (deep, area) = cut(&hole(json!([{"scale":{"axis":[0,1,0],"origin":[0,0,0],"by":2}}])), json!({}));
+        assert!((deep.max[1] - 204.).abs() < 1e-6 && (area.unwrap() - 800. * 1000.).abs() < 1.);
+        // A tilted one leaves no single area, and its angle may be a formula.
+        let turned = hole(json!([{"turn":{"axis":[1,0,0],"origin":[0,0,0],"degrees":"T"}}]));
+        assert!(cut(&turned, json!({})).1.is_some());
+        let (tilted, area) = cut(&turned, json!({"T":30}));
+        assert!((tilted.max[1] - 102. * 30f64.to_radians().cos()).abs() < 1e-6 && area.is_none(), "{:?}", tilted.max);
+    }
+
+    #[test]
     fn a_transform_says_one_thing_and_stays_in_range() {
         let base = json!({"profile":[[0,0],[100,0],[100,50],[0,50]],"to":20});
         let check = |steps: serde_json::Value, void: bool| {
@@ -287,6 +311,6 @@ mod tests {
         ] {
             assert!(check(bad.clone(), false).is_err(), "{bad}");
         }
-        assert!(check(json!([step(json!(2))]), true).is_err());
+        assert!(check(json!([step(json!(2))]), true).is_ok());
     }
 }

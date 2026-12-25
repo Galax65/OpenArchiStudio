@@ -135,6 +135,37 @@ impl BimApp {
             self.run("layers", args);
             self.keep_visible_selection();
         }
+        if self.selection.iter().all(|&id| matches!(m.elements.get(id), Some(Element::Shell(_)))) {
+            self.shell_display(ui, &m);
+        }
+    }
+
+    // Whether the shells picked show in a plan with their cut or by their outlines only.
+    fn shell_display(&mut self, ui: &mut Ui, m: &Model) {
+        use openarchistudio_core::project_layers::Representation;
+        let outlined = |id| m.plan_symbol(id).is_some_and(|s| s.display == Representation::Outlines);
+        let count = self.selection.iter().filter(|&&id| outlined(id)).count();
+        let shared = count == 0 || count == self.selection.len();
+        let choices = [(false, "projected", t(msg!("Projected"))), (true, "outlines", t(msg!("Outlines only")))];
+        let label = if shared { choices[usize::from(count > 0)].2 } else { "—" };
+        let mut next = None;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.;
+            ui.spacing_mut().interact_size.y = 22.;
+            let name = ui.small(t(msg!("Floor plan display"))).id;
+            let shown = egui::ComboBox::from_id_salt("shell-display").width(187.).selected_text(label).show_ui(ui, |ui| {
+                for (outlines, key, name) in choices {
+                    let current = shared && outlines == (count > 0);
+                    if ui.selectable_label(current, name).clicked() && !current {
+                        next = Some(key);
+                    }
+                }
+            });
+            shown.response.labelled_by(name);
+        });
+        if let Some(display) = next {
+            self.run("layers", json!({"ids": self.selection, "symbol": {"display": display}}));
+        }
     }
 
     pub(crate) fn layer_selector(&mut self, ui: &mut Ui) {

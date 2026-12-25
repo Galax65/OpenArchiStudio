@@ -193,6 +193,9 @@ impl Project<'_> {
         if let Err(why) = construct(&mut self.session, "paint", &json!({"id":reply["id"],"material":surface})) {
             self.report.partial(id, &why);
         }
+        // Where a plan's plane goes through one the source prints its outlines and no cut.
+        let symbol = crate::project_layers::PlanSymbol { display: crate::project_layers::Representation::Outlines, ..Default::default() };
+        self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol);
         Ok(())
     }
 }

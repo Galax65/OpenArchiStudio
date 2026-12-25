@@ -98,6 +98,8 @@ pub(in crate::convert) struct Loaded {
     programs: std::cell::RefCell<BTreeMap<(String, String), std::rc::Rc<Program>>>,
     /// Every name its scripts and their macros say.
     pub(in crate::convert) words: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// What its parameter script comes to the part's own values of.
+    pub(super) settled: std::cell::RefCell<Option<std::collections::BTreeSet<String>>>,
 }
 
 impl Loaded {
@@ -827,6 +829,20 @@ impl Context<'_> {
         Ok(())
     }
 
+    /// Whether a condition only asks for the settings dialog, which shows a part in full, before it reads how much of the
+    /// part the view options show. Nobody has chosen any, so the part is what the dialog shows.
+    fn previews(&self, b: &mut Builder, condition: &str, otherwise: &Lines) -> Result<bool> {
+        const MODE: &str = "glob_preview_mode";
+        let asks = |code: &str| code.to_ascii_lowercase().contains("libraryglobal");
+        if self.dialog || !condition.to_ascii_lowercase().contains(MODE) || !otherwise.iter().any(|(_, code)| asks(code)) {
+            return Ok(false);
+        }
+        b.vars.insert(MODE.into(), "1".into());
+        let shown = expr(b, condition);
+        b.vars.insert(MODE.into(), "0".into());
+        Ok(number(&shown?).is_ok_and(|x| x != 0.))
+    }
+
     pub(super) fn block(&mut self, b: &mut Builder, scope: &mut Scope<'_>, mut lines: &Lines, depth: u8, n: &mut usize) -> Result<Exit> {
         if depth > 16 {
             return Err("control nesting limit".into());
@@ -974,7 +990,10 @@ impl Context<'_> {
                     let test = b.shared.answered(expr(b, &condition[..condition.len() - 4])?);
                     // What the arms around this one say already.
                     let known = if number(&test).is_err() { cases::settled(&b.shared, &b.guard, &test) } else { None };
-                    let test = known.map_or(test, |x| u8::from(x != 0.).to_string());
+                    let mut test = known.map_or(test, |x| u8::from(x != 0.).to_string());
+                    if number(&test) == Ok(0.) && self.previews(b, &condition[..condition.len() - 4], no)? {
+                        test = "1".into();
+                    }
                     b.shared.tests.borrow_mut().insert(positive(&test).0.to_owned());
                     let exit = if let Ok(value) = number(&test) {
                         self.block(b, scope, if value == 0. { no } else { yes }, depth + 1, n)?

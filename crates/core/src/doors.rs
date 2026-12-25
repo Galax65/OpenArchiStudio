@@ -46,6 +46,7 @@ pub(crate) fn pieces(operation: Operation, width: f64, height: f64, face: f64, m
                 material: material.into(),
                 round: false,
                 surface: false,
+                no_volume: false,
                 vis: None,
                 layer: None,
             })

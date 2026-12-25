@@ -1,6 +1,6 @@
 //! The architect's linked-variant and individual editing workflows.
 use openarchistudio_core::{element_json, engine::Session, model::Model, object::Kind};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn twelve_tables_keep_identity_and_only_the_chosen_one_changes() {
@@ -657,7 +657,8 @@ fn a_placed_part_keeps_the_values_its_project_gave_it() {
     std::fs::write(&path, library_container(&[("Стеллаж.gsm", &part)])).unwrap();
     let key = |revision: u8| ("00000001-0000-0000-0000-000000000000".to_owned(), format!("{revision:08x}-0000-0000-0000-000000000000"));
     let tables = |revision| {
-        let placed = [(11, table(1.2, 5., 2.)), (12, table(0.8, 6., 2.)), (13, table(1.2, 5., 3.)), (14, table(0.6, 6., 1.))];
+        let placed = [(11, table(1.2, 5., 2.)), (12, table(0.8, 6., 2.)), (13, table(1.2, 5., 3.)), (14, table(0.6, 6., 1.))]
+            .map(|(id, table)| (id, (table, Value::Null)));
         std::collections::BTreeMap::from([(key(revision), std::collections::BTreeMap::from(placed))])
     };
     let names = std::collections::BTreeSet::new();
@@ -1063,21 +1064,24 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     assert!(s.execute("library_scan", &json!({"paths":[path],"settings":host(revision)})).is_err());
     let other = read(id);
     assert_eq!(other["entries"][0]["sizes_mm"]["A"], 1000.);
-    assert_eq!(other["totals"], json!({"unsupported":1}));
+    // With nothing to show, a window is still the hole of its width and height.
+    assert_eq!((&other["totals"], &other["entries"][0]["features"]["model"]["forms"]), (&json!({"static":1}), &json!(1)));
     let report = read(revision);
     let imported = &report["entries"][0];
     assert_eq!(imported["status"], "partial", "{imported}");
-    assert_eq!(imported["features"]["cut"], "not_translated");
-    assert_eq!(imported["features"]["model"]["forms"], 2, "{imported}");
+    // The hole its script cuts in the wall, and two bodies.
+    assert_eq!(imported["features"]["model"]["forms"], 3, "{imported}");
     s.execute("object_load", &json!({"objects":[imported["definition"]]})).unwrap();
     let f = &s.model.objects["Opening"];
     let v = f.values("Standard", &Default::default()).unwrap();
     let geometry = f.pieces(&v).unwrap();
-    for (axis, expected) in [[1075., 1400.], [0., 1700.], [850., 970.]].into_iter().enumerate() {
+    assert_eq!((geometry.len(), f.host_voids(&v).unwrap().len()), (2, 1));
+    // As it stands in the wall it goes to, 200 mm thick unless one is given: along it, out of its face and up.
+    for (axis, expected) in [[1200., 1400.], [-870., -750.], [0., 1700.]].into_iter().enumerate() {
         let coords = geometry[0].tris.iter().flatten().map(|p| p[axis]);
         assert_eq!(coords.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], x| [a.min(x), b.max(x)]), expected);
     }
-    assert_eq!(f.forms[1].sketch.len(), 2);
+    assert_eq!(f.forms[2].sketch.len(), 2);
 
     // A draft view exits before the detailed view. Its offset, buffer and
     // writes must affect only its own geometry when the input changes.
@@ -1895,7 +1899,8 @@ fn a_cutting_shape_is_a_void_of_its_own_extent() {
     let square = "0.25,0.25,15, 0.75,0.25,15, 0.75,0.75,15, 0.25,0.75,15";
     holds("addx A\ncutpoly 4, 0,0, 1,0, 1,1, 0,1\ndel 1\nblock 2,1,2", &[(0., &[2.]), (0.5, &[2.]), (1.5, &[3.]), (5., &[4.])]);
     holds("cutpoly 3, 0,0, 2,0, 0,2, 1,0,1\naddz -5\nblock 1,1,A", &[(1., &[1.])]);
-    holds("rotx 90\ncutpolya 2,1,0, 0,0,901, 0.5,360,4001\ndel 1\naddy -2\nblock 1,4,A", &[(1., &[4. - 4. * 0.195_090_322])]);
+    // Half a cylinder of the 36 sides a circle has unless the script says.
+    holds("rotx 90\ncutpolya 2,1,0, 0,0,901, 0.5,360,4001\ndel 1\naddy -2\nblock 1,4,A", &[(1., &[4. - 4.5 * 0.173_648_178])]);
     for (status, d, left) in [(3, "0.5", [0.875, 1.875]), (19, "0.5", [0.875, 1.875]), (27, "0.5", [0.75, 1.5]), (3, "A/2", [0.875, 1.75])]
     {
         holds(&format!("cutform 4,1,{status}, 0,0,1,{d}, {square}\nblock 1,1,A\ncutend"), &[(1., &[left[0]]), (2., &[left[1]])]);

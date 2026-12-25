@@ -449,6 +449,38 @@ fn a_swept_circle_has_as_many_sides_as_it_says() {
 }
 
 #[test]
+fn arcs_and_a_turn_have_as_many_sides_to_a_whole_turn_as_the_form_says() {
+    let half = json!([{"start": [100, 0], "end": [-100, 0], "turn": 180}, line([-100.0, 0.0], [100.0, 0.0])]);
+    let volume = |form: Value| {
+        let (tris, volume) = solid(object(&made(json!([form])).unwrap()), "A", 0);
+        assert!(watertight(&tris));
+        volume
+    };
+    let section = |sides: f64| sides / 4.0 * (std::f64::consts::TAU / sides).sin() * 100.0 * 100.0;
+    for sides in [8.0, 32.0, 64.0] {
+        let arch = volume(json!({"sketch": half, "to": 1000, "circle_segments": sides}));
+        assert!((arch / (section(sides) * 1000.0) - 1.0).abs() < 1e-9, "{sides}: {arch}");
+        let drum = volume(json!({"profile": [[0, 0], [100, 0], [100, 500], [0, 500]], "axis": [[0, 0], [0, 500]],
+            "to": 360, "circle_segments": sides}));
+        assert!((drum / (2.0 * section(sides) * 500.0) - 1.0).abs() < 1e-9, "{sides}: {drum}");
+    }
+}
+
+#[test]
+fn a_side_the_numbers_leave_no_length_is_no_side() {
+    // An arch on two uprights as high as `W` is over 1000, which is nothing at this width.
+    let up = "max(0, W - 1000)";
+    let arch = json!([
+        {"start": [500, 0], "end": [500, up]}, {"start": [500, up], "end": [-500, up], "turn": 180},
+        {"start": [-500, up], "end": [-500, 0]}, line([-500.0, 0.0], [500.0, 0.0])]);
+    let polygon = json!([[0, 0], [100, 0], [100, up], [100, 100], [0, 100]]);
+    let volume = |form: Value| solid(object(&made(json!([form])).unwrap()), "A", 0).1;
+    let half = 16.0 / 2.0 * (std::f64::consts::TAU / 32.0).sin() * 500.0 * 500.0;
+    assert!((volume(json!({"sketch": arch, "to": 10})) / (half * 10.0) - 1.0).abs() < 1e-9);
+    assert!((volume(json!({"profile": polygon, "to": 10})) - 100_000.0).abs() < 1e-6);
+}
+
+#[test]
 fn a_sweeps_end_is_rounded_as_deep_as_it_is_long_and_round_a_hollow_corner() {
     let end = |length: f64, profile: Value, radius: f64| {
         made(json!([{"plane": "yz", "sketch": [line([0.0, 0.0], [0.0, length])], "sweep": {"profile": profile}, "end_radius": radius}]))

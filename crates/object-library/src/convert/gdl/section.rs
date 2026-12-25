@@ -185,6 +185,7 @@ impl Context<'_> {
             "plane":"xz",
             "sketch":[{"start":["0", "0"],"end":[r, "0"]}, {"start":[r, "0"],"end":["0", r],"turn":"90"}, {"start":["0", r],"end":["0", "0"]}],
             "axis":[["0", "0"], ["0", "1"]],
+            "circle_segments":frame::sides(b),
             "to":360,
             "material":b.surface,
         });
@@ -231,8 +232,9 @@ impl Context<'_> {
 
     /// An outline turned about the X axis.
     fn spun(b: &mut Builder, frame: &Frame, outline: Outline, angle: &str) -> Result<()> {
-        let mut form = outline.sketch(&Frame::default())?;
+        let mut form = outline.sketch(&Frame::default(), frame::sides(b))?;
         form["axis"] = json!([["0", "0"], ["1", "0"]]);
+        form["circle_segments"] = frame::sides(b);
         form["to"] = json!(angle);
         form["material"] = json!(b.surface);
         frame.hold(&mut form)?;
@@ -306,7 +308,7 @@ impl Context<'_> {
             frame.lean(way)?;
         }
         let outline = self.outline(b, &mut frame, points, 3, false)?.filled()?;
-        let form = outline.sketch(&frame)?;
+        let form = outline.sketch(&frame, frame::sides(b))?;
         frame.extrude(b, form, &mm(&height))
     }
 

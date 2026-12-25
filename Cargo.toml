@@ -111,6 +111,10 @@ dbg_macro = "warn"
 [profile.dev.package.openarchistudio-core]
 opt-level = 2
 
+# Opening a PLN translates the scripts of every library part it places.
+[profile.dev.package.openarchistudio-objects]
+opt-level = 2
+
 # DWG files are decoded bit by bit.
 [profile.dev.package.acadrust]
 opt-level = 2
