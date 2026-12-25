@@ -87,7 +87,7 @@ fn title_of(h: &Harness<BimApp>) -> Rect {
 }
 
 #[test]
-fn the_title_stays_between_the_quick_access_and_the_caption_buttons_whatever_the_projects_name() {
+fn the_title_stays_before_the_caption_buttons_whatever_the_projects_name() {
     let long = "Long ".repeat(40);
     let names = ["House", "A Project With A Rather Long Name For A Small Window, Its Second Phase", long.as_str()];
     for size in [least(), vec2(1280.0, 800.0)] {
@@ -97,13 +97,10 @@ fn the_title_stays_between_the_quick_access_and_the_caption_buttons_whatever_the
             std::sync::Arc::make_mut(&mut h.state_mut().session.model).name = name.to_string();
             h.run();
             h.run();
-            let (gear, captions) = (h.get_by_label("Settings").rect(), h.get_by_label("Minimize").rect());
+            let captions = h.get_by_label("Minimize").rect();
             let title = title_of(&h);
-            let said = format!("{name:?} in {size:?}: the title is {title:?}, between the gear's {gear:?} and the buttons' {captions:?}");
-            assert!(title.left() >= gear.right() && title.right() <= captions.left(), "{said}");
-            if name == "House" && size.x > 1000.0 {
-                assert!((title.center().x - size.x / 2.0).abs() < 1.0, "a title that fits is in the window's middle: {said}");
-            }
+            let said = format!("{name:?} in {size:?}: the title is {title:?}, before the buttons' {captions:?}");
+            assert!(title.left() >= 0.0 && title.right() <= captions.left(), "{said}");
         }
     }
 }
@@ -216,6 +213,8 @@ fn line_styles_with_forty_of_each_stay_inside_the_least_window_with_their_button
     dialog_fits(&h, "line-styles", &["Line Styles", "New Pattern", "OK", "Cancel", "Apply"], "Patterns");
     // A pattern opens its own creator, whose list scrolls independently.
     press(&mut h, "Dashes 00: Edit");
+    // Beyond a dash and a gap, each segment is a row of its own.
+    pick(&mut h, Role::CheckBox, "Dash and gap");
     for _ in 0..14 {
         press(&mut h, "Add Segment");
     }

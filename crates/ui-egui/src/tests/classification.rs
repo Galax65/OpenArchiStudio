@@ -168,7 +168,7 @@ fn the_assistants_model_proposes_codes_on_the_users_key_and_only_what_is_ticked_
     let answer = json!({"rows": [{"key": key, "table": "Uniclass Ss", "code": "Ss_25_10_30_35", "confidence": 0.92, "reason": "Brick"}]});
     let net = Arc::new(Fake::default().reply(200, says(&format!("```json\n{answer}\n```"))));
     ready(&mut h, net.clone());
-    let said = "sends what it classifies to Anthropic Claude, on your API key";
+    let said = "candidate codes to Anthropic Claude using your API key";
     assert!(h.query_by_label_contains(said).is_some(), "what leaves the machine and for whom, before the first request");
     assert!(h.query_by_label("Ask the Agent").is_none(), "the first one is agreed to");
     ask(&mut h, "Agree and Ask the Agent");

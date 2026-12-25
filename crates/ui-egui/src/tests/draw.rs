@@ -253,8 +253,7 @@ fn a_sketch_draws_with_every_shape_and_a_circle_floors_a_round_room() {
     press(&mut h, "Circle");
     click(&mut h, P2(4000.0, 3000.0));
     click(&mut h, P2(6000.0, 3000.0));
-    assert_eq!(h.state().sketch.as_ref().map(|s| s.lines.len()), Some(1));
-    press(&mut h, "Finish Edit Mode");
+    assert!(h.state().sketch.is_none(), "a circle closes its own outline: {}", h.state().status.text);
     let f = ids(&h, "floor");
     assert_eq!(f.len(), 1);
     let area = field(&h, f[0], "area_m2").as_f64().unwrap_or_default();
@@ -382,7 +381,7 @@ fn insulation_draws_detail_lines_as_batt_insulation_of_the_width_on_the_options_
     let mut h = app(BOX);
     press(&mut h, "Annotate");
     press(&mut h, "Insulation");
-    assert!(h.query_by_label("Modify | Place Insulation").is_some());
+    assert!(in_context(&h, "Modify | Place Insulation"));
     type_into(&mut h, "Width:", "150");
     click(&mut h, P2(1000.0, 3000.0));
     click(&mut h, P2(6000.0, 3000.0));
@@ -615,7 +614,7 @@ fn a_revision_cloud_is_sketched_round_a_rectangle_or_the_points_clicked_of_the_r
     let mut h = app(BOX);
     press(&mut h, "Annotate");
     press(&mut h, "Revision Cloud");
-    assert!(h.query_by_label("Modify | Place Revision Cloud").is_some(), "its contour sketch, not Properties");
+    assert!(in_context(&h, "Modify | Place Revision Cloud"), "its contour sketch, not Properties");
     type_into(&mut h, "Revision:", "Rev 3");
     press(&mut h, "Rectangle");
     click(&mut h, P2(1000.0, 1000.0));
@@ -677,7 +676,6 @@ fn pick_faces_stands_a_wall_on_the_face_of_a_mass_clicked() {
     let mut h = app(r#"mass {"boundary": [[0,0],[6000,0],[6000,4000],[0,4000]], "height": 3000}"#);
     shortcut(&mut h, "WA");
     press(&mut h, "Pick Faces");
-    assert!(h.query_by_label("Pick Lines").is_some(), "beside Pick Lines");
     click(&mut h, P2(3000.0, 0.0));
     let w = walls(&h);
     assert_eq!(w.len(), 1, "{w:?}");
@@ -712,9 +710,9 @@ fn a_fillets_radius_is_typed_once_its_two_lines_are_picked() {
     assert!(h.state().drawing.fillet.is_empty() && h.state().typed_length.is_empty(), "ready for the next");
 }
 
-/// Whether the button labelled `label` shows as pressed.
+/// Whether the button labelled `label` shows as pressed, in the Info Box or in the list of shapes it opens.
 fn pressed(h: &Harness<BimApp>, label: &str) -> bool {
-    h.get_by_label(label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    h.get_all_by_label(label).any(|n| n.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
 }
 
 /// The Draw panel shows the shape it draws as pressed, for walls, detail lines and a sketch alike: a click on another
@@ -730,10 +728,12 @@ fn the_draw_panel_shows_the_shape_in_hand_pressed() {
             }
             _ => tool(&mut h, start),
         }
-        assert!(pressed(&h, "Line"), "{start}: Line is the shape to begin with");
+        // A wall's line is drawn as one wall or as a chain of them, each its own geometry method.
+        let line = if start == "Wall" { "Chained walls" } else { "Line" };
+        assert!(pressed(&h, line), "{start}: {line} is the shape to begin with");
         press(&mut h, "Rectangle");
         assert!(pressed(&h, "Rectangle"), "{start}: Rectangle is pressed once clicked");
-        assert!(!pressed(&h, "Line"), "{start}: Line is not pressed any more");
+        assert!(!pressed(&h, line), "{start}: {line} is not pressed any more");
         if start != "Wall" {
             press(&mut h, "Spline");
             assert!(pressed(&h, "Spline"), "{start}: Spline is pressed once clicked");

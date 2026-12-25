@@ -115,6 +115,9 @@ fn drawn_box(h: &mut Harness<BimApp>) -> Option<([f64; 3], [f64; 3])> {
 fn the_linked_3d_view_floats_beside_the_plan_cut_to_what_the_plan_shows_in_both_profiles() {
     for rev in [false, true] {
         let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
+        // The 3D view a project starts with, beside the plan, is closed first.
+        h.state_mut().close_view(Sheet::View3D);
+        h.run();
         let project = Arc::clone(&h.state().session.model);
         assert!(drawn_box(&mut h).is_none(), "rev {rev}");
         press(&mut h, "Linked 3D View");

@@ -55,8 +55,6 @@ fn extrusion_roof_rotated_profile_grips_and_numeric_heights_work_in_both_profile
         }
         assert!(h.query_by_role_and_label(Role::TextInput, "Slope (°)").is_none());
         let history = h.state().session.history().len();
-        h.get_by_label("Edit Profile").scroll_to_me();
-        h.run();
         press(&mut h, "Edit Profile");
         assert!(h.state().sketch.is_some());
         h.run_steps(4);
@@ -101,8 +99,6 @@ fn extrusion_roof_rotated_profile_grips_and_numeric_heights_work_in_both_profile
                     .unwrap();
             }
         }
-        h.get_by_label("Finish Edit Mode").scroll_to_me();
-        h.run();
         press(&mut h, "Finish Edit Mode");
         assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
         assert_eq!(h.state().session.history().len(), history + 1);
@@ -139,7 +135,7 @@ fn on_floor(h: &Harness<BimApp>, p: P2) -> Pos2 {
 #[test]
 fn edit_boundary_in_3d_keeps_the_sketch_there_and_a_corner_dragged_over_the_floors_plane_moves_it() {
     let (mut h, _, f) = sketching();
-    assert!(h.query_by_label("Modify | Edit Boundary").is_some());
+    assert!(in_context(&h, "Modify | Edit Boundary"));
     assert_eq!(lines(&h).len(), 4, "its outline, as lines");
     h.run_steps(4);
     assert_eq!(h.state().sheet, Sheet::View3D, "the sketch stays in the 3D view: {}", h.state().status.text);
@@ -193,18 +189,21 @@ fn in_3d_the_draw_panels_rectangle_draws_a_hole_on_the_floors_plane() {
 fn a_sketch_begun_in_3d_holds_the_window_there_and_cancel_leaves_the_floor_as_it_was() {
     let (mut h, plan, f) = sketching();
     let before = field(&h, f, "boundary");
-    h.state_mut().open_sheet(plan);
-    h.run();
-    assert_eq!(h.state().sheet, Sheet::View3D, "back in the view the sketch began in");
-    assert!(h.state().status.error);
-    // Delete takes out the line picked; Cancel drops the sketch, the floor as it was.
+    // Delete takes out the line picked, once Escape has let the Line tool go.
     key(&mut h, Key::Escape);
     let mid = lines(&h)[0].middle();
     let at = on_floor(&h, mid);
     click_at(&mut h, at);
     key(&mut h, Key::Delete);
     assert_eq!(lines(&h).len(), 3);
-    press(&mut h, "Cancel Edit Mode");
+    // Edited, it holds the window: another view waits for an answer.
+    h.state_mut().open_sheet(plan);
+    h.run();
+    assert_eq!(h.state().sheet, Sheet::View3D, "still in the view the sketch began in");
+    press(&mut h, "Keep drawing");
+    assert_eq!(lines(&h).len(), 3);
+    // Cancel drops the sketch, the floor as it was.
+    press(&mut h, "Cancel · Esc");
     assert!(h.state().sketch.is_none());
     assert_eq!(field(&h, f, "boundary"), before);
     assert_eq!(h.state().selection, vec![f]);

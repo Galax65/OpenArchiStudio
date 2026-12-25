@@ -38,7 +38,7 @@ fn the_room_separator_tool_and_its_undo_step_are_in_italian() {
     // Wide enough for the Architecture tab's every panel: a narrower window folds some into their panel's list.
     h.set_size(vec2(1800.0, 900.0));
     h.run();
-    press(&mut h, "Architettura");
+    press(&mut h, "Design");
     assert!(h.query_by_label("Separatore di zona").is_some(), "the tool's button, in Italian");
     let s = &mut h.state_mut().session;
     s.execute("room_separator", &json!({"points": [[1000, 1000], [3000, 1000]]})).unwrap();

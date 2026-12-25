@@ -326,21 +326,17 @@ fn ctrl_z_while_sketching_takes_back_one_change_whole_not_one_line() {
 }
 
 #[test]
-fn a_sketch_stays_in_the_plan_it_began_in() {
+fn a_sketch_with_nothing_drawn_ends_as_another_plan_opens() {
     let mut h = app(BOX);
     shortcut(&mut h, "FR");
+    assert!(h.state().sketch.is_some());
     let first = h.state().sheet;
     let levels = h.state().session.model.levels();
     let second = levels.iter().map(|(id, _)| *id).find(|id| Sheet::Plan(*id) != first).expect("a second level");
     h.state_mut().open_sheet(Sheet::Plan(second));
     h.run();
-    assert_eq!(h.state().sheet, first, "back in the plan the sketch belongs to");
-    assert!(h.state().status.error && h.state().sketch.is_some());
-    // Finished or cancelled, the plan can be left.
-    press(&mut h, "Cancel Edit Mode");
-    h.state_mut().open_sheet(Sheet::Plan(second));
-    h.run();
     assert_eq!(h.state().sheet, Sheet::Plan(second));
+    assert!(h.state().sketch.is_none() && h.state().tool == Tool::Modify, "{:?}", h.state().tool);
 }
 
 /// Ctrl+Z as the user presses it: the Ctrl keys are read by `keys`, not the ribbon's Undo.

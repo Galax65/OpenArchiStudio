@@ -14,11 +14,12 @@ fn views(h: &Harness<BimApp>) -> Vec<(Id, String)> {
     plan_views.map(|(id, _)| (*id, m.view_name(*id).unwrap_or_default().to_string())).collect()
 }
 
-/// The first entry named `label` in the Project Browser: a button left of the views' tabs (Properties names a view too, but in a
-/// label).
+/// The first entry named `label` in the Navigator.
 fn in_browser<'a>(h: &'a Harness<BimApp>, label: &'a str) -> egui_kittest::Node<'a> {
-    let entries = h.get_all_by_label(label).filter(|n| n.rect().center().x < 290.0 && n.accesskit_node().role() == Role::Button);
-    entries.min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)).unwrap()
+    h.query_all_by_label(label)
+        .filter(|n| h.state().browser_rect.x_range().contains(n.rect().center().x) && n.accesskit_node().role() == Role::Button)
+        .min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y))
+        .unwrap_or_else(|| panic!("the Navigator lists no `{label}`"))
 }
 
 /// The Project Browser's row `label`, opened by a double click: it may lie below the palette's fold.
@@ -175,8 +176,8 @@ fn the_project_browser_lists_plan_views_and_deletes_one_from_its_right_click_men
     let (copy, name) = views(&h).remove(0);
     h.state_mut().sheet = Sheet::Plan(h.state().session.model.levels()[0].0);
     h.run();
-    // Listed under Floor Plans and under Ceiling Plans, beside its tab.
-    assert_eq!(h.get_all_by_label(&name).count(), 3);
+    // Listed once, under Stories, beside its tab: Ceiling Plans is folded.
+    assert_eq!(h.get_all_by_label(&name).count(), 2);
     // A right click offers the duplicates, and Delete for a plan view.
     in_browser(&h, &name).click_secondary();
     h.run();
@@ -212,7 +213,8 @@ fn a_plan_views_properties_name_its_level_and_a_dependents_name_its_parent() {
     assert!(h.query_by_label("Parent View").is_some());
     assert!(h.query_by_label("Edit View Range").is_none(), "a dependent follows its parent's range");
     // Visibility/Graphics is its parent's to open.
-    let vg = h.get_by_label("Visibility/Graphics");
+    open_menu(&mut h, "View");
+    let vg = h.get_all_by_label("Visibility/Graphics").last().unwrap();
     assert!(vg.accesskit_node().is_disabled());
 }
 
@@ -256,8 +258,8 @@ fn a_wall_drawn_over_a_scan_snaps_to_where_the_plan_cuts_it_unless_manage_snaps_
     std::fs::write(&path, face).unwrap();
     let mut h = app(&format!("{HOUSE}\npoint_cloud {}", json!({"path": path, "origin": "file"})));
     tool(&mut h, "Wall");
-    let f = hover(&mut h, P2(4010.0, -970.0)).unwrap();
-    assert_eq!((f.kind, f.at), (Kind::Point, P2(4000.0, -1000.0)));
+    let f = hover(&mut h, P2(3010.0, -970.0)).unwrap();
+    assert_eq!((f.kind, f.at), (Kind::Point, P2(3000.0, -1000.0)));
     key(&mut h, egui::Key::Escape);
     press(&mut h, "Manage");
     press(&mut h, "Snaps");
@@ -265,7 +267,7 @@ fn a_wall_drawn_over_a_scan_snaps_to_where_the_plan_cuts_it_unless_manage_snaps_
     press(&mut h, "Close");
     assert!(!h.state().snaps.cloud);
     tool(&mut h, "Wall");
-    assert_ne!(hover(&mut h, P2(4010.0, -970.0)).map(|f| f.kind), Some(Kind::Point));
+    assert_ne!(hover(&mut h, P2(3010.0, -970.0)).map(|f| f.kind), Some(Kind::Point));
 }
 
 #[test]

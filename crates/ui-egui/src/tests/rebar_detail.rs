@@ -98,8 +98,9 @@ fn the_dialog_can_place_the_detail_on_a_new_sheet_in_one_undo_step() {
 #[test]
 fn the_structure_tab_has_a_detail_button() {
     let mut h = window_on(app, true);
-    press(&mut h, "Structure");
-    press(&mut h, "Detail");
+    assert!(open_tool_tab(&mut h, "Structure"));
+    // Under Reinforcement: Document has a panel of that name.
+    from_list(&mut h, "Reinforcement", "Detail");
     assert!(h.state().detail_dialog.is_some());
 }
 

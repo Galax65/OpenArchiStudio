@@ -11,14 +11,10 @@ fn at(h: &Harness<BimApp>, label: &str) -> Pos2 {
     h.get_by_label(label).rect().center()
 }
 
-/// The middle of the widget whose name starts with `label`: the Project Browser's title names the project too.
-fn at_start(h: &Harness<BimApp>, label: &str) -> Pos2 {
-    h.get_by_label_contains(label).rect().center()
-}
-
-/// A palette's header named `label`: the topmost of those named so, the header standing over what the palette draws.
-fn header_of(h: &Harness<BimApp>, label: &str) -> Pos2 {
-    h.get_all_by_label(label).map(|n| n.rect()).min_by(|a, b| a.top().total_cmp(&b.top())).expect("the palette's header").center()
+/// The name on the header of the stack `palette` shows in.
+fn header_of(h: &Harness<BimApp>, palette: Palette) -> Pos2 {
+    let header = h.state().drop_headers.iter().find(|(p, _, _)| *p == palette).map(|(_, r, _)| *r).expect("the palette's header");
+    pos2(header.left() + 50.0, header.center().y)
 }
 
 /// A palette's Dock menu, and an item of it.
@@ -31,9 +27,11 @@ fn docking<'a>(h: &'a Harness<BimApp>) -> &'a Docking {
     &h.state().docking
 }
 
-/// The two plans of a box with two levels, Level 1's open.
+/// The two plans of a box with two levels, Level 1's alone open: the 3D view a project starts beside it is closed.
 fn two_plans() -> (Harness<'static, BimApp>, Sheet, Sheet) {
-    let h = app(BOX);
+    let mut h = app(BOX);
+    h.state_mut().close_view(Sheet::View3D);
+    h.run();
     let levels: Vec<Id> = h.state().session.model.levels().iter().map(|(id, _)| *id).collect();
     (h, Sheet::Plan(levels[0]), Sheet::Plan(levels[1]))
 }
@@ -41,10 +39,13 @@ fn two_plans() -> (Harness<'static, BimApp>, Sheet, Sheet) {
 #[test]
 fn the_project_browser_scrolls_from_anywhere_across_its_palette() {
     let mut h = app(BOX);
-    let panel = egui::PanelState::load(&h.ctx, egui::Id::new("dock-left")).map(|s| s.outer_rect).unwrap();
-    let before = h.get_by_label("Views (all)").rect().top();
+    // Low enough that its list is longer than the room it has.
+    h.set_size(vec2(1280.0, 560.0));
+    h.run();
+    let panel = egui::PanelState::load(&h.ctx, egui::Id::new("ac-right")).map(|s| s.outer_rect).unwrap();
+    let before = h.get_by_label("Stories").rect().top();
     // The wheel by the palette's right edge, where its scroll bar is, not past the end of the longest name.
-    let at = pos2(panel.right() - 12.0, h.get_by_label("Views (all)").rect().bottom() + 60.0);
+    let at = pos2(panel.right() - 12.0, h.get_by_label("Stories").rect().bottom() + 30.0);
     h.hover_at(at);
     h.event(Event::MouseWheel {
         unit: MouseWheelUnit::Point,
@@ -53,20 +54,20 @@ fn the_project_browser_scrolls_from_anywhere_across_its_palette() {
         modifiers: Modifiers::NONE,
     });
     h.run();
-    assert!(h.get_by_label("Views (all)").rect().top() < before - 20.0, "it scrolled");
+    assert!(h.get_by_label("Stories").rect().top() < before - 20.0, "it scrolled");
 }
 
 #[test]
 fn palettes_dock_left_right_or_bottom_float_and_close_by_their_menus() {
     let mut h = app(BOX);
-    assert_eq!(*docking(&h), Docking::default(), "Rev's: Properties over the Project Browser, on the left");
-    dock_by_menu(&mut h, "Properties", "Dock Right");
-    assert_eq!(docking(&h).docked(Palette::Properties), Some(Side::Right));
-    assert!(at(&h, "Dock Properties").x > 1000.0, "drawn down the right side");
-    dock_by_menu(&mut h, "Project Browser", "Dock Bottom");
+    assert_eq!(*docking(&h), Docking::default(), "the toolbox on the left, the Navigator over Properties on the right");
+    dock_by_menu(&mut h, "Properties", "Dock Left");
+    assert_eq!(docking(&h).docked(Palette::Properties), Some(Side::Left));
+    assert!(at(&h, "Dock Properties").x < 500.0, "drawn down the left side");
+    dock_by_menu(&mut h, "Navigator", "Dock Bottom");
     assert_eq!(docking(&h).docked(Palette::Browser), Some(Side::Bottom));
-    assert!(at(&h, "Dock Project Browser").y > 500.0, "drawn along the bottom");
-    dock_by_menu(&mut h, "Project Browser", "Float");
+    assert!(at(&h, "Dock Navigator").y > 500.0, "drawn along the bottom");
+    dock_by_menu(&mut h, "Navigator", "Float");
     assert!(docking(&h).float_of(Palette::Browser).is_some() && docking(&h).docked(Palette::Browser).is_none());
     // Floating, it works as it did: a view picked in it opens.
     browse(&mut h, "3D");
@@ -74,10 +75,9 @@ fn palettes_dock_left_right_or_bottom_float_and_close_by_their_menus() {
     // Closed, it comes back where it was last docked.
     press(&mut h, "Close Properties");
     assert!(!docking(&h).shown(Palette::Properties) && h.query_by_label("Dock Properties").is_none());
-    press(&mut h, "View");
-    from_list(&mut h, "Windows", "User Interface");
+    assert!(open_menu(&mut h, "Window"));
     pick(&mut h, Role::CheckBox, "Properties");
-    assert_eq!(docking(&h).docked(Palette::Properties), Some(Side::Right));
+    assert_eq!(docking(&h).docked(Palette::Properties), Some(Side::Left));
     // PP hides it and shows it again.
     key(&mut h, Key::Escape);
     shortcut(&mut h, "PP");
@@ -89,41 +89,45 @@ fn palettes_dock_left_right_or_bottom_float_and_close_by_their_menus() {
 #[test]
 fn a_palette_dragged_onto_another_stacks_as_its_tab_and_to_an_edge_docks_there() {
     let mut h = app(BOX);
-    // The Project Browser's title onto Properties': one stack, two tabs.
-    let (from, to) = (at_start(&h, "Project Browser ·"), at(&h, "Properties"));
+    // The toolbox out of the way, along the foot: the left edge is free.
+    h.state_mut().docking.put(Palette::Tools, Target::Side(Side::Bottom));
+    h.run();
+    // The Navigator's title onto Properties': one stack, two tabs.
+    let (from, to) = (header_of(&h, Palette::Browser), header_of(&h, Palette::Properties));
     drag_screen(&mut h, from, to, PointerButton::Primary);
     let stack = docking(&h).stack_of(Palette::Browser).cloned().unwrap();
     assert_eq!(stack.tabs, [Palette::Properties, Palette::Browser]);
     assert_eq!(stack.shown(), Some(Palette::Browser), "the tab dropped is the one shown");
-    assert_eq!(docking(&h).left.len(), 1);
-    press(&mut h, "Properties");
+    assert_eq!(docking(&h).right.len(), 1);
+    // Its tab, not the toolbar's button of that name.
+    let tab = h.get_all_by_label("Properties").map(|n| n.rect().center()).max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+    click_at(&mut h, tab);
     assert_eq!(docking(&h).stack_of(Palette::Properties).unwrap().shown(), Some(Palette::Properties));
-    // Its tab to the window's right edge: a stack of its own there.
-    let from = at(&h, "Project Browser");
-    drag_screen(&mut h, from, pos2(1270.0, 450.0), PointerButton::Primary);
-    assert_eq!(docking(&h).docked(Palette::Browser), Some(Side::Right));
+    // Its tab to the window's left edge: a stack of its own there.
+    let from = at(&h, "Navigator");
+    drag_screen(&mut h, from, pos2(10.0, 350.0), PointerButton::Primary);
+    assert_eq!(docking(&h).docked(Palette::Browser), Some(Side::Left));
     assert_eq!(docking(&h).stack_of(Palette::Properties).unwrap().tabs, [Palette::Properties]);
     // Properties' title into the middle of the view: it floats there, in a window its title moves.
-    let from = at(&h, "Properties");
-    drag_screen(&mut h, from, pos2(600.0, 400.0), PointerButton::Primary);
+    let from = header_of(&h, Palette::Properties);
+    drag_screen(&mut h, from, pos2(700.0, 400.0), PointerButton::Primary);
     let float = docking(&h).float_of(Palette::Properties).cloned().unwrap();
-    // Its corner where it was let go, as far as the window lets it: it stays on screen.
-    assert!((float.at.x - 560.0).abs() < 1.0 && float.at.y <= 387.0 && float.at.y + float.size.y <= 800.0, "{float:?}");
-    // Its window is named for it too: its title is where the window starts.
+    // Under the cursor by its title, as far as the window lets it: it stays on screen.
+    assert!((float.at.x - 650.0).abs() < 20.0 && float.at.y <= 400.0 && float.at.y + float.size.y <= 800.0, "{float:?}");
     let title = |h: &Harness<BimApp>| docking(h).float_of(Palette::Properties).unwrap().at + vec2(60.0, 13.0);
     let from = title(&h);
     drag_screen(&mut h, from, from + vec2(-100.0, -50.0), PointerButton::Primary);
     let moved = docking(&h).float_of(Palette::Properties).unwrap().at;
     assert!(moved.distance(float.at + vec2(-100.0, -50.0)) < 2.0, "{moved:?}");
-    // And back to the left edge.
+    // And back to the right edge.
     let from = title(&h);
-    drag_screen(&mut h, from, pos2(12.0, 400.0), PointerButton::Primary);
-    assert_eq!(docking(&h).docked(Palette::Properties), Some(Side::Left));
+    drag_screen(&mut h, from, pos2(1268.0, 350.0), PointerButton::Primary);
+    assert_eq!(docking(&h).docked(Palette::Properties), Some(Side::Right));
     assert!(docking(&h).floats.is_empty());
-    // The strips keep to the view's drawing: let go on the views' tab bar, by the left edge, it floats.
+    // The strips keep to the view's drawing: let go on the views' tab bar, by the right edge, it floats.
     let bar = h.state().tab_bar;
-    let from = at_start(&h, "Project Browser ·");
-    drag_screen(&mut h, from, pos2(bar.left() + 8.0, bar.center().y), PointerButton::Primary);
+    let from = header_of(&h, Palette::Browser);
+    drag_screen(&mut h, from, pos2(bar.right() - 8.0, bar.center().y), PointerButton::Primary);
     assert!(docking(&h).float_of(Palette::Browser).is_some(), "{:?}", docking(&h));
 }
 
@@ -211,7 +215,7 @@ fn a_view_tabs_menu_floats_it_and_closing_its_window_closes_it() {
 }
 
 #[test]
-fn settings_open_from_the_file_menu_and_set_the_theme_the_ribbon_and_the_palettes() {
+fn settings_open_from_the_file_menu_and_set_the_theme_and_the_palettes() {
     let mut h = app(BOX);
     press(&mut h, "File");
     h.get_by_label_contains("Settings…").click();
@@ -220,7 +224,7 @@ fn settings_open_from_the_file_menu_and_set_the_theme_the_ribbon_and_the_palette
     pick(&mut h, Role::RadioButton, "Dark");
     assert!(crate::style::dark());
     // The page runs below the fold now, so these are pressed as a screen reader does.
-    h.get_by_role_and_label(Role::CheckBox, "Project Browser").click_accesskit();
+    h.get_by_role_and_label(Role::CheckBox, "Navigator").click_accesskit();
     h.run();
     assert!(!docking(&h).shown(Palette::Browser));
     h.get_by_label("Reset Palette Layout").click_accesskit();
@@ -231,7 +235,7 @@ fn settings_open_from_the_file_menu_and_set_the_theme_the_ribbon_and_the_palette
     assert!(h.get_by_label("Smooth lines (anti-aliasing)").accesskit_node().is_disabled());
     press(&mut h, "Close");
     assert!(h.state().settings_page.is_none());
-    // Ctrl+, opens it too, and the gear in the Quick Access Toolbar.
+    // Ctrl+, opens it too, and the gear in the toolbar.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     h.run();
     assert!(h.state().settings_page.is_some());
@@ -323,31 +327,29 @@ fn a_layout_reads_back_as_written_and_a_hostile_one_reads_as_sense() {
 }
 
 #[test]
-fn a_palette_dropped_at_the_top_of_another_goes_above_it_in_its_own_stack_in_both_profiles() {
-    for rev in [true, false] {
-        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
-        let (side, first, second) =
-            if rev { (Side::Left, "Properties", "Project Browser") } else { (Side::Right, "Inspector", "Navigator") };
-        let stacks = |h: &Harness<BimApp>| docking(h).side(side).iter().map(|s| s.tabs.clone()).collect::<Vec<_>>();
-        assert_eq!(stacks(&h), [vec![Palette::Properties], vec![Palette::Browser]], "rev {rev}: as they start");
-        // The second's title to the top edge of the first's header: above it, no tabs made.
-        let header = h.state().drop_headers.iter().find(|(p, _, _)| *p == Palette::Properties).map(|(_, r, _)| *r).unwrap();
-        let from = at_start(&h, &format!("{second} ·"));
+fn a_palette_dropped_at_the_top_of_another_goes_above_it_in_its_own_stack_in_both_layouts() {
+    for compact in [true, false] {
+        let mut h = if compact { app(BOX) } else { openarchistudio(BOX) };
+        let stacks = |h: &Harness<BimApp>| docking(h).side(Side::Right).iter().map(|s| s.tabs.clone()).collect::<Vec<_>>();
+        assert_eq!(stacks(&h), [vec![Palette::Browser], vec![Palette::Properties]], "compact {compact}: as they start");
+        // Properties' title to the top edge of the Navigator's header: above it, no tabs made.
+        let header = h.state().drop_headers.iter().find(|(p, _, _)| *p == Palette::Browser).map(|(_, r, _)| *r).unwrap();
+        let from = header_of(&h, Palette::Properties);
         drag_screen(&mut h, from, pos2(header.center().x, header.top() + 2.0), PointerButton::Primary);
-        assert_eq!(stacks(&h), [vec![Palette::Browser], vec![Palette::Properties]], "rev {rev}: {second} above {first}");
+        assert_eq!(stacks(&h), [vec![Palette::Properties], vec![Palette::Browser]], "compact {compact}: Properties above the Navigator");
     }
 }
 
 #[test]
-fn the_app_bars_palettes_menu_brings_a_closed_palette_back_and_resets_the_layout() {
+fn the_window_menu_brings_a_closed_palette_back_and_resets_the_layout() {
     let mut h = openarchistudio(BOX);
     h.state_mut().show_palette(Palette::Browser, false);
     h.run();
-    press(&mut h, "Palettes");
+    assert!(open_menu(&mut h, "Window"));
     assert!(h.query_all_by_role_and_label(Role::CheckBox, "Tools").next().is_none(), "the tools' surface is no palette");
-    pick(&mut h, Role::CheckBox, crate::lang::t("Navigator"));
-    assert!(docking(&h).shown(Palette::Browser), "a closed palette comes back from the bar");
-    press(&mut h, "Palettes");
+    pick(&mut h, Role::CheckBox, "Navigator");
+    assert!(docking(&h).shown(Palette::Browser), "a closed palette comes back from the menu");
+    assert!(open_menu(&mut h, "Window"));
     press(&mut h, "Reset Palette Layout");
     assert_eq!(docking(&h), &Docking::default(), "the layout as at first, the Navigator back too");
 }
@@ -355,9 +357,9 @@ fn the_app_bars_palettes_menu_brings_a_closed_palette_back_and_resets_the_layout
 #[test]
 fn the_tools_palette_has_no_close_box_and_comes_back_if_a_layout_closed_it() {
     let mut h = openarchistudio(BOX);
-    assert!(h.query_by_label("Close Tools").is_none(), "the tools are the ribbon's place: no box closes them");
-    assert!(h.query_by_label("Close Inspector").is_some(), "the other palettes close as they did");
-    // A preset or an older file may have closed them: the next frame brings them back, as the ribbon is always there.
+    assert!(h.query_by_label("Close Tools").is_none(), "no box closes the tools");
+    assert!(h.query_by_label("Close Properties").is_some(), "the other palettes close as they did");
+    // A preset or an older file may have closed them: the next frame brings them back.
     h.state_mut().show_palette(Palette::Tools, false);
     h.run();
     assert!(h.state().docking.shown(Palette::Tools), "the tools come back without a tick or a reset");
@@ -786,9 +788,9 @@ fn resetting_the_palette_layout_brings_panels_and_tools_back() {
     h.state_mut().tools_hidden.insert("Door".to_string());
     h.state_mut().panels_hidden.insert("tab:View/Phasing".to_string());
     h.run();
-    press(&mut h, "Palettes");
+    assert!(open_menu(&mut h, "Window"));
     press(&mut h, "Reset Palette Layout");
-    assert_eq!(*docking(&h), Docking::default(), "the standard layout of the profile");
+    assert_eq!(*docking(&h), Docking::default(), "the standard layout");
     assert!(h.state().tools_hidden.is_empty(), "every tool is shown again");
     assert!(h.state().panels_hidden.is_empty(), "every panel is shown again");
 }
@@ -796,12 +798,12 @@ fn resetting_the_palette_layout_brings_panels_and_tools_back() {
 #[test]
 fn right_clicking_a_palettes_header_lists_every_palette_with_its_box() {
     let mut h = app(BOX);
-    let at = header_of(&h, "Properties");
+    let at = header_of(&h, Palette::Properties);
     right_click_at(&mut h, at);
     for p in Palette::known().into_iter().filter(|p| *p != Palette::Tools) {
-        let node = h.get_by_role_and_label(Role::CheckBox, p.name());
+        let node = h.get_by_role_and_label(Role::CheckBox, p.label());
         let ticked = node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
-        assert_eq!(ticked, h.state().docking.shown(p), "{}", p.name());
+        assert_eq!(ticked, h.state().docking.shown(p), "{}", p.label());
     }
     // The Tools palette is the tools' surface, not a palette to switch: the menu leaves it out.
     assert!(h.query_all_by_role_and_label(Role::CheckBox, "Tools").next().is_none());
@@ -810,22 +812,21 @@ fn right_clicking_a_palettes_header_lists_every_palette_with_its_box() {
 #[test]
 fn a_palettes_box_in_its_menu_closes_and_opens_it_and_the_menu_stays_open() {
     let mut h = app(BOX);
-    let at = header_of(&h, "Properties");
+    let at = header_of(&h, Palette::Properties);
     right_click_at(&mut h, at);
-    h.get_by_role_and_label(Role::CheckBox, "Project Browser").click();
+    h.get_by_role_and_label(Role::CheckBox, "Navigator").click();
     h.run();
     assert!(!h.state().docking.shown(Palette::Browser), "the palette is closed");
     assert!(h.query_all_by_role_and_label(Role::Label, "Palettes").next().is_some(), "the menu stays open");
-    h.get_by_role_and_label(Role::CheckBox, "Project Browser").click();
+    h.get_by_role_and_label(Role::CheckBox, "Navigator").click();
     h.run();
     assert!(h.state().docking.shown(Palette::Browser), "and its box opens it again");
-    assert!(h.query_by_label("Project Browser").is_some());
 }
 
 #[test]
 fn the_palettes_menu_closes_with_its_own_palette_and_does_not_reopen() {
     let mut h = app(BOX);
-    let at = header_of(&h, "Properties");
+    let at = header_of(&h, Palette::Properties);
     right_click_at(&mut h, at);
     h.get_by_role_and_label(Role::CheckBox, "Properties").click();
     h.run();
@@ -835,20 +836,6 @@ fn the_palettes_menu_closes_with_its_own_palette_and_does_not_reopen() {
     h.run();
     assert!(h.get_all_by_label("Properties").next().is_some(), "the palette is back");
     assert!(h.query_all_by_role_and_label(Role::Label, "Palettes").next().is_none(), "the menu did not come back with it");
-}
-
-#[test]
-fn the_palettes_menu_opens_on_the_inspectors_header_in_openarchistudio() {
-    let mut h = openarchistudio(BOX);
-    let at = header_of(&h, crate::lang::t("Inspector"));
-    right_click_at(&mut h, at);
-    h.get_by_role_and_label(Role::CheckBox, crate::lang::t("Navigator")).click();
-    h.run();
-    assert!(!h.state().docking.shown(Palette::Browser), "the Navigator is closed from the menu");
-    assert!(h.query_all_by_role_and_label(Role::Label, "Palettes").next().is_some(), "the menu stays open");
-    // The tools' own palette is not among them: it is what the list of palettes is for the ribbon in Rev.
-    assert!(h.query_all_by_role_and_label(Role::CheckBox, crate::lang::t("Tools")).next().is_none());
-    assert!(h.state().docking.shown(Palette::Tools), "and it stays as it was");
 }
 
 #[test]

@@ -55,7 +55,7 @@ fn snap_overrides_accept_custom_sequences_and_chords_in_the_project_and_object()
     let object = h.state().sheet;
     let quadrants = "ui.snap.quadrants";
     let tangents = "ui.snap.tangents";
-    for (id, binding) in [(quadrants, "JX"), (tangents, "Ctrl+Shift+Q"), (quadrants, "F12"), (tangents, "Shift+Q")] {
+    for (id, binding) in [(quadrants, "JX"), (tangents, "Ctrl+Shift+Q"), (quadrants, "F12"), (tangents, "Shift+F9")] {
         h.state_mut().shortcuts.add_binding(id, parse_binding(binding).unwrap(), false).unwrap();
     }
     for sheet in [project, object] {
@@ -69,7 +69,7 @@ fn snap_overrides_accept_custom_sequences_and_chords_in_the_project_and_object()
         assert_eq!(h.state().snap_once, Some(Once::Only(Kind::Tangent)));
         key(&mut h, Key::F12);
         assert_eq!(h.state().snap_once, Some(Once::Only(Kind::Quadrant)));
-        h.key_press_modifiers(Modifiers::SHIFT, Key::Q);
+        h.key_press_modifiers(Modifiers::SHIFT, Key::F9);
         h.run();
         assert_eq!(h.state().snap_once, Some(Once::Only(Kind::Tangent)));
     }

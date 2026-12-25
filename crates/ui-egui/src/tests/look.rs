@@ -2,9 +2,9 @@
 
 use super::*;
 
-/// The left edge of the ribbon's first tab.
-fn first_tab(h: &Harness<BimApp>) -> f32 {
-    h.get_by_label("Architecture").rect().left()
+/// The left edge of the toolbox's first tool.
+fn first_tool(h: &Harness<BimApp>) -> f32 {
+    h.get_all_by_label("Pointer").map(|n| n.rect().left()).min_by(f32::total_cmp).unwrap()
 }
 
 #[test]
@@ -14,15 +14,15 @@ fn the_compact_layout_puts_the_cards_flush_and_the_settings_file_keeps_it() {
     let mut h = openarchistudio(BOX);
     h.state_mut().use_settings(file.clone());
     h.run();
-    let floating = first_tab(&h);
+    let floating = first_tool(&h);
     press(&mut h, "Settings");
     // Below the Settings page's fold: pressed as a screen reader does.
     h.get_by_role_and_label(Role::RadioButton, "Compact").click_accesskit();
     h.run();
     press(&mut h, "Close");
     assert!(h.state().compact);
-    let flush = first_tab(&h);
-    assert_eq!(floating - flush, f32::from(crate::style::GAP), "the ribbon's card no longer stands off the window's edge");
+    let flush = first_tool(&h);
+    assert_eq!(floating - flush, f32::from(crate::style::GAP), "the toolbox no longer stands off the window's edge");
     let kept: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(kept["layout"], "compact");
     // A window started on the same file is laid out as this one was left, and Floating puts the cards back.
@@ -30,12 +30,12 @@ fn the_compact_layout_puts_the_cards_flush_and_the_settings_file_keeps_it() {
     again.state_mut().use_settings(file.clone());
     again.run();
     assert!(again.state().compact);
-    assert_eq!(first_tab(&again), flush);
+    assert_eq!(first_tool(&again), flush);
     press(&mut again, "Settings");
     again.get_by_role_and_label(Role::RadioButton, "Floating").click_accesskit();
     again.run();
     press(&mut again, "Close");
-    assert_eq!(first_tab(&again), floating);
+    assert_eq!(first_tool(&again), floating);
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
@@ -45,8 +45,8 @@ fn a_click_on_a_card_or_between_cards_is_no_click_on_the_view() {
     tool(&mut h, "Wall");
     let walls = ids(&h, "wall").len();
     let view = h.state().view_rect;
-    // On the Options Bar's card, on the status bar's, and in the gap between the Properties card and the view.
-    let options = h.get_by_label("Modify | Place Wall").rect().center();
+    // On the Info Box, on the status bar's card, and in the gap between the toolbox and the view.
+    let options = h.get_by_label("Location Line:").rect().center();
     for at in [options, pos2(view.center().x, view.bottom() + 20.0), pos2(view.left() - 3.0, view.center().y)] {
         click_at(&mut h, at);
         click_at(&mut h, at + vec2(40.0, 0.0));
@@ -87,19 +87,19 @@ fn the_views_tabs_and_its_control_bar_float_over_it_and_a_click_on_them_is_no_cl
 }
 
 #[test]
-fn the_options_bar_floats_over_the_view_while_it_has_something_on_it_and_the_view_never_moves() {
+fn the_info_box_has_its_own_row_over_the_view_and_the_view_never_moves() {
     let mut h = openarchistudio(BOX);
     let view = h.state().view_rect;
-    assert!(h.query_by_label("Location Line:").is_none(), "with nothing to set there's no bar");
+    assert!(h.query_by_label("Location Line:").is_none(), "with nothing to set there are no options");
     tool(&mut h, "Wall");
-    assert_eq!(h.state().view_rect, view, "the bar coming takes no room from the view");
+    assert_eq!(h.state().view_rect, view, "the options coming take no room from the view");
     let field = h.get_by_label("Location Line:").rect();
-    assert!(view.contains_rect(field), "it lies over the view: {field:?} in {view:?}");
+    assert!(field.bottom() <= view.top(), "they stand over the view: {field:?} over {view:?}");
     key(&mut h, Key::Escape);
     key(&mut h, Key::Escape);
     click(&mut h, P2(0.0, 3000.0));
     assert_eq!(h.state().selection.len(), 1);
-    assert_eq!(h.state().view_rect, view, "nor does a selection's");
+    assert_eq!(h.state().view_rect, view, "nor do a selection's");
 }
 
 #[test]

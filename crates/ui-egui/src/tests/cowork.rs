@@ -52,12 +52,7 @@ fn the_interface_changes_the_project_only_through_exec() {
         }
     }
     // The funnel itself, and the sample house, which replaces the project (never a host's to run).
-    let funnel = [
-        "lib.rs: self.session.execute(",
-        "lib.rs: self.session.transaction(",
-        "lib.rs: self.session.script_atomic(",
-        "lib.rs: self.session.script_atomic(",
-    ];
+    let funnel = ["lib.rs: self.session.execute(", "lib.rs: self.session.transaction(", "lib.rs: self.session.script_atomic("];
     for f in funnel {
         let at = found.iter().position(|x| x == f).unwrap_or_else(|| panic!("the funnel is there: {f}"));
         found.remove(at);

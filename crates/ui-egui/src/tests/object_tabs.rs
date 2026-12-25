@@ -222,9 +222,9 @@ fn find_on_an_object_tab_lists_and_runs_the_objects_own_commands() {
     find_and_run(&mut h, "delete");
     assert!(h.state().active_object().unwrap().draft_object().unwrap().forms.is_empty(), "the object's form deleted");
     assert_eq!(h.state().session.model.to_json().unwrap(), project, "the project is as it was");
-    // An object view opened from Find opens its tab; Ctrl+K opens it on an object tab too.
-    chord(&mut h, Modifiers::COMMAND, Key::K);
-    assert!(h.state().find.is_some(), "Ctrl+K opens Find");
+    // An object view opened from Find opens its tab; Ctrl+F opens it on an object tab too.
+    chord(&mut h, Modifiers::COMMAND, Key::F);
+    assert!(h.state().find.is_some(), "Ctrl+F opens Find");
     key(&mut h, Key::Escape);
     assert!(h.state().find.is_none());
     find_and_run(&mut h, "floor plan ref");

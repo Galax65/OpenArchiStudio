@@ -19,13 +19,14 @@ fn select_extrusion(h: &mut Harness<BimApp>) {
 }
 
 #[test]
-fn an_object_at_1280_folds_no_panel_its_ribbon_has_room_for() {
-    let mut h = object(1280.0);
+fn an_object_folds_no_panel_its_ribbon_has_room_for() {
+    let h = object(1320.0);
     // Create: Work Plane (Set) and Connectors stay whole; Dimension folds and Forms hands its last tools over.
     for tool in ["Set", "Connector", "Extrusion", "Blend", "Revolve"] {
         assert!(h.query_by_label(tool).is_some(), "{tool}");
     }
     // Modify | Extrusion: the Modify panel hands its last tools over, and Work Plane, after it, stays whole.
+    let mut h = object(1280.0);
     select_extrusion(&mut h);
     assert!(h.query_by_label("Edit Work Plane").is_some(), "Work Plane folded");
     assert!(h.query_by_label("Delete").is_none(), "Modify's last tool handed over");

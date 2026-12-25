@@ -109,8 +109,8 @@ fn built_in_rows_have_no_delete_and_del_leaves_them_alone() {
     assert!(h.query_by_label("Delete").is_none(), "a standard schedule has no Delete");
     key(&mut h, Key::Escape);
     // `{3D}` is built in too: picked and opened, never deleted.
-    type_into(&mut h, FIND, "{3D}");
-    click_in(&mut h, "{3D}", Modifiers::NONE);
+    type_into(&mut h, FIND, "3D");
+    click_in(&mut h, "3D", Modifiers::NONE);
     let before = h.state().session.model.elements.len();
     key(&mut h, Key::Delete);
     assert_eq!(h.state().session.model.elements.len(), before);

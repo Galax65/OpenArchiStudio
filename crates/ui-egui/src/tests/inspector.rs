@@ -236,7 +236,7 @@ fn door_space_cycles_the_opens_choices_with_one_undo_each_and_reopens() {
         h.run();
         assert_eq!(flips(&h.state().session), want);
     }
-    h.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     h.run();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("door.arch");

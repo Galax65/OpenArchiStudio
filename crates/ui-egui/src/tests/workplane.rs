@@ -53,6 +53,7 @@ fn on_plane(h: &Harness<BimApp>, p: P2) -> Pos2 {
 
 /// A rectangle drawn with the Draw panel's Rectangle, corner to corner on the work plane, and the sketch finished.
 fn rectangle(h: &mut Harness<BimApp>, a: P2, b: P2) {
+    several_contours(h);
     press(h, "Rectangle");
     let at = on_plane(h, a);
     click_at(h, at);
@@ -177,7 +178,7 @@ fn in_a_plan_the_floor_tool_sketches_at_once_and_walls_outline_puts_the_walls_ou
         ),
         "straight into sketch mode"
     );
-    assert!(h.query_by_label("Modify | Create Floor Boundary").is_some());
+    assert!(in_context(&h, "Modify | Create Floor Boundary"));
     press(&mut h, "Walls' Outline");
     super::choose(&mut h, "Location Line:", "Wall Centre Line");
     press(&mut h, "DRAW");

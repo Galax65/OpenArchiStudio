@@ -39,15 +39,6 @@ fn underlay(h: &Harness<BimApp>, view: Id) -> Option<openarchistudio_core::under
 fn show_underlay_in_properties_starts_with_the_level_below() {
     let mut h = app(FLOORS);
     let view = level_two(&mut h);
-    // Properties is a short palette: scroll it down to the Underlay group.
-    h.hover_at(pos2(180.0, 420.0));
-    h.event(Event::MouseWheel {
-        phase: TouchPhase::Move,
-        unit: MouseWheelUnit::Point,
-        delta: vec2(0.0, -3000.0),
-        modifiers: Modifiers::NONE,
-    });
-    h.run();
     pick(&mut h, Role::CheckBox, "Show Underlay");
     let u = underlay(&h, view).expect("an underlay");
     let m = &h.state().session.model;
@@ -110,7 +101,7 @@ fn move_and_rotate_pick_in_the_view_while_the_dialog_stands_aside() {
     click(&mut h, P2(3000.0, 5000.0));
     let u = underlay(&h, view).unwrap();
     assert!((u.angle - 90.0).abs() < 1e-6, "{u:?}");
-    press_near(&mut h, "Reset Position", "Rotate");
+    press(&mut h, "Reset Position");
     assert!(underlay(&h, view).unwrap().placed());
 }
 

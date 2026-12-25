@@ -195,10 +195,10 @@ fn a_dark_canvas_colour_draws_the_plan_in_light_ink_and_a_light_one_in_dark_what
             let ground = rgb(canvas);
             assert_eq!(crate::style::dark(), theme == ThemePreference::Dark, "rev {rev}: the interface keeps its theme");
             assert_eq!(crate::style::canvas_dark(), dark, "rev {rev}: the drawing takes the ink {canvas:?} wants");
-            // A card of the interface over the view (its frame, its icons) reads on its own ground, not the canvas's.
+            // A card of the interface over the view (its frame, its icons, a guide's tab) reads on its own ground, not the canvas's.
             let p = pal();
             let mut ink = plan_ink(&h, ground);
-            ink.retain(|c| ![p.icon, p.border, p.text, p.muted].contains(c));
+            ink.retain(|c| ![p.icon, p.border, p.text, p.muted, crate::canvas::guides::INK].contains(c));
             assert!(!ink.is_empty(), "rev {rev}: the plan is drawn on {canvas:?}");
             for c in ink {
                 assert!(contrast(c, ground) >= 3.0, "rev {rev}: a line in {c:?} on {canvas:?} is {:.2}:1", contrast(c, ground));

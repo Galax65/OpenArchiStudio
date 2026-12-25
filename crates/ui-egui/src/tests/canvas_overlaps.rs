@@ -4,23 +4,6 @@ use super::object_views::view;
 use super::*;
 use openarchistudio_core::object::views::{Side, Which};
 
-/// A wall and a floor through its foot.
-const WALLS: &str = r#"wall {"points": [[0, 2000], [6000, 2000]], "height": 3000}
-floor {"boundary": [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], "offset": 300}"#;
-
-#[test]
-fn a_tool_with_options_keeps_its_card() {
-    let mut h = app(WALLS);
-    h.set_size(egui::vec2(1600.0, 1000.0));
-    h.run();
-    press(&mut h, "Architecture");
-    press(&mut h, "Wall");
-    for _ in 0..2 {
-        h.run();
-    }
-    assert!(h.state().options_rect.width() > 50.0, "Wall's options: {:?}", h.state().options_rect);
-}
-
 #[test]
 fn the_refusal_card_stands_above_the_view_control_bar() {
     use super::object_views::view;
@@ -67,7 +50,12 @@ fn an_object_view_is_drawn_between_the_options_bar_row_and_the_view_control_bar_
             }
             let drawn = editor(&h).views.drawn.expect("drawn");
             let bar = h.state().object_bar_top;
-            assert!(drawn.bottom() <= bar - 2.0, "{own} {which:?}: drawn down to {} over the bar at {bar}", drawn.bottom());
+            // The compact layout leaves no gap between the two.
+            assert!(
+                drawn.bottom() <= bar - if own { 2.0 } else { 0.0 },
+                "{own} {which:?}: drawn down to {} over the bar at {bar}",
+                drawn.bottom()
+            );
             // A tool's card on the Options Bar's row, over none of the drawing; the view as it was.
             if which.is_some() {
                 shortcut(&mut h, "RP");

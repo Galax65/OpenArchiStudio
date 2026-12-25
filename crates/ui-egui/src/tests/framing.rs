@@ -185,14 +185,10 @@ fn framing_members_are_a_schedule_category_and_framing_a_walls_subcategory() {
 }
 
 #[test]
-fn the_tools_palette_has_frame_in_openarchistudios_own_profile() {
+fn frame_is_in_the_structure_menu_in_the_floating_layout_too() {
     let mut h = openarchistudio(STUDS);
     let walls = ids(&h, "wall");
     select(&mut h, &walls[..1]);
-    let structure = h.get_all_by_label("Structure").map(|n| n.rect()).find(|r| r.left() < 60.0).unwrap();
-    click_at(&mut h, structure.center());
-    h.get_by_label("Frame").scroll_to_me();
-    h.run();
     press(&mut h, "Frame");
     if egui::Popup::is_any_open(&h.ctx) {
         press(&mut h, openarchistudio_core::framing::DEFAULT_TYPE);
@@ -220,7 +216,7 @@ fn framing_speaks_portuguese_and_spanish_and_leaves_no_english() {
     let english = |h: &Harness<BimApp>, l: Lang| -> Vec<String> {
         h.query_all(By::new())
             .filter_map(|n| n.accesskit_node().label().or_else(|| n.accesskit_node().value()))
-            .filter(|s| crate::lang::translated_in(l, s).is_some_and(|x| x != s))
+            .filter(|s| crate::lang::translated_in(l, s).is_some_and(|x| x != s) && *s != h.state().session.model.name)
             .collect()
     };
     for (l, tab, frame, framing) in

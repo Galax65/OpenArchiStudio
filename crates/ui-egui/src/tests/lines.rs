@@ -231,7 +231,7 @@ fn detail_lines_selected_become_a_group_placed_again_from_the_detail_panel_and_u
     assert_eq!(h.state().selection, [all[1]]);
     let at = h.state().screen(P2(5500.0, 2500.0));
     right_click_at(&mut h, at);
-    choose_item(&mut h, "Ungroup");
+    choose_item(&mut h, "Separate group instance");
     assert_eq!((groups(&h).len(), ids(&h, "line").len()), (1, 4));
     assert_eq!(h.state().selection.len(), 2, "its lines, selected");
 }

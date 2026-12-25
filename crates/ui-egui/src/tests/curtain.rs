@@ -24,9 +24,7 @@ fn draw_wall(h: &mut Harness<BimApp>, name: &str, from: P2, to: P2) {
 #[test]
 fn the_curtain_wall_tool_draws_a_wall_of_a_curtain_type_on_its_face() {
     let mut h = app("");
-    press(&mut h, "Architecture");
-    press(&mut h, "Build ▾");
-    press(&mut h, "Curtain Wall");
+    tool(&mut h, "Curtain Wall");
     assert_eq!(h.state().types.get("wall").map(String::as_str), Some("Curtain Wall"));
     click(&mut h, P2(0.0, 0.0));
     click(&mut h, P2(6000.0, 0.0));

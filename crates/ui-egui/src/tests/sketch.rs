@@ -23,7 +23,7 @@ fn sketched(h: &Harness<BimApp>) -> usize {
 fn edit_boundary_draws_a_hole_with_a_rectangle_and_finish_makes_it_the_floors_in_one_step() {
     let (mut h, f) = floored();
     press(&mut h, "Edit Boundary");
-    assert!(h.query_by_label("Modify | Edit Boundary").is_some());
+    assert!(in_context(&h, "Modify | Edit Boundary"));
     assert_eq!(sketched(&h), 4, "its outline, as lines");
     assert!(h.state().selection.is_empty());
     press(&mut h, "Rectangle");
@@ -70,7 +70,8 @@ fn finish_names_what_is_wrong_on_the_lines_and_cancel_leaves_the_floor_as_it_was
 fn a_floor_is_sketched_line_by_line_closed_on_its_first_point_and_ctrl_z_takes_back_a_line() {
     let mut h = app(BOX);
     press(&mut h, "Floor");
-    assert!(h.query_by_label("Modify | Create Floor Boundary").is_some());
+    assert!(in_context(&h, "Modify | Create Floor Boundary"));
+    several_contours(&mut h);
     for p in [P2(1000.0, 1000.0), P2(5000.0, 1000.0), P2(5000.0, 4000.0), P2(1000.0, 4000.0), P2(1000.0, 1000.0)] {
         click(&mut h, p);
     }
@@ -109,6 +110,7 @@ fn line_of(h: &Harness<BimApp>, a: P2, b: P2) -> Option<usize> {
 fn a_finished_sketchs_lines_have_ids_that_edit_boundary_brings_back() {
     let mut h = app(BOX);
     press(&mut h, "Floor");
+    several_contours(&mut h);
     press(&mut h, "Rectangle");
     click(&mut h, P2(1000.0, 1000.0));
     click(&mut h, P2(5000.0, 4000.0));
@@ -216,24 +218,26 @@ fn arcs_and_picked_walls_close_loops_too() {
 fn a_line_snaps_to_the_middle_of_a_sketch_line() {
     let mut h = app(BOX);
     press(&mut h, "Floor");
+    several_contours(&mut h);
     click(&mut h, P2(1000.0, 1000.0));
     click(&mut h, P2(5000.0, 1000.0));
+    // Escape lets the chain go, and the tool: Line begins another.
     key(&mut h, Key::Escape);
+    press(&mut h, "Line");
     click(&mut h, P2(3040.0, 1030.0));
     click(&mut h, P2(3000.0, 4000.0));
     assert_eq!(lines(&h)[1].start(), P2(3000.0, 1000.0), "{:?}", lines(&h));
 }
 
 #[test]
-fn finish_cancel_and_edit_boundary_stand_at_the_ribbons_right_end() {
+fn finish_and_cancel_stand_on_the_sketch_bar_over_the_view() {
     let (mut h, _) = floored();
-    let width = h.ctx.content_rect().width();
-    let x = |h: &Harness<BimApp>, label: &str| h.get_by_label(label).rect().center().x;
-    assert!(x(&h, "Edit Boundary") > width * 0.75, "{} of {width}", x(&h, "Edit Boundary"));
     press(&mut h, "Edit Boundary");
-    let (fx, cx) = (x(&h, "Finish Edit Mode"), x(&h, "Cancel Edit Mode"));
-    assert!(fx > width * 0.75 && cx > width * 0.75, "{fx} {cx} of {width}");
-    assert!(x(&h, "Line") < width * 0.5);
+    let view = h.state().view_rect.top();
+    for label in ["Finish contour · Enter", "Cancel · Esc"] {
+        let r = h.get_by_label(label).rect();
+        assert!(r.bottom() <= view, "{label}: {r:?} over the view from {view}");
+    }
 }
 
 #[test]
@@ -262,20 +266,39 @@ fn with_an_offset_left_on_the_options_bar_a_rectangle_stays_joined_and_a_spline_
 }
 
 #[test]
-fn leaving_the_sketchs_plan_takes_the_window_back_and_keeps_the_tool_it_was_drawing_with() {
+fn leaving_the_sketchs_plan_drops_an_empty_sketch_and_asks_about_the_lines_drawn() {
     let mut h = app(&format!("{BOX}\nsection {{\"start\": [-1000, 3000], \"end\": [9000, 3000]}}"));
-    let (plan, section) = (h.state().sheet, ids(&h, "section")[0]);
-    press(&mut h, "Annotate");
-    press(&mut h, "Filled Region");
-    press(&mut h, "Rectangle");
-    assert!(matches!(h.state().tool, Tool::SketchLine(_)));
-    // A tab or the Project Browser opens another view: the window goes back to the plan, and the sketch goes on with its tool.
-    h.state_mut().open_sheet(Sheet::Section(section));
+    let (plan, section) = (h.state().sheet, Sheet::Section(ids(&h, "section")[0]));
+    let begin = |h: &mut Harness<BimApp>| {
+        press(h, "Annotate");
+        press(h, "Filled Region");
+        press(h, "Rectangle");
+        assert!(matches!(h.state().tool, Tool::SketchLine(_)));
+    };
+    // Nothing drawn: another view opens, and the sketch belongs to none.
+    begin(&mut h);
+    h.state_mut().open_sheet(section);
     h.run();
-    assert_eq!(h.state().sheet, plan, "back in the plan");
-    assert!(h.state().sketch.is_some());
+    assert_eq!(h.state().sheet, section);
+    assert!(h.state().sketch.is_none());
+    // With lines drawn the window stays and asks. Keep Drawing goes on with the tool and the shape in hand.
+    h.state_mut().open_sheet(plan);
+    h.run();
+    begin(&mut h);
+    click(&mut h, P2(1000.0, 1000.0));
+    click(&mut h, P2(3000.0, 2000.0));
+    h.state_mut().open_sheet(section);
+    h.run();
+    assert_eq!(h.state().sheet, plan, "still in the plan");
+    press(&mut h, "Keep drawing");
+    assert_eq!(h.state().sketch.as_ref().map(|s| s.lines.len()), Some(4));
     assert!(matches!(h.state().tool, Tool::SketchLine(_)), "{:?}: the tool is the sketch's, not Modify", h.state().tool);
     assert_eq!(h.state().shape(), crate::draw::Shape::Rectangle, "and so is the shape");
+    // Finish Contour makes the region and opens the view asked for.
+    h.state_mut().open_sheet(section);
+    h.run();
+    press(&mut h, "Finish contour");
+    assert_eq!((h.state().sheet, ids(&h, "region").len()), (section, 1), "{}", h.state().status.text);
 }
 
 #[test]
@@ -1112,7 +1135,7 @@ fn massings_property_line_sketches_the_sites_boundary_and_finish_makes_it() {
     let mut h = app(BOX);
     press(&mut h, "Massing");
     press(&mut h, "Property Line");
-    assert!(h.query_by_label("Modify | Create Property Line Sketch").is_some());
+    assert!(in_context(&h, "Modify | Create Property Line Sketch"));
     for p in [P2(1000.0, 1000.0), P2(5000.0, 1000.0), P2(5000.0, 4000.0), P2(1000.0, 4000.0), P2(1000.0, 1000.0)] {
         click(&mut h, p);
     }

@@ -229,6 +229,8 @@ fn roof_framing_speaks_portuguese_and_spanish_and_leaves_no_english() {
         ] {
             assert!(crate::lang::translated_in(l, label).is_some_and(|x| x != label), "{l:?}: {label}");
         }
+        // The project's name, on its own row of the Navigator.
+        missed.retain(|w| w != "Project");
         missed.sort();
         missed.dedup();
         assert!(missed.is_empty(), "{l:?} left in English: {missed:?}");

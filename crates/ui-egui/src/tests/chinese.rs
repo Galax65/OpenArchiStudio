@@ -18,13 +18,13 @@ fn the_window_speaks_chinese_once_it_is_put_in_it_and_keeps_to_it() {
     h.state_mut().set_lang(&ctx, Lang::Chinese);
     h.run();
     assert_eq!(h.state().lang, Lang::Chinese);
-    for word in ["文件", "建筑", "注释", "体量建模", "视图", "管理", "修改"] {
-        assert!(h.query_all_by_label(word).next().is_some(), "the ribbon's tab `{word}`");
+    for word in ["文件", "编辑", "视图", "工具", "修改"] {
+        assert!(h.query_all_by_label(word).next().is_some(), "the menu or group `{word}`");
     }
-    assert!(h.query_by_label("Architecture").is_none());
+    assert!(h.query_by_label("View").is_none());
     // New projects are named in the project's language, which is never Chinese.
     press(&mut h, "文件");
-    h.get_by_label_contains("新建").click();
+    h.get_by_label("新建 ⏵").click();
     h.run();
     let levels: Vec<String> = h.state().session.model.levels().iter().map(|(_, l)| l.name.clone()).collect();
     assert_eq!(levels, ["Level 1", "Level 2"]);
@@ -46,11 +46,11 @@ fn the_window_speaks_traditional_chinese_apart_from_the_simplified_and_keeps_to_
     h.state_mut().set_lang(&ctx, Lang::TraditionalChinese);
     h.run();
     assert_eq!(h.state().lang, Lang::TraditionalChinese);
-    for word in ["檔案", "建築", "註釋", "體量建模", "視圖", "管理", "修改"] {
-        assert!(h.query_all_by_label(word).next().is_some(), "the ribbon's tab `{word}`");
+    for word in ["檔案", "編輯", "視圖", "工具", "修改"] {
+        assert!(h.query_all_by_label(word).next().is_some(), "the menu or group `{word}`");
     }
     assert!(h.query_all_by_label("建筑").next().is_none(), "no Simplified word on a Traditional window");
-    assert!(h.query_by_label("Architecture").is_none());
+    assert!(h.query_by_label("View").is_none());
     // The settings file has its code, and a window started on the file is in it.
     assert_eq!(language_in(&file), Some(Lang::TraditionalChinese));
     let mut again = app(BOX);

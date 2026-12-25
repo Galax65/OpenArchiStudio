@@ -35,6 +35,8 @@ fn hide_and_isolate(h: &mut Harness<BimApp>) {
         // A click where the hidden wall was finds what is behind it, or nothing: never the hidden wall.
         let at = if hidden == front { on_front } else { on_back };
         assert!(!picks(h, at).contains(&hidden), "{letters}: the hidden wall is still picked");
+        // A click on nothing began a selection box.
+        key(h, Key::Escape);
         shortcut(h, "HR");
         for _ in 0..4 {
             h.run();

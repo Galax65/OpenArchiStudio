@@ -39,7 +39,7 @@ fn edit_profile_on_a_curtain_wall_offers_straight_lines_only_and_cuts_its_grid()
     assert_eq!(h.state().sketch.as_ref().map(|sk| sk.lines.len()), Some(4), "its rectangle");
     // Straight lines only: no arc, circle or spline in the Draw panel.
     for shape in ["Line", "Rectangle", "Polyline"] {
-        assert!(h.query_by_label(shape).is_some(), "{shape} is offered");
+        assert!(h.query_all_by_label(shape).next().is_some(), "{shape} is offered");
     }
     for shape in ["Circle", "Spline", "Ellipse", "Fillet Arc", "Pick Walls"] {
         assert!(h.query_by_label(shape).is_none(), "{shape} isn't");
@@ -69,7 +69,7 @@ fn a_plain_walls_profile_keeps_every_draw_tool() {
     let mut h = app(r#"wall {"points": [[0, 0], [3000, 0]], "height": 3000}
 section {"start": [-1000, -3000], "end": [4000, -3000]}"#);
     sketching(&mut h);
-    assert!(h.query_by_label("Circle").is_some());
+    assert!(h.query_all_by_label("Circle").next().is_some());
 }
 
 #[test]

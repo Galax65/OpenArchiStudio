@@ -12,7 +12,7 @@ fn old_profiles_open_with_the_toolbox_and_navigator() {
         let mut h = app(BOX);
         h.state_mut().use_settings(file.clone());
         h.run();
-        assert!(h.state().compact);
+        assert!(!h.state().compact, "the layout the file kept");
         assert_eq!(h.state().docking, crate::dock::Docking::default());
         assert_eq!(h.ctx.options(|o| o.theme_preference), egui::ThemePreference::Dark);
     }
@@ -55,9 +55,9 @@ fn find_runs_a_tool_or_opens_a_view_by_what_is_typed_in_both_profiles() {
         h.state_mut().compact = profile;
         h.run();
         let find = |h: &mut Harness<BimApp>, text: &str| {
-            h.key_press_modifiers(Modifiers::COMMAND, Key::K);
+            h.key_press_modifiers(Modifiers::COMMAND, Key::F);
             h.run();
-            assert!(h.state().find.is_some(), "Ctrl+K opens Find ({profile:?})");
+            assert!(h.state().find.is_some(), "Ctrl+F opens Find ({profile:?})");
             h.event(egui::Event::Text(text.to_string()));
             h.run();
             key(h, Key::Enter);

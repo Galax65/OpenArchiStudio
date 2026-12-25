@@ -19,15 +19,15 @@ fn rectangle(h: &mut Harness<BimApp>, a: P2, b: P2) {
 }
 
 #[test]
-fn the_roof_tool_draws_its_own_contour_and_finish_makes_one_roof_in_one_step() {
+fn the_roof_tool_draws_its_own_contour_and_closing_it_makes_one_roof_in_one_step() {
     let mut h = app(BOX);
     assert!(ids(&h, "roof").is_empty());
     press(&mut h, "Roof");
     assert!(matches!(contour(&h), Some(crate::contour::ContourTarget::Roof { .. })), "Boundary Line at once");
-    assert!(h.query_by_label("Modify | Create Roof Footprint").is_some());
-    rectangle(&mut h, P2(1000.0, 1000.0), P2(7000.0, 5000.0));
+    assert!(in_context(&h, "Modify | Create Roof Footprint"));
     let steps = h.state().session.history().len();
-    press(&mut h, "Finish Edit Mode");
+    // One outline makes the roof as it closes.
+    rectangle(&mut h, P2(1000.0, 1000.0), P2(7000.0, 5000.0));
     assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
     let roofs = ids(&h, "roof");
     assert_eq!(roofs.len(), 1, "{}", h.state().status.text);
@@ -41,6 +41,7 @@ fn cancelling_a_roof_contour_leaves_the_model_as_it_was() {
     let mut h = app(BOX);
     let steps = h.state().session.history().len();
     press(&mut h, "Roof");
+    several_contours(&mut h);
     rectangle(&mut h, P2(1000.0, 1000.0), P2(7000.0, 5000.0));
     press(&mut h, "Cancel Edit Mode");
     assert!(h.state().sketch.is_none());
@@ -52,6 +53,7 @@ fn cancelling_a_roof_contour_leaves_the_model_as_it_was() {
 fn a_roof_contour_with_an_inner_loop_makes_courtyards() {
     let mut h = app(BOX);
     press(&mut h, "Roof");
+    several_contours(&mut h);
     rectangle(&mut h, P2(1000.0, 1000.0), P2(7000.0, 5000.0));
     rectangle(&mut h, P2(2000.0, 2000.0), P2(6000.0, 4000.0));
     press(&mut h, "Finish Edit Mode");
@@ -122,7 +124,6 @@ fn edit_boundary_with_an_island_makes_another_floor_in_one_step() {
     let mut h = app(BOX);
     press(&mut h, "Floor");
     rectangle(&mut h, P2(1000.0, 1000.0), P2(7000.0, 5000.0));
-    press(&mut h, "Finish Edit Mode");
     let original = ids(&h, "floor")[0];
     press(&mut h, "Modify | Floors");
     press(&mut h, "Edit Boundary");
@@ -144,6 +145,7 @@ fn edit_boundary_with_an_island_makes_another_floor_in_one_step() {
 fn a_roof_contour_with_an_island_makes_two_roofs() {
     let mut h = app(BOX);
     press(&mut h, "Roof");
+    several_contours(&mut h);
     rectangle(&mut h, P2(1000.0, 1000.0), P2(7000.0, 5000.0));
     rectangle(&mut h, P2(2000.0, 2000.0), P2(6000.0, 4000.0));
     rectangle(&mut h, P2(3000.0, 2500.0), P2(5000.0, 3500.0));

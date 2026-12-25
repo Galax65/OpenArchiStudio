@@ -25,7 +25,8 @@ fn scale_by_a_percentage_grows_the_selection_about_the_point_clicked() {
     let id = line(&h);
     click(&mut h, P2(2000.0, 1000.0));
     assert_eq!(h.state().selection, [id]);
-    press_near(&mut h, "Scale", "Rotate");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    h.run();
     assert_eq!(h.state().tool, Tool::Scale(Step::Choose), "the popup asks how first");
     assert!(h.query_by_label("By percentage").is_some() && h.query_by_label("By length between two points").is_some());
     type_into(&mut h, "Percentage:", "50");

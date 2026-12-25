@@ -215,7 +215,7 @@ fn delete_with_several_selected_takes_them_all_away_and_one_undo_brings_them_all
     assert_eq!((f.forms.len(), f.symbols.len(), f.lines.len(), f.dimensions.len()), (2, 1, 1, 1), "one Undo, all of it back");
     assert!(f.planes.iter().any(|p| p.guid == g(EDGE)), "Edge too");
     // And one Redo takes them all away again.
-    h.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     h.run();
     let f = editor(&h).draft_object().unwrap();
     assert!(f.forms.is_empty() && f.symbols.is_empty() && f.lines.is_empty(), "one Redo, all of it gone again");
@@ -323,7 +323,7 @@ fn what_redo_takes_away_goes_from_the_selection() {
     assert!(editor(&h).planes.iter().any(|p| p.guid == g(EDGE)), "back");
     click_object(&mut h, [-1300.0, -300.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Plane(g(EDGE))]);
-    h.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     h.run();
     assert!(!editor(&h).planes.iter().any(|p| p.guid == g(EDGE)), "redone");
     assert!(selected(&h).is_empty(), "and gone from the selection: {:?}", selected(&h));

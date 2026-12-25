@@ -128,8 +128,18 @@ fn a_plugins_panels_are_listed_under_its_tab_in_the_panels_menu() {
     let dir = tempfile::tempdir().unwrap();
     folder(dir.path());
     let Some(mut h) = window_with_plugins(dir.path()) else { return };
-    let pos = h.get_by_role_and_label(Role::Button, "Build ▾").rect().center();
-    right_click_at(&mut h, pos);
+    // From any panel's name: the toolbox's Insert group, open.
+    // The toolbox is longer than the window: each is scrolled to.
+    let left = |h: &mut Harness<BimApp>, label: &str| {
+        let right = h.state().view_rect.left();
+        h.get_all_by_label(label).rfind(|n| n.rect().center().x < right).unwrap().scroll_to_me();
+        h.run();
+        h.get_all_by_label(label).map(|n| n.rect().center()).rfind(|c| c.x < right).unwrap()
+    };
+    let at = left(&mut h, "Insert");
+    click_at(&mut h, at);
+    let at = left(&mut h, "Link");
+    right_click_at(&mut h, at);
     press(&mut h, "Other Tabs ⏵");
     press(&mut h, "Areas ⏵");
     h.get_by_role_and_label(Role::CheckBox, "Rooms").click();
@@ -200,10 +210,10 @@ fn find_lists_a_plugin_s_function_and_runs_it_as_its_button_does() {
     let dir = tempfile::tempdir().unwrap();
     folder(dir.path());
     let Some(mut h) = window_with_plugins(dir.path()) else { return };
-    // Ctrl+K finds the plugin's function by its label and the plugin's name.
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+    // Ctrl+F finds the plugin's function by its label and the plugin's name.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
     h.run();
-    assert!(h.state().find.is_some(), "Ctrl+K opens Find");
+    assert!(h.state().find.is_some(), "Ctrl+F opens Find");
     h.event(egui::Event::Text("summ".to_string()));
     h.run();
     h.get_by_label_contains("Summary · Sample").click();
@@ -258,12 +268,11 @@ fn a_plugin_function_that_needs_a_file_asks_for_it_in_the_system_dialog() {
 }
 
 #[test]
-fn a_plugin_tab_is_on_the_ribbon_and_its_button_runs_the_plugin() {
+fn a_plugin_tab_is_in_the_tools_menu_and_its_button_runs_the_plugin() {
     let dir = tempfile::tempdir().unwrap();
     folder(dir.path());
     let Some(mut h) = window_with_plugins(dir.path()) else { return };
-    assert!(h.query_by_label("Areas").is_some(), "the plugin's tab is in the ribbon");
-    press(&mut h, "Areas");
+    assert!(open_tool_tab(&mut h, "Areas"), "the plugin's tab is in the Tools menu");
     let before = h.state().session.history().len();
     press(&mut h, "Area Summary");
     assert!(!h.state().status.error, "{}", h.state().status.text);
@@ -279,14 +288,15 @@ fn a_new_project_keeps_the_plugins_their_tab_and_their_commands() {
     let dir = tempfile::tempdir().unwrap();
     folder(dir.path());
     let Some(mut h) = window_with_plugins(dir.path()) else { return };
-    assert!(h.query_by_label("Areas").is_some());
+    assert!(open_tool_tab(&mut h, "Areas"));
+    open_menu(&mut h, "Tools");
     // File > New > Project: New is a list of Project and Object here.
     new_project(&mut h);
     assert!(h.state().session.model.name == "Project", "a new project");
     assert_eq!(h.state().plugin_tabs.len(), 1, "the plugin's tab stays");
     assert_eq!(h.state().plugins.plugins[0].status, openarchistudio_plugin::Status::Loaded);
     assert!(h.state().session.external_command("plugin:sample:summary").is_some(), "its commands stay registered");
-    assert!(h.query_by_label("Areas").is_some(), "and the tab is drawn again");
+    assert!(open_tool_tab(&mut h, "Areas"), "and the tab is drawn again");
 }
 
 fn open_report(h: &mut Harness<'static, BimApp>, title: &str, text: &str, format: ReportFormat) {
@@ -439,7 +449,7 @@ fn a_plugin_panel_opens_with_its_widgets_and_its_button_runs_the_plugin() {
     h.state_mut().show_palette(palette, true);
     h.run();
     assert!(h.query_by_label("Totals by level").is_some(), "the panel's label is drawn");
-    assert!(h.query_all_by_label("Level").count() >= 2, "its level caption and its combo box");
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::ComboBox, "Level").is_some(), "its levels, a list named by its caption");
     // The button calls the plugin's function with the panel's values: one call, and this one only reads.
     let before = h.state().session.history().len();
     h.get_by_label("Summarise").click();

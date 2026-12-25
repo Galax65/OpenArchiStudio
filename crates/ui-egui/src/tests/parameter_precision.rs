@@ -80,23 +80,23 @@ fn precision_instance_units_and_angle_keep_upstream_display_and_parsing() {
     let id = ids(&h, "component")[0];
     h.state_mut().selection = vec![id];
     h.run();
-    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Height").accesskit_node().value(), Some("0.50 m".into()));
-    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Rotation").accesskit_node().value(), Some("0°".into()));
+    assert_eq!(text_field(&h, "Height").accesskit_node().value(), Some("0.50 m".into()));
+    assert_eq!(text_field(&h, "Rotation").accesskit_node().value(), Some("0°".into()));
     type_into(&mut h, "Rotation", "22.5°");
     key(&mut h, Key::Enter);
     assert_eq!(field(&h, id, "angle"), json!(22.5));
-    let original_params = field(&h, id, "params");
+    let original_params = field(&h, id, "values");
     type_into(&mut h, "Height", "1/8\"");
     key(&mut h, Key::Enter);
-    assert_eq!(field(&h, id, "params")["Height"], json!(3.175));
+    assert_eq!(field(&h, id, "values")["Height"], json!(3.175));
     let before = Arc::clone(&h.state().session.model);
     press(&mut h, "Apply");
     assert!(Arc::ptr_eq(&before, &h.state().session.model));
     h.state_mut().session.execute("undo", &json!({})).unwrap();
-    assert_eq!(field(&h, id, "params"), original_params);
+    assert_eq!(field(&h, id, "values"), original_params);
     assert_eq!(field(&h, id, "angle"), json!(22.5));
     h.state_mut().session.execute("redo", &json!({})).unwrap();
-    assert_eq!(field(&h, id, "params")["Height"], json!(3.175));
+    assert_eq!(field(&h, id, "values")["Height"], json!(3.175));
 }
 
 #[test]
@@ -196,15 +196,15 @@ fn precision_instance_fields_are_change_only_controls() {
     let id = ids(&h, "component")[0];
     type_into(&mut h, "Height", "0.055");
     key(&mut h, Key::Enter);
-    assert_eq!(field(&h, id, "params")["Height"], json!(55.0));
+    assert_eq!(field(&h, id, "values")["Height"], json!(55.0));
     press(&mut h, "Apply");
-    assert_eq!(field(&h, id, "params")["Height"], json!(55.0));
+    assert_eq!(field(&h, id, "values")["Height"], json!(55.0));
     type_into(&mut h, "Height", "3 mm");
     key(&mut h, Key::Enter);
-    assert_eq!(field(&h, id, "params")["Height"], json!(3.0));
+    assert_eq!(field(&h, id, "values")["Height"], json!(3.0));
     type_into(&mut h, "Height", "125 mm");
     key(&mut h, Key::Escape);
-    assert_eq!(field(&h, id, "params")["Height"], json!(3.0));
+    assert_eq!(field(&h, id, "values")["Height"], json!(3.0));
 }
 
 fn layer_text(h: &mut Harness<BimApp>, index: usize, text: &str) {
@@ -353,7 +353,7 @@ fn precision_project_decimals_keep_their_display_and_untouched_values() {
         let field = h.state().session.model.field(55.0);
         let expected = if field.ends_with('m') { field } else { format!("{field} m") };
         let expected_precision = h.state().session.model.decimals;
-        assert_eq!(h.get_by_role_and_label(Role::TextInput, "Width").accesskit_node().value(), Some(expected));
+        assert_eq!(text_field(&h, "Width").accesskit_node().value(), Some(expected));
         type_into(&mut h, "Gap", "4 mm");
         press(&mut h, "Apply");
         press(&mut h, "Apply");

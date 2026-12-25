@@ -221,7 +221,7 @@ fn floor_framing_speaks_portuguese_and_spanish_and_leaves_no_english() {
     let english = |h: &Harness<BimApp>, l: Lang| -> Vec<String> {
         h.query_all(By::new())
             .filter_map(|n| n.accesskit_node().label().or_else(|| n.accesskit_node().value()))
-            .filter(|s| crate::lang::translated_in(l, s).is_some_and(|x| x != s))
+            .filter(|s| crate::lang::translated_in(l, s).is_some_and(|x| x != s) && *s != h.state().session.model.name)
             .collect()
     };
     for (l, framing, direction) in

@@ -122,11 +122,14 @@ fn a_script_and_a_button_an_agent_writes_appear_as_they_come() {
     assert!(h.query_by_label("Edit Row").is_some(), "its row has the pencil that opens it in the editor");
     store.set_button(Button::from_json(&json!({"label": "Two Walls", "script": "Row", "panel": "Walls"})).unwrap()).unwrap();
     a_moment(&mut h);
-    assert!(h.query_by_label("Two Walls").is_some(), "its button is on the tab");
+    assert!(open_tool_tab(&mut h, "PyAddins"));
+    assert!(h.query_by_label("Two Walls").is_some(), "its button is in the PyAddins menu");
+    open_menu(&mut h, "Tools");
     assert_eq!(h.state().pyaddins.buttons[0].panel, "Walls");
     // Deleted, both go.
     store.delete("Row").unwrap();
     a_moment(&mut h);
+    assert!(open_tool_tab(&mut h, "PyAddins"));
     assert!(h.query_by_label("Two Walls").is_none() && h.query_by_label("Row").is_none());
 }
 
@@ -200,15 +203,39 @@ fn stop_ends_a_script_that_would_run_forever() {
     start(&mut h, "Spin");
     h.run_steps(3);
     assert!(h.state().pyaddins.running.is_some());
+    // From the same menu, a frame at a time: the window repaints while the script runs.
+    let menus: &[&str] = if h.query_by_label("Stop").is_some() { &[] } else { &["Tools", "PyAddins ⏵"] };
+    for &label in menus {
+        let at = h.get_all_by_label(label).map(|n| n.rect()).min_by(|a, b| a.top().total_cmp(&b.top())).unwrap().center();
+        h.hover_at(at);
+        h.step();
+        for pressed in [true, false] {
+            h.event(Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+            h.step();
+        }
+        h.run_steps(3);
+    }
     start(&mut h, "Stop");
     until_done(&mut h);
     assert!(h.state().status.text.contains("stopped") || h.state().status.error, "{}", h.state().status.text);
     // Its shortcut, XS, stops it too: frames are stepped, as the window repaints while it runs.
+    if h.query_by_label("Spin").is_none() {
+        press(&mut h, "PyAddins");
+    }
     start(&mut h, "Spin");
     h.run_steps(3);
     assert!(h.state().pyaddins.running.is_some());
-    shortcut(&mut h, "XS");
-    h.step();
+    // With no menu open, which would take the letters.
+    if egui::Popup::is_any_open(&h.ctx) {
+        h.key_press(Key::Escape);
+        h.run_steps(3);
+    }
+    // Both in one frame: X alone is a tool's.
+    for key in [Key::X, Key::S] {
+        for pressed in [true, false] {
+            h.input_mut().events.push(Event::Key { key, pressed, modifiers: Modifiers::NONE, repeat: false, physical_key: None });
+        }
+    }
     h.step();
     until_done(&mut h);
     assert!(h.state().status.text.contains("stopped") || h.state().status.error, "{}", h.state().status.text);
@@ -218,9 +245,8 @@ fn stop_ends_a_script_that_would_run_forever() {
 fn the_pyaddins_tools_and_their_shortcuts_are_in_both_profiles() {
     for rev in [false, true] {
         let (mut h, _dir, store) = folder(if rev { app(BOX) } else { openarchistudio(BOX) });
-        // The tab: the ribbon's in Rev, the Tools palette's rail in OpenArchiStudio.
+        // Tools > PyAddins.
         press(&mut h, "PyAddins");
-        assert_eq!(h.state().tab, Tab::PyAddins, "rev {rev}");
         for tool in ["Player", "Python", "New Script", "Folder", "Restart"] {
             assert!(h.query_by_label(tool).is_some(), "{tool} (rev {rev})");
         }
@@ -309,6 +335,8 @@ fn the_sample_changes_wall_types_picked_from_two_lists() {
     assert_eq!((form(&h, "from_type"), form(&h, "to_type")), ("Timber Frame Exterior - 235mm".into(), "Timber Frame - 205mm".into()));
     // From: Generic, what the box's walls are; To: Exterior.
     let list = |h: &mut Harness<BimApp>, input: &str, pick: &str| {
+        h.get_by_role_and_label(Role::ComboBox, input).scroll_to_me();
+        h.run();
         h.get_by_role_and_label(Role::ComboBox, input).click();
         h.run();
         h.get_all_by_label(pick).last().unwrap().click();
@@ -342,7 +370,10 @@ fn the_player_keeps_its_width_frame_after_frame() {
     h.state_mut().pyaddins.reload();
     press(&mut h, "PyAddins");
     press(&mut h, "Player");
-    let width = |h: &Harness<BimApp>| egui::PanelState::load(&h.ctx, egui::Id::new("dock-right")).map(|s| s.outer_rect.width()).unwrap();
+    let width = |h: &Harness<BimApp>| {
+        let header = h.state().drop_headers.iter().find(|(p, _, _)| *p == Palette::Scripts);
+        header.map(|(_, r, _)| r.width()).unwrap()
+    };
     let before = width(&h);
     h.run_steps(20);
     assert_eq!(width(&h), before, "the palette with its rows closed");
@@ -461,6 +492,8 @@ fn with_two_buttons_the_ribbon_list_deletes_the_chosen_one_and_leaves_the_other(
     // Two: the list starts on a new button, so nothing is deleted by a stray click.
     assert_eq!(h.state().pyaddins.selected_button, None);
     assert!(h.get_by_label("Delete Button").accesskit_node().is_disabled());
+    h.get_by_role_and_label(Role::ComboBox, "Button on the ribbon").scroll_to_me();
+    h.run();
     h.get_by_role_and_label(Role::ComboBox, "Button on the ribbon").click();
     h.run();
     h.get_all_by_label("Four Walls — More").last().unwrap().click();

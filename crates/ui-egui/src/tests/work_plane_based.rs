@@ -81,7 +81,7 @@ fn place_on_face_puts_a_work_plane_based_object_on_the_floor_in_plan_and_the_cei
     assert_eq!(field(&h, c, "offset"), json!(300.0));
     // Off the floor: nothing to place on, said so.
     let before = ids(&h, "component").len();
-    click(&mut h, P2(-3000.0, 3000.0));
+    click(&mut h, P2(-1500.0, 2000.0));
     assert_eq!(ids(&h, "component").len(), before);
     assert!(h.state().status.error, "{:?}", h.state().status);
     // In the ceiling plan: on the ceiling's underside.
@@ -117,26 +117,18 @@ fn rp_starts_the_reference_plane_tool_as_revits_does() {
     let mut h = app(BOX);
     shortcut(&mut h, "RP");
     assert!(matches!(h.state().tool, Tool::ReferencePlane(None)), "{:?}", h.state().tool);
-    assert!(h.query_by_label("Modify | Place Reference Plane").is_some());
+    assert!(in_context(&h, "Modify | Place Reference Plane"));
     // Keyboard Shortcuts lists it, by its name.
     assert!(crate::shortcuts().iter().any(|(letters, name)| *letters == "RP" && *name == "Reference Plane"));
 }
 
 #[test]
-fn the_ref_plane_button_stands_beside_set_on_architecture_and_starts_the_reference_plane_tool() {
-    // Wide enough for the whole tab: the button itself, after Set.
+fn ref_plane_stands_under_set_in_the_design_menu_and_starts_the_reference_plane_tool() {
     let mut h = app(BOX);
-    h.set_size(vec2(2400.0, 900.0));
-    h.run();
     press(&mut h, "Architecture");
     let (set, rp) = (h.get_by_label("Set").rect(), h.get_by_label("Ref Plane").rect());
-    assert!(rp.left() >= set.right() - 1.0 && (rp.center().y - set.center().y).abs() < 2.0, "beside Set: {set:?} {rp:?}");
+    assert!((rp.top() - set.bottom()).abs() < 2.0, "the row after Set: {set:?} {rp:?}");
     press(&mut h, "Ref Plane");
-    assert!(matches!(h.state().tool, Tool::ReferencePlane(None)), "{:?}", h.state().tool);
-    // Where the window folds the panel, its list has it.
-    let mut h = app(BOX);
-    press(&mut h, "Architecture");
-    from_list(&mut h, "Datum", "Ref Plane");
     assert!(matches!(h.state().tool, Tool::ReferencePlane(None)), "{:?}", h.state().tool);
 }
 

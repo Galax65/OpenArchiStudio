@@ -22,8 +22,7 @@ fn the_box(h: &Harness<BimApp>) -> (Id, openarchistudio_core::scope_box::ScopeBo
 fn a_scope_box_is_drawn_by_two_corners_and_its_grips_resize_it_and_what_follows_it() {
     let mut h = wide(BOX);
     press(&mut h, "View");
-    h.get_by_role_and_label(Role::Button, "Scope Box").click();
-    h.run();
+    pick(&mut h, Role::Button, "Scope Box");
     assert!(matches!(h.state().tool, Tool::ScopeBox(None)));
     // Inside the house, clear of its walls, so the corners don't snap to them.
     click(&mut h, P2(1500.0, 1500.0));

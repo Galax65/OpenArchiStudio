@@ -134,6 +134,8 @@ fn wireframe_stays_on_the_card_and_picks_what_it_shows() {
     let empty = h.state().screen3([5000.0, -100.0, 1500.0]);
     click_at(&mut h, empty);
     assert!(h.state().selection.is_empty(), "no line there, whatever face it is: {:?}", h.state().selection);
+    // The click began a selection box: dropped.
+    key(&mut h, Key::Escape);
     let at = h.state().screen3([5000.0, -100.0, 3000.0]);
     click_at(&mut h, at);
     assert_eq!(h.state().selection, [wall]);
@@ -218,12 +220,12 @@ fn a_view_being_made_keeps_the_last_picture_quietly_then_faded_with_its_bar_and_
     assert_eq!(Waiting::after(long, true, false), Waiting::Faded);
     assert_eq!(Waiting::after(moment, true, true), Waiting::Faded, "something wrong is said at once");
     assert_eq!(Waiting::after(moment, false, false), Waiting::Bare, "with no picture, the words at once");
-    assert!(h.query_by_label("Zoom to Fit").is_some(), "its bar stays");
+    assert!(h.query_all_by_label("Zoom to Fit").next().is_some(), "its bar stays");
     // Longer: faded, and it says so.
     h.state_mut().orbit.waiting_since = std::time::Instant::now().checked_sub(long);
     h.run();
     assert_eq!(h.state().orbit.waiting, Some(Waiting::Faded));
-    assert!(h.query_by_label("Zoom to Fit").is_some());
+    assert!(h.query_all_by_label("Zoom to Fit").next().is_some());
     // Made: back, and picking.
     h.state_mut().orbit.hold_build = false;
     h.state_mut().orbit.requested = None;

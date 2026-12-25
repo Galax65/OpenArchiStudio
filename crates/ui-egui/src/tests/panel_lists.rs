@@ -1,6 +1,6 @@
 //! On an object document's tabs a ribbon panel's name lists its tools only while some of them are out of sight: with every
 //! tool on the ribbon the name is the panel's name and no more; once the tab makes room, handing tools over or folding, the
-//! name lists them. A project's tabs are as they were: every panel's name lists its tools.
+//! name lists them.
 
 use super::*;
 
@@ -32,21 +32,8 @@ fn an_object_panels_name_lists_its_tools_only_while_some_are_out_of_sight() {
     assert!(lists.iter().any(|l| ["Forms ▾", "Model ▾", "Datum ▾"].contains(&l.as_str())), "at 520 wide Create makes room: {lists:?}");
 }
 
-#[test]
-fn a_projects_panels_name_lists_its_tools_with_every_tool_in_sight() {
-    let mut h = app(BOX);
-    h.set_size(vec2(1900.0, 900.0));
-    for _ in 0..3 {
-        h.run();
-    }
-    // Every tool of Build is on the ribbon, and its name still lists them.
-    assert_eq!(h.get_all_by_label("Wall").count(), 1, "the ribbon's own button");
-    press(&mut h, "Build ▾");
-    assert!(h.query_by_label("Curtain Wall").is_some(), "Build's list has Curtain Wall");
-}
-
 /// The project's Architecture tab and the object's Create tab at 1900 wide, and Architecture at 900, where panels hand tools
-/// over and fold; in Rev, light and dark. Saved where `OPENARCHISTUDIO_PANEL_LISTS_DUMP` says (only then).
+/// over and fold; light and dark. Saved where `OPENARCHISTUDIO_PANEL_LISTS_DUMP` says (only then).
 #[test]
 fn panel_lists_screenshots() {
     let Ok(dir) = std::env::var("OPENARCHISTUDIO_PANEL_LISTS_DUMP") else { return };

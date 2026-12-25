@@ -127,10 +127,13 @@ roof {"level": 100001, "boundary": [[10000, 0], [18000, 0], [18000, 6000], [1000
     // The pitched one: Gable Edge, but no shape.
     click(&mut h, P2(18000.0, 3000.0));
     assert_eq!(h.state().selection, [roofs[1]]);
+    press(&mut h, "Modify | Roofs");
     assert!(h.query_by_label("Gable Edge").is_some() && h.query_by_label("Add Point").is_none());
+    open_menu(&mut h, "Edit");
     // The flat one: Add Point on its top, 40 mm down.
     click(&mut h, P2(8000.0, 3000.0));
     assert_eq!(h.state().selection, [roofs[0]]);
+    press(&mut h, "Modify | Roofs");
     assert!(h.query_by_label("Gable Edge").is_some());
     press(&mut h, "Add Point");
     type_into(&mut h, "Offset from Surface:", "-40");

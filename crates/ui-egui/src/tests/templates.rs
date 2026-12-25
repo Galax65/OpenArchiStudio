@@ -51,7 +51,8 @@ fn a_template_is_made_from_a_view_listed_by_its_kind_and_its_settings_wait_for_o
     assert!(template(&h, "Presentation").graphics.hides("room"));
     assert_eq!(template(&h, "Presentation").kind, Some(ViewKind::Plan));
     // The 3D tab lists 3D templates alone, and a plan can't make one.
-    press(&mut h, "3D");
+    // The lowest of that name: the view's tab and its row in the Navigator are behind the dialog.
+    press_near(&mut h, "3D", "New from This View…");
     assert!(h.query_by_label("Presentation").is_none());
     assert!(is_disabled(&h, Role::Button, "New from This View…"));
     press(&mut h, "Plan");

@@ -291,7 +291,6 @@ fn a_floor_is_sketched_in_the_3d_view_on_a_level_face_picked_for_the_work_plane(
         let at = h.state().screen3(p);
         click_at(&mut h, at);
     }
-    press(&mut h, "Finish Edit Mode");
     assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
     let floors = ids(&h, "floor");
     let new = *floors.last().unwrap();

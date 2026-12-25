@@ -41,7 +41,8 @@ fn pick_new_host_hover_cancel_and_invalid_click_leave_the_model_untouched() {
         press(&mut h, "Pick New Host");
         hover(&mut h, P2(3500.0, 3000.0));
         assert!(Arc::ptr_eq(&before, &h.state().session.model));
-        click(&mut h, P2(20.0, 3000.0));
+        // Between the two walls there is none to host it.
+        click(&mut h, P2(3000.0, 1500.0));
         assert!(Arc::ptr_eq(&before, &h.state().session.model));
         assert!(h.state().status.error);
         key(&mut h, Key::Escape);

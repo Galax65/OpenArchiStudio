@@ -241,7 +241,7 @@ fn a_rooms_floor_and_ceiling_head_its_properties_with_disconnect_then_regenerate
         assert!(matches!(finish_of_room(&h, room, Part::Floor), Finish::Connected(_)), "rev {rev}");
         assert_eq!(ids(&h, "floor").len(), 2, "rev {rev}: the one let go, and the room's new one");
         // The link selects the ceiling, which names its room.
-        h.get_by_role_and_label(Role::Link, &format!("Ceiling {ceiling}")).click();
+        h.get_by_role_and_label(Role::Link, &format!("Ceiling {ceiling}")).click_accesskit();
         h.run();
         assert_eq!(h.state().selection, [ceiling], "rev {rev}");
         assert!(h.query_by_label("Connected to").is_some(), "rev {rev}");
@@ -277,6 +277,7 @@ fn a_floor_that_follows_a_room_names_it_and_is_its_rooms_until_disconnected() {
     assert_eq!(h.state().session.model.finish_of(floor), None);
     assert_eq!(finish_of_room(&h, room, openarchistudio_core::model::Part::Floor), openarchistudio_core::model::Finish::Disconnected);
     assert!(h.query_by_label("Connected to").is_none());
+    press(&mut h, "Modify | Floors");
     assert!(!h.get_by_label("Edit Boundary").accesskit_node().is_disabled());
     assert!(!h.get_by_label("Type Selector").accesskit_node().is_disabled());
 }

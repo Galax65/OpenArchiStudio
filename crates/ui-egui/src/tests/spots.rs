@@ -21,12 +21,12 @@ fn spot_coordinate_is_placed_by_its_point_and_its_leader_s_end_both_snapped() {
     click(&mut h, P2(8030.0, 6020.0));
     assert_eq!(h.state().tool, Tool::SpotCoordinate(Some(P2(8000.0, 6000.0))), "the point snaps to the corner");
     assert!(ids(&h, "spotcoordinate").is_empty(), "nothing is placed until its leader ends");
-    click(&mut h, P2(10_000.0, 8000.0));
+    click(&mut h, P2(6000.0, 3000.0));
     let placed = ids(&h, "spotcoordinate");
     assert_eq!(placed.len(), 1);
     let sp = spot(&h, placed[0]);
     assert_eq!(sp.at, P2(8000.0, 6000.0));
-    assert!(sp.end.is_some_and(|e| e.dist(P2(10_000.0, 8000.0)) < 300.0), "{:?}", sp.end);
+    assert!(sp.end.is_some_and(|e| e.dist(P2(6000.0, 3000.0)) < 300.0), "{:?}", sp.end);
     assert_eq!(sp.type_name.as_deref(), Some(SURVEY), "in shared coordinates, unless the Type Selector says");
     assert_eq!(field(&h, placed[0], "text"), json!(["N 6.0000", "E 8.0000"]), "in metres, as a survey reads");
     assert_eq!(h.state().tool, Tool::SpotCoordinate(None), "ready for the next");

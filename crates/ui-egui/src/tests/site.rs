@@ -121,7 +121,7 @@ fn the_massing_tab_has_the_site_tools() {
     let mut h = app(BOX);
     press(&mut h, "Massing");
     for label in ["Import from OpenStreetMap", "Build Shell", "Mass"] {
-        assert!(h.query_by_label(label).is_some(), "{label}");
+        assert!(h.query_all_by_label(label).next().is_some(), "{label}");
     }
 }
 

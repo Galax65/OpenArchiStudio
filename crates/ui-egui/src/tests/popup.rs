@@ -16,7 +16,7 @@ fn action(h: &Harness<BimApp>, id: &str, label: &str) -> egui::Rect {
 fn close(h: &mut Harness<BimApp>, id: &str) {
     let r = area(h, id);
     let button = h
-        .get_all_by_role(Role::Button)
+        .get_all_by_role_and_label(Role::Button, "Close dialog")
         .find(|n| r.contains_rect(n.rect()) && n.rect().center().x > r.right() - 45.0 && n.rect().center().y < r.top() + 45.0)
         .expect("corner close button");
     assert!(button.rect().center().x > r.right() - 45.0);
@@ -138,9 +138,9 @@ fn object_dialog(h: &mut Harness<BimApp>, which: crate::editor::DocDialog) -> eg
     egui::Id::new(("object-dialog", which as u8))
 }
 
-/// The widget named `label` furthest right: the dialog's, over the Properties palette's on the left.
-fn right(h: &Harness<BimApp>, label: &str) -> egui::Rect {
-    h.get_all_by_label(label).map(|n| n.rect()).max_by(|a, b| a.center().x.total_cmp(&b.center().x)).unwrap()
+/// The widget named `label` drawn last: the dialog's, over the Properties palette's.
+fn topmost_rect(h: &Harness<BimApp>, label: &str) -> egui::Rect {
+    h.get_all_by_label(label).last().unwrap().rect()
 }
 
 /// Whether the dialog's height settles at once (from the frame after its sizing pass) and stays.
@@ -159,7 +159,7 @@ fn object_dialogs_are_as_tall_as_what_they_hold_and_stay_so() {
         let id = object_dialog(&mut h, which);
         let height = settles(&mut h, id);
         let r = h.ctx.memory(|m| m.area_rect(id)).unwrap();
-        let (end, ok) = (right(&h, last), right(&h, "OK"));
+        let (end, ok) = (topmost_rect(&h, last), topmost_rect(&h, "OK"));
         assert!(ok.top() - end.bottom() < 40.0, "{which:?}: no blank band over the buttons: {end:?} then {ok:?}");
         assert!(r.bottom() - ok.bottom() < 25.0, "{which:?}: the buttons at its bottom: {ok:?} in {r:?}");
         assert!(height < 1000.0 - 100.0, "{which:?}: well short of the window: {height}");
@@ -173,7 +173,7 @@ fn a_dialog_shrinks_again_when_what_it_holds_does() {
     let base = settles(&mut h, id);
     // Room Calculation Point's three rows come and go.
     let tick = |h: &mut Harness<BimApp>| {
-        let at = right(h, "Room Calculation Point").center();
+        let at = topmost_rect(h, "Room Calculation Point").center();
         h.get_all_by_label("Room Calculation Point").find(|n| n.rect().center() == at).unwrap().click();
         h.run();
     };
@@ -183,7 +183,7 @@ fn a_dialog_shrinks_again_when_what_it_holds_does() {
     tick(&mut h);
     assert!((settles(&mut h, id) - base).abs() < 1.0, "back to its height");
     // A filter narrowing the category list to one.
-    let at = right(&h, "Filter").center();
+    let at = topmost_rect(&h, "Filter").center();
     h.get_all_by_label("Filter").find(|n| n.rect().center() == at).unwrap().focus();
     h.run();
     h.get_all_by_label("Filter").find(|n| n.rect().center() == at).unwrap().type_text("door");
@@ -199,9 +199,9 @@ fn a_long_dialog_is_capped_at_the_window_and_scrolls_with_its_buttons_in_reach()
     let height = settles(&mut h, id);
     let r = h.ctx.memory(|m| m.area_rect(id)).unwrap();
     assert!(height <= 480.0 - 8.0 && r.top() >= 4.0 && r.bottom() <= 476.0, "within the window, a margin round it: {r:?}");
-    let ok = right(&h, "OK");
+    let ok = topmost_rect(&h, "OK");
     assert!(r.contains_rect(ok) && ok.bottom() <= 480.0, "its buttons in reach: {ok:?} in {r:?}");
-    assert!(right(&h, "Default Elevation").top() > ok.top(), "the rest of the form is below, scrolled to");
+    assert!(topmost_rect(&h, "Default Elevation").top() > ok.top(), "the rest of the form is below, scrolled to");
 }
 
 #[test]

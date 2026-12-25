@@ -11,7 +11,6 @@ fn weights(h: &Harness<BimApp>) -> openarchistudio_core::pen::LineWeights {
 #[test]
 fn line_weights_are_edited_by_scale_and_applied_as_one_step() {
     let mut h = app(BOX);
-    press(&mut h, "Manage");
     annotation(&mut h, "Line Weights");
     assert!(h.state().line_weights_dialog.is_some());
     // A column for each scale, the project's units naming it.
@@ -48,7 +47,6 @@ fn line_weights_are_edited_by_scale_and_applied_as_one_step() {
 #[test]
 fn a_project_in_feet_and_inches_lists_its_line_weights_by_the_architects_scales() {
     let mut h = app(&format!("{BOX}\nunits {{\"length\": \"ft-in\"}}"));
-    press(&mut h, "Manage");
     annotation(&mut h, "Line Weights");
     assert!(h.query_by_label("Delete 1/8\" = 1'-0\"").is_some());
     assert!(h.query_by_label("Pen 3 at 1/4\" = 1'-0\"").is_some());

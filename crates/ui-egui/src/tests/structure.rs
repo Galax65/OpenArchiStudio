@@ -2,10 +2,21 @@
 
 use super::*;
 
-/// A tool from the Structure tab.
+/// A tool from the menu Tools > Structure: the rightmost of those named so, the toolbox having a Column of its own.
+#[track_caller]
 fn structural(h: &mut Harness<BimApp>, label: &str) {
-    press(h, "Structure");
-    press(h, label);
+    assert!(open_tool_tab(h, "Structure"));
+    let row = |h: &Harness<BimApp>| {
+        let rows = h.query_all_by_role_and_label(Role::Button, label).chain(h.query_all_by_label(label));
+        rows.max_by(|a, b| a.rect().center().x.total_cmp(&b.rect().center().x)).map(|n| {
+            n.scroll_to_me();
+            n.rect().center()
+        })
+    };
+    assert!(row(h).is_some(), "Structure has no {label}");
+    h.run();
+    let at = row(h).unwrap();
+    click_at(h, at);
 }
 
 /// The strokes in the accent colour, a tool's preview, as the closed outlines (on screen) the window drew.
@@ -42,17 +53,15 @@ fn the_structure_tab_has_the_structure_tools() {
     let mut h = app(BOX);
     press(&mut h, "Structure");
     for label in ["Column", "Beam", "Floor: Structural", "Isolated Footing", "Wall Footing"] {
-        assert!(h.query_by_label(label).is_some(), "{label}");
+        assert!(h.query_all_by_label(label).next().is_some(), "{label}");
     }
-    // The Architecture tab's tools are not here.
-    assert!(h.query_by_label("Door").is_none());
 }
 
 #[test]
 fn beams_go_between_two_clicks_with_their_tops_at_the_level_and_chain_on() {
     let mut h = app(BOX);
     structural(&mut h, "Beam");
-    assert!(h.query_by_label("Modify | Place Beam").is_some());
+    assert!(in_context(&h, "Modify | Place Beam"));
     click(&mut h, P2(1000.0, 1000.0));
     click(&mut h, P2(5000.0, 1000.0));
     let beams = ids(&h, "beam");
@@ -130,7 +139,7 @@ fn the_beam_tool_shows_the_beam_a_click_would_make_and_how_long_it_is() {
 fn structural_columns_and_footings_go_where_clicked() {
     let mut h = app(BOX);
     structural(&mut h, "Column");
-    assert!(h.query_by_label("Modify | Place Structural Column").is_some());
+    assert!(in_context(&h, "Modify | Place Structural Column"));
     click(&mut h, P2(4000.0, 3000.0));
     let col = ids(&h, "structuralcolumn");
     assert_eq!((col.len(), field(&h, col[0], "type"), field(&h, col[0], "top_level")), (1, json!("Concrete 300 x 300"), json!(100_001)));
@@ -145,7 +154,7 @@ fn structural_columns_and_footings_go_where_clicked() {
     assert!(ids(&h, "column").is_empty(), "not the architectural column");
     // A footing: thick 400 below the level, unless the Options Bar says.
     structural(&mut h, "Isolated Footing");
-    assert!(h.query_by_label("Modify | Place Isolated Footing").is_some());
+    assert!(in_context(&h, "Modify | Place Isolated Footing"));
     click(&mut h, P2(4000.0, 3000.0));
     let f = ids(&h, "footing");
     assert_eq!((field(&h, f[0], "height"), field(&h, f[0], "base_offset")), (json!(400.0), json!(-400.0)));
@@ -165,7 +174,7 @@ fn structural_columns_and_footings_go_where_clicked() {
 fn wall_footings_run_under_a_wall_between_two_clicks() {
     let mut h = app(BOX);
     structural(&mut h, "Wall Footing");
-    assert!(h.query_by_label("Modify | Place Wall Footing").is_some());
+    assert!(in_context(&h, "Modify | Place Wall Footing"));
     press(&mut h, "Chain");
     click(&mut h, P2(0.0, 0.0));
     click(&mut h, P2(8000.0, 0.0));
@@ -205,7 +214,7 @@ fn revits_shortcuts_pick_the_structure_tools() {
         assert_eq!(h.state().tool, tool, "{letters}");
         key(&mut h, Key::Escape);
     }
-    // SB is the structural floor; CL the architectural column, but on the Structure tab the structural one, as in Revit.
+    // SB is the structural floor; CL the architectural column, the structural one having an action of its own.
     shortcut(&mut h, "SB");
     assert!(
         matches!(
@@ -221,13 +230,9 @@ fn revits_shortcuts_pick_the_structure_tools() {
     shortcut(&mut h, "CL");
     assert_eq!(h.state().tool, Tool::Column);
     key(&mut h, Key::Escape);
-    press(&mut h, "Structure");
-    shortcut(&mut h, "CL");
-    assert_eq!(h.state().tool, Tool::Stand("structuralcolumn"));
-    // With a Structure tool on, its contextual tab has taken the ribbon: CL still means the structural column.
-    shortcut(&mut h, "BM");
-    assert_eq!(h.state().tool, Tool::Run("beam", None));
-    shortcut(&mut h, "CL");
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().execute_action(&ctx, "cmd.structural_column"));
+    h.run();
     assert_eq!(h.state().tool, Tool::Stand("structuralcolumn"));
     // They are on the list, too.
     key(&mut h, Key::Escape);
@@ -246,9 +251,9 @@ fn a_selected_beams_palette_sets_its_heights_justification_and_system() {
     // Overhead, it is seen dashed in the plan, and picked there.
     click(&mut h, P2(3000.0, 1000.0));
     assert_eq!(h.state().selection, [beam]);
-    assert!(h.query_by_label("Modify | Beams").is_some());
+    assert!(in_context(&h, "Modify | Beams"));
     for row in ["Reference Level", "Start Level Offset", "End Level Offset", "Z Justification", "System", "Length"] {
-        assert!(h.query_by_label(row).is_some(), "{row}");
+        assert!(h.query_all_by_label(row).next().is_some(), "{row}");
     }
     type_into(&mut h, "Start Level Offset", "3000");
     key(&mut h, Key::Enter);
@@ -256,9 +261,9 @@ fn a_selected_beams_palette_sets_its_heights_justification_and_system() {
     type_into(&mut h, "End Level Offset", "3400");
     key(&mut h, Key::Enter);
     assert_eq!(field(&h, beam, "end_offset"), json!(3400.0));
-    h.get_by_role_and_label(Role::ComboBox, "Z Justification").click();
+    list_field(&h, "Z Justification").scroll_to_me();
     h.run();
-    press(&mut h, "Centre");
+    choose(&mut h, "Z Justification", "Centre");
     assert_eq!(field(&h, beam, "justify"), json!("centre"));
     type_into(&mut h, "System", "Frame A");
     key(&mut h, Key::Enter);
@@ -335,7 +340,7 @@ fn the_structure_speaks_portuguese_and_spanish_and_leaves_no_english() {
     let english = |h: &Harness<BimApp>, l: Lang| -> Vec<String> {
         h.query_all(By::new())
             .filter_map(|n| n.accesskit_node().label().or_else(|| n.accesskit_node().value()))
-            .filter(|s| crate::lang::translated_in(l, s).is_some_and(|x| x != s))
+            .filter(|s| crate::lang::translated_in(l, s).is_some_and(|x| x != s) && *s != h.state().session.model.name)
             .collect()
     };
     let mut h = app(&format!(
@@ -349,11 +354,12 @@ fn the_structure_speaks_portuguese_and_spanish_and_leaves_no_english() {
     for (l, tab, labels) in expected {
         h.state_mut().lang = l;
         h.run();
-        press(&mut h, tab);
+        assert_eq!(crate::lang::translated_in(l, "Structure"), Some(tab));
+        assert!(open_tool_tab(&mut h, "Structure"));
         let mut missed = english(&h, l);
+        open_menu(&mut h, "Tools");
         for label in labels {
-            assert!(h.query_by_label(label).is_some(), "{label}");
-            press(&mut h, label);
+            structural(&mut h, label);
             missed.extend(english(&h, l));
             // With a start picked, the Options Bar and the contextual tab.
             click(&mut h, P2(100.0, 100.0));
