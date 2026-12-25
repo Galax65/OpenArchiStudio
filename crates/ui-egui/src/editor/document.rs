@@ -1429,7 +1429,7 @@ impl BimApp {
                 selector(ui, Icon::Line, &ed.symbol_name(i));
             }
             ui.add_space(6.0);
-            let choices = super::StyleChoices::of(&ed.styles, &self.session.model);
+            let choices = super::StyleChoices::of(&ed.styles, &self.session.model).with(&ed.parameter_kinds());
             super::symbol_properties(&mut ed, ui, i, &choices);
             self.put_object(ed);
             return;
@@ -2620,7 +2620,7 @@ impl BimApp {
     /// The dialogs an object document's ribbon opens: Object Types (its types and one table of its parameters: `types_dialog`) and Object
     /// Category and Parameters (its name, category, options (`options.rs`) and, for a door or a window, how it opens). Apply keeps what is typed,
     /// Cancel puts back what was there when the dialog opened or last applied, OK keeps it and closes the dialog.
-    pub(crate) fn document_dialogs(&mut self, ctx: &Context, ed: &mut ObjectEditor, materials: &[String]) {
+    pub(crate) fn document_dialogs(&mut self, ctx: &Context, ed: &mut ObjectEditor) {
         // Associate Object Parameter, from a row's "=": a parameter New Parameter makes goes in the object at once, as in Revit.
         ed.associate_dialog(ctx);
         // F7: Constraints are not satisfied, and Create Parameter… for a dimension's label.
@@ -2676,7 +2676,7 @@ impl BimApp {
         let width = if dialog == DocDialog::Category { 560.0 } else { 900.0 };
         let r = Modal::new(UiId::new(("object-dialog", dialog as u8)), title).width(width).show(ctx, |ui| {
             crate::popup::body(ui, |ui| match dialog {
-                DocDialog::Types => super::types_dialog::body(ed, ui, &base, materials, self.show_units),
+                DocDialog::Types => super::types_dialog::body(ed, ui, &base, self.show_units),
                 DocDialog::Category => category_body(ed, ui, units),
             });
             crate::popup::footer(ui, |ui| {

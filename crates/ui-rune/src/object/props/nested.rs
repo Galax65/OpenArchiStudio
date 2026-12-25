@@ -45,9 +45,10 @@ fn param_row(ctx: &Ctx, inst: &PartPlacement, own: &BTreeMap<String, Val>, p: &P
             _ => words.clone(),
         };
         Row::read(&p.name, held)
-    } else if p.kind == Holds::Material {
-        let current = ctx.materials.iter().position(|m| *m == words);
-        Row::choice(field.clone(), &p.name, current, ctx.materials.clone())
+    } else if p.kind.entry().is_some() {
+        let names = ctx.entries.listed(p.kind);
+        let current = names.iter().position(|m| *m == words);
+        Row::choice(field.clone(), &p.name, current, names)
     } else {
         Row::text(field.clone(), &p.name, words)
     };
@@ -168,11 +169,9 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
             None => Err(stale()),
         },
         (Field::NestedParam(name), Edit::Choice(k)) => {
-            let material = ctx.materials.get(k).ok_or_else(stale)?;
-            if kind_of(name) != Some(Holds::Material) {
-                return Err(stale());
-            }
-            expr_patch(inst, field, Expr::Formula(material.clone()))
+            let kind = kind_of(name).filter(|kind| kind.entry().is_some()).ok_or_else(stale)?;
+            let name = ctx.entries.listed(kind).into_iter().nth(k).ok_or_else(stale)?;
+            expr_patch(inst, field, Expr::Formula(name))
         }
         _ => Err(stale()),
     }

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{DEFAULT_WALL, Expr, HEIGHT, Kind, Load, MAX_FORMULA, ObjectDefinition, Val, WALL, WIDTH, names, not_a_parameter};
+use super::{DEFAULT_WALL, Expr, HEIGHT, Load, MAX_FORMULA, ObjectDefinition, Val, WALL, WIDTH, names, not_a_parameter};
 use crate::model::Model;
 
 /// `f`'s errors, which a change may not go ahead with, and its warnings, which don't stop it: its
@@ -61,8 +61,8 @@ fn formulas(f: &ObjectDefinition, out: &mut Vec<String>) {
                 for n in found {
                     if !known(f, &n) {
                         out.push(format!("{who}: formula `{formula}`: {}", not_a_parameter(&n, &f.parameters)));
-                    } else if let Some(p) = f.parameters.iter().find(|p| p.name == n && p.kind.text() && p.kind != Kind::Material) {
-                        // Words a formula can't read; a material's name is refused where it is worked out, as it always was.
+                    } else if let Some(p) = f.parameters.iter().find(|p| p.name == n && p.kind.text() && p.kind.entry().is_none()) {
+                        // Words a formula can't read; a name of the project's is refused where it is worked out, as it always was.
                         out.push(format!("{who}: formula `{formula}` reads `{n}`, which is {}: a formula reads numbers", p.kind.said()));
                     }
                 }

@@ -40,13 +40,15 @@ fn kind_name(k: ParameterKind) -> &'static str {
 }
 
 /// What an object's parameter holds, as the window names it.
-const OBJECT_KINDS: [(Holds, &str); 6] = [
+const OBJECT_KINDS: [(Holds, &str); 8] = [
     (Holds::Text, msg!("Text")),
     (Holds::Length, msg!("Length")),
     (Holds::Number, msg!("Number")),
     (Holds::Angle, msg!("Angle")),
     (Holds::YesNo, msg!("Yes/No")),
     (Holds::Material, msg!("Material")),
+    (Holds::LineStyle, msg!("Line Style")),
+    (Holds::FillPattern, msg!("Fill Pattern")),
 ];
 
 fn object_kind_name(k: Holds) -> &'static str {
@@ -499,7 +501,7 @@ impl ObjectRow {
                 )
             }
             Holds::YesNo => json!(typed == "1"),
-            Holds::Material | Holds::Text | Holds::Url => json!(typed),
+            Holds::Material | Holds::LineStyle | Holds::FillPattern | Holds::Text | Holds::Url => json!(typed),
             // A variant parameter holds no value.
             Holds::ObjectVariant => Value::Null,
         };
@@ -1709,7 +1711,7 @@ impl BimApp {
                             } else {
                                 field(ui, &mut r.value, 70.0, &tf("Value of {}", &[&label]));
                             }
-                            if matches!(r.kind, Holds::Text | Holds::Material) {
+                            if r.kind.text() {
                                 ui.label("");
                             } else {
                                 field(ui, &mut r.formula, 100.0, &tf("Formula of {}", &[&label]));

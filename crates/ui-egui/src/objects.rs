@@ -1742,6 +1742,9 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                     return;
                 }
                 match p.kind {
+                    Kind::LineStyle | Kind::FillPattern => {
+                        crate::attributes::named_parameter(ui, m, p.kind, 214., &mut v);
+                    }
                     Kind::Material => {
                         let mut text = v.as_str().unwrap_or_default().to_owned();
                         crate::attributes::material_parameter(

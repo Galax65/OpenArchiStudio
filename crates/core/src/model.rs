@@ -7263,14 +7263,45 @@ impl Model {
                 f.pivot_value_ok(k, n).map_err(|e| format!("{who}: {e}"))?;
             }
             if let crate::object::Val::Text(m) = crate::object::read(p, v).map_err(|e| format!("{who}: {e}"))?
-                && p.kind == crate::object::Kind::Material
                 && !m.is_empty()
-                && !self.materials.contains_key(&m)
             {
-                return Err(format!("{who}: material `{m}` isn't in the library; add it with `material`"));
+                use crate::object::Kind;
+                let (known, what, with) = match p.kind {
+                    Kind::Material => (self.materials.contains_key(&m), "material", "material"),
+                    Kind::LineStyle => (self.line_styles.contains_key(&m), "line style", "line_style"),
+                    Kind::FillPattern => (self.fill_patterns.contains_key(&m), "fill pattern", "fill_pattern"),
+                    _ => continue,
+                };
+                if !known {
+                    return Err(format!("{who}: {what} `{m}` isn't in the library; add it with `{with}`"));
+                }
             }
         }
         Ok(())
+    }
+
+    /// What of `kind` was called `from` is `to` in the values components and openings give their objects' parameters.
+    pub(crate) fn rename_in_object_values(&mut self, kind: &crate::library::Kind, from: &str, to: &str) {
+        let Model { objects, elements, .. } = self;
+        let named = |e: &Element| {
+            let parameters = &objects.get(e.object_ref()?.0)?.parameters;
+            let own = |p: &&crate::object::Parameter| p.kind.entry().as_ref() == Some(kind);
+            let names: Vec<String> = parameters.iter().filter(own).map(|p| p.name.clone()).collect();
+            (!names.is_empty()).then_some(names)
+        };
+        // An element nothing changes in is left as it was, its state too.
+        let hits = |e: &Element| -> Vec<String> {
+            let mut names = named(e).unwrap_or_default();
+            names.retain(|name| e.params().and_then(|own| own.get(name)).and_then(serde_json::Value::as_str) == Some(from));
+            names
+        };
+        let found: Vec<(Id, Vec<String>)> = elements.iter().map(|(id, e)| (*id, hits(e))).filter(|(_, names)| !names.is_empty()).collect();
+        for (id, names) in found {
+            let Some(params) = elements.get_mut(id).and_then(Element::params_mut) else { continue };
+            for name in names {
+                params.insert(name, serde_json::Value::String(to.into()));
+            }
+        }
     }
 
     /// Material `from`, renamed `to` in the objects and their components.
@@ -7419,7 +7450,7 @@ impl Model {
             let p = placed.place([q.0 + by.0, flip * (q.1 + by.1), 0.0]);
             P2(p[0], p[1])
         };
-        marks.iter().map(|(k, _, ink)| (k.map(place), *ink)).collect()
+        marks.into_iter().map(|(k, _, ink)| (k.map(place), ink)).collect()
     }
 
     /// Where component `c`'s plan symbols have their origin, when its Symbol Offset ([`crate::object::SYMBOL_OFFSET_X`]) moves
@@ -8883,7 +8914,7 @@ impl Model {
                 Piece { tris: tris.collect(), outline: if mirrored { outline.into_iter().rev().collect() } else { outline }, holes, ..pc }
             })
             .collect();
-        let marks = marks.iter().map(|(k, sub, ink)| (k.map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)), *sub, *ink)).collect();
+        let marks = marks.into_iter().map(|(k, sub, ink)| (k.map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)), sub, ink)).collect();
         Some((pieces, marks))
     }
 
@@ -8944,7 +8975,7 @@ impl Model {
             let p = placed.place([q.0, q.1, 0.0]);
             P2(p[0], p[1])
         };
-        marks.iter().map(|(k, sub, ink)| (k.map(place), *sub, *ink)).collect()
+        marks.into_iter().map(|(k, sub, ink)| (k.map(place), sub, ink)).collect()
     }
 
     /// The level an element stands on: a door's or window's is its wall's, a tag's its door's or

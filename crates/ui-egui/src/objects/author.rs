@@ -129,6 +129,8 @@ impl Draft {
                         let mut name = value.as_str().unwrap_or_default().to_owned();
                         crate::attributes::material_parameter(ui, m, 230., &mut name);
                         value = json!(name);
+                    } else if p.kind.entry().is_some() {
+                        crate::attributes::named_parameter(ui, m, p.kind, 230., &mut value);
                     } else if p.kind.text() {
                         let mut s = value.as_str().unwrap_or_default().to_owned();
                         if ui.text_edit_singleline(&mut s).changed() {

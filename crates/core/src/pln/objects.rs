@@ -71,7 +71,7 @@ impl Drawn {
         Self {
             symbolic: marks().next().is_some(),
             pens: marks().any(inked),
-            grounds: marks().any(|mark| mark["mask"] == true && inked(mark)),
+            grounds: marks().any(|mark| mark["mask"] == true && inked(mark) || !mark["fill"]["ground"].is_null()),
         }
     }
 }
@@ -132,7 +132,8 @@ impl Project<'_> {
         let angle = (a.to_degrees() + if mirrored { 180. } else { 0. }).rem_euclid(360.);
         let size = [w * 1000., d * 1000., p.get("zzyzx")];
         let stand = library_objects::Stand { at: [x * 1000., y * 1000.], angle, mirrored, size, bounds };
-        let taken = self.library.take(id, &stand, coat(v), &self.surfaces)?;
+        let attributes = library_objects::Attributes { surfaces: &self.surfaces, lines: &self.line_types, fills: &self.fill_names };
+        let taken = self.library.take(id, &stand, coat(v), &attributes)?;
         let item = json!({"at":stand.at.map(round),"level":native_guid(self.levels[level].source),"offset":round(z * 1000.),
             "angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
         let definition = self.library.definition(taken.definition);

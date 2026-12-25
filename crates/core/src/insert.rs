@@ -273,7 +273,7 @@ fn bring_library(to: &mut Model, from: &Model, bring: bool, out: &mut Inserted) 
         match kind {
             Kind::Object => {
                 if let Some(f) = to.objects.get_mut(&name) {
-                    f.material_refs_mut(&mut |m| here(&Kind::Material, m));
+                    f.library_refs_mut(&mut |kind, name| here(kind, name));
                 }
             }
             Kind::Material => {

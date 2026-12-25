@@ -15,6 +15,14 @@ const ROLES: [(&str, &str, &str); 9] = [
     ("FMSC", "Script_FM", "fm.gdl"),
 ];
 
+/// The kinds of the inputs that name a surface, a line type and a fill.
+#[cfg(feature = "archicad")]
+pub(super) const MATERIAL: &str = "material";
+#[cfg(feature = "archicad")]
+pub(super) const LINE_STYLE: &str = "linestyle";
+#[cfg(feature = "archicad")]
+pub(super) const FILL_PATTERN: &str = "fillpattern";
+
 #[derive(Clone, Default)]
 pub(super) struct Scripts {
     #[cfg(feature = "archicad")]
@@ -25,9 +33,10 @@ pub(super) struct Scripts {
     /// Literal defaults that cannot yet be exposed as editable scalar controls.
     #[cfg(feature = "archicad")]
     pub(super) constants: BTreeMap<String, String>,
-    /// Those of the constants that number a surface of the source project.
+    /// Those of the constants that number a surface, a line type or a fill of the source project, each with the kind of the input
+    /// that names one of the user's instead.
     #[cfg(feature = "archicad")]
-    pub(super) surfaces: std::collections::BTreeSet<String>,
+    pub(super) named: BTreeMap<String, &'static str>,
     /// Those of them that number a pen.
     #[cfg(feature = "archicad")]
     pub(super) pens: std::collections::BTreeSet<String>,
@@ -162,10 +171,12 @@ fn parse_xml(data: &str, part: &mut Part, scripts: &mut Scripts, hsf: bool) -> R
                     // The number of an attribute of the source project.
                     let index = raw.trim().parse::<i32>().map_err(|_| "invalid attribute input")?;
                     scripts.constant(key.to_lowercase(), index.to_string())?;
-                    if input.has_tag_name("Material") {
-                        scripts.surfaces.insert(key.to_lowercase());
-                    } else if input.has_tag_name("PenColor") {
-                        scripts.pens.insert(key.to_lowercase());
+                    match input.tag_name().name() {
+                        "Material" => drop(scripts.named.insert(key.to_lowercase(), MATERIAL)),
+                        "LineType" => drop(scripts.named.insert(key.to_lowercase(), LINE_STYLE)),
+                        "FillPattern" => drop(scripts.named.insert(key.to_lowercase(), FILL_PATTERN)),
+                        "PenColor" => drop(scripts.pens.insert(key.to_lowercase())),
+                        _ => {}
                     }
                     continue;
                 }

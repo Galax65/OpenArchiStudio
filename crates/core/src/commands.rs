@@ -2388,7 +2388,7 @@ pub static ALL: &[Command] = &[
     edit(
         "object_parameter_add",
         ui_msg!("Add Object Parameters"),
-        "{objects: [..], inputs: [{name, kind?: length|number|angle|yesno|material|text, instance?: true, value?, formula?, group?, \
+        "{objects: [..], inputs: [{name, kind?: length|number|angle|yesno|material|linestyle|fillpattern|text, instance?: true, value?, formula?, group?, \
          definition?: GUID}]} add inputs to all selected objects in one step. A variant inherits the default until it sets its own value. \
          Use definition to link a dictionary or project parameter. Existing names are skipped and listed",
         crate::parameters::object_add,
@@ -2479,16 +2479,20 @@ pub static ALL: &[Command] = &[
         "object",
         ui_msg!("Load Object"),
         "{name?, id?, names?, category?, inputs?: [{name, kind?, value?, instance?, formula?, group?, shared?}], \
-         locals?: [{name, kind?: material, formula}], variants?: {name: {input: value}}, body?: [form], plan?: [symbol], parts?: [{name, object}], \
+         locals?: [{name, kind?: material|linestyle|fillpattern, formula}], variants?: {name: {input: value}}, body?: [form], plan?: [symbol], parts?: [{name, object}], \
          placements?: [{object, variant, at?, offset?, angle?, values?}], options?, operation?, connectors?, adaptive?, \
          ref_planes?, ref_lines?, dimensions?, ifc?, rename?, delete?, dry_run?, path?, definition?, overwrite?: no|version|version_and_values} \
          With no arguments list objects. With name alone return the editable OAS source in object, evaluated values and warnings. \
          Define an object or edit the supplied fields. Use id for a permanent library ID and names for translated display names. \
          Lengths are millimetres and angles are degrees. `locals` name formulas that forms, symbols and later locals share, \
-         worked out anew for each variant and instance and never listed as inputs; one of kind `material` chooses what forms are \
-         made of by `if(test, one, other)`, each of the two a material input, another choice or 0 for none. A plan symbol's `fill` or \
+         worked out anew for each variant and instance and never listed as inputs; one of kind `material`, `linestyle` or \
+         `fillpattern` chooses what forms are made of or symbols are drawn in by `if(test, one, other)`, each of the two an input of \
+         that kind, another choice or 0 for none. A plan symbol's `fill` or \
          `dot` with mask: true is blank paper over the symbols before it and what lies under the object. A component symbol's `pen` is a \
-         number of the view's pen set, 1 to 255, or a formula of one; any other is the element's own. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
+         number of the view's pen set, 1 to 255, or a formula of one; any other is the element's own. Its `style` (a line style, for \
+         its line pattern) and its fill's `pattern` name one of the project's or such an input or choice. A component's fill takes \
+         fixed: true for a pattern that lies by the project's axes, and `ground`, what is under the pattern: a pen, -1 for paper, \
+         0 for nothing. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
          and delete_form, delete_symbol, delete_parameter, delete_dimension, delete_ref_plane or delete_ref_line to remove items. \
          Load .oas by path or pass an OAS record as definition. Preview with dry_run. \
          Use object_export to write .oas or .oaslib, \
@@ -31833,6 +31837,7 @@ pub(crate) fn rename_entry(m: &mut Model, kind: &LibKind, from: &str, to: &str) 
             *n = to.to_string();
         }
     });
+    m.rename_in_object_values(kind, from, to);
 }
 
 /// An error naming the first key of `p` that isn't one of `keys`, the ones command `c` takes.

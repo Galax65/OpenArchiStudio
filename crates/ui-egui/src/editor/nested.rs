@@ -181,7 +181,7 @@ struct Rows<'a> {
     params: &'a [(String, Holds)],
     values: &'a BTreeMap<String, Val>,
     units: Units,
-    materials: &'a [String],
+    entries: &'a crate::properties::Entries,
     asked: Option<Associating>,
 }
 
@@ -236,10 +236,10 @@ impl Rows<'_> {
             if self.bound(e, kind) {
                 let mut shown = worked_out(e, kind, self.values);
                 ui.add_enabled(false, TextEdit::singleline(&mut shown).desired_width(w)).labelled_by(l.id);
-            } else if kind == Holds::Material {
+            } else if kind.entry().is_some() {
                 let c =
                     ComboBox::from_id_salt(("nested-material", &id)).selected_text(text.clone()).width(w).truncate().show_ui(ui, |ui| {
-                        for m in self.materials {
+                        for m in self.entries.names(kind) {
                             if ui.selectable_label(*m == text, m).clicked() {
                                 *e = Expr::Formula(m.clone());
                             }
@@ -267,14 +267,14 @@ impl BimApp {
     /// number, words, or "=" tied to one of the host's) or left as its type has it.
     pub(super) fn nested_properties(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         let units = self.session.model.units;
-        let materials: Vec<String> = self.session.model.materials.keys().cloned().collect();
+        let entries = crate::properties::Entries::of(&self.session.model);
         let (values, params) = (ed.values(), ed.parameter_kinds());
         let host = host_label(ed.plane_set(), &ed.nested_instances[i].host);
         let types: Vec<(String, String)> =
             ed.nested.iter().flat_map(|n| n.object.types.keys().map(|t| (n.name.clone(), t.clone()))).collect();
         let nested = ed.nested.clone();
         let Some(inst) = ed.nested_instances.get_mut(i) else { return };
-        let mut rows = Rows { params: &params, values: &values, units, materials: &materials, asked: None };
+        let mut rows = Rows { params: &params, values: &values, units, entries: &entries, asked: None };
         let id = i.to_string();
         group(ui, msg!("Constraints"), |ui| {
             let l = ui.label(t("Type"));

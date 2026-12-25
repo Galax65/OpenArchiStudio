@@ -11,7 +11,8 @@ const SLACK: f64 = 2.;
 struct Part {
     definition: Value,
     object: ObjectDefinition,
-    materials: Vec<String>,
+    /// Its inputs that name an attribute of the project: a surface, a line type or a fill.
+    named: Vec<(String, Kind)>,
     /// What its plan and its body cover in their own axes, by the values they are worked out from.
     covers: HashMap<String, Result<[Option<[f64; 4]>; 2]>>,
 }
@@ -31,6 +32,25 @@ pub(super) struct Stand {
     pub size: [f64; 3],
     /// The project's own left, right, bottom and top of it.
     pub bounds: Option<[f64; 4]>,
+}
+
+/// What the attributes of the project are called here, by their numbers.
+pub(super) struct Attributes<'a> {
+    pub surfaces: &'a HashMap<usize, String>,
+    pub lines: &'a HashMap<usize, String>,
+    pub fills: &'a HashMap<usize, String>,
+}
+
+impl Attributes<'_> {
+    fn name(&self, kind: Kind, index: usize) -> Option<&str> {
+        let names = match kind {
+            Kind::Material => self.surfaces,
+            Kind::LineStyle => self.lines,
+            Kind::FillPattern => self.fills,
+            _ => return None,
+        };
+        names.get(&index).map(String::as_str)
+    }
 }
 
 #[derive(Default)]
@@ -57,6 +77,13 @@ impl Part {
     fn new(mut definition: Value, coated: bool) -> Result<Self> {
         if let Some(fields) = definition.as_object_mut() {
             fields.insert("types".into(), json!({}));
+            // Each placement says which of the project's own it has.
+            fields.remove("fill_patterns");
+        }
+        for input in definition["parameters"].as_array_mut().into_iter().flatten() {
+            if input["kind"] == "fillpattern" || input["kind"] == "linestyle" {
+                input["value"] = json!("");
+            }
         }
         let bare = |form: &Value| form["material"].as_str().is_none_or(str::is_empty);
         // One surface for the whole object covers what the scripts leave without any.
@@ -87,8 +114,8 @@ impl Part {
         }
         let object: ObjectDefinition = serde_json::from_value(fields).map_err(|e| e.to_string())?;
         object.check(&|_| true)?;
-        let materials = object.parameters.iter().filter(|p| p.kind == Kind::Material).map(|p| p.name.clone()).collect();
-        Ok(Self { definition, object, materials, covers: HashMap::new() })
+        let named = object.parameters.iter().filter(|p| p.kind.entry().is_some()).map(|p| (p.name.clone(), p.kind)).collect();
+        Ok(Self { definition, object, named, covers: HashMap::new() })
     }
 
     /// What its plan and its body cover with `values`.
@@ -153,24 +180,17 @@ impl LibraryObjects {
         all
     }
 
-    /// Placement `id` of a part, whose materials are the numbers of `surfaces`, where it is what the project has there.
-    pub fn take(&mut self, id: Id, stand: &Stand, coat: Option<usize>, surfaces: &HashMap<usize, String>) -> Option<Placement> {
-        let (part, taken) = self.values(id, SIZES.into_iter().zip(stand.size), coat, surfaces)?;
+    /// Placement `id` of a part, whose attributes are numbers of the project's, where it is what the project has there.
+    pub fn take(&mut self, id: Id, stand: &Stand, coat: Option<usize>, attributes: &Attributes) -> Option<Placement> {
+        let (part, taken) = self.values(id, SIZES.into_iter().zip(stand.size), coat, attributes)?;
         let covers = part.cover(&taken.values).ok()?;
         covers.into_iter().flatten().any(|own| stand.fits(own)).then_some(taken)
     }
 
     /// The part of door or window `id`, `size` being its width, height and sill, in a wall `thickness` thick. A hole with nothing
     /// in it is scheduled by its reveals when `measured`.
-    pub fn take_opening(
-        &mut self,
-        id: Id,
-        size: [f64; 3],
-        thickness: f64,
-        measured: bool,
-        surfaces: &HashMap<usize, String>,
-    ) -> Option<Placement> {
-        let (part, mut taken) = self.values(id, HOLE.into_iter().zip(size), None, surfaces)?;
+    pub fn take_opening(&mut self, id: Id, size: [f64; 3], thickness: f64, measured: bool, attributes: &Attributes) -> Option<Placement> {
+        let (part, mut taken) = self.values(id, HOLE.into_iter().zip(size), None, attributes)?;
         if part.hollow() {
             if !part.object.parameters.iter().any(|p| p.name == MEASURED) {
                 let input = json!({"name":MEASURED,"kind":"yesno","value":false});
@@ -189,14 +209,14 @@ impl LibraryObjects {
         id: Id,
         sizes: impl Iterator<Item = (&'static str, f64)>,
         coat: Option<usize>,
-        surfaces: &HashMap<usize, String>,
+        attributes: &Attributes,
     ) -> Option<(&mut Part, Placement)> {
         let (definition, mut values) = self.placed.remove(&id)?;
         let part = self.parts.get_mut(definition)?;
-        for name in &part.materials {
+        for (name, kind) in &part.named {
             let own = values.get(name).and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
-            let surface = coat.or(own).and_then(|index| surfaces.get(&index));
-            values.insert(name.clone(), json!(surface.map_or("", String::as_str)));
+            let index = coat.filter(|_| *kind == Kind::Material).or(own);
+            values.insert(name.clone(), json!(index.and_then(|index| attributes.name(*kind, index)).unwrap_or_default()));
         }
         // The project holds metres, whose millimetres end in a rounding.
         for value in values.values_mut() {
@@ -231,6 +251,32 @@ mod tests {
             "symbols":[{"fill":{"rings":[ring]},"mask":true}]}})
     }
 
+    /// The project's surfaces alone.
+    fn finishes(surfaces: &HashMap<usize, String>) -> Attributes<'_> {
+        static NONE: std::sync::LazyLock<HashMap<usize, String>> = std::sync::LazyLock::new(HashMap::new);
+        Attributes { surfaces, lines: &NONE, fills: &NONE }
+    }
+
+    #[test]
+    fn a_placement_has_the_line_types_and_the_fills_of_the_project() {
+        let ring = json!([[0, 0], [100, 0], [100, 100], [0, 100]]);
+        let row = json!({"whole":true,"definition":{"name":"Hatched","library_id":"gsm.hatched","category":"generic","types":{"Standard":{}},
+            "parameters":[{"name":"Input_edge","kind":"linestyle","value":""},{"name":"Input_hatch","kind":"fillpattern","value":"Solid fill"}],
+            "fill_patterns":{"Solid fill":{"target":"drafting"}},
+            "symbols":[{"line":[[0,0],[100,0]],"style":"Input_edge"},{"fill":{"rings":[ring],"pattern":"Input_hatch","ground":0}}]}});
+        let placed = BTreeMap::from([(1, BTreeMap::from([("Input_edge".to_owned(), json!(3)), ("Input_hatch".to_owned(), json!(5))]))]);
+        let mut objects = LibraryObjects::new(BTreeMap::from([(("guid".into(), "revision".into()), vec![(row, placed)])]), |_| Some(5));
+        let [surfaces, lines, fills] =
+            [(5, "Oak"), (3, "Dashed"), (5, "Brick")].map(|(index, name)| HashMap::from([(index, name.to_owned())]));
+        let attributes = Attributes { surfaces: &surfaces, lines: &lines, fills: &fills };
+        let free = Stand { at: [0.; 2], angle: 0., mirrored: false, size: [100., 100., 0.], bounds: None };
+        // One surface for the whole object is no fill for it.
+        let taken = objects.take(1, &free, Some(5), &attributes).unwrap();
+        assert_eq!([&taken.values["Input_edge"], &taken.values["Input_hatch"]], ["Dashed", "Brick"]);
+        let definition = objects.definition(taken.definition);
+        assert_eq!((&definition["fill_patterns"], &definition["parameters"][1]["value"]), (&json!(null), &json!("")));
+    }
+
     fn found(whole: bool) -> crate::engine::PlacedParts {
         let values = |width: f64| {
             BTreeMap::from([("Width".to_owned(), json!(width + 4e-10)), ("Depth".into(), json!(500.)), ("Input_top".into(), json!(7))])
@@ -248,7 +294,7 @@ mod tests {
         let stand = |bounds| Stand { at: [100., 200.], angle: 180., mirrored: true, size, bounds: Some(bounds) };
         // Reflected about its own x axis and turned half round, it runs back from its origin.
         let mut objects = LibraryObjects::new(found(true), |_| None);
-        let taken = objects.take(1, &stand([-1100., 100., 200., 700.]), None, &surfaces).unwrap();
+        let taken = objects.take(1, &stand([-1100., 100., 200., 700.]), None, &finishes(&surfaces)).unwrap();
         assert_eq!(taken.values["Input_top"], "Oak");
         // Its scripts never ask how high it is, and a schedule does.
         assert_eq!(SIZES.map(|name| taken.values[name].as_f64()), [Some(1200.), Some(500.), Some(740.)]);
@@ -256,12 +302,14 @@ mod tests {
         assert_eq!(definition["name"], "Table");
         assert_eq!(definition["parameters"].as_array().unwrap().iter().filter(|input| input["name"] == "Height").count(), 1);
         // Another size than the project's is another object.
-        assert!(objects.take(2, &stand([-1100., 100., 200., 700.]), None, &surfaces).is_none());
+        assert!(objects.take(2, &stand([-1100., 100., 200., 700.]), None, &finishes(&surfaces)).is_none());
         // What the project says nothing of is taken as it is.
         let mut objects = LibraryObjects::new(found(true), |_| None);
-        assert!(objects.take(2, &Stand { bounds: None, ..stand([0.; 4]) }, None, &surfaces).is_some());
+        assert!(objects.take(2, &Stand { bounds: None, ..stand([0.; 4]) }, None, &finishes(&surfaces)).is_some());
         // Half a script is no translation.
-        assert!(LibraryObjects::new(found(false), |_| None).take(1, &stand([-1100., 100., 200., 700.]), None, &surfaces).is_none());
+        assert!(
+            LibraryObjects::new(found(false), |_| None).take(1, &stand([-1100., 100., 200., 700.]), None, &finishes(&surfaces)).is_none()
+        );
     }
 
     #[test]
@@ -274,7 +322,7 @@ mod tests {
             let placed = BTreeMap::from([(1, BTreeMap::from([("Width".to_owned(), json!(1200.0000001))]))]);
             let found = BTreeMap::from([(("guid".into(), "revision".into()), vec![(row, placed)])]);
             let mut objects = LibraryObjects::new(found, |_| None);
-            let taken = objects.take_opening(1, [1200., 2100., 850.], 300., measured, &HashMap::new());
+            let taken = objects.take_opening(1, [1200., 2100., 850.], 300., measured, &finishes(&HashMap::new()));
             taken.map(|taken| (taken.values, objects.parts[0].definition["parameters"].as_array().unwrap().len()))
         };
         let ring = json!([["-Width / 2", 0], ["Width / 2", 0], ["Width / 2", 2100], ["-Width / 2", 2100]]);
@@ -298,8 +346,8 @@ mod tests {
         let surfaces = HashMap::from([(7, "Oak".to_owned()), (9, "Steel".to_owned())]);
         let mut objects = LibraryObjects::new(found(true), |id| (id == 1).then_some(9));
         let free = Stand { at: [0.; 2], angle: 0., mirrored: false, size: [0.; 3], bounds: None };
-        let coated = objects.take(1, &free, Some(9), &surfaces).unwrap();
-        let own = objects.take(2, &free, None, &surfaces).unwrap();
+        let coated = objects.take(1, &free, Some(9), &finishes(&surfaces)).unwrap();
+        let own = objects.take(2, &free, None, &finishes(&surfaces)).unwrap();
         assert_eq!([&coated.values["Input_top"], &coated.values[FINISH]], ["Steel", "Steel"]);
         assert_eq!([&own.values["Input_top"], &own.values[FINISH]], ["Oak", ""]);
         assert_eq!(objects.definition(0)["forms"][1]["material"], FINISH);

@@ -297,18 +297,50 @@ impl Panel {
     }
 }
 
-/// What the rows of a panel are made from: the object, the values of the type previewed, the project's units and materials.
+/// What parameters that name something of the project's may name, by their kind: its materials, line styles and fill patterns.
+pub struct Entries {
+    materials: Vec<String>,
+    lines: Vec<String>,
+    fills: Vec<String>,
+}
+
+impl Entries {
+    pub fn of(m: &Model) -> Entries {
+        Entries {
+            materials: m.materials.keys().cloned().collect(),
+            lines: m.line_styles.keys().cloned().collect(),
+            fills: m.fill_patterns.keys().cloned().collect(),
+        }
+    }
+
+    pub fn names(&self, kind: Holds) -> &[String] {
+        match kind {
+            Holds::Material => &self.materials,
+            Holds::LineStyle => &self.lines,
+            Holds::FillPattern => &self.fills,
+            _ => &[],
+        }
+    }
+
+    /// The names a list of the kind shows. A line may have no breaks and a fill no pattern: the blank first.
+    pub fn listed(&self, kind: Holds) -> Vec<String> {
+        let blank = (kind != Holds::Material).then(String::new);
+        blank.into_iter().chain(self.names(kind).iter().cloned()).collect()
+    }
+}
+
+/// What the rows of a panel are made from: the object, the values of the type previewed, the project's units and what it can name of its.
 pub struct Ctx<'a> {
     pub object: &'a ObjectDefinition,
     pub values: BTreeMap<String, Val>,
     pub units: Units,
-    pub materials: Vec<String>,
+    pub entries: Entries,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(doc: &ObjectDoc, object: &'a ObjectDefinition, project: &Model) -> Ctx<'a> {
         let values = object.values(&doc.preview_type(), &BTreeMap::new()).unwrap_or_default();
-        Ctx { object, values, units: project.units, materials: project.materials.keys().cloned().collect() }
+        Ctx { object, values, units: project.units, entries: Entries::of(project) }
     }
 
     /// Whether `name` is a parameter of the object that holds a `holds`: what a row may be tied to.

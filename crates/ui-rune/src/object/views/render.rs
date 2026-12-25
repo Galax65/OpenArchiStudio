@@ -84,14 +84,17 @@ pub(in crate::object) fn at_origin(f: &ObjectDefinition, place: &mut Value) {
     (place["at"], place["offset"]) = (json!([at(0) + x, at(1) + y]), json!(offset + z));
 }
 
-/// What the object looks like standing in a project of its own: its type, in a wall if it is a door's or a window's. The materials and
-/// pictures are the draft's, which has the project's.
+/// What the object looks like standing in a project of its own: its type, in a wall if it is a door's or a window's. The materials,
+/// pictures, line styles and fill patterns are the draft's, which has the project's.
 pub(in crate::object) fn scratch(base: &Model, name: &str, type_name: &str, object: &ObjectDefinition) -> Result<Model, String> {
     let mut s = Session::new();
     {
         let m = s.model_mut();
         m.materials = base.materials.clone();
         m.images = base.images.clone();
+        m.line_patterns = base.line_patterns.clone();
+        m.line_styles = base.line_styles.clone();
+        m.fill_patterns = base.fill_patterns.clone();
         // What a ghosted form is made of.
         m.materials.insert(scene::GHOST.into(), scene::ghost_material());
         m.objects.insert(name.to_string(), object.clone());

@@ -346,6 +346,10 @@ pub enum Kind {
     Angle,
     YesNo,
     Material,
+    /// The name of one of the project's line styles; empty, a line without breaks.
+    LineStyle,
+    /// The name of one of the project's fill patterns; empty, solid.
+    FillPattern,
     /// Words, up to [`MAX_TEXT`] characters: no formula reads them, and none works them out.
     Text,
     /// A whole number; a formula's result is rounded half away from zero.
@@ -364,7 +368,17 @@ pub enum Kind {
 impl Kind {
     /// Whether its values are words (a material's name, text, a URL, an object type), which no formula reads or works out.
     pub fn text(self) -> bool {
-        matches!(self, Kind::Material | Kind::Text | Kind::Url | Kind::ObjectVariant)
+        matches!(self, Kind::Text | Kind::Url | Kind::ObjectVariant) || self.entry().is_some()
+    }
+
+    /// What of the project's library its values name; none for one whose values are their own.
+    pub fn entry(self) -> Option<crate::library::Kind> {
+        match self {
+            Kind::Material => Some(crate::library::Kind::Material),
+            Kind::LineStyle => Some(crate::library::Kind::LineStyle),
+            Kind::FillPattern => Some(crate::library::Kind::FillPattern),
+            _ => None,
+        }
     }
 
     /// What it holds, as messages say: `a length`, `text`.
@@ -375,6 +389,8 @@ impl Kind {
             Kind::Angle => "an angle",
             Kind::YesNo => "yes or no",
             Kind::Material => "a material",
+            Kind::LineStyle => "a line style",
+            Kind::FillPattern => "a fill pattern",
             Kind::Text => "text",
             Kind::Integer => "a whole number",
             Kind::Area => "an area",
@@ -570,18 +586,31 @@ pub struct Parameter {
     pub of: Option<Category>,
 }
 
-/// What a [`Local`] comes to: a number, or a material the inputs choose, for forms to be made of.
+/// What a [`Local`] comes to: a number, or what the inputs choose for the object to be made of or drawn in: a material, a line
+/// style or a fill pattern.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "lowercase")]
 pub enum LocalKind {
     #[default]
     Number,
     Material,
+    LineStyle,
+    FillPattern,
 }
 
 impl LocalKind {
     fn is_number(&self) -> bool {
         *self == LocalKind::Number
+    }
+
+    /// The kind of the parameters it chooses among; none for a number.
+    fn chosen(self) -> Option<Kind> {
+        match self {
+            LocalKind::Number => None,
+            LocalKind::Material => Some(Kind::Material),
+            LocalKind::LineStyle => Some(Kind::LineStyle),
+            LocalKind::FillPattern => Some(Kind::FillPattern),
+        }
     }
 }
 
@@ -667,7 +696,9 @@ impl Input {
         if let Some(grip) = self.grip {
             grip.check(self, &p.name)?;
         }
-        if self.choices.len() > 256 || (!self.choices.is_empty() && matches!(p.kind, Kind::ObjectVariant | Kind::Material | Kind::YesNo)) {
+        if self.choices.len() > 256
+            || (!self.choices.is_empty() && (matches!(p.kind, Kind::ObjectVariant | Kind::YesNo) || p.kind.entry().is_some()))
+        {
             return Err(format!("invalid choices for {}", p.name));
         }
         for (i, item) in self.choices.iter().enumerate() {
@@ -724,6 +755,7 @@ impl Parameter {
         self.group.clone().unwrap_or(Under::Group(match self.kind {
             Kind::Length | Kind::Area | Kind::Volume | Kind::Angle => Group::Dimensions,
             Kind::Material => Group::MaterialsAndFinishes,
+            Kind::LineStyle | Kind::FillPattern => Group::Graphics,
             _ => Group::Other,
         }))
     }
@@ -867,7 +899,7 @@ pub enum VAlign {
 /// type `type` says (none, `Solid Black`; a mask with `Masking`), the rings after the first its holes. Any other object's is
 /// drawn by its plans, under its lines, in the symbol's colour: its rings nested as a drafting filled region's sketch is (a
 /// ring inside another a hole in it, a ring inside a hole an island), filled with the project's fill pattern `pattern` names,
-/// drafting or model (none, or one the project lacks, solid).
+/// drafting or model (none, or one the project lacks, solid), over its `ground`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fill {
@@ -875,19 +907,28 @@ pub struct Fill {
     /// An annotation object's alone.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "type")]
     pub type_name: Option<String>,
-    /// Any other object's alone.
+    /// Any other object's alone: the fill pattern, or a parameter of the kind `fillpattern` or a choice of one, whose it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<String>,
+    /// Any other object's alone: its pattern lies by the model's axes, so it runs on from one to the next, instead of turning
+    /// with what it is drawn on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+    /// Any other object's alone: what is under its pattern, over the symbols before it in its list and all that lies under the
+    /// object. The number of a pen, 1 to 255 in the pen set of the view, for that pen's colour; -1 for the paper's; 0, as with
+    /// no `ground`, for what is there already. With one, rings that enclose nothing draw nothing, as a mask's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground: Option<Expr>,
 }
 
 impl Fill {
-    /// Its points' numbers and formulas.
+    /// Its numbers and formulas: its points' and its ground's.
     pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
-        self.rings.iter().flatten().flatten()
+        self.rings.iter().flatten().flatten().chain(&self.ground)
     }
 
     pub fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
-        self.rings.iter_mut().flatten().flatten()
+        self.rings.iter_mut().flatten().flatten().chain(&mut self.ground)
     }
 }
 
@@ -1075,8 +1116,8 @@ impl VAlign {
 /// A mark an object's plan draws in its own axes, sized by its parameters: the polyline of a `line` or an `arc`, a solid
 /// disc, a label: its anchor, which is placed with the component, and its lettering, which never is (it is drawn upright,
 /// by [`lettering`], wherever it ends up); or a component's fill: its rings, nested as a drafting filled region's are, the fill
-/// pattern it names (none, solid) and where the pattern starts and which way its x runs (the object's origin and x axis,
-/// placed with the component, so the pattern turns with it).
+/// pattern it names (none, solid), where the pattern starts and which way its x runs (the object's origin and x axis,
+/// placed with the component, so the pattern turns with it, unless it is `fixed` to the model's) and what it lies over.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
     Line(Vec<P2>),
@@ -1095,16 +1136,27 @@ pub enum Mark {
         pattern: Option<String>,
         origin: P2,
         x: P2,
+        fixed: bool,
+        ground: Option<Ground>,
     },
     /// What the rings enclose hides all that is drawn before it.
     Mask(Vec<Vec<P2>>),
 }
 
-/// What a symbol says it is drawn in: a colour of its own and a pen of the view's set. What it leaves out is the element's.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What hides all that is drawn before a fill, under its pattern: the paper, or the colour of a pen of the view's set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+    Paper,
+    Pen(u8),
+}
+
+/// What a symbol says it is drawn in: a colour of its own, a pen of the view's set and, for a line, the line style whose
+/// pattern it has. What it leaves out is the element's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ink {
     pub color: Option<[u8; 3]>,
     pub pen: Option<u8>,
+    pub style: Option<Arc<str>>,
 }
 
 /// A mark, the subcategory key it is drawn in (`dooropening`; none, its object's category) and its symbol's ink.
@@ -1117,11 +1169,13 @@ impl Mark {
             Mark::Line(pts) => Mark::Line(pts.iter().map(|p| f(*p)).collect()),
             Mark::Dot { centre, radius } => Mark::Dot { centre: f(*centre), radius: *radius },
             Mark::Label { at, height, text, align } => Mark::Label { at: f(*at), height: *height, text: text.clone(), align: *align },
-            Mark::Fill { rings, pattern, origin, x } => Mark::Fill {
+            Mark::Fill { rings, pattern, origin, x, fixed, ground } => Mark::Fill {
                 rings: rings.iter().map(|l| l.iter().map(|p| f(*p)).collect()).collect(),
                 pattern: pattern.clone(),
-                origin: f(*origin),
-                x: f(*x),
+                origin: if *fixed { *origin } else { f(*origin) },
+                x: if *fixed { *x } else { f(*x) },
+                fixed: *fixed,
+                ground: *ground,
             },
             Mark::Mask(rings) => Mark::Mask(rings.iter().map(|l| l.iter().map(|p| f(*p)).collect()).collect()),
         }
@@ -1208,7 +1262,8 @@ pub struct Symbol {
     /// list and what lies under the object.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mask: bool,
-    /// The project's line style its line or arc is drawn in; none, `Thin Lines`.
+    /// The project's line style its line or arc is drawn in, or a parameter of the kind `linestyle` or a choice of one, whose it
+    /// is; none, `Thin Lines`. A component's takes the style's pattern alone: its pen and its colour are its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2445,10 +2500,10 @@ pub(crate) fn read(p: &Parameter, v: &Value) -> Result<Val, String> {
     }
     let bad = |what: &str| format!("parameter `{}` holds {what}, not {v}", p.name);
     match p.kind {
-        Kind::Material => match v {
+        Kind::Material | Kind::LineStyle | Kind::FillPattern => match v {
             Value::String(s) => Ok(Val::Text(s.clone())),
             Value::Null => Ok(Val::Text(String::new())),
-            _ => Err(bad("a material's name")),
+            _ => Err(bad(&format!("{}'s name", p.kind.said()))),
         },
         Kind::YesNo => match v {
             Value::Bool(b) => Ok(Val::Number(truth(*b))),
@@ -2582,50 +2637,68 @@ impl ObjectDefinition {
         if self.is_paper() { Space::Annotation } else { Space::Model }
     }
 
-    /// Each material it names, given to `f`, which may put another in its place: its material parameters' values, its
-    /// types' values of them, and its forms' materials (a form made of a material parameter names that, which is no
-    /// material's name).
-    pub fn material_refs_mut(&mut self, f: &mut dyn FnMut(&mut String)) {
-        let params: BTreeSet<String> = self.parameters.iter().filter(|p| p.kind == Kind::Material).map(|p| p.name.clone()).collect();
-        for p in self.parameters.iter_mut().filter(|p| p.kind == Kind::Material) {
-            if let Value::String(m) = &mut p.value {
-                f(m);
+    /// Each material, line style and fill pattern it names, given to `f` with its kind, which may put another in its place: the
+    /// values its parameters of those kinds have, its types' values of them, its forms' materials, and its symbols' line
+    /// styles and patterns (one that names such a parameter, or a choice of one, names nothing of the project's).
+    pub fn library_refs_mut(&mut self, f: &mut dyn FnMut(&crate::library::Kind, &mut String)) {
+        use crate::library::Kind as Entry;
+        let params: BTreeMap<String, Entry> =
+            self.parameters.iter().filter_map(|p| p.kind.entry().map(|kind| (p.name.clone(), kind))).collect();
+        for p in &mut self.parameters {
+            if let (Some(kind), Value::String(name)) = (p.kind.entry(), &mut p.value) {
+                f(&kind, name);
             }
         }
-        for values in self.types.values_mut() {
-            for (k, v) in values.iter_mut() {
-                if let (true, Value::String(m)) = (params.contains(k), v) {
-                    f(m);
-                }
+        for (k, v) in self.types.values_mut().flatten() {
+            if let (Some(kind), Value::String(name)) = (params.get(k), v) {
+                f(kind, name);
             }
         }
         if let Some(d) = &mut self.adaptive {
-            for node in
-                d.nodes.iter_mut().filter(|n| n.is_form() && !n.appearance.material.is_empty() && !params.contains(&n.appearance.material))
-            {
-                f(&mut node.appearance.material);
+            let made = |name: &String| !name.is_empty() && params.get(name) != Some(&Entry::Material);
+            for node in d.nodes.iter_mut().filter(|n| n.is_form() && made(&n.appearance.material)) {
+                f(&Entry::Material, &mut node.appearance.material);
             }
         }
-        let choices: BTreeSet<&str> = self.locals.iter().filter(|l| !l.kind.is_number()).map(|l| l.name.as_str()).collect();
-        let own = |name: &str| !name.is_empty() && !params.contains(name) && !choices.contains(name);
-        for form in self.forms.iter_mut().filter(|x| own(&x.material)) {
-            f(&mut form.material);
+        let choices: BTreeMap<&str, Entry> =
+            self.locals.iter().filter_map(|l| Some((l.name.as_str(), l.kind.chosen()?.entry()?))).collect();
+        let own =
+            |kind: &Entry, name: &String| !name.is_empty() && params.get(name) != Some(kind) && choices.get(name.as_str()) != Some(kind);
+        for form in self.forms.iter_mut().filter(|x| own(&Entry::Material, &x.material)) {
+            f(&Entry::Material, &mut form.material);
         }
-        // Its nested objects' own, at every depth, and the materials its instances name that are no parameter of its.
+        for symbol in &mut self.symbols {
+            if let Some(name) = symbol.style.as_mut().filter(|name| own(&Entry::LineStyle, name)) {
+                f(&Entry::LineStyle, name);
+            }
+            let pattern = symbol.fill.as_mut().and_then(|fill| fill.pattern.as_mut());
+            if let Some(name) = pattern.filter(|name| own(&Entry::FillPattern, name)) {
+                f(&Entry::FillPattern, name);
+            }
+        }
+        // Its nested objects' own, at every depth, and what its instances name that is no parameter of its.
         for i in 0..self.nested_instances.len() {
-            let materials = self.instance_materials(i);
+            let named = self.instance_entries(i);
             for (k, e) in self.nested_instances[i].params.iter_mut() {
-                if let Expr::Formula(m) = e
-                    && materials.contains(k)
-                    && !params.contains(m)
+                if let Expr::Formula(name) = e
+                    && let Some(kind) = named.get(k)
+                    && params.get(name) != Some(kind)
                 {
-                    f(m);
+                    f(kind, name);
                 }
             }
         }
         for n in &mut self.nested {
-            n.object.material_refs_mut(f);
+            n.object.library_refs_mut(f);
         }
+    }
+
+    /// The parameters nested instance `i` sets that name something of the project's, each with what.
+    fn instance_entries(&self, i: usize) -> BTreeMap<String, crate::library::Kind> {
+        let Some(inst) = self.nested_instances.get(i) else { return BTreeMap::new() };
+        let Some(n) = self.nested_object(&inst.object) else { return BTreeMap::new() };
+        let kind = |name: &String| n.object.parameters.iter().find(|p| p.name == *name).and_then(|p| p.kind.entry());
+        inst.params.keys().filter_map(|name| kind(name).map(|kind| (name.clone(), kind))).collect()
     }
 
     /// The parameters nested instance `i` sets that are its object's materials.
@@ -2645,6 +2718,7 @@ impl ObjectDefinition {
         // Adaptive: every formula of its points and forms (what "=" ties to a parameter), and its forms made of a material
         // parameter.
         let material = self.material_parameter(old);
+        let entry = self.parameters.iter().find(|p| p.name == old).map(|p| p.kind);
         if let Some(d) = &mut self.adaptive {
             d.rename_parameter(old, new, material, &|f| renamed_in_formula(f, old, new));
         }
@@ -2712,6 +2786,12 @@ impl ObjectDefinition {
             }
             if let Some(f) = &mut sym.fill {
                 f.exprs_mut().for_each(&mut expr);
+                if let Some(name) = f.pattern.as_mut().filter(|name| *name == old && entry == Some(Kind::FillPattern)) {
+                    *name = new.to_string();
+                }
+            }
+            if let Some(name) = sym.style.as_mut().filter(|name| *name == old && entry == Some(Kind::LineStyle)) {
+                *name = new.to_string();
             }
             sym.visible.iter_mut().chain(&mut sym.pen).chain(sym.repeat.iter_mut().flatten()).for_each(&mut expr);
         }
@@ -2760,7 +2840,25 @@ impl ObjectDefinition {
 
     /// Whether a form that says `name` takes the material the inputs give or choose, so it is no material's own name.
     fn names_material(&self, name: &str) -> bool {
-        self.material_parameter(name) || self.locals.iter().any(|l| l.name == name && l.kind == LocalKind::Material)
+        self.chooses(Kind::Material, name)
+    }
+
+    /// Whether `name` is one of its parameters of `kind`, or a choice of one, so it is no name of the project's.
+    fn chooses(&self, kind: Kind, name: &str) -> bool {
+        self.parameters.iter().any(|p| p.name == name && p.kind == kind)
+            || self.locals.iter().any(|l| l.name == name && l.kind.chosen() == Some(kind))
+    }
+
+    /// The line style or the fill pattern a symbol that says `name` has with `values`; none for one of no name.
+    fn drawn_in<'a>(&self, kind: Kind, name: &'a str, values: &'a BTreeMap<String, Val>) -> Option<&'a str> {
+        let other = || self.parameters.iter().any(|p| p.name == name && p.kind != kind);
+        let own = match values.get(name) {
+            Some(Val::Text(own)) if !other() => own,
+            // A choice that these inputs don't come to.
+            None if self.chooses(kind, name) => "",
+            _ => name,
+        };
+        Some(own).filter(|own| !own.is_empty())
     }
 
     /// The materials it names: its material parameters' values, its types', and its forms' own.
@@ -2901,7 +2999,9 @@ impl ObjectDefinition {
         for local in &self.locals {
             let value = match local.kind {
                 LocalKind::Number => number(&local.formula, done, &mut read).map(Val::Number),
-                LocalKind::Material => choices::material(&local.formula, done, &mut read).map(Val::Text),
+                LocalKind::Material | LocalKind::LineStyle | LocalKind::FillPattern => {
+                    choices::entry(&local.formula, done, &mut read).map(Val::Text)
+                }
             };
             if let Ok(value) = value {
                 done.insert(local.name.clone(), value);
@@ -2935,7 +3035,8 @@ impl ObjectDefinition {
                 let x = eval(f, &mut |n: &str| match self.resolve(n, set, instance, done, path)? {
                     Val::Number(x) => Ok(x),
                     Val::Text(_) => {
-                        let kind = self.parameters.iter().find(|q| q.name == n).map_or(Kind::Material, |q| q.kind);
+                        let chosen = || self.locals.iter().find(|l| l.name == n).and_then(|l| l.kind.chosen());
+                        let kind = self.parameters.iter().find(|q| q.name == n).map(|q| q.kind).or_else(chosen).unwrap_or(Kind::Text);
                         Err(format!("`{n}` is {}, not a number", kind.said()))
                     }
                 });
@@ -3038,8 +3139,11 @@ impl ObjectDefinition {
                     return Err(format!("an annotation object is two-dimensional: it has no `{what}`"));
                 }
             }
-            if self.symbols.iter().any(|s| s.fill.as_ref().is_some_and(|f| f.pattern.is_some())) {
-                return Err("an annotation object's fill is drawn as its filled region `type` says: leave `pattern` out".into());
+            if self.symbols.iter().any(|s| s.fill.as_ref().is_some_and(|f| f.pattern.is_some() || f.ground.is_some() || f.fixed)) {
+                return Err(
+                    "an annotation object's fill is drawn as its filled region `type` says: leave `pattern`, `fixed` and `ground` out"
+                        .into(),
+                );
             }
         } else if self.symbols.iter().any(|s| s.fill.as_ref().is_some_and(|f| f.type_name.is_some())) {
             return Err("a fill's `type` is an annotation object's: a component's fill takes a `pattern`".into());
@@ -3121,7 +3225,6 @@ impl ObjectDefinition {
                 return Err(format!("{who} is named twice"));
             }
             match (&p.formula, p.kind) {
-                (Some(_), Kind::Material) => return Err(format!("{who}: a material takes no formula")),
                 (Some(_), k) if k.text() => return Err(format!("{who}: {} takes no formula", k.said())),
                 (Some(f), _) if long(f) => return Err(format!("{who}: its formula is longer than {MAX_FORMULA} characters")),
                 _ => {}
@@ -3140,9 +3243,9 @@ impl ObjectDefinition {
                 if long(f) {
                     return Err(format!("{who}: its formula is longer than {MAX_FORMULA} characters"));
                 }
-                if local.kind == LocalKind::Material {
-                    let known = |n: &str| names.contains(n) && self.names_material(n);
-                    choices::check(&local.formula, &known).map_err(|why| format!("{who}: {why}"))?;
+                if let Some(kind) = local.kind.chosen() {
+                    let known = |n: &str| names.contains(n) && self.chooses(kind, n);
+                    choices::check(&local.formula, kind, &known).map_err(|why| format!("{who}: {why}"))?;
                 }
                 // In order, so none comes back to itself.
                 let later = |n: &String| !names.contains(n.as_str()) && self.locals.iter().any(|l| l.name == *n);
@@ -3334,10 +3437,10 @@ impl ObjectDefinition {
                     i + 1
                 ));
             }
-            let pattern = y.fill.as_ref().is_some_and(|f| f.pattern.is_some());
+            let pattern = y.fill.as_ref().is_some_and(|f| f.pattern.is_some() || f.ground.is_some());
             if y.mask && (self.is_paper() || y.dot.is_none() && y.fill.is_none() || y.color.is_some() || pattern) {
                 return Err(format!(
-                    "symbol {}: `mask` is for a component's `dot` or `fill` with no colour and no pattern (an annotation's fill has the type Masking)",
+                    "symbol {}: `mask` is for a component's `dot` or `fill` with no colour, no pattern and no ground (an annotation's fill has the type Masking)",
                     i + 1
                 ));
             }
@@ -3637,8 +3740,8 @@ impl ObjectDefinition {
         for (i, sym) in self.symbols.iter().enumerate() {
             let Some((seed, sub, ink)) = self.symbol_read(i, values, detail, &mut read)? else { continue };
             let copies = sym.copies(&seed, &mut left, |e| number(e, values, &mut read)).map_err(|e| format!("symbol {}: {e}", i + 1))?;
-            out.push((seed, sub, ink));
-            out.extend(copies.into_iter().map(|mark| (mark, sub, ink)));
+            out.push((seed, sub, ink.clone()));
+            out.extend(copies.into_iter().map(|mark| (mark, sub, ink.clone())));
         }
         out.extend(self.nested_marks(values, detail, meter)?);
         Ok(out)
@@ -3702,7 +3805,8 @@ impl ObjectDefinition {
         let sub = sym.subcategory.as_deref().and_then(|n| self.subcategory_key(n));
         let mut n = |e: &'a Expr| number(e, values, read).map_err(said);
         let pen = sym.pen.as_ref().map(&mut n).transpose()?.map(f64::round).filter(|pen| (1.0..=255.0).contains(pen));
-        let ink = Ink { color: sym.color, pen: pen.map(|pen| pen as u8) };
+        let style = sym.style.as_ref().and_then(|name| self.drawn_in(Kind::LineStyle, name, values)).map(Arc::from);
+        let ink = Ink { color: sym.color, pen: pen.map(|pen| pen as u8), style };
         if let Some(c) = &sym.dot {
             let (centre, r) = (P2(n(&c.centre[0])?, n(&c.centre[1])?), n(&c.radius)?);
             if r <= 0.0 {
@@ -3726,12 +3830,20 @@ impl ObjectDefinition {
             if sym.mask {
                 return Ok(Some((Mark::Mask(rings), sub, ink)));
             }
+            let ground = match f.ground.as_ref().map(&mut n).transpose()?.map(f64::round) {
+                Some(-1.0) => Some(Ground::Paper),
+                Some(pen) if (1.0..=255.0).contains(&pen) => Some(Ground::Pen(pen as u8)),
+                _ => None,
+            };
             // Nested as a drafting filled region's sketch is: a ring that crosses another, or one that encloses nothing, is refused.
-            if let Err(problems) = fill_profile(&rings) {
+            if f.ground.is_none()
+                && let Err(problems) = fill_profile(&rings)
+            {
                 let name = |k: usize| format!("its fill's edge {}", k + 1);
                 return Err(said(crate::sketch::say(&problems, &name)));
             }
-            let mark = Mark::Fill { rings, pattern: f.pattern.clone(), origin: P2(0.0, 0.0), x: P2(1.0, 0.0) };
+            let pattern = f.pattern.as_ref().and_then(|name| self.drawn_in(Kind::FillPattern, name, values)).map(str::to_owned);
+            let mark = Mark::Fill { rings, pattern, origin: P2(0.0, 0.0), x: P2(1.0, 0.0), fixed: f.fixed, ground };
             return Ok(Some((mark, sub, ink)));
         }
         if let Some(l) = &sym.text {

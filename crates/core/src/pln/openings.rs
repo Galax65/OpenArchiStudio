@@ -134,7 +134,8 @@ impl Project<'_> {
         let pen = (1..=255).contains(&symbol_pen).then_some(symbol_pen as u8);
         let symbol = |display| crate::project_layers::PlanSymbol { display, pen, ..Default::default() };
         let thickness = wall_dimensions(self.db, self.db.one(v, "wall")?).map_or(crate::object::DEFAULT_WALL, |(thickness, _)| thickness);
-        if let Some(taken) = self.library.take_opening(id, [width, height, z], thickness, measured(&p), &self.surfaces) {
+        let attributes = super::library_objects::Attributes { surfaces: &self.surfaces, lines: &self.line_types, fills: &self.fill_names };
+        if let Some(taken) = self.library.take_opening(id, [width, height, z], thickness, measured(&p), &attributes) {
             item["flip_hand"] = json!(v.byte(118)? != 0);
             item["flip_facing"] = json!((v.byte(119)? == 0) ^ host.reversed);
             let definition = self.library.definition(taken.definition);

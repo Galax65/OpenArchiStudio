@@ -261,7 +261,12 @@ pub fn object_kind(k: ParameterKind) -> object::Kind {
 /// An object's parameter's kind, as a definition holds it: a material's name as text.
 pub fn definition_kind(k: object::Kind) -> ParameterKind {
     match k {
-        object::Kind::Text | object::Kind::Material | object::Kind::Url | object::Kind::ObjectVariant => ParameterKind::Text,
+        object::Kind::Text
+        | object::Kind::Material
+        | object::Kind::LineStyle
+        | object::Kind::FillPattern
+        | object::Kind::Url
+        | object::Kind::ObjectVariant => ParameterKind::Text,
         object::Kind::Integer => ParameterKind::Integer,
         object::Kind::Area => ParameterKind::Area,
         object::Kind::Volume => ParameterKind::Volume,

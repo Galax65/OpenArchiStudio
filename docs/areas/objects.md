@@ -1642,7 +1642,7 @@ tall, `at` the middle of the line, started, centred or ended there (`Align`); `{
 sets the horizontal anchor. A `dot` is a `Circle`, drawn solid in ink. Everything
 numeric is checked finite and within `MAX_COORD`; a label's height and a dot's radius must be above zero.
 
-A `fill` is one filled area, `{rings, type?, pattern?}`: closed rings of points (numbers or formulas, as a `line`'s; the last
+A `fill` is one filled area, `{rings, type?, pattern?, fixed?, ground?}`: closed rings of points (numbers or formulas, as a `line`'s; the last
 point joins the first, so it isn't repeated). Which of the other two it takes depends on what the object draws on, and
 `ObjectDefinition::check` refuses the wrong one:
 
@@ -1651,8 +1651,11 @@ point joins the first, so it isn't repeated). Which of the other two it takes de
   solid and the view notes it (`Drawing::notes`). 1 to `MAX_LOOPS` rings of 3 to `MAX_LOOP_POINTS` points, nested as a drafting
   filled region's sketch is (`object::fill_profile`, through `sketch::solve`): a ring inside another is a hole in it, a ring
   inside a hole an island; rings that cross, touch or enclose nothing are refused for each type, naming the symbol. A model
-  pattern starts at the object's origin and turns with the component. A plan draws an object's fills first, under all its lines
-  up to the next `mask` (`render::layered`), each outline less its holes (`fill_mark`, the same `fill_pattern` and holes rule as `filled_region`); SVG,
+  pattern starts at the object's origin and turns with the component, unless the fill is `fixed`: then it lies by the model's axes
+  from its origin, and runs on from one object to the next. Its `ground` is what is under the pattern (`object::Ground`), a number
+  or a formula: a pen of the view's set, 1 to 255, in its colour, -1 the paper, 0 nothing. A ground hides what a mask would, and
+  with one, even 0, the rings are read as a mask's: those that enclose nothing draw nothing. A plan draws an object's fills first, under all its lines
+  up to the next `mask` or fill with a ground (`render::layered`), each outline less its holes (`fill_mark`, the same `fill_pattern` and holes rule as `filled_region`); SVG,
   PDF and DXF (a solid fill as a HATCH) take them from the drawing as they take a filled region.
 - A component object's `fill` or `dot` with `mask: true` is blank paper: it hides the symbols before it in the list and what lies
   under the object, as a chair's seat hides the floor's tiles (`Mark::Mask`, drawn in the paper's colour and clear of a view's
@@ -1674,6 +1677,14 @@ A component symbol's `pen` is a number of the view's pen set, 1 to 255, or a for
 for each placement; it is rounded, and any other number leaves the symbol the element's own pen. `render::marks` marks what the symbol drew `Part::IndexedPen`, which `Drawing::apply_set` colours and weighs. A
 mask's pen is its paper's colour (`Part::PaperPen`), which a graphical override leaves alone. A placement's own pens
 (`PlanSymbol.pen` and `fill_pen`) win over the symbol's. An annotation's symbols refuse it: their styles and types say how they draw.
+
+A component symbol's `style` names a line style of the project, whose line pattern its line or arc takes; the pen and the colour stay
+the element's or the symbol's own (`render::marks`, `Drawing::patterned`). A `style` and a fill's `pattern` may name instead a
+parameter of the kind `linestyle` or `fillpattern`, or a local of that kind that chooses among several (`object/choices.rs`, as for
+a material), so each placement has its own. Such a parameter holds the name of an entry of the project (`Kind::entry`): a file keeps
+its GUID, a rename follows it (`ObjectDefinition::library_refs_mut`, `Model::rename_in_object_values`), a component can't name
+one the project lacks, and blank is a whole line or a solid fill. An object carries the styles its parameters name by default as
+it carries its symbols' (`object/styles.rs`).
 
 A symbol may name the subcategory of its object's category it is drawn in (`subcategory`, by its English name, any case:
 `Opening` for a door or a window; `ObjectDefinition::check` refuses a name its category has none of, saying which it has); a view hides and

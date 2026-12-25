@@ -383,6 +383,11 @@ impl Frame {
         if let Some((radius, from, to)) = circle {
             return Ok(json!({"arc":{"centre":[x, y],"radius":radius,"from":from,"to":to}}));
         }
+        Ok(json!({"line":self.chords(centre, radius, turn)?}))
+    }
+
+    /// The points along an arc, one every six degrees where its angles are known.
+    pub(super) fn chords(&self, centre: [&str; 2], radius: &str, turn: [&str; 2]) -> Result<Vec<[String; 2]>> {
         let fixed = number(turn[0]).ok().zip(number(turn[1]).ok());
         let steps = fixed.map_or(63, |(a, b)| (((b - a).abs().min(360.) / 6.).ceil() as usize).max(1));
         let mut line = Vec::with_capacity(steps + 1);
@@ -400,7 +405,7 @@ impl Frame {
             };
             line.push(self.profile(&add(centre[0], &c), &add(centre[1], &s))?);
         }
-        Ok(json!({"line":line}))
+        Ok(line)
     }
 
     pub(super) fn transform(&mut self, op: &str, args: &[String]) -> Result<()> {

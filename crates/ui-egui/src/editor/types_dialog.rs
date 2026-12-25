@@ -204,7 +204,7 @@ impl ObjectEditor {
 }
 
 /// Object Types' body: the Type name row, the search, the table and the buttons under it, and what was refused.
-pub(super) fn body(ed: &mut ObjectEditor, ui: &mut Ui, base: &Arc<Model>, materials: &[String], show_units: bool) {
+pub(super) fn body(ed: &mut ObjectEditor, ui: &mut Ui, base: &Arc<Model>, show_units: bool) {
     ed.picked = ed.picked.min(ed.types.len().saturating_sub(1));
     type_row(ed, ui);
     ui.add_space(4.0);
@@ -219,7 +219,7 @@ pub(super) fn body(ed: &mut ObjectEditor, ui: &mut Ui, base: &Arc<Model>, materi
     }
     ui.separator();
     let f = crate::properties::Format::of(base, show_units);
-    table(ed, ui, materials, &f);
+    table(ed, ui, &crate::properties::Entries::of(base), &f);
     ui.add_space(6.0);
     buttons(ed, ui, base);
     // Said in the dialog: the view's would be under it. One line, the most pressing.
@@ -264,7 +264,7 @@ fn type_row(ed: &mut ObjectEditor, ui: &mut Ui) {
 }
 
 /// The table: a heading per group with rows, in the palette's order, each heading folding its rows.
-fn table(ed: &mut ObjectEditor, ui: &mut Ui, materials: &[String], f: &crate::properties::Format) {
+fn table(ed: &mut ObjectEditor, ui: &mut Ui, entries: &crate::properties::Entries, f: &crate::properties::Format) {
     let values = ed.values();
     let h = ui.spacing().interact_size.y;
     Grid::new("object-types-head").num_columns(4).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
@@ -292,7 +292,7 @@ fn table(ed: &mut ObjectEditor, ui: &mut Ui, materials: &[String], f: &crate::pr
         }
         Grid::new(("object-types-group", g.label())).num_columns(4).striped(true).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
             for i in rows {
-                if row(ed, ui, i, &values, materials, f) {
+                if row(ed, ui, i, &values, entries, f) {
                     select = Some(ed.params[i].name.trim().to_string());
                 }
                 ui.end_row();
@@ -313,7 +313,7 @@ fn row(
     ui: &mut Ui,
     i: usize,
     values: &BTreeMap<String, Val>,
-    materials: &[String],
+    entries: &crate::properties::Entries,
     f: &crate::properties::Format,
 ) -> bool {
     let (units, show_units, display) = (f.units, f.show_units, &f.display);
@@ -361,9 +361,9 @@ fn row(
                     });
                     text = (if on { "1" } else { "0" }).into();
                 }
-                Holds::Material => {
+                Holds::Material | Holds::LineStyle | Holds::FillPattern => {
                     let mut options = vec![String::new()];
-                    options.extend(materials.iter().cloned());
+                    options.extend(entries.names(kind).iter().filter(|name| !name.is_empty()).cloned());
                     if let Some(m) = cell(ui, VALUE_W, |ui| pick(ui, value_label, &text, &options)) {
                         text = m;
                     }

@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::ObjectDefinition;
+use super::{Kind, ObjectDefinition};
 use crate::lines::{LineStyle, SOLID};
 use crate::model::Model;
 
@@ -23,21 +23,30 @@ pub struct Used {
 }
 
 impl ObjectDefinition {
-    /// What its symbols name, own or not.
+    /// What its symbols name, own or not, themselves or through the values its parameters and its types have.
     pub fn used_styles(&self) -> Used {
         let mut u = Used::default();
         for s in &self.symbols {
-            if let Some(style) = &s.style {
+            if let Some(style) = s.style.as_ref().filter(|name| !self.chooses(Kind::LineStyle, name)) {
                 u.line_styles.insert(style.clone());
             }
             if let Some(f) = &s.fill {
                 if let Some(t) = &f.type_name {
                     u.region_types.insert(t.clone());
                 }
-                if let Some(p) = &f.pattern {
+                if let Some(p) = f.pattern.as_ref().filter(|name| !self.chooses(Kind::FillPattern, name)) {
                     u.fill_patterns.insert(p.clone());
                 }
             }
+        }
+        for p in &self.parameters {
+            let names = match p.kind {
+                Kind::LineStyle => &mut u.line_styles,
+                Kind::FillPattern => &mut u.fill_patterns,
+                _ => continue,
+            };
+            let values = std::iter::once(&p.value).chain(self.types.values().filter_map(|t| t.get(&p.name)));
+            names.extend(values.filter_map(serde_json::Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned));
         }
         u
     }

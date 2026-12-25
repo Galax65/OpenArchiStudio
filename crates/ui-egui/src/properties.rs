@@ -1319,6 +1319,32 @@ pub(crate) fn combo(ui: &mut Ui, salt: (Id, &str), label: UiId, current: &str, o
     picked
 }
 
+/// What parameters that name something of the project's may name, by their kind: its materials, line styles and fill patterns.
+pub(crate) struct Entries {
+    materials: Vec<String>,
+    lines: Vec<String>,
+    fills: Vec<String>,
+}
+
+impl Entries {
+    pub(crate) fn of(m: &Model) -> Entries {
+        // A line may have no breaks and a fill no pattern: the blank first.
+        fn with_none<T>(all: &BTreeMap<String, T>) -> Vec<String> {
+            std::iter::once(String::new()).chain(all.keys().cloned()).collect()
+        }
+        Entries { materials: m.materials.keys().cloned().collect(), lines: with_none(&m.line_styles), fills: with_none(&m.fill_patterns) }
+    }
+
+    pub(crate) fn names(&self, kind: Holds) -> &[String] {
+        match kind {
+            Holds::Material => &self.materials,
+            Holds::LineStyle => &self.lines,
+            Holds::FillPattern => &self.fills,
+            _ => &[],
+        }
+    }
+}
+
 /// What a value among an input's choices is called in the window's language; the value itself where it has no word.
 pub(crate) fn choice_word(input: &openarchistudio_core::object::Input, value: &Value) -> String {
     let own = || value.as_str().map_or_else(|| value.to_string(), str::to_owned);
@@ -3590,7 +3616,7 @@ impl BimApp {
         // The selected components' object, and their instance parameters' values: those of the parameter group a row's group
         // is listed in that group, so the palette shows each group once.
         let component = self.one_object(model, ids);
-        let materials: Vec<String> = model.materials.keys().cloned().collect();
+        let entries = Entries::of(model);
         let mut component_change = None;
         self.headed = groups.clone();
         for group in groups {
@@ -4060,7 +4086,7 @@ impl BimApp {
                         p.instance && matches!(p.group(), Under::Group(x) if x.label() == group)
                     };
                     let params: Vec<_> = object.parameters.iter().filter(own).collect();
-                    if let Some(c) = self.component_rows(ui, id, values, &params, &f, &materials) {
+                    if let Some(c) = self.component_rows(ui, id, values, &params, &f, &entries) {
                         component_change = Some(c);
                     }
                 }
@@ -4617,7 +4643,7 @@ impl BimApp {
     fn component_parameters(&mut self, ui: &mut Ui, model: &Model, ids: &[Id]) {
         let headed = std::mem::take(&mut self.headed);
         let (Some(&id), Some((f, values))) = (ids.first(), self.one_object(model, ids)) else { return };
-        let materials: Vec<String> = model.materials.keys().cloned().collect();
+        let entries = Entries::of(model);
         let fmt = Format::of(model, self.show_units);
         let mut change: Option<(String, Result<Value, String>)> = None;
         // A title block's parameter for sheets is its sheet's, and one of the project's information the project's: each is set
@@ -4651,7 +4677,7 @@ impl BimApp {
             }
             Frame::new().inner_margin(Margin { left: 8, right: 0, top: 2, bottom: 6 }).show(ui, |ui| {
                 Grid::new(("component", id, group)).num_columns(2).min_col_width(124.0).show(ui, |ui| {
-                    if let Some(c) = self.component_rows(ui, id, &values, &params, &fmt, &materials) {
+                    if let Some(c) = self.component_rows(ui, id, &values, &params, &fmt, &entries) {
                         change = Some(c);
                     }
                 });
@@ -4679,7 +4705,7 @@ impl BimApp {
         values: &[Value],
         params: &[&openarchistudio_core::object::Parameter],
         fmt: &Format,
-        materials: &[String],
+        entries: &Entries,
     ) -> Option<(String, Result<Value, String>)> {
         let shared = |k: &str| {
             let v = values.first().map_or(&Value::Null, |v| &v[k]);
@@ -4729,8 +4755,9 @@ impl BimApp {
                         change = Some((p.name.clone(), Ok(json!(on))));
                     }
                 }
-                Holds::Material => {
-                    if let Some(m) = combo(ui, (id, &p.name), name.id, val.as_str().unwrap_or_default(), materials) {
+                Holds::Material | Holds::LineStyle | Holds::FillPattern => {
+                    let names = entries.names(p.kind);
+                    if let Some(m) = combo(ui, (id, &p.name), name.id, val.as_str().unwrap_or_default(), names) {
                         change = Some((p.name.clone(), Ok(json!(m))));
                     }
                 }
@@ -5862,7 +5889,7 @@ impl ObjectDialog {
                     json!(number(typed).ok_or_else(|| tf("{}: `{}` is not a number", &[key, typed]))?)
                 }
                 Holds::YesNo => json!(typed == "1"),
-                Holds::Material | Holds::Text | Holds::Url | Holds::ObjectVariant => json!(typed),
+                Holds::Material | Holds::LineStyle | Holds::FillPattern | Holds::Text | Holds::Url | Holds::ObjectVariant => json!(typed),
             };
             set.insert(key.clone(), v);
         }
@@ -5876,7 +5903,7 @@ impl BimApp {
         let Some(mut d) = self.object_dialog.take() else { return };
         let model = Arc::clone(&self.session.model);
         let names: Vec<String> = model.objects.get(&d.object).map(|f| f.types.keys().cloned().collect()).unwrap_or_default();
-        let materials: Vec<String> = model.materials.keys().cloned().collect();
+        let entries = Entries::of(&model);
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let r = Modal::new(UiId::new("object-type-properties"), t("Type Properties")).width(crate::typeprops::WIDTH).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
@@ -5903,7 +5930,7 @@ impl BimApp {
                                     tb.check(key, &mut on);
                                     *typed = (if on { "1" } else { "0" }).to_string();
                                 }
-                                Holds::Material => tb.pick(key, typed, &materials),
+                                Holds::Material | Holds::LineStyle | Holds::FillPattern => tb.pick(key, typed, entries.names(*kind)),
                                 Holds::Length => {
                                     let changed = tb.text_changed(key, typed, if d.show_units { model.units.name() } else { "" }, "");
                                     if let Some(original) = original {

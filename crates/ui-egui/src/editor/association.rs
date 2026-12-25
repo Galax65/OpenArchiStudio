@@ -10,7 +10,7 @@ use openarchistudio_core::object::Val;
 /// as it is.
 fn worked_out(text: &str, kind: Holds, values: &BTreeMap<String, Val>) -> String {
     match kind {
-        Holds::Material => match values.get(text.trim()) {
+        kind if kind.entry().is_some() => match values.get(text.trim()) {
             Some(Val::Text(m)) => m.clone(),
             _ => text.to_string(),
         },

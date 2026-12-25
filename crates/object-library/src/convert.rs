@@ -17,10 +17,10 @@ pub(super) use host::{REVEAL, frame_depth};
 const MAX_INPUTS: usize = 64;
 #[cfg(feature = "archicad")]
 const MAX_SYMBOLS: usize = 1024;
-/// Whether a mark is only there to hide what is under it.
+/// Whether a mark is only there to hide or to hatch what others outline.
 #[cfg(feature = "archicad")]
 fn blank(mark: &Value) -> bool {
-    mark["mask"] == true
+    mark["mask"] == true || mark["fill"][gdl::OUTLINED] == true
 }
 #[cfg(feature = "archicad")]
 const MAX_FORMS: usize = 1024;
@@ -144,7 +144,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                     host::inputs(&mut builder, part, held)?;
                 }
                 builder.vars.values.extend(scripts.constants.clone());
-                builder.surfaces(&scripts);
+                builder.attributes(&scripts);
                 builder.pens(&scripts, held)?;
                 for (var, &(kind, x)) in &scripts.fields {
                     if builder.vars.contains_key(var) {
@@ -237,7 +237,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                     }
                 }
                 fixed.vars.values.clone_from(&scripts.constants);
-                fixed.surfaces(&scripts);
+                fixed.attributes(&scripts);
                 for (var, &(kind, x)) in &scripts.fields {
                     if !var.starts_with("glob_") {
                         fixed.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
@@ -449,9 +449,9 @@ fn texts<'a>(node: &'a Value, found: &mut Vec<&'a str>) {
         Value::String(text) => found.push(text),
         Value::Array(values) => values.iter().for_each(|v| texts(v, found)),
         Value::Object(values) => {
-            // A material can also be a name of the project's own.
+            // These can also be names of the project's own.
             let formula = |key: &str, v: &Value| match key {
-                "material" => v.as_str().is_some_and(|name| name.starts_with("Input_") || name.starts_with("Value_")),
+                "material" | "style" | "pattern" => v.as_str().is_some_and(|name| name.starts_with("Input_") || name.starts_with("Value_")),
                 _ => key != "plane",
             };
             values.iter().filter(|(key, v)| formula(key, v)).for_each(|(_, v)| texts(v, found))
@@ -638,6 +638,27 @@ impl Shared {
         if self.on { self.named(surface, 0).unwrap_or_default() } else { String::new() }
     }
 
+    /// Whether every input that `choice` may come to passes `test`.
+    fn arms(&self, choice: &str, test: &mut dyn FnMut(&str) -> bool, depth: u8) -> bool {
+        if choice == "0" {
+            return true;
+        }
+        if depth > 32 {
+            return false;
+        }
+        if let Some(inner) = choice.strip_prefix("if(").and_then(|s| s.strip_suffix(')')) {
+            let arms = arguments(inner).unwrap_or_default();
+            let [_, yes, no] = arms[..] else { return false };
+            return self.arms(yes, test, depth + 1) && self.arms(no, test, depth + 1);
+        }
+        // The results are named in their order.
+        if let Some(n) = choice.strip_prefix("Value_") {
+            let known = n.parse::<usize>().ok().and_then(|n| self.list.borrow().get(n.checked_sub(1)?).map(|(_, formula)| formula.clone()));
+            return known.is_some_and(|formula| self.arms(&formula, test, depth + 1));
+        }
+        test(choice)
+    }
+
     /// What to draw with past a `test` whose arms left `yes` and `no`.
     fn tint(&self, test: &str, yes: String, no: String) -> String {
         if yes == no {
@@ -729,6 +750,8 @@ struct Builder {
     shared: Shared,
     /// The inputs that number a pen.
     pens: BTreeSet<String>,
+    /// Those that name an attribute of the user's: the kind of each, and what the part's own number is.
+    named: BTreeMap<String, (&'static str, String)>,
 }
 
 #[cfg(feature = "archicad")]
@@ -749,6 +772,7 @@ impl Builder {
             unset: Default::default(),
             shared: Default::default(),
             pens: Default::default(),
+            named: Default::default(),
         }
     }
 
@@ -844,7 +868,8 @@ impl Builder {
     #[cfg(feature = "archicad")]
     fn marked(&self) -> BTreeMap<String, usize> {
         let (mut pens, mut inputs) = (BTreeMap::<&str, usize>::new(), BTreeMap::new());
-        for pen in self.data["symbols"].as_array().into_iter().flatten().filter_map(|mark| mark["pen"].as_str()) {
+        let marks = self.data["symbols"].as_array().into_iter().flatten();
+        for pen in marks.flat_map(|mark| [&mark["pen"], &mark["fill"]["ground"]]).filter_map(Value::as_str) {
             *pens.entry(pen).or_default() += 1;
         }
         for (pen, marks) in pens {
@@ -904,7 +929,7 @@ impl Builder {
         }
         #[cfg(feature = "archicad")]
         if key == "symbols" {
-            gdl::inked(&self.vars, &mut v);
+            gdl::inked(self, &mut v);
         }
         self.size += v.to_string().len();
         if self.size > 8 << 20 {
@@ -933,11 +958,18 @@ impl Builder {
         result
     }
 
-    /// The part's own surfaces, each an input a user gives a material.
-    fn surfaces(&mut self, scripts: &source::Scripts) {
-        for name in scripts.surfaces.iter().filter(|name| !name.starts_with("ac_") && !name.starts_with("glob_")) {
-            self.vars.values.insert(format!("{}{name}", gdl::SURFACE), format!("Input_{name}"));
+    /// The part's own surfaces, line types and fills, each an input that names a material, a line style or a pattern of the user's.
+    fn attributes(&mut self, scripts: &source::Scripts) {
+        for (name, kind) in scripts.named.iter().filter(|(name, _)| !name.starts_with("ac_") && !name.starts_with("glob_")) {
+            let key = format!("Input_{name}");
+            self.vars.values.insert(format!("{}{name}", gdl::SURFACE), key.clone());
+            self.named.insert(key, (kind, scripts.constants.get(name).cloned().unwrap_or_default()));
         }
+    }
+
+    /// Whether `choice` comes to an input that names a `kind`, or to none, whatever its tests say.
+    fn names(&self, kind: &str, choice: &str) -> bool {
+        self.shared.arms(choice, &mut |input| self.named.get(input).is_some_and(|(own, _)| *own == kind), 0)
     }
 
     /// The part's own pens, each an input that numbers one. A script goes its way by what they are here.
@@ -993,7 +1025,7 @@ impl Builder {
             .into_iter()
             .filter(|(name, _)| read.contains(name))
             .map(|(name, formula)| match coats.get(&name) {
-                Some(choice) => json!({"name":name,"kind":"material","formula":choice}),
+                Some((kind, choice)) => json!({"name":name,"kind":kind,"formula":choice}),
                 None => json!({"name":name,"formula":formula}),
             })
             .collect();
@@ -1006,47 +1038,118 @@ impl Builder {
 
 #[cfg(feature = "archicad")]
 impl Builder {
-    /// Add the inputs that what it draws takes its materials from. Returns the named choices among them, each as the
-    /// object's own formula, where no surface at all is an empty text.
-    fn coats(&mut self, list: &[(String, String)]) -> Result<BTreeMap<String, String>> {
-        fn choice(formula: &str, inputs: &mut BTreeSet<String>, next: &mut Vec<String>, depth: u8) -> Result<String> {
-            if formula == "0" {
-                return Ok("0".into());
-            }
-            if let Some(inner) = formula.strip_prefix("if(").and_then(|s| s.strip_suffix(')')) {
-                let [test, yes, no] = arguments(inner)?[..] else { return Err("invalid choice of a surface".into()) };
-                if depth > 32 {
-                    return Err("nested choice of a surface".into());
-                }
-                let mut arm = |formula: &str| choice(formula, inputs, next, depth + 1);
-                return Ok(format!("if({test},{},{})", arm(yes)?, arm(no)?));
-            }
-            if formula.starts_with("Value_") {
-                next.push(formula.into());
-            } else {
-                inputs.insert(formula.into());
-            }
-            Ok(formula.into())
-        }
-        let (mut inputs, mut found, mut next) = (BTreeSet::new(), BTreeMap::new(), Vec::new());
+    /// Add the inputs that what it draws takes its materials, its line types and its patterns from. Returns the named choices among
+    /// them, each with its kind and as the object's own formula, where none at all is 0.
+    fn coats(&mut self, list: &[(String, String)]) -> Result<BTreeMap<String, (&'static str, String)>> {
+        let mut found = Coats::default();
         for name in self.data["forms"].as_array().into_iter().flatten().filter_map(|form| form["material"].as_str()) {
-            match name {
-                _ if name.starts_with("Input_") => drop(inputs.insert(name.to_owned())),
-                _ if name.starts_with("Value_") => next.push(name.to_owned()),
-                _ => {}
+            found.add(list, source::MATERIAL, name)?;
+        }
+        // Materials first, then what the most marks are drawn in, as long as the object has room for another input.
+        let room = MAX_INPUTS.saturating_sub(self.used().len() + found.inputs.len());
+        let mut marks: BTreeMap<String, (&'static str, usize, bool)> = BTreeMap::new();
+        for mark in self.data["symbols"].as_array().into_iter().flatten() {
+            for (kind, name) in [(source::LINE_STYLE, &mark["style"]), (source::FILL_PATTERN, &mark["fill"]["pattern"])] {
+                if let Some(name) = name.as_str() {
+                    let uses = marks.entry(name.to_owned()).or_insert((kind, 0, true));
+                    uses.1 += 1;
+                    uses.2 &= mark["fill"][gdl::OUTLINED].is_null();
+                }
             }
         }
+        let mut names: Vec<_> = marks.iter().collect();
+        names.sort_by_key(|(_, (_, uses, _))| std::cmp::Reverse(*uses));
+        let (materials, mut left, mut areas) = (found.inputs.len(), BTreeSet::new(), BTreeSet::new());
+        for (name, (kind, _, bare)) in names {
+            let mut own = Coats::default();
+            own.add(list, kind, name)?;
+            let more = own.inputs.keys().filter(|input| !found.inputs.contains_key(*input)).count();
+            if found.inputs.len() - materials + more > room {
+                left.insert(name.clone());
+                continue;
+            }
+            if !bare {
+                areas.extend(own.inputs.keys().cloned());
+            }
+            found.inputs.extend(own.inputs);
+            found.choices.extend(own.choices);
+        }
+        for mark in self.data["symbols"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+            if mark.get("style").and_then(Value::as_str).is_some_and(|name| left.contains(name)) {
+                mark.remove("style");
+            }
+            if let Some(fill) = mark.get_mut("fill").and_then(Value::as_object_mut) {
+                fill.remove(gdl::OUTLINED);
+                if fill.get("pattern").and_then(Value::as_str).is_some_and(|name| left.contains(name)) {
+                    fill.insert("pattern".into(), json!(""));
+                }
+            }
+        }
+        // A part tells its fills by their numbers in a project it does not name. The one that is all pen is that everywhere, and an
+        // area with no outline would not be seen without any.
+        let solid = |name: &String, kind: &str| {
+            let own = self.named.get(name).and_then(|(_, index)| number(index).ok());
+            kind == source::FILL_PATTERN && (own == Some(gdl::FOREGROUND) || own != Some(gdl::BACKGROUND) && !areas.contains(name))
+        };
+        let inputs: Vec<_> = found.inputs.iter().map(|(name, kind)| (name, *kind, solid(name, kind))).collect();
+        if inputs.iter().any(|(.., solid)| *solid) {
+            self.data["fill_patterns"] = json!({ SOLID: {"target":"drafting"} });
+        }
+        let known = self.data["parameters"].as_array_mut().ok_or("expected array")?;
+        known.extend(inputs.into_iter().map(|(name, kind, solid)| json!({"name":name,"kind":kind,"value":if solid { SOLID } else { "" }})));
+        Ok(found.choices)
+    }
+}
+
+/// The pattern that is all pen, as a new project calls it.
+#[cfg(feature = "archicad")]
+pub(super) const SOLID: &str = "Solid fill";
+
+/// The inputs that name an attribute, with the kind of each, and the named choices among them.
+#[cfg(feature = "archicad")]
+#[derive(Default)]
+struct Coats {
+    inputs: BTreeMap<String, &'static str>,
+    choices: BTreeMap<String, (&'static str, String)>,
+}
+
+#[cfg(feature = "archicad")]
+impl Coats {
+    /// Take `name`, an input or a choice of `list`, with all it may come to.
+    fn add(&mut self, list: &[(String, String)], kind: &'static str, name: &str) -> Result<()> {
+        if name.starts_with("Input_") {
+            self.inputs.insert(name.into(), kind);
+        }
+        let mut next: Vec<_> = Some(name.to_owned()).filter(|name| name.starts_with("Value_")).into_iter().collect();
         while let Some(name) = next.pop() {
-            if found.contains_key(&name) {
+            if self.choices.contains_key(&name) {
                 continue;
             }
             let formula = list.iter().find(|(known, _)| *known == name).map(|(_, formula)| formula).ok_or("missing choice of a surface")?;
-            let own = choice(formula, &mut inputs, &mut next, 0)?;
-            found.insert(name, own);
+            let own = self.choice(formula, kind, &mut next, 0)?;
+            self.choices.insert(name, (kind, own));
         }
-        let known = self.data["parameters"].as_array_mut().ok_or("expected array")?;
-        known.extend(inputs.into_iter().map(|name| json!({"name":name,"kind":"material","value":""})));
-        Ok(found)
+        Ok(())
+    }
+
+    fn choice(&mut self, formula: &str, kind: &'static str, next: &mut Vec<String>, depth: u8) -> Result<String> {
+        if formula == "0" {
+            return Ok("0".into());
+        }
+        if let Some(inner) = formula.strip_prefix("if(").and_then(|s| s.strip_suffix(')')) {
+            let [test, yes, no] = arguments(inner)?[..] else { return Err("invalid choice of a surface".into()) };
+            if depth > 32 {
+                return Err("nested choice of a surface".into());
+            }
+            let mut arm = |formula: &str| self.choice(formula, kind, next, depth + 1);
+            return Ok(format!("if({test},{},{})", arm(yes)?, arm(no)?));
+        }
+        if formula.starts_with("Value_") {
+            next.push(formula.into());
+        } else {
+            self.inputs.insert(formula.into(), kind);
+        }
+        Ok(formula.into())
     }
 }
 

@@ -41,6 +41,8 @@ pub fn kind_name(kind: Holds) -> &'static str {
         Holds::Angle => "Angle",
         Holds::YesNo => "Yes/No",
         Holds::Material => "Material",
+        Holds::LineStyle => "Line Style",
+        Holds::FillPattern => "Fill Pattern",
         Holds::Text => "Text",
         Holds::Integer => "Integer",
         Holds::Area => "Area",
@@ -108,7 +110,7 @@ fn value_now(ctx: &Ctx, one: Picked, field: &Field, holds: Holds) -> Value {
     }
     let Some(e) = expr_of(ctx, one, field) else { return Value::Null };
     match holds {
-        Holds::Material | Holds::Text | Holds::Url => json!(expr_words(ctx, &e)),
+        kind if kind != Holds::ObjectVariant && kind.text() => json!(expr_words(ctx, &e)),
         Holds::YesNo => json!(f64::from(u8::from(shows(Some(&e), &ctx.values)))),
         _ => worth(&e, &ctx.values).map_or(Value::Null, |x| json!(x)),
     }
@@ -128,7 +130,7 @@ fn tie_patch(ctx: &Ctx, one: Picked, field: &Field, holds: Holds, chosen: Option
     let now = expr_of(ctx, one, field).ok_or_else(stale)?;
     let e = match (chosen, holds) {
         (Some(name), _) => Expr::Formula(name.to_string()),
-        (None, Holds::Material | Holds::Text | Holds::Url) => Expr::Formula(expr_words(ctx, &now)),
+        (None, kind) if kind != Holds::ObjectVariant && kind.text() => Expr::Formula(expr_words(ctx, &now)),
         (None, Holds::YesNo) => Expr::Number(f64::from(u8::from(shows(Some(&now), &ctx.values)))),
         (None, _) => Expr::Number(worth(&now, &ctx.values).unwrap_or(0.0)),
     };

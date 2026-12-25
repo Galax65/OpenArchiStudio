@@ -253,7 +253,7 @@ pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Script
     }
     scripts.constants.extend(own.constants);
     scripts.fields.extend(own.fields);
-    scripts.surfaces.extend(own.surfaces);
+    scripts.named.extend(own.named);
     scripts.pens.extend(own.pens);
     scripts.names.extend(own.names);
     Ok(())
@@ -358,7 +358,9 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
             8..=11 | 16 | 17 => {
                 scripts.constant(name.to_lowercase(), i32::from_le_bytes(array(record, 16)?).to_string())?;
                 match tag {
-                    9 => drop(scripts.surfaces.insert(name.to_lowercase())),
+                    8 => drop(scripts.named.insert(name.to_lowercase(), source::LINE_STYLE)),
+                    9 => drop(scripts.named.insert(name.to_lowercase(), source::MATERIAL)),
+                    10 => drop(scripts.named.insert(name.to_lowercase(), source::FILL_PATTERN)),
                     11 => drop(scripts.pens.insert(name.to_lowercase())),
                     _ => {}
                 }

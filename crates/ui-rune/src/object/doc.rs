@@ -43,7 +43,8 @@ pub struct ObjectDoc {
     pub adaptive: adaptive::Adaptive,
 }
 
-/// A session of its own with the project's materials and pictures (what an object's forms are made of), and the object `load` brings in.
+/// A session of its own with the project's materials and pictures (what an object's forms are made of), its line styles and fill
+/// patterns (what its symbols are drawn in), and the object `load` brings in.
 /// Its history starts there, so Undo never takes the object itself away.
 fn draft(base: &Model, load: &Value) -> Result<Session, String> {
     let mut s = Session::new();
@@ -53,6 +54,9 @@ fn draft(base: &Model, load: &Value) -> Result<Session, String> {
         m.objects = Default::default();
         m.materials = base.materials.clone();
         m.images = base.images.clone();
+        m.line_patterns = base.line_patterns.clone();
+        m.line_styles = base.line_styles.clone();
+        m.fill_patterns = base.fill_patterns.clone();
     }
     s.execute("object", load)?;
     let model = Arc::clone(&s.model);

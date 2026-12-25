@@ -304,7 +304,7 @@ pub(super) fn translate(
 fn chain_lines(lines: &mut Vec<Value>) {
     for mut item in std::mem::take(lines) {
         if let Some(last) = lines.last_mut()
-            && ["visible", "repeat", "pen"].iter().all(|key| last.get(key) == item.get(key))
+            && ["visible", "repeat", "pen", "style"].iter().all(|key| last.get(key) == item.get(key))
             && let Some(previous) = last.get_mut("line").and_then(Value::as_array_mut)
             && let Some(next) = item.get_mut("line").and_then(Value::as_array_mut)
             && next.len() == 2
@@ -441,14 +441,20 @@ pub(super) const WIRE: &str = "\u{2}wire";
 const RESOL: &str = "\u{2}resol";
 /// The index of the fill that areas of a plan are drawn with.
 const FILL: &str = "\u{2}fill";
+/// The input that names that fill, and the one that names the line type a plan draws with, as a surface has its own.
+const HATCH: &str = "surface:\u{2}fill";
+const LINE: &str = "surface:\u{2}line";
 /// How high the letters of the text style are, in millimetres of the drawing. The styles a script describes add their names.
 const STYLE: &str = "\u{2}style";
 /// The pen a plan draws with: a number, or a formula of one.
 const PEN: &str = "\u{2}pen";
 /// The pen the placement of the object has of its own, which no part of a library knows.
 const OWN: &str = "-1";
-/// The fill Archicad paints the background with.
-const BACKGROUND: f64 = 65.;
+/// The fills Archicad paints with its pen alone and with its background alone. Every project has them there.
+pub(super) const FOREGROUND: f64 = 64.;
+pub(super) const BACKGROUND: f64 = 65.;
+/// Says of a fill that its polygon is outlined too, until the object is done.
+pub(super) const OUTLINED: &str = "outlined";
 
 struct Context<'a> {
     catalog: &'a Catalog,
@@ -1126,7 +1132,7 @@ impl Context<'_> {
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
-        for setting in [WIRE, RESOL, FILL, STYLE, PEN] {
+        for setting in [WIRE, RESOL, FILL, HATCH, LINE, STYLE, PEN] {
             if let Some(value) = b.vars.get(setting) {
                 params.insert(setting.into(), value.clone());
             }
@@ -1214,6 +1220,64 @@ impl Context<'_> {
 
     /// The contours a polygon's rows of coordinates and edge flags draw. A
     /// solid's or a void's `frame` is first made one that can hold them.
+    /// The edges of a polygon of the plan, where `marks` ask for them.
+    fn contour(&self, b: &mut Builder, frame: &Frame, outline: &Outline, marks: i32) -> Result<()> {
+        if marks & 1 == 0 {
+            return Ok(());
+        }
+        for ([u, v], r) in &outline.circles {
+            b.push("symbols", frame.arc([u, v], r, ["0", "360"])?)?;
+        }
+        for line in outline.lines(marks & 4 != 0) {
+            b.push("symbols", json!({"line":line}))?;
+        }
+        Ok(())
+    }
+
+    /// What a polygon of the plan encloses, filled with the pattern that input `hatch` names: its lines in the first of the pens
+    /// `inks`, over the ground the second paints.
+    fn hatched(
+        &mut self,
+        b: &mut Builder,
+        frame: &Frame,
+        outline: &Outline,
+        hatch: &str,
+        inks: [Option<String>; 2],
+        marks: i32,
+    ) -> Result<()> {
+        let mut rings: Vec<Vec<[String; 2]>> =
+            outline.rings.iter().filter(|(points, _)| points.len() > 3).map(|(p, _)| p[..p.len() - 1].to_vec()).collect();
+        for ([u, v], r) in &outline.circles {
+            let mut ring = frame.chords([u, v], r, ["0", "360"])?;
+            ring.pop();
+            rings.push(ring);
+        }
+        if rings.is_empty() {
+            return Ok(());
+        }
+        let [lines, ground] = inks;
+        let ground = ground.unwrap_or_else(|| OWN.into());
+        // Said even where nothing is under the pattern: rings of no area then draw nothing.
+        let ground = number(&ground).map_or_else(|_| json!(ground), |pen| json!(pen as i64));
+        let mut fill = json!({"rings":rings,"pattern":hatch,"ground":ground});
+        // The pattern lies by the drawing unless the polygon has directions of its own.
+        if marks & 8 == 0 {
+            fill["fixed"] = json!(true);
+        }
+        if marks & 1 != 0 {
+            fill[OUTLINED] = json!(true);
+        }
+        let before = b.vars.get(PEN).cloned();
+        if let Some(lines) = lines {
+            b.vars.insert(PEN.into(), lines);
+        }
+        let made = b.push("symbols", json!({"fill":fill}));
+        if let Some(before) = before {
+            b.vars.insert(PEN.into(), before);
+        }
+        made
+    }
+
     fn outline(&mut self, b: &mut Builder, frame: &mut Frame, points: &[String], stride: usize, plan: bool) -> Result<Outline> {
         if !plan {
             let ring = |p: &[String]| {
@@ -1427,7 +1491,7 @@ impl Context<'_> {
             let found = if scope.role == "3DSC" { taken(b, rest, &mut scope.buffer, Binding::read).ok() } else { None };
             b.surface = match found {
                 // A pen is no surface.
-                Some(Binding::Surface(_, surface)) if surface != OWN && !b.vars.contains_key(&surface) => b.shared.paint(surface),
+                Some(Binding::Surface(_, surface)) if b.names(source::MATERIAL, &surface) => b.shared.paint(surface),
                 _ => {
                     self.warn("material requires mapping");
                     String::new()
@@ -1644,13 +1708,28 @@ impl Context<'_> {
                 }
             };
         }
-        if op == "fill" {
-            match expr::rhs(b, rest) {
-                Ok(index) if number(&index).is_ok() => b.vars.insert(FILL.into(), index),
-                _ => {
-                    b.vars.remove(FILL);
-                }
+        if matches!(op.as_str(), "fill" | "line_type") && scope.role != "3DSC" {
+            let (setting, kind) = if op == "fill" { (HATCH, source::FILL_PATTERN) } else { (LINE, source::LINE_STYLE) };
+            // The number, and the input it is of.
+            let (index, input) = match taken(b, rest, &mut scope.buffer, Binding::read) {
+                Ok(Binding::Surface(index, input)) if b.names(kind, &input) => (Some(index), input),
+                Ok(Binding::Surface(index, _) | Binding::Number(index)) => (Some(index), "0".into()),
+                _ => (None, "0".into()),
+            };
+            let index = index.filter(|index| number(index).is_ok());
+            // The first line type is a line without breaks.
+            let plain = index.as_deref().and_then(|index| number(index).ok());
+            let plain = plain.is_some_and(|index| if op == "fill" { [FOREGROUND, BACKGROUND].contains(&index) } else { index <= 1. });
+            if input == "0" && !plain {
+                self.warn(&format!("{op} requires mapping"));
             }
+            b.vars.insert(setting.into(), input);
+            match index.filter(|_| op == "fill") {
+                Some(index) => b.vars.insert(FILL.into(), index),
+                None if op == "fill" => drop(b.vars.remove(FILL)),
+                None => {}
+            }
+            return Ok(());
         }
         if op == "pen"
             && scope.role != "3DSC"
@@ -2031,10 +2110,17 @@ impl Context<'_> {
                 return made;
             }
             if marks & 2 != 0 {
-                // A fill of the paper's own hides what is under it. Any other is seen as one only where it has no contour.
-                let paper = b.vars.get(FILL).and_then(|index| number(index).ok()).is_none_or(|index| index == BACKGROUND);
-                let solid = !paper && marks & 1 == 0;
-                if !paper {
+                let hatch = b.vars.get(HATCH).filter(|input| *input != "0").cloned().map(|input| b.shared.paint(input));
+                if let Some(hatch) = hatch.filter(|input| !input.is_empty()) {
+                    self.hatched(b, &frame, &outline, &hatch, inks, marks)?;
+                    return self.contour(b, &frame, &outline, marks);
+                }
+                // A fill of the paper's own hides what is under it. One of the pen's own is seen, and so is any other without a
+                // contour.
+                let index = b.vars.get(FILL).and_then(|index| number(index).ok()).unwrap_or(BACKGROUND);
+                let paper = index == BACKGROUND;
+                let solid = !paper && (marks & 1 == 0 || index == FOREGROUND);
+                if !paper && index != FOREGROUND {
                     self.warn(if solid {
                         "fills without a contour drawn solid"
                     } else {
@@ -2079,16 +2165,7 @@ impl Context<'_> {
                     }
                 }
             }
-            if marks & 1 == 0 {
-                return Ok(());
-            }
-            for ([u, v], r) in &outline.circles {
-                b.push("symbols", frame.arc([u, v], r, ["0", "360"])?)?;
-            }
-            for line in outline.lines(marks & 4 != 0) {
-                b.push("symbols", json!({"line":line}))?;
-            }
-            return Ok(());
+            return self.contour(b, &frame, &outline, marks);
         }
         if matches!(op.as_str(), "spline2" | "spline2a") {
             let args = operands(b, rest, &mut scope.buffer)?;
@@ -2422,13 +2499,19 @@ fn pen(b: &mut Builder, source: &str, buffer: &mut std::collections::VecDeque<St
     }
 }
 
-/// Give a mark of the plan the pen the script draws with, unless that is the placement's own.
-pub(super) fn inked(vars: &Variables, mark: &mut Value) {
-    let Some(pen) = vars.get(PEN) else { return };
-    match number(pen) {
-        Ok(pen) if (1.0..=255.0).contains(&pen) => mark["pen"] = json!(pen as u8),
-        Ok(_) => {}
-        Err(_) => mark["pen"] = json!(pen),
+/// Give a mark of the plan the pen the script draws with, unless that is the placement's own, and a line its type.
+pub(super) fn inked(b: &Builder, mark: &mut Value) {
+    if let Some(pen) = b.vars.get(PEN) {
+        match number(pen) {
+            Ok(pen) if (1.0..=255.0).contains(&pen) => mark["pen"] = json!(pen as u8),
+            Ok(_) => {}
+            Err(_) => mark["pen"] = json!(pen),
+        }
+    }
+    if (!mark["line"].is_null() || !mark["arc"].is_null())
+        && let Some(line) = b.vars.get(LINE).map(|line| b.shared.paint(line.clone())).filter(|line| !line.is_empty())
+    {
+        mark["style"] = json!(line);
     }
 }
 

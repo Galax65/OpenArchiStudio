@@ -22,6 +22,7 @@ use crate::discipline::{Cell, Choice, Discipline, Foot, Host, Outcome, Section};
 use crate::forms::cut;
 use crate::lang::{t, tf};
 use crate::object::ObjectDoc;
+use crate::object::props::Entries;
 
 /// The widths of the table's columns: a parameter's name, its value, its formula and its lock.
 const NAME_W: f32 = 230.0;
@@ -32,9 +33,9 @@ const LOCK_W: f32 = 40.0;
 /// The search box, then the boxes Parameter Properties shares (`param`), then a value and a formula for each parameter.
 const SEARCH: usize = 0;
 const ROWS: usize = 4;
-/// The lists' places: the type, then Parameter Properties' own (`param`), then a material list for each parameter.
+/// The lists' places: the type, then Parameter Properties' own (`param`), then a list of what it may name for each parameter.
 const TYPE_PICK: usize = 0;
-const MATERIAL_PICK: usize = 5;
+const ENTRY_PICK: usize = 5;
 
 fn value_at(k: usize) -> usize {
     ROWS + 2 * k
@@ -59,7 +60,7 @@ enum Sub {
 pub struct Types {
     /// The draft's object as it was when the dialog last read it.
     object: ObjectDefinition,
-    materials: Vec<String>,
+    entries: Entries,
     /// The types' names, and the one shown (the one the object's views preview).
     type_names: Vec<String>,
     ty: usize,
@@ -118,11 +119,10 @@ impl Types {
     /// Object Types opened on the document: on the type its views preview.
     pub fn open(doc: &ObjectDoc) -> Result<Types, String> {
         let object = doc.object_definition().cloned().ok_or_else(|| t("There is no object in this document.").to_string())?;
-        let materials = doc.model().materials.keys().cloned().collect();
         let ty = object.types.keys().position(|n| *n == doc.preview_type()).unwrap_or(0);
         let mut s = Types {
             object,
-            materials,
+            entries: Entries::of(doc.model()),
             type_names: Vec::new(),
             ty,
             values: BTreeMap::new(),
@@ -214,7 +214,7 @@ impl Types {
                 Kind::YesNo => {
                     Cell::Check { action: "yesno", arg: k, label: String::new(), on: self.text(value_at(k)) == "1", enabled: true }
                 }
-                Kind::Material => Cell::Pick { pick: MATERIAL_PICK + k, width: VALUE_W },
+                kind if kind.entry().is_some() => Cell::Pick { pick: ENTRY_PICK + k, width: VALUE_W },
                 _ => Cell::field(value_at(k), format!("{} {name}", t("Parameter Value")), "", VALUE_W),
             }
         };
@@ -608,12 +608,13 @@ impl Discipline for Types {
                 current: Some(self.ty).filter(|i| *i < self.type_names.len()),
             });
         }
-        let k = pick.checked_sub(MATERIAL_PICK)?;
+        let k = pick.checked_sub(ENTRY_PICK)?;
         let p = self.object.parameters.get(k)?;
+        let names = self.entries.names(p.kind);
         let mut options = vec![t("(none)").to_string()];
-        options.extend(self.materials.iter().cloned());
+        options.extend(names.iter().cloned());
         let now = self.text(value_at(k)).trim();
-        let current = if now.is_empty() { Some(0) } else { self.materials.iter().position(|m| m == now).map(|i| i + 1) };
+        let current = if now.is_empty() { Some(0) } else { names.iter().position(|m| m == now).map(|i| i + 1) };
         Some(Choice { name: format!("{} {}", t("Parameter Value"), p.name.trim()), options, current })
     }
 
@@ -634,8 +635,10 @@ impl Discipline for Types {
             }
             return;
         }
-        let Some(k) = pick.checked_sub(MATERIAL_PICK) else { return };
-        let name = if option == 0 { String::new() } else { self.materials.get(option - 1).cloned().unwrap_or_default() };
+        let Some(k) = pick.checked_sub(ENTRY_PICK) else { return };
+        let Some(p) = self.object.parameters.get(k) else { return };
+        let names = self.entries.names(p.kind);
+        let name = option.checked_sub(1).and_then(|i| names.get(i)).cloned().unwrap_or_default();
         if let Some(e) = self.edits.get_mut(value_at(k)) {
             e.replace_text(name);
         }

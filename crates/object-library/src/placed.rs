@@ -66,7 +66,7 @@ impl Placement {
         (self.scripts.fields.get(name), found)
     }
 
-    /// The value of input `name` of `kind`, as the object takes it. A material is its number in the project.
+    /// The value of input `name` of `kind`, as the object takes it. A material, a line style or a pattern is its number in the project.
     fn input(&self, name: &str, kind: &str) -> Option<Value> {
         if name == convert::REVEAL
             && let Some(opening) = self.opening()
@@ -75,7 +75,7 @@ impl Placement {
         }
         let own =
             sizes(&self.entry).iter().find(|(input, _)| *input == name).map(|(_, own)| *own).or_else(|| name.strip_prefix("Input_"))?;
-        if kind == "material" {
+        if [source::MATERIAL, source::LINE_STYLE, source::FILL_PATTERN].contains(&kind) {
             return self.scripts.constants.get(own)?.parse::<u32>().ok().map(Value::from);
         }
         if self.scripts.pens.contains(own) {

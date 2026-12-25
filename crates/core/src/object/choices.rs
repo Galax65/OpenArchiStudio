@@ -1,14 +1,16 @@
-//! A material the inputs choose: a [`Local`](super::Local) that comes to one instead of to a number. Its formula is
-//! `if(test, one, other)`, each of the two a material parameter, a choice worked out before it, another `if` or 0 for no
-//! material of its own. It names no material itself, so renaming one or bringing an object into a project leaves it alone.
+//! A material, a line style or a fill pattern the inputs choose: a [`Local`](super::Local) that comes to one instead of to a
+//! number. Its formula is `if(test, one, other)`, each of the two a parameter of that kind, a choice worked out before it,
+//! another `if` or 0 for none of its own. It names none itself, so renaming one or bringing an object into a project leaves
+//! it alone.
 use std::collections::{BTreeMap, HashMap};
 
-use super::{Expr, Node, Val, parse, worked};
+use super::{Expr, Kind, Node, Val, parse, worked};
 
-const FORM: &str = "a material is chosen by `if(test, one, other)`, each of the two a material parameter, another choice or 0 for none";
+const FORM: &str =
+    "what the inputs choose is said by `if(test, one, other)`, each of the two a parameter of its kind, another choice or 0 for none";
 
-/// The material `e` comes to for these inputs; empty for none.
-pub(super) fn material<'a>(
+/// The name `e` comes to for these inputs; empty for none.
+pub(super) fn entry<'a>(
     e: &'a Expr,
     values: &BTreeMap<String, Val>,
     read: &mut HashMap<&'a str, Result<Node, String>>,
@@ -31,8 +33,8 @@ pub(super) fn material<'a>(
             Node::Number(0.) => return Ok(String::new()),
             Node::Name(name) => {
                 return match values.get(name) {
-                    Some(Val::Text(material)) => Ok(material.clone()),
-                    _ => Err(format!("`{name}` isn't a material")),
+                    Some(Val::Text(entry)) => Ok(entry.clone()),
+                    _ => Err(format!("`{name}` isn't what may be chosen here")),
                 };
             }
             Node::Call(f, args) if f.eq_ignore_ascii_case("if") => match args.as_slice() {
@@ -47,20 +49,24 @@ pub(super) fn material<'a>(
     }
 }
 
-/// Whether `e` can choose a material: `known` says which names are one's.
-pub(super) fn check(e: &Expr, known: &dyn Fn(&str) -> bool) -> Result<(), String> {
-    fn arms(node: &Node, known: &dyn Fn(&str) -> bool) -> Result<(), String> {
+/// Whether `e` can choose what a parameter of `kind` holds: `known` says which names are one's.
+pub(super) fn check(e: &Expr, kind: Kind, known: &dyn Fn(&str) -> bool) -> Result<(), String> {
+    fn arms(node: &Node, kind: Kind, known: &dyn Fn(&str) -> bool) -> Result<(), String> {
         match node {
             Node::Number(0.) => Ok(()),
             Node::Name(name) if known(name) => Ok(()),
-            Node::Name(name) => Err(format!("`{name}` isn't a material parameter or a choice of one worked out before it")),
-            Node::Call(f, args) if f.eq_ignore_ascii_case("if") && args.len() == 3 => args[1..].iter().try_for_each(|arm| arms(arm, known)),
+            Node::Name(name) => {
+                Err(format!("`{name}` isn't a parameter that holds {} or a choice of one worked out before it", kind.said()))
+            }
+            Node::Call(f, args) if f.eq_ignore_ascii_case("if") && args.len() == 3 => {
+                args[1..].iter().try_for_each(|arm| arms(arm, kind, known))
+            }
             _ => Err(FORM.into()),
         }
     }
     match e {
         Expr::Number(0.) => Ok(()),
         Expr::Number(_) => Err(FORM.into()),
-        Expr::Formula(formula) => arms(&parse(formula)?, known),
+        Expr::Formula(formula) => arms(&parse(formula)?, kind, known),
     }
 }

@@ -112,6 +112,7 @@ fn a_region_and_a_colour_are_read_and_written_and_left_out_when_unset() {
             ]],
             type_name: None,
             pattern: Some("Diagonal Up".into()),
+            ..Fill::default()
         }),
         color: Some([1, 2, 3]),
         ..Symbol::default()
@@ -151,7 +152,7 @@ fn a_region_is_worked_out_from_its_formulas_for_each_type() {
     assert_eq!(small.len(), 1);
     let (Mark::Fill { rings, pattern, .. }, sub, color) = &small[0] else { panic!("a fill: {small:?}") };
     assert_eq!(rings, &vec![vec![P2(0.0, 0.0), P2(300.0, 0.0), P2(300.0, 150.0), P2(0.0, 150.0)]]);
-    assert_eq!((pattern, sub, color), (&None, &None, &crate::object::Ink { color: Some([0, 128, 255]), pen: None }));
+    assert_eq!((pattern, sub, color), (&None, &None, &crate::object::Ink { color: Some([0, 128, 255]), ..Default::default() }));
     let (Mark::Fill { rings, .. }, ..) = &marks("Large")[0] else { panic!() };
     assert_eq!(rings[0][2], P2(500.0, 250.0));
 }
@@ -467,4 +468,168 @@ fn a_mask_hides_the_symbols_before_it_and_what_is_under_the_object() {
     // One that encloses nothing hides nothing, and is no reason to refuse the object.
     let folded = json!({"fill": {"rings": [[[0, 0], [100, 100], [100, 0], [0, 100]]]}, "mask": true});
     run(&mut s, "object", object("Folded", json!([folded, across(0.0)])));
+}
+
+/// Its lines' dashes, each `None` where the line is whole.
+fn dashes(d: &Drawing, id: Id) -> Vec<Option<Vec<f32>>> {
+    let dash = |p: &&Prim| if let Prim::Line { dash, .. } = p { Some(dash.clone()) } else { None };
+    owned(d, id).iter().filter_map(dash).collect()
+}
+
+#[test]
+fn a_line_is_drawn_in_the_line_style_its_object_chooses() {
+    let mut s = Session::new();
+    let object = |style: Value| {
+        json!({"name": "Edged", "category": "generic", "types": {"A": {}, "B": {"Frame": "Centre Lines"}},
+            "parameters": [
+                {"name": "Edge", "kind": "linestyle", "value": "Hidden Lines", "instance": true},
+                {"name": "Plain", "kind": "yesno", "value": false, "instance": true},
+                {"name": "Frame", "kind": "linestyle"}],
+            "locals": [{"name": "Chosen", "kind": "linestyle", "formula": "if(Plain, 0, Edge)"}],
+            "symbols": [{"line": [[-3000, 0], [3000, 0]], "style": style, "pen": 3}, {"line": [[-3000, 50], [3000, 50]]}]})
+    };
+    run(&mut s, "object", object(json!("Chosen")));
+    let id = place(&mut s, "Edged");
+    let whole = |s: &Session| dashes(&plan(s), id).iter().filter(|dash| dash.is_none()).count();
+    let broken = |s: &Session| dashes(&plan(s), id).into_iter().flatten().next();
+    let hidden = broken(&s).expect("in the breaks of the style its input names");
+    // Its pen and its colour are its own: the style gives the breaks alone.
+    run(&mut s, "line_style", json!({"name": "Hidden Lines", "color": [255, 0, 0]}));
+    let d = plan(&s);
+    assert!(!owned(&d, id).iter().any(|p| matches!(p, Prim::Line { color: Rgb(255, 0, 0), .. })));
+    run(&mut s, "modify", json!({"id": id, "params": {"Edge": "Centre Lines"}}));
+    assert_ne!(broken(&s).unwrap(), hidden);
+    run(&mut s, "modify", json!({"id": id, "params": {"Plain": true}}));
+    assert_eq!(whole(&s), 2, "none chosen, whole");
+    run(&mut s, "modify", json!({"id": id, "params": {"Plain": false, "Edge": ""}}));
+    assert_eq!(whole(&s), 2, "none named, whole");
+    // What the project hasn't, or still needs.
+    let e = s.execute("modify", &json!({"id": id, "params": {"Edge": "Nowhere"}})).unwrap_err();
+    assert!(e.contains("line style `Nowhere`"), "{e}");
+    run(&mut s, "modify", json!({"id": id, "params": {"Edge": "Overhead Lines"}}));
+    let e = s.execute("line_style", &json!({"name": "Overhead Lines", "delete": true})).unwrap_err();
+    assert!(e.contains("Overhead Lines"), "{e}");
+    // A new name goes with what names it: the component, the type and the default.
+    for (old, new) in [("Overhead Lines", "Over"), ("Centre Lines", "Axes"), ("Hidden Lines", "Behind")] {
+        run(&mut s, "line_style", json!({"name": old, "rename": new}));
+    }
+    let definition = serde_json::to_value(&s.model.objects["Edged"]).unwrap();
+    assert_eq!((&definition["parameters"][0]["value"], &definition["types"]["B"]["Frame"]), (&json!("Behind"), &json!("Axes")));
+    assert_eq!(s.model.elements[&id].params().unwrap()["Edge"], "Over");
+    // Kept in the file, where it holds the entry rather than its name.
+    let text = s.model.to_json().unwrap();
+    assert!(!text.contains("\"Edge\":\"Over\"") && !text.contains("\"Edge\": \"Over\""));
+    let read = crate::model::Model::read(&text).unwrap().0;
+    assert_eq!(read.elements[&id].params().unwrap()["Edge"], "Over");
+    // The parameter's own new name goes to the symbol.
+    run(&mut s, "object", renamed(object(json!("Edge"))));
+    run(&mut s, "object", json!({"name": "Edged", "parameter": {"name": "Edge", "rename": "Border"}}));
+    assert_eq!(s.model.objects["Edged"].symbols[0].style.as_deref(), Some("Border"));
+    let wrong = |locals: Value| {
+        let mut object = renamed(object(json!("Chosen")));
+        object["locals"] = locals;
+        object
+    };
+    let e = s.execute("object", &wrong(json!([{"name": "Chosen", "kind": "linestyle", "formula": "if(Plain, 0, Plain)"}]))).unwrap_err();
+    assert!(e.contains("Plain") && e.contains("line style"), "{e}");
+}
+
+/// Object "Edged" with the names its styles have after they were renamed.
+fn renamed(mut object: Value) -> Value {
+    object["parameters"][0]["value"] = json!("Behind");
+    object["types"]["B"]["Frame"] = json!("Axes");
+    object
+}
+
+#[test]
+fn a_fill_lies_over_a_ground_in_the_pattern_its_object_chooses() {
+    let mut s = Session::new();
+    let square = |h: f64| json!([[[-h, -h], [h, -h], [h, h], [-h, h]]]);
+    let object = |ground: Value| {
+        json!({"name": "Hatched", "category": "generic", "types": {"A": {}},
+            "parameters": [
+                {"name": "Hatch", "kind": "fillpattern", "value": "Diagonal Up", "instance": true},
+                {"name": "Ground", "kind": "integer", "value": 4, "instance": true}],
+            "symbols": [
+                {"line": [[-390, 0], [390, 0]]},
+                {"fill": {"rings": square(200.0), "pattern": "Hatch", "ground": ground}, "pen": 3},
+                {"line": [[-390, 100], [390, 100]]}]})
+    };
+    run(
+        &mut s,
+        "object",
+        json!({"name": "Under", "category": "generic", "types": {"A": {}},
+        "symbols": [{"fill": {"rings": square(350.0)}, "color": YELLOW}]}),
+    );
+    run(&mut s, "object", object(json!("Ground")));
+    place(&mut s, "Under");
+    let id = place(&mut s, "Hatched");
+    let numbered = |s: &Session, n: u8| {
+        let [r, g, b] = s.model.pen_sets.sets[&s.model.pen_set(100000)].entry(n).unwrap().rgb;
+        Rgb(r, g, b)
+    };
+    let kinds = |s: &Session| -> Vec<(bool, Rgb)> {
+        let kind = |p: &&Prim| match p {
+            Prim::Fill { color, .. } => (true, *color),
+            Prim::Line { color, .. } => (false, *color),
+            _ => (false, PAPER),
+        };
+        let mut all: Vec<_> = owned(&plan(s), id).iter().map(kind).collect();
+        all.dedup();
+        all
+    };
+    // The line before it, its ground, its pattern in its pen, and the line after it: a ground hides what is before it.
+    let (ground, ink) = (numbered(&s, 4), numbered(&s, 3));
+    assert_eq!(kinds(&s), [(false, INK), (true, ground), (false, ink), (false, INK)]);
+    // The paper hides what is under it. With none the fill lies under all the lines round it, as any does.
+    run(&mut s, "modify", json!({"id": id, "params": {"Ground": -1}}));
+    assert_eq!(kinds(&s)[1], (true, PAPER));
+    run(&mut s, "modify", json!({"id": id, "params": {"Ground": 0}}));
+    assert_eq!(kinds(&s), [(false, ink), (false, INK)]);
+    // No pattern named is a solid one.
+    run(&mut s, "modify", json!({"id": id, "params": {"Hatch": ""}}));
+    assert_eq!(kinds(&s), [(true, ink), (false, INK)]);
+    let e = s.execute("modify", &json!({"id": id, "params": {"Hatch": "Nowhere"}})).unwrap_err();
+    assert!(e.contains("fill pattern `Nowhere`"), "{e}");
+    // The pattern's new name goes to who has it.
+    run(&mut s, "modify", json!({"id": id, "params": {"Hatch": "Diagonal Up"}}));
+    run(&mut s, "fill_pattern", json!({"name": "Diagonal Up", "rename": "Rising"}));
+    assert_eq!(s.model.elements[&id].params().unwrap()["Hatch"], "Rising");
+    assert_eq!(serde_json::to_value(&s.model.objects["Hatched"]).unwrap()["parameters"][0]["value"], "Rising");
+    // One that encloses nothing draws nothing, and is no reason to refuse the object.
+    let folded = |fill: Value| {
+        let mut fill = fill;
+        fill["rings"] = json!([[[0, 0], [100, 100], [100, 0], [0, 100]]]);
+        json!({"name": "Folded", "category": "generic", "types": {"A": {}}, "symbols": [{"fill": fill}]})
+    };
+    run(&mut s, "object", folded(json!({"ground": 0})));
+    assert!(s.execute("object", &folded(json!({}))).is_err());
+    // A ground is for a component's fill that is seen.
+    let mut mask = folded(json!({"ground": 4}));
+    mask["symbols"][0]["mask"] = json!(true);
+    assert!(s.execute("object", &mask).unwrap_err().contains("`mask`"));
+    let mut paper = folded(json!({"ground": 4}));
+    paper["category"] = json!("annotation");
+    assert!(s.execute("object", &paper).unwrap_err().contains("`ground`"));
+}
+
+#[test]
+fn a_fixed_pattern_lies_by_the_model_and_another_turns_with_the_component() {
+    let mut s = Session::new();
+    let object = |name: &str, fixed: bool| {
+        json!({"name": name, "category": "generic", "types": {"A": {}},
+            "symbols": [{"fill": {"rings": [[[-200, -200], [200, -200], [200, 200], [-200, 200]]], "pattern": "Diagonal Up", "fixed": fixed}}]})
+    };
+    // The way the lines of its pattern run, 0 to 180 degrees.
+    let mut turned = |name: &str, fixed: bool| {
+        run(&mut s, "object", object(name, fixed));
+        let id = run(&mut s, "component", json!({"object": name, "at": [1000, 1000], "angle": 30}))["id"].as_u64().unwrap();
+        let d = plan(&s);
+        let line =
+            owned(&d, id).into_iter().find_map(|p| if let Prim::Line { pts, .. } = p { Some((pts[0], pts[pts.len() - 1])) } else { None });
+        let (a, b) = line.unwrap();
+        f64::from(-(b.1 - a.1)).atan2(f64::from(b.0 - a.0)).to_degrees().rem_euclid(180.0)
+    };
+    assert!((turned("Turning", false) - 75.0).abs() < 0.5);
+    assert!((turned("Lying", true) - 45.0).abs() < 0.5);
 }

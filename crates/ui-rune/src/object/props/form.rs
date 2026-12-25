@@ -119,8 +119,8 @@ pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
         Row::read("Material", value)
     } else {
         let mut options = vec![t("(none)").to_string()];
-        options.extend(ctx.materials.iter().cloned());
-        let current = match ctx.materials.iter().position(|m| *m == f.material) {
+        options.extend(ctx.entries.names(Holds::Material).iter().cloned());
+        let current = match ctx.entries.names(Holds::Material).iter().position(|m| *m == f.material) {
             _ if f.material.is_empty() => 0,
             Some(at) => at + 1,
             // A name the project has no material of: still what the form is made of.
@@ -194,7 +194,7 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
         }
         (Field::FormVisible, Edit::Check(on)) => set(json!({"visible": visible_json(on)})),
         (Field::FormMaterial, Edit::Choice(k)) => {
-            let name = if k == 0 { "" } else { ctx.materials.get(k - 1).map(String::as_str).ok_or_else(stale)? };
+            let name = if k == 0 { "" } else { ctx.entries.names(Holds::Material).get(k - 1).map(String::as_str).ok_or_else(stale)? };
             set(json!({"material": name}))
         }
         (Field::FormAllowSurface, Edit::Check(on)) => set(json!({"allow_surface": on})),

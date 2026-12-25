@@ -16,13 +16,14 @@ use super::panel::{Block, Editor, Group, Pick, Row};
 use crate::discipline::{Patch, Picture};
 use crate::lang::t;
 use crate::lang::tf;
+use crate::object::props::Entries;
 
 /// The most rows the extras give a selection, and the most distinct parameter names a session keeps a key for.
 const MOST_ROWS: usize = 200;
 const MOST_KEYS: usize = 4096;
-/// The longest key kept, and the most materials a list offers.
+/// The longest key kept, and the most names of the project's a list offers.
 const MOST_LEN: usize = 200;
-const MOST_MATERIALS: usize = 200;
+const MOST_NAMES: usize = 200;
 
 /// `key` as a `&'static str`. shortcut: each distinct key is leaked once, up to `MOST_KEYS`; past that a parameter has no row. Upgrade when rows
 /// can hold an owned key.
@@ -104,8 +105,7 @@ pub fn object_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
         return Vec::new();
     }
     let Some(object) = m.objects.get(*name) else { return Vec::new() };
-    let materials: Vec<Pick> =
-        m.materials.keys().take(MOST_MATERIALS).map(|n| Pick { label: n.clone(), value: json!(n), also: None }).collect();
+    let entries = Entries::of(m);
     let mut groups: Vec<Group> = Vec::new();
     for p in object.parameters.iter().filter(|p| p.instance).take(MOST_ROWS) {
         let val = shared(all.iter().map(|j| j["values"][p.name.as_str()].clone()).collect());
@@ -115,8 +115,10 @@ pub fn object_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
             Holds::Number | Holds::Angle | Holds::Integer | Holds::Area | Holds::Volume => (Kind::Number, Editor::Text { hint: "" }),
             Holds::Text | Holds::Url => (Kind::Text, Editor::Text { hint: "" }),
             Holds::YesNo => (Kind::Flag, Editor::Check(val.as_f64().is_some_and(|x| x != 0.0))),
-            Holds::Material => {
-                (Kind::Text, Editor::Choice { current: materials.iter().position(|o| o.value == val), options: materials.clone() })
+            Holds::Material | Holds::LineStyle | Holds::FillPattern => {
+                let named = |n: String| Pick { label: n.clone(), value: json!(n), also: None };
+                let options: Vec<Pick> = entries.listed(p.kind).into_iter().take(MOST_NAMES).map(named).collect();
+                (Kind::Text, Editor::Choice { current: options.iter().position(|o| o.value == val), options })
             }
             Holds::ObjectVariant => (Kind::Text, Editor::Read),
         };

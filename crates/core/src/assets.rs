@@ -122,7 +122,7 @@ pub fn users(m: &Model) -> BTreeMap<(Kind, String), Vec<User>> {
         }
     }
     for (name, f) in m.objects.iter() {
-        f.clone().material_refs_mut(&mut |mat| add(&Kind::Material, mat, User::Object(name.clone())));
+        f.clone().library_refs_mut(&mut |kind, entry| add(kind, entry, User::Object(name.clone())));
     }
     for (name, x) in m.materials.iter() {
         if let Some(tx) = &x.texture {

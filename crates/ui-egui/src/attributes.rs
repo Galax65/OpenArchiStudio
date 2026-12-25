@@ -484,6 +484,27 @@ fn material_field<'a>(ui: &mut Ui, model: &'a Model, width: f32, choice: Surface
     })
 }
 
+/// A drop-down of what a parameter of `kind` may name of the project's: a line style or a fill pattern, or none.
+pub(crate) fn named_parameter(
+    ui: &mut Ui,
+    model: &Model,
+    kind: openarchistudio_core::object::Kind,
+    width: f32,
+    value: &mut serde_json::Value,
+) {
+    let entries = crate::properties::Entries::of(model);
+    let now = value.as_str().unwrap_or_default().to_owned();
+    let mut picked = now.clone();
+    egui::ComboBox::from_id_salt("named").width(width).selected_text(&now).truncate().show_ui(ui, |ui| {
+        for name in entries.names(kind) {
+            ui.selectable_value(&mut picked, name.clone(), name);
+        }
+    });
+    if picked != now {
+        *value = serde_json::json!(picked);
+    }
+}
+
 pub(crate) fn material_parameter(ui: &mut Ui, model: &Model, width: f32, key: &mut String) {
     if let Some(Some(value)) = material_field(
         ui,

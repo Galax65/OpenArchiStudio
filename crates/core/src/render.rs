@@ -789,6 +789,25 @@ impl Drawing {
         }
     }
 
+    /// A model line in line pattern `p`, in the pen its owner's category gives it.
+    fn patterned(&mut self, pts: &[P2], p: &crate::lines::LinePattern, color: Rgb) {
+        let pts: Vec<(f32, f32)> = pts.iter().map(|q| self.view.px(*q)).collect();
+        let k = p.density(sheet::DENSITY as f32 * self.paper, self.view.scale);
+        if p.is_dash() {
+            let dash = p.dash(k);
+            let width = self.width(BY_CATEGORY);
+            if !self.balanced_dashes(&pts, dash.as_deref(), width, color, Some(BY_CATEGORY)) {
+                self.stroke(pts, BY_CATEGORY, color, dash, false);
+            }
+            return;
+        }
+        let part = std::mem::replace(&mut self.part, Part::LinePattern);
+        for graphic in p.geometry(&pts, k, self.width(BY_CATEGORY), color) {
+            self.push_pen(graphic.prim, graphic.weighted.then_some(BY_CATEGORY));
+        }
+        self.part = part;
+    }
+
     /// Each line's width as its pen draws it in this view, as annotation where `annotation` says its owner is, else as
     /// the model: the last step of drawing a view, once its overrides have set their pens.
     pub(crate) fn paper_density(&self) -> f32 {
@@ -6826,21 +6845,33 @@ fn toposolid_seen(m: &Model, t: &crate::model::Toposolid, r: &PlanRange) -> Opti
 /// element or its subcategory that sets a colour recolours them all ([`crate::graphics::Look::dress`]), a symbol's colour
 /// included, and halftone fades them.
 fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, crate::object::Ink)]) {
-    use crate::object::Mark;
+    use crate::object::{Ground, Mark};
     for (mark, own) in layered(marks, |(mark, _)| mark) {
         let ink = own.color.map_or(INK, |[r, g, b]| Rgb(r, g, b));
-        let begin = d.prims.len();
+        let mut begin = d.prims.len();
         match mark {
-            Mark::Fill { rings, pattern, origin, x } => fill_mark(d, m, rings, pattern.as_deref(), (*origin, *x), ink),
-            Mark::Mask(rings) => {
-                let saved = std::mem::replace(&mut d.part, Part::Paper);
-                for region in crate::object::mask_regions(rings) {
-                    let pieces = region.holes.iter().fold(vec![region.outer.clone()], |pieces, hole| walls::minus(&pieces, hole));
-                    d.fill(&pieces, PAPER);
-                }
-                d.part = saved;
+            Mark::Fill { rings, pattern, origin, x, ground: None, .. } => {
+                let regions = crate::object::fill_profile(rings).map(|profile| profile.regions).unwrap_or_default();
+                fill_mark(d, m, &regions, pattern.as_deref(), (*origin, *x), ink);
             }
-            Mark::Line(pts) => d.line(pts, BY_CATEGORY, ink, false),
+            Mark::Fill { rings, pattern, origin, x, ground: Some(ground), .. } => {
+                let regions = crate::object::mask_regions(rings);
+                let under = match ground {
+                    Ground::Paper => Part::Paper,
+                    Ground::Pen(pen) => Part::PaperPen(*pen),
+                };
+                hide(d, &regions, under);
+                begin = d.prims.len();
+                fill_mark(d, m, &regions, pattern.as_deref(), (*origin, *x), ink);
+            }
+            Mark::Mask(rings) => hide(d, &crate::object::mask_regions(rings), Part::Paper),
+            Mark::Line(pts) => {
+                let style = own.style.as_deref().and_then(|name| m.line_styles.get(name));
+                match style.and_then(|style| m.line_patterns.get(style.pattern.as_ref()?)) {
+                    Some(pattern) => d.patterned(pts, pattern, ink),
+                    None => d.line(pts, BY_CATEGORY, ink, false),
+                }
+            }
             Mark::Label { at, height, text, align } => {
                 for line in crate::object::lettering(text, *at, *height, *align) {
                     d.line(&line, BY_CATEGORY, ink, false);
@@ -6855,14 +6886,26 @@ fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, crate::objec
     }
 }
 
-/// The order an object's marks are drawn in: a mask over all before it, and a fill under the lines around it.
+/// What `regions` enclose, hidden as `under` says: by the paper or by a pen's colour.
+fn hide(d: &mut Drawing, regions: &[geom::Region], under: Part) {
+    let saved = std::mem::replace(&mut d.part, under);
+    for region in regions {
+        let pieces = region.holes.iter().fold(vec![region.outer.clone()], |pieces, hole| walls::minus(&pieces, hole));
+        d.fill(&pieces, PAPER);
+    }
+    d.part = saved;
+}
+
+/// The order an object's marks are drawn in: a mask, or a fill with a ground, over all before it, and a fill under the lines
+/// around it.
 fn layered<T>(marks: &[T], mark: impl Fn(&T) -> &crate::object::Mark) -> Vec<&T> {
     use crate::object::Mark;
+    let hides = |mark: &Mark| matches!(mark, Mark::Mask(_) | Mark::Fill { ground: Some(_), .. });
     let mut order = Vec::with_capacity(marks.len());
-    for layer in marks.chunk_by(|_, next| !matches!(mark(next), Mark::Mask(_))) {
+    for layer in marks.chunk_by(|_, next| !hides(mark(next))) {
         let mut layer: Vec<&T> = layer.iter().collect();
         layer.sort_by_key(|item| match mark(item) {
-            Mark::Mask(_) => 0,
+            mark if hides(mark) => 0,
             Mark::Fill { .. } => 1,
             _ => 2,
         });
@@ -6871,12 +6914,11 @@ fn layered<T>(marks: &[T], mark: impl Fn(&T) -> &crate::object::Mark) -> Vec<&T>
     order
 }
 
-/// A component object's fill symbol: its rings nested as a drafting filled region's sketch is (`object::fill_profile`), each
-/// outline less its holes filled with fill pattern `pattern` of the project (none, or one it doesn't have, solid) in `color`,
+/// A component object's fill symbol: its rings nested as a drafting filled region's sketch is (`regions`), each outline less
+/// its holes filled with fill pattern `pattern` of the project (none, or one it doesn't have, solid) in `color`,
 /// the pattern from `placed`'s origin along its x. A fill takes the view's fill colour override, a pattern's lines its line
 /// colour, as a symbol's lines do; rings that don't solve draw nothing.
-fn fill_mark(d: &mut Drawing, m: &Model, rings: &[Vec<P2>], pattern: Option<&str>, placed: (P2, P2), color: Rgb) {
-    let Ok(profile) = crate::object::fill_profile(rings) else { return };
+fn fill_mark(d: &mut Drawing, m: &Model, regions: &[geom::Region], pattern: Option<&str>, placed: (P2, P2), color: Rgb) {
     let solid = crate::fills::FillPattern::default();
     let p = match pattern {
         None => &solid,
@@ -6891,10 +6933,10 @@ fn fill_mark(d: &mut Drawing, m: &Model, rings: &[Vec<P2>], pattern: Option<&str
     let (origin, x) = placed;
     let angle = (x.1 - origin.1).atan2(x.0 - origin.0).to_degrees();
     let part = std::mem::replace(&mut d.part, Part::Projection);
-    for region in &profile.regions {
+    for region in regions {
         let rings: Vec<Vec<P2>> = std::iter::once(region.outer.clone()).chain(region.holes.iter().cloned()).collect();
         let pieces = region.holes.iter().fold(vec![region.outer.clone()], |ps, hole| walls::minus(&ps, hole));
-        if p.is_solid() {
+        if p.is_solid() && p.coverage.is_none() {
             d.fill(&pieces, color);
         } else {
             fill_pattern(d, m, p, &rings, &pieces, color, (origin, angle));
@@ -8119,7 +8161,7 @@ fn opening(
         let shown: Vec<_> = symbols.into_iter().filter(|(_, sub, _)| !sub.is_some_and(hides)).collect();
         for (mark, sub, ink) in layered(&shown, |(mark, ..)| mark) {
             d.sub(*sub);
-            marks(d, m, &[(mark.clone(), *ink)]);
+            marks(d, m, &[(mark.clone(), ink.clone())]);
         }
         d.sub(None);
         d.part(Part::Cut);

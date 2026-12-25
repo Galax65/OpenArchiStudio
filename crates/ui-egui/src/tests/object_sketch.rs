@@ -593,6 +593,21 @@ fn a_symbols_properties_pick_a_regions_pattern_and_set_a_colour() {
     assert_eq!(symbol(&h).pen, Some(Expr::Number(7.0)));
     type_into(&mut h, "Symbol Pen 1", " ");
     assert_eq!(symbol(&h).pen, None);
+    // What is under its pattern, and whether that lies by the project's axes.
+    let fill = |h: &Harness<BimApp>| symbol(h).fill.unwrap();
+    assert_eq!((fill(&h).fixed, fill(&h).ground), (false, None));
+    type_into(&mut h, "Background pen 1", "-1");
+    h.get_by_label("Fixed Pattern 1").scroll_to_me();
+    h.run();
+    h.get_by_label("Fixed Pattern 1").click();
+    h.run();
+    assert_eq!((fill(&h).fixed, fill(&h).ground), (true, Some(Expr::Number(-1.0))));
+    type_into(&mut h, "Background pen 1", " ");
+    h.get_by_label("Fixed Pattern 1").scroll_to_me();
+    h.run();
+    h.get_by_label("Fixed Pattern 1").click();
+    h.run();
+    assert_eq!((fill(&h).fixed, fill(&h).ground), (false, None));
     // A line's too.
     topmost(&mut h, "Annotate");
     topmost(&mut h, "Symbolic Line");

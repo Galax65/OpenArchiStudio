@@ -1107,7 +1107,12 @@ pub fn fields(m: &Model, cat: &str) -> Vec<(String, Kind)> {
                     object::Kind::Volume => Kind::Volume,
                     object::Kind::Area => Kind::Area,
                     object::Kind::YesNo => Kind::YesNo,
-                    object::Kind::Material | object::Kind::Text | object::Kind::Url | object::Kind::ObjectVariant => Kind::Text,
+                    object::Kind::Material
+                    | object::Kind::LineStyle
+                    | object::Kind::FillPattern
+                    | object::Kind::Text
+                    | object::Kind::Url
+                    | object::Kind::ObjectVariant => Kind::Text,
                 },
             );
         }

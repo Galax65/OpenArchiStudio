@@ -2035,7 +2035,7 @@ impl Model {
             s.primary = option_ref(set, &s.primary, f);
         }
         for fam in self.objects.values_mut() {
-            fam.material_refs_mut(&mut |m| f(&Kind::Material, m));
+            fam.library_refs_mut(f);
         }
         for t in self.region_types.values_mut() {
             for p in [&mut t.foreground, &mut t.background].into_iter().flatten() {
@@ -2099,8 +2099,9 @@ impl Model {
     }
 
     /// Each component's and object door's or window's values of its object's instance parameters, keyed by what `key`
-    /// makes of `object: parameter` (a GUID in a file); a material parameter's value, by what `material` makes of it.
-    fn rekey_object_values(&mut self, key: &dyn Fn(&str, &str) -> Option<String>, material: &dyn Fn(&str) -> Option<String>) {
+    /// makes of `object: parameter` (a GUID in a file); the value of one that names a material, a line style or a fill
+    /// pattern, by what `entry` makes of it.
+    fn rekey_object_values(&mut self, key: &dyn Fn(&str, &str) -> Option<String>, entry: &dyn Fn(&Kind, &str) -> Option<String>) {
         let objects = &self.objects;
         for e in self.elements.values_mut() {
             let Some((object, _)) = e.object_ref() else { continue };
@@ -2113,11 +2114,10 @@ impl Model {
                 let Some(mut v) = params.remove(&n) else { continue };
                 // The parameter, by its name: the one given, or the one the key is.
                 let named = fam.parameters.iter().find(|p| p.name == n || p.name == k);
-                if let (Some(p), Value::String(m)) = (named, &mut v)
-                    && p.kind == crate::object::Kind::Material
-                    && let Some(to) = material(m)
+                if let (Some(kind), Value::String(name)) = (named.and_then(|p| p.kind.entry()), &mut v)
+                    && let Some(to) = entry(&kind, name)
                 {
-                    *m = to;
+                    *name = to;
                 }
                 params.insert(k, v);
             }
@@ -2154,9 +2154,10 @@ impl Model {
         let originals = m.objects.clone();
         let mut used = std::collections::BTreeSet::new();
         // While the objects have their names: their instance parameters' values, by the parameters' GUIDs.
-        m.rekey_object_values(&|object, n| lib.guid(&Kind::ObjectInput, &format!("{object}: {n}")).map(|g| g.to_string()), &|name| {
-            lib.guid(&Kind::Material, name).map(|g| g.to_string())
-        });
+        m.rekey_object_values(
+            &|object, n| lib.guid(&Kind::ObjectInput, &format!("{object}: {n}")).map(|g| g.to_string()),
+            &|kind, name| lib.guid(kind, name).map(|g| g.to_string()),
+        );
         m.lib_refs_mut(&mut |kind, name| {
             if compact {
                 match kind {
@@ -2290,7 +2291,7 @@ impl Model {
         self.rekey_params(&|k| name(&Kind::Parameter, k));
         self.rekey_object_values(
             &|object, k| name(&Kind::ObjectInput, k).and_then(|n| n.strip_prefix(&format!("{object}: ")).map(String::from)),
-            &|m| name(&Kind::Material, m),
+            &name,
         );
         self.sync_library();
     }

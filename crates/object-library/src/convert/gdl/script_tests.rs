@@ -579,7 +579,7 @@ fn painted(script: &str) -> (Value, Vec<String>) {
     let mut scripts = source::Scripts::default();
     for (name, index) in [("wood", "12"), ("metal", "45")] {
         scripts.constant(name.into(), index.into()).unwrap();
-        scripts.surfaces.insert(name.into());
+        scripts.named.insert(name.into(), source::MATERIAL);
     }
     scripts.by_role.insert("3DSC".into(), script.into());
     let (mut b, mut issues) = (Builder::new(), Vec::new());
@@ -588,7 +588,7 @@ fn painted(script: &str) -> (Value, Vec<String>) {
     b.input("Flag", "yesno", json!(true)).unwrap();
     b.vars.insert("flag".into(), "Flag".into());
     b.vars.values.extend(scripts.constants.clone());
-    b.surfaces(&scripts);
+    b.attributes(&scripts);
     let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
     assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
     (b.finish().unwrap(), issues)
@@ -706,6 +706,93 @@ fn a_filled_outline_hides_what_is_under_it() {
     assert_eq!(kinds(&format!("fill 12\npoly2_b 5, 7, 1, 19, {ring}")), (vec!["mask fill".into(), "line".into()], true));
     assert_eq!(kinds(&format!("fill 12\npoly2_b 5, 2, 1, 19, {ring}")), (vec!["fill".into()], false));
     assert_eq!(kinds("fill 65\npoly2_b 2, 7, 19, 19, 1,1,901, 1,360,4001"), (vec!["mask dot".into(), "arc".into()], false));
+}
+
+/// A plan of a part with the line types `edge` and `axis`, the fills `hatch` and `solid` and the pens `ink` and `ground`.
+fn styled(script: &str) -> (Value, Vec<String>) {
+    let entry = Entry { path: "Part.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+    let mut scripts = source::Scripts::default();
+    let own = [("edge", "7", source::LINE_STYLE), ("axis", "12", source::LINE_STYLE)];
+    for (name, index, kind) in own.into_iter().chain([("hatch", "21", source::FILL_PATTERN), ("solid", "64", source::FILL_PATTERN)]) {
+        scripts.constant(name.into(), index.into()).unwrap();
+        scripts.named.insert(name.into(), kind);
+    }
+    for (name, pen) in [("ink", "3"), ("ground", "19")] {
+        scripts.constant(name.into(), pen.into()).unwrap();
+        scripts.pens.insert(name.into());
+    }
+    scripts.by_role.insert("2DSC".into(), script.into());
+    let (mut b, mut issues) = (Builder::new(), Vec::new());
+    b.shared.on = true;
+    b.data["name"] = json!("Part");
+    b.input("Flag", "yesno", json!(true)).unwrap();
+    b.vars.insert("flag".into(), "Flag".into());
+    b.vars.values.extend(scripts.constants.clone());
+    b.attributes(&scripts);
+    b.pens(&scripts, &BTreeSet::new()).unwrap();
+    let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+    assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+    (b.finish().unwrap(), issues)
+}
+
+/// The inputs of `object` of one kind, with their values.
+fn named(object: &Value, kind: &str) -> Vec<(String, String)> {
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let inputs = object["parameters"].as_array().unwrap().iter().filter(|own| own["kind"] == kind);
+    inputs.map(|own| (text(&own["name"]), text(&own["value"]))).collect()
+}
+
+#[test]
+fn a_line_is_drawn_in_the_line_type_the_inputs_give_it() {
+    let line = "line2 0, 0, 1, 0";
+    let (object, issues) = styled(&format!(
+        "{line}\nline_type edge\n{line}\nother = edge\nif flag then other = axis\nset line_type other\n{line}\ncircle2 0, 0, 1\n\
+         line_type 1\n{line}\nif flag then line_type axis\n{line}\nline_type ink\n{line}"
+    ));
+    let locals = object["locals"].as_array().unwrap();
+    let whole = |style: &Value| {
+        let local = locals.iter().find(|local| local["name"] == *style && !style.is_null());
+        local.map_or_else(|| style.clone(), |local| (assert_eq!(local["kind"], "linestyle"), local["formula"].clone()).1)
+    };
+    let styles: Vec<_> = object["symbols"].as_array().unwrap().iter().map(|mark| whole(&mark["style"])).collect();
+    let chosen = json!("if(Flag,Input_axis,Input_edge)");
+    // A pen is no line type.
+    let some = json!("if(Flag,Input_axis,0)");
+    assert_eq!(styles, [json!(null), json!("Input_edge"), chosen.clone(), chosen, json!(null), some, json!(null)], "{object}");
+    assert_eq!(named(&object, "linestyle"), [("Input_axis".into(), String::new()), ("Input_edge".into(), String::new())]);
+    assert_eq!(issues.iter().filter(|issue| issue.contains("line_type")).count(), 1, "{issues:?}");
+    let (object, issues) = styled(&format!("line_type 1\n{line}\nline_type symb_linetype\n{line}"));
+    assert!(named(&object, "linestyle").is_empty() && !issues.iter().any(|issue| issue.contains("line_type")), "{issues:?}");
+    // One the project alone has by that number is not known here.
+    assert!(styled(&format!("line_type 9\n{line}")).1.iter().any(|issue| issue.contains("line_type")));
+}
+
+#[test]
+fn an_area_has_the_pattern_the_inputs_give_it_over_its_ground() {
+    let ring = "0,0,1, 2,0,1, 2,1,1, 0,1,1, 0,0,-1";
+    let (object, issues) = styled(&format!(
+        "fill hatch\npoly2_b 5, 7, ink, ground, {ring}\npoly2_b 5, 7, 4, 0, {ring}\npoly2_b{{2}} 5, 10, 4, -1, 0, 0, 0, {ring}\n\
+         fill 64\npoly2_b 5, 7, 4, 19, {ring}\nfill 65\npoly2_b 5, 2, 4, 19, {ring}\nfill hatch\npoly2_b 2, 6, 4, 19, 1,1,901, 1,360,4001"
+    ));
+    let marks = object["symbols"].as_array().unwrap();
+    let kinds: Vec<_> = marks.iter().map(|mark| if mark["fill"].is_null() { "line" } else { "fill" }).collect();
+    assert_eq!(kinds, ["fill", "line", "fill", "line", "fill", "fill", "line", "fill", "fill"], "{object}");
+    let fill = |i: usize| ["pattern", "ground", "fixed"].map(|key| marks[i]["fill"][key].clone());
+    assert_eq!((fill(0), &marks[0]["pen"]), ([json!("Input_hatch"), json!("Input_ground"), json!(true)], &json!("Input_ink")));
+    assert_eq!((fill(2), &marks[2]["pen"]), ([json!("Input_hatch"), json!(0), json!(true)], &json!(4)));
+    assert_eq!(fill(4), [json!("Input_hatch"), json!(-1), json!(null)], "it lies by the polygon");
+    assert_eq!((fill(5), &marks[5]["mask"]), ([json!(null), json!(null), json!(null)], &json!(null)), "all pen");
+    assert_eq!((fill(7), &marks[7]["mask"], &marks[7]["pen"]), ([json!(null), json!(null), json!(null)], &json!(true), &json!(19)));
+    assert_eq!(marks[8]["fill"]["rings"][0].as_array().unwrap().len(), 60, "a circle by its chords");
+    assert!(marks.iter().all(|mark| mark["fill"]["outlined"].is_null()), "{object}");
+    assert!(!issues.iter().any(|issue| issue.contains("fill")), "{issues:?}");
+    assert_eq!((named(&object, "fillpattern"), &object["fill_patterns"]), (vec![("Input_hatch".into(), String::new())], &json!(null)));
+    // What the part's own number says of the fill where it is all that is known.
+    let (object, _) = styled(&format!("fill solid\npoly2_b 5, 7, ink, ground, {ring}"));
+    assert_eq!(named(&object, "fillpattern"), [("Input_solid".into(), "Solid fill".into())]);
+    assert_eq!(object["fill_patterns"], json!({"Solid fill":{"target":"drafting"}}));
+    let (object, _) = styled(&format!("fill hatch\npoly2_b 5, 2, ink, ground, {ring}"));
+    assert_eq!(named(&object, "fillpattern"), [("Input_hatch".into(), "Solid fill".into())], "nothing else shows where it is");
 }
 
 #[test]

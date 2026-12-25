@@ -324,6 +324,8 @@ pub(crate) fn kind_name(k: Holds) -> &'static str {
         Holds::Angle => "Angle",
         Holds::YesNo => msg!("Yes/No"),
         Holds::Material => "Material",
+        Holds::LineStyle => msg!("Line Style"),
+        Holds::FillPattern => msg!("Fill Pattern"),
         Holds::Text => msg!("Text"),
         Holds::Integer => msg!("Integer"),
         Holds::Area => msg!("Area"),
@@ -334,7 +336,7 @@ pub(crate) fn kind_name(k: Holds) -> &'static str {
 }
 
 /// Every kind a parameter may be, in the order the editor offers them.
-const KINDS: [Holds; 11] = [
+const KINDS: [Holds; 13] = [
     Holds::Length,
     Holds::Number,
     Holds::Integer,
@@ -345,6 +347,8 @@ const KINDS: [Holds; 11] = [
     Holds::Text,
     Holds::Url,
     Holds::Material,
+    Holds::LineStyle,
+    Holds::FillPattern,
     Holds::ObjectVariant,
 ];
 
@@ -365,7 +369,7 @@ fn text_value(kind: Holds, s: &str, who: &str) -> Result<Option<Value>, String> 
         return Ok(None);
     }
     Ok(Some(match kind {
-        Holds::Material | Holds::Text | Holds::Url | Holds::ObjectVariant => json!(s),
+        Holds::Material | Holds::LineStyle | Holds::FillPattern | Holds::Text | Holds::Url | Holds::ObjectVariant => json!(s),
         Holds::YesNo => json!(matches!(s, "1" | "true" | "yes" | "Yes")),
         Holds::Length | Holds::Number | Holds::Angle | Holds::Integer | Holds::Area | Holds::Volume => {
             json!(s.parse::<f64>().ok().filter(|x| x.is_finite()).ok_or_else(|| tf("{}: `{}` isn't a number", &[who, s]))?)
@@ -401,7 +405,7 @@ impl ParamText {
 
     fn parameter(&self) -> Result<Parameter, String> {
         let value = text_value(self.kind, &self.value, &self.name)?.unwrap_or(match self.kind {
-            Holds::Material | Holds::Text | Holds::Url => json!(""),
+            Holds::Material | Holds::LineStyle | Holds::FillPattern | Holds::Text | Holds::Url => json!(""),
             Holds::ObjectVariant => Value::Null,
             Holds::YesNo => json!(false),
             _ => json!(0.0),
@@ -465,6 +469,10 @@ struct SymbolText {
     visibility: Option<openarchistudio_core::object::Visibility>,
     /// A component fill's pattern, the project's by name; blank, solid.
     pattern: String,
+    /// Whether that pattern lies by the model's axes.
+    fixed: bool,
+    /// The number of the pen that is under it, or a formula of it; blank, what is there.
+    ground: String,
     /// The colour it is drawn in; none, the element's.
     color: Option<[u8; 3]>,
     /// The number of its pen in the view's set, or a formula of it; blank, the element's.
@@ -500,6 +508,8 @@ impl SymbolText {
             subcategory: String::new(),
             visibility: None,
             pattern: String::new(),
+            fixed: false,
+            ground: String::new(),
             color: None,
             pen: String::new(),
             mask: false,
@@ -547,6 +557,7 @@ impl SymbolText {
             t.fill = loops_text(&f.rings);
             t.fill_type = f.type_name.clone().unwrap_or_default();
             t.pattern = f.pattern.clone().unwrap_or_default();
+            (t.fixed, t.ground) = (f.fixed, f.ground.as_ref().map(expr_text).unwrap_or_default());
         }
         t
     }
@@ -585,7 +596,10 @@ impl SymbolText {
             Part::Fill => {
                 let type_name = (!self.fill_type.trim().is_empty()).then(|| self.fill_type.clone());
                 let pattern = (!self.pattern.trim().is_empty()).then(|| self.pattern.trim().to_string());
-                Symbol { fill: Some(openarchistudio_core::object::Fill { rings: text_loops(&self.fill)?, type_name, pattern }), ..base }
+                let ground = (!self.ground.trim().is_empty()).then(|| text_expr(&self.ground));
+                let fill =
+                    openarchistudio_core::object::Fill { rings: text_loops(&self.fill)?, type_name, pattern, fixed: self.fixed, ground };
+                Symbol { fill: Some(fill), ..base }
             }
             Part::Line => Symbol { line: text_profile(&self.line)?, ..base },
         })
@@ -1596,6 +1610,17 @@ impl StyleChoices {
     }
 }
 
+impl StyleChoices {
+    /// With the parameters of an object that hold one, before the names.
+    pub(crate) fn with(mut self, params: &[(String, Holds)]) -> StyleChoices {
+        for (names, kind) in [(&mut self.line_styles, Holds::LineStyle), (&mut self.fill_patterns, Holds::FillPattern)] {
+            let own: Vec<String> = params.iter().filter(|(_, k)| *k == kind).map(|(name, _)| name.clone()).collect();
+            names.splice(0..0, own);
+        }
+        self
+    }
+}
+
 /// A drop-down `w` wide named `name` that picks `value` among `names`; blank, the default (Thin Lines, a solid fill).
 fn pick_name(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, name: String, value: &mut String, names: &[String], w: f32) {
     let none = t(msg!("<Default>")).to_string();
@@ -1668,6 +1693,17 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
                     }
                 });
                 c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, format!("{} {n}", t("Pattern"))));
+                ui.end_row();
+                ui.label(t(msg!("Fixed Pattern"))).on_hover_text(t(msg!(
+                    "The pattern lies by the project's axes and runs on from one object to the next. Otherwise it turns with the object."
+                )));
+                let r = ui.add(egui::Checkbox::without_text(&mut y.fixed));
+                r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, y.fixed, format!("{} {n}", t("Fixed Pattern"))));
+                ui.end_row();
+                ui.label(t("Background pen")).on_hover_text(t(msg!(
+                    "What is under the pattern: a pen of the view's set, 1 to 255, or a formula. -1 is the paper. Blank or 0 leaves what is there."
+                )));
+                field(ui, format!("{} {n}", t("Background pen")), &mut y.ground, w);
                 ui.end_row();
             }
             return;
@@ -2125,8 +2161,7 @@ impl BimApp {
     /// rest; then a step of its own history for what changed this frame.
     pub(crate) fn object_editor_window(&mut self, ctx: &Context) {
         let Some(mut ed) = self.take_object() else { return };
-        let materials: Vec<String> = self.session.model.materials.keys().cloned().collect();
-        self.document_dialogs(ctx, &mut ed, &materials);
+        self.document_dialogs(ctx, &mut ed);
         let ask = std::mem::take(&mut ed.ask);
         ed.history(ctx, &ask);
         self.object_asked(ctx, ed, ask);
@@ -2624,13 +2659,15 @@ mod tests {
                 ],
                 type_name: None,
                 pattern: Some("Diagonal Up".into()),
+                fixed: true,
+                ground: Some(Expr::Formula("Ground".into())),
             }),
             color: Some([255, 210, 0]),
             ..Symbol::default()
         };
         assert_eq!(SymbolText::of(&region).symbol().unwrap(), region);
         let ring = vec![[n(0.0), n(0.0)], [n(5.0), n(0.0)], [n(0.0), n(5.0)]];
-        let fill = openarchistudio_core::object::Fill { rings: vec![ring], type_name: Some("Masking".into()), pattern: None };
+        let fill = openarchistudio_core::object::Fill { rings: vec![ring], type_name: Some("Masking".into()), ..Default::default() };
         let masking = Symbol { fill: Some(fill), ..Symbol::default() };
         assert_eq!(SymbolText::of(&masking).symbol().unwrap(), masking);
         // One that only hides what is under it, several times over.
