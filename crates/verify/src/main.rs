@@ -82,6 +82,12 @@ fn reached(file: &str) -> &'static [Part] {
     if file == CORE_PROFILE {
         return &[Core];
     }
+    // These sources are only linked into the core unit tests. Integration and the desktop use the library.
+    if file.starts_with("crates/test-support/")
+        || file.starts_with("crates/core/src/") && (file.ends_with("/tests.rs") || file.ends_with("_tests.rs") || file.contains("/tests/"))
+    {
+        return &[Core, Lint];
+    }
     if within(&["crates/object-library/"]) {
         return &[Objects, Integration, Lint];
     }
@@ -183,7 +189,18 @@ impl Run {
     fn warm_core(&self, log: &Path) -> bool {
         let modified = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
         let Some(last) = modified(log) else { return false };
-        if modified(&self.root.join(CORE_PROFILE)).is_some_and(|profile| profile > last) {
+        if [
+            CORE_PROFILE,
+            "ci/local-tests.toml",
+            "ci/fast-build.toml",
+            "Cargo.toml",
+            "Cargo.lock",
+            "crates/core/Cargo.toml",
+            "crates/test-support/Cargo.toml",
+        ]
+        .iter()
+        .any(|file| modified(&self.root.join(file)).is_some_and(|changed| changed > last))
+        {
             return false;
         }
         std::fs::read_to_string(log).is_ok_and(|text| text.lines().filter_map(program).any(|p| self.root.join(p).is_file()))
@@ -462,6 +479,14 @@ mod tests {
         assert_eq!(reached("crates/ui-egui/src/lib.rs"), [Part::Window, Part::Lint]);
         assert_eq!(reached("crates/object-library/src/convert.rs"), [Part::Objects, Part::Integration, Part::Lint]);
         assert!(reached("crates/core/src/model.rs").contains(&Part::Core));
+        for path in [
+            "crates/test-support/Cargo.toml",
+            "crates/test-support/src/lib.rs",
+            "crates/core/src/tests/sweep.rs",
+            "crates/core/src/oracle_tests.rs",
+        ] {
+            assert_eq!(reached(path), [Part::Core, Part::Lint]);
+        }
         assert!(!reached("crates/core/tests/integration/rename.rs").contains(&Part::Core));
         assert_eq!(reached("crates/core/CLAUDE.md"), [Part::Integration]);
         assert!(reached("samples/house.arch").is_empty() && reached("crates/ui-rune/src/main.rs").is_empty());

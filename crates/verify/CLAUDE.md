@@ -5,11 +5,14 @@ developing, which nothing ships and no crate depends on. How to call it is in [A
 
 - `main.rs`: the parts, what a changed file reaches (`reached`), the builds in their order and what is said of them. A new crate
   whose change reaches other parts than its folder's rule says adds a line to `reached`.
+  The core's `tests.rs`, `*_tests.rs` and `src/**/tests/` modules and [test support](../test-support/CLAUDE.md) select
+  the core unit tests, lint and formatting. Changes to modules that also contain application code keep the wider checks.
 - `guard.rs`: a program and all it starts held to a memory limit. It starts once the limit and what the others may still take fit
   in the free memory with `RESERVE` left over. On a busy machine a single check may start with 4096 MB above the reserve
   and fewer Cargo jobs. A cold core test build or a retry waits for 10600 MB above the reserve on a 32 GB workstation.
-  The threshold scales down on smaller machines. The last Cargo log and the existence of its test executable guide
-  this scheduling decision. Cargo still checks all inputs. The guard stops a program past its
+  The threshold scales down on smaller machines. The last Cargo log, the existence of its test executable and changes
+  to the build profiles, manifests and lockfile guide this scheduling decision. Cargo still checks all inputs.
+  The guard stops a program past its
   limit or when free memory drops below the reserve. It watches and
   stops, five times a second, since a hard limit takes system calls and so `unsafe`, which the workspace forbids.
   `cargo verify within 5000 PROGRAM ARGUMENTS...` puts any other program under it, an import of a large project for one.
@@ -41,6 +44,12 @@ less often:
   Replaying the four test-file edits of `08baea95f` on Windows regenerated 26 of 1527 object files, down from 180 of 256.
   The rebuild took 155 s with a peak of 8821 MB. The old 855 s included a restart under memory pressure. Machine load
   differed between runs. The first build of the new cache took 473 s with eight jobs and dependencies already built.
+- **Keep test workers and model-independent inputs separate.** Only the unit tests depend on `openarchistudio-test-support`.
+  Build it at optimisation level 2 to avoid sharing its generic instances with the core. Replaying the switch from scoped
+  threads to Rayon and parallel plan drawing now touches the worker and tower test. On the same Windows machine this
+  regenerated 4 of 1529 objects in 90 s at 6727 MB peak. The test binary went from 171.3 to 170.3 MB. A first split at
+  level 0 regenerated 947 objects in 197 s. Parsing literal cases once also brought the support build at level 2 from
+  118 s to 2 s. These are build times with dependencies cached. Test execution and other workloads vary independently.
 - **No whole-program pass** (`lto = "off"`). An optimised build otherwise ends in "thin local" LTO, which every changed line starts over:
   287 s for the core's tests after one line, 111 s without, for tests a tenth slower. To see where a build's time goes, run the
   compiler's own call (`cargo ... -vv` prints it) again with `RUSTC_BOOTSTRAP=1` and `-Ztime-passes`.

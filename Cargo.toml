@@ -19,6 +19,7 @@ trash = "5"
 tempfile = "3"
 rayon = "1.12"
 openarchistudio-core = { path = "crates/core" }
+openarchistudio-test-support = { path = "crates/test-support" }
 openarchistudio-oas = { path = "crates/oas" }
 openarchistudio-objects = { path = "crates/object-library", default-features = false }
 openarchistudio-plugin = { path = "crates/plugin" }

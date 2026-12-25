@@ -83,8 +83,9 @@ changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID a
   reader doesn't build the core's tests again: the core depends on `openarchistudio-objects` nowhere, not even for tests.
 - `Model::check` runs after every command, several times over in tests, so what it repeats is dear. Object definitions are built once
   and remembered while they stay as they passed (`object/passed.rs`).
-- `hostile_params_never_panic_or_break_the_model` (`tests.rs`) sweeps every command with every hostile input, on every processor for
-  minutes; its cost grows with the commands and the payloads. A command that left the very model it was given is not checked or
+- `hostile_params_never_panic_or_break_the_model` (`tests.rs`) runs the sweep in [tests/sweep.rs](src/tests/sweep.rs).
+  It tries the [shared inputs](../test-support/src/inputs.rs) against each command within the runner's thread budget.
+  Its cost grows with the commands and the payloads. A command that left the very model it was given is not checked or
   drawn again. `cargo verify all` runs it, and `cargo verify core hostile_params`; the quick tier leaves it out. CI runs it on Linux
   only, with the two random-edit oracles of the 3D scene (`view3d::update::tests::random_edits_*`): they check the model's logic,
   and were two thirds of the core's test time on Windows. A new command gets payloads with its real keys and a target in the

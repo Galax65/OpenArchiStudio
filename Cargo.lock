@@ -3093,6 +3093,7 @@ dependencies = [
  "laz",
  "openarchistudio-i18n",
  "openarchistudio-oas",
+ "openarchistudio-test-support",
  "png 0.17.16",
  "proj4rs",
  "quick-xml",
@@ -3202,6 +3203,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "trash",
+]
+
+[[package]]
+name = "openarchistudio-test-support"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "serde_json",
 ]
 
 [[package]]

@@ -177,44 +177,38 @@ fn whatever_a_command_is_given_a_session_that_may_only_read_keeps_its_project() 
         json!({"count": 1}),
     ];
     let before = kept(&base);
-    let cmds: Vec<_> = commands().iter().collect();
-    let threads = rayon::current_num_threads();
-    let (answered, refused) = std::thread::scope(|scope| {
-        let shares: Vec<_> = (0..threads)
-            .map(|share| {
-                let (cmds, payloads, base, before) = (&cmds, &payloads, &base, &before);
-                scope.spawn(move || {
-                    let (mut answered, mut refused) = (0, 0);
-                    for cmd in cmds.iter().skip(share).step_by(threads) {
-                        for p in payloads {
-                            // A picture as small as it comes: the default size would take the test's time.
-                            let mut p = p.clone();
-                            if cmd.id == "render" {
-                                p["width"] = json!(16);
-                                p["height"] = json!(16);
-                            }
-                            let mut s = base.clone();
-                            match s.execute(cmd.id, &p) {
-                                Ok(_) => answered += 1,
-                                Err(e) if e.contains("read-only for agents") => refused += 1,
-                                Err(_) => {}
-                            }
-                            assert!(Arc::ptr_eq(&before.0, &s.model) || *before.0 == *s.model, "{} {p} changed the project", cmd.id);
-                            let history: Vec<String> = s.history().into_iter().map(str::to_string).collect();
-                            assert_eq!(
-                                (&before.1, before.2, &before.3, &before.4, &before.5),
-                                (&history, s.steps(true).len(), &s.path, &s.phase, &s.option),
-                                "{} {p}",
-                                cmd.id
-                            );
-                        }
-                    }
-                    (answered, refused)
-                })
-            })
-            .collect();
-        shares.into_iter().map(|h| h.join().unwrap()).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (answers, refusals) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let cmds = commands();
+    openarchistudio_test_support::for_each(cmds.len(), &|index| {
+        let cmd = &cmds[index];
+        let (mut answered, mut refused) = (0, 0);
+        for p in &payloads {
+            // A picture as small as it comes: the default size would take the test's time.
+            let mut p = p.clone();
+            if cmd.id == "render" {
+                p["width"] = json!(16);
+                p["height"] = json!(16);
+            }
+            let mut s = base.clone();
+            match s.execute(cmd.id, &p) {
+                Ok(_) => answered += 1,
+                Err(e) if e.contains("read-only for agents") => refused += 1,
+                Err(_) => {}
+            }
+            assert!(Arc::ptr_eq(&before.0, &s.model) || *before.0 == *s.model, "{} {p} changed the project", cmd.id);
+            let history: Vec<String> = s.history().into_iter().map(str::to_string).collect();
+            assert_eq!(
+                (&before.1, before.2, &before.3, &before.4, &before.5),
+                (&history, s.steps(true).len(), &s.path, &s.phase, &s.option),
+                "{} {p}",
+                cmd.id
+            );
+        }
+        answers.fetch_add(answered, Ordering::Relaxed);
+        refusals.fetch_add(refused, Ordering::Relaxed);
     });
+    let (answered, refused) = (answers.into_inner(), refusals.into_inner());
     assert!(answered > 100 && refused > 100, "the sweep reads and is refused: {answered} answered, {refused} refused");
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }

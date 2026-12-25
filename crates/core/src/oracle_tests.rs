@@ -105,9 +105,9 @@ pub(crate) fn edit(s: &mut Session, dice: &mut Dice) -> (String, Value) {
 }
 
 /// Each case is independent. Share the runner's pool with the parallel parts of each drawing.
-pub(crate) fn at_once<T: Send>(cases: impl IntoIterator<Item = T>, run: impl Fn(T) + Sync) {
-    use rayon::prelude::*;
-    Vec::from_iter(cases).into_par_iter().for_each(&run);
+pub(crate) fn at_once<T: Copy + Sync>(cases: impl IntoIterator<Item = T>, run: impl Fn(T) + Sync) {
+    let cases = Vec::from_iter(cases);
+    openarchistudio_test_support::for_each(cases.len(), &|i| run(cases[i]));
 }
 
 #[test]
