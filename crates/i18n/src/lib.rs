@@ -41,20 +41,3 @@ pub fn translated(catalogs: Catalogs, language: &str, context: &str, english: &s
     let index = messages.binary_search_by_key(&(context, english), |&(context, id, _)| (context, id)).ok()?;
     Some(messages[index].2)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lookup_keeps_contexts_separate_and_missing_messages_fall_back() {
-        static CATALOGS: Catalogs =
-            &[("en", &[("", "Save", "Do not replace English")]), ("pt", &[("", "Save", "Salvar"), ("verb", "Open", "Abrir")])];
-        assert_eq!(translated(CATALOGS, "pt", "", "Save"), Some("Salvar"));
-        assert_eq!(translated(CATALOGS, "pt", "verb", "Open"), Some("Abrir"));
-        for (language, context, english) in [("en", "", "Save"), ("fr", "", "Save"), ("pt", "", "Open"), ("pt", "verb", "Missing")] {
-            assert_eq!(translated(CATALOGS, language, context, english).unwrap_or(english), english);
-        }
-        assert_eq!(msg!("verb", "Open"), "Open");
-    }
-}

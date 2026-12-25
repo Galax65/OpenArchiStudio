@@ -6,11 +6,14 @@ developing, which nothing ships and no crate depends on. How to call it is in [A
 - `main.rs`: the parts, what a changed file reaches (`reached`), the builds in their order and what is said of them. A new crate
   whose change reaches other parts than its folder's rule says adds a line to `reached`.
 - `guard.rs`: a program and all it starts held to a memory limit. It starts once the limit and what the others may still take fit
-  in the free memory with `RESERVE` left over, and is stopped past its limit or when the machine runs short. It watches and
+  in the free memory with `RESERVE` left over. On a busy machine a single check may start with 4096 MB above the reserve
+  and fewer Cargo jobs. It can use memory that becomes free up to its original limit. The guard stops a program past its
+  limit or when free memory drops below the reserve. It watches and
   stops, five times a second, since a hard limit takes system calls and so `unsafe`, which the workspace forbids.
   `cargo verify within 5000 PROGRAM ARGUMENTS...` puts any other program under it, an import of a large project for one.
-- `shards.rs`: a test program's tests in many processes, one thread each. How long each test took is kept in
-  `target/verify/<part>.times.json`, so the longest start first and all processes end together.
+- `shards.rs`: one test at a time in each process. The property campaigns, sweeps and drawing tests also share out their
+  own work. `workers` counts those threads against the same budget via `P_THREADS` and `RAYON_NUM_THREADS`. Timings in
+  `target/verify/<part>.times.json` put the longest tests first. A filter selects tests before the runner copies any binaries.
 
 ## What keeps a build short
 
@@ -20,12 +23,15 @@ less often:
 - **One build of the core for all.** The command line, the window and the tests from outside take the same settings
   (`ci/fast-build.toml`, `ci/local-tests.toml`) and the same selection of packages, `--workspace` as `cargo test` sees it: Cargo
   gives each selection its own features of the shared libraries, down to those of a build script, and each set of features its own
-  core. A dev-dependency of the core that turns on a feature no other crate has would split it again; such a test goes to the
-  command line's. `cargo verify` says when a run built the core twice.
+  core. Keep the public lookup test in `crates/i18n/tests/lookup.rs`. It brings the catalog tests' `syn` and `proc-macro2`
+  into the target graph for integration builds too. Otherwise Cargo builds `unicode-ident` only for the host there,
+  changing the fingerprints of the derive macros, Serde and the entire core. `cargo verify` reports a duplicate build.
   `RUSTC_BOOTSTRAP=1 cargo test ... -Z unstable-options --unit-graph` shows a build's plan without building: compare two for the
-  library whose features or profile differ.
-- **The command line comes with the integration tests.** `cargo verify integration` leaves it in `target/debug`; `cargo build` would
-  make another core, for its selection has no features of tests.
+  library whose features or profile differ. Check the actual Cargo logs as well. Two plans can list identical features and
+  still use different artifacts when a build dependency is also used by a target.
+- **Local binaries.** `cargo verify build` builds the desktop and CLI in `target/debug` with the test source identity.
+  Specify `desktop` or `cli` to build one. Selecting `--test lookup` alongside the binaries keeps the shared graph and
+  costs only a small test executable. No tests run. `cargo verify integration` also leaves the CLI there.
 - **Incremental, always.** `CARGO_INCREMENTAL` on and off are two builds.
 - **No whole-program pass** (`lto = "off"`). An optimised build otherwise ends in "thin local" LTO, which every changed line starts over:
   287 s for the core's tests after one line, 111 s without, for tests a tenth slower. To see where a build's time goes, run the

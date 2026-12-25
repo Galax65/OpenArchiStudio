@@ -58,9 +58,11 @@ OpenArchiStudio — настольный BIM-редактор для архит�
 Понадобятся Rust 1.95 или новее, Cargo и компоновщик для выбранного набора инструментов Rust. Выполните в PowerShell из корня репозитория
 
 ```powershell
-cargo build --locked --config ci/fast-build.toml -p openarchistudio -p openarchistudio-cli
+cargo verify build
 .\target\debug\OpenArchiStudio.exe --sample
 ```
+
+Для локальной проверки `cargo verify build` собирает редактор и CLI с общим кешем тестов и ограничением памяти. Можно собрать только редактор (`cargo verify build desktop`) или CLI (`cargo verify build cli`). Для совместной работы с идентификатором сборки из Git используйте `cargo build --locked --config ci/fast-build.toml -p openarchistudio -p openarchistudio-cli`.
 
 Без аргументов редактор покажет стартовый экран. Первым аргументом можно передать путь к проекту. Настройки Windows хранятся в `%APPDATA%\OpenArchiStudio`.
 

@@ -964,11 +964,12 @@ mod tests {
         let plans = |s: &Session| -> Vec<Id> {
             s.model.elements.iter().filter(|(_, e)| matches!(e, Element::Level(_) | Element::PlanView(_))).map(|(id, _)| *id).collect()
         };
-        // Each plan's elements are asked of every element too (the twin in `render::plan_elements`, and `plan_shows`').
+        // All the plans at a given step read the same model. Finish both drawings of every plan before the next edit.
         let draw_all = |s: &Session| {
-            for id in plans(s) {
-                crate::render::plan(&s.model, id, 400, 300);
-            }
+            let model = &s.model;
+            crate::oracle_tests::at_once(plans(s), |id| {
+                crate::render::plan(model, id, 400, 300);
+            });
         };
         draw_all(&s);
         for (cmd, p) in [

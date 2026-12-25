@@ -3511,7 +3511,7 @@ fn hostile_params_never_panic_or_break_the_model() {
     draw_plans(&base.model);
     let cmds: Vec<_> = commands().iter().filter(|c| !matches!(c.id, "open" | "save")).collect();
     // Not all of them: whoever runs the tests works on the machine meanwhile.
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(4).max(2));
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(4).max(1)).min(rayon::current_num_threads());
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
         for _ in 0..threads {

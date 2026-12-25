@@ -20,6 +20,7 @@ struct Jobs {
     /// What each program running may take, and what it holds now, MB.
     held: Mutex<Vec<(u64, u64)>>,
     left: Condvar,
+    flexible: bool,
 }
 
 pub struct Done {
@@ -54,15 +55,25 @@ fn tree(system: &System, root: Pid) -> Vec<Pid> {
 }
 
 impl Room {
+    /// A warm build may need only 100 MB. Let a check start alone with less than its full reservation, and enforce the
+    /// system reserve throughout the run. `within` still waits for the full amount the caller asked for.
+    pub fn for_checks() -> Self {
+        Self(Arc::new(Jobs { flexible: true, ..Jobs::default() }))
+    }
+
+    pub fn available(&self) -> Result<u64, String> {
+        Ok(mb(system().map_err(|e| e.to_string())?.available_memory()).saturating_sub(RESERVE))
+    }
+
     /// Waits until `most` MB fit beside what the other programs may still take, and keeps them.
     fn enter(&self, what: &str, most: u64) -> std::io::Result<()> {
-        let Jobs { held, left } = &*self.0;
+        let Jobs { held, left, flexible } = &*self.0;
         let mut jobs = held.lock().unwrap_or_else(PoisonError::into_inner);
         let mut told = false;
         loop {
             let owed: u64 = jobs.iter().map(|(cap, used)| cap.saturating_sub(*used)).sum();
             let room = mb(system()?.available_memory()).saturating_sub(owed + RESERVE);
-            if room >= most {
+            if room >= most || *flexible && jobs.is_empty() && room >= 4096 {
                 jobs.push((most, 0));
                 return Ok(());
             }
@@ -75,7 +86,7 @@ impl Room {
     }
 
     fn change(&self, most: u64, was: u64, now: Option<u64>) {
-        let Jobs { held, left } = &*self.0;
+        let Jobs { held, left, .. } = &*self.0;
         let mut jobs = held.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(i) = jobs.iter().position(|j| *j == (most, was)) {
             match now {
@@ -85,7 +96,9 @@ impl Room {
                 }
             }
         }
-        left.notify_all();
+        if now.is_none() {
+            left.notify_all();
+        }
     }
 
     /// Runs `command` with its output in `log`, or as this program's own, and stops it with all it started when they hold more than `most` MB together,
@@ -127,12 +140,22 @@ impl Room {
             let left = mb(system.available_memory());
             let why = if now > most {
                 format!("it took {now} MB of the {most} it may")
-            } else if left < RESERVE / 2 {
+            } else if left < RESERVE {
                 format!("the machine had {left} MB left")
             } else if until.is_some_and(|t| start.elapsed() > t) {
                 "it took too long".to_owned()
             } else {
-                std::thread::sleep(TICK);
+                // A filtered test executable often exits in milliseconds. Reap it promptly without scanning the entire
+                // process table more often, and keep the same sampling interval for long builds.
+                let sampled = Instant::now();
+                let mut pause = Duration::from_millis(8);
+                while let Some(left) = TICK.checked_sub(sampled.elapsed()) {
+                    std::thread::sleep(pause.min(left));
+                    if let Some(status) = child.try_wait()? {
+                        return Ok(Done { ok: status.success(), stopped: None, peak });
+                    }
+                    pause *= 2;
+                }
                 continue;
             };
             stop(&mut child, &system, &family)?;

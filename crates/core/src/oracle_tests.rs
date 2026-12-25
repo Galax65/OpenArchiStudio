@@ -104,14 +104,10 @@ pub(crate) fn edit(s: &mut Session, dice: &mut Dice) -> (String, Value) {
     }
 }
 
-/// `run` of each of `cases`, all of them at once: they are long, and none needs another.
+/// Each case is independent. Share the runner's pool with the parallel parts of each drawing.
 pub(crate) fn at_once<T: Send>(cases: impl IntoIterator<Item = T>, run: impl Fn(T) + Sync) {
-    let run = &run;
-    std::thread::scope(|scope| {
-        for case in cases {
-            scope.spawn(move || run(case));
-        }
-    });
+    use rayon::prelude::*;
+    Vec::from_iter(cases).into_par_iter().for_each(&run);
 }
 
 #[test]

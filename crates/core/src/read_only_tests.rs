@@ -178,7 +178,7 @@ fn whatever_a_command_is_given_a_session_that_may_only_read_keeps_its_project() 
     ];
     let before = kept(&base);
     let cmds: Vec<_> = commands().iter().collect();
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let threads = rayon::current_num_threads();
     let (answered, refused) = std::thread::scope(|scope| {
         let shares: Vec<_> = (0..threads)
             .map(|share| {

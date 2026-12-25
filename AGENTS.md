@@ -25,6 +25,8 @@ Run `cargo verify` from the repository root. It checks what the files changed si
 ```powershell
 cargo verify                              # by what changed
 cargo verify core pen_sets symbol_region  # one part, the tests whose names hold these words
+cargo verify build                        # local desktop and CLI in target/debug, sharing the test cache
+cargo verify build desktop                # just the editor, or use build cli for just the command line
 cargo verify all                          # everything a commit needs, Clippy and formatting too
 ```
 
@@ -32,6 +34,6 @@ The parts are `fmt`, `objects` (the reader of library parts, seconds), `integrat
 
 The aliases `core-test`, `integration-test` and `window-test` run the same builds under Cargo alone, four jobs at a time, for a debugger or another platform's shell. `rune-test` has its own lockfile and target directory (`target/oas-rune`) and skips optional readers and dependency debug information. Use the full feature set when changing those readers. For a build time breakdown, add `--timings` before `--`.
 
-These builds use `ci/local-tests.toml` for a test-only source fingerprint. Staging files and committing documentation leave test artifacts reusable. Changes to core code, project translations or the bundled catalog still invalidate them. Normal builds retain the Git identity for worksharing. Avoid alternating between the two modes in one edit loop, and between `CARGO_INCREMENTAL` on and off: each has its own build of the core.
+Use `cargo verify build` for manual testing. It builds binaries without running the suites. Like the tests, it uses `ci/local-tests.toml` for a test-only source fingerprint. Staging files and committing documentation leave test artifacts reusable. Changes to core code, project translations or the bundled catalog still invalidate them. Use a normal build for worksharing with the Git identity. Avoid alternating between the two modes in one edit loop, and between `CARGO_INCREMENTAL` on and off. Each has its own build of the core.
 
 See the [object and library plan](docs/object-library-plan.ru.md) for milestones and the [object format guide](tools/object-library/README.md) for implemented workflows and current limitations. The [engineering guide](CLAUDE.md) documents current modules, checks and conventions.

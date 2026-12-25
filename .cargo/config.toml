@@ -1,6 +1,6 @@
 [alias]
 # The checks of a change (crates/verify).
-verify = "run --quiet --locked -p openarchistudio-verify --"
+verify = "run --quiet --locked -j 4 -p openarchistudio-verify --"
 i18n = "run --quiet -p openarchistudio-i18n --features tooling --"
 
 # From the repository root, append -- and one or more test name filters. The core's own tests are a program apart. The others select
@@ -9,7 +9,7 @@ core-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-te
 # The core and the command line driven from outside.
 integration-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --workspace --test *"
 # The window's tests, with those of the small crates.
-window-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --workspace --exclude openarchistudio-core --lib"
+window-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --workspace --exclude openarchistudio-core --lib --bins"
 # Rune has a separate workspace and cache. Avoid linking optional readers and debug
 # info from its graphics dependencies for native UI tests.
 rune-test = "test --locked -j 4 --manifest-path crates/ui-rune/Cargo.toml --target-dir target/oas-rune --no-default-features --config profile.dev.debug=0 --config ci/local-tests.toml --lib"

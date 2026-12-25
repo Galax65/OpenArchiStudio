@@ -3,6 +3,7 @@
 //! ```text
 //! cargo verify                    what the files changed since the last commit can break
 //! cargo verify all                everything a commit needs
+//! cargo verify build [desktop|cli]    local binaries sharing the test cache (both by default)
 //! cargo verify window dock::      one or more of: fmt objects integration window core lint; other words choose tests by name,
 //!                                 and with a minus before them leave tests out
 //! cargo verify within 5000 PROGRAM ARGUMENTS...    any program, stopped when it and what it starts hold more than 5000 MB
@@ -17,6 +18,7 @@ use guard::Room;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
@@ -79,13 +81,24 @@ fn reached(file: &str) -> &'static [Part] {
     if within(&["crates/object-library/"]) {
         return &[Objects, Integration, Lint];
     }
-    if within(&["crates/core/tests/", "apps/openarchistudio-cli/"]) {
+    if within(&["crates/core/tests/", "crates/i18n/tests/", "apps/openarchistudio-cli/"]) {
         return &[Integration, Lint];
     }
     if within(&["crates/ui-egui/", "translations/ui/", "apps/openarchistudio/"]) {
         return &[Window, Lint];
     }
-    if within(&["crates/core/", "crates/oas/", "crates/i18n/", "translations/", "data/", "assets/", "Cargo.", "ci/", "clippy.toml"]) {
+    if within(&[
+        "crates/core/",
+        "crates/oas/",
+        "crates/i18n/",
+        "translations/",
+        "data/",
+        "assets/",
+        "Cargo.",
+        "ci/",
+        ".cargo/",
+        "clippy.toml",
+    ]) {
         return &[Objects, Integration, Window, Core, Lint];
     }
     if within(&["crates/"]) {
@@ -96,6 +109,9 @@ fn reached(file: &str) -> &'static [Part] {
 
 fn changed(root: &Path) -> Result<BTreeSet<Part>, String> {
     let out = Command::new("git").args(["status", "--porcelain", "-uall"]).current_dir(root).output().map_err(|e| format!("git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git status: {}", String::from_utf8_lossy(&out.stderr)));
+    }
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let files = text.lines().filter_map(|l| l.get(3..)).map(|f| f.rsplit(" -> ").next().unwrap_or(f).trim_matches('"'));
     let mut parts: BTreeSet<Part> = files.flat_map(reached).copied().collect();
@@ -110,9 +126,11 @@ struct Run {
     out: PathBuf,
     room: Room,
     jobs: usize,
+    build_jobs: usize,
+    matched: AtomicBool,
     filters: Vec<String>,
     bad: Mutex<BTreeSet<String>>,
-    /// Held by the program whose tests run: each uses every processor, and two at once would slow each other's timed tests.
+    /// Only one group of test processes shares the workers at a time.
     testing: Mutex<()>,
     /// The parts whose build made the core as a library again.
     cores: Mutex<Vec<String>>,
@@ -130,6 +148,26 @@ fn wrong(text: &str) -> String {
 }
 
 impl Run {
+    /// Ask for the small public translation test alongside the binaries. This selects the same dev dependencies as the
+    /// integration and window builds, down to the proc macros used by the core. Cargo only builds the test here.
+    fn binaries(&self, targets: &[String]) -> Result<bool, String> {
+        let mut args = Vec::from(SETTINGS);
+        args.extend(["--workspace", "--test", "lookup", "--message-format=short"]);
+        let bins: &[&str] = match targets {
+            [] => &["OpenArchiStudio", "openarchistudio-cli"],
+            [target] if target == "desktop" => &["OpenArchiStudio"],
+            [target] if target == "cli" => &["openarchistudio-cli"],
+            _ => return Err("cargo verify build [desktop|cli]".to_owned()),
+        };
+        for bin in bins {
+            args.extend(["--bin", *bin]);
+        }
+        let start = Instant::now();
+        let (_, peak) = self.cargo("build", 11500, &[12, 4], "build", &args)?;
+        println!("ok     build: {} in {:.1} s, {peak} MB at most", bins.join(", "), start.elapsed().as_secs_f64());
+        Ok(true)
+    }
+
     fn say(&self, name: &str, ok: bool, text: &str) {
         println!("{} {name}: {text}", if ok { "ok    " } else { "FAILED" });
         if !ok {
@@ -146,7 +184,8 @@ impl Run {
             let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
             cargo.arg(command).current_dir(&self.root).env("CARGO_INCREMENTAL", "1");
             if let Some(n) = left.next() {
-                cargo.args(["-j", &n.min(&self.jobs).to_string()]);
+                let jobs = if self.room.available()? < memory { (*n).div_ceil(3) } else { *n };
+                cargo.args(["-j", &jobs.min(self.build_jobs).to_string()]);
             }
             let done = self.room.run(name, cargo.args(args), Some(&log), memory, None)?;
             let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
@@ -161,18 +200,22 @@ impl Run {
 
     fn part(&self, name: &str, part: Part) -> Vec<PathBuf> {
         let start = Instant::now();
-        let took = || format!("{:.0} s", start.elapsed().as_secs_f64());
+        let took = || format!("{:.1} s", start.elapsed().as_secs_f64());
         let mut peak = 0;
         let result = match (part, build(part)) {
             (_, Some(b)) => {
                 let mut args = vec!["--no-run", "--message-format=short"];
                 args.extend(SETTINGS.iter().chain(b.select));
-                self.cargo(name, b.memory, &[16, 6], "test", &args).map(|(text, most)| {
+                self.cargo(name, b.memory, &[12, 4], "test", &args).and_then(|(text, most)| {
                     peak = most;
                     if text.contains("Compiling openarchistudio-core ") {
                         self.cores.lock().unwrap_or_else(PoisonError::into_inner).push(name.to_owned());
                     }
-                    text.lines().filter_map(program).map(|p| self.root.join(p)).collect()
+                    let programs: Vec<_> = text.lines().filter_map(program).map(|p| self.root.join(p)).collect();
+                    if programs.is_empty() {
+                        return Err(format!("Cargo listed no test programs. See target/verify/{name}.txt"));
+                    }
+                    Ok(programs)
                 })
             }
             (Part::Fmt, _) => self.cargo(name, 500, &[], "fmt", &["--check"]).map(|_| Vec::new()).map_err(|_| "run cargo fmt".to_owned()),
@@ -198,7 +241,7 @@ impl Run {
     }
 
     /// The tests of `programs`, the largest program first.
-    fn tests(&self, name: &str, mut programs: Vec<PathBuf>, memory: u64) {
+    fn tests(&self, name: &str, mut programs: Vec<PathBuf>, memory: u64, jobs: usize) {
         programs.sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).map_or(0, |m| m.len())));
         for program in programs {
             let Some((folder, short)) = home(&self.root, &program) else {
@@ -206,31 +249,30 @@ impl Run {
                 continue;
             };
             let label = format!("{name}-{short}");
-            // A copy, so the next build may replace the program while its tests run.
-            let copy = self.out.join(format!("{label}.exe"));
             let turn = self.testing.lock().unwrap_or_else(PoisonError::into_inner);
-            let shared =
-                std::fs::copy(&program, &copy).map_err(|e| e.to_string()).and_then(|_| self.shared_out(&label, &copy, &folder, memory));
+            let shared = self.shared_out(&label, &program, &folder, memory, jobs);
             drop(turn);
-            let _ = std::fs::remove_file(&copy);
             match shared {
-                Ok(text) if text.starts_with("0 tests") => {}
-                Ok(text) => self.say(name, true, &format!("{short}: {text}")),
+                Ok(None) => {}
+                Ok(Some(text)) => {
+                    self.matched.store(true, Ordering::Relaxed);
+                    self.say(name, true, &format!("{short}: {text}"));
+                }
                 Err(e) => self.say(name, false, &format!("{short}: {e}")),
             }
         }
     }
 
     /// This program again, as the one that runs the tests: so their processes are watched, and stopped, together.
-    fn shared_out(&self, label: &str, copy: &Path, folder: &Path, memory: u64) -> Result<String, String> {
+    fn shared_out(&self, label: &str, program: &Path, folder: &Path, memory: u64, jobs: usize) -> Result<Option<String>, String> {
         let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
-        command.arg("--share-out").arg(copy).arg(folder).arg(self.out.join(label)).arg(self.jobs.to_string()).args(&self.filters);
+        command.arg("--share-out").arg(program).arg(folder).arg(self.out.join(label)).arg(jobs.to_string()).args(&self.filters);
         let log = self.out.join(format!("{label}.txt"));
         let done = self.room.run(label, &mut command, Some(&log), memory, None)?;
         let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).trim_end().to_owned();
         match done.stopped {
             Some(why) => Err(format!("stopped: {why}")),
-            None if done.ok => Ok(format!("{text}, {} MB at most", done.peak)),
+            None if done.ok => Ok((!text.is_empty()).then(|| format!("{text}, {} MB at most", done.peak))),
             None => Err(text.replace('\n', "\n         ")),
         }
     }
@@ -258,9 +300,11 @@ fn share_out(args: &[String]) -> Result<bool, String> {
     let [program, folder, out, jobs, filters @ ..] = args else { return Err("--share-out PROGRAM FOLDER OUT JOBS [FILTER ...]".into()) };
     let jobs = jobs.parse().map_err(|_| format!("`{jobs}` is no number of processes"))?;
     let report = shards::run(Path::new(program), Path::new(folder), Path::new(out), jobs, filters)?;
-    println!("{}", report.text);
+    if report.tests > 0 {
+        println!("{}", report.text);
+    }
     report.bad.iter().for_each(|line| println!("{line}"));
-    Ok(report.bad.is_empty() && report.tests < usize::MAX)
+    Ok(report.bad.is_empty())
 }
 
 /// Any program under the guard, its output the caller's.
@@ -282,13 +326,35 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
     let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
     let out = root.join("target").join("verify");
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    // Two independent schedulers would both promise the same free memory, and overwrite each other's logs.
+    let lock = std::fs::File::create(out.join("run.lock")).map_err(|e| e.to_string())?;
+    lock.try_lock().map_err(|e| format!("cannot start a second cargo verify in this checkout: {e}"))?;
+    let cpus = std::thread::available_parallelism().map_or(4, usize::from);
+    let jobs = cpus.saturating_sub(cpus.div_ceil(4)).max(1);
+    let mut run = Run {
+        root,
+        out,
+        room: Room::for_checks(),
+        jobs,
+        build_jobs: jobs,
+        matched: AtomicBool::new(false),
+        filters: Vec::new(),
+        bad: Mutex::default(),
+        testing: Mutex::default(),
+        cores: Mutex::default(),
+    };
+    if let [cmd, targets @ ..] = args.as_slice()
+        && cmd == "build"
+    {
+        return run.binaries(targets);
+    }
     let named = |a: &str| PARTS.iter().find(|(name, _)| *name == a).map(|(_, p)| *p);
     let mut parts: BTreeSet<Part> = args.iter().filter_map(|a| named(a)).collect();
     let all = args.iter().any(|a| a == "all");
     if all {
         parts = PARTS.iter().map(|(_, p)| *p).collect();
     } else if parts.is_empty() {
-        parts = changed(&root)?;
+        parts = changed(&run.root)?;
     }
     if parts.is_empty() {
         println!("nothing changed that a check covers");
@@ -299,9 +365,11 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
         filters.push(format!("-{SWEEP}"));
         println!("       without the sweep of hostile values, which `cargo verify all` runs");
     }
-    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(5).max(2));
-    let run =
-        Run { root, out, room: Room::default(), jobs, filters, bad: Mutex::default(), testing: Mutex::default(), cores: Mutex::default() };
+    run.filters = filters;
+    // A build and the preceding tests can overlap. Divide the budget instead of giving both the whole machine.
+    if parts.iter().filter(|&&p| p != Part::Fmt).count() > 1 {
+        run.build_jobs = (jobs / 3).max(1);
+    }
     let start = Instant::now();
     std::thread::scope(|scope| {
         for (name, part) in PARTS.into_iter().filter(|(_, p)| parts.contains(p)) {
@@ -312,7 +380,16 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
             }
             let programs = run.part(name, part);
             if let Some(b) = build(part).filter(|_| !programs.is_empty()) {
-                scope.spawn(move || run.tests(name, programs, b.tests));
+                let reserved = match parts.iter().find(|&&p| p > part) {
+                    None => 0,
+                    Some(Part::Lint) => run.build_jobs.min(4),
+                    Some(_) => run.build_jobs,
+                };
+                if run.jobs > reserved {
+                    scope.spawn(move || run.tests(name, programs, b.tests, run.jobs - reserved));
+                } else {
+                    run.tests(name, programs, b.tests, 1);
+                }
             }
         }
     });
@@ -324,8 +401,11 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
     }
     let bad = run.bad.into_inner().unwrap_or_else(PoisonError::into_inner);
     let bad: Vec<String> = bad.into_iter().collect();
+    if bad.is_empty() && !run.matched.load(Ordering::Relaxed) && run.filters.iter().any(|f| !f.starts_with('-')) {
+        return Err(format!("no tests matched {}", run.filters.join(" ")));
+    }
     let end = if bad.is_empty() { "all passed".to_owned() } else { format!("FAILED: {}", bad.join(", ")) };
-    println!("{end} in {:.0} s", start.elapsed().as_secs_f64());
+    println!("{end} in {:.1} s", start.elapsed().as_secs_f64());
     Ok(bad.is_empty())
 }
 

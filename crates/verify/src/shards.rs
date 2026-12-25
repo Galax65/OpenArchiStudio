@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// No process of tests runs longer than this: one that does hangs.
@@ -19,6 +19,7 @@ struct Work {
     /// How each test ended, and the log that says so.
     ended: BTreeMap<String, (String, PathBuf)>,
     logs: usize,
+    free: usize,
 }
 
 pub struct Report {
@@ -54,8 +55,11 @@ fn results(text: &str) -> Vec<(&str, &str, Option<f64>)> {
 pub fn list(program: &Path, folder: &Path, filters: &[String]) -> Result<Vec<String>, String> {
     let (without, with): (Vec<&String>, Vec<&String>) = filters.iter().partition(|f| f.starts_with('-'));
     let left_out = |name: &&str| without.iter().any(|f| name.contains(f.trim_start_matches('-')));
-    let out = Command::new(program).arg("--list").args(with).current_dir(folder).stderr(Stdio::null()).output();
+    let out = Command::new(program).arg("--list").args(with).current_dir(folder).output();
     let out = out.map_err(|e| format!("{}: {e}", program.display()))?;
+    if !out.status.success() {
+        return Err(format!("{} --list: {} {}", program.display(), out.status, String::from_utf8_lossy(&out.stderr)));
+    }
     Ok(String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.strip_suffix(": test"))
@@ -67,6 +71,11 @@ pub fn list(program: &Path, folder: &Path, filters: &[String]) -> Result<Vec<Str
 /// Runs the tests of `program` in `jobs` processes, their logs in `out`. How long each took is kept beside `out` for next time.
 pub fn run(program: &Path, folder: &Path, out: &Path, jobs: usize, filters: &[String]) -> Result<Report, String> {
     let said = |e: std::io::Error| format!("{}: {e}", out.display());
+    // A window filter often selects one program out of sixteen. Leave the other programs and their previous logs alone.
+    let names = list(program, folder, filters)?;
+    if names.is_empty() {
+        return Ok(Report { tests: 0, text: String::new(), bad: Vec::new() });
+    }
     std::fs::create_dir_all(out).map_err(said)?;
     for old in std::fs::read_dir(out).map_err(said)?.flatten() {
         if old.path().extension().is_some_and(|e| e == "log") {
@@ -76,19 +85,24 @@ pub fn run(program: &Path, folder: &Path, out: &Path, jobs: usize, filters: &[St
     let times = out.with_extension("times.json");
     let took: BTreeMap<String, f64> =
         std::fs::read_to_string(&times).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    let names = list(program, folder, filters)?;
+    // The next build may replace the original during a long run.
+    let copy = out.with_extension(if cfg!(windows) { "exe" } else { "bin" });
+    std::fs::copy(program, &copy).map_err(said)?;
+    let jobs = jobs.max(1);
     let lasts = |name: &String| took.get(name).copied().unwrap_or(UNKNOWN);
     let mut queue = names.clone();
-    queue.sort_by(|a, b| lasts(a).total_cmp(&lasts(b)));
+    queue.sort_by(|a, b| a.ends_with(super::SWEEP).cmp(&b.ends_with(super::SWEEP)).then_with(|| lasts(a).total_cmp(&lasts(b))));
     // Short tests go many to a process and long ones few: a process lasts seconds, and the last ones end together.
-    let aim = (names.iter().map(lasts).sum::<f64>() / jobs.max(1) as f64 / 12.0).max(2.0);
-    let work = Mutex::new(Work { queue, took, ..Work::default() });
+    let aim = (names.iter().map(lasts).sum::<f64>() / jobs as f64 / 12.0).max(2.0);
+    let work = Mutex::new(Work { queue, took, free: jobs, ..Work::default() });
+    let ready = Condvar::new();
     let start = Instant::now();
     std::thread::scope(|scope| {
-        for _ in 0..jobs.max(1) {
-            scope.spawn(|| while batch(&work, aim, program, folder, out) {});
+        for _ in 0..jobs.min(names.len()) {
+            scope.spawn(|| while batch(&work, &ready, jobs, aim, &copy, folder, out) {});
         }
     });
+    let _ = std::fs::remove_file(copy);
     let work = work.into_inner().unwrap_or_else(PoisonError::into_inner);
     let _ = serde_json::to_string(&work.took).map(|text| std::fs::write(&times, text));
     let count = |how: &str| work.ended.values().filter(|(said, _)| said == how).count();
@@ -106,16 +120,39 @@ pub fn run(program: &Path, folder: &Path, out: &Path, jobs: usize, filters: &[St
     Ok(Report { tests: names.len(), text, bad })
 }
 
+/// Some tests distribute their own cases. Charge their workers against the same budget as single-threaded tests.
+fn workers(name: &str, jobs: usize) -> usize {
+    if name.ends_with(super::SWEEP) || matches!(name, "property::changes" | "property::nochange") {
+        jobs.div_ceil(2)
+    } else if name.contains("every_plan_finds_from_the_lookup") || name.contains("::random_edits_draw_a_plan") {
+        jobs.min(6)
+    } else if name.contains("whatever_a_command_is_given_a_session") || name.contains("::random_edits_bring_a_section") {
+        jobs.min(4)
+    } else if name.contains("::random_edits_of_the_other_kinds_check_sync") {
+        jobs.min(3)
+    } else if name.starts_with("view3d::update::tests::random_edits_") {
+        jobs.min(2)
+    } else {
+        1
+    }
+}
+
 /// The next tests to run, together, in a process of their own; none left, false.
-fn batch(work: &Mutex<Work>, aim: f64, program: &Path, folder: &Path, out: &Path) -> bool {
-    let (names, log) = {
+fn batch(work: &Mutex<Work>, ready: &Condvar, jobs: usize, aim: f64, program: &Path, folder: &Path, out: &Path) -> bool {
+    let (names, log, threads) = {
         let mut w = work.lock().unwrap_or_else(PoisonError::into_inner);
+        while w.free == 0 && !w.queue.is_empty() {
+            w = ready.wait(w).unwrap_or_else(PoisonError::into_inner);
+        }
+        let Some(first) = w.queue.last() else { return false };
+        let threads = workers(first, jobs).min(w.free);
+        w.free -= threads;
         let (mut names, mut size) = (Vec::new(), 0.0);
         while names.len() < 150
             && let Some(next) = w.queue.pop()
         {
             let lasts = w.took.get(&next).copied().unwrap_or(UNKNOWN);
-            if !names.is_empty() && size + lasts > aim {
+            if !names.is_empty() && (threads > 1 || workers(&next, jobs) > 1 || size + lasts > aim) {
                 w.queue.push(next);
                 break;
             }
@@ -123,13 +160,12 @@ fn batch(work: &Mutex<Work>, aim: f64, program: &Path, folder: &Path, out: &Path
             names.push(next);
         }
         w.logs += 1;
-        (names, out.join(format!("{}.log", w.logs)))
+        (names, out.join(format!("{}.log", w.logs)), threads)
     };
-    if names.is_empty() {
-        return false;
-    }
-    let text = process(&names, &log, program, folder).unwrap_or_default();
+    let text = process(&names, &log, program, folder, threads).unwrap_or_default();
     let mut w = work.lock().unwrap_or_else(PoisonError::into_inner);
+    w.free += threads;
+    ready.notify_all();
     for (name, how, time) in results(&text) {
         if names.iter().any(|n| n == name) {
             w.ended.insert(name.to_owned(), (how.to_owned(), log.clone()));
@@ -143,11 +179,14 @@ fn batch(work: &Mutex<Work>, aim: f64, program: &Path, folder: &Path, out: &Path
     true
 }
 
-fn process(names: &[String], log: &Path, program: &Path, folder: &Path) -> std::io::Result<String> {
+fn process(names: &[String], log: &Path, program: &Path, folder: &Path, threads: usize) -> std::io::Result<String> {
     let out = std::fs::File::create(log)?;
+    let campaign = std::env::var("P_THREADS").ok().and_then(|n| n.parse::<usize>().ok()).unwrap_or(threads).clamp(1, threads);
     let mut child = Command::new(program)
         .args(["-Zunstable-options", "--report-time", "--test-threads", "1", "--exact"])
         .args(names)
+        .env("RAYON_NUM_THREADS", threads.to_string())
+        .env("P_THREADS", campaign.to_string())
         // Only a nightly runner says how long a test took, unless told it may.
         .env("RUSTC_BOOTSTRAP", "1")
         .current_dir(folder)
