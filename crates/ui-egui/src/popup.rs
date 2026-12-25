@@ -7,6 +7,7 @@ use egui::{
     UiBuilder, UiKind, Vec2, ViewportBuilder, ViewportCommand, ViewportId, WidgetInfo, WidgetType, vec2,
 };
 
+use crate::capture;
 use crate::lang::t;
 use crate::style::{dialog_row, pal};
 
@@ -91,6 +92,7 @@ impl Modal {
             }
             content(ui)
         });
+        capture::dialog(ctx, &self.title, response.response.rect);
         if previous.is_some_and(|rect| (rect.size() - response.response.rect.size()).length() > 0.5) {
             ctx.request_repaint();
         }
@@ -225,6 +227,7 @@ impl Modal {
             let here = ctx.viewport_id();
             ctx.data_mut(|d| d.insert_temp(Id::new((ROOM, here)), room));
             let all = ui.max_rect();
+            capture::dialog(&ctx, &self.title, all);
             ui.painter().rect_filled(all, 0.0, ctx.global_style().visuals.window_fill);
             ui.painter().rect_stroke(all, 0.0, Stroke::new(1.0, pal().border), egui::StrokeKind::Inside);
             // Every pass of the window draws the dialog: egui runs a pass again when it meets something new (a grid), and
@@ -246,6 +249,7 @@ impl Modal {
                     .filter_map(|l| Some((m.area_rect(l.id)?, areas.visible_last_frame(l))))
                     .collect()
             });
+            capture::finish(&ctx);
             (close || escape || asked, window_size(all, dialog, &popups, all.size()))
         });
         if ctx.data_mut(|d| d.remove_temp::<bool>(self.id.with("own-focus"))).unwrap_or(false) {

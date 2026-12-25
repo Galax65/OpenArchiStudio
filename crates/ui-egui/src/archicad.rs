@@ -775,7 +775,7 @@ impl BimApp {
         }
         if self.ac.story_dialog {
             let mut open = true;
-            egui::Window::new(t(msg!("Go to story"))).collapsible(false).open(&mut open).show(ctx, |ui| {
+            let shown = egui::Window::new(t(msg!("Go to story"))).collapsible(false).open(&mut open).show(ctx, |ui| {
                 let m = Arc::clone(&self.session.model);
                 egui::ScrollArea::vertical().max_height(420.).show(ui, |ui| {
                     for (id, level) in m.levels() {
@@ -786,13 +786,19 @@ impl BimApp {
                     }
                 });
             });
+            if let Some(r) = shown {
+                crate::capture::dialog(ctx, t("Go to story"), r.response.rect);
+            }
             self.ac.story_dialog &= open;
         }
         if self.ac.projection_dialog {
             let mut open = true;
-            egui::Window::new(t(msg!("3D projection settings"))).collapsible(false).open(&mut open).show(ctx, |ui| {
+            let shown = egui::Window::new(t(msg!("3D projection settings"))).collapsible(false).open(&mut open).show(ctx, |ui| {
                 self.camera_properties(ui, self.active_3d());
             });
+            if let Some(r) = shown {
+                crate::capture::dialog(ctx, t("3D projection settings"), r.response.rect);
+            }
             self.ac.projection_dialog = open && self.sheet == Sheet::View3D;
         }
     }

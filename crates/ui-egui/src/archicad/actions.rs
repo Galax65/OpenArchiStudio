@@ -110,7 +110,7 @@ impl BimApp {
         let mut done = false;
         let title = action.title();
         let m = Arc::clone(&self.session.model);
-        egui::Window::new(t(title)).collapsible(false).open(&mut open).show(ctx, |ui| {
+        let shown = egui::Window::new(t(title)).collapsible(false).open(&mut open).show(ctx, |ui| {
             let mut commands = Vec::new();
             match &mut action {
                 Dialog::Offset { ids, step, copies } => {
@@ -219,6 +219,9 @@ impl BimApp {
                 ui.label(&self.status.text);
             }
         });
+        if let Some(r) = shown {
+            crate::capture::dialog(ctx, t(title), r.response.rect);
+        }
         if open && !done {
             self.ac.action = Some(action);
         }

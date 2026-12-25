@@ -6,7 +6,7 @@
 
 use std::io::{BufRead, Write};
 
-use openarchistudio_core::bridge::{self, Lifecycle, Request};
+use openarchistudio_core::bridge::{self, Lifecycle, Request, Shot};
 use openarchistudio_core::engine::Session;
 use openarchistudio_plugin::Plugins;
 use openarchistudio_pyaddins::{Store, run};
@@ -62,6 +62,14 @@ impl Backend {
         match self {
             Backend::Own(_) | Backend::Replica(_) => Err(openarchistudio_core::bridge::NO_CONTEXT.into()),
             Backend::Window(w) => w.ask(json!({"op": "context"})),
+        }
+    }
+
+    /// Asks the desktop itself for what only it has: what it shows, or a picture of it.
+    fn desktop(&mut self, request: Value) -> Result<Value, String> {
+        match self {
+            Backend::Own(_) | Backend::Replica(_) => Err(openarchistudio_core::bridge::NO_PICTURES.into()),
+            Backend::Window(w) => w.ask(request),
         }
     }
 
@@ -177,6 +185,8 @@ impl crate::pyaddins::Target for Backend {
             Backend::Window(w) => f(&mut |r: &Request| match r {
                 Request::Hello => w.ask(json!({"op": "hello"})),
                 Request::Context => w.ask(json!({"op": "context"})),
+                Request::Windows => w.ask(json!({"op": "windows"})),
+                Request::Screenshot(shot) => w.ask(shot.request()),
                 Request::Catalog => w.ask(json!({"op": "catalog"})),
                 Request::Execute { command, params, .. } => w.ask(json!({"op": "execute", "command": command, "params": params})),
                 Request::Script { text, atomic, dry_run, .. } => {
@@ -223,6 +233,25 @@ fn error(id: Value, code: i64, message: impl Into<String>) -> Value {
 
 fn text(v: &Value) -> Value {
     json!({"content": [{"type": "text", "text": serde_json::to_string_pretty(v).unwrap_or_default()}]})
+}
+
+/// The longer side of a picture of the desktop, unless the agent says: enough to read the interface by.
+const PICTURE: u32 = 1600;
+
+/// The window's pictures as a tool gives them: each with a line saying what it is, or, with a `file`, written there.
+fn pictured(reply: &Value, file: Option<&str>) -> Result<Vec<Value>, String> {
+    let about = |p: &Value| {
+        let text = |key: &str| p[key].as_str().unwrap_or_default().to_string();
+        let titled = if p["title"] == p["name"] { String::new() } else { format!(", “{}”", text("title")) };
+        format!("`{}` ({}){titled}, {} x {} px, {} px a point", text("name"), text("kind"), p["width"], p["height"], p["pixels_per_point"])
+    };
+    let line = |text: String| json!({"type": "text", "text": text});
+    if let Some(file) = file {
+        let written = crate::screenshot::save(reply, std::path::Path::new(file))?;
+        return Ok(written.iter().map(|p| line(format!("{}, written to {}", about(p), p["path"].as_str().unwrap_or_default()))).collect());
+    }
+    let shown = |p: &Value| [json!({"type": "image", "data": p["pngBase64"], "mimeType": "image/png"}), line(about(p))];
+    Ok(crate::screenshot::pictures(reply)?.iter().flat_map(shown).collect())
 }
 
 fn tool_error(e: &str) -> Value {
@@ -299,6 +328,12 @@ fn core_tools() -> Value {
     json!([
         {"name": "desktop_context", "description": "Read the connected desktop's current selection (element IDs, GUIDs and categories) and active view (kind, name, ID and GUID). Empty selection is []; Home has no active view (null). Built-in views without model elements have null IDs/GUIDs. Read-only; requires mcp --connect and never changes selection or navigation.",
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}, "annotations": {"readOnlyHint": true}},
+        {"name": "desktop_windows", "description": "List what the connected desktop shows now: the main window (`window`), its bars, palettes and views, open dialogs, and windows of its own on other screens. Each part has a `name` and `title` to ask desktop_screenshot for, its `kind`, the `window` it stands in and its `rect` there ([x, y, width, height] in points). Requires `mcp --connect`; changes nothing.",
+         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}, "annotations": {"readOnlyHint": true}},
+        {"name": "desktop_screenshot", "description": "A picture (PNG) of the connected desktop as the user sees it: the main window, or `of` one of its parts: a name or title from desktop_windows, `view` (the active view), `dialog` (the one in front) or `all` (every window of the app, a picture each). \
+            `area` [x, y, width, height] is a part of that, in points from its top left corner. `max_size` holds the longer side to so many pixels (1600 unless given). `wait_ms` lets the window go on first, for a view still being made. \
+            With `path` the picture is written to that .png on this machine instead of sent. What you did just before is on the picture. The window must not be minimized. For a drawing without the interface, use render. Changes nothing.",
+         "inputSchema": {"type": "object", "properties": {"of": {"type": "string"}, "area": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}, "max_size": {"type": "integer", "minimum": 16, "maximum": 16384}, "wait_ms": {"type": "integer", "minimum": 0, "maximum": 10000}, "path": {"type": "string"}}, "additionalProperties": false}, "annotations": {"readOnlyHint": true}},
         {"name": "execute", "description": "Run any OpenArchiStudio command with JSON params, e.g. wall {points: [[0,0],[5000,0]]}, door {at: [2500, 0]}, \
             room {point: [x, y], name}, modify {id, …fields}, delete {ids}, undo. On a central folder undo drops one pending line and assigns new GUIDs to elements recreated by replay. list_commands shows all commands with their parameters.",
          "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}, "params": {"type": "object"}}, "required": ["command"]}},
@@ -448,7 +483,7 @@ impl Server {
                         "{INSTRUCTIONS} This session is on a central folder. Use central_status to see pending work, central_push to publish it, and central_pull to take in new versions. Undo drops the last pending line. Replaying the remaining lines assigns new GUIDs to newly created elements."
                     ),
                     Backend::Window(_) => format!(
-                        "{INSTRUCTIONS} You are attached to the window the user has open: what you make is in their project, to see and to undo. save, new and open are available. They work on files: open and new first save the current project to its own file when it has unsaved changes; a project that has never been saved is refused unless discard_current is true. Generic execute/script cannot replace the project. Use desktop_context to read their current selection and active view; request it again after they select or navigate."
+                        "{INSTRUCTIONS} You are attached to the window the user has open: what you make is in their project, to see and to undo. save, new and open are available. They work on files: open and new first save the current project to its own file when it has unsaved changes; a project that has never been saved is refused unless discard_current is true. Generic execute/script cannot replace the project. Use desktop_context to read their current selection and active view; request it again after they select or navigate. Look at the window itself with desktop_screenshot: the whole of it, or a dialog, a palette or a view that desktop_windows lists."
                     ),
                 };
                 if self.reads_only() {
@@ -509,6 +544,23 @@ impl Server {
                     return Err((INVALID_PARAMS, "`desktop_context` takes no arguments".into()));
                 }
                 b.desktop_context()
+            }
+            "desktop_windows" => {
+                if args.as_object().is_some_and(|o| !o.is_empty()) {
+                    return Err((INVALID_PARAMS, "`desktop_windows` takes no arguments".into()));
+                }
+                b.desktop(json!({"op": "windows"}))
+            }
+            "desktop_screenshot" => {
+                only_keys(name, &args, &["of", "area", "max_size", "wait_ms", "path"])?;
+                let file = text_arg(name, &args, "path")?;
+                if let Some(file) = file.as_deref().filter(|f| !std::path::Path::new(f).is_absolute()) {
+                    return Err((INVALID_PARAMS, format!("`{name}`: `path` is an absolute path, not `{file}`")));
+                }
+                let mut shot = args.as_object().map_or_else(|| Ok(Shot::default()), Shot::read).map_err(|e| (INVALID_PARAMS, e))?;
+                shot.max_size.get_or_insert(PICTURE);
+                let taken = b.desktop(shot.request()).and_then(|reply| pictured(&reply, file.as_deref()));
+                return Ok(taken.map_or_else(|e| tool_error(&e), |content| json!({ "content": content })));
             }
             "execute" => {
                 let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -846,6 +898,47 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
         assert_eq!(reply["result"]["content"][0]["text"], openarchistudio_core::bridge::NO_CONTEXT);
         let bad = call(&mut s, 3, "tools/call", json!({"name": "desktop_context", "arguments": {"selection": [100002]}}));
         assert_eq!(bad["error"]["code"], INVALID_PARAMS);
+    }
+
+    #[test]
+    fn an_agent_looks_at_the_desktop_it_is_connected_to_and_a_headless_one_has_none() {
+        let picture = |name: &str, title: &str| json!({"name": name, "title": title, "kind": "palette", "width": 30, "height": 20, "pixels_per_point": 1.5, "pngBase64": "UE5H"});
+        let entry = crate::window::tests::stand_in_answering(move |request| match request {
+            Request::Windows => Some(Ok(json!({"windows": 1, "parts": [{"name": "Project Browser"}]}))),
+            Request::Screenshot(shot) if shot.of.as_deref() == Some("gone") => Some(Err("no `gone`".into())),
+            Request::Screenshot(shot) => {
+                assert!(matches!(shot.max_size, Some(1600 | 90)), "{shot:?}");
+                let all = shot.of.as_deref() == Some("all");
+                let first = picture("Project Browser", "Navigator");
+                Some(Ok(json!({"pictures": if all { vec![first, picture("Tools", "Tools")] } else { vec![first] }})))
+            }
+            _ => None,
+        });
+        let mut s = Server::attached(Window::connect_to(&entry).unwrap());
+        s.read_only();
+        assert_eq!(tool(&mut s, "desktop_windows", json!({}))["parts"][0]["name"], "Project Browser");
+        let shoot = |s: &mut Server, args: Value| call(s, 4, "tools/call", json!({"name": "desktop_screenshot", "arguments": args}));
+        let one = shoot(&mut s, json!({"of": "navigator"}))["result"]["content"].clone();
+        assert_eq!(one[0], json!({"type": "image", "data": "UE5H", "mimeType": "image/png"}));
+        assert_eq!(one[1]["text"], "`Project Browser` (palette), “Navigator”, 30 x 20 px, 1.5 px a point");
+        assert_eq!(shoot(&mut s, json!({"of": "all", "max_size": 90}))["result"]["content"].as_array().unwrap().len(), 4);
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("shot.png");
+        let written = shoot(&mut s, json!({"path": file}))["result"]["content"].clone();
+        assert_eq!(std::fs::read(&file).unwrap(), b"PNG");
+        assert!(
+            written.as_array().is_some_and(|w| w.len() == 1) && written[0]["text"].as_str().unwrap().contains("written to"),
+            "{written}"
+        );
+        assert!(tool_err(&mut s, "desktop_screenshot", json!({"path": folder.path().join("shot.arch")})).contains(".png"));
+        assert_eq!(tool_err(&mut s, "desktop_screenshot", json!({"of": "gone"})), "no `gone`");
+        for bad in [json!({"path": "shot.png"}), json!({"size": 5}), json!({"area": [1, 2]}), json!({"max_size": 1})] {
+            assert_eq!(shoot(&mut s, bad.clone())["error"]["code"], INVALID_PARAMS, "{bad}");
+        }
+        let mut headless = Server::new();
+        for name in ["desktop_windows", "desktop_screenshot"] {
+            assert_eq!(tool_err(&mut headless, name, json!({})), openarchistudio_core::bridge::NO_PICTURES);
+        }
     }
 
     #[test]

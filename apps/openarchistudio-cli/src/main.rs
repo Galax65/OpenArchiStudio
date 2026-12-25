@@ -3,6 +3,7 @@
 
 mod mcp;
 mod pyaddins;
+mod screenshot;
 mod window;
 
 use std::io::Write;
@@ -33,6 +34,13 @@ const USAGE: &str = "USAGE:
                                  empty one), or with --connect on the project open in a window whose control port is open
                                  (`OpenArchiStudio --control PORT` or File > Settings > Agents; without PORT, the last one). With
                                  --read-only the agent may read the project, never change it or write over its file
+  openarchistudio-cli screenshot OUT.png [--of NAME] [--area X,Y,W,H] [--max-size PX] [--wait MS] [--port PORT]
+                                 a picture of the window whose control port is open: the main window whole, or --of one of its
+                                 parts: `view` (the active one), `dialog` (the one in front), a name --list gives, or `all` for
+                                 every window of the app (OUT.png, OUT-2.png, …). --area is a part of that, in points from its
+                                 top left corner; --wait lets the window go on first
+  openarchistudio-cli screenshot --list [--port PORT]
+                                 what the window shows: its bars, palettes, views and dialogs, by name
   openarchistudio-cli skill install [DIR]
                                  the skill agents follow to write PyAddins, for Claude Code (~/.claude/skills) and Codex
                                  (~/.agents/skills), or under DIR; then how to give each the MCP server
@@ -83,6 +91,11 @@ fn cli(args: &[String], out: &mut impl Write) -> Result<(), String> {
     {
         let leftovers = openarchistudio_core::central::folder::probe(std::path::Path::new(folder))?;
         return print_pretty(out, &json!({"ok": true, "leftovers": leftovers}));
+    }
+    if let [cmd, rest @ ..] = args
+        && cmd == "screenshot"
+    {
+        return screenshot::run(rest, out, window::Window::connect).map_err(|e| format!("screenshot: {e}"));
     }
     let mut s = Session::new();
     s.dwg = dwg_reader();

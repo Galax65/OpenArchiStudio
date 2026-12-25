@@ -3,7 +3,8 @@
 `openarchistudio` is the desktop app: `main.rs` reads the arguments, builds the session, attaches the updater, the assistant's network and the fetcher of OpenStreetMap, and opens the window (the
 write-up of the start, its log and the graphics fallback is under Startup in [the desktop](../docs/areas/desktop.md)). `openarchistudio-cli`
 is the same engine from a terminal: `run` (scripts and commands), `convert`, `info`, and `mcp`, the MCP server for agents, whose
-tools run the same commands. Neither adds behaviour of its own: a feature is a command in the core.
+tools run the same commands. `screenshot` (`screenshot.rs`) asks a running window for a picture of itself and writes it, as the MCP
+tool `desktop_screenshot` does ([the desktop](../docs/areas/desktop.md#pictures-of-the-window)). Neither adds behaviour of its own: a feature is a command in the core.
 
 - Only the desktop reaches the network, for what the root rule lists; the CLI and the MCP server never do (a test reads every
   manifest). They run plugins from a folder read without a network (`openarchistudio_plugin::load`).

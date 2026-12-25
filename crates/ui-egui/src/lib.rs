@@ -23,6 +23,7 @@ mod browser_org;
 mod cad;
 mod camera;
 mod canvas;
+mod capture;
 mod catalogue;
 mod chain;
 mod classification;
@@ -1492,6 +1493,9 @@ pub struct BimApp {
     pub space_mouse: Option<spacemouse::SpaceMouse>,
     /// The control port, when the window was started with one or Settings opened it: agents work on this project through it.
     control: Option<control::Control>,
+    /// The pictures of the window agents asked for, on their way, and how many were taken.
+    takings: Vec<capture::Taking>,
+    pictures: u64,
     /// File > Settings > Agents: whether the window opens the port, on which, and whether agents may edit or only read.
     agents: control::Agents,
     /// Co-Work: the session the window is in, what Settings keeps of it, and its dialog while open.
@@ -2490,6 +2494,8 @@ impl BimApp {
             assistant: assistant::State::default(),
             space_mouse: None,
             control: None,
+            takings: Vec::new(),
+            pictures: 0,
             agents: control::Agents::default(),
             cowork: None,
             cowork_prefs: cowork::Prefs::default(),
@@ -2547,6 +2553,7 @@ impl BimApp {
     pub(crate) fn pump(&mut self, ctx: &Context) {
         // What agents asked of the project comes before the tidying, which puts right what a command left stale.
         self.answer_agents(ctx);
+        self.take_pictures(ctx);
         self.poll_pyaddins(ctx);
         self.pump_cowork(ctx);
         // A project put in the session's place under the window (the control port turns an agent's New and Open away, but a
@@ -2955,6 +2962,7 @@ impl BimApp {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+        capture::begin(&ctx, &self.title);
         let documents = self.objects.iter().any(|d| d.ed.as_ref().is_some_and(editor::ObjectEditor::unsaved));
         // A host whose guests are in is asked first: closing ends the session for them.
         let others_in = matches!(&self.cowork, Some(cowork::Live::Host(h)) if !h.people().is_empty());
@@ -3005,7 +3013,7 @@ impl BimApp {
             self.ac.entered = true;
         }
         let app_bar = Frame::new().fill(pal().app_bar).inner_margin(Margin::symmetric(8, 5));
-        Panel::top("quick-access").frame(app_bar).show_separator_line(false).show(ui, |ui| {
+        let shown = Panel::top("quick-access").frame(app_bar).show_separator_line(false).show(ui, |ui| {
             // Where the window draws its own title bar, this is it: its ground moves the window, its corner closes it.
             let bar = ui.max_rect().expand2(vec2(8.0, 5.0));
             let own = self.own_bar();
@@ -3021,13 +3029,16 @@ impl BimApp {
                 titlebar::caption_buttons(ui, bar);
             }
         });
+        capture::bar(&ctx, "title bar", shown.response.rect);
         let object = self.object_doc();
+        let above = ui.available_rect_before_wrap();
         if ac {
             self.ac_bars(ui);
         } else {
             let card = style::card([true, true, true, false]);
             Panel::top("ribbon").frame(card).show_separator_line(false).show(ui, |ui| self.object_ribbon(ui));
         }
+        capture::bar(&ctx, "toolbars", above.with_max_y(ui.available_rect_before_wrap().top()));
         if self.has_update_banner() {
             Panel::top("update").frame(Frame::NONE).show_separator_line(false).show(ui, |ui| self.update_banner(ui));
         }
@@ -3035,10 +3046,14 @@ impl BimApp {
             Panel::top("swap").frame(Frame::NONE).show_separator_line(false).show(ui, |ui| self.swap_banner(ui));
         }
         let status = style::card([true, true, false, true]).inner_margin(Margin::symmetric(10, 2));
-        Panel::bottom("status").frame(status).show_separator_line(false).show(ui, |ui| self.status_bar(ui));
+        let shown = Panel::bottom("status").frame(status).show_separator_line(false).show(ui, |ui| self.status_bar(ui));
+        capture::bar(&ctx, "status bar", shown.response.rect);
         self.docks(ui);
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
             if object {
+                let title = self.object_title().unwrap_or_default();
+                let part = capture::Part::new(capture::Kind::View, &title, &title, ui.available_rect_before_wrap());
+                capture::note(&ctx, part.active(true));
                 self.object_central(ui);
                 return;
             }

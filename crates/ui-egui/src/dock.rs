@@ -20,6 +20,7 @@ use egui::{
 };
 use serde_json::{Value, json};
 
+use crate::capture;
 use crate::icons::Icon;
 use crate::lang::{t, tf};
 use crate::style::pal;
@@ -866,6 +867,8 @@ impl BimApp {
     /// A stack: its title (or its tabs), its Dock menu and its close button, then the palette it shows.
     fn stack_ui(&mut self, ui: &mut Ui, stack: &Stack, floating: bool) {
         let Some(shown) = stack.shown() else { return };
+        let all = ui.available_rect_before_wrap();
+        capture::note(ui.ctx(), capture::Part::new(capture::Kind::Palette, shown.name(), self.palette_title(shown), all));
         let ac = crate::style::compact() && stack.tabs.len() == 1 && !floating;
         let (rect, back) = ui.allocate_exact_size(vec2(ui.available_width(), if ac { 25. } else { 32. }), Sense::click_and_drag());
         let p = ui.painter();
@@ -1520,6 +1523,9 @@ impl BimApp {
     /// A view and its view control bar: the active view as it takes tools, any other as it is, a click on it making it
     /// the active one, as in Revit.
     pub(crate) fn view_pane(&mut self, ui: &mut Ui, sheet: Sheet) {
+        let all = ui.available_rect_before_wrap();
+        let part = capture::Part::new(capture::Kind::View, self.view_name(sheet), self.view_title(sheet), all);
+        capture::note(ui.ctx(), part.active(sheet == self.sheet));
         ui.push_id(("view", sheet), |ui| {
             if sheet == self.sheet {
                 self.view_body(ui);

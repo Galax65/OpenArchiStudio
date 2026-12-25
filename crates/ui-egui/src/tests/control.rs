@@ -9,7 +9,7 @@ use super::*;
 use crate::control::Control;
 
 /// A window with a control port on any free one, and the file it wrote, in a folder of its own: tests run side by side.
-fn controlled(name: &str) -> (Harness<'static, BimApp>, std::path::PathBuf) {
+pub(super) fn controlled(name: &str) -> (Harness<'static, BimApp>, std::path::PathBuf) {
     let file = std::env::temp_dir().join(format!("openarchistudio-ui-control-{}-{name}", std::process::id())).join("bridge.json");
     let mut h = app(BOX);
     h.state_mut().use_control(Control::start(0, Some(file.clone())).unwrap());
@@ -21,7 +21,7 @@ fn entry(h: &Harness<BimApp>) -> openarchistudio_core::bridge::Entry {
 }
 
 /// An agent that sends each of `lines` and reads the reply to each, while the window goes on.
-fn ask(h: &mut Harness<BimApp>, lines: Vec<String>) -> Vec<Value> {
+pub(super) fn ask(h: &mut Harness<BimApp>, lines: Vec<String>) -> Vec<Value> {
     let port = entry(h).port;
     let agent = std::thread::spawn(move || {
         let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -45,7 +45,7 @@ fn ask(h: &mut Harness<BimApp>, lines: Vec<String>) -> Vec<Value> {
     agent.join().unwrap()
 }
 
-fn request(h: &Harness<BimApp>, mut body: Value) -> String {
+pub(super) fn request(h: &Harness<BimApp>, mut body: Value) -> String {
     body["token"] = json!(entry(h).token);
     body.to_string()
 }

@@ -233,7 +233,7 @@ enum BrowserDelete {
 
 fn report_fields(ctx: &egui::Context, report: &org::SourceReport, live: bool) -> bool {
     let mut open = true;
-    egui::Window::new(t(msg!("Source schedule fields")))
+    let shown = egui::Window::new(t(msg!("Source schedule fields")))
         .id(egui::Id::new(("source-report", report.id)))
         .default_size(vec2(770., 430.))
         .open(&mut open)
@@ -291,6 +291,9 @@ fn report_fields(ctx: &egui::Context, report: &org::SourceReport, live: bool) ->
                 });
             });
         });
+    if let Some(r) = shown {
+        crate::capture::dialog(ctx, t("Source schedule fields"), r.response.rect);
+    }
     open
 }
 

@@ -9,7 +9,10 @@
 //! - `{"token": T, "op": "lifecycle", "action": "save|new|open", "file": "/home/u/house.arch"}` saves, creates or opens a
 //!   project file: the one narrow door through which an agent may replace the project, with the current one auto-saved first;
 //! - `{"token": T, "op": "catalog"}` is the command catalog, with the window's plugin commands (`Session::catalog`);
-//! - `{"token": T, "op": "context"}` reads the desktop selection and active view, answered by the window in its frame.
+//! - `{"token": T, "op": "context"}` reads the desktop selection and active view, answered by the window in its frame;
+//! - `{"token": T, "op": "windows"}` lists what the window shows: its bars, palettes, views and dialogs, by name;
+//! - `{"token": T, "op": "screenshot", "of": "Properties", "area": [x, y, width, height], "max_size": 1600, "wait_ms": 0}` is a
+//!   picture of the window, or of a part of it ([`Shot`]), as PNG in base64. The window writes no file: whoever asked does.
 //!
 //! `execute` and `script` may say `"read_only": true`: the agent's side asks to only read (`openarchistudio-cli mcp --connect
 //! --read-only`). The reply is `{"ok": value}` or `{"error": text}`. The token is made when the window starts and kept in a file
@@ -55,12 +58,90 @@ pub const FILE: &str = "bridge.json";
 pub const NO_CONTEXT: &str =
     "desktop context requires a connected window: start OpenArchiStudio --control 0 and use openarchistudio-cli mcp --connect";
 
+/// Only the desktop has windows to list and to take pictures of.
+pub const NO_PICTURES: &str = "pictures of the window need the desktop: start OpenArchiStudio --control 0, then use \
+     openarchistudio-cli screenshot or openarchistudio-cli mcp --connect";
+
+/// The sides a picture may be asked to be held to, in pixels.
+pub const PICTURE_SIDE: std::ops::RangeInclusive<u32> = 16..=16_384;
+
+/// The longest a picture may be asked to wait, in milliseconds.
+pub const MAX_WAIT: u64 = 10_000;
+
+/// The furthest an area's numbers go, in points: past any window.
+const MAX_POINTS: f64 = 100_000.0;
+
+/// A picture of the desktop's window, as it is asked for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shot {
+    /// What it is of: a name or a title `windows` lists, `dialog` for the one in front, `view` for the active one, or `all` for
+    /// every window of the app, each a picture. The main window whole without one.
+    pub of: Option<String>,
+    /// Only this much of it: x, y, width and height from its top left corner, in points.
+    pub area: Option<[f64; 4]>,
+    /// The most pixels either side of a picture has: a bigger one is made smaller.
+    pub max_size: Option<u32>,
+    /// How long the window goes on first, in milliseconds: for a view still being made.
+    pub wait_ms: u64,
+}
+
+impl Shot {
+    /// The request that asks for it, without a token.
+    pub fn request(&self) -> Value {
+        json!({"op": "screenshot", "of": self.of, "area": self.area, "max_size": self.max_size, "wait_ms": self.wait_ms})
+    }
+
+    /// Reads the picture asked for in `o`: a request, or the arguments of a tool.
+    pub fn read(o: &serde_json::Map<String, Value>) -> Result<Shot, String> {
+        let given = |key: &str| o.get(key).filter(|v| !v.is_null());
+        let of = match given("of") {
+            None => None,
+            Some(Value::String(s)) if s.chars().count() <= 1024 => Some(s.clone()),
+            Some(_) => return Err("`of` is text of at most 1024 characters: a name `windows` lists".into()),
+        };
+        let area = match given("area") {
+            None => None,
+            Some(v) => {
+                let numbers: Option<Vec<f64>> = v.as_array().and_then(|a| a.iter().map(Value::as_f64).collect());
+                let area = numbers.and_then(|n| <[f64; 4]>::try_from(n).ok());
+                let fits = |[x, y, w, h]: &[f64; 4]| {
+                    [x, y, w, h].iter().all(|n| n.is_finite() && n.abs() <= MAX_POINTS) && *x >= 0.0 && *y >= 0.0 && *w > 0.0 && *h > 0.0
+                };
+                Some(area.filter(fits).ok_or("`area` is [x, y, width, height] in points from the top left corner of what `of` names")?)
+            }
+        };
+        if area.is_some() && of.as_deref().is_some_and(|of| of.trim().eq_ignore_ascii_case("all")) {
+            return Err("`area` is a part of one picture, and `of: \"all\"` gives several: name one".into());
+        }
+        let (least, most) = (PICTURE_SIDE.start(), PICTURE_SIDE.end());
+        let max_size = match given("max_size") {
+            None => None,
+            Some(v) => {
+                let side = v.as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| PICTURE_SIDE.contains(n));
+                Some(side.ok_or_else(|| format!("`max_size` is a whole number of pixels from {least} to {most}"))?)
+            }
+        };
+        let wait_ms = match given("wait_ms") {
+            None => 0,
+            Some(v) => {
+                let wait = v.as_u64().filter(|n| *n <= MAX_WAIT);
+                wait.ok_or_else(|| format!("`wait_ms` is a whole number of milliseconds up to {MAX_WAIT}"))?
+            }
+        };
+        Ok(Shot { of, area, max_size, wait_ms })
+    }
+}
+
 /// A request, read.
 #[derive(Debug, PartialEq)]
 pub enum Request {
     Hello,
     /// The current desktop selection and active view; only a window can answer this.
     Context,
+    /// What the desktop's window shows, by name; only it can answer this.
+    Windows,
+    /// A picture of the desktop's window; only it can answer this.
+    Screenshot(Shot),
     /// `read_only`: the agent's side asks to only read, whatever the window lets.
     Execute {
         command: String,
@@ -137,6 +218,8 @@ pub fn parse(line: &str, token: &str) -> Result<Request, Error> {
     match o.get("op").and_then(Value::as_str) {
         Some("hello") => Ok(Request::Hello),
         Some("context") => Ok(Request::Context),
+        Some("windows") => Ok(Request::Windows),
+        Some("screenshot") => Shot::read(o).map(Request::Screenshot).map_err(Error::Request),
         Some("execute") => {
             let command = o.get("command").and_then(Value::as_str).ok_or_else(|| bad("`execute` needs a `command`, a string"))?;
             let params = match o.get("params") {
@@ -199,7 +282,9 @@ pub fn parse(line: &str, token: &str) -> Result<Request, Error> {
             let compress = flag("compress")?;
             Ok(Request::Lifecycle { action, file, name, overwrite, discard_current, compress, read_only })
         }
-        Some(other) => Err(Error::Request(format!("unknown op `{other}`: hello, execute, script, lifecycle, catalog or context"))),
+        Some(other) => {
+            Err(Error::Request(format!("unknown op `{other}`: hello, execute, script, lifecycle, catalog, context, windows or screenshot")))
+        }
         None => Err(bad("a request has an `op`")),
     }
 }
@@ -237,6 +322,7 @@ pub fn run(session: &mut Session, request: &Request, access: Access) -> Result<V
 fn answer(session: &mut Session, request: &Request, access: Access) -> Result<Value, String> {
     match request {
         Request::Context => Err(NO_CONTEXT.into()),
+        Request::Windows | Request::Screenshot(_) => Err(NO_PICTURES.into()),
         Request::Hello => Ok(json!({
             "app": "openarchistudio",
             "version": env!("CARGO_PKG_VERSION"),
@@ -405,6 +491,54 @@ mod tests {
         }
         assert!(std::sync::Arc::ptr_eq(&kept, &session.model));
         assert!(session.history().is_empty());
+    }
+
+    #[test]
+    fn a_picture_is_asked_for_with_its_token_and_only_of_a_desktop() {
+        let ask = |body: Value| {
+            let mut body = body;
+            body["token"] = json!(T);
+            body["op"] = json!("screenshot");
+            parse(&line(body), T)
+        };
+        assert_eq!(parse(&line(json!({"token": T, "op": "windows"})), T), Ok(Request::Windows));
+        assert_eq!(parse(&line(json!({"op": "screenshot"})), T), Err(Error::Token));
+        assert_eq!(ask(json!({})), Ok(Request::Screenshot(Shot::default())), "the main window whole, now");
+        let shot = Shot { of: Some("Properties".into()), area: Some([0.0, 10.5, 200.0, 100.0]), max_size: Some(800), wait_ms: 250 };
+        let asked = ask(json!({"of": "Properties", "area": [0, 10.5, 200, 100], "max_size": 800, "wait_ms": 250}));
+        assert_eq!(asked, Ok(Request::Screenshot(shot.clone())));
+        // What asks for a picture is read back as it was.
+        assert_eq!(ask(shot.request()), Ok(Request::Screenshot(shot.clone())));
+        assert_eq!(ask(Shot::default().request()), Ok(Request::Screenshot(Shot::default())));
+        for (bad, says) in [
+            (json!({"of": 5}), "`of`"),
+            (json!({"of": "x".repeat(1025)}), "`of`"),
+            (json!({"area": [0, 0, 10]}), "`area`"),
+            (json!({"area": [0, 0, 0, 10]}), "`area`"),
+            (json!({"area": [-1, 0, 10, 10]}), "`area`"),
+            (json!({"area": [0, 0, 1e300, 10]}), "`area`"),
+            (json!({"area": [0, 0, "10", 10]}), "`area`"),
+            (json!({"area": [0, 0, 10, 10], "of": " All"}), "name one"),
+            (json!({"max_size": 15}), "`max_size`"),
+            (json!({"max_size": 1e9}), "`max_size`"),
+            (json!({"max_size": 800.5}), "`max_size`"),
+            (json!({"wait_ms": -1}), "`wait_ms`"),
+            (json!({"wait_ms": 10_001}), "`wait_ms`"),
+        ] {
+            match ask(bad.clone()) {
+                Err(Error::Request(why)) => assert!(why.contains(says), "{bad}: {why}"),
+                other => panic!("{bad}: {other:?}"),
+            }
+        }
+        // A session with no window has none to show, whatever the agent may do.
+        let mut session = Session::new();
+        let kept = std::sync::Arc::clone(&session.model);
+        for access in [Access::Edit, Access::Read] {
+            for request in [Request::Windows, Request::Screenshot(shot.clone())] {
+                assert_eq!(run(&mut session, &request, access), Err(NO_PICTURES.into()));
+            }
+        }
+        assert!(std::sync::Arc::ptr_eq(&kept, &session.model));
     }
 
     #[test]

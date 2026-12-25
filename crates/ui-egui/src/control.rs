@@ -36,6 +36,9 @@ const MAX_CONNECTIONS: usize = 8;
 const FIRST_LINE: Duration = Duration::from_secs(10);
 /// How long a request waits for the window to answer: a render or an import of a big model takes a while.
 const ANSWER: Duration = Duration::from_secs(600);
+/// How long a picture of the window is waited for past what its request asks to wait: the window gives one in a second or says
+/// why it can't, and an agent is told sooner than a render would be given up on.
+const PICTURE: Duration = Duration::from_secs(30);
 /// How many requests a frame answers.
 const PER_FRAME: usize = 16;
 
@@ -282,6 +285,10 @@ fn serve(
                 }
                 let (reply, answer) = channel();
                 let abandoned = Arc::new(AtomicBool::new(false));
+                let patience = match &request {
+                    Request::Screenshot(shot) => PICTURE + Duration::from_millis(shot.wait_ms),
+                    _ => ANSWER,
+                };
                 if tx.send(Asked { request, reply, abandoned: Arc::clone(&abandoned) }).is_err() {
                     // The window has gone.
                     return Ok(());
@@ -289,7 +296,7 @@ fn serve(
                 if let Some(ctx) = wake.get() {
                     ctx.request_repaint();
                 }
-                answer.recv_timeout(ANSWER).unwrap_or_else(|_| {
+                answer.recv_timeout(patience).unwrap_or_else(|_| {
                     abandoned.store(true, Ordering::SeqCst);
                     bridge::reply(Err("the window did not answer".into()))
                 })
@@ -485,8 +492,18 @@ impl BimApp {
             if abandoned.load(Ordering::SeqCst) {
                 continue;
             }
+            // A picture is taken in the frames to come, and answered then.
+            let request = match request {
+                Request::Screenshot(shot) => {
+                    self.take_picture(ctx, shot, reply, abandoned);
+                    continue;
+                }
+                request => request,
+            };
             let result = if matches!(request, Request::Context) {
                 self.desktop_context()
+            } else if matches!(request, Request::Windows) {
+                Ok(self.windows_shown(ctx))
             } else {
                 self.made_in();
                 let access = if self.agents.edit { Access::Edit } else { Access::Read };

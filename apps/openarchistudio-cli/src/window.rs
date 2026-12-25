@@ -109,6 +109,19 @@ pub(crate) mod tests {
 
     /// [`stand_in`] for a window that lets its agents do what `access` says.
     pub(crate) fn stand_in_with(after: usize, access: Access) -> Entry {
+        stand_in_as(after, access, |_| None)
+    }
+
+    /// [`stand_in`] that answers a request as `own` does, where it does: what only a desktop can (its windows).
+    pub(crate) fn stand_in_answering(own: impl Fn(&bridge::Request) -> Option<Result<Value, String>> + Send + 'static) -> Entry {
+        stand_in_as(usize::MAX, Access::Edit, own)
+    }
+
+    fn stand_in_as(
+        after: usize,
+        access: Access,
+        own: impl Fn(&bridge::Request) -> Option<Result<Value, String>> + Send + 'static,
+    ) -> Entry {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let entry = Entry { port: listener.local_addr().unwrap().port(), token: "test-token".into() };
         let token = entry.token.clone();
@@ -122,7 +135,10 @@ pub(crate) mod tests {
                 if reader.read_line(&mut line).unwrap_or(0) == 0 {
                     break;
                 }
-                let result = bridge::parse(&line, &token).map_err(|e| e.to_string()).and_then(|r| bridge::run(&mut session, &r, access));
+                let result = bridge::parse(&line, &token).map_err(|e| e.to_string()).and_then(|r| {
+                    let done = own(&r);
+                    done.unwrap_or_else(|| bridge::run(&mut session, &r, access))
+                });
                 if writeln!(writer, "{}", bridge::reply(result)).is_err() {
                     break;
                 }

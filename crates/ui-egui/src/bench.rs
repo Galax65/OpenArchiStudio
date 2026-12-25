@@ -283,7 +283,10 @@ impl Bench {
     pub(crate) fn input(&mut self, raw: &mut RawInput) {
         if let Some(path) = &self.shot {
             for e in &raw.events {
-                if let Event::Screenshot { image, .. } = e {
+                // Its own: an agent's comes with what it is waited for by (`capture.rs`).
+                if let Event::Screenshot { image, user_data, .. } = e
+                    && user_data.data.is_none()
+                {
                     let [w, h] = image.size;
                     let rgba: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
                     let note = match openarchistudio_core::render::rgba_png(w as u32, h as u32, &rgba)

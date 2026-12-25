@@ -12,6 +12,7 @@ use egui::{
     ViewportBuilder, ViewportCommand, ViewportId, WindowLevel, vec2,
 };
 
+use crate::capture;
 use crate::style::pal;
 
 /// How deep the zones along a window's edges that resize it are, in points.
@@ -128,9 +129,10 @@ impl OwnWindow {
             .with_resizable(true)
             .with_fullscreen(self.fullscreen)
             .with_window_level(level(app_focused(ctx)));
-        let (min, want) = (self.min, self.fullscreen);
+        let (min, want, title) = (self.min, self.fullscreen, self.title);
         let (outer, close, full) = ctx.show_viewport_immediate(id, builder, |ui, _| {
             let all = ui.max_rect();
+            capture::note(ui.ctx(), capture::Part::new(capture::Kind::Window, &title, &title, all));
             ui.painter().rect_filled(all, 0.0, pal().surface);
             add(ui);
             // A change of `with_fullscreen` is the command: egui sends it once, when the builder changes.
@@ -138,6 +140,7 @@ impl OwnWindow {
             if !want {
                 edges(ui, min);
             }
+            capture::finish(ui.ctx());
             ui.input(|i| (i.viewport().inner_rect, i.viewport().close_requested(), full))
         });
         let fullscreen = left_fullscreen(want, ctx.data(|d| d.get_temp::<bool>(memo.with("full"))), full);

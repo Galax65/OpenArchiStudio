@@ -7538,6 +7538,7 @@ mod cad;
 mod camera_marks;
 mod camera_views;
 mod canvas_overlaps;
+mod capture;
 mod chain;
 mod chinese;
 mod classification;

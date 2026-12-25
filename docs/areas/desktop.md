@@ -215,6 +215,41 @@ This is desktop state, not a model command or a field saved in the project file:
 `--connect`. Without a listening window the existing connection error applies; an older window without this bridge operation
 reports unknown op. The active view is within the connected window, independent of which operating-system window has focus.
 
+### Pictures of the window
+
+An agent, or whoever works on the interface, can look at the window itself (`capture.rs`). `{"token": T, "op": "windows"}` lists
+what it shows, and `{"token": T, "op": "screenshot"}` is a picture of it, sent back as PNG in base64. The same two are the MCP tools
+`desktop_windows` and `desktop_screenshot`, and on the command line:
+
+```sh
+openarchistudio-cli screenshot --list                             # the bars, palettes, views and dialogs, by name
+openarchistudio-cli screenshot window.png                         # the main window whole
+openarchistudio-cli screenshot dialog.png --of dialog             # the dialog in front
+openarchistudio-cli screenshot props.png --of Properties --max-size 800
+openarchistudio-cli screenshot corner.png --of view --area 0,0,400,300 --wait 500
+openarchistudio-cli screenshot all.png --of all                   # every window of the app: all.png, all-2.png, …
+```
+
+- `of` is a part by its `name` or `title` (in any case of its letters; a piece of one that only one part has will do), `view` for the
+  active view, `dialog` for the one in front, `all` for every window of the app, each a picture. Without it, the main window. Names
+  of bars and palettes are the same in every language; a dialog and a view are called what the screen calls them.
+- `area` is `[x, y, width, height]` in points from the part's top left corner; `max_size` (16 to 16384) holds the longer side to so
+  many pixels, each the mean of those it stands for; `wait_ms` (up to 10000) lets the window go on first, for a view still being
+  made. The reply says each picture's `width`, `height` and `pixels_per_point`, to turn a place on it into an `area`.
+- The list is what the last frame drew: a place that draws a part says so with `capture::note` (`capture::dialog`, `capture::bar`),
+  so a new dialog that isn't a `popup::Modal`, and a new bar, add their line there. A palette behind another's tab is not on the
+  screen and not in the list.
+- A picture is taken three frames after it was asked for, so what the agent did just before is on it. The main window comes by egui's
+  own screenshot. A dialog, a palette or a view in a window of its own does not (eframe takes none there): at the end of its frame
+  its shapes are drawn once more on the window's card into a texture, so another window lying over it is not on the picture.
+- It works where the user lets agents only read, and changes nothing. A minimized window draws nothing and says so. The window
+  never writes a file: the asking side does, only to a `.png`. A reply is one line of at most 16 MB; a bigger picture is refused
+  with what to ask for instead.
+- Whoever holds the port's token sees what the user sees, the Assistant's chat and an open Settings page included. The Assistant in
+  the window has no such tool: a picture would go to its provider.
+
+### Letting agents in
+
 File > Settings > Agents opens the same port without `--control`: Let agents work on this project, and its Port (0 for any free one),
 both kept in `settings.json` (`agents`), so the window opens it again at its next start once `--control` has had its say
 (`listen_as_kept`), with the same bridge file and the same rules. Unticked, the port is closed: a `Control` dropped stops listening
