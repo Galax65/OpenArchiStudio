@@ -18,7 +18,8 @@ developing, which nothing ships and no crate depends on. How to call it is in [A
   `cargo verify within 5000 PROGRAM ARGUMENTS...` puts any other program under it, an import of a large project for one.
 - `shards.rs`: one test at a time in each process. The property campaigns, sweeps and drawing tests also share out their
   own work. `workers` counts those threads against the same budget via `P_THREADS` and `RAYON_NUM_THREADS`. Timings in
-  `target/verify/<part>.times.json` put the longest tests first. A filter selects tests before the runner copies any binaries.
+  `target/verify/<part>.times.json` put the longest tests first. Without `all` or a name, the core's tests that took more
+  than a minute (`LONG`) when they last passed are left out and counted. One that never ended is run again. A filter selects tests before the runner copies any binaries.
 
 ## What keeps a build short
 

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 const LIMIT: Duration = Duration::from_secs(1800);
 /// What a test is taken to last until it has run once, seconds.
 const UNKNOWN: f64 = 1.0;
+/// Every command against every hostile value. It takes half of the processes, so it goes first.
+const SWEEP: &str = "hostile_params_never_panic_or_break_the_model";
 
 #[derive(Default)]
 struct Work {
@@ -68,11 +70,18 @@ pub fn list(program: &Path, folder: &Path, filters: &[String]) -> Result<Vec<Str
         .collect())
 }
 
-/// Runs the tests of `program` in `jobs` processes, their logs in `out`. How long each took is kept beside `out` for next time.
-pub fn run(program: &Path, folder: &Path, out: &Path, jobs: usize, filters: &[String]) -> Result<Report, String> {
+/// Runs the tests of `program` in `jobs` processes, their logs in `out`. How long each took is kept beside `out` for next time,
+/// and those known to take longer than `longest` seconds are left out. One that never ended last time runs.
+pub fn run(program: &Path, folder: &Path, out: &Path, jobs: usize, longest: f64, filters: &[String]) -> Result<Report, String> {
     let said = |e: std::io::Error| format!("{}: {e}", out.display());
     // A window filter often selects one program out of sixteen. Leave the other programs and their previous logs alone.
-    let names = list(program, folder, filters)?;
+    let mut names = list(program, folder, filters)?;
+    let times = out.with_extension("times.json");
+    let took: BTreeMap<String, f64> =
+        std::fs::read_to_string(&times).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let listed = names.len();
+    names.retain(|n| took.get(n).is_none_or(|&t| t <= longest || t >= LIMIT.as_secs_f64()));
+    let long = listed - names.len();
     if names.is_empty() {
         return Ok(Report { tests: 0, text: String::new(), bad: Vec::new() });
     }
@@ -82,16 +91,13 @@ pub fn run(program: &Path, folder: &Path, out: &Path, jobs: usize, filters: &[St
             let _ = std::fs::remove_file(old.path());
         }
     }
-    let times = out.with_extension("times.json");
-    let took: BTreeMap<String, f64> =
-        std::fs::read_to_string(&times).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     // The next build may replace the original during a long run.
     let copy = out.with_extension(if cfg!(windows) { "exe" } else { "bin" });
     std::fs::copy(program, &copy).map_err(said)?;
     let jobs = jobs.max(1);
     let lasts = |name: &String| took.get(name).copied().unwrap_or(UNKNOWN);
     let mut queue = names.clone();
-    queue.sort_by(|a, b| a.ends_with(super::SWEEP).cmp(&b.ends_with(super::SWEEP)).then_with(|| lasts(a).total_cmp(&lasts(b))));
+    queue.sort_by(|a, b| a.ends_with(SWEEP).cmp(&b.ends_with(SWEEP)).then_with(|| lasts(a).total_cmp(&lasts(b))));
     // Short tests go many to a process and long ones few: a process lasts seconds, and the last ones end together.
     let aim = (names.iter().map(lasts).sum::<f64>() / jobs as f64 / 12.0).max(2.0);
     let work = Mutex::new(Work { queue, took, free: jobs, ..Work::default() });
@@ -109,7 +115,7 @@ pub fn run(program: &Path, folder: &Path, out: &Path, jobs: usize, filters: &[St
     let failed = work.ended.iter().filter(|(_, (how, _))| how == "FAILED").map(|(n, (_, log))| format!("FAILED {n}  ({})", log.display()));
     let lost = names.iter().filter(|n| !work.ended.contains_key(*n)).map(|n| format!("NO RESULT {n}"));
     let bad: Vec<String> = failed.chain(lost).collect();
-    let text = format!(
+    let mut text = format!(
         "{} tests in {:.0} s: {} passed, {} failed or lost, {} ignored",
         names.len(),
         start.elapsed().as_secs_f64(),
@@ -117,12 +123,15 @@ pub fn run(program: &Path, folder: &Path, out: &Path, jobs: usize, filters: &[St
         bad.len(),
         count("ignored")
     );
+    if long > 0 {
+        text += &format!(", {long} longer than {longest} s left to `cargo verify all`");
+    }
     Ok(Report { tests: names.len(), text, bad })
 }
 
 /// Some tests distribute their own cases. Charge their workers against the same budget as single-threaded tests.
 fn workers(name: &str, jobs: usize) -> usize {
-    if name.ends_with(super::SWEEP) || matches!(name, "property::changes" | "property::nochange") {
+    if name.ends_with(SWEEP) || matches!(name, "property::changes" | "property::nochange") {
         jobs.div_ceil(2)
     } else if name.contains("every_plan_finds_from_the_lookup") || name.contains("::random_edits_draw_a_plan") {
         jobs.min(6)
@@ -169,7 +178,8 @@ fn batch(work: &Mutex<Work>, ready: &Condvar, jobs: usize, aim: f64, program: &P
     for (name, how, time) in results(&text) {
         if names.iter().any(|n| n == name) {
             w.ended.insert(name.to_owned(), (how.to_owned(), log.clone()));
-            w.took.extend(time.map(|t| (name.to_owned(), t)));
+            // A failure's time could take the test for a long one and leave it out next time.
+            w.took.extend(time.filter(|_| how == "ok").map(|t| (name.to_owned(), t)));
         }
     }
     // The first that never ended goes first next time, alone.
@@ -226,14 +236,24 @@ mod tests {
 
     #[test]
     fn this_programs_own_tests_are_listed_and_shared_out() {
+        const LONG: &str = "shards::tests::a_result_is_read_however_the_test_ended";
         let program = std::env::current_exe().unwrap();
         let out = tempfile::tempdir().unwrap();
         let filter = ["a_result_is".to_owned()];
-        assert_eq!(list(&program, Path::new("."), &filter).unwrap(), ["shards::tests::a_result_is_read_however_the_test_ended"]);
+        assert_eq!(list(&program, Path::new("."), &filter).unwrap(), [LONG]);
         let out_of_it = [filter[0].clone(), "-however".to_owned()];
         assert!(list(&program, Path::new("."), &out_of_it).unwrap().is_empty(), "a word after a minus leaves out");
-        let report = run(&program, Path::new("."), &out.path().join("own"), 4, &filter).unwrap();
+        let own = out.path().join("own");
+        let run = |longest| run(&program, Path::new("."), &own, 4, longest, &filter).unwrap();
+        let report = run(60.0);
         assert!(report.bad.is_empty() && report.tests == 1, "{} {:?}", report.text, report.bad);
-        assert!(out.path().join("own.times.json").exists(), "how long it took is kept");
+        let times = out.path().join("own.times.json");
+        assert!(times.exists(), "how long it took is kept");
+        let lasted = |seconds: f64| std::fs::write(&times, serde_json::to_string(&BTreeMap::from([(LONG, seconds)])).unwrap()).unwrap();
+        lasted(61.0);
+        assert_eq!(run(60.0).tests, 0, "a long test is left out");
+        assert_eq!(run(f64::INFINITY).tests, 1, "unless every test is asked for");
+        lasted(LIMIT.as_secs_f64());
+        assert_eq!(run(60.0).tests, 1, "one that never ended is not taken for a long one");
     }
 }

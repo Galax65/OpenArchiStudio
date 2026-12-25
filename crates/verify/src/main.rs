@@ -23,8 +23,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 const CORE: &str = "openarchistudio-core";
-/// Every command against every hostile value, minutes of every processor: run by `cargo verify all` and by its name.
-const SWEEP: &str = "hostile_params_never_panic_or_break_the_model";
+/// A core test that took longer than this, in seconds, is run by `cargo verify all` and by its name.
+const LONG: f64 = 60.0;
 const SETTINGS: [&str; 5] = ["--locked", "--config", "ci/fast-build.toml", "--config", "ci/local-tests.toml"];
 const CORE_PROFILE: &str = "ci/core-tests.toml";
 
@@ -139,6 +139,8 @@ struct Run {
     build_jobs: usize,
     matched: AtomicBool,
     filters: Vec<String>,
+    /// Leave out the core's tests longer than `LONG`.
+    quick: bool,
     bad: Mutex<BTreeSet<String>>,
     /// Only one group of test processes shares the workers at a time.
     testing: Mutex<()>,
@@ -310,7 +312,9 @@ impl Run {
     /// This program again, as the one that runs the tests: so their processes are watched, and stopped, together.
     fn shared_out(&self, label: &str, program: &Path, folder: &Path, memory: u64, jobs: usize) -> Result<Option<String>, String> {
         let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
-        command.arg("--share-out").arg(program).arg(folder).arg(self.out.join(label)).arg(jobs.to_string()).args(&self.filters);
+        let longest = if self.quick && label.starts_with("core-") { LONG } else { f64::INFINITY };
+        command.arg("--share-out").arg(program).arg(folder).arg(self.out.join(label));
+        command.arg(jobs.to_string()).arg(longest.to_string()).args(&self.filters);
         let log = self.out.join(format!("{label}.txt"));
         let done = self.room.run(label, &mut command, Some(&log), memory, None)?;
         let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).trim_end().to_owned();
@@ -341,9 +345,12 @@ fn home(root: &Path, program: &Path) -> Option<(PathBuf, String)> {
 }
 
 fn share_out(args: &[String]) -> Result<bool, String> {
-    let [program, folder, out, jobs, filters @ ..] = args else { return Err("--share-out PROGRAM FOLDER OUT JOBS [FILTER ...]".into()) };
+    let [program, folder, out, jobs, longest, filters @ ..] = args else {
+        return Err("--share-out PROGRAM FOLDER OUT JOBS LONGEST [FILTER ...]".into());
+    };
     let jobs = jobs.parse().map_err(|_| format!("`{jobs}` is no number of processes"))?;
-    let report = shards::run(Path::new(program), Path::new(folder), Path::new(out), jobs, filters)?;
+    let longest = longest.parse().map_err(|_| format!("`{longest}` is no number of seconds"))?;
+    let report = shards::run(Path::new(program), Path::new(folder), Path::new(out), jobs, longest, filters)?;
     if report.tests > 0 {
         println!("{}", report.text);
     }
@@ -383,6 +390,7 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
         build_jobs: jobs,
         matched: AtomicBool::new(false),
         filters: Vec::new(),
+        quick: false,
         bad: Mutex::default(),
         testing: Mutex::default(),
         cores: Mutex::default(),
@@ -404,12 +412,8 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
         println!("nothing changed that a check covers");
         return Ok(true);
     }
-    let mut filters: Vec<String> = args.into_iter().filter(|a| a != "all" && named(a).is_none()).collect();
-    if !all && parts.contains(&Part::Core) && filters.iter().all(|f| f.starts_with('-')) {
-        filters.push(format!("-{SWEEP}"));
-        println!("       without the sweep of hostile values, which `cargo verify all` runs");
-    }
-    run.filters = filters;
+    run.filters = args.into_iter().filter(|a| a != "all" && named(a).is_none()).collect();
+    run.quick = !all && run.filters.iter().all(|f| f.starts_with('-'));
     // A build and the preceding tests can overlap. Divide the budget instead of giving both the whole machine.
     if parts.iter().filter(|&&p| p != Part::Fmt).count() > 1 {
         run.build_jobs = (jobs / 3).max(1);

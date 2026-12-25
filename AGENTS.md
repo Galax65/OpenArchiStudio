@@ -30,7 +30,7 @@ cargo verify build desktop                # just the editor, or use build cli fo
 cargo verify all                          # everything a commit needs, Clippy and formatting too
 ```
 
-The parts are `fmt`, `objects` (the reader of library parts, seconds), `integration` (the core and the command line driven from outside), `window` (the window's tests and the small crates'), `core` (the core's own tests) and `lint`. Work in the smallest part first. The sweep of every command against hostile values takes minutes of every processor, so only `cargo verify all` and its own name run it. The tool is [`crates/verify`](crates/verify/CLAUDE.md), which says what keeps a build short.
+The parts are `fmt`, `objects` (the reader of library parts, seconds), `integration` (the core and the command line driven from outside), `window` (the window's tests and the small crates'), `core` (the core's own tests) and `lint`. Work in the smallest part first. Two dozen core tests take more than a minute each: `cargo verify` leaves them out and says how many, and `cargo verify all` or a test's name runs them. The tool is [`crates/verify`](crates/verify/CLAUDE.md), which says what keeps a build short.
 
 The aliases `core-test`, `integration-test` and `window-test` run the same builds under Cargo alone, four jobs at a time, for a debugger or another platform's shell. `rune-test` has its own lockfile and target directory (`target/oas-rune`) and skips optional readers and dependency debug information. Use the full feature set when changing those readers. For a build time breakdown, add `--timings` before `--`.
 
