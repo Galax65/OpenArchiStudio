@@ -2,7 +2,7 @@
 use super::*;
 mod algebra;
 mod array;
-pub(super) mod assembly;
+mod bent;
 pub(super) mod bodies;
 mod cases;
 mod cells;
@@ -437,7 +437,6 @@ struct Context<'a> {
     hosted: bool,
     opening: Option<&'a Opening>,
     frame_depth: Option<String>,
-    assembly: Option<assembly::Assembly>,
     bodies: BTreeMap<String, std::rc::Rc<Vec<crate::solid::Body>>>,
     drawings: BTreeMap<String, std::rc::Rc<crate::drawing::Drawing>>,
     projection: Projection,
@@ -459,7 +458,6 @@ impl<'a> Context<'a> {
             dialog: false,
             view_options_missing: false,
             uses_preview: false,
-            assembly: None,
             bodies: BTreeMap::new(),
             drawings: BTreeMap::new(),
             projection: Projection::Never,
@@ -1241,9 +1239,6 @@ impl Context<'_> {
     }
 
     fn statement(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, code: &str) -> Result<()> {
-        if let Some(assembly) = &mut self.assembly {
-            return assembly.statement(b, scope, code);
-        }
         let offsets = &mut scope.offsets;
         // A sign may follow at once, as in MULY-1.
         let (op, rest) = code.split_at(code.find(|c: char| c.is_whitespace() || matches!(c, '-' | '+')).unwrap_or(code.len()));
@@ -1708,6 +1703,8 @@ impl Context<'_> {
             // Fill flags and pens belong to the display style. Resolve only
             // geometry when emitting an outline, and report the missing style.
             let mut marks = 5;
+            // Whether the fill lets through what is under it.
+            let mut clear = false;
             // What a solid says of its own faces, whatever the script draws with.
             let mut own = None;
             let fields = if op.starts_with("poly2") {
@@ -1717,6 +1714,16 @@ impl Context<'_> {
                 }
                 // Whether it has a contour, a fill, and an edge back to its start.
                 marks = number(&expr::expr(b, raw[1])?).map_or(5, |x| x as i32);
+                let back = match op.as_str() {
+                    "poly2_b" | "poly2_b{2}" | "poly2_b{3}" | "poly2_b{4}" => Some(3),
+                    "poly2_b{5}" | "poly2_b{6}" => Some(5),
+                    _ => None,
+                };
+                if marks & 2 != 0
+                    && let Some(at) = back
+                {
+                    clear = expr::expr(b, raw[at]).is_ok_and(|pen| number(&pen) == Ok(0.));
+                }
                 let mut fields = vec![expr::expr(b, raw[0])?];
                 fields.resize(start, String::new());
                 fields.extend(operands(b, &raw[start..].join(","), &mut scope.buffer)?);
@@ -1749,9 +1756,14 @@ impl Context<'_> {
                     return Err("invalid hilled prism materials".into());
                 }
                 self.warn("prism edge display requires review");
-                own = Some(self.coat(b, &raw[..4]));
+                let coat = self.coat(b, &raw[..4]);
                 let values = operands(b, &raw[4..].join(","), &mut scope.buffer)?;
-                self.hilled(b, &mut frame, &values, if op == "hprism_" { 5 } else { 4 })?
+                let before = std::mem::replace(&mut b.surface, coat.clone());
+                let rest = self.hilled(b, &frame, &values, if op == "hprism_" { 5 } else { 4 });
+                b.surface = before;
+                own = Some(coat);
+                let Some(fields) = rest? else { return Ok(()) };
+                fields
             } else if matches!(op.as_str(), "poly" | "poly_" | "rect") {
                 // A face in the axes' own plane is a prism with no height.
                 let mut fields = operands(b, rest, &mut scope.buffer)?;
@@ -1803,27 +1815,37 @@ impl Context<'_> {
                 b.surface = surface.unwrap_or_else(|| std::mem::take(&mut b.surface));
                 return made;
             }
-            if marks & 1 == 0 {
-                // All there is to see of it is its fill, unless that is the paper's own.
+            if marks & 2 != 0 {
+                // A fill of the paper's own hides what is under it. Any other is seen as one only where it has no contour.
                 let paper = b.vars.get(FILL).and_then(|index| number(index).ok()).is_none_or(|index| index == BACKGROUND);
-                if marks & 2 != 0 && paper {
-                    self.warn("fills of plan symbols not translated");
-                } else if marks & 2 != 0 {
-                    self.warn("fills without a contour drawn solid");
+                let solid = !paper && marks & 1 == 0;
+                if !paper {
+                    self.warn(if solid {
+                        "fills without a contour drawn solid"
+                    } else {
+                        "fills of plan symbols drawn without their pattern"
+                    });
+                }
+                if solid || !clear {
+                    let mut draw = |mut mark: Value| {
+                        if !solid {
+                            mark["mask"] = json!(true);
+                        }
+                        b.push("symbols", mark)
+                    };
                     let rings: Vec<_> =
                         outline.rings.iter().filter(|(points, _)| points.len() > 3).map(|(p, _)| &p[..p.len() - 1]).collect();
                     if !rings.is_empty() {
-                        b.push("symbols", json!({"fill":{"rings":rings}}))?;
+                        draw(json!({"fill":{"rings":rings}}))?;
                     }
                     for (centre, radius) in &outline.circles {
                         let centre = frame.profile(&centre[0], &centre[1])?;
-                        b.push("symbols", json!({"dot":{"centre":centre,"radius":frame.radius(radius, false)?}}))?;
+                        draw(json!({"dot":{"centre":centre,"radius":frame.radius(radius, false)?}}))?;
                     }
                 }
-                return Ok(());
             }
-            if marks & 2 != 0 {
-                self.warn("fills of plan symbols not translated");
+            if marks & 1 == 0 {
+                return Ok(());
             }
             for ([u, v], r) in &outline.circles {
                 b.push("symbols", frame.arc([u, v], r, ["0", "360"])?)?;

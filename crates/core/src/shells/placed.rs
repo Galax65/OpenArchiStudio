@@ -1,7 +1,7 @@
 //! A shell in the model: its layers as solids on its level, and what a plan shows of them.
 use super::{Frame, Shell, turned};
 use crate::{
-    component_geometry::{Key, Built},
+    component_geometry::{Built, Key},
     curtain::{Region, parted},
     geom::{self, P2},
     hosting::Placement,
@@ -208,8 +208,7 @@ impl Shell {
         let leans = self.leans();
         let plates: Vec<Plate> = reference.iter().map(|t| Plate::of(t.map(|p| leans.out(p)))).collect();
         let left = self.whole_cut(m);
-        let left: Vec<[P3; 3]> =
-            left.iter().flat_map(|p| &p.tris).filter(|t| plates.iter().any(|plate| plate.holds(t))).copied().collect();
+        let left: Vec<[P3; 3]> = left.iter().flat_map(|p| &p.tris).filter(|t| plates.iter().any(|plate| plate.holds(t))).copied().collect();
         Some(area(&left) * bent)
     }
 

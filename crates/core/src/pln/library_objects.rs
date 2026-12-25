@@ -1,0 +1,228 @@
+//! Placed library parts as native objects: what the library reader translated each part into, with the values of every placement.
+//! A placement takes the translation only when it covers the ground the project remembers for it.
+use super::*;
+use crate::geom::P2;
+use crate::object::{Kind, Mark, ObjectDefinition};
+
+/// How far an edge of a translation may stand from the project's, in millimetres.
+const SLACK: f64 = 2.;
+
+/// One translation of a part.
+struct Part {
+    definition: Value,
+    object: ObjectDefinition,
+    materials: Vec<String>,
+    /// What its plan and its body cover in their own axes, by the values they are worked out from.
+    covers: HashMap<String, Result<[Option<[f64; 4]>; 2]>>,
+}
+
+/// A placement of one: its definition, its values and the part's own size.
+pub(super) struct Placement {
+    pub definition: usize,
+    pub values: BTreeMap<String, Value>,
+}
+
+/// Where a placement stands, in millimetres and degrees.
+pub(super) struct Stand {
+    pub at: [f64; 2],
+    pub angle: f64,
+    pub mirrored: bool,
+    /// Its own width, depth and height.
+    pub size: [f64; 3],
+    /// The project's own left, right, bottom and top of it.
+    pub bounds: Option<[f64; 4]>,
+}
+
+#[derive(Default)]
+pub(super) struct LibraryObjects {
+    parts: Vec<Part>,
+    placed: HashMap<Id, (usize, BTreeMap<String, Value>)>,
+}
+
+/// The finish of the bodies the scripts give none.
+const FINISH: &str = "Finish";
+/// The sizes each part has, read by its scripts or not: schedules list them.
+const SIZES: [&str; 3] = ["Width", "Depth", "Height"];
+
+impl Part {
+    fn new(mut definition: Value, coated: bool) -> Result<Self> {
+        if let Some(fields) = definition.as_object_mut() {
+            fields.insert("types".into(), json!({}));
+        }
+        let bare = |form: &Value| form["material"].as_str().is_none_or(str::is_empty);
+        // One surface for the whole object covers what the scripts leave without any.
+        if coated && definition["forms"].as_array().is_some_and(|forms| forms.iter().any(bare)) {
+            for form in definition["forms"].as_array_mut().into_iter().flatten().filter(|form| bare(form)) {
+                form["material"] = json!(FINISH);
+            }
+            if let Some(inputs) = definition["parameters"].as_array_mut() {
+                inputs.push(json!({"name":FINISH,"kind":"material","value":""}));
+            }
+        }
+        if let Some(inputs) = definition["parameters"].as_array_mut() {
+            for name in SIZES {
+                if inputs.len() < crate::object::MAX_PARAMETERS && !inputs.iter().any(|input| input["name"] == name) {
+                    inputs.push(json!({"name":name,"kind":"length","value":0}));
+                }
+            }
+        }
+        let mut fields = definition.clone();
+        if let Some(fields) = fields.as_object_mut() {
+            fields.remove("name");
+            fields.insert("types".into(), json!({ "Standard": {} }));
+        }
+        let object: ObjectDefinition = serde_json::from_value(fields).map_err(|e| e.to_string())?;
+        object.check(&|_| true)?;
+        let materials = object.parameters.iter().filter(|p| p.kind == Kind::Material).map(|p| p.name.clone()).collect();
+        Ok(Self { definition, object, materials, covers: HashMap::new() })
+    }
+
+    /// What its plan and its body cover with `values`.
+    fn cover(&mut self, values: &BTreeMap<String, Value>) -> Result<[Option<[f64; 4]>; 2]> {
+        let key = json!(values).to_string();
+        if let Some(known) = self.covers.get(&key) {
+            return known.clone();
+        }
+        let object = &self.object;
+        let found = object.values("Standard", values).and_then(|values| {
+            let marks = object.marks(&values)?;
+            let body = object.pieces(&values)?;
+            let drawn = marks.iter().flat_map(|mark| match mark {
+                Mark::Dot { centre, radius } => crate::object::disc(*centre, *radius),
+                other => other.points(),
+            });
+            let built = body.iter().flat_map(|piece| piece.tris.iter().flatten()).map(|p| P2(p[0], p[1]));
+            Ok([around(drawn), around(built)])
+        });
+        self.covers.insert(key, found.clone());
+        found
+    }
+}
+
+/// The rectangle round `points`.
+fn around(points: impl Iterator<Item = P2>) -> Option<[f64; 4]> {
+    points.fold(None, |found: Option<[f64; 4]>, P2(x, y)| {
+        let [l, r, b, t] = found.unwrap_or([x, x, y, y]);
+        Some([l.min(x), r.max(x), b.min(y), t.max(y)])
+    })
+}
+
+impl Stand {
+    /// Whether what covers `own` in the object's axes covers here what the project says.
+    fn fits(&self, [l, r, b, t]: [f64; 4]) -> bool {
+        let Some(bounds) = self.bounds else { return true };
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        let place = |P2(x, y): P2| {
+            let y = if self.mirrored { -y } else { y };
+            P2(self.at[0] + x * cos - y * sin, self.at[1] + x * sin + y * cos)
+        };
+        around([P2(l, b), P2(r, b), P2(r, t), P2(l, t)].into_iter().map(place))
+            .is_some_and(|here| here.iter().zip(bounds).all(|(a, b)| (a - b).abs() < SLACK))
+    }
+}
+
+impl LibraryObjects {
+    /// The whole translations. `coat` says which surface a placement has all over, if any.
+    pub fn new(found: crate::engine::PlacedParts, coat: impl Fn(Id) -> Option<usize>) -> Self {
+        let mut all = Self::default();
+        for (row, placed) in found.into_values().flatten() {
+            if row["whole"] != true || row["definition"].is_null() {
+                continue;
+            }
+            let coated = placed.keys().any(|&id| coat(id).is_some());
+            if let Ok(part) = Part::new(row["definition"].clone(), coated) {
+                let index = all.parts.len();
+                all.parts.push(part);
+                all.placed.extend(placed.into_iter().map(|(id, values)| (id, (index, values))));
+            }
+        }
+        all
+    }
+
+    /// Placement `id` of a part, whose materials are the numbers of `surfaces`, where it is what the project has there.
+    pub fn take(&mut self, id: Id, stand: &Stand, coat: Option<usize>, surfaces: &HashMap<usize, String>) -> Option<Placement> {
+        let (definition, mut values) = self.placed.remove(&id)?;
+        let part = self.parts.get_mut(definition)?;
+        for name in &part.materials {
+            let own = values.get(name).and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
+            let surface = coat.or(own).and_then(|index| surfaces.get(&index));
+            values.insert(name.clone(), json!(surface.map_or("", String::as_str)));
+        }
+        // The project holds metres, whose millimetres end in a rounding.
+        for value in values.values_mut() {
+            if let Some(x) = value.as_f64().filter(|_| value.is_f64()) {
+                *value = json!(round(x));
+            }
+        }
+        for (name, own) in SIZES.into_iter().zip(stand.size) {
+            if part.object.parameters.iter().any(|p| p.name == name) {
+                values.entry(name.to_owned()).or_insert(json!(round(own)));
+            }
+        }
+        let covers = part.cover(&values).ok()?;
+        covers.into_iter().flatten().any(|own| stand.fits(own)).then_some(Placement { definition, values })
+    }
+
+    pub fn definition(&self, index: usize) -> &Value {
+        self.parts.get(index).map_or(&Value::Null, |part| &part.definition)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A table the reader made: its plan an outline, its body a slab, their size and finish inputs.
+    fn table(whole: bool) -> Value {
+        let ring = json!([[0, 0], ["Width", 0], ["Width", "Depth"], [0, "Depth"]]);
+        json!({"whole":whole,"definition":{"name":"Table","library_id":"gsm.table","category":"generic","types":{"Standard":{}},
+            "parameters":[{"name":"Width","value":1000},{"name":"Depth","value":500},{"name":"Input_top","kind":"material","value":""}],
+            "forms":[{"profile":ring,"from":700,"to":740,"material":"Input_top"},{"profile":ring,"from":0,"to":10}],
+            "symbols":[{"fill":{"rings":[ring]},"mask":true}]}})
+    }
+
+    fn found(whole: bool) -> crate::engine::PlacedParts {
+        let values = |width: f64| {
+            BTreeMap::from([("Width".to_owned(), json!(width + 4e-10)), ("Depth".into(), json!(500.)), ("Input_top".into(), json!(7))])
+        };
+        BTreeMap::from([(
+            ("guid".into(), "revision".into()),
+            vec![(table(whole), BTreeMap::from([(1, values(1200.)), (2, values(800.))]))],
+        )])
+    }
+
+    #[test]
+    fn a_placement_takes_the_translation_that_covers_its_own_ground() {
+        let surfaces = HashMap::from([(7, "Oak".to_owned()), (9, "Steel".to_owned())]);
+        let size = [1200.0000000004, 500., 740.];
+        let stand = |bounds| Stand { at: [100., 200.], angle: 180., mirrored: true, size, bounds: Some(bounds) };
+        // Reflected about its own x axis and turned half round, it runs back from its origin.
+        let mut objects = LibraryObjects::new(found(true), |_| None);
+        let taken = objects.take(1, &stand([-1100., 100., 200., 700.]), None, &surfaces).unwrap();
+        assert_eq!(taken.values["Input_top"], "Oak");
+        // Its scripts never ask how high it is, and a schedule does.
+        assert_eq!(SIZES.map(|name| taken.values[name].as_f64()), [Some(1200.), Some(500.), Some(740.)]);
+        let definition = objects.definition(taken.definition);
+        assert_eq!(definition["name"], "Table");
+        assert_eq!(definition["parameters"].as_array().unwrap().iter().filter(|input| input["name"] == "Height").count(), 1);
+        // Another size than the project's is another object.
+        assert!(objects.take(2, &stand([-1100., 100., 200., 700.]), None, &surfaces).is_none());
+        // What the project says nothing of is taken as it is.
+        let mut objects = LibraryObjects::new(found(true), |_| None);
+        assert!(objects.take(2, &Stand { bounds: None, ..stand([0.; 4]) }, None, &surfaces).is_some());
+        // Half a script is no translation.
+        assert!(LibraryObjects::new(found(false), |_| None).take(1, &stand([-1100., 100., 200., 700.]), None, &surfaces).is_none());
+    }
+
+    #[test]
+    fn one_surface_all_over_covers_the_bodies_without_any() {
+        let surfaces = HashMap::from([(7, "Oak".to_owned()), (9, "Steel".to_owned())]);
+        let mut objects = LibraryObjects::new(found(true), |id| (id == 1).then_some(9));
+        let free = Stand { at: [0.; 2], angle: 0., mirrored: false, size: [0.; 3], bounds: None };
+        let coated = objects.take(1, &free, Some(9), &surfaces).unwrap();
+        let own = objects.take(2, &free, None, &surfaces).unwrap();
+        assert_eq!([&coated.values["Input_top"], &coated.values[FINISH]], ["Steel", "Steel"]);
+        assert_eq!([&own.values["Input_top"], &own.values[FINISH]], ["Oak", ""]);
+        assert_eq!(objects.definition(0)["forms"][1]["material"], FINISH);
+    }
+}

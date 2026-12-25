@@ -58,76 +58,19 @@ pub(super) fn catalogue(
 
 type Key = (String, String);
 type Pictures = BTreeMap<String, Vec<u8>>;
-type Forms = BTreeMap<u128, std::sync::Arc<[serde_json::Value]>>;
-type PlacedForms = BTreeMap<Key, Forms>;
-type Inputs = std::collections::HashMap<String, f64>;
 
-fn placed_forms(
-    r: &mut (impl Read + Seek),
-    offset: u64,
-    length: u64,
-    budget: &mut Budget,
-    instances: &BTreeSet<u128>,
-    values: &dyn Fn(u128) -> Option<Inputs>,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Forms> {
-    let part = binary::part(r, offset, length, budget, None)?;
-    if !part.placeable || part.signature != "GSYM" || !part.warnings.is_empty() {
-        return Err("unsupported binary object".into());
-    }
-    for &(_, len) in part.scripts.values().chain(&part.params) {
-        budget.take(len)?;
-    }
-    let scripts = source::binary_scripts(&mut *r, &part)?;
-    if part.body_section.is_some()
-        && let Ok(forms) = source::read_forms(r, &part, &scripts, budget)
-    {
-        let shared = std::sync::Arc::<[serde_json::Value]>::from(forms);
-        return Ok(instances.iter().map(|&id| (id, shared.clone())).collect());
-    }
-    let script = scripts.by_role.get("3DSC").ok_or("no detailed model")?;
-    if !script.as_bytes().windows(7).any(|s| s.eq_ignore_ascii_case(b"bprism_")) {
-        return Err("unsupported assembly".into());
-    }
-    let mut placed = Forms::new();
-    let mut previous: Option<(Inputs, std::sync::Arc<[serde_json::Value]>)> = None;
-    for &part in instances {
-        if cancelled() || budget.exhausted {
-            break;
-        }
-        let Some(params) = values(part) else { continue };
-        if let Some((old, forms)) = &previous
-            && *old == params
-        {
-            placed.insert(part, forms.clone());
-        } else if let Ok(forms) = convert::from_inputs(script, &params, "SeatHeight", budget) {
-            let forms = std::sync::Arc::<[serde_json::Value]>::from(forms);
-            placed.insert(part, forms.clone());
-            previous = Some((params, forms));
-        }
-    }
-    if placed.is_empty() {
-        return Err("no matching placement".into());
-    }
-    Ok(placed)
-}
-
-/// Read requested tiles and exact revisions in one walk. Project strings are
-/// never paths. A broken or unsupported part leaves the numeric PLN model
-/// available. Discard all pending entries if a container boundary is invalid.
+/// The pictures named in `names`, and the parts a project places, translated with the parameters of each placement. Project
+/// strings are never paths. Discard all pending entries if a container boundary is invalid.
 pub fn library_assets(
     paths: &[PathBuf],
     names: &BTreeSet<String>,
-    wanted: &BTreeMap<Key, BTreeSet<u128>>,
-    values: &dyn Fn(u128) -> Option<Inputs>,
+    tables: &placed::Tables,
     cancelled: &dyn Fn() -> bool,
-) -> Result<(Pictures, PlacedForms)> {
+) -> Result<(Pictures, BTreeMap<Key, Vec<placed::Placed>>)> {
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
     let mut found = BTreeMap::new();
-    let mut placed = BTreeMap::new();
-    let mut parts = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
     for path in paths {
-        if (found.len() == names.len() && placed.len() == wanted.len()) || budget.exhausted {
+        if found.len() == names.len() || budget.exhausted {
             break;
         }
         if cancelled() {
@@ -140,7 +83,6 @@ pub fn library_assets(
         }
         let mut r = BufReader::new(file);
         let mut pending = BTreeMap::new();
-        let mut models = BTreeMap::new();
         let range = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("libpack")) {
             let Ok(range) = libpack::library_range(&mut r, meta.len(), &mut budget, cancelled) else { continue };
             range
@@ -150,20 +92,6 @@ pub fn library_assets(
         let ok = walk(&mut r, range, "", &mut budget, cancelled, |r, path, offset, length, stored, budget| {
             let leaf = path.rsplit('/').next().unwrap_or_default();
             let Some((base, ext)) = leaf.rsplit_once('.') else { return Ok(()) };
-            if ext.eq_ignore_ascii_case("gsm") && !parts.exhausted && placed.len() + models.len() < wanted.len() {
-                if length >= 128 && length == stored && parts.take(128).is_ok() {
-                    let head = read_at(r, offset, 128)?;
-                    let key = (binary::guid(&head, 72)?, binary::guid(&head, 88)?);
-                    if let Some(instances) = wanted.get(&key)
-                        && !placed.contains_key(&key)
-                        && !models.contains_key(&key)
-                        && let Ok(forms) = placed_forms(r, offset, length, &mut parts, instances, values, cancelled)
-                    {
-                        models.insert(key, forms);
-                    }
-                }
-                return Ok(());
-            }
             if !matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "bmp" | "tif" | "tiff") {
                 return Ok(());
             }
@@ -189,13 +117,12 @@ pub fn library_assets(
         });
         if ok.is_ok() {
             found.extend(pending);
-            placed.extend(models);
         }
     }
     if cancelled() {
         return Err("cancelled".into());
     }
-    Ok((found, placed))
+    Ok((found, placed::placed_parts(paths, tables, cancelled)?))
 }
 
 pub(super) fn walk<R: Read + Seek>(

@@ -15,7 +15,7 @@ const ROLES: [(&str, &str, &str); 9] = [
     ("FMSC", "Script_FM", "fm.gdl"),
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Scripts {
     #[cfg(feature = "archicad")]
     pub(super) by_role: BTreeMap<String, String>,

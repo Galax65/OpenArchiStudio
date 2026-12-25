@@ -176,7 +176,7 @@ fn surface_picture(v: Data<'_>) -> Result<Option<TileReference>> {
 }
 
 impl Project<'_> {
-    pub(super) fn fill_attributes(&mut self, source: &Path) -> Result<(SurfacePictures, crate::engine::PlacedForms)> {
+    pub(super) fn fill_attributes(&mut self, source: &Path) -> Result<(SurfacePictures, crate::engine::PlacedParts)> {
         let mut requests: BTreeMap<String, Vec<(Id, String)>> = BTreeMap::new();
         for &id in self.db.ids("fill-definition") {
             self.progress.check()?;
@@ -219,17 +219,16 @@ impl Project<'_> {
                 Err(why) => self.report.partial(id, &why),
             }
         }
-        let mut placed = crate::engine::PlacedForms::new();
-        let mut revisions = crate::engine::LibraryRequests::new();
-        for &id in self.db.ids("object") {
-            self.progress.check()?;
-            if let Ok(part) = self.db.link(self.db.get(id), "part")
-                && let Some(key) = library::revision(self.db, self.db.get(id), self.db.get(part))
+        let mut placed = crate::engine::PlacedParts::new();
+        let mut tables = crate::engine::PlacedTables::new();
+        for (id, part) in self.placed_parts()? {
+            if let Some(key) = library::revision(self.db, self.db.get(id), self.db.get(part))
+                && let Some(table) = Params::table(self.db, part)
             {
-                revisions.entry(key).or_default().insert(part);
+                tables.entry(key).or_default().insert(id, table.to_vec());
             }
         }
-        if !requests.is_empty() || !revisions.is_empty() {
+        if !requests.is_empty() || !tables.is_empty() {
             let mut local = BTreeMap::new();
             for &id in self.db.ids("library-entry") {
                 self.progress.check()?;
@@ -247,10 +246,9 @@ impl Project<'_> {
                 }
             }
             let missing: std::collections::BTreeSet<_> = requests.keys().filter(|s| !local.contains_key(*s)).cloned().collect();
-            let bytes = if let Some(read) = self.session.library_reader.filter(|_| !missing.is_empty() || !revisions.is_empty()) {
-                let inputs = |part| Params::library_inputs(self.db, part).ok();
-                let (tiles, forms) = read(&library_sources(source), &missing, &revisions, &inputs, &|| self.progress.cancelled())?;
-                placed = forms;
+            let bytes = if let Some(read) = self.session.library_reader.filter(|_| !missing.is_empty() || !tables.is_empty()) {
+                let (tiles, parts) = read(&library_sources(source), &missing, &tables, &|| self.progress.cancelled())?;
+                placed = parts;
                 tiles
             } else {
                 BTreeMap::new()

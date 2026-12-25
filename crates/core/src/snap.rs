@@ -503,6 +503,7 @@ impl<'a> Scene<'a> {
                         crate::object::Mark::Dot { centre, .. } => s.points.push((centre, Kind::Centre, Some(id))),
                         crate::object::Mark::Label { at, .. } => s.points.push((at, Kind::Anchor, Some(id))),
                         crate::object::Mark::Fill { rings, .. } => rings.iter().for_each(|ring| s.ring(ring, Some(id))),
+                        crate::object::Mark::Mask(_) => {}
                     }
                 }
             }

@@ -103,6 +103,24 @@ fn a_blend_of_two_squares_is_the_frustum_made_by_hand() {
 }
 
 #[test]
+fn a_blend_may_have_corners_cut_finer_than_a_line_is_drawn() {
+    // Half a millimetre off each corner, as a rounded cushion has.
+    let cut = |h: f64| {
+        let c = h - 0.5;
+        let p = [[-c, -h], [c, -h], [h, -c], [h, c], [c, h], [-c, h], [-h, c], [-h, -c]];
+        (0..8).map(|i| line(p[i], p[(i + 1) % 8])).collect::<Vec<_>>()
+    };
+    let s = made(json!([{"sketch": cut(50.0), "top": cut(40.0), "from": 0, "to": 100}])).unwrap();
+    let (tris, v) = solid(object(&s), "A", 0);
+    assert!(watertight(&tris));
+    assert!((v - frustum(100.0, 1e4 - 0.5, 6400.0 - 0.5)).abs() < 5.0, "{v}");
+    // One that crosses itself, or a line left open, is still refused.
+    let mut open = cut(50.0);
+    open.pop();
+    assert!(made(json!([{"sketch": open, "top": cut(40.0), "to": 100}])).is_err());
+}
+
+#[test]
 fn a_blend_flexes_with_its_types_and_twists() {
     let half = |e: &str| json!(format!("{e} / 2"));
     let base = vec![
@@ -414,6 +432,58 @@ fn what_cant_be_blended_or_swept_is_refused_saying_why() {
         let e = made(forms.clone()).err().unwrap_or_else(|| panic!("{forms} should have been refused"));
         assert!(e.to_lowercase().contains(says), "{forms}: {e}");
     }
+}
+
+#[test]
+fn a_swept_circle_has_as_many_sides_as_it_says() {
+    let path = json!([line([0.0, 0.0], [1000.0, 0.0])]);
+    let bar = |count: Value, profile: Value| made(json!([{"sketch": path, "sweep": {"profile": profile}, "circle_segments": count}]));
+    let round = json!([{"centre": [0, 0], "radius": 100}]);
+    for (count, sides) in [(json!(8), 8.0), (json!("W / 100"), 10.0)] {
+        let (tris, volume) = solid(object(&bar(count, round.clone()).unwrap()), "A", 0);
+        let section = sides / 2.0 * (std::f64::consts::TAU / sides).sin() * 100.0 * 100.0;
+        assert!((volume / (section * 1000.0) - 1.0).abs() < 1e-9 && watertight(&tris), "{sides}: {volume}");
+    }
+    assert!(bar(json!(8), json!(sq(100.0))).err().unwrap().contains("circle_segments"));
+    assert!(bar(json!(2), round).err().unwrap().contains("segments"));
+}
+
+#[test]
+fn a_sweeps_end_is_rounded_as_deep_as_it_is_long_and_round_a_hollow_corner() {
+    let end = |length: f64, profile: Value, radius: f64| {
+        made(json!([{"plane": "yz", "sketch": [line([0.0, 0.0], [0.0, length])], "sweep": {"profile": profile}, "end_radius": radius}]))
+    };
+    // What a fillet of `r` takes along a straight edge, and at a corner turned out, less what a corner turned in shares.
+    let quarter = std::f64::consts::FRAC_PI_4;
+    for (length, profile, area, edge, corners) in [
+        (50.0, json!(sq(300.0)), 360_000.0, 2400.0, 4.0),
+        (
+            200.0,
+            json!([
+                line([0.0, 0.0], [600.0, 0.0]),
+                line([600.0, 0.0], [600.0, 300.0]),
+                line([600.0, 300.0], [300.0, 300.0]),
+                line([300.0, 300.0], [300.0, 600.0]),
+                line([300.0, 600.0], [0.0, 600.0]),
+                line([0.0, 600.0], [0.0, 0.0])
+            ]),
+            270_000.0,
+            2400.0,
+            4.0,
+        ),
+    ] {
+        let (tris, volume) = solid(object(&end(length, profile, 50.0).unwrap()), "A", 0);
+        // The square of what is left out at a height, over the height: r³ (5/3 - π/2), once for each quarter turned out.
+        let taken = edge * 2500.0 * (1.0 - quarter) - corners * 125_000.0 * (5.0 / 3.0 - 2.0 * quarter);
+        assert!((volume - (area * length - taken)).abs() < 0.05 * taken && watertight(&tris), "{length}: {volume}, {taken} taken");
+    }
+    assert!(end(40.0, json!(sq(300.0)), 50.0).err().unwrap().contains("end radius"));
+    // Corners rounded finer than a line may be, one of them to nothing.
+    let points = [[-300.0, -299.5], [-299.5, -300.0], [300.0, -300.0], [300.0, -300.0], [300.0, 300.0], [-300.0, 300.0]];
+    let fine: Vec<Value> = (0..points.len()).map(|i| line(points[i], points[(i + 1) % points.len()])).collect();
+    let (tris, volume) = solid(object(&end(200.0, json!(fine), 50.0).unwrap()), "A", 0);
+    let (_, square) = solid(object(&end(200.0, json!(sq(300.0)), 50.0).unwrap()), "A", 0);
+    assert!(watertight(&tris) && volume < square && volume > square - 200.0, "{volume} of {square}");
 }
 
 #[test]

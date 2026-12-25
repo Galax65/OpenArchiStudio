@@ -1058,9 +1058,24 @@ impl VAlign {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
     Line(Vec<P2>),
-    Dot { centre: P2, radius: f64 },
-    Label { at: P2, height: f64, text: String, align: Align },
-    Fill { rings: Vec<Vec<P2>>, pattern: Option<String>, origin: P2, x: P2 },
+    Dot {
+        centre: P2,
+        radius: f64,
+    },
+    Label {
+        at: P2,
+        height: f64,
+        text: String,
+        align: Align,
+    },
+    Fill {
+        rings: Vec<Vec<P2>>,
+        pattern: Option<String>,
+        origin: P2,
+        x: P2,
+    },
+    /// What the rings enclose hides all that is drawn before it.
+    Mask(Vec<Vec<P2>>),
 }
 
 /// A mark, the subcategory key it is drawn in (`dooropening`; none, its object's category) and the colour its symbol gives
@@ -1080,6 +1095,7 @@ impl Mark {
                 origin: f(*origin),
                 x: f(*x),
             },
+            Mark::Mask(rings) => Mark::Mask(rings.iter().map(|l| l.iter().map(|p| f(*p)).collect()).collect()),
         }
     }
 
@@ -1089,14 +1105,21 @@ impl Mark {
             Mark::Line(pts) => pts.clone(),
             Mark::Dot { centre, .. } => vec![*centre],
             Mark::Label { at, .. } => vec![*at],
-            Mark::Fill { rings, .. } => rings.iter().flatten().copied().collect(),
+            Mark::Fill { rings, .. } | Mark::Mask(rings) => rings.iter().flatten().copied().collect(),
         }
     }
 }
 
+/// A disc as the plan draws it.
+pub fn disc(centre: P2, radius: f64) -> Vec<P2> {
+    const SIDES: usize = 24;
+    let at = |k: usize| (std::f64::consts::TAU * k as f64 / SIDES as f64).sin_cos();
+    (0..SIDES).map(at).map(|(s, c)| P2(centre.0 + radius * c, centre.1 + radius * s)).collect()
+}
+
 /// The most rings a component's `fill` symbol has, and points a ring of it has: a circle sketched round is chords of 5
 /// degrees at most. (An annotation object's fill has its own limits, `annotation::check`.)
-pub const MAX_LOOPS: usize = 16;
+pub const MAX_LOOPS: usize = 256;
 pub const MAX_LOOP_POINTS: usize = 256;
 
 /// What a component's fill's `rings` enclose, solved as a drafting filled region's sketch is (`sketch::solve`): each outline
@@ -1106,6 +1129,28 @@ pub fn fill_profile(rings: &[Vec<P2>]) -> Result<crate::sketch::Profile, Vec<cra
     let lines: Vec<crate::sketch::SketchLine> =
         rings.iter().flat_map(|ring| crate::geom::ring_edges(ring).map(|(a, b)| crate::sketch::SketchLine::new(a, b))).collect();
     crate::sketch::solve(&lines)
+}
+
+/// What a mask's rings enclose. A formula may bring two corners together or lay an edge over another, and a mask is only there
+/// to hide: edges too short to draw are left out, and rings that enclose nothing hide nothing.
+pub fn mask_regions(rings: &[Vec<P2>]) -> Vec<crate::geom::Region> {
+    if let Ok(profile) = fill_profile(rings) {
+        return profile.regions;
+    }
+    let thin = |ring: &Vec<P2>| {
+        let mut kept: Vec<P2> = Vec::with_capacity(ring.len());
+        for p in ring {
+            if kept.last().is_none_or(|q| q.dist(*p) > crate::model::TOL) {
+                kept.push(*p);
+            }
+        }
+        while kept.len() > 1 && kept[0].dist(kept[kept.len() - 1]) <= crate::model::TOL {
+            kept.pop();
+        }
+        kept
+    };
+    let rings: Vec<_> = rings.iter().map(thin).filter(|ring| ring.len() > 2).collect();
+    fill_profile(&rings).map(|profile| profile.regions).unwrap_or_default()
 }
 
 /// A mark an object's plan draws in its own axes, and no view shows otherwise (a door's swing, a socket's circle): a `line`
@@ -1131,6 +1176,10 @@ pub struct Symbol {
     /// A filled area; none for a line, an arc, a text or a dot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
+    /// A component's dot or fill that is not seen itself: it hides, in the colour of the paper, the symbols before it in its
+    /// list and what lies under the object.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mask: bool,
     /// The project's line style its line or arc is drawn in; none, `Thin Lines`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
@@ -1340,7 +1389,7 @@ pub struct Form {
     /// Rectangular grid of bars. Counts on the two sketch axes and their common width in millimetres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lattice: Option<[Expr; 3]>,
-    /// Number of chords in a circular extrusion, when specified by its designer.
+    /// Number of chords in a circle that is extruded or swept, when specified by its designer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub circle_segments: Option<Expr>,
     /// Tangent panels per full turn for a bent sheet with a circular generator.
@@ -3092,9 +3141,8 @@ impl ObjectDefinition {
         }
         for (i, form) in self.forms.iter().enumerate() {
             let who = format!("form {}", i + 1);
-            let ways = usize::from(form.boundary().next().is_some())
-                + usize::from(!form.mesh.is_empty())
-                + usize::from(form.polyhedron.is_some());
+            let ways =
+                usize::from(form.boundary().next().is_some()) + usize::from(!form.mesh.is_empty()) + usize::from(form.polyhedron.is_some());
             if ways != 1 && !(ways == 0 && form.reach.is_some()) {
                 return Err(format!("{who}: it takes a `sketch` (or its `profile` or `circle`), a `mesh` or a `polyhedron`, one of them"));
             }
@@ -3141,8 +3189,8 @@ impl ObjectDefinition {
             {
                 return Err(format!("{who}: tangent panels need an extrusion and 12 to 256 divisions per turn"));
             }
-            if form.circle_segments.is_some() && (form.kind() != forms::FormKind::Extrusion || form.circle_ref().is_none()) {
-                return Err(format!("{who}: circle_segments requires a circular extrusion"));
+            if form.circle_segments.is_some() && !form.round_section() {
+                return Err(format!("{who}: circle_segments requires one circle, extruded or swept"));
             }
             if form.lattice.is_some() && (form.kind() != forms::FormKind::Extrusion || form.void || form.faceted()) {
                 return Err(format!("{who}: a lattice needs a solid extrusion"));
@@ -3227,6 +3275,13 @@ impl ObjectDefinition {
                     "symbol {}: a component's symbol repeats on up to {} axes, an annotation's on none",
                     i + 1,
                     Symbol::AXES
+                ));
+            }
+            let pattern = y.fill.as_ref().is_some_and(|f| f.pattern.is_some());
+            if y.mask && (self.is_paper() || y.dot.is_none() && y.fill.is_none() || y.color.is_some() || pattern) {
+                return Err(format!(
+                    "symbol {}: `mask` is for a component's `dot` or `fill` with no colour and no pattern (an annotation's fill has the type Masking)",
+                    i + 1
                 ));
             }
             if let Some(p) = y.fill.as_ref().and_then(|f| f.pattern.as_ref())
@@ -3595,6 +3650,9 @@ impl ObjectDefinition {
             if r <= 0.0 {
                 return Err(said(format!("its dot has radius {r}; it needs a radius above zero")));
             }
+            if sym.mask {
+                return Ok(Some((Mark::Mask(vec![disc(centre, r)]), sub, color)));
+            }
             return Ok(Some((Mark::Dot { centre, radius: r }, sub, color)));
         }
         if let Some(f) = &sym.fill {
@@ -3605,6 +3663,10 @@ impl ObjectDefinition {
                     ring.push(P2(n(a)?, n(b)?));
                 }
                 rings.push(ring);
+            }
+            // Where a mask encloses nothing for these values there is nothing to hide.
+            if sym.mask {
+                return Ok(Some((Mark::Mask(rings), sub, color)));
             }
             // Nested as a drafting filled region's sketch is: a ring that crosses another, or one that encloses nothing, is refused.
             if let Err(problems) = fill_profile(&rings) {
@@ -3743,7 +3805,19 @@ impl ObjectDefinition {
             // Seen from above: a sweep on a level plane, the band it covers; else the hull of what it builds.
             let (outline, holes) =
                 plan.unwrap_or_else(|| (crate::geom::hull(tris.iter().flatten().map(|p| P2(p[0], p[1])).collect()), Vec::new()));
-            Piece { caps: tris.len(), tris, outline, holes, bottom, top, material, round: false, surface: form.open_sweep(), vis: None, layer: None }
+            Piece {
+                caps: tris.len(),
+                tris,
+                outline,
+                holes,
+                bottom,
+                top,
+                material,
+                round: false,
+                surface: form.open_sweep(),
+                vis: None,
+                layer: None,
+            }
         } else {
             let (regions, lattice_cap) = form.profile_with_cap(&mut num)?;
             let (from, to) = (num(&form.from)?, num(&form.to)?);

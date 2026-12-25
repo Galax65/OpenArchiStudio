@@ -1006,7 +1006,8 @@ impl ObjectEditor {
         if let Some(i) = index {
             let values = self.values();
             let f = self.object_definition()?;
-            if let Some(openarchistudio_core::object::Mark::Fill { rings, .. }) = f.symbol_mark(i, &values, None)? {
+            use openarchistudio_core::object::Mark;
+            if let Some(Mark::Fill { rings, .. } | Mark::Mask(rings)) = f.symbol_mark(i, &values, None)? {
                 for ring in &rings {
                     lines.extend(openarchistudio_core::geom::ring_edges(ring).map(|(a, b)| SketchLine::new(a, b)));
                 }

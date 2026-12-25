@@ -374,3 +374,40 @@ fn the_luminaires_fill_is_exported_to_svg_and_dxf() {
     assert!(lines.contains(&"HATCH") && hatches_in_yellow >= 2, "two yellow hatches: {hatches_in_yellow}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_mask_hides_the_symbols_before_it_and_what_is_under_the_object() {
+    let mut s = Session::new();
+    let square = |h: f64| json!([[[-h, -h], [h, -h], [h, h], [-h, h]]]);
+    let across = |y: f64| json!({"line": [[-390, y], [390, y]]});
+    let object = |name: &str, symbols: Value| json!({"name": name, "category": "generic", "types": {"A": {}}, "symbols": symbols});
+    run(&mut s, "object", object("Under", json!([{"fill": {"rings": square(350.0)}, "color": YELLOW}])));
+    // Its last edge is shorter than any a line is drawn with.
+    let ring = json!([[[-200, -200], [200, -200], [200, 200], [-200, 200], [-200, -199.5]]]);
+    let seat = json!([
+        across(0.0),
+        {"fill": {"rings": ring}, "mask": true},
+        across(100.0),
+        {"dot": {"centre": [0, 100], "radius": 50}, "mask": true}
+    ]);
+    run(&mut s, "object", object("Seat", seat));
+    place(&mut s, "Under");
+    place(&mut s, "Seat");
+    let d = plan(&s);
+    let at = |x: f64, y: f64| pixel(&d, P2(1000.0 + x, 1000.0 + y));
+    assert!(is_yellow(at(300.0, -300.0)), "beside it: {:?}", at(300.0, -300.0));
+    assert_eq!(at(150.0, 0.0), PAPER, "the line before it, and the object under it");
+    assert_ne!(at(150.0, 100.0), PAPER, "the line after it");
+    assert_eq!(at(0.0, 100.0), PAPER, "the disc over that line");
+    for wrong in [
+        json!({"line": [[0, 0], [1, 1]], "mask": true}),
+        json!({"fill": {"rings": square(9.0)}, "color": [1, 2, 3], "mask": true}),
+        json!({"fill": {"rings": square(9.0), "pattern": "Diagonal Up"}, "mask": true}),
+    ] {
+        let e = s.execute("object", &object("Bad", json!([wrong]))).unwrap_err();
+        assert!(e.contains("`mask`"), "{e}");
+    }
+    // One that encloses nothing hides nothing, and is no reason to refuse the object.
+    let folded = json!({"fill": {"rings": [[[0, 0], [100, 100], [100, 0], [0, 100]]]}, "mask": true});
+    run(&mut s, "object", object("Folded", json!([folded, across(0.0)])));
+}

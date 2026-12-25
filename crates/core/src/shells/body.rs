@@ -134,9 +134,11 @@ impl Stencil {
         let [lo, hi] = flat.reach();
         let long = 2. * lo.dist(hi) + 1.;
         let up = across.perp() * long;
-        hits.chunks_exact(2)
-            .map(|pair| {
-                let (a, b) = (across * pair[0].max(-long), across * pair[1].min(long));
+        hits.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[from, to]| {
+                let (a, b) = (across * from.max(-long), across * to.min(long));
                 Region::of(&[vec![a - up, b - up, b + up, a + up]])
             })
             .collect()

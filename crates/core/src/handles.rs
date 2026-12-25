@@ -188,7 +188,7 @@ pub fn command(m: &Model, id: Id, handle: Handle, to: P2, z: f64) -> Option<(&'s
             let mut changed = json!(new).as_object().cloned().unwrap_or_default();
             changed.retain(|k, v| was.get(k) != Some(v));
             changed.insert("id".into(), json!(id));
-            (changed.len() > 1).then(|| ("modify", Value::Object(changed)))
+            (changed.len() > 1).then_some(("modify", Value::Object(changed)))
         }
         _ => None,
     }
@@ -393,7 +393,9 @@ mod tests {
         assert_eq!(shell(&s, id).sweep, crate::shells::Sweep::Extruded { along: [0.0, 6000.0, 0.0] });
         let of_hole = |s: &Session| {
             let (x, m) = (shell(s, id), &s.model);
-            x.outlines(m).get(1).map(|h| h.iter().map(|p| (p.0.round() as i64, p.1.round() as i64)).collect::<std::collections::BTreeSet<_>>())
+            x.outlines(m)
+                .get(1)
+                .map(|h| h.iter().map(|p| (p.0.round() as i64, p.1.round() as i64)).collect::<std::collections::BTreeSet<_>>())
         };
         let hole = of_hole(&s);
         apply(&mut s, id, Handle::Face(0), P2(-1000.0, 0.0), 0.0);

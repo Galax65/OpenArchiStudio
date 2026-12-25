@@ -12,8 +12,6 @@ pub(super) fn same(a: &str, b: &str) -> bool {
 }
 
 type P2 = [f64; 2];
-/// How high an outline lies, and its corners.
-type Level = (f64, Vec<P2>);
 
 /// A surface with nothing at its end has no native form that follows the inputs.
 const OPEN: &str = "a body open at its end drawn closed";
@@ -22,52 +20,55 @@ fn known(values: &[String]) -> bool {
     values.iter().all(|v| number(v).is_ok())
 }
 
-/// A convex outline moved inwards, in millimetres. Sides that the move swallows are gone.
-fn inset(outline: &[P2], by: f64) -> Result<Vec<P2>> {
+/// Whether an outline moved inwards by `hill`, in millimetres, is still there. One turned in anywhere keeps each of its sides.
+fn roundable(outline: &[P2], hill: f64) -> Result<()> {
     const NEAR: f64 = 1e-6;
-    let n = outline.len();
-    let twice: f64 = (0..n).map(|i| (outline[i], outline[(i + 1) % n])).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum();
-    if twice.abs() < NEAR {
+    let mut ring = outline.to_vec();
+    ring.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < NEAR);
+    let n = ring.len();
+    let next = |k: usize| (k + 1) % n;
+    let twice: f64 = (0..n).map(|k| ring[k][0] * ring[next(k)][1] - ring[k][1] * ring[next(k)][0]).sum();
+    if n < 3 || twice.abs() < NEAR {
         return Err("empty outline".into());
     }
-    let mut kept = outline.to_vec();
-    kept.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < NEAR);
-    let mut ring = kept.clone();
-    for i in 0..kept.len() {
-        let (a, b) = (kept[i], kept[(i + 1) % kept.len()]);
-        let (x, y) = (b[0] - a[0], b[1] - a[1]);
-        let long = x.hypot(y);
-        if long < NEAR {
-            continue;
-        }
-        // How far a point is inside this side.
-        let depth = |p: P2| ((p[1] - a[1]) * x - (p[0] - a[0]) * y) / long * twice.signum();
-        if kept.iter().any(|p| depth(*p) < -1e-3) {
-            return Err("hollow outline".into());
-        }
-        let mut cut: Vec<P2> = Vec::new();
-        for (j, p) in ring.iter().enumerate() {
-            let q = ring[(j + 1) % ring.len()];
-            let (d, e) = (depth(*p) - by, depth(q) - by);
-            if d >= -NEAR {
-                cut.push(*p);
+    if twice < 0. {
+        ring.reverse();
+    }
+    // The way each side runs.
+    let ways: Vec<P2> = (0..n)
+        .map(|k| [ring[next(k)][0] - ring[k][0], ring[next(k)][1] - ring[k][1]])
+        .map(|[x, y]| [x / x.hypot(y).max(NEAR), y / x.hypot(y).max(NEAR)])
+        .collect();
+    let turn = |k: usize| ways[k][0] * ways[next(k)][1] - ways[k][1] * ways[next(k)][0];
+    let left = if (0..n).any(|k| turn(k) < -1e-8) {
+        // What the corners at both ends take of a side when it moves in, for each millimetre it does.
+        let takes = |k: usize| turn(k) / (1. + ways[k][0] * ways[next(k)][0] + ways[k][1] * ways[next(k)][1]).max(1e-3);
+        (0..n).all(|k| {
+            let long = (ring[next(k)][0] - ring[k][0]).hypot(ring[next(k)][1] - ring[k][1]);
+            long > hill * (takes(k) + takes((k + n - 1) % n)) + NEAR
+        })
+    } else {
+        // The half-planes behind the sides moved in have something in common.
+        let mut kept = ring.clone();
+        for (p, way) in ring.iter().zip(&ways) {
+            let depth = |q: P2| (q[1] - p[1]) * way[0] - (q[0] - p[0]) * way[1] - hill;
+            let mut cut: Vec<P2> = Vec::new();
+            for (j, p) in kept.iter().enumerate() {
+                let q = kept[(j + 1) % kept.len()];
+                let (d, e) = (depth(*p), depth(q));
+                if d >= 0. {
+                    cut.push(*p);
+                }
+                if d.min(e) < 0. && d.max(e) > 0. {
+                    let k = d / (d - e);
+                    cut.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]);
+                }
             }
-            if d.min(e) < -NEAR && d.max(e) > NEAR {
-                let k = d / (d - e);
-                cut.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]);
-            }
+            kept = cut;
         }
-        ring = cut;
-    }
-    let close = |a: &P2, b: &P2| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3;
-    ring.dedup_by(|a, b| close(a, b));
-    while ring.len() > 1 && close(&ring[0], &ring[ring.len() - 1]) {
-        ring.pop();
-    }
-    if ring.len() < 3 {
-        return Err("swallowed outline".into());
-    }
-    Ok(ring)
+        (0..kept.len()).map(|k| (kept[k], kept[(k + 1) % kept.len()])).map(|(p, q)| p[0] * q[1] - p[1] * q[0]).sum::<f64>() > 1.
+    };
+    if left { Ok(()) } else { Err("a hill wider than its prism".into()) }
 }
 
 impl Context<'_> {
@@ -88,7 +89,13 @@ impl Context<'_> {
         let back = number(angle).map_or_else(|_| format!("(0-({angle}))"), |a| (-a).to_string());
         let path =
             json!([{"start":["0", "0"],"end":[limited(part(turned("cos"), &bend))?, limited(part(turned("sin"), &bend))?],"turn":back}]);
-        let mut form = json!({"plane":"xz","sketch":path,"sweep":{"profile":[{"centre":[0, 0],"radius":mm(radius)}]},"material":b.surface});
+        let mut form = json!({
+            "plane":"xz",
+            "sketch":path,
+            "sweep":{"profile":[{"centre":[0, 0],"radius":mm(radius)}]},
+            "circle_segments":frame::sides(b),
+            "material":b.surface,
+        });
         frame.hold(&mut form)?;
         b.body(form)
     }
@@ -99,8 +106,8 @@ impl Context<'_> {
         let [_, _, _, shape @ ..] = args else { return Err("invalid bent prism".into()) };
         let shape = shape.iter().map(|x| b.fixed::<f64>(x, "dynamic bent prism")).collect::<Result<Vec<_>>>()?;
         let sides = b.vars.get(RESOL).and_then(|n| number(n).ok()).map_or(36, |n| n.clamp(3., 256.) as usize);
-        let mesh = assembly::geometry::bent(sides, &shape, None)?;
-        if mesh.is_empty() || !assembly::geometry::closed(&mesh) {
+        let mesh = bent::bent(sides, &shape)?;
+        if mesh.is_empty() || !bent::closed(&mesh) {
             return Err("open bent prism".into());
         }
         let mut form = json!({"mesh":mesh,"material":b.surface});
@@ -108,51 +115,59 @@ impl Context<'_> {
         b.body(form)
     }
 
-    /// A prism whose top edge is rounded. The round is a stack of native blends when the outline is convex and everything
-    /// about it is known; what is left to draw as a plain prism comes back as its fields.
-    pub(super) fn hilled(&mut self, b: &mut Builder, frame: &mut Frame, args: &[String], header: usize) -> Result<Vec<String>> {
-        const STEPS: usize = 3;
-        let [count, height, angle, hill, ..] = args else { return Err("invalid hilled prism".into()) };
-        let plain = |height: String| {
-            let mut fields = vec![count.clone(), height];
-            fields.extend_from_slice(args.get(header..).unwrap_or_default());
-            fields
+    /// A prism whose top edge is rounded: its outline swept up, with a round end. What no such end fits comes back as the
+    /// fields of a plain prism.
+    pub(super) fn hilled(&mut self, b: &mut Builder, frame: &Frame, args: &[String], header: usize) -> Result<Option<Vec<String>>> {
+        let ([count, height, angle, hill, ..], Some(points)) = (args, args.get(header..)) else {
+            return Err("invalid hilled prism".into());
         };
+        let plain = || Some([&[count.clone(), height.clone()], points].concat());
         if same(hill, "0") {
-            return Ok(plain(height.clone()));
+            return Ok(plain());
         }
-        let rings = || -> Result<(f64, Vec<Level>)> {
-            let (height, hill) = (number(height)?, number(hill)?);
-            if number(angle)? != 0. || hill < 0. || hill > height {
+        let mut outline = || -> Result<Vec<[String; 2]>> {
+            if number(angle)? != 0. || number(height).is_ok_and(|x| x <= 0.) || number(hill).is_ok_and(|x| x < 0.) {
                 return Err("sloped hill".into());
             }
-            let mut outline = Vec::new();
-            for point in args[header..].as_chunks::<3>().0 {
+            if algebra::together(height, -1., hill).is_some_and(|left| left < -1e-9) {
+                return Err("hill higher than its prism".into());
+            }
+            let mut rows = Vec::with_capacity(points.len());
+            for point in points.as_chunks::<3>().0 {
                 // Curves and holes would need their own rounding.
-                if !(0.0..128.).contains(&number(&point[2])?) {
+                if !(0..128).contains(&b.fixed::<i32>(&point[2], "dynamic polygon edge")?) {
                     return Err("compound outline".into());
                 }
-                outline.push([number(&point[0])? * 1000., number(&point[1])? * 1000.]);
+                // Along the path up, the section's first direction is the Y axis.
+                rows.extend([point[1].clone(), point[0].clone(), point[2].clone()]);
             }
-            let quarter = |i: usize| (i as f64 / STEPS as f64 * std::f64::consts::FRAC_PI_2).sin_cos();
-            let ring = |i: usize| {
-                let (up, level) = quarter(i);
-                Ok(((height - hill + hill * up) * 1000., inset(&outline, hill * (1. - level) * 1000.)?))
-            };
-            Ok((height - hill, (0..=STEPS).map(ring).collect::<Result<_>>()?))
-        }();
-        let Ok((straight, rings)) = rings else {
-            self.warn("rounded prism edge omitted");
-            return Ok(plain(height.clone()));
+            let Outline { mut rings, .. } = self.outline(b, &mut Frame::default(), &rows, 3, false)?.filled()?;
+            let (mut ring, _) = rings.pop().ok_or("empty outline")?;
+            // Rounded corners begin and end where the sides do.
+            ring.dedup_by(|a, b| same(&a[0], &b[0]) && same(&a[1], &b[1]));
+            if ring.len() > 1 && same(&ring[0][0], &ring[ring.len() - 1][0]) && same(&ring[0][1], &ring[ring.len() - 1][1]) {
+                ring.pop();
+            }
+            let known: Result<Vec<P2>> = ring.iter().map(|p| Ok([number(&p[0])?, number(&p[1])?])).collect();
+            if let (Ok(ring), Ok(hill)) = (known, number(hill)) {
+                roundable(&ring, hill * 1000.)?;
+            }
+            Ok(ring)
         };
-        for pair in rings.windows(2) {
-            let [(from, low), (to, high)] = pair else { continue };
-            let at = |points: &[P2]| lines(&points.iter().map(|p| p.map(|x| x.to_string())).collect::<Vec<_>>(), true);
-            let mut form = json!({"sketch":at(low),"top":at(high),"from":from,"to":to,"material":b.surface});
-            frame.hold(&mut form)?;
-            b.body(form)?;
-        }
-        Ok(plain(straight.to_string()))
+        let Ok(ring) = outline() else {
+            self.warn("rounded prism edge omitted");
+            return Ok(plain());
+        };
+        let mut form = json!({
+            "plane":"yz",
+            "sketch":[{"start":["0", "0"],"end":["0", mm(height)]}],
+            "sweep":{"profile":lines(&ring, true)},
+            "end_radius":mm(hill),
+            "material":b.surface,
+        });
+        frame.hold(&mut form)?;
+        b.body(form)?;
+        Ok(None)
     }
 
     /// Half an ellipsoid over the axes' own plane: half a ball, drawn out to its height.
@@ -344,6 +359,7 @@ impl Context<'_> {
             "plane":plane,
             "sketch":lines(&path, false),
             "sweep":{"profile":[{"centre":[0, 0],"radius":mm(radius)}]},
+            "circle_segments":frame::sides(b),
             "material":b.surface,
         });
         frame.hold(&mut form)?;

@@ -201,7 +201,7 @@ impl Scene<'_> {
                         openarchistudio_core::object::lettering(&text, at, height, align).iter().flat_map(|stroke| open(stroke)).collect()
                     }
                     // A fill's rings, each closed: picked and boxed by its outline, as its lines would be.
-                    Ok(Some(Mark::Fill { rings, .. })) => rings
+                    Ok(Some(Mark::Fill { rings, .. } | Mark::Mask(rings))) => rings
                         .iter()
                         .flat_map(|ring| {
                             let mut closed = ring.clone();

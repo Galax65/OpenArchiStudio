@@ -29,10 +29,6 @@ impl std::ops::DerefMut for Buffer {
 }
 
 impl Buffer {
-    pub(super) fn is_empty(&self) -> bool {
-        self.now.is_empty() && self.ways.is_empty()
-    }
-
     /// How many values are left, as a formula.
     pub(super) fn count(&self, shared: &Shared) -> Result<String> {
         let mut ways = self.ways.iter().rev();

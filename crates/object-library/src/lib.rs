@@ -6,7 +6,11 @@ mod binary;
 #[cfg(feature = "archicad")]
 mod container;
 #[cfg(feature = "archicad")]
+mod placed;
+#[cfg(feature = "archicad")]
 pub use container::library_assets;
+#[cfg(feature = "archicad")]
+pub use placed::placed_parts;
 mod convert;
 #[cfg(feature = "archicad")]
 mod drawing;
@@ -95,6 +99,7 @@ pub struct Part {
     #[cfg(feature = "archicad")]
     body_section: Option<(u64, usize)>,
     #[serde(skip)]
+    #[cfg(feature = "archicad")]
     drawing_section: Option<(u64, usize)>,
     #[serde(skip)]
     #[cfg(feature = "archicad")]
@@ -111,7 +116,7 @@ impl Part {
     }
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Entry {
     #[serde(skip)]
     source: PathBuf,

@@ -4,6 +4,7 @@
 //! against a [`Meter`], so a hostile shape ends in an error, not a hang.
 
 use crate::view3d::{P3, add, cross, dot, mul, sub};
+use std::borrow::Cow;
 
 /// Triangles either solid may have.
 pub const MAX_TRIANGLES: usize = 20_000;
@@ -277,19 +278,78 @@ fn bounds(tris: &[[P3; 3]]) -> (P3, P3) {
 /// `solid` less what `void` takes of it: each a closed surface of triangles turned outward; what's
 /// left, as triangles, none if the void swallows it. A void away from it leaves it as it was.
 pub fn subtract(solid: &[[P3; 3]], void: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
-    for (what, n) in [("the form cut", solid.len()), ("the void", void.len())] {
-        if n > MAX_TRIANGLES {
-            return Err(format!("{what} has {n} triangles; it can't have more than {MAX_TRIANGLES} to cut"));
+    Cutter::new(void).cut(solid, meter)
+}
+
+/// Whether a polygon lies wholly beyond one side of a box.
+fn beyond(p: &Poly, lo: P3, hi: P3) -> bool {
+    (0..3).any(|k| p.v.iter().all(|q| q[k] > hi[k] + EPS) || p.v.iter().all(|q| q[k] < lo[k] - EPS))
+}
+
+/// A solid that others are cut with. Its tree is made once, for the first of them it meets, however many there are: a wall
+/// across a railing cuts hundreds of bars.
+pub(crate) struct Cutter<'a> {
+    tris: Cow<'a, [[P3; 3]]>,
+    tree: Option<Bsp>,
+}
+
+impl<'a> Cutter<'a> {
+    pub(crate) fn new(tris: impl Into<Cow<'a, [[P3; 3]]>>) -> Self {
+        Self { tris: tris.into(), tree: None }
+    }
+
+    /// Whether it was made of these triangles.
+    pub(crate) fn is(&self, tris: &[[P3; 3]]) -> bool {
+        *self.tris == *tris
+    }
+
+    fn tree(&mut self, meter: &mut Meter) -> Result<&Bsp, String> {
+        let tree = match self.tree.take() {
+            Some(tree) => tree,
+            None if self.tris.len() > MAX_TRIANGLES => return Err(TOO_MUCH.into()),
+            None => Bsp::of(&self.tris, meter)?,
+        };
+        Ok(self.tree.insert(tree))
+    }
+
+    /// What is left of `solid`, as [`subtract`] says.
+    pub(crate) fn cut(&mut self, solid: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
+        for (what, n) in [("the form cut", solid.len()), ("the void", self.tris.len())] {
+            if n > MAX_TRIANGLES {
+                return Err(format!("{what} has {n} triangles; it can't have more than {MAX_TRIANGLES} to cut"));
+            }
         }
+        let ((lo_s, hi_s), (lo_v, hi_v)) = (bounds(solid), bounds(&self.tris));
+        if (0..3).any(|k| lo_v[k] > hi_s[k] + EPS || hi_v[k] < lo_s[k] - EPS) {
+            return Ok(solid.to_vec());
+        }
+        let mut cut = Difference::new(solid, meter)?;
+        cut.detailed = false;
+        cut.take(self, meter)?;
+        Ok(cut.finish())
     }
-    let ((lo_s, hi_s), (lo_v, hi_v)) = (bounds(solid), bounds(void));
-    if (0..3).any(|k| lo_v[k] > hi_s[k] + EPS || hi_v[k] < lo_s[k] - EPS) {
-        return Ok(solid.to_vec());
+
+    /// What of a surface is outside of it, as [`exposed_faces`] says.
+    pub(crate) fn exposed(&mut self, surface: Vec<[P3; 3]>, meter: &mut Meter, both: bool) -> Result<Vec<[P3; 3]>, String> {
+        if surface.is_empty() || self.tris.is_empty() {
+            return Ok(surface);
+        }
+        if surface.len() > MAX_TRIANGLES {
+            return Err(TOO_MUCH.into());
+        }
+        let ((lo, hi), (a, b)) = (bounds(&surface), bounds(&self.tris));
+        if (0..3).any(|k| a[k] > hi[k] + EPS || b[k] < lo[k] - EPS) {
+            return Ok(surface);
+        }
+        let tree = self.tree(meter)?;
+        let mut outside = tree.clip(surface.iter().filter_map(Poly::of).collect(), meter)?;
+        if both {
+            outside.iter_mut().for_each(Poly::flip);
+            outside = tree.clip(outside, meter)?;
+            outside.iter_mut().for_each(Poly::flip);
+        }
+        Ok(outside.iter().flat_map(Poly::triangles).collect())
     }
-    let mut cut = Difference::new(solid, meter)?;
-    cut.detailed = false;
-    cut.remove(void, meter)?;
-    Ok(cut.finish())
 }
 
 /// Keep the complement between cuts. Each operator adds to the complement,
@@ -297,6 +357,8 @@ pub fn subtract(solid: &[[P3; 3]], void: &[[P3; 3]], meter: &mut Meter) -> Resul
 /// target is needed. The work meter is shared over the complete operation.
 pub(crate) struct Difference {
     outside: Bsp,
+    /// The box the solid stands in.
+    within: (P3, P3),
     detailed: bool,
 }
 
@@ -309,41 +371,47 @@ impl Difference {
         a.invert();
         // A shared tree can grow detailed even if the original host is a
         // box. Clip locally for batches. A single cut opts out above.
-        Ok(Self { outside: a, detailed: true })
+        Ok(Self { outside: a, within: bounds(solid), detailed: true })
     }
 
     pub(crate) fn remove(&mut self, void: &[[P3; 3]], meter: &mut Meter) -> Result<(), String> {
-        if void.len() > MAX_TRIANGLES {
-            return Err(TOO_MUCH.into());
-        }
+        self.take(&mut Cutter::new(void), meter)
+    }
+
+    pub(crate) fn take(&mut self, void: &mut Cutter, meter: &mut Meter) -> Result<(), String> {
         let a = &mut self.outside;
-        let mut b = Bsp::of(void, meter)?;
+        let (lo, hi) = bounds(&void.tris);
+        let b = void.tree(meter)?;
         if self.detailed {
             // A cutter's infinite partition planes must not split distant
             // bars. Only a polygon overlapping its bounds can lose area.
-            let (lo, hi) = bounds(void);
             for node in &mut a.nodes {
-                let mut near = Vec::new();
                 meter.work(node.polys.len())?;
-                for p in std::mem::take(&mut node.polys) {
-                    if (0..3).any(|k| p.v.iter().all(|q| q[k] > hi[k] + EPS) || p.v.iter().all(|q| q[k] < lo[k] - EPS)) {
-                        node.polys.push(p);
-                    } else {
-                        near.push(p);
-                    }
-                }
+                let (far, near): (Vec<_>, Vec<_>) = std::mem::take(&mut node.polys).into_iter().partition(|p| beyond(p, lo, hi));
+                node.polys = far;
                 if !near.is_empty() {
                     node.polys.extend(b.clip(near, meter)?);
                 }
             }
         } else {
-            a.clip_to(&b, meter)?;
+            a.clip_to(b, meter)?;
         }
-        b.clip_to(a, meter)?;
-        b.invert();
-        b.clip_to(a, meter)?;
-        b.invert();
-        a.build(b.polygons(), meter)
+        // Of the cutter's own faces only those within the solid close it, and none beyond its box is.
+        let (lo, hi) = self.within;
+        let mut faces = Vec::new();
+        for node in &b.nodes {
+            meter.work(node.polys.len())?;
+            let mut near: Vec<_> = node.polys.iter().filter(|p| !beyond(p, lo, hi)).cloned().collect();
+            if near.is_empty() {
+                continue;
+            }
+            for _ in 0..2 {
+                near = a.clip(near, meter)?;
+                near.iter_mut().for_each(Poly::flip);
+            }
+            faces.extend(near);
+        }
+        a.build(faces, meter)
     }
 
     pub(crate) fn finish(mut self) -> Vec<[P3; 3]> {
@@ -356,24 +424,7 @@ impl Difference {
 /// A co-oriented face survives unless the caller also clips the opposite
 /// winding, as for a contact or a reveal already owned by an earlier cut.
 pub(crate) fn exposed_faces(surface: Vec<[P3; 3]>, cutter: &[[P3; 3]], meter: &mut Meter, both: bool) -> Result<Vec<[P3; 3]>, String> {
-    if surface.is_empty() || cutter.is_empty() {
-        return Ok(surface);
-    }
-    if surface.len().max(cutter.len()) > MAX_TRIANGLES {
-        return Err(TOO_MUCH.into());
-    }
-    let ((lo, hi), (a, b)) = (bounds(&surface), bounds(cutter));
-    if (0..3).any(|k| a[k] > hi[k] + EPS || b[k] < lo[k] - EPS) {
-        return Ok(surface);
-    }
-    let tree = Bsp::of(cutter, meter)?;
-    let mut outside = tree.clip(surface.iter().filter_map(Poly::of).collect(), meter)?;
-    if both {
-        outside.iter_mut().for_each(Poly::flip);
-        outside = tree.clip(outside, meter)?;
-        outside.iter_mut().for_each(Poly::flip);
-    }
-    Ok(outside.iter().flat_map(Poly::triangles).collect())
+    Cutter::new(cutter).exposed(surface, meter, both)
 }
 
 /// Whether the boxes of two meshes are apart, or one of them is empty.
@@ -531,6 +582,41 @@ mod tests {
         // Triangles with corners that aren't numbers, or no area, take nothing and don't crash it.
         let odd = [[[f64::NAN; 3]; 3], [[f64::INFINITY; 3]; 3], [[0.0; 3]; 3]];
         assert!(subtract(&odd, &half, &mut Meter::default()).is_ok() && subtract(&half, &odd, &mut Meter::default()).is_ok());
+    }
+
+    #[test]
+    fn one_detailed_solid_cuts_hundreds_of_bars_for_the_price_of_one_tree() {
+        // A round drum across a grille of bars.
+        let n = 200;
+        let ring = |z: f64, k: usize| {
+            let (s, c) = (k as f64 * std::f64::consts::TAU / n as f64).sin_cos();
+            [3000. * c, 3000. * s, z]
+        };
+        let wall: Vec<[P3; 3]> = (0..n)
+            .flat_map(|k| {
+                let (a, b, c, d) = (ring(0., k), ring(0., k + 1), ring(500., k), ring(500., k + 1));
+                [[a, b, d], [a, d, c], [[0., 0., 500.], c, d], [[0., 0., 0.], b, a]]
+            })
+            .collect();
+        let bar = |i: usize| {
+            let x = -2800. + i as f64 * 28.;
+            cuboid([x, -4000., 100.], [x + 5., 4000., 110.])
+        };
+        let (mut meter, mut cutter) = (Meter::default(), Cutter::new(&wall));
+        for i in 0..200 {
+            let bar = bar(i);
+            let left = cutter.cut(&bar, &mut meter).unwrap();
+            if i % 50 == 7 {
+                let mut alone = Meter::default();
+                assert_eq!(left, subtract(&bar, &wall, &mut alone).unwrap(), "the same as with a tree of its own");
+                let (shared, alone) = (Meter::default().work - meter.work, Meter::default().work - alone.work);
+                assert!(shared < alone * (i as u64 + 1) / 2, "{shared} for {} bars, {alone} for one alone", i + 1);
+                let x = bar[0][0][0] + 2.5;
+                let inside = 2. * (3000f64.powi(2) - x * x).sqrt() * 50.;
+                // The ring is of straight sides, up to 0.4 mm inside the circle.
+                assert!((volume(&left) - (400_000. - inside)).abs() < 150., "{} of {inside}", volume(&left));
+            }
+        }
     }
 
     #[test]

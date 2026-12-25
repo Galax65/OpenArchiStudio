@@ -16,16 +16,17 @@ pub type Run = fn(&mut Session, &Value) -> Result<Value, String>;
 pub type ObjectSources = fn(Option<u16>) -> Result<Value, String>;
 pub type ObjectReader = fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool) -> Result<Value, String>;
 pub type PartRevision = (String, String);
-pub type LibraryRequests = std::collections::BTreeMap<PartRevision, std::collections::BTreeSet<u128>>;
-pub type LibraryInputs = std::collections::HashMap<String, f64>;
-pub type PlacedForms = std::collections::BTreeMap<PartRevision, std::collections::BTreeMap<u128, Arc<[Value]>>>;
+/// The table of parameters a project stores for each of its placements of a part.
+pub type PlacedTables = std::collections::BTreeMap<PartRevision, std::collections::BTreeMap<u128, Vec<u8>>>;
+/// What a part was translated into, `{definition, whole, issues}`, and the values of its inputs in each placement.
+pub type PlacedPart = (Value, std::collections::BTreeMap<u128, std::collections::BTreeMap<String, Value>>);
+pub type PlacedParts = std::collections::BTreeMap<PartRevision, Vec<PlacedPart>>;
 pub type LibraryReader = fn(
     &[std::path::PathBuf],
     &std::collections::BTreeSet<String>,
-    &LibraryRequests,
-    &dyn Fn(u128) -> Option<LibraryInputs>,
+    &PlacedTables,
     &dyn Fn() -> bool,
-) -> Result<(std::collections::BTreeMap<String, Vec<u8>>, PlacedForms), String>;
+) -> Result<(std::collections::BTreeMap<String, Vec<u8>>, PlacedParts), String>;
 
 /// How a command from outside the binary runs: a plugin's function, which needs the instance it lives in.
 /// The core knows nothing of WASM; it only keeps the closure a plugin crate hands it.

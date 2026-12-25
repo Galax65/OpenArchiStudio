@@ -169,11 +169,32 @@ pub fn profile_loops<'a>(
         return Err(format!("its {what} has an axis line: only a revolve's sketch has one"));
     }
     let lines_drawn = drawn(lines, num).map_err(|e| format!("its {what}: {e}"))?;
-    let solved = crate::sketch::solve(&lines_drawn).map_err(|problems| {
-        let named: Vec<SketchLine> = lines.iter().map(|l| SketchLine { id: l.id, ..SketchLine::new(P2(0.0, 0.0), P2(1.0, 0.0)) }).collect();
-        format!("its {what}: {}", crate::sketch::say(&problems, &crate::sketch::namer(&named)))
-    })?;
     let ccw = |ring: Vec<P2>, want: bool| if (crate::geom::area(&ring) > 0.0) == want { ring } else { ring.into_iter().rev().collect() };
+    let solved = match crate::sketch::solve(&lines_drawn) {
+        Ok(solved) => solved,
+        Err(problems) => {
+            // A corner may be rounded finer than a line is drawn, or to nothing. One loop of corners needs no search for where
+            // its ends meet.
+            use crate::sketch::Problem;
+            if problems.iter().all(|p| matches!(p, Problem::TooShort { .. } | Problem::Malformed { .. }))
+                && let Some(corners) = super::sketch::corners(&lines.iter().collect::<Vec<_>>())
+            {
+                let mut ring = corners.iter().map(|[x, y]| Ok(P2(num(x)?, num(y)?))).collect::<Result<Vec<_>, String>>()?;
+                let near = |a: &mut P2, b: &mut P2| a.dist(*b) < 1e-6;
+                ring.dedup_by(near);
+                if ring.len() > 1 && ring[0].dist(ring[ring.len() - 1]) < 1e-6 {
+                    ring.pop();
+                }
+                let ring = ccw(ring, true);
+                if ring.len() <= MAX_RING && crate::geom::area(&ring) >= 1.0 && super::cap(&ring).is_ok() {
+                    return Ok(vec![Region { outer: ring, holes: Vec::new() }]);
+                }
+            }
+            let named: Vec<SketchLine> =
+                lines.iter().map(|l| SketchLine { id: l.id, ..SketchLine::new(P2(0.0, 0.0), P2(1.0, 0.0)) }).collect();
+            return Err(format!("its {what}: {}", crate::sketch::say(&problems, &crate::sketch::namer(&named))));
+        }
+    };
     let regions: Vec<Region> = solved
         .regions
         .into_iter()
@@ -662,24 +683,24 @@ fn span<'a>(pts: impl Iterator<Item = &'a P2>) -> (f64, f64) {
 /// Round the rim at the far end of a straight sweep. Each station is
 /// the intersection of the profile's inward-offset half-planes, so a
 /// small corner may disappear before the fillet reaches the end cap.
+/// A hollow profile has every side moved in alone and keeps them all.
 fn rounded_sweep(ring: &[P2], path: &Path, host: &Frame, radius: f64) -> Result<Built, String> {
     use crate::geom::{area, clip, corners, ring_edges};
     use std::f64::consts::FRAC_PI_2;
 
     let [a, b] = path.points.as_slice() else { return Err("end radius needs a straight path".into()) };
     let length = a.dist(*b);
-    if !radius.is_finite() || radius <= 0. || radius >= length {
-        return Err("end radius must be positive and smaller than the sweep length".into());
+    if !radius.is_finite() || radius <= 0. || radius > length * (1. + 1e-9) {
+        return Err("end radius must be positive and no larger than the sweep length".into());
     }
+    let radius = radius.min(length);
     let ring = corners(ring);
     let n = ring.len();
     if !(3..=MAX_SKETCH).contains(&n) {
         return Err(format!("a rounded sweep needs 3 to {MAX_SKETCH} profile corners"));
     }
     let normals: Vec<_> = ring_edges(&ring).map(|(p, q)| (q - p).unit().perp()).collect();
-    if (0..n).any(|i| normals[i].cross(normals[(i + 1) % n]) < -1e-8) {
-        return Err("end radius needs a convex profile".into());
-    }
+    let hollow = (0..n).any(|i| normals[i].cross(normals[(i + 1) % n]) < -1e-8);
     let st = stations(path, host, reach(ring.iter()))?;
     let origin = &st[0];
     let last = &st[1];
@@ -692,10 +713,26 @@ fn rounded_sweep(ring: &[P2], path: &Path, host: &Frame, radius: f64) -> Result<
     if (divisions + 4) * n * 2 > super::MAX_TRIANGLES {
         return Err("too many triangles for a rounded sweep".into());
     }
+    let mut rim_cap = Vec::new();
     for i in 0..=divisions {
         let angle = ((i as f64 + 0.5) / divisions as f64).min(1.) * FRAC_PI_2;
         let inset = radius * (1. - angle.cos());
         let elevation = length - radius * (1. - angle.sin());
+        if hollow {
+            let section: Vec<P2> = (0..n)
+                .map(|k| {
+                    let (before, after) = (normals[(k + n - 1) % n], normals[k]);
+                    ring[k] + (before + after) * (inset / (1. + before.dot(after)).max(1e-3))
+                })
+                .collect();
+            let kept = |k: usize| (section[(k + 1) % n] - section[k]).dot(ring[(k + 1) % n] - ring[k]) > 0.;
+            if !(0..n).all(kept) {
+                return Err("the end radius swallows a side of a hollow profile".into());
+            }
+            shells.push(section.iter().map(|&q| lift(q, elevation)).collect());
+            rim_cap = cap(&section)?;
+            continue;
+        }
         let mut section = ring.clone();
         for (&q, &normal) in ring.iter().zip(&normals) {
             section = clip(&section, |v| (v - q).dot(normal) - inset);
@@ -720,11 +757,12 @@ fn rounded_sweep(ring: &[P2], path: &Path, host: &Frame, radius: f64) -> Result<
         tris.push([shells[0][i], shells[0][k], shells[0][j]]);
     }
     let Some(rim) = shells.last() else { return Err("the end radius needs a section".into()) };
-    // The reduced rim is convex. A fan retains all surviving edge
-    // endpoints, including where two rounded corners have merged.
-    for i in 1..n - 1 {
-        tris.push([rim[0], rim[i], rim[i + 1]]);
+    if !hollow {
+        // The reduced rim is convex. A fan retains all surviving edge
+        // endpoints, including where two rounded corners have merged.
+        rim_cap = (1..n - 1).map(|i| [0, i, i + 1]).collect();
     }
+    tris.extend(rim_cap.iter().map(|t| t.map(|i| rim[i])));
     tris.retain(|t| area3(t) > 1e-6);
     Ok((closed(tris)?, None))
 }
@@ -839,7 +877,7 @@ pub(crate) fn build<'a>(
             let base = one_loop(&form.sketch, "base", num)?;
             let top = one_loop(&form.top, "top", num)?;
             let (from, to) = (num(&form.from)?, num(&form.to)?);
-            if (to - from).abs() <= TOL {
+            if (to - from).abs() < 0.01 {
                 return Err(format!("its ends are at one place: first end {from}, second end {to}"));
             }
             (blend(&base, &top, (from, to), form.twist, host)?, None)
@@ -847,7 +885,10 @@ pub(crate) fn build<'a>(
         FormKind::Sweep => {
             let p = path(&form.sketch, num)?;
             let spec = form.sweep.as_ref().ok_or("missing sweep profile")?;
-            let regions = profile_loops(&spec.profile, "profile", num)?;
+            let regions = match form.circle_segments.as_ref().zip(super::sketch::one_circle(&spec.profile)) {
+                Some((count, circle)) => vec![Region { outer: super::sketch::circle_ring(circle, Some(count), num)?, holes: Vec::new() }],
+                None => profile_loops(&spec.profile, "profile", num)?,
+            };
             if let Some(radius) = &form.end_radius {
                 let r = num(radius)?;
                 if r == 0. {

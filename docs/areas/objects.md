@@ -1389,6 +1389,11 @@ A Swept Blend's rings are interpolated along the path's length. Every solid is c
 (`Piece::holes` carries the hole of one round a closed path, which `render::component` draws), else the hull of its
 triangles, as for any form not flat on a level plane. IFC writes the triangles as every form's (a closed face set).
 
+`circle_segments` says how many sides a circle has that is a Sweep's whole profile, as it does an extrusion's. `end_radius`
+rounds the far end of a Sweep along one straight line (`forms::rounded_sweep`), up to its whole length: a cushion's edge. A
+profile that turns out everywhere may lose its short sides on the way in, so a corner smaller than the radius closes to a
+point. One that turns in somewhere keeps every side, and is refused where the radius would take one.
+
 Constraints (F7) reach a Blend's base and top and a sweep's path: they are `Form::plane_lines`, the sketch then the top,
 whose vertices join within one group only (a base corner and a top corner over each other stay two); a Blend's First and
 Second End are measured as an extrusion's Start and End. A sweep's profile lines (a Swept Blend's two profiles') are
@@ -1626,7 +1631,7 @@ An object's `symbols`, of any category, are what its plan draws besides its form
 `line` (up to `MAX_PROFILE` points), an `arc`, a `text`, a `dot` or a `fill`, with `visible` (a yes/no parameter or a formula)
 and `color` for any. `ObjectDefinition::marks` works them out, for a type's values, as `Mark`s: a `Mark::Line` (an arc as chords of
 `ARC_STEP` degrees; a label as a `Mark::Label`, lettered with `font.rs` by `lettering` where it is drawn), a `Mark::Dot` or a
-`Mark::Fill`; `ObjectDefinition::marks_tagged` gives each with its subcategory and its colour (`Tagged`). A `text` is `{at, height, value, align?}`: capitals `height` mm
+`Mark::Fill`, or, with `mask`, a `Mark::Mask`; `ObjectDefinition::marks_tagged` gives each with its subcategory and its colour (`Tagged`). A `text` is `{at, height, value, align?}`: capitals `height` mm
 tall, `at` the middle of the line, started, centred or ended there (`Align`); `{Parameter Name}` in `value` reads that parameter
 (`said_text`: a number as plainly as it reads, a material by its name), an unknown name or an unclosed `{` is refused by
 `ObjectDefinition::check`, and the lettered text is at most `MAX_TEXT` characters. `at` is the middle of the line of text vertically, and `align`
@@ -1643,8 +1648,13 @@ point joins the first, so it isn't repeated). Which of the other two it takes de
   filled region's sketch is (`object::fill_profile`, through `sketch::solve`): a ring inside another is a hole in it, a ring
   inside a hole an island; rings that cross, touch or enclose nothing are refused for each type, naming the symbol. A model
   pattern starts at the object's origin and turns with the component. A plan draws an object's fills first, under all its lines
-  (`render::marks`), each outline less its holes (`fill_mark`, the same `fill_pattern` and holes rule as `filled_region`); SVG,
+  up to the next `mask` (`render::layered`), each outline less its holes (`fill_mark`, the same `fill_pattern` and holes rule as `filled_region`); SVG,
   PDF and DXF (a solid fill as a HATCH) take them from the drawing as they take a filled region.
+- A component object's `fill` or `dot` with `mask: true` is blank paper: it hides the symbols before it in the list and what lies
+  under the object, as a chair's seat hides the floor's tiles (`Mark::Mask`, drawn in the paper's colour and clear of a view's
+  overrides; a view's fill visibility turned off drops it). It takes no `color` and no `pattern`. Its rings needn't be a proper
+  sketch: `object::mask_regions` leaves out edges too short to draw, and rings that cross or enclose nothing hide nothing. The
+  schedules' previews and the snaps pass over it.
 - An **annotation** object's is drawn on its paper (`object::annotation`, `render::annotation_marks`). It takes `type`, the
   project's filled region type (`Solid Black` without one, `Masking` to hide what is under it), and the rings after the first are
   its holes (`annotation::check` has its limits).

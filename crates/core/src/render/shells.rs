@@ -24,8 +24,11 @@ pub(super) fn plan(d: &mut Drawing, m: &Model, s: &Shell, z: f64, look: &Look) {
         override_patterns(d, m, &rings, true, (P2(0., 0.), 0.));
     }
     if d.detail != Detail::Coarse {
-        let skins: Vec<(usize, Vec<P2>)> =
-            cut.into_iter().filter_map(|(k, rings)| Some((k?, rings))).flat_map(|(k, rings)| rings.into_iter().map(move |r| (k, r))).collect();
+        let skins: Vec<(usize, Vec<P2>)> = cut
+            .into_iter()
+            .filter_map(|(k, rings)| Some((k?, rings)))
+            .flat_map(|(k, rings)| rings.into_iter().map(move |r| (k, r)))
+            .collect();
         layers(d, m, s, &skins);
     }
     let owned: Vec<_> = rings.into_iter().map(|r| (id, r)).collect();

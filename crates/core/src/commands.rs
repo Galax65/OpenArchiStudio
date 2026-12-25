@@ -2660,7 +2660,8 @@ pub static ALL: &[Command] = &[
          Define an object or edit the supplied fields. Use id for a permanent library ID and names for translated display names. \
          Lengths are millimetres and angles are degrees. `locals` name formulas that forms, symbols and later locals share, \
          worked out anew for each variant and instance and never listed as inputs; one of kind `material` chooses what forms are \
-         made of by `if(test, one, other)`, each of the two a material input, another choice or 0 for none. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
+         made of by `if(test, one, other)`, each of the two a material input, another choice or 0 for none. A plan symbol's `fill` or \
+         `dot` with mask: true is blank paper over the symbols before it and what lies under the object. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
          and delete_form, delete_symbol, delete_parameter, delete_dimension, delete_ref_plane or delete_ref_line to remove items. \
          Load .oas by path or pass an OAS record as definition. Preview with dry_run. \
          Use object_export to write .oas or .oaslib, \
@@ -21028,7 +21029,10 @@ fn railing_hosts(s: &mut Session, p: &Value) -> R {
     rl.hosts.retain(|h| !remove.contains(h));
     for g in add {
         if let Some(e) = m.elements.get(g)
-            && !matches!(e, Element::Stair(_) | Element::Ramp(_) | Element::Floor(_) | Element::Roof(_) | Element::Shell(_) | Element::Toposolid(_))
+            && !matches!(
+                e,
+                Element::Stair(_) | Element::Ramp(_) | Element::Floor(_) | Element::Roof(_) | Element::Shell(_) | Element::Toposolid(_)
+            )
         {
             return Err(bad(
                 c,
@@ -26069,7 +26073,8 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
             json!(t)
         }
         "shell" => {
-            let (thickness, layers) = layered(c, p, m.types.shell.get(&name).map(|t| (t.thickness, t.layers.as_slice())), thickness, &need)?;
+            let (thickness, layers) =
+                layered(c, p, m.types.shell.get(&name).map(|t| (t.thickness, t.layers.as_slice())), thickness, &need)?;
             let t = crate::model::ShellType { thickness, layers: with_structure(thickness, layers) };
             m.types.shell.insert(name.clone(), t.clone());
             json!(t)
@@ -26774,7 +26779,8 @@ fn modify(s: &mut Session, p: &Value) -> R {
                 }
                 "solid_cuts" | "upward_cuts"
                     if matches!(e, Element::Floor(_))
-                        || (k == "solid_cuts" && matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_) | Element::Shell(_))) =>
+                        || (k == "solid_cuts"
+                            && matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_) | Element::Shell(_))) =>
                 {
                     let cuts = val.as_array().ok_or_else(|| bad(c, format!("{k} requires a list of cutting elements")))?;
                     let references = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;

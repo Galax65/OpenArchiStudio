@@ -943,9 +943,8 @@ fn command_category(id: &str, menu: Option<&str>) -> Category {
         | "create_group" | "ungroup" | "detail_line" | "detail_group" | "repeating_detail" | "flip" | "select_by_id" | "ids_of"
         | "filter_selection" => Category::Edit,
         "wall" | "door" | "window" | "floor" | "ceiling" | "roof" | "shell" | "stair" | "ramp" | "railing" | "room" | "room_separator"
-        | "shaft"
-        | "mass" | "show_mass" | "mass_floors" | "wall_by_face" | "floor_by_face" | "roof_by_face" | "update_by_face" | "component"
-        | "dormer" | "sketch" => Category::Architecture,
+        | "shaft" | "mass" | "show_mass" | "mass_floors" | "wall_by_face" | "floor_by_face" | "roof_by_face" | "update_by_face"
+        | "component" | "dormer" | "sketch" => Category::Architecture,
         "column" | "structural_column" | "beam" | "footing" | "rebar" | "reinforce" | "reinforcement_preset" | "strip_footing" => {
             Category::Structure
         }

@@ -467,6 +467,9 @@ struct SymbolText {
     pattern: String,
     /// The colour it is drawn in; none, the element's.
     color: Option<[u8; 3]>,
+    /// Whether it only hides what is under it, and its array: both as the object has them.
+    mask: bool,
+    repeat: Vec<[Expr; 3]>,
 }
 
 impl SymbolText {
@@ -496,6 +499,8 @@ impl SymbolText {
             visibility: None,
             pattern: String::new(),
             color: None,
+            mask: false,
+            repeat: Vec::new(),
         };
         match part {
             Part::Line => SymbolText { line: s("0, 0\n0, 900"), ..base },
@@ -516,6 +521,7 @@ impl SymbolText {
         t.subcategory = y.subcategory.clone().unwrap_or_default();
         t.visibility = y.visibility;
         t.color = y.color;
+        (t.mask, t.repeat) = (y.mask, y.repeat.clone());
         if let Some(c) = &y.arc {
             (t.part, t.centre, t.radius, t.from, t.to) =
                 (Part::Arc, [ex(&c.centre[0]), ex(&c.centre[1])], ex(&c.radius), ex(&c.from), ex(&c.to));
@@ -547,7 +553,8 @@ impl SymbolText {
         let centre = [text_expr(&self.centre[0]), text_expr(&self.centre[1])];
         let subcategory = (!self.subcategory.trim().is_empty()).then(|| self.subcategory.clone());
         let style = (!self.style.trim().is_empty()).then(|| self.style.clone());
-        let base = Symbol { visible, id, guid, subcategory, visibility: self.visibility, style, color: self.color, ..Symbol::default() };
+        let (visibility, color, mask, repeat) = (self.visibility, self.color, self.mask, self.repeat.clone());
+        let base = Symbol { visible, id, guid, subcategory, visibility, style, color, mask, repeat, ..Symbol::default() };
         Ok(match self.part {
             Part::Arc => Symbol {
                 arc: Some(Curve { centre, radius: text_expr(&self.radius), from: text_expr(&self.from), to: text_expr(&self.to) }),
@@ -2616,6 +2623,11 @@ mod tests {
         let fill = openarchistudio_core::object::Fill { rings: vec![ring], type_name: Some("Masking".into()), pattern: None };
         let masking = Symbol { fill: Some(fill), ..Symbol::default() };
         assert_eq!(SymbolText::of(&masking).symbol().unwrap(), masking);
+        // One that only hides what is under it, several times over.
+        let fill = openarchistudio_core::object::Fill { type_name: None, ..masking.fill.clone().unwrap() };
+        let hides =
+            Symbol { fill: Some(fill), mask: true, repeat: vec![[n(3.0), Expr::Formula("Width".into()), n(0.0)]], ..Symbol::default() };
+        assert_eq!(SymbolText::of(&hides).symbol().unwrap(), hides);
         let red = Symbol { color: Some([200, 0, 0]), ..line.clone() };
         assert_eq!(SymbolText::of(&red).symbol().unwrap(), red);
         for part in [Part::Line, Part::Arc, Part::Text, Part::Dot, Part::Fill] {

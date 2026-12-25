@@ -294,11 +294,7 @@ fn rows(category: &str) -> &'static [Row] {
                 "Construction",
                 "edge",
                 msg!("Edges"),
-                Choice(&[
-                    ("perpendicular", msg!("Perpendicular")),
-                    ("vertical", msg!("Vertical")),
-                    ("custom", msg!("Custom Angle")),
-                ]),
+                Choice(&[("perpendicular", msg!("Perpendicular")), ("vertical", msg!("Vertical")), ("custom", msg!("Custom Angle"))]),
             ),
             ("Construction", "edge_angle", msg!("Edge Angle"), Angle),
             ("Construction", "segments", msg!("Panels per Turn"), NumberOr(msg!("Automatic"))),

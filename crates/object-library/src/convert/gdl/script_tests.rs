@@ -190,12 +190,13 @@ fn a_plan_outline_draws_the_edges_its_marks_say() {
     // Nothing goes back to the start unless it is asked for.
     assert_eq!(lines("poly2 4, 1, 0, 0, 2, 0, 2, 1, 0, 1"), [vec![o, x, xy, y]]);
     assert_eq!(lines("poly2 4, 5, 0, 0, 2, 0, 2, 1, 0, 1"), [vec![o, x, xy, y, o]]);
-    // A fill without its contour is all there is to see, unless it is the paper's.
+    // A fill without its contour is all there is to see. The paper's only hides what is under it.
     let filled = plan("fill 64\npoly2 4, 2, 0, 0, 2, 0, 2, 1, 0, 1");
     assert_eq!(filled[0]["fill"]["rings"][0].as_array().unwrap().len(), 4);
-    assert!(plan("fill 65\npoly2 4, 2, 0, 0, 2, 0, 2, 1, 0, 1").is_empty());
-    // It has no line either, and an outline without area only the lines it has.
-    assert!(lines("poly2 4, 2, 0, 0, 2, 0, 2, 1, 0, 1").is_empty());
+    for script in ["fill 65\npoly2 4, 2, 0, 0, 2, 0, 2, 1, 0, 1", "poly2 4, 2, 0, 0, 2, 0, 2, 1, 0, 1"] {
+        assert!(matches!(plan(script).as_slice(), [only] if only["mask"] == true && only["line"].is_null()), "{script}");
+    }
+    // An outline without area has only the lines it has.
     assert_eq!(lines("poly2_ 3, 1, 0, 0, 1, 2, 0, 1, 0, 0, -1"), [vec![o, x, o]]);
     assert!(model("prism_ 4, 1, 0, 0, 15, 1, 0, 15, 1, 0, 15, 0, 0, -1").is_empty());
 }
@@ -579,4 +580,94 @@ fn a_surface_nothing_is_drawn_with_is_no_input() {
     let (object, _) = painted("material metal\nmaterial wood\nif wood > 3 then block 1, 1, 1");
     assert_eq!(coats(&object), ["Input_wood"]);
     assert_eq!(object["parameters"].as_array().map(Vec::len), Some(2));
+}
+
+#[test]
+fn a_rounded_prism_is_one_body_with_a_round_end() {
+    let ring = "0,0,79, 2,0,79, 2,1,79, 0,1,79, 0,0,-1";
+    let four = "0,0,79, 2,0,79, 2,1,79, 0,1,79";
+    let hollow = "0,0,15, 2,0,15, 2,1,15, 1,1,15, 1,2,15, 0,2,15";
+    // Its height, its hill and its outline follow the inputs.
+    for (script, height, hill) in [
+        (format!("hprism_ 1,2,3,4, 4, 0.5, 0, 0.05, 1, {four}"), "500", "50"),
+        (format!("fprism_ 1,2,3,4, 4, 0.5, 0, 0.05, {four}"), "500", "50"),
+        (format!("hprism_ 1,2,3,4, 4, a, 0, a/10, 1, {four}"), "Width", "Width"),
+        (format!("hprism_ 1,2,3,4, 6, 0.5, 0, 0.05, 1, {hollow}"), "500", "50"),
+        ("hprism_ 1,2,3,4, 4, 0.5, 0, 0.05, 1, 0,0,15, a,0,15, a,1,15, 0,1,15".to_owned(), "500", "50"),
+    ] {
+        let forms = model(&script);
+        let [form] = forms.as_slice() else { panic!("{script}: {forms:?}") };
+        assert!(form["sketch"][0]["end"][1].as_str().unwrap().contains(height), "{form}");
+        assert!(form["end_radius"].as_str().unwrap().contains(hill), "{form}");
+        assert_eq!(form["sweep"]["profile"].as_array().unwrap().len(), if script.contains(hollow) { 6 } else { 4 });
+    }
+    // The section's first direction is the Y axis on the way up.
+    let form = &model(&format!("hprism_ 1,2,3,4, 4, 0.5, 0, 0.05, 1, {four}"))[0];
+    assert_eq!(form["sweep"]["profile"][0], json!({"start":["0", "0"],"end":["0", "2000"]}));
+    // A corner given twice is one.
+    let form = &model("hprism_ 1,2,3,4, 6, 0.5, 0, 0.05, 1, 0,0,79, a,0,79, a+0,0,79, a,1,79, 0,1,79, 0,0.0000000000001,79")[0];
+    assert_eq!(form["sweep"]["profile"].as_array().unwrap().len(), 4);
+    // Without a hill, or with one no round end fits, it is a plain prism.
+    for (args, omitted) in [("0.5, 0, 0, 1", false), ("0.5, 30, 0.05, 1", true), ("0.5, 0, 0.6, 1", true), ("2, 0, 0.6, 1", true)] {
+        let drawn = run_in("GSYM", "3DSC", &format!("hprism_ 1,2,3,4, 4, {args}, {four}")).unwrap();
+        assert_eq!(drawn.issues.iter().any(|i| i.contains("rounded prism edge omitted")), omitted, "{args}");
+        assert!(drawn.forms.len() == 1 && drawn.forms[0]["sweep"].is_null(), "{args}");
+    }
+    assert!(stop(&format!("hprism_ 1,2,3,4, 5, 0.5, 0, 0.05, 1, {ring}")).is_empty());
+}
+
+#[test]
+fn a_tube_has_the_sides_the_script_asks_for() {
+    let tube = "tube 2, 4, 63, 0,0,901, 0.02,360,4001, 0,0,-1,0, 0,0,0,0, 0,0,1,0, 0,0,2,0";
+    for (script, sides) in [(tube.to_owned(), json!(36.)), (format!("resol 24/3\n{tube}"), json!(8.))] {
+        let forms = model(&script);
+        assert!(!forms[0]["sweep"].is_null() && forms[0]["circle_segments"] == sides, "{forms:?}");
+    }
+}
+
+/// The marks of a plan script.
+fn drawn(script: &str) -> (Vec<Value>, Vec<String>) {
+    let entry = Entry { path: "Part.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+    let mut scripts = source::Scripts::default();
+    scripts.by_role.insert("2DSC".into(), script.into());
+    let (mut b, mut issues) = (Builder::new(), Vec::new());
+    b.data["name"] = json!("Part");
+    let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+    assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+    (b.finish().unwrap()["symbols"].as_array().unwrap().clone(), issues)
+}
+
+#[test]
+fn a_filled_outline_hides_what_is_under_it() {
+    let ring = "0,0,1, 2,0,1, 2,1,1, 0,1,1, 0,0,-1";
+    let kinds = |script: &str| {
+        let (marks, issues) = drawn(script);
+        let kind = |mark: &Value| {
+            let kind = ["line", "arc", "fill", "dot"].into_iter().find(|key| !mark[*key].is_null()).unwrap();
+            format!("{}{kind}", if mark["mask"] == true { "mask " } else { "" })
+        };
+        (marks.iter().map(kind).collect::<Vec<_>>(), issues.iter().any(|i| i.contains("without their pattern")))
+    };
+    assert_eq!(kinds(&format!("fill 65\npoly2_b 5, 7, 19, 19, {ring}")), (vec!["mask fill".into(), "line".into()], false));
+    assert_eq!(kinds(&format!("fill 65\npoly2_b{{5}} 5, 2, 0, 0, 19, 19, 0,0,1,0,0,1,0, {ring}")), (vec!["mask fill".into()], false));
+    // With no pen behind it, what is under it shows.
+    assert_eq!(kinds(&format!("fill 65\npoly2_b 5, 7, 19, 0, {ring}")), (vec!["line".into()], false));
+    assert_eq!(kinds(&format!("poly2_b 5, 5, 19, 19, {ring}")), (vec!["line".into()], false));
+    // The pattern of another is not known here.
+    assert_eq!(kinds(&format!("fill 12\npoly2_b 5, 7, 1, 19, {ring}")), (vec!["mask fill".into(), "line".into()], true));
+    assert_eq!(kinds(&format!("fill 12\npoly2_b 5, 2, 1, 19, {ring}")), (vec!["fill".into()], false));
+    assert_eq!(kinds("fill 65\npoly2_b 2, 7, 19, 19, 1,1,901, 1,360,4001"), (vec!["mask dot".into(), "arc".into()], false));
+}
+
+#[test]
+fn a_plan_with_too_many_marks_keeps_its_lines_before_its_blank_fills() {
+    let mut b = Builder::new();
+    for i in 0..700 {
+        b.push("symbols", json!({"fill":{"rings":[]},"mask":true})).unwrap();
+        b.push("symbols", json!({"line":[[i, 0], [i, 1]]})).unwrap();
+    }
+    let mut issues = Vec::new();
+    assert!(!search::crowded(&b));
+    assert_eq!(b.keep_plan_prefix(&mut issues), 0);
+    assert_eq!((b.data["symbols"].as_array().map(Vec::len), issues.len()), (Some(700), 1));
 }

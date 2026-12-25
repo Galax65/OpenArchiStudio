@@ -306,20 +306,7 @@ impl Form {
 
     /// Its corners as it holds them, as [`Form::corners`] finds them.
     fn corner_refs(&self) -> Option<Vec<&[Expr; 2]>> {
-        let lines: Vec<&FormLine> = self.boundary().collect();
-        if lines.is_empty() {
-            return None;
-        }
-        let mut out = Vec::with_capacity(lines.len());
-        for (i, l) in lines.iter().enumerate() {
-            let FormCurve::Line { start, end, turn: None } = &l.curve else { return None };
-            let FormCurve::Line { start: next, .. } = &lines[(i + 1) % lines.len()].curve else { return None };
-            if end != next {
-                return None;
-            }
-            out.push(start);
-        }
-        Some(out)
+        corners(&self.boundary().collect::<Vec<_>>())
     }
 
     /// Its profile's circle, when its profile is one circle.
@@ -329,10 +316,15 @@ impl Form {
 
     /// Its circle's centre and radius as it holds them.
     pub(crate) fn circle_ref(&self) -> Option<(&[Expr; 2], &Expr)> {
-        let mut lines = self.boundary();
-        match (lines.next().map(|l| &l.curve), lines.next()) {
-            (Some(FormCurve::Circle { centre, radius }), None) => Some((centre, radius)),
-            _ => None,
+        one_circle(self.boundary())
+    }
+
+    /// The one circle that is extruded, or carried along a path, and may say how many sides it has.
+    pub(super) fn round_section(&self) -> bool {
+        match (self.kind(), &self.sweep) {
+            (super::forms::FormKind::Extrusion, _) => self.circle_ref().is_some(),
+            (super::forms::FormKind::Sweep, Some(sweep)) => one_circle(&sweep.profile).is_some(),
+            _ => false,
         }
     }
 
@@ -437,25 +429,8 @@ impl Form {
             return Err("its sketch has more than one axis: a revolve turns about one".into());
         }
         // A circle or a single untrimmed polygon can be meshed directly.
-        if let Some((centre, radius)) = self.circle_ref() {
-            let (x, y, r) = (num(&centre[0])?, num(&centre[1])?, num(radius)?);
-            if r <= 0.0 {
-                return Err(format!("its circle's radius is {r}; it needs one above zero"));
-            }
-            let segments = if let Some(count) = &self.circle_segments {
-                let n = num(count)?;
-                if n.fract() != 0. || !(3.0..=MAX_CIRCLE_SEGMENTS as f64).contains(&n) {
-                    return Err(format!("a circle needs 3 to {MAX_CIRCLE_SEGMENTS} segments"));
-                }
-                n as usize
-            } else {
-                SEGMENTS
-            };
-            let ring = (0..segments)
-                .map(|k| (k as f64 * std::f64::consts::TAU / segments as f64).sin_cos())
-                .map(|(s, c)| P2(x + r * c, y + r * s))
-                .collect();
-            return Ok(vec![Region { outer: ring, holes: Vec::new() }]);
+        if let Some(circle) = self.circle_ref() {
+            return Ok(vec![Region { outer: circle_ring(circle, self.circle_segments.as_ref(), num)?, holes: Vec::new() }]);
         }
         if self.profile_bounds.is_none()
             && let Some(corners) = self.corner_refs()
@@ -654,6 +629,56 @@ pub enum Finish {
     NoAxis,
     /// A revolve's profile on both sides of its axis.
     CrossesAxis,
+}
+
+/// The centre and the radius of the circle that `lines` are, when they are one circle.
+pub(super) fn one_circle<'a>(lines: impl IntoIterator<Item = &'a FormLine>) -> Option<(&'a [Expr; 2], &'a Expr)> {
+    let mut lines = lines.into_iter();
+    match (lines.next().map(|l| &l.curve), lines.next()) {
+        (Some(FormCurve::Circle { centre, radius }), None) => Some((centre, radius)),
+        _ => None,
+    }
+}
+
+/// A circle's corners, counter-clockwise: as many as `count` says.
+pub(super) fn circle_ring<'a>(
+    (centre, radius): (&'a [Expr; 2], &'a Expr),
+    count: Option<&'a Expr>,
+    num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
+) -> Result<Vec<P2>, String> {
+    let (x, y, r) = (num(&centre[0])?, num(&centre[1])?, num(radius)?);
+    if r <= 0.0 {
+        return Err(format!("its circle's radius is {r}; it needs one above zero"));
+    }
+    let segments = match count {
+        Some(count) => {
+            let n = num(count)?;
+            if n.fract() != 0. || !(3.0..=MAX_CIRCLE_SEGMENTS as f64).contains(&n) {
+                return Err(format!("a circle needs 3 to {MAX_CIRCLE_SEGMENTS} segments"));
+            }
+            n as usize
+        }
+        None => SEGMENTS,
+    };
+    let corner = |k: usize| (k as f64 * std::f64::consts::TAU / segments as f64).sin_cos();
+    Ok((0..segments).map(corner).map(|(s, c)| P2(x + r * c, y + r * s)).collect())
+}
+
+/// The corners of one closed loop of straight lines, each starting where the one before it ended.
+pub(super) fn corners<'a>(lines: &[&'a FormLine]) -> Option<Vec<&'a [Expr; 2]>> {
+    if lines.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(lines.len());
+    for (i, l) in lines.iter().enumerate() {
+        let FormCurve::Line { start, end, turn: None } = &l.curve else { return None };
+        let FormCurve::Line { start: next, .. } = &lines[(i + 1) % lines.len()].curve else { return None };
+        if end != next {
+            return None;
+        }
+        out.push(start);
+    }
+    Some(out)
 }
 
 /// A line or an arc as straight pieces, an arc's [`SEGMENTS`] to a whole turn (at least one), a circle's all round: what a

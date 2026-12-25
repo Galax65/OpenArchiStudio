@@ -213,8 +213,12 @@ fn a_hole_through_a_bent_shell_goes_square_to_the_plane_it_is_drawn_on() {
     // Its sides stand upright.
     let mesh = whole(&s, 100.);
     let inside = |p: &P3| p[0].hypot(p[1] - 1500.) < 320.;
-    let sides: Vec<P3> =
-        mesh.iter().filter(|t| t.iter().all(inside)).map(|[a, b, c]| unit(cross(sub(*b, *a), sub(*c, *a)))).filter(|n| n[2].abs() < 0.5).collect();
+    let sides: Vec<P3> = mesh
+        .iter()
+        .filter(|t| t.iter().all(inside))
+        .map(|[a, b, c]| unit(cross(sub(*b, *a), sub(*c, *a))))
+        .filter(|n| n[2].abs() < 0.5)
+        .collect();
     assert!(sides.len() > 60 && sides.iter().all(|n| n[2].abs() < 2e-3), "{sides:?}");
     // Seen from the side, a hole drawn upright goes through both flanks.
     s.edge = Edge::Perpendicular;
@@ -267,7 +271,8 @@ fn its_layers_fill_it() {
 
 #[test]
 fn mirrored_it_is_its_own_mirror_image() {
-    let cut = || Cut { sheet: Sheet { at: [100., 50., 0.], angle: 20., tilt: 10. }, path: line(&[[0., 0.], [300., 0.], [100., 200.]], &[]) };
+    let cut =
+        || Cut { sheet: Sheet { at: [100., 50., 0.], angle: 20., tilt: 10. }, path: line(&[[0., 0.], [300., 0.], [100., 200.]], &[]) };
     let placed = |s: Shell| Shell { at: P2(3000., -500.), angle: 35., tilt: 12., roll: -8., holes: vec![cut()], edge: Edge::Vertical, ..s };
     let second = || line(&[[0., 0.], [900., 300.]], &[]);
     for s in [
@@ -275,7 +280,10 @@ fn mirrored_it_is_its_own_mirror_image() {
         placed(Shell { sweep: Sweep::Extruded { along: [300., 2000., 100.] }, ..slab() }),
         // In panels that come out even, its arcs being divided from one end.
         placed(Shell { segments: Some(36), ..shell(line(&[[1000., 0.], [0., 1000.]], &[90.]), Sweep::Revolved { turn: 130. }) }),
-        placed(shell(line(&[[0., 0.], [1000., 0.]], &[]), Sweep::Ruled { second: second(), sheet: Sheet { at: [0., 900., 0.], angle: 5., tilt: 80. } })),
+        placed(shell(
+            line(&[[0., 0.], [1000., 0.]], &[]),
+            Sweep::Ruled { second: second(), sheet: Sheet { at: [0., 900., 0.], angle: 5., tilt: 80. } },
+        )),
     ] {
         let mut m = s.clone();
         let (a, u) = (P2(100., 200.), P2(3., 1.).unit());

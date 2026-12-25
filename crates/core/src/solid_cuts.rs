@@ -2,13 +2,16 @@
 //! elements. Their visibility on the current view has no effect on a cut.
 //! Work in the target frame, including for mirrored and tilted placements.
 use crate::{
-    csg,
     component_geometry::Built,
+    csg,
     model::{Component, Element, Guid, Id, Model},
     object::Piece,
     view3d::{P3, dot, sub},
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet, HashMap},
+};
 
 type Mesh = Vec<[P3; 3]>;
 type Placed = std::sync::Arc<Vec<Mesh>>;
@@ -62,7 +65,13 @@ impl Element {
 pub(crate) fn operator(e: &Element) -> bool {
     matches!(
         e,
-        Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_) | Element::Floor(_) | Element::Roof(_) | Element::Component(_) | Element::Shell(_)
+        Element::Wall(_)
+            | Element::Column(_)
+            | Element::StructuralColumn(_)
+            | Element::Floor(_)
+            | Element::Roof(_)
+            | Element::Component(_)
+            | Element::Shell(_)
     )
 }
 
@@ -121,7 +130,7 @@ fn span<const N: usize>(tris: &[[P3; N]]) -> [P3; 2] {
 /// a long wall can straddle the tolerance far outside the object. Only snap
 /// planar faces parallel to a local box face and close over the whole part.
 /// Move shared vertices together, including on adjacent triangles.
-fn aligned<'a>(mesh: &'a Mesh, bounds: &[P3; 2]) -> std::borrow::Cow<'a, Mesh> {
+fn aligned<'a>(mesh: &'a Mesh, bounds: &[P3; 2]) -> Cow<'a, Mesh> {
     use crate::view3d::{cross, unit};
     let mut fixes: HashMap<[u64; 3], P3> = HashMap::new();
     if mesh.len() <= 4096 {
@@ -150,9 +159,9 @@ fn aligned<'a>(mesh: &'a Mesh, bounds: &[P3; 2]) -> std::borrow::Cow<'a, Mesh> {
         }
     }
     if fixes.is_empty() {
-        std::borrow::Cow::Borrowed(mesh)
+        Cow::Borrowed(mesh)
     } else {
-        std::borrow::Cow::Owned(mesh.iter().map(|tri| tri.map(|p| fixes.get(&p.map(f64::to_bits)).copied().unwrap_or(p))).collect())
+        Cow::Owned(mesh.iter().map(|tri| tri.map(|p| fixes.get(&p.map(f64::to_bits)).copied().unwrap_or(p))).collect())
     }
 }
 
@@ -228,12 +237,21 @@ impl Cuts {
         let mut subtract = |mesh: &Mesh, meter: &mut csg::Meter| {
             let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
             let [lo, hi] = span(&cutter);
+            let (mut whole, mut snapped) = (csg::Cutter::new(&cutter), None::<csg::Cutter>);
             for ((p, b), tree) in pieces.iter_mut().zip(&mut bounds).zip(&mut trees) {
                 if separated(lo, hi, b) {
                     continue;
                 }
+                // Neighbours that end in the same face are cut by the same solid.
+                let by = match aligned(&cutter, b) {
+                    Cow::Borrowed(_) => &mut whole,
+                    Cow::Owned(mesh) => match &mut snapped {
+                        Some(last) if last.is(&mesh) => last,
+                        last => last.insert(csg::Cutter::new(mesh)),
+                    },
+                };
                 if p.surface {
-                    let cut = csg::exposed_faces(std::mem::take(&mut p.tris), &aligned(&cutter, b), meter, true)?;
+                    let cut = by.exposed(std::mem::take(&mut p.tris), meter, true)?;
                     *b = span(&cut);
                     p.bottom = b[0][2];
                     p.top = b[1][2];
@@ -249,9 +267,9 @@ impl Cuts {
                         *tree = Some(csg::Difference::new(&p.tris, meter)?);
                     }
                     if let Some(tree) = tree {
-                        tree.remove(&aligned(&cutter, b), meter)?;
+                        tree.take(by, meter)?;
                     }
-                } else if trim_overlapping(&mut p.tris, b, &cutter, meter)? {
+                } else if trim_overlapping(&mut p.tris, b, by, meter)? {
                     p.bottom = b[0][2];
                     p.top = b[1][2];
                     p.caps = p.tris.len();
@@ -289,8 +307,8 @@ fn separated(lo: P3, hi: P3, bounds: &[P3; 2]) -> bool {
     (0..3).any(|k| lo[k] >= bounds[1][k] - 1e-6 || hi[k] <= bounds[0][k] + 1e-6)
 }
 
-fn trim_overlapping(triangles: &mut Mesh, bounds: &mut [P3; 2], cutter: &Mesh, meter: &mut csg::Meter) -> Result<bool, String> {
-    let cut = csg::subtract(triangles, &aligned(cutter, bounds), meter)?;
+fn trim_overlapping(triangles: &mut Mesh, bounds: &mut [P3; 2], by: &mut csg::Cutter, meter: &mut csg::Meter) -> Result<bool, String> {
+    let cut = by.cut(triangles, meter)?;
     if cut == *triangles {
         return Ok(false);
     }
@@ -343,7 +361,8 @@ pub(crate) fn world(
     Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.visit(m, &operators, 0, |mesh, meter| {
         let [lo, hi] = span(mesh);
         if !separated(lo, hi, &bounds) {
-            changed |= trim_overlapping(&mut triangles, &mut bounds, mesh, meter)?;
+            let by = aligned(mesh, &bounds);
+            changed |= trim_overlapping(&mut triangles, &mut bounds, &mut csg::Cutter::new(by.as_slice()), meter)?;
         }
         Ok(())
     })?;

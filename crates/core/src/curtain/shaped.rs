@@ -167,9 +167,7 @@ impl Region {
         let near = |a: P2, b: P2| {
             a.0.max(b.0) >= lo.0 - NEAR && a.0.min(b.0) <= hi.0 + NEAR && a.1.max(b.1) >= lo.1 - NEAR && a.1.min(b.1) <= hi.1 + NEAR
         };
-        let keep = |p: P2| {
-            self.contains(p) && kept.is_none_or(|k| k.iter().any(|r| r.contains(p))) && !cut.iter().any(|r| r.contains(p))
-        };
+        let keep = |p: P2| self.contains(p) && kept.is_none_or(|k| k.iter().any(|r| r.contains(p))) && !cut.iter().any(|r| r.contains(p));
         let others: Vec<(P2, P2)> = kept
             .into_iter()
             .flatten()

@@ -6,6 +6,7 @@ mod embedded;
 mod hatch;
 mod layers;
 mod library;
+mod library_objects;
 mod lighting;
 mod line_types;
 mod marks;
@@ -634,7 +635,7 @@ impl<'a> Project<'a> {
         let (pictures, placed) = self.fill_attributes(source)?;
         self.attributes(pictures)?;
         self.line_types()?;
-        self.objects(&placed)?;
+        self.objects(placed)?;
         for kind in ["elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
                 if db.link(db.get(id), "interior-plane").is_ok() {

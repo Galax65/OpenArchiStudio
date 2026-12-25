@@ -597,25 +597,88 @@ fn saving_an_incomplete_project_preserves_the_original_and_its_object_guids() {
 
 /// An original single-block WW45 part in a single-file GLCF, with no vendor content.
 fn single_block_library() -> Vec<u8> {
-    let source = b"block 1, 0.6, 0.03";
-    let len = (16 + source.len()) as u32;
-    let mut gsm = vec![0u8; 160];
+    library_container(&[("Плита.gsm", &library_part(&[(b"CSD3", b"block 1, 0.6, 0.03")]))])
+}
+
+/// An original WW45 part of `sections`, each its tag as it is stored and what follows its header.
+fn library_part(sections: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut gsm = vec![0u8; 128 + 16 * sections.len()];
     gsm[..4].copy_from_slice(b"WW\x2d\0");
-    gsm[36] = 1;
+    gsm[36] = sections.len() as u8;
     gsm[40..44].copy_from_slice(b"BMYS");
     gsm[48..52].copy_from_slice(b"DAEH");
     gsm[52] = 128;
-    gsm[56] = 16;
+    gsm[56] = 16 * sections.len() as u8;
     gsm[72] = 1;
     gsm[88] = 2;
     gsm[104] = 1;
-    for i in [128, 144] {
-        gsm[i..i + 4].copy_from_slice(b"CSD3");
-        gsm[i + 8..i + 12].copy_from_slice(&len.to_le_bytes());
+    for (i, (tag, data)) in sections.iter().enumerate() {
+        let (row, start, len) = (128 + 16 * i, gsm.len() as u32, (16 + data.len()) as u32);
+        let mut header = [0u8; 16];
+        header[..4].copy_from_slice(*tag);
+        header[6] = 27;
+        header[8..12].copy_from_slice(&len.to_le_bytes());
+        gsm[row..row + 4].copy_from_slice(*tag);
+        gsm[row + 4..row + 8].copy_from_slice(&start.to_le_bytes());
+        gsm[row + 8..row + 12].copy_from_slice(&len.to_le_bytes());
+        gsm.extend(header);
+        gsm.extend(*data);
     }
-    gsm[132] = 144;
-    gsm.extend(source);
-    library_container(&[("Плита.gsm", &gsm)])
+    gsm
+}
+
+/// A table of parameters, each its kind's number, its name and its value: the same in a part's file and in a project's placement.
+fn parameter_table(fields: &[(u8, &str, f64)]) -> Vec<u8> {
+    let mut table = vec![0u8; 16];
+    table[..4].copy_from_slice(&(fields.len() as u32).to_le_bytes());
+    for (kind, name, value) in fields {
+        let mut record = [0u8; 72];
+        record[0] = *kind;
+        record[24..24 + name.len()].copy_from_slice(name.as_bytes());
+        if matches!(kind, 2..=4) {
+            record[16..24].copy_from_slice(&value.to_le_bytes());
+        } else {
+            record[16..20].copy_from_slice(&(*value as i32).to_le_bytes());
+        }
+        table.extend(record);
+    }
+    table
+}
+
+#[test]
+fn a_placed_part_keeps_the_values_its_project_gave_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shelves.lcf");
+    let table =
+        |a: f64, top: f64, kind: f64| parameter_table(&[(2, "A", a), (2, "B", 0.4), (2, "ZZYZX", 0.9), (9, "top", top), (0, "kind", kind)]);
+    let own = [vec![0; 49], table(1., 3., 1.)].concat();
+    let model = b"material top\ngosub 100 * kind\nend\n100:\n200:\nblock a, b, 0.02\nreturn\n300:\nblock a, b, 0.02\naddz 0.3\nblock a, b, 0.02\ndel 1\nreturn";
+    let part = library_part(&[(b"DRAP", &own), (b"CSD3", model), (b"CSD2", b"rect2 0, 0, a, b")]);
+    std::fs::write(&path, library_container(&[("Стеллаж.gsm", &part)])).unwrap();
+    let key = |revision: u8| ("00000001-0000-0000-0000-000000000000".to_owned(), format!("{revision:08x}-0000-0000-0000-000000000000"));
+    let tables = |revision| {
+        let placed = [(11, table(1.2, 5., 2.)), (12, table(0.8, 6., 2.)), (13, table(1.2, 5., 3.)), (14, table(0.6, 6., 1.))];
+        std::collections::BTreeMap::from([(key(revision), std::collections::BTreeMap::from(placed))])
+    };
+    let names = std::collections::BTreeSet::new();
+    let read = |revision| openarchistudio_objects::library_assets(std::slice::from_ref(&path), &names, &tables(revision), &|| false);
+    let (_, parts) = read(2).unwrap();
+    // What chooses another body makes another object. The size and the finish are values of the same one, whichever way the
+    // script came to it.
+    let found = &parts[&key(2)];
+    assert_eq!(found.len(), 2, "{found:?}");
+    let (two, three) = if found[0].1.len() == 3 { (&found[0], &found[1]) } else { (&found[1], &found[0]) };
+    for ((row, _), bodies) in [(two, 1), (three, 2)] {
+        assert_eq!((&row["whole"], row["definition"]["forms"].as_array().unwrap().len()), (&json!(true), bodies), "{row}");
+    }
+    let value = |id: u128, name: &str| two.1[&id][name].clone();
+    assert_eq!([value(11, "Width"), value(12, "Width"), value(12, "Depth")], [json!(1200.), json!(800.), json!(400.)]);
+    assert_eq!(value(14, "Width"), json!(600.));
+    assert_eq!([value(11, "Input_top"), value(12, "Input_top")], [5, 6]);
+    assert_eq!(three.1.keys().collect::<Vec<_>>(), [&13]);
+    // Another revision of the part is another part.
+    assert!(read(4).unwrap().1.is_empty());
+    assert!(openarchistudio_objects::library_assets(&[path], &names, &tables(2), &|| true).is_err());
 }
 
 fn library_container(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -1283,14 +1346,15 @@ impl Translated {
         pieces.iter().map(|p| [reach(p, 0), reach(p, 1), reach(p, 2)]).collect()
     }
 
-    /// The points of each plan line, metres.
+    /// The points of each plan line, metres. What they are drawn over is hidden, and has none.
     fn lines(&self, width: f64) -> Vec<Vec<[f64; 2]>> {
         let marks = self.0.model.objects["Part"].marks(&self.values(width)).unwrap();
         let line = |mark| match mark {
-            openarchistudio_core::object::Mark::Line(p) => p.iter().map(|p| [p.0 / 1000., p.1 / 1000.]).collect(),
+            openarchistudio_core::object::Mark::Line(p) => Some(p.iter().map(|p| [p.0 / 1000., p.1 / 1000.]).collect()),
+            openarchistudio_core::object::Mark::Mask(_) => None,
             _ => panic!("expected a line"),
         };
-        marks.into_iter().map(line).collect()
+        marks.into_iter().filter_map(line).collect()
     }
 }
 
@@ -1312,6 +1376,24 @@ fn holds(script: &str, cases: &[(f64, &[f64])]) -> Translated {
         assert!(found.iter().zip(*expected).all(|(a, b)| (a - b).abs() < 1e-6), "{script} at {width}: {found:?} is not {expected:?}");
     }
     part
+}
+
+#[test]
+fn a_rounded_prism_holds_what_its_round_edge_leaves() {
+    // The corners round too, and the hill, the height and the outline follow the input.
+    let script = "hprism_ 1,2,3,4, 4, A/4, 0, A/10, 1, 0,0,79, A,0,79, A,2,79, 0,2,79\n\
+        addz 5\nresol 8\ntube 2, 4, 63, 0,0,901, A/10,360,4001, 0,0,-1,0, 0,0,0,0, 0,0,A,0, 0,0,2*A,0";
+    let part = Translated::new(script, "line2 0,0,A,1");
+    for width in [1., 2.] {
+        let [prism, tube] = volumes(&part, width)[..] else { panic!("two bodies") };
+        let (hill, quarter) = (width / 10., std::f64::consts::FRAC_PI_4);
+        let taken = 2. * (width + 2.) * hill * hill * (1. - quarter) - 4. * hill.powi(3) * (5. / 3. - 2. * quarter);
+        assert!((prism - (width * 2. * width / 4. - taken)).abs() < 0.03 * taken, "{width}: {prism}, {taken} taken");
+        let section = 4. * (2. * quarter / 2.).sin() * hill * hill;
+        assert!((tube - section * width).abs() < 1e-6, "{width}: {tube}");
+    }
+    let ends = part.boxes(1.);
+    close(&ends[..1], &[[[0., 1.], [0., 2.], [0., 0.25]]], script);
 }
 
 fn close(found: &[[[f64; 2]; 3]], expected: &[[[f64; 2]; 3]], script: &str) {
@@ -1813,10 +1895,7 @@ fn a_cutting_shape_is_a_void_of_its_own_extent() {
     let square = "0.25,0.25,15, 0.75,0.25,15, 0.75,0.75,15, 0.25,0.75,15";
     holds("addx A\ncutpoly 4, 0,0, 1,0, 1,1, 0,1\ndel 1\nblock 2,1,2", &[(0., &[2.]), (0.5, &[2.]), (1.5, &[3.]), (5., &[4.])]);
     holds("cutpoly 3, 0,0, 2,0, 0,2, 1,0,1\naddz -5\nblock 1,1,A", &[(1., &[1.])]);
-    holds(
-        "rotx 90\ncutpolya 2,1,0, 0,0,901, 0.5,360,4001\ndel 1\naddy -2\nblock 1,4,A",
-        &[(1., &[4. - 4. * 0.195_090_322])],
-    );
+    holds("rotx 90\ncutpolya 2,1,0, 0,0,901, 0.5,360,4001\ndel 1\naddy -2\nblock 1,4,A", &[(1., &[4. - 4. * 0.195_090_322])]);
     for (status, d, left) in [(3, "0.5", [0.875, 1.875]), (19, "0.5", [0.875, 1.875]), (27, "0.5", [0.75, 1.5]), (3, "A/2", [0.875, 1.75])]
     {
         holds(&format!("cutform 4,1,{status}, 0,0,1,{d}, {square}\nblock 1,1,A\ncutend"), &[(1., &[left[0]]), (2., &[left[1]])]);

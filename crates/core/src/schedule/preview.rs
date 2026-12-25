@@ -34,7 +34,7 @@ fn mark(lines: &mut Vec<[[f64; 2]; 2]>, symbol: crate::object::Mark) {
                 .collect();
             outline(lines, &r, true);
         }
-        Mark::Label { .. } => (),
+        Mark::Label { .. } | Mark::Mask(_) => (),
     }
 }
 

@@ -13960,12 +13960,10 @@ impl Model {
                 if !f.upward_cuts.is_empty() {
                     if !f.shape.is_empty()
                         || f.imported.is_some()
-                        || !f.upward_cuts.iter().all(
-                            |&g| match self.elements.get(g) {
-                                Some(Element::Component(c)) => c.host.is_none() && c.adaptive.is_none(),
-                                e => matches!(e, Some(Element::Shell(_))),
-                            },
-                        )
+                        || !f.upward_cuts.iter().all(|&g| match self.elements.get(g) {
+                            Some(Element::Component(c)) => c.host.is_none() && c.adaptive.is_none(),
+                            e => matches!(e, Some(Element::Shell(_))),
+                        })
                     {
                         return Err(format!("{who}: upward cuts need a plain slab and independent objects"));
                     }
@@ -15195,14 +15193,17 @@ impl Model {
                         self.elements.get(*h),
                         Some(
                             Element::Stair(_)
-                            | Element::Ramp(_)
-                            | Element::Floor(_)
-                            | Element::Roof(_)
-                            | Element::Shell(_)
-                            | Element::Toposolid(_)
+                                | Element::Ramp(_)
+                                | Element::Floor(_)
+                                | Element::Roof(_)
+                                | Element::Shell(_)
+                                | Element::Toposolid(_)
                         )
                     ) {
-                        return Err(format!("{who}: host {} isn't a stair, a ramp, a floor, a roof, a shell or a toposolid", self.shown(*h)));
+                        return Err(format!(
+                            "{who}: host {} isn't a stair, a ramp, a floor, a roof, a shell or a toposolid",
+                            self.shown(*h)
+                        ));
                     }
                 }
                 let line = crate::stairs::railing(self, rl);

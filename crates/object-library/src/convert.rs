@@ -7,14 +7,17 @@ mod gdl;
 #[cfg(feature = "archicad")]
 mod search;
 #[cfg(feature = "archicad")]
-pub(super) use gdl::assembly::from_inputs;
-#[cfg(feature = "archicad")]
 pub(super) use gdl::bodies::placements;
 /// What one native object may have.
 #[cfg(feature = "archicad")]
 const MAX_INPUTS: usize = 64;
 #[cfg(feature = "archicad")]
 const MAX_SYMBOLS: usize = 1024;
+/// Whether a mark is only there to hide what is under it.
+#[cfg(feature = "archicad")]
+fn blank(mark: &Value) -> bool {
+    mark["mask"] == true
+}
 #[cfg(feature = "archicad")]
 const MAX_FORMS: usize = 1024;
 #[cfg(feature = "archicad")]
@@ -23,6 +26,7 @@ const MAX_LOCALS: usize = 4096;
 #[cfg(feature = "archicad")]
 const MAIN_SIZES: [&str; 4] = ["Width", "Depth", "Height", "ObjectZ"];
 /// The most formulas named while a part is read. Most name what is never drawn.
+#[cfg(feature = "archicad")]
 const MAX_NAMES: usize = 32_768;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
@@ -38,7 +42,14 @@ pub struct Conversion {
 }
 
 pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
+    translated(catalog, entry, None).0
+}
+
+/// A part as its library has it, or with the scripts and the values given for it. With it, the names its scripts read.
+pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<source::Scripts>) -> (Conversion, BTreeSet<String>) {
     let mut issues = Vec::new();
+    #[cfg(feature = "archicad")]
+    let loaded = gdl::Loaded::default();
     #[cfg(feature = "archicad")]
     let mut stopped = [false; 2];
     #[cfg(feature = "archicad")]
@@ -56,9 +67,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
         {
             return Ok(Some(data.clone()));
         }
-        let scripts = source::load(entry)?;
-        #[cfg(feature = "archicad")]
-        let loaded = gdl::Loaded::default();
+        let scripts = given.map_or_else(|| source::load(entry), Ok)?;
         if let Some(text) = scripts.native {
             let value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
             return openarchistudio_oas::decode(value).map(Some);
@@ -159,35 +168,6 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                 issues.push(format!("{} inputs choose the structure and keep their values: {}{more}", held.len(), names.join(", ")));
             }
             stopped = attempt.stopped;
-            // The script's own typed defaults can also describe a complete
-            // assembly without the optional detail-level macro. Do not retain
-            // any solids from an interrupted translation.
-            if stopped[0]
-                && !part.is_opening()
-                && let Some(script) = scripts.by_role.get("3DSC")
-                && script.as_bytes().windows(7).any(|s| s.eq_ignore_ascii_case(b"bprism_"))
-                && ["A", "B", "ZZYZX"].iter().all(|&key| part.sizes_mm.contains_key(key))
-            {
-                let mut values = std::collections::HashMap::new();
-                for (key, &(kind, x)) in &scripts.fields {
-                    values.insert(key.clone(), if kind == "length" { x / 1000. } else { x });
-                }
-                for (key, mm) in &part.sizes_mm {
-                    values.insert(key.to_lowercase(), mm / 1000.);
-                }
-                let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
-                match from_inputs(script, &values, "Input_gs_seat_height", &mut budget) {
-                    Ok(mut forms) => {
-                        for form in &mut forms {
-                            form["material"] = json!("");
-                        }
-                        builder.data["forms"] = Value::Array(forms);
-                        stopped[0] = false;
-                        issues.push("detailed assembly at selected settings, materials require a project attribute table".into());
-                    }
-                    Err(why) => issues.push(format!("detailed assembly: {why}")),
-                }
-            }
             if part.body_section.is_some() && !attempt.stored {
                 if builder.data["forms"].as_array().is_some_and(Vec::is_empty)
                     && !part.is_opening()
@@ -242,7 +222,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                 // Prefer an intact fixed view to an overflowing editable one.
                 // If neither fits, keep editable inputs where possible.
                 if failed || builder.data["forms"].as_array().is_some_and(|v| v.len() > MAX_FORMS) {
-                    omitted = fixed.keep_plan_prefix();
+                    omitted = fixed.keep_plan_prefix(&mut issues);
                 }
                 if fixed.has_geometry() && !exceeds_model(&fixed) {
                     stopped = retry.stopped;
@@ -257,7 +237,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                     issues.push(STATIC.into());
                     return fixed.finish().map(Some);
                 }
-                if exceeds_model(&fixed) && builder.data["symbols"].as_array().is_none_or(|v| v.len() <= MAX_SYMBOLS) {
+                if exceeds_model(&fixed) && !search::crowded(&builder) {
                     return Err(format!("default geometry exceeds the model limit of {MAX_SYMBOLS} symbols or {MAX_FORMS} forms"));
                 }
                 for cause in notes {
@@ -266,7 +246,7 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
                     }
                 }
             }
-            omitted = builder.keep_plan_prefix();
+            omitted = builder.keep_plan_prefix(&mut issues);
             if exceeds_model(&builder) {
                 return Err(format!("geometry exceeds the model limit of {MAX_SYMBOLS} symbols or {MAX_FORMS} forms"));
             }
@@ -328,7 +308,11 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
         }
         features
     };
-    Conversion { path: entry.path.clone(), status, issues, features, definition }
+    #[cfg(feature = "archicad")]
+    let words = loaded.words.take();
+    #[cfg(not(feature = "archicad"))]
+    let words = BTreeSet::new();
+    (Conversion { path: entry.path.clone(), status, issues, features, definition }, words)
 }
 
 /// The names a formula reads, among its functions.
@@ -731,8 +715,14 @@ impl Builder {
     /// A mark is atomic. Never truncate its path, synthesize connections,
     /// or omit any solid or void to make a definition fit the model.
     #[cfg(feature = "archicad")]
-    fn keep_plan_prefix(&mut self) -> usize {
+    fn keep_plan_prefix(&mut self, issues: &mut Vec<String>) -> usize {
         let Some(marks) = self.data["symbols"].as_array_mut().filter(|v| v.len() > MAX_SYMBOLS) else { return 0 };
+        // What only hides others goes first.
+        marks.retain(|mark| !blank(mark));
+        issues.push("plan fills that hide what is under them left out for the symbol limit".into());
+        if marks.len() <= MAX_SYMBOLS {
+            return 0;
+        }
         let skipped = marks.len() - MAX_SYMBOLS;
         marks.truncate(MAX_SYMBOLS);
         skipped

@@ -190,6 +190,34 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
         return Err("unavailable parameter table".into());
     }
     let (bytes, end) = parameter_block(bytes)?;
+    values(bytes, end, scripts)
+}
+
+/// The values a project stores for a part it places, over those of the part itself. The table is the part's own, without its header.
+pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Scripts) -> Result<()> {
+    let end = 16 + int(table, 0)? as usize * 72;
+    if end > 16 + 8192 * 72 || end > table.len() {
+        return Err("bad parameter table length".into());
+    }
+    let mut own = source::Scripts::default();
+    values(table, end, &mut own)?;
+    for name in own.constants.keys().filter_map(|key| key.strip_prefix("array:")) {
+        let cells = [format!("{name}["), format!("string:{name}[")];
+        scripts.constants.retain(|key, _| !cells.iter().any(|start| key.starts_with(start)));
+    }
+    for (size, key) in [("A", "a"), ("B", "b"), ("ZZYZX", "zzyzx")] {
+        if let Some((_, mm)) = own.fields.get(key) {
+            part.sizes_mm.insert(size.into(), *mm);
+        }
+    }
+    scripts.constants.extend(own.constants);
+    scripts.fields.extend(own.fields);
+    scripts.surfaces.extend(own.surfaces);
+    scripts.names.extend(own.names);
+    Ok(())
+}
+
+fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()> {
     for record in bytes[16..end].as_chunks::<72>().0 {
         let raw = record[24..56].split(|x| *x == 0).next().unwrap_or_default();
         let Ok(name) = std::str::from_utf8(raw) else { continue };

@@ -1,0 +1,180 @@
+//! The parts a project places, translated with the values it placed them with. Placements that differ only in inputs share one
+//! translation. Each value a script reads that is no input of it is the same in all that share it.
+use super::*;
+use serde_json::{Value, json};
+
+/// A part's GUID and revision.
+type Key = (String, String);
+/// The table of parameters a project stores for each placement.
+pub type Tables = BTreeMap<Key, BTreeMap<u128, Vec<u8>>>;
+/// A translation, and the values of its inputs in each placement it is of.
+pub type Placed = (Value, BTreeMap<u128, BTreeMap<String, Value>>);
+
+/// A number a script reads by name, and the cells of its constants under that name.
+type Read<'a> = (Option<&'a (&'static str, f64)>, Vec<(&'a String, &'a String)>);
+
+/// How many translations one part may need.
+const MOST: usize = 64;
+
+/// What the object calls the part's own dimensions.
+fn sizes(entry: &Entry) -> [(&'static str, &'static str); 3] {
+    if entry.part.as_ref().is_some_and(Part::is_opening) {
+        [("Width", "a"), ("Height", "b"), ("ObjectZ", "zzyzx")]
+    } else {
+        [("Width", "a"), ("Depth", "b"), ("Height", "zzyzx")]
+    }
+}
+
+struct Placement {
+    ids: Vec<u128>,
+    entry: Entry,
+    scripts: source::Scripts,
+}
+
+impl Placement {
+    /// What a script reads for `name`, in all its cells.
+    fn value(&self, name: &str) -> Read<'_> {
+        let cells = |start: String| self.scripts.constants.range(start.clone()..).take_while(move |(key, _)| key.starts_with(&start));
+        let mut found: Vec<_> = [name.to_owned(), format!("string:{name}"), format!("array:{name}")]
+            .iter()
+            .filter_map(|key| self.scripts.constants.get_key_value(key))
+            .collect();
+        found.extend(cells(format!("{name}[")).chain(cells(format!("string:{name}["))));
+        (self.scripts.fields.get(name), found)
+    }
+
+    /// The value of input `name` of `kind`, as the object takes it. A material is its number in the project.
+    fn input(&self, name: &str, kind: &str) -> Option<Value> {
+        let own =
+            sizes(&self.entry).iter().find(|(input, _)| *input == name).map(|(_, own)| *own).or_else(|| name.strip_prefix("Input_"))?;
+        if kind == "material" {
+            return self.scripts.constants.get(own)?.parse::<u32>().ok().map(Value::from);
+        }
+        let x = self.scripts.fields.get(own)?.1;
+        Some(match kind {
+            "yesno" => json!(x != 0.),
+            "integer" => json!(x as i64),
+            _ => json!(x),
+        })
+    }
+}
+
+/// Each requested part's translations. A part that isn't in the libraries, or not in that revision, is left out.
+pub fn placed_parts(paths: &[PathBuf], tables: &Tables, cancelled: &dyn Fn() -> bool) -> Result<BTreeMap<Key, Vec<Placed>>> {
+    let lower = |(guid, revision): &Key| (guid.to_ascii_lowercase(), revision.to_ascii_lowercase());
+    let ids = tables.keys().map(|key| lower(key).0).collect();
+    let paths: Vec<_> = paths.iter().filter(|p| p.exists()).map(PathBuf::as_path).collect();
+    if paths.is_empty() || tables.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let catalog = inspect_selected(&paths, cancelled, Some(ids))?;
+    let mut work = Vec::new();
+    for (key, table) in tables {
+        let wanted = lower(key);
+        let mut found = catalog
+            .entries
+            .iter()
+            .filter(|entry| entry.part.as_ref().is_some_and(|p| p.placeable && lower(&(p.guid.clone(), p.revision.clone())) == wanted));
+        if let Some(entry) = found.next() {
+            work.push((key, entry, table));
+        }
+    }
+    let (next, stop) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicBool::new(false));
+    let made = std::sync::Mutex::new(BTreeMap::new());
+    let step = || {
+        while !stop.load(std::sync::atomic::Ordering::Relaxed)
+            && let Some((key, entry, table)) = work.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        {
+            let own = versions(&catalog, entry, table, &stop);
+            if let Ok(mut made) = made.lock() {
+                made.insert((*key).clone(), own);
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2)).min(work.len());
+        let running: Vec<_> =
+            (0..threads).filter_map(|_| std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(scope, step).ok()).collect();
+        while running.iter().any(|thread| !thread.is_finished()) {
+            if cancelled() {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+    if cancelled() {
+        return Err("cancelled".into());
+    }
+    made.into_inner().map_err(|_| "a part could not be read".into())
+}
+
+/// A translation without the defaults its placements all have values for.
+fn shape(definition: Option<&Value>, placed: &BTreeMap<u128, BTreeMap<String, Value>>) -> Option<Value> {
+    let mut shape = definition?.clone();
+    for input in shape["parameters"].as_array_mut().into_iter().flatten() {
+        if let Some(name) = input["name"].as_str()
+            && placed.values().all(|values| values.contains_key(name))
+        {
+            input["value"] = Value::Null;
+        }
+    }
+    Some(shape)
+}
+
+fn versions(catalog: &Catalog, entry: &Entry, tables: &BTreeMap<u128, Vec<u8>>, stop: &std::sync::atomic::AtomicBool) -> Vec<Placed> {
+    let mut same = BTreeMap::<&[u8], Vec<u128>>::new();
+    for (id, table) in tables {
+        same.entry(table).or_default().push(*id);
+    }
+    let Ok(scripts) = source::load(entry) else { return Vec::new() };
+    let mut left: Vec<_> = same
+        .into_iter()
+        .filter_map(|(table, ids)| {
+            let mut own = Placement { ids, entry: entry.clone(), scripts: scripts.clone() };
+            binary::placed(table, own.entry.part.as_mut()?, &mut own.scripts).ok()?;
+            Some(own)
+        })
+        .collect();
+    // The commonest first, for its values are the object's own.
+    left.sort_by_key(|own| std::cmp::Reverse(own.ids.len()));
+    let mut made: Vec<Placed> = Vec::new();
+    let mut shapes = Vec::new();
+    while !left.is_empty() && made.len() < MOST && !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        let first = left.remove(0);
+        let (result, words) = convert::translated(catalog, &first.entry, Some(first.scripts.clone()));
+        let inputs: BTreeMap<String, String> = result
+            .definition
+            .iter()
+            .flat_map(|d| d["parameters"].as_array().into_iter().flatten())
+            .filter_map(|p| Some((p["name"].as_str()?.to_owned(), p["kind"].as_str().unwrap_or("length").to_owned())))
+            .collect();
+        let sizes = sizes(entry);
+        let given = |name: &str| {
+            sizes
+                .iter()
+                .find(|(_, own)| *own == name)
+                .map_or_else(|| inputs.contains_key(&format!("Input_{name}")), |(input, _)| inputs.contains_key(*input))
+        };
+        let fixed: Vec<_> = first.scripts.names.iter().filter(|name| words.contains(*name) && !given(name)).cloned().collect();
+        let (like, others) = left.into_iter().partition::<Vec<_>, _>(|own| fixed.iter().all(|name| own.value(name) == first.value(name)));
+        left = others;
+        let mut placed = BTreeMap::new();
+        for own in std::iter::once(&first).chain(&like) {
+            let values: BTreeMap<_, _> = inputs.iter().filter_map(|(name, kind)| Some((name.clone(), own.input(name, kind)?))).collect();
+            placed.extend(own.ids.iter().map(|id| (*id, values.clone())));
+        }
+        // Whether all of its scripts is in it, or a part of them only.
+        let whole = result.definition.is_some()
+            && result.features["plan"]["omitted"].is_null()
+            && ["plan", "model"].iter().all(|part| result.features[part]["interrupted"].is_null());
+        // The scripts may come another way to what is drawn already.
+        let shape = (whole, shape(result.definition.as_ref(), &placed));
+        if let Some(i) = shapes.iter().position(|known| *known == shape) {
+            made[i].1.extend(placed);
+            continue;
+        }
+        shapes.push(shape);
+        made.push((json!({"path":result.path,"whole":whole,"issues":result.issues,"definition":result.definition}), placed));
+    }
+    made
+}

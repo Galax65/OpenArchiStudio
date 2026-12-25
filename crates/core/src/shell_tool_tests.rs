@@ -57,7 +57,8 @@ fn deck(s: &mut Session, more: Value) -> Id {
 
 /// A barrel vault 4 m wide and 5 m long, half a circle over the level, its body outside.
 fn vault(s: &mut Session, more: Value) -> Value {
-    let mut p = json!({"profile": {"points": [[-2000, 0], [2000, 0]], "arcs": [-180]}, "sweep": {"kind": "extruded", "along": [0, 5000, 0]}});
+    let mut p =
+        json!({"profile": {"points": [[-2000, 0], [2000, 0]], "arcs": [-180]}, "sweep": {"kind": "extruded", "along": [0, 5000, 0]}});
     p.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap());
     run(s, "shell", p)
 }
@@ -97,7 +98,8 @@ fn what_no_shell_can_be_is_refused_and_says_why() {
     let id = deck(&mut s, json!({}));
     let e = fails(&mut s, "modify", json!({"id": id, "edge": "custom", "edge_angle": 4}));
     assert!(e.contains("edge angle"), "{e}");
-    let e = fails(&mut s, "modify", json!({"id": id, "holes": [{"path": {"points": [[-10, -10], [9000, -10], [9000, 9000], [-10, 9000]]}}]}));
+    let e =
+        fails(&mut s, "modify", json!({"id": id, "holes": [{"path": {"points": [[-10, -10], [9000, -10], [9000, 9000], [-10, 9000]]}}]}));
     assert!(e.contains("nothing"), "{e}");
 }
 
@@ -111,7 +113,8 @@ fn its_layers_are_solids_of_their_own_and_add_up() {
     let spans: Vec<_> = solids.iter().map(|p| (p.layer, p.bottom.round(), p.top.round(), p.material.as_str())).collect();
     assert_eq!(spans, [(Some(0), 0., 20., "Gypsum Board"), (Some(1), 20., 170., "Concrete"), (Some(2), 170., 200., "Insulation")]);
     let t = run(&mut s, "takeoff", json!({"categories": ["shell"], "by": "layer"}));
-    let concrete = t["rows"].as_array().unwrap().iter().find(|r| r.to_string().contains("Concrete")).cloned().unwrap_or_else(|| panic!("{t}"));
+    let concrete =
+        t["rows"].as_array().unwrap().iter().find(|r| r.to_string().contains("Concrete")).cloned().unwrap_or_else(|| panic!("{t}"));
     assert!(concrete.to_string().contains("1.8"), "{concrete}");
     // Another type, another thickness; the profile stays where it is.
     run(&mut s, "modify", json!({"id": flat, "type": "Generic - 200mm"}));
@@ -149,7 +152,8 @@ fn it_is_moved_turned_mirrored_and_copied_whole() {
     let (key, volume) = (id(&v), v["volume_m3"].as_f64().unwrap());
     let place = |s: &Session, key: Id| {
         let Some(Element::Shell(sh)) = s.model.elements.get(key) else { panic!() };
-        let mut ps: Vec<_> = sh.solids(&s.model).iter().flat_map(|p| p.tris.iter().flatten().map(|q| q.map(|v| (v * 10.).round() as i64))).collect();
+        let mut ps: Vec<_> =
+            sh.solids(&s.model).iter().flat_map(|p| p.tris.iter().flatten().map(|q| q.map(|v| (v * 10.).round() as i64))).collect();
         ps.sort_unstable();
         ps.dedup();
         ps
@@ -177,9 +181,13 @@ fn it_is_moved_turned_mirrored_and_copied_whole() {
 fn what_cuts_it_lets_it_go_when_it_is_deleted() {
     let mut s = Session::new();
     let flat = deck(&mut s, json!({}));
-    let block = id(&run(&mut s, "shell", json!({
-        "profile": {"points": [[1000, -500], [2000, -500]]}, "sweep": {"kind": "extruded", "along": [0, 1000, 0]}, "at": [0, 1000], "type": "Generic - 200mm",
-    })));
+    let block = id(&run(
+        &mut s,
+        "shell",
+        json!({
+            "profile": {"points": [[1000, -500], [2000, -500]]}, "sweep": {"kind": "extruded", "along": [0, 1000, 0]}, "at": [0, 1000], "type": "Generic - 200mm",
+        }),
+    ));
     run(&mut s, "type", json!({"category": "shell", "name": "Thick", "thickness": 1500}));
     run(&mut s, "modify", json!({"id": block, "type": "Thick"}));
     let r = run(&mut s, "modify", json!({"id": flat, "solid_cuts": [block]}));
@@ -203,7 +211,8 @@ fn walls_columns_floors_and_roofs_cut_it_and_it_cuts_an_object() {
         run(&mut s, "wall", json!({"points": [[1000, 1500], [2000, 1500]], "height": 3000}))["ids"][0].clone(),
         run(&mut s, "column", json!({"at": [1500, 1500], "height": 3000}))["id"].clone(),
         run(&mut s, "floor", json!({"boundary": square, "offset": 1100}))["id"].clone(),
-        run(&mut s, "roof", json!({"boundary": square, "offset": 1100, "slope": 0, "overhang": 0}))["id"].clone(),
+        // A roof's offset counts from the top of its level, 3 m up.
+        run(&mut s, "roof", json!({"boundary": square, "offset": -1900, "slope": 0, "overhang": 0}))["id"].clone(),
     ];
     for by in &cutters {
         let r = run(&mut s, "modify", json!({"id": flat, "solid_cuts": [by]}));
@@ -211,8 +220,12 @@ fn walls_columns_floors_and_roofs_cut_it_and_it_cuts_an_object() {
         assert!((2.0..2.399).contains(&left), "{by}: {r}");
     }
     run(&mut s, "modify", json!({"id": flat, "solid_cuts": []}));
-    run(&mut s, "object", json!({"name": "Post", "types": {"A": {}},
-        "forms": [{"profile": [[-250, -250], [250, -250], [250, 250], [-250, 250]], "to": 3000}]}));
+    run(
+        &mut s,
+        "object",
+        json!({"name": "Post", "types": {"A": {}},
+        "forms": [{"profile": [[-250, -250], [250, -250], [250, 250], [-250, 250]], "to": 3000}]}),
+    );
     let post = id(&run(&mut s, "component", json!({"object": "Post", "variant": "A", "at": [1250, 1250]})));
     let volume = |s: &Session| {
         use crate::component_geometry::Built;
@@ -284,7 +297,15 @@ fn a_plan_cuts_it_at_its_plane_and_a_section_shows_its_layers() {
 fn it_is_hidden_painted_and_picked_as_a_category_of_its_own() {
     let mut s = Session::new();
     let v = id(&vault(&mut s, json!({})));
-    let cam = crate::view3d::Camera { azimuth: -60., elevation: 30., scale: 0.08, target: [0., 2500., 1000.], width: 800, height: 600, lens: None };
+    let cam = crate::view3d::Camera {
+        azimuth: -60.,
+        elevation: 30.,
+        scale: 0.08,
+        target: [0., 2500., 1000.],
+        width: 800,
+        height: 600,
+        lens: None,
+    };
     let pick = |s: &Session| {
         let scene = crate::view3d::Scene::new(&s.model);
         let (x, y, _) = cam.project([0., 2500., 2205.]);
@@ -305,7 +326,11 @@ fn a_schedule_lists_it_and_ifc_writes_its_layers() {
     deck(&mut s, json!({"type": "Layered"}));
     let r = run(&mut s, "schedule", json!({"category": "shell", "fields": ["Type", "Area", "Volume", "Thickness"], "name": "Shells"}));
     let key = r["id"].as_u64().unwrap_or_else(|| panic!("{r}"));
-    let t = crate::schedule::table(&s.model, s.model.elements.get(key).and_then(|e| if let Element::Schedule(x) = e { Some(x) } else { None }).unwrap()).unwrap();
+    let t = crate::schedule::table(
+        &s.model,
+        s.model.elements.get(key).and_then(|e| if let Element::Schedule(x) = e { Some(x) } else { None }).unwrap(),
+    )
+    .unwrap();
     let text = format!("{:?}", t.rows);
     assert!(text.contains("Layered") && text.contains("12") && text.contains("2.4") && text.contains("200"), "{text}");
     let ifc = crate::ifc::export(&s.model);
@@ -366,10 +391,16 @@ fn the_tools_clicks_make_each_kind() {
     let mut made = |d: Drawn, clicks: &[P2]| {
         assert_eq!(clicks.len(), d.method.clicks());
         assert!(d.shell(&clicks[1..]).is_err(), "too few");
-        let r = run(&mut s, "shell", serde_json::to_value(d.shell(clicks).unwrap()).map(|mut v| {
-            v.as_object_mut().unwrap().retain(|k, _| k != "level" && k != "type");
-            v
-        }).unwrap());
+        let r = run(
+            &mut s,
+            "shell",
+            serde_json::to_value(d.shell(clicks).unwrap())
+                .map(|mut v| {
+                    v.as_object_mut().unwrap().retain(|k, _| k != "level" && k != "type");
+                    v
+                })
+                .unwrap(),
+        );
         let area = r["area_m2"].as_f64().unwrap();
         (area, r["top"].as_f64().unwrap())
     };
@@ -426,18 +457,28 @@ fn random_edits_of_shells_check_and_draw_the_same_by_what_changed_as_whole() {
         let shells: Vec<Id> = s.model.elements.iter().filter(|(_, e)| matches!(e, Element::Shell(_))).map(|(id, _)| *id).collect();
         let one = |dice: &mut crate::oracle_tests::Dice| shells.get(dice.below(shells.len())).copied();
         let (cmd, p) = match dice.below(9) {
-            0 | 1 => ("shell", json!({"profile": {"points": [[0, 0], [2000 + dice.mm(1500), dice.mm(900)]], "arcs": [dice.mm(120)]},
-                "sweep": {"kind": "extruded", "along": [0, 3000 + dice.mm(2000), 0]}, "at": [dice.mm(6000), dice.mm(6000)], "type": "Layered"})),
+            0 | 1 => (
+                "shell",
+                json!({"profile": {"points": [[0, 0], [2000 + dice.mm(1500), dice.mm(900)]], "arcs": [dice.mm(120)]},
+                "sweep": {"kind": "extruded", "along": [0, 3000 + dice.mm(2000), 0]}, "at": [dice.mm(6000), dice.mm(6000)], "type": "Layered"}),
+            ),
             2 => ("move", json!({"ids": [one(&mut dice)], "by": [dice.mm(2000), dice.mm(2000)]})),
             3 => ("rotate", json!({"ids": [one(&mut dice)], "about": [0, 0], "angle": dice.mm(90)})),
             4 => ("mirror", json!({"ids": [one(&mut dice)], "axis": [[0, 0], [dice.mm(900), 1000]]})),
             5 => ("modify", json!({"id": one(&mut dice), "solid_cuts": [one(&mut dice)]})),
-            6 => ("modify", json!({"id": one(&mut dice), "type": if dice.below(2) == 0 { "Layered" } else { "Generic - 200mm" }, "tilt": dice.mm(40)})),
+            6 => (
+                "modify",
+                json!({"id": one(&mut dice), "type": if dice.below(2) == 0 { "Layered" } else { "Generic - 200mm" }, "tilt": dice.mm(40)}),
+            ),
             7 => ("type", json!({"category": "shell", "name": "Generic - 200mm", "thickness": 150 + dice.below(100)})),
             _ => (["undo", "redo", "delete"][dice.below(3)], json!({})),
         };
         let p = if cmd == "delete" { json!({"ids": [one(&mut dice)]}) } else { p };
-        if s.execute(cmd, &p).is_ok() { done += 1 } else { refused += 1 }
+        if s.execute(cmd, &p).is_ok() {
+            done += 1
+        } else {
+            refused += 1
+        }
         if n % 6 == 5 {
             render::plan(&s.model, level, 400, 300);
         }

@@ -5846,7 +5846,7 @@ pub(crate) fn plan_raw(
         {
             let mut shown = m.component_marks_in(c, d.detail);
             if look.no_fill(id, false) {
-                shown.retain(|(mark, _)| !matches!(mark, crate::object::Mark::Fill { .. }));
+                shown.retain(|(mark, _)| !matches!(mark, crate::object::Mark::Fill { .. } | crate::object::Mark::Mask(_)));
             }
             let start = d.prims.len();
             marks(&mut d, m, &shown);
@@ -6821,33 +6821,43 @@ fn toposolid_seen(m: &Model, t: &crate::model::Toposolid, r: &PlanRange) -> Opti
 fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, Option<[u8; 3]>)]) {
     use crate::object::Mark;
     let ink = |c: &Option<[u8; 3]>| c.map_or(INK, |[r, g, b]| Rgb(r, g, b));
-    for (mark, color) in marks {
-        if let Mark::Fill { rings, pattern, origin, x } = mark {
-            fill_mark(d, m, rings, pattern.as_deref(), (*origin, *x), ink(color));
-        }
-    }
-    for (mark, color) in marks {
+    for (mark, color) in layered(marks, |(mark, _)| mark) {
         let ink = ink(color);
         match mark {
-            Mark::Fill { .. } => {}
+            Mark::Fill { rings, pattern, origin, x } => fill_mark(d, m, rings, pattern.as_deref(), (*origin, *x), ink),
+            Mark::Mask(rings) => {
+                let saved = std::mem::replace(&mut d.part, Part::Paper);
+                for region in crate::object::mask_regions(rings) {
+                    let pieces = region.holes.iter().fold(vec![region.outer.clone()], |pieces, hole| walls::minus(&pieces, hole));
+                    d.fill(&pieces, PAPER);
+                }
+                d.part = saved;
+            }
             Mark::Line(pts) => d.line(pts, BY_CATEGORY, ink, false),
             Mark::Label { at, height, text, align } => {
                 for line in crate::object::lettering(text, *at, *height, *align) {
                     d.line(&line, BY_CATEGORY, ink, false);
                 }
             }
-            Mark::Dot { centre, radius } => {
-                const SIDES: usize = 24;
-                let ring = (0..SIDES)
-                    .map(|k| {
-                        let (s, c) = (std::f64::consts::TAU * k as f64 / SIDES as f64).sin_cos();
-                        P2(centre.0 + radius * c, centre.1 + radius * s)
-                    })
-                    .collect::<Vec<_>>();
-                d.fill(&[ring], ink);
-            }
+            Mark::Dot { centre, radius } => d.fill(&[crate::object::disc(*centre, *radius)], ink),
         }
     }
+}
+
+/// The order an object's marks are drawn in: a mask over all before it, and a fill under the lines around it.
+fn layered<T>(marks: &[T], mark: impl Fn(&T) -> &crate::object::Mark) -> Vec<&T> {
+    use crate::object::Mark;
+    let mut order = Vec::with_capacity(marks.len());
+    for layer in marks.chunk_by(|_, next| !matches!(mark(next), Mark::Mask(_))) {
+        let mut layer: Vec<&T> = layer.iter().collect();
+        layer.sort_by_key(|item| match mark(item) {
+            Mark::Mask(_) => 0,
+            Mark::Fill { .. } => 1,
+            _ => 2,
+        });
+        order.extend(layer);
+    }
+    order
 }
 
 /// A component object's fill symbol: its rings nested as a drafting filled region's sketch is (`object::fill_profile`), each
@@ -8097,12 +8107,10 @@ fn opening(
             d.line(&[a, b], BY_CATEGORY, INK, false);
         }
         // Each in its subcategory, which the view may hide (Doors > Opening: the swing) or draw its own way.
-        // Their fills first, under every line of them.
         let shown: Vec<_> = m.opening_marks_in(e, detail).into_iter().filter(|(_, sub, _)| !sub.is_some_and(hides)).collect();
-        let (regions, rest): (Vec<_>, Vec<_>) = shown.into_iter().partition(|(k, ..)| matches!(k, crate::object::Mark::Fill { .. }));
-        for (mark, sub, color) in regions.into_iter().chain(rest) {
-            d.sub(sub);
-            marks(d, m, &[(mark, color)]);
+        for (mark, sub, color) in layered(&shown, |(mark, ..)| mark) {
+            d.sub(*sub);
+            marks(d, m, &[(mark.clone(), *color)]);
         }
         d.sub(None);
         d.part(Part::Cut);

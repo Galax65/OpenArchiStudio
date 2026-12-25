@@ -1,7 +1,7 @@
 //! Which inputs of a part stay editable. A script may need the value of some to go on, so those are held at the part's own.
 use std::collections::BTreeSet;
 
-use super::{Builder, MAIN_SIZES, MAX_FORMS, MAX_INPUTS, MAX_LOCALS, MAX_SYMBOLS, Result, gdl};
+use super::{Builder, MAIN_SIZES, MAX_FORMS, MAX_INPUTS, MAX_LOCALS, MAX_SYMBOLS, Result, blank, gdl};
 
 /// How many inputs a part starts with. The others are given to it as long as its scripts still run.
 const FEW: usize = 64;
@@ -18,8 +18,13 @@ pub(super) struct Found {
 
 pub(super) type Run<'a> = &'a dyn Fn(BTreeSet<String>) -> Result<Found>;
 
+/// Whether its plan has more marks than a model holds, those left out that only hide others.
+pub(super) fn crowded(b: &Builder) -> bool {
+    b.data["symbols"].as_array().is_some_and(|s| s.iter().filter(|mark| !blank(mark)).count() > MAX_SYMBOLS)
+}
+
 pub(super) fn exceeds_model(b: &Builder) -> bool {
-    b.data["symbols"].as_array().is_some_and(|s| s.len() > MAX_SYMBOLS)
+    crowded(b)
         || b.data["forms"].as_array().is_some_and(|s| s.len() > MAX_FORMS)
         || b.shared.list.borrow().len() > MAX_LOCALS && b.formulas().len() > MAX_LOCALS
         || b.inputs(|_| true).len() > MAX_INPUTS && b.used().len() > MAX_INPUTS

@@ -3920,7 +3920,11 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             None => vec![object.clone()],
             Some(_) => (1..=MAX_NAMESAKES).map(|n| if n == 1 { object.clone() } else { clip(&format!("{object} ({n})")) }).collect(),
         };
-        let full = format!("object `{object}` has more shapes than one object holds ({} forms, {} types)", crate::object::MAX_FORMS, crate::object::MAX_TYPES);
+        let full = format!(
+            "object `{object}` has more shapes than one object holds ({} forms, {} types)",
+            crate::object::MAX_FORMS,
+            crate::object::MAX_TYPES
+        );
         if forms.len() > crate::object::MAX_FORMS {
             leave(skipped, seen, id, &full);
             return true;

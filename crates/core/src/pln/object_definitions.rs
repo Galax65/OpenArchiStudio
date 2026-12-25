@@ -19,22 +19,22 @@ impl Params {
     pub fn first(&self, keys: &[&str], default: f64) -> f64 {
         keys.iter().map(|k| self.get(k)).find(|x| *x > 0.).unwrap_or(default)
     }
-    /// Evaluate selected assembly branches in source units (metres). Only
-    /// request the table after finding an exact local library revision.
-    pub fn library_inputs(db: &Records, part: Id) -> Result<crate::engine::LibraryInputs> {
-        Ok(Self::read(db, part, "object", true)?.fields)
-    }
-    pub fn load(db: &Records, part: Id, kind: &str) -> Result<Self> {
-        Self::read(db, part, kind, false)
-    }
-    fn read(db: &Records, part: Id, kind: &str, source_units: bool) -> Result<Self> {
-        let mut p = Self::default();
+    /// The record of a part's parameters, as the placement has them.
+    fn record(db: &Records, part: Id) -> Option<Data<'_>> {
         let mut refs = db.many(db.get(part), "current-inputs");
         if refs.is_empty() {
             refs = db.many(db.get(part), "params");
         }
-        let [id] = refs.as_slice() else { return Ok(p) };
-        let v = db.get(*id);
+        let [id] = refs.as_slice() else { return None };
+        Some(db.get(*id))
+    }
+    /// The same table as the part's own file has it.
+    pub fn table(db: &Records, part: Id) -> Option<&[u8]> {
+        Self::record(db, part)?.0.get(57..)
+    }
+    pub fn load(db: &Records, part: Id, kind: &str) -> Result<Self> {
+        let mut p = Self::default();
+        let Some(v) = Self::record(db, part) else { return Ok(p) };
         let count = v.int(57)?;
         require(count <= 8192 && 73 + 72 * count <= v.0.len(), "parameter table")?;
         let end = 73 + 72 * count;
@@ -91,9 +91,7 @@ impl Params {
                     if !(0.0..1e5).contains(&x) {
                         continue;
                     }
-                    if source_units {
-                        x
-                    } else if key == "gs_list_glassarea" {
+                    if key == "gs_list_glassarea" {
                         key = "glass_area_mm2".into();
                         x * 1e6
                     } else if code == 2 {
@@ -229,7 +227,6 @@ impl ObjectDefinitions {
             self.definitions.push(def);
             self.definitions.len() - 1
         });
-        let def = &mut self.definitions[index];
         let cmd = match category {
             "window" => "window",
             "door" => "door",
@@ -243,18 +240,61 @@ impl ObjectDefinitions {
             .join(" x ");
         let size =
             if let (Some(d), Some(l)) = (dims["Diameter"].as_f64(), dims["Length"].as_f64()) { format!("Ø{d} x {l}") } else { size };
-        let mut name = size.clone();
+        self.stand(index, &size, dims, instance.map(|(id, item)| (cmd, id, item)));
+    }
+
+    /// Give definition `index` a variant of `values` named for its `size`, and place it.
+    fn stand(&mut self, index: usize, size: &str, values: Value, instance: Option<(&'static str, Id, Value)>) {
+        let def = &mut self.definitions[index];
+        let mut name = size.to_owned();
         let mut n = 1;
-        while !def["types"][&name].is_null() && def["types"][&name] != dims {
+        while !def["types"][&name].is_null() && def["types"][&name] != values {
             n += 1;
             name = format!("{size} ({n})");
         }
-        def["types"][&name] = dims;
-        if let Some((id, mut item)) = instance {
+        def["types"][&name] = values;
+        if let Some((cmd, id, mut item)) = instance {
             item["object"] = def["name"].clone();
             item["variant"] = json!(name);
             self.instances.push((cmd, id, item));
         }
+    }
+
+    /// Place a part as its library's own `definition` with `values`, under the name it has there.
+    pub fn place(
+        &mut self,
+        part: Option<String>,
+        (translation, definition): (usize, &Value),
+        values: BTreeMap<String, Value>,
+        size: [f64; 3],
+        (id, item): (Id, Value),
+    ) {
+        let label = definition["name"].as_str().unwrap_or("Object");
+        let key = format!("translation {translation}");
+        let values = json!(values);
+        let full = |def: &Value| {
+            let types = def["types"].as_object();
+            types.is_some_and(|types| types.len() >= crate::object::MAX_TYPES && !types.values().any(|own| *own == values))
+        };
+        let known = self.shapes.get(&key).copied().filter(|&index| !full(&self.definitions[index]));
+        let index = known.unwrap_or_else(|| {
+            let mut name = label.to_owned();
+            let mut n = 1;
+            while !self.names.insert(name.clone()) {
+                n += 1;
+                name = format!("{label} · {n}");
+            }
+            let mut def = definition.clone();
+            def["name"] = json!(name);
+            // The values the scripts read without offering them are this project's, so the library's own object is another.
+            let part = part.as_deref().unwrap_or("part");
+            def["library_id"] = json!(format!("pln.{part}.{}", openarchistudio_oas::revision(&json!([definition, n]))));
+            self.definitions.push(def);
+            self.shapes.insert(key, self.definitions.len() - 1);
+            self.definitions.len() - 1
+        });
+        let size = size.map(|x| x.to_string()).join(" x ");
+        self.stand(index, &size, values, Some(("component", id, item)));
     }
 
     pub fn install(&mut self, session: &mut Session, progress: &Progress, report: &mut Compatibility) -> Result<()> {

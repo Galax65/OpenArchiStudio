@@ -29,6 +29,12 @@ struct Round {
     mirrored: bool,
 }
 
+/// How many sides the script draws a circle with.
+pub(super) fn sides(b: &Builder) -> Value {
+    let sides = b.vars.get(RESOL).map_or("36", String::as_str);
+    number(sides).map_or_else(|_| json!(format!("round(max(3,min(256,{sides})))")), |n| json!(n.round().clamp(3., 256.)))
+}
+
 pub(super) const LEVEL: [[f64; 3]; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 
 impl Default for Frame {
@@ -646,9 +652,7 @@ impl Frame {
     pub(super) fn cylinder(&self, b: &mut Builder, height: &str, radius: &str) -> Result<()> {
         let frame = self.workable(true)?;
         let circle = json!({"centre":frame.profile("0", "0")?,"radius":frame.radius(radius, false)?});
-        let sides = b.vars.get(super::RESOL).map_or("36", String::as_str);
-        let sides = number(sides).map_or_else(|_| json!(format!("round(max(3,min(256,{sides})))")), |n| json!(n.round().clamp(3., 256.)));
-        frame.extrude(b, json!({"circle":circle,"circle_segments":sides}), height)
+        frame.extrude(b, json!({"circle":circle,"circle_segments":sides(b)}), height)
     }
 
     pub(super) fn radius(&self, radius: &str, sphere: bool) -> Result<String> {

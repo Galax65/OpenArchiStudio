@@ -1,6 +1,7 @@
 //! Build placed objects from project descriptors and validated native
 //! forms supplied by the optional reader for an exact library revision.
 use super::*;
+use library_objects::LibraryObjects;
 use object_definitions::Shape;
 use std::f64::consts::TAU;
 
@@ -49,11 +50,16 @@ fn anchors(db: &Records) -> Anchors {
     anchors
 }
 
+// The surface a placement has all over, in place of its parts' own.
+fn coat(v: Data<'_>) -> Option<usize> {
+    v.int(212).and_then(|len| v.int(219 + 2 * len)).ok().filter(|_| v.byte(196) == Ok(0))
+}
+
 impl Project<'_> {
-    pub(super) fn objects(&mut self, placed: &crate::engine::PlacedForms) -> Result<()> {
+    /// The objects that stand on their own, not as a piece of a stair or of another element, each with its part.
+    pub(super) fn placed_parts(&mut self) -> Result<Vec<(Id, Id)>> {
         let db = self.db;
         let mut owners = HashMap::<Id, usize>::new();
-        let known = std::cell::OnceCell::new();
         for kind in ["window", "door", "object"] {
             for &id in db.ids(kind) {
                 self.progress.check()?;
@@ -62,18 +68,15 @@ impl Project<'_> {
                 }
             }
         }
+        let mut placed = Vec::new();
         for &id in db.ids("object") {
             self.progress.check()?;
-            self.progress.step(1);
             let v = db.get(id);
             if db.many(v, "database").is_empty() {
                 continue;
             }
             let parts = db.many(v, "part");
-            let [part] = parts.as_slice() else {
-                self.report.skip("object", id, "ambiguous part");
-                continue;
-            };
+            let [part] = parts.as_slice() else { continue };
             if owners[part] != 1 || ["master", "stair"].iter().any(|k| !db.many(v, k).is_empty()) {
                 continue;
             }
@@ -83,6 +86,65 @@ impl Project<'_> {
             {
                 continue;
             }
+            placed.push((id, *part));
+        }
+        Ok(placed)
+    }
+
+    // The part as its library has it, where the translation covers the same ground as the placement does in the project.
+    fn library_object(&mut self, id: Id, v: Data<'_>, p: &Params, parts: &mut LibraryObjects) -> Option<bool> {
+        let level = self.databases.get(&self.db.link(v, "database").ok()?)?;
+        let at = |i| v.number(i).ok().filter(|x| x.is_finite());
+        let [x, y, a, z, w, d] = [at(129)?, at(137)?, at(145)?, at(153)?, at(161)?, at(169)?];
+        let bounds = match self.db.link(v, "bounds") {
+            Ok(link) => Some(bounds_record(self.db.get(link), x, y).ok()?.map(|x| x * 1000.)),
+            Err(_) => None,
+        };
+        let mirrored = v.byte(124).ok()? != 0;
+        // The project reflects a part about its own y axis.
+        let angle = (a.to_degrees() + if mirrored { 180. } else { 0. }).rem_euclid(360.);
+        let size = [w * 1000., d * 1000., p.get("zzyzx")];
+        let stand = library_objects::Stand { at: [x * 1000., y * 1000.], angle, mirrored, size, bounds };
+        let taken = parts.take(id, &stand, coat(v), &self.surfaces)?;
+        let item = json!({"at":stand.at.map(round),"level":native_guid(self.levels[level].source),"offset":round(z * 1000.),
+            "angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
+        let definition = parts.definition(taken.definition);
+        let symbolic = definition["symbols"].as_array().is_some_and(|marks| !marks.is_empty());
+        let size = size.map(round);
+        let part = library::main_guid(self.db.get(self.db.link(v, "part").ok()?));
+        self.objects.place(part, (taken.definition, definition), taken.values, size, (id, item));
+        Some(symbolic)
+    }
+
+    // What the placement says of its outline and its fill in a plan.
+    fn plan_symbol(&mut self, id: Id, v: Data<'_>, p: &Params, symbolic: bool) {
+        let contour = p.get("gs_cont_pen") as usize;
+        if v.byte(197) == Ok(1) && (1..=255).contains(&contour) {
+            self.objects.pens.insert(id, contour);
+        }
+        let background = p.get("gs_back_pen") as usize;
+        let fill_pen = (p.get("gs_fill_type") == 65. && (1..=255).contains(&background)).then_some(background as u8);
+        use crate::project_layers::{PlanSymbol, Representation, Stories};
+        let display = if symbolic { Representation::Symbolic } else { Representation::ProjectedOverhead };
+        let symbol = PlanSymbol { stories: Stories::Home, display, fill_pen, ..Default::default() };
+        self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol);
+    }
+
+    pub(super) fn objects(&mut self, found: crate::engine::PlacedParts) -> Result<()> {
+        let db = self.db;
+        let known = std::cell::OnceCell::new();
+        let mut library = LibraryObjects::new(found, |id| coat(db.get(id)));
+        for &id in db.ids("object") {
+            if db.many(db.get(id), "part").len() != 1 && !db.many(db.get(id), "database").is_empty() {
+                self.report.skip("object", id, "ambiguous part");
+            }
+        }
+        let placed = self.placed_parts()?;
+        self.progress.step((db.ids("object").len() - placed.len()) as u64);
+        for (id, part) in placed {
+            self.progress.check()?;
+            self.progress.step(1);
+            let (v, part) = (db.get(id), &part);
             let p = match Params::load(db, *part, "object") {
                 Ok(p) => p,
                 Err(e) => {
@@ -90,6 +152,11 @@ impl Project<'_> {
                     continue;
                 }
             };
+            if let Some(symbolic) = self.library_object(id, v, &p, &mut library) {
+                self.report.partial(id, "translated library object");
+                self.plan_symbol(id, v, &p, symbolic);
+                continue;
+            }
             let cylinder = p.has("radius_1")
                 && p.has("length")
                 && p.has("dist_x")
@@ -168,17 +235,8 @@ impl Project<'_> {
             let shape =
                 Shape { source: library::main_guid(db.get(*part)), dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
             let mut obj = Object { p: &p, shape, w, d, h, surfaces: &self.surfaces };
-            let mat = v
-                .int(212)
-                .and_then(|len| v.int(219 + 2 * len))
-                .ok()
-                .filter(|_| v.byte(196) == Ok(0))
-                .unwrap_or(p.get("gs_prim_mat") as usize);
-            let (category, name) = if let Some(forms) = library::revision(db, v, db.get(*part)).and_then(|key| placed.get(&key)?.get(part))
-                && let Some(kind) = obj.library_assembly(forms)
-            {
-                kind
-            } else if cylinder && (horizontal || p.get("dist_x") < 0.001) {
+            let mat = coat(v).unwrap_or(p.get("gs_prim_mat") as usize);
+            let (category, name) = if cylinder && (horizontal || p.get("dist_x") < 0.001) {
                 obj.cylinder(horizontal, mat);
                 ("generic", if horizontal { "Цилиндр горизонтальный" } else { "Цилиндр" })
             } else if p.has("drawrubik") && p.get("drawrubik") == 0. && p.get("gs_rotation") == 0. {
@@ -194,27 +252,9 @@ impl Project<'_> {
                 self.objects.proxies += 1;
             }
             self.report.partial(id, if name == "Габарит" { "bounding box" } else { "reconstructed object" });
-            let contour = p.get("gs_cont_pen") as usize;
-            if v.byte(197) == Ok(1) && (1..=255).contains(&contour) {
-                self.objects.pens.insert(id, contour);
-            }
-            let background = p.get("gs_back_pen") as usize;
-            let fill_pen = (p.get("gs_fill_type") == 65. && (1..=255).contains(&background)).then_some(background as u8);
-            let display = if obj.shape.symbols.is_empty() {
-                crate::project_layers::Representation::ProjectedOverhead
-            } else {
-                crate::project_layers::Representation::Symbolic
-            };
-            self.session.model_mut().project_layers.symbols.insert(
-                native_guid(id),
-                crate::project_layers::PlanSymbol {
-                    stories: crate::project_layers::Stories::Home,
-                    display,
-                    fill_pen,
-                    ..Default::default()
-                },
-            );
-            self.objects.register(category, name, obj.shape, Some((id, item)));
+            let shape = obj.shape;
+            self.plan_symbol(id, v, &p, !shape.symbols.is_empty());
+            self.objects.register(category, name, shape, Some((id, item)));
         }
         Ok(())
     }
@@ -250,53 +290,6 @@ fn ellipse(x: f64, y: f64, rx: f64, ry: f64) -> Vec<[f64; 2]> {
         .collect()
 }
 impl Object<'_> {
-    /// Preserve the source's symbolic plan independently of its 3D bodies.
-    /// Each material input remains editable even if two finishes start alike.
-    fn library_assembly(&mut self, source: &[Value]) -> Option<(&'static str, &'static str)> {
-        if self.p.get("idetlevel3d") != 1. || source.is_empty() {
-            return None;
-        }
-        let mut forms = source.to_vec();
-        let mut finishes = BTreeMap::new();
-        for form in &mut forms {
-            let field = form["material"].as_str()?;
-            if field.is_empty() {
-                continue;
-            }
-            if !self.p.has(field) {
-                return None;
-            }
-            let name = match field {
-                "gs_seat_mat" => "SeatFinish".to_owned(),
-                "gs_leg_mat" => "LegFinish".to_owned(),
-                "gs_roller_mat" => "WheelFinish".to_owned(),
-                "gs_frame_mat" => "SupportFinish".to_owned(),
-                "gs_back_mat" => "BackFinish".to_owned(),
-                _ => format!("Finish_{field}"),
-            };
-            let surface = self.surfaces.get(&(self.p.get(field) as usize))?;
-            finishes.insert(name.clone(), json!(surface));
-            form["material"] = json!(name);
-        }
-        for (key, value) in finishes {
-            self.shape.dims[key] = value;
-        }
-        if self.p.has("gs_seat_height")
-            && forms.iter().any(|f| {
-                ["mesh_transform", "mesh_lift"].iter().any(|&key| f.get(key).is_some_and(|v| v.to_string().contains("SeatHeight")))
-            })
-        {
-            self.shape.dims["SeatHeight"] = json!(self.p.get("gs_seat_height"));
-        }
-        self.shape.forms = forms;
-        if self.p.has("ichairsymboltype") {
-            self.seat_symbol(self.p.get("ichairsymboltype") as u8);
-            Some(("furniture", "Кресло"))
-        } else {
-            Some(("generic", "Библиотечный объект"))
-        }
-    }
-
     fn surface(&mut self, mat: usize) -> &'static str {
         if let Some(name) = self.surfaces.get(&mat) {
             self.shape.dims["Finish"] = json!(name);

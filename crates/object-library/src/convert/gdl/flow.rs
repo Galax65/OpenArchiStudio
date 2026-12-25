@@ -96,6 +96,8 @@ pub(in crate::convert) struct Loaded {
     pub(super) macros: std::cell::RefCell<BTreeMap<MacroKey, LoadedMacro>>,
     pub(super) bytes: std::cell::Cell<usize>,
     programs: std::cell::RefCell<BTreeMap<(String, String), std::rc::Rc<Program>>>,
+    /// Every name its scripts and their macros say.
+    pub(in crate::convert) words: std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
 impl Loaded {
@@ -105,6 +107,7 @@ impl Loaded {
             return Ok(known.clone());
         }
         let program = std::rc::Rc::new(Program::read(source)?);
+        self.words.borrow_mut().extend(crate::convert::words(source).map(str::to_lowercase));
         self.programs.borrow_mut().insert(key, program.clone());
         Ok(program)
     }
@@ -1157,7 +1160,7 @@ impl Context<'_> {
                         b.vars.insert(format!("array:{k}"), sizes.join(","));
                     }
                 }
-                "cutend" if self.assembly.is_none() => {
+                "cutend" => {
                     if b.cuts.len() > scope.inherited_cuts
                         && let Some(cut) = b.cuts.pop()
                     {
@@ -1166,9 +1169,7 @@ impl Context<'_> {
                         self.warn("CUTEND with no cut to end");
                     }
                 }
-                "cutplane" | "cutplane{2}" | "cutplane{3}" | "cutpoly" | "cutpolya" | "cutform" | "cutform{2}" | "cutshape"
-                    if self.assembly.is_none() =>
-                {
+                "cutplane" | "cutplane{2}" | "cutplane{3}" | "cutpoly" | "cutpolya" | "cutform" | "cutform{2}" | "cutshape" => {
                     if b.cuts.len() >= 64 {
                         return Err("cutting plane limit".into());
                     }
