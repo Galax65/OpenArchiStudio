@@ -5,7 +5,7 @@ i18n = "run --quiet -p openarchistudio-i18n --features tooling --"
 
 # From the repository root, append -- and one or more test name filters. The core's own tests are a program apart. The others select
 # the whole workspace, because Cargo gives each selection of packages its own features: another selection builds another core.
-core-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml -p openarchistudio-core --lib"
+core-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --config ci/core-tests.toml -p openarchistudio-core --lib"
 # The core and the command line driven from outside.
 integration-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --workspace --test *"
 # The window's tests, with those of the small crates.

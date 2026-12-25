@@ -34,6 +34,8 @@ The parts are `fmt`, `objects` (the reader of library parts, seconds), `integrat
 
 The aliases `core-test`, `integration-test` and `window-test` run the same builds under Cargo alone, four jobs at a time, for a debugger or another platform's shell. `rune-test` has its own lockfile and target directory (`target/oas-rune`) and skips optional readers and dependency debug information. Use the full feature set when changing those readers. For a build time breakdown, add `--timings` before `--`.
 
+Only `cargo verify core` and `cargo core-test` need `ci/core-tests.toml`. They use it automatically to keep more of the test executable reusable after an edit. Leave the shared core library on its usual profile.
+
 Use `cargo verify build` for manual testing. It builds binaries without running the suites. Like the tests, it uses `ci/local-tests.toml` for a test-only source fingerprint. Staging files and committing documentation leave test artifacts reusable. Changes to core code, project translations or the bundled catalog still invalidate them. Use a normal build for worksharing with the Git identity. Avoid alternating between the two modes in one edit loop, and between `CARGO_INCREMENTAL` on and off. Each has its own build of the core.
 
 See the [object and library plan](docs/object-library-plan.ru.md) for milestones and the [object format guide](tools/object-library/README.md) for implemented workflows and current limitations. The [engineering guide](CLAUDE.md) documents current modules, checks and conventions.

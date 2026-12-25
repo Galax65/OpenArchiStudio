@@ -1,0 +1,4 @@
+# Only for the core's unit-test executable. Keep unrelated modules in separate incremental compilation units instead of
+# repacking hundreds of modules into 256 units after an edit. Cargo's -j still limits how many can compile at once.
+[profile.dev.package.openarchistudio-core]
+codegen-units = 4096

@@ -7,7 +7,9 @@ developing, which nothing ships and no crate depends on. How to call it is in [A
   whose change reaches other parts than its folder's rule says adds a line to `reached`.
 - `guard.rs`: a program and all it starts held to a memory limit. It starts once the limit and what the others may still take fit
   in the free memory with `RESERVE` left over. On a busy machine a single check may start with 4096 MB above the reserve
-  and fewer Cargo jobs. It can use memory that becomes free up to its original limit. The guard stops a program past its
+  and fewer Cargo jobs. A cold core test build or a retry waits for 10600 MB above the reserve on a 32 GB workstation.
+  The threshold scales down on smaller machines. The last Cargo log and the existence of its test executable guide
+  this scheduling decision. Cargo still checks all inputs. The guard stops a program past its
   limit or when free memory drops below the reserve. It watches and
   stops, five times a second, since a hard limit takes system calls and so `unsafe`, which the workspace forbids.
   `cargo verify within 5000 PROGRAM ARGUMENTS...` puts any other program under it, an import of a large project for one.
@@ -33,6 +35,12 @@ less often:
   Specify `desktop` or `cli` to build one. Selecting `--test lookup` alongside the binaries keeps the shared graph and
   costs only a small test executable. No tests run. `cargo verify integration` also leaves the CLI there.
 - **Incremental, always.** `CARGO_INCREMENTAL` on and off are two builds.
+- **Keep the core's unit tests in small compilation units.** `cargo verify core` and `cargo core-test` both add
+  `ci/core-tests.toml`. Its 4096 is an upper bound on the number of pieces rustc can cache. Cargo's job count limits
+  concurrent work. The core library for the applications and integration tests keeps its existing profile.
+  Replaying the four test-file edits of `08baea95f` on Windows regenerated 26 of 1527 object files, down from 180 of 256.
+  The rebuild took 155 s with a peak of 8821 MB. The old 855 s included a restart under memory pressure. Machine load
+  differed between runs. The first build of the new cache took 473 s with eight jobs and dependencies already built.
 - **No whole-program pass** (`lto = "off"`). An optimised build otherwise ends in "thin local" LTO, which every changed line starts over:
   287 s for the core's tests after one line, 111 s without, for tests a tenth slower. To see where a build's time goes, run the
   compiler's own call (`cargo ... -vv` prints it) again with `RUSTC_BOOTSTRAP=1` and `-Ztime-passes`.

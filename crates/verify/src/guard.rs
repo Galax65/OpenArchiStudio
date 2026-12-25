@@ -13,14 +13,17 @@ const TICK: Duration = Duration::from_millis(200);
 
 /// The machine's memory as the programs running share it.
 #[derive(Clone, Default)]
-pub struct Room(Arc<Jobs>);
+pub struct Room {
+    shared: Arc<Jobs>,
+    /// A check running alone may start with this much free above the reserve. None requires the entire limit.
+    minimum: Option<u64>,
+}
 
 #[derive(Default)]
 struct Jobs {
     /// What each program running may take, and what it holds now, MB.
     held: Mutex<Vec<(u64, u64)>>,
     left: Condvar,
-    flexible: bool,
 }
 
 pub struct Done {
@@ -58,7 +61,12 @@ impl Room {
     /// A warm build may need only 100 MB. Let a check start alone with less than its full reservation, and enforce the
     /// system reserve throughout the run. `within` still waits for the full amount the caller asked for.
     pub fn for_checks() -> Self {
-        Self(Arc::new(Jobs { flexible: true, ..Jobs::default() }))
+        Self { shared: Arc::default(), minimum: Some(4096) }
+    }
+
+    /// Keep accounting for the same running jobs while raising the starting threshold on larger workstations.
+    pub fn starting_at(&self, mb: u64) -> Self {
+        Self { shared: self.shared.clone(), minimum: Some(mb) }
     }
 
     pub fn available(&self) -> Result<u64, String> {
@@ -67,18 +75,25 @@ impl Room {
 
     /// Waits until `most` MB fit beside what the other programs may still take, and keeps them.
     fn enter(&self, what: &str, most: u64) -> std::io::Result<()> {
-        let Jobs { held, left, flexible } = &*self.0;
+        let Jobs { held, left } = &*self.shared;
         let mut jobs = held.lock().unwrap_or_else(PoisonError::into_inner);
         let mut told = false;
         loop {
             let owed: u64 = jobs.iter().map(|(cap, used)| cap.saturating_sub(*used)).sum();
-            let room = mb(system()?.available_memory()).saturating_sub(owed + RESERVE);
-            if room >= most || *flexible && jobs.is_empty() && room >= 4096 {
+            let system = system()?;
+            let room = mb(system.available_memory()).saturating_sub(owed + RESERVE);
+            let mut required = most;
+            if jobs.is_empty()
+                && let Some(minimum) = self.minimum
+            {
+                required = most.min(minimum.min((mb(system.total_memory()) / 3).max(4096)));
+            }
+            if room >= required {
                 jobs.push((most, 0));
                 return Ok(());
             }
             if !told {
-                println!("       {what} waits: it may take {most} MB and there is room for {room}");
+                println!("       {what} waits: it needs {required} MB to start and there is room for {room}");
                 told = true;
             }
             jobs = left.wait_timeout(jobs, Duration::from_secs(2)).unwrap_or_else(PoisonError::into_inner).0;
@@ -86,7 +101,7 @@ impl Room {
     }
 
     fn change(&self, most: u64, was: u64, now: Option<u64>) {
-        let Jobs { held, left, .. } = &*self.0;
+        let Jobs { held, left } = &*self.shared;
         let mut jobs = held.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(i) = jobs.iter().position(|j| *j == (most, was)) {
             match now {
@@ -205,7 +220,7 @@ mod tests {
         let done = room.run("hungry", &mut again("guard::tests::hungry"), Some(&dir.path().join("log")), 150, None).unwrap();
         assert!(!done.ok && done.stopped.as_ref().unwrap().contains("of the 150 it may"), "{:?}", done.stopped);
         assert!(start.elapsed() < Duration::from_secs(20) && done.peak > 150);
-        assert!(room.0.held.lock().unwrap().is_empty());
+        assert!(room.shared.held.lock().unwrap().is_empty());
     }
 
     #[test]

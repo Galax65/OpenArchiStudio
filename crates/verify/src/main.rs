@@ -26,6 +26,7 @@ const CORE: &str = "openarchistudio-core";
 /// Every command against every hostile value, minutes of every processor: run by `cargo verify all` and by its name.
 const SWEEP: &str = "hostile_params_never_panic_or_break_the_model";
 const SETTINGS: [&str; 5] = ["--locked", "--config", "ci/fast-build.toml", "--config", "ci/local-tests.toml"];
+const CORE_PROFILE: &str = "ci/core-tests.toml";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Part {
@@ -62,7 +63,7 @@ fn build(part: Part) -> Option<Build> {
         Part::Objects => Build { select: &["-p", "openarchistudio-objects"], memory: 5000, tests: 3000 },
         Part::Integration => Build { select: &["--workspace", "--test", "*"], memory: 11500, tests: 2500 },
         Part::Window => Build { select: &["--workspace", "--exclude", CORE, "--lib", "--bins"], memory: 11500, tests: 7500 },
-        Part::Core => Build { select: &["-p", CORE, "--lib"], memory: 12500, tests: 7500 },
+        Part::Core => Build { select: &["--config", CORE_PROFILE, "-p", CORE, "--lib"], memory: 12500, tests: 7500 },
         Part::Fmt | Part::Lint => return None,
     })
 }
@@ -77,6 +78,9 @@ fn reached(file: &str) -> &'static [Part] {
     }
     if within(&["crates/ui-rune/", "docs/", "samples/", "packaging/", ".github/"]) {
         return &[];
+    }
+    if file == CORE_PROFILE {
+        return &[Core];
     }
     if within(&["crates/object-library/"]) {
         return &[Objects, Integration, Lint];
@@ -175,22 +179,45 @@ impl Run {
         }
     }
 
+    /// A hint for memory admission only. Cargo always decides whether the program needs to be rebuilt.
+    fn warm_core(&self, log: &Path) -> bool {
+        let modified = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+        let Some(last) = modified(log) else { return false };
+        if modified(&self.root.join(CORE_PROFILE)).is_some_and(|profile| profile > last) {
+            return false;
+        }
+        std::fs::read_to_string(log).is_ok_and(|text| text.lines().filter_map(program).any(|p| self.root.join(p).is_file()))
+    }
+
     /// Cargo's `command` with `args`, in at most `memory` MB: what it printed and the most it held, or what went wrong. It is
     /// tried with the first of `threads`, and with the next where that took more memory.
     fn cargo(&self, name: &str, memory: u64, threads: &[usize], command: &str, args: &[&str]) -> Result<(String, u64), String> {
         let log = self.out.join(format!("{name}.txt"));
         let mut left = threads.iter();
+        let mut cold = name == "core" && !self.warm_core(&log);
         loop {
+            // A cold core can fill memory even before the parallel code generation starts. Reducing -j alone won't
+            // help then. Wait for room before paying for that work, including after an interrupted compilation.
+            let room = if cold { self.room.starting_at(10600) } else { self.room.clone() };
             let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
             cargo.arg(command).current_dir(&self.root).env("CARGO_INCREMENTAL", "1");
             if let Some(n) = left.next() {
-                let jobs = if self.room.available()? < memory { (*n).div_ceil(3) } else { *n };
+                let jobs = if room.available()? < memory {
+                    (*n).div_ceil(3)
+                } else if cold {
+                    (*n).min(8)
+                } else {
+                    *n
+                };
                 cargo.args(["-j", &jobs.min(self.build_jobs).to_string()]);
             }
-            let done = self.room.run(name, cargo.args(args), Some(&log), memory, None)?;
+            let done = room.run(name, cargo.args(args), Some(&log), memory, None)?;
             let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
             match done.stopped {
-                Some(why) if left.len() > 0 => println!("       {name} was stopped: {why}; again with fewer threads"),
+                Some(why) if left.len() > 0 => {
+                    cold = name == "core";
+                    println!("       {name} was stopped: {why}; again with fewer threads");
+                }
                 Some(why) => return Err(format!("stopped: {why}; close other programs or try again: what was built is kept")),
                 None if done.ok => return Ok((text, done.peak)),
                 None => return Err(wrong(&text)),
