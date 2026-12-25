@@ -5,6 +5,12 @@
 [env]
 OPENARCHISTUDIO_TEST_SOURCE_ID = "1"
 
+# Without it the compiler optimises the whole program over again ("thin local" LTO) after each changed line: 287 s for the core's
+# tests, and 111 s without, for tests a tenth slower. No debug info, as in ci/fast-build.toml: programs of 500 MB otherwise.
+[profile.dev]
+lto = "off"
+debug = 0
+
 # Outside crates are built once and used by every test: the window's tests draw thousands of frames through them.
 [profile.dev.package."*"]
 opt-level = 2

@@ -909,14 +909,14 @@ impl Session {
                 // A library in step needs nothing; after a verified model, what the command changed says whether it is.
                 let in_step = if verified { self.model.library_in_step_since(&before) } else { self.model.library_in_step() };
                 #[cfg(test)]
-                if verified {
+                if verified && self.held_to_whole() {
                     assert_eq!(in_step, self.model.library_in_step(), "library_in_step_since differs after `{}` {params}", cmd.id);
                 }
                 if !in_step {
                     // After a verified model, what the command changed is synced; else (or when more than elements
                     // changed) the whole library.
                     #[cfg(test)]
-                    let oracle = verified.then(|| sync_oracle(&self.model, &before));
+                    let oracle = (verified && self.held_to_whole()).then(|| sync_oracle(&self.model, &before));
                     if !(verified && self.model_mut().sync_since(&before)) {
                         self.model_mut().sync_library();
                     }
@@ -1027,9 +1027,9 @@ impl Session {
                             self.checks += 1;
                         }
                         let checked = if verified { self.model.check_changed(&before) } else { self.model.check() };
-                        // Tests hold the two to the same answer after every command they run.
+                        // Tests hold the two to the same answer.
                         #[cfg(test)]
-                        if verified {
+                        if verified && self.held_to_whole() {
                             let full = self.model.check();
                             assert_eq!(checked, full, "check_changed differs from check after `{}` {params}", cmd.id);
                         }
@@ -1122,6 +1122,14 @@ impl Session {
         let kept = Kept::of(self);
         let result = self.execute_external(cmd, name, params);
         kept.keep(self).map_err(|()| format!("`{name}` would change the project, {READ_ONLY}: {how}")).and(result)
+    }
+
+    /// Whether a test holds what the check of this command's changes says to the check of the whole model: for each of the first
+    /// commands of a session, more than any test of random edits takes, and then for one of sixteen. The whole model for each of
+    /// thousands of commands was nearly all the time of the tests that run so many.
+    #[cfg(test)]
+    fn held_to_whole(&self) -> bool {
+        self.checks <= 200 || self.checks.is_multiple_of(16)
     }
 
     /// Whether the model now is the one the last command left that passed the check, so the next checks only what it changes.

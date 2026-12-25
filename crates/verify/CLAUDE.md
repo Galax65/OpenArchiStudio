@@ -26,8 +26,10 @@ less often:
   library whose features or profile differ.
 - **The command line comes with the integration tests.** `cargo verify integration` leaves it in `target/debug`; `cargo build` would
   make another core, for its selection has no features of tests.
-- **Incremental, always.** `CARGO_INCREMENTAL` on and off are two builds. After a change of one line the core takes about a minute
-  rather than five.
+- **Incremental, always.** `CARGO_INCREMENTAL` on and off are two builds.
+- **No whole-program pass** (`lto = "off"`). An optimised build otherwise ends in "thin local" LTO, which every changed line starts over:
+  287 s for the core's tests after one line, 111 s without, for tests a tenth slower. To see where a build's time goes, run the
+  compiler's own call (`cargo ... -vv` prints it) again with `RUSTC_BOOTSTRAP=1` and `-Ztime-passes`.
 - **Few test programs.** Each one holds the whole core and is linked again after any change: one for a crate.
 - **The core knows nothing of the library reader**, not even in its tests, so a change of the reader builds the reader and what
   shows its work.
@@ -36,4 +38,5 @@ less often:
   one core most of the time, takes twice as long. What the machine's user needs is left free by the number of threads instead.
 
 A long test is as long as its slowest thread: cases that don't need each other run at once (`oracle_tests::at_once`), and what a
-test repeats for a model nothing changed it does once.
+test repeats for a model nothing changed it does once. In tests a session holds the check of what a command changed to the check
+of the whole model, for its first 200 commands and then for one of sixteen (`Session::held_to_whole`).
