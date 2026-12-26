@@ -170,7 +170,7 @@ figures include what the view's own thread makes of each notch: the picture of t
 interface's thread costs a state update and a live offset. Linux only: the Windows script (`measure-ui.ps1`) has none, so the views have not
 been measured on WARP. The numbers go in `rune-ui.md`'s table when a run has them.
 
-## 6. The chords (`crates/core/src/shortcuts.rs`, `keys.rs`, `app/keys.rs`, `ui/mod.rs`)
+## 6. The chords (`crates/model/src/shortcuts.rs`, `keys.rs`, `app/keys.rs`, `ui/mod.rs`)
 
 **The table is the core's.** `shortcuts::CHORDS` holds the 26 default chords (`Ctrl+Z`, `F3`, `Delete`) by the action each runs, and
 `chord(written)` answers which: a command (`cmd.undo`) or one of the window's own (`ui.view.3d`). A chord is written the way the table writes

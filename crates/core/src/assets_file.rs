@@ -11,26 +11,30 @@
 //! A file is read kindly: an asset this version can't read is left out and said, the rest comes in. A file of a newer
 //! `format` is refused, and so is one past [`MAX_FILE`] or with more than [`MAX_ASSETS`] assets.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-
-use crate::library::{Entry, Kind};
-use crate::model::{Guid, Model};
+pub use crate::assets::KINDS;
+use crate::library::Entry;
+use crate::library::Kind;
+use crate::model::Guid;
+use crate::model::Model;
 use crate::texture::Picture;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 /// The version of the file this writes; one of a newer is refused.
 pub const FORMAT: u32 = 1;
+
 /// The entry that says what it holds.
 pub const ENTRY: &str = "assets.json";
+
 /// The largest `.oasassets` read, bytes.
 pub const MAX_FILE: u64 = 64 << 20;
+
 /// The most assets of each kind a file may hold.
 pub const MAX_ASSETS: usize = 10_000;
-
-/// The kinds, as a file and the commands name them.
-pub use crate::assets::KINDS;
 
 /// What a file says it holds.
 #[derive(Default, Serialize, Deserialize)]

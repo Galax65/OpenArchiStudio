@@ -1,0 +1,34 @@
+[package]
+name = "openarchistudio-exchange"
+description = "OpenArchiStudio's exchange of a model with other programs: IFC, BCF, linked files and exports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["laz"]
+# LAZ scans are read ([openarchistudio-formats](../formats/Cargo.toml)).
+laz = ["openarchistudio-drawing/default"]
+oracles = ["openarchistudio-drawing/oracles"]
+
+[dependencies]
+openarchistudio-drawing.workspace = true
+jpeg-encoder = { workspace = true }
+openarchistudio-i18n = { workspace = true }
+quick-xml = { version = "0.41", features = ["serialize"] }
+rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+tempfile = { workspace = true }
+tiny-skia = { workspace = true }
+zip = { workspace = true }
+zune-core = { workspace = true }
+zune-jpegxl = { workspace = true }
+
+[dev-dependencies]
+# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
+openarchistudio-exchange = { workspace = true, features = ["oracles"] }

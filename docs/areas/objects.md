@@ -1712,7 +1712,7 @@ A symbol set (`symbol_set.rs`) is objects drawn as plan symbols, loaded on deman
 starter fixtures (`fixtures.rs`) are in every project, and 54 more would crowd every object list. The
 `symbol_set {set, names?}` command adds a set's objects to the project (the Electrical tab's Symbols > Load IEC 60617 Symbols
 button runs it); an object the project has by that name stays as it is, so loading twice changes nothing and an edited object is
-never overwritten (`loaded` and `kept` in the reply). The objects are read from `crates/core/data/iec-60617-symbols.json`,
+never overwritten (`loaded` and `kept` in the reply). The objects are read from `crates/model/data/iec-60617-symbols.json`,
 their symbols in the object `symbols` schema (mm, y up, the origin at the symbol's own origin): a switch is in category
 `switch`, a socket in `outlet`, a data socket in `dataoutlet`, a light point or luminaire in `lighting` and everything else
 (appliances, consumers, sources, domotics, protection) in `generic`, so the Device and Lighting Fixture tools list their own
@@ -1899,7 +1899,7 @@ schedule, IFC.
   (`f10-*.png`: Pick Lines with Lock, Tab onto Sill, the object's plan and Front elevation, Object Variants, the project's plan,
   elevation and 3D view at two types, the schedule) and its IFC (`f10-window.ifc`) there.
 - **Commands** (`ci/object-window.txt`): the same object through the `object` command, placed, flexed with `modify` and
-  scheduled; `the_exit_tests_window_flexes_as_built_schedules_and_goes_to_ifc` (`crates/core/src/tests.rs`) checks it, and CI's
+  scheduled; `the_exit_tests_window_flexes_as_built_schedules_and_goes_to_ifc` (`crates/core-tests/tests/engine/tests.rs`) checks it, and CI's
   IFC job writes it (`openarchistudio-cli run --script ci/object-window.txt --save object-window.ifc`) and validates it with
   IfcOpenShell (`python ci/validate_ifc.py object-window.ifc`: the EXPRESS rules and a shape for every product).
 

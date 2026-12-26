@@ -2,7 +2,11 @@
 //! take the bars of a level, of some hosts or bars, or of the whole project, and may write what they return as a .csv or .xlsx file.
 
 use super::*;
-use crate::steel::{self, Item, Piece, Scope, Stock};
+use crate::steel;
+use crate::steel::Item;
+use crate::steel::Piece;
+use crate::steel::Scope;
+use crate::steel::Stock;
 
 fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0

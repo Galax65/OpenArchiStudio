@@ -20,6 +20,8 @@ zip.workspace = true
 wasmi = { version = "2.0.5", default-features = false, features = ["std", "validate", "auto-dispatch"] }
 
 [dev-dependencies]
+# One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
+openarchistudio-core = { workspace = true, features = ["oracles"] }
 # The test modules are written as WAT: no WebAssembly toolchain is needed to build them.
 wasmi = { version = "2.0.5", default-features = false, features = ["std", "validate", "wat", "auto-dispatch"] }
 wat = "1"

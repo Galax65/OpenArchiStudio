@@ -1,0 +1,727 @@
+//! Every element's two names, as Revit's: its id, a number from [`FIRST_ID`] up that people and agents type and schedules
+//! show, which a project gives anew to an element that comes in from another file when its own is taken; and its GUID,
+//! made once and never changed, which is what everything that points at an element holds (a wall its level, a door its
+//! wall, a dimension what it measures, a viewport its view), so a new id never breaks a reference.
+//!
+//! A GUID read where a reference is given may be a number instead: the id of the element meant, until the model swaps it
+//! for that element's GUID ([`Guid::of_id`], `Model::resolve`). That is how a command takes `"level": 100000`, and how a
+//! file from before GUIDs opens.
+
+use crate::model::Element;
+pub use openarchistudio_parametric::ids::*;
+use revisions::Revised;
+pub use revisions::Revision;
+pub use revisions::RevisionSnapshot;
+use serde::Deserialize;
+use serde::Deserializer;
+use serde::Serialize;
+use serde::Serializer;
+use serde::de;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::collections::HashMap;
+use std::collections::btree_map;
+use std::fmt;
+use std::sync::Arc;
+
+pub mod revisions;
+
+/// What an element may be found by: its id or its GUID.
+pub trait Key: Copy + fmt::Display {
+    fn id_in(&self, e: &Elements) -> Option<Id>;
+}
+
+impl Key for Id {
+    fn id_in(&self, _: &Elements) -> Option<Id> {
+        Some(*self)
+    }
+}
+
+impl Key for Guid {
+    fn id_in(&self, e: &Elements) -> Option<Id> {
+        e.guid_id(self).or_else(|| self.pending())
+    }
+}
+
+impl<K: Key> Key for &K {
+    fn id_in(&self, e: &Elements) -> Option<Id> {
+        (*self).id_in(e)
+    }
+}
+
+/// A project's elements by id, each with its GUID. In a file, an object of ids, each element with its `guid`.
+///
+/// They are held in chunks of [`CHUNK`] ids, each shared between the copies of a model until one of them changes it: a
+/// command's copy of a model costs a pointer a chunk, and its change, the chunks it touches.
+///
+/// Each keeps a journal of what changed in it since it was cloned from another ([`Elements::changed_since`]): a command
+/// changes a clone of the model it found, so the journal of the model a command leaves is what the command changed.
+#[derive(Debug, Default)]
+pub struct Elements {
+    revisions: RevisionSnapshot,
+    chunks: BTreeMap<Id, Arc<Chunk>>,
+    len: usize,
+    /// Each GUID's id, in buckets by its first bits.
+    ids: BTreeMap<u16, Arc<HashMap<Guid, Id>>>,
+    /// This collection, and the one it was cloned from (0: none), among all made in this process.
+    token: u64,
+    base: u64,
+    /// How many changes it has had, and the one it was cloned from had then.
+    version: u64,
+    base_version: u64,
+    journal: Journal,
+}
+
+/// A chunk's elements, each with its GUID.
+type Chunk = BTreeMap<Id, (Guid, Element)>;
+
+/// Nothing to find: what `elements[id]` looks in for an id there's no element of, to say so as a map would.
+static NONE: BTreeMap<Id, Element> = BTreeMap::new();
+
+/// What changed from one model's elements to another's: the ids of those added, changed or removed, or everything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Changed {
+    Ids(BTreeSet<Id>),
+    All,
+}
+
+impl Clone for Elements {
+    /// The same elements, sharing their chunks, with a journal of their own, empty.
+    fn clone(&self) -> Elements {
+        Elements {
+            chunks: self.chunks.clone(),
+            len: self.len,
+            ids: self.ids.clone(),
+            token: token(),
+            base: self.token,
+            version: 0,
+            base_version: self.version,
+            journal: Journal::default(),
+            revisions: self.revisions.clone(),
+        }
+    }
+}
+
+impl PartialEq for Elements {
+    fn eq(&self, other: &Elements) -> bool {
+        self.len == other.len
+            && self.chunks.len() == other.chunks.len()
+            && self.chunks.iter().zip(&other.chunks).all(|((a, x), (b, y))| a == b && (Arc::ptr_eq(x, y) || x == y))
+    }
+}
+
+type Pairs<'a> = std::iter::Map<btree_map::Iter<'a, Id, (Guid, Element)>, fn((&'a Id, &'a (Guid, Element))) -> (&'a Id, &'a Element)>;
+
+type PairsMut<'a> =
+    std::iter::Map<btree_map::IterMut<'a, Id, (Guid, Element)>, fn((&'a Id, &'a mut (Guid, Element))) -> (&'a Id, &'a mut Element)>;
+
+fn pair<'a>((id, (_, e)): (&'a Id, &'a (Guid, Element))) -> (&'a Id, &'a Element) {
+    (id, e)
+}
+
+fn pair_mut<'a>((id, (_, e)): (&'a Id, &'a mut (Guid, Element))) -> (&'a Id, &'a mut Element) {
+    (id, e)
+}
+
+fn pairs(c: &Arc<Chunk>) -> Pairs<'_> {
+    c.iter().map(pair as fn(_) -> _)
+}
+
+fn pairs_mut(c: &mut Arc<Chunk>) -> PairsMut<'_> {
+    Arc::make_mut(c).iter_mut().map(pair_mut as fn(_) -> _)
+}
+
+/// The elements in id order, with their ids.
+pub type Iter<'a> = std::iter::FlatMap<btree_map::Values<'a, Id, Arc<Chunk>>, Pairs<'a>, fn(&'a Arc<Chunk>) -> Pairs<'a>>;
+
+/// The same, to change.
+type InnerMut<'a> = std::iter::FlatMap<btree_map::ValuesMut<'a, Id, Arc<Chunk>>, PairsMut<'a>, fn(&'a mut Arc<Chunk>) -> PairsMut<'a>>;
+
+pub type IterMut<'a> = Revised<'a, InnerMut<'a>>;
+
+impl Elements {
+    /// Count pre-existing element chunks that now have different backing storage.
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn detached_chunks_from(&self, before: &Self) -> usize {
+        before.chunks.iter().filter(|(key, old)| self.chunks.get(key).is_some_and(|now| !Arc::ptr_eq(old, now))).count()
+    }
+
+    pub fn new() -> Elements {
+        Elements { token: token(), ..Elements::default() }
+    }
+
+    /// What changed from `before`'s elements to these. When these were cloned from those: the ids the journal names, or
+    /// where something went through them all (`values_mut`, `retain`), those whose elements or GUIDs differ. When the
+    /// two share most of their chunks still (an undo, a redo: one model of the history for another), those that differ in
+    /// the chunks they don't. Else everything: these were made another way.
+    pub fn changed_since(&self, before: &Elements) -> Changed {
+        let j = &self.journal;
+        if self.token == 0 || self.base != before.token {
+            let shared = self.chunks.iter().filter(|(k, c)| before.chunks.get(*k).is_some_and(|d| Arc::ptr_eq(c, d))).count();
+            let total = self.chunks.len().max(before.chunks.len());
+            // A few chunks are quickly compared; many, mostly not shared, are another model's.
+            if total > 2 && shared * 2 < total {
+                return Changed::All;
+            }
+            return Changed::Ids(self.differ(before, 0));
+        }
+        if j.all {
+            return Changed::Ids(self.differ(before, 0));
+        }
+        let mut ids = j.ids.clone();
+        if let Some(from) = j.from {
+            ids.extend(self.differ(before, from));
+        }
+        Changed::Ids(ids)
+    }
+
+    /// The ids from `from` on whose elements or GUIDs differ between these and `before`, or that only one has. A chunk
+    /// both still share is the same.
+    fn differ(&self, before: &Elements, from: Id) -> BTreeSet<Id> {
+        let mut out = BTreeSet::new();
+        let keys: BTreeSet<Id> =
+            self.chunks.range(chunk_of(from)..).chain(before.chunks.range(chunk_of(from)..)).map(|(k, _)| *k).collect();
+        for k in keys {
+            let (a, b) = (self.chunks.get(&k), before.chunks.get(&k));
+            if let (Some(a), Some(b)) = (a, b)
+                && Arc::ptr_eq(a, b)
+            {
+                continue;
+            }
+            let empty = Chunk::new();
+            let (a, b) = (a.map_or(&empty, |c| &**c), b.map_or(&empty, |c| &**c));
+            for (id, x) in a.range(from..) {
+                if b.get(id) != Some(x) {
+                    out.insert(*id);
+                }
+            }
+            for id in b.range(from..).map(|(id, _)| id) {
+                if !a.contains_key(id) {
+                    out.insert(*id);
+                }
+            }
+        }
+        out
+    }
+
+    /// The ids changed since these were cloned, when the journal names each (none: it can't say which).
+    pub fn touched(&self) -> Option<BTreeSet<Id>> {
+        let j = &self.journal;
+        (self.token != 0 && self.base != 0 && !j.all && j.from.is_none()).then(|| j.ids.clone())
+    }
+
+    /// This collection and how many changes it has had: what something derived from it is of.
+    pub fn state(&self) -> (u64, u64) {
+        (self.token, self.version)
+    }
+
+    /// The element's runtime revision, independent of its id and GUID.
+    pub fn revision(&self, key: impl Key) -> Option<Revision> {
+        self.revisions.get(self.id(key)?)
+    }
+
+    /// Retain change metadata without retaining any element objects or an entire model.
+    pub fn revision_snapshot(&self) -> RevisionSnapshot {
+        self.revisions.clone()
+    }
+
+    /// The collection it was cloned from, as it was then.
+    pub fn base(&self) -> (u64, u64) {
+        (self.base, self.base_version)
+    }
+
+    fn touch(&mut self, id: Id) {
+        self.version += 1;
+        self.journal.ids.insert(id);
+        self.revisions.touch(id, Revision::fresh());
+    }
+
+    fn touch_all(&mut self) {
+        self.version += 1;
+        self.journal.all = true;
+    }
+
+    fn slot(&self, id: Id) -> Option<&(Guid, Element)> {
+        self.chunks.get(&chunk_of(id))?.get(&id)
+    }
+
+    fn slot_mut(&mut self, id: Id) -> Option<&mut (Guid, Element)> {
+        let c = self.chunks.get_mut(&chunk_of(id))?;
+        if !c.contains_key(&id) {
+            return None;
+        }
+        Arc::make_mut(c).get_mut(&id)
+    }
+
+    fn guid_id(&self, g: &Guid) -> Option<Id> {
+        self.ids.get(&bucket(g))?.get(g).copied()
+    }
+
+    fn set_guid(&mut self, g: Guid, id: Id) {
+        Arc::make_mut(self.ids.entry(bucket(&g)).or_default()).insert(g, id);
+    }
+
+    fn unset_guid(&mut self, g: &Guid) {
+        if let Some(b) = self.ids.get_mut(&bucket(g)) {
+            Arc::make_mut(b).remove(g);
+            if b.is_empty() {
+                self.ids.remove(&bucket(g));
+            }
+        }
+    }
+
+    pub fn get(&self, k: impl Key) -> Option<&Element> {
+        self.slot(k.id_in(self)?).map(|(_, e)| e)
+    }
+
+    pub fn get_mut(&mut self, k: impl Key) -> Option<&mut Element> {
+        let id = k.id_in(self)?;
+        if self.slot(id).is_some() {
+            self.touch(id);
+        }
+        self.slot_mut(id).map(|(_, e)| e)
+    }
+
+    pub fn contains_key(&self, k: impl Key) -> bool {
+        k.id_in(self).is_some_and(|id| self.slot(id).is_some())
+    }
+
+    /// The id of the element `k` finds.
+    pub fn id(&self, k: impl Key) -> Option<Id> {
+        k.id_in(self).filter(|id| self.slot(*id).is_some())
+    }
+
+    /// The GUID of the element `k` finds.
+    pub fn guid(&self, k: impl Key) -> Option<Guid> {
+        self.slot(k.id_in(self)?).map(|(g, _)| *g)
+    }
+
+    /// Puts `e` at `id`. An element already there keeps its GUID, so this is how an element changes; a new one gets one of its own.
+    pub fn insert(&mut self, id: Id, e: Element) -> Option<Element> {
+        self.touch(id);
+        if let Some(slot) = self.slot_mut(id) {
+            return Some(std::mem::replace(&mut slot.1, e));
+        }
+        let g = self.fresh();
+        self.set_guid(g, id);
+        Arc::make_mut(self.chunks.entry(chunk_of(id)).or_default()).insert(id, (g, e));
+        self.len += 1;
+        None
+    }
+
+    /// Puts `e` at `id` with GUID `guid`, or an error if another element has that GUID.
+    pub fn insert_as(&mut self, id: Id, guid: Guid, e: Element) -> Result<(), String> {
+        if guid.pending().is_some() {
+            return Err(format!("element {id}: {guid} is an id, not a GUID"));
+        }
+        match self.guid_id(&guid) {
+            Some(other) if other != id => return Err(format!("elements {other} and {id} have the same GUID {guid}")),
+            _ => {}
+        }
+        self.touch(id);
+        if let Some(old) = self.slot(id).map(|(g, _)| *g) {
+            self.unset_guid(&old);
+        } else {
+            self.len += 1;
+        }
+        self.set_guid(guid, id);
+        Arc::make_mut(self.chunks.entry(chunk_of(id)).or_default()).insert(id, (guid, e));
+        Ok(())
+    }
+
+    /// Elements read from a file, all at once: what [`Elements::insert_as`] of each in turn into new elements makes, without the
+    /// cost of each insert (a million elements' journal, revisions and GUIDs built a step at a time took seconds). None where two
+    /// share an id or a GUID, or one is an id where a GUID belongs, which the caller reads the slow way to say which.
+    pub fn of_read(mut items: Vec<(Id, Guid, Element)>) -> Option<Elements> {
+        items.sort_unstable_by_key(|(id, _, _)| *id);
+        if items.windows(2).any(|w| w[0].0 == w[1].0) || items.iter().any(|(_, g, _)| g.pending().is_some()) {
+            return None;
+        }
+        let mut ids: BTreeMap<u16, HashMap<Guid, Id>> = BTreeMap::new();
+        for (id, g, _) in &items {
+            if ids.entry(bucket(g)).or_default().insert(*g, *id).is_some() {
+                return None;
+            }
+        }
+        let len = items.len();
+        let revisions = RevisionSnapshot::of_sorted(items.iter().map(|(id, _, _)| *id));
+        let journal = Journal { ids: items.iter().map(|(id, _, _)| *id).collect(), from: None, all: false };
+        let mut chunks: BTreeMap<Id, Chunk> = BTreeMap::new();
+        for (id, g, e) in items {
+            chunks.entry(chunk_of(id)).or_default().insert(id, (g, e));
+        }
+        Some(Elements {
+            revisions,
+            chunks: chunks.into_iter().map(|(k, c)| (k, Arc::new(c))).collect(),
+            len,
+            ids: ids.into_iter().map(|(k, m)| (k, Arc::new(m))).collect(),
+            version: len as u64,
+            journal,
+            ..Elements::new()
+        })
+    }
+
+    /// A GUID no element here has.
+    pub fn fresh(&self) -> Guid {
+        loop {
+            let g = Guid::new();
+            if self.guid_id(&g).is_none() {
+                return g;
+            }
+        }
+    }
+
+    pub fn remove(&mut self, k: impl Key) -> Option<Element> {
+        let id = k.id_in(self)?;
+        let key = chunk_of(id);
+        let c = self.chunks.get_mut(&key)?;
+        if !c.contains_key(&id) {
+            return None;
+        }
+        self.touch(id);
+        let c = self.chunks.get_mut(&key)?;
+        let (g, e) = Arc::make_mut(c).remove(&id)?;
+        if c.is_empty() {
+            self.chunks.remove(&key);
+        }
+        self.len -= 1;
+        self.revisions.remove(id);
+        self.unset_guid(&g);
+        Some(e)
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&Id, &mut Element) -> bool) {
+        self.touch_all();
+        let gone: Vec<Id> = self.iter_mut().filter_map(|(id, e)| (!keep(id, e)).then_some(*id)).collect();
+        for id in gone {
+            self.remove(id);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        let (token, base, version, base_version) = (self.token, self.base, self.version, self.base_version);
+        *self = Elements { token, base, version, base_version, ..Elements::default() };
+        self.touch_all();
+    }
+
+    pub fn iter(&self) -> Iter<'_> {
+        self.chunks.values().flat_map(pairs as fn(_) -> _)
+    }
+
+    pub fn iter_mut(&mut self) -> IterMut<'_> {
+        self.touch_all();
+        Revised::new(self.chunks.values_mut().flat_map(pairs_mut as fn(_) -> _), &mut self.revisions)
+    }
+
+    pub fn values(&self) -> impl DoubleEndedIterator<Item = &Element> {
+        self.iter().map(|(_, e)| e)
+    }
+
+    pub fn values_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut Element> {
+        self.iter_mut().map(|(_, e)| e)
+    }
+
+    pub fn keys(&self) -> impl DoubleEndedIterator<Item = &Id> {
+        self.iter().map(|(id, _)| id)
+    }
+
+    pub fn range(&self, r: std::ops::RangeFrom<Id>) -> impl DoubleEndedIterator<Item = (&Id, &Element)> {
+        let from = r.start;
+        self.chunks.range(chunk_of(from)..).flat_map(move |(_, c)| c.range(from..).map(pair as fn(_) -> _))
+    }
+
+    pub fn range_mut(&mut self, r: std::ops::RangeFrom<Id>) -> impl DoubleEndedIterator<Item = (&Id, &mut Element)> {
+        let from = r.start;
+        self.version += 1;
+        self.journal.from = Some(self.journal.from.map_or(from, |f| f.min(from)));
+        Revised::new(
+            self.chunks.range_mut(chunk_of(from)..).flat_map(move |(_, c)| Arc::make_mut(c).range_mut(from..).map(pair_mut as fn(_) -> _)),
+            &mut self.revisions,
+        )
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Every element with its id and its GUID.
+    pub fn with_guids(&self) -> impl Iterator<Item = (Id, Guid, &Element)> {
+        self.chunks.values().flat_map(|c| c.iter().map(|(id, (g, e))| (*id, *g, e)))
+    }
+
+    /// The same elements, each whose id `wanted` lists with the GUID it gives (where that is a GUID no other takes first),
+    /// the rest with their own.
+    pub fn regiven(&self, wanted: &HashMap<Id, u128>) -> Elements {
+        let mut out = Elements::new();
+        let given: Vec<(Id, Guid)> = self
+            .with_guids()
+            .filter_map(|(id, _, _)| Some((id, Guid::from_u128(*wanted.get(&id)?))))
+            .filter(|(_, g)| g.pending().is_none())
+            .collect();
+        for (id, g) in given {
+            if let Some(e) = self.get(id)
+                && out.guid_id(&g).is_none()
+            {
+                let _ = out.insert_as(id, g, e.clone());
+            }
+        }
+        for (id, g, e) in self.with_guids() {
+            if !out.contains_key(id) {
+                let g = if out.guid_id(&g).is_some() { out.fresh() } else { g };
+                let _ = out.insert_as(id, g, e.clone());
+            }
+        }
+        out
+    }
+
+    /// The same elements under other ids, `to(id)` for each, their GUIDs theirs still; none if two would share one.
+    pub fn renumbered(&self, to: impl Fn(Id) -> Id) -> Option<Elements> {
+        let mut out = Elements::new();
+        for (id, g, e) in self.with_guids() {
+            if out.contains_key(to(id)) {
+                return None;
+            }
+            out.insert_as(to(id), g, e.clone()).ok()?;
+        }
+        Some(out)
+    }
+}
+
+/// `elements[id]`: the element, as a map's index finds it (so it panics where there's none, as one does).
+impl<K: Key> std::ops::Index<K> for Elements {
+    type Output = Element;
+    fn index(&self, k: K) -> &Element {
+        let id = k.id_in(self).unwrap_or_default();
+        self.get(id).unwrap_or_else(|| &NONE[&id])
+    }
+}
+
+impl<'a> IntoIterator for &'a Elements {
+    type Item = (&'a Id, &'a Element);
+    type IntoIter = Iter<'a>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut Elements {
+    type Item = (&'a Id, &'a mut Element);
+    type IntoIter = IterMut<'a>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
+impl Serialize for Elements {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct With<'a> {
+            guid: Guid,
+            #[serde(flatten)]
+            e: &'a Element,
+        }
+        s.collect_map(self.with_guids().map(|(id, guid, e)| (id.to_string(), With { guid, e })))
+    }
+}
+
+impl<'de> Deserialize<'de> for Elements {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Elements, D::Error> {
+        let raw = BTreeMap::<String, serde_json::Value>::deserialize(d)?;
+        let mut out = Elements::new();
+        for (k, mut v) in raw {
+            let id: Id = k.parse().map_err(|_| de::Error::custom(format!("`{k}` isn't an element id")))?;
+            // A file from before GUIDs has none: each element gets one as it's read.
+            let guid = match v.as_object_mut().and_then(|o| o.remove("guid")) {
+                Some(g) => Some(Guid::deserialize(g).map_err(|e| de::Error::custom(format!("element {id}: {e}")))?),
+                None => None,
+            };
+            let e = Element::deserialize(v).map_err(|e| de::Error::custom(format!("element {id}: {e}")))?;
+            let guid = guid.unwrap_or_else(|| out.fresh());
+            out.insert_as(id, guid, e).map_err(de::Error::custom)?;
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::P2;
+    use crate::model::Grid;
+
+    fn grid() -> Element {
+        Element::Grid(Grid {
+            name: "A".into(),
+            type_name: "Grid - ISO 128".into(),
+            start: P2(0.0, 0.0),
+            end: P2(0.0, 1000.0),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn elements_read_all_at_once_are_those_inserted_one_by_one_and_two_of_one_id_or_guid_are_refused() {
+        let items: Vec<(Id, Guid, Element)> = (0..3000u64).rev().map(|i| (FIRST_ID + i * 7, Guid::new(), grid())).collect();
+        let mut one_by_one = Elements::new();
+        for (id, g, e) in items.clone() {
+            one_by_one.insert_as(id, g, e).unwrap();
+        }
+        let at_once = Elements::of_read(items.clone()).unwrap();
+        assert_eq!(at_once, one_by_one);
+        assert_eq!(at_once.len(), 3000);
+        for (id, g, _) in &items {
+            assert_eq!((at_once.id(*g), at_once.guid(*id)), (Some(*id), Some(*g)));
+            assert!(at_once.revision(*id).is_some());
+        }
+        let mut twice = items.clone();
+        twice.push((items[0].0, Guid::new(), grid()));
+        assert!(Elements::of_read(twice).is_none(), "an id twice");
+        let mut shared = items.clone();
+        shared.push((FIRST_ID + 1, items[0].1, grid()));
+        assert!(Elements::of_read(shared).is_none(), "a GUID twice");
+    }
+
+    #[test]
+    fn elements_are_found_by_id_or_guid_and_keep_their_guid_when_changed() {
+        let mut es = Elements::new();
+        es.insert(FIRST_ID, grid());
+        let g = es.guid(FIRST_ID).unwrap();
+        assert!(es.get(g).is_some() && es.get(FIRST_ID).is_some() && es.get(Guid::of_id(FIRST_ID)).is_some());
+        es.insert(FIRST_ID, grid());
+        assert_eq!(es.guid(FIRST_ID), Some(g), "a change keeps it");
+        es.insert(FIRST_ID + 1, grid());
+        assert_ne!(es.guid(FIRST_ID + 1), Some(g));
+        assert!(es.insert_as(FIRST_ID + 2, g, grid()).unwrap_err().contains("same GUID"));
+        assert!(es.insert_as(FIRST_ID + 2, Guid::of_id(5), grid()).is_err());
+        es.remove(g);
+        assert!(es.get(g).is_none() && es.get(FIRST_ID).is_none() && es.len() == 1);
+        assert_eq!(es.id(g), None);
+    }
+
+    #[test]
+    fn elements_write_their_guids_and_a_file_without_them_gets_new_ones() {
+        let mut es = Elements::new();
+        es.insert(FIRST_ID, grid());
+        let v = serde_json::to_value(&es).unwrap();
+        assert_eq!(v["100000"]["guid"], serde_json::json!(es.guid(FIRST_ID).unwrap().to_string()));
+        assert_eq!(v["100000"]["category"], "grid");
+        assert_eq!(serde_json::from_value::<Elements>(v.clone()).unwrap(), es);
+        let mut old = v.clone();
+        old["100000"].as_object_mut().unwrap().remove("guid");
+        let read: Elements = serde_json::from_value(old).unwrap();
+        assert!(read.guid(FIRST_ID).is_some_and(|g| g.pending().is_none()));
+        let mut twins = v.clone();
+        twins["100001"] = v["100000"].clone();
+        let e = serde_json::from_value::<Elements>(twins).unwrap_err().to_string();
+        assert!(e.contains("same GUID"), "{e}");
+        let mut typo = v;
+        typo["100000"]["nmae"] = serde_json::json!("x");
+        assert!(serde_json::from_value::<Elements>(typo).unwrap_err().to_string().contains("nmae"));
+    }
+}
+
+#[cfg(test)]
+mod journal_tests {
+    use super::*;
+
+    fn ids(v: &[Id]) -> Changed {
+        Changed::Ids(v.iter().copied().collect())
+    }
+
+    #[test]
+    fn the_journal_of_a_clone_starts_empty_names_what_changed_and_finds_what_a_sweep_changed() {
+        let mut es = Elements::new();
+        let g = |at: f64| {
+            Element::Grid(crate::model::Grid {
+                start: crate::geom::P2(at, 0.0),
+                end: crate::geom::P2(at, 1.0),
+                name: String::new(),
+                type_name: "Grid - ISO 128".into(),
+                ..Default::default()
+            })
+        };
+        for id in 100_000..100_005 {
+            es.insert(id, g(0.0));
+        }
+        let base = es.clone();
+        let mut c = base.clone();
+        assert_eq!(c.changed_since(&base), ids(&[]));
+        if let Some(e) = c.get_mut(100_001) {
+            *e = g(1.0);
+        }
+        c.insert(100_009, g(2.0));
+        c.remove(100_000);
+        assert_eq!(c.changed_since(&base), ids(&[100_000, 100_001, 100_009]));
+        // Gone through from an id on, or all of them: those that differ.
+        for (_, e) in c.range_mut(100_003..) {
+            if let Element::Grid(gr) = e {
+                gr.name = "C".into();
+            }
+        }
+        assert_eq!(c.changed_since(&base), ids(&[100_000, 100_001, 100_003, 100_004, 100_009]));
+        // A clone of a clone isn't base's: what differs, found in the chunks they don't share.
+        assert_eq!(c.clone().changed_since(&base), ids(&[100_000, 100_001, 100_003, 100_004, 100_009]));
+        let mut d = base.clone();
+        for e in d.values_mut() {
+            if let Element::Grid(gr) = e
+                && gr.start.0 == 0.0
+            {
+                gr.start.0 = 5.0;
+            }
+        }
+        assert_eq!(d.changed_since(&base), ids(&[100_000, 100_001, 100_002, 100_003, 100_004]));
+        let mut d = base.clone();
+        let _ = d.values_mut();
+        assert_eq!(d.changed_since(&base), ids(&[]), "gone through, nothing changed");
+        d.clear();
+        assert_eq!(d.changed_since(&base), ids(&[100_000, 100_001, 100_002, 100_003, 100_004]));
+    }
+
+    #[test]
+    fn copies_share_their_chunks_until_one_changes_and_the_other_stays_as_it_was() {
+        let g = |at: f64| {
+            Element::Grid(crate::model::Grid {
+                start: crate::geom::P2(at, 0.0),
+                end: crate::geom::P2(at, 1.0),
+                name: String::new(),
+                type_name: "Grid - ISO 128".into(),
+                ..Default::default()
+            })
+        };
+        let mut es = Elements::new();
+        // Across three chunks, with a gap.
+        let ids: Vec<Id> = (0..5).map(|i| 100_000 + i * (CHUNK / 2) + 3).collect();
+        for &id in &ids {
+            es.insert(id, g(id as f64));
+        }
+        let mut copy = es.clone();
+        assert_eq!(copy, es);
+        if let Some(e) = copy.get_mut(ids[2]) {
+            *e = g(-1.0);
+        }
+        copy.remove(ids[4]);
+        copy.insert(ids[4] + 1, g(7.0));
+        assert_eq!(es.len(), 5);
+        assert_eq!(es.get(ids[2]), Some(&g(ids[2] as f64)), "the original is as it was");
+        assert!(es.contains_key(ids[4]) && !es.contains_key(ids[4] + 1));
+        assert_eq!(copy.get(ids[2]), Some(&g(-1.0)));
+        assert_eq!(copy.len(), 5);
+        assert_ne!(copy, es);
+        // In order, across the chunks; from an id inside one; the last.
+        assert_eq!(es.keys().copied().collect::<Vec<_>>(), ids);
+        assert_eq!(es.range(ids[1] + 1..).map(|(id, _)| *id).collect::<Vec<_>>(), ids[2..].to_vec());
+        assert_eq!(copy.keys().next_back(), Some(&(ids[4] + 1)));
+        // GUIDs find their elements in each, and the copy's change set is what it changed.
+        let guid = es.guid(ids[3]).unwrap();
+        assert_eq!((es.id(guid), copy.id(guid)), (Some(ids[3]), Some(ids[3])));
+        assert_eq!(copy.changed_since(&es), ids_of(&[ids[2], ids[4], ids[4] + 1]));
+    }
+
+    fn ids_of(v: &[Id]) -> Changed {
+        Changed::Ids(v.iter().copied().collect())
+    }
+}

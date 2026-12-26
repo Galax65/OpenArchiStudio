@@ -15,4 +15,8 @@ serde_json = { workspace = true }
 trash = { workspace = true }
 
 [dev-dependencies]
+# The features the whole workspace gives the libraries the applications stand on, so that these tests alone build no other.
+openarchistudio-window-features.workspace = true
+# One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
+openarchistudio-core = { workspace = true, features = ["oracles"] }
 tempfile = { workspace = true }

@@ -2,15 +2,25 @@
 // The whole program is tests: their helpers stop one as its own body does.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 
+mod adaptive_edit_tests;
+mod adaptive_host_tests;
+mod adaptive_placement_tests;
+mod adaptive_tests;
 mod assets_tests;
 mod component_dims_tests;
+mod component_geometry_tests;
 mod connector_tests;
 mod curtain_grid_tests;
 mod curtain_shape_tests;
+mod curtain_surface_tests;
 mod curtain_tests;
 mod face_void_tests;
+mod fills_tests;
 mod formula_visibility_tests;
+mod handles_tests;
 mod host_void_tests;
+mod lines_pattern_tests;
+mod lines_tests;
 mod mesh_in_tests;
 mod object_angle_tests;
 mod object_blend_tests;
@@ -29,10 +39,21 @@ mod object_sketch_tests;
 mod object_style_tests;
 mod object_text_type_tests;
 mod object_transform_tests;
+mod object_views_tests;
 mod object_visibility_tests;
 mod opening_subcategory_tests;
 mod oracle_tests;
+mod pat_tests;
+mod pen_sets_tests;
+mod pen_tests;
 mod shape_tests;
+mod sketch_command_tests;
+mod sketch_hostile_tests;
+mod sketch_tests;
+mod styles_tests;
 mod symbol_region_tests;
+mod symbol_set_tests;
 mod title_block_object_tests;
 mod title_block_sheet_tests;
+mod title_starters_tests;
+mod workplane_tests;

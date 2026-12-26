@@ -28,7 +28,8 @@ impl Extractor<'_> {
         let entry =
             self.entries.entry((context.into(), id.clone())).or_insert_with(|| Entry { context: context.into(), id, ..Entry::default() });
         let line = message.span().start().line;
-        let reference = format!("#: {}:{line}", self.path);
+        // The file alone: with the line in it every edit above a message would change the catalogs, and with them build the core again.
+        let reference = format!("#: {}", self.path);
         if !entry.comments.contains(&reference) {
             entry.comments.push(reference);
         }
@@ -160,7 +161,16 @@ fn sources(directory: &Path, paths: &mut BTreeSet<PathBuf>) -> Result<(), String
 }
 
 /// The folders of the core: its own, and those of the crates it is made of or is handed.
-const CORE: &[&str] = &["crates/core/src", "crates/archicad/src"];
+const CORE: &[&str] = &[
+    "crates/geometry/src",
+    "crates/formats/src",
+    "crates/parametric/src",
+    "crates/model/src",
+    "crates/drawing/src",
+    "crates/exchange/src",
+    "crates/core/src",
+    "crates/archicad/src",
+];
 
 pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
     // The folders whose calls to `t`, `tf`, `tc` and the widget helpers are messages: both windows for the interface's template, which

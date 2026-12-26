@@ -71,7 +71,7 @@ pub(crate) struct ListItem {
 pub(crate) struct Table {
     pub(crate) aligns: Vec<Column>,
     pub(crate) header: Vec<Vec<Span>>,
-    pub(crate) rows: Vec<Vec<Vec<Span>>>,
+    pub rows: Vec<Vec<Vec<Span>>>,
 }
 
 /// What a table's column lines up with.

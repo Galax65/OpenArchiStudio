@@ -3,99 +3,24 @@
 //! the network, so `fetch_osm` asks the hook, and a build without one refuses it.
 //! What an app's hook returns is hostile, as a file is: the commands check it.
 
+use crate::geom::P2;
+pub use openarchistudio_exchange::geo::*;
 use std::sync::Arc;
 
-use crate::geom::P2;
-
-/// The most area one fetch may cover, km².
-pub const MAX_FETCH_AREA_KM2: f64 = 25.0;
 /// The half-width of the box a fetch takes round the project's origin when it is given none, metres.
 pub const DEFAULT_FETCH_RADIUS_M: f64 = 1000.0;
+
 /// The most map tiles one fetch may need.
 pub const MAX_TILES: usize = 100;
+
 /// The finest Web Mercator zoom the map is drawn at.
 pub const MAX_ZOOM: u8 = 15;
-/// Earth's mean radius, km.
-const RADIUS_KM: f64 = 6371.0088;
-/// Metres in a degree of latitude, near enough.
-const METRES_PER_DEGREE: f64 = 111_320.0;
+
 /// The Web Mercator map ends at this latitude.
 const MAX_MERCATOR_LAT: f64 = 85.051_128_779_8;
+
 /// The metres a pixel is across at the equator at zoom 0, on 256 px tiles.
 const EQUATOR_METRES_PER_PIXEL: f64 = 156_543.033_92;
-
-/// A box on the Earth: south and north latitude, west and east longitude, degrees.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bbox {
-    pub south: f64,
-    pub west: f64,
-    pub north: f64,
-    pub east: f64,
-}
-
-impl Bbox {
-    /// The box, in Overpass's order (south, west, north, east), or what is wrong with it.
-    pub fn new(south: f64, west: f64, north: f64, east: f64) -> Result<Bbox, String> {
-        let ok = [south, west, north, east].iter().all(|x| x.is_finite())
-            && -90.0 <= south
-            && south < north
-            && north <= 90.0
-            && -180.0 <= west
-            && west < east
-            && east <= 180.0;
-        if ok {
-            Ok(Bbox { south, west, north, east })
-        } else {
-            Err(format!(
-                "`bbox` is [south, west, north, east] in degrees, south below north and west below east, not [{south}, {west}, {north}, {east}]"
-            ))
-        }
-    }
-
-    pub fn as_array(&self) -> [f64; 4] {
-        [self.south, self.west, self.north, self.east]
-    }
-
-    pub fn contains(&self, lon: f64, lat: f64) -> bool {
-        (self.west..=self.east).contains(&lon) && (self.south..=self.north).contains(&lat)
-    }
-
-    /// The middle, as (longitude, latitude).
-    pub fn centre(&self) -> (f64, f64) {
-        ((self.west + self.east) / 2.0, (self.south + self.north) / 2.0)
-    }
-
-    /// Its area on a sphere, km².
-    pub fn area_km2(&self) -> f64 {
-        RADIUS_KM * RADIUS_KM * (self.east - self.west).to_radians() * (self.north.to_radians().sin() - self.south.to_radians().sin())
-    }
-
-    /// The box `radius` metres each way round a place.
-    pub fn around(lon: f64, lat: f64, radius: f64) -> Result<Bbox, String> {
-        if !radius.is_finite() || radius <= 0.0 || radius > 1e6 {
-            return Err(format!("`radius` is a distance in metres above 0 and up to 1,000,000, not {radius}"));
-        }
-        let (dlat, cos) = (radius / METRES_PER_DEGREE, lat.to_radians().cos());
-        if !lon.is_finite() || !lat.is_finite() || cos < 1e-6 {
-            return Err(format!("a box cannot be put round ({lon}, {lat})"));
-        }
-        let dlon = radius / (METRES_PER_DEGREE * cos);
-        Bbox::new(lat - dlat, lon - dlon, lat + dlat, lon + dlon)
-            .map_err(|_| format!("a box of {radius} m round ({lon}, {lat}) runs off the map: use a smaller `radius`"))
-    }
-
-    /// Whether it is small enough to fetch.
-    pub fn check_area(&self) -> Result<(), String> {
-        let area = self.area_km2();
-        if area <= MAX_FETCH_AREA_KM2 {
-            Ok(())
-        } else {
-            Err(format!(
-                "the box is {area:.1} km², more than the {MAX_FETCH_AREA_KM2} km² one fetch may cover: use a smaller `bbox` or `radius`"
-            ))
-        }
-    }
-}
 
 /// A place's position on the Web Mercator map at `zoom`, in tiles: whole numbers are tile corners.
 pub fn tile_xy(lon: f64, lat: f64, zoom: u8) -> (f64, f64) {
@@ -425,134 +350,5 @@ impl Projector {
     /// The site it projects through.
     pub fn site(&self) -> &crate::model::Georeference {
         &self.site
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SAO_PAULO: (f64, f64) = (-46.6333, -23.5505);
-
-    fn near(a: f64, b: f64, eps: f64) -> bool {
-        (a - b).abs() <= eps
-    }
-
-    fn block() -> Bbox {
-        Bbox::new(-23.56, -46.64, -23.54, -46.62).unwrap()
-    }
-
-    #[test]
-    fn a_box_is_checked_and_has_its_area() {
-        let b = block();
-        assert_eq!(b.as_array(), [-23.56, -46.64, -23.54, -46.62]);
-        // Independent: R^2 * dlon * (sin north - sin south) on a sphere of 6371.0088 km.
-        assert!(near(b.area_km2(), 4.533_816, 1e-4), "{}", b.area_km2());
-        assert!(near(Bbox::new(0.0, 0.0, 1.0, 1.0).unwrap().area_km2(), 12_363.718, 1e-2));
-        assert!(b.contains(SAO_PAULO.0, SAO_PAULO.1) && !b.contains(-46.0, -23.55) && !b.contains(-46.63, -22.0));
-        let (lon, lat) = b.centre();
-        assert!(near(lon, -46.63, 1e-9) && near(lat, -23.55, 1e-9));
-        for (s, w, n, e) in [
-            (-23.5, -46.6, -23.6, -46.5),
-            (-23.6, -46.5, -23.5, -46.6),
-            (-23.6, -46.6, -23.6, -46.5),
-            (-91.0, 0.0, 0.0, 1.0),
-            (0.0, 0.0, 91.0, 1.0),
-            (0.0, -181.0, 1.0, 0.0),
-            (0.0, 0.0, 1.0, 181.0),
-            (f64::NAN, 0.0, 1.0, 1.0),
-            (0.0, 0.0, f64::INFINITY, 1.0),
-        ] {
-            assert!(Bbox::new(s, w, n, e).unwrap_err().contains("bbox"), "{s} {w} {n} {e}");
-        }
-    }
-
-    #[test]
-    fn a_box_round_a_place_is_the_size_asked_for_and_too_big_a_box_is_refused() {
-        let b = Bbox::around(SAO_PAULO.0, SAO_PAULO.1, 1000.0).unwrap();
-        assert!(near(b.area_km2(), 4.0, 0.05), "2 km by 2 km: {}", b.area_km2());
-        assert!(b.contains(SAO_PAULO.0, SAO_PAULO.1));
-        assert!(b.check_area().is_ok());
-        let big = Bbox::around(SAO_PAULO.0, SAO_PAULO.1, 4000.0).unwrap();
-        let why = big.check_area().unwrap_err();
-        assert!(why.contains("km²") && why.contains("25"), "{why}");
-        assert!(Bbox::around(0.0, 89.99999, 1000.0).is_err(), "over the pole");
-        assert!(Bbox::around(179.9999, 0.0, 1000.0).is_err(), "over the antimeridian");
-        assert!(Bbox::around(0.0, 0.0, -5.0).is_err() && Bbox::around(0.0, 0.0, f64::NAN).is_err() && Bbox::around(0.0, 0.0, 0.0).is_err());
-    }
-
-    #[test]
-    fn places_have_tile_positions_as_the_web_mercator_map_has_them() {
-        // Independent values (Python, the slippy map formulae) for São Paulo.
-        for (z, x, y) in [
-            (0, 0.370_463_055_555_555_6, 0.567_341_942_171_303_8),
-            (1, 0.740_926_111_111_111_2, 1.134_683_884_342_607_7),
-            (10, 379.354_168_888_888_9, 580.958_148_783_415_1),
-            (14, 6_069.666_702_222_223, 9_295.330_380_534_642),
-            (15, 12_139.333_404_444_445, 18_590.660_761_069_284),
-        ] {
-            let (tx, ty) = tile_xy(SAO_PAULO.0, SAO_PAULO.1, z);
-            assert!(near(tx, x, 1e-9) && near(ty, y, 1e-9), "z{z}: {tx} {ty}");
-            let (lon, lat) = tile_lonlat(tx, ty, z);
-            assert!(near(lon, SAO_PAULO.0, 1e-9) && near(lat, SAO_PAULO.1, 1e-9), "z{z} back: {lon} {lat}");
-        }
-        assert_eq!(tile_xy(0.0, 0.0, 3), (4.0, 4.0));
-        assert!(near(tile_xy(-180.0, 90.0, 2).1, 0.0, 1e-6), "past the map's top is its top");
-        assert!(near(tile_xy(180.0, -90.0, 2).1, 4.0, 1e-6));
-    }
-
-    #[test]
-    fn the_tiles_that_cover_a_box_are_listed_and_too_many_are_refused() {
-        let b = block();
-        assert_eq!(tiles_for(&b, 12).unwrap(), [(1517, 2323)]);
-        assert_eq!(tiles_for(&b, 14).unwrap(), [(6069, 9294), (6070, 9294), (6069, 9295), (6070, 9295)]);
-        assert_eq!(tiles_for(&b, 15).unwrap().len(), 9);
-        let wide = Bbox::new(-24.0, -47.0, -23.0, -46.0).unwrap();
-        assert!(tiles_for(&wide, 15).unwrap_err().contains("tiles"));
-    }
-
-    #[test]
-    fn the_zoom_is_the_coarsest_that_is_fine_enough() {
-        let b = block();
-        // 156543.03392 * cos(lat) / 2^z metres a pixel: 17.5 at 13, 8.76 at 14, 4.38 at 15.
-        assert_eq!(zoom_for(&b, 10.0), 14);
-        assert_eq!(zoom_for(&b, 5.0), 15);
-        assert_eq!(zoom_for(&b, 1.0), 15, "no finer than the tiles go");
-        assert_eq!(zoom_for(&b, 1000.0), 8);
-        assert_eq!(zoom_for(&b, 1e9), 0);
-        assert_eq!(zoom_for(&b, f64::NAN), 15, "nonsense asks for the finest");
-    }
-
-    #[test]
-    fn the_overpass_query_asks_for_buildings_in_the_box() {
-        // Without parts, the outlines alone (an agent may ask for that).
-        let q = overpass_query(&block(), Layers { parts: false, entrances: false });
-        assert_eq!(
-            q,
-            "[out:json][timeout:60][maxsize:67108864];(way[\"building\"](-23.56,-46.64,-23.54,-46.62);\
-             relation[\"building\"][\"type\"=\"multipolygon\"](-23.56,-46.64,-23.54,-46.62););out geom;"
-        );
-        // By default a building is its parts: they, and the columns that hold a roof up, are in the query.
-        assert_eq!(overpass_query(&block(), Layers::default()), overpass_query(&block(), Layers::default()));
-        let with = overpass_query(&block(), Layers::default());
-        assert!(with.contains("way[\"man_made\"=\"column\"](-23.56,-46.64,-23.54,-46.62)"), "{with}");
-        assert!(with.contains("way[\"building:part\"](-23.56,-46.64,-23.54,-46.62)"), "{with}");
-        assert!(with.contains("relation[\"building:part\"][\"type\"=\"multipolygon\"]"), "{with}");
-        // A relation that groups an outline with its parts, too.
-        assert!(with.contains("relation[\"type\"=\"building\"](-23.56,-46.64,-23.54,-46.62)"), "{with}");
-        assert!(!overpass_query(&block(), Layers { parts: false, entrances: false }).contains("type\"=\"building"));
-        // The entrances, doors and exits mapped as nodes, in the box; and not unless asked for.
-        assert!(
-            with.contains("node[\"entrance\"](-23.56,-46.64,-23.54,-46.62);node[\"door\"](-23.56,-46.64,-23.54,-46.62););out geom;"),
-            "{with}"
-        );
-        assert!(!overpass_query(&block(), Layers { parts: true, entrances: false }).contains("node["));
-        // Numbers are written plainly: no exponent, no trailing zeros.
-        let tiny = Bbox::new(0.000_001, 0.5, 0.000_002, 1.0).unwrap();
-        assert!(
-            overpass_query(&tiny, Layers::default()).contains("(0.000001,0.5,0.000002,1)"),
-            "{}",
-            overpass_query(&tiny, Layers::default())
-        );
     }
 }

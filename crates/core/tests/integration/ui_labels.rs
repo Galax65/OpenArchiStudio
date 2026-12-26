@@ -68,7 +68,9 @@ fn every_command_name_is_in_the_template() {
 #[test]
 fn every_command_name_is_marked_where_the_core_defines_it() {
     let mut text = String::new();
-    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut text);
+    for part in ["parametric", "model", "drawing", "exchange", "core"] {
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(part).join("src"), &mut text);
+    }
     // shortcut: a marker anywhere in these files counts, a `#[cfg(test)]` module inside one too (the extractor skips it); upgrade this
     // if a label is ever marked only there.
     let unmarked = |label: &str| !text.contains(&format!("msg!(\"{}\")", label.replace('"', "\\\"")));

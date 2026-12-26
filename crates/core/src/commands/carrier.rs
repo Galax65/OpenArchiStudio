@@ -1,4 +1,14 @@
-use super::{MAX_COORD, MAX_POINTS, R, Session, Value, bad, choice, element_id, json, num, only};
+use super::R;
+use super::bad;
+use super::choice;
+use super::element_id;
+use super::num;
+use super::only;
+use crate::engine::Session;
+use crate::model::MAX_COORD;
+use crate::model::MAX_POINTS;
+use serde_json::Value;
+use serde_json::json;
 
 pub(super) fn carrier_fill(s: &mut Session, p: &Value) -> R {
     use crate::carrier_fill::{ClearSection, Enclosure, Profile};

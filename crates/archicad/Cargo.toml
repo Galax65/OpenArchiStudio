@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 # The library part readers a session is given beside the project reader.
-archicad = ["openarchistudio-objects/archicad"]
+archicad = ["openarchistudio-objects/default"]
 live = ["archicad", "openarchistudio-objects/live"]
 
 [dependencies]
@@ -27,4 +27,8 @@ tiny-skia.workspace = true
 ttf-parser.workspace = true
 
 [dev-dependencies]
+# Its tests read projects and library parts, as the applications do.
+openarchistudio-archicad = { path = ".", features = ["live"] }
+# One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
+openarchistudio-core = { workspace = true, features = ["oracles"] }
 tempfile.workspace = true

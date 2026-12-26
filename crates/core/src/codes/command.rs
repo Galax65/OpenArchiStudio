@@ -1,17 +1,32 @@
 //! The building code commands: `building_code` (choose, amend, change, save, delete), `building_code_export` and
 //! `building_code_import` (XML), `code_rules` (what is in force and why), `site_climate` and `code_check`.
 
-use std::collections::BTreeSet;
-
-use serde_json::{Map, Value, json};
-
-use super::checks::{RoomAreaStatus, RoomRules};
-use super::{
-    BuildingCode, Codes, Discipline, Kind, Layer, ORDER, Site, Source, find, layered, own_name, resolve_in, section_def, sections,
-};
-use crate::commands::{bad, flag, only, string};
+use super::BuildingCode;
+use super::Codes;
+use super::Discipline;
+use super::Kind;
+use super::Layer;
+use super::ORDER;
+use super::Site;
+use super::Source;
+use super::checks::RoomAreaStatus;
+use super::checks::RoomRules;
+use super::find;
+use super::layered;
+use super::own_name;
+use super::resolve_in;
+use super::section_def;
+use super::sections;
+use crate::commands::bad;
+use crate::commands::flag;
+use crate::commands::only;
+use crate::commands::string;
 use crate::engine::Session;
 use crate::shared::Shared;
+use serde_json::Map;
+use serde_json::Value;
+use serde_json::json;
+use std::collections::BTreeSet;
 
 type R = Result<Value, String>;
 

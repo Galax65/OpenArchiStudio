@@ -1,7 +1,7 @@
 # Scope boxes
 
 A scope box, as Revit's: a named rectangle in plan, standing between two heights. Grids, levels and views can be put on a
-box, and they follow it. The code is in `crates/core/src/scope_box.rs`, its engine tests in `scope_box_tests.rs`, its 3D
+box, and they follow it. The code is in `crates/model/src/scope_box.rs`, its engine tests in `scope_box_tests.rs`, its 3D
 handles in `handles.rs`, and its grips in the window in `crates/ui-egui/src/scope_box.rs`.
 
 ## The element

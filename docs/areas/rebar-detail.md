@@ -1,7 +1,7 @@
 # Rebar details
 
-The drawing a detailer issues for a reinforced member. Code: `crates/core/src/rebar_detail.rs` (the element, its check, the sets of
-bars, the tag text, the shapes) and `crates/core/src/sheet/detail.rs` (the layout and the drawing); the command is in
+The drawing a detailer issues for a reinforced member. Code: `crates/model/src/rebar_detail.rs` (the element, its check, the sets of
+bars, the tag text, the shapes) and `crates/drawing/src/sheet/detail.rs` (the layout and the drawing); the command is in
 `crates/core/src/commands/rebar_detail.rs`, tests in `rebar_detail_tests.rs`. A beam, a column, a footing and a floor have one.
 
 ## What is stored, and what is not

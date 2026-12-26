@@ -425,7 +425,7 @@ fn a_favorite_with_a_parameter_this_project_has_not_comes_in_without_it() {
 
 #[test]
 fn a_jpeg_or_a_png_becomes_a_materials_texture() {
-    let jpeg = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/testdata/gradient.jpg");
+    let jpeg = concat!(env!("CARGO_MANIFEST_DIR"), "/../formats/testdata/gradient.jpg");
     let mut s = Session::new();
     run(&mut s, "material", json!({"name": "Photo", "texture": {"kind": "image", "path": jpeg}}));
     let t = s.model.materials["Photo"].texture.clone().unwrap();

@@ -1,10 +1,10 @@
 //! A central snapshot uses the ordinary project container and is checked once when loaded.
 
-use std::borrow::Cow;
-
-use crate::memory::{self, Budget};
+use crate::memory;
+use crate::memory::Budget;
 use crate::model::Model;
 use crate::project_file;
+use std::borrow::Cow;
 
 /// Bound both the file and its expanded project, even in a process without a memory meter.
 pub(super) const LIMIT: u64 = 1 << 30;

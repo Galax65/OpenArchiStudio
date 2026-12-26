@@ -206,7 +206,7 @@ The design takes each of these on:
 ### Data layout
 
 ```
-crates/core/data/codes/
+crates/model/data/codes/
   architectural/generic.json  nbr-9050.json  nbr-9077.json  ibc-2024.json  irc-2024.json  uk-adk-adm.json  din.json  japan.json  ...
   structural/   generic.json  nbr-6118.json  eurocode.json  aci-318.json ...
   electrical/   generic.json  nbr-5410.json  nec-2023.json  iec-60364.json

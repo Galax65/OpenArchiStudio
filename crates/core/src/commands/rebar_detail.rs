@@ -2,13 +2,19 @@
 //! member, a scale, where its sections are cut and whether its steel list is in; what it shows is worked out from the beam and its bars each time it is drawn
 //! ([`crate::rebar_detail`]), so the reply's sets are what the drawing says.
 
-use std::collections::HashMap;
-
 use super::*;
-use crate::model::{Guid, Id};
-use crate::rebar_detail::{self, MAX_DETAILS, MAX_STATIONS, RebarDetail, SCALE};
-use crate::reinforce::{Kind, member_frame};
-use crate::steel::{self, Bars};
+use crate::model::Guid;
+use crate::model::Id;
+use crate::rebar_detail;
+use crate::rebar_detail::MAX_DETAILS;
+use crate::rebar_detail::MAX_STATIONS;
+use crate::rebar_detail::RebarDetail;
+use crate::rebar_detail::SCALE;
+use crate::reinforce::Kind;
+use crate::reinforce::member_frame;
+use crate::steel;
+use crate::steel::Bars;
+use std::collections::HashMap;
 
 /// The scale a detail is made at, 1 : n.
 const SCALE_DEFAULT: f64 = 50.0;

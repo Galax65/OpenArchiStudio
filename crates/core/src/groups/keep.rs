@@ -2,13 +2,16 @@
 //! placed anew (moved, turned, mirrored, copied, given another level or type) has its members placed again; one changed from
 //! inside is a conflict, refused unless `resolve_group` said what to do with it.
 
-use std::collections::BTreeSet;
-
+use super::CONFLICT;
+use super::Kind;
 use super::commands::Fix;
-use super::{CONFLICT, Kind, instance, instances};
+use super::instance;
+use super::instances;
 use crate::engine::Session;
-use crate::ids::{Changed, Id};
+use crate::ids::Changed;
+use crate::ids::Id;
 use crate::model::Model;
+use std::collections::BTreeSet;
 
 /// The most of a conflict's changes its error lists.
 const SAID: usize = 6;

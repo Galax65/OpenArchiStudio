@@ -1,9 +1,8 @@
-//! Exercise the public client and actual filesystem through independent handles.
-
 use super::*;
 use crate::engine::Session;
 use crate::model::Id;
-use serde_json::{Value, json};
+use serde_json::Value;
+use serde_json::json;
 use std::fs;
 
 fn example() -> (tempfile::TempDir, Folder, Id) {

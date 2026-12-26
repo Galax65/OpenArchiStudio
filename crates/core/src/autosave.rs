@@ -1,13 +1,17 @@
 //! Background snapshots of immutable models. A single worker orders writes and removals, so a
 //! late autosave can never resurrect a file removed by Save/Discard. No UI toolkit or model lock.
-use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak, mpsc};
 
 use crate::engine::Session;
 use crate::model::Model;
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Weak;
+use std::sync::mpsc;
 
 pub const SUFFIX: &str = ".barch";
 

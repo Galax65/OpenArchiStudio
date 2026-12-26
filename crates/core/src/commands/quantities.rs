@@ -2,18 +2,24 @@
 //! level at a time. It reads the project and changes nothing. The rules are `crate::quantities`'s, the same ones a member's own
 //! fields and the IFC use, so the totals here are the sum of the rows a schedule lists.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use super::bars::{column, write_table};
+use super::bars::column;
+use super::bars::write_table;
 use super::*;
-use crate::model::{Guid, Id};
-use crate::quantities::{self, CATEGORIES, Take};
+use crate::model::Guid;
+use crate::model::Id;
+use crate::quantities;
+use crate::quantities::CATEGORIES;
+use crate::quantities::Take;
 use crate::steel::Bars;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 /// The most values of the parameter a call may split by.
 pub const MAX_GROUPS: usize = 1_000;
+
 /// The most categories a call may name (they are checked against the six that are counted).
 const MAX_NAMES: usize = 64;
+
 /// What a level's bars that name no host are called: they belong to no member, and are in the totals as a line of their own.
 const UNHOSTED: &str = "unhosted bars";
 

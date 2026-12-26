@@ -1,0 +1,327 @@
+//! A curtain wall whose grid doesn't fill a rectangle of its face: one with its profile edited, one attached at its top or its
+//! base, or one whose pattern is turned or staggered. Its grid's region on the face ([`Region`], `along` and `up` mm from its
+//! start and its base) is its profile, less what lies over what its top is attached to or under what its base is; the two
+//! together are one region. Along each of the region's edges stands a border mullion ([`Address::Edge`]), the corners where two
+//! meet mitred; the panels and the mullions inside are cut back to them ([`Region::inset`]), so a panel the region cuts is a
+//! triangle or whatever shape it leaves, drawn from its own face ([`super::Shape::face`]).
+//!
+//! A turned or staggered pattern is laid by [`free`]: its columns and rows in the pattern's own frame, turned `angle` degrees
+//! from the wall's run, the columns in each row shifted along by that row's segment's offset (rows of two, the second offset
+//! half a module, are a brick bond), or the rows in each column up by its column's. Turned 45° with square modules, its panels
+//! are diamonds.
+
+use crate::geom;
+use crate::geom::P2;
+
+/// What a face's piece smaller than this is: none, mm².
+const SLIVER: f64 = 100.0;
+
+/// How close two points are one, mm.
+pub const NEAR: f64 = 1e-4;
+
+/// A region of a wall's face, `along` and `up`: its outline counter-clockwise and its holes clockwise.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Region {
+    pub outline: Vec<P2>,
+    pub holes: Vec<Vec<P2>>,
+}
+
+impl Region {
+    /// A region from rings of either way round, the first its outline and the rest holes.
+    pub fn of(rings: &[Vec<P2>]) -> Region {
+        let turned = |r: &Vec<P2>, ccw: bool| {
+            let mut r = r.clone();
+            if (geom::area(&r) > 0.0) != ccw {
+                r.reverse();
+            }
+            r
+        };
+        let mut it = rings.iter();
+        let outline = it.next().map(|r| turned(r, true)).unwrap_or_default();
+        Region { outline, holes: it.map(|r| turned(r, false)).filter(|r| r.len() >= 3).collect() }
+    }
+
+    /// A rectangle.
+    pub fn rect(u0: f64, u1: f64, v0: f64, v1: f64) -> Region {
+        Region { outline: vec![P2(u0, v0), P2(u1, v0), P2(u1, v1), P2(u0, v1)], holes: Vec::new() }
+    }
+
+    /// Its outline and then its holes.
+    pub fn rings(&self) -> impl Iterator<Item = &Vec<P2>> {
+        std::iter::once(&self.outline).chain(&self.holes)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.outline.len() < 3 || geom::area(&self.outline) <= 0.0
+    }
+
+    /// Its area, less its holes'.
+    pub fn area(&self) -> f64 {
+        geom::area(&self.outline) + self.holes.iter().map(|h| geom::area(h)).sum::<f64>()
+    }
+
+    /// Whether `p` is inside it: in its outline, in none of its holes.
+    pub fn contains(&self, p: P2) -> bool {
+        geom::contains(&self.outline, p) && !self.holes.iter().any(|h| geom::contains(h, p))
+    }
+
+    /// The box round it: from, to.
+    pub fn bounds(&self) -> (P2, P2) {
+        self.outline.iter().fold((P2(f64::INFINITY, f64::INFINITY), P2(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), p| {
+            (P2(lo.0.min(p.0), lo.1.min(p.1)), P2(hi.0.max(p.0), hi.1.max(p.1)))
+        })
+    }
+
+    /// Its edges, each with its ring (0 the outline, then the holes) and its place in it.
+    pub fn edges(&self) -> impl Iterator<Item = (usize, usize, P2, P2)> + '_ {
+        self.rings().enumerate().flat_map(|(k, r)| geom::ring_edges(r).enumerate().map(move |(i, (a, b))| (k, i, a, b)))
+    }
+
+    /// Each edge moved into it by its width (`widths[ring][edge]`; none or 0 leaves it), the corners where they meet: what's left
+    /// between the border mullions. A ring that turns inside out, too narrow for them, goes: the outline taking the region with it.
+    pub fn inset(&self, widths: &[Vec<f64>]) -> Region {
+        let width = |k: usize, i: usize| widths.get(k).and_then(|w| w.get(i)).copied().unwrap_or(0.0);
+        let moved = |k: usize, r: &[P2]| -> Option<Vec<P2>> {
+            let out = inset_ring(r, &|i| width(k, i));
+            // The same way round, and no edge turned back on itself.
+            let kept = (geom::area(&out) > 0.0) == (geom::area(r) > 0.0)
+                && geom::ring_edges(&out).zip(geom::ring_edges(r)).all(|((a, b), (c, d))| (b - a).dot(d - c) >= 0.0);
+            kept.then_some(out)
+        };
+        let Some(outline) = moved(0, &self.outline) else { return Region::default() };
+        let holes = self.holes.iter().enumerate().filter_map(|(k, h)| moved(k + 1, h)).collect();
+        Region { outline, holes }
+    }
+
+    /// The border mullions' faces: for each edge `widths` gives one, the strip between it and where [`Region::inset`] moved it,
+    /// counter-clockwise, with its ring and its place.
+    pub fn strips(&self, inner: &Region, widths: &[Vec<f64>]) -> Vec<(usize, usize, Vec<P2>)> {
+        let mut out = Vec::new();
+        let inner_rings: Vec<Option<&Vec<P2>>> = std::iter::once(Some(&inner.outline).filter(|r| !r.is_empty()))
+            .chain((0..self.holes.len()).map(|k| inner.holes.get(k)))
+            .collect();
+        for (k, ring) in self.rings().enumerate() {
+            let w = |i: usize| widths.get(k).and_then(|w| w.get(i)).copied().unwrap_or(0.0);
+            // Moved by its own widths even where the inside has gone, so a border still stands round a narrow region.
+            let moved = inner_rings.get(k).copied().flatten().filter(|r| r.len() == ring.len()).cloned();
+            let moved = moved.unwrap_or_else(|| inset_ring(ring, &w));
+            let n = ring.len();
+            for i in 0..n {
+                if w(i) <= 0.0 {
+                    continue;
+                }
+                let j = (i + 1) % n;
+                let mut q = vec![ring[i], ring[j], moved[j], moved[i]];
+                if geom::area(&q) < 0.0 {
+                    q.reverse();
+                }
+                if geom::area(&q) > SLIVER {
+                    out.push((k, i, q));
+                }
+            }
+        }
+        out
+    }
+
+    /// What of `ring`, a convex ring counter-clockwise, lies in it: pieces of an outline and holes. `ring` whole when it's
+    /// inside, nothing when it's outside.
+    pub fn clip(&self, ring: &[P2]) -> Vec<Region> {
+        let (lo, hi) = ring.iter().fold((P2(f64::INFINITY, f64::INFINITY), P2(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), p| {
+            (P2(lo.0.min(p.0), lo.1.min(p.1)), P2(hi.0.max(p.0), hi.1.max(p.1)))
+        });
+        let near = |a: P2, b: P2| {
+            a.0.max(b.0) >= lo.0 - NEAR && a.0.min(b.0) <= hi.0 + NEAR && a.1.max(b.1) >= lo.1 - NEAR && a.1.min(b.1) <= hi.1 + NEAR
+        };
+        let mine: Vec<(P2, P2)> = self.edges().filter(|(_, _, a, b)| near(*a, *b)).map(|(_, _, a, b)| (a, b)).collect();
+        // Nothing of its edges crosses the ring's: all in or all out.
+        let theirs: Vec<(P2, P2)> = geom::ring_edges(ring).collect();
+        let touches = mine.iter().any(|(a, b)| {
+            geom::contains(ring, *a)
+                || geom::contains(ring, *b)
+                || theirs.iter().any(|(c, d)| geom::crossing(*a, *b, *c, *d).is_some() || geom::dist_to_segment(*a, *c, *d) < NEAR)
+        });
+        if !touches {
+            let inside = self.contains(geom::centroid(ring));
+            return if inside { vec![Region { outline: ring.to_vec(), holes: Vec::new() }] } else { Vec::new() };
+        }
+        let segs: Vec<(P2, P2)> = theirs.iter().copied().chain(mine).collect();
+        pieces(&geom::faces(&segs, NEAR), SLIVER, |p| geom::contains(ring, p) && self.contains(p))
+    }
+
+    /// What lies in both it and `other`, in pieces.
+    pub fn intersect(&self, other: &Region) -> Vec<Region> {
+        self.intersect_above(other, SLIVER)
+    }
+
+    /// The area threshold for curtain panels is too large for detail profiles.
+    pub(crate) fn intersect_above(&self, other: &Region, min_area: f64) -> Vec<Region> {
+        let segs: Vec<(P2, P2)> = self.edges().chain(other.edges()).map(|(_, _, a, b)| (a, b)).collect();
+        pieces(&geom::faces(&segs, NEAR), min_area, |p| self.contains(p) && other.contains(p))
+    }
+
+    /// What of it lies in one of `kept`, or anywhere if none are given, and in none of `cut`, in pieces.
+    pub fn less(&self, kept: Option<&[Region]>, cut: &[Region], min_area: f64) -> Vec<Region> {
+        let (lo, hi) = self.bounds();
+        let near = |a: P2, b: P2| {
+            a.0.max(b.0) >= lo.0 - NEAR && a.0.min(b.0) <= hi.0 + NEAR && a.1.max(b.1) >= lo.1 - NEAR && a.1.min(b.1) <= hi.1 + NEAR
+        };
+        let keep = |p: P2| self.contains(p) && kept.is_none_or(|k| k.iter().any(|r| r.contains(p))) && !cut.iter().any(|r| r.contains(p));
+        let others: Vec<(P2, P2)> = kept
+            .into_iter()
+            .flatten()
+            .chain(cut)
+            .flat_map(Region::edges)
+            .map(|(_, _, a, b)| (a, b))
+            .filter(|(a, b)| near(*a, *b))
+            .collect();
+        if others.is_empty() {
+            return if keep(inside_point(self)) { vec![self.clone()] } else { Vec::new() };
+        }
+        let segs: Vec<(P2, P2)> = self.edges().map(|(_, _, a, b)| (a, b)).chain(others).collect();
+        pieces(&geom::faces(&segs, NEAR), min_area, keep)
+    }
+}
+
+/// `ring` with edge `i` moved `width(i)` to its left (into a counter-clockwise outline, out of a clockwise hole), its corners
+/// where the moved edges meet: on the moved edge where two run on in line.
+fn inset_ring(ring: &[P2], width: &dyn Fn(usize) -> f64) -> Vec<P2> {
+    let n = ring.len();
+    let moved = |i: usize| {
+        let (a, b) = (ring[i % n], ring[(i + 1) % n]);
+        let shift = (b - a).unit().perp() * width(i % n);
+        (a + shift, b + shift)
+    };
+    (0..n)
+        .map(|i| {
+            let ((a, b), (c, d)) = (moved(i + n - 1), moved(i));
+            if geom::parallel(a, b, c, d) { c } else { geom::line_intersection(a, b, c, d).unwrap_or(c) }
+        })
+        .collect()
+}
+
+/// The bounded faces of an arrangement `keep` keeps, by a point inside each, each with the rings of the pieces inside it as
+/// its holes.
+pub fn pieces(faces: &[Vec<P2>], min_area: f64, keep: impl Fn(P2) -> bool) -> Vec<Region> {
+    let mut all: Vec<Region> = Vec::new();
+    let mut outer: Vec<&Vec<P2>> = Vec::new();
+    for f in faces {
+        let a = geom::area(f);
+        if a < 0.0 {
+            outer.push(f);
+        } else if a > min_area {
+            all.push(Region { outline: f.clone(), holes: Vec::new() });
+        }
+    }
+    // A piece's outline wholly inside a face is a hole in it: the smallest such. Its own faces have it on their edges.
+    for ring in outer {
+        let Some(first) = ring.first().copied() else { continue };
+        let within = |r: &Region| {
+            geom::contains(&r.outline, first) && geom::ring_edges(&r.outline).all(|(a, b)| geom::dist_to_segment(first, a, b) > NEAR)
+        };
+        if let Some(r) = all.iter_mut().filter(|r| within(r)).min_by(|a, b| geom::area(&a.outline).total_cmp(&geom::area(&b.outline))) {
+            r.holes.push(ring.clone());
+        }
+    }
+    all.into_iter().filter(|r| keep(inside_point(r))).collect()
+}
+
+/// A point inside a region, clear of its holes: the middle of its largest triangle.
+fn inside_point(r: &Region) -> P2 {
+    let middle = |[a, b, c]: [P2; 3]| P2((a.0 + b.0 + c.0) / 3.0, (a.1 + b.1 + c.1) / 3.0);
+    let largest = |tris: Vec<[P2; 3]>| tris.into_iter().max_by(|a, b| geom::area(a).total_cmp(&geom::area(b))).map(middle);
+    let found = if r.holes.is_empty() {
+        let tri = |t: &[usize; 3]| t.map(|i| r.outline.get(i).copied().unwrap_or_default());
+        largest(geom::triangulate(&r.outline).iter().map(tri).collect())
+    } else {
+        crate::triangulation::constrained(&r.outline, &r.holes, &[], &[])
+            .ok()
+            .and_then(|t| largest(t.triangles.iter().map(|k| k.map(|i| t.points.get(i).copied().unwrap_or_default())).collect()))
+    };
+    found.unwrap_or_else(|| geom::centroid(&r.outline))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square() -> Region {
+        Region::rect(0.0, 3000.0, 0.0, 3000.0)
+    }
+
+    #[test]
+    fn a_cell_inside_is_itself_and_outside_nothing() {
+        let r = square();
+        let cell = Region::rect(100.0, 900.0, 100.0, 900.0).outline;
+        assert_eq!(r.clip(&cell), vec![Region { outline: cell.clone(), holes: vec![] }]);
+        assert!(r.clip(&Region::rect(4000.0, 5000.0, 0.0, 1000.0).outline).is_empty());
+    }
+
+    #[test]
+    fn a_gable_cuts_a_cell_into_what_lies_under_its_slope() {
+        // A gable: up 3000 at the eaves, 4500 at the ridge.
+        let r = Region::of(&[vec![P2(0.0, 0.0), P2(3000.0, 0.0), P2(3000.0, 3000.0), P2(1500.0, 4500.0), P2(0.0, 3000.0)]]);
+        let cell = Region::rect(0.0, 1000.0, 3000.0, 4000.0).outline;
+        let got = r.clip(&cell);
+        assert_eq!(got.len(), 1);
+        // A triangle under the slope: 1000 along, rising 1000.
+        assert!((got[0].area() - 500_000.0).abs() < 1.0, "{got:?}");
+        assert_eq!(geom::corners(&got[0].outline).len(), 3);
+    }
+
+    #[test]
+    fn a_hole_inside_a_cell_is_a_hole_in_its_piece_and_one_across_it_cuts_it() {
+        let r = Region::of(&[square().outline, Region::rect(400.0, 600.0, 400.0, 600.0).outline]);
+        let got = r.clip(&Region::rect(0.0, 1000.0, 0.0, 1000.0).outline);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].holes.len(), 1);
+        assert!((got[0].area() - (1_000_000.0 - 40_000.0)).abs() < 1.0, "{got:?}");
+        // Across the cell's edge.
+        let r = Region::of(&[square().outline, Region::rect(800.0, 1200.0, 400.0, 600.0).outline]);
+        let got = r.clip(&Region::rect(0.0, 1000.0, 0.0, 1000.0).outline);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].holes.is_empty());
+        assert!((got[0].area() - (1_000_000.0 - 40_000.0)).abs() < 1.0, "{got:?}");
+    }
+
+    #[test]
+    fn a_notch_can_leave_a_cell_in_two() {
+        // A U: a slot up the middle from the top.
+        let r = Region::of(&[vec![
+            P2(0.0, 0.0),
+            P2(3000.0, 0.0),
+            P2(3000.0, 3000.0),
+            P2(1600.0, 3000.0),
+            P2(1600.0, 1000.0),
+            P2(1400.0, 1000.0),
+            P2(1400.0, 3000.0),
+            P2(0.0, 3000.0),
+        ]]);
+        let got = r.clip(&Region::rect(1000.0, 2000.0, 2000.0, 3000.0).outline);
+        assert_eq!(got.len(), 2, "{got:?}");
+    }
+
+    #[test]
+    fn inset_moves_each_edge_by_its_own_width_and_mitres_the_corners() {
+        let r = square();
+        let inner = r.inset(&[vec![50.0, 100.0, 50.0, 100.0]]);
+        let (lo, hi) = inner.bounds();
+        // The bottom 50, the right 100, the top 50, the left 100.
+        assert!((lo.0 - 100.0).abs() < 1e-9 && (lo.1 - 50.0).abs() < 1e-9, "{inner:?}");
+        assert!((hi.0 - 2900.0).abs() < 1e-9 && (hi.1 - 2950.0).abs() < 1e-9, "{inner:?}");
+        let strips = r.strips(&inner, &[vec![50.0, 100.0, 50.0, 100.0]]);
+        assert_eq!(strips.len(), 4);
+        // They tile the border, no overlap.
+        let total: f64 = strips.iter().map(|s| geom::area(&s.2)).sum();
+        assert!((total - (r.area() - inner.area())).abs() < 1.0);
+        // A hole's border goes out into the face.
+        let holed = Region::of(&[square().outline, Region::rect(1000.0, 2000.0, 1000.0, 2000.0).outline]);
+        let inner = holed.inset(&[vec![], vec![50.0; 4]]);
+        assert!((inner.area() - (9_000_000.0 - 1_100.0 * 1_100.0)).abs() < 1.0, "{inner:?}");
+    }
+
+    #[test]
+    fn a_ring_too_narrow_for_its_borders_goes() {
+        let thin = Region::rect(0.0, 80.0, 0.0, 3000.0);
+        assert!(thin.inset(&[vec![50.0; 4]]).is_empty());
+    }
+}

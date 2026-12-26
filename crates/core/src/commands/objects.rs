@@ -1,7 +1,10 @@
 //! Library object commands. All changes use the same placement, type and
 //! modification paths as the editor, under the calling Session transaction.
+
 use super::*;
-use crate::object::{Category, ObjectDefinition, Parameter};
+use crate::object::Category;
+use crate::object::ObjectDefinition;
+use crate::object::Parameter;
 
 /// Build a disposable object preview with one selectable element per part. Place them
 /// using the regular component rules, then sync and validate once. No undo history

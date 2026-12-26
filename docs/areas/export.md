@@ -1,6 +1,6 @@
 # Export
 
-Every file the project is written out as, other than its own `.arch`, goes through one engine: `crates/core/src/export/`.
+Every file the project is written out as, other than its own `.arch`, goes through one engine: `crates/model/src/export/`.
 The `export` command, `save` to an `.ifc` or a `.pdf`, and the desktop's File > Export… all call it, so a format added there
 reaches every front end. An export, and a `.tarch` template, is a copy: it leaves the session with its own file and its unsaved
 changes (`Session::dirty`). Only saving a project file (`.arch`, `.json`) sets the session's file and makes it clean.

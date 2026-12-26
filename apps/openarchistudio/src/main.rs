@@ -80,6 +80,8 @@ fn pressure() -> Option<openarchistudio_core::memory::Pressure> {
 }
 
 fn main() -> ExitCode {
+    // A local build shares the tests' core.
+    openarchistudio_core::oracles::let_go();
     openarchistudio_core::memory::install(meter());
     openarchistudio_core::memory::install_pressure(pressure);
     // Started as the child that reads one DWG for a window (`openarchistudio-dwg`): no window of its own.

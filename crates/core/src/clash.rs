@@ -1,23 +1,38 @@
 //! Category-pair interference checks over the project's tessellated physical solids.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
-
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-
-use crate::commands::{bad, category, only};
+use crate::commands::bad;
+use crate::commands::category;
+use crate::commands::only;
 use crate::csg;
 use crate::engine::Session;
-use crate::ids::{Guid, Id};
-use crate::link::{self, Federation};
+use crate::ids::Guid;
+use crate::ids::Id;
+use crate::link;
+use crate::link::Federation;
 use crate::model::Model;
-use crate::view3d::{P3, Solid, add, cross, dot, mul, solids_among_cancellable, sub};
+use crate::view3d::P3;
+use crate::view3d::Solid;
+use crate::view3d::add;
+use crate::view3d::cross;
+use crate::view3d::dot;
+use crate::view3d::mul;
+use crate::view3d::solids_among_cancellable;
+use crate::view3d::sub;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Numerical accuracy of the existing solid cutter, in millimetres.
 const EPS: f64 = 1e-5;
+
 const MAX_SWEEP_PAIRS: usize = 2_000_000;
+
 const MAX_SOLID_PAIRS: usize = 100_000;
+
 const MAX_HITS: usize = 10_000;
 
 #[derive(Deserialize)]

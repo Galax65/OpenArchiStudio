@@ -102,6 +102,22 @@ dbg_macro = "warn"
 # The core draws plans in software: optimised in debug builds too, as in the root workspace.
 [profile.dev.package.openarchistudio-core]
 opt-level = 2
+[profile.dev.package.openarchistudio-features]
+opt-level = 2
+[profile.dev.package.openarchistudio-build-id]
+opt-level = 2
+[profile.dev.package.openarchistudio-exchange]
+opt-level = 2
+[profile.dev.package.openarchistudio-drawing]
+opt-level = 2
+[profile.dev.package.openarchistudio-model]
+opt-level = 2
+[profile.dev.package.openarchistudio-parametric]
+opt-level = 2
+[profile.dev.package.openarchistudio-formats]
+opt-level = 2
+[profile.dev.package.openarchistudio-geometry]
+opt-level = 2
 [profile.dev.package.openarchistudio-archicad]
 opt-level = 2
 

@@ -1,7 +1,7 @@
 # OpenStreetMap import
 
 `import_osm` brings the buildings of an OpenStreetMap file into the project as masses standing at a level. The code is
-`crates/core/src/osm.rs` (pure: reads files, finds buildings; no model, no I/O), `import_osm` in `commands.rs` (projects,
+`crates/formats/src/osm.rs` (pure: reads files, finds buildings; no model, no I/O), `import_osm` in `commands.rs` (projects,
 makes the masses) and `geo::Projector` (the active site's way between WGS84 and the plan); the tests are `osm.rs` and
 `osm_import_tests.rs`. Buildings stand at their level, whatever the ground is (a [toposolid](site.md) is not read); the project's site must have a map system and
 a place first (`location {name, crs, latitude, longitude}`, Manage > Location: [coordinates](coordinates.md)). Project north is the site's:

@@ -3044,6 +3044,8 @@ dependencies = [
  "openarchistudio-plugin",
  "openarchistudio-pyaddins",
  "openarchistudio-ui-egui",
+ "openarchistudio-update",
+ "openarchistudio-window-features",
  "rfd",
  "serde_json",
  "sysinfo",
@@ -3055,6 +3057,7 @@ name = "openarchistudio-archicad"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "openarchistudio-archicad",
  "openarchistudio-core",
  "openarchistudio-i18n",
  "openarchistudio-oas",
@@ -3078,17 +3081,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "openarchistudio-build-id"
+version = "0.1.0"
+
+[[package]]
 name = "openarchistudio-cli"
 version = "0.1.0"
 dependencies = [
  "cap",
  "jxl-oxide",
  "openarchistudio-archicad",
+ "openarchistudio-build-id",
  "openarchistudio-core",
  "openarchistudio-dwg",
  "openarchistudio-objects",
  "openarchistudio-plugin",
  "openarchistudio-pyaddins",
+ "openarchistudio-window-features",
  "serde_json",
  "sysinfo",
  "tempfile",
@@ -3100,34 +3109,23 @@ name = "openarchistudio-core"
 version = "0.1.0"
 dependencies = [
  "cap",
- "crs-definitions",
- "encoding_rs",
  "flate2",
  "getrandom 0.4.4",
  "hayro",
- "jpeg-encoder",
- "krilla",
  "laz",
- "openarchistudio-features",
+ "openarchistudio-core",
+ "openarchistudio-exchange",
  "openarchistudio-i18n",
  "openarchistudio-oas",
  "openarchistudio-test-support",
- "png 0.17.16",
- "proj4rs",
- "quick-xml",
  "rayon",
  "ring",
- "roxmltree 0.21.3",
- "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",
  "tiny-skia",
  "ttf-parser",
  "zip",
- "zune-core",
- "zune-jpeg",
- "zune-jpegxl",
 ]
 
 [[package]]
@@ -3139,11 +3137,13 @@ dependencies = [
  "openarchistudio-core",
  "openarchistudio-oas",
  "openarchistudio-test-support",
+ "rayon",
  "serde_json",
  "tempfile",
  "tiny-skia",
  "ttf-parser",
  "zip",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3159,6 +3159,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "openarchistudio-drawing"
+version = "0.1.0"
+dependencies = [
+ "krilla",
+ "openarchistudio-drawing",
+ "openarchistudio-i18n",
+ "openarchistudio-model",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
 name = "openarchistudio-dwg"
 version = "0.1.0"
 dependencies = [
@@ -3167,25 +3181,80 @@ dependencies = [
 ]
 
 [[package]]
+name = "openarchistudio-exchange"
+version = "0.1.0"
+dependencies = [
+ "jpeg-encoder",
+ "openarchistudio-drawing",
+ "openarchistudio-exchange",
+ "openarchistudio-i18n",
+ "quick-xml",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny-skia",
+ "zip",
+ "zune-core",
+ "zune-jpegxl",
+]
+
+[[package]]
 name = "openarchistudio-features"
 version = "0.1.0"
 dependencies = [
  "brotli-decompressor",
+ "bytemuck",
  "either",
  "fastrand",
  "float-cmp",
  "foldhash 0.2.0",
+ "getrandom 0.4.4",
  "hashbrown 0.17.2",
  "log",
+ "memchr",
  "num-traits",
  "once_cell",
  "proc-macro2",
+ "quote",
  "serde_core",
+ "smallvec",
  "strict-num",
  "syn 3.0.10",
  "tiny-skia",
  "tiny-skia-path 0.11.4",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "openarchistudio-formats"
+version = "0.1.0"
+dependencies = [
+ "crs-definitions",
+ "encoding_rs",
+ "flate2",
+ "getrandom 0.4.4",
+ "hayro",
+ "jpeg-encoder",
+ "laz",
+ "openarchistudio-formats",
+ "openarchistudio-geometry",
+ "openarchistudio-i18n",
+ "png 0.17.16",
+ "proj4rs",
+ "quick-xml",
+ "rayon",
+ "ring",
+ "roxmltree 0.21.3",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny-skia",
+ "ttf-parser",
+ "zip",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3200,12 +3269,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "openarchistudio-geometry"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "openarchistudio-features",
+ "openarchistudio-geometry",
+ "openarchistudio-i18n",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "openarchistudio-i18n"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "syn 2.0.119",
  "tempfile",
+]
+
+[[package]]
+name = "openarchistudio-model"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "krilla",
+ "openarchistudio-i18n",
+ "openarchistudio-model",
+ "openarchistudio-oas",
+ "openarchistudio-parametric",
+ "quick-xml",
+ "rayon",
+ "roxmltree 0.21.3",
+ "serde",
+ "serde_json",
+ "tiny-skia",
 ]
 
 [[package]]
@@ -3220,12 +3319,25 @@ name = "openarchistudio-objects"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "openarchistudio-features",
  "openarchistudio-oas",
+ "openarchistudio-objects",
  "roxmltree 0.21.3",
  "serde",
  "serde_json",
  "ureq",
  "zip",
+]
+
+[[package]]
+name = "openarchistudio-parametric"
+version = "0.1.0"
+dependencies = [
+ "openarchistudio-formats",
+ "openarchistudio-i18n",
+ "openarchistudio-parametric",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3256,6 +3368,7 @@ name = "openarchistudio-pyaddins"
 version = "0.1.0"
 dependencies = [
  "openarchistudio-core",
+ "openarchistudio-window-features",
  "serde_json",
  "tempfile",
  "trash",
@@ -3289,6 +3402,7 @@ dependencies = [
  "openarchistudio-plugin",
  "openarchistudio-pyaddins",
  "openarchistudio-update",
+ "openarchistudio-window-features",
  "pollster",
  "quick-xml",
  "rayon",
@@ -3318,6 +3432,17 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tempfile",
+]
+
+[[package]]
+name = "openarchistudio-window-features"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "wasmi",
+ "wat",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

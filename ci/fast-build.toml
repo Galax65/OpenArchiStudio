@@ -63,3 +63,27 @@ debug = 0
 
 [profile.dev.package.openarchistudio-features]
 debug = 0
+
+[profile.dev.package.openarchistudio-geometry]
+debug = 0
+
+[profile.dev.package.openarchistudio-formats]
+debug = 0
+
+[profile.dev.package.openarchistudio-parametric]
+debug = 0
+
+[profile.dev.package.openarchistudio-model]
+debug = 0
+
+[profile.dev.package.openarchistudio-drawing]
+debug = 0
+
+[profile.dev.package.openarchistudio-exchange]
+debug = 0
+
+[profile.dev.package.openarchistudio-build-id]
+debug = 0
+
+[profile.dev.package.openarchistudio-window-features]
+debug = 0

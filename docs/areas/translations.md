@@ -63,7 +63,8 @@ cargo i18n check    # Check extraction, PO syntax, duplicate keys and placeholde
 cargo i18n stats    # Report finished translations in each catalog.
 ```
 
-Run `update` after formatting Rust sources, since references contain line numbers. Merging matches exact English and
+References name the file and not the line: the lowest crate of the core compiles the project's catalogs, so a catalog that
+changed with every line moved would build everything again. Run `update` after changing messages or moving them to another file. Merging matches exact English and
 context, preserves translator comments, flags and metadata, refreshes developer comments/references, and keeps removed
 translations as obsolete entries. Reintroduced messages can recover their obsolete translations. Changed English gets
 an empty translation; the tool does not guess one. `check` is part of CI and accepts partial catalogs.

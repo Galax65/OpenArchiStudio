@@ -1,0 +1,128 @@
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::render::*;
+use serde_json::json;
+
+/// The sample house and a far row of rooms, and a view of each storey's plan: fitted, and zoomed in on a corner.
+fn house() -> (Session, Id) {
+    let mut s = Session::new();
+    s.script(openarchistudio_core::sample::SAMPLE).unwrap();
+    s.script(
+        r#"wall {"points": [[60000, 0], [60000, 5000], [84000, 5000], [84000, 0]], "closed": true, "type": "Exterior - 300mm"}
+            wall {"points": [[64000, 0], [64000, 5000]], "type": "Interior - 100mm"}
+            wall {"points": [[72000, 0], [72000, 5000]], "type": "Interior - 100mm"}
+            door {"at": [62000, 0], "type": "Single 800 x 2100"}
+            door {"at": [64000, 2500], "type": "Single 800 x 2100"}
+            floor {"boundary": [[60000, 0], [84000, 0], [84000, 5000], [60000, 5000]]}
+            room {"point": [62000, 2500], "name": "Far"}
+            room {"point": [78000, 2500], "name": "Farther"}
+            tag {}"#,
+    )
+    .unwrap();
+    let level = s.model.levels().into_iter().next().unwrap().0;
+    (s, level)
+}
+
+fn of_kind(s: &Session, kind: &str) -> Vec<Id> {
+    s.model.elements.iter().filter(|(_, e)| e.category() == kind).map(|(id, _)| *id).collect()
+}
+
+/// Each edit of `edits` run, the plan drawn again after it from the draw before (the twin in [`draw_kept`] holds it to the whole
+/// plan), and its pixels compared with the whole plan's; how many were drawn again rather than whole.
+fn edits(s: &mut Session, level: Id, view: View, ceiling: bool, edits: &[(&str, serde_json::Value)]) -> usize {
+    let (_, mut kept) = openarchistudio_core::render::draw_near_kept(&s.model, level, view, ceiling, None);
+    let mut again = 0;
+    for (command, params) in edits {
+        s.execute(command, params).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
+        let (d, k) = openarchistudio_core::render::draw_near_kept(&s.model, level, view, ceiling, Some(kept));
+        again += usize::from(k.again);
+        let whole = if ceiling { draw_ceiling_near(&s.model, level, view) } else { draw_near(&s.model, level, view) };
+        assert!(rgba(&d, None).unwrap() == rgba(&whole, None).unwrap(), "after {command} {params}: other pixels than the whole plan's");
+        kept = k;
+    }
+    again
+}
+
+#[test]
+fn a_plan_drawn_again_after_an_edit_is_the_whole_plan_drawn_again() {
+    let (s, level) = house();
+    let fit = plan_fit(&s.model, level, 900, 600, false);
+    for (zoom, at) in [(1.0, (fit.cx, fit.cy)), (6.0, (64000.0, 2500.0)), (3.0, (5000.0, 3500.0))] {
+        let view = View { scale: fit.scale * zoom, cx: at.0, cy: at.1, ..fit };
+        for ceiling in [false, true] {
+            let (mut s, level) = house();
+            let list = list(&s);
+            let again = edits(&mut s, level, view, ceiling, &list);
+            assert!(again * 2 >= list.len(), "zoom {zoom}, ceiling {ceiling}: only {again} of {} edits drawn again", list.len());
+        }
+    }
+}
+
+/// Edits of the house: walls, doors, rooms, components and tags moved, made and deleted, undone and done again.
+fn list(s: &Session) -> Vec<(&'static str, serde_json::Value)> {
+    let walls = of_kind(s, "wall");
+    let doors = of_kind(s, "door");
+    let rooms = of_kind(s, "room");
+    let components = of_kind(s, "component");
+    let tags = of_kind(s, "tag");
+    vec![
+        ("move", json!({"ids": [walls[0]], "by": [0, 120]})),
+        ("move", json!({"ids": [walls[walls.len() - 1]], "by": [250, 0]})),
+        ("move", json!({"ids": [doors[0]], "by": [300, 0]})),
+        ("delete", json!({"ids": [doors[doors.len() - 1]]})),
+        ("undo", json!({})),
+        ("redo", json!({})),
+        ("modify", json!({"ids": [rooms[0]], "name": "Kitchen again"})),
+        ("move", json!({"ids": [rooms[1]], "by": [400, 300]})),
+        ("move", json!({"ids": [components[0]], "by": [200, 200]})),
+        ("move", json!({"ids": [tags[0]], "by": [500, 0]})),
+        ("wall", json!({"points": [[61000, 1000], [63000, 1000]], "type": "Interior - 100mm"})),
+        ("wall", json!({"points": [[1000, 3500], [4000, 3500]], "type": "Interior - 100mm"})),
+        ("delete", json!({"ids": [walls[1]]})),
+        ("undo", json!({})),
+        ("door", json!({"at": [68000, 5000], "type": "Single 800 x 2100"})),
+        ("room", json!({"point": [68000, 2500], "name": "Between"})),
+    ]
+}
+
+/// A plane's name cuts the traces it lies on and keeps off an elevation mark: drawn again, each piece of a cut trace is in its
+/// place and the names stand where the whole plan puts them.
+#[test]
+fn named_planes_cut_and_beside_a_mark_are_drawn_again_as_the_whole_plan() {
+    let mut s = Session::new();
+    s.script(
+        r#"reference_plane {"start": [0, 0], "end": [4000, 0], "name": "Axis"}
+            reference_plane {"start": [4200, -3000], "end": [4200, 3000], "name": "Cross"}
+            elevation {"start": [-600, -500], "end": [-600, 500]}"#,
+    )
+    .unwrap();
+    let level = s.model.levels().into_iter().next().unwrap().0;
+    let view = View { scale: 0.1, cx: 2000.0, cy: 0.0, ..plan_fit(&s.model, level, 900, 600, false) };
+    let (planes, marks) = (of_kind(&s, "refplane"), of_kind(&s, "elevation"));
+    let list = [
+        ("move", json!({"ids": [planes[0]], "by": [0, 100]})),
+        ("move", json!({"ids": [marks[0]], "by": [100, 0]})),
+        ("delete", json!({"ids": [marks[0]]})),
+        ("undo", json!({})),
+    ];
+    assert!(edits(&mut s, level, view, false, &list) > 0);
+}
+
+#[test]
+fn what_reaches_the_whole_plan_draws_it_whole() {
+    let (mut s, level) = house();
+    let view = plan_fit(&s.model, level, 900, 600, false);
+    let (_, kept) = openarchistudio_core::render::draw_near_kept(&s.model, level, view, false, None);
+    // The plan's level moved: everything it shows is elsewhere.
+    s.execute("modify", &json!({"ids": [level], "elevation": 200})).unwrap();
+    let (_, kept) = openarchistudio_core::render::draw_near_kept(&s.model, level, view, false, Some(kept));
+    assert!(!kept.again);
+    // A type changed: what draws in it is drawn otherwise.
+    s.execute("move", &json!({"ids": [of_kind(&s, "wall")[0]], "by": [0, 50]})).unwrap();
+    let (_, kept) = openarchistudio_core::render::draw_near_kept(&s.model, level, view, false, Some(kept));
+    assert!(kept.again);
+    // Another view: drawn whole.
+    let moved = View { cx: view.cx + 100.0, ..view };
+    let (_, kept) = openarchistudio_core::render::draw_near_kept(&s.model, level, moved, false, Some(kept));
+    assert!(!kept.again);
+}

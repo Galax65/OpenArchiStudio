@@ -1,7 +1,7 @@
 # Parameters
 
 Manage > Project Parameters is the one place for everything about parameters: project and shared parameters in one table,
-their categories, new parameters for objects in bulk, transfer between objects, dictionaries, import and export. The core is `crates/core/src/parameters.rs` and
+their categories, new parameters for objects in bulk, transfer between objects, dictionaries, import and export. The core is `crates/model/src/parameters.rs` and
 `parameters/table.rs`; the window is `crates/ui-egui/src/parameters.rs`. Values on elements, schedules and tags: [schedules](schedules.md).
 
 ## Identity

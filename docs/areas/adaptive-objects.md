@@ -14,7 +14,7 @@ in a 3D view (points, adaptive numbering, lines, forms, gizmo), place instances 
 grips. When in doubt about how a tool should behave, it should behave as Revit's does; the user tests it against Revit. Nothing
 here is copied from Autodesk (the root rules).
 
-**Read, in order:** this page; `crates/core/src/adaptive/mod.rs` (the definition, `Host`, `Operation`, `Placement`, the
+**Read, in order:** this page; `crates/parametric/src/adaptive/mod.rs` (the definition, `Host`, `Operation`, `Placement`, the
 evaluator), `adaptive/edit.rs` (every modelling edit and the pointer queries `Evaluation::pick_all` and `pick`), `adaptive/frame.rs` (frames and their
 local/project conversions), `adaptive/geometry.rs` (meshes); the commands `adaptive_capture`, `adaptive_place`, `adaptive_move`,
 `adaptive_evaluate` in `commands.rs`; `Model::component_axes`, `adaptive_placement`, `adaptive_points` in `model.rs`. In the

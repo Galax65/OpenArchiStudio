@@ -1,4 +1,5 @@
 //! A lost publication reply must never turn a retry into a second edit.
+
 use super::*;
 use std::fmt;
 use std::time::Duration;

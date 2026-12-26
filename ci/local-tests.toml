@@ -23,5 +23,21 @@ debug = 0
 # Between the two: the tests run the core for minutes, and every change builds it again.
 [profile.dev.package.openarchistudio-core]
 opt-level = 1
+[profile.dev.package.openarchistudio-features]
+opt-level = 1
+[profile.dev.package.openarchistudio-build-id]
+opt-level = 1
+[profile.dev.package.openarchistudio-exchange]
+opt-level = 1
+[profile.dev.package.openarchistudio-drawing]
+opt-level = 1
+[profile.dev.package.openarchistudio-model]
+opt-level = 1
+[profile.dev.package.openarchistudio-parametric]
+opt-level = 1
+[profile.dev.package.openarchistudio-formats]
+opt-level = 1
+[profile.dev.package.openarchistudio-geometry]
+opt-level = 1
 [profile.dev.package.openarchistudio-archicad]
 opt-level = 1

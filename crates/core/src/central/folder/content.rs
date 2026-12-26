@@ -1,18 +1,25 @@
 //! Immutable content files for heavy entries of a central folder's deltas.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
-
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
-
-use super::{Share, hash};
-use crate::cowork::{Delta, HEAVY};
-use crate::memory::{self, Budget};
+use super::Share;
+use super::hash;
+use crate::cowork::Delta;
+use crate::cowork::HEAVY;
+use crate::memory;
+use crate::memory::Budget;
 use crate::model::Model;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Map;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::io;
+use std::io::Write;
 
 pub(super) const ITEM_LIMIT: u64 = 256 << 20;
+
 const DELTA_LIMIT: u64 = 1 << 30;
+
 const EXTENSION_LIMIT: usize = 16;
 
 /// A content-addressed file name: the lowercase SHA-256 digest and a normalized extension.
@@ -35,6 +42,7 @@ struct Reference {
 }
 
 type Links = BTreeMap<String, Option<String>>;
+
 type Entries = Map<String, Value>;
 
 fn validate(delta: &Delta) -> Result<(), String> {
@@ -207,7 +215,7 @@ fn verified(share: &impl Share, content: &str, limit: u64, size: Option<u64>) ->
             }
             return Ok(bytes);
         }
-        if !cfg!(any(test, feature = "oracles")) && attempt < 8 {
+        if !crate::oracles::held() && attempt < 8 {
             std::thread::sleep(std::time::Duration::from_millis(1 << attempt));
         }
     }
@@ -256,8 +264,12 @@ impl Write for LimitedJson {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::central::folder::{Folder, Kind, LocalShare, snapshot};
-    use crate::central::{Batch, Replica};
+    use crate::central::Batch;
+    use crate::central::Replica;
+    use crate::central::folder::Folder;
+    use crate::central::folder::Kind;
+    use crate::central::folder::LocalShare;
+    use crate::central::folder::snapshot;
     use crate::engine::Session;
     use serde_json::json;
     use std::fs;

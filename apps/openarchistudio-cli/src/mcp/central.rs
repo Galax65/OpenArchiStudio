@@ -147,6 +147,7 @@ fn join(backend: &mut Backend, path: &Path, author: &str, create: bool, from: Op
         Backend::Window(_) => return Err("central folder tools require a headless MCP server. Start it without --connect".into()),
         _ => {}
     }
+    openarchistudio_core::central::folder::identify(openarchistudio_build_id::BUILD);
     let folder = if create {
         // Open the project itself without following any embedded machine paths.
         let seed = match from {

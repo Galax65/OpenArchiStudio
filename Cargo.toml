@@ -24,6 +24,14 @@ openarchistudio-oas = { path = "crates/oas" }
 openarchistudio-objects = { path = "crates/object-library", default-features = false }
 openarchistudio-archicad = { path = "crates/archicad" }
 openarchistudio-features = { path = "crates/features" }
+openarchistudio-window-features = { path = "crates/window-features" }
+openarchistudio-geometry = { path = "crates/geometry" }
+openarchistudio-formats = { path = "crates/formats", default-features = false }
+openarchistudio-parametric = { path = "crates/parametric", default-features = false }
+openarchistudio-model = { path = "crates/model", default-features = false }
+openarchistudio-drawing = { path = "crates/drawing", default-features = false }
+openarchistudio-exchange = { path = "crates/exchange", default-features = false }
+openarchistudio-build-id = { path = "crates/build-id" }
 openarchistudio-plugin = { path = "crates/plugin" }
 openarchistudio-i18n = { path = "crates/i18n" }
 serde = { version = "1", features = ["derive", "rc"] }
@@ -112,6 +120,22 @@ dbg_macro = "warn"
 
 # The 3D view renders in software: build the core optimised in debug builds too, so it orbits smoothly.
 [profile.dev.package.openarchistudio-core]
+opt-level = 2
+[profile.dev.package.openarchistudio-features]
+opt-level = 2
+[profile.dev.package.openarchistudio-build-id]
+opt-level = 2
+[profile.dev.package.openarchistudio-exchange]
+opt-level = 2
+[profile.dev.package.openarchistudio-drawing]
+opt-level = 2
+[profile.dev.package.openarchistudio-model]
+opt-level = 2
+[profile.dev.package.openarchistudio-parametric]
+opt-level = 2
+[profile.dev.package.openarchistudio-formats]
+opt-level = 2
+[profile.dev.package.openarchistudio-geometry]
 opt-level = 2
 [profile.dev.package.openarchistudio-archicad]
 opt-level = 2

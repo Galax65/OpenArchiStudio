@@ -7,21 +7,32 @@
 //! [`crate::insert`], Insert from File's engine, which brings the types, objects and materials they use that the project
 //! hasn't and gives a copy of an element the project has its own id and GUID.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
-
 use crate::geom::P2;
 use crate::lines::DetailLine;
-use crate::model::{Dimension, Element, Finish, Guid, HostRef, Id, Model, Note, Spot, TOL, Tag};
+use crate::model::Dimension;
+use crate::model::Element;
+use crate::model::Finish;
+use crate::model::Guid;
+use crate::model::HostRef;
+use crate::model::Id;
+use crate::model::Model;
+use crate::model::Note;
+use crate::model::Spot;
+use crate::model::TOL;
+use crate::model::Tag;
+pub use openarchistudio_exchange::clipboard::*;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::value::RawValue;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 /// What a clipboard's text says it is.
 pub const KIND: &str = "openarchistudio clipboard";
+
 /// The clipboard's own format: one a newer OpenArchiStudio wrote with a larger number is refused.
 pub const VERSION: u32 = 1;
-/// The longest clipboard text read: what a whole project of that size would take.
-pub const MAX_CLIPBOARD: usize = 512 << 20;
+
 /// How close a level's elevation must be to stand in for another's, mm.
 const SAME_HEIGHT: f64 = 0.5;
 

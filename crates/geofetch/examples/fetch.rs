@@ -42,6 +42,8 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 fn main() {
+    // As the program that ships works, without the tests' twins.
+    openarchistudio_core::oracles::let_go();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(why) = run(&args) {
         eprintln!("{why}");

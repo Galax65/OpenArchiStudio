@@ -1,21 +1,49 @@
 # openarchistudio-core
 
-The model, the commands, and everything that draws or exports it: plans, the 3D scene, sheets, schedules, IFC. It has no UI
-toolkit (a rule in the root `CLAUDE.md`), so a front end is a thin shell over [`Session`](src/engine.rs). The map of the modules
-is in the root `CLAUDE.md`; the write-ups by area are in `docs/areas/`, which this file points at by task.
+The commands and the engine that runs them, over six crates that hold the rest: [geometry](../geometry/CLAUDE.md), [formats](../formats/CLAUDE.md),
+[parametric](../parametric/CLAUDE.md), [model](../model/CLAUDE.md), [drawing](../drawing/CLAUDE.md) and [exchange](../exchange/CLAUDE.md), one over another. This one
+gives all of it out under its own name, so a front end depends on `openarchistudio-core` alone, a thin shell over [`Session`](src/engine.rs); "the core"
+below is the seven of them. None has a UI toolkit (a rule in the root `CLAUDE.md`). Each crate's notes list its modules; the write-ups by
+area are in `docs/areas/`, which this file points at by task.
+
+## The seven crates
+
+- **An edit builds its crate and those over it.** So new code goes in the lowest crate that has what it needs, and its test beside it or in
+  [crates/core-tests](../core-tests/CLAUDE.md).
+- **A module may have a part in several crates** under one name: `view3d` has its camera in parametric, its solids in the model, its picture in
+  drawing. The higher part begins with `pub use openarchistudio_<below>::view3d::*;`, so `crate::view3d::X` is the same wherever it is written. Look for an item with
+  a search over `crates/*/src/view3d*`. An item that a lower crate comes to need moves down with what it uses.
+- **What a higher crate uses is `pub`.** The crates are no interface to the outside: only this one is.
+- **An `impl` stands in the crate of its type.** Where that would pull a type up, write a function of the higher module instead
+  (`graphics::dress`, `view3d::background::paint`).
+- **A new crate** is named in `ci/fast-build.toml`, in both profiles (`Cargo.toml`, `ci/local-tests.toml`), in `crates/build-id/build.rs`, and in the i18n
+  tools' `CORE` list ([why the crates are as they are](../../docs/build-architecture.md)).
+
+## This crate's modules
+
+`commands.rs`, `commands/`: every command (`ALL`): what the CLI, scripts and MCP run. `engine.rs`: `Session`, which runs them (rollback, undo).
+`bridge.rs`: the control port's protocol, which the window and `mcp --connect` share. `central.rs`, `central/`: a project worked on in a shared folder
+([worksharing](../../docs/worksharing-agents.md)). `cowork.rs`: what Co-Work needs of the engine: the deltas that keep a guest's copy the host's model,
+a guest's command on the host, each person undoing their own edits ([Co-Work](../../docs/areas/cowork.md)). `publish.rs`: publishing sets and `publish`.
+`browser/run.rs`: [the browser's organization](../../docs/areas/desktop.md#the-project-browsers-organization). `groups/`: groups kept to their types after each
+command. `constraints.rs`: locked dimensions kept after an edit. `rehost.rs`: [opening rehosting](../../docs/areas/objects.md). `framing/edit.rs`, `timber.rs`: members
+edited one by one, `timber_framing`. `clash.rs`: Coordination. `clipboard.rs`: Copy, Cut and Paste ([copy and paste](../../docs/areas/copy-paste.md)).
+`relevel.rs`: Change Base Level. `inquiry.rs`: Select by ID. `parameters.rs`: parameter commands and tables. `assets_file.rs`: `.oasassets` files. `autosave.rs`:
+background snapshots. `files.rs`: file extensions. `geo.rs`: OpenStreetMap areas ([geofetch](../../docs/areas/geofetch.md)). `sample.rs`, `sample/`: the sample house and
+the benchmark towers. `testing.rs`: what both crates' tests share.
 
 ## Where a change goes
 
 - **A feature is a command** (a new one, or a parameter of one) with a stable id, a params doc
   written for agents, a JSON `run`, in `commands.rs` (`ALL`). Its test drives it through `Session::execute`, as the CLI, scripts
   and MCP do. A command that makes an element returns what it made; one that changes the project goes through `Session::model_mut`.
-- **A rule on the model** is a check in `Model::check` (`model.rs`), with an error that says what to fix. The engine rolls back
+- **A rule on the model** is a check in `Model::check` (the model crate's `model.rs`), with an error that says what to fix. The engine rolls back
   when it fails, so a command never needs its own undo. Several commands that are one action go in `Session::transaction`: all or
   nothing, and one undo step (`script_atomic` is a script in one; `script_dry_run` runs one and takes it back, and says what it
   would have made, changed and removed).
 - **A new kind of element** is a variant of `Element` and its arms in the places that match on it (`category`, `params`,
   `level_of`, `element_json`, copy and delete, IFC, import, the schedules' `OWN` table): the compiler lists them.
-- **A section's or an elevation's type** is in `headings.rs` (marks, heading, numbering and lettering); `render.rs` draws it,
+- **A section's or an elevation's type** is in the model's `headings.rs` (marks, heading, numbering and lettering); drawing's `render.rs` draws it,
   `commands.rs` edits it through `section_type`/`elevation_type`, and `model.rs` stores its map and checks it.
 - **Scripts can reference results**: `@name = command {params}` names a line; later whole-string values `@name`, `$last`,
   `$-2` use an earlier result's `id`, or a path such as `@walls.ids.0` reads a field. `engine::script_line` reads the same
@@ -92,7 +120,7 @@ changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID a
   It tries the [shared inputs](../test-support/src/inputs.rs) against each command within the runner's thread budget.
   Its cost grows with the commands and the payloads. A command that left the very model it was given is not checked or
   drawn again. `cargo verify all` runs it, and `cargo verify core hostile_params`; the quick tier leaves it out. CI runs it on Linux
-  only, with the two random-edit oracles of the 3D scene (`view3d::update::tests::random_edits_*`): they check the model's logic,
+  only, with the two random-edit oracles of the 3D scene (`view3d_update_tests::random_edits_*`): they check the model's logic,
   and were two thirds of the core's test time on Windows. A new command gets payloads with its real keys and a target in the
   sweep's base project (the detailing commands' are `detail_tests::sweep_payloads`, which also makes the base's detail lines,
   regions, group and Linework).

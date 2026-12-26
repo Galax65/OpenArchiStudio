@@ -8,6 +8,8 @@ use openarchistudio_core::model::Element;
 use serde_json::json;
 
 fn main() -> Result<(), String> {
+    // As the program that ships works, without the tests' twins.
+    openarchistudio_core::oracles::let_go();
     let storeys: u32 = std::env::args().nth(1).map_or(Ok(10), |s| s.parse().map_err(|e| format!("storeys: {e}")))?;
     let mut s = Session::new();
     s.execute("tower", &json!({"storeys": storeys}))?;

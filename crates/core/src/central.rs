@@ -12,25 +12,37 @@
 //! Every change still runs through [`Session::execute`], and the rules stay in [`Model::check`]. [`folder`] publishes
 //! prepared changesets to a shared directory. The in-memory authority can still be used alone.
 
-pub mod folder;
-mod replica;
-use folder::{Kind, Ownership};
-
-use std::collections::{BTreeMap, BTreeSet};
+use crate::cowork::Delta;
+use crate::cowork::ON_HOST;
+use crate::engine::Files;
+use crate::engine::MadeIn;
+use crate::engine::Session;
+use crate::engine::dry_run_refuses;
+use crate::engine::find;
+use crate::engine::script_line;
+use crate::ids::Guid;
+use crate::model::Id;
+use crate::model::Model;
+use folder::Kind;
+use folder::Ownership;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+pub mod folder;
 
-use crate::cowork::{Delta, ON_HOST};
-use crate::engine::{Files, MadeIn, Session, dry_run_refuses, find, script_line};
-use crate::ids::Guid;
-use crate::model::{Id, Model};
+pub mod replica;
 
 /// How many versions' models are kept for [`Central::model_at`] and [`Central::diff`], by default.
 pub const RETAIN: usize = 256;
+
 /// How many of the latest log entries keep their batch and results, by default; older ones keep what conflicts need.
 pub const FULL: usize = 1024;
+
 /// How many log entries are kept at most, by default. A batch based on a version older than the log reaches is [`Rejected::Stale`].
 pub const LOG_LIMIT: usize = 65_536;
 
@@ -661,12 +673,12 @@ pub struct Replica {
     /// Each line's reply on this copy.
     replies: Vec<Value>,
     /// What the session made things in when the pending work began.
-    pending_in: Option<MadeIn>,
+    pub pending_in: Option<MadeIn>,
     /// How many scripts the pending work holds, which keeps their names apart.
     scripts: usize,
     /// The elements the pending work made, by id and by GUID text: the reference that names each, or none when no reply holds it.
-    made: BTreeMap<Id, Option<String>>,
-    made_guids: BTreeMap<String, Option<String>>,
+    pub made: BTreeMap<Id, Option<String>>,
+    pub made_guids: BTreeMap<String, Option<String>>,
 }
 
 impl Replica {

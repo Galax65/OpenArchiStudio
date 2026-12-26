@@ -1,20 +1,25 @@
 //! The session every front end drives: one model, its undo history and the command registry.
 //! Every user-visible action is a [`Command`]; the CLI, scripts and MCP all reach the same ones.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+pub use crate::commands::read_project;
+use crate::model::Element;
+use crate::model::Id;
+use crate::model::Model;
+use serde_json::Value;
+use serde_json::json;
+use std::panic::AssertUnwindSafe;
+use std::panic::catch_unwind;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde_json::{Value, json};
-
-use crate::model::{Element, Id, Model};
-
-pub use crate::commands::read_project;
-
 pub type Run = fn(&mut Session, &Value) -> Result<Value, String>;
+
 /// Optional source reader installed by the host. It cannot change a session.
 pub type ObjectSources = fn(Option<u16>) -> Result<Value, String>;
+
 pub type ObjectReader = fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool) -> Result<Value, String>;
+
 /// Reads another program's project as a new one, with the reader of library parts the session has. The app installs it, as it does
 /// the DWG reader; without one `open` says so.
 pub type ProjectReader = fn(&std::path::Path, Arc<crate::progress::Progress>, Option<LibraryReader>) -> Result<Imported, String>;
@@ -29,12 +34,16 @@ pub struct Imported {
 }
 
 pub type PartRevision = (String, String);
+
 /// The table of parameters a project stores for each of its placements of a part, and what it says of the wall of a door or a
 /// window.
 pub type PlacedTables = std::collections::BTreeMap<PartRevision, std::collections::BTreeMap<u128, (Vec<u8>, Value)>>;
+
 /// What a part was translated into, `{definition, whole, issues}`, and the values of its inputs in each placement.
 pub type PlacedPart = (Value, std::collections::BTreeMap<u128, std::collections::BTreeMap<String, Value>>);
+
 pub type PlacedParts = std::collections::BTreeMap<PartRevision, Vec<PlacedPart>>;
+
 pub type LibraryReader = fn(
     &[std::path::PathBuf],
     &std::collections::BTreeSet<String>,
@@ -181,6 +190,7 @@ pub const REPLACES: &[&str] = &["new", "open", "recover", "highrise", "tower"];
 
 /// What a refusal of a session that may only read says, after what the command would do and before what would let it edit.
 pub const READ_ONLY: &str = "which is read-only for agents";
+
 /// A place in the undo history, which [`Session::squash`] joins the steps after.
 #[derive(Clone, Debug)]
 pub struct Mark {
@@ -598,7 +608,7 @@ impl Session {
     }
 
     /// How many undo steps there are.
-    pub(crate) fn undo_len(&self) -> usize {
+    pub fn undo_len(&self) -> usize {
         self.undo.len()
     }
 
@@ -843,7 +853,9 @@ impl Session {
                 let opened = matches!(cmd.id, "open" | "recover") && self.saved.is_some() && self.checked();
                 if !opened && self.checked() {
                     #[cfg(any(test, feature = "oracles"))]
-                    assert_eq!(self.model.check(), Ok(()), "`{}` went back to a model that doesn't pass", cmd.id);
+                    if crate::oracles::held() {
+                        assert_eq!(self.model.check(), Ok(()), "`{}` went back to a model that doesn't pass", cmd.id);
+                    }
                     return Ok(v);
                 }
                 // A command that splits what stands keeps its phase; one that makes something makes it in the session's;
@@ -913,7 +925,7 @@ impl Session {
                 // A library in step needs nothing; after a verified model, what the command changed says whether it is.
                 let in_step = if verified { self.model.library_in_step_since(&before) } else { self.model.library_in_step() };
                 #[cfg(any(test, feature = "oracles"))]
-                if verified && self.held_to_whole() {
+                if crate::oracles::held() && verified && self.held_to_whole() {
                     assert_eq!(in_step, self.model.library_in_step(), "library_in_step_since differs after `{}` {params}", cmd.id);
                 }
                 if !in_step {
@@ -989,7 +1001,7 @@ impl Session {
                     crate::rooms::follow(self, &before)?;
                     // Tests hold that to what following every level makes.
                     #[cfg(any(test, feature = "oracles"))]
-                    {
+                    if crate::oracles::held() {
                         let mut whole = self.clone();
                         crate::rooms::follow_all(&mut whole)?;
                         assert!(
@@ -1023,7 +1035,9 @@ impl Session {
                         // Arc. Only an unchanged project can reuse its check.
                         if opened && self.checked() {
                             #[cfg(any(test, feature = "oracles"))]
-                            assert_eq!(self.model.check(), Ok(()), "invalid checked file");
+                            if crate::oracles::held() {
+                                assert_eq!(self.model.check(), Ok(()), "invalid checked file");
+                            }
                             return Ok(());
                         }
                         #[cfg(any(test, feature = "oracles"))]
@@ -1033,7 +1047,7 @@ impl Session {
                         let checked = if verified { self.model.check_changed(&before) } else { self.model.check() };
                         // Tests hold the two to the same answer.
                         #[cfg(any(test, feature = "oracles"))]
-                        if verified && self.held_to_whole() {
+                        if crate::oracles::held() && verified && self.held_to_whole() {
                             let full = self.model.check();
                             assert_eq!(checked, full, "check_changed differs from check after `{}` {params}", cmd.id);
                         }
@@ -1133,7 +1147,7 @@ impl Session {
     /// thousands of commands was nearly all the time of the tests that run so many.
     #[cfg(any(test, feature = "oracles"))]
     fn held_to_whole(&self) -> bool {
-        self.checks <= 200 || self.checks.is_multiple_of(16)
+        crate::oracles::held() && (self.checks <= 200 || self.checks.is_multiple_of(16))
     }
 
     /// Whether the model now is the one the last command left that passed the check, so the next checks only what it changes.
@@ -1854,7 +1868,7 @@ impl Session {
     /// option, and the phase they are taken down in (`demolish`, never one before the phase they were made in).
     /// A name the project no longer has is left out. A copy is made in them whatever it was copied from,
     /// and isn't taken down with its original; anything else holds the phase or the option it was given.
-    fn stamp(&mut self, first: Id, copies: bool) {
+    pub fn stamp(&mut self, first: Id, copies: bool) {
         use crate::phasing::{CREATED, DEMOLISHED, OPTION};
 
         if self.phase.is_none() && self.option.is_none() && self.demolish.is_none() || self.model.next_id <= first {
@@ -2144,6 +2158,7 @@ fn refer(params: &Value, done: &[Value], names: &[(&str, usize, usize)]) -> Resu
 // amplify an earlier reply without bound. The depth limit also applies to replies from external
 // commands, which need not have passed serde_json's input depth limit.
 const SCRIPT_EXPANSION_LIMIT: usize = 16 << 20;
+
 const SCRIPT_DEPTH_LIMIT: usize = 128;
 
 struct ScriptBudget {
@@ -2319,7 +2334,7 @@ fn file_key(params: &Value) -> Option<&'static str> {
     ["path", "save", "file"].into_iter().find(|key| params.get(key).is_some_and(|v| !v.is_null()))
 }
 
-struct Kept {
+pub struct Kept {
     model: Arc<Model>,
     /// The model as last saved, so saving a copy in a read-only session leaves the project as dirty as it was.
     saved: Option<Arc<Model>>,
@@ -2419,68 +2434,6 @@ fn sync_oracle(m: &Model, before: &Model) -> Option<(Model, Model)> {
     let mut whole = m.clone();
     whole.sync_library_with(&mut counter());
     Some((incremental, whole))
-}
-
-#[cfg(test)]
-mod stamp_tests {
-    use super::Session;
-    use crate::{derived::Lookup, graphics::testing::run, phasing};
-    use serde_json::json;
-    use std::collections::BTreeSet;
-
-    #[test]
-    fn phased_walls_keep_the_inserted_ids_and_serialized_undo_history() {
-        let mut s = Session::new();
-        run(&mut s, "phase", json!({"now": "New Construction"}));
-        run(&mut s, "option", json!({"set": "Facade", "options": ["Brick", "Glass"]}));
-        run(&mut s, "option", json!({"now": "Facade: Glass"}));
-        let before = s.model.to_json().unwrap();
-        let _ = s.model.lookup();
-        let reply = run(&mut s, "wall", json!({"points": [[0, 0], [4000, 0], [4000, 3000]]}));
-        let ids: BTreeSet<_> = reply["ids"].as_array().unwrap().iter().map(|id| id.as_u64().unwrap()).collect();
-        assert_eq!(ids.len(), 2);
-        for id in &ids {
-            let params = s.model.elements.get(*id).unwrap().params().unwrap();
-            assert_eq!(params[phasing::CREATED], "New Construction");
-            assert_eq!(params[phasing::OPTION], "Facade: Glass");
-        }
-        let journal = s.model.elements.touched();
-        assert_eq!(*s.model.lookup(), Lookup::of(&s.model.elements));
-        let after = s.model.to_json().unwrap();
-        run(&mut s, "undo", json!({}));
-        assert_eq!(s.model.to_json().unwrap(), before);
-        run(&mut s, "redo", json!({}));
-        assert_eq!(s.model.to_json().unwrap(), after);
-        assert_eq!(journal, Some(ids), "the next lookup needs the two new wall ids");
-    }
-
-    #[test]
-    fn a_stamped_opening_keeps_its_host_reference_in_the_incremental_lookup() {
-        let mut s = Session::new();
-        let wall = run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]}))["ids"][0].as_u64().unwrap();
-        run(&mut s, "phase", json!({"now": "Existing"}));
-        let guid = s.model.guid(wall);
-        assert_eq!(s.model.lookup().referrers(&guid).count(), 0);
-        let door = run(&mut s, "door", json!({"wall": wall, "offset": 2000}))["id"].as_u64().unwrap();
-        let params = s.model.elements.get(door).unwrap().params().unwrap();
-        assert_eq!(params[phasing::CREATED], "Existing");
-        let lookup = s.model.lookup();
-        assert!(lookup.referrers(&guid).any(|id| id == door));
-        assert_eq!(*lookup, Lookup::of(&s.model.elements));
-        assert!(s.model.elements.touched().is_some_and(|ids| ids.contains(&door)), "the journal must name the opening");
-    }
-
-    #[test]
-    fn stamping_an_already_matching_wall_keeps_its_revision() {
-        let mut s = Session::new();
-        run(&mut s, "phase", json!({"now": "New Construction"}));
-        let wall = run(&mut s, "wall", json!({"points": [[0, 0], [4000, 0]]}))["ids"][0].as_u64().unwrap();
-        let revision = s.model.elements.revision(wall).unwrap();
-        for copies in [false, true] {
-            s.stamp(wall, copies);
-            assert_eq!(s.model.elements.revision(wall), Some(revision), "unchanged stamp, copies={copies}");
-        }
-    }
 }
 
 #[cfg(test)]

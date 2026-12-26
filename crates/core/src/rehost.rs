@@ -1,7 +1,11 @@
 //! Eligibility for moving an existing ordinary opening to a different straight wall.
 //! Placement and fit still use `modify` and the model's checks; this module limits the tool's scope.
 
-use crate::model::{Element, Id, Model, Opening, Wall};
+use crate::model::Element;
+use crate::model::Id;
+use crate::model::Model;
+use crate::model::Opening;
+use crate::model::Wall;
 
 fn wall(m: &Model, id: Id) -> Result<&Wall, String> {
     let w = m.wall(id).ok_or_else(|| format!("Pick New Host: {id} is not a wall"))?;

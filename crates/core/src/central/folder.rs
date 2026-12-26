@@ -1,47 +1,86 @@
 //! A central authority backed by immutable, numbered files. Any writer can prepare the
 //! next version. Only publication of the complete entry commits it.
 
-use crate::ids::Guid;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-use std::sync::Arc;
-
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
-
-use super::{Accepted, Batch, Central, Changeset, Limits, MadeIn, Rejected};
+use super::Accepted;
+use super::Batch;
+use super::Central;
+use super::Changeset;
+use super::Limits;
+use super::Rejected;
 use crate::cowork::Delta;
-use crate::model::{FORMAT, Model};
+use crate::engine::MadeIn;
+use crate::ids::Guid;
+use crate::model::FORMAT;
+use crate::model::Model;
+pub use content::content_name;
+pub use leases::Lease;
+pub use leases::Ownership;
+pub use local::LocalShare;
+pub use local::probe;
+pub use publication::PublishError;
+pub use publication::SubmitError;
+use serde::Deserialize;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 mod content;
+
 #[cfg(test)]
 mod fake;
-pub(crate) mod files;
+
+pub mod files;
+
 mod heartbeat;
-mod local;
-pub use content::content_name;
+
+pub mod local;
+
 #[cfg(test)]
 mod lease_tests;
+
 mod leases;
-pub use leases::{Lease, Ownership};
+
 mod publication;
-pub use publication::{PublishError, SubmitError};
+
 mod snapshot;
+
 #[cfg(test)]
 mod tests;
 
-pub use local::{LocalShare, probe};
-
 const FOLDER_FORMAT: u32 = 1;
+
 const APP: &str = env!("CARGO_PKG_VERSION");
-/// Until FORMAT 21 ships, the package version alone cannot distinguish incompatible builds.
-pub const BUILD: &str = env!("OPENARCHISTUDIO_BUILD_ID");
+
+/// The program's build. Until FORMAT 21 ships, the package version alone cannot distinguish incompatible builds.
+static BUILD: OnceLock<&'static str> = OnceLock::new();
+
 const EVERY: u64 = 100;
+
 const SMALL: u64 = 16 * 1024;
+
 const ENTRY_LIMIT: u64 = 16 * 1024 * 1024;
+
 const RACES: usize = 64;
+
 const RECOVERY_ENTRIES: u64 = 1024;
+
 const RECOVERY_BYTES: u64 = 64 << 20;
+
+/// Says which build this program is, once, before it opens or creates a central folder (`openarchistudio-build-id`). The core doesn't know:
+/// the identity changes with each commit, and the core would be built again for it.
+pub fn identify(build: &'static str) {
+    BUILD.get_or_init(|| build);
+}
+
+fn build() -> Result<&'static str, String> {
+    let known = BUILD.get().copied();
+    #[cfg(any(test, feature = "oracles"))]
+    let known = known.or(Some("tests"));
+    known.ok_or_else(|| "this program does not say which build it is, so it cannot work on a central folder".into())
+}
 
 /// All paths are relative to one folder. A share may delay visibility or lose the reply
 /// to a successful operation. Exclusive creation of a complete file must be reliable.
@@ -82,8 +121,8 @@ struct Head {
 }
 
 impl Head {
-    fn new(version: u64, snapshot: u64) -> Self {
-        Self { folder_format: FOLDER_FORMAT, format: FORMAT, app: APP.into(), min_app: BUILD.into(), version, snapshot }
+    fn new(version: u64, snapshot: u64) -> Result<Self, String> {
+        Ok(Self { folder_format: FOLDER_FORMAT, format: FORMAT, app: APP.into(), min_app: build()?.into(), version, snapshot })
     }
 
     fn check(&self) -> Result<(), String> {
@@ -96,9 +135,10 @@ impl Head {
 }
 
 fn compatible(layout: u32, format: u32, app: &str, build: &str) -> Result<(), String> {
-    if layout != FOLDER_FORMAT || format != FORMAT || app != APP || build != BUILD {
+    let own = self::build()?;
+    if layout != FOLDER_FORMAT || format != FORMAT || app != APP || build != own {
         return Err(format!(
-            "incompatible central folder (layout {layout}, format {format}, app {app}, build {build}). This build requires layout {FOLDER_FORMAT}, format {FORMAT}, app {APP}, build {BUILD}"
+            "incompatible central folder (layout {layout}, format {format}, app {app}, build {build}). This build requires layout {FOLDER_FORMAT}, format {FORMAT}, app {APP}, build {own}"
         ));
     }
     Ok(())
@@ -135,7 +175,7 @@ pub enum Kind {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
+pub struct Entry {
     folder_format: u32,
     format: u32,
     app: String,
@@ -199,9 +239,11 @@ fn random_id() -> Result<String, String> {
 fn log(version: u64) -> String {
     format!("log/{version:020}.json")
 }
+
 fn project(version: u64) -> String {
     format!("snapshots/{version:020}.arch")
 }
+
 fn record(version: u64) -> String {
     format!("snapshots/{version:020}.json")
 }
@@ -254,7 +296,7 @@ impl<S: Share> Folder<S> {
         let bytes = snapshot::encode(&central.head)?;
         let previous = hash(&bytes);
         let meta = Checkpoint {
-            head: Head::new(0, 0),
+            head: Head::new(0, 0)?,
             sha256: previous.clone(),
             anchor: previous.clone(),
             leases: BTreeMap::new(),
@@ -379,7 +421,7 @@ impl<S: Share> Folder<S> {
     }
 
     fn hint(&self) {
-        if let Ok(bytes) = json(&Head::new(self.version(), self.snapshot), SMALL) {
+        if let Ok(bytes) = Head::new(self.version(), self.snapshot).and_then(|h| json(&h, SMALL)) {
             let _ = self.share.replace(&self.writer, "HEAD", &bytes);
         }
     }
@@ -402,7 +444,7 @@ impl<S: Share> Folder<S> {
             }
             hash(&won)
         };
-        let meta = Checkpoint { head: Head::new(v, v), sha256, anchor: self.previous.clone(), leases: self.leases.clone(), links };
+        let meta = Checkpoint { head: Head::new(v, v)?, sha256, anchor: self.previous.clone(), leases: self.leases.clone(), links };
         let record_bytes = json(&meta, ENTRY_LIMIT)?;
         if !self.share.publish(&self.writer, &record(v), &record_bytes)? && self.winner(&record(v))? != record_bytes {
             return Err(format!("snapshot {v} has different ownership or contents"));
@@ -563,7 +605,7 @@ impl<S: Share> Folder<S> {
             folder_format: FOLDER_FORMAT,
             format: FORMAT,
             app: APP.into(),
-            build: BUILD.into(),
+            build: build()?.into(),
             writer: self.writer.clone(),
             nonce: nonce.to_owned(),
             prev: self.previous.clone(),

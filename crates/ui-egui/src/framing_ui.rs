@@ -33,7 +33,7 @@ pub(crate) struct ReportDraft {
 struct Table {
     title: String,
     head: Vec<String>,
-    rows: Vec<Vec<String>>,
+    pub rows: Vec<Vec<String>>,
 }
 
 impl ReportDraft {

@@ -44,5 +44,5 @@ an asset as `{guid, value}` with its value as a project file writes it, a pictur
   `MAX_ASSETS` of one kind, a zip past 64 entries, or an entry whose checksum fails. Pictures are held to
   `texture::MAX_BYTES` and the project's `MAX_IMAGES` (`Model::check`).
 
-Tests: `crates/core/src/assets_tests.rs` (users, round trip with GUIDs and pixels, skip, replace, rename, hostile files) and
+Tests: `crates/core-tests/tests/objects/assets_tests.rs` (users, round trip with GUIDs and pixels, skip, replace, rename, hostile files) and
 `crates/ui-egui/src/tests/asset_manager.rs`.

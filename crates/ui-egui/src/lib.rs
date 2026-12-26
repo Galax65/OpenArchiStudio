@@ -1956,6 +1956,9 @@ impl BimApp {
     }
 
     pub fn new(session: Session) -> BimApp {
+        // The core's own tests hold its shortcuts to the whole computation. The window's look at the window, in the time it has.
+        #[cfg(test)]
+        openarchistudio_core::oracles::let_go();
         let first = Sheet::Plan(session.model.levels().first().map_or(0, |(id, _)| *id));
         let units = session.model.units;
         let app = BimApp {

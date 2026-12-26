@@ -1,9 +1,9 @@
-"""Print the table `crates/core/src/ifc/v2x3/table.rs` holds: how each entity the IFC4 writer makes is written in IFC2x3,
+"""Print the table `crates/exchange/src/ifc/v2x3/table.rs` holds: how each entity the IFC4 writer makes is written in IFC2x3,
 read from the IFC2x3 TC1 and IFC4 ADD2 TC1 schemas that IfcOpenShell carries.
 
-Usage: python ci/ifc2x3_table.py > crates/core/src/ifc/v2x3/table.rs, from the repository's root, then `cargo fmt`.
+Usage: python ci/ifc2x3_table.py > crates/exchange/src/ifc/v2x3/table.rs, from the repository's root, then `cargo fmt`.
 
-The entities are those `crates/core/src/ifc.rs` names, the classes of `crates/core/src/ifc/classes.rs` with their type
+The entities are those `crates/exchange/src/ifc.rs` names, the classes of `crates/parametric/src/ifc/classes.rs` with their type
 objects, and the few only IFC2x3 has that the writer makes for it. A row: the entity as IFC4 names it; the IFC2x3 entity
 it is written as (itself, or the nearest supertype IFC2x3 can make; a proxy for an element with none, nothing for
 a type object IFC2x3 lacks or anything else); how many attributes that one has; `E` for an element, `R` for anything else with an owner history, `-`
@@ -59,7 +59,7 @@ def values(attribute):
 
 def main():
     old, new = entities(OLD), entities(NEW)
-    text = open("crates/core/src/ifc.rs").read() + open("crates/core/src/ifc/classes.rs").read()
+    text = open("crates/exchange/src/ifc.rs").read() + open("crates/parametric/src/ifc/classes.rs").read()
     names = set(re.findall(r"IFC[A-Z0-9]+", text))
     names |= {n + "TYPE" for n in names}
     names = sorted(n for n in names if n in new or n in old) + ONLY_2X3

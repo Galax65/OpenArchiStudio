@@ -1,0 +1,29 @@
+[package]
+name = "openarchistudio-geometry"
+description = "Ids, units, languages and the geometry OpenArchiStudio's models are made of"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The checks of what the core's crates work out from what changed against the whole computation, and what their tests count and share.
+# Only tests ask for it.
+oracles = []
+
+[dependencies]
+openarchistudio-features.workspace = true
+getrandom = { workspace = true }
+openarchistudio-i18n = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[build-dependencies]
+openarchistudio-i18n = { workspace = true, features = ["catalog"] }
+
+[dev-dependencies]
+# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
+openarchistudio-geometry = { workspace = true, features = ["oracles"] }

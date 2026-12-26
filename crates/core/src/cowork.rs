@@ -4,15 +4,23 @@
 //! Each person undoes their own edits (`Session::author`, the `undo` command). The sockets, the handshake and the people are
 //! the desktop's.
 
+pub use crate::commands::base64;
+use crate::engine::REPLACES;
+use crate::engine::Session;
+use crate::engine::find;
+use crate::engine::touches_files;
+use crate::ids::Changed;
+use crate::ids::Guid;
+use crate::ids::LINKED;
+use crate::model::Element;
+use crate::model::Id;
+use crate::model::Model;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Map;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
-
-use crate::engine::{REPLACES, Session, find, touches_files};
-use crate::ids::{Changed, Guid, LINKED};
-use crate::model::{Element, Id, Model};
 
 /// What a guest's edit is refused with while the host lets guests only look.
 pub const LOOK: &str = "the host lets guests only look: the host lets them edit in the Co-Work dialog, with Guests may edit";
@@ -401,8 +409,6 @@ pub fn batch_for_guest(
 /// temporary folder of its own and keeps nothing of it but what the command makes; a link would point at that folder, so linking
 /// is the host's.
 pub const IMPORTS: [&str; 5] = ["insert", "import_cad", "import_mesh", "point_cloud", "import_fill_patterns"];
-/// How a guest's window writes the file it sends: base64, as [`import_for_guest`] reads it.
-pub use crate::commands::base64;
 
 /// The biggest file a guest sends to be imported, in bytes.
 pub const MAX_IMPORT: usize = 32 << 20;

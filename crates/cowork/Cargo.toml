@@ -20,6 +20,8 @@ ring = { workspace = true }
 flate2 = { workspace = true }
 
 [dev-dependencies]
+# One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
+openarchistudio-core = { workspace = true, features = ["oracles"] }
 # A picture no packing makes small, written to a folder of the test's, for a change heavy enough to go in the background.
 tempfile = { workspace = true }
 tiny-skia = { workspace = true }

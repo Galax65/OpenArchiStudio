@@ -22,6 +22,7 @@ openarchistudio-archicad.workspace = true
 cap = { workspace = true }
 sysinfo = { workspace = true }
 openarchistudio-core = { workspace = true }
+openarchistudio-build-id = { workspace = true }
 openarchistudio-plugin = { workspace = true }
 # PyAddins: the user's Python scripts, which the MCP server writes and runs for agents.
 openarchistudio-pyaddins = { workspace = true }
@@ -29,11 +30,15 @@ openarchistudio-dwg = { workspace = true, optional = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# The features the whole workspace gives the libraries the applications stand on, so that these tests alone build no other.
+openarchistudio-window-features.workspace = true
+# One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
+openarchistudio-core = { workspace = true, features = ["oracles"] }
 tempfile = { workspace = true }
 # DWG files made from DXF text, for the test of the child that reads them.
 openarchistudio-dwg = { workspace = true, features = ["testing"] }
 # The reader of Archicad's library parts, which the core's tests don't link: a change of it rebuilds only what uses it.
-openarchistudio-objects = { workspace = true, features = ["archicad"] }
+openarchistudio-objects = { workspace = true, features = ["default", "live"] }
 # Decodes the JPEG XL pictures exports write, to check they are lossless.
 jxl-oxide = { version = "0.12", default-features = false }
 tiny-skia = { workspace = true }

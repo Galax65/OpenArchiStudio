@@ -2,18 +2,41 @@
 //! Edit Group (Add, Remove, Finish, Cancel) and `resolve_group`, which runs a command that changes groups from inside with
 //! what to do with them ([groups](../../../../docs/areas/groups.md)).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
-
-use serde_json::{Map, Value, json};
-
-use super::{Instance, Kind, ModelGroup, Placement, Slot, instance, types, types_mut};
-use crate::commands::{bad, degrees, element_id, flag, ids_param, level_param, name_param, num, only, point_opt, string, view_param};
+use super::Instance;
+use super::Kind;
+use super::ModelGroup;
+use super::Placement;
+use super::Slot;
+use super::instance;
+use super::types;
+use super::types_mut;
+use crate::commands::bad;
+use crate::commands::degrees;
+use crate::commands::element_id;
+use crate::commands::flag;
+use crate::commands::ids_param;
+use crate::commands::level_param;
+use crate::commands::name_param;
+use crate::commands::num;
+use crate::commands::only;
+use crate::commands::point_opt;
+use crate::commands::string;
+use crate::commands::view_param;
 use crate::engine::Session;
 use crate::geom::P2;
-use crate::ids::{Guid, Id};
+use crate::ids::Guid;
+use crate::ids::Id;
 use crate::library::Kind as LibKind;
-use crate::model::{DetailGroup, Element, Model};
+use crate::model::DetailGroup;
+use crate::model::Element;
+use crate::model::Model;
+pub use openarchistudio_exchange::groups::commands::*;
+use serde_json::Map;
+use serde_json::Value;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 type R = Result<Value, String>;
 
@@ -24,19 +47,6 @@ pub enum Fix {
     Ungroup,
     /// The group becomes a type of its own, as it now stands.
     NewType,
-}
-
-/// The group in Edit Group: its instance, the project and the undo steps when the edit began (for Cancel), what joins it at
-/// Finish (`added`), what leaves it (`removed`, elements that stay) and the members deleted meanwhile (`deleted`, by member).
-#[derive(Clone, Debug)]
-pub struct GroupEdit {
-    pub group: Guid,
-    pub before: Arc<Model>,
-    pub undo_len: usize,
-    pub added: Vec<Guid>,
-    pub removed: Vec<Guid>,
-    /// Members whose elements were deleted in the edit, by member GUID: they leave the type at Finish.
-    pub deleted: Vec<Guid>,
 }
 
 /// The name a new type of `kind` takes: `want`, or `base 1`, `base 2`… the first free.

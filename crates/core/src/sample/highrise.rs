@@ -1,10 +1,11 @@
 //! Original procedural office tower; never derived from a customer's IFC.
-use std::collections::BTreeMap;
-
-use serde_json::json;
 
 use crate::engine::Session;
-use crate::model::{Element, Level, Model};
+use crate::model::Element;
+use crate::model::Level;
+use crate::model::Model;
+use serde_json::json;
+use std::collections::BTreeMap;
 
 /// A 48 × 36 m tower, with 6 m bays and 3.6 m storeys. Build one floor through the
 /// normal commands, then instance its elements with fresh identities and remapped hosts.

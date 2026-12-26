@@ -1,0 +1,29 @@
+[package]
+name = "openarchistudio-drawing"
+description = "OpenArchiStudio's drawings of a model: plans, sections, sheets and the 3D scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["laz"]
+# LAZ scans are read ([openarchistudio-formats](../formats/Cargo.toml)).
+laz = ["openarchistudio-model/default"]
+oracles = ["openarchistudio-model/oracles"]
+
+[dependencies]
+openarchistudio-model.workspace = true
+krilla = { workspace = true }
+openarchistudio-i18n = { workspace = true }
+rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+tiny-skia = { workspace = true }
+
+[dev-dependencies]
+# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
+openarchistudio-drawing = { workspace = true, features = ["oracles"] }

@@ -11,50 +11,31 @@ workspace = true
 
 [features]
 default = ["laz"]
-# Reads LAZ point clouds (the laz crate is Apache-2.0 only, so a binary built with it is Apache-2.0).
-laz = ["dep:laz"]
-# The checks of what the core works out from what changed against the whole computation, and what its tests count and share. Only
-# `crates/core-tests` asks for it.
-oracles = []
+# LAZ scans are read ([openarchistudio-formats](../formats/Cargo.toml)).
+laz = ["openarchistudio-exchange/default"]
+oracles = ["openarchistudio-exchange/oracles"]
 
 [dependencies]
-openarchistudio-features.workspace = true
-openarchistudio-oas.workspace = true
+openarchistudio-exchange.workspace = true
+getrandom = { workspace = true }
 openarchistudio-i18n = { workspace = true }
+openarchistudio-oas = { workspace = true }
+rayon = { workspace = true }
+ring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
-tiny-skia = { workspace = true }
-# Already linked by tiny-skia. Read oversized PNGs a row at a time.
-png = { workspace = true }
-roxmltree = { workspace = true }
-flate2 = { workspace = true }
-krilla = { workspace = true }
-zune-jpeg = { workspace = true }
-zune-jpegxl = { workspace = true }
-zune-core = { workspace = true }
-jpeg-encoder = { workspace = true }
-hayro = { workspace = true }
-encoding_rs = { workspace = true }
-getrandom = { workspace = true }
-ring = { workspace = true }
 tempfile = { workspace = true }
-rayon = { workspace = true }
-# LAZ (and COPC) point clouds, through the laz crate, Apache-2.0 only: on by default, and a build without it refuses LAZ.
-laz = { workspace = true, optional = true }
-ttf-parser = { workspace = true }
-proj4rs = { workspace = true }
-crs-definitions = { workspace = true }
-
-zip = { workspace = true }
-quick-xml = { version = "0.41", features = ["serialize"] }
-
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-rustix = { version = "1.1.5", features = ["fs"] }
-
-[build-dependencies]
-openarchistudio-i18n = { workspace = true, features = ["catalog"] }
 
 [dev-dependencies]
-openarchistudio-test-support.workspace = true
+# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
+openarchistudio-core = { path = ".", default-features = false, features = ["oracles"] }
 # A counting allocator, as the apps have, for the test of reads held to the memory that's free (`tests/memory_budget.rs`).
 cap = { workspace = true }
+flate2 = { workspace = true }
+# Read by the examples.
+hayro = { workspace = true }
+laz = { workspace = true }
+openarchistudio-test-support = { workspace = true }
+tiny-skia = { workspace = true }
+ttf-parser = { workspace = true }
+zip = { workspace = true }

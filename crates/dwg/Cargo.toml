@@ -19,3 +19,7 @@ acadrust = { version = "=0.6.9", default-features = false }
 [features]
 # `dwg_from_dxf`, which makes DWG files from DXF text, for the apps' tests too.
 testing = []
+
+[dev-dependencies]
+# One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
+openarchistudio-core = { workspace = true, features = ["oracles"] }

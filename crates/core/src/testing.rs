@@ -4,9 +4,9 @@
 
 /// Commands run, and a house to run them on.
 pub mod house {
-    use serde_json::{Value, json};
-
     use crate::engine::Session;
+    use serde_json::Value;
+    use serde_json::json;
 
     pub fn run(s: &mut Session, id: &str, p: Value) -> Value {
         s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
@@ -21,10 +21,11 @@ pub mod house {
 
 /// Random edits of a small tower, valid and not, from a seed, so a failure can be run again.
 pub mod random {
-    use serde_json::{Value, json};
-
     use crate::engine::Session;
-    use crate::model::{Element, Id};
+    use crate::model::Element;
+    use crate::model::Id;
+    use serde_json::Value;
+    use serde_json::json;
 
     /// xorshift64*: enough to pick edits, the same every run.
     pub struct Dice(pub u64);
@@ -231,10 +232,11 @@ pub mod random {
 
 /// An electrical board, its lamps and circuits, through the commands.
 pub mod circuits {
-    use serde_json::{Value, json};
-
     use crate::engine::Session;
-    use crate::model::{Element, Id};
+    use crate::model::Element;
+    use crate::model::Id;
+    use serde_json::Value;
+    use serde_json::json;
 
     pub fn run(s: &mut Session, id: &str, p: Value) -> Value {
         s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))

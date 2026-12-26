@@ -37,7 +37,7 @@ standards](../building-code-plan.md).
 
   The data's section deserializes into the struct. A rule of a typed section must be one the struct has; a reference
   section takes any.
-- **The data**: `crates/core/data/codes/<discipline>/<code>.json`, one file a code, listed in `codes/data.rs` (a test fails
+- **The data**: `crates/model/data/codes/<discipline>/<code>.json`, one file a code, listed in `codes/data.rs` (a test fails
   on a file that isn't).
   - Each discipline has one `default` code: what a project that chose nothing is held to.
   - An older edition the library keeps for projects pinned to it is `<code>@<edition>.json`, with `superseded_by`.

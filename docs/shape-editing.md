@@ -8,8 +8,8 @@ each floor is level or one sloped plane, and nothing else. The rules in [CLAUDE.
 
 Status, on the branch `mod-16-shape-editing` (raised upstream as upstream#183):
 
-- **Phase 0**, the triangulation, is built (`crates/core/src/triangulation.rs`).
-- **Phase 1**, shapes on floors, is built (`crates/core/src/shape_tests.rs`, and
+- **Phase 0**, the triangulation, is built (`crates/geometry/src/triangulation.rs`).
+- **Phase 1**, shapes on floors, is built (`crates/core-tests/tests/objects/shape_tests.rs`, and
   [levels, walls and roofs](areas/levels-walls-roofs.md) says how): the data and parts, the four commands, the checks,
   `floor_faces` and `shape_planes`, 3D, plans, sections, IFC (one closed faceted Brep per slab, `Model::shape_solid`,
   with `GrossVolume` and `NetVolume`), `volume_m3` in a floor's details, attached walls, transforms, `edit_boundary`,
@@ -72,7 +72,7 @@ Status, on the branch `mod-16-shape-editing` (raised upstream as upstream#183):
   closed Brep; `ci/ifc-coverage.txt` has both kinds) and the check (tests `a_roofs_variable_layer_*`,
   `a_section_shows_a_roofs_insulation_*`, `a_roof_point_that_would_leave_its_insulation_*`).
 - **Phase 5**, the extras, is built:
-  - **`falls`** (`crates/core/src/falls.rs`): a floor's or flat roof's shape from its drains and the least fall. Each
+  - **`falls`** (`crates/model/src/falls.rs`): a floor's or flat roof's shape from its drains and the least fall. Each
     drain takes the part of the outline nearer it than any other; where two parts meet a ridge runs at the top's height;
     from each drain a valley runs to each corner of its part; each drain goes down as far as the fall takes its farthest
     corner, to the tenth of a millimetre down. Every plane then falls at least as asked toward a drain, its lowest corner,

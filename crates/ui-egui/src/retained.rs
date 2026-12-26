@@ -130,7 +130,7 @@ pub(crate) struct Mesh {
     runs: Vec<Arc<Run>>,
     /// Each run's first primitive in the drawing.
     starts: Vec<u32>,
-    locals: wgpu::Buffer,
+    pub locals: wgpu::Buffer,
     group: wgpu::BindGroup,
     /// Whether every run that draws has the motion shader's mesh: what is drawn while its view zooms; else the triangles, scaled.
     motion: bool,

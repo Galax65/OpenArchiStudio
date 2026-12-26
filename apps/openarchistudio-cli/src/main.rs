@@ -269,6 +269,8 @@ fn free_memory() -> Option<u64> {
 }
 
 fn main() -> ExitCode {
+    // A local build shares the tests' core.
+    openarchistudio_core::oracles::let_go();
     openarchistudio_core::memory::install(meter());
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = dwg_child(&args) {

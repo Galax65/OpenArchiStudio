@@ -43,6 +43,8 @@ fn run() -> Result<(), String> {
 }
 
 fn main() -> std::process::ExitCode {
+    // As the program that ships works, without the tests' twins.
+    openarchistudio_core::oracles::let_go();
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {

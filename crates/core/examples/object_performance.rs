@@ -21,6 +21,8 @@ fn measure<T>(runs: usize, mut operation: impl FnMut(usize) -> Result<T, String>
 }
 
 fn main() -> Result<(), String> {
+    // As the program that ships works, without the tests' twins.
+    openarchistudio_core::oracles::let_go();
     let mut args = std::env::args_os().skip(1);
     let count = args
         .next()

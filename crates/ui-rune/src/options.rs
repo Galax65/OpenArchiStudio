@@ -12,7 +12,7 @@ use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Id;
 use openarchistudio_core::model::{CEILING_HEIGHT, DEFAULT_HEIGHT, Element, Justify, Location, MAX_COORD, Model, STAIR_WIDTH, StairLine};
 use openarchistudio_core::units::Units;
-use openarchistudio_core::walls::{self, Axis};
+use openarchistudio_core::walls;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};

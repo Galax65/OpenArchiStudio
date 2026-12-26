@@ -1,16 +1,25 @@
 //! Writer heartbeats and the reader's monotonic grace period for breaking a lease.
 
+use super::SMALL;
+use super::Share;
+use super::json;
+use super::local::validate_writer;
+use super::parse;
+use serde::Deserialize;
+use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
-
-use serde::{Deserialize, Serialize};
-
-use super::{SMALL, Share, json, local::validate_writer, parse};
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::mpsc;
+use std::thread;
+use std::thread::JoinHandle;
+use std::time::Duration;
+use std::time::Instant;
 
 const INTERVAL: Duration = Duration::from_secs(15);
+
 const MAX_SILENCE: Duration = Duration::from_secs(45);
+
 const GRACE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Serialize, Deserialize)]
@@ -181,6 +190,7 @@ mod tests {
     use serde_json::json;
 
     const TEST_INTERVAL: Duration = Duration::from_millis(5);
+
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
     #[derive(Clone, Default)]

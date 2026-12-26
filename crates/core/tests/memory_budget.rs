@@ -25,6 +25,8 @@ mod tests {
 
     #[test]
     fn open_takes_a_file_as_large_as_the_memory_thats_free_and_refuses_or_stops_one_larger() {
+        // What the reading itself holds, without the twins it is held to.
+        openarchistudio_core::oracles::let_go();
         memory::install(Meter { used: || ALLOC.allocated(), free: || Some(FREE.load(Ordering::Relaxed)) });
         let dir = tempfile::tempdir().unwrap();
         let mut house = Session::new();

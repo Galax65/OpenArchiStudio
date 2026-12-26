@@ -112,7 +112,7 @@ fn alike(a: &Value, b: &Value, at: &str) -> Result<(), String> {
 }
 
 fn golden() -> Value {
-    serde_json::from_str(include_str!("../../../core/testdata/object_profiles.golden.json")).unwrap()
+    serde_json::from_str(include_str!("../../testdata/object_profiles.golden.json")).unwrap()
 }
 
 #[test]

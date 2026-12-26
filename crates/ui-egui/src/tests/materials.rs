@@ -174,7 +174,7 @@ fn parameters_are_typed_beside_the_preview_and_new_ones_added_there() {
 }
 
 /// A picture for an image fill: a JPEG of 16 by 8 pixels, `gradient`.
-const FILL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/testdata/gradient.jpg");
+const FILL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../formats/testdata/gradient.jpg");
 
 #[test]
 fn an_image_fill_takes_the_place_of_a_surfaces_patterns_and_is_sized_there() {

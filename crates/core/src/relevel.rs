@@ -3,12 +3,16 @@
 //! tied to it, and an unconnected height stays as tall. The `change_level` command, and what the right-click menu asks of an
 //! element before it offers it ([`can_change_level`]).
 
-use serde_json::{Value, json};
-
-use crate::commands::{bad, ids_param, level_param, only};
+use crate::commands::bad;
+use crate::commands::ids_param;
+use crate::commands::level_param;
+use crate::commands::only;
 use crate::engine::Session;
 use crate::ids::Id;
-use crate::model::{Element, Model};
+use crate::model::Element;
+use crate::model::Model;
+use serde_json::Value;
+use serde_json::json;
 
 /// Why element `e` can't be put on another level where it stands, or none when it can: it stands on a level, and has an
 /// offset from it to take up the difference.

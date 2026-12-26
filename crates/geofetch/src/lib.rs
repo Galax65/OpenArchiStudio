@@ -108,10 +108,21 @@ mod tests {
     fn only_the_desktop_app_can_reach_the_network_through_it() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         // Nothing but the desktop depends on it: not the core, the CLI or the MCP server, nor the interface (the desktop's main attaches it).
-        for manifest in
-            ["crates/core/Cargo.toml", "apps/openarchistudio-cli/Cargo.toml", "crates/ui-egui/Cargo.toml", "crates/update/Cargo.toml"]
-        {
-            let text = std::fs::read_to_string(root.join(manifest)).unwrap();
+        for of in [
+            "crates/geometry",
+            "crates/formats",
+            "crates/parametric",
+            "crates/model",
+            "crates/drawing",
+            "crates/exchange",
+            "crates/core",
+            "crates/archicad",
+            "crates/ui-egui",
+            "crates/update",
+            "apps/openarchistudio-cli",
+        ] {
+            let manifest = format!("{of}/Cargo.toml");
+            let text = std::fs::read_to_string(root.join(&manifest)).unwrap();
             assert!(!text.contains("openarchistudio-geofetch"), "{manifest} depends on openarchistudio-geofetch");
         }
         // And it depends on none of what is not its business: the updater, the interface, the other readers.

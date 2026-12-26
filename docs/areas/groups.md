@@ -1,6 +1,6 @@
 # Groups: model groups, detail groups and flexible groups
 
-Revit's groups, in `crates/core/src/groups.rs` and `groups/`: a group type is a set of elements kept about an origin, and each
+Revit's groups, in `crates/model/src/groups.rs` and `groups/`: a group type is a set of elements kept about an origin, and each
 group placed is an instance of it whose members are ordinary elements of the project, drawn, scheduled, exported and picked as any
 other. A change to the type is a change to every instance. Model groups and detail groups are separate, as in Revit's Project
 Browser:

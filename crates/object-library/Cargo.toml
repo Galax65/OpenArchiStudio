@@ -25,6 +25,11 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 roxmltree = {workspace=true,optional=true}
 
+[dev-dependencies]
+# Itself as the applications have it, so its tests build no other.
+openarchistudio-objects = { path = ".", features = ["live"] }
+openarchistudio-features.workspace = true
+
 [[bin]]
 name = "oas"
 path = "src/main.rs"

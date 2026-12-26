@@ -2,9 +2,11 @@ use super::*;
 use crate::engine::Session;
 use crate::ids::Guid;
 use crate::model::Id;
-use serde_json::{Value, json};
+use serde_json::Value;
+use serde_json::json;
 use std::fs;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use std::time::Instant;
 
 fn lease_project() -> (tempfile::TempDir, Folder, [Id; 2]) {
     let dir = tempfile::tempdir().unwrap();

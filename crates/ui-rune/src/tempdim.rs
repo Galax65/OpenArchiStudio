@@ -10,7 +10,6 @@
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Id;
 use openarchistudio_core::model::{Element, Model, Opening, TOL, Wall};
-use openarchistudio_core::walls::Axis;
 use serde_json::json;
 
 use crate::lang::tf;

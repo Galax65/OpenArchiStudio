@@ -844,7 +844,7 @@ mod tests {
                 _ => {}
             }
         }
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/data/codes/electrical");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/data/codes/electrical");
         let mut out = Vec::new();
         for f in std::fs::read_dir(dir).unwrap() {
             let path = f.unwrap().path();
@@ -1288,7 +1288,7 @@ mod tests {
     }
 
     fn g7_electrical_files() -> Vec<(String, Value)> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/data/codes/electrical");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/data/codes/electrical");
         let mut files: Vec<_> = std::fs::read_dir(path)
             .unwrap()
             .map(|entry| {

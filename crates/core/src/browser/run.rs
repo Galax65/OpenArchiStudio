@@ -1,13 +1,27 @@
 //! The browser organization's commands: `browser_organization`, `browser_scheme`, `browser_folder` and `browser_move`.
 
-use serde_json::{Value, json};
-
-use super::{DEFAULT_3D, Field, Folder, GroupBy, Item, MAX_NAME, Mode, Organization, Scheme, Tree, rows, to_folders};
-use crate::commands::{bad, flag, name_param, only};
+use super::DEFAULT_3D;
+use super::Field;
+use super::Folder;
+use super::GroupBy;
+use super::Item;
+use super::MAX_NAME;
+use super::Mode;
+use super::Organization;
+use super::Scheme;
+use super::Tree;
+use super::rows;
+use super::to_folders;
+use crate::commands::bad;
+use crate::commands::flag;
+use crate::commands::name_param;
+use crate::commands::only;
 use crate::engine::Session;
 use crate::ids::Guid;
 use crate::library::Kind as LibKind;
 use crate::model::Model;
+use serde_json::Value;
+use serde_json::json;
 
 type R = Result<Value, String>;
 

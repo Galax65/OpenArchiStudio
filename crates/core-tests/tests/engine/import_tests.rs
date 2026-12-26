@@ -1,0 +1,788 @@
+use openarchistudio_core::geom;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::import::*;
+use openarchistudio_core::model::Element;
+use openarchistudio_core::model::Model;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::collections::HashSet;
+
+/// An IFC4 file in mm whose wall is a triangle mesh with no axis, running north, and whose
+/// column takes its shape from its type through a mapped item; `site` places it all.
+fn meshes(site: &str) -> String {
+    let pts = "(0.,-100.,0.),(5000.,-100.,0.),(5000.,100.,0.),(0.,100.,0.),(0.,-100.,2700.),(5000.,-100.,2700.),(5000.,100.,2700.),(0.,100.,2700.)";
+    let tris = "(1,3,2),(1,4,3),(5,6,7),(5,7,8),(1,2,6),(1,6,5),(2,3,7),(2,7,6),(3,4,8),(3,8,7),(4,1,5),(4,5,8)";
+    format!(
+        "ISO-10303-21;HEADER;FILE_SCHEMA(('IFC4'));ENDSEC;DATA;
+#1=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#2=IFCUNITASSIGNMENT((#1));
+#3=IFCPROJECT('p',$,'Meshes',$,$,$,$,$,#2);
+#4=IFCCARTESIANPOINT((0.,0.,0.));
+#5=IFCAXIS2PLACEMENT3D(#4,$,$);
+#6=IFCLOCALPLACEMENT(#62,#5);
+#7=IFCBUILDINGSTOREY('s',$,'Level 0',$,$,#6,$,$,.ELEMENT.,0.);
+#10=IFCCARTESIANPOINTLIST3D(({pts}));
+#11=IFCTRIANGULATEDFACESET(#10,$,.T.,({tris}),$);
+#12=IFCSHAPEREPRESENTATION($,'Body','Tessellation',(#11));
+#13=IFCPRODUCTDEFINITIONSHAPE($,$,(#12));
+#14=IFCCARTESIANPOINT((1000.,2000.,0.));
+#15=IFCDIRECTION((0.,1.,0.));
+#16=IFCDIRECTION((0.,0.,1.));
+#17=IFCAXIS2PLACEMENT3D(#14,#16,#15);
+#18=IFCLOCALPLACEMENT(#6,#17);
+#19=IFCWALL('w',$,'Wall',$,$,#18,#13,$,$);
+#30=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,300.,500.);
+#31=IFCEXTRUDEDAREASOLID(#30,$,#16,3000.);
+#32=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#31));
+#33=IFCREPRESENTATIONMAP(#5,#32);
+#34=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#4,$,$);
+#35=IFCMAPPEDITEM(#33,#34);
+#36=IFCSHAPEREPRESENTATION($,'Body','MappedRepresentation',(#35));
+#37=IFCPRODUCTDEFINITIONSHAPE($,$,(#36));
+#38=IFCCARTESIANPOINT((3000.,4000.,0.));
+#39=IFCAXIS2PLACEMENT3D(#38,#16,$);
+#40=IFCLOCALPLACEMENT(#6,#39);
+#41=IFCCOLUMN('c',$,'Column',$,$,#40,#37,$,$);
+#50=IFCRELCONTAINEDINSPATIALSTRUCTURE('r',$,$,$,(#19,#41),#7);
+#60=IFCCARTESIANPOINT(({site}));
+#61=IFCAXIS2PLACEMENT3D(#60,$,$);
+#62=IFCLOCALPLACEMENT($,#61);
+ENDSEC;END-ISO-10303-21;"
+    )
+}
+
+fn only<'a>(m: &'a Model, cat: &str) -> Vec<&'a Element> {
+    m.elements.values().filter(|e| e.category() == cat).collect()
+}
+
+/// An IFC4 file in mm with a 6 x 4 m slab 200 mm thick, its profile round two holes, an
+/// opening element voiding it through the east one, as a mesh would carry it: `slab` makes the
+/// slab #35, and what it's part of; the storey holds `within`.
+fn holed(slab: &str, within: u32) -> String {
+    let rect = |id: u32, (x0, y0): (f64, f64), (x1, y1): (f64, f64)| {
+        let pts: Vec<String> = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| format!("#{}=IFCCARTESIANPOINT(({x:.1},{y:.1}));", id + 1 + i as u32))
+            .collect();
+        format!("{}\n#{id}=IFCPOLYLINE((#{},#{},#{},#{},#{}));", pts.join("\n"), id + 1, id + 2, id + 3, id + 4, id + 1)
+    };
+    format!(
+        "ISO-10303-21;HEADER;FILE_SCHEMA(('IFC4'));ENDSEC;DATA;
+#1=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#2=IFCUNITASSIGNMENT((#1));
+#3=IFCPROJECT('p',$,'Holes',$,$,$,$,$,#2);
+#4=IFCCARTESIANPOINT((0.,0.,-200.));
+#5=IFCAXIS2PLACEMENT3D(#4,$,$);
+#6=IFCLOCALPLACEMENT($,#5);
+#7=IFCBUILDINGSTOREY('s',$,'Level 0',$,$,$,$,$,.ELEMENT.,0.);
+{}
+{}
+{}
+#30=IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,#10,(#20,#25));
+#31=IFCDIRECTION((0.,0.,1.));
+#32=IFCEXTRUDEDAREASOLID(#30,$,#31,200.);
+#33=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#32));
+#34=IFCPRODUCTDEFINITIONSHAPE($,$,(#33));
+{slab}
+#40=IFCCARTESIANPOINT((4500.,1500.));
+#41=IFCAXIS2PLACEMENT2D(#40,$);
+#42=IFCRECTANGLEPROFILEDEF(.AREA.,$,#41,1000.,1000.);
+#43=IFCEXTRUDEDAREASOLID(#42,$,#31,200.);
+#44=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#43));
+#45=IFCPRODUCTDEFINITIONSHAPE($,$,(#44));
+#46=IFCOPENINGELEMENT('o',$,'Hole',$,$,#6,#45,$,.OPENING.);
+#47=IFCRELVOIDSELEMENT('v',$,$,$,#35,#46);
+#50=IFCRELCONTAINEDINSPATIALSTRUCTURE('r',$,$,$,(#{within}),#7);
+ENDSEC;END-ISO-10303-21;",
+        rect(10, (0.0, 0.0), (6000.0, 4000.0)),
+        rect(20, (1000.0, 1000.0), (2500.0, 2000.0)),
+        rect(25, (4000.0, 1000.0), (5000.0, 2000.0)),
+    )
+}
+
+/// Each component's extent in the model: its outlines' corners and its heights, to the mm.
+fn extent(m: &Model, c: &openarchistudio_core::model::Component) -> (i64, i64, i64, i64, i64, i64) {
+    let pieces = m.component_pieces(c);
+    let pts: Vec<P2> = pieces.iter().flat_map(|p| p.outline.clone()).collect();
+    let r = |x: f64| x.round() as i64;
+    let (x, y) = (span(pts.iter().map(|p| p.0)).unwrap_or_default(), span(pts.iter().map(|p| p.1)).unwrap_or_default());
+    let z = span(pieces.iter().flat_map(|p| [p.bottom, p.top])).unwrap_or_default();
+    (r(x.0), r(x.1), r(y.0), r(y.1), r(z.0), r(z.1))
+}
+
+#[test]
+fn project_parameters_go_out_in_a_property_set_and_come_back_with_their_kinds() {
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(
+        r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
+               door {"at": [4000, 0]}
+               room {"point": [4000, 3000]}
+               component {"object": "Chair", "at": [2000, 2000]}
+               parameter {"name": "Fire Rating", "categories": ["wall", "door"]}
+               parameter {"name": "Cost", "kind": "number", "categories": ["door", "component"]}
+               parameter {"name": "Finish Height", "kind": "length", "categories": ["room"]}
+               parameter {"name": "Accessible", "kind": "yesno", "categories": ["door", "room"]}"#,
+    )
+    .unwrap();
+    let ids = |m: &Model, cat: &str| -> Vec<Id> { m.elements.iter().filter(|(_, e)| e.category() == cat).map(|(id, _)| *id).collect() };
+    let (wall, door, room, chair) =
+        (ids(&s.model, "wall")[0], ids(&s.model, "door")[0], ids(&s.model, "room")[0], ids(&s.model, "component")[0]);
+    for (id, values) in [
+        (wall, json!({"Fire Rating": "60 min"})),
+        (door, json!({"Fire Rating": "30 min", "Cost": 450.5, "Accessible": true})),
+        (room, json!({"Finish Height": 2400, "Accessible": false})),
+        (chair, json!({"Cost": 80})),
+    ] {
+        s.execute("modify", &json!({"id": id, "params": values})).unwrap();
+    }
+    let file = openarchistudio_core::ifc::export(&s.model);
+    // One parameter set for each element with values, plus each wall's authored intent; quantities also use relations.
+    let (sets, quantities) = (file.matches("IFCPROPERTYSET(").count(), file.matches("IFCELEMENTQUANTITY(").count());
+    assert_eq!((sets, file.matches("IFCRELDEFINESBYPROPERTIES(").count()), (4 + 4, sets + quantities));
+    assert_eq!(file.matches("'Project Parameters'").count(), 4);
+    assert!(file.contains("IFCPROPERTYSINGLEVALUE('Finish Height',$,IFCLENGTHMEASURE(2400.),$)"), "{file}");
+    assert!(file.contains("IFCPROPERTYSINGLEVALUE('Accessible',$,IFCBOOLEAN(.T.),$)"));
+    let i = ifc(file.as_bytes(), "x").unwrap();
+    assert_eq!(i.skipped, Vec::<String>::new());
+    assert_eq!(i.model.parameters, s.model.parameters, "each kind, for the categories holding one");
+    // Numbers as numbers: 2400 and 2400.0 alike.
+    let values = |m: &Model, cat: &str| -> Option<BTreeMap<String, serde_json::Value>> {
+        let params = m.elements.values().find(|e| e.category() == cat).and_then(Element::params)?;
+        Some(params.iter().map(|(k, v)| (k.clone(), v.as_f64().map_or_else(|| v.clone(), |x| json!(x)))).collect())
+    };
+    for cat in ["wall", "door", "room", "component"] {
+        assert_eq!(values(&i.model, cat), values(&s.model, cat), "{cat}");
+    }
+    // In metres, a length comes in in millimetres.
+    let metres = file.replace(".MILLI.,.METRE.", "$,.METRE.").replace("IFCLENGTHMEASURE(2400.)", "IFCLENGTHMEASURE(2.4)");
+    let i = ifc(metres.as_bytes(), "x").unwrap();
+    assert_eq!(values(&i.model, "room").and_then(|p| p.get("Finish Height").cloned()), Some(json!(2400.0)));
+}
+
+#[test]
+fn a_window_taller_than_its_wall_comes_in_rising_past_the_top_as_revit_lets_it() {
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(
+        r#"wall {"points": [[0,0],[6000,0]], "height": 3000}
+               window {"at": [3000, 0]}"#,
+    )
+    .unwrap();
+    // Another program's window rises past its wall's top, as Revit lets one: its OverallHeight, the ninth attribute, is 5000.
+    let file: String = openarchistudio_core::ifc::export(&s.model)
+        .lines()
+        .map(|line| match line.split_once("=IFCWINDOW(") {
+            Some((at, args)) => {
+                let mut parts: Vec<&str> = args.split(',').collect();
+                parts[8] = "5000.";
+                format!("{at}=IFCWINDOW({}", parts.join(","))
+            }
+            None => line.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let i = ifc(file.as_bytes(), "x").unwrap();
+    assert_eq!(i.skipped, Vec::<String>::new(), "nothing is left out");
+    let window = only(&i.model, "window");
+    assert_eq!(window.len(), 1, "it comes in, its head past the wall's top");
+    let t = i.model.opening_type(window[0]).unwrap();
+    assert_eq!(t.height, 5000.0, "at its own height");
+}
+
+#[test]
+fn a_property_named_as_a_parameter_of_an_object_does_not_stop_the_file_from_opening() {
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(
+        r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
+               component {"object": "Chair", "at": [2000, 2000]}
+               parameter {"name": "Depth Of", "kind": "length", "categories": ["component"]}
+               parameter {"name": "Supplier", "categories": ["component"]}"#,
+    )
+    .unwrap();
+    let chair = s.model.elements.iter().find(|(_, e)| e.category() == "component").map(|(id, _)| *id).unwrap();
+    s.execute("modify", &json!({"id": chair, "params": {"Depth Of": 450, "Supplier": "Acme"}})).unwrap();
+    // Another program calls the property by the name of a parameter the starter "Base Cabinet" object has.
+    assert!(s.model.objects.values().any(|f| f.parameters.iter().any(|p| p.name == "Depth")));
+    let file = openarchistudio_core::ifc::export(&s.model).replace("'Depth Of'", "'Depth'");
+    let i = ifc(file.as_bytes(), "x").unwrap();
+    assert!(!i.model.parameters.contains_key("Depth"), "an object's parameter is not a project parameter too");
+    let kept = i.model.elements.values().find(|e| e.category() == "component").and_then(Element::params).unwrap();
+    assert_eq!(kept.get("Supplier"), Some(&json!("Acme")), "the other values stay");
+    assert!(i.skipped.iter().any(|n| n.contains("Depth") && n.contains("object")), "{:?}", i.skipped);
+}
+
+#[test]
+fn a_property_set_of_more_parameters_than_a_project_holds_comes_in_up_to_them() {
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}"#).unwrap();
+    let file = openarchistudio_core::ifc::export(&s.model);
+    // Every wall, related to one set of more parameters than a project holds.
+    let walls: Vec<String> =
+        file.lines().filter(|l| l.contains("=IFCWALL(")).filter_map(|l| l.split('=').next().map(String::from)).collect();
+    let n = openarchistudio_core::model::MAX_PROJECT_PARAMETERS + 50;
+    let mut extra = String::new();
+    let props: Vec<String> = (0..n)
+        .map(|i| {
+            extra.push_str(&format!("#{}=IFCPROPERTYSINGLEVALUE('P{i}',$,IFCREAL(1.),$);\n", 900_000 + i));
+            format!("#{}", 900_000 + i)
+        })
+        .collect();
+    extra.push_str(&format!("#899998=IFCPROPERTYSET('0aaaaaaaaaaaaaaaaaaaaa',$,'Project Parameters',$,({}));\n", props.join(",")));
+    extra.push_str(&format!("#899999=IFCRELDEFINESBYPROPERTIES('0bbbbbbbbbbbbbbbbbbbbb',$,$,$,({}),#899998);\n", walls.join(",")));
+    let file = file.replacen("ENDSEC;\nEND-ISO", &format!("{extra}ENDSEC;\nEND-ISO"), 1);
+    let i = ifc(file.as_bytes(), "x").unwrap();
+    assert_eq!(i.model.parameters.len(), openarchistudio_core::model::MAX_PROJECT_PARAMETERS);
+    assert!(i.skipped.iter().any(|s| s.contains("parameter")), "{:?}", i.skipped);
+}
+
+#[test]
+fn a_rooms_colour_comes_back_from_ifc_and_one_without_stays_without() {
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(
+        r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
+               wall {"points": [[4000,0],[4000,6000]]}
+               room {"point": [2000, 3000], "name": "Kitchen"}
+               room {"point": [6000, 3000], "name": "Hall"}"#,
+    )
+    .unwrap();
+    let kitchen = s.model.elements.iter().find(|(_, e)| matches!(e, Element::Room(r) if r.name == "Kitchen")).map(|(id, _)| *id);
+    s.execute("type", &json!({"category": "room", "name": "Sage", "colour": [214, 229, 210]})).unwrap();
+    s.execute("modify", &json!({"id": kitchen, "type": "Sage"})).unwrap();
+    let i = ifc(openarchistudio_core::ifc::export(&s.model).as_bytes(), "x").unwrap();
+    let colours: BTreeMap<String, Option<[u8; 3]>> = i
+        .model
+        .elements
+        .values()
+        .filter_map(|e| if let Element::Room(r) = e { Some((r.name.clone(), i.model.room_colour(r))) } else { None })
+        .collect();
+    assert_eq!(colours, BTreeMap::from([("Kitchen".to_string(), Some([214, 229, 210])), ("Hall".to_string(), None)]));
+}
+
+#[test]
+fn components_come_back_from_ifc_where_they_stood() {
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(
+        r#"component {"object": "Table", "variant": "1600 x 900", "at": [2000, 3000], "angle": 30}
+               component {"object": "WC", "at": [-500, 0]}
+               component {"object": "WC", "at": [500, 0], "mirrored": true, "offset": 50}
+               component {"object": "Bed", "at": [6000, 4000], "angle": -90}
+               level {"elevation": 3000, "name": "Level 3"}"#,
+    )
+    .unwrap();
+    let file = openarchistudio_core::ifc::export(&s.model);
+    let i = ifc(file.as_bytes(), "x").unwrap();
+    assert_eq!(i.skipped, Vec::<String>::new());
+    let comps = |m: &Model| -> Vec<openarchistudio_core::model::Component> {
+        m.elements.values().filter_map(|e| if let Element::Component(c) = e { Some(c.clone()) } else { None }).collect()
+    };
+    let (mut before, mut after) = (comps(&s.model), comps(&i.model));
+    before.sort_by(|a, b| a.object.cmp(&b.object));
+    after.sort_by(|a, b| a.object.cmp(&b.object));
+    assert_eq!(after.len(), 4);
+    for (a, b) in before.iter().zip(&after) {
+        assert_eq!((&a.object, &a.type_name, a.level), (&b.object, &b.type_name, b.level));
+        assert_eq!(extent(&s.model, a), extent(&i.model, b), "{} {}", a.object, a.type_name);
+    }
+    let of = |object: &str| after.iter().rfind(|c| c.object == object).unwrap();
+    assert_eq!((of("Table").angle, of("WC").offset), (30.0, 50.0));
+    // A mirror image of a type is that type, mirrored.
+    let mirrored: Vec<(&str, bool)> = after.iter().filter(|c| c.object == "WC").map(|c| (c.type_name.as_str(), c.mirrored)).collect();
+    assert_eq!(mirrored, [("400 x 650", false), ("400 x 650", true)]);
+    // Its forms, as the file had them: in their materials, which come in with their colours.
+    let bed = &i.model.objects["Bed"];
+    let mut made_of: Vec<&str> = bed.forms.iter().map(|f| f.material.as_str()).collect();
+    made_of.sort_unstable();
+    made_of.dedup();
+    assert_eq!(made_of, ["Fabric", "Timber"]);
+    assert_eq!(i.model.materials["Fabric"].color, s.model.materials["Fabric"].color);
+}
+
+/// An IFC4 file in mm whose proxies are named `name` and are each a profile through `ring`'s
+/// corners, scaled by its number, extruded `depth` along `dir`.
+fn proxies(name: &str, n: usize, ring: &[(f64, f64)], dir: &str, depth: f64) -> String {
+    let mut out = String::from(
+        "ISO-10303-21;HEADER;FILE_SCHEMA(('IFC4'));ENDSEC;DATA;
+#1=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#2=IFCUNITASSIGNMENT((#1));
+#3=IFCPROJECT('p',$,'Proxies',$,$,$,$,$,#2);
+#4=IFCCARTESIANPOINT((0.,0.,0.));
+#5=IFCAXIS2PLACEMENT3D(#4,$,$);
+#6=IFCLOCALPLACEMENT($,#5);
+#7=IFCBUILDINGSTOREY('s',$,'Level 0',$,$,#6,$,$,.ELEMENT.,0.);
+",
+    );
+    let mut ids = Vec::new();
+    for k in 0..n {
+        let base = 100 + k * 20;
+        let scale = 1.0 + k as f64 / 10.0;
+        let pts: Vec<String> = ring
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| format!("#{}=IFCCARTESIANPOINT(({:.1},{:.1}));", base + i, x * scale, y * scale))
+            .collect();
+        let refs: Vec<String> = (0..ring.len()).chain([0]).map(|i| format!("#{}", base + i)).collect();
+        out.push_str(&format!(
+                "{}\n#{l}=IFCPOLYLINE(({}));\n#{pr}=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{l});\n#{d}=IFCDIRECTION(({dir}));\n#{x}=IFCEXTRUDEDAREASOLID(#{pr},$,#{d},{depth:.1});\n#{rep}=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#{x}));\n#{sh}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}));\n#{at}=IFCCARTESIANPOINT(({}.,0.,0.));\n#{ax}=IFCAXIS2PLACEMENT3D(#{at},$,$);\n#{pl}=IFCLOCALPLACEMENT(#6,#{ax});\n#{e}=IFCBUILDINGELEMENTPROXY('g{k}',$,'{name}',$,$,#{pl},#{sh},$,.ELEMENT.);\n",
+                pts.join("\n"),
+                refs.join(","),
+                k * 3000,
+                l = base + 10,
+                pr = base + 11,
+                d = base + 12,
+                x = base + 13,
+                rep = base + 14,
+                sh = base + 15,
+                at = base + 16,
+                ax = base + 17,
+                pl = base + 18,
+                e = base + 19,
+            ));
+        ids.push(format!("#{}", base + 19));
+    }
+    out.push_str(&format!("#99=IFCRELCONTAINEDINSPATIALSTRUCTURE('r',$,$,$,({}),#7);\nENDSEC;END-ISO-10303-21;", ids.join(",")));
+    out
+}
+
+#[test]
+fn holes_in_a_slab_come_in_as_its_openings_or_as_the_shafts_through_it() {
+    let i = ifc(holed("#35=IFCSLAB('f',$,'Slab',$,$,#6,#34,$,.FLOOR.);", 35).as_bytes(), "x").unwrap();
+    assert_eq!(i.skipped, Vec::<String>::new());
+    let Some(Element::Floor(f)) = only(&i.model, "floor").first().copied() else { panic!("no floor") };
+    assert_eq!(f.openings, [[P2(1000.0, 1000.0), P2(1000.0, 2000.0), P2(2500.0, 2000.0), P2(2500.0, 1000.0)]]);
+    let Some(Element::Shaft(sh)) = only(&i.model, "shaft").first().copied() else { panic!("no shaft") };
+    assert_eq!(geom::area(&sh.boundary).abs(), 1_000_000.0);
+    let floor = i.model.elements.iter().find(|(_, e)| e.category() == "floor").map(|(id, _)| *id);
+    assert_eq!(openarchistudio_core::commands::element_json(&i.model, floor.unwrap_or_default())["area_m2"], 21.5, "6 x 4 less 1.5 and 1");
+}
+
+#[test]
+fn holes_in_a_ceiling_come_in_as_its_openings_or_as_the_shafts_through_it() {
+    let i = ifc(holed("#35=IFCCOVERING('f',$,'Ceiling',$,$,#6,#34,$,.CEILING.);", 35).as_bytes(), "x").unwrap();
+    assert_eq!(i.skipped, Vec::<String>::new());
+    let Some(Element::Ceiling(c)) = only(&i.model, "ceiling").first().copied() else { panic!("no ceiling") };
+    assert_eq!(c.openings, [[P2(1000.0, 1000.0), P2(1000.0, 2000.0), P2(2500.0, 2000.0), P2(2500.0, 1000.0)]]);
+    assert_eq!(only(&i.model, "shaft").len(), 1);
+    let ceiling = i.model.elements.iter().find(|(_, e)| e.category() == "ceiling").map(|(id, _)| *id);
+    assert_eq!(
+        openarchistudio_core::commands::element_json(&i.model, ceiling.unwrap_or_default())["area_m2"],
+        21.5,
+        "6 x 4 less 1.5 and 1"
+    );
+}
+
+#[test]
+fn open_seeds_elements_as_ifc_does() {
+    // The command path hashes, parses, drops the text and imports: the model is `ifc`'s, GUIDs and all.
+    let text = holed("#35=IFCSLAB('f',$,'Slab',$,$,#6,#34,$,.FLOOR.);", 35);
+    let dir = std::env::temp_dir().join(format!("openarchistudio-test-{}-open-seeds-elements", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("holes.ifc");
+    std::fs::write(&path, &text).unwrap();
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.execute("open", &json!({"path": path})).unwrap();
+    let guids = |m: &Model| {
+        let mut out: Vec<Guid> = m.elements.with_guids().map(|(_, g, _)| g).collect();
+        out.sort_unstable();
+        out
+    };
+    assert_eq!(guids(&s.model), guids(&ifc(text.as_bytes(), "holes").unwrap().model));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_written_back_keeps_its_project_site_and_building_globalids() {
+    let ring = [(0.0, 0.0), (500.0, 0.0), (500.0, 300.0), (0.0, 300.0)];
+    let (project, site, building) = ("2O2Fr$t4X7Zf8NOew3FLOH", "1hqIFTRjfV6AWq_bMtnZwI", "0yJ5ayD3P8tx3eUBfrjlEx");
+    let spatial = format!(
+        "#8=IFCSITE('{site}',$,'Site',$,$,#6,$,$,.ELEMENT.,$,$,$,$,$);\n#9=IFCBUILDING('{building}',$,'B',$,$,#6,$,$,.ELEMENT.,$,$,$);\n#7=IFCBUILDINGSTOREY"
+    );
+    let (storey, element) = ("3Gx9R2kLp0YtWq8ZbNc1Vd", "0Kt7mQ2sXy4Hb9LcRw3PzA");
+    let file = proxies("Box", 1, &ring, "0.,0.,1.", 450.0)
+        .replace("IFCPROJECT('p'", &format!("IFCPROJECT('{project}'"))
+        .replace("IFCBUILDINGSTOREY('s'", &format!("IFCBUILDINGSTOREY('{storey}'"))
+        .replace("IFCBUILDINGELEMENTPROXY('g0'", &format!("IFCBUILDINGELEMENTPROXY('{element}'"))
+        .replace("#7=IFCBUILDINGSTOREY", &spatial);
+    // Every GlobalId an export writes, each once.
+    let unique = |text: &str| {
+        let ids: Vec<&str> = text.lines().filter_map(|l| l.split_once("('")).filter_map(|(_, rest)| rest.get(..22)).collect();
+        let set: HashSet<&str> = ids.iter().copied().collect();
+        assert_eq!(set.len(), ids.len(), "a GlobalId written twice: {text}");
+    };
+    // Each read is a project of its own, but what the file named keeps its name: read twice, written twice, the same, and
+    // beside the storey's and the element's own.
+    let read = || ifc(file.as_bytes(), "x").unwrap().model;
+    let (first, second) = (openarchistudio_core::ifc::export(&read()), openarchistudio_core::ifc::export(&read()));
+    for (class, id) in [("IFCPROJECT", project), ("IFCSITE", site), ("IFCBUILDING", building), ("IFCBUILDINGSTOREY", storey)] {
+        let written = format!("={class}('{id}'");
+        assert!(first.contains(&written) && second.contains(&written), "{class} is written as {id}: {first}");
+    }
+    assert!(first.contains(&format!("('{element}'")), "the element keeps its own: {first}");
+    unique(&first);
+    // They go with the project's file, and come back from it.
+    let m = read();
+    let (back, left_out) = Model::read(&serde_json::to_string(&m).unwrap()).unwrap();
+    assert!(left_out.is_empty(), "{left_out:?}");
+    assert_eq!(back.spatial_guids, m.spatial_guids);
+    // A file that gives its site the GlobalId of an element keeps it for the element; the site's is the export's own.
+    let reused = file.replace(&format!("IFCSITE('{site}'"), &format!("IFCSITE('{element}'"));
+    let m = ifc(reused.as_bytes(), "x").unwrap().model;
+    assert_eq!(m.spatial_guids.site, None);
+    unique(&openarchistudio_core::ifc::export(&m));
+    // A file whose GlobalIds aren't GlobalIds keeps none, and its export makes its own, as a project of OpenArchiStudio's does.
+    let unnamed = ifc(proxies("Box", 1, &ring, "0.,0.,1.", 450.0).as_bytes(), "x").unwrap().model;
+    assert_eq!(unnamed.spatial_guids, openarchistudio_core::ifc::SpatialGuids::default());
+    // A project of OpenArchiStudio's own has none, writes none in its file, and exports the same GlobalIds every time.
+    let native = openarchistudio_core::engine::Session::new().model;
+    assert!(serde_json::to_value(&native).unwrap().get("spatial_guids").is_none());
+    let project_line = |text: &str| text.lines().find(|l| l.contains("=IFCPROJECT(")).map(str::to_string);
+    assert_eq!(project_line(&openarchistudio_core::ifc::export(&native)), project_line(&openarchistudio_core::ifc::export(&native)));
+}
+
+/// Where element `e` of `m` stands, to tell it from the others of its category: a wall's middle, a door's and a window's the
+/// middle of their wall, a component's point, a railing's the length of its host's category (none: 0); there is one of each
+/// of the others in these projects.
+fn spot(m: &Model, e: &Element) -> Option<(i64, i64)> {
+    let at = |p: P2| (p.0.round() as i64, p.1.round() as i64);
+    Some(match e {
+        Element::Wall(w) => at((w.start + w.end) * 0.5),
+        Element::Door(o) | Element::Window(o) => at(m.wall(o.host).map(|w| (w.start + w.end) * 0.5)?),
+        Element::Component(c) => at(c.at),
+        Element::Railing(r) => (r.host.and_then(|h| m.elements.get(h)).map_or(0, |h| h.category().len() as i64), 0),
+        _ => (0, 0),
+    })
+}
+
+/// What each element of `m` holds of its phase and its option, by category and where it stands: a mark, or a property
+/// another program wrote, is no part of what these tests are about.
+fn held(m: &Model) -> BTreeMap<(&'static str, (i64, i64)), serde_json::Value> {
+    use openarchistudio_core::phasing::{CREATED, DEMOLISHED, OPTION};
+    let phased = |e: &Element| -> BTreeMap<String, serde_json::Value> {
+        e.params()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| [CREATED, DEMOLISHED, OPTION].contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    };
+    m.elements.values().filter(|e| e.params().is_some()).filter_map(|e| Some(((e.category(), spot(m, e)?), json!(phased(e))))).collect()
+}
+
+/// What each element of `m` that can be phased is in phase `phase`, keyed as `held` keys them.
+fn standing(m: &Model, phase: &str) -> BTreeMap<(&'static str, (i64, i64)), Option<openarchistudio_core::phasing::Status>> {
+    let at = openarchistudio_core::phasing::index(m, phase).unwrap_or(0);
+    m.elements
+        .values()
+        .filter(|e| e.params().is_some())
+        .filter_map(|e| Some(((e.category(), spot(m, e)?), openarchistudio_core::phasing::status(m, e, at))))
+        .collect()
+}
+
+/// A project's phasing, as a project file holds it.
+fn phasing_of(m: &Model) -> serde_json::Value {
+    json!({"phases": m.phases, "filters": m.phase_filters, "overrides": m.phase_overrides, "sets": m.option_sets})
+}
+
+#[test]
+fn phases_and_design_options_survive_save_as_ifc_and_open() {
+    use crate::drawn::{house, run};
+    let mut s = openarchistudio_core::engine::Session::new();
+    let walls = house(&mut s);
+    let door = run(&mut s, "door", json!({"at": [2000, 0]}))["id"].as_u64().unwrap();
+    run(&mut s, "window", json!({"at": [8000, 3000]}));
+    let late = run(&mut s, "door", json!({"at": [8000, 1500]}))["id"].as_u64().unwrap();
+    let room = run(&mut s, "room", json!({"point": [4000, 3000]}))["id"].as_u64().unwrap();
+    let chair = run(&mut s, "component", json!({"object": "Chair", "at": [2000, 2000]}))["id"].as_u64().unwrap();
+    run(&mut s, "phase", json!({"name": "Demolition", "before": "New Construction"}));
+    run(&mut s, "phase", json!({"name": "Landscape"}));
+    let filter = json!({"name": "Renovation", "new": "overridden", "existing": "by-category", "demolished": "not-displayed", "temporary": "not-displayed"});
+    run(&mut s, "phase_filter", filter);
+    run(&mut s, "phase", json!({"overrides": {"new": {"cut": {"color": [0, 0, 200]}}}}));
+    run(&mut s, "option", json!({"set": "Facade", "options": ["Brick", "Glass"], "primary": "Glass"}));
+    run(&mut s, "option", json!({"set": "Roof", "options": ["Hip", "Gable", "Flat"]}));
+    for (id, values) in [
+        (walls[1], json!({"Phase Created": "New Construction"})),
+        (walls[2], json!({"Phase Demolished": "Demolition", "Design Option": "Facade: Brick"})),
+        (walls[3], json!({"Phase Created": "Demolition", "Phase Demolished": "New Construction"})),
+        // The first phase, said and not: a door that says it doesn't follow its wall, even one made later, and neither
+        // does a chair.
+        (door, json!({"Phase Created": "Existing"})),
+        (late, json!({"Phase Created": "Existing"})),
+        (room, json!({"Design Option": "Roof: Gable"})),
+        (chair, json!({"Phase Created": "Existing", "Design Option": "Facade: Glass"})),
+    ] {
+        run(&mut s, "modify", json!({"id": id, "params": values}));
+    }
+    let path = std::env::temp_dir().join(format!("openarchistudio-phasing-{}.ifc", std::process::id()));
+    run(&mut s, "save", json!({"path": path.to_str().unwrap()}));
+    let mut t = openarchistudio_core::engine::Session::new();
+    let r = run(&mut t, "open", json!({"path": path.to_str().unwrap()}));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(r["skipped"], json!([]));
+    assert_eq!(phasing_of(&t.model), phasing_of(&s.model), "the phases in order, the filters, the overrides and the sets");
+    assert_eq!(t.model.phases, ["Existing", "Demolition", "New Construction", "Landscape"]);
+    let (before, after) = (held(&s.model), held(&t.model));
+    assert_eq!(after.len(), 9, "four walls, two doors, a window, a room and a chair");
+    assert_eq!(after, before, "every element holds what it held, and the others hold none");
+    // What it comes to, in every phase: the window follows its wall into the new phase, and the door made in the first
+    // is there before the wall it is in.
+    for phase in &s.model.phases {
+        assert_eq!(standing(&t.model, phase), standing(&s.model, phase), "in {phase}");
+    }
+    assert_eq!(standing(&s.model, "Existing")[&("door", (8000, 3000))], Some(openarchistudio_core::phasing::Status::New));
+    assert_eq!(standing(&s.model, "Existing")[&("wall", (8000, 3000))], None);
+}
+
+#[test]
+fn every_kind_of_element_that_holds_parameters_keeps_its_phase_and_option() {
+    use openarchistudio_core::testing::house::run;
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(
+        r#"wall {"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true}
+               door {"at": [4000, 0]}
+               window {"at": [8000, 3000]}
+               room {"point": [4000, 3000]}
+               floor {}
+               ceiling {"point": [4000, 3000]}
+               roof {}
+               column {"at": [3000, 5500]}
+               component {"object": "Chair", "at": [2000, 2000]}
+               phase {"name": "Landscape"}
+               option {"set": "Facade", "options": ["Brick", "Glass"]}"#,
+    )
+    .unwrap();
+    let stair =
+        run(&mut s, "stair", json!({"start": [20000, 0], "angle": 90, "width": 1100, "landings": [{"at": 9, "turn": 180}]}))["id"].clone();
+    run(&mut s, "railing", json!({"host": stair}));
+    let ramp =
+        run(&mut s, "ramp", json!({"start": [30000, 0], "angle": 0, "height": 450, "landings": [{"at": 300, "turn": -90}]}))["id"].clone();
+    run(&mut s, "railing", json!({"host": ramp, "side": "left"}));
+    run(&mut s, "railing", json!({"path": [[0, -500], [3000, -500]]}));
+    // Each of them holds something of its own: the kinds that have more than one differ within the kind.
+    let values = [
+        json!({"Phase Created": "New Construction"}),
+        json!({"Phase Demolished": "New Construction"}),
+        json!({"Design Option": "Facade: Glass"}),
+        json!({"Phase Created": "Existing", "Design Option": "Facade: Brick"}),
+        json!({"Phase Created": "New Construction", "Phase Demolished": "Landscape", "Design Option": "Facade: Glass"}),
+    ];
+    let ids: Vec<Id> = s.model.elements.iter().filter(|(_, e)| e.params().is_some()).map(|(id, _)| *id).collect();
+    for (i, id) in ids.iter().enumerate() {
+        run(&mut s, "modify", json!({"id": id, "params": values[i % values.len()]}));
+    }
+    let path = std::env::temp_dir().join(format!("openarchistudio-phasing-kinds-{}.ifc", std::process::id()));
+    run(&mut s, "save", json!({"path": path.to_str().unwrap()}));
+    let mut t = openarchistudio_core::engine::Session::new();
+    let r = run(&mut t, "open", json!({"path": path.to_str().unwrap()}));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(r["skipped"], json!([]));
+    let (before, after) = (held(&s.model), held(&t.model));
+    let kinds: BTreeSet<&str> = before.keys().map(|(cat, _)| *cat).collect();
+    assert_eq!(kinds.len(), 12, "all twelve kinds that hold parameters: {kinds:?}");
+    assert_eq!(after, before);
+    for phase in &s.model.phases {
+        assert_eq!(standing(&t.model, phase), standing(&s.model, phase), "in {phase}");
+    }
+}
+
+#[test]
+fn names_in_other_scripts_and_with_quotes_come_back_whole() {
+    use crate::drawn::{house, run};
+    let mut s = openarchistudio_core::engine::Session::new();
+    run(&mut s, "new", json!({"language": "pt"}));
+    let walls = house(&mut s);
+    // What a STEP string and the JSON inside one both have to escape, and what neither writes in ASCII.
+    let (phase, set, option) = (r#"O'Neil "Anexo" \ fase ç 😀"#, "Fachada", r#"Vidro "temperado""#);
+    run(&mut s, "phase", json!({"name": phase}));
+    run(&mut s, "option", json!({"set": set, "options": [option, "Tijolo"]}));
+    run(&mut s, "phase_filter", json!({"name": r#"Só o "novo""#, "new": "by-category", "existing": "not-displayed"}));
+    run(&mut s, "modify", json!({"id": walls[1], "params": {"Phase Created": phase, "Design Option": format!("{set}: {option}")}}));
+    run(&mut s, "modify", json!({"id": walls[2], "params": {"Phase Created": "Nova construção"}}));
+    let path = std::env::temp_dir().join(format!("openarchistudio-phasing-names-{}.ifc", std::process::id()));
+    run(&mut s, "save", json!({"path": path.to_str().unwrap()}));
+    let mut t = openarchistudio_core::engine::Session::new();
+    let r = run(&mut t, "open", json!({"path": path.to_str().unwrap()}));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(r["skipped"], json!([]));
+    assert_eq!(phasing_of(&t.model), phasing_of(&s.model));
+    assert_eq!(t.model.phases, ["Existente", "Nova construção", phase]);
+    assert_eq!(held(&t.model), held(&s.model));
+}
+
+/// The file OpenArchiStudio writes of a house with a wall made in a later phase, one made then and taken down in another, one in
+/// an option, and the project's own filter and overrides.
+fn phased_file() -> String {
+    use crate::drawn::{house, run};
+    let mut s = openarchistudio_core::engine::Session::new();
+    let walls = house(&mut s);
+    run(&mut s, "phase", json!({"name": "Demolition", "before": "New Construction"}));
+    run(&mut s, "option", json!({"set": "Facade", "options": ["Brick", "Glass"]}));
+    run(&mut s, "phase_filter", json!({"name": "Renovation", "new": "overridden", "temporary": "not-displayed"}));
+    run(&mut s, "phase", json!({"overrides": {"new": {"cut": {"color": [0, 0, 200]}}}}));
+    for (id, values) in [
+        (walls[1], json!({"Phase Created": "New Construction"})),
+        (walls[2], json!({"Phase Created": "Demolition", "Phase Demolished": "New Construction"})),
+        (walls[3], json!({"Design Option": "Facade: Glass"})),
+    ] {
+        run(&mut s, "modify", json!({"id": id, "params": values}));
+    }
+    openarchistudio_core::ifc::export(&s.model)
+}
+
+#[test]
+fn an_ifc_without_the_phasing_set_opens_as_a_new_project_does() {
+    let new = Model::new("x");
+    let usual = phasing_of(&new);
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(openarchistudio_core::sample::SAMPLE).unwrap();
+    // A file from another tool, and one of OpenArchiStudio's own that uses no phases.
+    for file in [meshes("0.,0.,0."), openarchistudio_core::ifc::export(&s.model)] {
+        let i = ifc(file.as_bytes(), "x").unwrap();
+        assert_eq!(phasing_of(&i.model), usual);
+        assert!(held(&i.model).values().all(|v| v == &json!({})), "no element holds a phase or an option");
+        // A set another tool calls its own, with a `Phase Created` in it, isn't OpenArchiStudio's to read.
+        let walls: Vec<String> =
+            file.lines().filter(|l| l.contains("=IFCWALL(")).filter_map(|l| l.split('=').next().map(String::from)).collect();
+        let foreign = format!(
+            "#899990=IFCPROPERTYSINGLEVALUE('Phase Created',$,IFCLABEL('New Construction'),$);\n\
+                 #899991=IFCPROPERTYSET('0aaaaaaaaaaaaaaaaaaaaa',$,'Phasing',$,(#899990));\n\
+                 #899992=IFCRELDEFINESBYPROPERTIES('0bbbbbbbbbbbbbbbbbbbbb',$,$,$,({}),#899991);\n",
+            walls.join(",")
+        );
+        let end = file.rfind("ENDSEC;").unwrap();
+        let theirs = format!("{}{foreign}{}", &file[..end], &file[end..]);
+        assert!(theirs.contains("'Phasing'"));
+        let i = ifc(theirs.as_bytes(), "x").unwrap();
+        assert_eq!(phasing_of(&i.model), usual);
+        assert!(held(&i.model).values().all(|v| v == &json!({})), "{:?}", held(&i.model));
+    }
+}
+
+#[test]
+fn a_phasing_set_that_breaks_a_rule_is_left_out_and_the_elements_stay() {
+    let file = phased_file();
+    let base = ifc(file.as_bytes(), "x").unwrap();
+    assert_eq!(base.skipped, Vec::<String>::new());
+    let good = held(&base.model);
+    let wall = |x, y| ("wall", (x, y));
+    // The walls: the south one holds nothing, the east a phase, the north a phase and a demolition, the west an option.
+    assert_eq!(good[&wall(8000, 3000)], json!({"Phase Created": "New Construction"}));
+    assert_eq!(good[&wall(4000, 6000)], json!({"Phase Created": "Demolition", "Phase Demolished": "New Construction"}));
+    assert_eq!(good[&wall(0, 3000)], json!({"Design Option": "Facade: Glass"}));
+    let text = |name: &str, value: &str| format!("IFCPROPERTYSINGLEVALUE('{name}',$,IFCTEXT('{value}'),$)");
+    // (what to change in the file, what is then left out of the model, and what the import says).
+    let cases = [
+        (
+            text("Phase Created", "New Construction"),
+            text("Phase Created", "Nowhere"),
+            vec![(wall(8000, 3000), json!({}))],
+            "phase or design option",
+        ),
+        (
+            text("Phase Demolished", "New Construction"),
+            text("Phase Demolished", "Existing"),
+            vec![(wall(4000, 6000), json!({"Phase Created": "Demolition"}))],
+            "before",
+        ),
+        (
+            text("Design Option", "Facade: Glass"),
+            text("Design Option", "Roof: Gable"),
+            vec![(wall(0, 3000), json!({}))],
+            "phase or design option",
+        ),
+        // A project that can't have these phases has none of the values that name a phase it doesn't.
+        (
+            "IFCTEXT('Existing'),IFCTEXT('Demolition')".into(),
+            "IFCTEXT('Existing'),IFCTEXT('Existing')".into(),
+            vec![
+                (wall(4000, 6000), json!({"Phase Demolished": "New Construction"})),
+                (wall(8000, 3000), json!({"Phase Created": "New Construction"})),
+            ],
+            "the project's phases",
+        ),
+        // A list with something in it that isn't a name.
+        (
+            "IFCTEXT('Existing'),IFCTEXT('Demolition')".into(),
+            "IFCTEXT('Existing'),IFCINTEGER(7)".into(),
+            vec![(wall(4000, 6000), json!({"Phase Demolished": "New Construction"}))],
+            "the project's phases: it isn't a list of names",
+        ),
+        (r#"{"Facade":"#.into(), r#"{"Facade"#.into(), vec![(wall(0, 3000), json!({}))], "the project's design option sets"),
+        (r#""primary":"Brick""#.into(), r#""primary":"Nope""#.into(), vec![(wall(0, 3000), json!({}))], "its primary"),
+        (r#""temporary":"not-displayed""#.into(), r#""temporary":"gone""#.into(), vec![], "the project's phase filters"),
+        ("[0,0,200]".into(), "[0,0,999]".into(), vec![], "the project's phase overrides"),
+    ];
+    for (from, to, left_out, says) in cases {
+        assert!(file.contains(&from), "{from}");
+        let i = ifc(file.replacen(&from, &to, 1).as_bytes(), "x").unwrap_or_else(|e| panic!("{to}: {e}"));
+        assert!(i.skipped.iter().any(|s| s.contains(says)), "{to}: {says}: {:?}", i.skipped);
+        let mut want = good.clone();
+        want.extend(left_out);
+        let (got, usual) = (held(&i.model), phasing_of(&Model::new("x")));
+        assert_eq!(got, want, "{to}");
+        // What can't be had is the project's own, not a mix: it has the usual one.
+        let kept = phasing_of(&i.model);
+        match says {
+            s if s.starts_with("the project's phases") => assert_eq!(kept["phases"], usual["phases"]),
+            "the project's phase filters" => assert_eq!(kept["filters"], usual["filters"]),
+            "the project's phase overrides" => assert_eq!(kept["overrides"], usual["overrides"]),
+            "the project's design option sets" | "its primary" => assert_eq!(kept["sets"], usual["sets"]),
+            _ => assert_eq!(kept, phasing_of(&base.model), "{to}"),
+        }
+    }
+}
+
+/// `file` with every property called `name` holding `value`, in STEP.
+fn with_value(file: &str, name: &str, value: &str) -> String {
+    file.lines()
+        .map(|l| match l.split_once('=') {
+            Some((head, body)) if body.starts_with(&format!("IFCPROPERTYSINGLEVALUE('{name}',")) => {
+                format!("{head}=IFCPROPERTYSINGLEVALUE('{name}',$,{value},$);")
+            }
+            Some((head, body)) if body.starts_with(&format!("IFCPROPERTYLISTVALUE('{name}',")) => {
+                format!("{head}=IFCPROPERTYLISTVALUE('{name}',$,{value},$);")
+            }
+            _ => l.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn nothing_a_phasing_set_holds_stops_a_file_from_opening_or_takes_an_element_with_it() {
+    let file = phased_file();
+    let base = ifc(file.as_bytes(), "x").unwrap();
+    let deep = format!("{}{}", "[".repeat(5000), "]".repeat(5000));
+    let nasty = [
+        "$".to_string(),
+        "IFCTEXT('')".into(),
+        "IFCTEXT('x')".into(),
+        "IFCTEXT('{')".into(),
+        "IFCTEXT('null')".into(),
+        "IFCTEXT('[]')".into(),
+        "IFCTEXT('{}')".into(),
+        r#"IFCTEXT('{"a":1}')"#.into(),
+        r#"IFCTEXT('"x"')"#.into(),
+        r#"IFCTEXT('{"": {"options": [], "primary": ""}}')"#.into(),
+        r#"IFCTEXT('{"S": {"options": ["a"], "primary": "a"}, "T: U": {"options": ["a"], "primary": "a"}}')"#.into(),
+        format!("IFCTEXT('{deep}')"),
+        format!("IFCTEXT('{}')", "x".repeat(300)),
+        "IFCTEXT('\\X2\\D83D\\X0\\')".into(),
+        "IFCINTEGER(7)".into(),
+        "IFCREAL(1.5)".into(),
+        "IFCBOOLEAN(.T.)".into(),
+        "(IFCTEXT('a'),IFCTEXT('a'))".into(),
+        format!("({})", vec!["IFCTEXT('p')"; 200].join(",")),
+        "()".into(),
+        "#999".into(),
+    ];
+    for name in ["Phases", "Phase Filters", "Phase Overrides", "Design Option Sets", "Phase Created", "Phase Demolished", "Design Option"] {
+        for value in &nasty {
+            let i = ifc(with_value(&file, name, value).as_bytes(), "x").unwrap_or_else(|e| panic!("{name} = {value:.60}: {e}"));
+            assert_eq!(i.model.elements.len(), base.model.elements.len(), "{name} = {value:.60}");
+            assert!(i.model.check().is_ok(), "{name} = {value:.60}");
+        }
+    }
+}

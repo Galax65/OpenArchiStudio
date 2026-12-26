@@ -1,0 +1,33 @@
+[package]
+name = "openarchistudio-model"
+description = "OpenArchiStudio's building model: elements, types, checks, schedules, codes and what is worked out from them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["laz"]
+# LAZ scans are read ([openarchistudio-formats](../formats/Cargo.toml)).
+laz = ["openarchistudio-parametric/default"]
+oracles = ["openarchistudio-parametric/oracles"]
+
+[dependencies]
+openarchistudio-parametric.workspace = true
+encoding_rs = { workspace = true }
+krilla = { workspace = true }
+openarchistudio-i18n = { workspace = true }
+openarchistudio-oas = { workspace = true }
+quick-xml = { version = "0.41", features = ["serialize"] }
+rayon = { workspace = true }
+roxmltree = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[dev-dependencies]
+# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
+openarchistudio-model = { workspace = true, features = ["oracles"] }
+tiny-skia = { workspace = true }

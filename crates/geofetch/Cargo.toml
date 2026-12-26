@@ -19,3 +19,7 @@ serde_json = { workspace = true }
 ureq = { workspace = true }
 ring = { workspace = true }
 png = { workspace = true }
+
+[dev-dependencies]
+# One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
+openarchistudio-core = { workspace = true, features = ["oracles"] }

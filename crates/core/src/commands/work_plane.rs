@@ -2,9 +2,16 @@
 //! form or reference line, or a project's components, put on another plane; and the `host` a component is placed on.
 
 use super::*;
-use crate::model::{FaceRole, HostRef, Hosted, ReferencePlane};
-use crate::object::{Expr, Frame, PlaneRef};
-use crate::view3d::{P3, dot, sub};
+use crate::model::FaceRole;
+use crate::model::HostRef;
+use crate::model::Hosted;
+use crate::model::ReferencePlane;
+use crate::object::Expr;
+use crate::object::Frame;
+use crate::object::PlaneRef;
+use crate::view3d::P3;
+use crate::view3d::dot;
+use crate::view3d::sub;
 
 /// `[x, y]` (at `z`) or `[x, y, z]` under `key`, mm within [`MAX_COORD`]: which of the two it was given as, and the point.
 fn point2or3(c: &str, p: &Value, key: &str, z: f64) -> Result<Option<(bool, P3)>, String> {

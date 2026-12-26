@@ -1,23 +1,35 @@
 //! Native formats shared by project commands, both desktops and the library.
-use std::path::{Path, PathBuf};
+
+pub use openarchistudio_exchange::files::*;
+use std::path::Path;
+use std::path::PathBuf;
 
 /// A project's, which Save As offers first.
 pub const PROJECT: &str = "arch";
+
 /// A project's backup, the recovery copy autosave keeps.
 pub const BACKUP: &str = "barch";
+
 pub const TEMPLATE: &str = "tarch";
+
 pub const OBJECT: &str = "oas";
+
 pub const PACKAGE: &str = "oaslib";
+
 /// Shared pictures and style definitions.
 pub const ASSETS: &str = "oasassets";
+
 /// A technical standard of the project's, taken out to share or brought back (`standards.rs`).
 pub const STANDARD: &str = "oasstd";
 
 pub const PROJECTS: [&str; 3] = [PROJECT, TEMPLATE, BACKUP];
+
 /// Native models and IFC files offered by the project and link dialogs.
 pub const MODELS: [&str; 4] = [PROJECT, TEMPLATE, BACKUP, "ifc"];
+
 /// What Save As offers: a project or a template.
 pub const SAVED: [&str; 2] = [PROJECT, TEMPLATE];
+
 pub const OBJECT_SOURCES: [&str; 1] = [OBJECT];
 
 pub fn is_object(path: &Path) -> bool {
@@ -146,23 +158,6 @@ fn checked_object(
         return Err(format!("another object already uses the name {name}"));
     }
     Ok((f, first))
-}
-
-/// Keep resource keys independent of the UI language, even in a translated project.
-pub(crate) fn bundled_object(source: &str, language: crate::language::Language) -> Result<serde_json::Value, String> {
-    bundled_with_materials(source, |key| language.word(key).to_owned())
-}
-
-fn bundled_with_materials(source: &str, resolve: impl Fn(&str) -> String) -> Result<serde_json::Value, String> {
-    let mut def = openarchistudio_oas::decode(serde_json::from_str(source).map_err(|e| e.to_string())?)?;
-    for p in def["parameters"].as_array_mut().ok_or("missing inputs")? {
-        if p["kind"] == "material"
-            && let Some(key) = p["value"].as_str()
-        {
-            p["value"] = serde_json::Value::String(resolve(key));
-        }
-    }
-    Ok(def)
 }
 
 /// Optional native objects. No file reader is needed and no definition is added

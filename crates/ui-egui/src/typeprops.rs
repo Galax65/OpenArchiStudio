@@ -217,7 +217,7 @@ pub(crate) struct Table<'u> {
     /// Whether the rows after this take the pointer.
     enabled: bool,
     /// Where each run of two-column rows starts and ends, which the column's rule is drawn down.
-    rows: Vec<(f32, f32)>,
+    pub rows: Vec<(f32, f32)>,
     /// The labels of the rows lit, as a picture beside the table picks what they set; with `seek`, scrolled to the first.
     lit: Vec<String>,
     seek: bool,
