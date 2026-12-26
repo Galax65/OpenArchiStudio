@@ -12,10 +12,10 @@ workspace = true
 [features]
 # The checks of what the core's crates work out from what changed against the whole computation, and what their tests count and share.
 # Only tests ask for it.
-oracles = []
+oracles = ["dep:openarchistudio-features"]
 
 [dependencies]
-openarchistudio-features.workspace = true
+openarchistudio-features = { workspace = true, optional = true }
 getrandom = { workspace = true }
 openarchistudio-i18n = { workspace = true }
 serde = { workspace = true }

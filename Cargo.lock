@@ -3213,7 +3213,6 @@ dependencies = [
  "num-traits",
  "once_cell",
  "proc-macro2",
- "quote",
  "serde_core",
  "smallvec",
  "strict-num",

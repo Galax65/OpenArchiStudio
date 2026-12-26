@@ -6,9 +6,14 @@
 OPENARCHISTUDIO_TEST_SOURCE_ID = "1"
 
 # Without it the compiler optimises the whole program over again ("thin local" LTO) after each changed line: 287 s for the core's
-# tests, and 111 s without, for tests a tenth slower. No debug info, as in ci/fast-build.toml: programs of 500 MB otherwise.
+# tests, and 111 s without, for tests a tenth slower. A flag, not `lto = "off"` in the profile below: Cargo gives that to what a program
+# is made of and not to a library only the procedural macros use, so whether some test used `syn` too decided which build of it, of
+# `serde` and of all the core a selection got.
+[build]
+rustflags = ["-Clto=off"]
+
+# No debug info, as in ci/fast-build.toml: programs of 500 MB otherwise.
 [profile.dev]
-lto = "off"
 debug = 0
 
 # Outside crates are built once and used by every test: the window's tests draw thousands of frames through them.

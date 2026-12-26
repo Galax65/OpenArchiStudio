@@ -46,6 +46,7 @@ serde_json = { workspace = true }
 openarchistudio-window-features.workspace = true
 openarchistudio-assistant = { workspace = true, features = ["testing"] }
 openarchistudio-dwg = { workspace = true, features = ["testing"] }
+openarchistudio-geofetch = { workspace = true, features = ["testing"] }
 openarchistudio-update = { workspace = true, features = ["testing"] }
 # One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
 openarchistudio-core = { workspace = true, features = ["oracles"] }

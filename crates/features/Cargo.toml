@@ -66,5 +66,4 @@ windows-sys = { version = "0.61", features = [
 [build-dependencies]
 fastrand = "2"
 proc-macro2 = { version = "1", features = ["span-locations"] }
-quote = "1"
 syn = { version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
