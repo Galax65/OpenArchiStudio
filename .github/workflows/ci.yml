@@ -51,10 +51,10 @@ jobs:
           # from the draw before (21 and 16 minutes on Windows, which took the job past its limit).
           # 150 for Windows: on 2026-12-07 a green run took 85 minutes, and with 31 pull requests joined over it the next was cut
           # off at 100 in the desktop's tests, 2,393 of 2,464 reported and none failing.
-          - { name: Windows, runner: windows-latest, timeout: 150,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d::update::tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
+          - { name: Windows, runner: windows-latest, timeout: 150,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
           # 150 for macOS: on 2026-12-14 a green run took 119 minutes 45 seconds, and the next, on a runner that took 76 minutes to
           # compile, was cut off at 120 in the desktop's tests with none failing.
-          - { name: macOS, runner: macos-15, timeout: 150,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d::update::tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
+          - { name: macOS, runner: macos-15, timeout: 150,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
     steps:
       - uses: actions/checkout@v4
 
@@ -102,12 +102,17 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      # The step above gives every crate what the tests ask of it (the `oracles` feature); this is what is shipped, without.
+      - name: Clippy, as shipped
+        if: runner.os == 'Linux'
+        run: cargo clippy -p openarchistudio -p openarchistudio-cli -- -D warnings
+
       # The core builds and reads point clouds without LAZ, whose crate is Apache-2.0 only.
       - name: Core without LAZ
         if: matrix.name == 'Linux'
         run: |
-          cargo clippy -p openarchistudio-core -p openarchistudio-core-tests --no-default-features --all-targets -- -D warnings
-          cargo test --config ci/fast-build.toml -p openarchistudio-core -p openarchistudio-core-tests --no-default-features cloud
+          cargo clippy -p openarchistudio-formats -p openarchistudio-core -p openarchistudio-core-tests --no-default-features --all-targets -- -D warnings
+          cargo test --config ci/fast-build.toml -p openarchistudio-formats -p openarchistudio-core -p openarchistudio-core-tests --no-default-features cloud
 
       # The test fixture of the guest SDK is built with it for WebAssembly: the module the plugin tests load. It is
       # not in the repository, and `cargo test` fails without it here (the tests skip only outside CI). The plugin and

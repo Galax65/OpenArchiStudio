@@ -3113,7 +3113,6 @@ dependencies = [
  "getrandom 0.4.4",
  "hayro",
  "laz",
- "openarchistudio-core",
  "openarchistudio-exchange",
  "openarchistudio-i18n",
  "openarchistudio-oas",
@@ -3163,7 +3162,6 @@ name = "openarchistudio-drawing"
 version = "0.1.0"
 dependencies = [
  "krilla",
- "openarchistudio-drawing",
  "openarchistudio-i18n",
  "openarchistudio-model",
  "rayon",
@@ -3186,7 +3184,6 @@ version = "0.1.0"
 dependencies = [
  "jpeg-encoder",
  "openarchistudio-drawing",
- "openarchistudio-exchange",
  "openarchistudio-i18n",
  "quick-xml",
  "rayon",
@@ -3237,7 +3234,6 @@ dependencies = [
  "hayro",
  "jpeg-encoder",
  "laz",
- "openarchistudio-formats",
  "openarchistudio-geometry",
  "openarchistudio-i18n",
  "png 0.17.16",
@@ -3274,7 +3270,6 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "openarchistudio-features",
- "openarchistudio-geometry",
  "openarchistudio-i18n",
  "serde",
  "serde_json",
@@ -3296,7 +3291,6 @@ dependencies = [
  "encoding_rs",
  "krilla",
  "openarchistudio-i18n",
- "openarchistudio-model",
  "openarchistudio-oas",
  "openarchistudio-parametric",
  "quick-xml",
@@ -3335,7 +3329,6 @@ version = "0.1.0"
 dependencies = [
  "openarchistudio-formats",
  "openarchistudio-i18n",
- "openarchistudio-parametric",
  "serde",
  "serde_json",
 ]
@@ -3429,6 +3422,7 @@ dependencies = [
 name = "openarchistudio-verify"
 version = "0.1.0"
 dependencies = [
+ "jobserver",
  "serde_json",
  "sysinfo",
  "tempfile",

@@ -74,8 +74,55 @@ Rune give theirs with one call, `openarchistudio_archicad::attach`. An edit of t
 Methods that tied a lower type to a higher one became functions of the higher module (`graphics::dress`, `Wall::axis`,
 `groups::repeats`, `view3d::background::paint`, ...). They were what kept the layers in one cycle.
 
-### 3. One set of features
+### 3. Seven crates, one over another
 
-Cargo gave each selection of packages its own features of the shared libraries, and so its own build of all that stands on them.
-`crates/features` asks for the union. The plans of the core's tests, the importer's tests, the integration tests and the window's tests were
-compared unit by unit: what they share is now the same unit in all of them.
+`openarchistudio-core` is now `geometry`, `formats`, `parametric`, `model`, `drawing`, `exchange` and `core`
+([what each holds](../CLAUDE.md#module-map)). Each begins with `pub use` of the one below, so `openarchistudio_core::...` names what it named before
+and no front end, script or test had to change its calls. There is no second implementation of anything, no new trait object and no
+call that wasn't there.
+
+A chain rather than a tree: the layers of this code do stand on each other, and what is independent (DXF, clouds, PDF, OSM against sketches or
+constraints) is small enough that a crate of its own would save less than the second it costs to link. An unchanged interface costs the
+crates above little: they are read again and find nothing to do, about 3 s each at most.
+
+| Crate | Lines | Without tests |
+|---|---:|---:|
+| geometry | 9,200 | 5,800 |
+| formats | 18,900 | 12,600 |
+| parametric | 30,200 | 23,500 |
+| model | 104,900 | 86,500 |
+| drawing | 32,600 | 28,800 |
+| exchange | 17,600 | 15,100 |
+| core | 52,200 | 47,000 |
+
+The model is still the largest. Its elements, their checks, the walls, stairs, schedules and codes name each other in both directions, and an edit of
+one of its functions already takes 21 s; cutting it needs its types separated from their rules first.
+
+### 4. One build of each crate for every local selection
+
+- Cargo gave each selection of packages its own features of the shared libraries, and so its own build of all that stands on them.
+  `crates/features` and `crates/window-features` ask for the union. The plans of the tests of one crate, of the core, the integration tests, the window and the
+  whole workspace were compared unit by unit (`--unit-graph`): the core's crates are the same unit in all of them.
+- The checks built into the core for tests were a feature that applications did not have, and so another build of all of it. Every
+  local build has them now, and an application lets go of them at its start (`oracles::let_go`). What ships is built without
+  the feature.
+- A crate's own tests first took it as a dependency of itself with that feature, which built it twice in a row: 88 s for the model where 35 s do.
+  `cargo verify` and the aliases ask for `--features oracles` instead.
+- The catalogs of translations name a message's file without its line. The lowest crate compiles them, and each `cargo i18n update` after
+  an edit built everything again.
+
+### 5. Files the compiler can share out
+
+The compiler makes a module's code in one piece, on one processor, and again whole after an edit.
+
+- `commands.rs` was 31,600 lines. It is the list of the commands now, and 33 files by area hold what they do.
+- `geom.rs` had the small functions everything uses below its algorithms. They are built into the crates above with their line
+  numbers, so one line added to `hull` built most of those crates again: 89 s and 582 s of processor time, against 28 s and 87 s for the same
+  edit on one line. They have files of their own.
+
+### 6. `cargo verify`
+
+It reads the crates and what stands on what from Cargo, and runs the test programs a change can reach, the changed crates' own first.
+How it shares the machine is in [its notes](../crates/verify/CLAUDE.md): a budget of processors that shrinks as other programs work or memory
+runs low, where a build used to be stopped at a limit and begun again.
+

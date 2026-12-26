@@ -11,6 +11,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+# The processors builds and tests share; Cargo's own.
+jobserver = "0.1"
 serde_json = { workspace = true }
 sysinfo = { workspace = true }
 

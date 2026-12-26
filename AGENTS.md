@@ -20,22 +20,22 @@
 - Heavy jobs share this workstation with its user. `cargo verify` runs what fits together and holds it to the free memory; put any other heavy program under `cargo verify within MEGABYTES PROGRAM`. Check for an existing run before starting another, and never overlap full suites, release builds and WSL builds. Use the wait for independent review or documentation.
 - Reserve full suites, workspace-wide Clippy, cross-platform checks and release builds for a stable checkpoint or changes that require them. Run each required check once on that revision. Benchmark with CPU and memory available. Record the revision, failures and pending checks when handing off unfinished work.
 
-Run `cargo verify` from the repository root. It checks what the files changed since the last commit can break, holds every build and test run to the memory the machine has free and shares the tests out over the processors, the longest first. Its log files are in `target/verify`.
+Run `cargo verify` from the repository root. It checks what the files changed since the last commit can break: their crates and those over them. It gives way to the other programs of the machine, processors and memory both, and waits for another run of itself. Its log files are in `target/verify`.
 
 ```powershell
-cargo verify                              # by what changed
-cargo verify core pen_sets symbol_region  # one part, the tests whose names hold these words
-cargo verify build                        # local desktop and CLI in target/debug, sharing the test cache
-cargo verify build desktop                # just the editor, or use build cli for just the command line
-cargo verify all                          # everything a commit needs, Clippy and formatting too
+cargo verify near                         # the changed crates alone: their own tests, formatting and Clippy
+cargo verify model schedule::             # a crate by its short name, the tests whose names hold these words
+cargo verify a_row_of_walls               # a test wherever it is
+cargo verify                              # everything the change reaches
+cargo verify plan                         # what that would run, without running it
+cargo verify build desktop                # the editor in target/debug, or cli, or both without a name
+cargo verify all                          # everything a commit needs, Clippy, formatting and the longest tests too
 ```
 
-The parts are `fmt`, `objects` (the reader of library parts, seconds), `integration` (the core and the command line driven from outside), `window` (the window's tests and the small crates'), `core` (the core's own tests) and `lint`. Work in the smallest part first. Two dozen core tests take more than a minute each: `cargo verify` leaves them out and says how many, and `cargo verify all` or a test's name runs them. The tool is [`crates/verify`](crates/verify/CLAUDE.md), which says what keeps a build short.
+The parts are `fmt`, `objects` (the reader of library parts, seconds), `core` (the core's crates and `core-tests`), `integration` (the core and the command line driven from outside), `window` (the window's tests and the small crates') and `lint`. Work with `near`, a crate or a test's name, and run the plain command when the change is whole. Two dozen core tests take more than a minute each: `cargo verify` leaves them out and says how many, and `cargo verify all` or a test's name runs them. The tool is [`crates/verify`](crates/verify/CLAUDE.md), which says what keeps a build short.
 
-The aliases `core-test`, `integration-test` and `window-test` run the same builds under Cargo alone, four jobs at a time, for a debugger or another platform's shell. `rune-test` has its own lockfile and target directory (`target/oas-rune`) and skips optional readers and dependency debug information. Use the full feature set when changing those readers. For a build time breakdown, add `--timings` before `--`.
+The aliases `core-test`, `core-tests`, `integration-test` and `window-test` run the same builds under Cargo alone, four jobs at a time, for a debugger or another platform's shell. `rune-test` has its own lockfile and target directory (`target/oas-rune`) and skips optional readers and dependency debug information. Use the full feature set when changing those readers. For a build time breakdown, add `--timings` before `--`.
 
-Only `cargo verify core` and `cargo core-test` need `ci/core-tests.toml`. They use it automatically to keep more of the test executable reusable after an edit. Leave the shared core library on its usual profile.
-
-Use `cargo verify build` for manual testing. It builds binaries without running the suites. Like the tests, it uses `ci/local-tests.toml` for a test-only source fingerprint. Staging files and committing documentation leave test artifacts reusable. Changes to core code, project translations or the bundled catalog still invalidate them. Use a normal build for worksharing with the Git identity. Avoid alternating between the two modes in one edit loop, and between `CARGO_INCREMENTAL` on and off. Each has its own build of the core.
+Use `cargo verify build` for manual testing: it shares every artifact with the tests. Both take a test-only source fingerprint (`ci/local-tests.toml`), so staging files and committing leave them reusable. Use a normal build for worksharing with the Git identity. Don't alternate between `CARGO_INCREMENTAL` on and off in one edit loop: each has its own build of the core.
 
 See the [object and library plan](docs/object-library-plan.ru.md) for milestones and the [object format guide](tools/object-library/README.md) for implemented workflows and current limitations. The [engineering guide](CLAUDE.md) documents current modules, checks and conventions.
