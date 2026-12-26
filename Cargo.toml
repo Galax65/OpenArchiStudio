@@ -105,6 +105,9 @@ egui-winit = { path = "vendor/egui-winit" }
 
 [profile.release]
 strip = "symbols"
+# The core is seven crates, and the compiler builds small functions of one into another only this way: 6 % off a project's opening and
+# 16 MB off the command line (docs/build-architecture.md).
+lto = "thin"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
