@@ -1,6 +1,6 @@
-//! A test program's tests shared out over several processes, the longest first. A test that hangs or takes its process down with
-//! it is reported as one without a result, and the others still run.
-use crate::guard::Place;
+//! A test program's tests shared out over several processes, the longest first. Every one of them ends with a result it said itself or is
+//! reported: a test that hangs or takes its process down with it has none, and the others still run.
+use crate::guard::{Place, Watched};
 use crate::load::Load;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 /// No process of tests runs longer than this: one that does hangs.
 const LIMIT: Duration = Duration::from_secs(1800);
+/// The most tests without a result a report names.
+const LISTED: usize = 30;
 /// What a test is taken to last until it has run once, seconds.
 const UNKNOWN: f64 = 1.0;
 /// Every command against every hostile value. It takes half of the processes, so it goes first.
@@ -22,7 +24,24 @@ struct Work {
     took: BTreeMap<String, f64>,
     /// How each test ended, and the log that says so.
     ended: BTreeMap<String, (String, PathBuf)>,
+    /// What went wrong besides: a process that could not start, or that ended badly though its tests passed.
+    wrong: Vec<String>,
     logs: usize,
+}
+
+/// What `choice` finds in a program.
+pub enum Found {
+    Nothing,
+    /// Only so many tests too long for this run.
+    Long(usize),
+    Some(Box<Tests>),
+}
+
+/// A process of tests that has ended.
+struct Ended {
+    text: String,
+    ok: bool,
+    how: String,
 }
 
 /// What of a program's tests to run.
@@ -75,6 +94,13 @@ fn results(text: &str) -> Vec<(&str, &str, Option<f64>)> {
     found
 }
 
+/// The test that had begun and not ended when `text` stops.
+fn running(text: &str) -> Option<&str> {
+    let mut begun = text.lines().filter_map(|l| l.strip_prefix("test ")?.split_once(" ... ").map(|(name, _)| name));
+    let last = begun.next_back().map(|name| name.strip_suffix(" - should panic").unwrap_or(name))?;
+    (!results(text).iter().any(|(name, ..)| *name == last)).then_some(last)
+}
+
 /// The tests `program` has whose names hold one of `filters`, all of them for none, but those that hold one after a minus.
 pub fn list(program: &Path, folder: &Path, filters: &[String]) -> Result<Vec<String>, String> {
     let (without, with): (Vec<&String>, Vec<&String>) = filters.iter().partition(|f| f.starts_with('-'));
@@ -93,8 +119,8 @@ pub fn list(program: &Path, folder: &Path, filters: &[String]) -> Result<Vec<Str
 }
 
 impl Tests {
-    /// The tests of `program` that `choice` takes; none, nothing.
-    pub fn of(program: &Path, folder: &Path, out: &Path, choice: &Choice) -> Result<Option<Self>, String> {
+    /// The tests of `program` that `choice` takes.
+    pub fn of(program: &Path, folder: &Path, out: &Path, choice: &Choice) -> Result<Found, String> {
         let said = |e: std::io::Error| format!("{}: {e}", out.display());
         // A filter often selects one program out of sixteen. Leave the other programs and their previous logs alone.
         let mut names = list(program, folder, choice.filters)?;
@@ -104,7 +130,7 @@ impl Tests {
         names.retain(|n| took.get(n).is_none_or(|&t| t <= choice.longest || t >= LIMIT.as_secs_f64()));
         let long = listed - names.len();
         if names.is_empty() {
-            return Ok(None);
+            return Ok(if long > 0 { Found::Long(long) } else { Found::Nothing });
         }
         std::fs::create_dir_all(out).map_err(said)?;
         for old in std::fs::read_dir(out).map_err(said)?.flatten() {
@@ -119,7 +145,12 @@ impl Tests {
         queue.sort_by(|a, b| a.ends_with(SWEEP).cmp(&b.ends_with(SWEEP)).then_with(|| lasts(a).total_cmp(&lasts(b))));
         let work = Mutex::new(Work { queue, took, ..Work::default() });
         let (folder, out) = (folder.to_owned(), out.to_owned());
-        Ok(Some(Self { folder, out, copy, names, long, longest: choice.longest, start: Instant::now(), work }))
+        Ok(Found::Some(Box::new(Self { folder, out, copy, names, long, longest: choice.longest, start: Instant::now(), work })))
+    }
+
+    /// Whether one of them has `filter` in its name.
+    pub fn has(&self, filter: &str) -> bool {
+        self.names.iter().any(|n| n.contains(filter))
     }
 
     fn work(&self) -> MutexGuard<'_, Work> {
@@ -147,21 +178,23 @@ impl Tests {
         !self.work().queue.is_empty()
     }
 
-    /// How they went, once they have run.
+    /// How they went. One that has not run is reported as one that failed.
     pub fn report(&self) -> Report {
         let work = self.work();
         let _ = serde_json::to_string(&work.took).map(|text| std::fs::write(times(&self.out), text));
         let count = |how: &str| work.ended.values().filter(|(said, _)| said == how).count();
         let failed =
             work.ended.iter().filter(|(_, (how, _))| how == "FAILED").map(|(n, (_, log))| format!("FAILED {n}  ({})", log.display()));
-        let lost = self.names.iter().filter(|n| !work.ended.contains_key(*n)).map(|n| format!("NO RESULT {n}"));
-        let bad: Vec<String> = failed.chain(lost).collect();
+        let without: Vec<&String> = self.names.iter().filter(|n| !work.ended.contains_key(*n)).collect();
+        let lost = without.iter().take(LISTED).map(|n| format!("NO RESULT {n}"));
+        let more = without.len().checked_sub(LISTED + 1).map(|more| format!("NO RESULT of {} more", more + 1));
+        let bad: Vec<String> = work.wrong.iter().cloned().chain(failed).chain(lost).chain(more).collect();
         let mut text = format!(
             "{} tests in {:.1} s: {} passed, {} failed or lost, {} ignored",
             self.names.len(),
             self.start.elapsed().as_secs_f64(),
             count("ok"),
-            bad.len(),
+            count("FAILED") + without.len(),
             count("ignored")
         );
         if self.long > 0 {
@@ -193,28 +226,62 @@ impl Tests {
         if names.is_empty() {
             return false;
         }
-        let share = load.take(wide).ok().filter(|_| !place.stopped());
-        let Some(share) = share else {
-            self.work().queue.extend(names);
-            return false;
+        let share = match load.take(wide) {
+            Ok(share) if !place.stopped() => share,
+            other => {
+                let mut w = self.work();
+                w.queue.extend(names);
+                w.wrong.extend(other.err());
+                return false;
+            }
         };
-        let text = process(&names, &log, &self.copy, &self.folder, share.threads(), place).unwrap_or_default();
+        let ended = process(&names, &log, &self.copy, &self.folder, share.threads(), place);
         drop(share);
-        let stopped = place.stopped();
+        self.take_in(names, ended, &log, place.stopped())
+    }
+
+    /// Writes down how a process that ran `names` ended; whether to go on.
+    fn take_in(&self, names: Vec<String>, ended: std::io::Result<Ended>, log: &Path, stopped: bool) -> bool {
         let mut w = self.work();
-        for (name, how, time) in results(&text) {
+        let ended = match ended {
+            Ok(ended) => ended,
+            Err(e) => {
+                w.wrong.push(format!("no process of tests: {e}  ({})", log.display()));
+                w.queue.extend(names);
+                return false;
+            }
+        };
+        let (mut some, mut failed) = (false, false);
+        for (name, how, time) in results(&ended.text) {
             if names.iter().any(|n| n == name) {
-                w.ended.insert(name.to_owned(), (how.to_owned(), log.clone()));
+                (some, failed) = (true, failed || how == "FAILED");
+                w.ended.insert(name.to_owned(), (how.to_owned(), log.to_owned()));
                 // A failure's time could take the test for a long one and leave it out next time.
                 w.took.extend(time.filter(|_| how == "ok").map(|t| (name.to_owned(), t)));
             }
         }
-        let left: Vec<String> = names.into_iter().filter(|n| !w.ended.contains_key(n)).collect();
+        let mut left: Vec<String> = names.into_iter().filter(|n| !w.ended.contains_key(n)).collect();
         if stopped {
             w.queue.extend(left);
-        } else if let Some(name) = left.into_iter().next() {
-            // The first that never ended goes first next time, alone.
+            return true;
+        }
+        if left.is_empty() {
+            if !ended.ok && !failed {
+                w.wrong.push(format!("a process of tests ended with {}, though each of them passed  ({})", ended.how, log.display()));
+            }
+            return true;
+        }
+        // The one that was running took the process with it, or went on too long: it goes first next time, alone. The others have not run.
+        if let Some(at) = running(&ended.text).and_then(|name| left.iter().position(|n| n == name)) {
+            let name = left.swap_remove(at);
+            w.wrong.push(format!("{name} took its process with it, {}  ({})", ended.how, log.display()));
             w.took.insert(name, LIMIT.as_secs_f64());
+            some = true;
+        }
+        if some {
+            w.queue.extend(left);
+        } else {
+            w.wrong.push(format!("a process of tests ended with {} before any of them  ({})", ended.how, log.display()));
         }
         true
     }
@@ -247,7 +314,7 @@ fn workers(name: &str, jobs: usize) -> usize {
     }
 }
 
-fn process(names: &[String], log: &Path, program: &Path, folder: &Path, threads: usize, place: &Place) -> std::io::Result<String> {
+fn process(names: &[String], log: &Path, program: &Path, folder: &Path, threads: usize, place: &Place) -> std::io::Result<Ended> {
     let out = std::fs::File::create(log)?;
     let campaign = std::env::var("P_THREADS").ok().and_then(|n| n.parse::<usize>().ok()).unwrap_or(threads).clamp(1, threads);
     let mut child = Command::new(program)
@@ -264,17 +331,25 @@ fn process(names: &[String], log: &Path, program: &Path, folder: &Path, threads:
         .spawn()?;
     place.add(child.id());
     let start = Instant::now();
-    while child.try_wait()?.is_none() {
-        // One started while the others were being stopped is not among them yet.
-        if start.elapsed() > LIMIT || place.stopped() {
-            child.kill()?;
-            child.wait()?;
-            break;
+    let mut watched = Watched::default();
+    let pause = Duration::from_millis(20);
+    let (status, late) = loop {
+        if let Some(status) = child.try_wait()? {
+            break (status, false);
         }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+        // One started while the others were being stopped is not among them yet.
+        let late = start.elapsed() > LIMIT;
+        if late || place.stopped() || place.blind(&mut watched, pause) {
+            place.end(child.id());
+            // It may have ended by now.
+            let _ = child.kill();
+            break (child.wait()?, late);
+        }
+        std::thread::sleep(pause);
+    };
     place.remove(child.id());
-    Ok(String::from_utf8_lossy(&std::fs::read(log)?).into_owned())
+    let how = if late { format!("stopped after {} minutes", LIMIT.as_secs() / 60) } else { status.to_string() };
+    Ok(Ended { text: String::from_utf8_lossy(&std::fs::read(log)?).into_owned(), ok: status.success(), how })
 }
 
 #[cfg(test)]
@@ -307,10 +382,13 @@ mod tests {
         assert!(list(&program, Path::new("."), &out_of_it).unwrap().is_empty(), "a word after a minus leaves out");
         let own = out.path().join("own");
         let (load, room) = (Load::new(4).unwrap(), Room::new(None));
-        let run = |longest| {
-            let tests = Tests::of(&program, Path::new("."), &own, &Choice { longest, filters: &filter }).unwrap()?;
-            tests.run(&room.enter("own", 2000, 100, false).unwrap(), &load);
-            Some(tests.report())
+        let run = |longest| match Tests::of(&program, Path::new("."), &own, &Choice { longest, filters: &filter }).unwrap() {
+            Found::Some(tests) => {
+                tests.run(&room.enter("own", 2000, 100, false).unwrap(), &load);
+                Some(tests.report())
+            }
+            Found::Long(1) => None,
+            _ => panic!("the test was not found"),
         };
         let report = run(60.0).unwrap();
         assert!(report.bad.is_empty() && report.text.contains(": 1 passed, 0 failed"), "{} {:?}", report.text, report.bad);
@@ -322,5 +400,97 @@ mod tests {
         assert!(run(f64::INFINITY).is_some(), "unless every test is asked for");
         lasted(LIMIT.as_secs_f64());
         assert!(run(60.0).is_some(), "one that never ended is not taken for a long one");
+    }
+
+    /// What the tests below do when this program is run as `faulty` by the last one; under its own name, nothing.
+    fn faulty() -> bool {
+        std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n == "faulty"))
+    }
+
+    #[test]
+    fn fault_a_passes() {}
+
+    #[test]
+    fn fault_b_ends_the_process_as_if_all_were_well() {
+        if faulty() {
+            std::process::exit(0);
+        }
+    }
+
+    #[test]
+    fn fault_c_crashes() {
+        if faulty() {
+            std::process::abort();
+        }
+    }
+
+    #[test]
+    fn fault_d_fails() {
+        assert!(!faulty());
+    }
+
+    #[test]
+    fn fault_e_passes_after_the_others() {}
+
+    #[test]
+    fn every_test_has_a_result_or_the_run_fails() {
+        let program = std::env::current_exe().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let room = Room::new(None);
+        let of = |filters: &[&str]| {
+            let filters: Vec<String> = filters.iter().map(|f| (*f).to_owned()).collect();
+            match Tests::of(&program, Path::new("."), &out.path().join("faulty"), &Choice { longest: 60.0, filters: &filters }).unwrap() {
+                Found::Some(tests) => tests,
+                _ => panic!("no tests"),
+            }
+        };
+        let place = room.enter("faulty", 2000, 100, false).unwrap();
+
+        // Five in one process, one of which ends it, one crashes it and one fails: the two that pass still do.
+        let tests = of(&["fault_a", "fault_b", "fault_c", "fault_d", "fault_e"]);
+        tests.run(&place, &Load::new(1).unwrap());
+        let report = tests.report();
+        assert!(!tests.left() && report.text.contains(": 2 passed, 3 failed or lost"), "{}", report.text);
+        for (name, said) in [("fault_b", "NO RESULT"), ("fault_c", "NO RESULT"), ("fault_d", "FAILED")] {
+            assert!(report.bad.iter().any(|b| b.starts_with(said) && b.contains(name)), "{name}: {:?}", report.bad);
+        }
+        assert_eq!(report.bad.iter().filter(|b| b.contains("took its process with it")).count(), 2, "{:?}", report.bad);
+
+        // No processor to be had: nothing ran, and that is no success.
+        let load = Load::new(4).unwrap();
+        load.broken.store(true, std::sync::atomic::Ordering::Relaxed);
+        let tests = of(&["fault_a", "fault_e"]);
+        tests.run(&place, &load);
+        let report = tests.report();
+        assert!(tests.left() && report.text.contains(": 0 passed, 2 failed or lost"), "{}", report.text);
+        assert!(report.bad.iter().any(|b| b.contains("broken by a test")), "{:?}", report.bad);
+
+        // No program to run.
+        let tests = of(&["fault_a"]);
+        std::fs::remove_file(&tests.copy).unwrap();
+        tests.run(&place, &Load::new(4).unwrap());
+        let report = tests.report();
+        assert!(report.bad.iter().any(|b| b.contains("no process of tests")) && report.bad.len() == 2, "{:?}", report.bad);
+
+        // What was stopped waits for another run.
+        let tests = of(&["fault_a", "fault_e"]);
+        let ended = || {
+            Ok(Ended { text: "test shards::tests::fault_a_passes ... ok <0.001s>\n".to_owned(), ok: false, how: "exit code: 1".to_owned() })
+        };
+        assert!(tests.take_in(tests.names.clone(), ended(), Path::new("log"), true) && tests.left());
+        assert!(tests.report().bad.iter().any(|b| b.contains("NO RESULT") && b.contains("fault_e")));
+
+        // All passed, and the process says otherwise.
+        let tests = of(&["fault_a"]);
+        tests.work().queue.clear();
+        assert!(tests.take_in(tests.names.clone(), ended(), Path::new("log"), false));
+        assert!(tests.report().bad[0].contains("though each of them passed"), "{:?}", tests.report().bad);
+    }
+
+    #[test]
+    fn the_test_that_was_running_is_told_from_the_text() {
+        assert_eq!(running("test a::b ... ok <0.1s>\ntest a::c ... "), Some("a::c"));
+        assert_eq!(running("test a::b ... \nrunning 1 test\n"), Some("a::b"));
+        assert_eq!(running("test a::b ... ok <0.1s>\n\ntest result: ok."), None);
     }
 }

@@ -2,6 +2,7 @@
 //! own time to link. A new file is a module here. `memory_budget.rs` stays apart: it counts what its program allocates.
 mod agent_docs;
 mod bounds_cache;
+mod code_values;
 mod component_preparation;
 mod compound_corner;
 mod drawing_lettering;

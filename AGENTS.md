@@ -20,7 +20,7 @@
 - Heavy jobs share this workstation with its user. `cargo verify` runs what fits together and holds it to the free memory; put any other heavy program under `cargo verify within MEGABYTES PROGRAM`. Check for an existing run before starting another, and never overlap full suites, release builds and WSL builds. Use the wait for independent review or documentation.
 - Reserve full suites, workspace-wide Clippy, cross-platform checks and release builds for a stable checkpoint or changes that require them. Run each required check once on that revision. Benchmark with CPU and memory available. Record the revision, failures and pending checks when handing off unfinished work.
 
-Run `cargo verify` from the repository root. It checks what the files changed since the last commit can break: their crates and those over them. It gives way to the other programs of the machine, processors and memory both, and waits for another run of itself. Its log files are in `target/verify`.
+Run `cargo verify` from the repository root. It checks what the files changed since the last commit can break: their crates and those over them. It gives way to the other programs of the machine, processors and memory both, and waits for another run of itself or of `cargo verify within`, whatever checkout or session that is of. A test that ends without a result, and a name that finds no test, are failures. Its log files are in `target/verify`.
 
 ```powershell
 cargo verify near                         # the changed crates alone: their own tests, formatting and Clippy

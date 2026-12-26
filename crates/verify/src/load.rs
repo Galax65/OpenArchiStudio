@@ -1,24 +1,31 @@
 //! How many processors the builds and tests may work on now. They share one budget of tokens (the jobserver protocol, which Cargo and the
 //! compiler take their threads from): it shrinks while other programs are busy or memory runs low, and grows back after. What
 //! has begun is not stopped for it: it takes no more tokens.
+use crate::guard::FLOOR;
 use jobserver::{Acquired, Client};
 use std::process::Command;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Below this much free memory, MB, the budget shrinks (the machine's user opens a project, a page), well before
 /// [`crate::guard::FLOOR`], where a program would have to be stopped.
 pub const COMFORT: u64 = 5500;
+/// What a processor at work on a build or a test takes, MB: so many begin as the free memory holds. A cold build of the core takes 8200 MB
+/// on 24.
+const EACH: u64 = 350;
 
 pub struct Load {
     client: Client,
     /// All the tokens there are.
     pub most: usize,
-    held: Mutex<Held>,
+    held: Arc<Mutex<Held>>,
     /// Two takers of several tokens could each hold a part and wait for the other's.
     several: Mutex<()>,
     now: Mutex<Working>,
     changed: Condvar,
+    /// No processor can be had any more.
+    #[cfg(test)]
+    pub broken: std::sync::atomic::AtomicBool,
 }
 
 /// Who works now.
@@ -27,12 +34,15 @@ struct Working {
     builds: usize,
     /// The processors the tests have.
     tests: usize,
+    /// The tokens this program holds for them.
+    tokens: usize,
 }
 
 /// A build under way: the tests beside it take no more than half of the processors, since the next tests wait for it.
 pub struct Building<'a>(&'a Load);
 
 /// Processors a test process works on, given back when dropped.
+#[derive(Debug)]
 pub struct Share<'a> {
     load: &'a Load,
     tokens: Vec<Acquired>,
@@ -43,11 +53,25 @@ impl Share<'_> {
     pub fn threads(&self) -> usize {
         self.tokens.len()
     }
+
+    fn push(&mut self, token: Acquired) {
+        self.tokens.push(token);
+        self.load.working().tokens += 1;
+    }
+}
+
+impl std::fmt::Debug for Load {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Load({})", self.most)
+    }
 }
 
 #[derive(Default)]
 struct Held {
     back: Vec<Acquired>,
+    /// How many to keep back, and how many are waited for.
+    keep: usize,
+    awaited: usize,
     /// Processors the other programs keep busy, smoothed.
     others: f64,
     /// The fewest tokens kept back whatever the load: a build stopped for memory is tried again with few threads.
@@ -77,12 +101,25 @@ impl Load {
     pub fn new(cpus: usize) -> Result<Self, String> {
         let most = cpus.saturating_sub(spare(cpus)).max(1);
         let client = Client::new(most).map_err(|e| format!("jobserver: {e}"))?;
-        Ok(Self { client, most, held: Mutex::default(), several: Mutex::default(), now: Mutex::default(), changed: Condvar::new() })
+        Ok(Self {
+            client,
+            most,
+            held: Arc::default(),
+            several: Mutex::default(),
+            now: Mutex::default(),
+            changed: Condvar::new(),
+            #[cfg(test)]
+            broken: false.into(),
+        })
     }
 
     /// Cargo started by `command`, and each compiler it starts, take their threads here.
     pub fn share(&self, command: &mut Command) {
         self.client.configure(command);
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn working(&self) -> MutexGuard<'_, Working> {
@@ -106,15 +143,44 @@ impl Load {
         // Given back whole should a token fail to come.
         let mut share = Share { load: self, tokens: Vec::with_capacity(n), counted: n };
         let _turn = (n > 1).then(|| self.several.lock().unwrap_or_else(PoisonError::into_inner));
-        share.tokens.push(self.client.acquire().map_err(|e| format!("jobserver: {e}"))?);
+        #[cfg(test)]
+        if self.broken.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("jobserver: broken by a test".to_owned());
+        }
+        share.push(self.client.acquire().map_err(|e| format!("jobserver: {e}"))?);
         let start = Instant::now();
         while share.tokens.len() < n && start.elapsed() < Duration::from_secs(5) {
             match self.client.try_acquire() {
-                Ok(Some(token)) => share.tokens.push(token),
+                Ok(Some(token)) => share.push(token),
                 _ => std::thread::sleep(Duration::from_millis(20)),
             }
         }
         Ok(share)
+    }
+
+    /// A build begins with `free` MB: it gets as many processors as they hold, and more once it is seen to fit ([`Load::now`]).
+    pub fn begin(&self, free: u64) {
+        let fit = usize::try_from(free.saturating_sub(FLOOR) / EACH).unwrap_or(self.most).max(1);
+        self.keep(&mut self.held(), self.most.saturating_sub(fit));
+    }
+
+    /// Takes back what no one else will: a compiler that is stopped takes the tokens it holds with it, and after a few the tests would
+    /// wait for ever. Called while no build runs; says how many there were.
+    pub fn settle(&self) -> usize {
+        let lost = || {
+            let back = self.held().back.len();
+            let free = self.client.available().unwrap_or(self.most);
+            self.most.saturating_sub(back + self.working().tokens + free)
+        };
+        // One on its way to a test is neither free nor counted for a moment.
+        let mut least = lost();
+        for _ in 0..3 {
+            if least > 0 {
+                std::thread::sleep(Duration::from_millis(20));
+                least = least.min(lost());
+            }
+        }
+        (0..least).filter(|_| self.client.release_raw().is_ok()).count()
     }
 
     fn half(&self) -> usize {
@@ -123,21 +189,40 @@ impl Load {
 
     /// Leaves `threads` tokens in use whatever the load, or all of them again.
     pub fn narrow(&self, threads: Option<usize>) {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner).narrow = threads.map_or(0, |n| self.most.saturating_sub(n));
+        self.held().narrow = threads.map_or(0, |n| self.most.saturating_sub(n));
     }
 
     /// Told about once a second how many processors the other programs keep busy and what memory is free, MB.
     pub fn now(&self, others: f64, free: u64) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self.held();
         held.others += (others - held.others) * 0.4;
         let keep = (self.most - wanted(self.most, held.others, free, self.most - held.back.len())).max(held.narrow);
+        self.keep(&mut held, keep);
+    }
+
+    /// Keeps `keep` tokens back. Those in use come back when their work is done, and others wait for them too: a compiler has several
+    /// threads that do. So each is waited for as they wait, by a thread; one that only asked now and then would never get it.
+    fn keep(&self, held: &mut Held, keep: usize) {
+        held.keep = keep;
         held.back.truncate(keep);
         while held.back.len() < keep {
-            // What is in use comes back when its work is done: the next call takes the rest.
             match self.client.try_acquire() {
                 Ok(Some(token)) => held.back.push(token),
                 _ => break,
             }
+        }
+        for _ in (held.back.len() + held.awaited)..keep {
+            held.awaited += 1;
+            let (client, held) = (self.client.clone(), self.held.clone());
+            std::thread::spawn(move || {
+                let token = client.acquire();
+                let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
+                held.awaited -= 1;
+                // It may not be wanted any more: then it goes back at once.
+                if held.back.len() < held.keep {
+                    held.back.extend(token);
+                }
+            });
         }
     }
 }
@@ -151,8 +236,12 @@ impl Drop for Building<'_> {
 
 impl Drop for Share<'_> {
     fn drop(&mut self) {
-        self.load.working().tests -= self.counted;
+        let had = self.tokens.len();
         self.tokens.clear();
+        let mut now = self.load.working();
+        now.tests -= self.counted;
+        now.tokens -= had;
+        drop(now);
         self.load.changed.notify_all();
     }
 }
@@ -187,6 +276,69 @@ mod tests {
         load.narrow(Some(2));
         load.now(0.0, 20_000);
         assert_eq!(load.client.available().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_build_begins_with_what_the_memory_holds() {
+        let load = Load::new(28).unwrap();
+        load.begin(FLOOR + 4 * EACH);
+        assert_eq!(load.client.available().unwrap(), 4);
+        load.now(0.0, COMFORT + 2000);
+        assert_eq!(load.client.available().unwrap(), 6, "it fits: more");
+        load.begin(0);
+        assert_eq!(load.client.available().unwrap(), 1, "never none");
+        load.begin(30_000);
+        assert_eq!(load.client.available().unwrap(), 24);
+    }
+
+    #[test]
+    fn tokens_that_ended_with_a_stopped_program_come_back() {
+        let load = Load::new(8).unwrap();
+        let mine = load.take(2).unwrap();
+        for _ in 0..3 {
+            load.client.acquire().unwrap().drop_without_releasing();
+        }
+        assert_eq!(load.client.available().unwrap(), 1);
+        assert_eq!(load.settle(), 3);
+        assert_eq!((load.client.available().unwrap(), load.settle()), (4, 0));
+        drop(mine);
+        assert_eq!((load.client.available().unwrap(), load.settle()), (6, 0));
+    }
+
+    /// The processors in use follow the free memory while the work goes on, down and up again.
+    #[test]
+    fn as_many_work_at_once_as_the_memory_lets() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let load = Load::new(14).unwrap();
+        let (busy, ended) = (AtomicUsize::new(0), AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            for _ in 0..load.most {
+                scope.spawn(|| {
+                    while !ended.load(Ordering::Relaxed) {
+                        let share = load.take(1).unwrap();
+                        busy.fetch_add(1, Ordering::Relaxed);
+                        std::thread::sleep(Duration::from_millis(5));
+                        busy.fetch_sub(1, Ordering::Relaxed);
+                        drop(share);
+                    }
+                });
+            }
+            let most = |free| {
+                for _ in 0..12 {
+                    load.now(0.0, free);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let seen = (0..40).map(|_| {
+                    std::thread::sleep(Duration::from_millis(1));
+                    busy.load(Ordering::Relaxed)
+                });
+                seen.max().unwrap_or_default()
+            };
+            let (little, plenty) = (most(1000), most(20_000));
+            ended.store(true, Ordering::Relaxed);
+            assert!(little <= 1 && plenty > 6, "{little} at work with little memory, {plenty} with plenty");
+        });
+        assert_eq!((load.working().tokens, load.client.available().unwrap()), (0, load.most));
     }
 
     #[test]

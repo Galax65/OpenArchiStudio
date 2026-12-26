@@ -8,7 +8,7 @@ Manage > Technical Standards), which is about drafting: line weights, sheets, ob
 **No code values in code.** A number that a standard, a utility, a fire brigade, a maker's table or a common practice gives
 is a rule of a building code. It lives in the code's data with its source, and the project can change it. Rust holds the
 method (a formula, a lookup, a check), never the number. Physical constants and the safety caps stay in Rust.
-`code_values_live_in_codes` (`codes/rule_tests.rs`) reads every module that reads a code and fails on a numeric constant of
+`code_values_live_in_codes` (`crates/core/tests/integration/code_values.rs`) reads every module that reads a code and fails on a numeric constant of
 its own.
 
 The plan this follows, with the catalogue of every parameter a code may hold: [building codes for all
@@ -216,7 +216,7 @@ its candidates from the lookup and culling by box and height brought it to under
 3. The module takes its rules as an argument (`WaterRules::smallest_dn`). Its command reads `Model::rules::<S>()`, so the
    project's choice and changes hold. The old free functions may stay, reading `codes::library_rules`, and the module's tests
    pin the numbers through the move.
-4. The module joins `READERS` in `codes/rule_tests.rs`, and its numeric constants go.
+4. The module joins `READERS` in `crates/core/tests/integration/code_values.rs`, and its numeric constants go.
 5. If it checks elements, its findings are `Finding`s from a function of its own (as `codes/checks.rs`), dispatched by
    `codes::findings`. They are fast and spatial from the start, timed on the highrise, with a test.
 

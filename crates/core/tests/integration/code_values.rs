@@ -1,3 +1,5 @@
+//! No number of a building code stands in the program (CLAUDE.md, "No code values in code"). Here, over all the crates it reads.
+
 /// The modules that read a code's rules: none may hold a numeric constant or table of its own, but those `ALLOWED` names.
 const READERS: [&str; 19] = [
     "codes.rs",

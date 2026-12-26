@@ -2004,7 +2004,4 @@ mod engine_tests;
 mod matrix_tests;
 
 #[cfg(test)]
-mod rule_tests;
-
-#[cfg(test)]
 pub(crate) mod tests;

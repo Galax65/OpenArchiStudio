@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -14,10 +15,15 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 /// than half of it, at once.
 pub const FLOOR: u64 = 3000;
 const PATIENCE: Duration = Duration::from_secs(3);
-/// A check that runs alone starts with this much free above the floor: a build of what changed little takes no more, and the threads
-/// of a larger one follow the memory.
-const ALONE: u64 = 1500;
+/// A check that runs alone starts with this much free above the floor: what the largest crate's compiler takes on one processor. The
+/// threads of a larger build follow the memory ([`Load::begin`]).
+const ALONE: u64 = 2500;
 const TICK: Duration = Duration::from_millis(200);
+/// How long a program waits for room before that is a failure: the user's own programs may hold it all day.
+const PATIENT: Duration = Duration::from_secs(1200);
+/// So long without a look at the machine, in pauses of whoever waits for a program (the clock runs on while a computer sleeps), and
+/// nobody would see the memory end.
+const BLIND: Duration = Duration::from_secs(15);
 /// Stopping a program that holds less, MB, would help nothing.
 const WORTH: u64 = 400;
 
@@ -31,6 +37,17 @@ struct Shared {
     jobs: Mutex<Vec<Job>>,
     left: Condvar,
     load: Option<Arc<Load>>,
+    /// How many times the machine was looked at.
+    looks: AtomicU64,
+    patient: Duration,
+    blind: Duration,
+}
+
+/// The looks at the machine as one who waits for a program sees them.
+#[derive(Default)]
+pub struct Watched {
+    looks: u64,
+    waited: Duration,
 }
 
 #[derive(Default)]
@@ -66,10 +83,11 @@ fn mb(bytes: u64) -> u64 {
     bytes >> 20
 }
 
-fn free() -> Result<u64, String> {
+pub fn free() -> Result<u64, String> {
     let mut system = System::new().map_err(|e| format!("the machine's memory can't be read: {e}"))?;
     system.refresh_memory();
-    Ok(mb(system.available_memory()))
+    // Nothing at all is what a look that failed says.
+    Some(mb(system.available_memory())).filter(|free| *free > 0).ok_or_else(|| "the machine's memory can't be read".to_owned())
 }
 
 /// The programs `roots` and everything they started, by what each says its parent is. Windows gives a dead program's number to a
@@ -99,20 +117,32 @@ impl Shared {
     }
 }
 
-/// Looks at the machine until nobody holds `shared`.
+/// Looks at the machine until nobody holds `shared`. Where it can't, those who wait see no new look and stop what they run
+/// ([`Place::blind`]).
 fn watch(shared: &Weak<Shared>) {
-    let Ok(mut system) = System::new() else { return };
+    let mut system = loop {
+        match System::new() {
+            Ok(system) => break system,
+            Err(_) if shared.strong_count() == 0 => return,
+            Err(_) => std::thread::sleep(TICK),
+        }
+    };
     let (mut low, mut paced): (Option<Instant>, Option<Instant>) = (None, None);
     loop {
         std::thread::sleep(TICK);
         let Some(shared) = shared.upgrade() else { return };
         if shared.jobs().is_empty() {
+            shared.looks.fetch_add(1, Ordering::Relaxed);
             (low, paced) = (None, None);
             continue;
         }
         system.refresh_memory();
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory().with_cpu());
         let free = mb(system.available_memory());
+        if free == 0 || system.processes().is_empty() {
+            continue;
+        }
+        shared.looks.fetch_add(1, Ordering::Relaxed);
         let mut ours: BTreeSet<Pid> = sysinfo::get_current_pid().ok().into_iter().collect();
         let mut jobs = shared.jobs();
         for job in jobs.iter_mut() {
@@ -161,10 +191,15 @@ impl Job {
 
 impl Room {
     pub fn new(load: Option<Arc<Load>>) -> Self {
-        let shared = Arc::new(Shared { jobs: Mutex::default(), left: Condvar::new(), load });
-        let watched = Arc::downgrade(&shared);
+        let room = Self::unwatched(load, PATIENT, BLIND);
+        let watched = Arc::downgrade(&room.shared);
         std::thread::spawn(move || watch(&watched));
-        Self { shared }
+        room
+    }
+
+    fn unwatched(load: Option<Arc<Load>>, patient: Duration, blind: Duration) -> Self {
+        let shared = Shared { jobs: Mutex::default(), left: Condvar::new(), load, looks: AtomicU64::new(0), patient, blind };
+        Self { shared: Arc::new(shared) }
     }
 
     /// Waits until the `expected` MB fit beside what the other programs are expected to take, and keeps them. A check that runs
@@ -172,6 +207,7 @@ impl Room {
     pub fn enter(&self, what: &str, most: u64, expected: u64, whole: bool) -> Result<Place<'_>, String> {
         let mut jobs = self.shared.jobs();
         let mut told = false;
+        let mut start = Instant::now();
         loop {
             let owed: u64 = jobs.iter().map(|j| j.expected.saturating_sub(j.used)).sum();
             let room = free()?.saturating_sub(owed + FLOOR);
@@ -184,6 +220,15 @@ impl Room {
             if !told {
                 println!("       {what} waits: it needs {required} MB to start and there is room for {room}");
                 told = true;
+            }
+            // What runs beside it may take as long as it takes, and leaves its room in the end.
+            if !jobs.is_empty() {
+                start = Instant::now();
+            } else if start.elapsed() > self.shared.patient {
+                return Err(format!(
+                    "no room in {} minutes: it needs {required} MB beside the {FLOOR} the machine keeps, and there are {room}; close other programs",
+                    self.shared.patient.as_secs() / 60
+                ));
             }
             jobs = self.shared.left.wait_timeout(jobs, Duration::from_secs(2)).unwrap_or_else(PoisonError::into_inner).0;
         }
@@ -200,6 +245,7 @@ impl Room {
         place.add(child.id());
         let mut pause = Duration::from_millis(2);
         let mut late = false;
+        let mut watched = Watched::default();
         let status = loop {
             if let Some(status) = child.try_wait()? {
                 break status;
@@ -207,6 +253,10 @@ impl Room {
             if !late && until.is_some_and(|t| start.elapsed() > t) {
                 late = true;
                 place.stop("it took too long");
+                child.kill()?;
+            }
+            if !late && place.blind(&mut watched, pause) {
+                late = true;
                 child.kill()?;
             }
             // A program of nothing to do ends in milliseconds; a build is asked less often.
@@ -242,10 +292,34 @@ impl Place<'_> {
     }
 
     fn stop(&self, why: &str) {
-        let mut system = System::new().ok();
-        if let Some(system) = &mut system {
+        if let Ok(mut system) = System::new() {
             system.refresh_processes(ProcessesToUpdate::All, true);
-            self.job(|j| j.stop(system, why.to_owned()));
+            self.job(|j| j.stop(&system, why.to_owned()));
+        }
+        // Whatever could be seen of its processes, its work is over.
+        self.job(|j| _ = j.stopped.get_or_insert_with(|| why.to_owned()));
+    }
+
+    /// Whether nobody has looked at the machine for too long, told after each `pause` of one who waits: then what runs here is stopped.
+    pub fn blind(&self, watched: &mut Watched, pause: Duration) -> bool {
+        let looks = self.room.shared.looks.load(Ordering::Relaxed);
+        if looks != watched.looks {
+            *watched = Watched { looks, waited: Duration::ZERO };
+        }
+        watched.waited += pause;
+        let blind = watched.waited > self.room.shared.blind;
+        if blind {
+            self.stop("the machine's memory can't be watched");
+        }
+        blind
+    }
+
+    /// Ends the program `pid` of these and all it started.
+    pub fn end(&self, pid: u32) {
+        let Ok(mut system) = System::new() else { return };
+        system.refresh_processes(ProcessesToUpdate::All, true);
+        for process in tree(&system, &BTreeSet::from([Pid::from_u32(pid)])).iter().filter_map(|pid| system.process(*pid)) {
+            process.kill();
         }
     }
 }
@@ -295,6 +369,23 @@ mod tests {
         let done = fed(150, None);
         assert!(!done.ok && done.stopped.as_ref().unwrap().contains("of the 150 it may"), "{:?}", done.stopped);
         assert!(start.elapsed() < Duration::from_secs(20) && done.peak > 150);
+    }
+
+    #[test]
+    fn nothing_runs_on_when_the_memory_cannot_be_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let room = Room::unwatched(None, PATIENT, Duration::from_millis(500));
+        let place = room.enter("hungry", 5000, 100, false).unwrap();
+        let done = room.run(&mut again("guard::tests::hungry"), Some(&dir.path().join("log")), &place, None).unwrap();
+        assert!(!done.ok && done.stopped.as_deref() == Some("the machine's memory can't be watched"), "{:?}", done.stopped);
+    }
+
+    #[test]
+    fn a_program_there_is_never_room_for_is_a_failure_and_not_a_wait_for_ever() {
+        let room = Room::unwatched(None, Duration::ZERO, BLIND);
+        let why = room.enter("huge", 1 << 40, 1 << 40, true).err().unwrap();
+        assert!(why.contains("no room") && why.contains("close other programs"), "{why}");
+        assert!(room.shared.jobs().is_empty());
     }
 
     #[test]
