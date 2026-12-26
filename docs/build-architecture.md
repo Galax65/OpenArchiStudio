@@ -1,0 +1,51 @@
+# Splitting the core and speeding up its builds
+
+The goal: from an edit to its test result in the least time, with the machine still usable for other work. This file holds the audit,
+the decisions, the measurements and what is left, so the work can go on from here. How the checks run is in
+[crates/verify/CLAUDE.md](../crates/verify/CLAUDE.md).
+
+## What was wrong
+
+Measured on 2026-12-26 at `0a3e8c680`: 28 threads, 32 GB, Windows, `x86_64-pc-windows-gnu`, rustc 1.100.1.
+
+- `openarchistudio-core` is one crate of about 370,000 lines in 552 files. 149 of its top modules hold only tests (66,000 lines), and
+  as many lines again of tests stand in or beside the modules they check. 151 of the 176 other modules, 243,000 lines, depend on
+  each other in one cycle.
+- The unit tests are a second build of the whole core. An edit of one test compiles both: its 81 s are the core's tests, and the
+  28 s after that the ordinary library with everything over it, because the library's build identity read the test sources too.
+- What an edit costs isn't the module it is in. The compiler keeps every use of a shared generic (`Vec`, `BTreeMap`, sorting,
+  `serde_json`) in one object file for the whole crate: 13.9 MB for `Vec`, 9.9 MB for `Iterator::map`, 5.3 MB for `BTreeMap`. An edit
+  that uses one of them with a new type, or moves a line that does, makes that whole file again, on one thread. An edit of
+  `geom::hull` made 70 of 1,530 objects again, 87 MB of them; one that touched no generic made one, 0.2 MB.
+- What no edit avoids in the test build: 13.7 s to expand its macros, 6 s to write the incremental state, 5 s to work out what to
+  generate, 3 s to link. The linker is not the problem, and a faster one would save two seconds at most.
+
+A crate of its own has generics, macros and incremental state of its own, so each of these shrinks with the crate.
+
+## Decisions
+
+1. **The checks built into the core are a feature.** The core holds its shortcuts to the whole computation in tests (`sync_oracle`,
+   the twins named `..._everywhere`, the counters). These were `#[cfg(test)]`, which only the core's own unit tests can see. They are
+   now `#[cfg(any(test, feature = "oracles"))]`, so tests outside the crate are held to the same checks. Only
+   `crates/core-tests` asks for the feature, as a development dependency, so no application is built with it.
+2. **Tests that drive the core from outside live outside.** `crates/core-tests` has four programs, by area. An edit of a test
+   compiles its program and never the core.
+3. **The build identity belongs to the applications**, not to the lowest crate.
+4. **Crates follow the layers the code has**, from the bottom: what depends on nothing of the model first.
+
+## Baseline
+
+Warm caches, 12 jobs, one run each. Each edit adds a line to a function (`model`: a field to `Model`). "Tests" is the build of
+the core's unit tests, "apps" the desktop and the command line.
+
+| Edit | Tests, s | Peak, MB | Processor, s | Apps, s | Peak, MB | Processor, s |
+|---|---:|---:|---:|---:|---:|---:|
+| none | 0.4 | | | 0.6 | | |
+| a core test (`scale_tests.rs`) | 81.3 | 7284 | 90 | 27.8 | 4564 | 38 |
+| `openarchistudio-test-support` | 42.9 | 6566 | 42 | 0.7 | | |
+| `geom.rs`, `hull` | 129.6 | 9324 | 661 | 94.1 | 6304 | 530 |
+| `object.rs`, `truth` | 91.5 | 7475 | 119 | 54.5 | 5680 | 88 |
+| `pln/hatch.rs`, `pattern` | 46.1 | 6755 | 54 | 29.7 | 4856 | 51 |
+| `commands.rs`, `open_file` | 121.4 | 9182 | 344 | 86.2 | 6188 | 269 |
+| a field in `Derived`, which every model holds | 192.1 | 10192 | 1266 | 124.6 | 9314 | 864 |
+| the core's tests from nothing, outside crates built | 338.0 | 10869 | 1671 | | | |

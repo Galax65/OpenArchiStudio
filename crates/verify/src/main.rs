@@ -361,7 +361,9 @@ fn within(args: &[String]) -> Result<bool, String> {
     let memory = memory.parse().map_err(|_| format!("`{memory}` is no number of megabytes"))?;
     let mut command = Command::new(program);
     command.args(rest);
+    let start = Instant::now();
     let done = Room::default().run(program, &mut command, None, memory, None)?;
+    eprintln!("{program}: {:.1} s, {:.0} s of processor time, {} MB at most", start.elapsed().as_secs_f64(), done.cpu, done.peak);
     match done.stopped {
         Some(why) => Err(format!("{program} was stopped: {why}")),
         None => Ok(done.ok),

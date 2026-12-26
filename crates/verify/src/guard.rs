@@ -1,5 +1,6 @@
 //! Programs run under a memory limit: a build or a test run that would take the memory the user's own programs need is stopped,
 //! and starts only once there is room for it.
+use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -31,6 +32,8 @@ pub struct Done {
     /// Why it was stopped, where it was.
     pub stopped: Option<String>,
     pub peak: u64,
+    /// The processor time it and all it started took, seconds, as last sampled.
+    pub cpu: f64,
 }
 
 fn mb(bytes: u64) -> u64 {
@@ -139,16 +142,19 @@ impl Room {
             command.stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out);
         }
         let (start, mut system, mut peak) = (Instant::now(), system()?, 0);
+        let mut spent: HashMap<Pid, u64> = HashMap::new();
+        let cpu = |spent: &HashMap<Pid, u64>| spent.values().sum::<u64>() as f64 / 1000.0;
         let mut child = command.spawn()?;
         let root = Pid::from_u32(child.id());
         loop {
             if let Some(status) = child.try_wait()? {
-                return Ok(Done { ok: status.success(), stopped: None, peak });
+                return Ok(Done { ok: status.success(), stopped: None, peak, cpu: cpu(&spent) });
             }
             system.refresh_memory();
-            system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
+            system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory().with_cpu());
             let family = tree(&system, root);
             let now = mb(family.iter().filter_map(|pid| system.process(*pid)).map(sysinfo::Process::memory).sum());
+            spent.extend(family.iter().filter_map(|pid| Some((*pid, system.process(*pid)?.accumulated_cpu_time()))));
             self.change(most, *used, Some(now));
             *used = now;
             peak = peak.max(now);
@@ -167,14 +173,14 @@ impl Room {
                 while let Some(left) = TICK.checked_sub(sampled.elapsed()) {
                     std::thread::sleep(pause.min(left));
                     if let Some(status) = child.try_wait()? {
-                        return Ok(Done { ok: status.success(), stopped: None, peak });
+                        return Ok(Done { ok: status.success(), stopped: None, peak, cpu: cpu(&spent) });
                     }
                     pause *= 2;
                 }
                 continue;
             };
             stop(&mut child, &system, &family)?;
-            return Ok(Done { ok: false, stopped: Some(why), peak });
+            return Ok(Done { ok: false, stopped: Some(why), peak, cpu: cpu(&spent) });
         }
     }
 }
