@@ -84,7 +84,7 @@ msgstr "Cihla"
 msgid "Brick 225 x 75"
 msgstr "Cihla 225 x 75"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/looks.rs
 msgid "Camera"
 msgstr "Kamera"
 
@@ -213,7 +213,7 @@ msgstr ""
 msgid "Demand Factor"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Dependent"
 msgstr "Závislý"
 
@@ -229,8 +229,8 @@ msgstr ""
 msgid "Desk"
 msgstr "Pracovní stůl"
 
+#: crates/core/src/commands/drawings.rs
 #: crates/core/src/commands/rebar_detail.rs
-#: crates/core/src/commands.rs
 msgid "Detail"
 msgstr ""
 
@@ -315,7 +315,8 @@ msgstr "Elektroinstalace – osvětlení"
 msgid "Electrical Power"
 msgstr "Elektroinstalace – napájení"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
+#: crates/core/src/commands/moving.rs
 msgid "Elevation"
 msgstr "Pohled"
 
@@ -679,7 +680,7 @@ msgstr "Označení"
 msgid "Masking"
 msgstr "Maskovací"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/masses.rs
 #: crates/model/src/schedule.rs
 msgid "Mass"
 msgstr "Objem"
@@ -709,7 +710,7 @@ msgstr "Střední čáry"
 msgid "Membrane"
 msgstr "Hydroizolační fólie"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/types.rs
 #: crates/model/src/commands.rs
 #: crates/model/src/curtain.rs
 #: crates/model/src/model.rs
@@ -916,7 +917,7 @@ msgstr ""
 msgid "Profile"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 #: crates/core/src/engine.rs
 #: crates/drawing/src/title_starters.rs
 msgid "Project"
@@ -926,7 +927,7 @@ msgstr "Projekt"
 msgid "Project no."
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/grounds.rs
 msgid "Property Line"
 msgstr ""
 
@@ -986,7 +987,7 @@ msgstr ""
 msgid "Roof tiles"
 msgstr "Střešní tašky"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/building.rs
 msgid "Room"
 msgstr "Místnost"
 
@@ -1030,7 +1031,8 @@ msgstr "Potěr"
 msgid "Seat Height"
 msgstr "Výška sedáku"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
+#: crates/core/src/commands/moving.rs
 #: crates/model/src/schedule.rs
 msgid "Section"
 msgstr "Řez"
@@ -1272,7 +1274,7 @@ msgstr ""
 msgid "Top Transom Height"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/grounds.rs
 msgid "Toposolid"
 msgstr ""
 
@@ -1310,7 +1312,7 @@ msgstr "Neohraničená výška"
 msgid "Unclassified"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Unnamed"
 msgstr "Nepojmenovaný"
 

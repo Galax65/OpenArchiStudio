@@ -4139,7 +4139,7 @@ msgstr ""
 msgid "Checking for updates…"
 msgstr "正在檢查更新…"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 #: crates/exchange/src/import.rs
 msgid "Checking the model"
 msgstr ""
@@ -7518,7 +7518,7 @@ msgstr ""
 msgid "Density: `{}` is not kg/m³"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Dependent"
 msgstr "相關"
 
@@ -7612,7 +7612,7 @@ msgstr "分離頂部/底部"
 msgid "Detach Top/Base: the tops and bases of the walls and columns their own again"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 #: crates/ui-egui/src/draw.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/structure.rs
@@ -10111,7 +10111,7 @@ msgid "Filters: rules that pick out elements for a view to hide or draw another 
 msgstr "過濾器：挑出圖元的規則，供視圖隱藏或以其他方式繪製"
 
 #: crates/archicad/src/lib.rs
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Finalizing the project"
 msgstr ""
 
@@ -20477,6 +20477,7 @@ msgstr "屬性"
 msgid "Properties: show or hide the palette"
 msgstr "屬性：顯示或隱藏面板"
 
+#: crates/core/src/commands/grounds.rs
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/lib.rs
 msgid "Property Line"
@@ -20866,7 +20867,7 @@ msgid "Reading the IFC file"
 msgstr ""
 
 #: crates/archicad/src/lib.rs
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Reading the file"
 msgstr ""
 
@@ -28271,6 +28272,7 @@ msgstr "上層，沿北向鋼筋"
 msgid "Topology: {} ({} triangles)"
 msgstr ""
 
+#: crates/core/src/commands/grounds.rs
 #: crates/core/src/commands.rs
 msgid "Toposolid"
 msgstr ""
@@ -28994,11 +28996,11 @@ msgstr "解鎖對齊"
 msgid "Unlocked"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Unnamed"
 msgstr "未命名"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Unpacking the project"
 msgstr ""
 

@@ -27,8 +27,8 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 tempfile = { workspace = true }
 
 [dev-dependencies]
-# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
-openarchistudio-core = { path = ".", default-features = false, features = ["oracles"] }
+# What the crates below hold their shortcuts to in tests (crates/geometry/src/oracles.rs).
+openarchistudio-exchange = { workspace = true, features = ["oracles"] }
 # A counting allocator, as the apps have, for the test of reads held to the memory that's free (`tests/memory_budget.rs`).
 cap = { workspace = true }
 flate2 = { workspace = true }

@@ -276,7 +276,7 @@ for what a pass frees (an object's material, a type's), at most 16 times, on a c
 for the kinds checked and runs the same; the Project Browser's Objects lists the system types and has the right-click Delete.
 
 Adaptive definitions, frame conventions, context snapshots and replay: [Adaptive objects](adaptive-objects.md).
-The `object` command works out the whole change before the model is touched (`commands.rs::edit_definition`), so reading one costs no undo step
+The `object` command works out the whole change before the model is touched (`edit_definition`, `commands/definitions.rs`), so reading one costs no undo step
 and an object `Model::check` would refuse never enters it. `object {name}` alone reads: the definition with every form's and symbol's `id`
 and `GUID`, each type's `values` worked out, and `warnings` — no `model_mut()`, no file. Without `name` it lists the project's objects
 with their category and how much of each there is; `save` still writes one to a file. `dry_run: true` builds the change it's given

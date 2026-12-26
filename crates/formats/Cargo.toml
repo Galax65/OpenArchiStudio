@@ -45,6 +45,6 @@ zune-jpeg = { workspace = true }
 rustix = { version = "1.1.5", features = ["fs"] }
 
 [dev-dependencies]
-# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
-openarchistudio-formats = { workspace = true, features = ["oracles"] }
+# What the crates below hold their shortcuts to in tests (crates/geometry/src/oracles.rs).
+openarchistudio-geometry = { workspace = true, features = ["oracles"] }
 tiny-skia = { workspace = true }

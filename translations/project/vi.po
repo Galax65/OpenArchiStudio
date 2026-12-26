@@ -84,7 +84,7 @@ msgstr "Gạch"
 msgid "Brick 225 x 75"
 msgstr "Gạch 225 x 75"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/looks.rs
 msgid "Camera"
 msgstr "Camera"
 
@@ -213,7 +213,7 @@ msgstr ""
 msgid "Demand Factor"
 msgstr "Hệ số nhu cầu"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Dependent"
 msgstr "Phụ thuộc"
 
@@ -229,8 +229,8 @@ msgstr "Mô tả"
 msgid "Desk"
 msgstr "Bàn làm việc"
 
+#: crates/core/src/commands/drawings.rs
 #: crates/core/src/commands/rebar_detail.rs
-#: crates/core/src/commands.rs
 msgid "Detail"
 msgstr "Chi tiết"
 
@@ -315,7 +315,8 @@ msgstr "Điện chiếu sáng"
 msgid "Electrical Power"
 msgstr "Điện động lực"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
+#: crates/core/src/commands/moving.rs
 msgid "Elevation"
 msgstr "Mặt đứng"
 
@@ -679,7 +680,7 @@ msgstr "Ký hiệu"
 msgid "Masking"
 msgstr "Che"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/masses.rs
 #: crates/model/src/schedule.rs
 msgid "Mass"
 msgstr "Khối"
@@ -709,7 +710,7 @@ msgstr "Nét trung bình"
 msgid "Membrane"
 msgstr "Màng"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/types.rs
 #: crates/model/src/commands.rs
 #: crates/model/src/curtain.rs
 #: crates/model/src/model.rs
@@ -916,7 +917,7 @@ msgstr ""
 msgid "Profile"
 msgstr "Biên dạng"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 #: crates/core/src/engine.rs
 #: crates/drawing/src/title_starters.rs
 msgid "Project"
@@ -926,7 +927,7 @@ msgstr "Dự án"
 msgid "Project no."
 msgstr "Mã dự án"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/grounds.rs
 msgid "Property Line"
 msgstr "Ranh giới khu đất"
 
@@ -986,7 +987,7 @@ msgstr "Cửa cuốn"
 msgid "Roof tiles"
 msgstr "Ngói"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/building.rs
 msgid "Room"
 msgstr "Phòng"
 
@@ -1030,7 +1031,8 @@ msgstr "Lớp vữa láng"
 msgid "Seat Height"
 msgstr "Chiều cao mặt ghế"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
+#: crates/core/src/commands/moving.rs
 #: crates/model/src/schedule.rs
 msgid "Section"
 msgstr "Mặt cắt"
@@ -1272,7 +1274,7 @@ msgstr ""
 msgid "Top Transom Height"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/grounds.rs
 msgid "Toposolid"
 msgstr "Khối địa hình"
 
@@ -1310,7 +1312,7 @@ msgstr "Chiều cao không giới hạn"
 msgid "Unclassified"
 msgstr "Chưa phân loại"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Unnamed"
 msgstr "Chưa đặt tên"
 

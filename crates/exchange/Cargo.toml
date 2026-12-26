@@ -30,5 +30,5 @@ zune-core = { workspace = true }
 zune-jpegxl = { workspace = true }
 
 [dev-dependencies]
-# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
-openarchistudio-exchange = { workspace = true, features = ["oracles"] }
+# What the crates below hold their shortcuts to in tests (crates/geometry/src/oracles.rs).
+openarchistudio-drawing = { workspace = true, features = ["oracles"] }

@@ -4139,7 +4139,7 @@ msgstr "Проверил"
 msgid "Checking for updates…"
 msgstr "Проверка обновлений…"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 #: crates/exchange/src/import.rs
 msgid "Checking the model"
 msgstr "Проверка модели"
@@ -7518,7 +7518,7 @@ msgstr "Плотность (кг/м³)"
 msgid "Density: `{}` is not kg/m³"
 msgstr "Недопустимая плотность «{}». Введите значение в кг/м³"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Dependent"
 msgstr "Зависимый"
 
@@ -7612,7 +7612,7 @@ msgstr "Отсоединить верх/основание"
 msgid "Detach Top/Base: the tops and bases of the walls and columns their own again"
 msgstr "Отсоединить верх и основание стен и колонн, чтобы задавать их независимо"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 #: crates/ui-egui/src/draw.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/structure.rs
@@ -10111,7 +10111,7 @@ msgid "Filters: rules that pick out elements for a view to hide or draw another 
 msgstr "Фильтры определяют, какие элементы скрыть или отобразить иначе на виде"
 
 #: crates/archicad/src/lib.rs
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Finalizing the project"
 msgstr "Завершение открытия проекта"
 
@@ -20477,6 +20477,7 @@ msgstr "Свойства"
 msgid "Properties: show or hide the palette"
 msgstr "Свойства. Показать или скрыть палитру"
 
+#: crates/core/src/commands/grounds.rs
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/lib.rs
 msgid "Property Line"
@@ -20866,7 +20867,7 @@ msgid "Reading the IFC file"
 msgstr "Чтение файла IFC"
 
 #: crates/archicad/src/lib.rs
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Reading the file"
 msgstr "Чтение файла"
 
@@ -28271,6 +28272,7 @@ msgstr "Верхние стержни вдоль оси север — юг"
 msgid "Topology: {} ({} triangles)"
 msgstr "Топология: {} (треугольников: {})"
 
+#: crates/core/src/commands/grounds.rs
 #: crates/core/src/commands.rs
 msgid "Toposolid"
 msgstr "Топотело"
@@ -28994,11 +28996,11 @@ msgstr "Снять фиксацию выравнивания"
 msgid "Unlocked"
 msgstr "Разблокирован"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Unnamed"
 msgstr "Без имени"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Unpacking the project"
 msgstr "Распаковка проекта"
 

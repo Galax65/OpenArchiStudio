@@ -84,7 +84,7 @@ msgstr "Mattone"
 msgid "Brick 225 x 75"
 msgstr "Mattone 225 x 75"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/looks.rs
 msgid "Camera"
 msgstr "Camera"
 
@@ -213,7 +213,7 @@ msgstr ""
 msgid "Demand Factor"
 msgstr "Coefficiente di contemporaneità"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Dependent"
 msgstr "Dipendente"
 
@@ -229,8 +229,8 @@ msgstr "Descrizione"
 msgid "Desk"
 msgstr "Scrivania"
 
+#: crates/core/src/commands/drawings.rs
 #: crates/core/src/commands/rebar_detail.rs
-#: crates/core/src/commands.rs
 msgid "Detail"
 msgstr ""
 
@@ -315,7 +315,8 @@ msgstr "Illuminazione"
 msgid "Electrical Power"
 msgstr "Forza motrice"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
+#: crates/core/src/commands/moving.rs
 msgid "Elevation"
 msgstr "Prospetto"
 
@@ -679,7 +680,7 @@ msgstr "ID"
 msgid "Masking"
 msgstr "Mascheramento"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/masses.rs
 #: crates/model/src/schedule.rs
 msgid "Mass"
 msgstr "Volume"
@@ -709,7 +710,7 @@ msgstr "Linee medie"
 msgid "Membrane"
 msgstr "Membrana"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/types.rs
 #: crates/model/src/commands.rs
 #: crates/model/src/curtain.rs
 #: crates/model/src/model.rs
@@ -916,7 +917,7 @@ msgstr ""
 msgid "Profile"
 msgstr "Profilo"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 #: crates/core/src/engine.rs
 #: crates/drawing/src/title_starters.rs
 msgid "Project"
@@ -926,7 +927,7 @@ msgstr "Progetto"
 msgid "Project no."
 msgstr "Progetto n."
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/grounds.rs
 msgid "Property Line"
 msgstr "Confine di proprietà"
 
@@ -986,7 +987,7 @@ msgstr "Avvolgibile"
 msgid "Roof tiles"
 msgstr "Tegole"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/building.rs
 msgid "Room"
 msgstr "Zona"
 
@@ -1030,7 +1031,8 @@ msgstr "Massetto"
 msgid "Seat Height"
 msgstr "Altezza seduta"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
+#: crates/core/src/commands/moving.rs
 #: crates/model/src/schedule.rs
 msgid "Section"
 msgstr "Sezione"
@@ -1272,7 +1274,7 @@ msgstr ""
 msgid "Top Transom Height"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/grounds.rs
 msgid "Toposolid"
 msgstr "Terreno"
 
@@ -1310,7 +1312,7 @@ msgstr "Altezza non delimitata"
 msgid "Unclassified"
 msgstr "Non classificato"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Unnamed"
 msgstr "Senza nome"
 

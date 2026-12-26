@@ -4139,7 +4139,7 @@ msgstr "Verificato"
 msgid "Checking for updates…"
 msgstr "Controllo aggiornamenti…"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 #: crates/exchange/src/import.rs
 msgid "Checking the model"
 msgstr "Verifica del modello"
@@ -7518,7 +7518,7 @@ msgstr ""
 msgid "Density: `{}` is not kg/m³"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Dependent"
 msgstr "Dipendente"
 
@@ -7612,7 +7612,7 @@ msgstr "Scollega sommità/base"
 msgid "Detach Top/Base: the tops and bases of the walls and columns their own again"
 msgstr "Scollega sommità/base: sommità e basi di muri e pilastri tornano indipendenti"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 #: crates/ui-egui/src/draw.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/structure.rs
@@ -10111,7 +10111,7 @@ msgid "Filters: rules that pick out elements for a view to hide or draw another 
 msgstr "Filtri: regole che individuano gli elementi che una vista deve nascondere o disegnare diversamente"
 
 #: crates/archicad/src/lib.rs
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Finalizing the project"
 msgstr ""
 
@@ -20477,6 +20477,7 @@ msgstr "Proprietà"
 msgid "Properties: show or hide the palette"
 msgstr "Proprietà: mostra o nascondi la palette"
 
+#: crates/core/src/commands/grounds.rs
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/lib.rs
 msgid "Property Line"
@@ -20866,7 +20867,7 @@ msgid "Reading the IFC file"
 msgstr ""
 
 #: crates/archicad/src/lib.rs
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Reading the file"
 msgstr "Lettura del file"
 
@@ -28271,6 +28272,7 @@ msgstr "Superiore, barre verso nord"
 msgid "Topology: {} ({} triangles)"
 msgstr "Topologia: {} ({} triangoli)"
 
+#: crates/core/src/commands/grounds.rs
 #: crates/core/src/commands.rs
 msgid "Toposolid"
 msgstr "Terreno"
@@ -28994,11 +28996,11 @@ msgstr "Sblocca allineamento"
 msgid "Unlocked"
 msgstr ""
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/drawings.rs
 msgid "Unnamed"
 msgstr "Senza nome"
 
-#: crates/core/src/commands.rs
+#: crates/core/src/commands/files.rs
 msgid "Unpacking the project"
 msgstr "Estrazione del progetto"
 

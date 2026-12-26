@@ -23,7 +23,3 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [build-dependencies]
 openarchistudio-i18n = { workspace = true, features = ["catalog"] }
-
-[dev-dependencies]
-# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
-openarchistudio-geometry = { workspace = true, features = ["oracles"] }

@@ -21,7 +21,11 @@ area are in `docs/areas/`, which this file points at by task.
 
 ## This crate's modules
 
-`commands.rs`, `commands/`: every command (`ALL`): what the CLI, scripts and MCP run. `engine.rs`: `Session`, which runs them (rollback, undo).
+`commands.rs`: the list of every command (`ALL`): what the CLI, scripts and MCP run. `commands/`: what they do, a file for each area, whose
+first line says which: `files`, `params` (what they read their parameters with), `pictures`, `looks` (a view's graphics), `drawings`
+(sections, sheets), `building` (levels, walls, openings, floors, rooms), `roofs`, `stairways`, `masses`, `structure`, `runs`, `electrical`, `sizing` (the
+building codes' sizing), `standards`, `grounds` (the site), `project_place`, `osm`, `imports`, `notes` and `note_types` (annotation), `materials`, `definitions`
+(parameters and objects), `types`, `styles`, `settings`, `modify`, `moving`, `shaping`, `naming`, `removal`, `queries`. `engine.rs`: `Session`, which runs them (rollback, undo).
 `bridge.rs`: the control port's protocol, which the window and `mcp --connect` share. `central.rs`, `central/`: a project worked on in a shared folder
 ([worksharing](../../docs/worksharing-agents.md)). `cowork.rs`: what Co-Work needs of the engine: the deltas that keep a guest's copy the host's model,
 a guest's command on the host, each person undoing their own edits ([Co-Work](../../docs/areas/cowork.md)). `publish.rs`: publishing sets and `publish`.
@@ -35,7 +39,7 @@ the benchmark towers. `testing.rs`: what both crates' tests share.
 ## Where a change goes
 
 - **A feature is a command** (a new one, or a parameter of one) with a stable id, a params doc
-  written for agents, a JSON `run`, in `commands.rs` (`ALL`). Its test drives it through `Session::execute`, as the CLI, scripts
+  written for agents, a JSON `run`: its entry in `ALL` (`commands.rs`), its function in the area's file of `commands/`. Its test drives it through `Session::execute`, as the CLI, scripts
   and MCP do. A command that makes an element returns what it made; one that changes the project goes through `Session::model_mut`.
 - **A rule on the model** is a check in `Model::check` (the model crate's `model.rs`), with an error that says what to fix. The engine rolls back
   when it fails, so a command never needs its own undo. Several commands that are one action go in `Session::transaction`: all or
@@ -44,7 +48,7 @@ the benchmark towers. `testing.rs`: what both crates' tests share.
 - **A new kind of element** is a variant of `Element` and its arms in the places that match on it (`category`, `params`,
   `level_of`, `element_json`, copy and delete, IFC, import, the schedules' `OWN` table): the compiler lists them.
 - **A section's or an elevation's type** is in the model's `headings.rs` (marks, heading, numbering and lettering); drawing's `render.rs` draws it,
-  `commands.rs` edits it through `section_type`/`elevation_type`, and `model.rs` stores its map and checks it.
+  `commands/note_types.rs` edits it through `section_type`/`elevation_type`, and `model.rs` stores its map and checks it.
 - **Scripts can reference results**: `@name = command {params}` names a line; later whole-string values `@name`, `$last`,
   `$-2` use an earlier result's `id`, or a path such as `@walls.ids.0` reads a field. `engine::script_line` reads the same
   syntax for execution and control-port preflight. Expand parameters before calling `execute`, keeping validation,
@@ -129,9 +133,9 @@ changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID a
 
 ## Working in the big files
 
-`commands.rs`, `model.rs`, `import.rs` and `core-tests`' `tests.rs` are thousands of lines: find what you need with a search
+`model.rs`, `render.rs`, `import.rs`, `commands.rs` (the list) and `core-tests`' `tests.rs` are thousands of lines: find what you need with a search
 (`edit("name"`, `fn name`), read the part, and anchor a scripted edit on text that is unique in the file: a doc comment is often
-repeated. A new area's tests go in their own file or module, not on the end of `tests.rs`.
+repeated. The compiler makes a file's code on one processor, all of it again after an edit, so a new area gets a file of its own. Its tests go in their own file or module, not on the end of `tests.rs`.
 
 ## The spatial core
 

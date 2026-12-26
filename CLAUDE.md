@@ -10,7 +10,7 @@ The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roa
   and cap sizes (`MAX_POINTS`, `MAX_TEXT`, `MAX_COORD`); a whole file read is held to the memory the machine has free
   (`memory.rs`), since running out of it is a crash nothing catches. `Session::execute` runs every command under
   `catch_unwind` and restores the model on any failure; `hostile_params_never_panic_or_break_the_model` sweeps every command.
-- **Everything is a command** (`ALL` in `crates/core/src/commands.rs`): a stable id,
+- **Everything is a command** (`ALL` in `crates/core/src/commands.rs`, its code in `commands/`): a stable id,
   a params doc written for agents, and a JSON `run`. The CLI, scripts and MCP all go through `Session::execute`, so new
   behaviour is a new command or parameter, with a test.
 - **Every element has an id and a GUID** (`ids.rs`). The id (six digits from 100000) is for

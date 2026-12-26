@@ -28,6 +28,6 @@ serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [dev-dependencies]
-# Itself with the tests' twins: the build of it that the crates above are tested with, not one more.
-openarchistudio-model = { workspace = true, features = ["oracles"] }
+# What the crates below hold their shortcuts to in tests (crates/geometry/src/oracles.rs).
+openarchistudio-parametric = { workspace = true, features = ["oracles"] }
 tiny-skia = { workspace = true }
