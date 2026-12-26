@@ -465,10 +465,10 @@ fn the_inputs_choose_what_a_form_is_made_of() {
     renamed.rename_parameter("Finish", "Paint");
     assert_eq!(serde_json::to_value(&renamed.locals[1].formula).unwrap(), "if(Painted, Paint, Bare)");
     for (bad, why) in [
-        ("if(Painted, Finish, Width)", "`Width` isn't a material parameter"),
+        ("if(Painted, Finish, Width)", "`Width` isn't a parameter that holds a material"),
         ("if(Painted, Finish, 1)", "or 0 for none"),
         ("if(Painted, Finish)", "or 0 for none"),
-        ("Coat", "`Coat` isn't a material parameter"),
+        ("Coat", "`Coat` isn't a parameter that holds a material"),
         ("if(Finish, Body, 0) + 1", "or 0 for none"),
         ("if(Depth > 1, Body, 0)", "Depth"),
     ] {
