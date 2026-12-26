@@ -33,6 +33,8 @@ use std::time::Instant;
 
 /// A test of the core that took longer than this, in seconds, is run by `cargo verify all` and by its name.
 const LONG: f64 = 60.0;
+/// What is built apart from the workspace, with a lock file of its own.
+const APART: [&str; 2] = ["crates/ui-rune", "crates/plugin/tests/sample-plugin"];
 const SETTINGS: [&str; 5] = ["--locked", "--config", "ci/fast-build.toml", "--config", "ci/local-tests.toml"];
 /// The test built along with the programs ([`Run::binaries`]).
 const LOOKUP: [&str; 4] = ["-p", "openarchistudio-i18n", "--test", "lookup"];
@@ -432,6 +434,7 @@ impl Run {
         let twins = self.workspace.features(plan.lint.iter().map(String::as_str));
         let mut result = lint("lint", &[&["--all-targets"], &twins[..], &packages[..]].concat());
         if plan.shipped {
+            self.locks();
             result = result.and_then(|a| {
                 let b = lint("lint-shipped", &["-p", "openarchistudio", "-p", "openarchistudio-cli"])?;
                 Ok(Said { out: b.out, peak: a.peak.max(b.peak), cpu: a.cpu + b.cpu })
@@ -441,6 +444,24 @@ impl Run {
         match result {
             Ok(said) => self.say("lint", true, &format!("{took:.1} s, {} MB at most", said.peak)),
             Err(e) => self.say("lint", false, &format!("after {took:.1} s: {e}")),
+        }
+    }
+
+    /// Whether the lock files beside the workspace's own have what its crates need now: their builds are `--locked`, and no one notices here.
+    fn locks(&self) {
+        let host = Command::new("rustc").arg("-vV").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        let host = host.unwrap_or_default().lines().find_map(|l| l.strip_prefix("host: ").map(str::to_owned)).unwrap_or_default();
+        for folder in APART {
+            let manifest = format!("{folder}/Cargo.toml");
+            let args =
+                ["metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", &host, "--manifest-path", &manifest];
+            let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+            let said = cargo.args(args).current_dir(&self.workspace.root).output();
+            // Where its libraries were never fetched nothing can be told, and nothing is.
+            if said.is_ok_and(|s| !s.status.success() && String::from_utf8_lossy(&s.stderr).contains("--locked was passed")) {
+                let how = format!("run cargo metadata --offline --filter-platform {host} --manifest-path {manifest}");
+                self.say("lock", false, &format!("{folder}/Cargo.lock is older than the crates it names: {how}"));
+            }
         }
     }
 

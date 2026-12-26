@@ -23,6 +23,9 @@ it is, with the measurements, in [the build's architecture](../../docs/build-arc
   `COMFORT` (5500 MB) is free two more go with each look, until each program has the one thread it cannot do without. They come back
   as the load goes. Nothing that has begun is stopped for this, so work slows down where it used to be thrown away. A build starts with as many
   as the free memory holds (`begin`, `EACH` for one). A stopped program takes the tokens it held with it, and `settle` puts them back.
+- Two things are built apart, with a lock file of their own: `crates/ui-rune` and the plugins' sample (`APART`). Their builds are `--locked`, so a
+  manifest changed here can break them unseen: whenever the applications are linted as shipped, `locks` checks both files too. Rune's tests are
+  not part of `cargo verify all`: `cargo verify within 9000 cargo rune-test`.
 - `guard.rs`: the last resort. One thread looks at every process five times a second. A program starts when what it is expected to take fits
   in the free memory over `FLOOR` (3000 MB), and with less than that free for three seconds the one started last is stopped and
   tried again with few threads. A program there is no room for in 20 minutes (`PATIENT`) is a failure, and so is one nobody can watch: after 15
