@@ -5,7 +5,8 @@ use std::process::Command;
 
 const BUILD_ID: &str = "OPENARCHISTUDIO_BUILD_ID";
 const TEST_SOURCE_ID: &str = "OPENARCHISTUDIO_TEST_SOURCE_ID";
-/// What makes two builds read and write a project alike: the crates of the core, and what they build in.
+/// What makes two builds read and write a project alike: the crates of the core and of the readers it is given, and what they build in.
+/// A test of crates/verify holds the list to that.
 const SOURCE_INPUTS: &[&str] = &[
     "Cargo.toml",
     "Cargo.lock",
@@ -18,9 +19,6 @@ const SOURCE_INPUTS: &[&str] = &[
     "crates/drawing/src",
     "crates/exchange/Cargo.toml",
     "crates/exchange/src",
-    "crates/features/Cargo.toml",
-    "crates/features/build.rs",
-    "crates/features/src",
     "crates/formats/Cargo.toml",
     "crates/formats/src",
     "crates/geometry/Cargo.toml",
@@ -33,6 +31,10 @@ const SOURCE_INPUTS: &[&str] = &[
     "crates/model/data",
     "crates/model/objects",
     "crates/model/src",
+    "crates/oas/Cargo.toml",
+    "crates/oas/src",
+    "crates/object-library/Cargo.toml",
+    "crates/object-library/src",
     "crates/parametric/Cargo.toml",
     "crates/parametric/src",
     "crates/build-id/build.rs",
@@ -47,7 +49,7 @@ fn main() -> Result<(), String> {
     println!("cargo:rerun-if-env-changed={BUILD_ID}");
     println!("cargo:rerun-if-env-changed={TEST_SOURCE_ID}");
     for path in SOURCE_INPUTS {
-        watch(&root.join(path));
+        watch_input(&root, Path::new(path));
     }
     // Focused tests use the same content fingerprint as an archive. Watching Git
     // would relink the programs after even a docs-only commit.
@@ -131,6 +133,32 @@ fn watch(path: &Path) {
     println!("cargo:rerun-if-changed={}", path.display());
 }
 
+/// Watches what `path` holds and not a crate's tests: those are in no program. Cargo looks through the whole of a folder it is given, so a
+/// folder with tests in it is given file by file; a source new there is named in one that was there before.
+fn watch_input(root: &Path, path: &Path) {
+    if !has_tests(root, path) {
+        return watch(&root.join(path));
+    }
+    for entry in inside(root, path).filter(|e| !is_test(e)) {
+        watch_input(root, &entry);
+    }
+}
+
+fn has_tests(root: &Path, path: &Path) -> bool {
+    inside(root, path).any(|e| is_test(&e) || has_tests(root, &e))
+}
+
+/// What the folder `path` holds; nothing where it is a file.
+fn inside(root: &Path, path: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(root.join(path)).into_iter().flatten().flatten().map(|e| path.join(e.file_name()))
+}
+
+/// Whether `path` in a crate's `src` is a module of tests: `tests.rs`, `x_tests.rs` or what is in `tests/`.
+fn is_test(path: &Path) -> bool {
+    let source = path.iter().any(|p| p == "src");
+    source && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n == "tests" || n == "tests.rs" || n.ends_with("_tests.rs"))
+}
+
 fn source_fingerprint(root: &Path, allow_deleted_inputs: bool) -> Result<u128, String> {
     let mut hash = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58du128;
     for path in SOURCE_INPUTS {
@@ -144,6 +172,9 @@ fn source_fingerprint(root: &Path, allow_deleted_inputs: bool) -> Result<u128, S
 }
 
 fn hash_input(root: &Path, relative: &Path, hash: &mut u128) -> std::io::Result<()> {
+    if is_test(relative) {
+        return Ok(());
+    }
     let path = root.join(relative);
     let metadata = fs::symlink_metadata(&path)?;
     if metadata.is_dir() {
