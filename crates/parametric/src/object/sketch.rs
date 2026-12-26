@@ -621,10 +621,47 @@ fn solve_profile(lines: &[SketchLine], sides: usize) -> Result<crate::sketch::Pr
         _ => false,
     });
     if !curved {
-        return crate::sketch::solve(lines);
+        // Separate closed loops need no interactive snap between their edges.
+        // Keep the usual short-line check and the ordinary solver for loose endpoints.
+        return if lines.iter().any(|line| line.start().dist(line.end()) <= TOL) {
+            crate::sketch::solve(lines)
+        } else {
+            crate::sketch::solve_contours(lines)
+        };
     }
     let drawn: Vec<_> = lines.iter().map(|line| chorded(line, sides)).collect();
     crate::sketch::solve_contours(&drawn)
+}
+
+#[test]
+fn profile_precision_keeps_a_thin_rim_without_accepting_bad_edges() {
+    let ring = |points: &[P2]| points.iter().zip(points.iter().cycle().skip(1)).map(|(&a, &b)| SketchLine::new(a, b)).collect::<Vec<_>>();
+    let outer = ring(&[P2(0., 0.), P2(120., 0.), P2(120., 80.), P2(0., 80.)]);
+    let inset = |gap| {
+        let mut lines = outer.clone();
+        lines.extend(ring(&[P2(gap, 1.), P2(119., 1.), P2(119., 79.), P2(gap, 79.)]));
+        solve_profile(&lines, SEGMENTS)
+    };
+    for gap in [0.2, 1.] {
+        let profile = inset(gap).unwrap();
+        assert_eq!(profile.regions.len(), 1);
+        assert_eq!(profile.regions[0].holes.len(), 1);
+        assert!((profile.area() - (120. * 80. - (119. - gap) * 78.)).abs() < 1e-6);
+    }
+    for gap in [0., -0.5] {
+        assert!(inset(gap).is_err());
+    }
+    let bow = ring(&[P2(0., 0.), P2(50., 50.), P2(0., 50.), P2(50., 0.)]);
+    assert!(solve_profile(&bow, SEGMENTS).is_err());
+    let mut bad = outer.clone();
+    bad.extend(outer.clone());
+    assert!(solve_profile(&bad, SEGMENTS).is_err());
+    let mut short = outer.clone();
+    short.push(SketchLine::new(P2(0., 0.), P2(0., 0.)));
+    assert!(solve_profile(&short, SEGMENTS).is_err());
+    let mut loose = outer;
+    loose[0] = SketchLine::new(P2(0.25, 0.), P2(120., 0.));
+    assert!(solve_profile(&loose, SEGMENTS).is_ok());
 }
 
 /// Sketch lines read off screen checked as Finish Edit Mode checks them, before any form is made of them: what

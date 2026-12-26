@@ -303,6 +303,30 @@ impl Frame {
         Some(frame)
     }
 
+    /// Two variable plan turns in the same basis. Select the actual pair
+    /// of axes, not an interpolation of the angles. The circle and text
+    /// directions have to follow the same choice. A mirror or a change
+    /// of scale still requires separate frames.
+    pub(super) fn or_turned(&self, test: &str, other: &Self) -> Option<Self> {
+        if self.axes != other.axes || self.transforms != other.transforms {
+            return None;
+        }
+        let mut frame = self.clone();
+        let (a, b) = (frame.plan.as_mut()?, other.plan.as_ref()?);
+        let (one, two) = (a.round.as_mut()?, b.round.as_ref()?);
+        if one.scale != two.scale || one.mirrored != two.mirrored {
+            return None;
+        }
+        let left = frame.at.iter_mut().chain(a.axes.iter_mut().flatten()).chain([&mut one.degrees]);
+        let right = other.at.iter().chain(b.axes.iter().flatten()).chain([&two.degrees]);
+        for (x, y) in left.zip(right) {
+            if x != y {
+                *x = limited(format!("if({test},{x},{y})")).ok()?;
+            }
+        }
+        Some(frame)
+    }
+
     /// The plan's axes turned or scaled, as formulas once an input drives them.
     pub(super) fn plan_transform(&mut self, op: &str, args: &[String]) -> Result<()> {
         if self.plan.is_none() && args.iter().all(|a| number(a).is_ok()) {
@@ -358,6 +382,32 @@ impl Frame {
         }
         self.plan = Some(plan);
         Ok(())
+    }
+
+    /// Direction of the text baseline after the local plan operations.
+    pub(super) fn baseline(&self, angle: &str, shared: &Shared) -> Result<String> {
+        if let Some(round) = self.plan.as_ref().and_then(|plan| plan.round.as_ref()) {
+            return limited(add(&round.degrees, &scale(angle, if round.mirrored { -1. } else { 1. })));
+        }
+        let [x, y, _] = self.axes;
+        if self.plan.is_none() && self.radius("1", false).is_ok() {
+            let start = x[1].atan2(x[0]).to_degrees().to_string();
+            return limited(add(&start, &scale(angle, if x[0] * y[1] < x[1] * y[0] { -1. } else { 1. })));
+        }
+        // Under a non-uniform stretch the direction changes with the input angle.
+        // Transform the unit baseline, keeping the type's size in paper space.
+        let axes = self.plan.as_ref().map_or_else(|| [x, y].map(|v| [v[0].to_string(), v[1].to_string()]), |plan| plan.axes.clone());
+        let [cos, sin] = match number(angle) {
+            Ok(degrees) => [degrees.to_radians().cos().to_string(), degrees.to_radians().sin().to_string()],
+            Err(_) => [format!("cos({angle})"), format!("sin({angle})")],
+        };
+        let direction = |i: usize| shared.named(add(&product(&axes[0][i], &cos), &product(&axes[1][i], &sin)), 64);
+        let (u, v) = (direction(0)?, direction(1)?);
+        if let (Ok(x), Ok(y)) = (number(&u), number(&v)) {
+            return Ok(y.atan2(x).to_degrees().to_string());
+        }
+        // The native if evaluates only the selected branch, including at a vertical baseline.
+        shared.keep(format!("if(({u})=0,if(({v})<0,-90,if(({v})>0,90,0)),atan(({v})/({u}))+if(({u})<0,180,0))"))
     }
 
     /// A plan arc in degrees, or its chords where the axes make it an ellipse.
@@ -585,6 +635,16 @@ impl Frame {
         }
         self.orient(&mut out);
         Ok(out)
+    }
+
+    /// A turn about a calculated centre followed by a variable plan rotation can
+    /// duplicate both coordinates in both axes. Name the intermediate coordinates
+    /// before the second rotation. Every local still fits in one formula.
+    pub(super) fn arc_end(&self, shared: &Shared, [x, y]: &[String; 2]) -> Result<[String; 2]> {
+        if self.plan.is_some() && shared.on && self.point(&mm(x), &mm(y), "0").iter().any(|v| v.len() > 900) {
+            return self.profile(&mm(&shared.keep(x.clone())?), &mm(&shared.keep(y.clone())?));
+        }
+        self.profile(&mm(x), &mm(y))
     }
 
     pub(super) fn profile(&self, x: &str, y: &str) -> Result<[String; 2]> {

@@ -112,6 +112,7 @@ impl ObjectEditor {
                 let e = ObjectEditor::of(&self.name, &f);
                 (self.params, self.types, self.forms, self.symbols) = (e.params, e.types, e.forms, e.symbols);
                 (self.adaptive, self.connectors, self.planes, self.lines) = (e.adaptive, e.connectors, e.planes, e.lines);
+                self.locals = e.locals;
                 self.options = e.options;
             }
             Err(_) => {

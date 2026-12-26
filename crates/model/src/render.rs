@@ -6,6 +6,9 @@ use crate::model::Id;
 use crate::model::Model;
 pub use openarchistudio_parametric::render::*;
 
+mod labels;
+pub use labels::{align_lines, align_paragraphs, component_label, placed_label, symbol_lettering, typed_label};
+
 pub const PAPER: Rgb = Rgb(255, 255, 255);
 
 /// The tags that may be in plan `key` of `level` with no view of their own, by id: those of what is of the level

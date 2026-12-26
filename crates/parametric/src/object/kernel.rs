@@ -46,13 +46,57 @@ pub trait FormKernel {
     fn cutter(&self, solid: Self::Solid, inside: bool) -> Self::Cutter;
 
     /// Cut by this void using the CSG budget shared by the object build.
-    fn cut(&self, solid: &mut Self::Solid, cutter: &Self::Cutter, budget: &mut csg::Meter) -> Result<(), String>;
+    fn cut(&self, solid: &mut Self::Solid, cutter: &mut Self::Cutter, budget: &mut csg::Meter) -> Result<(), String>;
 }
 
 pub struct MeshKernel;
 
+/// During repeated cuts the untrimmed piece encloses every remaining face.
+/// It supplies conservative bounds for voids with no fixed end.
+pub struct MeshSolid {
+    piece: Piece,
+    pending: Option<csg::Difference>,
+    trim: bool,
+    cuts: usize,
+}
+
+impl From<Piece> for MeshSolid {
+    fn from(piece: Piece) -> Self {
+        Self { piece, pending: None, trim: false, cuts: 0 }
+    }
+}
+
+impl MeshSolid {
+    fn replace(&mut self, tris: Vec<[P3; 3]>, trim: bool) {
+        let p = &mut self.piece;
+        if tris != p.tris {
+            (p.bottom, p.top) = heights(&tris);
+            p.caps = tris.len();
+            p.round = false;
+            p.tris = tris;
+            if trim {
+                p.trim_outline();
+            }
+        }
+    }
+
+    fn finish(&mut self) {
+        if let Some(tree) = self.pending.take() {
+            self.replace(tree.finish(), self.trim);
+            self.trim = false;
+        }
+    }
+}
+
+impl From<MeshSolid> for Piece {
+    fn from(mut solid: MeshSolid) -> Self {
+        solid.finish();
+        solid.piece
+    }
+}
+
 pub struct MeshCutter {
-    tris: Vec<[P3; 3]>,
+    blade: csg::Cutter<'static>,
     /// It may take a whole side of what it cuts, and its outline from above with it.
     endless: bool,
     /// It leaves only what is inside it.
@@ -60,7 +104,7 @@ pub struct MeshCutter {
 }
 
 impl FormKernel for MeshKernel {
-    type Solid = Piece;
+    type Solid = MeshSolid;
     type Cutter = MeshCutter;
 
     fn form<'a>(
@@ -69,12 +113,12 @@ impl FormKernel for MeshKernel {
         form: &'a Form,
         values: &BTreeMap<String, Val>,
         read: &mut HashMap<&'a str, Result<Node, String>>,
-    ) -> Result<Option<Piece>, String> {
-        object.mesh_form(form, values, read)
+    ) -> Result<Option<MeshSolid>, String> {
+        Ok(object.mesh_form(form, values, read)?.map(Into::into))
     }
 
     fn copy(&self, seed: &Self::Solid, offset: P3, arrays: &mut super::array::Budget) -> Result<Self::Solid, String> {
-        arrays.copy(seed, offset)
+        arrays.copy(&seed.piece, offset).map(Into::into)
     }
 
     fn endless<'a>(
@@ -82,35 +126,53 @@ impl FormKernel for MeshKernel {
         object: &'a ObjectDefinition,
         form: &'a Form,
         reach: Reach,
-        solids: &[&mut Piece],
+        solids: &[&mut MeshSolid],
         values: &BTreeMap<String, Val>,
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<MeshCutter>, String> {
-        let Some(around) = round(solids.iter().flat_map(|s| s.tris.iter().flatten())) else { return Ok(None) };
-        Ok(object.endless(form, reach, around, values, read)?.map(|tris| MeshCutter { tris, endless: true, inside: form.inside }))
+        let Some(around) = round(solids.iter().flat_map(|s| s.piece.tris.iter().flatten())) else { return Ok(None) };
+        Ok(object.endless(form, reach, around, values, read)?.map(|tris| MeshCutter {
+            blade: csg::Cutter::new(tris),
+            endless: true,
+            inside: form.inside,
+        }))
     }
 
-    fn cutter(&self, solid: Piece, inside: bool) -> Self::Cutter {
-        MeshCutter { tris: solid.tris, endless: false, inside }
+    fn cutter(&self, mut solid: MeshSolid, inside: bool) -> Self::Cutter {
+        // Several planes may have trimmed this blade in one pending BSP.
+        solid.finish();
+        MeshCutter { blade: csg::Cutter::new(solid.piece.tris), endless: false, inside }
     }
 
-    fn cut(&self, solid: &mut Piece, cutter: &Self::Cutter, budget: &mut csg::Meter) -> Result<(), String> {
-        let tris = match (cutter.inside, solid.surface) {
-            (false, true) => csg::exposed_faces(solid.tris.clone(), &cutter.tris, budget, true)?,
-            (false, false) => csg::subtract(&solid.tris, &cutter.tris, budget)?,
-            (true, true) => csg::enclosed_faces(&solid.tris, &cutter.tris, budget)?,
-            (true, false) => csg::enclosed(&solid.tris, &cutter.tris, budget)?,
-        };
-        if tris != solid.tris {
-            // The outline seen from above is retained, unless the cut may have taken a side of it.
-            (solid.bottom, solid.top) = heights(&tris);
-            solid.caps = tris.len();
-            solid.round = false;
-            solid.tris = tris;
-            if cutter.endless || cutter.inside {
-                solid.trim_outline();
-            }
+    fn cut(&self, solid: &mut MeshSolid, cutter: &mut MeshCutter, budget: &mut csg::Meter) -> Result<(), String> {
+        let blade = &mut cutter.blade;
+        // Intersections need the actual boundary, including every preceding subtraction.
+        if cutter.inside {
+            solid.finish();
+        } else if !blade.overlaps(&solid.piece.tris)? {
+            return Ok(());
         }
+        let p = &solid.piece;
+        let tris = match (cutter.inside, p.surface) {
+            (true, true) => csg::enclosed_faces(&p.tris, blade.triangles(), budget)?,
+            (true, false) => csg::enclosed(&p.tris, blade.triangles(), budget)?,
+            (false, true) => blade.exposed(p.tris.clone(), budget, true)?,
+            (false, false) => {
+                solid.cuts += 1;
+                // Keep isolated cuts identical to a normal mesh subtraction. Once
+                // cuts repeat, rebuilding from triangles can multiply distant faces.
+                if solid.cuts > 2 || budget.batch() {
+                    let tree = match &mut solid.pending {
+                        Some(tree) => tree,
+                        slot => slot.insert(csg::Difference::new(&p.tris, budget)?),
+                    };
+                    solid.trim |= cutter.endless;
+                    return tree.take(blade, budget);
+                }
+                blade.cut(&p.tris, budget)?
+            }
+        };
+        solid.replace(tris, cutter.endless || cutter.inside);
         Ok(())
     }
 }

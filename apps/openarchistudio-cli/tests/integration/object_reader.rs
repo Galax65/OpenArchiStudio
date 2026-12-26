@@ -3,6 +3,104 @@ use openarchistudio_core::{engine::Session, model::Model, object::Kind};
 use serde_json::{Value, json};
 
 #[test]
+fn plan_text_projected_baseline_follows_a_variable_stretch_and_a_reflection() {
+    use openarchistudio_core::object::Mark;
+    let imported = Translated::with(
+        "",
+        "block a, 0.6, 0.1",
+        r#"mul2 a,1
+        rot2 45
+        text2 0,0,"Left"
+        mul2 -1,1
+        text2 0,0,"Right""#,
+    );
+    for width in [0.5, 2.] {
+        let marks = imported.0.model.objects["Part"].marks(&imported.values(width)).unwrap();
+        let angles: Vec<_> = marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Label { layout, .. } => layout.angle,
+                _ => None,
+            })
+            .collect();
+        assert_eq!(angles.len(), 2);
+        let expected = 1_f64.atan2(width).to_degrees();
+        for (found, angle) in angles.iter().zip([expected, expected + 180.]) {
+            assert!((found - angle).to_radians().cos() > 0.999999);
+        }
+    }
+}
+
+#[test]
+fn plan_text_optional_caption_can_be_filled_and_cleared_again() {
+    use openarchistudio_core::object::Mark;
+    let Translated(mut s, _) =
+        Translated::with(r#"<String Name="Caption"><Value></Value></String>"#, "block a, 0.6, 0.1", "line2 0,0,a,0\ntext2 a/2,0.2,Caption");
+    let id = s.execute("object_place", &json!({"object":"Part","at":[0,0]})).unwrap()["id"].clone();
+    for word in ["Лестница", ""] {
+        s.execute("object_edit", &json!({"id":id,"values":{"Input_caption":word}})).unwrap();
+        let local = s.execute("object_info", &json!({"id":id})).unwrap()["local"].clone();
+        let f = &s.model.objects["Part"];
+        let values = f.values("Standard", &serde_json::from_value(local).unwrap()).unwrap();
+        let marks = f.marks(&values).unwrap();
+        assert_eq!(marks.len(), if word.is_empty() { 1 } else { 2 });
+        if !word.is_empty() {
+            assert!(matches!(&marks[1], Mark::Label { text, .. } if text == word));
+        }
+    }
+}
+
+#[test]
+fn plan_text_imported_into_a_component_follows_edit_history_and_reopens_without_the_source() {
+    use openarchistudio_core::object::Mark;
+    let Translated(mut s, _) = Translated::with(
+        r#"<String Name="Caption"><Value>Лестница</Value></String>"#,
+        "block a, 0.6, 0.1",
+        r#"define style "Body" "Arial", 2.5, 5, 1
+        style "Body"
+        line2 0,0,a,0
+        text2 a/2,0.2,Caption
+        rot2 30
+        text2 0,0,str("%.1mm",a)"#,
+    );
+    let id = s.execute("object_place", &json!({"object":"Part","at":[0,0]})).unwrap()["id"].clone();
+    let labels = |s: &mut Session| {
+        let local = s.execute("object_info", &json!({"id":id})).unwrap()["local"].clone();
+        let f = &s.model.objects["Part"];
+        let values = f.values("Standard", &serde_json::from_value(local).unwrap()).unwrap();
+        f.marks(&values)
+            .unwrap()
+            .into_iter()
+            .filter_map(|m| match m {
+                Mark::Label { text, layout, .. } => {
+                    let t = layout.own.as_ref().unwrap();
+                    assert!(t.bold);
+                    assert_eq!(t.size, 2.5);
+                    Some(text)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = ["Лестница", "1000.0"];
+    let after = ["Холл", "1250.0"];
+    assert_eq!(labels(&mut s), before);
+    s.execute("object_edit", &json!({"id":id,"values":{"Width":1250,"Input_caption":"Холл"}})).unwrap();
+    assert_eq!(labels(&mut s), after);
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(labels(&mut s), before);
+    s.execute("redo", &json!({})).unwrap();
+    assert_eq!(labels(&mut s), after);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lettering.arch");
+    s.execute("save", &json!({"path":path})).unwrap();
+    drop(s);
+    let mut again = Session::new();
+    again.execute("open", &json!({"path":path})).unwrap();
+    assert_eq!(labels(&mut again), after);
+}
+
+#[test]
 fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Studio.oaslib");
@@ -815,8 +913,19 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     )
     .unwrap();
     let report = s.execute("library_scan", &json!({"paths":[many]})).unwrap();
+    assert_eq!(report["totals"], json!({"converted":1}), "{report}");
+    assert_eq!(report["entries"][0]["features"]["plan"], json!({"symbols":1027}));
+
+    let limit = openarchistudio_core::object::MAX_SYMBOLS;
+    let more = dir.path().join("MoreOutlines.xml");
+    std::fs::write(
+        &more,
+        format!("<Symbol IsPlaceable=\"true\"><Script_2D>\nfor i = 1 to {}\nrect2 i,0,i+0.5,0.5\nnext i\n</Script_2D></Symbol>", limit + 3),
+    )
+    .unwrap();
+    let report = s.execute("library_scan", &json!({"paths":[more]})).unwrap();
     assert_eq!(report["totals"], json!({"partial":1}), "{report}");
-    assert_eq!(report["entries"][0]["features"]["plan"], json!({"symbols":1024,"omitted":3}));
+    assert_eq!(report["entries"][0]["features"]["plan"], json!({"symbols":limit,"omitted":3}));
 
     let plate = dir.path().join("Plate.xml");
     std::fs::write(
@@ -1331,6 +1440,12 @@ fn an_object_shares_results_between_its_formulas() {
     let mut renamed = s.model.objects["Post"].clone();
     renamed.rename_parameter("Width", "Breadth");
     assert_eq!(serde_json::to_value(&renamed.locals[0].formula).unwrap(), "Breadth / 2");
+    let limit = openarchistudio_core::object::MAX_LOCALS;
+    let mut at_limit = all.as_array().unwrap().clone();
+    at_limit.extend((3..limit).map(|i| json!({"name":format!("L{i}"),"formula":1})));
+    s.execute("object", &object(json!(&at_limit))).unwrap();
+    assert_eq!(s.model.objects["Post"].locals.len(), limit);
+    at_limit.push(json!({"name":"OneMore","formula":1}));
     for (bad, why) in [
         (json!([{"name":"Half","formula":"Rise / 3"}, {"name":"Rise","formula":"Width"}]), "put `Rise` first"),
         (json!([{"name":"Half","formula":"Half"}, {"name":"Rise","formula":1}]), "put `Half` first"),
@@ -1339,7 +1454,7 @@ fn an_object_shares_results_between_its_formulas() {
         (json!([{"name":"2 x","formula":1}]), "starts with a letter"),
         (json!([{"name":"Half","formula":"Depth"}]), "Depth"),
         (json!([{"name":"Half","formula":1, "value":3}]), "locals"),
-        (json!((0..4097).map(|i| json!({"name":format!("L{i}"),"formula":1})).collect::<Vec<_>>()), "locals"),
+        (json!(at_limit), "locals"),
     ] {
         let error = s.execute("object", &object(bad)).unwrap_err();
         assert!(error.contains(why), "{error}");

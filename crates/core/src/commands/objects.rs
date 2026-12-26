@@ -373,9 +373,10 @@ fn read(s: &Session, p: &Value) -> R {
     };
     let mut totals = BTreeMap::new();
     let materials = report.get_mut("materials").map(Value::take).unwrap_or_default();
-    for row in report["entries"].as_array_mut().ok_or("missing entries")? {
-        if row.get("definition").is_some() {
-            match crate::files::check_library_entry(&s.model, row, &materials) {
+    let entries = report["entries"].as_array_mut().ok_or("missing entries")?;
+    crate::files::check_library_entries(&s.model, entries, &materials, None, |row, validation| {
+        if let Some(result) = validation {
+            match result {
                 Ok(object) => {
                     if let Some((name, old)) =
                         s.model.objects.iter().find(|(k, f)| {
@@ -399,7 +400,8 @@ fn read(s: &Session, p: &Value) -> R {
             }
         }
         *totals.entry(row["status"].as_str().unwrap_or_default().to_owned()).or_insert(0usize) += 1;
-    }
+        Ok(())
+    })?;
     report["totals"] = json!(totals);
     if report.get("project").is_some() {
         // Coverage is measured after native validation. The number already
@@ -503,21 +505,20 @@ impl Brought {
             .map(|v| serde_json::from_value(v.clone()))
             .transpose()
             .map_err(|_| bad(c, "select must list relative input paths"))?;
-        let mut report = read(s, p)?;
-        let materials = report.get_mut("materials").map(Value::take).unwrap_or_default();
+        let report = read(s, p)?;
         let mut selected = Vec::new();
         let mut found = BTreeSet::new();
-        for row in report["entries"].as_array_mut().ok_or("missing entries")? {
-            let path = row["path"].as_str().ok_or("missing source path")?.to_owned();
-            if requested.as_ref().is_some_and(|paths| !paths.contains(&path)) {
+        for row in report["entries"].as_array().ok_or("missing entries")? {
+            let path = row["path"].as_str().ok_or("missing source path")?;
+            if requested.as_ref().is_some_and(|paths| !paths.contains(path)) {
                 continue;
             }
-            if requested.is_some() && !found.insert(path.clone()) {
+            if requested.is_some() && !found.insert(path.to_owned()) {
                 return Err(bad(c, format!("ambiguous path {path}")));
             }
             let status = row["status"].as_str().unwrap_or_default();
             if status == "converted" || (partial && status == "partial") || (snapshots && status == "static") {
-                selected.push((path, row["definition"].take()));
+                selected.push((path, &row["definition"]));
             } else if requested.is_some() {
                 return Err(bad(c, format!("cannot import {path}: {status}, {}", row["issues"])));
             } else {
@@ -531,11 +532,11 @@ impl Brought {
             *self.totals.entry(status.clone()).or_default() += n.as_u64().unwrap_or(0);
         }
         self.chosen += selected.len();
-        self.take(s, &selected, &materials, update, requested.is_none())
+        self.take(s, &selected, &report["materials"], update, requested.is_none())
     }
 
     /// Bring in parts, each with what to call it in a report. With `skip`, one that fails leaves the project to the others.
-    fn take(&mut self, s: &mut Session, parts: &[(String, Value)], materials: &Value, update: bool, skip: bool) -> Result<(), String> {
+    fn take(&mut self, s: &mut Session, parts: &[(&str, &Value)], materials: &Value, update: bool, skip: bool) -> Result<(), String> {
         for some in parts.chunks(PARTS_AT_ONCE) {
             // Together first: going back over one part takes a copy of the model.
             let (before, seen) = (std::sync::Arc::clone(&s.model), self.seen.clone());
@@ -579,7 +580,7 @@ pub(super) fn load(s: &mut Session, p: &Value) -> R {
     let update = flag(c, p, "update")?;
     let objects = p["objects"].as_array().filter(|v| !v.is_empty() && v.len() <= 10_000).ok_or("select 1 to 10000 objects")?;
     let skip = flag(c, p, "skip_failed")?;
-    let parts: Vec<_> = objects.iter().map(|part| (part["name"].as_str().unwrap_or_default().to_owned(), part.clone())).collect();
+    let parts: Vec<_> = objects.iter().map(|part| (part["name"].as_str().unwrap_or_default(), part)).collect();
     let mut brought = Brought::default();
     brought.take(s, &parts, materials, update, skip)?;
     let Brought { loaded, kept, skipped, .. } = brought;
@@ -607,7 +608,7 @@ fn load_one(s: &mut Session, definition: &Value, materials: &Value, update: bool
     let source_id = definition.get("library_id").and_then(Value::as_str).filter(|id| !id.is_empty());
     let known = source_id.and_then(|id| s.model.objects.iter().find(|(_, f)| f.library_id == id).map(|(key, _)| key.clone()));
     let target = known.unwrap_or_else(|| name.clone());
-    if !seen.insert(target.clone()) {
+    if seen.contains(&target) {
         return Err(bad(c, format!("multiple definitions for {target}, select one revision")));
     }
     if let Some(old) = s.model.objects.get(&target) {
@@ -615,6 +616,7 @@ fn load_one(s: &mut Session, definition: &Value, materials: &Value, update: bool
             return Err(bad(c, format!("another object already uses the name {target}")));
         }
         if !update {
+            seen.insert(target.clone());
             return Ok(Loaded::Kept(target));
         }
     }
@@ -651,6 +653,9 @@ fn load_one(s: &mut Session, definition: &Value, materials: &Value, update: bool
     input["definition"] = definition;
     // Strict definition loading strips action fields. There is no file access from here.
     let result = edit_definition_owned(s, input).map_err(|e| bad(c, format!("{name}: {e}")))?;
+    // A refused candidate must not reserve its name when the batch retries
+    // individual entries. Only objects that survived the transaction count.
+    seen.insert(target);
     Ok(Loaded::New(result["name"].as_str().unwrap_or(&name).to_owned()))
 }
 
@@ -715,7 +720,13 @@ pub(super) fn export(s: &mut Session, p: &Value) -> R {
         }
         project_file::zip_files(&[("manifest.json", &manifest, true), ("objects.json", &objects, true), ("materials.json", &assets, true)])?
     } else {
-        serde_json::to_vec_pretty(&defs[0]).map_err(|e| bad(c, e))?
+        let formatted = serde_json::to_vec_pretty(&defs[0]).map_err(|e| bad(c, e))?;
+        if formatted.len() <= oas::MAX_PACKAGE {
+            formatted
+        } else {
+            // The compact encoding already passed the same byte limit as the reader.
+            serde_json::to_vec(&defs[0]).map_err(|e| bad(c, e))?
+        }
     };
     project_file::write(&path, &bytes)?;
     Ok(json!({"path":path,"saved":catalogue[0]["name"],"objects":catalogue,"materials":materials.len(),"bytes":bytes.len()}))

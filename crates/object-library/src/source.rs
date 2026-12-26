@@ -2,6 +2,11 @@
 use super::*;
 
 const LIMIT: usize = 16 << 20;
+
+/// Includes service fields and array cells which may never become native inputs.
+/// Match the number of records the binary parameter table accepts.
+#[cfg(feature = "archicad")]
+pub(super) const MAX_SOURCE_FIELDS: usize = 8192;
 #[cfg(feature = "archicad")]
 const ROLES: [(&str, &str, &str); 9] = [
     ("1DSC", "Script_1D", "1d.gdl"),
@@ -67,7 +72,7 @@ pub(super) fn line(text: &str) -> String {
 #[cfg(feature = "archicad")]
 impl Scripts {
     pub(super) fn constant(&mut self, name: String, value: String) -> Result<()> {
-        if self.constants.len() >= 4096 || value.len() > 4096 || self.constants.insert(name, value).is_some() {
+        if self.constants.len() >= MAX_SOURCE_FIELDS || value.len() > 4096 || self.constants.insert(name, value).is_some() {
             return Err("duplicate or oversized constant".into());
         }
         Ok(())
@@ -81,7 +86,7 @@ impl Scripts {
         if name.is_empty() || name.len() > 96 || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
             return Ok(());
         }
-        if self.fields.len() > 4096 {
+        if self.fields.len() >= MAX_SOURCE_FIELDS {
             return Err("parameter limit".into());
         }
         if self.fields.insert(name, (kind, value)).is_some() {
@@ -217,7 +222,10 @@ fn read(path: &Path, extension: &str) -> Result<(Part, Scripts, usize)> {
     #[cfg(feature = "archicad")]
     let mut part = part;
     let mut scripts = Scripts::default();
-    let mut remaining = LIMIT;
+    // Standalone native objects share the byte budget of their exporter.
+    // Script sources keep their own, smaller aggregate limit.
+    let capacity = if extension == "oas" { openarchistudio_oas::MAX_PACKAGE } else { LIMIT };
+    let mut remaining = capacity;
     match extension {
         #[cfg(feature = "archicad")]
         "xml" => parse_xml(&text(path, &mut remaining)?, &mut part, &mut scripts, false)?,
@@ -263,7 +271,7 @@ fn read(path: &Path, extension: &str) -> Result<(Part, Scripts, usize)> {
         "oas" => scripts.native = Some(text(path, &mut remaining)?),
         _ => return Err("unsupported source".into()),
     }
-    Ok((part, scripts, LIMIT - remaining))
+    Ok((part, scripts, capacity - remaining))
 }
 
 pub(super) fn index(path: &Path, relative: &Path, ext: &str, catalog: &mut Catalog, budget: &mut Budget) -> Result<()> {

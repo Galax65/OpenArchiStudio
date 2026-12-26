@@ -63,7 +63,7 @@ impl Pass<'_> {
             return self.line(inner, depth + 1);
         }
         let Some((a, op, b)) = algebra::sides(formula) else {
-            let named = self.shared.list.borrow().iter().find(|(name, _)| name == formula).map(|(_, formula)| formula.clone())?;
+            let named = self.shared.formula(formula)?;
             return self.line(&named, depth + 1);
         };
         let (a, b) = (self.line(a, depth + 1)?, self.line(b, depth + 1)?);
@@ -83,6 +83,30 @@ impl Pass<'_> {
         }
         let line = self.line(formula, 0)?;
         self.join(&line.rest, "+", &self.join(&line.each, "*", at)?)
+    }
+
+    /// A constant choice can leave the variable untouched throughout the
+    /// row or assign it anew every pass. Only one seeded variable may
+    /// use this rule: all such variables share the same LEFT marker.
+    fn last_assignment(&self, formula: &str, at: &str, was: &str, left: &BTreeSet<String>, single: bool) -> Option<String> {
+        if !mentions(left, formula) {
+            return self.at(formula, at);
+        }
+        if !single {
+            return None;
+        }
+        let named = self.shared.formula(formula);
+        let choice = named.as_deref().unwrap_or(formula).strip_prefix("if(")?.strip_suffix(')')?;
+        let parts = arguments_up_to(choice, 3).ok()?;
+        let &[test, yes, no] = parts.as_slice() else { return None };
+        if self.moving(test) || mentions(left, test) {
+            return None;
+        }
+        match (yes, no) {
+            (LEFT, value) if !mentions(left, value) => Some(format!("if({test},{was},{})", self.at(value, at)?)),
+            (value, LEFT) if !mentions(left, value) => Some(format!("if({test},{},{was})", self.at(value, at)?)),
+            _ => None,
+        }
     }
 
     /// Put a formula of the first pass in place, and tell how far the next one is from it.
@@ -131,12 +155,59 @@ impl Pass<'_> {
         Some([self.settle(x)?, self.settle(y)?, self.settle(z)?])
     }
 
+    /// Number the copies of a label without unrolling the loop. A counter-dependent
+    /// field is local to this label. Give it a name of equal length so all rich
+    /// text ranges stay at the same characters in the template.
+    fn numbered(&self, label: &mut Value) -> Option<()> {
+        let Some(value) = label["value"].as_str() else { return Some(()) };
+        if !self.moving(value) {
+            return Some(());
+        }
+        let mut rest = value;
+        let mut output = String::new();
+        let mut series = BTreeMap::new();
+        while let Some((head, tail)) = rest.split_once('{') {
+            let (field, after) = tail.split_once('}')?;
+            let (key, _) = field.split_once(':').unwrap_or((field, ""));
+            output.push_str(head);
+            output.push('{');
+            if self.moving(key) {
+                let name = format!("Index_{}", key.strip_prefix("Value_")?);
+                let line = self.line(key, 0)?;
+                let first = self.join(&line.rest, "+", &self.join(&line.each, "*", &self.first.to_string())?)?;
+                output.push_str(&name);
+                series.insert(name, [first, line.each]);
+            } else {
+                output.push_str(key);
+            }
+            output.push_str(&field[key.len()..]);
+            output.push('}');
+            rest = after;
+        }
+        output.push_str(rest);
+        if !series.is_empty() {
+            label["value"] = json!(output);
+            label["overrides"]["series"] = json!(series);
+        }
+        Some(())
+    }
+
     /// Make `mark` the one of the first pass, and tell how far the next stands from it along x and y.
     fn shift(&self, mark: &mut Value) -> Option<[String; 2]> {
         let mut by = None;
         for (key, node) in mark.as_object_mut()? {
             match key.as_str() {
-                "line" | "arc" | "dot" | "fill" | "text" => self.points(node, &mut by)?,
+                "text" => {
+                    self.numbered(node)?;
+                    for (field, v) in node.as_object_mut()? {
+                        if field == "at" {
+                            self.points(v, &mut by)?;
+                        } else {
+                            self.still(v)?;
+                        }
+                    }
+                }
+                "line" | "arc" | "dot" | "fill" => self.points(node, &mut by)?,
                 _ => self.still(node)?,
             }
         }
@@ -225,7 +296,7 @@ struct Start {
     guard: Option<String>,
     size: usize,
     needs: Vec<String>,
-    choice: Option<String>,
+    choice: Option<Replay>,
     counts: [usize; 2],
 }
 
@@ -263,6 +334,21 @@ struct Left {
     drawn: [Vec<Value>; 2],
 }
 
+/// The visibility of a rigidly translated rectangle must not depend on the
+/// loop index. Remove the common displacement only if both sides have the
+/// same affine slope. Otherwise the ordinary array checks still apply.
+pub(super) fn stationary_span(b: &Builder, a: &str, c: &str) -> Option<(String, String)> {
+    if !b.in_pass {
+        return None;
+    }
+    let pass = Pass { shared: &b.shared, marked: marked(&b.shared, COUNTER), first: 0, steps: Default::default() };
+    if !pass.moving(a) && !pass.moving(c) {
+        return None;
+    }
+    let (a, c) = (pass.line(a, 0)?, pass.line(c, 0)?);
+    (algebra::together(&a.each, -1., &c.each) == Some(0.)).then_some((a.rest, c.rest))
+}
+
 /// What a pass draws, by its lists.
 const DRAWN: [&str; 2] = ["forms", "symbols"];
 
@@ -282,7 +368,9 @@ impl Context<'_> {
             b.vars.insert(name, value);
         }
         let line = *n;
+        let outer = std::mem::replace(&mut b.in_pass, true);
         let exit = self.block(b, scope, body, depth, n);
+        b.in_pass = outer;
         *n = line;
         let ended = exit.as_ref().is_ok_and(flow::Exit::runs) && scope.kept() == kept && b.vars.branches.len() == start.layers.len() + 1;
         let changes = if ended { b.vars.finish_branch()? } else { flow::Changes::new() };
@@ -328,6 +416,84 @@ impl Context<'_> {
             b.vars.insert(var.to_owned(), after);
         }
         Ok(done)
+    }
+
+    /// A loop may start each pass by advancing the local origin, then pop
+    /// all those translations together just after NEXT. Place the one pass
+    /// at counter * increment and let the usual array proof check the body.
+    /// No state from an unbalanced or non-uniform pass may escape.
+    pub(super) fn advancing(
+        &mut self,
+        b: &mut Builder,
+        scope: &mut flow::Scope<'_>,
+        body: &flow::Lines,
+        reset: &str,
+        (var, limit, last): (&str, &str, &str),
+        position: (u8, &mut usize),
+    ) -> Result<bool> {
+        let Some(((_, shift), rest)) = body.split_first() else { return Ok(false) };
+        let Some((op, distance)) = shift.split_once(char::is_whitespace) else { return Ok(false) };
+        let axis = match op.to_ascii_lowercase().as_str() {
+            "addx" => 0,
+            "addy" => 1,
+            "addz" => 2,
+            _ => return Ok(false),
+        };
+        let (distance, limit) = (distance.trim().to_lowercase(), limit.trim().to_lowercase());
+        let Some((_, pop)) = reset.split_once(char::is_whitespace).filter(|(op, _)| op.eq_ignore_ascii_case("del")) else {
+            return Ok(false);
+        };
+        // Require the very same integer count, optionally with a fixed
+        // number of preceding frames. Neither it nor the step may change.
+        let (count, extra) = pop.trim().split_once('+').unwrap_or((pop.trim(), "0"));
+        let Ok(extra) = extra.trim().parse::<usize>() else { return Ok(false) };
+        if !count.trim().eq_ignore_ascii_case(&limit)
+            || extra >= scope.offsets.len()
+            || scope.offsets.len() >= 128
+            || limit == var
+            || distance == var
+            || b.vars.get(&limit).is_none_or(|value| value != last)
+            || cells::nearest(b, last)? != last
+            || cases::settled(&b.shared, &b.guard, &expr::combine(last, ">", "0")?) != Some(1.)
+        {
+            return Ok(false);
+        }
+        let step = b.vars.get(&distance).cloned();
+        if step.is_none() && number(&distance).is_err() {
+            return Ok(false);
+        }
+        let amount = mm(&expr::combine(COUNTER, "*", step.as_deref().unwrap_or(&distance))?);
+        let mut delta = ["0"; 3];
+        delta[axis] = &amount;
+        let mut frame = scope.offsets.last().cloned().ok_or("coordinate stack")?;
+        frame.at = frame.point(delta[0], delta[1], delta[2]);
+        if frame.at.iter().any(|s| s.len() > 900) {
+            return Ok(false);
+        }
+        // DEL exposes this frame again. Use the same named origin as
+        // each_path, so that a long spacing formula still compares equal.
+        let prior = b.counts.as_ref().map(|_| frame.at.clone());
+        frame.share(&b.shared)?;
+        // A computed origin can hide the dependencies of an entire row.
+        // While selecting a placed opening's controls, let the ordinary
+        // loop request its count first. A full replay can release it again.
+        if let Some(counts) = &b.counts
+            && prior.as_ref() != Some(&frame.at)
+            && counts.defer(b, last)
+        {
+            return Ok(false);
+        }
+        let start = Start::of(b, scope);
+        b.step()?;
+        scope.offsets.push(frame);
+        let result = self.array(b, scope, rest, (var, 1, last), position);
+        if !matches!(result, Ok(true)) || b.vars.get(&distance) != step.as_ref() || b.vars.get(&limit).is_none_or(|value| value != last) {
+            start.back(b, scope);
+            return result.map(|_| false);
+        }
+        b.step()?;
+        scope.offsets.truncate(scope.offsets.len() - 1 - extra);
+        Ok(true)
     }
 
     /// Draw a loop from `first` up to what the inputs make of `last`, or say that it is no array.
@@ -378,7 +544,6 @@ impl Context<'_> {
         let left = marked(&b.shared, LEFT);
         let result = |name: &str| drawn.changes.get(name).and_then(Option::as_deref);
         let steady = counts.iter().all(|(name, by)| result(name).is_some_and(|now| algebra::together(now, -1., &seeds[name]) == Some(*by)))
-            && set.iter().all(|name| result(name).is_some_and(|now| !mentions(&left, now)))
             && drawn
                 .changes
                 .keys()
@@ -424,7 +589,9 @@ impl Context<'_> {
         }
         for name in &set {
             let was = b.vars.get(name).cloned().unwrap_or_else(|| "0".into());
-            let Some(now) = result(name).and_then(|now| pass.at(now, &whole)) else { return Ok(false) };
+            let Some(now) = result(name).and_then(|now| pass.last_assignment(now, &whole, &was, &left, set.len() == 1)) else {
+                return Ok(false);
+            };
             after.push((name.clone(), if now == was { now } else { format!("if({test},{now},{was})") }));
         }
         let after = after.into_iter().map(|(name, value)| Ok((name, keep(value)?))).collect::<Result<Vec<_>>>()?;

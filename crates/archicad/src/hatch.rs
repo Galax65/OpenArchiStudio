@@ -232,12 +232,12 @@ impl Project<'_> {
         for (id, part) in self.placed_parts()? {
             wanted(id, part, Value::Null);
         }
-        let hosts = library::HostIndex::read(db, &|| self.progress.cancelled())?;
+        let mut hosts = library::HostIndex::read(db, &|| self.progress.cancelled())?;
         for kind in ["door", "window"] {
             for &id in db.ids(kind) {
                 self.progress.check()?;
                 if let Ok(part) = db.link(db.get(id), "part") {
-                    wanted(id, part, hosts.placed(db, db.get(id), part, kind));
+                    wanted(id, part, hosts.placed(db, id, part, kind));
                 }
             }
         }

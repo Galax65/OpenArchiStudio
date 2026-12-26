@@ -12,20 +12,13 @@ mod search;
 pub(super) use gdl::{WALL_REVEAL, WALL_THICKNESS, bodies::placements};
 #[cfg(feature = "archicad")]
 pub(super) use host::{REVEAL, frame_depth};
-/// What one native object may have.
 #[cfg(feature = "archicad")]
-const MAX_INPUTS: usize = 64;
-#[cfg(feature = "archicad")]
-const MAX_SYMBOLS: usize = 1024;
+use openarchistudio_oas::{MAX_FORMS, MAX_LOCALS, MAX_PARAMETERS as MAX_INPUTS, MAX_SYMBOLS};
 /// Whether a mark is only there to hide or to hatch what others outline.
 #[cfg(feature = "archicad")]
 fn blank(mark: &Value) -> bool {
     mark["mask"] == true || mark["fill"][gdl::OUTLINED] == true
 }
-#[cfg(feature = "archicad")]
-const MAX_FORMS: usize = 1024;
-#[cfg(feature = "archicad")]
-const MAX_LOCALS: usize = 4096;
 /// What a part's own dimensions are called.
 #[cfg(feature = "archicad")]
 const MAIN_SIZES: [&str; 4] = ["Width", "Depth", "Height", "ObjectZ"];
@@ -54,28 +47,80 @@ pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
 /// The scripts and the values of one placement of a part, and the inputs held in another placement of it.
 pub(super) type Given<'a> = (source::Scripts, Option<&'a BTreeSet<String>>);
 
+const UNREADABLE: &str = "the part could not be read";
+
+fn failed(entry: &Entry, why: &str) -> Conversion {
+    Conversion { path: entry.path.clone(), status: "unsupported", issues: vec![why.into()], features: json!({}), definition: None }
+}
+
+pub(super) fn worker() -> std::thread::Builder {
+    std::thread::Builder::new().stack_size(64 << 20)
+}
+
+/// Already running on a worker with space for the nested script reader.
+/// As for a single part, a failure belongs to this part alone.
+pub(super) fn on_worker(catalog: &Catalog, entry: &Entry) -> Conversion {
+    read_on_worker(catalog, entry, None, &mut Sections::default()).0
+}
+
+/// Immutable script data for successive variants of a single part on one worker.
+#[derive(Default)]
+pub(super) struct Sections {
+    #[cfg(feature = "archicad")]
+    previous: Option<gdl::Reviews>,
+}
+
+#[cfg(feature = "archicad")]
+impl Sections {
+    pub(super) fn for_variants(count: usize) -> Self {
+        Self { previous: (count > 1).then(gdl::Reviews::default) }
+    }
+}
+
+/// Already on a large-stack worker. Reading an instance must not spawn
+/// a second thread per placement or lose the names held by the translation.
+pub(super) fn read_on_worker(
+    catalog: &Catalog,
+    entry: &Entry,
+    given: Option<Given>,
+    sections: &mut Sections,
+) -> (Conversion, BTreeSet<String>, BTreeSet<String>) {
+    // Drop even a partially filled cache if a reader unwinds.
+    // The local parser cache contains interior mutability. It crosses
+    // this boundary by value and is returned only on success.
+    let mut previous = std::panic::AssertUnwindSafe(std::mem::take(sections));
+    match std::panic::catch_unwind(move || (read(catalog, entry, given, &mut previous), previous)) {
+        Ok((made, saved)) => {
+            *sections = saved.0;
+            made
+        }
+        Err(_) => (failed(entry, UNREADABLE), BTreeSet::new(), BTreeSet::new()),
+    }
+}
+
 /// A part as its library has it, or as `given`. With it, the names its scripts read and the inputs it holds.
 ///
 /// Scripts call one another and nest as deep as they like within the limits, so they are read on a stack of a known size.
 pub(super) fn translated(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, BTreeSet<String>, BTreeSet<String>) {
-    let failed = |why: &str| {
-        (
-            Conversion { path: entry.path.clone(), status: "unsupported", issues: vec![why.into()], features: json!({}), definition: None },
-            BTreeSet::new(),
-            BTreeSet::new(),
-        )
-    };
+    let rejected = |why: &str| (failed(entry, why), BTreeSet::new(), BTreeSet::new());
     std::thread::scope(|scope| {
-        let work = std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(scope, || read(catalog, entry, given));
+        let work = worker().spawn_scoped(scope, || read(catalog, entry, given, &mut Sections::default()));
         match work.map(std::thread::ScopedJoinHandle::join) {
             Ok(Ok(made)) => made,
-            Ok(Err(_)) => failed("the part could not be read"),
-            Err(_) => failed("not enough memory to read the part"),
+            Ok(Err(_)) => rejected(UNREADABLE),
+            Err(_) => rejected("not enough memory to read the part"),
         }
     })
 }
 
-fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, BTreeSet<String>, BTreeSet<String>) {
+fn read(
+    catalog: &Catalog,
+    entry: &Entry,
+    given: Option<Given>,
+    _sections: &mut Sections,
+) -> (Conversion, BTreeSet<String>, BTreeSet<String>) {
+    #[cfg(feature = "archicad")]
+    let placed = given.is_some();
     let (given, like) = given.map_or((None, None), |(scripts, like)| (Some(scripts), like));
     #[cfg(not(feature = "archicad"))]
     let (kept, _) = (BTreeSet::new(), like);
@@ -83,7 +128,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
     let mut kept = BTreeSet::new();
     let mut issues = Vec::new();
     #[cfg(feature = "archicad")]
-    let loaded = gdl::Loaded::default();
+    let loaded = gdl::Loaded::with_reviews(_sections.previous.take());
     #[cfg(feature = "archicad")]
     let mut stopped = [false; 2];
     #[cfg(feature = "archicad")]
@@ -113,9 +158,18 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
         #[cfg(feature = "archicad")]
         {
             let name = Path::new(&entry.path).file_stem().unwrap_or_default().to_string_lossy();
+            // Placement can supply three schedule dimensions and a finish. An opening
+            // also has its reveal depth and an empty opening can measure its reveals.
+            let reserve = match (placed, part.is_opening()) {
+                (true, true) => 6, // width, height, sill, reveal, finish and measurement
+                (true, false) => 4,
+                (false, true) => 3,
+                (false, false) => 0,
+            };
             // An input a script needs the value of is held at its own instead.
             let draft = |held: &BTreeSet<String>| -> Result<Builder> {
                 let mut builder = Builder::new();
+                builder.input_limit -= reserve;
                 builder.shared.on = true;
                 builder.limit *= 4;
                 builder.data["name"] = json!(name);
@@ -146,6 +200,21 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                     host::inputs(&mut builder, part, held)?;
                 }
                 builder.vars.values.extend(scripts.constants.clone());
+                // A scalar string used directly as lettering stays editable. Keep its value for
+                // comparisons, macro selection and every other use outside the displayed text.
+                for name in &scripts.names {
+                    if !name.starts_with("ac_")
+                        && !name.starts_with("glob_")
+                        && name.len() <= 122
+                        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+                        && !held.contains(&format!("Input_{name}"))
+                        && let Some(value) = scripts.constants.get(&format!("string:{name}"))
+                        && value.chars().count() <= 256
+                        && !value.chars().any(char::is_control)
+                    {
+                        builder.vars.insert(format!("\u{2}input:{name}"), format!("{name}\0{value}"));
+                    }
+                }
                 builder.attributes(&scripts);
                 builder.pens(&scripts, held)?;
                 for (var, &(kind, x)) in &scripts.fields {
@@ -174,9 +243,52 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                 }
                 Ok(builder)
             };
-            let run = |held: BTreeSet<String>| {
-                let (mut builder, mut notes) = (draft(&held)?, Vec::new());
-                let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
+            let sizing = placed && part.is_opening() && host::delegates_sizes(&scripts);
+            let run = |held: BTreeSet<String>, probe: bool, require_both: bool, structure: Option<search::Structure>| {
+                let draw = |fixed: &BTreeSet<String>, compact| {
+                    let (mut builder, mut notes) = (draft(fixed)?, Vec::new());
+                    builder.lettering.compact = compact;
+                    builder.branch_probe = probe;
+                    if sizing {
+                        builder.counts.clone_from(&structure);
+                    } else {
+                        builder.shape.clone_from(&structure);
+                    }
+                    builder.require_both = require_both;
+                    let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
+                    Ok::<_, String>((builder, attempt, notes))
+                };
+                let mut held = held;
+                let (mut builder, mut attempt, mut notes) = draw(&held, false)?;
+                let mut budget = builder.text_budget(&attempt.depth);
+                if let Some((_, _, Some(preset))) = &budget {
+                    let mut fixed = held.clone();
+                    fixed.insert(preset.clone());
+                    let (retry, view, messages) = draw(&fixed, false)?;
+                    if view.stopped.iter().filter(|v| **v).count() <= attempt.stopped.iter().filter(|v| **v).count()
+                        && retry.has_geometry()
+                        && !retry.is_empty("symbols")
+                        && !search::exceeds_model(&retry)
+                    {
+                        budget = retry.text_budget(&view.depth);
+                        (builder, attempt, notes, held) = (retry, view, messages, fixed);
+                    }
+                }
+                if let Some((compact, extra, _)) = budget {
+                    let fixed = held.union(&extra).cloned().collect();
+                    let (retry, view, mut messages) = draw(&fixed, compact)?;
+                    if view.stopped.iter().filter(|v| **v).count() <= attempt.stopped.iter().filter(|v| **v).count() && retry.has_geometry()
+                    {
+                        if !extra.is_empty() {
+                            messages.push(format!(
+                                "symbol text: {} lettering inputs kept at source values for the {} input limit",
+                                extra.len(),
+                                builder.input_limit
+                            ));
+                        }
+                        (builder, attempt, notes) = (retry, view, messages);
+                    }
+                }
                 Ok(search::Found { builder, attempt, notes, held })
             };
             let whole = draft(&BTreeSet::new())?;
@@ -186,7 +298,24 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                 issues.push("additional source parameters require mapping".into());
             }
             let exceeds_model = search::exceeds_model;
-            let search::Found { mut builder, attempt, notes, held } = search::search(&run, &names, &pens, like)?;
+            let mut selected = if sizing {
+                search::opening_counts(&run, &names, &pens, like)?
+            } else {
+                search::solve(&run, &names, &pens, like, placed, &loaded)?
+            };
+            if sizing {
+                let compact = selected.builder.lettering.compact;
+                let retry = |held: BTreeSet<String>| {
+                    let (mut builder, mut notes) = (draft(&held)?, Vec::new());
+                    builder.size_trial = true;
+                    builder.require_both = true;
+                    builder.lettering.compact = compact;
+                    let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
+                    Ok(search::Found { builder, attempt, notes, held })
+                };
+                selected = search::follow_sizes(&retry, selected);
+            }
+            let search::Found { mut builder, attempt, notes, held } = selected;
             for note in notes {
                 if !issues.contains(&note) {
                     issues.push(note);
@@ -227,6 +356,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
             let failed = !builder.has_geometry() && issues.iter().any(|i| i.get(1..5) == Some("DSC:") || i.starts_with("dialog: "));
             if count != 0 && (failed || exceeds_model(&builder)) {
                 let mut fixed = Builder::new();
+                fixed.input_limit -= reserve;
                 // Nested library calls can need more work to produce a
                 // single fixed view. Keep the larger allowance confined to
                 // the fallback after an empty translation with macros.
@@ -273,7 +403,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                     issues.push(STATIC.into());
                     let mut def = fixed.finish()?;
                     if part.is_opening() {
-                        host::stand(&mut def, part, &retry.depth, &host::whole())?;
+                        host::stand(&mut def, part, &retry.depth, &host::whole(), [None, None])?;
                     }
                     return Ok(Some(def));
                 }
@@ -294,6 +424,7 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
             // needed an input. Inspect the final branches and plan prefix,
             // not the source declarations or the geometry of a retry.
             let hole = part.is_opening() && !stopped.contains(&true);
+            let size_sources = std::mem::take(&mut builder.size_sources);
             let mut def = if hole { builder.empty_or_not()? } else { builder.finish()? };
             if count == 0 && !held.is_empty() {
                 issues.push(STATIC.into());
@@ -310,7 +441,10 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
                 links = Some(usage);
             }
             if part.is_opening() {
-                host::stand(&mut def, part, &attempt.depth, &held)?;
+                host::stand(&mut def, part, &attempt.depth, &held, size_sources)?;
+            }
+            if def["parameters"].as_array().is_some_and(|p| p.len() > MAX_INPUTS) {
+                return Err(format!("object exceeds the model limit of {MAX_INPUTS} parameters"));
             }
             let mut plain = draft(&kept)?;
             dress(&mut def, &scripts, dimensions(part), &gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain));
@@ -355,7 +489,11 @@ fn read(catalog: &Catalog, entry: &Entry, given: Option<Given>) -> (Conversion, 
         features
     };
     #[cfg(feature = "archicad")]
-    let words = loaded.words.take();
+    let words = {
+        let words = loaded.words.take();
+        _sections.previous = loaded.into_reviews();
+        words
+    };
     #[cfg(not(feature = "archicad"))]
     let words = BTreeSet::new();
     (Conversion { path: entry.path.clone(), status, issues, features, definition }, words, kept)
@@ -479,10 +617,10 @@ fn geometry_inputs(def: &mut Value, depth: &str) -> Value {
     };
     let (plan, model) = (linked(&["symbols", "plan_forms"]), linked(&["forms"]));
     // Those of its materials are only there because a form has them.
-    let known = |name: &String| plan.contains(name) || model.contains(name);
+    let known: BTreeSet<_> = plan.iter().chain(&model).map(String::as_str).collect();
     let count = inputs.len();
     if let Some(inputs) = def["parameters"].as_array_mut() {
-        inputs.retain(|p| p["name"].as_str().is_none_or(|name| known(&name.to_owned())));
+        inputs.retain(|p| p["name"].as_str().is_none_or(|name| known.contains(name)));
     }
     let left = def["parameters"].as_array().map_or(0, Vec::len);
     json!({"plan":plan, "model":model, "unlinked":count - left})
@@ -525,6 +663,9 @@ fn inventory(entry: &Entry, def: Option<&Value>, status: &str) -> Value {
 #[derive(Clone, Default)]
 struct Variables {
     values: BTreeMap<String, String>,
+    /// Scalar counters the current script advances from their GDL initial value.
+    #[cfg(feature = "archicad")]
+    counters: std::rc::Rc<BTreeSet<String>>,
     #[cfg(feature = "archicad")]
     branches: Vec<BTreeMap<String, Option<String>>>,
     /// Names whose value may exist though it isn't in `values`: the
@@ -532,6 +673,9 @@ struct Variables {
     known: BTreeSet<String>,
     /// The part stands in a wall or a roof, which says more about its shape than its own parameters do.
     hosted: bool,
+    /// A placement's parameter script can distinguish an assigned element from the defaults.
+    #[cfg(feature = "archicad")]
+    assigned: bool,
 }
 
 #[cfg(feature = "archicad")]
@@ -585,6 +729,14 @@ impl Variables {
     }
 }
 
+/// A choice whose arms require separate passes through the view.
+#[cfg(feature = "archicad")]
+#[derive(Clone)]
+struct Replay {
+    test: String,
+    cut: bool,
+}
+
 /// Results the object works out once and its formulas share by name, so that
 /// a value carried through a long script never grows past what one may hold.
 #[cfg(feature = "archicad")]
@@ -593,18 +745,38 @@ struct Shared {
     on: bool,
     names: std::cell::RefCell<BTreeMap<String, String>>,
     list: std::cell::RefCell<Vec<(String, String)>>,
+    /// A structural or parameter script needs distinct execution paths for
+    /// control flow, even if both strings would render alike on the plan.
+    structural: bool,
+    /// Tests and the two strings each selects, shared by all uses of a conditional label.
+    strings: std::cell::RefCell<Vec<[String; 3]>>,
+    string_bytes: std::cell::Cell<usize>,
+    /// A zero span suppresses degenerate geometry. It does not choose which
+    /// part of the script runs or require fixing either dimension in advance.
+    span_checks: std::cell::RefCell<BTreeSet<String>>,
     /// Every test a script branched on.
     tests: std::cell::RefCell<BTreeSet<String>>,
     /// Those with an answer of their own in the case being run.
     answers: Vec<(String, bool)>,
     /// The test whose arms last left what no formula can join.
-    choice: std::cell::RefCell<Option<String>>,
+    choice: std::cell::RefCell<Option<Replay>>,
     /// What formulas came to where a test holds.
     settled: std::cell::RefCell<BTreeMap<(String, String), Option<f64>>>,
 }
 
 #[cfg(feature = "archicad")]
 impl Shared {
+    /// Local results are numbered consecutively as they are appended. Verify
+    /// the spelling too, so a similarly named input never aliases a result.
+    fn lookup<'a>(list: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        let n: usize = name.strip_prefix("Value_")?.parse().ok()?;
+        list.get(n.checked_sub(1)?).filter(|(own, _)| own == name).map(|(_, formula)| formula.as_str())
+    }
+
+    fn formula(&self, name: &str) -> Option<String> {
+        Self::lookup(&self.list.borrow(), name).map(str::to_owned)
+    }
+
     /// `formula`, or the name of its result once it is long.
     fn keep(&self, formula: String) -> Result<String> {
         self.named(formula, 160)
@@ -689,8 +861,8 @@ impl Shared {
         if depth > 32 {
             return None;
         }
-        if let Some((_, formula)) = self.list.borrow().iter().find(|(name, _)| name == test) {
-            return self.deciding(formula, depth + 1);
+        if let Some(formula) = self.formula(test) {
+            return self.deciding(&formula, depth + 1);
         }
         let (call, parts) = test.strip_suffix(')')?.split_once('(')?;
         let mut parts = arguments(parts).ok()?;
@@ -705,8 +877,74 @@ impl Shared {
     /// Every name `formula` reads, through the results it shares.
     fn reads(&self, formulas: Vec<&str>) -> BTreeSet<String> {
         let list = self.list.borrow();
-        reads(formulas, list.iter().map(|(name, formula)| (name.as_str(), formula.as_str()))).into_iter().map(str::to_owned).collect()
+        // A structural choice often reads just a handful of the results
+        // accumulated for a large solid. Follow only those dependencies.
+        let mut pending = formulas;
+        let mut found = BTreeSet::new();
+        while let Some(expr) = pending.pop() {
+            for word in words(expr) {
+                if found.insert(word)
+                    && let Some(local) = Self::lookup(&list, word)
+                {
+                    pending.push(local);
+                }
+            }
+        }
+        found.into_iter().map(str::to_owned).collect()
     }
+}
+
+#[cfg(all(test, feature = "archicad"))]
+#[test]
+fn branch_search_visits_only_registered_local_names() {
+    let shared = Shared { on: true, ..Default::default() };
+    let width = shared.named("Input_width".into(), 0).unwrap();
+    let unused = shared.named("Input_height".into(), 0).unwrap();
+    let joined = shared.named(format!("{width} + {width}"), 0).unwrap();
+    assert_eq!(shared.formula(&width).as_deref(), Some("Input_width"));
+    for alias in ["Value_01", "Value_0", "Value_4", "value_1", "Input_width"] {
+        assert!(shared.formula(alias).is_none());
+    }
+    let inputs = shared.reads(vec![&joined, "Value_01"]);
+    assert!(!inputs.contains(&unused));
+    assert_eq!(inputs, BTreeSet::from([width, joined, "Input_width".to_string(), "Value_01".to_string()]));
+}
+
+#[cfg(all(test, feature = "archicad"))]
+#[test]
+fn branch_search_cut_switch_keeps_the_detail_gate_editable() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    for name in ["Detail", "Left", "Right"] {
+        b.input(name, "integer", json!(1)).unwrap();
+    }
+    let inside = "or((Left)>(0),(Right)>(0))";
+    b.shared.tests.borrow_mut().extend(["Detail".into(), inside.into()]);
+    let active = b.shared.named(format!("and(Detail,{inside})"), 0).unwrap();
+    b.choose_cut(&active);
+    assert_eq!(b.structural(), ["Left", "Right"]);
+    assert_eq!(b.switches(), ["Detail", "Left", "Right"]);
+    let replay = b.shared.choice.take().unwrap();
+    assert!(replay.cut);
+    assert_eq!(replay.test, inside);
+}
+
+#[cfg(all(test, feature = "archicad"))]
+#[test]
+fn branch_search_cut_switch_keeps_unknown_guards_whole_and_preserves_prior_requests() {
+    let mut b = Builder::new();
+    for name in ["Count", "Detail", "Hole"] {
+        b.input(name, "integer", json!(1)).unwrap();
+    }
+    b.choose_cut("and(Detail,Hole)");
+    assert_eq!(b.structural(), ["Detail", "Hole"]);
+    assert!(b.shared.choice.take().is_none());
+    b.needs.borrow_mut().clear();
+    b.shared.tests.borrow_mut().insert("Hole".into());
+    b.need("Count");
+    b.choose_cut("and(Detail,Hole)");
+    assert_eq!(b.structural(), ["Count"]);
+    assert_eq!(b.switches(), ["Count", "Detail", "Hole"]);
 }
 
 /// What a test asks without its negations, and whether they reverse it.
@@ -736,13 +974,23 @@ fn reads<'a>(formulas: Vec<&'a str>, shared: impl DoubleEndedIterator<Item = (&'
 struct Builder {
     /// The cuts open where the script is.
     cuts: Vec<gdl::Cut>,
+    lettering: gdl::labels::Definitions,
     opened: usize,
     groups: usize,
+    /// Coordinates may include the temporary counter of an array candidate.
+    in_pass: bool,
+    branch_probe: bool,
+    shape: Option<search::Structure>,
+    /// Just the counts of moving rows while finding an opening's first complete pair of views.
+    counts: Option<search::Structure>,
+    /// Only for a speculative expansion of a part whose two views already work.
+    require_both: bool,
     data: Value,
     vars: Variables,
     surface: String,
     guard: Option<String>,
     steps: usize,
+    input_limit: usize,
     limit: usize,
     size: usize,
     /// Formulas a script stopped at for want of their value, innermost first.
@@ -752,6 +1000,10 @@ struct Builder {
     shared: Shared,
     /// The inputs that number a pen.
     pens: BTreeSet<String>,
+    /// Dimensions explicitly assigned to this opening's nominal width and height.
+    size_sources: [Option<String>; 2],
+    /// One final attempt to derive the dimensions of a placed opening from a macro.
+    size_trial: bool,
     /// Those that name an attribute of the user's: the kind of each, and what the part's own number is.
     named: BTreeMap<String, (&'static str, String)>,
 }
@@ -761,19 +1013,28 @@ impl Builder {
     fn new() -> Self {
         Self {
             cuts: vec![],
+            lettering: Default::default(),
             opened: 0,
             groups: 0,
+            in_pass: false,
+            branch_probe: false,
+            shape: None,
+            counts: None,
+            require_both: false,
             data: json!({"parameters":[],"types":{"Standard":{}},"forms":[],"symbols":[]}),
             vars: Variables::default(),
             surface: String::new(),
             guard: None,
             steps: 0,
+            input_limit: MAX_INPUTS,
             limit: 98_304,
             size: 0,
             needs: Default::default(),
             unset: Default::default(),
             shared: Default::default(),
             pens: Default::default(),
+            size_sources: Default::default(),
+            size_trial: false,
             named: Default::default(),
         }
     }
@@ -804,7 +1065,26 @@ impl Builder {
     /// The arms of `test` left what no one formula can hold.
     fn choose(&self, test: &str) {
         self.need(test);
-        self.shared.choice.replace(self.shared.deciding(test, 0));
+        self.shared.choice.replace(self.shared.deciding(test, 0).map(|test| Replay { test, cut: false }));
+    }
+
+    fn choose_cut(&self, test: &str) {
+        let choice = self.shared.deciding(test, 0);
+        // A cut opened inside a conditional view carries both guards.
+        // Try its own registered decision before freezing the entire view,
+        // keeping the full guard as a fallback and earlier requests first.
+        if let Some(inner) = choice.as_deref()
+            && inner != test
+            && self.needs.borrow().len() < 63
+            && let Some(both) = self.shared.formula(test).as_deref().unwrap_or(test).strip_prefix("and(").and_then(|s| s.strip_suffix(')'))
+            && let Ok(parts) = arguments(both)
+            && let [_, own] = parts.as_slice()
+            && positive(own).0 == inner
+        {
+            self.need(inner);
+        }
+        self.need(test);
+        self.shared.choice.replace(choice.map(|test| Replay { test, cut: true }));
     }
 
     /// The inputs to hold for the script to go further: those of the first
@@ -851,6 +1131,80 @@ impl Builder {
         self.shared.reads(read)
     }
 
+    /// Reserve the controls of the geometry, including the pens and attributes
+    /// added at the end. Only a value read exclusively by new lettering may be
+    /// fixed for lack of space. Reinterpreting it also updates metrics and style.
+    fn text_budget(&self, depth: &str) -> Option<(bool, BTreeSet<String>, Option<String>)> {
+        let marks = self.data["symbols"].as_array()?;
+        let compact = marks.len() > MAX_SYMBOLS;
+        let params = self.data["parameters"].as_array()?;
+        if (!compact && params.len() + self.named.len() + self.lettering.inputs.len() <= self.input_limit)
+            || marks.iter().all(|m| m["text"].is_null())
+        {
+            return None;
+        }
+        let mut shape = vec![depth];
+        for k in ["forms", "plan_forms"] {
+            texts(&self.data[k], &mut shape);
+        }
+        for mark in marks.iter().filter(|v| v["text"].is_null()) {
+            texts(mark, &mut shape);
+        }
+        let required = self.shared.reads(shape);
+        let all = self.read();
+        let mut hold = Vec::new();
+        let mut count = 0;
+        for key in params.iter().filter_map(|p| p["name"].as_str()).chain(self.lettering.inputs.keys().map(String::as_str)) {
+            if required.contains(key) {
+                count += 1;
+            } else if all.contains(key) {
+                hold.push(key.to_owned());
+            }
+        }
+        count += self.named.keys().filter(|name| required.contains(*name)).count();
+        let spill = (count + hold.len()).saturating_sub(self.input_limit);
+        if spill == 0 && !compact {
+            return None;
+        }
+        // Favour fields that actually change the words over typography settings.
+        let mut words = Vec::new();
+        for mark in marks.iter().filter(|m| !m["text"].is_null()) {
+            texts(&mark["text"]["value"], &mut words);
+            texts(&mark["text"]["overrides"]["choices"], &mut words);
+        }
+        let content = self.shared.reads(words);
+        hold.sort_by_key(|name| (content.contains(name), MAIN_SIZES.contains(&name.as_str())));
+        let preset = (count > self.input_limit).then(|| self.preset(&required)).flatten();
+        Some((compact, hold.into_iter().take(spill).collect(), preset))
+    }
+
+    /// When even the geometry cannot fit, look for a switch between two sets
+    /// of dimensions. Keeping its initial setting can leave the entire active
+    /// set, including line and fill controls, editable. Count distinct pairs,
+    /// not how many times a drawing repeats a dimension.
+    fn preset(&self, required: &BTreeSet<String>) -> Option<String> {
+        let mut formulas = Vec::new();
+        texts(&self.data["symbols"], &mut formulas);
+        let list = self.shared.list.borrow();
+        formulas.extend(list.iter().filter(|(k, _)| required.contains(k)).map(|(_, v)| v.as_str()));
+        let mut pairs = BTreeMap::<_, BTreeSet<_>>::new();
+        for part in formulas.into_iter().flat_map(|f| f.split("if(").skip(1)) {
+            let Some((test, rest)) = part.split_once(',') else { continue };
+            if !test.starts_with("Input_") || !required.contains(test) {
+                continue;
+            }
+            let mut fields = words(rest);
+            if let (Some(a), Some(b)) = (fields.next(), fields.next())
+                && a != b
+                && a.starts_with("Input_")
+                && b.starts_with("Input_")
+            {
+                pairs.entry(test).or_default().insert((a, b));
+            }
+        }
+        pairs.into_iter().filter(|(_, group)| group.len() >= 2).max_by_key(|(_, group)| group.len()).map(|(key, _)| key.to_owned())
+    }
+
     /// The named formulas that what it draws reads.
     #[cfg(feature = "archicad")]
     fn formulas(&self) -> BTreeSet<String> {
@@ -861,9 +1215,16 @@ impl Builder {
 
     /// The inputs that what it draws reads.
     #[cfg(feature = "archicad")]
-    fn used(&self) -> Vec<String> {
+    fn used(&self) -> BTreeSet<String> {
         let names = self.read();
-        self.inputs(|name| names.contains(name))
+        let mut used: BTreeSet<_> = self.inputs(|name| names.contains(name)).into_iter().collect();
+        used.extend(self.named.keys().chain(self.lettering.inputs.keys()).filter(|name| names.contains(*name)).cloned());
+        used
+    }
+
+    fn too_many_inputs(&self) -> bool {
+        let declared = self.data["parameters"].as_array().map_or(0, Vec::len) + self.named.len() + self.lettering.inputs.len();
+        declared > self.input_limit && self.used().len() > self.input_limit
     }
 
     /// How many marks have a pen that each input numbers.
@@ -887,7 +1248,10 @@ impl Builder {
     fn choices(&self) -> Vec<String> {
         let drawn = ["forms", "symbols"].map(|key| self.data[key].as_array().map_or(&[][..], Vec::as_slice));
         let tests: BTreeSet<&str> = drawn.iter().copied().flatten().filter_map(|item| item["visible"].as_str()).collect();
-        let names = self.shared.reads(tests.into_iter().collect());
+        let checks = self.shared.span_checks.borrow();
+        let list = self.shared.list.borrow();
+        let structural = list.iter().filter(|(name, _)| !checks.contains(name));
+        let names = reads(tests.into_iter().collect(), structural.map(|(name, formula)| (name.as_str(), formula.as_str())));
         let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
         let chooses = |p: &&Value| p["kind"] != "length" && p["name"].as_str().is_some_and(|name| names.contains(name));
         inputs.iter().filter(chooses).filter_map(|p| p["name"].as_str().map(str::to_owned)).collect()
@@ -907,6 +1271,17 @@ impl Builder {
         let skipped = marks.len() - MAX_SYMBOLS;
         marks.truncate(MAX_SYMBOLS);
         skipped
+    }
+
+    /// A failed formatting expression can explain a missing label. It cannot
+    /// decide which dimensions must be held to construct the body or its plan.
+    fn lettering<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let len = self.needs.borrow().len();
+        let choice = self.shared.choice.take();
+        let result = read(self);
+        self.needs.borrow_mut().truncate(len);
+        self.shared.choice.replace(choice);
+        result
     }
 
     fn step(&mut self) -> Result<()> {
@@ -1020,9 +1395,16 @@ impl Builder {
         if let Some(forms) = self.data["forms"].as_array_mut() {
             gdl::settle(forms);
         }
-        let read = self.formulas();
+        let used = self.read();
+        let read: BTreeSet<_> = used.iter().filter(|name| name.starts_with("Value_")).collect();
+        for (name, value) in std::mem::take(&mut self.lettering.inputs) {
+            if used.contains(&name) {
+                self.input(&name, "text", json!(value))?;
+            }
+        }
+        let numeric = self.inputs(|name| used.contains(name)).len();
         let list = self.shared.list.take();
-        let coats = self.coats(&list)?;
+        let coats = self.coats(&list, numeric)?;
         let used: Vec<_> = list
             .into_iter()
             .filter(|(name, _)| read.contains(name))
@@ -1042,13 +1424,13 @@ impl Builder {
 impl Builder {
     /// Add the inputs that what it draws takes its materials, its line types and its patterns from. Returns the named choices among
     /// them, each with its kind and as the object's own formula, where none at all is 0.
-    fn coats(&mut self, list: &[(String, String)]) -> Result<BTreeMap<String, (&'static str, String)>> {
+    fn coats(&mut self, list: &[(String, String)], numeric: usize) -> Result<BTreeMap<String, (&'static str, String)>> {
         let mut found = Coats::default();
         for name in self.data["forms"].as_array().into_iter().flatten().filter_map(|form| form["material"].as_str()) {
             found.add(list, source::MATERIAL, name)?;
         }
         // Materials first, then what the most marks are drawn in, as long as the object has room for another input.
-        let room = MAX_INPUTS.saturating_sub(self.used().len() + found.inputs.len());
+        let room = self.input_limit.saturating_sub(numeric + found.inputs.len());
         let mut marks: BTreeMap<String, (&'static str, usize, bool)> = BTreeMap::new();
         for mark in self.data["symbols"].as_array().into_iter().flatten() {
             for (kind, name) in [(source::LINE_STYLE, &mark["style"]), (source::FILL_PATTERN, &mark["fill"]["pattern"])] {
@@ -1156,8 +1538,12 @@ impl Coats {
 }
 
 #[cfg(feature = "archicad")]
+fn numeric(s: &str) -> Option<f64> {
+    s.trim().parse::<f64>().ok().filter(|x| x.is_finite() && x.abs() <= 1e12)
+}
+#[cfg(feature = "archicad")]
 fn number(s: &str) -> Result<f64> {
-    s.trim().parse::<f64>().ok().filter(|x| x.is_finite() && x.abs() <= 1e12).ok_or_else(|| "invalid number".into())
+    numeric(s).ok_or_else(|| "invalid number".into())
 }
 #[cfg(feature = "archicad")]
 fn short(s: &str) -> String {

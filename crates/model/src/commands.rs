@@ -442,6 +442,7 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
         }
         Element::Door(o) | Element::Window(o) => {
             if let (Some(t), Some(w)) = (m.opening_type(e), m.wall(o.host)) {
+                let depth = m.opening_depth_at(w, o.offset);
                 extra.insert("width".into(), json!(t.width));
                 extra.insert("height".into(), json!(t.height));
                 extra.insert("head_height".into(), json!(hundredth(o.sill + t.height)));
@@ -451,7 +452,7 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
                     let center = crate::geom::P2(plane.insertion[0], plane.insertion[1]);
                     for (field, sign) in [("from_room_number", -1.), ("to_room_number", 1.)] {
                         let sign = if o.flip_facing { -sign } else { sign };
-                        let point = center + dir * (sign * (0.5 * m.thickness(w) + 1.));
+                        let point = center + dir * (sign * (0.5 * depth + 1.));
                         if let Some(room) = rooms.room_at(w.level, point)
                             && let Some(Element::Room(r)) = m.elements.get(room)
                         {
@@ -471,7 +472,7 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
                     .object
                     .as_ref()
                     .and_then(|n| m.objects.get(n))
-                    .and_then(|f| f.values_in(&o.type_name, &o.params, m.thickness(w)).ok());
+                    .and_then(|f| f.values_in(&o.type_name, &o.params, depth).ok());
                 let area = values
                     .as_ref()
                     .and_then(|v| v.get(crate::object::OPENING_AREA))

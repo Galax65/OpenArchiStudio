@@ -48,6 +48,13 @@ pub(super) fn inputs(b: &mut Builder, part: &Part, held: &BTreeSet<String>) -> R
     Ok(())
 }
 
+/// An opening whose master delegates both drawing and settings to a macro.
+pub(super) fn delegates_sizes(scripts: &source::Scripts) -> bool {
+    ["VLSC", "2DSC", "3DSC"].iter().all(|role| scripts.by_role.get(*role).is_none_or(|script| script.trim().is_empty()))
+        && scripts.fields.iter().any(|(name, (kind, _))| name.starts_with("ac_") && *kind == "length")
+        && scripts.by_role.get("1DSC").is_some_and(|master| words(master).any(|word| word.eq_ignore_ascii_case("call")))
+}
+
 /// Every input of an opening of its own, for one that keeps them all.
 pub(super) fn whole() -> BTreeSet<String> {
     ["Width", "Height", REVEAL, WALL].map(String::from).into()
@@ -55,7 +62,7 @@ pub(super) fn whole() -> BTreeSet<String> {
 
 /// Turn what the scripts drew into a door or a window: its hole, its sizes and where it sits in the wall. `depth` is how
 /// thick its frame is, in millimetres. An input `held` when the scripts ran can't be another one now.
-pub(super) fn stand(def: &mut Value, part: &Part, depth: &str, held: &BTreeSet<String>) -> Result<()> {
+pub(super) fn stand(def: &mut Value, part: &Part, depth: &str, held: &BTreeSet<String>, sources: [Option<String>; 2]) -> Result<()> {
     let window = match part.opening.as_ref().and_then(|o| o.kind.as_ref()) {
         Some(kind) => matches!(kind, OpeningKind::Window),
         None => part.signature == "WSYM",
@@ -65,10 +72,19 @@ pub(super) fn stand(def: &mut Value, part: &Part, depth: &str, held: &BTreeSet<S
     // The wall says how thick it is, not whoever places a door in it.
     list.retain(|p| p["name"] != WALL);
     let [_, (_, reveal)] = told(part);
-    for (name, mm) in [("Width", part.sizes_mm.get("A")), ("Height", part.sizes_mm.get("B")), (REVEAL, Some(&reveal))] {
+    let [width, height] = sources;
+    let sizes = [("Width", part.sizes_mm.get("A"), width), ("Height", part.sizes_mm.get("B"), height), (REVEAL, Some(&reveal), None)];
+    for (name, mm, source) in sizes {
         let mm = mm.filter(|mm| name == REVEAL || **mm > 0.).ok_or("an opening without a size")?;
         if held.contains(name) {
             list.push(json!({"name":name,"kind":"length","formula":mm.to_string()}));
+        } else if let Some(input) = source
+            .filter(|input| list.iter().any(|p| p["name"] == input.as_str() && p["kind"] == "length" && p["value"].as_f64() == Some(*mm)))
+        {
+            // The profile controls the opening itself. Use the same input for
+            // the part, its nominal dimensions and the wall's clearance.
+            list.retain(|p| p["name"] != name);
+            list.push(json!({"name":name,"kind":"length","formula":input}));
         } else if !list.iter().any(|p| p["name"] == name) {
             list.push(json!({"name":name,"kind":"length","value":mm}));
         }
@@ -94,6 +110,9 @@ pub(super) fn stand(def: &mut Value, part: &Part, depth: &str, held: &BTreeSet<S
     let own: Vec<_> = forms.iter().filter(|form| form["cuts"] == "host").map(|form| form["visible"].as_str()).collect();
     let tests: Option<Vec<_>> = own.iter().copied().collect();
     if forms.is_empty() || !own.is_empty() && tests.is_some() {
+        if forms.len() >= MAX_FORMS {
+            return Err("too many forms for an opening".into());
+        }
         let hole = json!([["-Width / 2", "0"], ["Width / 2", "0"], ["Width / 2", "Height"], ["-Width / 2", "Height"]]);
         let [from, to] = through();
         let mut hole = json!({"plane":"xz","void":true,"cuts":"host","profile":hole,"from":from,"to":to});

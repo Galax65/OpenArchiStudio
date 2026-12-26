@@ -6552,6 +6552,92 @@ fn toposolid_seen(m: &Model, t: &crate::model::Toposolid, r: &PlanRange) -> Opti
     }
 }
 
+/// A component's actual lettering, in its own axes. As for an annotation's editing frame,
+/// coordinates are millimetres with y down. Paper text follows the plan's scale.
+pub fn symbol_label_layout(d: &Drawing, m: &Model, mark: &crate::object::Mark) -> Option<(crate::text::Layout, NoteFrame)> {
+    let crate::object::Mark::Label { at, .. } = mark else { return None };
+    let px = d.view.scale.max(1e-9) as f32;
+    let paper = sheet::DENSITY as f32 * d.paper;
+    let (_, shaped, frame) = placed_label(m, mark, (at.0 as f32, -at.1 as f32), d.view.scale as f32 / px, paper / px, 0.)?;
+    Some((shaped, frame))
+}
+
+/// The topmost typed component label under the pointer. The view and the output both
+/// use the same laid-out text, including the orientation and the component's text type.
+pub fn symbol_label_at(
+    d: &Drawing,
+    m: &Model,
+    object: &crate::object::ObjectDefinition,
+    values: &std::collections::BTreeMap<String, crate::object::Val>,
+    detail: crate::graphics::Detail,
+    q: P2,
+) -> Option<usize> {
+    if object.is_paper() {
+        return None;
+    }
+    object.symbols.iter().enumerate().rev().find_map(|(i, symbol)| {
+        symbol.text.as_ref()?.text_type.as_ref()?;
+        let mark = object.symbol_mark(i, values, Some(detail)).ok()??;
+        let (shaped, frame) = symbol_label_layout(d, m, &mark)?;
+        let (x, y) = frame.mm((q.0 as f32, -q.1 as f32));
+        ((0.0..=shaped.width).contains(&x) && (0.0..=shaped.height).contains(&y)).then_some(i)
+    })
+}
+
+/// The same oriented text box that the plan draws, for picking and crossing selections in either Object Editor.
+pub fn symbol_label_paths(d: &Drawing, m: &Model, mark: &crate::object::Mark) -> Vec<Vec<P2>> {
+    let Some((shaped, frame)) = symbol_label_layout(d, m, mark) else { return symbol_lettering(mark) };
+    let corner = |q| {
+        let (x, y) = frame.px(q);
+        P2(f64::from(x), -f64::from(y))
+    };
+    let (w, h) = (shaped.width, shaped.height);
+    vec![[(0., 0.), (w, 0.), (w, h), (0., h), (0., 0.)].map(corner).to_vec()]
+}
+
+/// Choose the ink after the whole label has been shaped, wrapped and aligned.
+/// Both the text primitive and its fallback keep the same glyph positions.
+fn mixed_lettering(
+    d: &mut Drawing,
+    layout: &crate::text::Layout,
+    frame: NoteFrame,
+    color: Rgb,
+    base: Option<u8>,
+    pens: &[crate::object::LabelPen],
+) {
+    let pen = |index: usize| {
+        let i = pens.partition_point(|p| p.to <= index);
+        pens.get(i).filter(|p| p.from <= index).map_or(base, |p| p.pen)
+    };
+    for line in &layout.lines {
+        for chars in line.chars.chunk_by(|a, b| pen(a.index) == pen(b.index)) {
+            let (Some(first), Some(last)) = (chars.first(), chars.last()) else { continue };
+            let span = crate::text::Line {
+                left: first.x,
+                start: first.index,
+                end: last.index + 1,
+                top: line.top,
+                baseline: line.baseline,
+                width: last.x + last.advance - first.x,
+                chars: chars.to_vec(),
+            };
+            let one = crate::text::Layout {
+                font: layout.font.clone(),
+                size: layout.size,
+                width_factor: layout.width_factor,
+                lines: vec![span],
+                width: layout.width,
+                height: layout.height,
+            };
+            let start = d.prims.len();
+            lettering(d, &one, frame, color);
+            if let Some(index) = pen(first.index) {
+                d.parts[start..].fill(Part::IndexedPen(index));
+            }
+        }
+    }
+}
+
 /// An object's plan marks, in the model's axes, each in its symbol's colour (none, ink) and pen (none, the element's): its
 /// fills first, under the rest, as a drafting filled region's patterns are drawn (`fill_pattern`); then its lines and lettering
 /// in the category's pen, its dots solid. A mask is paper, or what the pen of its own makes of it. A view's override of the
@@ -6585,9 +6671,29 @@ fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, crate::objec
                     None => d.line(pts, BY_CATEGORY, ink, false),
                 }
             }
-            Mark::Label { at, height, text, align } => {
-                for line in crate::object::lettering(text, *at, *height, *align) {
-                    d.line(&line, BY_CATEGORY, ink, false);
+            Mark::Label { at, layout, .. } => {
+                let paper = sheet::DENSITY as f32 * d.paper;
+                if let Some((t, shaped, frame)) = placed_label(m, mark, d.view.px(*at), d.view.scale as f32, paper, d.view.angle) {
+                    let [r, g, b] = own.color.unwrap_or(t.color);
+                    let color = Rgb(r, g, b);
+                    if layout.pens.is_empty() {
+                        lettering(d, &shaped, frame, color);
+                    } else {
+                        mixed_lettering(d, &shaped, frame, color, own.pen, &layout.pens);
+                        begin = d.prims.len();
+                    }
+                    if t.border {
+                        let [l, top, r, b] = shaped.border_frame(&t);
+                        let ring = [(l, top), (r, top), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect();
+                        d.stroke(ring, t.border_pen, color, None, true);
+                    }
+                } else {
+                    if let Some(name) = &layout.name {
+                        note_once(d, format!("symbol text type `{name}` is missing, using stroke lettering"));
+                    }
+                    for line in symbol_lettering(mark) {
+                        d.line(&line, BY_CATEGORY, ink, false);
+                    }
                 }
             }
             Mark::Dot { centre, radius } => d.fill(&[crate::object::disc(*centre, *radius)], ink),
@@ -9486,50 +9592,6 @@ pub fn annotation_marks(
     }
 }
 
-/// A label lettered in text type `t`: its layout, its lines aligned by `align` and wrapped at `wrap`, and its point in the
-/// layout's millimetres (x right, y down from its top left): how far along its widest line, and how far down (its top, middle
-/// or bottom by `valign`).
-fn typed_label(
-    t: &crate::text::TextType,
-    text: &str,
-    wrap: Option<f64>,
-    align: crate::object::Align,
-    valign: crate::object::VAlign,
-    letter_spacing: &[f64],
-) -> (crate::text::Layout, f64, f64) {
-    let shown = match wrap {
-        Some(w) => wrap_text(t, text, w),
-        None => text.to_string(),
-    };
-    let mut layout = crate::text::layout(t, &shown, &crate::text::styles(t, &shown, false, &[]));
-    if !letter_spacing.is_empty() && wrap.is_none() {
-        for (line, spacing) in layout.lines.iter_mut().zip(letter_spacing) {
-            let gaps = line.chars.len().saturating_sub(1);
-            // Paper labels specify tracking to the end of the last cell.
-            // Keep the trailing space in the alignment box. No glyph moves
-            // relative to the first, and editable auto-text has no fixed box.
-            let trailing = if gaps == 0 { 0. } else { line.width * (1. - 1. / t.tracking) / gaps as f64 + spacing * t.size };
-            let mut x = 0.;
-            for (i, glyph) in line.chars.iter_mut().enumerate() {
-                glyph.x = x;
-                if i < gaps {
-                    glyph.advance = (glyph.advance + spacing * glyph.size).max(glyph.advance * 0.1);
-                }
-                x += glyph.advance;
-            }
-            line.width = (x + trailing).max(0.);
-        }
-        layout.width = layout.lines.iter().map(|l| l.width).fold(0., f64::max);
-    }
-    let along = align_lines(&mut layout, align);
-    let down = match valign {
-        crate::object::VAlign::Top => 0.0,
-        crate::object::VAlign::Middle => layout.height / 2.0,
-        crate::object::VAlign::Bottom => layout.height,
-    };
-    (layout, along, down)
-}
-
 /// The four corners of what label `mark` of annotation object `object` takes, standing at the object's origin unturned, in
 /// its millimetres (y up): the frame of its lettering in its text type, turned with it, or the box of its strokes in the
 /// object's own lettering. What the Object Editor picks a text by and boxes it in. None for a mark that isn't a label.
@@ -9708,58 +9770,6 @@ fn annotation_corners(m: &Model, a: &Annotation, n: f64) -> Vec<P2> {
     let k = if f.scale_with_view { n } else { 1.0 };
     let place = AnnotationPlace { at: a.at, angle: a.angle, mirrored: a.mirrored, k };
     [P2(lo.0, lo.1), P2(hi.0, lo.1), P2(hi.0, hi.1), P2(lo.0, hi.1)].into_iter().map(|p| place.point(p)).collect()
-}
-
-/// `text` broken into lines no wider than `width` in the object's millimetres, keeping the lines it has.
-/// Each line of `layout` moved along its widest as `align` says (a centred line in the middle of it, a right-aligned one at
-/// its end), and how far along the widest line the text's point is: 0, the middle or the end.
-pub fn align_lines(layout: &mut crate::text::Layout, align: crate::object::Align) -> f64 {
-    align_paragraphs(layout, align, &[])
-}
-
-/// A paragraph override travels with its characters through edits. The
-/// first explicit setting in a line applies to all of its character runs.
-pub fn align_paragraphs(layout: &mut crate::text::Layout, align: crate::object::Align, mut runs: &[crate::text::Run]) -> f64 {
-    let share = |align| match align {
-        crate::object::Align::Left => 0.0,
-        crate::object::Align::Center => 0.5,
-        crate::object::Align::Right => 1.0,
-    };
-    let wide = layout.width;
-    for line in &mut layout.lines {
-        while runs.first().is_some_and(|r| r.to <= line.start) {
-            runs = &runs[1..];
-        }
-        let local = runs.iter().take_while(|r| r.from < line.end).find_map(|r| r.align).unwrap_or(align);
-        let offset = (wide - line.width) * share(local);
-        let by = offset - line.left;
-        line.left = offset;
-        for c in &mut line.chars {
-            c.x += by;
-        }
-    }
-    wide * share(align)
-}
-
-fn wrap_text(t: &crate::text::TextType, text: &str, width: f64) -> String {
-    let mut out = String::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split_whitespace() {
-            let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-            if !line.is_empty() && crate::text::layout(t, &candidate, &[]).width > width {
-                out.push_str(&line);
-                out.push('\n');
-                line = word.to_string();
-            } else {
-                line = candidate;
-            }
-        }
-        out.push_str(&line);
-        out.push('\n');
-    }
-    out.pop();
-    out
 }
 
 fn note_once(d: &mut Drawing, note: String) {
@@ -10774,6 +10784,88 @@ fn paint(pm: &mut Pixmap, d: &Drawing, t: Transform, clip: Option<&tiny_skia::Ma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plan_text_mixed_pens_preserve_positions_across_ink_changes() {
+        let model = Model::new("Plan");
+        let object: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[40,60],"height":2.5,"text_type":"Title","angle":30,"value":"xЖy",
+                "runs":[{"from":1,"to":2,"binding":0}],
+                "overrides":{"run_styles":[{"size":4,"pen":17,"underline":1}]}}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        let mark = object.symbol_mark(0, &Default::default(), None).unwrap().unwrap();
+        let (_, full, ..) = component_label(&model, &mark).unwrap();
+        let view = View { angle: 45.0, scale: 0.5, cx: 40.0, cy: 60.0, width: 400, height: 200 };
+        let mut d = Drawing::new(view);
+        let ink = crate::object::Ink { pen: Some(5), ..Default::default() };
+        marks(&mut d, &model, &[(mark, ink)]);
+        assert_eq!(d.parts, [Part::IndexedPen(5), Part::IndexedPen(17), Part::IndexedPen(5)]);
+        for (i, prim) in d.prims.iter().enumerate() {
+            let Prim::Text { layout, fallback, .. } = prim else { panic!() };
+            assert!(!fallback.is_empty());
+            assert_eq!(layout.lines[0].chars, full.lines[0].chars[i..=i]);
+            assert_eq!(layout.lines[0].baseline, full.lines[0].baseline);
+        }
+    }
+
+    #[test]
+    fn plan_text_editor_wrap_keeps_spaces_and_caret_indices() {
+        let m = Model::new("Plan");
+        let object: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[0,0],"height":2.5,"text_type":"Title","wrap":80,
+                "value":"А  Б\u{a0}В\nГ\tД"}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        let mark = object.symbol_mark(0, &Default::default(), None).unwrap().unwrap();
+        let (_, layout, ..) = component_label(&m, &mark).unwrap();
+        assert_eq!(layout.width, 80.);
+        assert_eq!(layout.lines[0].chars.iter().map(|g| g.ch).collect::<String>(), "А  Б\u{a0}В");
+        assert_eq!(layout.lines[1].start, 7);
+        assert_eq!(layout.lines[1].chars[1].ch, '\t');
+    }
+
+    #[test]
+    fn plan_text_editor_picks_the_rotated_printed_box_at_both_scales() {
+        let m = Model::new("Plan");
+        let mut object: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[40,60],"height":2.5,"text_type":"Title","size_mode":"paper",
+                "align":"center","valign":"middle","angle":30,"value":"Вход","runs":[{"from":1,"to":4,"italic":true}]}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        let detail = crate::graphics::Detail::Fine;
+        let view = View { angle: 45.0, scale: 0.5, cx: 40.0, cy: 60.0, width: 400, height: 200 };
+        for size in [crate::object::LabelSize::Paper, crate::object::LabelSize::Model] {
+            object.symbols[0].text.as_mut().unwrap().size = size;
+            let values = object.values("T", &Default::default()).unwrap();
+            let mark = object.symbol_mark(0, &values, Some(detail)).unwrap().unwrap();
+            for scale in [50., 100.] {
+                let mut d = Drawing::new(view);
+                d.paper = paper_of(scale, view.scale);
+                marks(&mut d, &m, &[(mark.clone(), crate::object::Ink::default())]);
+                let Prim::Text { frame, layout, .. } = &d.prims[0] else { panic!("no lettering") };
+                let factor = if size == crate::object::LabelSize::Paper { scale } else { 1. };
+                assert!((f64::from(frame.k) - view.scale * factor).abs() < 1e-4);
+                assert!((frame.angle.to_degrees() + 75.).abs() < 1e-4);
+                let paths = symbol_label_paths(&d, &m, &mark);
+                for (corner, p) in
+                    [(0., 0.), (layout.width, 0.), (layout.width, layout.height), (0., layout.height)].into_iter().zip(&paths[0])
+                {
+                    let (x, y) = frame.px(corner);
+                    let (a, b) = view.px(*p);
+                    assert!((x - a).abs().max((y - b).abs()) < 1e-3);
+                }
+                assert_eq!(symbol_label_at(&d, &m, &object, &values, detail, P2(40., 60.)), Some(0));
+                assert_eq!(symbol_label_at(&d, &m, &object, &values, detail, P2(-10000., 60.)), None);
+            }
+        }
+    }
 
     #[test]
     fn lettering_turns_its_corners_round_while_a_pens_lines_turn_them_square() {

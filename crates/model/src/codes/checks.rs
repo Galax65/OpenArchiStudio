@@ -491,10 +491,10 @@ fn window_area(m: &Model, r: &Room, ring: &[crate::geom::P2]) -> f64 {
     let mut total = 0.0;
     for wall in look.walls_near_at(&[([x0, y0, x1, y1], lo, hi)], 1000.0) {
         let Some(w) = m.wall(wall) else { continue };
-        let half = m.thickness(w) / 2.0 + 1.0;
         let Some(g) = m.elements.guid(wall) else { continue };
         for id in look.referrers(&g) {
             let Some(e @ crate::model::Element::Window(o)) = m.elements.get(id) else { continue };
+            let half = m.opening_depth_at(w, o.offset) / 2.0 + 1.0;
             let Some((at, _, sill)) = m.opening_frame(o) else { continue };
             let Ok(t) = m.opening_dims(e) else { continue };
             let n = ring.len();

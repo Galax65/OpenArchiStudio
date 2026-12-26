@@ -20,4 +20,4 @@ impl Align {
 }
 
 /// Triangles one form, as a file brings it, may have.
-pub const MAX_TRIANGLES: usize = 100_000;
+pub use openarchistudio_geometry::csg::MAX_TRIANGLES;

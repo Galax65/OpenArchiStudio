@@ -17,6 +17,7 @@ mod drawing;
 #[cfg(feature = "archicad")]
 mod libpack;
 mod package;
+mod preview;
 #[cfg(feature = "archicad")]
 mod solid;
 mod source;
@@ -57,6 +58,10 @@ pub struct Dependency {
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Opening {
+    /// Every element represented by this placement has a non-null identifier.
+    /// A preview has no such proof, even with a complete wall description.
+    #[serde(skip)]
+    assigned: bool,
     kind: Option<OpeningKind>,
     width_mm: Option<f64>,
     height_mm: Option<f64>,
@@ -519,7 +524,6 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
     catalog.configure(&options)?;
     let mut totals = BTreeMap::new();
     let mut entries = Vec::new();
-    let mut remaining = 64usize << 20;
     for entry in catalog.entries.iter().filter(|_| index) {
         let part = entry.part.as_ref();
         if part.is_some_and(|p| !p.placeable) {
@@ -531,29 +535,8 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
             "guid":part.map(|p| &p.guid),"revision":part.map(|p| &p.revision),
             "kind":part.map(|p| &p.signature),"source_version":part.map(|p| p.version)}));
     }
-    for entry in catalog.entries.iter().filter(|_| !index) {
-        if cancelled() {
-            return Err("cancelled".into());
-        }
-        let part = entry.part.as_ref();
-        if let Some(ids) = &catalog.selection
-            && !part.is_some_and(|p| p.placeable && ids.contains(&p.guid.to_ascii_lowercase()))
-        {
-            continue;
-        }
-        let result = convert(&catalog, entry);
-        *totals.entry(result.status).or_insert(0usize) += 1;
-        let mut row = json!({"path":result.path,"status":result.status,"issues":result.issues,
-            "guid":part.map(|p| &p.guid),"revision":part.map(|p| &p.revision),
-            "features":result.features, "source_version":part.map(|p|p.version),
-            "parameters":part.and_then(|p| p.parameters),"sizes_mm":part.map(|p| &p.sizes_mm),
-            "dependencies":part.map_or(0,|p|p.dependencies.len())});
-        if let Some(def) = result.definition {
-            row["name"] = def["name"].clone();
-            row["definition"] = def;
-        }
-        remaining = remaining.checked_sub(row.to_string().len()).ok_or("preview too large, select fewer sources")?;
-        entries.push(row);
+    if !index {
+        entries = preview::parts(&catalog, cancelled, &mut totals)?;
     }
     let mut report = json!({"summary":catalog.summary(),"totals":totals});
     if !catalog.materials.is_empty() {

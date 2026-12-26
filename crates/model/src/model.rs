@@ -949,7 +949,10 @@ pub type Polyhedron = (Vec<[f64; 3]>, Vec<Vec<Vec<usize>>>);
 /// How much a closed solid holds, mm³: by the divergence theorem, each face's loops fanned into triangles, each with the
 /// origin a tetrahedron, signed by the way it turns.
 pub fn volume((corners, faces): &Polyhedron) -> f64 {
-    let at = |i: &usize| corners.get(*i).copied().unwrap_or_default();
+    // The common apex of the signed tetrahedra can be any point for a
+    // closed shell. Keep it close to the faces, as for a wall prism.
+    let origin = corners.first().copied().unwrap_or_default();
+    let at = |i: &usize| corners.get(*i).map(|&p| crate::view3d::sub(p, origin)).unwrap_or_default();
     let det = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| {
         a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
     };
@@ -6942,7 +6945,7 @@ impl Model {
                 continue;
             }
             let Some(host) = self.wall(o.host) else { continue };
-            let depth = self.thickness(host);
+            let depth = self.opening_depth_at(host, o.offset);
             if Some(id) == selected {
                 chosen = Some((o.type_name.clone(), depth));
             }
@@ -8515,7 +8518,7 @@ impl Model {
         if Some(f.category) != e.hosted_category() {
             return Err(format!("object `{name}` isn't a {} object", e.category()));
         }
-        let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.thickness(w));
+        let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.opening_depth_at(w, o.offset));
         let values = f.values_in(&o.type_name, &o.params, wall)?;
         let number = |key: &str| match values.get(key) {
             Some(crate::object::Val::Number(x)) => Some(*x),
@@ -8605,7 +8608,8 @@ impl Model {
         let sill = self.own_base(w) + o.sill;
         let across = if slanted || w.slant == 0.0 { sill } else { sill + self.opening_rise(o) / 2.0 };
         let axis = w.axis();
-        let (at, u) = (axis.at(o.offset, walls::centre(self, w) + walls::lean(self, w, across)), axis.tangent(o.offset));
+        let centre = w.opening_step(o.offset).map_or_else(|| walls::centre(self, w), |(_, shift)| shift);
+        let (at, u) = (axis.at(o.offset, centre + walls::lean(self, w, across)), axis.tangent(o.offset));
         let n = u.perp();
         let lean = if slanted { self.host_lean(o) } else { 0.0 };
         let insertion = [at.0, at.1, sill];
@@ -8622,7 +8626,7 @@ impl Model {
         let Some(name) = &o.object else {
             return self.types.door.get(&o.type_name).or_else(|| self.types.window.get(&o.type_name)).map_or(0.0, |t| t.height);
         };
-        let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.thickness(w));
+        let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.opening_depth_at(w, o.offset));
         match self.objects.get(name).and_then(|f| f.values_in(&o.type_name, &o.params, wall).ok()) {
             Some(v) => match v.get(crate::object::HEIGHT) {
                 Some(crate::object::Val::Number(h)) => *h,
@@ -8735,7 +8739,7 @@ impl Model {
         let (Element::Door(o) | Element::Window(o)) = e else { return None };
         let (pieces, marks) = if let Some(name) = &o.object {
             let f = self.objects.get(name)?;
-            let values = f.values_in(&o.type_name, &o.params, self.thickness(self.wall(o.host)?)).ok()?;
+            let values = f.values_in(&o.type_name, &o.params, self.opening_depth_at(self.wall(o.host)?, o.offset)).ok()?;
             let marks = match detail {
                 Some(d) => f.marks_in(&values, d),
                 None => f.marks_tagged(&values),
@@ -8744,7 +8748,7 @@ impl Model {
         } else {
             let t = self.opening_type(e)?;
             let operation = t.operation.filter(|op| matches!(e, Element::Door(_)) && op.industrial())?;
-            let face = self.thickness(self.wall(o.host)?) / 2.0;
+            let face = self.opening_depth_at(self.wall(o.host)?, o.offset) / 2.0;
             (crate::doors::pieces(operation, t.width, t.height, face, self.language.word("Metal")).ok()?, Vec::new())
         };
         let (fx, fy) = (if o.flip_hand { -1.0 } else { 1.0 }, if o.flip_facing { -1.0 } else { 1.0 });
@@ -8781,7 +8785,8 @@ impl Model {
             return Vec::new();
         }
         let Some(w) = self.wall(o.host) else { return Vec::new() };
-        let Ok(voids) = f.values_in(&o.type_name, &o.params, self.thickness(w)).and_then(|v| f.host_voids(&v)) else {
+        let depth = self.opening_depth_at(w, o.offset);
+        let Ok(voids) = f.values_in(&o.type_name, &o.params, depth).and_then(|v| f.host_voids(&v)) else {
             return Vec::new();
         };
         let (fx, fy) = (if o.flip_hand { -1.0 } else { 1.0 }, if o.flip_facing { -1.0 } else { 1.0 });
@@ -16322,6 +16327,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn distant_takeoff_preserves_the_signed_volume_of_a_closed_shell() {
+        let a = 800_000_000.0;
+        let corners = vec![[a, a, a], [a + 2.0, a, a], [a, a + 3.0, a], [a, a, a + 4.0]];
+        let faces = vec![vec![vec![0, 2, 1]], vec![vec![0, 1, 3]], vec![vec![0, 3, 2]], vec![vec![1, 2, 3]]];
+        let mut solid = (corners, faces);
+        assert_eq!(volume(&solid), 4.0);
+        for ring in solid.1.iter_mut().flatten() {
+            ring.reverse();
+        }
+        assert_eq!(volume(&solid), -4.0);
+    }
+
+    #[test]
     fn a_parallel_separator_does_not_treat_internal_arc_chord_ends_as_wall_caps() {
         let mut m = Model::new("Arc cap control");
         let level = m.guid(100000);
@@ -16531,6 +16549,71 @@ mod tests {
             m.insert(element)
         });
         (m, ids)
+    }
+
+    #[test]
+    fn polygonal_opening_tracks_the_two_faces_after_a_move_and_a_reversal() {
+        let mut m = Model::new("Stepped wall");
+        let mut host = wall(m.guid(100000), P2(0., 0.), P2(4000., 0.));
+        let Element::Wall(w) = &mut host else { unreachable!() };
+        w.opening_depth = Some(300.);
+        w.plan_profile = vec![P2(0., -150.), P2(0.5, -150.), P2(0.5, -350.), P2(1., -350.), P2(1., 150.), P2(0., 150.)];
+        let id = m.insert(host);
+        let object = serde_json::from_value(serde_json::json!({
+            "category":"door", "types":{"Leaf":{}},
+            "parameters":[{"name":"Width","value":900},{"name":"Height","value":2100}],
+            "forms":[{"sketch":[{"centre":[0,0],"radius":10}], "from":0,"to":"Wall Thickness"}]
+        }))
+        .unwrap();
+        m.objects.insert("Test leaf".into(), object);
+        let mut insert = door(m.guid(id), 1000.);
+        let Element::Door(o) = &mut insert else { unreachable!() };
+        o.object = Some("Test leaf".into());
+        o.type_name = "Leaf".into();
+        let test = |m: &Model, e: &Element, depth, at| {
+            let Element::Door(o) = e else { unreachable!() };
+            assert_eq!(m.opening_frame(o).unwrap().0, at);
+            assert_eq!(m.opening_local(e).unwrap().0[0].top, depth);
+        };
+        test(&m, &insert, 300., P2(1000., 0.));
+        let Element::Door(o) = &mut insert else { unreachable!() };
+        o.offset = 3000.;
+        test(&m, &insert, 500., P2(3000., -100.));
+        let Some(Element::Wall(w)) = m.elements.get_mut(id) else { unreachable!() };
+        std::mem::swap(&mut w.start, &mut w.end);
+        for p in &mut w.plan_profile {
+            *p = P2(1. - p.0, -p.1);
+        }
+        let Element::Door(o) = &mut insert else { unreachable!() };
+        o.offset = 1000.;
+        test(&m, &insert, 500., P2(3000., -100.));
+    }
+
+    #[test]
+    fn polygonal_opening_leaves_ambiguous_or_unrelated_sections_alone() {
+        let flat = [P2(0., -150.), P2(1., -150.), P2(1., 150.), P2(0., 150.)];
+        let mut profile = flat;
+        // A small roundoff in the imported profile keeps its declared depth.
+        profile[0].1 -= 0.0004;
+        assert!(walls::stepped_opening(&profile, 4000., 1000., 300.).is_none());
+        // A taper is not a step. Nor are two faces unrelated to the common datum.
+        profile[0].1 = -350.;
+        assert!(walls::stepped_opening(&profile, 4000., 1000., 300.).is_none());
+        profile[1].1 = -350.;
+        assert!(walls::stepped_opening(&profile, 4000., 1000., 300.).is_none());
+        assert!(walls::stepped_opening(&flat, 4000., 1000., 200.).is_none());
+        let split = [
+            P2(0., -350.),
+            P2(1., -350.),
+            P2(1., -200.),
+            P2(0.5, -200.),
+            P2(0.5, -100.),
+            P2(1., -100.),
+            P2(1., 150.),
+            P2(0., 150.),
+        ];
+        assert!(walls::stepped_opening(&split, 4000., 2000., 300.).is_none());
+        assert!(walls::stepped_opening(&split, 4000., 3000., 300.).is_none());
     }
 
     #[test]

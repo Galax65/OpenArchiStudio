@@ -38,6 +38,70 @@ impl Wall {
     pub fn axis(&self) -> Axis {
         Axis::new(self.start, self.end, self.arc)
     }
+
+    pub(crate) fn opening_step(&self, offset: f64) -> Option<(f64, f64)> {
+        let depth = self.opening_depth?;
+        if self.location != Location::Centre || self.arc != 0. || self.slant != 0. {
+            return None;
+        }
+        stepped_opening(&self.plan_profile, self.start.dist(self.end), offset, depth)
+    }
+}
+
+/// A polygonal host has a reference section centred on its axis. When one
+/// face steps and the other continues, return the depth and centre at this
+/// insert. The importer and live placement must use the same section.
+pub fn stepped_opening(profile: &[P2], length: f64, offset: f64, reference: f64) -> Option<(f64, f64)> {
+    const EPS: f64 = 0.001; // mm, including roundoff of the station and face coordinates
+    if !(3..=crate::model::MAX_POINTS).contains(&profile.len()) || !(length > EPS && reference > 0. && reference <= 1e6) {
+        return None;
+    }
+    let mut hits = [0.; 2];
+    let mut next = hits.iter_mut();
+    for (a, b) in geom::ring_edges(profile) {
+        let x = a.0 * length - offset;
+        let y = b.0 * length - offset;
+        if x.abs() <= EPS {
+            return None; // on a vertex, possibly along a return
+        }
+        if (x > 0.) != (y > 0.) {
+            if (a.1 - b.1).abs() > EPS {
+                return None; // tapered
+            }
+            *next.next()? = a.1 + (b.1 - a.1) * (x / (x - y));
+        }
+    }
+    if next.next().is_some() {
+        return None;
+    }
+    let (lo, hi) = (hits[0].min(hits[1]), hits[0].max(hits[1]));
+    let depth = hi - lo;
+    if !(0.1 < depth && depth <= 1e6) || (reference - depth).abs() <= EPS {
+        return None;
+    }
+    // Either side can be the common one after reversing the axis. Insist
+    // on a return joining the two depths, so a uniformly inset reference
+    // alone never changes a deliberately chosen opening depth.
+    let half = reference / 2.;
+    let (old, new) = if (hi - half).abs() <= EPS {
+        (-half, lo)
+    } else if (lo + half).abs() <= EPS {
+        (half, hi)
+    } else {
+        return None;
+    };
+    let step = geom::ring_edges(profile).any(|(a, b)| {
+        (a.0 - b.0).abs() * length <= EPS
+            && ((a.1 - old).abs() <= EPS && (b.1 - new).abs() <= EPS || (b.1 - old).abs() <= EPS && (a.1 - new).abs() <= EPS)
+    });
+    step.then_some((depth, (lo + hi) / 2.))
+}
+
+impl Model {
+    /// Host thickness for an insert, in mm at its current station.
+    pub fn opening_depth_at(&self, w: &Wall, offset: f64) -> f64 {
+        w.opening_step(offset).map_or_else(|| self.thickness(w), |(depth, _)| depth)
+    }
 }
 
 /// How far from the exterior face of a wall of `thickness` with `layers` its location line `loc`

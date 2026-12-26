@@ -1578,6 +1578,18 @@ where
             !(all || (is_axis && axis) || (!is_axis && profile))
         });
     }
+    // A symbol patch from Properties or the object command normally supplies just the new
+    // string. Preserve the unchanged letters' styles, including ranges after a changed word.
+    if what == "symbol"
+        && patch["text"].get("runs").is_none()
+        && let (Some(old), Some(new), Some(runs)) =
+            (whole["text"]["value"].as_str(), patch["text"]["value"].as_str(), whole["text"].get("runs"))
+        && old != new
+        && new.chars().take(crate::model::MAX_TEXT + 1).count() <= crate::model::MAX_TEXT
+    {
+        let runs: Vec<crate::text::Run> = serde_json::from_value(runs.clone()).map_err(|e| bad(c, e))?;
+        patch["text"]["runs"] = json!(crate::text::remap(old, new, &runs));
+    }
     merge(&mut whole, &patch);
     parts[at] = serde_json::from_value(whole).map_err(|e| bad(c, format!("{what} {} of object \"{object}\": {e}", shown(key))))?;
     let (id, _) = parts[at].ident();

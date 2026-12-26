@@ -7066,6 +7066,44 @@ fn a_symbols_visible_formula_hides_it_and_a_label_reads_a_parameter() {
 }
 
 #[test]
+fn object_capacity_keeps_the_last_input_editable_through_history_and_reopening() {
+    use openarchistudio_core::object::MAX_PARAMETERS;
+    let mut definition = socket("lighting");
+    let last = format!("Pin{MAX_PARAMETERS}");
+    definition["parameters"]
+        .as_array_mut()
+        .unwrap()
+        .extend((3..=MAX_PARAMETERS).map(|i| json!({"name":format!("Pin{i}"), "kind":"number", "value":1, "instance":true})));
+    definition["symbols"] = json!([{"line":[[0,0],[last,0]]}]);
+    let mut s = Session::new();
+    let mut too_many = definition.clone();
+    too_many["parameters"].as_array_mut().unwrap().push(json!({"name":"Excess", "kind":"number", "value":1}));
+    let error = s.execute("object", &too_many).unwrap_err();
+    assert!(error.contains(&format!("more than {MAX_PARAMETERS} parameters")), "{error}");
+    assert!(!s.model.objects.contains_key("Socket"));
+    run(&mut s, "object", definition);
+    let id = run(&mut s, "component", json!({"object":"Socket","at":[1000,1000]}))["id"].as_u64().unwrap();
+    let spans = |s: &Session, mm: f64| {
+        assert!(symbol_ink(s, id).0.iter().any(|points| points.len() == 2 && (points[0].dist(points[1]) - mm).abs() < 0.1));
+    };
+    run(&mut s, "modify", json!({"id":id,"params":{(last.as_str()): 350}}));
+    spans(&s, 350.);
+    run(&mut s, "undo", json!({}));
+    spans(&s, 1.);
+    run(&mut s, "redo", json!({}));
+    spans(&s, 350.);
+    let path = temp("object-capacity.arch");
+    run(&mut s, "save", json!({"path":path}));
+    let mut back = Session::new();
+    run(&mut back, "open", json!({"path":path}));
+    let _ = std::fs::remove_file(path);
+    assert_eq!(back.model.objects["Socket"].parameters.len(), MAX_PARAMETERS);
+    spans(&back, 350.);
+    run(&mut back, "modify", json!({"id":id,"params":{(last): 750}}));
+    spans(&back, 750.);
+}
+
+#[test]
 fn a_labels_align_moves_it_about_its_point_and_coarse_detail_takes_symbols_away() {
     let mut s = Session::new();
     let mut f = socket("lighting");

@@ -13,9 +13,9 @@ use super::Val;
 use super::WALL;
 use super::WIDTH;
 use super::names;
-use super::not_a_parameter;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 
 /// `f`'s errors, which a change may not go ahead with, and its warnings, which don't stop it: its
 /// formulas read over its own parameters, [`ObjectDefinition::check`]'s own findings (an object that builds,
@@ -33,10 +33,11 @@ pub(crate) fn problems(f: &ObjectDefinition, has_material: &dyn Fn(&str) -> bool
     let mut warnings = Vec::new();
     geometry(f, &mut warnings);
     // A reporting parameter no dimension is labelled with holds what it was given.
+    let labels: BTreeSet<_> = f.dimensions.iter().filter_map(|d| d.label.as_deref()).collect();
     warnings.extend(
         f.parameters
             .iter()
-            .filter(|p| p.reporting && !f.dimensions.iter().any(|d| d.label.as_deref() == Some(p.name.as_str())))
+            .filter(|p| p.reporting && !labels.contains(p.name.as_str()))
             .map(|p| format!("parameter `{}` reports no dimension: it holds its value", p.name)),
     );
     // One reported by more than one dimension (a file from before that was refused) reads the last.
@@ -59,6 +60,8 @@ pub(crate) fn problems(f: &ObjectDefinition, has_material: &dyn Fn(&str) -> bool
 /// has no parameter of, and the ones that read words. `Wall Thickness`, the wall's own, counts as one of a door's or a
 /// window's; no other object's formulas may say it.
 fn formulas(f: &ObjectDefinition, out: &mut Vec<String>) {
+    let declared = declarations(f);
+    let mut missing = missing_parameter(f);
     for (who, formula) in every_formula(f) {
         // A formula longer than what it may be is `ObjectDefinition::check`'s to count, not read again here.
         if formula.chars().count() > MAX_FORMULA {
@@ -68,11 +71,13 @@ fn formulas(f: &ObjectDefinition, out: &mut Vec<String>) {
             Err(e) => out.push(format!("{who}: {e}")),
             Ok(found) => {
                 for n in found {
-                    if !known(f, &n) {
-                        out.push(format!("{who}: formula `{formula}`: {}", not_a_parameter(&n, &f.parameters)));
-                    } else if let Some(p) = f.parameters.iter().find(|p| p.name == n && p.kind.text() && p.kind.entry().is_none()) {
-                        // Words a formula can't read; a name of the project's is refused where it is worked out, as it always was.
-                        out.push(format!("{who}: formula `{formula}` reads `{n}`, which is {}: a formula reads numbers", p.kind.said()));
+                    match declared.get(n.as_str()) {
+                        None if !f.built_in(&n) => out.push(format!("{who}: formula `{formula}`: {}", missing(&n))),
+                        // A name of the project's is refused where it is worked out.
+                        Some(Some(kind)) => {
+                            out.push(format!("{who}: formula `{formula}` reads `{n}`, which is {}: a formula reads numbers", kind.said()))
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -80,20 +85,46 @@ fn formulas(f: &ObjectDefinition, out: &mut Vec<String>) {
     }
 }
 
-/// Whether a formula of `f` may say `name`: one of its parameters, or a door's or a window's `Wall Thickness`.
-fn known(f: &ObjectDefinition, name: &str) -> bool {
-    f.reads(name)
+/// Each declared name and, even for duplicates, the first kind whose words a formula can't read.
+fn declarations(f: &ObjectDefinition) -> HashMap<&str, Option<super::Kind>> {
+    let mut declared = HashMap::with_capacity(f.parameters.len() + f.locals.len());
+    for p in &f.parameters {
+        let words = declared.entry(p.name.as_str()).or_insert(None);
+        if p.kind.text() && p.kind.entry().is_none() {
+            words.get_or_insert(p.kind);
+        }
+    }
+    for local in &f.locals {
+        declared.entry(local.name.as_str()).or_insert(None);
+    }
+    declared
+}
+
+/// Prepare case suggestions only if there are missing names to report, once for all formulas.
+fn missing_parameter(f: &ObjectDefinition) -> impl FnMut(&str) -> String + '_ {
+    let mut lower = None;
+    move |name| {
+        let parameters = lower.get_or_insert_with(|| {
+            let mut first = HashMap::with_capacity(f.parameters.len());
+            for p in &f.parameters {
+                first.entry(p.name.to_lowercase()).or_insert(p);
+            }
+            first
+        });
+        super::invalid_parameter(name, parameters.get(&name.to_lowercase()).copied())
+    }
 }
 
 /// Each name a formula of `f` says that isn't one of its parameters: the formula, the name, and what holds it.
 pub fn unknown_names(f: &ObjectDefinition) -> Vec<(String, String, String)> {
+    let declared = declarations(f);
     let mut out = Vec::new();
     for (who, formula) in every_formula(f) {
         if formula.chars().count() > MAX_FORMULA {
             continue;
         }
         for n in names(formula).unwrap_or_default() {
-            if !known(f, &n) {
+            if !declared.contains_key(n.as_str()) && !f.built_in(&n) {
                 out.push((who.clone(), formula.to_string(), n));
             }
         }
@@ -103,10 +134,8 @@ pub fn unknown_names(f: &ObjectDefinition) -> Vec<(String, String, String)> {
 
 /// What is wrong with `f`'s formulas' names, a line each, said as [`ObjectDefinition::problems`] says them.
 pub(crate) fn unknown_said(f: &ObjectDefinition) -> Vec<String> {
-    unknown_names(f)
-        .into_iter()
-        .map(|(who, formula, n)| format!("{who}: formula `{formula}`: {}", not_a_parameter(&n, &f.parameters)))
-        .collect()
+    let mut missing = missing_parameter(f);
+    unknown_names(f).into_iter().map(|(who, formula, n)| format!("{who}: formula `{formula}`: {}", missing(&n))).collect()
 }
 
 pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
@@ -131,7 +160,7 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
         }
     }
     for (i, sym) in f.symbols.iter().enumerate() {
-        let label = sym.text.iter().flat_map(|l| l.at.iter().chain([&l.height]));
+        let label = sym.text.iter().flat_map(super::Label::exprs);
         let dot = sym.dot.iter().flat_map(|c| c.centre.iter().chain([&c.radius]));
         let exprs = sym
             .line

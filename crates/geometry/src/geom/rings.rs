@@ -9,7 +9,15 @@ pub fn ring_edges(ring: &[P2]) -> impl Iterator<Item = (P2, P2)> + '_ {
 
 /// Signed area of a ring (counter-clockwise positive).
 pub fn area(ring: &[P2]) -> f64 {
-    ring_edges(ring).map(|(a, b)| a.cross(b)).sum::<f64>() / 2.0
+    let Some((&origin, rest)) = ring.split_first() else { return 0.0 };
+    // Preserve the usual winding and tie breaks of projected edges near
+    // the origin. Shift to a corner when rounding a coordinate product
+    // can lose even a 0.01 mm square.
+    let distance = origin.0.abs().max(origin.1.abs());
+    if distance * distance * f64::EPSILON < 0.01 * 0.01 {
+        return ring_edges(ring).map(|(a, b)| a.cross(b)).sum::<f64>() / 2.0;
+    }
+    rest.windows(2).map(|edge| (edge[0] - origin).cross(edge[1] - origin)).sum::<f64>() / 2.0
 }
 
 /// The centre of a ring's area; its corners' average when it has none.

@@ -8,8 +8,8 @@
 use egui::{Context, Event, Key, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, vec2};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::model::Model;
-use openarchistudio_core::render::{self, NoteFrame, View};
-use openarchistudio_core::text::Layout;
+use openarchistudio_core::render::{self, Drawing, NoteFrame};
+use openarchistudio_core::text::{self, Layout};
 
 use super::{ObjectEditor, Part};
 use crate::notes::NoteEdit;
@@ -24,6 +24,7 @@ pub(crate) struct Writing {
     pub(crate) edit: NoteEdit,
     /// What it said before, which a text written over and left empty gets back.
     was: String,
+    was_runs: Vec<text::Run>,
     /// Placed by the Text tool's click just now: left empty, it goes.
     new: bool,
 }
@@ -40,9 +41,12 @@ impl ObjectEditor {
         if !self.writable(i) {
             return;
         }
-        let was = self.symbols.get(i).map(|y| y.value.clone()).unwrap_or_default();
+        let Some(y) = self.symbols.get(i) else { return };
+        let (was, was_runs) = (y.value.clone(), y.runs.clone());
+        let mut edit = NoteEdit::plain(&was);
+        edit.formats = text::formats(&was_runs, edit.chars.len());
         self.select_symbol(i);
-        self.writing = Some(Writing { symbol: i, edit: NoteEdit::plain(&was), was, new });
+        self.writing = Some(Writing { symbol: i, edit, was, was_runs, new });
     }
 
     /// The text being written finished: kept as it says, or, left empty, taken away when it is new, else given back what it
@@ -53,11 +57,13 @@ impl ObjectEditor {
         if !text.trim().is_empty() {
             if let Some(y) = self.symbols.get_mut(w.symbol) {
                 y.value = text;
+                y.runs = text::runs(&w.edit.formats);
             }
         } else if w.new {
             self.remove_symbol(w.symbol);
         } else if let Some(y) = self.symbols.get_mut(w.symbol) {
             y.value = w.was;
+            y.runs = w.was_runs;
         }
     }
 
@@ -67,14 +73,18 @@ impl ObjectEditor {
             && let Some(y) = self.symbols.get_mut(w.symbol)
         {
             y.value = w.edit.text();
+            y.runs = text::runs(&w.edit.formats);
         }
     }
 
-    /// How the text being written is laid out in its type, and where (`render::annotation_label_layout`), `m` the view's
-    /// model; none while what is typed isn't a text the object can draw.
-    fn writing_layout(&self, m: &Model) -> Option<(Layout, NoteFrame)> {
+    /// What the view draws in the object's axes, including a component's scale and rotation.
+    fn writing_layout(&self, m: &Model, drawing: Option<&Drawing>) -> Option<(Layout, NoteFrame)> {
         let i = self.writing.as_ref()?.symbol;
         let f = self.object_definition().ok()?;
+        if !f.is_paper() {
+            let mark = f.symbol_mark(i, &self.values(), Some(self.views.detail)).ok()??;
+            return render::symbol_label_layout(drawing?, m, &mark);
+        }
         let marks = openarchistudio_core::object::annotation::marks_indexed(&f, &self.values()).ok()?;
         let (_, mark) = marks.into_iter().find(|(j, _)| *j == i)?;
         render::annotation_label_layout(m, &f, &mark)
@@ -86,7 +96,7 @@ impl ObjectEditor {
         if self.writing.is_none() {
             return;
         }
-        let layout = self.writing_layout(m).map(|(l, _)| l);
+        let layout = self.writing_layout(m, self.views.cache.as_ref().map(|c| &c.drawing)).map(|(l, _)| l);
         let events = ctx.input_mut(|i| {
             let (mine, rest): (Vec<Event>, Vec<Event>) = std::mem::take(&mut i.events)
                 .into_iter()
@@ -133,8 +143,9 @@ impl ObjectEditor {
     /// The text being written over the view `view` shown in `pane`, `m` its model: a dashed frame round it, its selection and
     /// its caret, and what the pointer does to them. A press in it puts the caret (Shift: takes the selection to it), a drag
     /// selects, a double click takes a word; a press outside it finishes it.
-    pub(crate) fn write_on_canvas(&mut self, ui: &Ui, response: &Response, painter: &Painter, view: View, pane: Rect, m: &Model) {
-        let Some((layout, frame)) = self.writing_layout(m) else {
+    pub(crate) fn write_on_canvas(&mut self, ui: &Ui, response: &Response, painter: &Painter, drawing: &Drawing, pane: Rect, m: &Model) {
+        let view = drawing.view;
+        let Some((layout, frame)) = self.writing_layout(m, Some(drawing)) else {
             // What is typed isn't drawn (a `{` begun): the keys still write, and a press outside finishes it.
             if response.clicked() {
                 self.finish_writing();

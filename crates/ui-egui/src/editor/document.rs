@@ -108,6 +108,7 @@ pub(super) struct Draft {
     category: Category,
     operation: Option<Operation>,
     params: Vec<ParamText>,
+    locals: Vec<openarchistudio_core::object::Local>,
     types: Vec<(String, BTreeMap<String, String>)>,
     forms: Vec<FormText>,
     symbols: Vec<SymbolText>,
@@ -143,6 +144,7 @@ impl Draft {
             category: ed.category,
             operation: ed.operation,
             params: ed.params.clone(),
+            locals: ed.locals.clone(),
             types: ed.types.clone(),
             forms: ed.forms.clone(),
             symbols: ed.symbols.clone(),
@@ -171,6 +173,7 @@ impl Draft {
         ed.category = self.category;
         ed.operation = self.operation;
         ed.params = self.params;
+        ed.locals = self.locals;
         ed.types = self.types;
         ed.forms = self.forms;
         ed.symbols = self.symbols;
@@ -1422,8 +1425,8 @@ impl BimApp {
         }
         // A symbol selected: its own rows.
         if let Some(i) = ed.selected_symbol() {
-            // An annotation's text or label: its Type Selector and Edit Type, as a note's in a project.
-            if ed.category.is_paper() && ed.symbols.get(i).is_some_and(|y| y.part == Part::Text) {
+            // Component and annotation labels share the object's Type Selector and Edit Type.
+            if ed.typed_text(i) || ed.category.is_paper() && ed.symbols.get(i).is_some_and(|y| y.part == Part::Text) {
                 self.text_type_head(ui, &mut ed, i);
             } else {
                 selector(ui, Icon::Line, &ed.symbol_name(i));

@@ -1879,8 +1879,8 @@ fn preview(ui: &mut Ui, m: &Model, d: &Preview, pieces: &[Piece], marks: &[Mark]
                         }
                     }
                 }
-                Mark::Label { at, height, text, align } => {
-                    lettering.extend(openarchistudio_core::object::lettering(text, *at, *height, *align));
+                Mark::Label { .. } => {
+                    lettering.extend(openarchistudio_core::render::symbol_lettering(mark));
                 }
                 Mark::Fill { rings, .. } | Mark::Mask(rings) => {
                     for a in rings.iter().flatten() {

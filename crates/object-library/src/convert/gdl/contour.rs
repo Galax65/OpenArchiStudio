@@ -27,6 +27,21 @@ pub(super) struct Path {
     chord: Option<f64>,
 }
 
+#[test]
+fn plan_text_curved_frame_keeps_dynamic_arc_ends_within_the_formula_limit() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let mut frame = Frame::default();
+    frame.plan_transform("rot2", &["Bearing".into()]).unwrap();
+    // Two variable radii are mixed twice, first by the arc then by the plan axes.
+    let radius = format!("({})", ["Width/8"; 26].join("+"));
+    let mut path = Path { pivot: Some(["0".into(), "0".into()]), place: Some([radius.clone(), radius]), ..Default::default() };
+    let mut profile = vec![["0".into(), "0".into()]];
+    path.follow(45., &mut b, &frame, &mut profile, Some(1.)).unwrap();
+    assert!(profile[1].iter().all(|v| v.len() <= 900 && v.contains("Bearing")));
+    assert!(b.shared.list.borrow().iter().any(|(_, v)| v.contains("Width")));
+}
+
 fn delta(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
 }
@@ -205,7 +220,7 @@ impl Path {
             if let Some(sign) = direction {
                 self.turns.insert(profile.len().checked_sub(1).ok_or("missing arc start")?, json!(sign * degrees / steps as f64));
             }
-            profile.push(frame.profile(&mm(&end[0]), &mm(&end[1]))?);
+            profile.push(frame.arc_end(&b.shared, &end)?);
         }
         self.heading = Some(left(&less(&end, centre)).map(|v| scale(&v, degrees.signum())));
         (self.place, self.current, self.tangent, self.after_arc) = (Some(end), None, None, false);
@@ -307,7 +322,7 @@ impl Path {
                 profile.push(frame.profile(&mm(&x), &mm(&y))?);
             }
         }
-        profile.push(frame.profile(&mm(&end[0]), &mm(&end[1]))?);
+        profile.push(frame.arc_end(&b.shared, &end)?);
         (self.current, self.tangent, self.after_arc) = (None, None, false);
         (self.place, self.heading, self.followed) = (Some(end), Some(heading), code != 1000);
         Ok(())

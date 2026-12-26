@@ -2,7 +2,7 @@
 //! subcategory it is drawn in and its Detail Levels (Graphics). Symbols are drawn in plan only, so they have no shape in the object's
 //! views to drag: their numbers are typed here. An edit is one `symbol` patch.
 
-use openarchistudio_core::object::{Align, Expr, Kind as Holds, Symbol};
+use openarchistudio_core::object::{Align, Expr, Kind as Holds, LabelSize, Symbol, VAlign};
 use serde_json::{Value, json};
 
 use super::num::{self, MAX_TYPED, expr_text, free, split_top};
@@ -90,20 +90,62 @@ pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
         for (k, axis) in ["X", "Y"].into_iter().enumerate() {
             constraints.push(ctx.number(&format!("{} {axis}", t(middle)), Field::SymbolCentre(k), &centre[k], Holds::Length, None));
         }
-        constraints.push(ctx.number(if kind == Kind::Text { "Height" } else { "Radius" }, Field::SymbolRadius, &size, Holds::Length, None));
+        let typed = y.text.as_ref().filter(|l| l.text_type.is_some());
+        if let Some(label) = typed.filter(|_| !ctx.object.is_paper()) {
+            let at = match label.size {
+                LabelSize::Type => 0,
+                LabelSize::Paper => 1,
+                LabelSize::Model => 2,
+            };
+            let sizes = ["Type", "Paper", "Model"].map(|s| t(s).to_string()).to_vec();
+            constraints.push(Row::choice(Field::SymbolSize, "Size", Some(at), sizes));
+        }
+        if typed.is_none_or(|l| l.size != LabelSize::Type) {
+            constraints.push(ctx.number(
+                if kind == Kind::Text { "Height" } else { "Radius" },
+                Field::SymbolRadius,
+                &size,
+                Holds::Length,
+                None,
+            ));
+        }
         if let Some(arc) = &y.arc {
             constraints.push(ctx.number("From (degrees)", Field::SymbolFrom, &arc.from, Holds::Angle, None));
             constraints.push(ctx.number("To (degrees)", Field::SymbolTo, &arc.to, Holds::Angle, None));
         }
         if let Some(label) = &y.text {
             constraints.push(Row::text(Field::SymbolText, "Text", label.value.clone()));
-            let at = match label.align {
-                Align::Left => 0,
-                Align::Center => 1,
-                Align::Right => 2,
-            };
-            let options = vec![t("Left").to_string(), t("Centre").to_string(), t("Right").to_string()];
-            constraints.push(Row::choice(Field::SymbolAlign, "Align", Some(at), options));
+            constraints.push(ctx.number(
+                "Rotation",
+                Field::SymbolRotation,
+                label.angle.as_ref().unwrap_or(&Expr::Number(0.)),
+                Holds::Angle,
+                None,
+            ));
+            if let Some(anchor) = label.overrides.as_ref().and_then(|o| o.anchor.as_ref()) {
+                constraints.push(ctx.number("Anchor", Field::SymbolAnchor, anchor, Holds::Integer, None));
+            } else {
+                let at = match label.align {
+                    Align::Left => 0,
+                    Align::Center => 1,
+                    Align::Right => 2,
+                };
+                let options = ["Left", "Centre", "Right"].map(|s| t(s).to_string()).to_vec();
+                constraints.push(Row::choice(Field::SymbolAlign, "Align", Some(at), options));
+                let at = match label.valign {
+                    VAlign::Top => 0,
+                    VAlign::Middle => 1,
+                    VAlign::Bottom => 2,
+                };
+                let options = ["Top", "Middle", "Bottom"].map(|s| t(s).to_string()).to_vec();
+                constraints.push(Row::choice(Field::SymbolVAlign, "Vertical Align", Some(at), options));
+            }
+            if typed.is_some() {
+                constraints.push(match &label.wrap {
+                    Some(width) => ctx.number("Wrap Width", Field::SymbolWrap, width, Holds::Length, None),
+                    None => Row::text(Field::SymbolWrap, "Wrap Width", String::new()),
+                });
+            }
         }
     } else {
         constraints.push(Row::text(Field::SymbolPoints, "Points", points_text(&y.line)));
@@ -136,6 +178,9 @@ pub fn expr(y: &Symbol, field: &Field) -> Option<Expr> {
         Field::SymbolRadius => size_of(y),
         Field::SymbolFrom => y.arc.as_ref().map(|c| c.from.clone()),
         Field::SymbolTo => y.arc.as_ref().map(|c| c.to.clone()),
+        Field::SymbolRotation => Some(y.text.as_ref()?.angle.clone().unwrap_or(Expr::Number(0.))),
+        Field::SymbolWrap => y.text.as_ref()?.wrap.clone(),
+        Field::SymbolAnchor => y.text.as_ref()?.overrides.as_ref()?.anchor.clone(),
         Field::SymbolVisible => Some(y.visible.clone().unwrap_or(Expr::Number(1.0))),
         _ => None,
     }
@@ -158,6 +203,9 @@ pub fn expr_patch(y: &Symbol, field: &Field, e: Expr) -> Result<Value, String> {
         Field::SymbolRadius if !held.is_empty() => json!({ held: { size_key: num::json(&e) } }),
         Field::SymbolFrom if y.arc.is_some() => json!({"arc": {"from": num::json(&e)}}),
         Field::SymbolTo if y.arc.is_some() => json!({"arc": {"to": num::json(&e)}}),
+        Field::SymbolRotation if y.text.is_some() => json!({"text":{"angle":num::json(&e)}}),
+        Field::SymbolWrap if y.text.is_some() => json!({"text":{"wrap":num::json(&e)}}),
+        Field::SymbolAnchor if y.text.is_some() => json!({"text":{"overrides":{"anchor":num::json(&e)}}}),
         Field::SymbolVisible => match &e {
             Expr::Number(x) => json!({"visible": visible_json(*x != 0.0)}),
             _ => json!({"visible": num::json(&e)}),
@@ -173,10 +221,22 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
     let set = |fields: Value| -> Result<Value, String> { Ok(json!({"symbol": part(y.id, y.guid, fields)?})) };
     match (field, edit) {
         (Field::SymbolPoints, Edit::Text(s)) => set(json!({"line": points(s)?})),
-        (Field::SymbolCentre(_) | Field::SymbolRadius, Edit::Text(s)) => {
+        (Field::SymbolWrap, Edit::Text(s)) if s.trim().is_empty() => set(json!({"text":{"wrap":null}})),
+        (Field::SymbolCentre(_) | Field::SymbolRadius | Field::SymbolWrap, Edit::Text(s)) => {
             expr_patch(y, field, Expr::Number(num::typed(Holds::Length, s, ctx.units)?))
         }
-        (Field::SymbolFrom | Field::SymbolTo, Edit::Text(s)) => expr_patch(y, field, Expr::Number(num::typed(Holds::Angle, s, ctx.units)?)),
+        (Field::SymbolFrom | Field::SymbolTo | Field::SymbolRotation, Edit::Text(s)) => {
+            expr_patch(y, field, Expr::Number(num::typed(Holds::Angle, s, ctx.units)?))
+        }
+        (Field::SymbolAnchor, Edit::Text(s)) => expr_patch(y, field, Expr::Number(num::typed(Holds::Integer, s, ctx.units)?)),
+        (Field::SymbolVAlign, Edit::Choice(k)) => {
+            let align = [VAlign::Top, VAlign::Middle, VAlign::Bottom].get(k).copied().ok_or_else(stale)?;
+            set(json!({"text":{"valign":align}}))
+        }
+        (Field::SymbolSize, Edit::Choice(k)) => {
+            let size = [LabelSize::Type, LabelSize::Paper, LabelSize::Model].get(k).copied().ok_or_else(stale)?;
+            set(json!({"text":{"size_mode":size}}))
+        }
         (Field::SymbolText, Edit::Text(s)) if s.chars().count() <= MAX_TYPED => set(json!({"text": {"value": s}})),
         (Field::SymbolText, Edit::Text(_)) => Err(tf("`{}` is too long", &["…"])),
         (Field::SymbolAlign, Edit::Choice(k)) => {

@@ -1,9 +1,21 @@
 //! Versioned object source mapping. Both import and authoring share this boundary.
 //! The caller validates the result against the project model before installing it.
+pub mod number;
 use serde_json::{Value, json};
 pub const MAX_PACKAGE: usize = 64 << 20;
 pub const MAX_OBJECTS: usize = 10_000;
 pub const VERSION: u64 = 2;
+
+/// Capacity of one native object, shared by conversion and model validation.
+/// These are counts of stored records. Byte, work and nesting limits still apply.
+pub const MAX_PARAMETERS: usize = 4096;
+pub const MAX_FORMS: usize = 4096;
+pub const MAX_SYMBOLS: usize = 8192;
+pub const MAX_LOCALS: usize = 16_384;
+pub const MAX_TEXT_TYPES: usize = 256;
+/// A path is walked linearly, independently of the cost of triangulating a face.
+pub const MAX_LINE_POINTS: usize = 256;
+
 /// Leave capacity for interactive work. Conversion and validation run in
 /// separate phases, with at most one in-flight definition per worker.
 /// Default to four lanes to limit contention. A process can request a smaller

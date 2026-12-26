@@ -1,5 +1,5 @@
 use super::*;
-use crate::object::MAX_PROFILE;
+use crate::object::MAX_LINE_POINTS;
 use crate::object::MAX_SYMBOLS;
 
 const EXPECTED_OBJECTS: usize = 54;
@@ -21,7 +21,7 @@ fn the_set_has_fifty_four_objects_with_3d_forms_where_modeled() {
         }
         assert!(!f.types.is_empty(), "{name}: at least one type");
         assert!(!f.symbols.is_empty() && f.symbols.len() <= MAX_SYMBOLS, "{name}");
-        assert!(f.symbols.iter().all(|s| s.line.len() <= MAX_PROFILE), "{name}");
+        assert!(f.symbols.iter().all(|s| s.line.len() <= MAX_LINE_POINTS), "{name}");
         assert!(f.parameters.iter().any(|p| p.name == "Circuit" && p.instance), "{name}: Circuit instance parameter");
         assert!(f.parameters.iter().any(|p| p.name == "Label Position" && p.instance), "{name}: Label Position parameter");
     }

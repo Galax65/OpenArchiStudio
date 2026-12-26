@@ -118,6 +118,7 @@ impl Paragraphs {
         for s in &self.spans {
             supported &= usize::from(pen.unwrap_or_default()) == s.pen && s.bits & !7 == 0;
             let run = openarchistudio_core::text::Run {
+                binding: None,
                 from: s.start,
                 to: s.end,
                 align: (s.justify != self.justify).then(|| {

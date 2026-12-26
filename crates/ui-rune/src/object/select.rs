@@ -197,8 +197,11 @@ impl Scene<'_> {
                             .collect();
                         open(&ring)
                     }
-                    Ok(Some(Mark::Label { at, height, text, align })) => {
-                        openarchistudio_core::object::lettering(&text, at, height, align).iter().flat_map(|stroke| open(stroke)).collect()
+                    Ok(Some(mark @ Mark::Label { .. })) => {
+                        openarchistudio_core::render::symbol_label_paths(self.drawing, &self.staged.model, &mark)
+                            .iter()
+                            .flat_map(|stroke| open(stroke))
+                            .collect()
                     }
                     // A fill's rings, each closed: picked and boxed by its outline, as its lines would be.
                     Ok(Some(Mark::Fill { rings, .. } | Mark::Mask(rings))) => rings
@@ -298,6 +301,12 @@ impl Scene<'_> {
     /// draws there), then a form or a nested instance by its face or its edge.
     pub fn hit(&self, p: Pt, plane: Option<Guid>) -> Option<Picked> {
         let q = self.view.mm(p);
+        if matches!(self.which, Which::Plan | Which::Ceiling)
+            && let Some(i) =
+                openarchistudio_core::render::symbol_label_at(self.drawing, &self.staged.model, self.object, self.values, self.detail, q)
+        {
+            return Some(Picked::Symbol(i));
+        }
         if let Some(i) = self.nested_face(q) {
             return Some(Picked::Nested(i));
         }

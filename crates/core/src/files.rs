@@ -132,6 +132,60 @@ pub fn check_library_entry(
     Ok(f)
 }
 
+/// Validation builds the pieces and plan marks for every variant. Keep those
+/// workers separate from the renderer, shared across scans and previews.
+fn library_check_pool() -> Option<&'static rayon::ThreadPool> {
+    use std::sync::OnceLock;
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let workers = openarchistudio_oas::library_parallelism();
+        if workers < 2 {
+            return None;
+        }
+        rayon::ThreadPoolBuilder::new().num_threads(workers).thread_name(|i| format!("object-check-{i}")).build().ok()
+    })
+    .as_ref()
+}
+
+/// Check disjoint rows against one read-only project and material set.
+/// Deliver results on the calling thread, in source order, including rows
+/// with no definition. The caller discards the inventory on cancellation or
+/// error. Only one decoded definition per worker is retained between batches.
+pub fn check_library_entries(
+    m: &crate::model::Model,
+    entries: &mut [serde_json::Value],
+    materials: &serde_json::Value,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    mut visit: impl FnMut(&mut serde_json::Value, Option<Result<crate::object::ObjectDefinition, String>>) -> Result<(), String>,
+) -> Result<(), String> {
+    use rayon::prelude::*;
+    let running = || {
+        if cancel.is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed)) { Err("cancelled".to_owned()) } else { Ok(()) }
+    };
+    running()?;
+    let check =
+        |row: &mut serde_json::Value| running().map(|()| row.get("definition").is_some().then(|| check_library_entry(m, row, materials)));
+    let pool = entries.iter().filter(|row| row.get("definition").is_some()).nth(1).and_then(|_| library_check_pool());
+    let Some(pool) = pool else {
+        for row in entries {
+            let result = check(row)?;
+            running()?;
+            visit(row, result)?;
+        }
+        return Ok(());
+    };
+    let mut results = Vec::new();
+    for batch in entries.chunks_mut(pool.current_num_threads()) {
+        running()?;
+        pool.install(|| batch.par_iter_mut().map(check).collect_into_vec(&mut results));
+        for (row, result) in batch.iter_mut().zip(results.drain(..)) {
+            running()?;
+            visit(row, result?)?;
+        }
+    }
+    Ok(())
+}
+
 fn checked_object(
     m: &crate::model::Model,
     definition: &serde_json::Value,

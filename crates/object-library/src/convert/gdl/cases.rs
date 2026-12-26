@@ -129,17 +129,11 @@ impl Cases<'_> {
         Some(i)
     }
 
-    /// The formula of a shared result.
-    fn shared(&self, name: &str) -> Option<String> {
-        let n: usize = name.strip_prefix("Value_")?.parse().ok()?;
-        self.shared.list.borrow().get(n.checked_sub(1)?).filter(|(own, _)| own == name).map(|(_, formula)| formula.clone())
-    }
-
     /// What `arm` can be where `test` holds, or where it does not. A choice that keeps something in bounds asks of the thing itself.
     fn bound(&mut self, test: &str, arm: &str, holds: bool, depth: usize) -> Option<Span> {
-        let formula = self.shared(bare(test));
+        let formula = self.shared.formula(bare(test));
         let (a, op, b) = algebra::sides(bare(formula.as_deref().unwrap_or(test)))?;
-        let (own, other) = [(a, b), (b, a)].into_iter().find(|(own, _)| bare(own) == bare(arm) && number(own).is_err())?;
+        let (own, other) = [(a, b), (b, a)].into_iter().find(|(own, _)| bare(own) == bare(arm) && numeric(own).is_none())?;
         let other = self.node(other, depth + 1)?;
         let (least, most) = self.spans[other];
         let below = matches!(op, "<" | "<=") == holds;
@@ -149,10 +143,10 @@ impl Cases<'_> {
 
     /// `a op b`, where the inputs have a say in it.
     fn compare(&mut self, a: &str, op: &str, b: &str) -> Option<usize> {
-        if let Some(apart) = algebra::together(a, -1., b) {
-            return self.push(Node::Number(compared(op, false)?(apart, 0.)));
-        }
-        let (part, level, over) = algebra::against(a, b)?;
+        let (part, level, over) = match algebra::against(a, b)? {
+            algebra::Difference::Fixed(value) => return self.push(Node::Number(compared(op, false)?(value, 0.))),
+            algebra::Difference::Level(part, level, over) => (part, level, over),
+        };
         let i = self.inputs.iter().position(|(known, _)| *known == part).unwrap_or_else(|| {
             self.inputs.push((part, Vec::new()));
             self.inputs.len() - 1
@@ -176,7 +170,7 @@ impl Cases<'_> {
     }
 
     fn node(&mut self, text: &str, depth: usize) -> Option<usize> {
-        if let Ok(x) = number(text) {
+        if let Some(x) = numeric(text) {
             return self.push(Node::Number(x));
         }
         if depth > 128 {
@@ -201,7 +195,7 @@ impl Cases<'_> {
             };
         }
         if let Some((a, times)) = algebra::power(text) {
-            let (a, Ok(times)) = (self.node(a, depth + 1)?, number(times)) else { return self.push(Node::Open) };
+            let (a, Some(times)) = (self.node(a, depth + 1)?, numeric(times)) else { return self.push(Node::Open) };
             if let Node::Number(x) = self.nodes[a] {
                 return self.push(Node::Number(x.powf(times)));
             }
@@ -264,8 +258,9 @@ impl Cases<'_> {
         if let Some(node) = self.named.get(text) {
             return Some(*node);
         }
-        let node = match self.shared(text) {
-            Some(formula) => self.node(&formula, depth + 1)?,
+        let list = self.shared.list.borrow();
+        let node = match Shared::lookup(&list, text) {
+            Some(formula) => self.node(formula, depth + 1)?,
             None => self.push(Node::Open)?,
         };
         self.named.insert(text.to_owned(), node);
@@ -273,24 +268,45 @@ impl Cases<'_> {
     }
 
     /// What `test` is all of.
-    fn all_of(&self, test: &str, depth: usize, found: &mut Vec<String>) {
+    fn all_of(&self, test: &str, depth: usize, found: &mut Vec<String>, left: &mut usize) -> Option<()> {
+        // A named conjunction can share both children with a previous one.
+        // Bound its expansion before allocating another copy of a clause.
+        *left = left.checked_sub(1)?;
         if let Some(parts) = test.strip_prefix("and(").and_then(|test| test.strip_suffix(')'))
             && let Ok(parts) = arguments(parts)
         {
-            return parts.iter().for_each(|part| self.all_of(part, depth, found));
+            return parts.iter().try_for_each(|part| self.all_of(part, depth, found, left));
         }
-        let formula = self.shared.list.borrow().iter().find(|(name, _)| name == test).map(|(_, formula)| formula.clone());
-        match formula {
-            Some(formula) if depth < 128 && formula.starts_with("and(") => self.all_of(&formula, depth + 1, found),
-            _ => found.push(test.to_owned()),
+        let list = self.shared.list.borrow();
+        match Shared::lookup(&list, test) {
+            Some(formula) if depth < 128 && formula.starts_with("and(") => self.all_of(formula, depth + 1, found, left),
+            _ => {
+                found.push(test.to_owned());
+                Some(())
+            }
         }
+    }
+
+    /// Check the product before allocating positions. For n distinct levels
+    /// there are n levels, n-1 gaps and two outside regions.
+    fn fits(&self, mut inputs: u64) -> bool {
+        let mut remaining = WAYS;
+        while inputs != 0 {
+            let i = inputs.trailing_zeros() as usize;
+            inputs &= inputs - 1;
+            remaining /= 2 * self.inputs[i].1.len() + 1;
+            if remaining == 0 {
+                return false;
+            }
+        }
+        true
     }
 
     /// Where the inputs of `asked` may stand: on each level, between two, and past the last.
     fn ways(&self, asked: u64) -> Option<Vec<(usize, Vec<f64>)>> {
         let mut count = 1usize;
         let mut ways = Vec::new();
-        for (i, (_, levels)) in self.inputs.iter().enumerate().filter(|(i, _)| asked & (1 << i) != 0) {
+        for (i, (_, levels)) in self.inputs.iter().take(u64::BITS as usize).enumerate().filter(|(i, _)| asked & (1 << i) != 0) {
             let mut levels = levels.clone();
             levels.sort_by(f64::total_cmp);
             let (first, last) = (levels.first()?, levels.last()?);
@@ -303,20 +319,50 @@ impl Cases<'_> {
         Some(ways)
     }
 
-    /// Every node's number where the inputs stand `at`.
-    fn values(&self, at: &[f64]) -> Vec<Option<f64>> {
-        let mut values: Vec<Option<f64>> = Vec::with_capacity(self.nodes.len());
-        for node in &self.nodes {
-            let value = match node {
+    /// Extra clauses can contribute many nodes and then turn out to
+    /// be independent. Keep only the ancestors of the questions we ask.
+    fn needed(&self, asked: usize, known: &[usize]) -> Vec<usize> {
+        let mut relevant = vec![false; self.nodes.len()];
+        relevant[asked] = true;
+        for &i in known {
+            relevant[i] = true;
+        }
+        let mut order = Vec::new();
+        for (i, node) in self.nodes.iter().enumerate().rev() {
+            if !relevant[i] {
+                continue;
+            }
+            order.push(i);
+            match node {
+                Node::If(indices) => {
+                    for &index in indices {
+                        relevant[index] = true;
+                    }
+                }
+                Node::Two(_, a, c) => {
+                    relevant[*a] = true;
+                    relevant[*c] = true;
+                }
+                _ => {}
+            }
+        }
+        order.reverse();
+        order
+    }
+
+    /// The same slots can be reused at each position. Every operand is
+    /// recalculated before a node which depends on it.
+    fn evaluate(&self, order: &[usize], at: &[f64], values: &mut [Option<f64>]) {
+        for &i in order {
+            let value = match &self.nodes[i] {
                 Node::Number(x) => Some(*x),
                 Node::Open => None,
                 Node::Input(i, f, level) => Some(f(at[*i], *level)),
                 Node::Two(f, a, b) => values[*a].zip(values[*b]).map(|(a, b)| f(a, b)),
                 Node::If([test, a, b]) => values[*test].and_then(|x| if x != 0. { values[*a] } else { values[*b] }),
             };
-            values.push(value.filter(|x| x.is_finite()));
+            values[i] = value.filter(|x| x.is_finite());
         }
-        values
     }
 }
 
@@ -324,19 +370,31 @@ fn ask(shared: &Shared, test: &str, formula: &str) -> Option<f64> {
     let mut cases = Cases { shared, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
     let asked = cases.node(formula, 0)?;
     let mut inputs = cases.tells[asked].1;
+    if inputs == 0 {
+        // No surrounding test can constrain the result. Unresolved open
+        // terms still return None, even under a non-empty guard.
+        let mut values = vec![None; cases.nodes.len()];
+        cases.evaluate(&cases.needed(asked, &[]), &vec![0.; cases.inputs.len()], &mut values);
+        return values[asked];
+    }
+    // Additional conditions can only add levels, never remove them.
+    if !cases.fits(inputs) {
+        return None;
+    }
     let mut parts = Vec::new();
-    cases.all_of(test, 0, &mut parts);
+    let mut left = PARTS;
+    cases.all_of(test, 0, &mut parts, &mut left)?;
     let mut parts: Vec<usize> = parts.iter().filter_map(|part| cases.test(part, 0)).collect();
     // What has nothing to do with the formula says nothing of it, and what would take too many ways is left out.
     let mut known = Vec::new();
-    while let Some(i) =
-        parts.iter().position(|part| cases.tells[*part].1 & inputs != 0 && cases.ways(inputs | cases.tells[*part].1).is_some())
-    {
+    while let Some(i) = parts.iter().position(|part| cases.tells[*part].1 & inputs != 0 && cases.fits(inputs | cases.tells[*part].1)) {
         let part = parts.swap_remove(i);
         inputs |= cases.tells[part].1;
         known.push(part);
     }
     let ways = cases.ways(inputs)?;
+    let order = cases.needed(asked, &known);
+    let mut values = vec![None; cases.nodes.len()];
     let mut at = vec![0.; cases.inputs.len()];
     let mut found = None;
     for mut way in 0..ways.iter().map(|(_, at)| at.len()).product() {
@@ -344,7 +402,7 @@ fn ask(shared: &Shared, test: &str, formula: &str) -> Option<f64> {
             at[*i] = places[way % places.len()];
             way /= places.len();
         }
-        let values = cases.values(&at);
+        cases.evaluate(&order, &at, &mut values);
         if known.iter().any(|part| values[*part] == Some(0.)) {
             continue;
         }
@@ -356,8 +414,45 @@ fn ask(shared: &Shared, test: &str, formula: &str) -> Option<f64> {
     found
 }
 
+#[test]
+fn branch_search_keeps_only_reachable_terms_and_limits_repeated_guards() {
+    let shared = Shared { on: true, ..Shared::default() };
+    let guard = Some("and((A)>(0),(B)=(1),(C)<(2))".into());
+    assert_eq!(settled(&shared, &guard, "if((A)>(0),6,9)"), Some(6.));
+    assert_eq!(settled(&shared, &guard, "if((C)<(2),8,3)"), Some(8.));
+    assert_eq!(settled(&shared, &guard, "if((A)>(1),8,3)"), None);
+    assert_eq!(settled(&shared, &guard, "((A)+(1))>(A)"), Some(1.));
+    assert_eq!(settled(&shared, &guard, "if((A)>(0),(1)/(0),3)"), None);
+    let mut repeated = "(A)>(0)".to_owned();
+    for _ in 0..24 {
+        repeated = shared.named(format!("and({repeated},{repeated})"), 0).unwrap();
+    }
+    assert_eq!(settled(&shared, &Some(repeated), "(A)>(0)"), None);
+}
+
+#[test]
+fn branch_search_counts_levels_gaps_and_outside_regions_before_evaluation() {
+    let shared = Shared::default();
+    let mut cases = Cases { shared: &shared, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
+    for name in ["A", "B", "C", "D", "E"] {
+        cases.compare(name, ">", "1").unwrap();
+    }
+    for mask in 0..32 {
+        assert_eq!(cases.fits(mask), cases.ways(mask).is_some());
+    }
+    assert!(cases.fits(15));
+    assert!(!cases.fits(31));
+    let test = Some("and((A)>(0),(B)>(1))".to_owned());
+    assert_eq!(settled(&shared, &test, "A"), None);
+    assert_eq!(settled(&shared, &test, "(2)+(3)"), Some(5.));
+    assert_eq!(settled(&shared, &test, "(A)>(0)"), Some(1.));
+}
+
 /// The number `formula` is wherever `test` holds, or however the inputs stand.
 pub(in crate::convert) fn settled(shared: &Shared, test: &Option<String>, formula: &str) -> Option<f64> {
+    if let Some(value) = numeric(formula) {
+        return Some(value);
+    }
     let test = test.as_deref().unwrap_or("1");
     let question = (test.to_owned(), formula.to_owned());
     if let Some(answer) = shared.settled.borrow().get(&question) {

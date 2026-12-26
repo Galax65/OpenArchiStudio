@@ -8,6 +8,7 @@ struct Drawn {
     symbols: Vec<Value>,
     needs: Vec<String>,
     issues: Vec<String>,
+    locals: Vec<(String, String)>,
 }
 
 /// Runs one script of a part placed on its own, with the inputs `Width` as `a` and `Flag` as `flag`.
@@ -28,7 +29,26 @@ fn run_in(signature: &str, role: &str, script: &str) -> Result<Drawn> {
         return Err(issues.iter().find(|i| i.contains("DSC:")).cloned().unwrap_or_default());
     }
     let mut take = |key: &str| b.data[key].as_array_mut().map(std::mem::take).unwrap_or_default();
-    Ok(Drawn { forms: take("forms"), symbols: take("symbols"), needs: b.structural(), issues })
+    Ok(Drawn { forms: take("forms"), symbols: take("symbols"), needs: b.structural(), issues, locals: b.shared.list.take() })
+}
+
+#[test]
+fn branch_search_only_skips_a_plan_for_an_already_rejected_replacement() {
+    let entry =
+        Entry { path: "Example.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Default::default() }), ..Default::default() };
+    let run = |model: &str, require_both| {
+        let mut b = Builder::new();
+        b.require_both = require_both;
+        let mut src = source::Scripts::default();
+        src.by_role.insert("3DSC".into(), model.into());
+        src.by_role.insert("2DSC".into(), "line2 0,0,1,1".into());
+        let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &src, &mut b, &mut Vec::new(), false).unwrap();
+        (attempt.stopped, !b.is_empty("symbols"))
+    };
+    assert_eq!(run("block 1,1,1\nunknown_command", false), ([true, false], true));
+    assert_eq!(run("block 1,1,1\nunknown_command", true), ([true, true], false));
+    assert_eq!(run("unknown_command", true), ([true, false], true));
+    assert_eq!(run("block 1,1,1", true), ([false, false], true));
 }
 
 fn model(script: &str) -> Vec<Value> {
@@ -41,6 +61,152 @@ fn plan(script: &str) -> Vec<Value> {
 
 fn stop(script: &str) -> String {
     run_in("GSYM", "3DSC", script).err().unwrap_or_default()
+}
+
+const CHANNEL: &str = r#"
+h = initaddonscope("PolyOperations", "", "")
+preparefunction h, "CreateContainer", "in", ""
+preparefunction h, "CreateContainer", "out", ""
+preparefunction h, "SetSourceContainer", "in", ""
+preparefunction h, "SetDestinationContainer", "out", ""
+dim names[], result[], vertices[], ends[], labels[]
+"#;
+
+fn store_ring(id: &str, points: &str, tags: &str, n: usize, last: usize) -> String {
+    format!(
+        r#"
+dim {id}p[][3], {id}m[], {id}e[]
+put {points}
+for k = 1 to {n}
+    {id}p[k][1] = get(1)
+    {id}p[k][2] = get(1)
+    {id}p[k][3] = 0
+next k
+put {tags}
+for k = 1 to {n}
+    {id}m[k] = get(1)
+next k
+{id}e[1] = {last}
+preparefunction h, "Store", "{id}", {n}, 1, {id}p, {id}e, 0, {id}m
+"#
+    )
+}
+
+#[test]
+fn polygon_scope_offsets_then_clips_a_reveal_and_inherits_each_edge() {
+    let hole = store_ring("opening", "1,1, 1,3, 3,3, 3,1", "1,-1,4,-1", 4, 5);
+    let wall = store_ring("wall", "-1,0, 5,0, 5,4, 2,4, 2,2, -1,2", "10,20,30,40,50,60", 6, 7);
+    let script = format!(
+        r#"{CHANNEL}{hole}
+n = callfunction(h, "GetSourcePolygons", "", names)
+preparefunction h, "OffsetParams", "", 1, 2
+n = callfunction(h, "OffsetEdge", names[1], result)
+n = callfunction(h, "GetInhEdgeInfos", result[1], labels)
+for j = 1 to n
+    if labels[j] = -1 then topEdge = j
+next j
+preparefunction h, "DeleteContainer", "in", ""
+preparefunction h, "SetSourceContainer", "out", ""
+preparefunction h, "CreateContainer", "wide", ""
+preparefunction h, "SetDestinationContainer", "wide", ""
+preparefunction h, "OffsetParams", "", topEdge, 2
+n = callfunction(h, "OffsetEdge", result[1], names)
+preparefunction h, "SetSourceContainer", "wide", ""
+preparefunction h, "CreateContainer", "cut", ""
+preparefunction h, "SetDestinationContainer", "cut", ""
+{wall}
+n = callfunction(h, "wall / " + names[1], "", result)
+n = callfunction(h, "GetDestinationPolygons", "", names)
+nv = callfunction(h, "GETVERTICES", names[1], vertices)
+ne = callfunction(h, "GetContourEnds", names[1], ends)
+nm = callfunction(h, "GetInhEdgeInfos", names[1], labels)
+closeaddonscope h
+if n=1 & nv=18 & ne=1 & ends[1]=7 & nm=6 & vardim1(vertices)=18 then
+    for i = 1 to nm
+        line2 vertices[3*i-2], vertices[3*i-1], labels[i], -1
+    next i
+endif"#
+    );
+    let marks = plan(&script);
+    let expected = [(1, 0, 10), (3, 0, 4), (3, 4, 30), (2, 4, 40), (2, 2, 50), (1, 2, 1)];
+    assert_eq!(marks.len(), expected.len());
+    for (mark, (x, y, label)) in marks.iter().zip(expected) {
+        let value = |v: i32| (v * 1000).to_string();
+        assert_eq!(mark["line"], json!([[value(x), value(y)], [value(label), "-1000"]]));
+    }
+}
+
+#[test]
+fn polygon_scope_preserves_explicit_closure_and_replaces_empty_results() {
+    let main = store_ring("one", "0,0, 4,0, 4,2, 0,2, 0,0", "7,8,9,10,0", 5, 5);
+    let touching = store_ring("two", "4,0, 5,0, 5,1, 4,1, 4,0", "2,3,4,5,0", 5, 5);
+    let setup = format!(
+        r#"{CHANNEL}{main}{touching}
+preparefunction h, "OffsetParams", "", 2, 1
+n = callfunction(h, "OffsetEdge", "one", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+m = callfunction(h, "one / two", "", result)
+closeaddonscope h"#
+    );
+    assert_eq!(size(&setup, "k+vertices[4]+vertices[13]+vertices[14]+m+vardim1(result)"), 20_000.);
+}
+
+#[test]
+fn polygon_scope_is_bounded_and_never_opens_external_extensions() {
+    assert!(stop("h=initaddonscope(\"NotPolyOperations\",\"\",\"\")").contains("unsupported function initaddonscope"));
+    let box4 = store_ring("unit", "0,0, 1,0, 1,1, 0,1", "0,0,0,0", 4, 5);
+    let prepare = format!("{CHANNEL}{box4}");
+    let offset = "n = callfunction(h, \"OffsetEdge\", \"unit\", result)";
+    assert!(stop(&format!("{prepare}closeaddonscope h\n{offset}")).contains("invalid polygon channel"));
+    assert!(stop(&format!("{prepare}preparefunction h, \"OffsetParams\", \"\", 1, -2\n{offset}")).contains("topology"));
+    assert!(stop(&format!("{prepare}n = callfunction(h, \"unit - unit\", \"\", result)")).contains("unsupported polygon operation"));
+    let arc = box4.replace("unitp[k][3] = 0", "unitp[k][3] = 90");
+    assert!(stop(&format!("{CHANNEL}{arc}")).contains("curved polygon edge"));
+    let crossed = store_ring("looped", "0,0, 3,0, 3,2, 2,2, 2,-1, 0,-1", "1,2,3,4,5,6", 6, 7);
+    assert!(stop(&format!("{CHANNEL}{crossed}")).contains("self-intersecting polygon"));
+}
+
+#[test]
+fn polygon_scope_keeps_editable_coordinates_when_the_order_is_fixed() {
+    let panel = store_ring("panel", "a,0, a+1,0, a+1,2, a,2", "7,8,9,10", 4, 5);
+    let script = format!(
+        r#"{CHANNEL}{panel}
+preparefunction h, "OffsetParams", "", 2, 0.25
+n = callfunction(h, "OffsetEdge", "panel", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+closeaddonscope h
+line2 vertices[1],vertices[2],vertices[4],vertices[5]"#
+    );
+    let drawn = run_in("GSYM", "2DSC", &script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    assert_eq!(drawn.symbols.len(), 1);
+    for point in drawn.symbols[0]["line"].as_array().unwrap() {
+        assert!(point[0].as_str().is_some_and(|x| x.contains("Width")), "{point}");
+    }
+}
+
+#[test]
+fn polygon_scope_returns_disconnected_intersections_without_joining_across_a_gap() {
+    let fork = store_ring("fork", "0,0, 5,0, 5,5, 4,5, 4,1, 2,1, 2,5, 0,5", "1,2,3,4,5,6,7,8", 8, 9);
+    let strip = store_ring("strip", "-2,2, 7,2, 7,4, -2,4", "1,2,3,4", 4, 5);
+    let setup = format!(
+        r#"{CHANNEL}{fork}{strip}
+n = callfunction(h, "fork / strip", "", result)
+nv = callfunction(h, "GetVertices", result[1], vertices)
+span = vertices[4] - vertices[1]
+nv = callfunction(h, "GetVertices", result[2], vertices)
+span = span + vertices[4] - vertices[1]
+closeaddonscope h"#
+    );
+    assert_eq!(size(&setup, "10*n+span"), 23_000.);
+}
+
+#[test]
+fn polygon_scope_edge_attributes_can_set_a_bit_without_an_explicit_value() {
+    assert_eq!(size("", "bitset(1,2)"), 5000.);
+    assert_eq!(size("", "bitset(7,2,0)"), 3000.);
+    assert_eq!(size("", "bittest(bitset(0,4),4)"), 1000.);
+    assert!(stop("mask = bittest(1,2,1)").contains("invalid bit operation"));
 }
 
 /// How wide the block is that a formula sizes, in millimetres.
@@ -77,6 +243,187 @@ fn area(form: &Value) -> f64 {
 
 fn near(found: f64, expected: f64, share: f64) {
     assert!((found - expected).abs() <= expected.abs() * share + 1e-9, "{found} is not {expected}");
+}
+
+#[test]
+fn local_accumulators_start_at_zero_only_when_the_script_owns_them() {
+    let loop_body = "for i = 1 to 3\nline2 0,0,i,offset\noffset = Offset + 2\nnext i";
+    let initial = run_in("GSYM", "2DSC", loop_body).unwrap();
+    let explicit = plan(&format!("offset=0\n{loop_body}"));
+    assert_eq!(initial.symbols, explicit);
+    assert!(!initial.issues.iter().any(|message| message.contains("offset")), "{:?}", initial.issues);
+    let given = plan(&format!("offset=3\n{loop_body}"));
+    assert_eq!(given[0]["line"][1][1], "3000");
+    let other = run_in("GSYM", "2DSC", "line2 0,0,1,missing\nmissing2=missing2+1").unwrap();
+    assert!(other.issues.iter().any(|message| message.contains("missing")));
+    assert!(run_in("DSYM", "2DSC", "line2 0,0,1,wall_unknown\nwall_unknown=wall_unknown+1").is_err());
+}
+
+#[test]
+fn conditional_row_origins_preserve_the_last_assignment_or_the_entry_value() {
+    let row = "tag = 7
+        for i = 1 to int(a*4)
+            addy i*0.25
+            block 1,1,1
+            if flag then tag = i*3+1
+            del 1
+        next i
+        addx tag
+        block 1,1,1";
+    let drawn = run_in("GSYM", "3DSC", row).unwrap();
+    assert_eq!(drawn.forms.len(), 2);
+    assert_eq!(drawn.forms[0]["repeat"][0][2], "250");
+    let mut x = drawn.forms[1]["profile"][0][0].as_str().unwrap().to_owned();
+    for (name, value) in drawn.locals.iter().rev() {
+        x = x.replace(name, value);
+    }
+    assert!(x.contains("if(Flag,") && x.contains("rounddown(") && x.contains(",7)"), "{x}");
+    assert!(!x.contains("Loop_"));
+    for change in ["if i>1 then tag=i*3+1", "if flag then tag=tag+i", "if flag then tag=i*i", "if flag then tag=tag+1"] {
+        let why = stop(&row.replace("if flag then tag = i*3+1", change));
+        assert!(why.contains("dynamic loop bound"), "{change}: {why}");
+    }
+}
+
+#[test]
+fn conditional_row_origins_keep_incoming_paths_and_restore_them_after_a_shift() {
+    let parent = "if flag then addx 0.4";
+    let stem = "block 1,1,1";
+    let row = "for i = 1 to int(a*4)
+        if a > 1 then
+            add 0,i*0.25,0.1
+        else
+            add 0,i*0.25,-0.2
+        endif
+        block 0.05,0.05,0.02
+        del 1
+    next i";
+    let forms = model(&format!("{parent}\n{row}\n{stem}"));
+    assert_eq!(forms.len(), 4);
+    assert_eq!(&forms[2..], model(&format!("{parent}\n{stem}")));
+    for item in &forms[..2] {
+        assert_eq!(item["repeat"][0][2], "250");
+        assert!(item["visible"].as_str().unwrap().contains("Flag"));
+        let z = item["from"].as_str().unwrap();
+        assert!(z.contains("if(") && z.contains("Width"), "{item}");
+        assert!(!item.to_string().contains("Loop_"));
+    }
+}
+
+#[test]
+fn advancing_array_keeps_the_spacing_and_restores_the_parent_axes() {
+    let script = "addx 0.3
+        slots = int(a*4)
+        if slots > 0 then
+            addy -0.125
+            for i = 1 to slots
+                addy 0.25
+                rotx 30
+                addz -0.01
+                block 1,0.2,0.02
+                del 2
+            next i
+            del slots + 1
+        endif
+        block 2,1,1";
+    let forms = model(script);
+    assert_eq!(forms.len(), 2);
+    let row = &forms[0]["repeat"][0];
+    assert!(row[0].as_str().unwrap().contains("Width"));
+    assert_eq!(&row.as_array().unwrap()[1..], &[json!("0"), json!("250"), json!("0")]);
+    assert_eq!(forms[1], model("addx 0.3\nblock 2,1,1")[0]);
+    assert!(!forms.iter().any(|f| f.to_string().contains("Loop_")));
+}
+
+#[test]
+fn advancing_array_names_the_moving_origin_before_checking_the_body() {
+    let forms = model(
+        "span = a-0.045-0.065-0.085
+        n = int(span/0.04)
+        if n>0 then
+            pitch=span/n
+            addy -pitch/2
+            for i=1 to n
+                addy pitch
+                rotx 40
+                addz -0.024
+                block a,0.04,0.048
+                del 2
+            next i
+            del n+1
+        endif
+        block a,1,1",
+    );
+    assert_eq!(forms.len(), 2);
+    let repeat = &forms[0]["repeat"][0];
+    assert_eq!(repeat[1], "0");
+    assert_ne!(repeat[2], "0");
+    assert_eq!(repeat[3], "0");
+    assert_eq!(forms[1], model("block a,1,1")[0]);
+    assert!(!forms.iter().any(|f| f.to_string().contains("Loop_")));
+}
+
+#[test]
+fn placed_advancing_counts_defer_only_a_named_moving_origin() {
+    let entry =
+        Entry { path: "Example.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Default::default() }), ..Default::default() };
+    let run = |pitch: &str, selecting: bool| {
+        let mut b = Builder::new();
+        b.shared.on = true;
+        if selecting {
+            b.counts = Some(Default::default());
+        }
+        b.input("Width", "length", json!(1000)).unwrap();
+        b.vars.insert("a".into(), "(Width / 1000)".into());
+        let mut src = source::Scripts::default();
+        let code = format!(
+            "span=a-0.045-0.065-0.085
+            n=int(span/0.04)
+            if n>0 then
+                pitch={pitch}
+                addy -pitch/2
+                for i=1 to n
+                    addy pitch
+                    rotx 40
+                    addz -0.024
+                    block a,0.04,0.048
+                    del 2
+                next i
+                del n+1
+            endif
+            block a,1,1"
+        );
+        src.by_role.insert("3DSC".into(), code);
+        let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &src, &mut b, &mut Vec::new(), false).unwrap();
+        (b, attempt.stopped)
+    };
+    let (b, stopped) = run("span/n", true);
+    assert!(stopped[0]);
+    assert!(b.structural().iter().any(|name| name == "Width"));
+    for (pitch, selecting) in [("0.04", true), ("span/n", false)] {
+        let (b, stopped) = run(pitch, selecting);
+        assert_eq!(stopped, [false; 2]);
+        assert_eq!(b.data["forms"].as_array().unwrap().len(), 2);
+        assert!(b.data["forms"][0]["repeat"].is_array());
+        assert!(!b.data["forms"].to_string().contains("Loop_"));
+    }
+}
+
+#[test]
+fn advancing_array_needs_a_matching_reset_and_a_constant_step() {
+    let script =
+        |body: &str, reset: &str| format!("n=int(a*3)\npitch=0.1\nif n>0 then\nfor i=1 to n\n{body}\nblock 1,1,1\nnext i\n{reset}\nendif");
+    for (body, reset) in [
+        ("addx pitch", "del n+1"),
+        ("addx pitch", "del 1"),
+        ("addx i", "del n"),
+        ("addx pitch\npitch=pitch+0.1", "del n"),
+        ("addx pitch\naddy pitch", "del n"),
+        ("addx pitch\naddz ntr\ndel 1", "del n"),
+    ] {
+        let why = stop(&script(body, reset));
+        assert!(why.contains("dynamic loop bound"), "{body} / {reset}: {why}");
+    }
 }
 
 #[test]
@@ -150,13 +497,92 @@ fn a_text_the_inputs_choose_is_no_obstacle_until_it_is_compared() {
     assert_eq!(drawn.forms[0]["visible"], "Flag");
     assert!(drawn.needs.is_empty() || drawn.needs == ["Flag"]);
     let written = run_in("GSYM", "2DSC", "text2 0, 0, str(\"%.2m\", a)\nline2 0, 0, a, 0").unwrap();
-    assert_eq!(written.symbols.len(), 1);
+    assert_eq!(written.symbols.len(), 2, "{:?}", written.issues);
+    assert!(written.symbols[0]["text"]["value"].as_str().is_some_and(|s| s.ends_with(":%.2m}")));
+    assert!(written.symbols[1]["line"].is_array());
 }
 
 #[test]
 fn the_buffer_gives_its_values_inside_formulas() {
     near(size("put 2, 3, 4", "get(1) + 10 * get(1)") / 1000., 32., 0.);
     near(size("put 2, 7, 4\nm = max(get(nsp))", "m + nsp") / 1000., 7., 0.);
+}
+
+#[test]
+fn parameter_buffer_large_lists_keep_their_order_across_get_and_use() {
+    let (mut b, mut buffer) = (Builder::new(), queue::Buffer::default());
+    for first in (0..6_000).step_by(15) {
+        buffer.put(&mut b, (first..first + 15).map(|i| i.to_string()).collect()).unwrap();
+    }
+    let snapshot = buffer.clone();
+    let mut before = Vec::new();
+    buffer.read(&mut b, 5_003, false, &mut before).unwrap();
+    assert_eq!(buffer.count(&b.shared, &b.guard).unwrap(), "6000");
+    let mut first = Vec::new();
+    buffer.read(&mut b, 5_003, true, &mut first).unwrap();
+    assert_eq!(first, before);
+    assert_eq!(buffer.count(&b.shared, &b.guard).unwrap(), "997");
+    buffer.put(&mut b, vec!["6000".into()]).unwrap();
+    buffer.read(&mut b, 998, true, &mut first).unwrap();
+    assert_eq!(first, (0..=6_000).map(|i| i.to_string()).collect::<Vec<_>>());
+    assert_eq!(buffer.count(&b.shared, &b.guard).unwrap(), "0");
+    assert_eq!(snapshot.count(&b.shared, &b.guard).unwrap(), "6000");
+}
+
+#[test]
+fn parameter_buffer_large_prisms_consume_one_batch_at_a_time() {
+    let forms = model(
+        r#"for i = 1 to 300
+            put i,0,15, i+0.5,0,15, i+0.5,1,15, i,1,15, i,0,-1
+        next i
+        for i = 1 to 300
+            prism_ 5,0.2,get(15)
+        next i
+        if nsp then block 1,1,1"#,
+    );
+    assert_eq!(forms.len(), 300);
+    assert_eq!(forms[0]["profile"][0][0], "1000");
+    assert_eq!(forms[299]["profile"][0][0], "300000");
+}
+
+#[test]
+fn parameter_buffer_one_repeated_test_selects_only_two_counts() {
+    let marks = plan(
+        r#"for i = 1 to 300
+            if flag then
+                put i,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+            endif
+        next i
+        if flag then
+            line2 0,0,nsp/1000,use(1)/1000
+            line2 0,0,get(1)/1000,nsp/1000
+        else
+            line2 0,0,1,nsp
+        endif"#,
+    );
+    assert_eq!(marks.len(), 3, "{marks:?}");
+    assert_eq!(marks[0]["line"][1], json!(["4500", "1"]));
+    assert_eq!(marks[1]["line"][1], json!(["1", "4499"]));
+    assert_eq!(marks[2]["line"][1], json!(["1000", "0"]));
+    assert!(marks.iter().all(|m| m["visible"].as_str().is_some_and(|s| s.contains("Flag"))));
+}
+
+#[test]
+fn parameter_buffer_caps_words_bytes_operations_and_independent_choices() {
+    let (mut b, mut buffer) = (Builder::new(), queue::Buffer::default());
+    assert!(buffer.put(&mut b, vec![String::new(); queue::MAX_VALUES + 1]).is_err());
+    assert!(buffer.put(&mut b, vec![String::with_capacity(queue::MAX_BYTES)]).is_err());
+    assert!(buffer.read(&mut b, 1, false, &mut Vec::new()).is_err());
+    let mut many = queue::Buffer::default();
+    for i in 1..8 {
+        let mut alt = queue::Buffer::default();
+        alt.put(&mut b, vec!["1".into(); i]).unwrap();
+        many = queue::Buffer::join(&mut b, &format!("Flag{i}"), alt, many).unwrap();
+    }
+    buffer.put(&mut b, vec!["1".into(); 8]).unwrap();
+    assert!(queue::Buffer::join(&mut b, "Flag8", buffer, many).is_err());
+    b.limit = b.steps;
+    assert!(queue::Buffer::default().put(&mut b, vec!["2".into()]).is_err());
 }
 
 #[test]
@@ -176,6 +602,71 @@ fn an_input_may_choose_how_many_values_the_buffer_holds() {
     // Inside the arm of the same input there is nothing to choose.
     let known = model(&format!("{bevelled}if flag then\nn = nsp\nelse\nn = 1\nendif\nif flag then\nblock get(1) + nsp, 1, 1\nendif"));
     assert_eq!(known.len(), 1);
+}
+
+// More independent comparisons than the general case enumerator can exhaust.
+const RECORDS: &str = r#"
+if flag and a > 0.1 and sin(a) > 0 and cos(a) > 0 and a*a < 9 and abs(a-1) < 1 then
+    put 1, 2, 3, 7, 8, 9
+else
+    put 4, 5, 6
+endif
+"#;
+
+#[test]
+fn parameter_buffer_loop_uses_the_initial_count_of_each_queue() {
+    for bound in ["nsp/3", "rows"] {
+        let run = run_in(
+            "GSYM",
+            "2DSC",
+            &format!(
+                "{RECORDS}
+            rows = nsp/3
+            dim samples[][]
+            for i = 1 to {bound}
+                samples[i][1] = get(1)
+                samples[i][2] = get(1)
+                x = get(1)
+            next i
+            line2 0,0,x,nsp"
+            ),
+        )
+        .unwrap();
+        assert_eq!(run.symbols.len(), 1);
+        assert_eq!(run.symbols[0]["line"][1][1], "0");
+        let drawn = serde_json::to_string(&(&run.symbols, &run.locals)).unwrap();
+        assert!(drawn.contains(",9,6)") && drawn.contains("Flag"), "{drawn}");
+    }
+}
+
+#[test]
+fn parameter_buffer_loop_keeps_the_last_value_and_checks_each_read() {
+    let line = plan(&format!(
+        "{RECORDS}
+        for i = 1 to nsp
+            x = get(1)
+        next i
+        line2 0,0,x,nsp"
+    ));
+    assert_eq!(line.len(), 1);
+    assert_eq!(line[0]["line"][1][1], "0");
+    assert_ne!(line[0]["line"][1][0], "0");
+    // A saved count that no longer describes the queue must not shorten the loop.
+    let bad = stop("put 1,2,3\nif flag then put 4\nsize = nsp\nx = get(1)\nfor i = 1 to size\nx = get(1)\nnext i");
+    assert!(bad.contains("invalid parameter buffer count"), "{bad}");
+    let bad = stop(&format!("{RECORDS}\nfor i = 1 to nsp\nx = get(1)\ny = get(1)\nnext i"));
+    assert!(bad.contains("invalid parameter buffer count"), "{bad}");
+}
+
+#[test]
+fn plan_outline_strokes_share_each_boundary_without_losing_vertices() {
+    let pairs = (0..127).map(|i| format!("{i},{}", i % 2)).collect::<Vec<_>>().join(",");
+    let lines = plan(&format!("poly2 127, 1, {pairs}"));
+    let paths = lines.iter().map(|s| s["line"].as_array().unwrap()).collect::<Vec<_>>();
+    assert_eq!(paths.iter().map(|p| p.len()).collect::<Vec<_>>(), [64, 64]);
+    assert_eq!(paths[0].last(), paths[1].first());
+    assert_eq!(paths[0][0], json!(["0", "0"]));
+    assert_eq!(paths[1][63], json!(["126000", "0"]));
 }
 
 #[test]
@@ -218,6 +709,160 @@ fn the_axes_know_how_many_they_are() {
     let drawn = run_in("GSYM", "3DSC", "addx 1\ndel 3\nblock 1, 1, 1").unwrap();
     assert_eq!(drawn.forms[0]["profile"][0], json!(["0", "0"]));
     assert!(drawn.issues.iter().any(|i| i == "more axes deleted than were moved"));
+}
+
+#[test]
+fn repeated_axes_test_keeps_the_rotation_and_pops_its_own_depth() {
+    let script = "if flag then rotx 90
+        if flag then del 1
+        n = 0
+        if flag then
+            rotx 90
+            n = n + 1
+        endif
+        addz 1
+        block 1,2,3
+        del 1 + n
+        block 2,1,1";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    assert!(drawn.issues.is_empty(), "{:?}", drawn.issues);
+    assert_eq!(drawn.forms.len(), 3);
+    assert_eq!(drawn.forms[0]["visible"], "Flag");
+    assert_eq!(drawn.forms[1]["visible"], "not(Flag)");
+    assert_eq!(drawn.forms[2], model("block 2,1,1")[0]);
+}
+
+#[test]
+fn coordinate_ranges_pop_the_count_selected_independently_of_the_stack() {
+    let source = "
+        steps = 1
+        if flag then steps = 2
+        add2 1,0
+        add2 0,1
+        del steps
+        line2 0,0,1,0";
+    let drawn = run_in("GSYM", "2DSC", source).unwrap();
+    let shared = Shared::default();
+    shared.list.borrow_mut().extend(drawn.locals);
+    assert_eq!(drawn.symbols.len(), 2);
+    for (guard, start) in [("Flag", "0"), ("not(Flag)", "1000")] {
+        let active =
+            drawn.symbols.iter().filter(|mark| settled(&shared, &Some(guard.into()), mark["visible"].as_str().unwrap()) == Some(1.));
+        let active: Vec<_> = active.collect();
+        assert_eq!(active.len(), 1, "{guard}");
+        assert_eq!(active[0]["line"][0], json!([start, "0"]));
+    }
+}
+
+#[test]
+fn coordinate_overflow_unwinds_an_optional_row_before_combining_its_depths() {
+    let mut setup = "rows = 0\nif flag then rows = 1\n".to_owned();
+    for level in 1..=7 {
+        setup.push_str(&format!("if a > {level} then add2 1,0\n"));
+    }
+    let body = "for i = 1 to rows\nadd2 0,1\nline2 0,0,1,0";
+    let after = "next i\ndel rows\nline2 0,0,1,0";
+    let drawn = run_in("GSYM", "2DSC", &format!("{setup}{body}\n{after}")).unwrap();
+    assert!(drawn.issues.is_empty() && drawn.needs.is_empty(), "{:?} {:?}", drawn.issues, drawn.needs);
+    for y in ["1000", "0"] {
+        assert_eq!(drawn.symbols.iter().filter(|mark| mark["line"][0][1] == y).count(), 8);
+    }
+    // The active pass now leaves its extra level in place. All nine
+    // depths remain possible and the coordinate limit still applies.
+    let changed = format!("{setup}{body}\nrows = 0\n{after}");
+    let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    let entry = Entry { path: "Part.gsm".into(), ..Entry::default() };
+    let mut scripts = source::Scripts::default();
+    scripts.by_role.insert("2DSC".into(), changed.clone());
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.input("Width", "length", json!(1000)).unwrap();
+    b.input("Flag", "yesno", json!(true)).unwrap();
+    b.vars.insert("a".into(), "(Width / 1000)".into());
+    b.vars.insert("flag".into(), "Flag".into());
+    let problem = context.run(&mut b, &entry, &scripts, "2DSC", Frame::default()).err().unwrap();
+    assert!(problem.ends_with("conditional coordinate limit"), "{problem}");
+
+    // The full translator can recover by replaying the two arms. Both
+    // lines in an active row keep their extra offset and the other arm
+    // has nothing to delete.
+    let replayed = run_in("GSYM", "2DSC", &changed).unwrap();
+    assert!(replayed.issues.is_empty(), "{:?}", replayed.issues);
+    assert_eq!(replayed.symbols.len(), 24);
+    assert_eq!(replayed.symbols.iter().filter(|mark| mark["line"][0][1] == "1000").count(), 16);
+}
+
+#[test]
+fn coordinate_ranges_never_guess_a_pop_count_from_an_arbitrary_length() {
+    let script = "steps = a\nadd2 1,0\ndel steps\nline2 0,0,1,0";
+    let problem = run_in("GSYM", "2DSC", script).err().unwrap();
+    assert!(problem.ends_with("dynamic stack depth"), "{problem}");
+}
+
+#[test]
+fn repeated_axes_test_does_not_hide_an_independent_underflow() {
+    let script = "if flag then rot2 45
+        if a > 0.1 then del 1
+        del top
+        line2 0,0,1,0";
+    let drawn = run_in("GSYM", "2DSC", script).unwrap();
+    assert!(drawn.issues.iter().any(|i| i == "more axes deleted than were moved"));
+    assert_eq!(drawn.symbols, plan("line2 0,0,1,0"));
+}
+
+#[test]
+fn alternative_face_axes_keep_an_offset_and_an_optional_turn_in_one_body() {
+    let solid = "vert 0,0,0\nvert a,0,0\nvert 0,1,0\nvert 0,0,1\n\
+        edge 1,2,-1,-1,0\nedge 2,3,-1,-1,0\nedge 3,1,-1,-1,0\nedge 1,4,-1,-1,0\nedge 2,4,-1,-1,0\nedge 3,4,-1,-1,0\n\
+        pgon 3,0,0,-3,-2,-1\npgon 3,0,0,1,5,-4\npgon 3,0,0,2,6,-5\npgon 3,0,0,3,4,-6\nbody -1";
+    let script = format!("rotz a*10\nif flag then\naddz 0.1\nrotz a*45\nendif\n{solid}");
+    let drawn = run_in("GSYM", "3DSC", &script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let [form] = drawn.forms.as_slice() else { panic!("{:?}", drawn.forms) };
+    assert!(form["visible"].is_null() && form["allow_surface"].is_null());
+    assert_eq!(form["polyhedron"]["points"].as_array().unwrap().len(), 4);
+    assert_eq!(form["polyhedron"]["faces"].as_array().unwrap().len(), 4);
+    let steps = form["transforms"].as_array().unwrap();
+    assert!(steps[0]["turn"]["degrees"].as_str().is_some_and(|v| v.contains("Width") && !v.contains("Flag")));
+    let angle = steps[1]["turn"]["degrees"].as_str().unwrap();
+    assert!(angle.contains("Flag") && angle.contains("Width") && angle.contains("45"), "{angle}");
+    let z = steps[2]["move"][2].as_str().unwrap();
+    assert!(z.contains("Flag") && z.contains("100"), "{z}");
+}
+
+#[test]
+fn alternative_face_axes_join_rotated_coordinates_and_direct_vertex_choices() {
+    let triangle = "edge 1,2,-1,-1\nedge 2,3,-1,-1\nedge 3,1,-1,-1\npgon 3,0,0,1,2,3\nbody -1";
+    for vertices in [
+        "if flag then rotz 90\nvert 0,0,0\nvert a,0,0\nvert 0,1,0\ndel top",
+        "vert 0,0,0\nif flag then\nvert a,0,0\nelse\nvert 2,0,0\nendif\nvert 0,1,0",
+    ] {
+        let drawn = run_in("GSYM", "3DSC", &format!("{vertices}\n{triangle}")).unwrap();
+        assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+        let [form] = drawn.forms.as_slice() else { panic!("{:?}", drawn.forms) };
+        assert_eq!(form["allow_surface"], true);
+        assert!(form["visible"].is_null());
+        let points = &form["polyhedron"]["points"];
+        assert_eq!(points.as_array().unwrap().len(), 3);
+        let p = points[1].to_string();
+        assert!(p.contains("Width") && p.contains("Flag"), "{p}");
+    }
+}
+
+#[test]
+fn alternative_face_axes_keep_an_indexed_mesh_across_normals_and_pen_changes() {
+    let source = "if flag then rotz 90\nvert 0,0,0\nvert 1,0,0\nvert 0,1,0\n\
+        edge 1,2,-1,-1,0\nedge 2,3,-1,-1,0\nedge 3,1,-1,-1,0\n\
+        vect 0,0,1.0e0\npen 1\nmaterial 4\npgon 3,1,0,1,2,3\nbody -1\ndel top\nblock 1,1,1";
+    let literal = model(source);
+    let variable = model(&format!("u = 1\n{}", source.replace("vert 1,0,0", "vert u,0,0").replace("1.0e0", "u")));
+    assert_eq!(literal, variable);
+    assert_eq!(literal.len(), 2);
+    assert_eq!(literal[0]["polyhedron"]["points"].as_array().unwrap().len(), 3);
+    assert!(literal[0]["polyhedron"]["points"].to_string().contains("Flag"));
+    assert_eq!(literal[1]["to"], "1000");
 }
 
 #[test]
@@ -279,6 +924,130 @@ fn the_corners_of_a_body_may_follow_the_inputs() {
         assert_eq!(form.get("allow_surface").is_some(), open, "{script}");
         let corners = form.to_string();
         assert!(corners.contains("Width") || corners.contains("Value_"), "{script}: {corners}");
+    }
+}
+
+#[test]
+fn profile_precision_normalises_only_a_proven_open_notch() {
+    let face = |cut: &str| model(&format!("prism_ 10,0.2, 0,0,15, a,0,15, a,1,15, 0,1,15, 0,0,-1, {cut}")).remove(0);
+    let right = face("a/4,0,15, a/4,0.6,15, 3*a/4,0.6,15, 3*a/4,0,15, a/4,0,-1");
+    let left = face("a/4,0,15, 3*a/4,0,15, 3*a/4,0.6,15, a/4,0.6,15, a/4,0,-1");
+    assert_eq!(right["profile"], left["profile"]);
+    let profile = right["profile"].as_array().unwrap();
+    assert_eq!(profile.len(), 8);
+    assert_eq!(profile[0], json!(["0", "0"]));
+    assert_eq!(profile[1][1], "0");
+    assert_eq!(profile[2][1], "600");
+    assert_eq!(profile[3][1], "600");
+    assert_eq!(profile[4][1], "0");
+    assert!(profile[1][0].as_str().unwrap().contains("Width"));
+    // A real hole, a crossing and a cut whose location is not fixed relative
+    // to the panel are still separate loops, checked by the model.
+    for cut in [
+        "a/4,0.001,15, a/4,0.6,15, 3*a/4,0.6,15, 3*a/4,0.001,15, a/4,0.001,-1",
+        "a/4,0,15, a/4,2,15, 3*a/4,2,15, 3*a/4,0,15, a/4,0,-1",
+        "0.1,0,15, 0.1,0.6,15, 0.3,0.6,15, 0.3,0,15, 0.1,0,-1",
+    ] {
+        assert_eq!(face(cut)["sketch"].as_array().unwrap().len(), 8);
+    }
+}
+
+fn guarded_row(script: &str) -> (Vec<Value>, String) {
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    let mut test = drawn.forms[0]["visible"].as_str().unwrap().to_owned();
+    for (name, definition) in drawn.locals.iter().rev() {
+        test = test.replace(name, definition);
+    }
+    (drawn.forms, test)
+}
+
+#[test]
+fn profile_precision_moving_sides_keep_the_dimensions_and_the_outer_condition() {
+    let (forms, test) = guarded_row("if flag then\nprism 4,0.1, 0,a/2, 1,a/2, 1,a-0.5, 0,a-0.5\nblock 1,1,1\nendif");
+    assert_eq!(forms.len(), 2);
+    assert!(test.contains("Flag") && test.contains("Width") && test.contains("abs("), "{test}");
+    assert_eq!(forms[0]["profile"].as_array().unwrap().len(), 4);
+    assert_eq!(forms[1]["visible"], "Flag");
+    let fixed = model("prism 4,0.1, 0,a, 1,a, 1,a+0.5, 0,a+0.5");
+    assert!(fixed[0]["visible"].is_null());
+}
+
+#[test]
+fn profile_precision_moving_edges_follow_the_width_of_the_whole_row() {
+    let (forms, test) = guarded_row("for i = 1 to int(a*4)\nprism 4,0.2, i,0, i+a/4,0, i+a/4,1, i,1\nnext i");
+    assert_eq!(forms.len(), 1);
+    let form = &forms[0];
+    assert!(form["repeat"][0][0].as_str().unwrap().contains("Width"));
+    assert_eq!(form["repeat"][0][1], "1000");
+    assert!(test.contains("Width") && test.contains("abs("), "{test}");
+    assert!(!test.contains("Loop_"));
+    assert!(!form.to_string().contains("Loop_"));
+}
+
+#[test]
+fn profile_precision_flat_fills_never_erase_the_original_strokes() {
+    let row = "a,0, a,1, a,3, a,1";
+    assert!(plan(&format!("fill 64\npoly2 4,2,{row}")).is_empty());
+    assert!(plan(&format!("fill 65\npoly2 4,2,{row}")).is_empty());
+    let edges = plan(&format!("fill 64\npoly2 4,7,{row}"));
+    assert_eq!(edges.len(), 1);
+    assert_eq!(edges[0]["line"].as_array().unwrap().len(), 5);
+    let bow = plan("fill 64\npoly2 4,2, 0,0, 1,1, 0,1, 1,0");
+    assert!(bow[0]["fill"].is_object());
+}
+
+#[test]
+fn prism_sheet_a_coloured_opening_keeps_the_dynamic_height_and_visibility() {
+    // At the host's own depth the face is still drawn. Either side of it the
+    // same input can give a solid, and the formula must stay editable.
+    let script = "if a >= wall_thickness then\n\
+        cprism_ 0,0,0, 3,(a-wall_thickness)/4, 0,0,15, a,0,15, 0,b,15\nendif";
+    let object = hosted("DSYM", [script, ""], Value::Null);
+    let form = &object["forms"][0];
+    assert_eq!(form["allow_surface"], true, "{form}");
+    assert!(form["no_volume"].is_null());
+    for name in ["visible", "from", "to"] {
+        let field = form[name].as_str().unwrap();
+        assert!(field.contains("Width") && field.contains("Wall_Thickness"), "{name}: {field}");
+    }
+}
+
+#[test]
+fn prism_sheet_a_signed_height_keeps_open_sides_and_constant_solids_keep_their_contract() {
+    let square = |height: &str, flag: u8| model(&format!("prism_ 4, {height}, 0,0,{flag}, 1,0,{flag}, 1,1,{flag}, 0,1,{flag}")).remove(0);
+    for h in ["0", "a-1"] {
+        assert_eq!(square(h, 15)["allow_surface"], true);
+    }
+    let pane = square("a-1", 5);
+    assert_eq!(pane["allow_surface"], true);
+    assert_eq!(pane["no_volume"], true);
+    for h in ["0.25", "-0.25"] {
+        assert!(square(h, 15).get("allow_surface").is_none());
+    }
+    assert!(model("block 1,1,a")[0].get("allow_surface").is_none());
+}
+
+#[test]
+fn prism_sheet_a_flat_tool_cannot_cut_and_an_intersection_needs_its_volume() {
+    let cut = |op: &str| {
+        model(&format!(
+            "group \"piece\"\nblock 1,1,1\nendgroup\n\
+         group \"tool\"\nprism 3,a-1, 0,0, 1,0, 0,1\nendgroup\n\
+         placegroup {op}(\"piece\",\"tool\")"
+        ))
+    };
+    for op in ["subgroup", "isectgroup"] {
+        let forms = cut(op);
+        assert_eq!(forms.len(), 2, "{forms:?}");
+        assert_eq!(forms[1]["void"], true);
+        assert!(forms[1].get("allow_surface").is_none());
+        let visible = forms[1]["visible"].as_str().expect("the cutter must have a nonzero depth");
+        assert!(visible.contains("Width") && visible.contains('>'), "{visible}");
+        if op == "isectgroup" {
+            assert_eq!(forms[0]["visible"], visible);
+        } else {
+            assert!(forms[0]["visible"].is_null());
+        }
     }
 }
 
@@ -451,12 +1220,292 @@ fn the_inputs_choose_how_often_a_loop_goes_round() {
 }
 
 #[test]
+fn bounded_group_difference_keeps_each_body_and_its_original_cutting_planes_once() {
+    let mut setup = String::from("group \"frame\"\nblock 3, 2, 2\nendgroup\ngroup \"openings\"\ncutplane 1,1,1,0\n");
+    for i in 0..12 {
+        setup.push_str(&format!("addx {i} * 0.2\nblock 0.1,1,1\ndel 1\n"));
+    }
+    setup.push_str("cutend\nendgroup\nplacegroup subgroup(\"frame\",\"openings\")");
+    let mut forms = model(&setup);
+    assert_eq!(forms.len(), 14);
+    cut::settle(&mut forms);
+    let groups = forms[13]["cut_groups"].as_array().unwrap();
+    assert_eq!(forms[13]["void"], true);
+    assert!(forms[13]["reach"].is_string());
+    assert!(forms[0].get("void").is_none());
+    assert!(forms[0]["group"].is_string());
+    for form in &forms[1..13] {
+        assert_eq!(form["cut_groups"][0], forms[0]["group"]);
+        assert_eq!(form["void"], true);
+        assert_eq!(form["cuts"], "forms");
+        assert!(groups.contains(&form["group"]));
+        assert!(form.get("material").is_none());
+    }
+}
+
+#[test]
+fn branch_record_coordinates_follow_complementary_choices() {
+    let source = "
+        dict point, base, edges
+        base.x = a
+        base.y = 3
+        edges.item[1].corner.x = 2
+        edges.item[1].corner.y = 4
+        useBase = 0
+        useEdge = 0
+        if flag then
+            useBase = 1
+        else
+            useEdge = 1
+        endif
+        if useBase then
+            point.start.x = base.x
+            point.start.y = base.y
+    ";
+    let finish = "
+            point.start.x = edges.item[1].corner.x
+            point.start.y = edges.item[1].corner.y
+        endif
+        block point.start.x, point.start.y, 1
+    ";
+    let separate = model(&format!("{source}endif\nif useEdge then\n{finish}"));
+    let together = model(&format!("{source}else\n{finish}"));
+    assert_eq!(separate, together);
+    let dimensions = separate[0]["profile"].to_string();
+    assert!(dimensions.contains("Width") && dimensions.contains("Flag"), "{dimensions}");
+}
+
+#[test]
+fn branch_record_coordinates_keep_noncomplementary_writes_in_order() {
+    for other in ["flag", "flag & (a > 1)", "not(flag) & (a > 1)", "not(flag) | (a > 1)"] {
+        let start = format!("dict p\np.corner.x = 4\nsecond = {other}\nif flag then p.corner.x = 2\n");
+        let end = "if second then p.corner.x = 3\nblock p.corner.x, 1, 1";
+        let expected = model(&format!("{start}unrelated = 1\n{end}"));
+        assert_eq!(model(&format!("{start}{end}")), expected, "{other}");
+    }
+}
+
+#[test]
+fn branch_group_results_already_placed_do_not_replay_the_view() {
+    let script = r#"
+        group "first"
+            block 1,1,1
+        endgroup
+        group "second"
+            block 2,1,1
+        endgroup
+        if flag then
+            pieces = addgroup("first","second")
+            placegroup pieces
+            killgroup pieces
+        else
+            pieces = addgroup("second","first")
+            placegroup pieces
+            killgroup pieces
+        endif
+        block 3,1,1"#;
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let arms: Vec<_> = drawn.forms.iter().map(|f| f["visible"].as_str()).collect();
+    assert_eq!(arms, [Some("Flag"), Some("Flag"), Some("not(Flag)"), Some("not(Flag)"), None]);
+    assert_eq!(drawn.forms[0]["profile"], drawn.forms[3]["profile"]);
+    assert_ne!(drawn.forms[0]["profile"], drawn.forms[1]["profile"]);
+}
+
+#[test]
+fn branch_group_results_still_resolve_the_choice_if_read_after_joining() {
+    let forms = model(
+        r#"
+        group "left"
+            block 1,1,1
+        endgroup
+        group "right"
+            block 2,1,1
+        endgroup
+        if flag then
+            parts = addgroup("left","left")
+        else
+            parts = addgroup("right","right")
+        endif
+        placegroup parts"#,
+    );
+    assert_eq!(forms.len(), 4, "{forms:?}");
+    assert!(forms[..2].iter().all(|f| f["visible"] == "Flag"));
+    assert!(forms[2..].iter().all(|f| f["visible"] == "not(Flag)"));
+    assert_ne!(forms[0]["profile"], forms[2]["profile"]);
+}
+
+#[test]
+fn conditional_cuts_retry_the_unresolved_profile_before_fixing_the_opening() {
+    let entry = Entry { path: "Panel.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+    let draw = |vertices: &str, replay: bool| {
+        let (mut b, mut issues) = (Builder::new(), Vec::new());
+        b.shared.on = true;
+        for (var, input) in [("outer", "Opening"), ("inner", "Detail")] {
+            b.input(input, "yesno", json!(true)).unwrap();
+            b.vars.insert(var.into(), input.into());
+        }
+        b.input("Count", "integer", json!(4)).unwrap();
+        b.vars.insert("vertices".into(), vertices.into());
+        // The two arms have different first cuts. A plain conditional
+        // suffix would join directly and no longer exercise replay.
+        let other = if replay { "else\ncutplane" } else { "" };
+        let close = if replay { "if not(inner) then cutend" } else { "" };
+        let script = format!(
+            "if outer then
+            if inner then
+                cutpolya 4,0,0, 0.2,0.2,7, 0.4,0.2,7, 0.4,0.4,7, 0.2,0.4,7
+                cutpolya 4,0,0, 0.6,0.6,7, 0.8,0.6,7, 0.8,0.8,7, 0.6,0.8,7
+            {other}
+            endif
+            {close}
+        endif
+        prism vertices,1, 0,0, 1,0, 1,1, 0,1
+        if outer then
+            if inner then
+                cutend
+                cutend
+            endif
+        endif"
+        );
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("3DSC".into(), script);
+        let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+        (b, attempt.stopped[0])
+    };
+    let (direct, stopped) = draw("4", false);
+    assert!(!stopped);
+    let run = |vertices: &str| draw(vertices, true);
+    let (b, stopped) = run("Count");
+    assert!(stopped);
+    assert_eq!(b.structural(), ["Count"]);
+    assert!(b.needs.borrow().iter().any(|test| test == "Detail"));
+
+    let (b, stopped) = run("4");
+    assert!(!stopped);
+    let forms = b.data["forms"].as_array().unwrap();
+    let cuts: Vec<_> = forms.iter().filter(|f| f["cut_groups"].is_array()).collect();
+    assert_eq!(cuts.len(), 2);
+    for variant in [&b, &direct] {
+        let cuts = variant.data["forms"].as_array().unwrap().iter().filter(|f| f["cut_groups"].is_array()).collect::<Vec<_>>();
+        assert_eq!(cuts.len(), 2);
+        for cut in cuts {
+            let inputs = variant.shared.reads(vec![cut["visible"].as_str().unwrap()]);
+            assert!(inputs.contains("Opening") && inputs.contains("Detail"), "{cut}");
+        }
+    }
+
+    // A literal count at odds with the coordinate list is still rejected.
+    let (b, stopped) = run("5");
+    assert!(stopped);
+    assert_eq!(b.structural(), ["Detail"]);
+}
+
+#[test]
+fn branch_cut_pair_keeps_multiple_planes_on_the_same_arm() {
+    let script = "block 1,1,1
+        if flag then
+            cutplane 1,0
+            cutplane 0,1
+            cutplane 1,1,1,0
+        endif
+        block 2,2,2
+        if flag and 1 then
+            cutend
+            cutend
+            cutend
+        endif
+        block 3,3,3";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let forms = drawn.forms;
+    assert_eq!(forms.len(), 6);
+    assert!(forms[0]["group"].is_null() && forms[5]["group"].is_null());
+    for void in &forms[2..5] {
+        assert_eq!(void["cut_groups"], json!([forms[1]["group"]]));
+        assert!(void["visible"].as_str().unwrap().contains("Flag"));
+    }
+}
+
+#[test]
+fn branch_cut_pair_closes_the_proven_count_of_nested_planes() {
+    let script = "n = 0
+        if flag then
+            if a > 0.5 then
+                cutplane 1,0
+                n = n + 1
+            endif
+            cutplane 0,1
+            n = n + 1
+        endif
+        block 2,2,2
+        for i = 1 to n
+            cutend
+        next i
+        block 3,3,3";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let forms = drawn.forms;
+    assert_eq!(forms.len(), 4);
+    assert!(forms[3]["group"].is_null());
+    for void in &forms[1..3] {
+        assert_eq!(void["cut_groups"], json!([forms[0]["group"]]));
+        assert!(void["visible"].as_str().unwrap().contains("Flag"));
+    }
+    assert!(forms[2]["visible"].as_str().unwrap().contains("Width"));
+}
+
+#[test]
+fn branch_cut_pair_keeps_only_the_solids_between_matching_guards() {
+    let script = "block 1,1,1
+        if a > 0.3 then
+            rotx 90
+            cutpolya 4,0,0, 0,0,7, a,0,7, a,1,7, 0,1,7
+            del 1
+        endif
+        block 2,2,2
+        if a > 0.3 then cutend
+        block 3,3,3";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let forms = &drawn.forms;
+    assert_eq!(forms.len(), 4, "{forms:?}");
+    assert!(forms[0]["group"].is_null() && forms[3]["group"].is_null());
+    assert!(forms[1]["visible"].is_null() && forms[1]["group"].is_string());
+    assert_eq!(forms[2]["cut_groups"], json!([forms[1]["group"]]));
+    assert_eq!(forms[2]["reach"], "through");
+    assert!(forms[2]["visible"].as_str().is_some_and(|s| s.contains("Width")));
+}
+
+#[test]
+fn branch_cut_pair_cannot_take_a_different_guard_or_pop_an_inherited_cut() {
+    let script = "cutplane
+        if flag then
+            cutplane
+        endif
+        block 1,1,1
+        if a > 0.4 then cutend
+        block 2,2,2
+        cutend";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    // Different conditions can select different stack depths. Retain the
+    // ordinary replay instead of closing a cut for the other branch.
+    assert!(!drawn.needs.is_empty());
+    assert!(drawn.forms.iter().any(|f| f["void"] == true));
+}
+
+#[test]
 fn groups_have_in_common_what_native_voids_leave() {
     let group = |name: &str, body: &str| format!("group \"{name}\"\n{body}\nendgroup\n");
     let (a, c) = (group("a", "block 2, 2, 2"), group("c", "block 1, 1, 1\naddx 5\nblock 1, 1, 1\ndel 1"));
     let holed = group("c", "cutplane 1, 1, 1, 0\nblock 1, 1, 1\ncutend");
     let made = |setup: &str, expression: &str| model(&format!("{setup}placegroup {expression}"));
     let count = |forms: &[Value], key: &str| forms.iter().filter(|f| f.get(key).is_some()).count();
+    // A pane that counts only by area can also be used as a cutting tool.
+    let pane = group("pane", "prism_ 4, 0.02, 0,0,5, a,0,5, a,a,5, 0,a,5");
+    let cut = made(&format!("{a}{pane}"), "subgroup(\"a\", \"pane\")");
+    assert_eq!(count(&cut, "void"), 1);
+    assert_eq!(count(&cut, "no_volume"), 0);
     // One copy for each body it is to share, which leaves only what is inside of it.
     let common = made(&format!("{a}{c}"), "isectgroup(\"a\", \"c\")");
     assert_eq!((common.len(), count(&common, "void"), count(&common, "inside")), (4, 2, 2));
@@ -472,6 +1521,31 @@ fn groups_have_in_common_what_native_voids_leave() {
     assert_eq!(count(&shape, "inside"), 1);
     let some = format!("{a}group \"c\"\nif flag then\nblock 1, 1, 1\nendif\nendgroup\n");
     assert_eq!(made(&some, "isectgroup(\"a\", \"c\")")[0]["visible"], "Flag");
+}
+
+#[test]
+fn plan_marker_nested_axes_only_read_intersection_coordinates_in_the_selected_branch() {
+    // At the default width the denominator vanishes. The flag selects the first
+    // arm, which doesn't need the intersection. Both arms can reach the same axes.
+    let marks = plan(
+        r#"if flag then
+            rot2 45
+        else
+            cross = 1 / (a - 1)
+            if cross > 0 then
+                rot2 90
+            else
+                rot2 45
+            endif
+        endif
+        line2 0,0,1,0"#,
+    );
+    assert_eq!(marks.len(), 2, "{marks:?}");
+    for mark in &marks {
+        let condition = mark["visible"].as_str().unwrap();
+        assert!(condition.contains("and(not(Flag),"), "{condition}");
+        assert!(condition.contains("Width"), "{condition}");
+    }
 }
 
 #[test]
@@ -517,6 +1591,18 @@ fn a_branch_knows_what_its_test_says_of_other_formulas() {
     assert_eq!(arms.len(), 1);
     // The script is over where a subroutine at its end is.
     assert_eq!(model("gosub \"draw\"\nblock 1, 1, 1\nend\n\"draw\":\nblock 2, 1, 1"), whole);
+}
+
+#[test]
+fn plan_text_array_fields_keep_a_dynamic_row_count() {
+    let labels = plan("for i=0 to int(a)-1\ntext2 i*0.1,0,i+1\nnext i");
+    assert_eq!(labels.len(), 1);
+    let mark = &labels[0];
+    assert!(mark["repeat"][0][0].as_str().unwrap().contains("Width"));
+    assert_eq!(mark["repeat"][0][1], "100");
+    let name = mark["text"]["value"].as_str().unwrap().trim_matches(['{', '}']);
+    assert_eq!(mark["text"]["overrides"]["series"][name], json!(["1", "1"]));
+    assert!(!mark.to_string().contains("Loop_"));
 }
 
 #[test]
@@ -743,6 +1829,447 @@ fn named(object: &Value, kind: &str) -> Vec<(String, String)> {
 }
 
 #[test]
+fn plan_text_positions_use_model_units_before_local_transforms() {
+    let marks = plan(
+        r#"add2 0.1,0.2
+        line2 0,0,0.25,1.21
+        text2 0.25,1.21,"A"
+        rot2 90
+        line2 0,0,0.3,0.025
+        textblock "B" 0,5,0,1,1,1,"B"
+        richtext2 0.3,0.025,"B""#,
+    );
+    assert_eq!(marks.len(), 4);
+    for pair in marks.as_chunks::<2>().0 {
+        assert!(pair[0]["line"][1].is_array());
+        assert_eq!(pair[0]["line"][1], pair[1]["text"]["at"]);
+    }
+}
+
+#[test]
+fn plan_text_nested_plan_axes_stay_editable_for_the_label_and_its_frame() {
+    let moves = "rot2 15*a\nadd2 a/8, a/4\n".repeat(6);
+    let drawing = run_in("GSYM", "2DSC", &format!("{moves}rect2 0,0,a,a/2\ntext2 a,a/2,\"A\"")).unwrap();
+    assert!(drawing.issues.is_empty(), "{:?}", drawing.issues);
+    assert_eq!(drawing.symbols.len(), 2);
+    assert_eq!(drawing.symbols[0]["line"][2], drawing.symbols[1]["text"]["at"]);
+    assert!(drawing.symbols[1]["text"]["at"][0].as_str().is_some_and(|s| s.contains("Value_")));
+}
+
+#[test]
+fn plan_text_keeps_its_anchor_face_rotation_and_dynamic_fields() {
+    let (object, issues) = styled(
+        r#"define style "Title" "Arial", 2.5, 9, 7
+        set style "Title"
+        pen ink
+        rot2 30
+        text2 0, 0, "Ось " + str(flag + 2, 4, 1)
+        if flag then
+            tag = "Да"
+        else
+            tag = "Нет"
+        endif
+        text2 1, 0, tag + str("%.1mm", flag / 1000)"#,
+    );
+    let marks = object["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 3, "{issues:?} {object}");
+    let label = &marks[0]["text"];
+    let style = &object["text_types"][label["text_type"].as_str().unwrap()];
+    assert_eq!(style["font"], "Arial");
+    assert_eq!(style["size"], 2.5);
+    assert!(["bold", "italic", "underline"].iter().all(|k| style[k] == true));
+    assert_eq!(label["align"], "right");
+    assert_eq!(label["valign"], "bottom");
+    assert!((number(label["angle"].as_str().unwrap()).unwrap() - 30.).abs() < 1e-8);
+    assert!(label["value"].as_str().unwrap().ends_with(":%4.1}"));
+    assert_eq!(marks[0]["pen"], "Input_ink");
+    for word in ["Да", "Нет"] {
+        assert!(
+            marks
+                .iter()
+                .any(|m| !m["visible"].is_null()
+                    && m["text"]["value"].as_str().is_some_and(|s| s.starts_with(word) && s.ends_with(":%.1mm}")))
+        );
+    }
+    assert_eq!(issues, ["text, array or attribute parameters kept at defaults", "formatted dimensions require locale review"]);
+}
+
+#[test]
+fn plan_text_style_follows_the_inputs_for_the_face_and_the_anchor() {
+    let (obj, issues) = styled(
+        r#"define style "Body" "Arial", 2, 1 + flag * 8, flag * 5
+    style "Body"
+    text2 0,0,"Стена""#,
+    );
+    let format = &obj["symbols"][0]["text"]["overrides"];
+    assert!(format["anchor"].as_str().is_some_and(|s| s.contains("Flag")), "{obj} {issues:?}");
+    for key in ["bold", "italic", "underline"] {
+        assert!(format[key].is_string(), "{format}");
+    }
+    assert_eq!(issues, ["text, array or attribute parameters kept at defaults"]);
+}
+
+#[test]
+fn plan_text_paragraph_margins_and_tab_stops_use_the_blocks_own_units() {
+    let (obj, issues) = styled(
+        r#"
+        paragraph "caption" 4,0.001,0.002,0.003,1.25,0.005,0.010
+            "A"
+        endparagraph
+        textblock "block" 0.1,1,0,1,1,0,"caption"
+        richtext2 0,0,"block""#,
+    );
+    let p = &obj["symbols"][0]["text"]["overrides"]["paragraphs"][0];
+    assert_eq!(p["align"], "4", "{issues:?}");
+    assert_eq!(p["line_spacing"], "2");
+    assert_eq!(p["indents"], json!(["1", "2", "3"]));
+    assert_eq!(p["tabs"], json!(["5", "10"]));
+    assert!(!issues.iter().any(|issue| issue.contains("symbol paragraph")), "{issues:?}");
+}
+
+#[test]
+fn plan_text_measure_style_height_uses_paper_mm_and_reports_estimates() {
+    let (obj, issues) = styled(
+        r#"define style{2} "body" "Arial", 2.5, 0
+        define style "other" "Arial", 5, 1, 0
+        style "other"
+        n = REQUEST("HEIGHT_OF_STYLE", "Body", height)
+        if n = 1 then line2 0,0,height/1000,height*GLOB_SCALE/1000
+        n = request("Height_of_style", "other", height, descent, gap)
+        if n = 3 then line2 0,0,(height-descent-gap)/1000,(descent+gap)/1000"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?}");
+    for (mark, expected) in marks.iter().zip([[4., 400.], [6., 2.]]) {
+        for (i, end) in expected.into_iter().enumerate() {
+            let actual = number(mark["line"][1][i].as_str().unwrap()).unwrap();
+            assert!((actual - end).abs() < 1e-8, "{mark:?}");
+        }
+    }
+    assert!(issues.iter().any(|issue| issue.contains("Height_of_style estimates")));
+}
+
+#[test]
+fn plan_text_measure_style_height_keeps_the_selected_size_editable() {
+    let (obj, issues) = styled(
+        r#"define style{2} "captionA" "Arial", 2, 0
+        define style{2} "captionB" "Georgia", 3, 0
+        if flag then
+            suffix = "A"
+        else
+            suffix = "B"
+        endif
+        ok = request("Height_of_style", "caption" + suffix, pitch)
+        if ok then line2 0,0,1,pitch/1000"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 1, "{issues:?}");
+    let y = marks[0]["line"][1][1].as_str().unwrap();
+    assert!(y.contains("Flag") && y.contains("1.6"), "{marks:?}");
+    assert!(!issues.iter().any(|issue| issue.contains("unanswered")));
+}
+
+#[test]
+fn plan_text_measure_style_height_leaves_unknown_requests_unanswered() {
+    let (obj, issues) = styled(
+        r#"define style "known" "Arial", 5, 1, 0
+        style "known"
+        height = 7
+        ok = request("Height_of_style", "absent", height)
+        if ok = 0 & height = 7 then line2 0,0,1,1
+        ok = request("Height_of_style", "known", height, descent)
+        if ok = 0 & height = 7 then line2 0,0,2,1"#,
+    );
+    assert_eq!(obj["symbols"].as_array().unwrap().len(), 2, "{issues:?}");
+    assert!(issues.iter().any(|issue| issue.contains("Height_of_style unanswered")));
+    assert!(!issues.iter().any(|issue| issue.contains("Height_of_style estimates")));
+}
+
+#[test]
+fn plan_text_measure_preserves_paper_millimetres_and_model_metres() {
+    let (obj, issues) = styled(
+        r#"define style "paper" "Arial", 3, 1, 0
+        define style "model" "Arial", 0.003, 1, 0
+        style "paper"
+        textblock "sheet" 0,1,0,1,1,1,"MM"
+        n = REQUEST("TEXTBLOCK_INFO", "sheet", w, h)
+        if n = 2 then line2 0,0,w/1000,h/1000
+        style "model"
+        textblock "full" 0,1,0,1,1,0,"MM"
+        n = request("Textblock_Info", "full", w, h)
+        if n = 2 then line2 1,0,w,h"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?}");
+    for i in [0, 1] {
+        let paper = number(marks[0]["line"][1][i].as_str().unwrap()).unwrap();
+        let model = number(marks[1]["line"][1][i].as_str().unwrap()).unwrap();
+        assert!(paper > 0. && (model - paper).abs() < 1e-8, "{marks:?}");
+    }
+    assert!(issues.iter().any(|issue| issue.contains("TEXTBLOCK_INFO estimates")));
+}
+
+#[test]
+fn plan_text_measure_empty_and_missing_blocks_are_distinct() {
+    let (obj, issues) = styled(
+        r#"textblock "blank" 0,1,0,1,1,1,""
+        ok = REQUEST("TEXTBLOCK_INFO", "blank", w, h)
+        if ok = 2 & w = 0 & h = 0 then line2 0,0,1,0
+        ok = REQUEST("TEXTBLOCK_INFO", "unknown", w, h)
+        if not(ok) then line2 1,0,1,1"#,
+    );
+    assert_eq!(obj["symbols"].as_array().unwrap().len(), 2, "{issues:?}");
+    assert!(issues.iter().any(|issue| issue.contains("TEXTBLOCK_INFO unanswered")));
+}
+
+#[test]
+fn plan_text_measure_keeps_a_dynamic_caption_behind_its_width_test() {
+    let (obj, issues) = styled(
+        r#"words = ""
+        if flag then
+            words = "Корпус"
+        endif
+        paragraph "line" 1,0,0,0,1
+            words
+        endparagraph
+        textblock "title" 0,1,0,1,1,1,"line"
+        ok = REQUEST("TEXTBLOCK_INFO", "title", w, h)
+        if w > 0.0001 then
+            line2 0,0,w/1000,h/1000
+            richtext2 0,h/1000,"title"
+        endif"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?}");
+    assert!(marks[0]["visible"].as_str().is_some_and(|s| s.contains("Flag")), "{marks:?}");
+    assert_eq!(marks[1]["text"]["value"], "Корпус");
+    assert!(marks[1]["visible"].is_string());
+    assert!(!issues.iter().any(|issue| issue.contains("unanswered")));
+}
+
+#[test]
+fn plan_text_measure_decimal_columns_follow_the_number_and_the_other_row() {
+    // At 3 mm a single digit fits in either margin. A four-digit quantity
+    // determines the width itself. The maximum must still read both inputs.
+    let drawn = run_in(
+        "GSYM",
+        "2DSC",
+        r#"define style{2} "count" "Arial", 3, 0
+        paragraph "line" 1,0,0,0,1
+            style "count"
+            str("%~.2sqm", a)
+        endparagraph
+        textblock "quantity" 0,1,0,1,1,1,"line"
+        n = request("TEXTBLOCK_INFO", "quantity", w, h)
+        widest = 5
+        if flag then widest = 6
+        if w > widest then widest = w
+        line2 0,0,widest/1000,h/1000"#,
+    )
+    .unwrap();
+    let shared = Shared::default();
+    shared.list.borrow_mut().extend(drawn.locals);
+    let extent = drawn.symbols[0]["line"][1][0].as_str().unwrap();
+    let used = shared.reads(vec![extent]);
+    assert!(used.contains("Width") && used.contains("Flag"), "{extent}: {used:?}");
+    assert!(!drawn.issues.iter().any(|issue| issue.contains("unanswered")));
+}
+
+#[test]
+fn plan_text_measure_reads_each_size_and_wraps_at_the_given_width() {
+    let (obj, issues) = styled(
+        r#"define style{2} "small" "Arial", 2, 0
+        define style{2} "large" "Arial", 5, 0
+        paragraph "mix" 1,0,0,0,1
+            style "small"
+            "i"
+            style "large"
+            "MMMM"
+        endparagraph
+        textblock "single" 0,1,0,1,1,1,"mix"
+        textblock "wrapped" 10,1,0,1,1,1,"mix"
+        n = REQUEST("TEXTBLOCK_INFO", "single", w1, h1)
+        n = REQUEST("TEXTBLOCK_INFO", "wrapped", w2, h2)
+        line2 0,0,w1/1000,h1/1000
+        line2 0,0,w2/1000,h2/1000"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?}");
+    let measure = |i: usize, k: usize| number(marks[i]["line"][1][k].as_str().unwrap()).unwrap();
+    assert!(measure(0, 0) > 20. && measure(1, 0) == 10.);
+    assert!(measure(0, 1) >= 5. && measure(1, 1) > measure(0, 1));
+}
+
+#[test]
+fn plan_text_legacy_label_uses_default_typography_for_the_words_it_supplies() {
+    let (object, issues) = styled(
+        r#"define style{2} "letters" LABEL_FONT_NAME, LABEL_TEXT_SIZE, LABEL_FONT_STYLE2
+        paragraph "note" LABEL_TEXT_ALIGN,0,0,0,LABEL_TEXT_LEADING
+            style "letters"
+            "Ось "
+            "Б"
+        endparagraph
+        textblock "block" 0,1,0,LABEL_TEXT_WIDTH_FACT,LABEL_TEXT_CHARSPACE_FACT,1,"note"
+        richtext2 0,0,"block""#,
+    );
+    let text = &object["symbols"][0]["text"];
+    assert_eq!(text["value"], "Ось Б", "{issues:?}");
+    assert_eq!(text["height"], "3");
+    assert_eq!(object["text_types"][text["text_type"].as_str().unwrap()]["font"], "Arial");
+    assert!(issues.iter().any(|issue| issue.contains("label text formatting uses default settings")));
+    assert!(!issues.iter().any(|issue| issue.contains("symbol ") || issue.contains("read as zero")));
+}
+
+#[test]
+fn plan_text_legacy_label_keeps_supplied_settings_and_empty_content() {
+    let (object, issues) = styled(
+        r#"LABEL_FONT_NAME = "Georgia"
+        LABEL_TEXT_SIZE = 4
+        LABEL_TEXT_ALIGN = 2
+        define style{2} "letters" LABEL_FONT_NAME, LABEL_TEXT_SIZE, 0
+        paragraph "note" LABEL_TEXT_ALIGN,0,0,0,1
+            style "letters"
+            "Двор"
+        endparagraph
+        paragraph "empty" LABEL_TEXT_ALIGN,0,0,0,1
+            ""
+        endparagraph
+        textblock "block" 0,2,0,1,1,1,"note"
+        textblock "blank" 0,2,0,1,1,1,"empty"
+        richtext2 0,0,"block"
+        richtext2 0,1,"blank""#,
+    );
+    assert_eq!(object["symbols"].as_array().unwrap().len(), 1, "{issues:?}");
+    let text = &object["symbols"][0]["text"];
+    assert_eq!(text["value"], "Двор");
+    assert_eq!(text["height"], "4");
+    assert_eq!(object["text_types"][text["text_type"].as_str().unwrap()]["font"], "Georgia");
+    assert!(!issues.iter().any(|issue| issue.contains("label text formatting uses default settings")));
+}
+
+#[test]
+fn library_review_reuses_source_facts_but_rechecks_the_scale_host_and_issue_order() {
+    let catalog = Catalog::default();
+    let loaded = Loaded::default();
+    let opening: Opening = serde_json::from_value(json!({"base_surface":11,"flip_hand":true,"frame_depth_mm":60})).unwrap();
+    let source = "GLOB_PREVIEW_MODE + Glob_Scale + ind (1) + WALL_MAT_A + WIDO_REVEAL_SIDE + SYMB_ROTANGLE + WIDO_FRAME_THICKNESS";
+    let review = |loaded: &Loaded, source: &str, wall: bool, scale| {
+        let mut notes = Vec::new();
+        let mut ctx = Context::new(&catalog, loaded, &mut notes);
+        if wall {
+            ctx.opening = Some(&opening);
+            ctx.straight_wall = true;
+            ctx.frame_depth = Some("60".to_owned());
+        }
+        ctx.review(source, scale);
+        ctx.review(source, scale);
+        (ctx.uses_preview, notes)
+    };
+    let detached = review(&loaded, source, false, 100);
+    assert!(detached.0);
+    assert_eq!(detached.1[0], "attributes asked for by name require mapping");
+    assert_eq!(detached.1[1], "glob_scale evaluated at 1:100");
+    assert_eq!(detached.1.len(), 5);
+    let placed = review(&loaded, source, true, 50);
+    assert_eq!(placed, review(&Loaded::default(), source, true, 50));
+    assert_eq!(placed.1[1], "glob_scale evaluated at 1:50");
+    assert!(placed.1.iter().any(|n| n.contains("PLN base surface 11")));
+    assert!(placed.1.iter().any(|n| n.contains("nominal frame depth")));
+    assert_eq!(detached, review(&loaded, source, false, 100));
+    assert_eq!(review(&loaded, "kind(1)", false, 50), (false, Vec::new()));
+}
+
+#[test]
+fn plan_text_legacy_label_helper_reads_the_outermost_filename_without_its_path() {
+    let entry = |path: &str| Entry { path: path.into(), part: Some(Part::default()), ..Entry::default() };
+    let catalog = Catalog { entries: vec![entry("Layout.gsm"), entry("Title.gsm")], ..Catalog::default() };
+    let loaded = Loaded::default();
+    let script = |body: &str| {
+        let mut part = source::Scripts::default();
+        part.by_role.insert("2DSC".into(), body.into());
+        part
+    };
+    for (i, (name, body)) in [
+        ("layout", "call 'Title' parameters all"),
+        (
+            "title",
+            r#"ok = request("Name_of_main", "", sourceName)
+        if ok then text2 0,0,sourceName"#,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        loaded.macros.borrow_mut().insert((name.into(), String::new(), String::new()), (i, std::rc::Rc::new(script(body))));
+    }
+    let mut issues = Vec::new();
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    let mut b = Builder::new();
+    let caller = entry("Private/Parts/Метка.gsm");
+    context.run(&mut b, &caller, &script("call 'Layout' parameters all"), "2DSC", Frame::default()).unwrap();
+    assert_eq!(b.data["symbols"][0]["text"]["value"], "Метка.gsm", "{issues:?}");
+    assert!(!issues.iter().any(|issue| issue.contains("unanswered")));
+}
+
+#[test]
+fn plan_text_keeps_changes_of_font_and_alignment_inside_a_paragraph() {
+    let (object, issues) = styled(
+        r#"define style{2} "normal" "Arial", 3, 0
+    define style{2} "large" "Georgia", 5, 5
+    paragraph "one" 3,0,0,0,1
+        style "normal"
+        "Вход "
+        style "large"
+        "А"
+    endparagraph
+    textblock "block" 25,1,0,1,1,1,"one"
+    richtext2 0,0,"block""#,
+    );
+    let text = &object["symbols"][0]["text"];
+    assert_eq!(text["value"], "Вход А", "{issues:?}");
+    assert_eq!(text["runs"][0]["align"], "right");
+    let last = &text["runs"][1];
+    assert_eq!(last["from"], 5);
+    assert_eq!(last["to"], 6);
+    assert_eq!(last["font"], "Georgia");
+    assert_eq!(last["size"], 5.);
+    assert_eq!(last["underline"], true);
+    assert_eq!(last["bold"], true);
+    assert!(!issues.iter().any(|i| i.contains("simplified")));
+}
+
+#[test]
+fn plan_text_blocks_keep_paragraphs_and_paper_or_model_units() {
+    let (object, issues) = styled(
+        r#"define style{2} "Body" "Arial", 3, 2
+        paragraph "p" 2, 0, 0, 0, 1
+            style "Body"
+            "Этаж "
+            "первый"
+        endparagraph
+        textblock "block" 32, 2, 15, 1.2, 1, 1, "p", "p"
+        richtext2 0, 0, "block"
+        define style{2} "Site" "Arial", 0.1, 1
+        style "Site"
+        textblock_ "second" 0, 5, 0, 1, 1, 0, 1, "Лестница"
+        richtext2 1, 0, "second""#,
+    );
+    let marks = object["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?} {object}");
+    let label = &marks[0]["text"];
+    assert_eq!(label["value"], "Этаж первый\nЭтаж первый");
+    assert_eq!(label["align"], "center");
+    assert_eq!(label["valign"], "top");
+    assert_eq!(label["wrap"], "32");
+    let style = &object["text_types"][label["text_type"].as_str().unwrap()];
+    assert_eq!(style["italic"], true);
+    assert_eq!(style["width_factor"], 1.2);
+    assert_eq!(marks[1]["text"]["size_mode"], "model");
+    assert_eq!(marks[1]["text"]["height"], "100");
+    assert_eq!(issues, ["text, array or attribute parameters kept at defaults"]);
+}
+
+#[test]
 fn a_line_is_drawn_in_the_line_type_the_inputs_give_it() {
     let line = "line2 0, 0, 1, 0";
     let (object, issues) = styled(&format!(
@@ -765,6 +2292,37 @@ fn a_line_is_drawn_in_the_line_type_the_inputs_give_it() {
     assert!(named(&object, "linestyle").is_empty() && !issues.iter().any(|issue| issue.contains("line_type")), "{issues:?}");
     // One the project alone has by that number is not known here.
     assert!(styled(&format!("line_type 9\n{line}")).1.iter().any(|issue| issue.contains("line_type")));
+}
+
+#[test]
+fn plan_polygon_display_preserves_both_strokes_and_the_optional_pattern() {
+    let ring = "0,0,1, 2,0,1, 2,1,1, 0,1,1, 0,0,-1";
+    let (object, issues) = styled(&format!(
+        "display = 1
+        if flag then display = 7
+        fill hatch
+        poly2_b 5, display, ink, ground, {ring}
+        line2 0,0,2,1"
+    ));
+    let marks = object["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 4, "{marks:?}");
+    let fill = marks.iter().find(|m| !m["fill"].is_null()).unwrap();
+    assert_eq!(fill["fill"]["pattern"], "Input_hatch");
+    assert_eq!(fill["fill"]["ground"], "Input_ground");
+    assert_eq!(fill["pen"], "Input_ink");
+    let on = fill["visible"].as_str().unwrap();
+    assert!(on.contains("Flag"), "{on}");
+    assert!(marks.iter().any(|m| m["line"].is_array() && m["visible"] == on));
+    assert!(marks.last().unwrap()["visible"].is_null());
+    assert!(!issues.iter().any(|issue| issue.contains("polygon display")));
+}
+
+#[test]
+fn plan_polygon_display_keeps_an_unbounded_mask_visible_in_the_report() {
+    let drawn = run_in("GSYM", "2DSC", "poly2 3, a, 0,0, 1,0, 0,1").unwrap();
+    assert_eq!(drawn.needs, ["Width"]);
+    assert!(drawn.issues.iter().any(|issue| issue.contains("dynamic polygon display")));
+    assert!(drawn.symbols.iter().all(|mark| mark["fill"].is_null()));
 }
 
 #[test]
@@ -843,7 +2401,7 @@ fn a_mark_has_the_pen_the_script_draws_it_with() {
     let object = drawn(&format!("fill 65\npoly2_b 5, 3, edge, nothing, {ring}\nfill 12\npoly2_b 5, 2, edge, ground, {ring}"));
     assert_eq!(pens(&object), [json!("Input_nothing"), json!(null), json!("Input_edge")], "{object}");
     assert_eq!(object["symbols"][0]["visible"], "not((Input_nothing)=(0))", "none until it is given one");
-    // An object holds so many inputs. Those of its shape come first, then the pens that draw the most.
+    // Keep all four pens editable even with more than 64 inputs.
     let many: String = (0..61).map(|n| format!("line2 0, n{n}, a, 0\n")).collect();
     let last = |object: &Value| pens(object).into_iter().skip_while(Value::is_null).collect::<Vec<_>>();
     let object =
@@ -851,24 +2409,157 @@ fn a_mark_has_the_pen_the_script_draws_it_with() {
     let inputs = object["parameters"].as_array().unwrap();
     assert_eq!(
         (inputs.len(), inputs.iter().filter(|own| own["name"].as_str().unwrap().starts_with("Input_n")).count()),
-        (64, 61),
+        (66, 62),
         "{object}"
     );
     // Lines in one pen are joined, those in another are not.
-    assert_eq!(last(&object), [json!("Input_spare"), json!(19), json!(null), json!("Input_edge"), json!("Input_edge")], "{object}");
+    assert_eq!(
+        last(&object),
+        [json!("Input_spare"), json!("Input_ground"), json!("Input_nothing"), json!("Input_edge"), json!("Input_edge")],
+        "{object}"
+    );
+}
+
+#[test]
+fn plan_text_budget_reserves_attributes_and_keeps_the_last_editable_caption() {
+    let mut b = Builder::new();
+    b.input_limit = 4;
+    b.input("Width", "length", json!(600)).unwrap();
+    b.input("Pen", "integer", json!(3)).unwrap();
+    b.named.insert("Input_edge".into(), (source::LINE_STYLE, "3".into()));
+    b.lettering.inputs.insert("Caption".into(), "Hall".into());
+    b.push("symbols", json!({"line":[[0,0],["Width",0]], "pen":"Pen","style":"Input_edge"})).unwrap();
+    b.push("symbols", json!({"text":{"at":[0,0],"height":2.5,"value":"{Caption}"}})).unwrap();
+    assert!(!b.too_many_inputs());
+    assert!(b.text_budget("").is_none());
+    b.input("FontSize", "number", json!(3.)).unwrap();
+    b.data["symbols"][1]["text"]["height"] = json!("FontSize");
+    assert!(b.too_many_inputs());
+    let (compact, held, preset) = b.text_budget("").unwrap();
+    assert!(!compact && preset.is_none());
+    assert_eq!(held, BTreeSet::from(["FontSize".to_owned()]));
+}
+
+#[test]
+fn plan_text_budget_keeps_geometry_pens_patterns_and_optional_fields() {
+    let entry = Entry {
+        path: "Parts.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut own = source::Scripts::default();
+    own.constant("edge".into(), "9".into()).unwrap();
+    own.named.insert("edge".into(), source::LINE_STYLE);
+    own.constant("ink".into(), "4".into()).unwrap();
+    own.pens.insert("ink".into());
+    let mut script = "pen ink\nline_type edge\n".to_string();
+    for i in 0..62 {
+        own.scalar(&format!("x{i}"), "length", 75.).unwrap();
+        script.push_str(&format!("line2 x{i},0,x{i},1\n"));
+    }
+    own.scalar("size", "number", 3.).unwrap();
+    script.push_str("define style \"caption\" \"Arial\",size,1,0\nstyle \"caption\"\ntext2 0,0,\"Name\"");
+    own.by_role.insert("2DSC".into(), script);
+    let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+    let def = result.definition.unwrap();
+    let names = def["parameters"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect::<BTreeSet<_>>();
+    assert_eq!(names.len(), 65, "{names:?}");
+    assert!(names.contains("Input_size"));
+    assert!(
+        names.contains("Input_edge") && names.contains("Input_ink") && (0..62).all(|i| names.contains(format!("Input_x{i}").as_str())),
+        "{names:?}"
+    );
+    assert_eq!(def["symbols"][62]["text"]["value"], "Name");
+    assert!(!result.issues.iter().any(|issue| issue.contains("limit")), "{:?}", result.issues);
+}
+
+#[test]
+fn plan_text_budget_counts_body_materials_and_plan_styles_before_adding_pen_controls() {
+    let entry = Entry {
+        path: "Panel.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut own = source::Scripts::default();
+    for (name, kind) in [("edge", source::LINE_STYLE), ("surface", source::MATERIAL)] {
+        own.constant(name.into(), "9".into()).unwrap();
+        own.named.insert(name.into(), kind);
+    }
+    own.constant("ink".into(), "4".into()).unwrap();
+    own.pens.insert("ink".into());
+    let mut script = "pen ink\nline_type edge\n".to_string();
+    for i in 0..62 {
+        own.scalar(&format!("x{i}"), "length", 75.).unwrap();
+        script.push_str(&format!("line2 x{i},0,x{i},1\n"));
+    }
+    own.by_role.insert("2DSC".into(), script);
+    own.by_role.insert("3DSC".into(), "material surface\nblock 1,1,1".into());
+    let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+    let def = result.definition.unwrap();
+    assert_eq!(def["parameters"].as_array().unwrap().len(), 65);
+    assert_eq!(def["forms"][0]["material"], "Input_surface");
+    assert_eq!(def["symbols"][0]["style"], "Input_edge");
+    assert_eq!(def["symbols"][0]["pen"], "Input_ink");
+}
+
+#[test]
+fn plan_text_budget_keeps_both_sets_of_controls_with_their_attributes() {
+    let entry = Entry {
+        path: "Guide.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut own = source::Scripts::default();
+    own.constant("edge".into(), "9".into()).unwrap();
+    own.named.insert("edge".into(), source::LINE_STYLE);
+    own.scalar("detailed", "yesno", 1.).unwrap();
+    let mut script = "line_type edge\n".to_string();
+    for i in 0..32 {
+        own.scalar(&format!("near{i}"), "length", 250.).unwrap();
+        own.scalar(&format!("far{i}"), "length", 100.).unwrap();
+        script.push_str(&format!("if detailed then x=near{i} else x=far{i}\nline2 x,0,x,1\n"));
+    }
+    script.push_str("text2 0,0,\"Guide\"");
+    own.by_role.insert("2DSC".into(), script);
+    let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+    let def = result.definition.unwrap();
+    let names = def["parameters"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect::<BTreeSet<_>>();
+    assert!(names.contains("Input_edge") && (0..32).all(|i| names.contains(format!("Input_near{i}").as_str())), "{names:?}");
+    assert!(names.contains("Input_detailed") && (0..32).all(|i| names.contains(format!("Input_far{i}").as_str())));
+    assert_eq!(names.len(), 66);
+}
+
+#[test]
+fn plan_text_budget_compacts_conditional_captions_before_holding_a_switch() {
+    let entry = Entry {
+        path: "Options.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut own = source::Scripts::default();
+    own.scalar("show", "yesno", 1.).unwrap();
+    let n = MAX_SYMBOLS / 2;
+    own.by_role.insert("2DSC".into(), format!("if show then s=\"A\" else s=\"B\"\nfor i=1 to {n}\ntext2 i,0,s\nnext i\nline2 0,0,1,1"));
+    let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+    let def = result.definition.unwrap();
+    assert_eq!(def["parameters"][0]["name"], "Input_show", "{:?}", result.issues);
+    assert_eq!(def["symbols"].as_array().unwrap().len(), n + 1, "{:?}", result.issues);
+    assert!(def["symbols"][0]["text"]["overrides"]["choices"].is_object());
+    assert!(def["symbols"][n]["line"].is_array());
 }
 
 #[test]
 fn a_plan_with_too_many_marks_keeps_its_lines_before_its_blank_fills() {
     let mut b = Builder::new();
-    for i in 0..700 {
+    let n = MAX_SYMBOLS / 2 + 1;
+    for i in 0..n {
         b.push("symbols", json!({"fill":{"rings":[]},"mask":true})).unwrap();
         b.push("symbols", json!({"line":[[i, 0], [i, 1]]})).unwrap();
     }
     let mut issues = Vec::new();
     assert!(!search::crowded(&b));
     assert_eq!(b.keep_plan_prefix(&mut issues), 0);
-    assert_eq!((b.data["symbols"].as_array().map(Vec::len), issues.len()), (Some(700), 1));
+    assert_eq!((b.data["symbols"].as_array().map(Vec::len), issues.len()), (Some(n), 1));
 }
 
 /// A door or a window of our own, 900 by 2100, translated as a library part. `place` is what a project says of its wall.
@@ -972,6 +2663,214 @@ fn the_view_options_nobody_has_chosen_hide_nothing_of_a_part() {
     // What only the dialog shows is no part of the door.
     let sample = "block a, b, 0.05\nif glob_preview_mode = 1 then\nblock a, b, 1\nelse\nfound = 0\nendif";
     assert_eq!(forms(sample).len(), 1);
+}
+
+#[test]
+fn dynamic_cut_method_preserves_the_static_tools_their_guard_and_targets() {
+    let shape = |method: &str, x: &str, z: &str| {
+        format!("block 2,1,1\nif flag then\ncutform 4,{method},34,{x},0,{z},0.25, 0,0,7, 1,0,7, 1,1,7, 0,1,7\nblock 1,1,1\ncutend\nendif")
+    };
+    let script = format!(
+        "if a > 0.6 then
+        how = 3
+        shift = 0.5
+        tip = 2
+    else
+        how = 1
+        shift = 0
+        tip = 1
+    endif
+    {}",
+        shape("how", "shift", "tip")
+    );
+    let live = model(&script);
+    let tools: Vec<_> = live.iter().filter(|v| v["void"] == true).collect();
+    assert_eq!(tools.len(), 2, "{live:?}");
+    assert!(live[0]["group"].is_null());
+    for (method, x, z) in [("1", "0", "1"), ("3", "0.5", "2")] {
+        let fixed = model(&shape(method, x, z)).into_iter().find(|f| f["void"] == true).unwrap();
+        let mut own = live.iter().find(|f| f["void"] == true && f["top"].is_null() == (method == "1")).unwrap().clone();
+        assert_eq!(own["cut_groups"], json!([live[1]["group"]]));
+        assert_eq!(own["inside"], true);
+        let seen = own["visible"].as_str().unwrap();
+        assert!(seen.contains("Flag") && seen.contains("Width") && seen.contains(&format!("=({method})")), "{seen}");
+        own["visible"] = fixed["visible"].clone();
+        assert_eq!(own, fixed);
+    }
+}
+
+#[test]
+fn dynamic_cut_method_resolves_negated_offsets_and_only_proven_axial_directions() {
+    let script = "if flag then
+        how = 3
+        shift = 0.5
+        tip = -2
+    else
+        how = 1
+        shift = 0
+        tip = -a
+    endif
+    if a > 0.1 and a < 2 then
+        cutform 4,how,18,-shift,0,tip,0.25, 0,0,7, 1,0,7, 1,1,7, 0,1,7
+        block 1,1,1
+        cutend
+    endif";
+    let forms = model(script);
+    let prism = forms.iter().find(|f| f["void"] == true && f["top"].is_null()).unwrap();
+    assert_eq!(prism["reach"], "above");
+    assert_eq!(prism["from"], "-250");
+    let taper = forms.iter().find(|f| f["top"].is_array()).unwrap();
+    assert_eq!(taper["sketch"][0]["start"], json!(["-62.5", "0"]));
+    assert!(stop(&script.replace("a > 0.1 and ", "")).ends_with("dynamic cutting direction"));
+    assert!(stop(&script.replace("tip = -a", "tip = 0")).ends_with("invalid cutting direction"));
+}
+
+#[test]
+fn dynamic_cut_method_splits_a_nonzero_vertical_axis_only_for_the_guarded_vector() {
+    let script = "if flag then
+        how = 3
+        shift = 0.5
+        tip = -2
+    else
+        how = 1
+        shift = 0
+        tip = -(a-1)
+    endif
+    if abs(shift^2 + tip^2) > 0.0001 then
+        wallniche 4,how,18,-shift,0,tip,a-1, 0,0,7, 1,0,7, 1,1,7, 0,1,7
+    endif";
+    let drawn = run_in("DSYM", "3DSC", script).unwrap();
+    let prisms: Vec<_> = drawn.forms.iter().filter(|v| v["profile"].is_array()).collect();
+    assert_eq!(prisms.len(), 2, "{:?}", drawn.forms);
+    assert_eq!(drawn.forms.iter().filter(|v| v["top"].is_array()).count(), 1);
+    let expand = |text: &str| drawn.locals.iter().find(|(name, _)| name == text).map_or_else(|| text.to_owned(), |(_, f)| f.clone());
+    let tests = prisms.iter().map(|p| expand(p["visible"].as_str().unwrap())).collect::<Vec<_>>();
+    assert!(tests.iter().any(|test| test.contains(")<(0)")), "{tests:?}");
+    assert!(tests.iter().any(|test| test.contains(")>(0)")), "{tests:?}");
+    assert_ne!(prisms[0]["from"], prisms[1]["from"]);
+    assert_ne!(prisms[0]["to"], prisms[1]["to"]);
+    for bad in [script.replace("tip^2", "(tip+1)^2"), script.replace("shift^2", "(shift+1)^2"), script.replace("0.0001", "0")] {
+        let why = run_in("DSYM", "3DSC", &bad).err().unwrap();
+        assert!(why.ends_with("dynamic cutting direction"), "{why}");
+    }
+}
+
+#[test]
+fn dynamic_cut_method_taper_orders_both_profiles_with_their_elevations() {
+    let drawn = run_in(
+        "GSYM",
+        "3DSC",
+        "if flag then
+        tip = -2
+    else
+        tip = 3
+    endif
+    cutform 4,3,2,0.5,0,tip,0, 0,0,7, 1,0,7, 1,1,7, 0,1,7
+    block 1,1,1
+    cutend",
+    )
+    .unwrap();
+    let tool = drawn.forms.iter().find(|f| f["void"] == true).unwrap();
+    let shared = Shared::default();
+    shared.list.borrow_mut().extend(drawn.locals);
+    for (guard, want) in [("Flag", [-1999.8, 0., 499.95, 0.]), ("not(Flag)", [0., 2999.7, 0., 499.95])] {
+        let values = [&tool["from"], &tool["to"], &tool["sketch"][0]["start"][0], &tool["top"][0]["start"][0]];
+        for (expr, expected) in values.into_iter().zip(want) {
+            let actual = settled(&shared, &Some(guard.into()), expr.as_str().unwrap()).unwrap();
+            assert!((actual - expected).abs() < 1e-8, "{guard}: {actual} instead of {expected}");
+        }
+    }
+}
+
+#[test]
+fn dynamic_cut_method_does_not_merge_wall_profiles_or_extend_an_empty_cut() {
+    let ring = "0,0,7, 1,0,7, 1,1,7, 0,1,7";
+    let niche = format!("wallniche 4,1+2*(a>1),2,0,0,2,0.2, {ring}");
+    let holes = run_in("DSYM", "3DSC", &niche).unwrap().forms;
+    assert_eq!(holes.len(), 2, "{holes:?}");
+    assert!(holes.iter().all(|v| v["cuts"] == "host" && v["visible"].as_str().unwrap().contains("Width")));
+    assert_ne!(holes[0]["visible"], holes[1]["visible"]);
+    assert!(holes.iter().any(|v| v["profile"].is_array()));
+    assert!(holes.iter().any(|v| v["top"].is_array()));
+    let cut = |method: &str| format!("cutform 4,{method},2,0,0,2,0, {ring}\nblock 1,1,1\ncutend");
+    let forms = model(&cut("1+(a>1)"));
+    let tools: Vec<_> = forms.iter().filter(|f| f["void"] == true).collect();
+    assert_eq!(tools.len(), 1);
+    assert!(tools[0]["top"].is_array());
+    assert!(tools[0]["visible"].as_str().unwrap().contains("=(2)"));
+    assert!(stop(&cut("1+3*(a>1)")).ends_with("invalid cutting shape"));
+    assert!(stop(&cut("a")).ends_with("dynamic cutting shape"));
+}
+
+#[test]
+fn dynamic_cut_status_keeps_a_niche_depth_live_across_the_reveal_threshold() {
+    let hole = |status: &str| {
+        let script = format!("wallniche 4,1,{status}, 0,0,-1,wall_thickness-wido_sill, 0,0,15, a,0,15, a,1,15, 0,1,15");
+        hosted("WSYM", [&script, ""], json!({"wall_thickness_mm":360, "reveal_mm":70}))
+    };
+    let live = hole("2 + 8 * (wido_sill < 0.0001) + 16");
+    let reveal = live["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Reveal").unwrap();
+    assert!(reveal["formula"].is_null(), "{reveal}");
+    assert_eq!(live["forms"].as_array().unwrap().len(), 1);
+    let form = &live["forms"][0];
+    let (semi, through) = (hole("18"), hole("26"));
+    let (semi, through) = (&semi["forms"][0], &through["forms"][0]);
+    assert_eq!(form["cuts"], "host");
+    assert_eq!(form["profile"], semi["profile"]);
+    for bound in ["from", "to"] {
+        if semi[bound] == through[bound] {
+            assert_eq!(form[bound], semi[bound]);
+        } else {
+            assert_ne!(form[bound], semi[bound]);
+            assert_ne!(form[bound], through[bound]);
+        }
+    }
+    let formulas = live.to_string();
+    assert!(formulas.contains("0.0001") && formulas.contains("=(18)") && formulas.contains("Reveal / 1000"), "{formulas}");
+}
+
+#[test]
+fn dynamic_cut_status_preserves_the_outer_guard_boolean_operation_and_cut_group() {
+    let shapes =
+        model("block 2,1,1\nif flag then\ncutform 4,1,34+16*(a>1),0,0,1,0.2, 0,0,7, 1,0,7, 1,1,7, 0,1,7\nblock 1,1,1\ncutend\nendif");
+    let tools: Vec<_> = shapes.iter().filter(|v| v["void"] == true).collect();
+    assert_eq!(tools.len(), 2, "{shapes:?}");
+    assert_eq!(tools[0]["cut_groups"], tools[1]["cut_groups"]);
+    assert!(shapes[0]["group"].is_null());
+    assert!(!shapes[1]["group"].is_null());
+    assert_eq!(tools[0]["cut_groups"], json!([shapes[1]["group"]]));
+    assert!(tools.iter().all(|v| v["inside"] == true && v["visible"].as_str().is_some_and(|s| s.contains("Flag") && s.contains("Width"))));
+    assert_ne!(tools[0]["visible"], tools[1]["visible"]);
+    assert!(tools.iter().any(|v| v["reach"] == "below"));
+    assert!(tools.iter().any(|v| v["reach"].is_null()));
+}
+
+#[test]
+fn dynamic_cut_status_keeps_the_material_stride_and_reports_unsupported_attribute_changes() {
+    let script = "cutform 4,1,274+8*(a>1),0,0,1,0.1, 0,0,7,2, 1,0,7,3, 1,1,7,4, 0,1,7,5\nblock 1,1,1\ncutend";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.issues.iter().any(|e| e.contains("cut face attributes")));
+    assert!(drawn.issues.iter().any(|e| e.contains("cut side materials")));
+    assert_eq!(drawn.forms.iter().filter(|v| v["void"] == true && v["profile"].as_array().is_some_and(|p| p.len() == 4)).count(), 2);
+    for (status, why) in [("2+8*(a>1)", "unsupported cutting status"), ("2+256*(a>1)", "dynamic cutting attributes")] {
+        assert!(stop(&script.replace("274+8*(a>1)", status)).ends_with(why), "{status}");
+    }
+    let intersection = "wallniche 4,1,2+32*(a>1),0,0,1,0.1, 0,0,7, 1,0,7, 1,1,7, 0,1,7";
+    for status in ["2+32*(a>1)", "34"] {
+        let error = run_in("DSYM", "3DSC", &intersection.replace("2+32*(a>1)", status)).err().unwrap();
+        assert!(error.ends_with("unsupported wall niche intersection"), "{error}");
+    }
+}
+
+#[test]
+fn dynamic_cut_status_does_not_extend_an_empty_cut_to_all_depths() {
+    let script = "cutform 4,1,66+16*(a>1),0,0,1,0, 0,0,7, 1,0,7, 1,1,7, 0,1,7\nblock 1,1,1\ncutend";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.issues.iter().any(|e| e.contains("cut edge visibility")));
+    let tools: Vec<_> = drawn.forms.iter().filter(|v| v["void"] == true).collect();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0]["reach"], "below");
+    assert!(tools[0]["visible"].as_str().is_some_and(|s| s.contains("Width") && s.contains("=(82)")));
 }
 
 #[test]
@@ -1081,6 +2980,187 @@ fn with_macro(script: &str, rows: &str) -> Vec<Value> {
     b.vars.insert("rows".into(), "Rows".into());
     context.run(&mut b, &entry("Part.gsm"), &part(script), "3DSC", Frame::default()).unwrap();
     b.data["forms"].as_array().unwrap().clone()
+}
+
+#[test]
+fn open_array_argument_keeps_the_chosen_length_and_returns_a_separate_copy() {
+    // All seven cells exist in the translation. A short list has only
+    // its first cell until the macro writes the second one.
+    let caller = "dim x[], result[]\nx[1] = 1\nif a > 1 and rows > 0 then\nfor j = 2 to 7\nx[j] = j\nnext j\nendif\n\
+                  call 'Rows' parameters data=x returned_parameters result\n\
+                  for i = 1 to vardim1(result)\nblock 1, 1, i\nnext i\n\
+                  for i = 1 to vardim1(x)\nblock 1, 1, i\nnext i";
+    let forms = with_macro(caller, "block 1,1,data[1]\ndata[2] = 2\nend data");
+    assert_eq!(forms.len(), 15);
+    assert_eq!(forms[0]["to"], "1000");
+    assert_eq!(forms[2]["visible"], Value::Null);
+    assert!(forms[7]["visible"].to_string().contains("Width"));
+    assert!(forms[9]["visible"].to_string().contains("Rows"));
+    assert_eq!(forms[14]["to"], "7000");
+}
+
+#[test]
+fn open_array_assignment_keeps_conditional_growth_inside_existing_storage() {
+    let forms = model(
+        "dim x[], y[]\nx[1] = 1\nif flag then x[2] = 2\ny = x\n\
+                       if a > 1 then y[2] = 3\nfor i = 1 to vardim1(y)\nblock 1,1,i\nnext i",
+    );
+    assert_eq!(forms.len(), 2);
+    let shown = forms[1]["visible"].to_string();
+    assert!(shown.contains("Width") && shown.contains("Flag"), "{shown}");
+}
+
+#[test]
+fn open_array_table_passes_its_row_count_without_changing_the_columns() {
+    for width in [2, 7] {
+        let caller = format!(
+            "dim table[][{width}], result[][{width}]\ntable[1][{width}] = 3\n\
+             if a > 1 then table[3][{width}] = 9\n\
+             call 'Rows' parameters data=table returned_parameters result\n\
+             for i = 1 to vardim1(result)\nblock 1,1,vardim2(result)\nnext i"
+        );
+        let forms = with_macro(&caller, "block 1,1,data[1][vardim2(data)]\ndata[2][1] = 4\nend data");
+        assert_eq!(forms.len(), 4);
+        assert_eq!(forms[0]["to"], "3000");
+        assert_eq!(forms[2]["visible"], Value::Null);
+        assert!(forms[3]["visible"].to_string().contains("Width"));
+        assert_eq!(forms[3]["to"], (width * 1000).to_string());
+    }
+}
+
+#[test]
+fn open_array_table_rejects_a_variable_column_count_and_flattening() {
+    for script in ["dim t[][]\nt[1][1]=1\nif flag then t[2][2]=2\nu=t", "dim t[][3]\nt[1][1]=1\nif flag then t[2][2]=2\nput t"] {
+        assert!(stop(script).ends_with("dynamic array size"), "{script}");
+    }
+}
+
+#[test]
+fn open_array_spread_still_requires_a_fixed_number_of_operands() {
+    let script = "dim x[]\nx[1] = 1\nif flag then x[2] = 2\nput x";
+    assert!(stop(script).ends_with("dynamic array size"));
+}
+
+#[test]
+fn plan_text_optional_macro_argument_keeps_the_callers_name_and_allows_overrides() {
+    let entry = |path: &str| Entry { path: path.into(), part: Some(Part::default()), ..Entry::default() };
+    let catalog = Catalog { entries: vec![entry("Tag.gsm")], ..Catalog::default() };
+    let loaded = Loaded::default();
+    let mut called = source::Scripts::default();
+    called.by_role.insert("2DSC".into(), "text2 0,0,words".into());
+    loaded.macros.borrow_mut().insert(("tag".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
+    let mut issues = Vec::new();
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.vars.insert("string:title".into(), String::new());
+    b.vars.insert("\u{2}input:title".into(), "title\0".into());
+    let mut caller = source::Scripts::default();
+    caller.by_role.insert("2DSC".into(), "call 'Tag' parameters words=title\ncall 'Tag' parameters words='Pinned'".into());
+    context.run(&mut b, &entry("Part.gsm"), &caller, "2DSC", Frame::default()).unwrap();
+    let marks = &b.data["symbols"];
+    assert_eq!(marks[0]["text"]["value"], "{Input_title}");
+    assert_eq!(marks[0]["text"]["overrides"]["hide_empty"], true);
+    assert_eq!(marks[1]["text"]["value"], "Pinned");
+    assert!(!b.lettering.inputs.contains_key("Input_words"));
+}
+
+fn optional_row(master: &str) -> Value {
+    let entry = |path: &str| Entry { path: path.into(), part: Some(Part::default()), ..Entry::default() };
+    let catalog = Catalog { entries: vec![entry("Tag.gsm")], ..Catalog::default() };
+    let loaded = Loaded::default();
+    let mut tag = source::Scripts::default();
+    tag.by_role.insert(
+        "2DSC".into(),
+        r#"paragraph "p" 1,0,0,0,1
+            words
+        endparagraph
+        textblock "block" 0,1,0,1,1,1,"p"
+        richtext2 0,0,"block""#
+            .into(),
+    );
+    loaded.macros.borrow_mut().insert(("tag".into(), String::new(), String::new()), (0, std::rc::Rc::new(tag)));
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.vars.insert("flag".into(), "Flag".into());
+    b.vars.insert("string:title".into(), String::new());
+    b.vars.insert("\u{2}input:title".into(), "title\0".into());
+    let mut caller = source::Scripts::default();
+    caller.by_role.insert("1DSC".into(), format!("row = ''\nsep = 'old'\n{master}"));
+    caller.by_role.insert("2DSC".into(), "text2 0,0,row\ncall 'Tag' parameters words=row\ntext2 0,0,sep".into());
+    let mut issues = Vec::new();
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    context.run(&mut b, &entry("Part.gsm"), &caller, "2DSC", Frame::default()).unwrap();
+    assert!(!issues.iter().any(|e| e.starts_with("symbol ")), "{issues:?}");
+    b.data["symbols"].clone()
+}
+
+#[test]
+fn plan_text_optional_row_keeps_the_empty_field_and_switch_without_running_the_skipped_arm() {
+    let marks = optional_row(
+        r#"if flag then
+            if Title <> "" then
+                if row <> "" then
+                    sep = "-"
+                else
+                    sep = ""
+                endif
+                row = row + sep + title
+            endif
+        endif"#,
+    );
+    assert_eq!(marks.as_array().unwrap().len(), 3, "{marks}");
+    for i in [0, 1] {
+        assert_eq!(marks[i]["text"]["value"], "{Input_title}");
+        assert_eq!(marks[i]["text"]["overrides"]["hide_empty"], true);
+        assert_eq!(marks[i]["visible"], "Flag");
+    }
+    assert_eq!(marks[2]["text"]["value"], "old");
+}
+
+#[test]
+fn plan_text_optional_row_accepts_direct_append_but_never_invents_a_prefix_or_copies_an_unrelated_field() {
+    let marks = optional_row("if title <> '' then row = row + title");
+    assert_eq!(marks[0]["text"]["value"], "{Input_title}");
+    for script in [
+        "if title <> '' then row = row + ' ' + title",
+        "if title <> '' then row = row + sep",
+        "if title <> '' then row = row + title + title",
+        "if title <> '' then row = row + title else row = ''",
+        "title = ''\nif title <> '' then row = row + title",
+        "if title <> '' then\nif row <> '' then\nsep = '-'\nelse\nsep = '+'\nendif\nrow = row + sep + title\nendif",
+    ] {
+        let marks = optional_row(script);
+        assert_eq!(marks.as_array().unwrap().len(), 1, "{script}\n{marks}");
+        assert_eq!(marks[0]["text"]["value"], "old");
+    }
+}
+
+#[test]
+fn macro_output_keyword_inside_a_caption_or_a_field_does_not_consume_the_value() {
+    let forms = with_macro(
+        "call 'Rows' parameters note='A RETURNED_PARAMETERS B', scale_returned_parameters=rows,Returned_Parameters depth\nblock 1,1,depth",
+        "if note='A RETURNED_PARAMETERS B' then\nblock 1,1,1\nendif\nend scale_returned_parameters",
+    );
+    assert_eq!(forms.len(), 2);
+    assert_eq!(forms[0]["to"], "1000");
+    assert!(forms[1]["to"].as_str().unwrap().contains("Rows"));
+}
+
+#[test]
+fn macro_output_keyword_preserves_quoted_arguments_and_the_optional_input_list() {
+    for arg in [
+        "parameters s='До RETURNED_PARAMETERS после'",
+        "parameters s=\"A returned_parameters B\"",
+        "parameters s=\u{60}A returned_parameters B\u{60}",
+        "parameters k_returned_parameters=2, returned_parameters_more=5",
+    ] {
+        assert_eq!(flow::call_lists(arg), (arg, ""));
+    }
+    assert_eq!(flow::call_lists("RETURNED_PARAMETERS h"), ("", " h"));
+    let arg = "parameters s='До RETURNED_PARAMETERS после',";
+    let call = format!("{arg}RETURNED_PARAMETERS h, w");
+    assert_eq!(flow::call_lists(&call), (arg, " h, w"));
 }
 
 #[test]
@@ -1331,4 +3411,668 @@ fn a_list_that_does_not_always_hold_limits_nothing() {
     // The last one said holds, and the name may be in a variable.
     let gap = &inputs("own = 'gap'\nvalues own 0.05\nvalues own 0.02, 0.03")["gap"]["input"];
     assert_eq!(gap["choices"], json!([20.0, 30.0]));
+}
+
+#[test]
+fn plan_text_reference_reachable_block_survives_an_undefined_name_in_the_other_arm() {
+    let (obj, issues) = styled(
+        r#"suffix = "missing"
+        if flag then suffix = "known"
+        textblock "block.known" 0,1,0,1,1,1,"А"
+        if flag then
+            richtext2 0,0,"block." + suffix
+        endif"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 1, "{issues:?}");
+    assert_eq!(marks[0]["text"]["value"], "А");
+    assert!(marks[0]["visible"].is_string());
+    assert!(!issues.iter().any(|issue| issue.contains("symbol ")), "{issues:?}");
+}
+
+#[test]
+fn plan_text_reference_unconditional_use_still_reports_the_unknown_arm() {
+    let (obj, issues) = styled(
+        r#"name = "known"
+        if flag then name = "unknown"
+        textblock "known" 0,1,0,1,1,1,"Б"
+        richtext2 0,0,name"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 1, "{issues:?}");
+    assert_eq!(marks[0]["text"]["value"], "Б");
+    assert!(marks[0]["visible"].as_str().is_some_and(|s| s.contains("not(Flag)")));
+    assert!(issues.iter().any(|issue| issue.contains("missing text definition")));
+}
+
+#[test]
+fn plan_text_selection_parses_composed_definition_names_before_the_first_operand() {
+    let (obj, issues) = styled(
+        r#"suffix = "lower"
+        define style{2} "font " + suffix "Arial", 2, 1
+        paragraph "row " + suffix 3, 0, 0, 0, 1
+            style "font " + suffix
+            "Лоджия"
+        endparagraph
+        textblock "block " + suffix (15 + 1) * 2, 1, 0, 1, 1, 1, "row " + suffix
+        richtext2 0, 0, "block " + suffix"#,
+    );
+    let label = &obj["symbols"][0]["text"];
+    assert_eq!(label["value"], "Лоджия", "{issues:?}");
+    assert_eq!(label["wrap"], "32");
+    assert_eq!(label["runs"][0]["align"], "right");
+    assert_eq!(obj["text_types"][label["text_type"].as_str().unwrap()]["bold"], true);
+}
+
+#[test]
+fn plan_text_conditional_block_survives_until_the_same_test_is_used_again() {
+    let (obj, issues) = styled(
+        r#"if flag then
+            textblock "north" 0,1,0,1,1,1,"Север"
+        else
+            textblock "south" 0,1,0,1,1,1,"Юг"
+        endif
+        if flag then
+            richtext2 0,0,"north"
+        else
+            richtext2 0,0,"south"
+        endif"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?} {marks:?}");
+    assert_eq!(marks[0]["text"]["value"], "Север");
+    assert_eq!(marks[1]["text"]["value"], "Юг");
+    assert!(marks.iter().all(|m| m["visible"].as_str().is_some_and(|s| s.contains("Flag"))));
+    assert_ne!(marks[0]["visible"], marks[1]["visible"]);
+    assert!(!issues.iter().any(|issue| issue.contains("symbol ")), "{issues:?}");
+}
+
+#[test]
+fn plan_text_conditional_paragraph_never_leaks_its_name_into_a_label() {
+    let (obj, issues) = styled(
+        r#"if flag then
+            paragraph "caption" 1,0,0,0,1
+                "Этаж"
+            endparagraph
+        endif
+        if flag then
+            textblock "note" 0,1,0,1,1,1,"caption"
+            richtext2 0,0,"note"
+        endif"#,
+    );
+    let text = &obj["symbols"][0]["text"];
+    assert_eq!(text["value"], "Этаж", "{issues:?}");
+    assert!(!issues.iter().any(|issue| issue.contains("symbol ")), "{issues:?}");
+}
+
+#[test]
+fn plan_text_conditional_block_is_missing_where_the_script_did_not_define_it() {
+    let (obj, issues) = styled(
+        r#"line2 0,0,1,0
+        if flag then
+            textblock "one" 0,1,0,1,1,1,"Только здесь"
+        endif
+        richtext2 0,0,"one""#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?} {marks:?}");
+    assert_eq!(marks[1]["text"]["value"], "Только здесь");
+    assert!(marks[1]["visible"].as_str().is_some_and(|s| s.contains("Flag")));
+    assert!(issues.iter().any(|issue| issue.contains("missing text definition")));
+}
+
+#[test]
+fn plan_text_selection_keeps_style_and_block_chosen_by_a_switch() {
+    let (obj, issues) = styled(
+        r#"define style "left" "Arial", 2, 1, 1
+        define style "right" "Georgia", 3, 9, 2
+        if flag then
+            style "left"
+            textblock "room" 24, 1, 0, 1, 1, 1, "Кухня"
+        else
+            style "right"
+            textblock "room" 35, 9, 0, 1, 1, 1, "Холл"
+        endif
+        richtext2 0, 0, "room"
+        text2 1, 0, "Этаж""#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 4, "{issues:?} {marks:?}");
+    for (word, align, font) in [("Кухня", "left", "Arial"), ("Холл", "right", "Georgia")] {
+        let pair: Vec<_> = marks.iter().filter(|m| m["text"]["align"] == align).collect();
+        assert_eq!(pair.len(), 2);
+        assert_eq!(pair[0]["text"]["value"], word);
+        assert_eq!(pair[1]["text"]["value"], "Этаж");
+        assert_eq!(pair[0]["visible"], pair[1]["visible"]);
+        assert!(pair[0]["visible"].as_str().is_some_and(|s| s.contains("Flag")));
+        for mark in pair {
+            assert_eq!(obj["text_types"][mark["text"]["text_type"].as_str().unwrap()]["font"], font);
+        }
+    }
+}
+
+#[test]
+fn plan_text_selection_reuses_one_answer_across_many_fields() {
+    let repeated = vec!["tag"; 64].join(" + ");
+    let (obj, issues) = styled(&format!(
+        r#"if flag then
+            tag = "Да"
+        else
+            tag = "Нет"
+        endif
+        text2 0, 0, {repeated}"#
+    ));
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?}");
+    for word in ["Да", "Нет"] {
+        assert!(marks.iter().any(|m| m["text"]["value"] == word.repeat(64)));
+    }
+}
+
+#[test]
+fn plan_text_selection_keeps_independent_fragments_without_doubling_the_marks() {
+    let entry = Entry { path: "Tag.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+    let (mut b, mut issues) = (Builder::new(), Vec::new());
+    b.shared.on = true;
+    b.data["name"] = json!("Tag");
+    let mut script = String::from("words = \"Этажи\"\n");
+    for k in 1..=8 {
+        let name = format!("Room_{k}");
+        b.input(&name, "yesno", json!(false)).unwrap();
+        b.vars.insert(name.to_lowercase(), name);
+        script.push_str(&format!("if room_{k} then\nwords = words + \" {k}\"\nendif\n"));
+    }
+    script.push_str("text2 0, 0, words");
+    let mut scripts = source::Scripts::default();
+    scripts.by_role.insert("2DSC".into(), script);
+    let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+    assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+    let obj = b.finish().unwrap();
+    assert_eq!(obj["symbols"].as_array().unwrap().len(), 1);
+    let label = &obj["symbols"][0]["text"];
+    assert!(label["value"].as_str().unwrap().contains("{Choice_"));
+    let choices = label["overrides"]["choices"].as_object().unwrap();
+    assert_eq!(choices.len(), 8);
+    for k in 1..=8 {
+        assert!(choices.values().any(|c| c["test"].as_str().unwrap().contains(&format!("Room_{k}"))));
+    }
+}
+
+#[test]
+fn plan_text_selection_resolves_a_computed_style_name_inside_a_paragraph() {
+    let (obj, issues) = styled(
+        r#"define style{2} "captionA" "Arial", 2, 1
+        define style{2} "captionB" "Georgia", 3, 2
+        if flag then
+            suffix = "A"
+        else
+            suffix = "B"
+        endif
+        paragraph "row" 1, 0, 0, 0, 1
+            style "caption" + suffix
+            "Спальня"
+        endparagraph
+        textblock "block" 0, 1, 0, 1, 1, 1, "row"
+        richtext2 0, 0, "block""#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{issues:?} {marks:?}");
+    for (mark, family) in marks.iter().zip(["Arial", "Georgia"]) {
+        assert_eq!(mark["text"]["value"], "Спальня");
+        assert!(mark["visible"].as_str().is_some_and(|s| s.contains("Flag")));
+        let name = mark["text"]["text_type"].as_str().unwrap();
+        assert_eq!(obj["text_types"][name]["font"], family);
+    }
+}
+
+#[test]
+fn plan_text_mixed_dynamic_face_can_be_reset_by_a_static_style_and_uses_the_second_pen() {
+    let (obj, issues) = styled(
+        r#"define style{2} "first" "Arial", 2, flag
+        define style{2} "second" "Arial", 3, 0
+        paragraph "line" 1,0,0,0,1
+            style "first"
+            pen ink
+            "A"
+            style "second"
+            pen ground
+            "B"
+        endparagraph
+        textblock "block" 0,1,0,1,1,1,"line"
+        richtext2 0,0,"block""#,
+    );
+    let mark = &obj["symbols"][0];
+    assert_eq!(mark["pen"], "Input_ink");
+    let text = &mark["text"];
+    assert_eq!(text["value"], "AB");
+    assert!(text["overrides"]["bold"].is_string());
+    let run = &text["runs"][0];
+    assert_eq!(run["from"], 1);
+    assert_eq!(run["to"], 2);
+    assert_eq!(run["bold"], false);
+    assert_eq!(run["italic"], false);
+    assert_eq!(run["underline"], false);
+    assert_eq!(run["size"], 3.);
+    assert_eq!(run["binding"], 0);
+    assert_eq!(text["overrides"]["run_styles"][0]["pen"], "Input_ground");
+    assert!(!issues.iter().any(|e| e.contains("simplified")), "{issues:?}");
+}
+
+#[test]
+fn plan_text_mixed_blank_paragraphs_never_supply_a_face_warning() {
+    let (obj, issues) = styled(
+        r#"define style{2} "empty" "Arial",2,32
+        define style{2} "body" "Georgia",3,1
+        paragraph "first" 1,0,0,0,1
+            style "empty"
+            ""
+        endparagraph
+        paragraph "next" 1,0,0,0,1
+            style "body"
+            "Text"
+        endparagraph
+        textblock "block" 0,1,0,1,1,1,"first","next"
+        richtext2 0,0,"block""#,
+    );
+    let text = &obj["symbols"][0]["text"];
+    assert_eq!(text["value"], "\nText");
+    assert!(!issues.iter().any(|e| e.contains("simplified")), "{issues:?}");
+}
+
+#[test]
+fn plan_text_recovery_one_simplified_face_keeps_the_other_branch() {
+    let (obj, issues) = styled(
+        r#"define style "other" "Arial", 2, 1, 32
+        define style "regular" "Georgia", 3, 5, 0
+        if flag then
+            style "other"
+            textblock "block" 0, 1, 0, 1, 1, 1, "верх"
+        else
+            style "regular"
+            textblock "block" 0, 5, 0, 1, 1, 1, "низ"
+        endif
+        text2 0, 0, "Ось"
+        richtext2 1, 1, "block""#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 4, "{issues:?} {marks:?}");
+    assert_eq!(marks.iter().filter(|m| m["text"]["value"] == "Ось").count(), 2);
+    for value in ["верх", "низ"] {
+        assert!(marks.iter().any(|m| m["text"]["value"] == value));
+    }
+    assert!(issues.iter().any(|issue| issue.contains("extra face simplified")));
+}
+
+#[test]
+fn plan_text_recovery_unresolved_face_keeps_the_words_and_reports_the_gap() {
+    let (obj, issues) = styled(
+        r#"paragraph "typedRow" 1, 0, 0, 0, 1
+            "Этаж "
+            style "missing"
+            "первый"
+        endparagraph
+        textblock "block" 0, 1, 0, 1, 1, 1, "typedRow"
+        richtext2 0, 0, "block""#,
+    );
+    assert_eq!(obj["symbols"][0]["text"]["value"], "Этаж первый", "{issues:?}");
+    assert!(issues.iter().any(|issue| issue.contains("unknown paragraph style")));
+}
+
+#[test]
+fn plan_text_recovery_invalid_paragraph_never_becomes_a_literal_and_keeps_other_rows() {
+    let (obj, issues) = styled(
+        r#"paragraph "brokenRow" 0, 0, 0, 0, 1
+            "Строка"
+        endparagraph
+        textblock "block" 0, 1, 0, 1, 1, 1, "brokenRow", "Примечание"
+        richtext2 0, 0, "block""#,
+    );
+    let value = obj["symbols"][0]["text"]["value"].as_str().unwrap();
+    assert!(!value.contains("brokenRow"), "{issues:?} {value}");
+    assert!(value.contains("Примечание"));
+    assert!(issues.iter().any(|issue| issue.contains("invalid alignment")));
+}
+
+#[test]
+fn plan_text_join_common_labels_keeps_multiplicity_and_both_drawing_orders() {
+    let entry = Entry {
+        path: "Caption.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut scripts = source::Scripts::default();
+    scripts.scalar("reverse", "yesno", 1.).unwrap();
+    let n = MAX_SYMBOLS / 6 + 1;
+    scripts.by_role.insert(
+        "2DSC".into(),
+        r#"
+        for i = 1 to {n}
+            if reverse then
+                text2 i, 0, "Ось"
+                text2 i, 1, "Юг"
+                text2 i, 0, "Ось"
+            else
+                text2 i, 0, "Ось"
+                text2 i, 1, "Север"
+                text2 i, 0, "Ось"
+            endif
+        next i"#
+            .replace("{n}", &n.to_string()),
+    );
+    let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None)));
+    let def = result.definition.unwrap();
+    let marks = def["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), n * 4, "{:?}", result.issues);
+    assert_eq!(def["parameters"][0]["name"], "Input_reverse");
+    for row in marks.as_chunks::<4>().0 {
+        let words: Vec<_> = row.iter().map(|m| m["text"]["value"].as_str().unwrap()).collect();
+        assert_eq!(words, ["Ось", "Юг", "Север", "Ось"]);
+        assert_eq!(row[1]["visible"], "Input_reverse");
+        assert_eq!(row[2]["visible"], "not(Input_reverse)");
+    }
+}
+
+#[test]
+fn plan_text_join_case_visibility_is_scoped_and_other_fields_stay_distinct() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.lettering.compact = true;
+    let tag = |pen, visible| json!({"text":{"value":"A","height":"2","at":["0","0"]},"pen":pen,"visible":visible});
+    let yes = vec![tag(2, "Left"), tag(4, "Left")];
+    let no = vec![tag(3, "Right"), tag(4, "Right")];
+    let marks = merge(&b, "Flag", yes, no).unwrap();
+    assert_eq!(marks.len(), 3);
+    assert_eq!(marks[0]["pen"], 2);
+    assert_eq!(marks[0]["visible"], "and(Flag,Left)");
+    assert_eq!(marks[1]["pen"], 3);
+    assert_eq!(marks[1]["visible"], "and(not(Flag),Right)");
+    assert_eq!(marks[2]["pen"], 4);
+    assert_eq!(marks[2]["visible"], "if(Flag,Left,Right)");
+}
+
+#[test]
+fn conditional_post_test_loop_preserves_optional_rows_and_the_exit_counter() {
+    let forms = model(
+        "dim rows[]\nrows[1] = 4\nif flag then rows[3] = 7\ni = 1\n\
+         do\nblock 1,1,i\ni = i + 1\nwhile i <= vardim1(rows) & a > 1\nblock 1,1,i",
+    );
+    assert_eq!(forms.len(), 4, "{forms:?}");
+    for (i, form) in forms[..3].iter().enumerate() {
+        assert_eq!(form["to"], ((i + 1) * 1000).to_string());
+    }
+    assert!(forms[0]["visible"].is_null());
+    let second = forms[1]["visible"].as_str().unwrap();
+    assert!(second.contains("Width") && second.contains("Flag"), "{second}");
+    assert!(!forms[2]["visible"].is_null());
+    assert!(forms[3]["visible"].is_null());
+    assert!(forms[3]["to"].as_str().unwrap().contains("if("), "{forms:?}");
+}
+
+#[test]
+fn conditional_post_test_loop_retains_until_polarity_and_outer_guard() {
+    let marks = plan("if a > 1 then\ni = 1\nrepeat\nline2 0,0,i,0\ni = i + 1\nuntil flag | i > 2\nendif");
+    assert_eq!(marks.len(), 2, "{marks:?}");
+    let first = marks[0]["visible"].as_str().unwrap();
+    let second = marks[1]["visible"].as_str().unwrap();
+    assert!(first.contains("Width") && !first.contains("Flag"), "{first}");
+    assert!(second.contains("Width") && second.contains("Flag") && second.contains("not("), "{second}");
+}
+
+#[test]
+fn conditional_post_test_loop_refuses_unbounded_or_nonadvancing_paths() {
+    for script in [
+        "do\ni = 1\nwhile flag",
+        "i = 1\nrepeat\ni = i + 1\nuntil i > a",
+        "i = 1\ndo\ni = i + 1\nwhile flag | i <= 3",
+        "dim rows[]\nrows[1] = 4\nif flag then rows[12] = 7\ni = 1\ndo\ni = i + 1\nwhile i <= vardim1(rows)",
+    ] {
+        let why = stop(script);
+        assert!(why.ends_with("dynamic loop condition"), "{why}");
+    }
+}
+
+fn variable_contour() -> String {
+    format!(
+        r#"{CHANNEL}
+dim path[][3], marks[], finish[]
+put a,0, a+3,0, a+3,2, a,2
+for i = 1 to 4
+    path[i][1] = get(1)
+    path[i][2] = get(1)
+    path[i][3] = 0
+    marks[i] = i
+next i
+if flag then
+    path[3][2] = 1
+    path[4][1] = a+1
+    path[4][2] = 1
+    path[5][1] = a+1
+    path[5][2] = 2
+    path[5][3] = 0
+    path[6][1] = a
+    path[6][2] = 2
+    path[6][3] = 0
+    marks[5] = 5
+    marks[6] = 6
+endif
+countRows = vardim1(path)
+finish[1] = countRows + 1
+if countRows >= 2 then
+    preparefunction h, "Store", "panel", countRows, 1, path, finish, 0, marks
+endif
+preparefunction h, "OffsetParams", "", 1, 0.5
+n = callfunction(h, "OffsetEdge", "panel", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+ne = callfunction(h, "GetContourEnds", result[1], ends)
+nm = callfunction(h, "GetInhEdgeInfos", result[1], labels)
+closeaddonscope h
+line2 vertices[1], vertices[2], ends[1], labels[nm]"#
+    )
+}
+
+#[test]
+fn polygon_scope_index_rebuilds_every_contour_with_its_own_vertices_and_edge_tags() {
+    let marks = plan(&variable_contour());
+    assert_eq!(marks.len(), 2, "{marks:?}");
+    for (guard, end, tag) in [("Flag", "7000", "6000"), ("not(Flag)", "5000", "4000")] {
+        let line = &marks.iter().find(|m| m["visible"] == guard).unwrap()["line"];
+        assert!(line[0][0].as_str().unwrap().contains("Width"), "{line}");
+        assert_eq!(line[1], json!([end, tag]));
+    }
+}
+
+#[test]
+fn polygon_scope_index_replays_the_count_of_packed_coordinates_and_edge_tags() {
+    let script = format!(
+        r#"{CHANNEL}
+dim path[][3], marks[], finish[]
+put a,0,1, a+3,0,2
+if flag then
+    put a+3,1,3, a+1,1,4, a+1,2,5, a,2,6
+else
+    put a+3,2,3, a,2,4
+endif
+rows = nsp / 3
+for i = 1 to rows
+    path[i][1] = get(1)
+    path[i][2] = get(1)
+    path[i][3] = 0
+    marks[i] = get(1)
+next i
+finish[1] = rows + 1
+preparefunction h, "Store", "panel", rows, 1, path, finish, 0, marks
+preparefunction h, "OffsetParams", "", 1, 0.5
+n = callfunction(h, "OffsetEdge", "panel", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+ne = callfunction(h, "GetContourEnds", result[1], ends)
+nm = callfunction(h, "GetInhEdgeInfos", result[1], labels)
+closeaddonscope h
+line2 vertices[1], vertices[2], ends[1], labels[nm]"#
+    );
+    let marks = plan(&script);
+    assert_eq!(marks.len(), 2, "{marks:?}");
+    for (guard, end, tag) in [("Flag", "7000", "6000"), ("not(Flag)", "5000", "4000")] {
+        let line = &marks.iter().find(|m| m["visible"] == guard).unwrap()["line"];
+        assert!(line[0][0].as_str().unwrap().contains("Width"), "{line}");
+        assert_eq!(line[1], json!([end, tag]));
+    }
+    // The broken six-corner path must never be replaced with the rectangle.
+    let broken = script.replace("a+1,1,4", "a+1,1.5,4");
+    let why = run_in("GSYM", "2DSC", &broken).err().unwrap();
+    assert!(why.contains("dynamic polygon index"), "{why}");
+}
+
+#[test]
+fn polygon_scope_index_never_uses_one_path_for_a_broken_or_unbounded_alternative() {
+    let broken = variable_contour().replace("path[5][3] = 0", "path[5][3] = 30");
+    let unknown = variable_contour().replace("countRows = vardim1(path)", "countRows = a");
+    assert!(run_in("GSYM", "2DSC", &broken.replace("if flag then", "if 1 then")).err().unwrap().contains("curved polygon edge"));
+    for script in [broken, unknown] {
+        let why = run_in("GSYM", "2DSC", &script).err().unwrap();
+        assert!(why.contains("dynamic polygon index"), "{why}");
+    }
+}
+
+fn independent_text_styles(distinct_fonts: bool) -> (Value, Vec<String>) {
+    let entry = Entry { path: "Note.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+    let (mut b, mut issues) = (Builder::new(), Vec::new());
+    b.shared.on = true;
+    b.data["name"] = json!("Note");
+    let mut script = String::from("line2 0,0,1,0\ndim names[3], words[3]\n");
+    for k in 0..5 {
+        let family = if distinct_fonts { format!("Family{k}") } else { "Arial".to_owned() };
+        script.push_str(&format!("define style{{2}} \"s{k}\" \"{family}\", {}, {k}\n", k + 2));
+    }
+    for i in 1..=3 {
+        let name = format!("Pick_{i}");
+        b.input(&name, "integer", json!(0)).unwrap();
+        b.vars.insert(name.to_lowercase(), name);
+        script.push_str(&format!("names[{i}] = \"s0\"\nwords[{i}] = \"zero\"\n"));
+        for k in 1..5 {
+            script.push_str(&format!("if pick_{i} = {k} then\nnames[{i}] = \"s{k}\"\nwords[{i}] = \"v{k}\"\nendif\n"));
+        }
+    }
+    script.push_str(
+        r#"paragraph "note" 1,0,0,0,1
+            style names[1]
+            "[" + words[1]
+            style names[2]
+            words[2]
+            style names[3]
+            words[3] + "]"
+        endparagraph
+        textblock "block" 0,1,0,1,1,1,"note"
+        richtext2 0,0,"block""#,
+    );
+    let mut scripts = source::Scripts::default();
+    scripts.by_role.insert("2DSC".into(), script);
+    let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+    assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+    (b.finish().unwrap(), issues)
+}
+
+#[test]
+fn plan_text_selection_packs_independent_style_fields_without_losing_substitutions() {
+    let (obj, issues) = independent_text_styles(false);
+    assert!(!issues.iter().any(|e| e.starts_with("symbol ")), "{issues:?}");
+    assert_eq!(obj["symbols"].as_array().unwrap().len(), 2);
+    let text = &obj["symbols"][1]["text"];
+    let fields = &text["overrides"];
+    assert_eq!(text["value"].as_str().unwrap().matches("{Choice_").count(), 3);
+    assert!(text["height"].is_string() && fields["bold"].is_string());
+    let runs = fields["run_styles"].as_array().unwrap();
+    assert_eq!(runs.len(), 2);
+    assert!(runs.iter().all(|run| run["size"].is_string() && run["italic"].is_string() && run["underline"].is_string()));
+    let choices = fields["choices"].as_object().unwrap();
+    let locals = obj["locals"].as_array().map_or(&[][..], Vec::as_slice);
+    for (i, size) in [&text["height"], &runs[0]["size"], &runs[1]["size"]].into_iter().enumerate() {
+        let name = format!("Pick_{}", i + 1);
+        assert!(choices.values().any(|field| field["test"].as_str().unwrap().contains(&name)));
+        let mut used =
+            reads(vec![size.as_str().unwrap()], locals.iter().map(|v| (v["name"].as_str().unwrap(), v["formula"].as_str().unwrap())));
+        used.retain(|key| key.starts_with("Pick_"));
+        assert_eq!(used, BTreeSet::from([name.as_str()]));
+    }
+}
+
+#[test]
+fn plan_text_selection_packs_only_compatible_fonts_and_keeps_the_limit() {
+    let (obj, issues) = independent_text_styles(true);
+    assert!(issues.iter().any(|e| e.contains("text selection limit")), "{issues:?}");
+    assert_eq!(obj["symbols"].as_array().unwrap().len(), 1);
+    assert!(obj["symbols"][0].get("line").is_some());
+}
+
+fn passed_strings(script: &str) -> Value {
+    let entry = Entry { path: "Tag.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.data["name"] = json!("Tag");
+    b.input("Flag", "yesno", json!(false)).unwrap();
+    b.vars.insert("flag".into(), "Flag".into());
+    for name in ["title", "subtitle"] {
+        b.vars.insert(format!("string:{name}"), "same".into());
+        b.vars.insert(format!("\u{2}input:{name}"), format!("{name}\0same"));
+    }
+    let mut scripts = source::Scripts::default();
+    scripts.by_role.insert("2DSC".into(), script.into());
+    let mut issues = Vec::new();
+    let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+    assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+    assert!(!issues.iter().any(|e| e.starts_with("symbol ")), "{issues:?}");
+    b.finish().unwrap()
+}
+
+#[test]
+fn plan_text_passing_keeps_each_source_through_cells_and_uses_actual_strings_in_tests() {
+    let obj = passed_strings(
+        r#"dim aList[2], outList[2]
+        aList[1] = title
+        aList[2] = subtitle
+        for i = 1 to 2
+            outList[i] = "+" + aList[i]
+        next i
+        aList[1] = "changed"
+        if outList[1] = "+same" & strlen(outList[2]) = 5 then
+            paragraph "caption" 1,0,0,0,1
+                outList[1] + " / " + outList[2]
+            endparagraph
+            textblock "block" 0,1,0,1,1,1,"caption"
+            richtext2 0,0,"block"
+        endif"#,
+    );
+    assert_eq!(obj["symbols"][0]["text"]["value"], "+{Input_title} / +{Input_subtitle}");
+    assert_eq!(named(&obj, "text").len(), 2);
+}
+
+#[test]
+fn plan_text_passing_keeps_distinct_sources_even_when_their_defaults_match() {
+    let obj = passed_strings(
+        r#"dim words[1]
+        words[1] = subtitle
+        if flag then words[1] = title
+        text2 0,0,words[1]"#,
+    );
+    let marks = obj["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 2);
+    for (guard, value) in [("Flag", "{Input_title}"), ("not(Flag)", "{Input_subtitle}")] {
+        assert!(marks.iter().any(|m| m["visible"] == guard && m["text"]["value"] == value), "{marks:?}");
+    }
+}
+
+#[test]
+fn plan_text_passing_drops_a_replaced_or_transformed_field_even_with_matching_text() {
+    let obj = passed_strings(
+        r#"dim words[1]
+        words[1] = title
+        words[1] = "same"
+        title = "same"
+        alias = subtitle
+        alias = strtrim(alias)
+        text2 0,0,words[1]
+        text2 1,0,title
+        text2 2,0,alias"#,
+    );
+    assert!(obj["symbols"].as_array().unwrap().iter().all(|m| m["text"]["value"] == "same"));
+    assert!(named(&obj, "text").is_empty());
 }

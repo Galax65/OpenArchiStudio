@@ -52,6 +52,20 @@ mod tests {
     }
 
     #[test]
+    fn distant_takeoff_preserves_ring_area_winding_and_centroid() {
+        let origin = P2(800_000_000.0, 800_000_000.0);
+        let mut ring = [P2(0.0, 0.0), P2(6.0, 0.0), P2(6.0, 3.0), P2(0.0, 1.0)].map(|p| p + origin);
+        let centre = origin + P2(3.5, 13.0 / 12.0);
+        assert_eq!(area(&ring), 12.0);
+        assert_eq!(centroid(&ring), centre);
+        ring.reverse();
+        assert_eq!(area(&ring), -12.0);
+        assert_eq!(centroid(&ring), centre);
+        assert_eq!(area(&ring[..2]), 0.0);
+        assert_eq!(area(&[]), 0.0);
+    }
+
+    #[test]
     fn rings_grow_outward_at_every_edge() {
         let l = [P2(0.0, 0.0), P2(4000.0, 0.0), P2(4000.0, 2000.0), P2(2000.0, 2000.0), P2(2000.0, 5000.0), P2(0.0, 5000.0)];
         let g = grow(&l, 100.0);

@@ -220,10 +220,23 @@ fn opening_measures(m: &Model, opening: Id, c: &crate::model::Component) -> Opti
 /// What a door's or a window's own bodies measure, where some of them count by their faces alone.
 fn glazed_measures(m: &Model, o: &crate::model::Opening) -> Option<(f64, f64)> {
     let def = m.objects.get(o.object.as_ref()?)?;
-    let values = def.values_in(&o.type_name, &o.params, m.thickness(m.wall(o.host)?)).ok()?;
+    let values = def.values_in(&o.type_name, &o.params, m.opening_depth_at(m.wall(o.host)?, o.offset)).ok()?;
     // An open surface must not close a volume against another part's
     // origin. Measure the solids independently, even after a cut.
-    if def.nested.is_empty() && !def.forms.iter().any(|f| f.allow_surface || f.no_volume || f.open_sweep()) {
+    // Permission to collapse to a face does not make every instance a sheet.
+    // Keep measuring ordinary solid openings by the same construction faces.
+    let needs_parts = |f: &crate::object::Form| {
+        if f.no_volume || f.open_sweep() {
+            return true;
+        }
+        if !f.allow_surface {
+            return false;
+        }
+        f.faceted()
+            || !matches!((crate::object::worth(&f.from,&values),crate::object::worth(&f.to,&values)),
+            (Ok(from),Ok(to)) if from != to)
+    };
+    if def.nested.is_empty() && !def.forms.iter().any(needs_parts) {
         return None;
     }
     let (mut area, mut volume) = (0., 0.);
@@ -274,12 +287,12 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
                 && let Element::Door(o) | Element::Window(o) = e
                 && let Some(wall) = m.wall(o.host)
                 && let Some(object) = o.object.as_ref().and_then(|name| m.objects.get(name))
-                && let Ok(values) = object.values_in(&o.type_name, &o.params, m.thickness(wall))
+                && let Ok(values) = object.values_in(&o.type_name, &o.params, m.opening_depth_at(wall, o.offset))
                 && let Ok(d) = m.opening_dims(e)
             {
                 // A bare hole has no body. Its reveals count where its object says so.
                 let reveals = matches!(values.get("Measure Reveals"), Some(crate::object::Val::Number(n)) if *n != 0.);
-                let area = if reveals { 2. * (d.width + d.height) * m.thickness(wall) } else { 0. };
+                let area = if reveals { 2. * (d.width + d.height) * m.opening_depth_at(wall, o.offset) } else { 0. };
                 j["area"] = json!(area / 1e6);
                 j["volume"] = json!(0.);
             } else if triangles.is_empty()

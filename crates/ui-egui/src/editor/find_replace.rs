@@ -5,6 +5,7 @@
 
 use egui::{Align, Context, Id as UiId, Layout, TextEdit};
 use openarchistudio_core::object::Label;
+use openarchistudio_core::text::{self, Run};
 
 use super::select_box::Picked;
 use super::{ObjectEditor, Part};
@@ -28,10 +29,18 @@ pub(crate) struct Said {
 
 /// `text` with each `find` in it (as `case` and `whole` say) replaced by `with`, and how many were; none of what is in braces.
 pub(crate) fn replaced(text: &str, find: &str, with: &str, case: bool, whole: bool) -> (String, usize) {
+    replace_styled(text, find, with, case, whole, &mut Vec::new())
+}
+
+/// Keep the letters between replacements in their own styles. Each replacement
+/// inherits the first character's style, even when it begins the text.
+fn replace_styled(text: &str, find: &str, with: &str, case: bool, whole: bool, runs: &mut Vec<Run>) -> (String, usize) {
     if find.is_empty() {
         return (text.to_string(), 0);
     }
     let chars: Vec<char> = text.chars().collect();
+    let before = (!runs.is_empty()).then(|| text::formats(runs, chars.len()));
+    let mut after = Vec::new();
     let wanted: Vec<char> = find.chars().collect();
     let same = |a: char, b: char| if case { a == b } else { a.to_lowercase().eq(b.to_lowercase()) };
     let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
@@ -45,6 +54,9 @@ pub(crate) fn replaced(text: &str, find: &str, with: &str, case: bool, whole: bo
             && (!whole || (!word(i.checked_sub(1).and_then(|k| chars.get(k))) && !word(chars.get(i + wanted.len()))))
         {
             out.push_str(with);
+            if let Some(styles) = &before {
+                after.extend(std::iter::repeat_n(styles[i].clone(), with.chars().count()));
+            }
             count += 1;
             i += wanted.len();
             continue;
@@ -55,7 +67,13 @@ pub(crate) fn replaced(text: &str, find: &str, with: &str, case: bool, whole: bo
             _ => {}
         }
         out.push(c);
+        if let Some(styles) = &before {
+            after.push(styles[i].clone());
+        }
         i += 1;
+    }
+    if before.is_some() && count != 0 {
+        *runs = text::runs(&after);
     }
     (out, count)
 }
@@ -123,7 +141,7 @@ impl ObjectEditor {
                         // A label's words are its parts' prefixes and suffixes, which its `value` says: replaced there and
                         // read back as parts (braces are never touched, so its parameters stay).
                         let said = if s.parts.is_empty() { s.value.clone() } else { Label::parts_value(&s.parts) };
-                        let (text, k) = replaced(&said, &d.find, &d.with, d.case, d.whole);
+                        let (text, k) = replace_styled(&said, &d.find, &d.with, d.case, d.whole, &mut s.runs);
                         if !s.parts.is_empty() {
                             s.parts = Label::parts_of(&text).unwrap_or_default();
                         }
@@ -155,6 +173,14 @@ impl ObjectEditor {
 #[cfg(test)]
 mod tests {
     use super::replaced;
+
+    #[test]
+    fn plan_text_editor_replaces_each_match_around_a_formatted_field() {
+        let mut runs = serde_json::from_value(serde_json::json!([{"from":2,"to":5,"italic":true}])).unwrap();
+        let changed = super::replace_styled("А {А} А", "А", "Вход", true, true, &mut runs);
+        assert_eq!(changed, ("Вход {А} Вход".into(), 2));
+        assert_eq!((runs[0].from, runs[0].to, runs[0].italic), (5, 8, Some(true)));
+    }
 
     #[test]
     fn replaced_finds_as_asked_and_never_in_braces() {

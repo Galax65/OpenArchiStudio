@@ -8,6 +8,8 @@ struct Parser<'a> {
     fuel: usize,
     /// An index may be left to the inputs in a name ([`cells`]).
     open: bool,
+    /// STR{2} can also write the extra digits to a second variable.
+    outputs: Vec<(String, String)>,
 }
 
 pub(super) fn expr(b: &Builder, s: &str) -> Result<String> {
@@ -19,15 +21,31 @@ pub(super) fn expr(b: &Builder, s: &str) -> Result<String> {
 }
 
 pub(super) fn rhs(b: &Builder, s: &str) -> Result<String> {
+    parser(b, s)?.complete()
+}
+
+/// Only publish additional outputs after the whole expression has been read successfully.
+pub(super) fn rhs_with_outputs(b: &mut Builder, s: &str) -> Result<String> {
+    let mut p = parser(b, s)?;
+    let result = p.complete()?;
+    for (name, value) in p.outputs {
+        Binding::Text(value).set(&mut b.vars, name)?;
+    }
+    Ok(result)
+}
+
+fn parser<'a>(b: &'a Builder, s: &'a str) -> Result<Parser<'a>> {
     if s.len() > 8192 {
         return Err("expression limit".into());
     }
-    let mut p = Parser { tail: s, b, vars: &b.vars, fuel: 1024, open: false };
-    let result = p.parse(0, 0)?;
-    if !p.tail.trim().is_empty() {
-        return Err(format!("untranslated expression near {}", short(p.tail)));
-    }
-    Ok(result)
+    Ok(Parser { tail: s, b, vars: &b.vars, fuel: 1024, open: false, outputs: Vec::new() })
+}
+
+/// A definition may have a name made with string addition and no comma before its first argument.
+pub(super) fn prefix<'a>(b: &Builder, s: &'a str, minimum: u8) -> Result<(String, &'a str)> {
+    let mut p = parser(b, s)?;
+    let result = p.parse(minimum, 0)?;
+    Ok((result, &s[s.len() - p.tail.len()..]))
 }
 
 pub(super) fn key(b: &Builder, s: &str) -> Result<String> {
@@ -39,9 +57,20 @@ pub(super) fn target(b: &Builder, s: &str) -> Result<String> {
     named(b, s, true)
 }
 
+/// A scalar name needing neither Unicode case folding nor subscript parsing.
+pub(super) fn identifier(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.as_bytes()[0].is_ascii_digit()
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
 fn named(b: &Builder, s: &str, open: bool) -> Result<String> {
+    if identifier(s.trim()) {
+        return Ok(s.trim().to_ascii_lowercase());
+    }
     let s = s.to_lowercase();
-    let mut p = Parser { tail: &s, b, vars: &b.vars, fuel: 128, open };
+    let mut p = Parser { tail: &s, b, vars: &b.vars, fuel: 128, open, outputs: Vec::new() };
     let k = p.variable(0, false)?;
     if !p.tail.trim().is_empty() {
         return Err("invalid assignment".into());
@@ -66,23 +95,170 @@ pub(super) fn within(b: &Builder, k: i64, [least, most]: [(&str, &BTreeSet<i64>)
 }
 
 /// Stands around a formula inside a text, in place of the number it gives.
-const FOLLOWS: char = '\u{3}';
+pub(super) const FOLLOWS: char = '\u{3}';
 /// Stands around a test inside a text, in place of what the inputs choose by it.
-const CHOSEN: char = '\u{4}';
+pub(super) const CHOSEN: char = '\u{4}';
 
 /// What stands in a text where the inputs choose one of two.
-pub(super) fn chosen(test: &str) -> String {
-    format!("{CHOSEN}{test}{CHOSEN}")
+pub(super) fn chosen(shared: &Shared, test: &str, yes: &str, no: &str) -> String {
+    // Refer to the arms by index so joining a branch never doubles all preceding text.
+    let mut choices = shared.strings.borrow_mut();
+    let i = choices.len();
+    let bytes = test.len() + yes.len() + no.len();
+    let total = shared.string_bytes.get().saturating_add(bytes);
+    if i < MAX_NAMES && bytes <= 8192 && total <= MAX_DEFINITION {
+        shared.string_bytes.set(total);
+        choices.push([test.to_owned(), yes.to_owned(), no.to_owned()]);
+        format!("{CHOSEN}{i}{CHOSEN}")
+    } else {
+        format!("{CHOSEN}!{test}{CHOSEN}")
+    }
 }
 
 /// Whether nothing in a text is left to the inputs. The formulas that say what is become needs.
 pub(super) fn settled(b: &Builder, text: &str) -> bool {
     for (mark, choice) in [(CHOSEN, true), (FOLLOWS, false)] {
         for formula in text.split(mark).skip(1).step_by(2) {
-            if choice { b.choose(formula) } else { b.need(formula) }
+            if choice {
+                let choices = b.shared.strings.borrow();
+                let test = formula.parse::<usize>().ok().and_then(|i| choices.get(i));
+                b.choose(test.map_or_else(|| formula.trim_start_matches('!'), |v| &v[0]));
+            } else {
+                b.need(formula.split_once(':').map_or(formula, |p| p.0));
+            }
         }
     }
     !text.contains([CHOSEN, FOLLOWS])
+}
+
+/// Equality with a literal where a branch or a formatted value remains in the
+/// text. Keep the tests as formulas rather than spelling out their combinations.
+struct Comparison<'a> {
+    b: &'a Builder,
+    choices: &'a [[String; 3]],
+    known: BTreeMap<(usize, String), String>,
+    remaining: usize,
+}
+
+impl Comparison<'_> {
+    fn bit(&self, test: &str) -> Option<String> {
+        if let Ok(value) = number(test) {
+            return Some(u8::from(value != 0.).to_string());
+        }
+        let yes_no = self.b.data["parameters"].as_array().into_iter().flatten().any(|p| p["name"] == test && p["kind"] == "yesno");
+        if yes_no || algebra::is_test(test) { Some(test.into()) } else { self.b.shared.keep(format!("if({test},1,0)")).ok() }
+    }
+
+    fn inverse(&self, test: &str) -> Option<String> {
+        if let Ok(value) = number(test) {
+            return Some(u8::from(value == 0.).to_string());
+        }
+        if let Some(inner) = test.strip_prefix("not(").and_then(|s| s.strip_suffix(')')) {
+            return self.bit(inner);
+        }
+        self.b.shared.keep(flow::negated(test)).ok()
+    }
+
+    fn choice(&mut self, id: usize, literal: &str, depth: usize) -> Option<String> {
+        let key = (id, literal.to_owned());
+        if let Some(value) = self.known.get(&key) {
+            return Some(value.clone());
+        }
+        let choices = self.choices;
+        let [test, yes, no] = choices.get(id)?;
+        let test = self.b.shared.answered(test.clone());
+        let result = if let Ok(answer) = number(&test) {
+            self.equal(if answer == 0. { no } else { yes }, literal, id, depth + 1)?
+        } else {
+            let yes = self.equal(yes, literal, id, depth + 1)?;
+            let no = self.equal(no, literal, id, depth + 1)?;
+            match (yes.as_str(), no.as_str()) {
+                (a, b) if a == b => yes,
+                ("1", "0") => self.bit(&test)?,
+                ("0", "1") => self.inverse(&test)?,
+                _ => self.b.shared.keep(format!("if({test},{yes},{no})")).ok()?,
+            }
+        };
+        self.known.insert(key, result.clone());
+        Some(result)
+    }
+
+    fn equal(&mut self, text: &str, literal: &str, parent: usize, depth: usize) -> Option<String> {
+        if depth > 32 {
+            return None;
+        }
+        self.remaining = self.remaining.checked_sub(1 + text.len())?;
+        let Some(first) = text.find([CHOSEN, FOLLOWS]) else { return Some(u8::from(text == literal).to_string()) };
+        let last = text.rfind([CHOSEN, FOLLOWS])?;
+        if first == last {
+            return None;
+        }
+        let Some(needle) = literal.strip_prefix(&text[..first]).and_then(|s| s.strip_suffix(&text[last + 1..])) else {
+            return Some("0".into());
+        };
+        let mut rest = &text[first..=last];
+        let mut conditions = BTreeSet::new();
+        let mut unknown = false;
+        while let Some(mark) = rest.chars().next() {
+            if !matches!(mark, CHOSEN | FOLLOWS) {
+                return needle.is_empty().then(|| "0".to_owned());
+            }
+            let (field, tail) = rest[1..].split_once(mark)?;
+            // A nonempty match across fields would need the lengths of all possible prefixes.
+            if !needle.is_empty() && !tail.is_empty() {
+                return None;
+            }
+            rest = tail;
+            let test = if mark == CHOSEN {
+                let id = field.parse::<usize>().ok().filter(|id| *id < parent)?;
+                self.choice(id, needle, depth)?
+            } else {
+                // A separate accuracy field can be empty, as can the main part of a split
+                // fraction under one inch. Plain text inputs also have no minimum length.
+                let known = field.split_once(':').is_some_and(|(value, spec)| {
+                    !value.is_empty()
+                        && !spec.ends_with(":extra")
+                        && !spec.contains("*7")
+                        && openarchistudio_oas::number::dimension(spec, 0.).is_ok_and(|s| !s.is_empty())
+                });
+                if needle.is_empty() && known {
+                    return Some("0".into());
+                }
+                unknown = true;
+                continue;
+            };
+            if test == "0" {
+                return Some(test);
+            }
+            if test != "1" {
+                conditions.insert(test);
+            }
+        }
+        if unknown {
+            return None;
+        }
+        let mut result = "1".to_string();
+        for condition in conditions {
+            result = if result == "1" { condition } else { self.b.shared.keep(format!("and({result},{condition})")).ok()? };
+        }
+        Some(result)
+    }
+}
+
+fn compare(b: &Builder, a: &str, op: &str, c: &str) -> Option<String> {
+    if b.shared.structural || !matches!(op, "=" | "#" | "<>") || !a.starts_with('"') || !c.starts_with('"') {
+        return None;
+    }
+    let (a, c) = (string(a).ok()?, string(c).ok()?);
+    let (text, literal) = match (a.contains([CHOSEN, FOLLOWS]), c.contains([CHOSEN, FOLLOWS])) {
+        (true, false) => (a, c),
+        (false, true) => (c, a),
+        _ => return None,
+    };
+    let choices = b.shared.strings.borrow();
+    let mut comparison = Comparison { b, choices: &choices, known: BTreeMap::new(), remaining: 8192 };
+    let equal = comparison.equal(&text, &literal, usize::MAX, 0)?;
+    if op == "=" { Some(equal) } else { comparison.inverse(&equal) }
 }
 
 /// A text in quotes at the start of `source`, and what follows it.
@@ -93,7 +269,7 @@ pub(super) fn quoted(source: &str) -> Option<(&str, &str)> {
 }
 
 /// About how wide a text is in letters `size` high, in the units of `size`. What the inputs write in it counts as four digits.
-fn width(shared: &Shared, text: &str, size: &str) -> Result<String> {
+pub(super) fn width(shared: &Shared, text: &str, size: &str) -> Result<String> {
     let mut letters = String::new();
     for (i, part) in text.split([CHOSEN, FOLLOWS]).enumerate() {
         letters.push_str(if i % 2 == 0 { part } else { "0000" });
@@ -282,87 +458,103 @@ fn inches(whole: f64, suffix: &str) -> Option<(f64, &str)> {
     Some((whole, suffix.strip_prefix('"')?))
 }
 
-/// A number as a format of STR writes it: flags, a width, decimals and a unit.
-fn dimension(format: &str, x: f64) -> Result<String> {
-    if format.ends_with("fi") {
-        return fraction(format, x);
+/// Both outputs of one STR, as literals or as formatted fields of one live value.
+/// If the format itself is a choice, apply it separately on each side before joining.
+fn formatted(b: &Builder, spec: &str, value: &str, extra: bool, budget: &mut usize) -> Result<[String; 2]> {
+    use openarchistudio_oas::number::dimension;
+    if *budget == 0 || spec.len() > 1024 {
+        return Err("STR format choice limit".into());
     }
-    let unsupported = "unsupported STR format";
-    // Without a format it is written as the project writes lengths.
-    let body = if format.is_empty() { "%.3m" } else { format }.strip_prefix('%').ok_or(unsupported)?;
-    let digits = |text: &str| text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
-    let start = body.find(|c: char| !matches!(c, '-' | '+' | ' ' | '#' | '0' | '~' | '^' | '*')).unwrap_or(body.len());
-    let (flags, rest) = body.split_at(start);
-    let (width, rest) = rest.split_at(digits(rest));
-    let (decimals, unit) = match rest.strip_prefix('.').map(|tail| tail.split_at(digits(tail))) {
-        Some(("", unit)) => ("0", unit),
-        Some(parts) => parts,
-        None => ("", rest),
-    };
-    let by = match unit {
-        // Without a unit it is the number as it stands.
-        "" | "m" | "sqm" | "cum" | "dd" => 1.,
-        "dm" => 10.,
-        "cm" => 100.,
-        "mm" | "l" => 1000.,
-        "sqcm" => 1e4,
-        "sqmm" | "cucm" => 1e6,
-        "cumm" => 1e9,
-        "df" => 1. / 0.3048,
-        "di" => 1. / 0.0254,
-        "sqf" => 1. / (0.3048 * 0.3048),
-        "sqi" => 1. / (0.0254 * 0.0254),
-        "cuy" => 1. / (0.9144 * 0.9144 * 0.9144),
-        "cuf" => 1. / (0.3048 * 0.3048 * 0.3048),
-        "cui" => 1. / (0.0254 * 0.0254 * 0.0254),
-        // 231 cubic inches.
-        "gal" => 1. / (231. * 0.0254 * 0.0254 * 0.0254),
-        "pt" => 72. / 0.0254,
-        "gr" => 400. / 360.,
-        "rad" => std::f64::consts::PI / 180.,
-        _ => return Err(unsupported.into()),
-    };
-    let decimals = if decimals.is_empty() { 2 } else { decimals.parse::<usize>().ok().filter(|n| *n <= 12).ok_or(unsupported)? };
-    let width = if width.is_empty() { 0 } else { width.parse::<usize>().ok().filter(|n| *n <= 64).ok_or(unsupported)? };
-    let mut text = format!("{:.decimals$}", x * by);
-    if text.trim_start_matches('-').chars().all(|c| matches!(c, '0' | '.')) {
-        text = text.trim_start_matches('-').to_owned();
-    }
-    if let Some((whole, part)) = text.split_once('.')
-        && (flags.contains('#') || flags.contains('~') && part.bytes().all(|c| c == b'0'))
-    {
-        let part = part.trim_end_matches('0');
-        text = if part.is_empty() { whole.to_owned() } else { format!("{whole}.{part}") };
-    }
-    if x >= 0. && flags.contains('+') {
-        text.insert(0, '+');
-    }
-    Ok(if flags.contains('-') { format!("{text:<width$}") } else { format!("{text:>width$}") })
-}
-
-fn fraction(format: &str, x: f64) -> Result<String> {
-    let mut denominator = format
-        .strip_prefix("%0.")
-        .and_then(|v| v.strip_suffix("fi"))
-        .and_then(|d| d.parse::<u32>().ok())
-        .filter(|d| d.is_power_of_two() && *d <= 256)
-        .ok_or("unsupported STR format")?;
-    let ticks = (x.abs() / 0.0254 * f64::from(denominator)).round() as u64;
-    let whole = ticks / u64::from(denominator);
-    let mut remainder = (ticks % u64::from(denominator)) as u32;
-    let mut result = format!("{}{whole}", if x < 0. && ticks > 0 { "-" } else { "" });
-    if remainder > 0 {
-        while remainder.is_multiple_of(2) {
-            denominator /= 2;
-            remainder /= 2;
+    *budget -= 1;
+    if let Some((head, rest)) = spec.split_once(CHOSEN) {
+        let (id, tail) = rest.split_once(CHOSEN).ok_or("invalid STR choice")?;
+        let [test, yes, no] =
+            id.parse::<usize>().ok().and_then(|i| b.shared.strings.borrow().get(i).cloned()).ok_or("unresolved STR choice")?;
+        let mut branch = |part: &str| formatted(b, &format!("{head}{part}{tail}"), value, extra, budget);
+        if let Some(answer) = cases::settled(&b.shared, &b.guard, &test) {
+            return branch(if answer == 0. { &no } else { &yes });
         }
-        result.push_str(&format!(" {remainder}/{denominator}"));
+        let yes = branch(&yes)?;
+        let no = branch(&no)?;
+        return Ok(std::array::from_fn(|i| if yes[i] == no[i] { yes[i].clone() } else { chosen(&b.shared, &test, &yes[i], &no[i]) }));
     }
-    result.push('"');
-    Ok(result)
+    if spec.contains(FOLLOWS) {
+        settled(b, spec);
+        return Err("dynamic STR format".into());
+    }
+    if spec.contains(':') || value.starts_with('"') {
+        return Err("invalid STR argument".into());
+    }
+    let spec = if spec.is_empty() { "%.3m" } else { spec };
+    let write = |spec: &str| -> Result<String> {
+        if let Ok(n) = number(value) {
+            return dimension(spec, n);
+        }
+        dimension(spec, 0.)?;
+        Ok(format!("{FOLLOWS}{value}:{spec}{FOLLOWS}"))
+    };
+    let text = write(spec)?;
+    let additional = if extra && ["*1", "*2", "*3", "*4", "*7"].iter().any(|flag| spec.contains(flag)) {
+        write(&format!("{spec}:extra"))?
+    } else {
+        String::new()
+    };
+    Ok([text, additional])
 }
 
 impl<'a> Parser<'a> {
+    fn complete(&mut self) -> Result<String> {
+        let result = self.parse(0, 0)?;
+        if !self.tail.trim().is_empty() {
+            return Err(format!("untranslated expression near {}", short(self.tail)));
+        }
+        Ok(result)
+    }
+
+    fn str_value(&mut self, depth: u8) -> Result<String> {
+        let separate = self.eat("{2}");
+        if !self.eat("(") {
+            return Err("expected STR arguments".into());
+        }
+        let first = self.parse(0, depth + 1)?;
+        if !self.eat(",") {
+            return Err("missing STR value".into());
+        }
+        let second = self.parse(0, depth + 1)?;
+        let (spec, value, output) = if first.starts_with('"') {
+            let out = if separate && self.eat(",") { Some(self.variable(depth + 1, true)?) } else { None };
+            (string(&first)?, second, out)
+        } else {
+            if separate || !self.eat(",") {
+                return Err("missing STR decimals".into());
+            }
+            let third = self.parse(0, depth + 1)?;
+            let known = |text: &str| {
+                number(text).ok().or_else(|| cases::settled(&self.b.shared, &self.b.guard, text)).ok_or_else(|| {
+                    self.b.need(text);
+                    "dynamic STR precision"
+                })
+            };
+            let (width, decimals) = (known(&second)?, known(&third)?);
+            if width.fract() != 0.
+                || decimals.fract() != 0.
+                || width.abs() > 100.
+                || !(0.0..=20.).contains(&decimals)
+                || decimals >= width.abs()
+            {
+                return Err("unsupported STR format".into());
+            }
+            (format!("%{}.{}", width as i32, decimals as usize), first, None)
+        };
+        if !self.eat(")") {
+            return Err("unsupported STR output".into());
+        }
+        let [text, extra] = formatted(self.b, &spec, &value, output.is_some(), &mut 63)?;
+        if let Some(output) = output {
+            self.outputs.push((output, extra));
+        }
+        Ok(json!(text).to_string())
+    }
     fn eat(&mut self, token: &str) -> bool {
         if let Some(tail) = self.tail.trim_start().strip_prefix(token) {
             self.tail = tail;
@@ -523,8 +715,8 @@ impl<'a> Parser<'a> {
             return checked(x);
         }
         let loose = {
-            let head = self.tail.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default().to_lowercase();
-            self.b.vars.never_set(&head)
+            let head = self.tail.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
+            self.tail[head.len()..].trim_start().starts_with(['.', '[', '~']) && self.b.vars.never_set(&head.to_lowercase())
         };
         let open = std::mem::replace(&mut self.open, true);
         let name = self.variable(depth, loose);
@@ -547,47 +739,7 @@ impl<'a> Parser<'a> {
             _ => name,
         };
         if name == "str" {
-            self.eat("{2}");
-            if !self.eat("(") {
-                return Err("expected STR arguments".into());
-            }
-            let first = self.parse(0, depth + 1)?;
-            if !self.eat(",") {
-                return Err("missing STR value".into());
-            }
-            let second = self.parse(0, depth + 1)?;
-            let known = |v: &str| number(v).map_err(|_| "dynamic text".to_owned());
-            // A number the inputs choose is written where the text is shown. No script can tell what it says.
-            let shown = |v: &str| Ok(json!(format!("{FOLLOWS}{v}{FOLLOWS}")).to_string());
-            if first.starts_with('"') && self.eat(",") {
-                self.variable(depth + 1, true)?;
-            }
-            let text = if first.starts_with('"') {
-                if string(&first)?.contains([CHOSEN, FOLLOWS]) {
-                    return if self.eat(")") { Ok(first) } else { Err("unsupported STR output".into()) };
-                }
-                match known(&second) {
-                    Ok(value) => dimension(&string(&first)?, value)?,
-                    Err(_) => return if self.eat(")") { shown(&second) } else { Err("unsupported STR output".into()) },
-                }
-            } else {
-                // A number, how wide it is at least and how many decimals it has.
-                if !self.eat(",") {
-                    return Err("missing STR decimals".into());
-                }
-                let (width, decimals) = (known(&second)?, known(&self.parse(0, depth + 1)?)?);
-                let Ok(value) = known(&first) else {
-                    return if self.eat(")") { shown(&first) } else { Err("unsupported STR output".into()) };
-                };
-                if !(0.0..=64.).contains(&width) || !(0.0..=12.).contains(&decimals) {
-                    return Err("unsupported STR format".into());
-                }
-                format!("{value:>width$.decimals$}", width = width as usize, decimals = decimals as usize)
-            };
-            if !self.eat(")") {
-                return Err("unsupported STR output".into());
-            }
-            return Ok(json!(text).to_string());
+            return self.str_value(depth);
         }
         if self.eat("(") {
             if name == "ntr" {
@@ -657,7 +809,8 @@ impl<'a> Parser<'a> {
                 }
                 // What nothing has made a list has no size.
                 let Some(sizes) = sizes else { return Ok("0".into()) };
-                let Some(declared) = sizes.split(',').nth(dim) else { return Ok("0".into()) };
+                // The second dimension may itself be a conditional expression.
+                let Some(declared) = sizes.splitn(2, ',').nth(dim) else { return Ok("0".into()) };
                 if declared != "0" {
                     return Ok(declared.into());
                 }
@@ -707,7 +860,7 @@ impl<'a> Parser<'a> {
                 return Err("unclosed function".into());
             }
             if name == "bittest" || name == "bitset" {
-                if args.len() != if name == "bitset" { 3 } else { 2 } {
+                if args.len() != 2 && (name != "bitset" || args.len() != 3) {
                     return Err("invalid bit operation".into());
                 }
                 let bit = args[1].parse::<u32>().ok().filter(|n| *n < 32).ok_or("invalid bit number")?;
@@ -721,7 +874,7 @@ impl<'a> Parser<'a> {
                 if name == "bittest" {
                     return self.keep(test);
                 }
-                let val = &args[2];
+                let val = args.get(2).map_or("1", String::as_str);
                 if let (Ok(x), Ok(v)) = (a.parse::<i32>(), val.parse::<i32>()) {
                     return Ok((if v == 0 { x & !(1 << bit) } else { x | (1 << bit) }).to_string());
                 }
@@ -797,7 +950,9 @@ impl<'a> Parser<'a> {
             return self.keep(format!("{name}({})", args.join(",")));
         }
         let either = |test: &str, a: String, c: String| match (a.starts_with('"'), c.starts_with('"')) {
-            (true, true) if flow::worded("string:", &string(&a)?, &string(&c)?) => Ok(json!(chosen(test)).to_string()),
+            (true, true) if flow::worded("string:", &string(&a)?, &string(&c)?) => {
+                Ok(json!(chosen(&self.b.shared, test, &string(&a)?, &string(&c)?)).to_string())
+            }
             (false, false) => self.keep(format!("if({test},{a},{c})")),
             _ => Err("dynamic array index".into()),
         };
@@ -806,7 +961,17 @@ impl<'a> Parser<'a> {
 
     /// What a name stands for.
     fn value(&self, name: &str) -> Result<String> {
-        if let Some(text) = self.vars.get(&format!("string:{name}")) {
+        if name == "glob_modpar_name"
+            && let Some(edited) = self.vars.get(settings::EDITING)
+        {
+            return limited(json!(edited).to_string());
+        }
+        if let Some(text) = tagged(self.vars, "string:", name) {
+            // Two different group handles cannot be used as one. A replay
+            // of the selecting branch gives this read its concrete handle.
+            if text.starts_with('\u{1}') && !settled(self.b, text) {
+                return Err("group the inputs choose".into());
+            }
             return limited(json!(text).to_string());
         }
         match name {
@@ -817,6 +982,12 @@ impl<'a> Parser<'a> {
                 Some(value) => Ok(value.clone()),
                 None if name.contains("[0]") => Ok("0".into()),
                 None if self.b.vars.never_set(name.split(['.', '[']).next().unwrap_or(name)) => {
+                    if let Some(value) = self.b.lettering.placement_default(name) {
+                        return Ok(value);
+                    }
+                    if self.b.vars.counters.contains(name) {
+                        return Ok("0".into());
+                    }
                     self.b.unset.borrow_mut().insert(name.to_owned());
                     Ok("0".into())
                 }
@@ -825,12 +996,43 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Every placement in the group has a GUID, but the strings themselves
+    /// can differ. Only comparisons to an empty or null ID have a known
+    /// answer. Never substitute one instance's ID for the rest.
+    fn assigned_test(&mut self) -> Option<String> {
+        const KEY: &str = "glob_intguid";
+        let text = self.tail.trim_start();
+        if !text.get(..KEY.len())?.eq_ignore_ascii_case(KEY) {
+            return None;
+        }
+        let rest = text[KEY.len()..].trim_start();
+        let op = ["=", "<>", "#"].into_iter().find(|op| rest.starts_with(*op))?;
+        let (null, tail) = quoted(&rest[op.len()..])?;
+        let next = tail.trim_start();
+        if !matches!(null, "" | "{00000000-0000-0000-0000-000000000000}")
+            || !(next.is_empty()
+                || next.starts_with([')', ',', '|', '&', '@'])
+                || ["and", "or", "exor"].iter().any(|op| next.get(..op.len()).is_some_and(|word| word.eq_ignore_ascii_case(op))))
+        {
+            return None;
+        }
+        self.tail = tail;
+        Some(u8::from(op != "=").to_string())
+    }
+
     fn parse(&mut self, minimum: u8, depth: u8) -> Result<String> {
         if depth > 32 || self.fuel == 0 {
             return Err("expression complexity limit".into());
         }
         self.fuel -= 1;
-        let mut a = self.atom(depth)?;
+        let mut a = if self.b.vars.assigned
+            && minimum <= 3
+            && let Some(test) = self.assigned_test()
+        {
+            test
+        } else {
+            self.atom(depth)?
+        };
         loop {
             let tail = self.tail.trim_start();
             let Some((op, level)) = [
@@ -873,16 +1075,172 @@ impl<'a> Parser<'a> {
                 _ => op,
             };
             let b = self.parse(level + 1, depth + 1)?;
-            if op != "+"
-                && ![&a, &b].into_iter().all(|text| !text.starts_with('"') || string(text).is_ok_and(|text| settled(self.b, &text)))
-            {
-                return Err("text that follows the inputs compared".into());
+            if let Some(test) = compare(self.b, &a, op, &b) {
+                a = test;
+            } else {
+                if op != "+"
+                    && ![&a, &b].into_iter().all(|text| !text.starts_with('"') || string(text).is_ok_and(|text| settled(self.b, &text)))
+                {
+                    return Err("text that follows the inputs compared".into());
+                }
+                a = self.keep(combine(&a, op, &b)?)?;
             }
-            a = self.keep(combine(&a, op, &b)?)?;
             if level <= 3 {
                 a = self.b.shared.answered(a);
             }
         }
         limited(a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_worker_slots_keep_string_priority_and_remove_stale_surface_and_input_links() {
+        let mut b = Builder::new();
+        let key = "a".repeat(128);
+        b.vars.insert(key.clone(), "3".into());
+        b.vars.insert(format!("{SURFACE}{key}"), "Finish".into());
+        let upper = key.to_ascii_uppercase();
+        assert!(matches!(Binding::read(&mut b, &upper).unwrap(), Binding::Surface(v, s) if v == "3" && s == "Finish"));
+        b.vars.insert(format!("string:{key}"), "words".into());
+        b.vars.insert(format!("{}{key}", labels::INPUT), format!("{key}\0words"));
+        assert!(matches!(Binding::read(&mut b, &upper).unwrap(), Binding::Text(v) if v == "words"));
+        Binding::Number("7".into()).set(&mut b.vars, key.clone()).unwrap();
+        assert!(matches!(Binding::read(&mut b, &upper).unwrap(), Binding::Number(v) if v == "7"));
+        assert!(!b.vars.contains_key(&format!("{}{key}", labels::INPUT)));
+        assert!(target(&b, &format!("{key}a")).is_err());
+    }
+
+    #[test]
+    fn placement_worker_slots_keep_complete_dictionary_keys_indices_and_legacy_coordinates() {
+        let mut b = Builder::new();
+        let path = format!("record.{}", "я".repeat(74));
+        let input = format!("RECORD.{}", "Я".repeat(74));
+        b.vars.insert("dict:record".into(), String::new());
+        Binding::Text("x".into()).set(&mut b.vars, path.clone()).unwrap();
+        assert_eq!(key(&b, &input).unwrap(), path);
+        assert!(matches!(Binding::read(&mut b, &input).unwrap(), Binding::Text(v) if v == "x"));
+        assert_eq!(key(&b, " X~ ").unwrap(), "symb_pos_x");
+        assert_eq!(key(&b, "A[1+2]").unwrap(), "a[3]");
+        assert!(key(&b, "1a").is_err());
+        assert!(key(&b, "a + 2").is_err());
+    }
+
+    #[test]
+    fn plan_text_compare_empty_keeps_both_toggles_and_a_repeated_choice() {
+        let mut b = Builder::new();
+        b.shared.on = true;
+        let left = chosen(&b.shared, "Show", "Метка", "");
+        let right = chosen(&b.shared, "Room", "", "Комната");
+        b.vars.insert("string:title".into(), format!("{left}{right}{left}"));
+        let empty = expr(&b, r#"title = """#).unwrap();
+        let present = expr(&b, r#""" <> title"#).unwrap();
+        for (guard, expected) in [("and(not(Show),Room)", 1.), ("Show", 0.), ("not(Room)", 0.)] {
+            let guard = Some(guard.to_string());
+            assert_eq!(cases::settled(&b.shared, &guard, &empty), Some(expected), "{empty}");
+            assert_eq!(cases::settled(&b.shared, &guard, &present), Some(1. - expected), "{present}");
+        }
+        assert!(b.needs.borrow().is_empty());
+        assert!(b.shared.choice.borrow().is_none());
+    }
+
+    #[test]
+    fn plan_text_compare_literal_reads_the_selected_arm_not_the_choice_number() {
+        let mut b = Builder::new();
+        b.shared.on = true;
+        b.input("Flag", "yesno", json!(false)).unwrap();
+        let arm = chosen(&b.shared, "Flag", "вход", "выход");
+        b.vars.insert("string:word".into(), arm);
+        assert_eq!(expr(&b, r#""А: " + word + "." = "А: вход.""#).unwrap(), "Flag");
+        assert_eq!(expr(&b, r##""выход" # word"##).unwrap(), "Flag");
+        assert_eq!(expr(&b, r#"word = "окно""#).unwrap(), "0");
+        assert_eq!(expr(&b, r#"word <> """#).unwrap(), "1");
+        assert!(b.needs.borrow().is_empty());
+    }
+
+    #[test]
+    fn plan_text_compare_never_guesses_a_split_number_is_nonempty() {
+        let mut b = Builder::new();
+        b.shared.on = true;
+        b.vars.insert("length".into(), "Width".into());
+        assert_eq!(expr(&b, r#"str("%.2mm",length) <> """#).unwrap(), "1");
+        Binding::read(&mut b, r#"str{2}("%*7.16fi",length,fraction)"#).unwrap();
+        assert_eq!(expr(&b, r#"fraction + " " = """#).unwrap(), "0");
+        assert!(b.needs.borrow().is_empty());
+        for source in [r#"fraction = """#, r#"str{2}("%*7.16fi",length) <> """#, r#"str("%.2m",length) = "1.00""#] {
+            assert!(expr(&b, source).is_err(), "{source}");
+        }
+        assert!(b.needs.borrow().iter().any(|name| name == "Width"));
+    }
+
+    #[test]
+    fn plan_text_compare_shared_arms_stay_bounded_and_unknowns_need_a_retry() {
+        let mut b = Builder::new();
+        b.shared.on = true;
+        let mut text = chosen(&b.shared, "Show", "Label", "");
+        for _ in 0..18 {
+            text = chosen(&b.shared, "Aux", &text, &text);
+        }
+        b.vars.insert("string:name".into(), text);
+        let empty = expr(&b, r#"name = """#).unwrap();
+        assert_eq!(cases::settled(&b.shared, &Some("Show".into()), &empty), Some(0.));
+        assert_eq!(cases::settled(&b.shared, &Some("not(Show)".into()), &empty), Some(1.));
+        assert!(b.needs.borrow().is_empty());
+        b.vars.insert("string:missing".into(), format!("{CHOSEN}!Mode{CHOSEN}"));
+        assert!(expr(&b, r#"missing = """#).is_err());
+        assert!(b.needs.borrow().iter().any(|test| test == "Mode"));
+    }
+
+    #[test]
+    fn plan_text_str_separates_extra_accuracy_for_a_second_label() {
+        let mut b = Builder::new();
+        let Binding::Text(whole) = Binding::read(&mut b, r#"str{2}("%*7.16ffi", 0.32385, fraction)"#).unwrap() else { panic!() };
+        assert_eq!(whole, "1'-");
+        assert_eq!(b.vars["string:fraction"], "3/4\"");
+        let Binding::Text(whole) = Binding::read(&mut b, r#"str{2}("%*2.0mm", 1.23475, fraction)"#).unwrap() else { panic!() };
+        assert_eq!(whole, "1234");
+        assert_eq!(b.vars["string:fraction"], "75");
+        b.vars.insert("length".into(), "Length".into());
+        let Binding::Text(whole) = Binding::read(&mut b, r#"str{2}("%*7.16ffi", length, fraction)"#).unwrap() else { panic!() };
+        assert_eq!(whole, format!("{FOLLOWS}Length:%*7.16ffi{FOLLOWS}"));
+        let extra = b.vars["string:fraction"].trim_matches(FOLLOWS).strip_prefix("Length:").unwrap();
+        assert_eq!(openarchistudio_oas::number::dimension(extra, 0.32385).unwrap(), "3/4\"");
+        assert_eq!(openarchistudio_oas::number::dimension(extra, 0.3048).unwrap(), "");
+        Binding::read(&mut b, r#"str{2}("%.1mm", length, fraction)"#).unwrap();
+        assert_eq!(b.vars["string:fraction"], "");
+    }
+
+    #[test]
+    fn plan_text_str_padding_also_follows_adjustable_values() {
+        let mut b = Builder::new();
+        b.vars.insert("length".into(), "Length".into());
+        let label = |source| string(&rhs(&b, source).unwrap()).unwrap();
+        assert_eq!(label("str(12.5,-8,2)"), "12.50   ");
+        assert_eq!(label("str(length,-8,2)"), format!("{FOLLOWS}Length:%-8.2{FOLLOWS}"));
+        assert_eq!(label("str(5,100,20)").chars().count(), 100);
+        for bad in ["str(1,-101,1)", "str(1,32,21)", "str(1,2.5,1)", "str(1,3,1.5)"] {
+            assert!(rhs(&b, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn plan_text_str_uses_the_chosen_format_for_the_number() {
+        let mut b = Builder::new();
+        b.shared.on = true;
+        b.vars.insert("length".into(), "Length".into());
+        b.vars.insert("string:unit".into(), chosen(&b.shared, "Flag", "mm", "cm"));
+        let sides = |source| {
+            let result = string(&rhs(&b, source).unwrap()).unwrap();
+            let index = result.trim_matches(CHOSEN).parse::<usize>().unwrap();
+            b.shared.strings.borrow()[index].clone()
+        };
+        assert_eq!(sides(r#"str("%.1" + unit, 1.25)"#), ["Flag", "1250.0", "125.0"].map(str::to_owned));
+        assert_eq!(
+            sides(r#"str{2}("%.1" + unit, length)"#),
+            ["Flag".to_owned(), format!("{FOLLOWS}Length:%.1mm{FOLLOWS}"), format!("{FOLLOWS}Length:%.1cm{FOLLOWS}")]
+        );
     }
 }

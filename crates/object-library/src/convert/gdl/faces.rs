@@ -20,6 +20,48 @@ fn place(raw: i32, len: usize) -> Result<usize> {
     usize::try_from(raw).ok().and_then(|n| n.checked_sub(1)).filter(|n| *n < len).ok_or_else(|| "missing point or edge of a face".into())
 }
 
+fn coordinate(shared: &Shared, test: &str, a: &str, c: &str) -> Result<String> {
+    if a == c {
+        return Ok(a.to_owned());
+    }
+    let a = shared.keep(a.to_owned())?;
+    let c = shared.keep(c.to_owned())?;
+    shared.keep(format!("if({test},{a},{c})"))
+}
+
+/// Keep the common placement of the body. An extra step in just one
+/// branch has no effect in the other, including at a pivot that would
+/// be undefined there. The native form still checks every active step.
+fn placement(b: &mut Builder, test: &str, mut yes: Vec<Value>, no: Vec<Value>) -> Result<Vec<Value>> {
+    let shared = yes.iter().zip(&no).take_while(|(a, c)| a == c).count();
+    if yes.len() + no.len() - shared > 32 {
+        return Err("transform limit".into());
+    }
+    let left = yes.split_off(shared);
+    for (on, mut step) in left.into_iter().map(|s| (true, s)).chain(no.into_iter().skip(shared).map(|s| (false, s))) {
+        b.step()?;
+        let (kind, amount, idle) = if step.get("turn").is_some() {
+            ("turn", "degrees", "0")
+        } else if step.get("scale").is_some() {
+            ("scale", "by", "1")
+        } else {
+            return Err("conditional face transform".into());
+        };
+        let gate = |value: &mut Value, idle: &str| -> Result<()> {
+            let active = value.as_str().ok_or("conditional face transform")?;
+            let (a, c) = if on { (active, idle) } else { (idle, active) };
+            *value = json!(coordinate(&b.shared, test, a, c)?);
+            Ok(())
+        };
+        gate(&mut step[kind][amount], idle)?;
+        for at in step[kind]["origin"].as_array_mut().ok_or("conditional face transform")? {
+            gate(at, "0")?;
+        }
+        yes.push(step);
+    }
+    Ok(yes)
+}
+
 impl Faces {
     pub(super) fn is_empty(&self) -> bool {
         self.points.is_empty() && self.edges.is_empty() && self.rings.is_empty()
@@ -32,6 +74,57 @@ impl Faces {
         }
         self.points.push((frame.clone(), [mm(x), mm(y), mm(z)]));
         Ok(())
+    }
+
+    /// Only the new vertex depends on the active axes. Keep the preceding
+    /// body out of the copies made for the alternative paths.
+    pub(super) fn append_vertex(&mut self, mut vertex: Self) -> Result<()> {
+        if vertex.points.len() != 1 || !vertex.edges.is_empty() || !vertex.rings.is_empty() {
+            return Err("conditional face".into());
+        }
+        if self.points.len() >= Body::CORNERS {
+            return Err("body limit".into());
+        }
+        self.points.append(&mut vertex.points);
+        Ok(())
+    }
+
+    /// One set of indexed faces, with the position of each vertex selected
+    /// by the original condition. Never infer correspondence by proximity.
+    pub(super) fn join(mut self, b: &mut Builder, test: &str, other: Self, mismatch: &str) -> Result<Self> {
+        if self.points.len() != other.points.len() || self.edges != other.edges || self.rings != other.rings {
+            return Err(mismatch.to_owned());
+        }
+        if self == other {
+            return Ok(self);
+        }
+        if let Some(shape) = &b.shape {
+            shape.record(b, test);
+            return Err(mismatch.to_owned());
+        }
+        let test = b.shared.keep(test.to_owned())?;
+        for ((frame, point), (mut alternate, mut q)) in self.points.iter_mut().zip(other.points) {
+            if *frame == alternate && *point == q {
+                continue;
+            }
+            b.step()?;
+            let steps = placement(b, &test, std::mem::take(&mut frame.transforms), std::mem::take(&mut alternate.transforms))?;
+            if let Some(mut moved) = frame.or_moved(&test, &alternate) {
+                moved.share(&b.shared)?;
+                *frame = moved;
+            } else {
+                // Different fixed bases: express both points in the same axes
+                // before the outer rotations and stretches are applied.
+                *point = frame.point(&point[0], &point[1], &point[2]);
+                q = alternate.point(&q[0], &q[1], &q[2]);
+                *frame = Frame::default();
+            }
+            frame.transforms = steps;
+            for (p, other) in point.iter_mut().zip(q) {
+                *p = coordinate(&b.shared, &test, p, &other)?;
+            }
+        }
+        Ok(self)
     }
 
     pub(super) fn edge(&mut self, args: &[String]) -> Result<()> {
@@ -82,7 +175,7 @@ impl Faces {
         for (own, p) in &points {
             let p = if together {
                 p.clone()
-            } else if own.transforms.is_empty() {
+            } else if own.transforms == frame.transforms {
                 own.point(&p[0], &p[1], &p[2])
             } else {
                 return Err("points of a body in turning axes".into());
@@ -91,7 +184,9 @@ impl Faces {
             at.push(body.corner(&[x?, y?, z?])?);
         }
         if !together {
+            let transforms = std::mem::take(&mut frame.transforms);
             frame = Frame::default();
+            frame.transforms = transforms;
         }
         for face in &rings {
             b.step()?;
@@ -131,5 +226,45 @@ impl Context<'_> {
         }
         body.face(rings.into_iter().filter(|ring| !ring.is_empty()));
         body.draw(b, frame)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alternative_face_axes_refuse_different_vertex_counts_edges_or_rings() {
+        let mut b = Builder::new();
+        let mut original = Faces::default();
+        for p in [["0", "0", "0"], ["1", "0", "0"], ["0", "1", "0"]] {
+            original.point(&Frame::default(), &p.map(str::to_owned)).unwrap();
+        }
+        original.edges = vec![[0, 1], [1, 2], [2, 0]];
+        original.rings = vec![vec![vec![0, 1, 2]]];
+        let mut fewer = original.clone();
+        fewer.points.pop();
+        let mut reversed = original.clone();
+        reversed.edges[1].reverse();
+        let mut winding = original.clone();
+        winding.rings[0][0].reverse();
+        for other in [fewer, reversed, winding] {
+            let result = original.clone().join(&mut b, "Flag", other, "conditional face");
+            assert_eq!(result.err().as_deref(), Some("conditional face"));
+        }
+    }
+
+    #[test]
+    fn alternative_face_axes_do_not_drop_a_scale_pivot_or_exceed_the_limits() {
+        let mut b = Builder::new();
+        let scale = json!({"scale":{"axis":[1,0,0],"origin":["Width","0","0"],"by":"Factor"}});
+        let steps = placement(&mut b, "Flag", vec![scale.clone()], vec![]).unwrap();
+        assert_eq!(steps[0]["scale"]["by"], "if(Flag,Factor,1)");
+        assert_eq!(steps[0]["scale"]["origin"][0], "if(Flag,Width,0)");
+        let turn = json!({"turn":{"axis":[0,0,1],"origin":["0","0","0"],"degrees":"Angle"}});
+        let long = placement(&mut b, "Flag", vec![scale; 17], vec![turn.clone(); 16]);
+        assert_eq!(long.unwrap_err(), "transform limit");
+        b.limit = b.steps;
+        assert_eq!(placement(&mut b, "Flag", vec![turn], vec![]).unwrap_err(), "operation limit");
     }
 }

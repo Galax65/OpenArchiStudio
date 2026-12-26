@@ -548,6 +548,83 @@ fn plan_grips_use_local_axes_and_keep_the_insertion_point() {
 }
 
 #[test]
+fn library_validation_reserves_only_the_first_accepted_definition() {
+    let mut s = Session::new();
+    let before = s.model.to_json().unwrap();
+    let valid = json!({"name":"Rail","category":"generic","variants":{"A":{}},
+        "body":[{"profile":[[0,0],[100,0],[100,20],[0,20]],"to":80}]});
+    let mut invalid = valid.clone();
+    invalid["body"][0]["to"] = json!("NoSuchInput");
+    let objects = json!([invalid, valid, valid]);
+    assert!(s.execute("object_load", &json!({"objects":objects})).is_err());
+    assert_eq!(s.model.to_json().unwrap(), before);
+    let load = s.execute("object_load", &json!({"objects":objects,"skip_failed":true})).unwrap();
+    assert_eq!(load["loaded"], json!(["Rail"]));
+    assert_eq!(load["skipped"].as_array().unwrap().len(), 2);
+    assert!(load["skipped"][0]["issues"][0].as_str().unwrap().contains("NoSuchInput"));
+    assert!(load["skipped"][1]["issues"][0].as_str().unwrap().contains("multiple definitions"));
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.model.to_json().unwrap(), before);
+}
+
+#[test]
+fn library_validation_delivers_each_inventory_row_and_error_in_source_order() {
+    use openarchistudio_core::files;
+    use serde_json::Value;
+    let s = Session::new();
+    let mut report = files::starter_collection(&s.model).unwrap();
+    let rows = report["entries"].as_array_mut().unwrap();
+    rows[0]["features"] = json!({});
+    rows[1]["definition"] = json!({});
+    rows[2].as_object_mut().unwrap().remove("definition");
+    rows[9]["definition"] = Value::Null;
+    let mut serial = rows.clone();
+    let mut expected = Vec::new();
+    for row in &mut serial {
+        let result = row.get("definition").is_some().then(|| files::check_library_entry(&s.model, row, &Value::Null));
+        expected.push((row["path"].clone(), result.map(|r| r.map(|f| f.library_id))));
+    }
+    let thread = std::thread::current().id();
+    let mut received = Vec::new();
+    files::check_library_entries(&s.model, rows, &Value::Null, None, |row, result| {
+        assert_eq!(std::thread::current().id(), thread);
+        received.push((row["path"].clone(), result.map(|r| r.map(|f| f.library_id))));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(received, expected);
+    assert_eq!(*rows, serial);
+    assert!(rows[0]["features"]["initial"].is_object());
+    assert!(matches!(received[1].1, Some(Err(_))));
+    assert!(received[2].1.is_none());
+    assert!(matches!(received[9].1, Some(Err(_))));
+}
+
+#[test]
+fn library_validation_stops_delivery_on_cancel_or_the_first_consumer_error() {
+    use openarchistudio_core::files;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let s = Session::new();
+    for interrupt in [false, true] {
+        let stop = AtomicBool::new(false);
+        let mut rows = vec![json!({"definition":{}}); 16];
+        let mut delivered = 0;
+        let result = files::check_library_entries(&s.model, &mut rows, &json!({}), Some(&stop), |_, validation| {
+            assert!(matches!(validation, Some(Err(_))));
+            delivered += 1;
+            if interrupt {
+                stop.store(true, Ordering::Relaxed);
+                Ok(())
+            } else {
+                Err(format!("row {delivered}"))
+            }
+        });
+        assert_eq!(result.unwrap_err(), if interrupt { "cancelled" } else { "row 1" });
+        assert_eq!(delivered, 1);
+    }
+}
+
+#[test]
 fn starter_collection_keeps_project_materials_after_a_drawing_language_change() {
     use openarchistudio_core::language::Language;
     for (original, drawings) in [(Language::English, "ru"), (Language::Russian, "de")] {

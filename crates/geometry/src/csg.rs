@@ -11,8 +11,9 @@ use crate::view3d::mul;
 use crate::view3d::sub;
 use std::borrow::Cow;
 
-/// Triangles either solid may have.
-pub const MAX_TRIANGLES: usize = 20_000;
+/// A cutter accepts a solid up to the native mesh size. Building and walking
+/// its partition must still fit the shared work and split budgets.
+pub const MAX_TRIANGLES: usize = 100_000;
 
 /// How near a plane, mm, a point lies on it.
 const EPS: f64 = 1e-5;
@@ -305,6 +306,11 @@ impl<'a> Cutter<'a> {
         Self { tris: tris.into(), tree: None }
     }
 
+    /// Faces of this cutter, including before its first use.
+    pub fn triangles(&self) -> &[[P3; 3]] {
+        &self.tris
+    }
+
     /// Whether it was made of these triangles.
     pub fn is(&self, tris: &[[P3; 3]]) -> bool {
         *self.tris == *tris
@@ -319,15 +325,19 @@ impl<'a> Cutter<'a> {
         Ok(self.tree.insert(tree))
     }
 
-    /// What is left of `solid`, as [`subtract`] says.
-    pub fn cut(&mut self, solid: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
+    /// Check operand sizes even for a cut that can be skipped entirely.
+    pub fn overlaps(&self, solid: &[[P3; 3]]) -> Result<bool, String> {
         for (what, n) in [("the form cut", solid.len()), ("the void", self.tris.len())] {
             if n > MAX_TRIANGLES {
                 return Err(format!("{what} has {n} triangles; it can't have more than {MAX_TRIANGLES} to cut"));
             }
         }
-        let ((lo_s, hi_s), (lo_v, hi_v)) = (bounds(solid), bounds(&self.tris));
-        if (0..3).any(|k| lo_v[k] > hi_s[k] + EPS || hi_v[k] < lo_s[k] - EPS) {
+        Ok(!apart(solid, &self.tris))
+    }
+
+    /// What is left of `solid`, as [`subtract`] says.
+    pub fn cut(&mut self, solid: &[[P3; 3]], meter: &mut Meter) -> Result<Vec<[P3; 3]>, String> {
+        if !self.overlaps(solid)? {
             return Ok(solid.to_vec());
         }
         let mut cut = Difference::new(solid, meter)?;
@@ -578,7 +588,10 @@ mod tests {
         assert!((volume(&got) / (whole / 2.0) - 1.0).abs() < 1e-3, "{} of {whole}", volume(&got));
         // Too many triangles, or too little budget, is said, not attempted without end.
         let many = vec![tube[0]; MAX_TRIANGLES + 1];
-        assert!(subtract(&many, &half, &mut Meter::default()).unwrap_err().contains("20000"));
+        assert!(subtract(&many, &half, &mut Meter::default()).unwrap_err().contains(&format!("more than {MAX_TRIANGLES} to cut")));
+        let away = cuboid([500., 500., 500.], [600., 600., 600.]);
+        let at_limit = &many[..MAX_TRIANGLES];
+        assert_eq!(subtract(at_limit, &away, &mut Meter::default()).unwrap(), at_limit);
         let mut poor = Meter { work: 1000, splits: 1000 };
         assert!(subtract(&tube, &half, &mut poor).unwrap_err().contains("too many faces"));
         // Triangles with corners that aren't numbers, or no area, take nothing and don't crash it.

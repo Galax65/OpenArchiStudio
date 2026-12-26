@@ -133,7 +133,7 @@ impl HostGeometry {
                 let mut points: Vec<_> = m.opening_voids(e).into_iter().flatten().flatten().collect();
                 if points.is_empty() {
                     let dims = m.opening_type(e)?;
-                    let depth = m.thickness(m.wall(o.host)?);
+                    let depth = m.opening_depth_at(m.wall(o.host)?, o.offset);
                     for sx in [-0.5, 0.5] {
                         for sy in [-0.5, 0.5] {
                             for z in [0., dims.height] {

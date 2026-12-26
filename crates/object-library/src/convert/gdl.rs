@@ -16,10 +16,13 @@ mod expr;
 mod faces;
 mod flow;
 mod frame;
+pub(super) mod labels;
 mod leaning;
 pub(super) mod lists;
 mod mass;
+mod polyops;
 mod prism;
+mod profiles;
 mod reckon;
 #[cfg(test)]
 mod script_tests;
@@ -48,8 +51,9 @@ enum Binding {
     /// The number of a surface, and which input's it is.
     Surface(String, String),
     Text(String),
-    /// A list's sizes and its cells: what kind of value, where, and the value.
-    Array(String, Vec<(&'static str, String, String)>),
+    /// Declared dimensions, the live length of a growing list, and
+    /// the cells of all branches (kind, subscript and value).
+    Array(String, Option<String>, Vec<(&'static str, String, String)>),
     Dictionary(Vec<(String, String, String)>),
 }
 
@@ -58,6 +62,25 @@ enum Binding {
 const FIELDS: [&str; 6] = ["", "string:", "dict:", "array:", cells::OPEN, SURFACE];
 /// Beside the number of a surface, the object's own input that stands for it, or a choice among several.
 pub(super) const SURFACE: &str = "surface:";
+
+/// A scalar has at most 128 bytes in its name. Looking up its other
+/// representations should not allocate a String for every absent key.
+/// Indexed names and dictionary paths can be longer; never truncate them.
+fn with_tag<T>(prefix: &str, name: &str, use_key: impl FnOnce(&str) -> T) -> T {
+    let mut buffer = [0; 144];
+    if let Some(key) = buffer.get_mut(..prefix.len() + name.len()) {
+        key[..prefix.len()].copy_from_slice(prefix.as_bytes());
+        key[prefix.len()..].copy_from_slice(name.as_bytes());
+        if let Ok(key) = std::str::from_utf8(key) {
+            return use_key(key);
+        }
+    }
+    use_key(&format!("{prefix}{name}"))
+}
+
+fn tagged<'a>(vars: &'a BTreeMap<String, String>, prefix: &str, name: &str) -> Option<&'a String> {
+    with_tag(prefix, name, |key| vars.get(key))
+}
 
 fn descendants(vars: &BTreeMap<String, String>, prefix: String) -> impl Iterator<Item = (&String, &String)> {
     vars.range(prefix.clone()..).take_while(move |(key, _)| key.starts_with(&prefix))
@@ -85,8 +108,15 @@ impl Binding {
     }
 
     fn read(b: &mut Builder, source: &str) -> Result<Self> {
-        let name = source.trim().to_lowercase();
-        if (name.contains('.') || b.vars.contains_key(&format!("dict:{name}")))
+        let raw = source.trim();
+        let lower;
+        let name = if raw.bytes().all(|c| c.is_ascii() && !c.is_ascii_uppercase()) {
+            raw
+        } else {
+            lower = raw.to_lowercase();
+            &lower
+        };
+        if (name.contains('.') || tagged(&b.vars, "dict:", name).is_some())
             && let Ok(key) = expr::key(b, source)
             && (b.vars.contains_key(&format!("dict:{key}"))
                 || key.contains('.') && FIELDS.iter().any(|p| descendants(&b.vars, format!("{p}{key}.")).next().is_some()))
@@ -98,7 +128,8 @@ impl Binding {
             b.step()?;
             return Ok(Self::Dictionary(fields));
         }
-        if let Ok(key) = expr::target(b, source)
+        if source.contains('[')
+            && let Ok(key) = expr::target(b, source)
             && key.contains(cells::INDEX)
             && let Ok(Self::Dictionary(fields)) =
                 cells::read(b, &key, &|cell| Self::fields(b, cell), &|test, a, c| cells::either(&b.shared, test, a, c))
@@ -107,10 +138,8 @@ impl Binding {
             b.step()?;
             return Ok(Self::Dictionary(fields));
         }
-        if let Some(size) = b.vars.get(&format!("array:{name}")).cloned() {
-            if size.split(',').any(|size| size == "0") {
-                cells::closed(b, &name)?;
-            }
+        if let Some(size) = tagged(&b.vars, "array:", name).cloned() {
+            let length = cells::copied_length(b, name, &size)?;
             let prefix = format!("{name}[");
             let mut cells = Vec::new();
             for kind in ["", "string:", SURFACE] {
@@ -120,31 +149,39 @@ impl Binding {
             }
             b.steps += cells.len();
             b.step()?;
-            return Ok(Self::Array(size, cells));
+            return Ok(Self::Array(size, length, cells));
         }
-        let value = expr::rhs(b, source)?;
+        let value = expr::rhs_with_outputs(b, source)?;
         if value.starts_with('"') {
             return Ok(Self::Text(string(&value)?));
         }
         // Only a variable on its own hands its surface on.
+        if expr::identifier(name) {
+            return Ok(match tagged(&b.vars, SURFACE, name) {
+                Some(surface) if surface != "0" => Self::Surface(value, surface.clone()),
+                _ => Self::Number(value),
+            });
+        }
         let Ok(key) = expr::target(b, source) else { return Ok(Self::Number(value)) };
-        let own = |key: &str| Ok(b.vars.get(&format!("{SURFACE}{key}")).cloned().unwrap_or_else(|| "0".into()));
+        let own = |key: &str| Ok(tagged(&b.vars, SURFACE, key).cloned().unwrap_or_else(|| "0".into()));
         let surface = cells::read(b, &key, &own, &|test, a, c| b.shared.keep(format!("if({test},{a},{c})")))?;
         Ok(if surface == "0" { Self::Number(value) } else { Self::Surface(value, surface) })
     }
 
     fn set(mut self, vars: &mut Variables, name: String) -> Result<()> {
-        let text = format!("string:{name}");
-        let array = format!("array:{name}");
-        let dict = format!("dict:{name}");
-        if vars.contains_key(&dict) && !name.contains('.') && !matches!(&self, Self::Dictionary(_)) {
+        if let Some((list, _)) = name.split_once('[')
+            && vars.get(&format!("array:{list}")).is_some_and(|size| cells::variable_columns(size).is_some())
+        {
+            return Err("dynamic array size".into());
+        }
+        if tagged(vars, "dict:", &name).is_some() && !name.contains('.') && !matches!(&self, Self::Dictionary(_)) {
             // What nobody has set has no fields.
             if !matches!(&self, Self::Number(value) if value == "0") {
                 return Err("cannot change dictionary type".into());
             }
             self = Self::Dictionary(Vec::new());
         }
-        if vars.remove(&dict).is_some() || name.contains('.') {
+        if with_tag("dict:", &name, |key| vars.remove(key)).is_some() || name.contains('.') {
             for prefix in FIELDS {
                 for suffix in [".", "["] {
                     let keys = descendants(vars, format!("{prefix}{name}{suffix}")).map(|(k, _)| k.clone()).collect::<Vec<_>>();
@@ -154,12 +191,16 @@ impl Binding {
                 }
             }
         }
-        vars.remove(&text);
+        // A write breaks the link even if it writes the same spelling.
+        // Only a proven copy can install a new one after this assignment.
+        if with_tag("string:", &name, |key| vars.remove(key)).is_some() {
+            vars.remove(&format!("{}{name}", labels::INPUT));
+        }
         vars.remove(&name);
-        vars.remove(&format!("{SURFACE}{name}"));
-        vars.remove(&format!("{}{name}", cells::OPEN));
-        if vars.remove(&array).is_some() {
-            for prefix in ["", "string:", SURFACE].map(|kind| format!("{kind}{name}[")) {
+        with_tag(SURFACE, &name, |key| vars.remove(key));
+        with_tag(cells::OPEN, &name, |key| vars.remove(key));
+        if with_tag("array:", &name, |key| vars.remove(key)).is_some() {
+            for prefix in ["", "string:", SURFACE, labels::INPUT].map(|kind| format!("{kind}{name}[")) {
                 let keys =
                     vars.range(prefix.clone()..).take_while(|(k, _)| k.starts_with(&prefix)).map(|(k, _)| k.clone()).collect::<Vec<_>>();
                 for key in keys {
@@ -176,10 +217,10 @@ impl Binding {
                 vars.insert(name, value);
             }
             Self::Text(value) => {
-                vars.insert(text, value);
+                vars.insert(format!("string:{name}"), value);
             }
             Self::Dictionary(fields) => {
-                vars.insert(dict, String::new());
+                vars.insert(format!("dict:{name}"), String::new());
                 for (prefix, path, value) in fields {
                     if name.len() + path.len() > 255 {
                         return Err("dictionary path limit".into());
@@ -187,17 +228,22 @@ impl Binding {
                     vars.insert(format!("{prefix}{name}{path}"), value);
                 }
             }
-            Self::Array(size, cells) => {
+            Self::Array(size, length, cells) => {
                 if name.contains('[') {
                     return Err("nested array binding".into());
                 }
-                vars.insert(array, size);
+                vars.insert(format!("array:{name}"), size);
+                if let Some(length) = length {
+                    vars.insert(format!("{}{name}", cells::OPEN), length);
+                }
                 for (kind, index, value) in cells {
                     vars.insert(format!("{kind}{name}{index}"), value);
                 }
             }
         }
-        if vars.len() > 8192 {
+        // A scalar may occupy both its script name and its native input name.
+        // Leave the script its own working space even with a full parameter table.
+        if vars.len() > 2 * source::MAX_SOURCE_FIELDS + 8192 {
             return Err("variable limit".into());
         }
         Ok(())
@@ -237,7 +283,11 @@ pub(super) fn translate(
         let own = |name: &&str| Some(((*name).to_owned(), inputs.get(*name)?.clone()));
         ctx.wall = WALL_THICKNESS.iter().chain(WALL_REVEAL).filter_map(own).collect();
     }
-    ctx.settle(b, entry, scripts, &mut inputs);
+    b.shared.structural = true;
+    let derived = ctx.settle(b, entry, scripts, &mut inputs);
+    if b.size_trial && !derived {
+        return Err("no verified opening dimensions".into());
+    }
     let mut stopped = [false; 2];
     for dialog in [false, true] {
         // Some parts intentionally draw nothing without a model view option.
@@ -257,12 +307,20 @@ pub(super) fn translate(
             if !b.is_empty(list) {
                 continue;
             }
+            b.shared.structural = role != "2DSC";
             stopped[index] = false;
             if index == 1 {
                 ctx.projection = Projection::Never;
             }
             if let Err(e) = ctx.cases(b, entry, scripts, role, &inputs, 0) {
                 stopped[index] = true;
+                // The preview retries only an empty view. When a speculative
+                // replacement must finish both views, a stopped nonempty
+                // model already rules it out. Keep inspecting both views
+                // when looking for the first usable set of inputs.
+                if index == 0 && b.require_both && !b.is_empty(list) {
+                    return Ok(Attempt { dialog, depth, stored: ctx.bodies.contains_key(&entry.path), stopped: [true; 2] });
+                }
                 if dialog {
                     ctx.warn(&format!("dialog: {e}"));
                 } else {
@@ -280,8 +338,13 @@ pub(super) fn translate(
             ctx.warn(&why);
         }
     }
-    if let Some(lines) = b.data["symbols"].as_array_mut().filter(|v| v.len() > 64) {
+    if let Some(lines) =
+        b.data["symbols"].as_array_mut().filter(|v| v.len() > 64 && v.iter().filter(|m| m["text"].is_null()).take(65).count() > 64)
+    {
         chain_lines(lines);
+    }
+    if b.lettering.used_defaults.get() {
+        ctx.warn("label text formatting uses default settings where the placement supplied none");
     }
     if !b.unset.borrow().is_empty() {
         let names: Vec<_> = b.unset.borrow().iter().take(8).map(|name| short(name)).collect();
@@ -308,7 +371,7 @@ fn chain_lines(lines: &mut Vec<Value>) {
             && let Some(previous) = last.get_mut("line").and_then(Value::as_array_mut)
             && let Some(next) = item.get_mut("line").and_then(Value::as_array_mut)
             && next.len() == 2
-            && previous.len() < 64
+            && previous.len() < openarchistudio_oas::MAX_LINE_POINTS
             && previous.first() != previous.last()
         {
             if previous.len() == 2 && (previous.first() == next.first() || previous.first() == next.last()) {
@@ -456,6 +519,39 @@ pub(super) const BACKGROUND: f64 = 65.;
 /// Says of a fill that its polygon is outlined too, until the object is done.
 pub(super) const OUTLINED: &str = "outlined";
 
+/// The same section is inspected whenever a part is tried with another set of
+/// inputs. Only the presence of a word or a call is independent of the trial.
+#[derive(Default)]
+struct SourceFacts {
+    words: BTreeMap<&'static str, bool>,
+    ind: Option<bool>,
+    // Only shared by placements. Record the names of this section alone:
+    // another variant may call a different set of macros.
+    parsed: Option<(std::rc::Rc<flow::Program>, BTreeSet<String>)>,
+}
+
+/// Private to one part. Match the entire source so even a macro name shared
+/// by two library revisions cannot give the other one's warnings. Past the
+/// cache budget keep inspecting each section as usual.
+#[derive(Default)]
+pub(super) struct Reviews {
+    scripts: BTreeMap<Box<str>, SourceFacts>,
+    bytes: usize,
+}
+
+impl Reviews {
+    fn facts(&mut self, source: &str) -> Option<&mut SourceFacts> {
+        if !self.scripts.contains_key(source) {
+            if self.scripts.len() >= 128 || source.len() > (1 << 20) - self.bytes {
+                return None;
+            }
+            self.scripts.insert(source.into(), SourceFacts::default());
+            self.bytes += source.len();
+        }
+        self.scripts.get_mut(source)
+    }
+}
+
 struct Context<'a> {
     catalog: &'a Catalog,
     issues: &'a mut Vec<String>,
@@ -521,42 +617,111 @@ impl<'a> Context<'a> {
 /// What a view drew: its forms, its marks and where it projects the model.
 type Drawn = ([Vec<Value>; 2], Projection);
 
-/// Both cases of `test` as one list: what they share once, and the rest under
-/// the answer it belongs to, each in the order it was drawn.
+/// Both cases of a replayed view. An item without a guard belongs to its whole arm.
 fn merge(b: &Builder, test: &str, yes: Vec<Value>, no: Vec<Value>) -> Result<Vec<Value>> {
-    let under = |test: &str, mut item: Value| -> Result<Value> {
-        item["visible"] = json!(match item["visible"].as_str() {
-            Some(own) => b.shared.keep(format!("and({test},{own})"))?,
-            None => test.to_owned(),
-        });
+    merge_arms(&b.shared, Some(test), b.lettering.compact, yes, no)
+}
+
+/// An ordinary branch, or a statement run at alternative coordinates, already put the
+/// condition on each item. Only compare the two arms, never two marks in the same one.
+fn join_captions(b: &mut Builder, begin: usize, middle: usize) -> Result<()> {
+    if !b.lettering.compact || begin >= middle {
+        return Ok(());
+    }
+    let Some(list) = b.data["symbols"].as_array_mut() else { return Ok(()) };
+    let has_text = |items: &[Value]| items.iter().any(|m| m.get("text").is_some());
+    if middle >= list.len() || !has_text(&list[middle..]) || !has_text(&list[begin..middle]) {
+        return Ok(());
+    }
+    let no = list.split_off(middle);
+    let yes = list.split_off(begin);
+    // Keep charging the work of both arms to the builder's existing byte limit.
+    list.extend(merge_arms(&b.shared, None, true, yes, no)?);
+    Ok(())
+}
+
+fn same_caption(a: &Value, b: &Value) -> bool {
+    if !a["text"].is_object() || !b["text"].is_object() {
+        return false;
+    }
+    let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else { return false };
+    let count = |m: &serde_json::Map<String, Value>| m.len() - usize::from(m.contains_key("visible"));
+    count(a) == count(b) && a.iter().all(|(k, v)| k == "visible" || b.get(k) == Some(v))
+}
+
+/// Merge a pair of mutually exclusive sequences in drawing order. The weight of one
+/// exact match exceeds that of all the possible extra caption matches together. Sharing
+/// text can therefore never cost a line, a mask or a fill that the two arms shared.
+fn merge_arms(shared: &Shared, test: Option<&str>, compact: bool, yes: Vec<Value>, no: Vec<Value>) -> Result<Vec<Value>> {
+    let under = |test: Option<&str>, mut item: Value| -> Result<Value> {
+        if let Some(test) = test {
+            item["visible"] = json!(match item["visible"].as_str() {
+                Some(own) => shared.keep(format!("and({test},{own})"))?,
+                None => test.to_owned(),
+            });
+        }
         Ok(item)
     };
     let (n, m) = (yes.len(), no.len());
-    // The longest run of common items from each pair of places on.
+    let weight = n.min(m) as u32 + 1;
+    let score = |a: &Value, b: &Value| {
+        if test.is_some() && a == b {
+            weight
+        } else if compact && same_caption(a, b) && (test.is_some() || a["visible"].is_string() && b["visible"].is_string()) {
+            1
+        } else {
+            0
+        }
+    };
     let wide = m + 1;
-    let small = n * m <= 1 << 20;
-    let mut common = vec![0_u16; if small { (n + 1) * wide } else { 0 }];
+    let small = n > 0 && m > 0 && n.saturating_mul(m) <= 1 << 20;
+    let mut common = vec![0_u32; if small { (n + 1) * wide } else { 0 }];
     for i in (0..if small { n } else { 0 }).rev() {
         for j in (0..m).rev() {
             let next = (i + 1) * wide + j;
-            common[i * wide + j] = if yes[i] == no[j] { common[next + 1] + 1 } else { common[next].max(common[i * wide + j + 1]) };
+            let share = score(&yes[i], &no[j]) + common[next + 1];
+            common[i * wide + j] = share.max(common[next]).max(common[i * wide + j + 1]);
         }
     }
-    let other = format!("not({test})");
+    let other = test.map(flow::negated);
     let mut merged = Vec::with_capacity(n.max(m));
     let (mut left, mut right) = (yes.into_iter().peekable(), no.into_iter().peekable());
     let (mut i, mut j) = (0, 0);
     let longest = |i: usize, j: usize| common.get(i * wide + j).copied().unwrap_or(0);
     loop {
-        if longest(i, j) > 0 && left.peek() == right.peek() {
-            merged.extend(left.next());
-            right.next();
+        let pair = left.peek().zip(right.peek()).map(|(a, c)| (a, c, score(a, c)));
+        if let Some((a, c, points)) = pair
+            && points > 0
+            && points + longest(i + 1, j + 1) == longest(i, j)
+        {
+            if points == weight {
+                merged.extend(left.next());
+                right.next();
+            } else {
+                let x = a["visible"].as_str().unwrap_or("1");
+                let y = c["visible"].as_str().unwrap_or("1");
+                let visible = match test {
+                    Some(test) => format!("if({test},{x},{y})"),
+                    None => format!("or({x},{y})"),
+                };
+                if let Ok(visible) = shared.keep(visible) {
+                    if let Some(mut item) = left.next() {
+                        item["visible"] = json!(visible);
+                        merged.push(item);
+                    }
+                    right.next();
+                } else {
+                    // There is no room to name another shared expression. Keep both marks.
+                    merged.extend(left.next().map(|item| under(test, item)).transpose()?);
+                    merged.extend(right.next().map(|item| under(other.as_deref(), item)).transpose()?);
+                }
+            }
             (i, j) = (i + 1, j + 1);
         } else if i < n && (j == m || longest(i + 1, j) >= longest(i, j + 1)) {
             merged.extend(left.next().map(|item| under(test, item)).transpose()?);
             i += 1;
         } else if j < m {
-            merged.extend(right.next().map(|item| under(&other, item)).transpose()?);
+            merged.extend(right.next().map(|item| under(other.as_deref(), item)).transpose()?);
             j += 1;
         } else {
             return Ok(merged);
@@ -610,14 +775,17 @@ impl Outline {
 
     /// The runs of edges a plan shows. A ring left open lacks its last one, unless all are to be `closed`.
     fn lines(&self, closed: bool) -> Vec<&[[String; 2]]> {
+        // A stroke has round caps and its own dash phase. Keep its endpoints
+        // stable when the storage capacity of a native polyline changes.
+        const STROKE_POINTS: usize = 64;
         let mut lines = Vec::new();
         for ((points, _), (hidden, back)) in self.rings.iter().zip(&self.hidden) {
             let last = points.len() - 1;
             let mut start = 0;
             for edge in 0..=last {
                 let gap = edge == last || hidden.contains(&edge) || !closed && !back && edge + 1 == last;
-                // A line has 64 points at most.
-                if gap || edge - start == 63 {
+                // Share the endpoint of adjacent runs when a full line must be split.
+                if gap || edge - start + 1 == STROKE_POINTS {
                     if edge > start {
                         lines.push(&points[start..=edge]);
                     }
@@ -699,8 +867,9 @@ impl Context<'_> {
         b.groups = 0;
         b.shared.choice.take();
         let origin = self.origins[usize::from(role == "2DSC")].clone();
+        let prior = b.needs.borrow().len();
         let Err(why) = self.run(b, entry, scripts, role, origin) else { return Ok(()) };
-        let Some(test) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on) else { return Err(why) };
+        let Some(Replay { test, cut }) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on) else { return Err(why) };
         let stopped = self.drawn(b, marks);
         // A plan retry replaces the discarded marks. Charge model exploration cumulatively:
         // the bodies produced while resolving a model choice still count against its work limit.
@@ -713,10 +882,20 @@ impl Context<'_> {
         for answer in [true, false] {
             self.projection = before.clone();
             b.shared.answers.push((test.clone(), answer));
+            let retry = b.needs.borrow().len();
             let result = self.cases(b, entry, scripts, role, inputs, depth + 1);
             b.shared.answers.pop();
             let own = self.drawn(b, marks);
             if result.is_err() {
+                // Replaying the view can keep a conditional cut editable. If that path
+                // stopped on a new input (e.g. the size of the profile being cut), try
+                // it before fixing the cut. Keep earlier views and all fallback choices.
+                if cut && prior < retry {
+                    let mut needs = b.needs.borrow_mut();
+                    if retry < needs.len() {
+                        needs[prior..].rotate_left(retry - prior);
+                    }
+                }
                 if plan {
                     b.size = stopped_size;
                 }
@@ -829,6 +1008,7 @@ impl Context<'_> {
         self.stack.push(entry.path.clone());
         b.vars.known = scripts.names.iter().cloned().collect();
         b.vars.hosted = self.hosted;
+        b.vars.assigned = role == "VLSC" && self.opening.is_some_and(|o| o.assigned);
         if !scripts.constants.is_empty() && !self.issues.iter().any(|s| s == "text, array or attribute parameters kept at defaults") {
             self.issues.push("text, array or attribute parameters kept at defaults".into());
         }
@@ -945,24 +1125,31 @@ impl Context<'_> {
 
     /// Say what a script asks of its place that a library alone does not have.
     fn review(&mut self, source: &str, scale: u32) {
-        let lower = source.to_ascii_lowercase();
-        self.uses_preview |= lower.contains("glob_preview_mode");
-        if lower.contains("str{2}") || lower.contains("str(") {
+        let loaded = self.loaded;
+        let mut reviews = loaded.reviews.borrow_mut();
+        let mut scratch = SourceFacts::default();
+        let facts = reviews.facts(source).unwrap_or(&mut scratch);
+        let mut lower = None;
+        let mut has = |name: &'static str| {
+            *facts.words.entry(name).or_insert_with(|| lower.get_or_insert_with(|| source.to_ascii_lowercase()).contains(name))
+        };
+        self.uses_preview |= has("glob_preview_mode");
+        if has("str{2}") || has("str(") {
             self.warn("formatted dimensions require locale review");
         }
-        if lower.contains("glob_structure_display") {
+        if has("glob_structure_display") {
             self.warn("preview shows the entire structure including finishes");
         }
-        if lower.contains("wido_position") {
+        if has("wido_position") {
             self.warn("drawn as at the start of its wall");
         }
-        if calls(source, &["ind"]).next().is_some() {
+        if *facts.ind.get_or_insert_with(|| calls(source, &["ind"]).next().is_some()) {
             self.warn("attributes asked for by name require mapping");
         }
-        if lower.contains("stw") {
+        if has("stw") {
             self.warn("widths of texts estimated from the usual width of letters");
         }
-        if lower.contains("glob_scale") {
+        if has("glob_scale") {
             let warning = format!("glob_scale evaluated at 1:{scale}");
             if !self.issues.contains(&warning) {
                 self.issues.push(warning);
@@ -977,42 +1164,40 @@ impl Context<'_> {
             "glob_modpar_name",
             "glob_ui_button_id",
         ] {
-            if lower.contains(key) {
+            if has(key) {
                 let warning = format!("{key} evaluated for the placed object");
                 if !self.issues.contains(&warning) {
                     self.issues.push(warning)
                 }
             }
         }
-        if self.straight_wall && PREVIEW_REVEAL.iter().any(|name| lower.contains(name)) {
+        if self.straight_wall && PREVIEW_REVEAL.iter().any(|name| has(name)) {
             self.warn("jambs and thresholds of the wall itself read as none");
         }
         let known = |name: &&&str| self.opening.is_some_and(|o| o.base_surface.is_some()) && name.starts_with("wall_mat_");
-        if SYMBOL_ATTRIBUTES.iter().chain(WALL_ATTRIBUTES).filter(|name| !known(name)).any(|name| lower.contains(name)) {
+        if SYMBOL_ATTRIBUTES.iter().chain(WALL_ATTRIBUTES).filter(|name| !known(name)).any(|name| has(name)) {
             self.warn("attributes of the placement and its wall evaluated as the first of each table");
         }
-        if PREVIEW_PLACEMENT.iter().any(|name| lower.contains(name)) {
+        if PREVIEW_PLACEMENT.iter().any(|name| has(name)) {
             if self.opening.is_some_and(|o| o.flip_hand.is_some()) {
                 self.warn("preview at origin without rotation, reflection estimated from PLN door handing");
             } else {
                 self.warn("library preview at origin without rotation or reflection");
             }
         }
-        if lower.contains("wall_mat_")
+        if has("wall_mat_")
             && let Some(index) = self.opening.and_then(|o| o.base_surface)
         {
             self.warn(&format!("PLN base surface {index} used on all wall faces. Check finish overrides."));
         }
-        if self.straight_wall && self.frame_depth.is_some() && lower.contains("wido_frame_thickness") {
+        if self.straight_wall && self.frame_depth.is_some() && has("wido_frame_thickness") {
             if self.opening.is_some_and(|o| o.frame_depth_mm.is_some()) {
                 self.warn("nominal frame depth estimated from PLN lining or frame");
             } else {
                 self.warn("nominal frame depth estimated from gs_frame_thk");
             }
         }
-        if self.straight_wall
-            && ["wido_orig_dist", "wall_incl", "wall_skins_number", "wall_flipped"].iter().any(|name| lower.contains(name))
-        {
+        if self.straight_wall && ["wido_orig_dist", "wall_incl", "wall_skins_number", "wall_flipped"].iter().any(|name| has(name)) {
             self.warn("opening evaluated on a straight unflipped single-layer wall");
         }
     }
@@ -1089,10 +1274,7 @@ impl Context<'_> {
             (name, rest)
         };
         let rest = rest.trim().trim_start_matches(',').trim_start();
-        let (extra, outputs) = match rest.to_ascii_lowercase().find("returned_parameters") {
-            Some(i) => (&rest[..i], &rest[i + "returned_parameters".len()..]),
-            None => (rest, ""),
-        };
+        let (extra, outputs) = flow::call_lists(rest);
         let outputs = arguments(outputs.trim())?.into_iter().map(|x| expr::key(b, x)).collect::<Result<Vec<_>>>()?;
         let extra = extra.trim().trim_end_matches(',');
         let refs = entry.part.as_ref().ok_or("missing source")?;
@@ -1140,7 +1322,16 @@ impl Context<'_> {
             for pair in pairs {
                 let (k, v) = pair.split_once('=').ok_or("expected named macro arguments")?;
                 let key = expr::key(b, k)?;
-                Binding::read(b, v)?.set(&mut params, key)?;
+                let value = Binding::read(b, v)?;
+                params.remove(&format!("{}{key}", labels::INPUT));
+                if let Binding::Text(text) = &value
+                    && let Some(template) = labels::passing(b, v, text)
+                {
+                    value.set(&mut params, key.clone())?;
+                    labels::associate(&mut params, &key, &template);
+                } else {
+                    value.set(&mut params, key)?;
+                }
             }
             // A parameter that counts takes the nearest whole number.
             for (key, _) in scripts.fields.iter().filter(|(_, (kind, _))| *kind == "integer") {
@@ -1152,7 +1343,7 @@ impl Context<'_> {
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
-        for setting in [WIRE, RESOL, FILL, HATCH, LINE, STYLE, PEN] {
+        for setting in [WIRE, RESOL, FILL, HATCH, LINE, STYLE, labels::FACE, PEN] {
             if let Some(value) = b.vars.get(setting) {
                 params.insert(setting.into(), value.clone());
             }
@@ -1164,7 +1355,7 @@ impl Context<'_> {
         let result = self.run(b, item, &scripts, role, origin);
         scope.buffer = std::mem::take(&mut self.handed);
         b.vars = vars;
-        b.vars.insert("nsp".into(), scope.buffer.count(&b.shared)?);
+        b.vars.insert("nsp".into(), scope.buffer.count(&b.shared, &b.guard)?);
         b.surface = surface;
         let mut returned = result?.into_iter();
         for k in outputs {
@@ -1181,7 +1372,12 @@ impl Context<'_> {
                     let mut offset = 0usize;
                     for result in returned {
                         match result {
-                            Binding::Array(dimensions, rows) => {
+                            Binding::Array(dimensions, length, rows) => {
+                                // Concatenation shifts every subsequent value.
+                                // An input-dependent offset is not a fixed row.
+                                if let Some(length) = &length {
+                                    cells::fixed_length(b, length)?;
+                                }
                                 let mut width = dimensions.parse::<usize>().map_err(|_| "multidimensional return list")?;
                                 for (kind, index, value) in rows {
                                     let i = index
@@ -1213,7 +1409,7 @@ impl Context<'_> {
                             return Err("macro return limit".into());
                         }
                     }
-                    Binding::Array("0".into(), cells).set(&mut b.vars, k)?;
+                    Binding::Array("0".into(), None, cells).set(&mut b.vars, k)?;
                 }
                 break;
             }
@@ -1254,6 +1450,64 @@ impl Context<'_> {
         Ok(())
     }
 
+    /// Draw one style of a plan polygon. The caller has already consumed
+    /// its points, pens and any operands from the parameter buffer.
+    fn plan_polygon(&mut self, b: &mut Builder, frame: &Frame, outline: &Outline, marks: i32, inks: [Option<String>; 2]) -> Result<()> {
+        let clear = inks[1].as_deref() == Some("0");
+        if marks & 2 != 0 {
+            let hatch = b.vars.get(HATCH).filter(|input| *input != "0").cloned().map(|input| b.shared.paint(input));
+            if let Some(hatch) = hatch.filter(|input| !input.is_empty()) {
+                self.hatched(b, frame, outline, &hatch, inks, marks)?;
+                return self.contour(b, frame, outline, marks);
+            }
+            // A fill of the paper's own hides what is under it. One of the pen's own is seen, and so is any other without a
+            // contour.
+            let index = b.vars.get(FILL).and_then(|index| number(index).ok()).unwrap_or(BACKGROUND);
+            let paper = index == BACKGROUND;
+            let solid = !paper && (marks & 1 == 0 || index == FOREGROUND);
+            if !paper && index != FOREGROUND {
+                self.warn(if solid { "fills without a contour drawn solid" } else { "fills of plan symbols drawn without their pattern" });
+            }
+            if solid || !clear {
+                let [lines, ground] = inks;
+                let ink = if solid { lines } else { Some(ground.unwrap_or_else(|| OWN.into())) };
+                // Whoever sets the pen of a ground to none lets through what is under it.
+                let guard = b.guard.clone();
+                if let Some(ink) = ink.as_deref().filter(|ink| !solid && number(ink).is_err()) {
+                    let none = expr::equal(b, ink, 0)?;
+                    b.guard = flow::both(&b.shared, &guard, &Some(flow::negated(&none)))?;
+                }
+                let before = b.vars.get(PEN).cloned();
+                if let Some(ink) = ink {
+                    b.vars.insert(PEN.into(), ink);
+                }
+                let mut draw = |mut mark: Value| {
+                    if !solid {
+                        mark["mask"] = json!(true);
+                    }
+                    b.push("symbols", mark)
+                };
+                let rings: Vec<_> = outline.fill_rings().collect();
+                if !rings.is_empty() {
+                    draw(json!({"fill":{"rings":rings}}))?;
+                }
+                for (centre, radius) in &outline.circles {
+                    if let Ok(radius) = frame.radius(radius, false) {
+                        draw(json!({"dot":{"centre":frame.profile(&centre[0], &centre[1])?,"radius":radius}}))?;
+                    } else if let Some(line) = frame.arc([&centre[0], &centre[1]], radius, ["0", "360"])?["line"].as_array() {
+                        // Scaled more one way than the other it is no circle.
+                        draw(json!({"fill":{"rings":[line[..line.len().saturating_sub(1)]]}}))?;
+                    }
+                }
+                b.guard = guard;
+                if let Some(before) = before {
+                    b.vars.insert(PEN.into(), before);
+                }
+            }
+        }
+        self.contour(b, frame, outline, marks)
+    }
+
     /// What a polygon of the plan encloses, filled with the pattern that input `hatch` names: its lines in the first of the pens
     /// `inks`, over the ground the second paints.
     fn hatched(
@@ -1265,8 +1519,7 @@ impl Context<'_> {
         inks: [Option<String>; 2],
         marks: i32,
     ) -> Result<()> {
-        let mut rings: Vec<Vec<[String; 2]>> =
-            outline.rings.iter().filter(|(points, _)| points.len() > 3).map(|(p, _)| p[..p.len() - 1].to_vec()).collect();
+        let mut rings: Vec<_> = outline.fill_rings().map(|ring| ring.to_vec()).collect();
         let mut circles = Vec::new();
         for ([u, v], r) in &outline.circles {
             let arc = frame.arc([u, v], r, ["0", "360"])?;
@@ -1506,6 +1759,9 @@ impl Context<'_> {
         {
             return Ok(());
         }
+        if matches!(op.as_str(), "preparefunction" | "closeaddonscope") {
+            return scope.polygons.command(b, &op, &arguments(rest)?);
+        }
         let mut frame = offsets.last().cloned().ok_or("coordinate stack")?;
         let [x, y, z] = frame.at.clone();
         // SET is optional for these attribute directives. Preserve geometry
@@ -1531,11 +1787,7 @@ impl Context<'_> {
         }
         if op == "put" {
             let values = operands(b, rest, &mut scope.buffer)?;
-            if scope.buffer.len() + values.len() > 4096 {
-                return Err("parameter buffer limit".into());
-            }
-            scope.buffer.extend(values);
-            return Ok(());
+            return scope.buffer.put(b, values);
         }
         if op == "call" {
             return self.call(b, scope, frame, rest);
@@ -1627,7 +1879,18 @@ impl Context<'_> {
             b.vars.insert(WIRE.into(), wire.into());
             return Ok(());
         }
-        if matches!(op.as_str(), "text2" | "richtext2" | "text" | "richtext" | "picture" | "picture2" | "picture2{2}" | "light") {
+        if matches!(op.as_str(), "text2" | "richtext2" | "textblock" | "textblock_") {
+            if scope.role == "2DSC"
+                && let Err(problem) = b.lettering(|b| labels::command(b, &frame, &op, rest, &mut scope.buffer))
+            {
+                if b.size > MAX_DEFINITION {
+                    return Err(problem);
+                }
+                self.warn(&format!("symbol {op}: {problem}"));
+            }
+            return Ok(());
+        }
+        if matches!(op.as_str(), "text" | "richtext" | "picture" | "picture2" | "picture2{2}" | "light") {
             for arg in arguments(rest)?.into_iter().filter(|arg| arg.to_ascii_lowercase().contains("get")) {
                 operands(b, arg, &mut scope.buffer)?;
             }
@@ -1636,10 +1899,6 @@ impl Context<'_> {
                 op if op.starts_with("picture") => "picture not translated",
                 _ => "text of the symbol not translated",
             });
-            return Ok(());
-        }
-        if matches!(op.as_str(), "textblock" | "textblock_") {
-            self.warn("text of the symbol not translated");
             return Ok(());
         }
         if op == "fragment2" {
@@ -1718,6 +1977,15 @@ impl Context<'_> {
             scope.faces.finish(b)?;
         }
         if op == "define" {
+            if let Some((kind, definition)) = rest.split_once(char::is_whitespace)
+                && matches!(kind.to_ascii_lowercase().as_str(), "style" | "style{2}")
+                && scope.role == "2DSC"
+            {
+                if let Err(problem) = b.lettering(|b| labels::define(b, definition, kind.ends_with("{2}"))) {
+                    self.warn(&format!("symbol style: {problem}"));
+                }
+                return Ok(());
+            }
             self.warn("local attribute definition requires mapping");
             let (kind, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
             if matches!(kind.to_ascii_lowercase().as_str(), "style" | "style{2}")
@@ -1726,6 +1994,12 @@ impl Context<'_> {
                 && let Ok(size) = expr::expr(b, size)
             {
                 b.vars.insert(format!("{STYLE}{}", name.to_lowercase()), size);
+            }
+            return Ok(());
+        }
+        if op == "style" && scope.role == "2DSC" {
+            if let Err(problem) = b.lettering(|b| labels::select(b, rest)) {
+                self.warn(&format!("symbol style: {problem}"));
             }
             return Ok(());
         }
@@ -1834,6 +2108,13 @@ impl Context<'_> {
                 return Err("undeclared array".into());
             }
             let trimmed = value.trim();
+            if let Some((verb, inner)) = trimmed.strip_suffix(')').and_then(|s| s.split_once('('))
+                && let verb = verb.trim()
+                && (verb.eq_ignore_ascii_case("initaddonscope") || verb.eq_ignore_ascii_case("callfunction"))
+            {
+                let result = scope.polygons.function(b, verb, &arguments(inner)?)?;
+                return Binding::Number(result.to_string()).set(&mut b.vars, key);
+            }
             if flow::group_call(trimmed).is_some() {
                 let name = scope.keep_group(b, trimmed)?;
                 return Binding::Text(name).set(&mut b.vars, key);
@@ -1844,7 +2125,52 @@ impl Context<'_> {
                 && let [request, argument, targets @ ..] = arguments(inner)?.as_slice()
             {
                 let request = string(&expr::rhs(b, request)?)?;
-                let argument = expr::rhs(b, argument).and_then(|argument| string(&argument)).unwrap_or_default();
+                let argument = expr::rhs(b, argument).and_then(|argument| string(&argument));
+                // A helper can ask for its outermost caller. Never expose a library path or let a
+                // malformed filename introduce the control characters reserved for text fields.
+                if verb == "request"
+                    && request.eq_ignore_ascii_case("name_of_main")
+                    && argument.as_deref() == Ok("")
+                    && let [target] = targets
+                    && self.stack.len() > 1
+                    && let Some(main) = self.stack[0].rsplit(['/', '\\']).next()
+                    && !main.is_empty()
+                    && !main.chars().any(char::is_control)
+                    && limited(json!(main).to_string()).is_ok()
+                {
+                    let output = expr::key(b, target)?;
+                    Binding::Text(main.into()).set(&mut b.vars, output)?;
+                    return Binding::Number("1".into()).set(&mut b.vars, key);
+                }
+                if verb == "request"
+                    && scope.role == "2DSC"
+                    && request.eq_ignore_ascii_case("height_of_style")
+                    && matches!(targets.len(), 1 | 3)
+                    && let Ok(name) = &argument
+                    && let Ok(metrics) = labels::measure::style_metrics(b, name)
+                {
+                    let outputs = targets.iter().map(|name| expr::key(b, name)).collect::<Result<Vec<_>>>()?;
+                    self.warn("Height_of_style estimates font metrics from the native line pitch");
+                    for (output, value) in outputs.into_iter().zip(metrics) {
+                        let metric = b.shared.keep(value)?;
+                        Binding::Number(metric).set(&mut b.vars, output)?;
+                    }
+                    return Binding::Number(targets.len().to_string()).set(&mut b.vars, key);
+                }
+                if verb == "request"
+                    && scope.role == "2DSC"
+                    && request.eq_ignore_ascii_case("textblock_info")
+                    && let (Ok(name), [width, height]) = (&argument, targets)
+                    && let Ok([w, h]) = labels::measure::size(b, name)
+                {
+                    let width = expr::key(b, width)?;
+                    let height = expr::key(b, height)?;
+                    self.warn("TEXTBLOCK_INFO estimates text dimensions from styles and usual letter widths");
+                    Binding::Number(w).set(&mut b.vars, width)?;
+                    Binding::Number(h).set(&mut b.vars, height)?;
+                    return Binding::Number("2".into()).set(&mut b.vars, key);
+                }
+                let argument = argument.unwrap_or_default();
                 let warning = if verb == "application_query"
                     && request.eq_ignore_ascii_case("MEPMODELER")
                     && argument.eq_ignore_ascii_case("IsAvailable()")
@@ -1925,14 +2251,6 @@ impl Context<'_> {
                 }
                 return Binding::Number(count.to_string()).set(&mut b.vars, key);
             }
-            // What STR leaves out of a dimension comes apart from it, and nothing is left out here.
-            for (start, end) in calls(value, &["str{2}"]).collect::<Vec<_>>() {
-                let call = &value[start..end];
-                if let [_, _, rest] = arguments(&call[call.find('(').ok_or("STR")? + 1..call.len() - 1])?.as_slice() {
-                    let rest = expr::key(b, rest)?;
-                    Binding::Text(String::new()).set(&mut b.vars, rest)?;
-                }
-            }
             let value = if let Some(inner) = trimmed.strip_prefix("_(").and_then(|s| s.strip_suffix(')')) {
                 if !self.issues.iter().any(|v| v == "localized text uses source language") {
                     self.issues.push("localized text uses source language".into());
@@ -1956,8 +2274,17 @@ impl Context<'_> {
                 let least = expr::extreme(b, verb, &values)?;
                 return Binding::Number(least).set(&mut b.vars, key);
             }
-            let value = taken(b, value, &mut scope.buffer, Binding::read)?;
-            return cells::write(b, key, value);
+            let result = taken(b, value, &mut scope.buffer, Binding::read)?;
+            if scope.role == "2DSC"
+                && !key.contains(['.', cells::INDEX])
+                && let Binding::Text(text) = &result
+                && let Some(template) = labels::passing(b, value, text)
+            {
+                cells::write(b, key.clone(), result)?;
+                labels::associate(&mut b.vars, &key, &template);
+                return Ok(());
+            }
+            return cells::write(b, key, result);
         }
         if matches!(
             op.as_str(),
@@ -1995,11 +2322,10 @@ impl Context<'_> {
                 "poly2_b{5}" | "poly2_b{6}" => 13,
                 _ => 2,
             };
-            // Fill flags and pens belong to the display style. Resolve only
-            // geometry when emitting an outline, and report the missing style.
+            // Read the polygon once even if two display styles share it.
             let mut marks = 5;
-            // Whether the fill lets through what is under it, and the pens of its lines and of its ground.
-            let mut clear = false;
+            let mut alternative = None;
+            // The pens of the fill's lines and ground.
             let mut inks = [None, None];
             // What a solid says of its own faces, whatever the script draws with.
             let mut own = None;
@@ -2013,16 +2339,29 @@ impl Context<'_> {
                     return Err("missing polygon arguments".into());
                 }
                 // Whether it has a contour, a fill, and an edge back to its start.
-                marks = b.fixed::<f64>(&expr::expr(b, raw[1])?, "dynamic polygon display").map_or(5, |x| x as i32);
+                let display = expr::expr(b, raw[1])?;
+                if let Some(value) = number(&display).ok().or_else(|| settled(&b.shared, &b.guard, &display)) {
+                    marks = value as i32;
+                } else if let Some(values) = cells::whole(b, &display)
+                    && values.len() == 2
+                    && let (Some(&first), Some(&last)) = (values.first(), values.last())
+                    && first >= 0
+                    && last <= i32::MAX as i64
+                {
+                    marks = first as i32;
+                    alternative = Some((last as i32, expr::equal(b, &display, last)?));
+                } else {
+                    b.need(&display);
+                    self.warn("dynamic polygon display drawn as a closed outline");
+                }
                 let back = match op.as_str() {
                     "poly2_b" | "poly2_b{2}" | "poly2_b{3}" | "poly2_b{4}" => Some(3),
                     "poly2_b{5}" | "poly2_b{6}" => Some(5),
                     _ => None,
                 };
-                if marks & 2 != 0 {
+                if marks & 2 != 0 || alternative.as_ref().is_some_and(|(other, _)| other & 2 != 0) {
                     let at = back.map(|at| at - 1).or((op == "poly2_a").then_some(2));
                     inks = [at, back].map(|at| pen(b, raw[at?], &mut scope.buffer).ok());
-                    clear = inks[1].as_deref() == Some("0");
                 }
                 let mut fields = vec![expr::expr(b, raw[0])?];
                 fields.resize(start, String::new());
@@ -2127,75 +2466,40 @@ impl Context<'_> {
                     self.warn("prism edge display requires review");
                 }
                 let open = outline.open;
-                let mut form = outline.sketch(&frame, frame::sides(b))?;
-                if number(&fields[1]) == Ok(0.) {
-                    // Only its face is left.
+                let notch = outline.notch();
+                let area = outline.moving_edges(b, notch.is_some())?;
+                let mut form =
+                    if let Some(profile) = notch { json!({"profile":profile}) } else { outline.sketch(&frame, frame::sides(b))? };
+                // A prism whose height evaluates to zero leaves the same face as
+                // one drawn with a literal zero. Its next instance can be a solid.
+                let height = number(&fields[1]).ok();
+                if height.is_none_or(|h| h == 0.) {
                     form["allow_surface"] = json!(true);
-                } else if open {
+                }
+                if open && height != Some(0.) {
                     form["no_volume"] = json!(true);
                 }
                 let surface = own.map(|own| std::mem::replace(&mut b.surface, own));
+                let guard = area.map(|test| b.guard.replace(test));
                 let made = frame.extrude(b, form, &mm(&fields[1]));
+                if let Some(outer) = guard {
+                    b.guard = outer;
+                }
                 b.surface = surface.unwrap_or_else(|| std::mem::take(&mut b.surface));
                 return made;
             }
-            if marks & 2 != 0 {
-                let hatch = b.vars.get(HATCH).filter(|input| *input != "0").cloned().map(|input| b.shared.paint(input));
-                if let Some(hatch) = hatch.filter(|input| !input.is_empty()) {
-                    self.hatched(b, &frame, &outline, &hatch, inks, marks)?;
-                    return self.contour(b, &frame, &outline, marks);
-                }
-                // A fill of the paper's own hides what is under it. One of the pen's own is seen, and so is any other without a
-                // contour.
-                let index = b.vars.get(FILL).and_then(|index| number(index).ok()).unwrap_or(BACKGROUND);
-                let paper = index == BACKGROUND;
-                let solid = !paper && (marks & 1 == 0 || index == FOREGROUND);
-                if !paper && index != FOREGROUND {
-                    self.warn(if solid {
-                        "fills without a contour drawn solid"
-                    } else {
-                        "fills of plan symbols drawn without their pattern"
-                    });
-                }
-                if solid || !clear {
-                    let [lines, ground] = inks;
-                    let ink = if solid { lines } else { Some(ground.unwrap_or_else(|| OWN.into())) };
-                    // Whoever sets the pen of a ground to none lets through what is under it.
-                    let guard = b.guard.clone();
-                    if let Some(ink) = ink.as_deref().filter(|ink| !solid && number(ink).is_err()) {
-                        let none = expr::equal(b, ink, 0)?;
-                        b.guard = flow::both(&b.shared, &guard, &Some(flow::negated(&none)))?;
-                    }
-                    let before = b.vars.get(PEN).cloned();
-                    if let Some(ink) = ink {
-                        b.vars.insert(PEN.into(), ink);
-                    }
-                    let mut draw = |mut mark: Value| {
-                        if !solid {
-                            mark["mask"] = json!(true);
-                        }
-                        b.push("symbols", mark)
-                    };
-                    let rings: Vec<_> =
-                        outline.rings.iter().filter(|(points, _)| points.len() > 3).map(|(p, _)| &p[..p.len() - 1]).collect();
-                    if !rings.is_empty() {
-                        draw(json!({"fill":{"rings":rings}}))?;
-                    }
-                    for (centre, radius) in &outline.circles {
-                        if let Ok(radius) = frame.radius(radius, false) {
-                            draw(json!({"dot":{"centre":frame.profile(&centre[0], &centre[1])?,"radius":radius}}))?;
-                        } else if let Some(line) = frame.arc([&centre[0], &centre[1]], radius, ["0", "360"])?["line"].as_array() {
-                            // Scaled more one way than the other it is no circle.
-                            draw(json!({"fill":{"rings":[line[..line.len().saturating_sub(1)]]}}))?;
-                        }
-                    }
-                    b.guard = guard;
-                    if let Some(before) = before {
-                        b.vars.insert(PEN.into(), before);
-                    }
-                }
-            }
-            return self.contour(b, &frame, &outline, marks);
+            let Some((other, test)) = alternative else {
+                return self.plan_polygon(b, &frame, &outline, marks, inks);
+            };
+            let parent = b.guard.clone();
+            let result = (|| {
+                b.guard = flow::guard(&b.shared, &parent, &test)?;
+                self.plan_polygon(b, &frame, &outline, other, inks.clone())?;
+                b.guard = flow::guard(&b.shared, &parent, &flow::negated(&test))?;
+                self.plan_polygon(b, &frame, &outline, marks, inks)
+            })();
+            b.guard = parent;
+            return result;
         }
         if matches!(op.as_str(), "spline2" | "spline2a") {
             let args = operands(b, rest, &mut scope.buffer)?;
@@ -2444,38 +2748,34 @@ fn mm(s: &str) -> String {
     number(s).map_or_else(|_| format!("({s})*1000"), |n| (n * 1000.).to_string())
 }
 
-fn operands(b: &mut Builder, rest: &str, buffer: &mut std::collections::VecDeque<String>) -> Result<Vec<String>> {
+fn operands(b: &mut Builder, rest: &str, buffer: &mut queue::Buffer) -> Result<Vec<String>> {
     let mut values = Vec::new();
+    let mut remaining = queue::MAX_BYTES;
     let args = arguments_up_to(rest, 8192)?;
     if args.len() > 257 {
         b.steps += args.len() - 257;
         b.step()?;
     }
     for arg in args {
+        let start = values.len();
         // The whole operand is one call, not a formula that begins and ends with one.
         if taking(arg) == Some((0, arg.len()))
             && let Some((op, inner)) = arg.strip_suffix(')').and_then(|v| v.split_once('('))
         {
             let n = b.fixed::<usize>(&expr::expr(b, inner)?, "dynamic buffer count")?;
-            if n > buffer.len() || n > 4096 - values.len() {
-                return Err("invalid parameter buffer count".into());
-            }
-            b.steps += n;
-            b.step()?;
-            if op.trim().eq_ignore_ascii_case("get") {
-                values.extend(buffer.drain(..n));
-                b.vars.insert("nsp".into(), buffer.len().to_string());
-            } else {
-                values.extend(buffer.iter().take(n).cloned());
-            }
+            buffer.read(b, n, op.trim().eq_ignore_ascii_case("get"), &mut values)?;
         } else if let Some(list) = cells::spread(b, arg)? {
+            if list.len() > queue::MAX_VALUES - start {
+                return Err("operand limit".into());
+            }
             values.extend(list);
         } else {
-            if values.len() >= 4096 {
+            if start == queue::MAX_VALUES {
                 return Err("operand limit".into());
             }
             values.push(taken(b, arg, buffer, |b, arg| expr::expr(b, arg))?);
         }
+        remaining = remaining.checked_sub(queue::bytes(&values[start..])).ok_or("operand limit")?;
     }
     Ok(values)
 }
@@ -2516,7 +2816,7 @@ fn calls(source: &str, names: &'static [&'static str]) -> impl Iterator<Item = (
 }
 
 /// The number of a pen, that of an input where the script has it from one; [`OWN`], the placement's.
-fn pen(b: &mut Builder, source: &str, buffer: &mut std::collections::VecDeque<String>) -> Result<String> {
+fn pen(b: &mut Builder, source: &str, buffer: &mut queue::Buffer) -> Result<String> {
     match taken(b, source, buffer, Binding::read)? {
         Binding::Number(value) => Ok(value),
         // Of several, one with no input has its own number.
@@ -2546,27 +2846,44 @@ pub(super) fn inked(b: &Builder, mark: &mut Value) {
 }
 
 /// Read a formula with the values it takes of the parameter buffer, each under a name of its own meanwhile.
-fn taken<T>(
-    b: &mut Builder,
-    source: &str,
-    buffer: &mut std::collections::VecDeque<String>,
-    read: impl FnOnce(&mut Builder, &str) -> Result<T>,
-) -> Result<T> {
-    let (mut formula, mut names) = (std::borrow::Cow::Borrowed(source), Vec::new());
-    while let Some((start, end)) = taking(&formula) {
-        if names.len() == 64 {
+fn taken<T>(b: &mut Builder, source: &str, buffer: &mut queue::Buffer, read: impl FnOnce(&mut Builder, &str) -> Result<T>) -> Result<T> {
+    let Some(mut at) = taking(source) else { return read(b, source) };
+    // These are parser temporaries, not script assignments. Never obscure a
+    // script name (including a read of an unset one), or bypass a path's
+    // write log by removing an existing variable when the read ends.
+    const PREFIX: &str = "value_taken_";
+    let reserved: BTreeSet<_> = words(source)
+        .filter(|s| s.len() > PREFIX.len() && s.starts_with(['v', 'V']))
+        .filter_map(|s| s.to_lowercase().strip_prefix(PREFIX)?.parse::<usize>().ok())
+        .collect();
+    let (mut formula, mut slots, mut next) = (source.to_owned(), Vec::new(), 0_usize);
+    loop {
+        if slots.len() == 64 {
             return Err("operand limit".into());
         }
-        let call = formula[start..end].to_owned();
-        let values = operands(b, &call, buffer)?;
+        let (start, end) = at;
+        let values = operands(b, &formula[start..end], buffer)?;
         let [value] = values.as_slice() else { return Err("expected a single buffer value".into()) };
-        let name = format!("value_taken_{}", names.len());
-        b.vars.values.insert(name.clone(), value.clone());
-        formula = format!("{}{name}{}", &formula[..start], &formula[end..]).into();
-        names.push(name);
+        let name = loop {
+            let index = next;
+            next += 1;
+            let name = format!("{PREFIX}{index}");
+            if !reserved.contains(&index) && !FIELDS.iter().any(|tag| tagged(&b.vars, tag, &name).is_some()) {
+                break name;
+            }
+            b.step()?;
+        };
+        formula.replace_range(start..end, &name);
+        slots.push((name, value.clone()));
+        let Some(more) = taking(&formula) else { break };
+        at = more;
+    }
+    // A later GET can fail. Do not expose any temporary until all have succeeded.
+    for (name, value) in &mut slots {
+        b.vars.values.insert(name.clone(), std::mem::take(value));
     }
     let result = read(b, &formula);
-    for name in names {
+    for (name, _) in slots {
         b.vars.values.remove(&name);
     }
     result
@@ -2575,6 +2892,36 @@ fn taken<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_worker_slots_keep_buffer_operands_apart_from_script_names_on_every_path() {
+        let (mut b, mut buffer) = (Builder::new(), queue::Buffer::default());
+        b.vars.insert("value_taken_0".into(), "17".into());
+        b.vars.insert("string:value_taken_1".into(), "script".into());
+        b.vars.insert("surface:value_taken_2".into(), "Input_Paint".into());
+        let before = b.vars.values.clone();
+        buffer.put(&mut b, vec!["3".into()]).unwrap();
+        for _ in 0..2 {
+            b.vars.open_branch();
+            let read = taken(&mut b, "use(1) + VALUE_TAKEN_0 + value_taken_3", &mut buffer, |b, s| expr::expr(b, s)).unwrap();
+            assert_eq!(number(&read).unwrap(), 20.);
+            assert!(matches!(taken(&mut b, "use(1)", &mut buffer, Binding::read).unwrap(), Binding::Number(s) if s == "3"));
+            assert!(b.vars.finish_branch().unwrap().is_empty());
+            assert_eq!(b.vars.values, before);
+        }
+    }
+
+    #[test]
+    fn placement_worker_slots_discard_temporaries_on_a_failed_later_operand_or_read() {
+        let (mut b, mut buffer) = (Builder::new(), queue::Buffer::default());
+        let before = b.vars.values.clone();
+        buffer.put(&mut b, vec!["5".into()]).unwrap();
+        let failed = taken(&mut b, "use(1) + get(2)", &mut buffer, Binding::read);
+        assert!(matches!(failed, Err(problem) if problem == "invalid parameter buffer count"));
+        assert_eq!(b.vars.values, before);
+        assert!(taken(&mut b, "use(1) +", &mut buffer, Binding::read).is_err());
+        assert_eq!(b.vars.values, before);
+    }
 
     #[test]
     fn a_fragment_of_the_stored_drawing_stands_in_the_axes_and_under_its_condition() {

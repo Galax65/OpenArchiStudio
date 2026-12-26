@@ -73,6 +73,11 @@ pub enum Field {
     SymbolTo,
     SymbolText,
     SymbolAlign,
+    SymbolVAlign,
+    SymbolRotation,
+    SymbolSize,
+    SymbolWrap,
+    SymbolAnchor,
     SymbolVisible,
     SymbolSub,
     // A reference plane.
@@ -126,7 +131,7 @@ impl Field {
             | DefaultElevation => Owner::Object,
             FormFrom | FormTo | FormDepth | FormAllowSurface | FormVisible | FormMaterial | FormSolid | FormCuts => Owner::Form,
             SymbolPoints | SymbolCentre(_) | SymbolRadius | SymbolFrom | SymbolTo | SymbolText | SymbolAlign | SymbolVisible
-            | SymbolSub => Owner::Symbol,
+            | SymbolVAlign | SymbolRotation | SymbolSize | SymbolWrap | SymbolAnchor | SymbolSub => Owner::Symbol,
             PlaneName | DefinesOrigin => Owner::Plane,
             ConnectorName
             | ConnectorSystem

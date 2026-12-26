@@ -370,6 +370,9 @@ pub struct Style {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Format {
+    /// Index into a component label's run styles, kept through character edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<u16>,
     /// Justification of the containing line, or the note's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<crate::object::Align>,
@@ -407,6 +410,9 @@ impl Format {
 pub struct Run {
     pub from: usize,
     pub to: usize,
+    /// Index into a component label's run styles, kept through character edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<crate::object::Align>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -424,6 +430,7 @@ pub struct Run {
 impl Run {
     pub fn format(&self) -> Format {
         Format {
+            binding: self.binding,
             align: self.align,
             bold: self.bold,
             italic: self.italic,
@@ -437,6 +444,12 @@ impl Run {
 /// An error saying what to fix, unless `runs` are in order, each of some characters of a text `len` characters long
 /// and overriding something, none overlapping.
 pub fn check_runs(who: &str, runs: &[Run], len: usize) -> Result<(), String> {
+    check_component_runs(who, runs, len, 0)
+}
+
+/// Ordinary notes have no local styles. A typed component label may bind a
+/// range to one of its own styles before its fields and formulas are read.
+pub fn check_component_runs(who: &str, runs: &[Run], len: usize, styles: usize) -> Result<(), String> {
     if runs.len() > MAX_RUNS {
         return Err(format!("{who}: it has {} formatting runs; a note holds up to {MAX_RUNS}", runs.len()));
     }
@@ -447,6 +460,9 @@ pub fn check_runs(who: &str, runs: &[Run], len: usize) -> Result<(), String> {
         }
         if r.from < end {
             return Err(format!("{who}: run {i} starts at {}, inside the run before it; give them in order, apart", r.from));
+        }
+        if r.binding.is_some_and(|id| usize::from(id) >= styles) {
+            return Err(format!("{who}: run {i} refers to a missing run style"));
         }
         if r.format().is_empty() {
             return Err(format!("{who}: run {i} overrides nothing; give it `align`, `bold`, `italic`, `underline`, `font` or `size`"));
@@ -488,6 +504,7 @@ pub fn runs(formats: &[Format]) -> Vec<Run> {
             _ => out.push(Run {
                 from: i,
                 to: i + 1,
+                binding: f.binding,
                 align: f.align,
                 bold: f.bold,
                 italic: f.italic,
@@ -1045,6 +1062,15 @@ mod tests {
         // Narrow alone, it's what there is.
         index.families.insert("arial".into(), vec![narrow]);
         assert!(matches!(resolve_in(&index, "Arial", false, false).source, Source::File { index: 9, .. }));
+    }
+
+    #[test]
+    fn plan_text_mixed_bindings_belong_to_components_and_move_with_their_characters() {
+        let r = [Run { from: 1, to: 2, binding: Some(0), ..Run::default() }];
+        assert!(check_runs("note", &r, 3).is_err());
+        assert!(check_component_runs("symbol", &r, 3, 1).is_ok());
+        let moved = remap("ABВ", "ЯABВ", &r);
+        assert_eq!(moved, [Run { from: 2, to: 3, ..r[0].clone() }]);
     }
 
     #[test]

@@ -177,7 +177,15 @@ impl ObjectDefinition {
     /// selected whose references aren't all copied is held loose when nothing else is copied (it is pasted into views), else
     /// left behind.
     pub fn clip(&self, copying: &Copying) -> Result<Clip, CopyRefused> {
-        let copies = self.copies(copying)?;
+        // A pasted bundle is appended as a whole. Preserve the order that
+        // places solids before cutters and cutters before their clipping planes,
+        // even when the user selected the plane first.
+        let ordered = copying.forms.iter().any(|&i| self.forms.get(i).is_some_and(|f| f.void && !f.group.is_empty())).then(|| {
+            let mut selected = copying.clone();
+            selected.forms.sort_unstable();
+            selected
+        });
+        let copies = self.copies(ordered.as_ref().unwrap_or(copying))?;
         let reporting = |l: &str| self.reporting(l);
         // The originals copied, by GUID: what a dimension measures to.
         let copied: BTreeSet<Guid> = copies.guids.keys().copied().collect();

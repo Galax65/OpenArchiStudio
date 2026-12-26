@@ -108,7 +108,8 @@ pub(super) fn framed(v: Data<'_>) -> Result<bool> {
 impl Project<'_> {
     pub(super) fn opening(&mut self, id: Id, v: Data<'_>, kind: &str, floor: i32) -> Result<()> {
         let p = Params::load(self.db, self.db.link(v, "part")?, kind)?;
-        let host = self.walls.get(&self.db.link(v, "wall")?).ok_or("missing host wall")?;
+        let wall_id = self.db.link(v, "wall")?;
+        let host = self.walls.get(&wall_id).ok_or("missing host wall")?;
         let [width, height] = v.point(123)?;
         let offset = if let Some(&station) = host.offsets.get(&id) {
             station
@@ -133,8 +134,9 @@ impl Project<'_> {
         let symbol_pen = if !p.panels.is_empty() { p.get(if window { "gs_frame_pen" } else { "or_oplinepen" }) as usize } else { 0 };
         let pen = (1..=255).contains(&symbol_pen).then_some(symbol_pen as u8);
         let symbol = |display| openarchistudio_core::project_layers::PlanSymbol { display, pen, ..Default::default() };
-        let thickness = wall_dimensions(self.db, self.db.one(v, "wall")?)
-            .map_or(openarchistudio_core::object::DEFAULT_WALL, |(thickness, _)| thickness);
+        // Validate against the same section that will evaluate the insert after placement.
+        let model = &self.session.model;
+        let thickness = model.opening_depth_at(model.wall(native_guid(wall_id)).ok_or("missing host wall")?, offset);
         let attributes = super::library_objects::Attributes { surfaces: &self.surfaces, lines: &self.line_types, fills: &self.fill_names };
         if let Some(taken) = self.library.take_opening(id, [width, height, z], thickness, measured(&p), &attributes) {
             item["flip_hand"] = json!(v.byte(118)? != 0);

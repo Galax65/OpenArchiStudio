@@ -113,7 +113,7 @@ fn records(data: &[u8], wide: usize) -> Result<Drawing> {
     if data.get(at..at + 4) == Some(&[0, 8, 0, 0]) { Ok(drawing) } else { Err("unsupported stored drawing records".into()) }
 }
 
-/// The lines among `shapes` joined end to end into runs of up to 64 points.
+/// The lines among `shapes` joined end to end up to the native path limit.
 pub(super) fn runs(shapes: &[Shape]) -> Vec<Vec<[f64; 2]>> {
     let lines: Vec<_> = shapes.iter().filter_map(|s| if let Shape::Line(line) = s { Some(line) } else { None }).collect();
     let key = |p: [f64; 2]| p.map(|x| (x * 1e6).round() as i64);
@@ -132,7 +132,7 @@ pub(super) fn runs(shapes: &[Shape]) -> Vec<Vec<[f64; 2]>> {
         let mut run = line.to_vec();
         // Go on from its end, then turn it round and go on from its start.
         for _ in 0..2 {
-            while let Some(&end) = run.last().filter(|_| run.len() < 64) {
+            while let Some(&end) = run.last().filter(|_| run.len() < openarchistudio_oas::MAX_LINE_POINTS) {
                 let next =
                     ends.get(&key(end)).and_then(|all| all.iter().copied().find(|&n| !used[n] && key(lines[n][0]) != key(lines[n][1])));
                 let Some(next) = next else { break };

@@ -74,6 +74,36 @@ impl OpeningGroup {
 pub(super) struct HostIndex {
     storeys: Option<Storeys>,
     materials: HashMap<usize, Option<usize>>,
+    dimensions: HashMap<Id, Option<HostDimensions>>,
+}
+
+struct HostDimensions {
+    depth: f64,
+    height: f64,
+    axis: Option<Box<HostingAxis>>,
+}
+
+impl HostDimensions {
+    fn depth_at(&self, insert: Id) -> f64 {
+        let Some(axis) = &self.axis else { return self.depth };
+        let Some(&offset) = axis.offsets.get(&insert) else { return self.depth };
+        let length = axis.ends[0].dist(axis.ends[1]);
+        openarchistudio_core::walls::stepped_opening(&axis.profile, length, offset, self.depth).map_or(self.depth, |(depth, _)| depth)
+    }
+}
+
+// A polygonal wall's nominal thickness need not span the opening. Use the
+// same axis as the native wall, including its fallback for an unresolved axis.
+fn opening_dimensions(db: &Records, wall: Data<'_>) -> Result<HostDimensions> {
+    let (nominal, height) = wall_dimensions(db, wall)?;
+    let at = wall_start(wall)?;
+    if wall_fields(wall, at)? != at
+        && let Ok(axis) = hosting_axis(db, wall, at)
+    {
+        let depth = axis.thickness;
+        return Ok(HostDimensions { depth, height, axis: Some(Box::new(axis)) });
+    }
+    Ok(HostDimensions { depth: nominal, height, axis: None })
 }
 
 impl HostIndex {
@@ -91,10 +121,11 @@ impl HostIndex {
                 materials.entry(index).and_modify(|slot| *slot = None).or_insert(surface);
             }
         }
-        Ok(Self { storeys: Storeys::read(db).ok(), materials })
+        Ok(Self { storeys: Storeys::read(db).ok(), materials, dimensions: HashMap::new() })
     }
 
-    fn opening(&self, db: &Records, owner: Data<'_>, part: Id, kind: &str) -> Value {
+    fn opening(&mut self, db: &Records, insert: Id, part: Id, kind: &str) -> Value {
+        let owner = db.get(insert);
         let mut data = json!({"kind":kind});
         if let Ok([width, height]) = owner.point(123)
             && width > 0.
@@ -114,12 +145,15 @@ impl HostIndex {
                 data["frame_depth_mm"] = json!(frame);
             }
         }
-        let Ok(wall) = db.one(owner, "wall") else { return data };
-        if let Ok((thickness, height)) = wall_dimensions(db, wall)
-            && thickness > 0.
+        let Ok(id) = db.link(owner, "wall") else { return data };
+        let wall = db.get(id);
+        // Computing the axis visits all hosted inserts. Share it across this wall.
+        let dimensions = self.dimensions.entry(id).or_insert_with(|| opening_dimensions(db, wall).ok());
+        if let Some(section) = dimensions
+            && section.depth > 0.
         {
-            data["wall_thickness_mm"] = json!(thickness);
-            data["wall_height_mm"] = json!(height);
+            data["wall_thickness_mm"] = json!(section.depth_at(insert));
+            data["wall_height_mm"] = json!(section.height);
             if let Ok(material) = wall_start(wall).and_then(|at| wall_fields(wall, at)).and_then(|at| wall.int(at + 215))
                 && let Some(surface) = self.materials.get(&material)
             {
@@ -141,8 +175,9 @@ impl HostIndex {
     }
 
     /// What the scripts of `part` read of its wall where `owner` stands, and how deep it sits there.
-    pub(super) fn placed(&self, db: &Records, owner: Data<'_>, part: Id, kind: &str) -> Value {
-        let mut data = self.opening(db, owner, part, kind);
+    pub(super) fn placed(&mut self, db: &Records, insert: Id, part: Id, kind: &str) -> Value {
+        let mut data = self.opening(db, insert, part, kind);
+        let owner = db.get(insert);
         if let Ok(reveal) = owner.mm(295) {
             data["reveal_mm"] = json!(reveal);
         }
@@ -173,7 +208,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
     }
     let db = records_with_cancel(project, &Progress::new(), cancelled)?;
     // Release project records before indexing the much larger libraries.
-    let hosts = HostIndex::read(&db, cancelled)?;
+    let mut hosts = HostIndex::read(&db, cancelled)?;
     let mut openings = BTreeMap::<String, OpeningGroup>::new();
     let mut opening_count = 0usize;
     let mut with_wall = 0usize;
@@ -204,7 +239,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
             let revision = loaded_revision(&db, owner, source).unwrap_or_default();
             if kind != "object" {
                 opening_count += 1;
-                let data = hosts.opening(&db, owner, *part, kind);
+                let data = hosts.opening(&db, id, *part, kind);
                 with_wall += usize::from(data.get("wall_thickness_mm").is_some());
                 openings.entry(format!("{main}/{revision}")).or_default().record(data);
             }

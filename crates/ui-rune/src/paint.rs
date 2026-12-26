@@ -290,7 +290,10 @@ fn paint(
                     let mut c = color(*c, true);
                     c.a *= f32::from(*alpha) / 255.;
                     // Ordinary fills are independent polygons; lettering and compound patterns are non-zero fills, with counters.
-                    if matches!(part, Part::Text | Part::Picture) || (*part == Part::LinePattern && rings.len() > 1) {
+                    if matches!(prim, Prim::Text { .. })
+                        || matches!(part, Part::Text | Part::Picture)
+                        || (*part == Part::LinePattern && rings.len() > 1)
+                    {
                         for tri in openarchistudio_core::text::triangles(rings) {
                             shape = shape.fill(points_at(&tri, by), c);
                             pieces += 1;
@@ -314,6 +317,22 @@ mod tests {
 
     fn length(run: &[(f32, f32)]) -> f32 {
         run.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum()
+    }
+
+    #[test]
+    fn plan_text_counters_survive_the_pen_of_a_label() {
+        let mut s = openarchistudio_core::engine::Session::new();
+        s.execute("text", &serde_json::json!({"text":"О0В","at":[0,0]})).unwrap();
+        let mut d = openarchistudio_core::render::plan(&s.model, 100000, 400, 300);
+        let shapes = |d: &Drawing| paint(d, (400., 300.), (0., 0.), |_, _| true, |_, _| Color::BLACK, 0.1).pieces;
+        let plain = shapes(&d);
+        assert!(plain > 0);
+        for (prim, part) in d.prims.iter().zip(&mut d.parts) {
+            if matches!(prim, Prim::Text { .. }) {
+                *part = Part::IndexedPen(3);
+            }
+        }
+        assert_eq!(shapes(&d), plain);
     }
 
     #[test]

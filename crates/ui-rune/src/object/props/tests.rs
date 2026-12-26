@@ -318,6 +318,35 @@ fn equals_ties_a_row_to_a_parameter_and_a_new_parameter_and_the_tie_are_one_step
 }
 
 #[test]
+fn plan_text_editor_moves_formatting_with_the_letters() {
+    let mut d = doc(Category::Furniture);
+    d.edit(json!({
+        "text_types":{"Title":{"font":"Arial","size":2.5}},
+        "symbols":[{"text":{"at":[40,60],"height":80,"size_mode":"model","text_type":"Title","angle":30,
+            "value":"Дверь БВ","runs":[{"from":6,"to":8,"bold":true}]}}]
+    }))
+    .expect("a styled label");
+    pick(&mut d, Picked::Symbol(0));
+    edit(&mut d, Field::SymbolText, Edit::Text("А БВ")).expect("a shorter caption");
+    let label = d.object_definition().and_then(|f| f.symbols[0].text.clone()).expect("the label");
+    assert_eq!(label.value, "А БВ");
+    assert_eq!((label.runs[0].from, label.runs[0].to, label.runs[0].bold), (2, 4, Some(true)));
+    assert_eq!(label.angle, Some(Expr::Number(30.)));
+    assert!(d.undo());
+    assert_eq!(d.object_definition().unwrap().symbols[0].text.as_ref().unwrap().value, "Дверь БВ");
+    assert!(d.redo());
+    pick(&mut d, Picked::Symbol(0));
+    edit(&mut d, Field::SymbolRotation, Edit::Text("45")).expect("turn");
+    edit(&mut d, Field::SymbolSize, Edit::Choice(1)).expect("paper size");
+    edit(&mut d, Field::SymbolVAlign, Edit::Choice(2)).expect("bottom");
+    let label = d.object_definition().and_then(|f| f.symbols[0].text.clone()).expect("the label");
+    assert_eq!(label.size, openarchistudio_core::object::LabelSize::Paper);
+    assert_eq!(label.valign, openarchistudio_core::object::VAlign::Bottom);
+    assert_eq!(label.angle, Some(Expr::Number(45.)));
+    assert_eq!((label.runs[0].from, label.runs[0].to), (2, 4));
+}
+
+#[test]
 fn a_symbols_rows_are_its_numbers_and_one_symbol_patch_changes_them() {
     let mut d = doc(Category::Furniture);
     d.edit(json!({"symbols": [

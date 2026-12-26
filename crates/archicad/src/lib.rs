@@ -21,6 +21,7 @@ mod overrides;
 mod paper;
 mod properties;
 mod publishers;
+mod railing;
 mod report_fields;
 mod resources;
 mod rof;
@@ -1150,15 +1151,18 @@ impl<'a> Project<'a> {
             offsets.push(z);
         }
         require(path.len() >= 2, "missing railing path")?;
-        let reply = construct(
-            &mut self.session,
-            "railing",
-            &json!({
-                "level":native_guid(self.levels[&floor].source),"path":path,"node_offsets":offsets
-            }),
-        )?;
+        let mut params = json!({"level":native_guid(self.levels[&floor].source),"path":path,"node_offsets":offsets});
+        let ids = self.db.many(v, "railing-segment");
+        let reason = match railing::uniform_height(v, path.len(), &ids, |key| self.db.get(key)) {
+            Ok(h) => {
+                params["type"] = json!(railing::type_for(&mut self.session, h)?);
+                "original reference line and segment height with standard posts and handrails"
+            }
+            Err(_) => "original reference line with standard height, posts and handrails",
+        };
+        let reply = construct(&mut self.session, "railing", &params)?;
         identify(&mut self.session, &reply, id)?;
-        self.report.partial(id, "original reference line with standard posts and handrails");
+        self.report.partial(id, reason);
         Ok(())
     }
     fn stair(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {

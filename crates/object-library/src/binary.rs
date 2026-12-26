@@ -237,7 +237,7 @@ fn titles(bytes: &[u8], end: usize) -> Option<BTreeMap<String, source::Title>> {
 /// The values a project stores for a part it places, over those of the part itself. The table is the part's own, without its header.
 pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Scripts) -> Result<()> {
     let end = 16 + int(table, 0)? as usize * 72;
-    if end > 16 + 8192 * 72 || end > table.len() {
+    if end > 16 + source::MAX_SOURCE_FIELDS * 72 || end > table.len() {
         return Err("bad parameter table length".into());
     }
     let mut own = source::Scripts::default();
@@ -291,7 +291,7 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
                 let rows = int(record, 4)? as usize;
                 let columns = int(record, 8)? as usize;
                 let Some(count) = rows.checked_mul(columns.max(1)).filter(|n| *n > 0 && *n <= 1024) else { continue };
-                if scripts.constants.len() + count + 1 > 4096 {
+                if scripts.constants.len() + count + 1 > source::MAX_SOURCE_FIELDS {
                     continue;
                 }
                 // PARD aligns the entire value block, then appends the

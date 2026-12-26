@@ -7,6 +7,13 @@ use flow::both;
 /// A formula shorter than this can stand in another and still be read.
 const LONGEST: usize = 900;
 
+/// CUTFORM status bits. The vertex masks are a separate set of flags.
+const EXTENT: i32 = 8 | 16;
+const INTERSECTION: i32 = 32;
+const HIDDEN_EDGES: i32 = 64 | 128;
+const SIDE_MATERIALS: i32 = 256;
+const CUT_STATUS: i32 = 1 | 2 | EXTENT | INTERSECTION | HIDDEN_EDGES | SIDE_MATERIALS;
+
 /// A void still to be listed after the forms it takes, those from `start` on.
 /// Its own `visible` is the test it was opened under.
 #[derive(Clone, PartialEq)]
@@ -19,6 +26,15 @@ struct Tool {
 pub(in super::super) struct Cut {
     id: usize,
     tools: Vec<Tool>,
+    /// One arm alone pushed this cut. Only the same arm may pop it.
+    only: Option<String>,
+}
+
+/// Whether every placement passing one test also passes the other. Keep an
+/// unknown result on the ordinary path that replays both complete views.
+fn implies(shared: &Shared, guard: &Option<String>, required: &Option<String>) -> bool {
+    let Some(test) = required else { return true };
+    guard == required || cases::settled(shared, guard, &flow::negated(test)) == Some(0.)
 }
 
 impl Cut {
@@ -29,7 +45,19 @@ impl Cut {
 
     fn of(b: &mut Builder, tools: Vec<Tool>) -> Self {
         b.opened += 1;
-        Self { id: b.opened, tools }
+        Self { id: b.opened, tools, only: None }
+    }
+
+    /// An explicit CUTEND must pop the same level wherever it runs.
+    /// The implicit end of a section always closes every remaining level.
+    pub(super) fn end(self, b: &mut Builder) -> Result<()> {
+        if let Some(test) = &self.only
+            && !(implies(&b.shared, &b.guard, &self.only) && implies(&b.shared, &self.only, &b.guard))
+        {
+            b.choose_cut(test);
+            return Err("conditional cutting plane".into());
+        }
+        self.close(b)
     }
 
     /// List its voids, each after the solids it takes and only for the inputs
@@ -110,16 +138,20 @@ fn solids(forms: &[Value]) -> Vec<(&Value, Vec<&Value>)> {
 }
 
 /// The solids of `forms` nothing cuts, and each of the others with its own voids.
-fn parted(forms: &[Value]) -> (Vec<Value>, Vec<Vec<Value>>) {
+fn parted(forms: &[Value]) -> Result<(Vec<Value>, Vec<Vec<Value>>)> {
+    // One void may apply to many solids. Bound the expanded copies before
+    // cloning profiles and their coordinate formulas for each solid.
+    let mut left = MAX_FORMS;
     let (mut whole, mut cut) = (Vec::new(), Vec::new());
     for (solid, voids) in solids(forms) {
+        left = left.checked_sub(1 + voids.len()).ok_or("group limit")?;
         if voids.is_empty() {
             whole.push(solid.clone());
         } else {
             cut.push(std::iter::once(solid).chain(voids).cloned().collect());
         }
     }
-    (whole, cut)
+    Ok((whole, cut))
 }
 
 /// What each tool does to a solid: takes what is inside of it, or leaves only that.
@@ -129,8 +161,25 @@ enum Side {
     In,
 }
 
+/// A prism can reduce to a sheet. A copy used as a cutting tool must have depth.
+/// Leave the checks on meshes and polyhedra in place, including the ban on open cutters.
+fn tool_depth(b: &Builder, tool: &Value) -> Result<Option<String>> {
+    if tool["allow_surface"] != true || !tool["mesh"].is_null() || !tool["polyhedron"].is_null() {
+        return Ok(None);
+    }
+    let (Some(from), Some(to)) = (tool["from"].as_str(), tool["to"].as_str()) else { return Ok(None) };
+    if from == to {
+        return Ok(Some("0".into()));
+    }
+    let (a, c) = (b.shared.keep(from.into())?, b.shared.keep(to.into())?);
+    b.shared.keep(format!("({c})>({a})")).map(Some)
+}
+
 /// A copy of `base` worked by `tools`. What is to lie inside a body is there only while that body is.
 fn worked(b: &mut Builder, base: &[Value], tools: &[(&Value, Side)]) -> Result<Vec<Value>> {
+    if base.len() + tools.len() > MAX_FORMS {
+        return Err("group limit".into());
+    }
     let mut forms = apart(b, base.to_vec())?;
     let groups = grouped(b, &mut forms);
     if groups.is_empty() {
@@ -140,6 +189,7 @@ fn worked(b: &mut Builder, base: &[Value], tools: &[(&Value, Side)]) -> Result<V
     let mut test = None;
     for (tool, _) in tools.iter().filter(|(_, side)| *side == Side::In) {
         test = both(&b.shared, &test, &visible(tool))?;
+        test = both(&b.shared, &test, &tool_depth(b, tool)?)?;
     }
     if test.is_some() {
         for form in &mut forms {
@@ -150,12 +200,19 @@ fn worked(b: &mut Builder, base: &[Value], tools: &[(&Value, Side)]) -> Result<V
         b.step()?;
         let mut form = (*tool).clone();
         if let Some(void) = form.as_object_mut() {
-            for key in ["material", "group", "cut_groups"] {
+            // A cutter has no schedule volume of its own. Leave that setting
+            // on the source pane when copying its outline for a subtraction.
+            for key in ["material", "group", "cut_groups", "no_volume"] {
                 void.remove(key);
             }
             if *side == Side::In {
                 void.remove("visible");
                 void.insert("inside".into(), json!(true));
+            }
+            if let Some(depth) = tool_depth(b, tool)? {
+                void.remove("allow_surface");
+                let prior = void.get("visible").and_then(Value::as_str).map(str::to_owned);
+                void.insert("visible".into(), json!(flow::guard(&b.shared, &prior, &depth)?));
             }
         }
         form["void"] = json!(true);
@@ -171,10 +228,88 @@ fn bodies<'a>(voids: &[&'a Value]) -> Result<Vec<&'a Value>> {
     if voids.iter().any(|void| void.get("inside").is_some()) { Err("group of a cut intersection".into()) } else { Ok(voids.to_vec()) }
 }
 
+/// A named cutter already has its own trimming planes. It cannot itself
+/// become part of a deeper cutter without a further Boolean operation.
+fn nested_tool(form: &Value) -> bool {
+    form.get("void").is_some() && form.get("group").is_some()
+}
+
+/// Can these tools keep their original clipping planes and their addresses?
+/// All members of each group must precede every plane that names it.
+fn plane_tools(others: &[Value]) -> bool {
+    let mut groups = BTreeSet::new();
+    let mut trimmed = BTreeSet::new();
+    for form in others {
+        if form.get("void").is_none() {
+            let Some(name) = form["group"].as_str() else { return false };
+            if trimmed.contains(name) || form.get("reach").is_some() {
+                return false;
+            }
+            groups.insert(name);
+            continue;
+        }
+        let Some(targets) = form["cut_groups"].as_array() else { return false };
+        if targets.is_empty()
+            || form["cuts"] != "forms"
+            || !matches!(form["reach"].as_str(), Some("above" | "below"))
+            || !form.as_object().is_some_and(|o| {
+                o.keys().all(|k| {
+                    matches!(k.as_str(), "void" | "cuts" | "cut_groups" | "plane" | "from" | "to" | "reach" | "transforms" | "visible")
+                })
+            })
+        {
+            return false;
+        }
+        let mut seen = BTreeSet::new();
+        for target in targets {
+            let Some(name) = target.as_str() else { return false };
+            if !groups.contains(name) || !seen.insert(name) {
+                return false;
+            }
+            trimmed.insert(name);
+        }
+    }
+    groups == trimmed
+}
+
+/// A minus the union of clipped bodies. Intersect each blade with its own
+/// half-spaces in the kernel instead of copying A for every combination of
+/// portions outside the blades. A shared plane remains a single editable form.
+fn bounded(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>) -> Result<Vec<Value>> {
+    if forms.len() + others.len() > MAX_FORMS {
+        return Err("group limit".into());
+    }
+    if forms.iter().all(|f| f.get("void").is_some()) {
+        return Ok(forms);
+    }
+    let blades: Vec<_> = others.iter().filter(|f| f.get("void").is_none()).map(|f| (f, Side::Out)).collect();
+    let mut made = worked(b, &forms, &blades)?;
+    let mut tools = made.split_off(forms.len()).into_iter();
+    for original in others {
+        if original.get("void").is_some() {
+            b.step()?;
+            made.push(original);
+        } else {
+            let mut tool = tools.next().ok_or("missing group cutter")?;
+            tool["group"] = original["group"].clone();
+            made.push(tool);
+        }
+    }
+    Ok(made)
+}
+
 /// `forms` less the bodies of `others`. Where one of them is cut itself, what its own voids take of it stays.
 pub(super) fn difference(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>) -> Result<Vec<Value>> {
-    // Those that are cut themselves one after another, after the whole ones.
-    let (whole, cut): (Vec<_>, Vec<_>) = parted(&others);
+    if others.iter().any(nested_tool) {
+        return Err("nested clipped group cutter".into());
+    }
+    // Keep the existing limit on the number of solid/void pairs.
+    let (whole, cut): (Vec<_>, Vec<_>) = parted(&others)?;
+    // The branch probe counts individual combinations of trimming planes
+    // to estimate the cost of each switch. Share them in the final model.
+    if !b.branch_probe && cut.len() > 1 && whole.is_empty() && plane_tools(&others) {
+        return bounded(b, forms, others);
+    }
     if cut.len() > 1 {
         let mut made = if whole.is_empty() { forms } else { difference(b, forms, whole)? };
         for other in cut {
@@ -194,6 +329,9 @@ pub(super) fn difference(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>)
     for void in bodies(voids)? {
         let mut tools = vec![(*solid, Side::In), (void, Side::In)];
         tools.extend(all.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, tool)| *tool));
+        if made.len() + forms.len() + tools.len() > MAX_FORMS {
+            return Err("group limit".into());
+        }
         made.extend(worked(b, &forms, &tools)?);
     }
     Ok(made)
@@ -201,10 +339,16 @@ pub(super) fn difference(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>)
 
 /// What `forms` and the bodies of `others` have in common.
 pub(super) fn common(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>) -> Result<Vec<Value>> {
+    if others.iter().any(nested_tool) {
+        return Err("nested clipped group cutter".into());
+    }
     let mut made = Vec::new();
     for (solid, voids) in solids(&others) {
         let mut tools = vec![(solid, Side::In)];
         tools.extend(bodies(&voids)?.into_iter().map(|void| (void, Side::Out)));
+        if made.len() + forms.len() + tools.len() > MAX_FORMS {
+            return Err("group limit".into());
+        }
         made.extend(worked(b, &forms, &tools)?);
     }
     Ok(made)
@@ -212,6 +356,13 @@ pub(super) fn common(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>) -> 
 
 /// Drop the groups of voids that take everything before them, and the names no void then reads.
 pub(in super::super) fn settle(forms: &mut [Value]) {
+    // When copied, a trimmed cutter must address only the copies of its
+    // targets. Keep their explicit groups even if all solids are selected.
+    let mut scoped = BTreeSet::new();
+    for tool in forms.iter().filter(|f| nested_tool(f)) {
+        scoped.extend(tool["group"].as_str().map(str::to_owned));
+        scoped.extend(tool["cut_groups"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)));
+    }
     let mut before: Vec<Option<String>> = Vec::new();
     let mut read = BTreeSet::new();
     for form in forms.iter_mut() {
@@ -221,7 +372,9 @@ pub(in super::super) fn settle(forms: &mut [Value]) {
             if !before.contains(&group) {
                 before.push(group);
             }
-        } else if before.iter().all(|group| group.as_ref().is_some_and(|group| own.contains(group))) {
+        } else if !own.iter().any(|g| scoped.contains(g))
+            && before.iter().all(|group| group.as_ref().is_some_and(|group| own.contains(group)))
+        {
             if let Some(void) = form.as_object_mut() {
                 void.remove("cut_groups");
             }
@@ -236,6 +389,75 @@ pub(in super::super) fn settle(forms: &mut [Value]) {
     }
 }
 
+/// A batch of planes may be opened in one arm and closed by the same
+/// condition later. Their common prefix must be the same stack by identity.
+pub(super) fn join_branch(b: &mut Builder, known: usize, test: &str, yes: Vec<Cut>, no: Vec<Cut>) -> Option<Vec<Cut>> {
+    if yes.len() == no.len() {
+        return join(b, known, yes, no);
+    }
+    let opposite = flow::negated(test);
+    let (mut longer, shorter, here, there) =
+        if yes.len() > no.len() { (yes, no, test, opposite.as_str()) } else { (no, yes, opposite.as_str(), test) };
+    let (prefix, extra) = longer.split_at_mut(shorter.len());
+    if prefix.iter().zip(&shorter).any(|(a, b)| a.id != b.id) {
+        return None;
+    }
+    if extra.iter().all(|cut| cut.id > known) {
+        let active = flow::guard(&b.shared, &b.guard, here).ok()?;
+        for cut in extra {
+            // The arm may itself have opened a plane only in a nested branch.
+            cut.only = both(&b.shared, &active, &cut.only).ok()?;
+            for tool in &mut cut.tools {
+                let opened = tool.void["visible"].as_str().map(str::to_owned);
+                tool.void["visible"] = json!(both(&b.shared, &cut.only, &opened).ok()?);
+            }
+        }
+        return Some(longer);
+    }
+    // Discard only copies that were never active in the surviving arm.
+    let closed = flow::guard(&b.shared, &b.guard, there).ok()?;
+    extra.iter().all(|cut| cut.id <= known && cut.only.is_some() && implies(&b.shared, &cut.only, &closed)).then_some(shorter)
+}
+
+/// A loop that does nothing but close every cut opened by this section.
+/// Individual passes need not test the same input as any single plane. Prove
+/// the total on every reachable path before popping anything, in stack order.
+pub(super) fn close_counted(b: &mut Builder, inherited: usize, count: &str) -> Result<bool> {
+    let Some(own) = b.cuts.get(inherited..) else { return Ok(false) };
+    if own.len() > 64 || !own.iter().any(|cut| cut.only.is_some()) {
+        return Ok(false);
+    }
+    let mut left = format!("({count})");
+    for cut in own {
+        let term = cut.only.as_ref().map_or_else(|| "1".into(), |test| format!("if({test},1,0)"));
+        let Ok(next) = limited(format!("({left})-({term})")) else { return Ok(false) };
+        left = next;
+    }
+    if cases::settled(&b.shared, &b.guard, &left) != Some(0.) {
+        return Ok(false);
+    }
+    while b.cuts.len() > inherited {
+        b.step()?;
+        b.step()?;
+        b.cuts.pop().ok_or("missing cut")?.close(b)?;
+    }
+    Ok(true)
+}
+
+#[test]
+fn branch_cut_pair_leaves_an_unproven_count_and_the_callers_planes_alone() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let inherited = Cut::new(&mut b, Vec::new()).unwrap();
+    let mut local = Cut::new(&mut b, Vec::new()).unwrap();
+    local.only = Some("Inside".to_owned());
+    b.cuts = vec![inherited, local];
+    assert!(!close_counted(&mut b, 1, "if(Other,1,0)").unwrap());
+    assert_eq!(b.cuts.len(), 2);
+    assert!(close_counted(&mut b, 1, "if(Inside,1,0)").unwrap());
+    assert_eq!(b.cuts.len(), 1);
+}
+
 /// What two ways through a script left open, where those opened since `known`
 /// are of one way alone. None if it isn't the same cuts for both.
 pub(super) fn join(b: &mut Builder, known: usize, yes: Vec<Cut>, no: Vec<Cut>) -> Option<Vec<Cut>> {
@@ -244,7 +466,9 @@ pub(super) fn join(b: &mut Builder, known: usize, yes: Vec<Cut>, no: Vec<Cut>) -
     }
     let pair = |(a, other): (Cut, Cut)| match a.id == other.id {
         true => Some(a),
-        false if a.id > known && other.id > known => Some(Cut::of(b, a.tools.into_iter().chain(other.tools).collect())),
+        false if a.id > known && other.id > known && a.only.is_none() && other.only.is_none() => {
+            Some(Cut::of(b, a.tools.into_iter().chain(other.tools).collect()))
+        }
         false => None,
     };
     yes.into_iter().zip(no).map(pair).collect()
@@ -305,6 +529,16 @@ fn tapered(b: &Builder, (ring, turns): &Ring, point: bool, tip: &[String], back:
         Some((Ok(back), Ok(z), _)) => (-back / z.abs()).to_string(),
         Some((.., back)) => b.shared.keep(format!("-({back})/abs({z})"))?,
     };
+    // The lower face and its elevation must exchange places together when
+    // the tip passes to the other side of the sketch plane.
+    let (start, part) = match number(z) {
+        Ok(z) if z < 0. => (part, start),
+        Ok(_) => (start, part),
+        Err(_) => {
+            let below = b.shared.keep(format!("({z})<(0)"))?;
+            (b.shared.keep(format!("if({below},{part},{start})"))?, b.shared.keep(format!("if({below},{start},{part})"))?)
+        }
+    };
     let [x, y, z] = [x, y, z].map(|c| mm(c));
     let along = |from: &str, to: &str, part: &str| -> Result<String> {
         let way = add(to, &frame::scale(from, -1.));
@@ -326,24 +560,59 @@ fn tapered(b: &Builder, (ring, turns): &Ring, point: bool, tip: &[String], back:
     };
     let (low, high) = (drawn(&start)?, drawn(&part)?);
     let (foot, end) = (along("0", &z, &start)?, along("0", &z, &part)?);
-    let mut form = if number(&z).is_ok_and(|z| z < 0.) {
-        json!({"sketch":high,"top":low,"from":end,"to":foot})
-    } else {
-        json!({"sketch":low,"top":high,"from":foot,"to":end})
-    };
+    let mut form = json!({"sketch":low,"top":high,"from":foot,"to":end});
     if !turns.is_empty() {
         form["circle_segments"] = frame::sides(b);
     }
     Ok(form)
 }
 
+fn cut_value<'a>(names: &'a [(String, String)], text: &'a str) -> &'a str {
+    text.strip_prefix("Value_")
+        .and_then(|i| i.parse::<usize>().ok()?.checked_sub(1))
+        .and_then(|i| names.get(i))
+        .filter(|(name, _)| name == text)
+        .map_or(text, |(_, formula)| formula.as_str())
+}
+
+/// Look only through conjunctions. Under a method which sets the transverse
+/// offset to zero, abs(x² + z²) > epsilon proves a lower bound for |z|
+/// only for those same two components, up to their signs.
+fn long_enough(names: &[(String, String)], guard: &str, x: &str, z: &str, left: &mut usize) -> bool {
+    if *left == 0 {
+        return false;
+    }
+    *left -= 1;
+    let guard = cut_value(names, guard);
+    if let Some(inner) = guard.strip_prefix("and(").and_then(|s| s.strip_suffix(')')) {
+        return arguments(inner).is_ok_and(|parts| parts.into_iter().any(|part| long_enough(names, part, x, z, left)));
+    }
+    let Some((length, ">", bound)) = algebra::sides(guard) else { return false };
+    if !number(bound).is_ok_and(|square| square > 1e-18) {
+        return false;
+    }
+    let Some(sum) = cut_value(names, length).strip_prefix("abs(").and_then(|s| s.strip_suffix(')')) else { return false };
+    let Some((a, "+", c)) = algebra::sides(cut_value(names, sum)) else { return false };
+    let offset = |square: &str, value: &str| {
+        let Some((base, "2")) = algebra::power(cut_value(names, square)) else { return false };
+        let value = cut_value(names, value);
+        let value = match algebra::sides(value) {
+            Some(("0", "-", inner)) => cut_value(names, inner),
+            _ => value,
+        };
+        let base = cut_value(names, base);
+        base == value
+    };
+    (offset(a, x) && offset(c, z)) || (offset(a, z) && offset(c, x))
+}
+
 impl Context<'_> {
-    /// The void of one cutting statement, in these coordinates and for the
+    /// The voids of one cutting statement, in these coordinates and for the
     /// inputs that are here.
-    pub(super) fn cutter(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, op: &str, rest: &str) -> Result<Option<Value>> {
+    pub(super) fn cutter(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, op: &str, rest: &str) -> Result<Vec<Value>> {
         let frame = scope.offsets.last().cloned().ok_or("coordinate stack")?;
         let values = operands(b, rest, &mut scope.buffer)?;
-        if scope.role == "2DSC" { Ok(None) } else { self.cutting(b, frame, op, &values) }
+        if scope.role == "2DSC" { Ok(Vec::new()) } else { self.cut_shapes(b, frame, op, values, false) }
     }
 
     /// A hole of its own that a door or a window cuts through its wall, or a niche into it.
@@ -357,7 +626,17 @@ impl Context<'_> {
             // It says nothing of how far it goes.
             values.insert(2, "0".into());
         }
-        let Some(mut void) = self.cutting(b, frame, if niche { "cutform" } else { "cutpolya" }, &values)? else { return Ok(()) };
+        let op = if niche { "cutform" } else { "cutpolya" };
+        for void in self.cut_shapes(b, frame, op, values, true)? {
+            let guard = std::mem::replace(&mut b.guard, void["visible"].as_str().map(str::to_owned));
+            let pushed = b.push("forms", void);
+            b.guard = guard;
+            pushed?;
+        }
+        Ok(())
+    }
+
+    fn wall_limits(void: &mut Value) {
         // One without an end goes through the wall, however thick that is.
         if void["reach"].take() != Value::Null {
             let [from, to] = crate::convert::host::through();
@@ -378,10 +657,198 @@ impl Context<'_> {
         if let Some(fields) = void.as_object_mut() {
             fields.retain(|_, value| !value.is_null());
         }
-        b.push("forms", void)
     }
 
-    fn cutting(&mut self, b: &mut Builder, mut frame: Frame, op: &str, values: &[String]) -> Result<Option<Value>> {
+    /// A cut can switch between a prism and a taper. Keep the methods
+    /// separate: two different profiles need not represent the same opening
+    /// even where both have the same limits.
+    fn cut_shapes(&mut self, b: &mut Builder, frame: Frame, op: &str, values: Vec<String>, host: bool) -> Result<Vec<Value>> {
+        if let Some(shape) = &b.shape
+            && matches!(op, "cutform" | "cutform{2}")
+            && values.len() >= 7
+        {
+            for operand in [&values[2], &values[1]] {
+                b.fixed::<i32>(operand, "variable cutting shape").inspect_err(|_| shape.record(b, operand))?;
+            }
+        }
+        let dynamic = matches!(op, "cutform" | "cutform{2}")
+            && values.len() >= 7
+            && number(&values[1]).is_err()
+            && settled(&b.shared, &b.guard, &values[1]).is_none();
+        let Some(methods) = dynamic.then(|| cells::whole(b, &values[1])).flatten() else {
+            return self.cut_extents(b, frame, op, values, host);
+        };
+        if methods.is_empty() || methods.iter().any(|method| !(1..=3).contains(method)) {
+            b.need(&values[1]);
+            return Err("invalid cutting shape".into());
+        }
+        let mut tools = Vec::new();
+        for &method in &methods {
+            b.step()?;
+            let test = expr::equal(b, &values[1], method)?;
+            if test == "0" {
+                continue;
+            }
+            let mut arm = values.clone();
+            arm[1] = method.to_string();
+            Self::cut_direction(b, &values[1], method, &mut arm[3..7])?;
+            let own = (methods.len() > 1 && test != "1").then_some(test);
+            let active = both(&b.shared, &b.guard, &own)?;
+            // A vertical direction can reverse. The script proves it is not
+            // too short. Read Z through a numeric local so the model checks
+            // its upper limit (MAX_COORD, 1e9) before selecting either sign.
+            let directions = if method == 1
+                && arm[3] == "0"
+                && arm[4] == "0"
+                && number(&arm[5]).is_err()
+                && b.shared.on
+                && b.guard.as_deref().is_some_and(|guard| long_enough(&b.shared.list.borrow(), guard, &values[3], &values[5], &mut 64))
+            {
+                let z = b.shared.named(arm[5].clone(), 0)?;
+                let mut down = arm.clone();
+                down[5] = "-1".into();
+                arm[5] = "1".into();
+                vec![(Some(format!("({z})<(0)")), down), (Some(format!("({z})>(0)")), arm)]
+            } else {
+                vec![(None, arm)]
+            };
+            for (sign, direction) in directions {
+                b.step()?;
+                let guard = both(&b.shared, &active, &sign)?;
+                let outer = std::mem::replace(&mut b.guard, guard);
+                let shapes = self.cut_extents(b, frame.clone(), op, direction, host);
+                b.guard = outer;
+                tools.extend(shapes.inspect_err(|_| b.need(&values[1]))?);
+            }
+        }
+        Ok(tools)
+    }
+
+    /// The same IF often gives the prism a fixed direction and the taper a
+    /// moving tip. Specialise only an identical test with distinct method
+    /// constants. An unrelated direction must still pass the ordinary checks.
+    fn cut_direction(b: &Builder, selector: &str, method: i64, way: &mut [String]) -> Result<()> {
+        fn choice<'a>(names: &'a [(String, String)], text: &'a str) -> Option<[&'a str; 3]> {
+            arguments(cut_value(names, text).strip_prefix("if(")?.strip_suffix(')')?).ok()?.try_into().ok()
+        }
+        let names = b.shared.list.borrow();
+        let Some([test, a, c]) = choice(&names, selector) else { return Ok(()) };
+        let (Ok(a), Ok(c)) = (a.parse::<i64>(), c.parse::<i64>()) else { return Ok(()) };
+        if a == c || method != a && method != c {
+            return Ok(());
+        }
+        for item in way {
+            // A mirrored offset can be the negation of the chosen value.
+            let (inner, negative) = match algebra::sides(cut_value(&names, item)) {
+                Some(("0", "-", inner)) => (inner, true),
+                _ => (item.as_str(), false),
+            };
+            if let Some([own, yes, no]) = choice(&names, inner)
+                && own == test
+            {
+                let value = if method == a { yes } else { no };
+                *item = if negative { expr::combine("0", "-", value)? } else { value.to_owned() };
+            }
+        }
+        Ok(())
+    }
+
+    /// The direction of a vertical vector is its sign only where its length
+    /// stays inside the same limits as Frame::lean for every input in the arm.
+    fn vertical(b: &Builder, z: &str) -> Option<f64> {
+        let between = |min: &str, max: &str| {
+            let test = format!("and(({z})>=({min}),({z})<=({max}))");
+            settled(&b.shared, &b.guard, &test) == Some(1.)
+        };
+        if between("-1000000000", "-0.000000001") { Some(-1.) } else { between("0.000000001", "1000000000").then_some(1.) }
+    }
+
+    /// For a prismatic cut the status may select the extent alone. Keep the
+    /// exact formula as the discriminator, even when its terms are correlated.
+    fn cut_extents(&mut self, b: &mut Builder, frame: Frame, op: &str, mut values: Vec<String>, host: bool) -> Result<Vec<Value>> {
+        let dynamic = matches!(op, "cutform" | "cutform{2}")
+            && values.len() >= 7
+            && number(&values[2]).is_err()
+            && settled(&b.shared, &b.guard, &values[2]).is_none()
+            && b.fixed::<i32>(&values[1], "dynamic cutting shape")? == 1;
+        let Some(codes) = dynamic.then(|| cells::whole(b, &values[2])).flatten() else {
+            let mut shape = self.cutting(b, frame, op, &values, host)?;
+            if host && let Some(void) = &mut shape {
+                Self::wall_limits(void);
+            }
+            return Ok(shape.into_iter().collect());
+        };
+        let first = *codes.first().ok_or("dynamic cutting shape")?;
+        let status = std::mem::take(&mut values[2]);
+        let unsupported = |why: &str| {
+            b.need(&status);
+            why.to_owned()
+        };
+        // j4 and j5 give finite, half-infinite and infinite cuts. j6 is
+        // intersection, only on CUTFORM. j9 changes the vertex record size.
+        if codes.iter().any(|&code| code & !i64::from(CUT_STATUS) != 0 || code & i64::from(EXTENT) == 8) {
+            return Err(unsupported("unsupported cutting status"));
+        }
+        if host && codes.iter().any(|&code| code & i64::from(INTERSECTION) != 0) {
+            return Err(unsupported("unsupported wall niche intersection"));
+        }
+        if codes.iter().any(|&code| (code ^ first) & !i64::from(EXTENT) != 0) {
+            return Err(unsupported("dynamic cutting attributes"));
+        }
+        // At most three extents. A zero finite depth produces no tool in its
+        // own arm, so do not make a surviving arm unconditional in that case.
+        let mut tools = Vec::new();
+        for &code in &codes {
+            b.step()?;
+            values[2] = code.to_string();
+            if let Some(mut void) = self.cutting(b, frame.clone(), op, &values, host)? {
+                if host {
+                    Self::wall_limits(&mut void);
+                }
+                tools.push((expr::equal(b, &status, code)?, void));
+            }
+        }
+        if host
+            && tools.len() == codes.len()
+            && let Some(void) = Self::one_niche(b, &tools)?
+        {
+            return Ok(vec![void]);
+        }
+        tools
+            .into_iter()
+            .map(|(test, mut void)| {
+                if codes.len() > 1 {
+                    void["visible"] = json!(both(&b.shared, &b.guard, &Some(test))?);
+                }
+                Ok(void)
+            })
+            .collect()
+    }
+
+    /// If all statuses give the same niche except for its bounds, keep one
+    /// profile. The wall need not invent a default hole for the other arms.
+    fn one_niche(b: &Builder, tools: &[(String, Value)]) -> Result<Option<Value>> {
+        let Some(((_, last), rest)) = tools.split_last() else { return Ok(None) };
+        let mut merged = last.clone();
+        for (test, other) in rest.iter().rev() {
+            let mut same = other.clone();
+            for key in ["from", "to"] {
+                same[key] = merged[key].clone();
+            }
+            if same != merged {
+                return Ok(None);
+            }
+            for key in ["from", "to"] {
+                if other[key] != merged[key] {
+                    let (Some(a), Some(c)) = (other[key].as_str(), merged[key].as_str()) else { return Ok(None) };
+                    merged[key] = json!(b.shared.keep(format!("if({test},{a},{c})"))?);
+                }
+            }
+        }
+        Ok(Some(merged))
+    }
+
+    fn cutting(&mut self, b: &mut Builder, mut frame: Frame, op: &str, values: &[String], host: bool) -> Result<Option<Value>> {
         let void = match op {
             "cutplane" | "cutplane{2}" | "cutplane{3}" => {
                 let (fields, side) = match values {
@@ -416,14 +883,23 @@ impl Context<'_> {
                     return Err("invalid cutting shape".into());
                 }
                 let whole = |v: &String, why: &str| b.fixed::<i32>(v, why);
-                let status = if start == 7 { whole(&values[2], "dynamic cutting shape")? } else { 24 };
+                let status = if start == 7 { whole(&values[2], "dynamic cutting shape")? } else { EXTENT };
+                if host && status & INTERSECTION != 0 {
+                    return Err("unsupported wall niche intersection".into());
+                }
+                if status & HIDDEN_EDGES != 0 {
+                    self.warn("cut edge visibility requires mapping");
+                }
+                if status & SIDE_MATERIALS != 0 {
+                    self.warn("cut side materials require mapping");
+                }
                 let method = if start == 7 { whole(&values[1], "dynamic cutting shape")? } else { 1 };
                 if !(1..=3).contains(&method) {
                     return Err("invalid cutting shape".into());
                 }
                 let stride = match op {
                     "cutpoly" => 2,
-                    _ if status & 256 != 0 => 4,
+                    _ if status & SIDE_MATERIALS != 0 => 4,
                     _ => 3,
                 };
                 let (rows, after) = values[start..].split_at_checked(n * stride).ok_or("invalid cutting shape")?;
@@ -436,8 +912,11 @@ impl Context<'_> {
                     _ => return Err("invalid cutting shape".into()),
                 };
                 if let Some(way) = way {
-                    let way = way.iter().map(|v| b.fixed::<f64>(v, "dynamic cutting direction")).collect::<Result<Vec<_>>>()?;
-                    frame.lean([way[0], way[1], way[2]])?;
+                    let fixed = |v: &str| b.fixed::<f64>(v, "dynamic cutting direction");
+                    let [x, y, z] = way else { return Err("invalid cutting direction".into()) };
+                    let (x, y) = (fixed(x)?, fixed(y)?);
+                    let axis = (start == 7 && x == 0. && y == 0. && number(z).is_err()).then(|| Self::vertical(b, z)).flatten();
+                    frame.lean([x, y, axis.map_or_else(|| fixed(z), Ok)?])?;
                 }
                 // How far it goes along its direction: a polygon's cut has no
                 // end, and may start at some distance.
@@ -481,14 +960,14 @@ impl Context<'_> {
                     }
                     let mut form = tapered(b, &ring, method == 2, &tip, back.as_deref())?;
                     frame.hold(&mut form)?;
-                    if status & 32 != 0 {
+                    if status & INTERSECTION != 0 {
                         form["inside"] = json!(true);
                     }
                     return Ok(Some(self.taking(b, form)));
                 }
                 let form = self.outline(b, &mut frame, &rows, stride.min(3), false)?.filled()?.sketch(&frame, frame::sides(b))?;
                 let depth = values.get(6).map(|d| mm(d));
-                let mut void = match (status & 24, depth) {
+                let mut void = match (status & EXTENT, depth) {
                     (0, Some(depth)) => {
                         if number(&depth) == Ok(0.) {
                             return Ok(None);
@@ -496,10 +975,10 @@ impl Context<'_> {
                         frame.sweep(form, &depth)?
                     }
                     (16, depth @ Some(_)) => frame.void(form, [None, depth])?,
-                    (24, _) => frame.void(form, [start_at, None])?,
+                    (EXTENT, _) => frame.void(form, [start_at, None])?,
                     _ => return Err("unsupported cutting extent".into()),
                 };
-                if status & 32 != 0 {
+                if status & INTERSECTION != 0 {
                     void["inside"] = json!(true);
                 }
                 void

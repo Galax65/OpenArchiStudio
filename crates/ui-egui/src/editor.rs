@@ -455,6 +455,9 @@ struct SymbolText {
     fill_type: String,
     /// The project's text type its label is drawn in; blank, the object's stroke lettering.
     text_type: String,
+    label_size: openarchistudio_core::object::LabelSize,
+    label_overrides: Option<Box<openarchistudio_core::object::LabelOverrides>>,
+    runs: Vec<openarchistudio_core::text::Run>,
     letter_spacing: Vec<f64>,
     /// Where its point sits in its label.
     valign: openarchistudio_core::object::VAlign,
@@ -502,6 +505,9 @@ impl SymbolText {
             circles: Vec::new(),
             fill_type: String::new(),
             text_type: String::new(),
+            label_size: Default::default(),
+            label_overrides: None,
+            runs: Vec::new(),
             letter_spacing: Vec::new(),
             valign: openarchistudio_core::object::VAlign::Middle,
             wrap: String::new(),
@@ -546,13 +552,20 @@ impl SymbolText {
             (t.part, t.centre, t.radius, t.value, t.align) =
                 (Part::Text, [ex(&l.at[0]), ex(&l.at[1])], ex(&l.height), l.value.clone(), l.align);
             t.text_type = l.text_type.clone().unwrap_or_default();
+            t.label_size = l.size;
+            t.label_overrides = l.overrides.clone();
+            t.runs = l.runs.clone();
             t.letter_spacing = l.letter_spacing.clone();
             t.valign = l.valign;
             t.wrap = l.wrap.as_ref().map(expr_text).unwrap_or_default();
             t.angle = l.angle.as_ref().map(expr_text).unwrap_or_default();
-            // A label's parts; an older object's `{Parameter}` text opens as the parts that say it the same, which Edit Label
-            // edits, and a text with a brace parts can't say stays as it is.
-            t.parts = if l.parts.is_empty() { Label::parts_of(&l.value).unwrap_or_default() } else { l.parts.clone() };
+            // Typed templates can include local results, occurrence fields and tracked
+            // character ranges. Keep them intact, even if they look like one simple part.
+            t.parts = if l.parts.is_empty() && l.text_type.is_none() && l.runs.is_empty() && l.overrides.is_none() {
+                Label::parts_of(&l.value).unwrap_or_default()
+            } else {
+                l.parts.clone()
+            };
         } else if let Some(c) = &y.dot {
             (t.part, t.centre, t.radius) = (Part::Dot, [ex(&c.centre[0]), ex(&c.centre[1])], ex(&c.radius));
         } else if let Some(f) = &y.fill {
@@ -588,6 +601,9 @@ impl SymbolText {
                     value: if self.parts.is_empty() { self.value.clone() } else { Label::parts_value(&self.parts) },
                     parts: self.parts.clone(),
                     align: self.align,
+                    size: self.label_size,
+                    overrides: self.label_overrides.clone(),
+                    runs: self.runs.clone(),
                     text_type: (!self.text_type.trim().is_empty()).then(|| self.text_type.clone()),
                     letter_spacing: self.letter_spacing.clone(),
                     valign: self.valign,
@@ -657,6 +673,8 @@ pub(crate) struct ObjectEditor {
     name: String,
     category: Category,
     params: Vec<ParamText>,
+    /// Intermediate formula results used by the geometry and the text fields.
+    locals: Vec<openarchistudio_core::object::Local>,
     /// Each type's name, and for each parameter of its own what's typed (blank: the object's).
     types: Vec<(String, BTreeMap<String, String>)>,
     forms: Vec<FormText>,
@@ -894,6 +912,7 @@ impl ObjectEditor {
             name: name.to_string(),
             category: f.category,
             params,
+            locals: f.locals.clone(),
             types,
             forms: f.forms.iter().map(FormText::of).collect(),
             adaptive: f.adaptive.clone(),
@@ -1208,6 +1227,7 @@ impl ObjectEditor {
             kind: self.kind.clone().filter(|k| self.category.kinds().iter().any(|(n, _)| n == k)),
             ifc: self.ifc.clone(),
             parameters,
+            locals: self.locals.clone(),
             types,
             forms,
             symbols,
@@ -1658,6 +1678,7 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
     let subs: Vec<&'static str> = openarchistudio_core::graphics::subcategories(ed.category.graphics_category()).map(|s| s.name).collect();
     let annotation = ed.category.is_paper();
     let typed = ed.typed_text(i);
+    let locals = &ed.locals;
     let Some(y) = ed.symbols.get_mut(i) else { return };
     let n = i + 1;
     document::group(ui, msg!("Constraints"), |ui| {
@@ -1743,14 +1764,25 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
         }
         // A text in one of the object's text types is as tall as its type says (Edit Type); one in the object's own lettering
         // has a height of its own.
-        if !typed {
+        use openarchistudio_core::object::LabelSize;
+        if typed && !annotation {
+            ui.label(t("Size"));
+            choice(
+                ui,
+                format!("{} {n}", t("Size")),
+                &mut y.label_size,
+                &[(LabelSize::Type, msg!("Type")), (LabelSize::Paper, msg!("Paper")), (LabelSize::Model, msg!("Model"))],
+                w,
+            );
+            ui.end_row();
+        }
+        if !typed || y.label_size != LabelSize::Type {
             let size = if y.part == Part::Text { msg!("Height") } else { msg!("Radius") };
             ui.label(t(size));
             links.field(ui, format!("{} {n}", t(msg!("Symbol Radius"))), &mut y.radius, w, Holds::Length, (Field::Symbol(Slot::Radius), i));
             ui.end_row();
         }
-        // An annotation's text turns about its point, as a note does; a component's labels are always upright.
-        if y.part == Part::Text && annotation {
+        if y.part == Part::Text {
             ui.label(t("Rotation"));
             links.field(
                 ui,
@@ -1782,14 +1814,22 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
         }
         if y.part == Part::Text && !label {
             ui.label(t("Text"));
+            let old = y.value.clone();
             field(ui, format!("{} {n}", t("Symbol Text")), &mut y.value, w);
+            if old != y.value && !y.runs.is_empty() {
+                y.runs = openarchistudio_core::text::remap(&old, &y.value, &y.runs);
+            }
             ui.end_row();
             // A label naming a parameter the object hasn't would draw nothing and stop the view: say which, and what there is.
             let (missing, broken) = match openarchistudio_core::object::label_parameters(&y.value) {
                 Ok(names) => {
                     let mut missing: Vec<String> = Vec::new();
                     for name in names {
-                        if !params.iter().any(|(p, _)| p == name) && !missing.iter().any(|m| m == name) {
+                        if !params.iter().any(|(p, _)| p == name)
+                            && !locals.iter().any(|l| l.name == name)
+                            && !y.label_overrides.as_ref().is_some_and(|o| o.series.contains_key(name) || o.choices.contains_key(name))
+                            && !missing.iter().any(|m| m == name)
+                        {
                             missing.push(name.to_string());
                         }
                     }
@@ -1810,6 +1850,18 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
                 ui.label(RichText::new(said).color(pal().error));
                 ui.end_row();
             }
+        }
+        if y.part == Part::Text
+            && let Some(anchor) = y.label_overrides.as_mut().and_then(|o| o.anchor.as_mut())
+        {
+            let mut formula = expr_text(anchor);
+            ui.label(t("Anchor"));
+            field(ui, format!("{} {n}", t("Anchor")), &mut formula, w);
+            if formula != expr_text(anchor) {
+                *anchor = text_expr(&formula);
+            }
+            ui.end_row();
+        } else if y.part == Part::Text {
             ui.label(t("Align"));
             choice(
                 ui,
@@ -1832,6 +1884,8 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
                 w,
             );
             ui.end_row();
+        }
+        if y.part == Part::Text {
             ui.label(t("Wrap Width"));
             field(ui, format!("{} {n}", t("Symbol Wrap Width")), &mut y.wrap, w);
             ui.end_row();
@@ -2409,6 +2463,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn plan_text_editor_retains_rich_letters_while_writing_and_on_reopen() {
+        let object: ObjectDefinition = serde_json::from_value(json!({
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[40,60],"height":80,"text_type":"Title","size_mode":"model","angle":30,
+                "value":"А БВ","runs":[{"from":2,"to":4,"bold":true}]}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        let mut ed = ObjectEditor::of("Caption", &object);
+        ed.start_writing(0, false);
+        let edit = &mut ed.writing.as_mut().unwrap().edit;
+        (edit.anchor, edit.caret) = (0, 1);
+        edit.insert("Дверь");
+        ed.finish_writing();
+        let saved = ed.object_definition().unwrap();
+        let opened = ObjectEditor::of("Caption", &saved).object_definition().unwrap();
+        let text = opened.symbols[0].text.as_ref().unwrap();
+        assert_eq!(text.value, "Дверь БВ");
+        assert_eq!((text.runs[0].from, text.runs[0].to, text.runs[0].bold), (6, 8, Some(true)));
+        assert_eq!(text.angle, Some(Expr::Number(30.)));
+        assert_eq!(text.size, openarchistudio_core::object::LabelSize::Model);
+    }
+
+    #[test]
     fn adaptive_editor_roundtrip_preserves_identity_and_independent_preview_frames() {
         let object = ObjectDefinition {
             types: [("A".into(), BTreeMap::new())].into(),
@@ -2645,6 +2723,9 @@ mod tests {
                 height: Expr::Number(60.0),
                 value: "C{Circuit}".into(),
                 align: LabelAlign::Center,
+                size: Default::default(),
+                runs: Vec::new(),
+                overrides: None,
                 text_type: None,
                 letter_spacing: Vec::new(),
                 valign: openarchistudio_core::object::VAlign::Middle,

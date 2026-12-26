@@ -73,6 +73,7 @@ pub use visibility::Visibility;
 pub mod annotation;
 
 pub mod array;
+mod lettering;
 
 pub mod bounds;
 
@@ -999,8 +1000,148 @@ impl Fill {
     }
 }
 
-/// A label a symbol letters: capitals `height` mm tall, `at` the middle of the line of text vertically, where `{Parameter Name}` in `value` reads
-/// that parameter of the object, started, centred or ended (`align`) at `at`; it is drawn upright and unmirrored whatever the component does.
+/// Which size a typed component label uses. Model heights and wrap widths are in model mm,
+/// paper heights and widths in paper mm. With Type the size comes from the text type.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelSize {
+    #[default]
+    Type,
+    Paper,
+    Model,
+}
+
+impl LabelSize {
+    fn is_type(&self) -> bool {
+        *self == Self::Type
+    }
+}
+
+/// Two templates whose fields follow a numeric condition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelChoice {
+    pub test: Expr,
+    pub yes: String,
+    pub no: String,
+}
+
+/// Geometry of one hard paragraph, in the same units as the label height.
+/// The first line and the following lines have independent left margins.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelParagraph {
+    /// Left, centre, right or full justification (1 through 4).
+    pub align: Expr,
+    pub line_spacing: Expr,
+    pub indents: [Expr; 3],
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParagraphLayout {
+    align: u8,
+    line_spacing: f64,
+    indents: [f64; 3],
+    tabs: Vec<f64>,
+}
+
+/// A local character style. A run can change its own formatting and pen
+/// independently of the face and pen used by the rest of the label.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelRunStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bold: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub italic: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<Expr>,
+}
+
+impl LabelRunStyle {
+    fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        [&self.size, &self.bold, &self.italic, &self.underline, &self.pen].into_iter().flatten()
+    }
+
+    fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        [&mut self.size, &mut self.bold, &mut self.italic, &mut self.underline, &mut self.pen].into_iter().flatten()
+    }
+}
+
+/// Formulas specific to one occurrence of a text type. The anchor grid has three
+/// columns per row, from top left (1) to bottom right (9).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelOverrides {
+    /// An optional caption has no ink when its referenced fields are empty.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_empty: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bold: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub italic: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_factor: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_spacing: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paragraphs: Vec<LabelParagraph>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run_styles: Vec<LabelRunStyle>,
+    /// Label-local fields giving the first number and the step per array member.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub series: BTreeMap<String, [Expr; 2]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub choices: BTreeMap<String, LabelChoice>,
+}
+
+impl LabelOverrides {
+    fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        [&self.anchor, &self.bold, &self.italic, &self.underline, &self.width_factor, &self.tracking, &self.line_spacing]
+            .into_iter()
+            .flatten()
+            .chain(self.paragraphs.iter().flat_map(|p| [&p.align, &p.line_spacing].into_iter().chain(&p.indents).chain(&p.tabs)))
+            .chain(self.run_styles.iter().flat_map(LabelRunStyle::exprs))
+            .chain(self.series.values().flatten())
+            .chain(self.choices.values().map(|c| &c.test))
+    }
+
+    fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        [
+            &mut self.anchor,
+            &mut self.bold,
+            &mut self.italic,
+            &mut self.underline,
+            &mut self.width_factor,
+            &mut self.tracking,
+            &mut self.line_spacing,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(
+            self.paragraphs
+                .iter_mut()
+                .flat_map(|p| [&mut p.align, &mut p.line_spacing].into_iter().chain(&mut p.indents).chain(&mut p.tabs)),
+        )
+        .chain(self.run_styles.iter_mut().flat_map(LabelRunStyle::exprs_mut))
+        .chain(self.series.values_mut().flatten())
+        .chain(self.choices.values_mut().map(|c| &mut c.test))
+    }
+}
+
+/// A symbol's editable lettering, anchored at `at`. The value can read parameters and local formulas.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Label {
@@ -1013,6 +1154,13 @@ pub struct Label {
     /// none, the object's stroke lettering at `height`, as before. With a type, the type's size is its height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_type: Option<String>,
+    /// Character and paragraph overrides, using character offsets in the template.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<crate::text::Run>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<Box<LabelOverrides>>,
+    #[serde(default, rename = "size_mode", skip_serializing_if = "LabelSize::is_type")]
+    pub size: LabelSize,
     /// Additional space between adjacent letters on each line, in cap heights.
     /// The text remains editable and its width follows the current letters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1023,8 +1171,7 @@ pub struct Label {
     /// Available width. A text type wraps at this width. Single-line stroke lettering scales down to fit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap: Option<Expr>,
-    /// Its Rotation, degrees counter-clockwise about `at`, a number or a formula, as a note's; none, level. An annotation
-    /// object's only: a component's labels are always drawn upright.
+    /// Rotation in degrees about the anchor. An explicit angle follows component placement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub angle: Option<Expr>,
     /// The parameters it shows, as Revit's Edit Label lists them; none, it letters `value` as it is. With parts its `value`
@@ -1054,6 +1201,10 @@ pub struct LabelPart {
 pub const MAX_LABEL_PARTS: usize = 32;
 
 impl Label {
+    fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.at.iter().chain([&self.height]).chain(&self.wrap).chain(&self.angle).chain(self.overrides.iter().flat_map(|o| o.exprs()))
+    }
+
     /// Parts `parts` as one `{Parameter}` text: each its prefix, `{parameter}` and suffix, a space between two on a line and
     /// a line's end after one that breaks.
     pub fn parts_value(parts: &[LabelPart]) -> String {
@@ -1071,6 +1222,10 @@ impl Label {
     /// words before the first its prefix, after the last its suffix, and between two the first's suffix up to the space or
     /// the line's end between them, the rest the next one's prefix. None for one that names no parameter or can't be said so.
     pub fn parts_of(value: &str) -> Option<Vec<LabelPart>> {
+        // A part has no number format of its own.
+        if value.contains(":%") {
+            return None;
+        }
         let names = fields(value).ok()?;
         if names.is_empty() {
             return None;
@@ -1180,9 +1335,31 @@ impl VAlign {
     }
 }
 
-/// A mark an object's plan draws in its own axes, sized by its parameters: the polyline of a `line` or an `arc`, a solid
-/// disc, a label: its anchor, which is placed with the component, and its lettering, which never is (it is drawn upright,
-/// by [`lettering`], wherever it ends up); or a component's fill: its rings, nested as a drafting filled region's are, the fill
+/// A change of pen over the expanded text, in character indices. None
+/// returns to the component's own colour, even under an indexed base pen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LabelPen {
+    pub from: usize,
+    pub to: usize,
+    pub pen: Option<u8>,
+}
+
+/// Evaluated style of a component label. A nested object keeps its own text type after placement.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LabelLayout {
+    pub name: Option<String>,
+    pub own: Option<crate::text::TextType>,
+    pub size: LabelSize,
+    pub paragraphs: Vec<ParagraphLayout>,
+    pub runs: Vec<crate::text::Run>,
+    pub pens: Vec<LabelPen>,
+    pub angle: Option<f64>,
+    pub valign: VAlign,
+    pub wrap: Option<f64>,
+    pub spacing: Vec<f64>,
+}
+
+/// A mark in the object's own axes. A fill keeps its rings, the fill
 /// pattern it names (none, solid), where the pattern starts and which way its x runs (the object's origin and x axis,
 /// placed with the component, so the pattern turns with it, unless it is `fixed` to the model's) and what it lies over.
 #[derive(Clone, Debug, PartialEq)]
@@ -1197,6 +1374,7 @@ pub enum Mark {
         height: f64,
         text: String,
         align: Align,
+        layout: Box<LabelLayout>,
     },
     Fill {
         rings: Vec<Vec<P2>>,
@@ -1235,7 +1413,16 @@ impl Mark {
         match self {
             Mark::Line(pts) => Mark::Line(pts.iter().map(|p| f(*p)).collect()),
             Mark::Dot { centre, radius } => Mark::Dot { centre: f(*centre), radius: *radius },
-            Mark::Label { at, height, text, align } => Mark::Label { at: f(*at), height: *height, text: text.clone(), align: *align },
+            Mark::Label { at, height, text, align, layout } => {
+                let mut layout = layout.clone();
+                let anchor = f(*at);
+                if let Some(degrees) = layout.angle {
+                    let (s, c) = degrees.to_radians().sin_cos();
+                    let axis = f(*at + P2(c, s)) - anchor;
+                    layout.angle = Some(axis.1.atan2(axis.0).to_degrees());
+                }
+                Mark::Label { at: anchor, height: *height, text: text.clone(), align: *align, layout }
+            }
             Mark::Fill { rings, pattern, origin, x, fixed, ground } => Mark::Fill {
                 rings: rings.iter().map(|l| l.iter().map(|p| f(*p)).collect()).collect(),
                 pattern: pattern.clone(),
@@ -1271,7 +1458,9 @@ const DISC_SIDES: usize = 24;
 /// degrees at most. (An annotation object's fill has its own limits, `annotation::check`.)
 pub const MAX_LOOPS: usize = 256;
 
-pub const MAX_LOOP_POINTS: usize = 256;
+pub const MAX_LOOP_POINTS: usize = 1024;
+/// Preserve the aggregate vertex budget even for fills with one long boundary.
+pub const MAX_SYMBOL_POINTS: usize = 65_536;
 
 /// What a component's fill's `rings` enclose, solved as a drafting filled region's sketch is (`sketch::solve`): each outline
 /// with its holes, an island in a hole an outline of its own; or what is wrong with them, each edge named by its place among
@@ -1620,7 +1809,8 @@ pub struct Form {
     /// What a void cuts (F10d): none, [`Cuts::Both`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cuts: Option<Cuts>,
-    /// A solid's group, by which voids name it.
+    /// A solid's group, or the distinct group of a bounded cutter trimmed
+    /// by subsequent planes. A plane names either solids or cutters.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
     /// The groups a void cuts, of the forms listed before it: none, all of them.
@@ -2154,7 +2344,7 @@ const SEGMENTS: usize = 32;
 /// Degrees a symbol's arc turns between the corners it is drawn with.
 const ARC_STEP: f64 = 3.75;
 
-/// Points a symbol's line may have, and corners a face read from a file is cut into ears with.
+/// Corners a face read from a file is cut into ears with.
 pub const MAX_PROFILE: usize = 64;
 
 /// Formulas one may take from in a row: `A` from `B` from `C`…
@@ -2163,14 +2353,7 @@ pub const MAX_CHAIN: usize = 16;
 /// Triangles an object's variants may build together.
 pub const MAX_BUILT: usize = 400_000;
 
-/// Parameters, forms, symbols and types one object may have.
-pub const MAX_PARAMETERS: usize = 64;
-
-pub const MAX_FORMS: usize = 1024;
-
-pub const MAX_SYMBOLS: usize = 1024;
-
-pub const MAX_LOCALS: usize = 4096;
+pub use openarchistudio_oas::{MAX_FORMS, MAX_LINE_POINTS, MAX_LOCALS, MAX_PARAMETERS, MAX_SYMBOLS};
 
 pub const MAX_CONNECTORS: usize = 8;
 
@@ -2398,7 +2581,8 @@ fn truth(b: bool) -> f64 {
     if b { 1.0 } else { 0.0 }
 }
 
-/// Node `n`'s value: its names' from `get`; an `if` works out only the branch it takes.
+/// The value of `n`. Branches and boolean guards read only the names they need.
+/// Static validation walks all operands, including the ones skipped here.
 fn value(n: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>) -> Result<f64, String> {
     Ok(match n {
         Node::Number(x) => *x,
@@ -2448,12 +2632,21 @@ fn value(n: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>) -> Result<f
                     if args.is_empty() {
                         return Err(format!("`{f}` takes one value or more"));
                     }
-                    let xs = args.iter().map(|a| value(a, get)).collect::<Result<Vec<f64>, String>>()?;
-                    match name {
-                        "and" => truth(xs.iter().all(|x| *x != 0.0)),
-                        "or" => truth(xs.iter().any(|x| *x != 0.0)),
-                        "min" => xs.iter().copied().fold(f64::INFINITY, f64::min),
-                        _ => xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                    if matches!(name, "and" | "or") {
+                        let decisive = name == "or";
+                        for arg in args {
+                            if (value(arg, get)? != 0.0) == decisive {
+                                return Ok(truth(decisive));
+                            }
+                        }
+                        truth(!decisive)
+                    } else {
+                        let mut x = value(&args[0], get)?;
+                        for arg in &args[1..] {
+                            let y = value(arg, get)?;
+                            x = if name == "min" { x.min(y) } else { x.max(y) };
+                        }
+                        x
                     }
                 }
                 "not" => truth(one(get)? == 0.0),
@@ -2568,7 +2761,11 @@ pub fn nameable(name: &str) -> bool {
 /// Why a formula can't say `name`, which none of `parameters` is named, in Revit's words: names are case sensitive, so one that
 /// differs from a parameter's in case only is offered.
 pub fn not_a_parameter(name: &str, parameters: &[Parameter]) -> String {
-    let near = parameters.iter().find(|p| p.name.to_lowercase() == name.to_lowercase());
+    let lower = name.to_lowercase();
+    invalid_parameter(name, parameters.iter().find(|p| p.name.to_lowercase() == lower))
+}
+
+fn invalid_parameter(name: &str, near: Option<&Parameter>) -> String {
     let near = near.map(|p| format!(" (the object has `{}`)", p.name)).unwrap_or_default();
     format!("the following is not a valid parameter: {name}. Note that parameter names are case sensitive{near}.")
 }
@@ -2682,7 +2879,16 @@ fn renamed_in_label(value: &str, from: &str, to: &str) -> String {
         let Some(close) = rest[open..].find('}').map(|c| c + open) else { break };
         out.push_str(&rest[..=open]);
         let inner = &rest[open + 1..close];
-        out.push_str(if inner.trim() == from { to } else { inner });
+        let (name, spec) = field(inner);
+        if name == from {
+            out.push_str(to);
+            if let Some(spec) = spec {
+                out.push(':');
+                out.push_str(spec);
+            }
+        } else {
+            out.push_str(inner);
+        }
         out.push('}');
         rest = &rest[close + 1..];
     }
@@ -2855,8 +3061,20 @@ impl ObjectDefinition {
                 a.centre.iter_mut().chain([&mut a.radius, &mut a.from, &mut a.to]).for_each(&mut expr);
             }
             if let Some(l) = &mut sym.text {
-                l.at.iter_mut().chain([&mut l.height]).chain(l.wrap.iter_mut()).chain(l.angle.iter_mut()).for_each(&mut expr);
+                l.at.iter_mut()
+                    .chain([&mut l.height])
+                    .chain(l.wrap.iter_mut())
+                    .chain(l.angle.iter_mut())
+                    .chain(l.overrides.iter_mut().flat_map(|o| o.exprs_mut()))
+                    .for_each(&mut expr);
+                if !l.runs.is_empty() {
+                    l.runs = runs_after_fields(l, |field| Ok(renamed_in_label(field, old, new))).unwrap_or_else(|_| l.runs.clone());
+                }
                 l.value = renamed_in_label(&l.value, old, new);
+                for c in l.overrides.iter_mut().flat_map(|o| o.choices.values_mut()) {
+                    c.yes = renamed_in_label(&c.yes, old, new);
+                    c.no = renamed_in_label(&c.no, old, new);
+                }
                 for p in l.parts.iter_mut().filter(|p| p.parameter == old) {
                     p.parameter = new.to_string();
                 }
@@ -3032,6 +3250,26 @@ impl ObjectDefinition {
         wall: f64,
         seeds: &BTreeMap<String, Val>,
     ) -> Result<BTreeMap<String, Val>, String> {
+        self.values_indexed(type_name, instance, wall, seeds, &self.parameters_by_name())
+    }
+
+    /// Keep the first match even for an object still being checked for duplicate names.
+    fn parameters_by_name(&self) -> HashMap<&str, &Parameter> {
+        let mut parameters = HashMap::with_capacity(self.parameters.len());
+        for p in &self.parameters {
+            parameters.entry(p.name.as_str()).or_insert(p);
+        }
+        parameters
+    }
+
+    fn values_indexed(
+        &self,
+        type_name: &str,
+        instance: &BTreeMap<String, Value>,
+        wall: f64,
+        seeds: &BTreeMap<String, Val>,
+        parameters: &HashMap<&str, &Parameter>,
+    ) -> Result<BTreeMap<String, Val>, String> {
         let set = self.types.get(type_name).ok_or_else(|| {
             let names: Vec<&str> = self.types.keys().map(String::as_str).collect();
             format!("type `{type_name}` doesn't exist (there are: {})", names.join(", "))
@@ -3043,7 +3281,7 @@ impl ObjectDefinition {
         done.extend(seeds.iter().map(|(k, v)| (k.clone(), v.clone())));
         let seeded = done.clone();
         for p in &self.parameters {
-            self.resolve(&p.name, set, instance, &mut done, &mut Vec::new())?;
+            self.resolve(&p.name, parameters, set, instance, &mut done, &mut Vec::new())?;
         }
         self.work_out_locals(&mut done);
         // A reporting parameter a dimension measures is what it measures, and the formulas that read it are worked out again
@@ -3053,7 +3291,7 @@ impl ObjectDefinition {
             done = seeded;
             done.extend(reported.into_iter().map(|(name, v)| (name, Val::Number(v))));
             for p in &self.parameters {
-                self.resolve(&p.name, set, instance, &mut done, &mut Vec::new())?;
+                self.resolve(&p.name, parameters, set, instance, &mut done, &mut Vec::new())?;
             }
             self.work_out_locals(&mut done);
         }
@@ -3094,6 +3332,7 @@ impl ObjectDefinition {
     fn resolve(
         &self,
         name: &str,
+        parameters: &HashMap<&str, &Parameter>,
         set: &BTreeMap<String, Value>,
         instance: &BTreeMap<String, Value>,
         done: &mut BTreeMap<String, Val>,
@@ -3102,7 +3341,7 @@ impl ObjectDefinition {
         if let Some(v) = done.get(name) {
             return Ok(v.clone());
         }
-        let p = self.parameters.iter().find(|p| p.name == name).ok_or_else(|| not_a_parameter(name, &self.parameters))?;
+        let p = parameters.get(name).copied().ok_or_else(|| not_a_parameter(name, &self.parameters))?;
         if path.iter().any(|n| n == name) {
             return Err(format!("`{name}`'s formula comes back to itself"));
         }
@@ -3112,11 +3351,11 @@ impl ObjectDefinition {
             }
             Some(f) => {
                 path.push(name.to_string());
-                let x = eval(f, &mut |n: &str| match self.resolve(n, set, instance, done, path)? {
+                let x = eval(f, &mut |n: &str| match self.resolve(n, parameters, set, instance, done, path)? {
                     Val::Number(x) => Ok(x),
                     Val::Text(_) => {
                         let chosen = || self.locals.iter().find(|l| l.name == n).and_then(|l| l.kind.chosen());
-                        let kind = self.parameters.iter().find(|q| q.name == n).map(|q| q.kind).or_else(chosen).unwrap_or(Kind::Text);
+                        let kind = parameters.get(n).map(|q| q.kind).or_else(chosen).unwrap_or(Kind::Text);
                         Err(format!("`{n}` is {}, not a number", kind.said()))
                     }
                 });
@@ -3270,6 +3509,7 @@ impl ObjectDefinition {
             }
         };
         let long = |f: &str| f.chars().count() > MAX_FORMULA;
+        let parameters = self.parameters_by_name();
         let mut names = BTreeSet::new();
         let mut keys = BTreeSet::new();
         let mut roles = BTreeSet::new();
@@ -3287,7 +3527,7 @@ impl ObjectDefinition {
                 if p.reporting
                     || p.formula.is_some()
                     || !keys.insert(&input.id)
-                    || self.parameters.iter().any(|q| q.name == input.id && q.name != p.name)
+                    || (input.id != p.name && parameters.contains_key(input.id.as_str()))
                 {
                     return Err(format!("conflicting or read-only input {}", input.id));
                 }
@@ -3314,6 +3554,14 @@ impl ObjectDefinition {
                 material_ok(&who, &m)?;
             }
         }
+        // All local names, including later ones. Keep each choice kind until duplicates have been ruled out.
+        let mut locals = HashMap::<&str, Vec<Kind>>::with_capacity(self.locals.len());
+        for local in &self.locals {
+            locals.entry(&local.name).or_default().extend(local.kind.chosen());
+        }
+        let chooses = |kind, name: &str| {
+            parameters.get(name).is_some_and(|p| p.kind == kind) || locals.get(name).is_some_and(|kinds| kinds.contains(&kind))
+        };
         for local in &self.locals {
             let who = format!("local `{}`", local.name);
             if !nameable(&local.name) || self.built_in(&local.name) {
@@ -3324,11 +3572,11 @@ impl ObjectDefinition {
                     return Err(format!("{who}: its formula is longer than {MAX_FORMULA} characters"));
                 }
                 if let Some(kind) = local.kind.chosen() {
-                    let known = |n: &str| names.contains(n) && self.chooses(kind, n);
+                    let known = |n: &str| names.contains(n) && chooses(kind, n);
                     choices::check(&local.formula, kind, &known).map_err(|why| format!("{who}: {why}"))?;
                 }
                 // In order, so none comes back to itself.
-                let later = |n: &String| !names.contains(n.as_str()) && self.locals.iter().any(|l| l.name == *n);
+                let later = |n: &String| !names.contains(n.as_str()) && locals.contains_key(n.as_str());
                 if let Some(n) = self::names(f).unwrap_or_default().into_iter().find(later) {
                     return Err(format!("{who} reads `{n}`, which is worked out after it: put `{n}` first"));
                 }
@@ -3338,8 +3586,9 @@ impl ObjectDefinition {
             }
         }
         // A shared parameter's GUID is one parameter: two of one object never hold it.
-        for (i, p) in self.parameters.iter().enumerate() {
-            if let Some(q) = p.shared.and_then(|g| self.parameters[..i].iter().find(|q| q.shared == Some(g))) {
+        let mut shared = HashMap::new();
+        for p in &self.parameters {
+            if let Some(q) = p.shared.and_then(|g| shared.insert(g, p)) {
                 return Err(format!(
                     "parameters `{}` and `{}` are shared with one GUID; a shared parameter is one of them",
                     q.name, p.name
@@ -3352,7 +3601,7 @@ impl ObjectDefinition {
                 return Err(format!("{who}: a type needs a name, up to {MAX_TEXT} characters"));
             }
             for (k, v) in set {
-                let p = self.parameters.iter().find(|p| p.name == *k).ok_or_else(|| format!("{who}: `{k}` isn't one of its parameters"))?;
+                let p = parameters.get(k.as_str()).copied().ok_or_else(|| format!("{who}: `{k}` isn't one of its parameters"))?;
                 if p.instance {
                     return Err(format!("{who}: `{k}` is an instance parameter; each component sets its own"));
                 }
@@ -3369,6 +3618,7 @@ impl ObjectDefinition {
                 }
             }
         }
+        let trims = cutting::ToolPlanes::read(&self.forms)?;
         for (i, form) in self.forms.iter().enumerate() {
             let who = format!("form {}", i + 1);
             let ways =
@@ -3376,7 +3626,7 @@ impl ObjectDefinition {
             if ways != 1 && !(ways == 0 && form.reach.is_some()) {
                 return Err(format!("{who}: it takes a `sketch` (or its `profile` or `circle`), a `mesh` or a `polyhedron`, one of them"));
             }
-            form.check_cutting(&self.forms[..i]).map_err(|why| format!("{who}: {why}"))?;
+            form.check_cutting(&self.forms[..i], &trims).map_err(|why| format!("{who}: {why}"))?;
             if form.cuts.is_some() && !form.void {
                 return Err(format!("{who}: `cuts` says what a void cuts; a solid form cuts nothing, so leave it out"));
             }
@@ -3400,7 +3650,7 @@ impl ObjectDefinition {
             if !form.faceted() {
                 self.frame(&form.host).map_err(|e| format!("{who}: its host: {e}"))?;
             }
-            if !self.names_material(&form.material) {
+            if !chooses(Kind::Material, &form.material) {
                 material_ok(&who, &form.material)?;
             }
             if form.bounds_array.is_some() && form.profile_bounds.is_none() {
@@ -3440,7 +3690,7 @@ impl ObjectDefinition {
             for node in &definition.nodes {
                 if node.is_form()
                     && !node.appearance.void
-                    && !self.parameters.iter().any(|p| p.name == node.appearance.material && p.kind == Kind::Material)
+                    && parameters.get(node.appearance.material.as_str()).is_none_or(|p| p.kind != Kind::Material)
                 {
                     material_ok(&node.id, &node.appearance.material)?;
                 }
@@ -3449,12 +3699,31 @@ impl ObjectDefinition {
         for (i, y) in self.symbols.iter().enumerate() {
             let Some(label) = &y.text else { continue };
             // A label's parts: each a parameter of the object's, its words on one line without braces.
+            let styles = label.overrides.as_ref().map_or(0, |o| o.run_styles.len());
+            crate::text::check_component_runs(&format!("symbol {}", i + 1), &label.runs, label.value.chars().count(), styles)?;
+            if label.overrides.is_some() && (self.is_paper() || !label.text_type.as_ref().is_some_and(|s| self.text_types.contains_key(s)))
+            {
+                return Err(format!("symbol {}: text overrides need one of the component's text types", i + 1));
+            }
+            if !label.runs.is_empty() && (!label.parts.is_empty() || label.text_type.is_none() || self.is_paper()) {
+                return Err(format!("symbol {}: text runs need a typed component label with a value", i + 1));
+            }
+            if label.letter_spacing.len() > crate::text::MAX_NOTE || label.letter_spacing.iter().any(|s| !s.is_finite() || s.abs() > 1.) {
+                return Err(format!("symbol {}: letter spacing must be within one capital height", i + 1));
+            }
+            if label
+                .text_type
+                .as_ref()
+                .is_some_and(|t| t.trim().is_empty() || t.chars().count() > MAX_TEXT || t.chars().any(char::is_control))
+            {
+                return Err(format!("symbol {}: its text type needs a short name on one line", i + 1));
+            }
             if label.parts.len() > MAX_LABEL_PARTS {
                 return Err(format!("symbol {}: its label has {} parts; a label shows up to {MAX_LABEL_PARTS}", i + 1, label.parts.len()));
             }
             for (k, p) in label.parts.iter().enumerate() {
                 let said = |e: String| format!("symbol {}: its label's part {}: {e}", i + 1, k + 1);
-                if !self.reads(&p.parameter) {
+                if !names.contains(p.parameter.as_str()) && !self.built_in(&p.parameter) {
                     let there: Vec<&str> = self.parameters.iter().map(|q| q.name.as_str()).collect();
                     return Err(said(format!(
                         "`{}` isn't one of the object's parameters; it has {}",
@@ -3464,11 +3733,7 @@ impl ObjectDefinition {
                 }
                 part_words(p).map_err(said)?;
             }
-            for name in fields(&label.value).map_err(|e| format!("symbol {}: {e}", i + 1))? {
-                if !self.reads(name) {
-                    return Err(format!("symbol {}: its text `{{{name}}}`: {}", i + 1, not_a_parameter(name, &self.parameters)));
-                }
-            }
+            label.check_fields(self).map_err(|e| format!("symbol {}: {e}", i + 1))?;
         }
         for (i, y) in self.symbols.iter().enumerate() {
             let Some(name) = &y.subcategory else { continue };
@@ -3484,7 +3749,7 @@ impl ObjectDefinition {
             }
         }
         let symbol_exprs = self.symbols.iter().flat_map(|y| {
-            let label = y.text.iter().flat_map(|l| l.at.iter().chain([&l.height]).chain(&l.wrap).chain(&l.angle));
+            let label = y.text.iter().flat_map(Label::exprs);
             let dot = y.dot.iter().flat_map(|c| c.centre.iter().chain([&c.radius]));
             y.line
                 .iter()
@@ -3550,7 +3815,7 @@ impl ObjectDefinition {
         let mut first = (0, 0);
         for (index, t) in self.types.keys().enumerate() {
             let pieces = self
-                .values(t, &BTreeMap::new())
+                .values_indexed(t, &BTreeMap::new(), DEFAULT_WALL, &BTreeMap::new(), &parameters)
                 .and_then(|v| {
                     let marks = self.marks_metered(&v, None, &mut meter)?.len();
                     if index == 0 {
@@ -3819,7 +4084,17 @@ impl ObjectDefinition {
         let (mut out, mut left) = (Vec::new(), array::MAX_POINTS);
         for (i, sym) in self.symbols.iter().enumerate() {
             let Some((seed, sub, ink)) = self.symbol_read(i, values, detail, &mut read)? else { continue };
-            let copies = sym.copies(&seed, &mut left, |e| number(e, values, &mut read)).map_err(|e| format!("symbol {}: {e}", i + 1))?;
+            let mut copies =
+                sym.copies(&seed, &mut left, |e| number(e, values, &mut read)).map_err(|e| format!("symbol {}: {e}", i + 1))?;
+            if let Some(l) = sym.text.as_ref().filter(|l| l.overrides.as_ref().is_some_and(|o| !o.series.is_empty())) {
+                for (offset, copy) in copies.iter_mut().enumerate() {
+                    if let Mark::Label { text, layout, .. } = copy {
+                        (*text, layout.runs, layout.pens) = l
+                            .content(self, values, offset + 1, |e| number(e, values, &mut read))
+                            .map_err(|e| format!("symbol {}: {e}", i + 1))?;
+                    }
+                }
+            }
             out.push((seed, sub, ink.clone()));
             out.extend(copies.into_iter().map(|mark| (mark, sub, ink.clone())));
         }
@@ -3854,14 +4129,19 @@ impl ObjectDefinition {
             + usize::from(sym.text.is_some())
             + usize::from(sym.dot.is_some())
             + usize::from(sym.fill.is_some());
-        if ways != 1 || sym.line.len() > MAX_PROFILE {
+        if ways != 1 || sym.line.len() > MAX_LINE_POINTS {
             return Err(said(format!(
-                "it takes a `line` of up to {MAX_PROFILE} points, an `arc`, a `text`, a `dot` or a `fill`, one of them"
+                "it takes a `line` of up to {MAX_LINE_POINTS} points, an `arc`, a `text`, a `dot` or a `fill`, one of them"
             )));
         }
         // An annotation object's fill is `annotation::marks`' to draw, as its filled region type says.
         if sym.fill.is_some() && self.is_paper() {
             return Ok(None);
+        }
+        if let Some(f) = &sym.fill
+            && f.rings.iter().map(Vec::len).sum::<usize>() + f.circles.len() * DISC_SIDES > MAX_SYMBOL_POINTS
+        {
+            return Err(said(format!("its fill takes at most {MAX_SYMBOL_POINTS} points")));
         }
         if let Some(f) = &sym.fill
             && (!(1..=MAX_LOOPS).contains(&(f.rings.len() + f.circles.len()))
@@ -3933,8 +4213,67 @@ impl ObjectDefinition {
             if height <= 0.0 {
                 return Err(said(format!("its text has height {height}; it needs a height above zero")));
             }
-            let text = label_text(l, values, &self.parameters, self.samples, self.is_paper()).map_err(said)?;
-            return Ok(Some((Mark::Label { at, height, text, align: l.align }, sub, ink)));
+            let (text, runs, pens) = l.content(self, values, 0, &mut n).map_err(said)?;
+            if text.trim().is_empty() && l.overrides.as_ref().is_some_and(|o| o.hide_empty || !o.choices.is_empty()) {
+                return Ok(None);
+            }
+            let wrap = l
+                .wrap
+                .as_ref()
+                .map(&mut n)
+                .transpose()?
+                .filter(|&w| w != 0. || !matches!(&l.wrap, Some(Expr::Formula(_))) || self.is_paper() || l.text_type.is_none());
+            if wrap.is_some_and(|w| w <= 0.) {
+                return Err(said("its text wrap needs a width above zero".into()));
+            }
+            let (mut align, mut valign) = (l.align, l.valign);
+            let mut own = l.text_type.as_ref().and_then(|name| self.text_types.get(name)).cloned();
+
+            if let Some(o) = &l.overrides {
+                let t = own.as_mut().ok_or_else(|| said("its text overrides need an object text type".into()))?;
+                let cols = [Align::Left, Align::Center, Align::Right];
+                if let Some(e) = &o.anchor {
+                    let a = n(e)?.round();
+                    if !(1.0..=9.0).contains(&a) {
+                        return Err(said("its text anchor must be between 1 and 9".into()));
+                    }
+                    let a = a as usize - 1;
+                    align = cols[a % 3];
+                    valign = [VAlign::Top, VAlign::Middle, VAlign::Bottom][a / 3];
+                }
+                for (value, field) in [(&o.bold, &mut t.bold), (&o.italic, &mut t.italic), (&o.underline, &mut t.underline)] {
+                    if let Some(e) = value {
+                        *field = n(e)? != 0.;
+                    }
+                }
+                for (value, field) in
+                    [(&o.tracking, &mut t.tracking), (&o.width_factor, &mut t.width_factor), (&o.line_spacing, &mut t.line_spacing)]
+                {
+                    if let Some(e) = value {
+                        *field = n(e)?;
+                    }
+                }
+                t.check_who("symbol text").map_err(said)?;
+            }
+            let layout = Box::new(LabelLayout {
+                name: l.text_type.clone(),
+                own,
+                size: l.size,
+                paragraphs: l
+                    .overrides
+                    .iter()
+                    .flat_map(|o| &o.paragraphs)
+                    .map(|p| p.evaluated(&mut n))
+                    .collect::<Result<_, _>>()
+                    .map_err(said)?,
+                runs,
+                pens,
+                angle: l.angle.as_ref().map(&mut n).transpose()?,
+                valign,
+                wrap,
+                spacing: l.letter_spacing.clone(),
+            });
+            return Ok(Some((Mark::Label { at, height, text, align, layout }, sub, ink)));
         }
         let mut pts = Vec::new();
         for [a, b] in &sym.line {
@@ -3968,12 +4307,16 @@ impl ObjectDefinition {
         // Each solid with the form it is of, and each void with how many solids precede it.
         let (mut solids, mut of, mut voids) = (Vec::new(), Vec::new(), Vec::new());
         let mut arrays = array::Budget::default();
+        let trims = cutting::ToolPlanes::read(&self.forms)?;
         for (i, form) in self.forms.iter().enumerate() {
+            if trims.planes.contains(&i) {
+                continue;
+            }
             if form.void && form.reach.is_some() {
                 voids.push((i, solids.len(), None));
                 continue;
             }
-            let Some(solid) = kernel.form(self, form, values, read).map_err(|e| format!("form {}: {e}", i + 1))? else {
+            let Some(mut solid) = kernel.form(self, form, values, read).map_err(|e| format!("form {}: {e}", i + 1))? else {
                 continue;
             };
             if !form.void {
@@ -3985,6 +4328,16 @@ impl ObjectDefinition {
                 }
                 of.resize(solids.len(), form);
             } else if form.cuts().forms() {
+                if let Some(planes) = trims.tools.get(&i) {
+                    for &j in planes {
+                        let plane = &self.forms[j];
+                        let reach = plane.reach.ok_or("missing clipping plane")?;
+                        let why = |e| format!("form {} trimming cutter {}: {e}", j + 1, i + 1);
+                        if let Some(mut half) = kernel.endless(self, plane, reach, &[&mut solid], values, read).map_err(why)? {
+                            kernel.cut(&mut solid, &mut half, cuts).map_err(why)?;
+                        }
+                    }
+                }
                 voids.push((i, solids.len(), Some(kernel.cutter(solid, form.inside))));
             }
         }
@@ -3998,9 +4351,9 @@ impl ObjectDefinition {
                 }
                 (cutter, _) => cutter,
             };
-            let Some(cutter) = cutter else { continue };
+            let Some(mut cutter) = cutter else { continue };
             for solid in &mut found {
-                kernel.cut(solid, &cutter, cuts).map_err(|e| format!("form {}: {e}", i + 1))?;
+                kernel.cut(solid, &mut cutter, cuts).map_err(|e| format!("form {}: {e}", i + 1))?;
             }
         }
         Ok(solids.into_iter().map(Into::into).filter(|p: &Piece| !p.tris.is_empty()).collect())
@@ -4018,7 +4371,7 @@ impl ObjectDefinition {
         if let Some(reach) = form.reach {
             return self.endless_piece(i, reach, values, read);
         }
-        let Some(piece) = MeshKernel.form(self, form, values, read)? else { return Ok(None) };
+        let Some(piece) = self.mesh_form(form, values, read)? else { return Ok(None) };
         let offsets = form.offsets(|e| number(e, values, read))?;
         piece.selection(offsets).map(Some)
     }
@@ -4280,13 +4633,48 @@ pub fn label_parameters(value: &str) -> Result<Vec<&str>, String> {
     fields(value)
 }
 
+/// Expand character styles together with each field, even when two values change length
+/// in opposite directions. A substituted value inherits the format of its opening brace.
+fn runs_after_fields(l: &Label, mut expand: impl FnMut(&str) -> Result<String, String>) -> Result<Vec<crate::text::Run>, String> {
+    if l.runs.is_empty() || !l.value.contains('{') {
+        return Ok(l.runs.clone());
+    }
+    let old = crate::text::formats(&l.runs, l.value.chars().count());
+    let mut now = Vec::new();
+    let mut offset = 0;
+    let mut rest = l.value.as_str();
+    while let Some(open) = rest.find('{') {
+        let end = rest[open..].find('}').ok_or("unfinished text field")? + open + 1;
+        let start = offset + rest[..open].chars().count();
+        now.extend_from_slice(&old[offset..start]);
+        let field = &rest[open..end];
+        now.extend(std::iter::repeat_n(old[start].clone(), expand(field)?.chars().count()));
+        offset = start + field.chars().count();
+        rest = &rest[end..];
+    }
+    now.extend_from_slice(&old[offset..]);
+    Ok(crate::text::runs(&now))
+}
+
+/// A plain parameter, or a numeric field with an explicit format, e.g. `{Width:%5.1}`.
+fn field(inner: &str) -> (&str, Option<&str>) {
+    match inner.split_once(":%") {
+        Some((name, _)) => (name.trim(), Some(&inner[name.len() + 1..])),
+        None => (inner.trim(), None),
+    }
+}
+
 fn fields(value: &str) -> Result<Vec<&str>, String> {
     let (mut out, mut rest) = (Vec::new(), value);
     while let Some(open) = rest.find('{') {
         let Some(close) = rest[open..].find('}') else {
             return Err("its text has a `{` with no `}` to close it".into());
         };
-        out.push(rest[open + 1..open + close].trim());
+        let (name, spec) = field(&rest[open + 1..open + close]);
+        if let Some(spec) = spec {
+            openarchistudio_oas::number::dimension(spec, 0.)?;
+        }
+        out.push(name);
         rest = &rest[open + close + 1..];
     }
     Ok(out)
@@ -4317,8 +4705,13 @@ fn said_text_in(
         let Some(open) = rest.find('{') else { break };
         out.push_str(&rest[..open]);
         let close = rest[open..].find('}').unwrap_or(0) + open;
+        let (_, spec) = field(&rest[open + 1..close]);
         rest = &rest[close + 1..];
         match values.get(name) {
+            Some(Val::Number(x)) if spec.is_some() => {
+                out.push_str(&openarchistudio_oas::number::dimension(spec.unwrap_or_default(), *x)?);
+            }
+            Some(Val::Text(_)) if spec.is_some() => return Err(format!("its number format needs a numeric parameter, got `{name}`")),
             Some(Val::Number(x)) => {
                 // An area or a volume in m² or m³, as schedules show them.
                 let x = match parameters.iter().find(|p| p.name == name).map(|p| p.kind) {
@@ -5139,6 +5532,16 @@ mod tests {
     }
 
     #[test]
+    fn plan_marker_nested_axes_skip_inactive_coordinates_and_validate_every_operand() {
+        for (inactive, active, want) in [("and(2,0,Cross)", "and(2,1,Cross)", 0.), ("or(0,-1,Cross)", "or(0,0,Cross)", 1.)] {
+            assert_eq!(names(inactive).unwrap(), ["Cross"]);
+            assert_eq!(eval(inactive, &mut with(&[])).unwrap(), want);
+            assert!(eval(active, &mut with(&[])).unwrap_err().contains("Cross"));
+            assert!(names(&inactive.replace("Cross", "abs(1,2)")).is_err());
+        }
+    }
+
+    #[test]
     fn formulas_read_as_revits_do() {
         let values = [("Width", 1000.0), ("Leg Height", 700.0)];
         for (formula, want) in [
@@ -5241,8 +5644,234 @@ mod tests {
         }
     }
 
+    #[test]
+    fn plan_text_mixed_fields_keep_their_ink_face_and_height_as_values_change() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[
+                {"name":"Length","value":2,"instance":true},
+                {"name":"Thick","kind":"yesno","value":true,"instance":true}
+            ],
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[0,0],"height":2.5,"text_type":"Title",
+                "value":"X{Length:%.0}Y",
+                "overrides":{"run_styles":[{"size":"Length * 2","bold":"Thick","pen":"Length + 1"}]},
+                "runs":[{"from":1,"to":13,"binding":0,"italic":true}]
+            }}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        f.rename_parameter("Length", "NewLength");
+        f.check(&|_| true).unwrap();
+        let data = serde_json::to_value(&f).unwrap();
+        let reloaded: ObjectDefinition = serde_json::from_value(data.clone()).unwrap();
+        for (number, thick, shown) in [(2, true, "X2Y"), (12, false, "X12Y")] {
+            let input = BTreeMap::from([("NewLength".into(), json!(number)), ("Thick".into(), json!(thick))]);
+            let values = reloaded.values("T", &input).unwrap();
+            let marks = reloaded.marks(&values).unwrap();
+            let [Mark::Label { text, layout, .. }] = marks.as_slice() else { panic!() };
+            assert_eq!(text, shown);
+            let [run] = layout.runs.as_slice() else { panic!() };
+            assert_eq!((run.from, run.to), (1, shown.len() - 1));
+            assert_eq!((run.bold, run.italic, run.size), (Some(thick), Some(true), Some(f64::from(number * 2))));
+            assert_eq!(layout.pens, [LabelPen { from: 1, to: shown.len() - 1, pen: Some((number + 1) as u8) }]);
+        }
+        let mut bad = data;
+        bad["symbols"][0]["text"]["runs"][0]["binding"] = json!(1);
+        let invalid: ObjectDefinition = serde_json::from_value(bad).unwrap();
+        assert!(invalid.check(&|_| true).unwrap_err().contains("run style"));
+    }
+
+    #[test]
+    fn plan_text_mixed_empty_fields_never_read_an_unused_style() {
+        let f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Show","kind":"yesno","value":false,"instance":true}],
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[0,0],"height":2.5,"text_type":"Title","value":"X{Word}",
+                "overrides":{"run_styles":[{"size":"-1"}],"choices":{"Word":{"test":"Show","yes":"Y","no":""}}},
+                "runs":[{"from":1,"to":7,"binding":0}]}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        let marks = |show| f.marks(&f.values("T", &BTreeMap::from([("Show".into(), json!(show))])).unwrap());
+        assert!(matches!(&marks(false).unwrap()[0],Mark::Label {text,layout,..} if text == "X" && layout.runs.is_empty()));
+        assert!(marks(true).unwrap_err().contains("run height"));
+    }
+
+    #[test]
+    fn plan_text_conditional_fields_check_both_branches_and_allow_an_empty_value() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+          "parameters":[{"name":"Flag","kind":"yesno","value":false,"instance":true}],
+          "types":{"T":{}},
+          "symbols":[{"text":{"at":[0,0],"height":2.5,"text_type":"Title",
+            "value":"{Word}", "overrides":{"choices":{
+              "Word":{"test":"Flag","yes":"Объект {Number}","no":""},
+              "Number":{"test":1,"yes":"{Flag:%.0}","no":"—"}
+            }}}}],
+          "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        f.rename_parameter("Flag", "Show");
+        let vals = |show| f.values("T", &BTreeMap::from([("Show".to_owned(), json!(show))])).unwrap();
+        assert!(f.marks(&vals(false)).unwrap().is_empty());
+        let shown = vals(true);
+        assert!(matches!(&f.marks(&shown).unwrap()[0],Mark::Label{text,..} if text=="Объект 1"));
+        f.check(&|_| true).unwrap();
+        let mut data = serde_json::to_value(&f).unwrap();
+        data["symbols"][0]["text"]["overrides"]["choices"]["Number"]["no"] = json!("{Word}");
+        let f: ObjectDefinition = serde_json::from_value(data).unwrap();
+        assert!(f.check(&|_| true).unwrap_err().contains("cyclic"));
+    }
+
+    #[test]
+    fn plan_text_array_numbers_follow_the_count_and_auto_width() {
+        let f: ObjectDefinition = serde_json::from_value(json!({
+          "parameters":[{"name":"Count","kind":"integer","value":2,"instance":true}],
+          "types":{"T":{}},
+          "symbols":[{"repeat":[["Count",50,0]],"text":{"at":[0,0],"height":2.5,"text_type":"Title",
+            "wrap":"Count-2", "value":"{Item} шт.", "runs":[{"from":0,"to":6,"bold":true}],
+            "overrides":{"series":{"Item":["Count+7",2]}}}}],
+          "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        for (count, words) in [(2, vec!["9 шт.", "11 шт."]), (3, vec!["10 шт.", "12 шт.", "14 шт."])] {
+            let values = f.values("T", &BTreeMap::from([("Count".to_owned(), json!(count))])).unwrap();
+            let marks = f.marks(&values).unwrap();
+            assert_eq!(marks.len(), words.len());
+            for (mark, word) in marks.iter().zip(words) {
+                let Mark::Label { text, layout, .. } = mark else { panic!() };
+                assert_eq!(text, word);
+                assert_eq!(layout.runs[0].to, word.find(' ').unwrap());
+                assert_eq!(layout.wrap, (count > 2).then_some(1.));
+            }
+        }
+    }
+
+    #[test]
+    fn plan_text_paragraph_alignment_and_stops_follow_the_input_and_keep_the_anchor() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Inset","kind":"length","value":2,"instance":true}],
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[0,0],"height":2.5,"text_type":"Title","value":"A\tB\nC",
+                "align":"center","wrap":50,"overrides":{"paragraphs":[
+                    {"align":1,"indents":["Inset",1,3],"line_spacing":2,"tabs":[15,30]},
+                    {"align":3,"indents":[0,0,5],"line_spacing":1.6}]}}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        f.rename_parameter("Inset", "Margin");
+        for margin in [2., 5.] {
+            let v = f.values("T", &BTreeMap::from([("Margin".to_owned(), json!(margin))])).unwrap();
+            let Mark::Label { text, align, layout, .. } = &f.marks(&v).unwrap()[0] else { panic!() };
+            let (block, x, _) = layout.paragraph_layout(layout.own.as_ref().unwrap(), text, *align);
+            assert_eq!(x, 25.);
+            let [a, b] = block.lines.as_slice() else { panic!() };
+            assert_eq!(a.left, margin);
+            assert_eq!(a.chars[2].x, 15.);
+            assert_eq!(b.top, 5.);
+            assert!((b.left + b.width - 45.).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn plan_text_paragraph_justifies_wrapped_lines_and_keeps_the_last_ragged() {
+        let t = crate::text::TextType::default();
+        let text = "a b c d e f g h i j k l";
+        let width = crate::text::note_layout(&t, "a b c d ", true, &[]).width;
+        let l = LabelLayout {
+            name: None,
+            own: None,
+            size: LabelSize::Type,
+            angle: None,
+            wrap: Some(width),
+            valign: VAlign::Top,
+            spacing: vec![],
+            runs: vec![],
+            pens: vec![],
+            paragraphs: vec![ParagraphLayout { align: 4, line_spacing: 1.6, indents: [1., 2., 1.], tabs: vec![] }],
+        };
+        let (block, _, _) = l.paragraph_layout(&t, text, Align::Left);
+        assert!(block.lines.len() > 1);
+        assert_eq!(block.lines[0].left, 1.);
+        assert_eq!(block.lines[1].left, 2.);
+        assert!((block.lines[0].width + 2. - block.width).abs() < 1e-6);
+        assert!(block.lines.last().unwrap().width + 3. < block.width);
+    }
+
+    #[test]
+    fn plan_text_style_can_change_per_instance_without_modifying_the_type() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Flag","kind":"yesno","value":false,"instance":true}],
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[0,0],"height":2.5,"text_type":"Title","value":"Вход",
+                "overrides":{"bold":"Flag","anchor":"1+8*Flag","width_factor":"1+0.2*Flag"}}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        f.rename_parameter("Flag", "Show");
+        for flag in [true, false] {
+            let vals = f.values("T", &BTreeMap::from([("Show".to_owned(), json!(flag))])).unwrap();
+            let Mark::Label { align, layout, .. } = &f.marks(&vals).unwrap()[0] else { panic!() };
+            let t = layout.own.as_ref().unwrap();
+            assert_eq!(t.bold, flag);
+            assert_eq!(t.width_factor, if flag { 1.2 } else { 1. });
+            assert_eq!((*align, layout.valign), if flag { (Align::Right, VAlign::Bottom) } else { (Align::Left, VAlign::Top) });
+            assert!(!f.text_types["Title"].bold);
+        }
+    }
+
+    #[test]
+    fn plan_text_preserves_rich_spans_when_fields_change_length() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"N","kind":"number","value":2,"instance":true}],
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[0,0],"height":2.5,"text_type":"Title",
+                "value":"{N} шт. {N}","runs":[{"from":4,"to":7,"italic":true},{"from":8,"to":11,"bold":true}]}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5}}
+        }))
+        .unwrap();
+        f.rename_parameter("N", "Count");
+        let vals = f.values("T", &BTreeMap::from([("Count".to_owned(), json!(1234))])).unwrap();
+        let Mark::Label { text, layout, .. } = &f.marks(&vals).unwrap()[0] else { panic!() };
+        assert_eq!(text, "1234 шт. 1234");
+        assert_eq!(layout.runs.iter().map(|r| (r.from, r.to)).collect::<Vec<_>>(), [(5, 8), (9, 13)]);
+    }
+
+    #[test]
+    fn plan_text_formats_numbers_after_a_change_and_rename() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Length","kind":"number","value":0.012,"instance":true}],
+            "types":{"T":{}},
+            "symbols":[{"text":{"at":[10,20],"height":2.5,"text_type":"Title",
+                "value":"X {Length:%6.1mm} / {Length:%.3m}", "angle":30,"valign":"top"}}],
+            "text_types":{"Title":{"font":"Arial","size":2.5,"bold":true}}
+        }))
+        .unwrap();
+        let shown = |f: &ObjectDefinition, set| {
+            let values = f.values("T", &set).unwrap();
+            let Mark::Label { text, .. } = &f.marks(&values).unwrap()[0] else { panic!() };
+            text.clone()
+        };
+        assert_eq!(shown(&f, BTreeMap::new()), "X   12.0 / 0.012");
+        f.rename_parameter("Length", "Span");
+        assert_eq!(shown(&f, BTreeMap::from([("Span".to_owned(), json!(0.02))])), "X   20.0 / 0.020");
+        assert!(label_parameters("{Span:%999999.0mm}").is_err());
+    }
+
     /// Each symbol alone, as a plan draws it (what a front end boxes and lights it by): its mark sized by the values, none where
     /// its Visible or its Visibility Settings leave it out, or past the end of the list; the marks of all are those of each.
+    #[test]
+    fn object_capacity_bounds_a_path_separately_from_a_triangulated_face() {
+        let line: Vec<_> = (0..MAX_LINE_POINTS).map(|i| json!([i, 0])).collect();
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[], "types":{"T":{}}, "symbols":[{"line":line}]
+        }))
+        .unwrap();
+        let v = f.values("T", &BTreeMap::new()).unwrap();
+        assert_eq!(f.marks(&v).unwrap()[0].points().len(), MAX_LINE_POINTS);
+        f.symbols[0].line.push([Expr::Number(MAX_LINE_POINTS as f64), Expr::Number(0.)]);
+        assert!(f.marks(&v).unwrap_err().contains(&format!("{MAX_LINE_POINTS} points")));
+    }
+
     #[test]
     fn a_symbol_alone_is_the_mark_the_plan_draws_it_with() {
         use crate::graphics::Detail;

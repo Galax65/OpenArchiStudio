@@ -16,10 +16,45 @@ fn opened(name: &str) -> Option<(&str, &str, &str)> {
     Some((head, formula, tail))
 }
 
-/// The whole numbers a formula may come to, where its own arms tell them all.
-fn come(shared: &Shared, formula: &str, known: &mut BTreeMap<String, BTreeSet<i64>>, depth: usize) -> Option<BTreeSet<i64>> {
+/// Keep explicit choices while they fit. Beyond that only the two
+/// extrema survive. They prove a bound, not a choice between two values.
+#[derive(Clone)]
+struct Values {
+    points: BTreeSet<i64>,
+    between: bool,
+}
+
+impl Values {
+    fn exact(points: impl Into<BTreeSet<i64>>) -> Self {
+        Self { points: points.into(), between: false }
+    }
+
+    fn zero_possible(&self) -> bool {
+        self.points.contains(&0)
+            || (self.between && self.points.first().is_some_and(|x| *x < 0) && self.points.last().is_some_and(|x| *x > 0))
+    }
+
+    // The extrema of a sum, difference, product, min or max occur
+    // at endpoints. The same goes for rounding a quotient if the
+    // denominator cannot cross zero.
+    fn each(&self, other: &Self, f: fn(i64, i64) -> i64) -> Option<Self> {
+        if self.points.len() * other.points.len() > 4096 {
+            return None;
+        }
+        let points = self.points.iter().flat_map(|x| other.points.iter().map(|y| f(*x, *y))).collect::<BTreeSet<_>>();
+        // Native scalar expressions use f64. Do not rely on exact integer
+        // arithmetic outside its consecutive integer range.
+        if points.iter().any(|x| x.unsigned_abs() > 1 << 53) {
+            return None;
+        }
+        Some(Self { points, between: self.between || other.between })
+    }
+}
+
+/// The whole numbers a formula may come to, or a conservative interval.
+fn come(shared: &Shared, formula: &str, known: &mut BTreeMap<String, Values>, depth: usize) -> Option<Values> {
     if let Ok(x) = number(formula) {
-        return (x.fract() == 0. && x.abs() <= 65536.).then(|| BTreeSet::from([x as i64]));
+        return (x.fract() == 0. && x.abs() <= 65536.).then(|| Values::exact([x as i64]));
     }
     if depth > 256 {
         return None;
@@ -27,51 +62,64 @@ fn come(shared: &Shared, formula: &str, known: &mut BTreeMap<String, BTreeSet<i6
     if let Some(found) = known.get(formula) {
         return Some(found.clone());
     }
-    let each = |known: &mut BTreeMap<String, BTreeSet<i64>>, a: &str, b: &str, f: fn(i64, i64) -> i64| {
-        let (a, b) = (come(shared, a, known, depth + 1)?, come(shared, b, known, depth + 1)?);
-        (a.len() * b.len() <= 4096).then(|| a.iter().flat_map(|x| b.iter().map(|y| f(*x, *y))).collect::<BTreeSet<_>>())
+    let pair = |known: &mut BTreeMap<String, Values>, a: &str, b: &str| {
+        Some((come(shared, a, known, depth + 1)?, come(shared, b, known, depth + 1)?))
     };
-    let found = if algebra::is_test(formula) {
-        BTreeSet::from([0, 1])
+    let mut found = if algebra::is_test(formula) {
+        Values::exact([0, 1])
     } else if let Some(inner) = algebra::inner(formula) {
         come(shared, inner, known, depth + 1)?
     } else if let Some((a, op, b)) = algebra::sides(formula) {
+        let (a, b) = pair(known, a, b)?;
         match op {
-            "+" => each(known, a, b, |x, y| x + y)?,
-            "-" => each(known, a, b, |x, y| x - y)?,
-            "*" => each(known, a, b, |x, y| x.saturating_mul(y))?,
-            "/" if each(known, a, b, |x, y| x.checked_rem(y).unwrap_or(1))? == BTreeSet::from([0]) => {
-                each(known, a, b, |x, y| x.checked_div(y).unwrap_or(0))?
+            "+" => a.each(&b, |x, y| x + y)?,
+            "-" => a.each(&b, |x, y| x - y)?,
+            "*" => a.each(&b, i64::saturating_mul)?,
+            // Divisibility at both endpoints does not prove that the
+            // values in between give integers.
+            "/" if !a.between && !b.between && !b.zero_possible() && a.points.iter().all(|x| b.points.iter().all(|y| x % y == 0)) => {
+                a.each(&b, |x, y| x / y)?
             }
             _ => return None,
         }
     } else if let Some((call, parts)) = formula.strip_suffix(')').and_then(|f| f.split_once('(')) {
         match (call, arguments(parts).ok()?.as_slice()) {
             ("if", [_, a, b]) => {
-                let mut both = come(shared, a, known, depth + 1)?;
-                both.extend(come(shared, b, known, depth + 1)?);
+                let (mut both, other) = pair(known, a, b)?;
+                both.points.extend(other.points);
+                both.between |= other.between;
                 both
             }
-            ("rounddown", [a]) => match come(shared, a, known, depth + 1) {
+            ("round" | "rounddown" | "roundup", [a]) => match come(shared, a, known, depth + 1) {
                 Some(found) => found,
                 None => {
                     let (a, _, b) = algebra::sides(algebra::inner(a).unwrap_or(a)).filter(|(_, op, _)| *op == "/")?;
-                    if come(shared, b, known, depth + 1)?.contains(&0) {
+                    let (a, b) = pair(known, a, b)?;
+                    if b.zero_possible() {
                         return None;
                     }
-                    each(known, a, b, |x, y| x.checked_div(y).unwrap_or(0))?
+                    // Match the native formula evaluator, including ties
+                    // and negative values. Integer division truncates instead.
+                    match call {
+                        "round" => a.each(&b, |x, y| (x as f64 / y as f64).round() as i64)?,
+                        "roundup" => a.each(&b, |x, y| (x as f64 / y as f64).ceil() as i64)?,
+                        _ => a.each(&b, |x, y| (x as f64 / y as f64).floor() as i64)?,
+                    }
                 }
             },
-            ("min", [a, b]) => each(known, a, b, i64::min)?,
-            ("max", [a, b]) => each(known, a, b, i64::max)?,
+            ("min" | "max", [a, b]) => {
+                let (a, b) = pair(known, a, b)?;
+                a.each(&b, if call == "min" { i64::min } else { i64::max })?
+            }
             _ => return None,
         }
     } else {
-        let named = shared.list.borrow().iter().find(|(name, _)| name == formula).map(|(_, formula)| formula.clone())?;
+        let named = shared.formula(formula)?;
         come(shared, &named, known, depth + 1)?
     };
-    if found.len() > MOST {
-        return None;
+    if found.between || found.points.len() > MOST {
+        found.between = true;
+        found.points = BTreeSet::from([*found.points.first()?, *found.points.last()?]);
     }
     known.insert(formula.to_owned(), found.clone());
     Some(found)
@@ -103,7 +151,7 @@ fn counts(b: &Builder, formula: &str, known: &mut BTreeMap<String, bool>, depth:
             _ => false,
         }
     } else {
-        let local = b.shared.list.borrow().iter().find(|(name, _)| name == formula).map(|(_, formula)| formula.clone());
+        let local = b.shared.formula(formula);
         let input = |p: &Value| p["name"] == formula && matches!(p["kind"].as_str(), Some("integer" | "yesno"));
         match local {
             Some(local) => all(&[&local]),
@@ -125,7 +173,12 @@ pub(super) fn nearest(b: &Builder, value: &str) -> Result<String> {
 }
 
 pub(super) fn whole(b: &Builder, formula: &str) -> Option<BTreeSet<i64>> {
-    come(&b.shared, formula, &mut BTreeMap::new(), 0)
+    let values = come(&b.shared, formula, &mut BTreeMap::new(), 0)?;
+    if !values.between {
+        return Some(values.points);
+    }
+    let (a, z) = (*values.points.first()?, *values.points.last()?);
+    (z - a < MOST as i64).then(|| (a..=z).collect())
 }
 
 /// The cells `head` has: what its keys say after it, up to the bracket.
@@ -185,6 +238,44 @@ fn grows(vars: &BTreeMap<String, String>, list: &str) -> bool {
     vars.get(&format!("array:{list}")).is_none_or(|size| size.split(',').next() == Some("0"))
 }
 
+/// A temporary matrix can start empty and receive a table on one branch.
+/// Its row count is handled by `uneven`. Keep its column count in the
+/// declaration, where VARDIM2 can read it independently of the stored cells.
+/// No cell is allocated from that expression.
+pub(super) fn columns(
+    shared: &Shared,
+    test: &str,
+    written: impl Iterator<Item = String>,
+    branches: [&BTreeMap<String, String>; 2],
+) -> Result<BTreeMap<String, String>> {
+    let mut shapes = BTreeMap::new();
+    for key in written.filter(|k| k.starts_with("array:")).collect::<BTreeSet<_>>() {
+        let name = &key["array:".len()..];
+        let [Some(a), Some(b)] = branches.map(|vars| vars.get(&key).and_then(|v| v.strip_prefix("0,"))) else { continue };
+        if a == b || [a, b].iter().all(|w| w.parse::<usize>().is_ok_and(|n| n > 0)) {
+            continue;
+        }
+        // An open dimension of zero can already contain values. It means
+        // zero columns only while the table on that path is genuinely empty.
+        if branches.into_iter().zip([a, b]).any(|(vars, width)| {
+            width == "0"
+                && (vars.contains_key(&format!("{OPEN}{name}"))
+                    || FIELDS.iter().any(|prefix| descendants(vars, format!("{prefix}{name}[")).next().is_some()))
+        }) {
+            continue;
+        }
+        let width = shared.keep(format!("if({test},{a},{b})"))?;
+        shapes.insert(key, format!("0,{width}"));
+    }
+    Ok(shapes)
+}
+
+/// A branch-dependent column count may be queried, but is not a fixed
+/// stride for writes, array arguments or flattened operands.
+pub(super) fn variable_columns(size: &str) -> Option<&str> {
+    size.strip_prefix("0,").filter(|width| width.parse::<usize>().is_err())
+}
+
 /// The lists that come out longer from one of two states than from the other, and how long each of them is.
 pub(super) fn uneven(
     shared: &Shared,
@@ -192,7 +283,15 @@ pub(super) fn uneven(
     written: impl Iterator<Item = String>,
     [yes, no]: [&BTreeMap<String, String>; 2],
 ) -> Result<Vec<(String, String)>> {
-    let lists: BTreeSet<String> = written.flat_map(|name| holders(&name).map(|(list, _)| list.to_owned()).collect::<Vec<_>>()).collect();
+    let mut lists = BTreeSet::new();
+    for name in written {
+        lists.extend(holders(&name).map(|(list, _)| list.to_owned()));
+        // A branch may extend a list into cells already allocated for
+        // another branch. Then only its length, not its keys, changed.
+        if let Some(list) = name.strip_prefix(OPEN) {
+            lists.insert(list.to_owned());
+        }
+    }
     let mut found = Vec::new();
     for list in lists {
         let (a, c) = (length(yes, &list), length(no, &list));
@@ -248,28 +347,60 @@ pub(super) fn write(b: &mut Builder, name: String, value: Binding) -> Result<()>
         };
         value.set(&mut b.vars, cell)?;
     }
-    if grows(&b.vars, list) && !found.iter().all(|k| had.contains(k)) {
+    if grows(&b.vars, list) && (b.vars.contains_key(&format!("{OPEN}{list}")) || !found.iter().all(|k| had.contains(k))) {
         lengthen(b, list, &before, formula)?;
     }
     Ok(())
 }
 
-/// A list handed on as a whole has as many cells as it says.
-pub(super) fn closed(b: &Builder, list: &str) -> Result<()> {
-    match b.vars.get(&format!("{OPEN}{list}")) {
-        Some(length) if number(length).is_err() => {
-            b.need(length);
-            Err("dynamic array size".into())
-        }
-        _ => Ok(()),
+/// A named one-dimensional list keeps its logical length on a copy.
+/// Its storage is already bounded by the variables and evaluation
+/// limits. Never allocate from a size supplied by an input.
+pub(super) fn copied_length(b: &Builder, list: &str, size: &str) -> Result<Option<String>> {
+    if let Some(width) = variable_columns(size) {
+        fixed_length(b, width)?;
     }
+    let Some(length) = b.vars.get(&format!("{OPEN}{list}")) else { return Ok(None) };
+    if let Some(shape) = &b.shape {
+        fixed_length(b, length).inspect_err(|_| shape.record(b, length))?;
+    }
+    // A table with fixed columns grows by rows just like a list.
+    // The second dimension stays in the declaration, so the copy
+    // needs no per-row metadata and never allocates rows * columns.
+    let table = size.strip_prefix("0,").and_then(|width| width.parse::<usize>().ok()).is_some_and(|n| (1..=65536).contains(&n));
+    if size == "0" || table {
+        let last = cells(&b.vars, &format!("{list}[")).last().copied().unwrap_or(0);
+        if come(&b.shared, length, &mut BTreeMap::new(), 0)
+            .is_some_and(|sizes| sizes.points.iter().all(|n| (0..=last.min(65536)).contains(n)))
+        {
+            return Ok(Some(length.clone()));
+        }
+    }
+    if size.split(',').any(|n| n == "0") {
+        fixed_length(b, length)?;
+    }
+    Ok(None)
+}
+
+/// Operand lists and concatenated macro returns still require fixed offsets.
+pub(super) fn fixed_length(b: &Builder, length: &str) -> Result<()> {
+    if number(length).is_err() {
+        b.need(length);
+        return Err("dynamic array size".into());
+    }
+    Ok(())
 }
 
 /// Every value of a list named on its own among others, row by row. What nobody has set is 0.
 pub(super) fn spread(b: &mut Builder, name: &str) -> Result<Option<Vec<String>>> {
     let name = name.trim().to_lowercase();
     let Some(size) = b.vars.get(&format!("array:{name}")).cloned() else { return Ok(None) };
-    closed(b, &name)?;
+    if let Some(width) = variable_columns(&size) {
+        fixed_length(b, width)?;
+    }
+    if let Some(length) = b.vars.get(&format!("{OPEN}{name}")) {
+        fixed_length(b, length)?;
+    }
     let mut values: BTreeMap<[usize; 2], String> = BTreeMap::new();
     for kind in ["", "string:"] {
         let head = format!("{kind}{name}[");
@@ -311,14 +442,19 @@ pub(super) fn either(shared: &Shared, test: &str, a: Binding, c: Binding) -> Res
             let ((a, own), (c, other)) = (parts(a), parts(c));
             Ok(Binding::Surface(number(a, c)?, number(own, other)?))
         }
-        (Binding::Text(a), Binding::Text(c)) if flow::worded("string:", &a, &c) => Ok(Binding::Text(expr::chosen(test))),
-        (Binding::Array(size, a), Binding::Array(other, c))
+        (Binding::Text(a), Binding::Text(c)) if flow::worded("string:", &a, &c) => Ok(Binding::Text(expr::chosen(shared, test, &a, &c))),
+        (Binding::Array(size, yes, a), Binding::Array(other, no, c))
             if size == other
                 && a.len() == c.len()
                 && a.iter().zip(&c).all(|(x, y)| (x.0, &x.1) == (y.0, &y.1) && (x.0 != "string:" || x.2 == y.2)) =>
         {
+            let length = match (yes, no) {
+                (Some(a), Some(c)) => Some(number(a, c)?),
+                (None, None) => None,
+                _ => return Err("conditional macro return".into()),
+            };
             let cells = a.into_iter().zip(c).map(|((kind, at, x), (_, _, y))| Ok((kind, at, number(x, y)?)));
-            Ok(Binding::Array(size, cells.collect::<Result<_>>()?))
+            Ok(Binding::Array(size, length, cells.collect::<Result<_>>()?))
         }
         (Binding::Dictionary(a), Binding::Dictionary(c)) => {
             let leaves = |fields: Vec<(String, String, String)>| fields.into_iter().map(|(kind, path, x)| ((kind, path), x)).collect();
@@ -328,7 +464,7 @@ pub(super) fn either(shared: &Shared, test: &str, a: Binding, c: Binding) -> Res
                 let value = match (key.0.as_str(), a.get(key), c.get(key)) {
                     (_, Some(x), Some(y)) if x == y => x.clone(),
                     ("" | SURFACE, x, y) => number(x.cloned().unwrap_or_else(|| "0".into()), y.cloned().unwrap_or_else(|| "0".into()))?,
-                    ("string:", Some(x), Some(y)) if flow::worded("string:", x, y) => expr::chosen(test),
+                    ("string:", Some(x), Some(y)) if flow::worded("string:", x, y) => expr::chosen(shared, test, x, y),
                     ("dict:" | OPEN, x, y) => x.or(y).cloned().unwrap_or_default(),
                     _ => return Err("conditional dictionary".into()),
                 };
@@ -338,4 +474,35 @@ pub(super) fn either(shared: &Shared, test: &str, a: Binding, c: Binding) -> Res
         }
         _ => Err("conditional macro return".into()),
     }
+}
+
+#[test]
+fn open_array_bounds_survive_more_lengths_than_can_be_enumerated() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let mut length = "0".to_owned();
+    for n in 1..=112 {
+        length = b.shared.keep(format!("if((Width)>({n}),{n},{length})")).unwrap();
+    }
+    b.vars.insert("open:data".into(), length.clone());
+    b.vars.insert("data[111]".into(), "1".into());
+    assert!(copied_length(&b, "data", "0").is_err());
+    b.vars.insert("data[112]".into(), "2".into());
+    assert_eq!(copied_length(&b, "data", "0").unwrap(), Some(length.clone()));
+    assert_eq!(whole(&b, &length), None);
+    assert_eq!(whole(&b, &format!("({length})/(7)")), None);
+    assert_eq!(whole(&b, &format!("round(({length})/(7))")), Some((0..=16).collect()));
+    assert_eq!(whole(&b, &format!("round((7)/(({length})-(50)))")), None);
+    assert_eq!(whole(&b, &format!("min(5,({length})-(10))")), Some((-10..=5).collect()));
+}
+
+#[test]
+fn open_array_rounded_counts_follow_native_evaluation_and_reject_zero_divisors() {
+    let b = Builder::new();
+    for (op, expected) in [("round", [-2, 1]), ("rounddown", [-2, 0]), ("roundup", [-1, 1])] {
+        let n = format!("{op}((if(Flag,-3,1))/(2))");
+        assert_eq!(whole(&b, &n), Some(BTreeSet::from(expected)), "{n}");
+        assert_eq!(whole(&b, &format!("{op}((7)/(if(Flag,0,1)))")), None);
+    }
+    assert_eq!(whole(&b, "round((if(Flag,1,42))/(7))"), Some(BTreeSet::from([0, 6])));
 }

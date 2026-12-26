@@ -28,16 +28,89 @@ impl Reach {
     }
 }
 
+/// A bounded subtraction may have its own cutting planes. Resolve those
+/// names once, before visibility removes individual members of a group.
+/// Only one level is valid: plane -> finite cutter -> solid.
+#[derive(Default)]
+pub(super) struct ToolPlanes {
+    pub(super) tools: BTreeMap<usize, Vec<usize>>,
+    pub(super) planes: BTreeSet<usize>,
+}
+
+impl ToolPlanes {
+    pub(super) fn read(forms: &[Form]) -> Result<Self, String> {
+        let mut plan = Self::default();
+        if !forms.iter().any(|f| f.void && !f.group.is_empty()) {
+            return Ok(plan);
+        }
+        let solids: BTreeSet<_> = forms.iter().filter(|f| !f.void).map(|f| f.group.as_str()).collect();
+        let mut names = BTreeMap::<&str, Vec<usize>>::new();
+        for (i, f) in forms.iter().enumerate().filter(|(_, f)| f.void && !f.group.is_empty()) {
+            if f.cuts() != Cuts::Forms || f.reach.is_some() || f.inside || solids.contains(f.group.as_str()) {
+                return Err(format!("form {}: give the cutter its own name, distinct from a solid form's group", i + 1));
+            }
+            names.entry(&f.group).or_default().push(i);
+            plan.tools.insert(i, Vec::new());
+        }
+        let mut remaining = MAX_FORMS;
+        for (i, f) in forms.iter().enumerate() {
+            if !f.cut_groups.iter().any(|g| names.contains_key(g.as_str())) {
+                continue;
+            }
+            if !f.void
+                || f.cuts() != Cuts::Forms
+                || !f.group.is_empty()
+                || f.inside
+                || !matches!(f.reach, Some(Reach::Above | Reach::Below))
+                || f.boundary().next().is_some()
+                || !f.mesh.is_empty()
+                || f.polyhedron.is_some()
+            {
+                return Err(format!("form {}: only an unbounded plane can trim a named cutter", i + 1));
+            }
+            let mut seen = BTreeSet::new();
+            for name in &f.cut_groups {
+                let Some(tools) = names.get(name.as_str()) else {
+                    return Err(format!("form {}: a plane trimming cutters cannot also target group `{name}`", i + 1));
+                };
+                if !seen.insert(name) || tools.last().is_none_or(|&k| k >= i) {
+                    return Err(format!("form {}: name each preceding cutter group just once", i + 1));
+                }
+                remaining = remaining.checked_sub(tools.len()).ok_or("too many cutter-plane pairs")?;
+                for k in tools {
+                    plan.tools.entry(*k).or_default().push(i);
+                }
+            }
+            plan.planes.insert(i);
+        }
+        if let Some((i, _)) = plan.tools.iter().find(|(_, planes)| planes.is_empty()) {
+            return Err(format!("form {}: `group` names a solid form's group or a cutter trimmed by a later plane", i + 1));
+        }
+        Ok(plan)
+    }
+}
+
 impl Form {
-    /// Whether this void cuts `solid`, a form before it.
+    /// Untargeted cuts apply to solids alone. A cutter may be named only by
+    /// the clipping planes checked above.
     pub(super) fn takes(&self, solid: &Form) -> bool {
-        !solid.void && (self.cut_groups.is_empty() || self.cut_groups.contains(&solid.group))
+        if solid.void {
+            // Preview may inspect an invalid draft before validation. A plane
+            // can only refer to finite tools, never recurse into another plane.
+            solid.reach.is_none()
+                && solid.cuts() == Cuts::Forms
+                && !solid.inside
+                && !solid.group.is_empty()
+                && self.cut_groups.contains(&solid.group)
+        } else {
+            self.cut_groups.is_empty() || self.cut_groups.contains(&solid.group)
+        }
     }
 
     /// Its groups and its reach; `before`, the forms listed before it.
-    pub(super) fn check_cutting(&self, before: &[Form]) -> Result<(), String> {
+    pub(super) fn check_cutting(&self, before: &[Form], plan: &ToolPlanes) -> Result<(), String> {
         let named = |name: &String| !name.trim().is_empty() && name.chars().count() <= MAX_TEXT;
-        if !self.group.is_empty() && (self.void || !named(&self.group)) {
+        if !self.group.is_empty() && (self.void && !plan.tools.contains_key(&before.len()) || !named(&self.group)) {
             return Err(format!("`group` names a solid form's group for the voids that cut it, up to {MAX_TEXT} characters"));
         }
         if !self.cut_groups.is_empty() {
@@ -47,7 +120,9 @@ impl Form {
             if self.cut_groups.len() > MAX_FORMS {
                 return Err(format!("it cuts {} groups, more than {MAX_FORMS}", self.cut_groups.len()));
             }
-            if let Some(name) = self.cut_groups.iter().find(|name| !before.iter().any(|f| !f.void && f.group == **name)) {
+            if !plan.planes.contains(&before.len())
+                && let Some(name) = self.cut_groups.iter().find(|name| !before.iter().any(|f| !f.void && f.group == **name))
+            {
                 return Err(format!("it cuts group `{name}`, which no solid form listed before it is in"));
             }
         }
@@ -230,6 +305,111 @@ mod tests {
     }
 
     #[test]
+    fn prism_sheet_only_equal_bounds_make_a_single_face_and_an_unmarked_body_still_fails() {
+        let mut forms = json!([{"profile":[[0,0],[100,0],[100,100],[0,100]],"from":"100 + min(0,H - 100)",
+            "to":"100 + max(0,H - 100)","allow_surface":true}]);
+        let flat = built(forms.clone(), json!({})).unwrap().remove(0);
+        assert!(flat.surface && !flat.fills());
+        assert_eq!((flat.caps, flat.tris.len()), (2, 2));
+        for h in [80, 120] {
+            let solid = built(forms.clone(), json!({"H":h})).unwrap().remove(0);
+            assert!(solid.fills() && !solid.surface);
+            assert_eq!((solid.bottom, solid.top), (f64::from(h.min(100)), f64::from(h.max(100))));
+        }
+        forms[0]["allow_surface"] = json!(false);
+        assert!(built(forms, json!({})).unwrap_err().contains("sweeps nothing"));
+    }
+
+    #[test]
+    fn bounded_group_difference_clips_the_cutters_before_subtracting_and_tracks_parameters() {
+        let cutter = |x: i32, name: &str| {
+            json!({
+                "profile":[[x,25],[x+20,25],[x+20,75],[x,75]],"from":-20,"to":220,
+                "void":true,"cuts":"forms","group":name,"cut_groups":["base"]
+            })
+        };
+        let forms = json!([
+            block(0., "base"), block(150., "untouched"),
+            cutter(20, "left"),cutter(60, "right"),
+            {"void":true,"cuts":"forms","cut_groups":["left","right"],"plane":"xy","reach":"below","to":20},
+            {"void":true,"cuts":"forms","cut_groups":["left","right"],"plane":"xy","reach":"above","from":"H"},
+            {"void":true,"cuts":"forms","cut_groups":["left"],"plane":"yz","reach":"above","from":35},
+            {"void":true,"cuts":"forms","cut_groups":["right"],"plane":"yz","reach":"below","to":65}
+        ]);
+        let original = object(forms);
+        let mut saved = serde_json::to_value(original).unwrap();
+        let data = saved["forms"].take();
+        for height in [10., 100., 160.] {
+            let pieces = built(data.clone(), json!({"H":height})).unwrap();
+            assert_eq!(pieces.len(), 2);
+            let kept = 1. - 2. * 15. * 50. * (height - 20.0_f64).max(0.) / 2_000_000.;
+            near(&pieces[0], kept, [0., 0., 0.], [100., 100., 200.]);
+            near(&pieces[1], 1., [150., 0., 0.], [250., 100., 200.]);
+        }
+    }
+
+    #[test]
+    fn bounded_group_difference_editor_copies_and_pastes_keep_their_own_planes() {
+        use crate::object::constraints::Copying;
+        let f = object(json!([
+            block(0., "base"),
+            {"profile":[[20,20],[80,20],[80,80],[20,80]],"from":-20,"to":220,
+                "void":true,"cuts":"forms","group":"blade","cut_groups":["base"]},
+            {"void":true,"cuts":"forms","cut_groups":["blade"],"reach":"above","from":100}
+        ]));
+        let copy = |forms| Copying { forms, ..Default::default() };
+        let direct = f.copies(&copy(vec![0, 1, 2])).unwrap();
+        let clip = f.clip(&copy(vec![2, 0, 1])).unwrap();
+        let pasted = f.paste(&clip).unwrap();
+        assert_ne!(direct.forms[1].group, pasted.forms[1].group);
+        for (mut made, interleave) in [(direct, true), (pasted, false)] {
+            let forms = &mut made.forms;
+            assert_ne!(forms[0].group, "base");
+            assert_ne!(forms[1].group, "blade");
+            assert_eq!(forms[1].cut_groups[0], forms[0].group);
+            assert_eq!(forms[2].cut_groups[0], forms[1].group);
+            forms[2].from = Expr::Number(50.);
+            let mut work = f.clone();
+            if interleave {
+                // Both editors put each duplicate directly after its source.
+                work.forms = f.forms.iter().zip(forms).flat_map(|(a, b)| [a.clone(), b.clone()]).collect();
+            } else {
+                work.forms.extend(forms.iter().cloned());
+            }
+            work.check(&|_| true).unwrap();
+            let pieces = work.pieces(&work.values("Base", &BTreeMap::new()).unwrap()).unwrap();
+            assert_eq!(pieces.len(), 2);
+            near(&pieces[0], 0.82, [0., 0., 0.], [100., 100., 200.]);
+            near(&pieces[1], 0.91, [0., 0., 0.], [100., 100., 200.]);
+        }
+        let one = f.copies(&copy(vec![2])).unwrap();
+        assert_eq!(one.forms[0].cut_groups, ["blade"]);
+    }
+
+    #[test]
+    fn bounded_group_difference_rejects_missing_ambiguous_and_recursive_targets() {
+        let base = block(0., "base");
+        let body = json!({"profile":[[20,20],[80,20],[80,80],[20,80]],"to":100,
+            "void":true,"cuts":"forms","group":"blade","cut_groups":["base"]});
+        let plane = json!({"void":true,"cuts":"forms","cut_groups":["blade"],"reach":"above","from":20});
+        let rejected = |forms| assert!(object(forms).check(&|_| true).is_err());
+        rejected(json!([base, body]));
+        rejected(json!([base, plane, body]));
+        rejected(json!([base, body, block(100., "blade"), plane]));
+        for targets in [json!(["blade", "missing"]), json!(["base", "blade"]), json!(["blade", "blade"])] {
+            let mut bad = plane.clone();
+            bad["cut_groups"] = targets;
+            rejected(json!([base, body, bad]));
+        }
+        let mut recursive = body.clone();
+        recursive["cut_groups"] = json!(["blade"]);
+        rejected(json!([base, body, recursive, plane]));
+        let mut host = plane.clone();
+        host["cuts"] = json!("host");
+        rejected(json!([base, body, host]));
+    }
+
+    #[test]
     fn a_void_cuts_the_groups_it_names() {
         let hole = |groups: Value| json!({"profile":[[-10,-10],[500,-10],[500,50],[-10,50]],"to":300,"from":-10,"void":true,"cuts":"forms","cut_groups":groups});
         let mut row = block(400., "far");
@@ -295,6 +475,25 @@ mod tests {
         let square = json!([[25, 25], [75, 25], [75, 75], [25, 75]]);
         near(&one(json!({"reach":"through","profile":square}), json!({})).unwrap(), 0.75, [0.; 3], whole);
         near(&one(json!({"reach":"below","to":"H","profile":square}), json!({})).unwrap(), 0.875, [0.; 3], whole);
+    }
+
+    #[test]
+    fn object_capacity_repeated_cuts_preserve_the_volume_groups_and_final_intersection() {
+        let mut forms = vec![block(0., "panel"), block(0., "other")];
+        for i in 0..40 {
+            let x = 2 * i + 1;
+            forms.push(json!({"void":true,"cuts":"forms","cut_groups":["panel"],"reach":"through",
+                "profile":[[x,10],[x+1,10],[x+1,"H-10"],[x,"H-10"]]}));
+        }
+        let pieces = built(json!(forms), json!({})).unwrap();
+        near(&pieces[0], 0.68, [0.; 3], [100., 100., 200.]);
+        near(&pieces[1], 1., [0.; 3], [100., 100., 200.]);
+        // Keep only the left half, including exactly 25 slots with the edited height.
+        forms.push(json!({"void":true,"cuts":"forms","cut_groups":["panel"],"inside":true,"reach":"through",
+            "profile":[[-1,-1],[50,-1],[50,101],[-1,101]]}));
+        let pieces = built(json!(forms), json!({"H":80})).unwrap();
+        near(&pieces[0], 0.7, [0.; 3], [50., 100., 200.]);
+        near(&pieces[1], 1., [0.; 3], [100., 100., 200.]);
     }
 
     #[test]

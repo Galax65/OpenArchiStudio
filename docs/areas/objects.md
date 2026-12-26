@@ -1632,15 +1632,53 @@ new is in a file. A void object placed alone (T23) and Cut Geometry are not here
 ## Plan symbols
 
 An object's `symbols`, of any category, are what its plan draws besides its forms, in its own axes: each is exactly one of a
-`line` (up to `MAX_PROFILE` points), an `arc`, a `text`, a `dot` or a `fill`, with `visible` (a yes/no parameter or a formula)
-and `color` for any, and `pen` for a component's. `ObjectDefinition::marks` works them out, for a type's values, as `Mark`s: a `Mark::Line` (an arc as chords of
-`ARC_STEP` degrees; a label as a `Mark::Label`, lettered with `font.rs` by `lettering` where it is drawn), a `Mark::Dot` or a
-`Mark::Fill`, or, with `mask`, a `Mark::Mask`; `ObjectDefinition::marks_tagged` gives each with its subcategory and its `Ink`: its colour and its pen (`Tagged`). A `text` is `{at, height, value, align?}`: capitals `height` mm
-tall, `at` the middle of the line, started, centred or ended there (`Align`); `{Parameter Name}` in `value` reads that parameter
-(`said_text`: a number as plainly as it reads, a material by its name), an unknown name or an unclosed `{` is refused by
-`ObjectDefinition::check`, and the lettered text is at most `MAX_TEXT` characters. `at` is the middle of the line of text vertically, and `align`
-sets the horizontal anchor. A `dot` is a `Circle`, drawn solid in ink. Everything
-numeric is checked finite and within `MAX_COORD`; a label's height and a dot's radius must be above zero.
+`line` (up to `MAX_LINE_POINTS` points), an `arc`, a `text`, a `dot` or a `fill`, with `visible` (a yes/no parameter or a formula)
+and `color` for any, and `pen` for a component's. `ObjectDefinition::marks` evaluates them in the object's axes.
+`marks_tagged` adds the subcategory and the symbol's ink. An arc becomes a polyline. A dot draws a disc, and a dot
+or filled area with `mask` draws a paper mask. Coordinates must be finite and within `MAX_COORD`. Radii and heights must be positive.
+
+### Component lettering
+
+A `text` has `at`, `height` and `value`. Its anchor combines `align` (`left`, `center`, `right`) and `valign`
+(`top`, `middle`, `bottom`). `angle` turns it about this point in degrees and follows the object's rotation.
+A label can read a parameter or a local formula. For example, if `Width` is the width in model millimetres,
+`"Width {Width:%6.1} mm"` gives the number one decimal place and at least six characters. A field with a unit
+such as `{Span:%.2cm}` expects a value in metres. The same number formatting is used on import and after edits.
+An unknown name, an invalid format or an unclosed field is an error. The displayed value is limited to `MAX_TEXT` characters.
+
+The library preview translates independent parts against one shared catalogue, then validates definitions against the same
+project and material table. Each phase defaults to four workers. The cap is half the available processors, at least one
+and at most eight. To choose another number up to that cap for a process, set `OPENARCHISTUDIO_LIBRARY_THREADS` to a positive integer before starting it. Use 1 for a
+sequential import. Both phases return rows in source order. The preview byte limit covers all rows combined, and the
+project receives the accepted objects in a single undo step. Parts used by placements in a project use the same
+worker limit. Each worker translates its own versions without starting another thread. If the first worker
+cannot start, opening the library returns an error.
+
+The import window shows progress while reading a selection. Cancel remains available. Import and Refresh
+become available again when the reader finishes. A failed transfer preserves the selection and its definitions.
+With `skip_failed`, a rejected definition leaves its name available. A duplicate of an accepted name still fails.
+
+An ordinary object can have 4,096 parameters, 4,096 forms, 8,192 plan symbols, 256 text types and 16,384 local formulas. These are storage limits. The limits on total geometry across variants, formula depth and encoded size apply independently. A title block uses the sheet item limit.
+A mesh being cut and its cutter each accept up to 100,000 triangles. Boolean operations share the same meter over the whole object,
+including repeated cuts and all checked variants. The budget permits 40 million work units and 400,000 polygon splits.
+A cutter builds one tree for all the solids it reaches. Repeated subtractions can share the cut solid’s tree until
+the next intersection or the end of the run. Voids with no end use the untrimmed box to reach every remaining face.
+
+The object's `text_types` supply the font and face for a `text_type` by name. A project type of the same name can
+supply it if the object lacks one. With `size_mode` set to `type` (the default), the text type gives the size on paper.
+With `paper` or `model`, the height expression gives millimetres on paper or in the model respectively.
+`wrap` gives the available width in the same units. A label without a type uses stroke lettering.
+A typed component label may carry `runs` as a note does. Offsets count characters of `value`, including hard breaks.
+A field inherits the style of its opening brace. Styles after the field follow it when its displayed length changes.
+The plan, the plan symbol column in a schedule and the printed drawing use the same layout. The object editor uses the rotated layout bounds for selection.
+
+A label's `overrides` can set an anchor, face, spacing and paragraph alignment by formula.
+The `paragraphs` list supplies indents, tab stops, line spacing and alignment for individual paragraphs.
+Boolean guards read operands from left to right until the result is known. Every operand is checked for valid names and arity.
+Each entry under `choices` selects its `yes` or `no` template by `test`. A `series` entry contains a starting number
+and a step for each subsequent copy in an array. The label reads these local fields in braces like other parameters.
+When `hide_empty` is set, a caption whose fields resolve to blank text disappears until the next edit supplies a value.
+An empty literal by itself is still invalid.
 
 A `fill` describes one area with `{rings, circles?, type?, pattern?, fixed?, ground?}`. A ring joins its last point to its first.
 Each circle keeps its centre and radius as numbers or formulas. For instance,

@@ -181,9 +181,11 @@ fn an_objects_text_types_are_checked() {
     assert!(e.contains("its text type `Note`") && e.contains("size"), "{e}");
     let e = s.execute("object", &object(json!({" Note ": {}}))).unwrap_err();
     assert!(e.contains("spaces round its name"), "{e}");
-    let many: serde_json::Map<String, Value> = (0..65).map(|i| (format!("T{i}"), json!({}))).collect();
-    let e = s.execute("object", &object(Value::Object(many))).unwrap_err();
-    assert!(e.contains("at most 64"), "{e}");
+    let limit = openarchistudio_core::object::annotation::MAX_TEXT_TYPES;
+    let mut many: serde_json::Map<String, Value> = (0..limit).map(|i| (format!("T{i}"), json!({}))).collect();
+    many.insert("Note".to_owned(), json!({}));
+    let e = s.execute("object", &object(Value::Object(many.clone()))).unwrap_err();
+    assert!(e.contains(&format!("at most {limit}")), "{e}");
     assert!(!s.model.objects.contains_key("Tag"), "nothing refused is kept");
     let e = s.execute("object", &object(json!({"Note": {"sise": 2}}))).unwrap_err();
     assert!(e.contains("sise"), "a misspelled field is an error: {e}");
@@ -192,6 +194,9 @@ fn an_objects_text_types_are_checked() {
         .execute("object", &json!({"name": "Box", "category": "generic", "types": {"A": {}}, "text_types": {"Note": {"width_factor": 50}}}))
         .unwrap_err();
     assert!(e.contains("width factor"), "{e}");
+    many.remove("T0");
+    s.execute("object", &object(Value::Object(many))).unwrap();
+    assert_eq!(s.model.objects["Tag"].text_types.len(), limit);
 }
 
 #[test]

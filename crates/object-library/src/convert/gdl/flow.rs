@@ -65,14 +65,77 @@ pub(super) struct State {
     cuts: Vec<Cut>,
     buffer: Buffer,
     faces: Faces,
+    polygons: polyops::Channel,
     surface: String,
+}
+
+/// Labels and the block boundaries actually reached in one immutable
+/// program. A block can be visited in loops, replayed under several
+/// guards and executed again for another placement.
+#[derive(Default)]
+struct Locations {
+    targets: BTreeMap<String, usize>,
+    bounds: std::cell::RefCell<BTreeMap<usize, (usize, Bounds)>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Bounds {
+    close: usize,
+    alternative: Option<usize>,
+    jumps: bool,
+}
+
+impl Locations {
+    fn bounds(&self, source: &Lines, head: &(usize, String), rest: &Lines, name: &str) -> Result<Bounds> {
+        // Several statements can share a source line. A rewrite for GOTO
+        // can also keep its line number while changing the body. Cache
+        // only an exact subslice of the original program.
+        let original = |at: usize| {
+            source.get(at).is_some_and(|line| std::ptr::eq(line, head))
+                && source.get(at + 1).zip(rest.first()).is_some_and(|(a, b)| std::ptr::eq(a, b))
+        };
+        if let Some(&(at, found)) = self.bounds.borrow().get(&head.0)
+            && original(at)
+            && found.close < rest.len()
+        {
+            return Ok(found);
+        }
+        let (close, alternative) = end(rest, name)?;
+        let jumps = rest[..close].iter().any(|(_, s)| token(s).eq_ignore_ascii_case("goto"));
+        let found = Bounds { close, alternative, jumps };
+        if self.bounds.borrow().len() < 4096 {
+            let at = source.partition_point(|(n, _)| *n < head.0);
+            if original(at) {
+                self.bounds.borrow_mut().insert(head.0, (at, found));
+            }
+        }
+        Ok(found)
+    }
 }
 
 /// A script taken apart, as every run of it reads it.
 pub(in crate::convert) struct Program {
     lines: std::sync::Arc<Lines>,
-    labels: std::rc::Rc<BTreeMap<String, usize>>,
+    labels: std::rc::Rc<Locations>,
+    counters: std::rc::Rc<BTreeSet<String>>,
     counted: bool,
+}
+
+// A local updated as x = x + step can be read on the first iteration,
+// before any assignment. GDL gives it integer zero. Do not infer this for
+// a missing attribute of the host, a parameter, a field or an array cell.
+fn counter(code: &str) -> Option<String> {
+    let (name, value) = code.split_once('=')?;
+    let name = name.trim();
+    if words(name).next()? != name {
+        return None;
+    }
+    let value = value.trim_start();
+    if !value.get(..name.len())?.eq_ignore_ascii_case(name) || !value[name.len()..].trim_start().starts_with(['+', '-']) {
+        return None;
+    }
+    let name = name.to_lowercase();
+    (!["ac_", "glob_", "roof_", "slab_", "shell_", "wall_", "wido_", "symb_"].iter().any(|prefix| name.starts_with(prefix))).then_some(name)
 }
 
 impl Program {
@@ -86,13 +149,21 @@ impl Program {
                 return Err("duplicate script label".into());
             }
         }
-        Ok(Self { lines, labels: labels.into(), counted: source.to_ascii_lowercase().contains("ntr") })
+        let counters = lines.iter().filter_map(|(_, code)| counter(code)).collect::<BTreeSet<_>>();
+        Ok(Self {
+            lines,
+            labels: std::rc::Rc::new(Locations { targets: labels, ..Default::default() }),
+            counters: counters.into(),
+            counted: words(source).any(|word| word.eq_ignore_ascii_case("ntr")),
+        })
     }
 }
 
 /// The macros a part calls and their scripts taken apart, kept from one attempt at it to the next.
 #[derive(Default)]
 pub(in crate::convert) struct Loaded {
+    pub(super) reviews: std::cell::RefCell<Reviews>,
+    variants: bool,
     pub(super) macros: std::cell::RefCell<BTreeMap<MacroKey, LoadedMacro>>,
     pub(super) bytes: std::cell::Cell<usize>,
     programs: std::cell::RefCell<BTreeMap<(String, String), std::rc::Rc<Program>>>,
@@ -103,13 +174,62 @@ pub(in crate::convert) struct Loaded {
 }
 
 impl Loaded {
+    /// Keep only the bounded map keyed by the exact source. In particular
+    /// a parameter script's result, the paths visited and their names all
+    /// belong to one placement. File-backed macros are read afresh too.
+    pub(in crate::convert) fn with_reviews(previous: Option<Reviews>) -> Self {
+        Self { variants: previous.is_some(), reviews: previous.unwrap_or_default().into(), ..Self::default() }
+    }
+
+    pub(in crate::convert) fn into_reviews(self) -> Option<Reviews> {
+        self.variants.then(|| self.reviews.into_inner())
+    }
+
+    /// Only consulted for a spare replay after the model kept stopping.
+    /// Read the already parsed statements of the part and its called macros
+    /// once. A repeated name in the plan is a hint, never a proof of use.
+    pub(in crate::convert) fn plan_switches(&self, mut names: BTreeSet<String>) -> BTreeSet<String> {
+        let mut hits: BTreeMap<_, u8> = names.iter().filter_map(|s| Some((s.strip_prefix("Input_")?.to_owned(), 0))).collect();
+        for ((_, role), program) in self.programs.borrow().iter() {
+            if hits.is_empty() {
+                break;
+            }
+            for (_, line) in program.lines.iter() {
+                for word in words(&line.to_lowercase()) {
+                    if role != "2DSC" {
+                        if hits.remove(word).is_some() && hits.is_empty() {
+                            return BTreeSet::new();
+                        }
+                    } else if let Some(count) = hits.get_mut(word) {
+                        *count = count.saturating_add(1);
+                    }
+                }
+            }
+        }
+        names.retain(|name| name.strip_prefix("Input_").and_then(|key| hits.get(key)).is_some_and(|count| *count > 1));
+        names
+    }
+
     pub(super) fn program(&self, path: &str, section: &str, source: &str) -> Result<std::rc::Rc<Program>> {
         let key = (path.to_owned(), section.to_owned());
         if let Some(known) = self.programs.borrow().get(&key) {
             return Ok(known.clone());
         }
-        let program = std::rc::Rc::new(Program::read(source)?);
-        self.words.borrow_mut().extend(crate::convert::words(source).map(str::to_lowercase));
+        let names = || crate::convert::words(source).map(str::to_lowercase);
+        let program = if self.variants
+            && let Some(facts) = self.reviews.borrow_mut().facts(source)
+        {
+            let (program, read) = match &mut facts.parsed {
+                Some(hit) => hit,
+                slot @ None => slot.insert((std::rc::Rc::new(Program::read(source)?), names().collect())),
+            };
+            self.words.borrow_mut().extend(read.iter().cloned());
+            program.clone()
+        } else {
+            let program = std::rc::Rc::new(Program::read(source)?);
+            self.words.borrow_mut().extend(names());
+            program
+        };
         self.programs.borrow_mut().insert(key, program.clone());
         Ok(program)
     }
@@ -250,7 +370,7 @@ pub(super) fn lines(source: &str) -> Result<Vec<(usize, String)>> {
 fn even(lines: &Lines) -> bool {
     let mut stack = Vec::new();
     for (_, code) in lines {
-        match op(code).as_str() {
+        match op(code).as_ref() {
             name @ ("if" | "for" | "repeat" | "do") => stack.push(name.to_owned()),
             "while" if opens(code) => stack.push("while".into()),
             "endif" if stack.pop().as_deref() != Some("if") => return false,
@@ -277,6 +397,21 @@ fn counted(before: &str) -> bool {
     rest.len() < before.len() && !rest.ends_with(|c: char| c.is_alphanumeric() || c == '_')
 }
 
+const RETURNS: &str = "returned_parameters";
+
+/// A macro may receive the keyword as text or as part of a name.
+/// Only a separate, unquoted word starts the output list.
+pub(super) fn call_lists(source: &str) -> (&str, &str) {
+    let lower = source.to_ascii_lowercase();
+    if lower.contains(RETURNS)
+        && let Some(i) = word(&lower, RETURNS)
+    {
+        (&source[..i], &source[i + RETURNS.len()..])
+    } else {
+        (source, "")
+    }
+}
+
 fn word(lower: &str, keyword: &str) -> Option<usize> {
     let mut quote = None;
     for (i, c) in lower.char_indices() {
@@ -286,7 +421,9 @@ fn word(lower: &str, keyword: &str) -> Option<usize> {
             if matches!(c, '"' | '\'' | '\u{60}') && !unit_suffix(lower, i, c) {
                 quote = Some(c)
             } else if lower[i..].starts_with(keyword)
-                && (lower[..i].ends_with(|c: char| c.is_whitespace() || c == ')') || keyword == "then" && counted(&lower[..i]))
+                && (lower[..i].ends_with(|c: char| c.is_whitespace() || c == ')')
+                    || keyword == RETURNS && (i == 0 || lower[..i].ends_with(','))
+                    || keyword == "then" && counted(&lower[..i]))
                 && (i + keyword.len() == lower.len() || lower[i + keyword.len()..].starts_with(char::is_whitespace))
             {
                 return Some(i);
@@ -296,19 +433,24 @@ fn word(lower: &str, keyword: &str) -> Option<usize> {
     None
 }
 
-fn op(code: &str) -> String {
-    code.split([' ', '\t', '(', '-', '+']).next().unwrap_or_default().to_ascii_lowercase()
+fn token(code: &str) -> &str {
+    code.split([' ', '\t', '(', '-', '+']).next().unwrap_or_default()
+}
+
+fn op(code: &str) -> std::borrow::Cow<'_, str> {
+    let name = token(code);
+    if name.bytes().any(|c| c.is_ascii_uppercase()) { name.to_ascii_lowercase().into() } else { name.into() }
 }
 
 /// Where in `after`, outside anything it opens, the label is that `code` jumps to.
 fn forward(after: &Lines, code: &str) -> Option<usize> {
-    let target = label(code.get(4..).filter(|_| op(code) == "goto")?).ok()?;
+    let target = label(code.get(4..).filter(|_| token(code).eq_ignore_ascii_case("goto"))?).ok()?;
     let mut depth = 0_usize;
     for (i, (_, code)) in after.iter().enumerate() {
         if depth == 0 && code.strip_prefix('\0') == Some(target.as_str()) {
             return Some(i);
         }
-        match op(code).as_str() {
+        match op(code).as_ref() {
             "if" | "for" | "repeat" | "do" => depth += 1,
             "while" if opens(code) => depth += 1,
             "endif" | "next" | "endwhile" | "while" | "until" => depth = depth.checked_sub(1)?,
@@ -321,16 +463,12 @@ fn forward(after: &Lines, code: &str) -> Option<usize> {
 /// The lines from a condition or a loop up to a label further down, when anything nested in them jumps there, and where
 /// the label is in `rest`. Such a jump comes to the end of these lines as a RETURN does. One jump that ends an arm of
 /// this very condition needs no such care.
-fn passed(line: usize, code: &str, rest: &Lines) -> Option<(Vec<(usize, String)>, usize)> {
-    let name = op(code);
-    if !matches!(name.as_str(), "if" | "for" | "while" | "do" | "repeat") {
-        return None;
-    }
-    let (i, alt) = end(rest, &name).ok()?;
+fn passed(line: usize, code: &str, rest: &Lines, bounds: Bounds) -> Option<(Vec<(usize, String)>, usize)> {
+    let (i, alt) = (bounds.close, bounds.alternative);
     let (body, after) = (&rest[..i], &rest[i + 1..]);
     let mut jumps = body.iter().enumerate().filter_map(|(j, (_, code))| Some((j, forward(after, code)?)));
     let (first, at) = jumps.next()?;
-    let own = name == "if" && (first + 1 == i || alt == Some(first + 1));
+    let own = token(code).eq_ignore_ascii_case("if") && (first + 1 == i || alt == Some(first + 1));
     let target = after[at].1.clone();
     let leaves = |code: &str| forward(&after[at..=at], code).is_some();
     if own && !after[..at].iter().any(|(_, code)| leaves(code)) && jumps.next().is_none() {
@@ -356,7 +494,7 @@ fn end(lines: &Lines, block: &str) -> Result<(usize, Option<usize>)> {
     let mut stack = vec![block.to_string()];
     let mut alt = None;
     for (i, (_, s)) in lines.iter().enumerate() {
-        match op(s).as_str() {
+        match op(s).as_ref() {
             name @ ("if" | "for" | "repeat" | "do") => stack.push(name.to_owned()),
             "while" if opens(s) => stack.push("while".into()),
             "else" if stack.len() == 1 && (block != "if" || alt.replace(i).is_some()) => {
@@ -380,6 +518,48 @@ fn end(lines: &Lines, block: &str) -> Result<(usize, Option<usize>)> {
         }
     }
     Err(format!("unterminated {block}"))
+}
+
+/// Two adjacent IFs can populate the same record under complementary
+/// flags. Joining after either IF alone would discard fields missing from
+/// its other arm. Only fold simple stores, which cannot change the next
+/// scalar flag, and prove that exactly one arm runs in the current scope.
+fn record_alternative<'a>(b: &Builder, test: &str, yes: &Lines, after: &'a Lines) -> Option<(&'a Lines, &'a Lines)> {
+    fn ident(name: &str) -> bool {
+        name.starts_with(|c: char| c.is_alphabetic() || c == '_') && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+    }
+    fn store(code: &str) -> Option<&str> {
+        let (key, value) = code.split_once('=')?;
+        let (key, value) = (key.trim(), value.trim());
+        // No calls, indirect writes, buffer reads or output arguments.
+        (key.contains('.')
+            && key.split('.').all(ident)
+            && !value.is_empty()
+            && value.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '[' | ']')))
+        .then_some(key)
+    }
+    let ((_, header), rest) = after.split_first()?;
+    if yes.is_empty() || op(header) != "if" || !rest.get(yes.len())?.1.eq_ignore_ascii_case("endif") {
+        return None;
+    }
+    let condition = header[2..].to_lowercase();
+    let name = condition.strip_suffix("then")?.trim();
+    if !ident(name) || !b.vars.contains_key(name) {
+        return None;
+    }
+    let no = &rest[..yes.len()];
+    for ((_, left), (_, right)) in yes.iter().zip(no) {
+        let key = store(left)?;
+        if !key.eq_ignore_ascii_case(store(right)?) || key.split_once('.')?.0.to_lowercase() == name {
+            return None;
+        }
+    }
+    let next = b.shared.answered(expr(b, name).ok()?);
+    if b.vars.get(name) != Some(&next) || number(&next).is_ok() {
+        return None;
+    }
+    let complementary = format!("if({test},not({next}),not(not({next})))");
+    (cases::settled(&b.shared, &b.guard, &complementary) == Some(1.)).then_some((no, &rest[yes.len() + 1..]))
 }
 
 pub(super) fn guard(shared: &Shared, parent: &Option<String>, cond: &str) -> Result<Option<String>> {
@@ -431,8 +611,66 @@ fn either(shared: &Shared, a: Option<String>, b: Option<String>) -> Result<Optio
     }
 }
 
+fn literal_values(fields: &str) -> bool {
+    fields.split(',').all(|field| field.trim().parse::<f64>().is_ok_and(f64::is_finite))
+}
+
+/// A conditional stack still has to support a later DEL at every level.
+/// The two guards came from separate arms of the same decision tree,
+/// so only one origin and one pair of axes can be active at a time.
+fn moved_stack(shared: &Shared, test: &str, a: &[Frame], b: &[Frame], turns: bool) -> Result<Option<Stack>> {
+    if a.len() != b.len() {
+        return Ok(None);
+    }
+    let moved: Option<Stack> =
+        a.iter().zip(b).map(|(x, y)| x.or_moved(test, y).or_else(|| if turns { x.or_turned(test, y) } else { None })).collect();
+    let Some(mut stack) = moved else { return Ok(None) };
+    stack.iter_mut().try_for_each(|frame| frame.share(shared))?;
+    Ok(Some(stack))
+}
+
+/// Combine disjoint offsets before a turn records their origins in
+/// its transform. Incompatible rotations and stack depths stay separate.
+fn pack_offsets(shared: &Shared, joined: Paths) -> Result<Paths> {
+    pack(shared, joined, false)
+}
+
+fn pack(shared: &Shared, joined: Paths, turns: bool) -> Result<Paths> {
+    let mut packed: Paths = Vec::new();
+    let mut pending = joined.into_iter();
+    'path: while let Some((test, stack)) = pending.next() {
+        for (known, prior) in &mut packed {
+            if let Some(moved) = moved_stack(shared, &test, &stack, prior, turns)? {
+                *prior = moved;
+                *known = shared.keep(format!("or({known},{test})"))?;
+                continue 'path;
+            }
+        }
+        if packed.len() >= 8 {
+            if turns {
+                return Err("conditional coordinate limit".into());
+            }
+            // Only on overflow, discard proven contradictions. The count
+            // solver has its own bounds and unknown paths always survive.
+            packed.push((test, stack));
+            packed.extend(pending);
+            packed.retain(|(guard, _)| cases::settled(shared, &None, guard) != Some(0.));
+            if packed.len() <= 8 {
+                return Ok(packed);
+            }
+            return pack(shared, packed, true);
+        }
+        packed.push((test, stack));
+    }
+    Ok(packed)
+}
+
 /// Paths that came to the same coordinates are one again.
 fn collapse(shared: &Shared, paths: Paths) -> Result<(Stack, Paths)> {
+    collapse_paths(shared, paths, false)
+}
+
+fn collapse_paths(shared: &Shared, paths: Paths, separate: bool) -> Result<(Stack, Paths)> {
     let mut joined: Paths = Vec::new();
     for (test, mut stack) in paths {
         stack.iter_mut().try_for_each(|frame| frame.share(shared))?;
@@ -441,8 +679,8 @@ fn collapse(shared: &Shared, paths: Paths) -> Result<(Stack, Paths)> {
             None => joined.push((test, stack)),
         }
     }
-    if joined.len() > 8 {
-        return Err("conditional coordinate limit".into());
+    if separate || joined.len() > 8 {
+        joined = pack_offsets(shared, joined)?;
     }
     let stack = joined.first().ok_or("coordinate stack")?.1.clone();
     if joined.len() == 1 {
@@ -451,26 +689,106 @@ fn collapse(shared: &Shared, paths: Paths) -> Result<(Stack, Paths)> {
     Ok((stack, joined))
 }
 
-/// One stack where the arms only moved, a path for each otherwise.
-fn join_stacks(shared: &Shared, test: &str, yes: (Stack, Paths), no: (Stack, Paths)) -> Result<(Stack, Paths)> {
-    if yes.1.is_empty() && no.1.is_empty() && yes.0.len() == no.0.len() {
-        let moved: Option<Stack> = yes.0.iter().zip(&no.0).map(|(a, b)| a.or_moved(test, b)).collect();
-        if let Some(mut stack) = moved {
-            stack.iter_mut().try_for_each(|frame| frame.share(shared))?;
-            return Ok((stack, Vec::new()));
+/// An exact choice (radius zero) or a strict tolerance on one value.
+/// Distinct choices of a selector cannot add offsets to the same stack.
+struct Band<'a> {
+    name: &'a str,
+    centre: f64,
+    radius: f64,
+}
+
+impl<'a> Band<'a> {
+    fn read(test: &'a str) -> Option<Self> {
+        let (name, centre, radius) = match algebra::sides(test)? {
+            (name, "=", level) => (name, numeric(level)?, 0.),
+            (left, "<", right) => {
+                let magnitude = left.strip_prefix("abs(")?.strip_suffix(')')?;
+                let (name, centre) = match algebra::sides(magnitude) {
+                    Some((name, "-", level)) => (name, numeric(level)?),
+                    None => (magnitude, 0.),
+                    _ => return None,
+                };
+                (name, centre, numeric(right).filter(|r| *r > 0.)?)
+            }
+            _ => return None,
+        };
+        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        Some(Self { name, centre, radius })
+    }
+
+    /// Conjunctions need one proof, disjunctions need every arm. Unknown
+    /// tests, negations and exhausted work never rule out a path.
+    fn excludes(&self, shared: &Shared, guard: &str, left: &mut usize) -> bool {
+        if *left == 0 {
+            return false;
+        }
+        *left -= 1;
+        if let Some(other) = Band::read(guard) {
+            let gap = (self.centre - other.centre).abs();
+            let radii = self.radius + other.radius;
+            let margin = 1e-8 * self.centre.abs().max(other.centre.abs()).max(radii).max(1.);
+            return self.name == other.name && gap.is_finite() && gap > radii + margin;
+        }
+        if let Some(formula) = shared.formula(guard) {
+            return self.excludes(shared, &formula, left);
+        }
+        let Some((op @ ("and" | "or"), parts)) = guard.strip_suffix(')').and_then(|s| s.split_once('(')) else { return false };
+        let Ok(parts) = arguments(parts) else { return false };
+        if op == "and" {
+            parts.iter().any(|part| self.excludes(shared, part, left))
+        } else {
+            !parts.is_empty() && parts.iter().all(|part| self.excludes(shared, part, left))
         }
     }
+}
+
+/// A row can already have several possible origins. When each arm only
+/// translates the same paths, keep their exact guards: popping the new
+/// frames must restore the incoming paths, not a split of every guard.
+fn row_origins(shared: &Shared, test: &str, yes: &Paths, no: &Paths) -> Result<Option<(Stack, Paths)>> {
+    if yes.is_empty() || yes.len() != no.len() || yes == no || yes.iter().zip(no).any(|(a, b)| a.0 != b.0) {
+        return Ok(None);
+    }
+    let mut paths = Vec::with_capacity(yes.len());
+    for ((guard, a), (_, b)) in yes.iter().zip(no) {
+        let Some(stack) = moved_stack(shared, test, a, b, false)? else { return Ok(None) };
+        paths.push((guard.clone(), stack));
+    }
+    collapse(shared, paths).map(Some)
+}
+
+/// One stack where the arms only moved, a path for each otherwise.
+fn join_stacks(shared: &Shared, test: &str, yes: (Stack, Paths), no: (Stack, Paths)) -> Result<(Stack, Paths)> {
+    // An unrelated conditional must not duplicate every guard of the incoming paths.
+    if yes == no {
+        return Ok(yes);
+    }
+    if yes.1.is_empty()
+        && no.1.is_empty()
+        && let Some(stack) = moved_stack(shared, test, &yes.0, &no.0, false)?
+    {
+        return Ok((stack, Vec::new()));
+    }
     let mut paths = Vec::new();
+    let mut separate = false;
     for (test, (stack, inner)) in [(test.to_owned(), yes), (negated(test), no)] {
         if inner.is_empty() {
             paths.push((test, stack));
             continue;
         }
+        let band = Band::read(&test);
         for (own, stack) in inner {
+            if band.as_ref().is_some_and(|range| range.excludes(shared, &own, &mut 64)) {
+                separate = true;
+                continue;
+            }
+            // Test the outer branch first. The inner path can read locals defined only there.
             paths.push((shared.keep(format!("and({test},{own})"))?, stack));
         }
     }
-    collapse(shared, paths)
+    collapse_paths(shared, paths, separate)
 }
 
 pub(super) struct Scope<'a> {
@@ -484,6 +802,7 @@ pub(super) struct Scope<'a> {
     pub(super) returned: Vec<Binding>,
     pub(super) buffer: Buffer,
     pub(super) faces: Faces,
+    pub(super) polygons: polyops::Channel,
     groups: BTreeMap<String, Vec<Value>>,
     /// The group being described, which may begin under one condition and end under another.
     open: Option<Open>,
@@ -496,10 +815,10 @@ pub(super) struct Scope<'a> {
     /// inputs that left it early had.
     called: Option<String>,
     returns: Vec<(String, State)>,
-    labels: std::rc::Rc<BTreeMap<String, usize>>,
+    labels: std::rc::Rc<Locations>,
     lines: std::sync::Arc<Lines>,
     /// The labels and lines of the master script, whose subroutines the view's own may call.
-    shared: (std::rc::Rc<BTreeMap<String, usize>>, std::sync::Arc<Lines>),
+    shared: (std::rc::Rc<Locations>, std::sync::Arc<Lines>),
     /// The script asks how many axes stand on the stack.
     counted: bool,
 }
@@ -517,6 +836,7 @@ impl<'a> Scope<'a> {
             returned: Vec::new(),
             buffer: Default::default(),
             faces: Faces::default(),
+            polygons: Default::default(),
             groups: BTreeMap::new(),
             open: None,
             exits: Vec::new(),
@@ -606,6 +926,7 @@ impl Scope<'_> {
         b.cuts = state.cuts;
         self.buffer = state.buffer;
         self.faces = state.faces;
+        self.polygons = state.polygons;
         b.surface = state.surface;
     }
 
@@ -621,21 +942,23 @@ impl Scope<'_> {
             cuts: b.cuts.clone(),
             buffer: self.buffer.clone(),
             faces: self.faces.clone(),
+            polygons: self.polygons.clone(),
             surface: b.surface.clone(),
         }
     }
 
     /// Go on with what `early` left where `test` holds.
     fn rejoin(&mut self, b: &mut Builder, test: &str, early: State) -> Result<()> {
-        if self.faces != early.faces {
+        if self.polygons != early.polygons {
             return Err("conditional state change".into());
         }
+        self.faces = early.faces.join(b, test, std::mem::take(&mut self.faces), "conditional state change")?;
         b.surface = b.shared.tint(test, early.surface, std::mem::take(&mut b.surface));
         let now = std::mem::take(&mut b.cuts);
         b.cuts = cut::join(b, usize::MAX, early.cuts, now).ok_or("conditional cutting plane")?;
         let now = (std::mem::take(&mut self.offsets), std::mem::take(&mut self.paths));
         (self.offsets, self.paths) = join_stacks(&b.shared, test, early.stacks, now)?;
-        self.buffer = Buffer::join(&b.shared, test, early.buffer, std::mem::take(&mut self.buffer))?;
+        self.buffer = Buffer::join(b, test, early.buffer, std::mem::take(&mut self.buffer))?;
         b.vars.rejoin(&b.shared, test, &early.vars);
         Ok(())
     }
@@ -655,7 +978,8 @@ impl Scope<'_> {
             return Err("group nesting limit".into());
         }
         let (mut forms, others) = (self.group(b, first, depth + 1)?, self.group(b, second, depth + 1)?);
-        if forms.len() + others.len() > 1024 {
+        let limit = if b.branch_probe { super::super::search::BRANCH_FORMS } else { MAX_FORMS };
+        if forms.len() + others.len() > limit {
             return Err("group limit".into());
         }
         if op == "addgroup" {
@@ -663,7 +987,7 @@ impl Scope<'_> {
             return Ok(forms);
         }
         let made = if op == "subgroup" { cut::difference(b, forms, others) } else { cut::common(b, forms, others) }?;
-        if made.len() > 1024 { Err("group limit".into()) } else { Ok(made) }
+        if made.len() > limit { Err("group limit".into()) } else { Ok(made) }
     }
 
     /// Keep what a group expression makes, for a variable to name.
@@ -710,15 +1034,45 @@ impl Scope<'_> {
     }
 }
 
-/// A variable of one number, or a place of a list.
+/// A number, a list entry, or a text definition ID. A missing definition has ID zero
+/// and is checked against the active branch when the definition is used.
 fn plain(key: &str, value: &str) -> bool {
-    !key.contains([':', '.']) && !value.starts_with(['"', '\u{1}'])
+    (!key.contains([':', '.']) || labels::definition_id(key)) && !value.starts_with(['"', '\u{1}'])
 }
 
 /// The surface of a number that has one or none in either case.
 fn surfaces(test: &str, yes: Option<&String>, no: Option<&String>) -> String {
     let or = |surface: Option<&String>| surface.map_or("0", String::as_str).to_owned();
     format!("if({test},{},{})", or(yes), or(no))
+}
+
+/// A scan over an open array can have more combinations than the general
+/// condition solver visits. Prove its last pass from integer bounds alone.
+/// A false conjunct ends DO, a true disjunct ends REPEAT.
+fn past_end(b: &Builder, formula: &str, until: bool) -> bool {
+    let names = b.shared.list.borrow();
+    let formula = formula
+        .strip_prefix("Value_")
+        .and_then(|i| i.parse::<usize>().ok())
+        .and_then(|i| names.get(i.checked_sub(1)?))
+        .map_or(formula, |(_, value)| value.as_str());
+    let done = |term: &str| {
+        let (left, op, right) = algebra::sides(term)?;
+        let a = cells::whole(b, left)?;
+        let z = cells::whole(b, right)?;
+        Some(match (op, until) {
+            ("<", false) | (">=", true) => a.first()? >= z.last()?,
+            ("<=", false) | (">", true) => a.first()? > z.last()?,
+            (">", false) | ("<=", true) => a.last()? <= z.first()?,
+            (">=", false) | ("<", true) => a.last()? < z.first()?,
+            _ => false,
+        })
+    };
+    if let Some(parts) = formula.strip_prefix(if until { "or(" } else { "and(" }).and_then(|s| s.strip_suffix(')')) {
+        arguments(parts).is_ok_and(|parts| parts.into_iter().any(|term| done(term) == Some(true)))
+    } else {
+        done(formula) == Some(true)
+    }
 }
 
 /// Two texts to show, neither of them the name of a group.
@@ -753,6 +1107,24 @@ impl Variables {
         }
     }
 
+    /// Each placement of the same statement starts with the same variables.
+    /// Undo just its writes. An enclosing branch must still remember every
+    /// touched key, including keys the last placement leaves alone.
+    fn rewind_path(&mut self) -> Result<()> {
+        let changes = self.branches.pop().ok_or("missing coordinate scope")?;
+        for (name, old) in changes {
+            if let Some(parent) = self.branches.last_mut() {
+                parent.entry(name.clone()).or_insert_with(|| old.clone());
+            }
+            if let Some(value) = old {
+                self.values.insert(name, value);
+            } else {
+                self.values.remove(&name);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn finish_branch(&mut self) -> Result<Changes> {
         let mut writes = self.branches.pop().ok_or("missing conditional scope")?;
         if writes.len() > 512 {
@@ -770,14 +1142,26 @@ impl Variables {
     /// Take the variables of the inputs that left early, where `test` holds.
     /// One that differs in more than a number is not safe to read.
     fn rejoin(&mut self, shared: &Shared, test: &str, early: &BTreeMap<String, String>) {
-        let only = early.keys().filter(|key| !self.contains_key(*key)).chain(self.keys().filter(|key| !early.contains_key(*key)));
+        let only = early
+            .keys()
+            .filter(|key| !self.contains_key(*key) || (key.starts_with(cells::OPEN) && self.get(*key) != early.get(*key)))
+            .chain(self.keys().filter(|key| !early.contains_key(*key)));
         let lengths = cells::uneven(shared, test, only.cloned(), [early, &self.values]).unwrap_or_default();
         for key in early.keys().chain(self.values.keys()).cloned().collect::<BTreeSet<_>>() {
             let joined = match (early.get(&key), self.get(&key)) {
                 (a, now) if a == now => continue,
+                _ if key.starts_with(labels::INPUT) => {
+                    self.remove(&key);
+                    continue;
+                }
                 (a, now) if key.starts_with(SURFACE) => shared.keep(surfaces(test, a, now)).ok(),
                 (a, now) if key.starts_with(cells::OPEN) => a.or(now).cloned(),
-                (Some(a), Some(now)) if worded(&key, a, now) => Some(expr::chosen(test)),
+                // An early return can leave a shorter list. Keep the other
+                // path's numeric cells as well as its logical length. An
+                // unwritten number is zero, as for an ordinary IF branch.
+                (Some(a), None) if key.ends_with(']') && plain(&key, a) => shared.keep(format!("if({test},{a},0)")).ok(),
+                (None, Some(now)) if key.ends_with(']') && plain(&key, now) => shared.keep(format!("if({test},0,{now})")).ok(),
+                (Some(a), Some(now)) if worded(&key, a, now) => Some(expr::chosen(shared, test, a, now)),
                 (Some(a), Some(now)) if !key.starts_with("array:") && !key.starts_with("string:") => {
                     shared.keep(format!("if({test},{a},{now})")).ok()
                 }
@@ -799,7 +1183,14 @@ impl Variables {
     }
 
     pub(super) fn join_branches(&mut self, shared: &Shared, test: &str, yes: Changes, no: Changes) -> Result<()> {
-        let listed = |changes: &Changes| changes.iter().any(|(key, value)| key.contains('[') && value.is_some() != self.contains_key(key));
+        let listed = |changes: &Changes| {
+            changes.iter().any(|(key, value)| {
+                key.starts_with(cells::OPEN)
+                    || key.starts_with("array:") && value.as_ref() != self.get(key)
+                    || key.contains('[') && value.is_some() != self.contains_key(key)
+            })
+        };
+        let mut columns = BTreeMap::new();
         let lengths = if listed(&yes) || listed(&no) {
             let after = |changes: &Changes| {
                 let mut vars = self.values.clone();
@@ -811,7 +1202,10 @@ impl Variables {
                 }
                 vars
             };
-            cells::uneven(shared, test, yes.keys().chain(no.keys()).cloned(), [&after(&yes), &after(&no)])?
+            let branches = [&after(&yes), &after(&no)];
+            let written = || yes.keys().chain(no.keys()).cloned();
+            columns = cells::columns(shared, test, written(), branches)?;
+            cells::uneven(shared, test, written(), branches)?
         } else {
             Vec::new()
         };
@@ -820,17 +1214,53 @@ impl Variables {
         let mut texts = BTreeMap::new();
         for key in yes.keys().chain(no.keys()) {
             let Some(name) = key.strip_prefix("string:") else { continue };
-            let (text, other) = match (after(&yes, key), after(&no, key)) {
-                (Some(text), None) => (text, &no),
-                (None, Some(text)) => (text, &yes),
+            let (text, other, positive) = match (after(&yes, key), after(&no, key)) {
+                (Some(text), None) => (text, &no, true),
+                (None, Some(text)) => (text, &yes, false),
                 _ => continue,
             };
             if !text.starts_with('\u{1}') && !name.contains(['[', '.']) && after(other, name).is_none_or(|value| value == "0") {
-                texts.insert(name.to_owned(), if text.is_empty() { text } else { expr::chosen(test) });
+                texts.insert(
+                    name.to_owned(),
+                    if text.is_empty() {
+                        text
+                    } else if positive {
+                        expr::chosen(shared, test, &text, "")
+                    } else {
+                        expr::chosen(shared, test, "", &text)
+                    },
+                );
             }
         }
-        for key in yes.keys().chain(no.keys()).collect::<BTreeSet<_>>() {
+        // Keep the caption choice apart from the choice of actual values.
+        // Two fields with identical defaults are still separate inputs.
+        let mut captions = BTreeMap::new();
+        let keys = yes.keys().chain(no.keys()).collect::<BTreeSet<_>>();
+        for name in keys.iter().filter_map(|key| key.strip_prefix(labels::INPUT)) {
+            let arm = |changes: &Changes| {
+                let value = after(changes, &format!("string:{name}")).or_else(|| texts.contains_key(name).then(String::new))?;
+                let Some(link) = after(changes, &format!("{}{name}", labels::INPUT)) else {
+                    return (!value.starts_with('\u{1}')).then_some((false, value));
+                };
+                let (template, expected) = link.strip_prefix('\u{2}')?.split_once('\0')?;
+                (expected == value).then(|| (true, template.to_owned()))
+            };
+            if let (Some((a, first)), Some((b, second))) = (arm(&yes), arm(&no))
+                && (a || b)
+            {
+                captions.insert(name.to_owned(), if first == second { first } else { expr::chosen(shared, test, &first, &second) });
+            }
+        }
+        for key in keys {
+            if key.starts_with(labels::INPUT) {
+                self.remove(key);
+                continue;
+            }
             if texts.contains_key(key.strip_prefix("string:").unwrap_or(key)) {
+                continue;
+            }
+            if let Some(size) = columns.remove(key) {
+                self.insert(key.clone(), size);
                 continue;
             }
             let before = self.get(key);
@@ -843,12 +1273,18 @@ impl Variables {
                 }
                 (a, b) if key.starts_with(SURFACE) => self.insert(key.clone(), shared.keep(surfaces(test, a, b))?),
                 (Some(a), _) | (None, Some(a)) if key.starts_with(cells::OPEN) => self.insert(key.clone(), a.clone()),
-                (Some(a), Some(b)) if worded(key, a, b) => self.insert(key.clone(), expr::chosen(test)),
+                (Some(a), Some(b)) if worded(key, a, b) => self.insert(key.clone(), expr::chosen(shared, test, a, b)),
+                // An anonymous group result often dies in the arm that
+                // placed it. Only replay the choice if it is actually read.
+                // Keep the marker so this never becomes ordinary text.
+                (Some(a), Some(b)) if key.starts_with("string:") && a.starts_with('\u{1}') && b.starts_with('\u{1}') => {
+                    self.insert(key.clone(), format!("\u{1}{}", expr::chosen(shared, test, a, b)));
+                }
                 (Some(_), Some(_)) if key.starts_with("array:") || key.starts_with("string:") => {
                     return Err("conditional text or array declaration".into());
                 }
                 (Some(a), Some(b)) => self.insert(key.clone(), shared.keep(format!("if({test},{a},{b})"))?),
-                // GDL reads a number nothing has set as 0.
+                // An absent number or text definition ID is zero.
                 (Some(a), None) if plain(key, a) => self.insert(key.clone(), shared.keep(format!("if({test},{a},0)"))?),
                 (None, Some(b)) if plain(key, b) => self.insert(key.clone(), shared.keep(format!("if({test},0,{b})"))?),
                 // Text and lists set in only one arm are not safe to read.
@@ -865,6 +1301,9 @@ impl Variables {
             self.remove(&name);
             self.insert(format!("string:{name}"), text);
         }
+        for (name, template) in captions {
+            labels::associate(self, &name, &template);
+        }
         Ok(())
     }
 }
@@ -872,6 +1311,7 @@ impl Variables {
 impl Context<'_> {
     pub(super) fn program(&mut self, b: &mut Builder, scope: &mut Scope<'_>, section: &str, program: &Program) -> Result<()> {
         let lines = program.lines.clone();
+        b.vars.counters.clone_from(&program.counters);
         scope.shared = (std::mem::replace(&mut scope.labels, program.labels.clone()), std::mem::replace(&mut scope.lines, lines.clone()));
         scope.counted |= program.counted;
         if scope.role == "3DSC" && !b.vars.contains_key(super::WIRE) {
@@ -935,10 +1375,10 @@ impl Context<'_> {
 
     fn steps(&mut self, b: &mut Builder, scope: &mut Scope<'_>, mut lines: &Lines, depth: u8, n: &mut usize) -> Result<Exit> {
         let (mut dead, mut back) = (None, None);
-        while let Some(((line, code), rest)) = lines.split_first() {
+        while let Some((head @ (line, code), rest)) = lines.split_first() {
             b.step()?;
             *n = *line;
-            b.vars.insert("nsp".into(), scope.buffer.count(&b.shared)?);
+            b.vars.insert("nsp".into(), scope.buffer.count(&b.shared, &b.guard)?);
             if scope.counted {
                 let mut paths = scope.paths.iter().rev().map(|(test, stack)| (test, stack.len() - 1));
                 let mut count = paths.next().map_or(scope.offsets.len() - 1, |(_, count)| count).to_string();
@@ -954,16 +1394,24 @@ impl Context<'_> {
                 continue;
             }
             let name = op(code);
-            // Jumps out of the blocks nested here, to a label further down this one, go past what lies between.
-            if let Some((passed, at)) = passed(*line, code, rest) {
-                match self.called(b, scope, &passed, depth, n)? {
-                    Some(ended) => dead = either(&b.shared, dead, ended)?,
-                    None => return Ok(Exit { next: Next::End, dead, back }),
+            let (i, alt) = if matches!(name.as_ref(), "if" | "for" | "while" | "do" | "repeat") {
+                let bounds = scope.labels.bounds(&scope.lines, head, rest, &name)?;
+                // Jumps need the current continuation even if the body is unchanged.
+                if bounds.jumps
+                    && let Some((passed, at)) = passed(*line, code, rest, bounds)
+                {
+                    match self.called(b, scope, &passed, depth, n)? {
+                        Some(ended) => dead = either(&b.shared, dead, ended)?,
+                        None => return Ok(Exit { next: Next::End, dead, back }),
+                    }
+                    lines = &rest[at + 1..];
+                    continue;
                 }
-                lines = &rest[at + 1..];
-                continue;
-            }
-            match name.as_str() {
+                (bounds.close, bounds.alternative)
+            } else {
+                (0, None)
+            };
+            match name.as_ref() {
                 "return" if code.trim().len() == 6 => {
                     // Only inputs that go their own way need their state kept.
                     if b.guard != scope.called || !scope.returns.is_empty() {
@@ -980,7 +1428,7 @@ impl Context<'_> {
                     let target = match label(raw) {
                         // Without quotes it is a name that holds one, unless the script has a label written so.
                         Ok(name) if raw.starts_with(['"', '\'', '\u{60}']) || !raw.contains(char::is_alphabetic) => name,
-                        Ok(name) if scope.labels.contains_key(&name) || scope.shared.0.contains_key(&name) => name,
+                        Ok(name) if scope.labels.targets.contains_key(&name) || scope.shared.0.targets.contains_key(&name) => name,
                         _ => {
                             let value = expr::rhs(b, raw)?;
                             let known = label(&value).inspect_err(|_| b.need(&value)).ok();
@@ -994,7 +1442,7 @@ impl Context<'_> {
                         lines = &rest[i + 1..];
                         continue;
                     }
-                    if !scope.labels.contains_key(&target) && scope.shared.0.contains_key(&target) {
+                    if !scope.labels.targets.contains_key(&target) && scope.shared.0.targets.contains_key(&target) {
                         let turn = |scope: &mut Scope<'_>| {
                             std::mem::swap(&mut scope.labels, &mut scope.shared.0);
                             std::mem::swap(&mut scope.lines, &mut scope.shared.1);
@@ -1009,7 +1457,7 @@ impl Context<'_> {
                         }
                         continue;
                     }
-                    let pos = *scope.labels.get(&target).ok_or("missing script label")?;
+                    let pos = *scope.labels.targets.get(&target).ok_or("missing script label")?;
                     let source = scope.lines.clone();
                     // An explicit jump to an end-of-section label has no
                     // following statements and ends that section.
@@ -1053,7 +1501,6 @@ impl Context<'_> {
                     return Ok(Exit { next: Next::End, dead, back });
                 }
                 "if" => {
-                    let (i, alt) = end(rest, "if")?;
                     let mut yes = &rest[..alt.unwrap_or(i)];
                     let mut no = alt.map_or(&rest[..0], |a| &rest[a + 1..i]);
                     let mut after = &rest[i + 1..];
@@ -1068,7 +1515,7 @@ impl Context<'_> {
                             let Some((at, k)) = next else { break };
                             arms[k].pop();
                             let away =
-                                arms[1 - k].last().is_some_and(|(_, code)| matches!(op(code).as_str(), "goto" | "return" | "end" | "exit"));
+                                arms[1 - k].last().is_some_and(|(_, code)| matches!(op(code).as_ref(), "goto" | "return" | "end" | "exit"));
                             if !away {
                                 arms[1 - k].extend_from_slice(&after[..at]);
                             }
@@ -1095,8 +1542,18 @@ impl Context<'_> {
                     }
                     b.shared.tests.borrow_mut().insert(positive(&test).0.to_owned());
                     let exit = if let Ok(value) = number(&test) {
+                        if value == 0. && scope.role == "2DSC" && alt.is_none() && no.is_empty() {
+                            labels::optional_append(b, &condition[..condition.len() - 4], &rest[..i]);
+                        }
                         self.block(b, scope, if value == 0. { no } else { yes }, depth + 1, n)?
                     } else {
+                        if alt.is_none()
+                            && no.is_empty()
+                            && let Some(pair) = record_alternative(b, &test, yes, after)
+                        {
+                            b.step()?;
+                            (no, after) = pair;
+                        }
                         self.branch(b, scope, &test, [yes, no], depth + 1, n)?
                     };
                     (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
@@ -1106,7 +1563,6 @@ impl Context<'_> {
                     lines = after;
                 }
                 "for" => {
-                    let (i, _) = end(rest, "for")?;
                     let header = code[3..].trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
                     let (var, bounds) = header.split_once('=').ok_or("FOR assignment")?;
                     let var = key(b, var)?;
@@ -1125,23 +1581,83 @@ impl Context<'_> {
                         && let (Some(low), Some(high)) = (starts.first().min(ends.first()), starts.last().max(ends.last()))
                         && high - low <= 64
                     {
-                        let mut passes: Vec<i64> = (*low..=*high).collect();
+                        if first == "1"
+                            && step == 1.
+                            && let Some(runs) = scope.buffer.records(b, &last)
+                            && rest[..i].iter().any(|(_, code)| taking(code).is_some())
+                        {
+                            let exit = self.read_records(b, scope, &runs, (&var, &rest[..i]), depth + 1, n)?;
+                            (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
+                            if exit.next != Next::Run {
+                                return Ok(Exit { next: exit.next, dead, back });
+                            }
+                            lines = &rest[i + 1..];
+                            continue;
+                        }
+                        // Keep the normal final value of the counter below.
+                        let closed = first == "1"
+                            && step == 1.
+                            && matches!(&rest[..i], [(_, line)] if line.eq_ignore_ascii_case("cutend"))
+                            && cut::close_counted(b, scope.inherited_cuts, &last)?;
+                        let mut passes: Vec<i64> = if closed { Vec::new() } else { (*low..=*high).collect() };
                         if step < 0. {
                             passes.reverse();
                         }
                         let (from, to) = ((first.as_str(), &starts), (last.as_str(), &ends));
                         let reach = if step > 0. { [from, to] } else { [to, from] };
+                        // A single optional pass can temporarily double the
+                        // coordinate paths. If NEXT is immediately followed
+                        // by DEL of that same count, the inactive path pops
+                        // zero and the active one can pop before they join.
+                        let count = stop.trim();
+                        let unwind = scope.paths.len() > 4
+                            && first == "1"
+                            && step == 1.
+                            && ends.len() == 2
+                            && ends.contains(&0)
+                            && ends.contains(&1)
+                            && count != var
+                            && !matches!(count, "top" | "all" | "nsp" | "ntr")
+                            && count.chars().all(|c| c.is_alphanumeric() || c == '_')
+                            && b.vars.get(count) == Some(&last)
+                            && rest.get(i + 1).is_some_and(|(_, next)| {
+                                let op = op(next);
+                                matches!(op.as_ref(), "del" | "del2") && next[op.len()..].trim().eq_ignore_ascii_case(count)
+                            });
+                        let mut unwound = false;
                         for k in passes {
                             b.step()?;
                             let test = expr::within(b, k, reach)?;
                             let k = k.to_string();
                             b.vars.insert(var.clone(), k.clone());
                             let exit = match number(&test) {
-                                Ok(0.) => continue,
+                                Ok(0.) => {
+                                    // A replay of the inactive arm has proved the
+                                    // optional count is zero. Its DEL is a no-op,
+                                    // even if the variable still holds the formula.
+                                    unwound |= unwind && k == "1";
+                                    continue;
+                                }
                                 Ok(_) => self.block(b, scope, &rest[..i], depth + 1, n)?,
                                 Err(_) => {
                                     b.shared.tests.borrow_mut().insert(positive(&test).0.to_owned());
-                                    self.branch(b, scope, &test, [&rest[..i], &[]], depth + 1, n)?
+                                    if unwind && k == "1" && cases::settled(&b.shared, &Some(negated(&test)), &last) == Some(0.) {
+                                        self.branch_with(b, scope, &test, |ctx, b, scope, active| {
+                                            let body = if active { &rest[..i] } else { &[] };
+                                            let exit = ctx.block(b, scope, body, depth + 1, n)?;
+                                            if active
+                                                && exit.runs()
+                                                && b.vars.get(count) == Some(&last)
+                                                && cases::settled(&b.shared, &b.guard, &last) == Some(1.)
+                                            {
+                                                unwound = true;
+                                                return ctx.block(b, scope, &rest[i + 1..i + 2], depth + 1, n);
+                                            }
+                                            Ok(exit)
+                                        })?
+                                    } else {
+                                        self.branch(b, scope, &test, [&rest[..i], &[]], depth + 1, n)?
+                                    }
                                 }
                             };
                             (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
@@ -1158,7 +1674,18 @@ impl Context<'_> {
                             &[expr::combine(&last, "+", &step.to_string())?, first],
                         )?;
                         b.vars.insert(var, after);
-                        lines = &rest[i + 1..];
+                        lines = &rest[i + 1 + usize::from(unwound)..];
+                        continue;
+                    }
+                    if first == "1"
+                        && step == 1.
+                        && number(&last).is_err()
+                        && scope.paths.is_empty()
+                        && !scope.counted
+                        && let Some((_, reset)) = rest.get(i + 1)
+                        && self.advancing(b, scope, &rest[..i], reset, (&var, stop, &last), (depth + 1, n))?
+                    {
+                        lines = &rest[i + 2..];
                         continue;
                     }
                     // As many as the inputs say, from one of a few on: those few, and then an array.
@@ -1191,29 +1718,35 @@ impl Context<'_> {
                 }
                 "paragraph" => {
                     let ends = rest.iter().position(|(_, code)| op(code) == "endparagraph").ok_or("unterminated paragraph")?;
+                    if scope.role == "2DSC"
+                        && let Err(problem) = b.lettering(|b| super::labels::paragraph(b, &code[name.len()..], &rest[..ends]))
+                    {
+                        self.warn(&format!("symbol paragraph: {problem}"));
+                    }
                     lines = &rest[ends + 1..];
                 }
                 // A jump into one arm of a condition goes on past the other.
                 "else" => lines = &rest[end(rest, "if")?.0 + 1..],
                 "endif" => {}
-                "while" | "do" | "repeat" => {
-                    let (i, _) = end(rest, &name)?;
-                    let until = rest[i].1.trim();
-                    let test = match name.as_str() {
-                        "while" => &code[5..code.len() - 2],
-                        _ => &until[5..],
-                    };
+                "while" => {
+                    let test = &code[5..code.len() - 2];
                     let holds = |b: &Builder| b.fixed::<f64>(&expr(b, test)?, "dynamic loop condition").map(|x| x != 0.);
-                    while name != "while" || holds(b)? {
+                    while holds(b)? {
                         b.step()?;
                         let exit = self.block(b, scope, &rest[..i], depth + 1, n)?;
                         (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
                         if exit.next != Next::Run {
                             return Ok(Exit { next: exit.next, dead, back });
                         }
-                        if name != "while" && holds(b)? == (name == "repeat") {
-                            break;
-                        }
+                    }
+                    lines = &rest[i + 1..];
+                }
+                "do" | "repeat" => {
+                    let test = &rest[i].1.trim()[5..];
+                    let exit = self.post_test(b, scope, (&rest[..i], test, name == "repeat"), (depth + 1, n), None)?;
+                    (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
+                    if exit.next != Next::Run {
+                        return Ok(Exit { next: exit.next, dead, back });
                     }
                     lines = &rest[i + 1..];
                 }
@@ -1279,11 +1812,12 @@ impl Context<'_> {
                         b.vars.insert(format!("array:{k}"), sizes.join(","));
                     }
                 }
+                "del" | "del2" if self.pop_counted(b, scope, &code[name.len()..])? => {}
                 "cutend" => {
                     if b.cuts.len() > scope.inherited_cuts
                         && let Some(cut) = b.cuts.pop()
                     {
-                        cut.close(b)?;
+                        cut.end(b)?;
                     } else {
                         self.warn("CUTEND with no cut to end");
                     }
@@ -1299,6 +1833,59 @@ impl Context<'_> {
                     })?;
                     let cut = Cut::new(b, voids)?;
                     b.cuts.push(cut);
+                }
+                "vert" | "vert{2}" | "teve" if !scope.paths.is_empty() && literal_values(&code[name.len()..]) => {
+                    // A numeric vertex only reads the current frame. The parser
+                    // still checks its operands. Nothing here changes the paths,
+                    // the variables, or any of the preceding mesh records.
+                    let before = std::mem::take(&mut scope.faces);
+                    let mut paths = std::mem::take(&mut scope.paths);
+                    let mut vertex = None;
+                    let result = paths.iter_mut().try_for_each(|(test, stack)| {
+                        std::mem::swap(&mut scope.offsets, stack);
+                        let result = self.statement(b, scope, code);
+                        std::mem::swap(&mut scope.offsets, stack);
+                        result?;
+                        let current = std::mem::take(&mut scope.faces);
+                        vertex = Some(match vertex.take() {
+                            Some(other) => current.join(b, test, other, "conditional face").inspect_err(|_| b.choose(test))?,
+                            None => current,
+                        });
+                        Ok::<_, String>(())
+                    });
+                    scope.paths = paths;
+                    scope.faces = before;
+                    result?;
+                    if let Some(vertex) = vertex.filter(|v| !v.is_empty()) {
+                        scope.faces.append_vertex(vertex)?;
+                    }
+                }
+                "vert" | "vert{2}" | "teve" if !scope.paths.is_empty() => {
+                    let before = std::mem::take(&mut scope.faces);
+                    let result = self.each_way(b, scope, code, |context, b, scope| context.statement(b, scope, code));
+                    let vertex = std::mem::replace(&mut scope.faces, before);
+                    result?;
+                    scope.faces.append_vertex(vertex)?;
+                }
+                // The normal does not address the vertex table. Avoid copying
+                // thousands of points and edges for every normal in a mesh.
+                "vect" if !scope.paths.is_empty() && literal_values(&code[name.len()..]) => {
+                    self.statement(b, scope, code)?;
+                }
+                "vect" | "material" | "pen" if !scope.paths.is_empty() => {
+                    let faces = std::mem::take(&mut scope.faces);
+                    let result = self.each_way(b, scope, code, |context, b, scope| context.statement(b, scope, code));
+                    scope.faces = faces;
+                    result?;
+                }
+                // A fixed connectivity record or a body terminator has no
+                // coordinates to evaluate for each path. The vertices already
+                // carry the placement. Keep dynamic operands on the normal path.
+                "edge" | "pgon" | "pgon{2}" | "pipg" | "base" | "body"
+                    if !scope.paths.is_empty()
+                        && (name == "base" || code[name.len()..].split(',').all(|field| field.trim().parse::<i32>().is_ok())) =>
+                {
+                    self.statement(b, scope, code)?;
                 }
                 _ => self.each_way(b, scope, code, |context, b, scope| context.statement(b, scope, code))?,
             }
@@ -1342,6 +1929,7 @@ impl Context<'_> {
             b.cuts = last.cuts;
             scope.buffer = last.buffer;
             scope.faces = last.faces;
+            scope.polygons = last.polygons;
             b.surface = last.surface;
             b.vars.replace(last.vars);
             for (test, early) in returns.into_iter().rev() {
@@ -1350,6 +1938,64 @@ impl Context<'_> {
             }
         }
         Ok(Some(ended))
+    }
+
+    /// Offsets with a common basis can share an origin formula even when
+    /// a later DEL still depends on the earlier choices. Split that operation
+    /// only for a counter with a proven finite set of whole values.
+    fn pop_counted(&mut self, b: &mut Builder, scope: &mut Scope<'_>, argument: &str) -> Result<bool> {
+        let name = argument.trim().to_lowercase();
+        if matches!(name.as_str(), "top" | "all") || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return Ok(false);
+        }
+        let Some(value) = b.vars.get(&name) else { return Ok(false) };
+        if number(value).is_ok() || cases::settled(&b.shared, &b.guard, value).is_some() {
+            return Ok(false);
+        }
+        let Some(counts) = cells::whole(b, value).filter(|v| (2..=8).contains(&v.len())) else { return Ok(false) };
+        let mut states: Vec<_> = scope.paths.iter().map(|(test, stack)| (Some(test.clone()), stack)).collect();
+        if states.is_empty() {
+            states.push((None, &scope.offsets));
+        }
+        let mut split = false;
+        let mut routes = Vec::new();
+        for (prior, stack) in states {
+            let active = both(&b.shared, &b.guard, &prior)?;
+            if let Some(n) = cases::settled(&b.shared, &active, value) {
+                routes.push((prior.unwrap_or_else(|| "1".into()), stack, n.round().max(0.) as usize));
+                continue;
+            }
+            split = true;
+            for &n in &counts {
+                let test = expr::equal(b, value, n)?;
+                if cases::settled(&b.shared, &active, &test) == Some(0.) {
+                    continue;
+                }
+                let test = guard(&b.shared, &prior, &test)?.ok_or("missing stack test")?;
+                routes.push((test, stack, n.max(0) as usize));
+            }
+        }
+        if !split || routes.is_empty() {
+            return Ok(false);
+        }
+        // A path and a count can be chosen independently. Fold prefixes
+        // as we go, keeping at most two eight-path arms of real stacks.
+        // Retain the guard even on a single prefix until all are present.
+        let mut paths = Vec::new();
+        for (test, stack, count) in routes {
+            if paths.len() == 16 {
+                paths = pack_offsets(&b.shared, paths)?;
+            }
+            let keep = stack.len().saturating_sub(count).max(1);
+            b.steps += keep;
+            b.step()?;
+            if count >= stack.len() {
+                self.warn("more axes deleted than were moved");
+            }
+            paths.push((test, stack[..keep].to_vec()));
+        }
+        (scope.offsets, scope.paths) = collapse_paths(&b.shared, paths, true)?;
+        Ok(true)
     }
 
     /// Run a statement in each set of coordinates an input chooses between.
@@ -1364,27 +2010,143 @@ impl Context<'_> {
             run(self, b, scope)?;
             return scope.offsets.last_mut().map_or(Ok(()), |frame| frame.share(&b.shared));
         }
-        let (parent, vars, buffer) = (b.guard.clone(), b.vars.values.clone(), scope.buffer.clone());
+        let (parent, buffer) = (b.guard.clone(), scope.buffer.clone());
         let faces = scope.faces.clone();
+        let polygons = scope.polygons.clone();
         let mut left: Option<Faces> = None;
         let mut after = Vec::new();
-        for (test, stack) in std::mem::take(&mut scope.paths) {
-            b.vars.values.clone_from(&vars);
+        let begin = b.data["symbols"].as_array().map_or(0, Vec::len);
+        let mut paths = std::mem::take(&mut scope.paths).into_iter();
+        while let Some((test, stack)) = paths.next() {
+            let repeat = !paths.as_slice().is_empty();
+            if repeat {
+                b.vars.open_branch();
+            }
             scope.buffer.clone_from(&buffer);
             scope.faces.clone_from(&faces);
             scope.offsets = stack;
             b.guard = guard(&b.shared, &parent, &test)?;
+            let middle = b.data["symbols"].as_array().map_or(0, Vec::len);
             run(self, b, scope)?;
-            if left.as_ref().is_some_and(|left| *left != scope.faces) {
-                b.choose(&test);
-                return Err("conditional face".into());
+            if repeat {
+                b.vars.rewind_path()?;
             }
-            left = Some(scope.faces.clone());
+            join_captions(b, begin, middle)?;
+            if polygons != scope.polygons {
+                b.choose(&test);
+                return Err("conditional polygon operation".into());
+            }
+            let current = std::mem::take(&mut scope.faces);
+            left = Some(match left {
+                Some(other) => current.join(b, &test, other, "conditional face").inspect_err(|_| b.choose(&test))?,
+                None => current,
+            });
             after.push((test, std::mem::take(&mut scope.offsets)));
         }
+        scope.faces = left.unwrap_or_default();
         b.guard = parent;
         (scope.offsets, scope.paths) = collapse(&b.shared, after)?;
         Ok(())
+    }
+
+    /// Once the number of passes depends on inputs, only the continuing arm
+    /// advances. Join its final state with the stopped arm on the way out.
+    /// Bound even unconditional steps after a split, and require every arm
+    /// to finish. A truncated scan is never a successful translation.
+    fn post_test(
+        &mut self,
+        b: &mut Builder,
+        scope: &mut Scope<'_>,
+        (body, test, until): (&Lines, &str, bool),
+        (depth, n): (u8, &mut usize),
+        mut remaining: Option<u8>,
+    ) -> Result<Exit> {
+        let (mut dead, mut back) = (None, None);
+        loop {
+            b.step()?;
+            let exit = self.block(b, scope, body, depth, n)?;
+            (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
+            if exit.next != Next::Run {
+                return Ok(Exit { next: exit.next, dead, back });
+            }
+            let value = expr(b, test)?;
+            let known = number(&value).ok().or_else(|| cases::settled(&b.shared, &b.guard, &value));
+            if known.is_some_and(|x| (x != 0.) == until) || known.is_none() && past_end(b, &value, until) {
+                return Ok(Exit { next: Next::Run, dead, back });
+            }
+            if remaining == Some(0) || known.is_none() && !b.shared.on {
+                b.need(&value);
+                return Err("dynamic loop condition".into());
+            }
+            if known.is_some() {
+                remaining = remaining.map(|left| left - 1);
+                continue;
+            }
+            let condition = if until { negated(&value) } else { value };
+            let marks = ["forms", "symbols"].map(|key| b.data[key].as_array().map_or(0, Vec::len));
+            let projection = self.projection.clone();
+            let left = remaining.unwrap_or(8) - 1;
+            let result = self.branch_with(b, scope, &condition, |ctx, b, scope, active| {
+                if active {
+                    ctx.post_test(b, scope, (body, test, until), (depth + 1, n), Some(left))
+                } else {
+                    Ok(Exit { next: Next::Run, dead: None, back: None })
+                }
+            });
+            let exit = result.inspect_err(|_| {
+                // Preserve only the passes that preceded the failed split.
+                for (key, mark) in ["forms", "symbols"].into_iter().zip(marks) {
+                    if let Some(list) = b.data[key].as_array_mut() {
+                        list.truncate(mark);
+                    }
+                }
+                self.projection = projection;
+            })?;
+            (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
+            return Ok(Exit { next: exit.next, dead, back });
+        }
+    }
+
+    /// Partition the loop once, before a GET changes the remaining lengths.
+    /// Joining after every pass would pair exhausted queues with later passes
+    /// whenever the general condition solver cannot separate the two.
+    fn read_records(
+        &mut self,
+        b: &mut Builder,
+        scope: &mut Scope<'_>,
+        runs: &[(String, Buffer, usize)],
+        (var, body): (&str, &Lines),
+        depth: u8,
+        n: &mut usize,
+    ) -> Result<Exit> {
+        if depth > 40 {
+            return Err("control nesting limit".into());
+        }
+        let (test, buffer, count) = runs.first().ok_or("parameter buffer")?;
+        if runs.len() > 1 {
+            b.step()?;
+            return self.branch_with(b, scope, test, |context, b, scope, yes| {
+                let left = if yes { &runs[..1] } else { &runs[1..] };
+                context.read_records(b, scope, left, (var, body), depth + 1, n)
+            });
+        }
+        scope.buffer.clone_from(buffer);
+        let (mut dead, mut back) = (None, None);
+        for k in 1..=*count {
+            b.step()?;
+            let k = k.to_string();
+            b.vars.insert(var.to_owned(), k.clone());
+            let exit = self.block(b, scope, body, depth, n)?;
+            (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
+            if exit.next != Next::Run {
+                return Ok(Exit { next: exit.next, dead, back });
+            }
+            if b.vars.get(var) != Some(&k) {
+                return Err("dynamic loop counter".into());
+            }
+        }
+        b.vars.insert(var.to_owned(), (count + 1).to_string());
+        Ok(Exit { next: Next::Run, dead, back })
     }
 
     /// Run both arms from the same state under their own tests, then join
@@ -1399,15 +2161,38 @@ impl Context<'_> {
         depth: u8,
         n: &mut usize,
     ) -> Result<Exit> {
+        self.branch_with(b, scope, test, |context, b, scope, on| context.block(b, scope, if on { yes } else { no }, depth, n))
+    }
+
+    fn branch_with(
+        &mut self,
+        b: &mut Builder,
+        scope: &mut Scope<'_>,
+        test: &str,
+        mut run: impl FnMut(&mut Self, &mut Builder, &mut Scope<'_>, bool) -> Result<Exit>,
+    ) -> Result<Exit> {
         let parent = b.guard.clone();
         let stacks = (scope.offsets.clone(), scope.paths.clone());
         let (queue, surface) = ((scope.buffer.clone(), scope.faces.clone()), b.surface.clone());
         let (cuts, opened) = (b.cuts.clone(), b.opened);
-        let mut arm = |context: &mut Self, b: &mut Builder, scope: &mut Scope<'_>, test: &str, lines: &Lines| {
+        let polygons = scope.polygons.clone();
+        let mut arm = |context: &mut Self, b: &mut Builder, scope: &mut Scope<'_>, test: &str, yes: bool| {
             b.vars.open_branch();
             b.guard = guard(&b.shared, &parent, test)?;
+            // The paths partition the inputs. A repeated test selects its
+            // own stack, including when undoing a conditional rotation.
+            // Running DEL on the other stacks would invent an underflow
+            // and leave contradictory paths for a later counted DEL.
+            if let Some(at) = scope.paths.iter().position(|(when, _)| when == test) {
+                scope.offsets = scope.paths.swap_remove(at).1;
+                scope.paths.clear();
+            }
             let group = scope.open.as_ref().map(|open| open.name.clone());
-            let exit = context.block(b, scope, lines, depth, n)?;
+            let exit = run(context, b, scope, yes)?;
+            if polygons != scope.polygons {
+                b.choose(test);
+                return Err("conditional polygon operation".into());
+            }
             if group.as_ref() != scope.open.as_ref().map(|open| &open.name) {
                 b.choose(test);
                 return Err("conditional group".into());
@@ -1421,11 +2206,14 @@ impl Context<'_> {
             Ok((exit, (left, paths), buffer, (own, open), b.vars.finish_branch()?))
         };
         // What stops one arm may be what the other never does.
-        let mut arm = |context: &mut Self, b: &mut Builder, scope: &mut Scope<'_>, own: &str, lines: &Lines| {
-            arm(context, b, scope, own, lines).inspect_err(|_: &String| b.need(test))
+        let mut arm = |context: &mut Self, b: &mut Builder, scope: &mut Scope<'_>, own: &str, yes: bool| {
+            arm(context, b, scope, own, yes).inspect_err(|_: &String| b.need(test))
         };
-        let (on, stack, buffer, (surface, cuts), changes) = arm(self, b, scope, test, yes)?;
-        let (off, other, other_buffer, (other_surface, other_cuts), other_changes) = arm(self, b, scope, &negated(test), no)?;
+        let begin = b.data["symbols"].as_array().map_or(0, Vec::len);
+        let (on, stack, buffer, (surface, cuts), changes) = arm(self, b, scope, test, true)?;
+        let middle = b.data["symbols"].as_array().map_or(0, Vec::len);
+        let (off, other, other_buffer, (other_surface, other_cuts), other_changes) = arm(self, b, scope, &negated(test), false)?;
+        join_captions(b, begin, middle)?;
         let ([dead, back], [dead_off, back_off]) = (on.under(&b.shared, test)?, off.under(&b.shared, &negated(test))?);
         let (dead, back) = (either(&b.shared, dead, dead_off)?, either(&b.shared, back, back_off)?);
         if on.next != Next::Run && off.next != Next::Run {
@@ -1447,20 +2235,376 @@ impl Context<'_> {
             b.surface = surface;
             b.vars.apply(changes);
         } else {
-            if buffer.1 != other_buffer.1 {
-                b.choose(test);
-                return Err("conditional state change".into());
-            }
-            (scope.offsets, scope.paths) = join_stacks(&b.shared, test, stack, other).inspect_err(|_| b.choose(test))?;
+            scope.faces = buffer.1.join(b, test, other_buffer.1, "conditional state change").inspect_err(|_| b.choose(test))?;
+            let aligned = if b.in_pass { row_origins(&b.shared, test, &stack.1, &other.1).inspect_err(|_| b.choose(test))? } else { None };
+            (scope.offsets, scope.paths) = match aligned {
+                Some(paths) => paths,
+                None => join_stacks(&b.shared, test, stack, other).inspect_err(|_| b.choose(test))?,
+            };
             b.surface = b.shared.tint(test, surface, other_surface);
-            b.cuts = cut::join(b, opened, cuts, other_cuts).ok_or("conditional cutting plane").inspect_err(|_| b.choose(test))?;
-            scope.faces = buffer.1;
-            scope.buffer = Buffer::join(&b.shared, test, buffer.0, other_buffer.0).inspect_err(|_| b.choose(test))?;
+            b.cuts = cut::join_branch(b, opened, test, cuts, other_cuts)
+                .ok_or("conditional cutting plane")
+                .inspect_err(|_| b.choose_cut(test))?;
+            scope.buffer = Buffer::join(b, test, buffer.0, other_buffer.0).inspect_err(|_| b.choose(test))?;
             b.vars.join_branches(&b.shared, test, changes, other_changes).inspect_err(|_| b.choose(test))?;
         }
         if let Some(gone) = either(&b.shared, dead.clone(), back.clone())? {
             b.guard = guard(&b.shared, &parent, &negated(&gone))?;
         }
         Ok(Exit { next: Next::Run, dead, back })
+    }
+}
+
+#[test]
+fn coordinate_ranges_distinguish_exclusive_values_from_overlapping_guards() {
+    let shared = Shared { on: true, ..Shared::default() };
+    let choice = Band::read("(Side)=(4)").unwrap();
+    let left = shared.named("and(Present,(Side)=(5))".into(), 0).unwrap();
+    assert!(choice.excludes(&shared, &format!("or({left},(Side)=(6))"), &mut 64));
+    for guard in
+        ["(Side)=(4)", "(Other)=(5)", "or((Side)=(5),Present)", "not((Side)=(5))", "(abs((Side)-(4.5)))<(1)", "(Side)=(4.00000000001)"]
+    {
+        assert!(!choice.excludes(&shared, guard, &mut 64), "{guard}");
+    }
+    assert!(Band::read("(Side)=(Limit)").is_none());
+    assert!(!choice.excludes(&shared, &left, &mut 0));
+}
+
+#[test]
+fn coordinate_ranges_stack_each_exact_choice_at_most_once() {
+    let shared = Shared { on: true, ..Shared::default() };
+    let mut state = (vec![Frame::default()], Paths::new());
+    for side in 1..=5 {
+        let test = format!("(Side)=({side})");
+        let mut moved = state.clone();
+        let mut offset = Frame::default();
+        offset.at[0] = format!("Offset_{side}");
+        moved.0.push(offset.clone());
+        for (_, stack) in &mut moved.1 {
+            stack.push(offset.clone());
+        }
+        state = join_stacks(&shared, &test, moved, state).unwrap();
+    }
+    assert_eq!(state.1.len(), 2);
+    assert!(state.1.iter().any(|(_, stack)| stack.len() == 1));
+    let (_, shifted) = state.1.iter().find(|(_, stack)| stack.len() == 2).unwrap();
+    let names = shared.reads(vec![&shifted[1].at[0]]);
+    for side in 1..=5 {
+        assert!(names.contains(&format!("Offset_{side}")), "{names:?}");
+    }
+}
+
+#[test]
+fn coordinate_variables_restart_at_each_origin_and_only_commit_the_last_statement() {
+    let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    let entry = Entry::default();
+    let mut scope = Scope::new(&entry, "2DSC", Frame::default());
+    scope.paths = ["Flag", "not(Flag)"].map(|s| (s.to_owned(), vec![Frame::default()])).into();
+    let mut b = Builder::new();
+    b.vars.insert("width".to_owned(), "900".to_owned());
+    b.vars.insert("pen".to_owned(), "3".to_owned());
+    b.vars.open_branch();
+    b.vars.insert("pen".to_owned(), "4".to_owned());
+    let mut runs = 0;
+    context
+        .each_path(&mut b, &mut scope, |_, b, _| {
+            assert_eq!(b.vars["width"], "900");
+            assert_eq!(b.vars["pen"], "4");
+            assert!(!b.vars.contains_key("local"));
+            runs += 1;
+            b.vars.insert("local".to_owned(), runs.to_string());
+            b.vars.remove("pen");
+            if runs == 1 {
+                b.vars.insert("width".to_owned(), "700".to_owned());
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(runs, 2);
+    assert_eq!(b.vars["width"], "900");
+    assert_eq!(b.vars["local"], "2");
+    assert!(!b.vars.contains_key("pen"));
+    let changes = b.vars.finish_branch().unwrap();
+    assert_eq!(changes["width"].as_deref(), Some("900"));
+    assert_eq!(changes["local"].as_deref(), Some("2"));
+    assert_eq!(changes["pen"], None);
+    assert_eq!(b.vars["pen"], "3");
+    assert!(!b.vars.contains_key("local"));
+}
+
+#[test]
+fn coordinate_ranges_pop_independent_counts_without_dropping_a_prefix() {
+    let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    let entry = Entry::default();
+    let mut scope = Scope::new(&entry, "2DSC", Frame::default());
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.vars.insert("moves".into(), "if(A,if(B,0,1),if(B,2,3))".into());
+    // Five depths and four independent pop counts produce twenty
+    // alternatives but only eight distinct stack depths.
+    for depth in 4..=8 {
+        let stack = (0..depth)
+            .map(|i| {
+                let mut frame = Frame::default();
+                frame.at[0] = (i * 100).to_string();
+                frame
+            })
+            .collect();
+        scope.paths.push((format!("(Position)=({depth})"), stack));
+    }
+    assert!(context.pop_counted(&mut b, &mut scope, "moves").unwrap());
+    scope.paths.sort_by_key(|(_, stack)| stack.len());
+    assert_eq!(scope.paths.len(), 8);
+    for (i, (_, stack)) in scope.paths.iter().enumerate() {
+        assert_eq!(stack.len(), i + 1);
+        assert_eq!(stack[i].at[0], (i * 100).to_string());
+    }
+}
+
+#[test]
+fn coordinate_ranges_repeated_offsets_keep_only_reachable_stack_depths() {
+    let shared = Shared { on: true, ..Shared::default() };
+    let mut state = (vec![Frame::default()], Paths::new());
+    // At most one of the offsets can be selected. A value between all
+    // the bands must still leave the original origin on the stack.
+    for level in [0, 12, 24, 36] {
+        let test = if level == 0 { "(abs(Position))<(0.02)".into() } else { format!("(abs((Position)-({level})))<(0.02)") };
+        let mut shifted = state.clone();
+        let mut start = Frame::default();
+        start.at[0] = format!("Shift_{level}");
+        shifted.0.push(start.clone());
+        for (_, stack) in &mut shifted.1 {
+            stack.push(start.clone());
+        }
+        state = join_stacks(&shared, &test, shifted, state).unwrap();
+    }
+    let mut depths = state.1.iter().map(|(_, stack)| stack.len()).collect::<Vec<_>>();
+    depths.sort_unstable();
+    assert_eq!(depths, [1, 2]);
+    let (_, shifted) = state.1.iter().find(|(_, stack)| stack.len() == 2).unwrap();
+    let read = shared.reads(vec![&shifted[1].at[0]]);
+    for name in ["Position", "Shift_0", "Shift_12", "Shift_24", "Shift_36"] {
+        assert!(read.contains(name), "{read:?}");
+    }
+}
+
+#[test]
+fn coordinate_ranges_keep_overlapping_or_independent_offsets() {
+    let shared = Shared::default();
+    let first = "(abs(A))<(1)";
+    let prior = || vec![(first.into(), vec![Frame::default(); 2]), (negated(first), vec![Frame::default()])];
+    for test in ["(abs((A)-(1.5)))<(1)", "(abs((B)-(9)))<(1)", "(abs((A)-(9)))<(Tolerance)", "not((abs((A)-(9)))<(1))"] {
+        let mut yes = prior();
+        for (_, stack) in &mut yes {
+            stack.push(Frame::default());
+        }
+        let (_, paths) = join_stacks(&shared, test, (vec![], yes), (vec![], prior())).unwrap();
+        assert!(paths.iter().any(|(_, stack)| stack.len() == 3), "{test}");
+    }
+}
+
+#[test]
+fn plan_switches_read_called_sections_once_and_ignore_master_and_model_names() {
+    let loaded = Loaded::default();
+    let source = "x = Side + Frame + Panels + Width + Alone\ny = SIDE + Frame + Panels + Width ! Alone";
+    for _ in 0..2 {
+        loaded.program("macro", "2DSC", source).unwrap();
+    }
+    loaded.program("part", "1DSC", "x = Frame").unwrap();
+    loaded.program("part", "3DSC", "x = Panels").unwrap();
+    let names = ["side", "frame", "panels", "width", "alone", "absent"].map(|n| format!("Input_{n}"));
+    let selected = loaded.plan_switches(BTreeSet::from(names));
+    assert_eq!(selected, BTreeSet::from(["Input_side", "Input_width"].map(str::to_owned)));
+}
+
+#[test]
+fn coordinate_paths_merge_identical_alternatives_without_growing_the_guards() {
+    let shared = Shared::default();
+    let paths = vec![("Side".into(), vec![Frame::default(); 2]), (negated("Side"), vec![Frame::default()])];
+    let state = (Vec::new(), paths);
+    let joined = join_stacks(&shared, "Unrelated", state.clone(), state.clone()).unwrap();
+    assert!(joined == state);
+}
+
+#[test]
+fn coordinate_overflow_excludes_a_turn_only_when_the_same_input_forbids_it() {
+    let shared = Shared { on: true, ..Shared::default() };
+    let turn = "and((if(and(Flip,1),180,0))>(89.9999),(if(and(Flip,1),180,0))<(270.0001))";
+    let angle = shared.named(turn.into(), 0).unwrap();
+    for (flag, impossible) in [("Flip", true), ("Other", false)] {
+        let mut paths: Paths = (1..=8).map(|i| (format!("(Side)=({i})"), vec![Frame::default(); i])).collect();
+        let ninth = format!("and((Side)=(9),and(not(and({flag},1)),{angle}))");
+        paths.push((ninth, vec![Frame::default(); 9]));
+        let result = collapse(&shared, paths);
+        if impossible {
+            let (_, kept) = result.unwrap();
+            assert_eq!(kept.len(), 8);
+            assert!(kept.iter().all(|(_, stack)| stack.len() <= 8));
+        } else {
+            assert_eq!(result.err().as_deref(), Some("conditional coordinate limit"));
+        }
+    }
+}
+
+#[test]
+fn coordinate_overflow_selects_plan_axes_and_retains_the_turn_before_a_pop() {
+    let shared = Shared { on: true, ..Shared::default() };
+    let mut paths: Paths = (1..=9).map(|i| (format!("(Side)=({i})"), vec![Frame::default(); i.max(2)])).collect();
+    for (i, (_, stack)) in paths.iter_mut().take(2).enumerate() {
+        stack[0].plan_transform("rot2", &[format!("Earlier_{i}")]).unwrap();
+        stack[1].plan_transform("rot2", &[format!("Turn_{i}")]).unwrap();
+    }
+    for factors in [["1", "-1"], ["2", "2"]] {
+        let mut changed = paths.clone();
+        changed[0].1[1].plan_transform("mul2", &factors.map(str::to_owned)).unwrap();
+        assert_eq!(collapse(&shared, changed).err().as_deref(), Some("conditional coordinate limit"));
+    }
+    let (_, mut kept) = collapse(&shared, paths).unwrap();
+    assert_eq!(kept.len(), 8);
+    let (_, stack) = &mut kept[0];
+    let frame = stack.pop().unwrap();
+    assert_eq!(frame.baseline("0", &shared).unwrap(), "if((Side)=(2),Turn_1,Turn_0)");
+    for coordinate in &frame.point("1", "0", "0")[..2] {
+        let names = shared.reads(vec![coordinate]);
+        assert!(names.contains("Turn_0") && names.contains("Turn_1") && names.contains("Side"));
+    }
+    assert_eq!(stack.pop().unwrap().baseline("0", &shared).unwrap(), "if((Side)=(2),Earlier_1,Earlier_0)");
+}
+
+#[test]
+fn coordinate_paths_merge_only_translations_and_keep_the_popped_frame() {
+    let mut paths: Paths = (1..=9).map(|i| (format!("(Side)=({i})"), vec![Frame::default(); i.max(2)])).collect();
+    paths[0].1[0].at[0] = "Left".into();
+    paths[1].1[0].at[0] = "Right".into();
+    paths[0].1[1].at[1] = "Top".into();
+    paths[1].1[1].at[1] = "Bottom".into();
+    let mut rotated = paths.clone();
+    rotated[0].1[0].axes[0][0] = -1.;
+    assert_eq!(collapse(&Shared::default(), rotated).err().as_deref(), Some("conditional coordinate limit"));
+    let (_, mut merged) = collapse(&Shared::default(), paths).unwrap();
+    assert_eq!(merged.len(), 8);
+    let (guard, stack) = &mut merged[0];
+    assert_eq!(guard.as_str(), "or((Side)=(1),(Side)=(2))");
+    assert_eq!(stack.pop().unwrap().at[1], "if((Side)=(2),Bottom,Top)");
+    assert_eq!(stack.pop().unwrap().at[0], "if((Side)=(2),Right,Left)");
+}
+
+#[test]
+fn placement_worker_bounds_preserve_alternatives_and_forward_jumps_at_each_depth() {
+    let source = "IF a then\nfor n=1 to 3\nif b then GOTO 10\nnext n\nelse\nx=2\nendif\n10:\nend";
+    let p = Program::read(source).unwrap();
+    let top = &p.lines;
+    for _ in 0..2 {
+        for (index, (n, code)) in top.iter().enumerate() {
+            let name = op(code);
+            if !matches!(name.as_ref(), "if" | "for") {
+                continue;
+            }
+            let rest = &top[index + 1..];
+            let found = p.labels.bounds(top, &top[index], rest, &name).unwrap();
+            assert_eq!((found.close, found.alternative), end(rest, &name).unwrap(), "line {n}");
+            assert!(found.jumps);
+            if index == 0 {
+                assert!(found.alternative.is_some());
+                assert!(passed(*n, code, rest, found).is_some());
+                // A shorter invocation has the same end but cannot reach the target label.
+                assert!(passed(*n, code, &rest[..=found.close], found).is_none());
+            }
+        }
+        assert_eq!(p.labels.bounds.borrow().len(), 3);
+    }
+}
+
+#[test]
+fn placement_worker_bounds_never_reuse_the_original_for_a_rewrite_or_incomplete_block() {
+    let p = Program::read("if a then\nx=3\nendif\nend").unwrap();
+    let top = &p.lines;
+    let normal = p.labels.bounds(top, &top[0], &top[1..], "if").unwrap();
+    assert_eq!(normal, Bounds { close: 1, alternative: None, jumps: false });
+    let altered = [(1, "if a then".into()), (2, "goto 20".into()), (3, "else".into()), (3, "endif".into())];
+    let other = p.labels.bounds(top, &altered[0], &altered[1..], "if").unwrap();
+    assert_eq!(other, Bounds { close: 2, alternative: Some(1), jumps: true });
+    assert_eq!(p.labels.bounds(top, &top[0], &top[1..2], "if").unwrap_err(), "unterminated if");
+    assert_eq!(p.labels.bounds(top, &top[0], &top[1..], "if").unwrap(), normal);
+}
+
+#[test]
+fn placement_programs_reuse_the_source_but_keep_only_current_dependencies() {
+    let first = Loaded::with_reviews(Some(Reviews::default()));
+    let code = "block Width, width, 1";
+    let body = first.program("Body.gsm", "3DSC", code).unwrap();
+    first.program("Optional.gsm", "3DSC", "block Extra,1,1").unwrap();
+    first.settled.replace(Some(BTreeSet::from(["old".to_owned()])));
+    let second = Loaded::with_reviews(first.into_reviews());
+    assert!(second.settled.borrow().is_none() && second.words.borrow().is_empty());
+    let reused = second.program("Body.gsm", "3DSC", code).unwrap();
+    assert!(std::rc::Rc::ptr_eq(&body, &reused));
+    assert_eq!(*second.words.borrow(), BTreeSet::from(["block", "width"].map(str::to_owned)));
+    let third = Loaded::with_reviews(second.into_reviews());
+    let changed = third.program("Body.gsm", "3DSC", "block Height,1,1").unwrap();
+    assert!(!std::rc::Rc::ptr_eq(&body, &changed));
+    assert_eq!(*third.words.borrow(), BTreeSet::from(["block", "height"].map(str::to_owned)));
+}
+
+#[test]
+fn placement_programs_read_new_sections_normally_after_the_cache_limit() {
+    let first = Loaded::with_reviews(Some(Reviews::default()));
+    for i in 0..128 {
+        first.program(&format!("{i}.gsm"), "3DSC", &format!("block {i},1,1")).unwrap();
+    }
+    let code = "block Remaining,1,1";
+    let last = first.program("Next.gsm", "3DSC", code).unwrap();
+    let second = Loaded::with_reviews(first.into_reviews());
+    let read = second.program("Next.gsm", "3DSC", code).unwrap();
+    assert!(!std::rc::Rc::ptr_eq(&last, &read));
+    assert!(second.words.borrow().contains("remaining"));
+    assert!(Loaded::with_reviews(None).into_reviews().is_none());
+}
+
+#[test]
+fn open_array_copies_keep_cells_written_after_an_early_return() {
+    let mut vars = Variables::default();
+    let shared = Shared::default();
+    vars.insert("array:rows".into(), "0".into());
+    vars.insert("rows[1]".into(), "1".into());
+    let short = vars.values.clone();
+    vars.insert("rows[2]".into(), "2".into());
+    vars.rejoin(&shared, "Flip", &short);
+    assert_eq!(vars.get("rows[2]").map(String::as_str), Some("if(Flip,0,2)"));
+    assert_eq!(vars.get("open:rows").map(String::as_str), Some("if(Flip,1,2)"));
+}
+
+#[test]
+fn conditional_columns_keep_both_dimensions_of_an_optional_table() {
+    let mut b = Builder::new();
+    b.vars.insert("array:rows".into(), "0,0".into());
+    let assigned = Changes::from([
+        ("array:rows".into(), Some("0,2".into())),
+        ("rows[1][1]".into(), Some("4".into())),
+        ("rows[1][2]".into(), Some("8".into())),
+    ]);
+    b.vars.join_branches(&b.shared, "Flip", assigned, Changes::new()).unwrap();
+    assert_eq!(expr::rhs(&b, "vardim1(rows)").unwrap(), "if(Flip,1,0)");
+    assert_eq!(expr::rhs(&b, "vardim2(rows)").unwrap(), "if(Flip,2,0)");
+    assert_eq!(b.vars["rows[1][2]"], "if(Flip,8,0)");
+    assert!(cells::spread(&mut b, "rows").is_err());
+    assert!(Binding::read(&mut b, "rows").is_err());
+    assert!(Binding::Number("1".into()).set(&mut b.vars, "rows[1][2]".into()).is_err());
+    Binding::Array("0,3".into(), None, Vec::new()).set(&mut b.vars, "rows".into()).unwrap();
+    assert_eq!(expr::rhs(&b, "vardim2(rows)").unwrap(), "3");
+    assert!(!b.vars.contains_key("rows[1][2]"));
+}
+
+#[test]
+fn conditional_columns_refuse_a_populated_growing_table_or_a_different_rank() {
+    for (before, after) in [("0,0", "0,2"), ("0", "0,2"), ("0,2", "0,3")] {
+        let mut b = Builder::new();
+        b.vars.insert("array:rows".into(), before.into());
+        b.vars.insert("rows[1][3]".into(), "7".into());
+        let changed = Changes::from([("array:rows".into(), Some(after.into()))]);
+        let error = b.vars.join_branches(&b.shared, "Flip", Changes::new(), changed).unwrap_err();
+        assert_eq!(error, "conditional text or array declaration");
     }
 }

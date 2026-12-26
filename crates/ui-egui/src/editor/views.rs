@@ -448,7 +448,7 @@ pub(super) struct Cached {
     pub(super) which: Which,
     pub(super) staged: Staged,
     pub(super) view: View,
-    drawing: Drawing,
+    pub(super) drawing: Drawing,
     /// An elevation's hidden-line picture, which its drawing is painted over; and the picture itself, kept for a test.
     texture: Option<TextureHandle>,
     #[cfg(test)]
@@ -1482,7 +1482,7 @@ impl ObjectEditor {
             crate::canvas::paint(&painter, crate::canvas::Place::at(pane.min), &cache.drawing, &[], None, thin, &[]);
             self.paint_paper(&painter, view, pane);
             self.paint_dimensions_under_a_tool(&painter, view, pane, which, &cache.staged, base.units);
-            self.write_on_canvas(ui, &response, &painter, view, pane, &cache.staged.model);
+            self.write_on_canvas(ui, &response, &painter, &cache.drawing, pane, &cache.staged.model);
             self.views.cache = Some(cache);
             self.zoom_and_pan(ui, &response, which, view.scale);
             return None;
@@ -2450,17 +2450,26 @@ impl ObjectEditor {
         .then(|| response.interact_pointer_pos())
         .flatten()
         .and_then(|p| scene.as_ref().and_then(|s| s.form_hit(at_view(p))));
+        // A component label has the same oriented box for a click as it does for writing.
+        let component_label_at = |q| {
+            if !annotation && matches!(which, Which::Plan | Which::Ceiling) {
+                openarchistudio_core::render::symbol_label_at(&c.drawing, &c.staged.model, object.as_ref()?, &values, self.views.detail, q)
+            } else {
+                None
+            }
+        };
         // A double click on a text in one of the object's text types writes it where it is, as a note is (`writing.rs`).
         let write = (editable
-            && annotation
             && response.double_clicked()
             && self.views.measuring.is_none()
             && self.views.pasting.is_none()
             && self.views.modify.is_none())
         .then(|| response.interact_pointer_pos())
         .flatten()
-        .and_then(|p| self.symbol_at(&c.staged.model, at_view(p), 6.0 / view.scale.max(1e-9)))
-        .map(|(i, _)| i)
+        .and_then(|p| {
+            let q = at_view(p);
+            if annotation { self.symbol_at(&c.staged.model, q, 6.0 / view.scale.max(1e-9)).map(|(i, _)| i) } else { component_label_at(q) }
+        })
         .filter(|i| self.writable(*i) || self.is_label(*i));
         // A box let go where it began (a slow or a shaky click, which egui calls a drag) is the click there (FE-20).
         let box_click = self.selection.box_click(ui, &response);
@@ -2582,6 +2591,8 @@ impl ObjectEditor {
                     _ => Vec::new(),
                 };
                 on_dims = Some((hit, lengths));
+            } else if let Some(i) = component_label_at(q) {
+                select = Some(Some(Picked::Symbol(i)));
             } else if annotation && let Some((i, _)) = self.symbol_at(&c.staged.model, q, 6.0 / view.scale.max(1e-9)) {
                 select = Some(Some(Picked::Symbol(i)));
             } else if let Some(i) = super::connector_marks::pick(&connector_marks, &project, p) {

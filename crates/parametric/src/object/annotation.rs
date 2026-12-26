@@ -5,6 +5,7 @@
 use super::Align;
 use super::Expr;
 use super::MAX_FORMULA;
+use super::MAX_LINE_POINTS;
 use super::MAX_PROFILE;
 use super::ObjectDefinition;
 use super::VAlign;
@@ -23,7 +24,7 @@ pub const MAX_RINGS: usize = 256;
 pub const MAX_FILL_POINTS: usize = MAX_PROFILE * MAX_RINGS;
 
 /// The most text types one object may hold of its own.
-pub const MAX_TEXT_TYPES: usize = 64;
+pub use openarchistudio_oas::MAX_TEXT_TYPES;
 
 /// A mark an annotation object draws, in its own millimetres and turned by its instance: a polyline or an arc, a solid
 /// dot, a label or a fill.
@@ -72,9 +73,9 @@ pub fn marks_indexed<'a>(object: &'a ObjectDefinition, values: &BTreeMap<String,
             + usize::from(sym.text.is_some())
             + usize::from(sym.dot.is_some())
             + usize::from(sym.fill.is_some());
-        if ways != 1 || sym.line.len() > MAX_PROFILE {
+        if ways != 1 || sym.line.len() > MAX_LINE_POINTS {
             return Err(said(format!(
-                "it takes a `line` of up to {MAX_PROFILE} points, an `arc`, a `text`, a `dot` or a `fill`, one of them"
+                "it takes a `line` of up to {MAX_LINE_POINTS} points, an `arc`, a `text`, a `dot` or a `fill`, one of them"
             )));
         }
         if let Some(v) = &sym.visible
@@ -232,8 +233,10 @@ pub fn check(object: &ObjectDefinition) -> Result<(), String> {
             + usize::from(sym.text.is_some())
             + usize::from(sym.dot.is_some())
             + usize::from(sym.fill.is_some());
-        if ways != 1 {
-            return Err(said("it takes a `line` of up to 64 points, an `arc`, a `text`, a `dot` or a `fill`, one of them".into()));
+        if ways != 1 || sym.line.len() > MAX_LINE_POINTS {
+            return Err(said(format!(
+                "it takes a `line` of up to {MAX_LINE_POINTS} points, an `arc`, a `text`, a `dot` or a `fill`, one of them"
+            )));
         }
         if let Some(f) = &sym.fill {
             if !(1..=MAX_RINGS).contains(&(f.rings.len() + f.circles.len())) {

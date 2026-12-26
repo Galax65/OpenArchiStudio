@@ -87,7 +87,9 @@ impl ObjectEditor {
     /// editor's own picking, read.
     pub(crate) fn sized_by_text_types(&mut self) {
         for y in self.symbols.iter_mut().filter(|y| y.part == Part::Text) {
-            if let Some(typed) = self.text_types.get(&y.text_type) {
+            if y.label_size == openarchistudio_core::object::LabelSize::Type
+                && let Some(typed) = self.text_types.get(&y.text_type)
+            {
                 y.radius = number(typed.size);
             }
         }

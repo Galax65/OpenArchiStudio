@@ -1152,6 +1152,8 @@ pub(crate) fn paint_prim(
     pictures: &mut std::slice::Iter<TextureId>,
 ) {
     if let Prim::Text { fallback, .. } = prim {
+        // An indexed pen can replace the part tag. The glyphs still have counters.
+        let part = if part == render::Part::Picture { part } else { render::Part::Text };
         for p in fallback {
             paint_prim(out, clip, at, (p, owner, part), selected, hovered, thin, pictures);
         }
@@ -8354,6 +8356,31 @@ pub(crate) fn snap_mark(p: &Painter, at: Pos2, from: Option<Pos2>, kind: Kind, l
 #[cfg(test)]
 mod text_carrier_tests {
     use super::*;
+
+    #[test]
+    fn plan_text_counters_survive_the_pen_of_a_label() {
+        let mut s = openarchistudio_core::engine::Session::new();
+        s.execute("text", &json!({"text":"О0В","at":[0,0]})).unwrap();
+        let d = render::plan(&s.model, 100000, 400, 300);
+        let text = d.prims.iter().find(|p| matches!(p, Prim::Text { .. })).unwrap();
+        let shapes = |part| {
+            let mut out = Vec::new();
+            paint_prim(
+                &mut |s| out.push(s),
+                Rect::EVERYTHING,
+                Place::at(Pos2::ZERO),
+                (text, None, part),
+                &HashSet::new(),
+                None,
+                false,
+                &mut [].iter(),
+            );
+            out
+        };
+        let plain = shapes(render::Part::Text);
+        assert!(!plain.is_empty());
+        assert!(shapes(render::Part::IndexedPen(3)) == plain);
+    }
 
     #[test]
     fn text_carrier_canvas_shapes_match_fallback() {

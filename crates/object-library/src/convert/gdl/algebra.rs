@@ -33,7 +33,7 @@ pub(super) fn sides(text: &str) -> Option<(&str, &str, &str)> {
     let rest = &text[end + 1..];
     let op = ["<=", ">=", "<>", "+", "-", "*", "/", "<", ">", "="].into_iter().find(|op| rest.starts_with(op))?;
     let other = &rest[op.len()..];
-    let plain = number(other).is_ok() || !other.is_empty() && other.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let plain = numeric(other).is_some() || !other.is_empty() && other.chars().all(|c| c.is_alphanumeric() || c == '_');
     let other = if plain { other } else { inner(other)? };
     Some((&text[1..end], op, other))
 }
@@ -89,7 +89,7 @@ impl Sum {
         if depth > 48 || self.parts.len() > 64 {
             return None;
         }
-        if let Ok(x) = number(text) {
+        if let Some(x) = numeric(text) {
             self.constant += by * x;
             return Some(());
         }
@@ -99,9 +99,9 @@ impl Sum {
         match sides(text) {
             Some((a, "+", b)) => self.add(a, by, depth + 1).and_then(|()| self.add(b, by, depth + 1)),
             Some((a, "-", b)) => self.add(a, by, depth + 1).and_then(|()| self.add(b, -by, depth + 1)),
-            Some((a, "*", b)) if number(a).is_ok() => self.add(b, by * number(a).ok()?, depth + 1),
-            Some((a, "*", b)) if number(b).is_ok() => self.add(a, by * number(b).ok()?, depth + 1),
-            Some((a, "/", b)) if number(b).is_ok_and(|x| x != 0.) => self.add(a, by / number(b).ok()?, depth + 1),
+            Some((a, "*", b)) if numeric(a).is_some() => self.add(b, by * numeric(a)?, depth + 1),
+            Some((a, "*", b)) if numeric(b).is_some() => self.add(a, by * numeric(b)?, depth + 1),
+            Some((a, "/", b)) if numeric(b).is_some_and(|x| x != 0.) => self.add(a, by / numeric(b)?, depth + 1),
             _ => {
                 *self.parts.entry(part(text, depth)).or_default() += by;
                 Some(())
@@ -119,15 +119,50 @@ pub(super) fn together(a: &str, sign: f64, b: &str) -> Option<f64> {
     (sum.constant.is_finite() && sum.parts.values().all(|by| still(*by))).then(|| if still(sum.constant) { 0. } else { sum.constant })
 }
 
-/// What decides how `a` stands to `b`: something the inputs make, the level it stands to them at, and whether they change sides.
-pub(super) fn against(a: &str, b: &str) -> Option<(String, f64, bool)> {
+/// Where a point lies on an edge, provided the fraction is independent of every
+/// input. The offsets must both be constant or both multiples of one expression.
+pub(super) fn fraction(start: &str, end: &str, point: &str) -> Option<f64> {
+    let offset = |value: &str| {
+        let mut sum = Sum::default();
+        sum.add(value, 1., 0)?;
+        sum.add(start, -1., 0)?;
+        sum.parts.retain(|_, by| *by != 0.);
+        if sum.parts.is_empty() {
+            Some((None, sum.constant))
+        } else if sum.constant == 0. && sum.parts.len() == 1 {
+            sum.parts.pop_first().map(|(key, by)| (Some(key), by))
+        } else {
+            None
+        }
+    };
+    let (a, span) = offset(end)?;
+    let (b, distance) = offset(point)?;
+    let f = distance / span;
+    (a == b && f > 0. && f < 1.).then_some(f)
+}
+
+/// Either the difference is fixed, or it depends on an input crossing a level.
+pub(super) enum Difference {
+    Fixed(f64),
+    Level(String, f64, bool),
+}
+
+/// Normalise both sides only once, including when a term cancels.
+pub(super) fn against(a: &str, b: &str) -> Option<Difference> {
     let mut sum = Sum::default();
     sum.add(a, 1., 0)?;
     sum.add(b, -1., 0)?;
+    if !sum.constant.is_finite() || sum.parts.values().any(|by| !by.is_finite()) {
+        return None;
+    }
     sum.parts.retain(|_, by| by.abs() >= 1e-12);
+    if sum.parts.is_empty() {
+        return Some(Difference::Fixed(if sum.constant.abs() < 1e-12 { 0. } else { sum.constant }));
+    }
     let lead = *sum.parts.first_key_value()?.1;
     let part: Vec<_> = sum.parts.iter().map(|(part, by)| format!("{}*{part}", by / lead)).collect();
-    Some((part.join("+"), 0. - sum.constant / lead, lead < 0.)).filter(|(_, level, _)| level.is_finite())
+    let level = -sum.constant / lead;
+    level.is_finite().then(|| Difference::Level(part.join("+"), level, lead < 0.))
 }
 
 /// Whether a formula is already 1 or 0.

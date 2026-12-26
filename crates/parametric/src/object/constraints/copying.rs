@@ -56,6 +56,29 @@ pub struct Copies {
 }
 
 impl Copies {
+    /// A named cutter, its clipping planes and the solids they address form
+    /// a local set of names. Rebind only links whose two ends were copied.
+    /// Copying a plane on its own still edits the same original cutter.
+    fn rebind_cutters(&mut self) {
+        if !self.forms.iter().any(|f| f.void && !f.group.is_empty()) {
+            return;
+        }
+        let targets: BTreeSet<_> = self.forms.iter().flat_map(|f| &f.cut_groups).collect();
+        let mut fresh = BTreeMap::new();
+        for f in &self.forms {
+            if !f.group.is_empty() && targets.contains(&f.group) {
+                fresh.entry(f.group.clone()).or_insert_with(|| format!("Cut_{}", Guid::new()));
+            }
+        }
+        for f in &mut self.forms {
+            for name in std::iter::once(&mut f.group).chain(&mut f.cut_groups) {
+                if let Some(new) = fresh.get(name) {
+                    name.clone_from(new);
+                }
+            }
+        }
+    }
+
     /// What `host` names for a copy: the copy of it where it is copied, else itself.
     fn host(&self, host: PlaneRef) -> PlaneRef {
         match host {
@@ -157,6 +180,7 @@ impl ObjectDefinition {
             }
             out.forms.push(c);
         }
+        out.rebind_cutters();
         for &i in &copying.symbols {
             let Some(s) = self.symbols.get(i) else { continue };
             out.symbols.push(Symbol { id: 0, guid: if s.guid.is_nil() { s.guid } else { Guid::new() }, ..s.clone() });

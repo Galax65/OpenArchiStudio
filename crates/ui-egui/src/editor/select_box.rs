@@ -486,8 +486,11 @@ impl Scene<'_> {
                             .collect();
                         open(&ring)
                     }
-                    Ok(Some(Mark::Label { at, height, text, align })) => {
-                        openarchistudio_core::object::lettering(&text, at, height, align).iter().flat_map(|stroke| open(stroke)).collect()
+                    Ok(Some(mark @ Mark::Label { .. })) => {
+                        openarchistudio_core::render::symbol_label_paths(self.drawing, &self.staged.model, &mark)
+                            .iter()
+                            .flat_map(|stroke| open(stroke))
+                            .collect()
                     }
                     // A fill's rings, each closed: picked and boxed by its outline, as its lines would be.
                     Ok(Some(Mark::Fill { rings, .. } | Mark::Mask(rings))) => rings

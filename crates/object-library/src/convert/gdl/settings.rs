@@ -5,6 +5,32 @@ use super::*;
 /// How often one value may be set.
 const MOST: usize = 32;
 
+/// For a bounded check of the parameter script when a particular input is edited.
+pub(super) const EDITING: &str = "\u{2}edited";
+
+/// A pair of names in one condition is only a reason to check the reverse formula.
+/// Preserve the spelling of the compared text even though identifiers are case insensitive.
+fn edit_names(script: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let mut result = BTreeMap::<String, BTreeSet<String>>::new();
+    const KEY: &str = "glob_modpar_name";
+    if script.to_ascii_lowercase().matches(KEY).take(2).count() < 2 {
+        return result;
+    }
+    for (_, line) in flow::lines(script).unwrap_or_default() {
+        let lower = line.to_ascii_lowercase();
+        let mut names = lower.match_indices(KEY).filter_map(|(i, _)| {
+            let tail = line[i + KEY.len()..].trim_start().strip_prefix('=')?;
+            let (field, _) = expr::quoted(tail)?;
+            (field.len() <= 96).then_some(field)
+        });
+        if let (Some(a), Some(b), None) = (names.next(), names.next(), names.next()) {
+            result.entry(a.to_lowercase()).or_default().insert(b.to_owned());
+            result.entry(b.to_lowercase()).or_default().insert(a.to_owned());
+        }
+    }
+    result
+}
+
 /// A value set, a number or a formula, or none where it can't be told, and where it holds.
 type Set = (Option<String>, Option<String>);
 
@@ -74,10 +100,19 @@ impl Context<'_> {
         self.settings = Some(Settings::default());
         let origin = self.origins[0].clone();
         // What it stops at is no loss to the drawing.
-        let _ = self.run(b, entry, scripts, "VLSC", origin);
+        let complete = self.run(b, entry, scripts, "VLSC", origin).is_ok();
         self.drawn(b, marks);
-        (b.steps, b.size, self.projection) = (own.0, own.1, own.4);
-        (b.needs, b.unset) = (own.2.into(), own.3.into());
+        // The extra pass has one work budget for its settings and both views.
+        if !b.size_trial {
+            b.steps = own.0;
+        }
+        (b.size, self.projection) = (own.1, own.4);
+        b.needs = own.2.into();
+        if b.size_trial {
+            b.unset.borrow_mut().extend(own.3);
+        } else {
+            b.unset = own.3.into();
+        }
         self.issues.truncate(own.5);
         (self.seen, self.remaining, self.view_options_missing, self.uses_preview) = told;
         b.guard = None;
@@ -85,16 +120,25 @@ impl Context<'_> {
         b.cuts.clear();
         b.groups = 0;
         b.shared.choice.take();
-        self.settings.take().map(|set| set.finish(b, vars)).unwrap_or_default()
+        let set = self.settings.take().unwrap_or_default();
+        if !complete && b.size_trial {
+            return BTreeMap::new();
+        }
+        set.finish(b, vars)
     }
 
     /// The `inputs` of a part, those its parameter script works out from others as their formulas. Each has to come to the value
     /// the part has.
-    pub(super) fn settle(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, inputs: &mut Variables) {
-        if scripts.by_role.get("VLSC").is_none_or(|script| script.trim().is_empty()) {
-            return;
+    pub(super) fn settle(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, inputs: &mut Variables) -> bool {
+        let script = scripts.by_role.get("VLSC").map_or("", String::as_str);
+        // A door or window may have only a master that delegates all three
+        // sections to a macro. Its reserved dimensions are otherwise constants.
+        let delegated = script.trim().is_empty();
+        let dimension = |name: &str| name.starts_with("ac_") && scripts.fields.get(name).is_some_and(|(kind, _)| *kind == "length");
+        if delegated && !b.size_trial {
+            return false;
         }
-        let Some(part) = &entry.part else { return };
+        let Some(part) = &entry.part else { return false };
         let same = self.loaded.settled.borrow().clone();
         let same = same.unwrap_or_else(|| {
             let mut fixed = inputs.clone();
@@ -120,18 +164,248 @@ impl Context<'_> {
             self.loaded.settled.replace(Some(same.clone()));
             same
         });
-        if same.is_empty() {
-            return;
+        if same.is_empty() || delegated && !same.iter().any(|name| dimension(name)) {
+            return false;
         }
-        for (name, value) in self.settings(b, entry, scripts, inputs) {
-            // One that is only kept in bounds is still typed in.
-            if same.contains(&name) && !b.shared.reads(vec![&value]).contains(&format!("Input_{name}")) {
-                inputs.insert(name, value);
+        let mut set = self.settings(b, entry, scripts, inputs);
+        if delegated {
+            // A custom profile may drive A and B in the other direction. Only
+            // accept a direct length assignment, confirmed at the placed size.
+            // Equal numbers alone say nothing about the direction of the link.
+            let source = |key: &str, input: &str, size: &str| {
+                if !same.contains(key) || !inputs.contains_key(input) {
+                    return None;
+                }
+                let formula = set.get(key)?;
+                let driver = words(formula).find(|word| word.starts_with("Input_"))?;
+                let field = driver.strip_prefix("Input_")?;
+                let &(kind, mm) = scripts.fields.get(field)?;
+                (kind == "length" && part.sizes_mm.get(size) == Some(&mm) && inputs.get(field) == Some(formula)).then(|| driver.to_owned())
+            };
+            b.size_sources = [source("a", "Width", "A"), source("b", "Height", "B")];
+        }
+        let edits = edit_names(script);
+        let mut reverse = BTreeMap::new();
+        set.retain(|name, value| {
+            if !same.contains(name) {
+                return false;
             }
-        }
+            // One that is only kept in bounds is still typed in.
+            let reads = b.shared.reads(vec![value]);
+            if delegated {
+                // Never replace a user's input with a macro's current setting.
+                // Only reconnect a checked host dimension to the native size.
+                return dimension(name)
+                    && (reads.contains("Width")
+                        || reads.contains("Height")
+                        || b.size_sources.iter().flatten().any(|source| reads.contains(source)));
+            }
+            let own = format!("Input_{name}");
+            if reads.contains(&own) {
+                return false;
+            }
+            // A script may compute the end from the origin and the distance on opening,
+            // yet hold the end still and recompute the distance when the origin moves.
+            // Verify that reverse dependency before keeping the end as an input.
+            if let Some(drivers) = edits.get(name) {
+                for driver in drivers {
+                    let source = format!("Input_{}", driver.to_lowercase());
+                    if !reads.contains(&source) || (reverse.len() >= 2 && !reverse.contains_key(driver)) {
+                        continue;
+                    }
+                    let edited = reverse.entry(driver).or_insert_with(|| {
+                        let mut vars = inputs.clone();
+                        vars.insert(EDITING.into(), driver.clone());
+                        self.settings(b, entry, scripts, &vars)
+                    });
+                    if !edited.contains_key(name)
+                        && reads.iter().filter_map(|s| edited.get(s.strip_prefix("Input_")?)).any(|other| {
+                            let back = b.shared.reads(vec![other]);
+                            back.contains(&own) && back.contains(&source)
+                        })
+                    {
+                        return false;
+                    }
+                }
+            }
+            true
+        });
+        let changed = !set.is_empty();
+        inputs.values.extend(set);
+        changed
     }
 }
 
 fn number_of(value: &str) -> Option<f64> {
     number(value).ok()
+}
+
+#[test]
+fn placed_guid_tests_distinguish_placements_from_defaults_in_the_parameter_script() {
+    let mut opening: Opening = serde_json::from_str("{}").unwrap();
+    opening.assigned = true;
+    let entry = Entry { path: "Entry.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+    let mut scripts = source::Scripts::default();
+    scripts.by_role.insert(
+        "VLSC".into(),
+        "blank = (GLOB_INTGUID = '' | GLOB_INTGUID = '{00000000-0000-0000-0000-000000000000}')\n\
+         if not(blank) then parameters opening_width = 1.25"
+            .into(),
+    );
+    let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+    let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+    ctx.opening = Some(&opening);
+    let mut b = Builder::new();
+    b.size_trial = true;
+    let given = ctx.settings(&mut b, &entry, &scripts, &Variables::default());
+    assert_eq!(given["opening_width"], "1.25");
+    assert!(b.unset.borrow().is_empty(), "{:?}", b.unset);
+    ctx.opening = None;
+    ctx.settings(&mut b, &entry, &scripts, &Variables::default());
+    assert!(b.unset.borrow().contains("glob_intguid"));
+}
+
+#[test]
+fn placed_guid_tests_keep_nonempty_comparisons_and_reads_unresolved() {
+    let mut b = Builder::new();
+    b.vars.assigned = true;
+    for (formula, value) in [
+        ("glob_intguid <> ''", "1"),
+        ("glob_intguid # '{00000000-0000-0000-0000-000000000000}'", "1"),
+        ("glob_intguid = '' or glob_intguid = ''", "0"),
+    ] {
+        assert_eq!(expr::expr(&b, formula).unwrap(), value, "{formula}");
+        assert!(b.unset.borrow().is_empty());
+    }
+    for formula in ["glob_intguid", "glob_intguid = 'id'", "glob_intguid = '' + 'id'"] {
+        b.unset.take();
+        let _ = expr::rhs(&b, formula);
+        assert!(b.unset.borrow().contains("glob_intguid"), "{formula}");
+    }
+}
+
+#[test]
+fn opening_master_delegates_the_parameter_script_to_its_macro() {
+    let run = |width: f64, tail: &str, trial: bool| {
+        let part = Part { signature: "DSYM".into(), placeable: true, ..Part::default() };
+        let entry = |path: &str| Entry { path: path.into(), part: Some(part.clone()), ..Entry::default() };
+        let catalog = Catalog { entries: vec![entry("Insert.gsm")], ..Catalog::default() };
+        let loaded = Loaded::default();
+        let mut called = source::Scripts::default();
+        called.by_role.insert("VLSC".into(), format!("parameters ac_inner_width = a - 0.1, ac_inner_height = b - 0.1\n{tail}"));
+        called.by_role.insert("3DSC".into(), "block ac_inner_width, ac_inner_height, 0.06".into());
+        called.by_role.insert("2DSC".into(), "line2 0,0,ac_inner_width,0".into());
+        loaded.macros.borrow_mut().insert(("insert".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("1DSC".into(), "call 'Insert' parameters all".into());
+        let mut b = Builder::new();
+        b.size_trial = trial;
+        b.shared.on = true;
+        for (key, name, size) in [("a", "Width", 900.), ("b", "Height", 2100.)] {
+            scripts.scalar(key, "length", size).unwrap();
+            b.input(name, "length", json!(size)).unwrap();
+            b.vars.insert(key.into(), format!("({name} / 1000)"));
+        }
+        for (key, size) in [("ac_inner_width", width), ("ac_inner_height", 2000.)] {
+            scripts.scalar(key, "length", size).unwrap();
+            b.vars.insert(key.into(), (size / 1000.).to_string());
+        }
+        let mut issues = Vec::new();
+        assert!(host::delegates_sizes(&scripts));
+        let result = translate(&catalog, &loaded, &entry("Door.gsm"), &scripts, &mut b, &mut issues, false);
+        if !tail.is_empty() {
+            assert_eq!(result.err().as_deref(), Some("no verified opening dimensions"));
+            return [false, false];
+        }
+        let attempt = result.unwrap();
+        assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+        let read = b.read();
+        [read.contains("Width"), read.contains("Height")]
+    };
+    assert_eq!(run(800., "", false), [false, false]);
+    assert_eq!(run(800., "", true), [true, true]);
+    // The width stored in the placement disagrees with the computed one.
+    assert_eq!(run(750., "", true), [false, true]);
+    // An interrupted macro might have overwritten either size later on.
+    assert_eq!(run(800., "unknown_statement", true), [false, false]);
+}
+
+#[test]
+fn opening_master_keeps_the_custom_controls_that_supply_the_nominal_size() {
+    let check = |width: f64| {
+        let sizes_mm = [("A", width), ("B", 2200.)].map(|(name, mm)| (name.to_owned(), mm)).into();
+        let part = Part { signature: "DSYM".into(), placeable: true, sizes_mm, ..Part::default() };
+        let entry = Entry { path: "Custom.gsm".into(), part: Some(part), ..Entry::default() };
+        let helper = Entry { path: "Profile.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let catalog = Catalog { entries: vec![helper], ..Catalog::default() };
+        let loaded = Loaded::default();
+        let mut called = source::Scripts::default();
+        called.by_role.insert("VLSC".into(), "parameters a = span, b = rise, ac_clear = span - 0.1, ac_top = rise - 0.2".into());
+        called.by_role.insert("3DSC".into(), "block ac_clear, ac_top, 0.06".into());
+        loaded.macros.borrow_mut().insert(("profile".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("1DSC".into(), "call 'Profile' parameters all".into());
+        let mut b = Builder::new();
+        b.data["name"] = json!("Opening");
+        b.size_trial = true;
+        b.shared.on = true;
+        let sizes = [("a", "Width", width), ("b", "Height", 2200.), ("span", "Input_span", 900.), ("rise", "Input_rise", 2200.)];
+        for (key, name, size) in sizes {
+            scripts.scalar(key, "length", size).unwrap();
+            b.input(name, "length", json!(size)).unwrap();
+            b.vars.insert(key.into(), format!("({name} / 1000)"));
+        }
+        for (key, size) in [("ac_clear", 800.), ("ac_top", 2000.)] {
+            scripts.scalar(key, "length", size).unwrap();
+            b.vars.insert(key.into(), (size / 1000.).to_string());
+        }
+        let mut issues = Vec::new();
+        let attempt = translate(&catalog, &loaded, &entry, &scripts, &mut b, &mut issues, false).unwrap();
+        assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+        let sources = std::mem::take(&mut b.size_sources);
+        let mut def = b.finish().unwrap();
+        crate::convert::geometry_inputs(&mut def, &attempt.depth);
+        host::stand(&mut def, entry.part.as_ref().unwrap(), &attempt.depth, &BTreeSet::new(), sources).unwrap();
+        let size = |name| def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == name).unwrap().clone();
+        assert_eq!(size("Height")["formula"], "Input_rise");
+        assert_eq!(size("Input_rise")["value"], 2200.);
+        assert!(def["forms"].to_string().contains("Input_rise"));
+        size("Width")
+    };
+    assert_eq!(check(900.)["formula"], "Input_span");
+    // The part reports a different width. Do not equate its opening to the panel.
+    assert_eq!(check(1000.)["value"], 1000.);
+}
+
+#[test]
+fn plan_text_controls_a_movable_reference_keeps_its_absolute_and_relative_coordinates() {
+    let entry = Entry {
+        path: "Guide.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut own = source::Scripts::default();
+    for (name, mm) in [("originX", 150.), ("spanX", 250.), ("tipX", 400.), ("baseX", 500.)] {
+        own.scalar(name, "length", mm).unwrap();
+    }
+    own.by_role.insert("2DSC".into(), "line2 tipX, spanX, originX, baseX".into());
+    own.by_role.insert(
+        "VLSC".into(),
+        r#"if GLOB_MODPAR_NAME = "tipX" or GLOB_MODPAR_NAME = "originX" then
+            spanX = tipX - originX
+            parameters spanX = spanX
+        else
+            tipX = originX + spanX
+            parameters tipX = tipX
+        endif
+        parameters baseX = originX + 0.35"#
+            .into(),
+    );
+    let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+    let def = result.definition.unwrap();
+    let inputs = def["parameters"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect::<BTreeSet<_>>();
+    assert_eq!(inputs, ["Input_originx", "Input_spanx", "Input_tipx"].into(), "{def}");
+    let line = &def["symbols"][0]["line"];
+    assert!(line[0][0].as_str().unwrap().contains("Input_tipx"));
+    assert!(line[1][1].as_str().unwrap().contains("Input_originx"));
 }

@@ -98,8 +98,16 @@ fn import_a_library_folder_from_object_settings_and_undo_the_batch() {
 
 #[test]
 fn a_library_of_many_parts_is_listed_and_the_chosen_ones_read_and_brought_in() {
+    // Keep the first preview in flight until the controls have been checked.
+    static PREVIEW: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let hold = PREVIEW.lock().unwrap();
     let mut h = wide(r#"object_place {"object":"oas.table","at":[0,0]}"#);
-    h.state_mut().session.object_reader = Some(openarchistudio_objects::read_sources);
+    h.state_mut().session.object_reader = Some(|paths, settings, cancel| {
+        if settings.get("guids").is_some() {
+            drop(PREVIEW.lock().unwrap());
+        }
+        openarchistudio_objects::read_sources(paths, settings, cancel)
+    });
     h.state_mut().selection = vec![ids(&h, "component")[0]];
     h.state_mut().open_element_settings();
     h.run();
@@ -131,11 +139,19 @@ fn a_library_of_many_parts_is_listed_and_the_chosen_ones_read_and_brought_in() {
         h.get_by_label(label).click();
         h.run_steps(2);
     };
+    // The modal changes size when the list replaces its initial spinner.
+    h.run_steps(5);
+    click(&mut h, "Select All");
+    let disabled = h.get_by_label("Import · 60").accesskit_node().is_disabled();
+    drop(hold);
+    assert!(disabled, "the preview still owns the reader");
+    click(&mut h, "Clear selection");
     click(&mut h, "Rail 03");
     wait(&mut h, &|h| h.query_all_by_label("Ready to import").count() > 0);
     assert!(h.query_all_by_label("Not read yet").count() > 0);
     assert_eq!(h.state().session.model.objects.len(), objects);
     press(&mut h, "Select All");
+    wait(&mut h, &|h| h.query_by_label("Import · 60").is_some_and(|button| !button.accesskit_node().is_disabled()));
     click(&mut h, "Import · 60");
     wait(&mut h, &|h| h.state().session.model.objects.len() == objects + 59);
     assert!(h.state().session.model.objects.contains_key("Rail 59") && !h.state().session.model.objects.contains_key("Rail 07"));

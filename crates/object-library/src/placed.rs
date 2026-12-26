@@ -42,6 +42,7 @@ impl Placement {
         let read = |names: &[&str], value: Option<f64>| value.filter(|_| names.iter().any(|name| words.contains(*name)));
         let number = |n: Option<u32>| n.map(f64::from);
         vec![
+            Some(f64::from(u8::from(o.assigned))),
             o.kind.as_ref().map(|kind| f64::from(u8::from(matches!(kind, OpeningKind::Window)))),
             o.reveal_side.map(|side| f64::from(u8::from(side))),
             read(convert::WALL_THICKNESS, o.wall_thickness_mm.filter(|_| !live)),
@@ -75,6 +76,9 @@ impl Placement {
         }
         let own =
             sizes(&self.entry).iter().find(|(input, _)| *input == name).map(|(_, own)| *own).or_else(|| name.strip_prefix("Input_"))?;
+        if kind == "text" {
+            return self.scripts.constants.get(&format!("string:{own}")).map(|s| json!(s));
+        }
         if [source::MATERIAL, source::LINE_STYLE, source::FILL_PATTERN].contains(&kind) {
             return self.scripts.constants.get(own)?.parse::<u32>().ok().map(Value::from);
         }
@@ -110,6 +114,13 @@ pub fn placed_parts(paths: &[PathBuf], tables: &Tables, cancelled: &dyn Fn() -> 
             work.push((key, entry, table));
         }
     }
+    // Variants of one part share a search result and run in order. Start
+    // the larger groups early so smaller parts can fill the remaining time.
+    // The result map and the order inside each group are independent of this.
+    work.sort_by_key(|(_, entry, table)| {
+        let fields = entry.part.as_ref().and_then(|part| part.parameters).unwrap_or(1).max(1);
+        std::cmp::Reverse(u64::from(fields) * table.len().min(MOST) as u64)
+    });
     let (next, stop) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicBool::new(false));
     let made = std::sync::Mutex::new(BTreeMap::new());
     let step = || {
@@ -122,17 +133,23 @@ pub fn placed_parts(paths: &[PathBuf], tables: &Tables, cancelled: &dyn Fn() -> 
             }
         }
     };
-    std::thread::scope(|scope| {
-        let threads = std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2)).min(work.len());
-        let running: Vec<_> =
-            (0..threads).filter_map(|_| std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(scope, step).ok()).collect();
+    std::thread::scope(|scope| -> Result<()> {
+        let mut running = Vec::new();
+        for _ in 0..openarchistudio_oas::library_parallelism().min(work.len()) {
+            match convert::worker().spawn_scoped(scope, step) {
+                Ok(thread) => running.push(thread),
+                Err(_) if running.is_empty() => return Err("not enough memory to read the library".into()),
+                Err(_) => break,
+            }
+        }
         while running.iter().any(|thread| !thread.is_finished()) {
             if cancelled() {
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-    });
+        Ok(())
+    })?;
     if cancelled() {
         return Err("cancelled".into());
     }
@@ -192,7 +209,8 @@ fn versions(
             let part = own.entry.part.as_mut()?;
             binary::placed(table, part, &mut own.scripts).ok()?;
             part.opening = serde_json::from_str(&wall).ok()?;
-            if let Some(opening) = &part.opening {
+            if let Some(opening) = &mut part.opening {
+                opening.assigned = !own.ids.is_empty() && own.ids.iter().all(|id| *id != 0);
                 for (name, size) in [("A", opening.width_mm), ("B", opening.height_mm)] {
                     part.sizes_mm.extend(size.filter(|mm| mm.is_finite() && *mm > 0.).map(|mm| (name.to_owned(), mm)));
                 }
@@ -205,9 +223,11 @@ fn versions(
     let mut made: Vec<Placed> = Vec::new();
     let mut shapes = Vec::new();
     let mut like = None;
+    let mut sections = convert::Sections::for_variants(left.len());
     while !left.is_empty() && made.len() < MOST && !stop.load(std::sync::atomic::Ordering::Relaxed) {
         let first = left.remove(0);
-        let (result, words, held) = convert::translated(catalog, &first.entry, Some((first.scripts.clone(), like.as_ref())));
+        let given = Some((first.scripts.clone(), like.as_ref()));
+        let (result, words, held) = convert::read_on_worker(catalog, &first.entry, given, &mut sections);
         let inputs: BTreeMap<String, String> = result
             .definition
             .iter()
@@ -222,7 +242,17 @@ fn versions(
                 .find(|(_, own)| *own == name)
                 .map_or_else(|| inputs.contains_key(&format!("Input_{name}")), |(input, _)| inputs.contains_key(*input))
         };
-        let fixed: Vec<_> = first.scripts.names.iter().filter(|name| words.contains(*name) && !given(name)).cloned().collect();
+        // A displayed string may also have selected a macro or a branch. Keep those
+        // placements distinct even though the label itself now reads an input.
+        let fixed: Vec<_> = first
+            .scripts
+            .names
+            .iter()
+            .filter(|name| {
+                words.contains(*name) && (!given(name) || inputs.get(&format!("Input_{name}")).is_some_and(|kind| kind == "text"))
+            })
+            .cloned()
+            .collect();
         // The wall's thickness goes on into the object's formulas, or the scripts needed it.
         let live = result.definition.as_ref().is_some_and(|d| d["locals"][0]["formula"] == "Wall Thickness");
         let wall = first.wall(&words, live, &inputs);
@@ -268,6 +298,41 @@ fn versions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_programs_preserve_values_issues_and_the_chosen_controls() {
+        convert::worker()
+            .spawn(|| {
+                let entry = Entry {
+                    path: "Panel.gsm".into(),
+                    part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+                    ..Entry::default()
+                };
+                let catalog = Catalog::default();
+                let mut sections = convert::Sections::for_variants(2);
+                let mut like = None;
+                for length in [900., 1300.] {
+                    let mut script = source::Scripts::default();
+                    script.scalar("reach", "length", length).unwrap();
+                    script.by_role.insert("3DSC".into(), "block reach,1,1".into());
+                    script.by_role.insert("2DSC".into(), "line_type 9\nline2 0,0,reach,0".into());
+                    let read = |cache: &mut convert::Sections| {
+                        convert::read_on_worker(&catalog, &entry, Some((script.clone(), like.as_ref())), cache)
+                    };
+                    let warm = read(&mut sections);
+                    let cold = read(&mut convert::Sections::default());
+                    assert_eq!(json!(warm), json!(cold));
+                    let definition = warm.0.definition.unwrap();
+                    let values = definition["parameters"].as_array().unwrap();
+                    assert!(values.iter().any(|p| p["name"] == "Input_reach" && p["value"].as_f64() == Some(length)));
+                    assert!(warm.0.issues.iter().any(|issue| issue.contains("line_type")));
+                    like = Some(warm.2);
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     #[test]
     fn a_list_a_placement_is_not_on_holds_no_input() {

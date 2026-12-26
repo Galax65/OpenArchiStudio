@@ -266,6 +266,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x99090647a4070c4a9ce88f5ec70d87fb => "multi-roof",
         0x1ae65a4c17af854b93e0005c987d5f5b => "railing",
         0xd5d14bf595714e4e8833f307fef2e569 => "railing-node",
+        0x9995f52972f9f744af1d1f24770725c3 => "railing-segment",
         0x14178fd9926df640b37cc63ba2c145b1 => "railing-point",
         0xe5385d96ad0ce44bb5024f5e907815dc => "dimension",
         0xcbee9357e232dd4fb216739ff6c806c4 => "witness",
@@ -426,6 +427,94 @@ impl Records {
     }
     pub fn one(&self, v: Data<'_>, kind: &str) -> Result<Data<'_>> {
         Ok(self.get(self.link(v, kind)?))
+    }
+}
+
+#[test]
+fn polygonal_opening_context_uses_the_hosting_axis_depth() {
+    let wall_id = Id::from_be_bytes([1; 16]);
+    let door_id = Id::from_be_bytes([2; 16]);
+    let part_id = Id::from_be_bytes([3; 16]);
+    let mut wall = vec![0; 700];
+    let mut door = vec![0; 320];
+    wall[..16].copy_from_slice(&door_id.to_be_bytes());
+    door[..16].copy_from_slice(&wall_id.to_be_bytes());
+    let put = |bytes: &mut [u8], at: usize, n: f64| bytes[at..at + 8].copy_from_slice(&n.to_le_bytes());
+    // The nominal wall is 210 mm thick. Its contour is 300 mm deep at the jamb.
+    let at = 126;
+    put(&mut wall, at + 16, 4.);
+    put(&mut wall, at + 77, 0.21);
+    put(&mut wall, at + 85, 0.21);
+    put(&mut wall, at + 153, 3.);
+    wall[at + 209] = 1;
+    wall[at + 210..at + 214].copy_from_slice(&247_u32.to_le_bytes());
+    wall[at + 215] = 31;
+    wall[at + 249] = 5;
+    wall[at + 257] = 1;
+    wall[at + 14 + 247 + 225] = 1;
+    for (j, x) in [0., 0., 4., 0., 4., 0.3, 0., 0.3, 0., 0.].into_iter().enumerate() {
+        put(&mut wall, at + 277 + j * 8, x);
+    }
+    put(&mut door, 123, 1.);
+    put(&mut door, 131, 2.);
+    put(&mut door, 255, 1.);
+    let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
+    for (id, kind, bytes) in [(wall_id, "wall", wall), (door_id, "door", door), (part_id, "part", Vec::new())] {
+        db.groups.entry(kind).or_default().push(id);
+        db.objects.insert(id, (kind, bytes));
+    }
+    for (normal, expected) in [(1., 300.), (0., 210.)] {
+        // A missing direction leaves the wall without an opening-aligned axis.
+        put(&mut db.objects.get_mut(&door_id).unwrap().1, 279, normal);
+        let mut hosts = super::library::HostIndex::read(&db, &|| false).unwrap();
+        let data = hosts.placed(&db, door_id, part_id, "door");
+        assert_eq!(data["wall_thickness_mm"], expected);
+        assert_eq!(data["wall_height_mm"], 3000.);
+    }
+}
+
+#[test]
+fn polygonal_opening_context_measures_each_insert_independently_of_link_order() {
+    let [wall, first, second, part] = [1, 2, 3, 4].map(|i| Id::from_be_bytes([i; 16]));
+    let put = |bytes: &mut [u8], at: usize, n: f64| bytes[at..at + 8].copy_from_slice(&n.to_le_bytes());
+    // Both starts are on the same straight face. The opposite face steps
+    // from 300 mm to 500 mm between them.
+    let mut profile = vec![0; 700];
+    let at = 126;
+    for (field, value) in [(16, 4.), (77, 0.21), (85, 0.21), (153, 3.)] {
+        put(&mut profile, at + field, value);
+    }
+    profile[at + 209] = 1;
+    profile[at + 210..at + 214].copy_from_slice(&295_u32.to_le_bytes());
+    profile[at + 215] = 31;
+    profile[at + 249] = 7;
+    profile[at + 257] = 1;
+    profile[at + 14 + 295 + 225] = 1;
+    for (i, x) in [0., 0., 4., 0., 4., 0.5, 2., 0.5, 2., 0.3, 0., 0.3, 0., 0.].into_iter().enumerate() {
+        put(&mut profile, at + 277 + i * 8, x);
+    }
+    let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
+    db.objects.insert(wall, ("wall", profile));
+    db.groups.entry("wall").or_default().push(wall);
+    db.objects.insert(part, ("part", Vec::new()));
+    for (id, x) in [(first, 1.), (second, 3.)] {
+        let mut door = vec![0; 320];
+        door[..16].copy_from_slice(&wall.to_be_bytes());
+        for (field, value) in [(123, 1.), (131, 2.), (255, x), (279, 1.)] {
+            put(&mut door, field, value);
+        }
+        db.groups.entry("door").or_default().push(id);
+        db.objects.insert(id, ("door", door));
+    }
+    for [a, b] in [[first, second], [second, first]] {
+        let bytes = &mut db.objects.get_mut(&wall).unwrap().1;
+        bytes[..16].copy_from_slice(&a.to_be_bytes());
+        bytes[16..32].copy_from_slice(&b.to_be_bytes());
+        let mut hosts = super::library::HostIndex::read(&db, &|| false).unwrap();
+        for (id, depth) in [(second, 500.), (first, 300.)] {
+            let data = hosts.placed(&db, id, part, "door");
+            assert_eq!(data["wall_thickness_mm"], depth);
+        }
     }
 }
 

@@ -63,6 +63,8 @@ pub(super) struct Panel {
     dependencies: usize,
     materials: Arc<Value>,
     reading: Option<Reading>,
+    /// Retry a failed automatic read only on a new selection or an explicit import.
+    requested: Option<usize>,
     /// Parts chosen by name that turned out not to be ready.
     missed: usize,
     pending: Option<(usize, Receiver<Views>)>,
@@ -182,6 +184,9 @@ impl Panel {
     /// selection while it runs skips intermediate requests. Closing the
     /// panel drops the receiver, so stale results cannot reach a new scan.
     fn update_preview(&mut self, model: &Arc<Model>, ctx: &Context) {
+        if self.requested != Some(self.active) {
+            self.requested = None;
+        }
         if let Some((index, rx)) = &self.pending {
             let result = match rx.try_recv() {
                 Ok(views) => views,
@@ -199,7 +204,8 @@ impl Panel {
         if self.preview.as_ref().is_some_and(|(index, _)| *index == self.active) {
             return;
         }
-        if self.reading.is_none() && self.rows.get(self.active).is_some_and(Row::listed) {
+        if self.reading.is_none() && self.requested.is_none() && self.rows.get(self.active).is_some_and(Row::listed) {
+            self.requested = Some(self.active);
             self.read_parts(vec![self.active], false, model, ctx);
         }
         let Some(def) = self.rows.get(self.active).and_then(|row| row.definition.as_ref()) else { return };
@@ -228,6 +234,9 @@ impl Panel {
 impl Panel {
     /// Read listed parts on a thread of their own, a few at a time.
     fn read_parts(&mut self, rows: Vec<usize>, bring: bool, model: &Arc<Model>, ctx: &Context) {
+        if self.reading.is_some() || self.result.is_some() {
+            return;
+        }
         let (Some(files), Some(reader)) = (self.files.clone(), self.reader) else { return };
         let guids: Vec<String> = rows.iter().filter_map(|&i| self.rows.get(i)).map(|row| row.guid.clone()).collect();
         let (sender, result) = mpsc::channel();
@@ -298,6 +307,27 @@ impl Panel {
 }
 
 impl Panel {
+    /// Lend the panel's JSON to the command. Only values still shared with a running
+    /// preview need a copy. Restore the originals on failure and on partial success.
+    fn load_selected(&mut self, load: impl FnOnce(&Value) -> Result<Value, String>) -> Result<Value, String> {
+        let mut selected: Vec<_> = self
+            .rows
+            .iter_mut()
+            .filter(|r| r.selected && r.selectable(self.partial, self.snapshots, self.update))
+            .filter_map(|r| r.definition.as_mut().map(Arc::make_mut))
+            .collect();
+        let materials = Arc::make_mut(&mut self.materials);
+        let mut args = json!({"update":self.update,"skip_failed":true});
+        args["objects"] = Value::Array(selected.iter_mut().map(|value| value.take()).collect());
+        args["materials"] = materials.take();
+        let result = load(&args);
+        *materials = args["materials"].take();
+        for (original, value) in selected.into_iter().zip(args["objects"].as_array_mut().into_iter().flatten()) {
+            *original = value.take();
+        }
+        result
+    }
+
     /// Note what an import did. True where everything asked for came in: nothing is left to say then.
     fn brought(&mut self, result: &Value) -> bool {
         let skipped: BTreeMap<&str, &str> = result["skipped"]
@@ -319,6 +349,28 @@ impl Panel {
         }
         done
     }
+}
+
+#[test]
+fn library_import_preserves_the_panel_on_error_without_copying_unshared_definitions() {
+    let mut panel = Panel::default();
+    let mut row = listed(&json!({"path":"Unit.gsm","guid":"id","status":"converted"}));
+    row.definition = Some(Arc::new(json!({"name":"Unit"})));
+    row.selected = true;
+    panel.rows.push(row);
+    panel.materials = Arc::new(json!({"Oak":{"color":5}}));
+    let preview = Arc::clone(&panel.materials);
+    let name = panel.rows[0].definition.as_ref().unwrap()["name"].as_str().unwrap().as_ptr();
+    let error = panel.load_selected(|args| {
+        assert_eq!(args["objects"][0]["name"].as_str().unwrap().as_ptr(), name);
+        assert_eq!(&args["materials"], preview.as_ref());
+        assert_eq!(preview["Oak"]["color"], 5);
+        Err("blocked".to_string())
+    });
+    assert_eq!(error.unwrap_err(), "blocked");
+    assert_eq!(panel.materials, preview);
+    assert!(panel.rows[0].selected);
+    assert_eq!(panel.rows[0].definition.as_ref().unwrap()["name"], "Unit");
 }
 
 /// Add the materials of one reading to those of the ones before it.
@@ -392,13 +444,9 @@ fn rows_of(mut report: Value, m: &Model, cancel: &AtomicBool) -> Reply {
     let materials = report.get_mut("materials").map(Value::take).unwrap_or_default();
     let entries = report["entries"].as_array_mut().ok_or("missing library entries")?;
     let mut rows = Vec::new();
-    for entry in entries {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("cancelled".into());
-        }
+    openarchistudio_core::files::check_library_entries(m, entries, &materials, Some(cancel), |entry, validation| {
         let path = entry["path"].as_str().unwrap_or_default().to_owned();
         let mut label = entry["name"].as_str().or_else(|| path.rsplit('/').next()).unwrap_or_default().to_owned();
-        let validation = entry.get("definition").is_some().then(|| openarchistudio_core::files::check_library_entry(m, entry, &materials));
         let mut status = entry["status"].as_str().unwrap_or_default().to_owned();
         let mut notes: Vec<String> =
             entry["issues"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_owned)).collect();
@@ -471,7 +519,8 @@ fn rows_of(mut report: Value, m: &Model, cancel: &AtomicBool) -> Reply {
         let definition = definition.map(Arc::new);
         let guid = entry["guid"].as_str().unwrap_or_default().to_owned();
         rows.push(Row { label, path, guid, search, status, notes, issue, placements, definition, exists, selected: false });
-    }
+        Ok(())
+    })?;
     rows.sort_by_key(|r| {
         (
             match r.status.as_str() {
@@ -709,7 +758,11 @@ impl BimApp {
                             });
                         });
                         controls::divider(ui, 409.);
-                        panel.update_preview(&self.session.model, ctx);
+                        // A completed batch can request an import this frame. Give it
+                        // priority over a preview of a newly highlighted row.
+                        if !apply && !stale {
+                            panel.update_preview(&self.session.model, ctx);
+                        }
                         ui.vertical(|ui| {
                             ui.set_width(355.);
                             if let Some(row) = panel.rows.get(panel.active) {
@@ -777,15 +830,18 @@ impl BimApp {
             popup::footer(ui, |ui| {
                 let count = panel.rows.iter().filter(|r| r.selected && r.selectable(panel.partial, panel.snapshots, panel.update)).count();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if let Some(reading) = panel.reading.as_ref().filter(|reading| reading.bring) {
-                        ui.label(format!("{} / {}", reading.done.load(Ordering::Relaxed), reading.parts));
-                        ui.spinner();
-                    } else if stale {
-                        refresh = ui.button(t("Refresh")).clicked();
+                    let idle = panel.reading.is_none() && panel.result.is_none();
+                    if stale {
+                        refresh = ui.add_enabled(idle, egui::Button::new(t("Refresh"))).clicked();
                     } else {
-                        apply |= ui.add_enabled(count > 0, egui::Button::new(format!("{} · {count}", t(msg!("Import"))))).clicked();
+                        apply |= ui.add_enabled(idle && count > 0, egui::Button::new(format!("{} · {count}", t(msg!("Import"))))).clicked();
                     }
                     close = ui.button(t("Cancel")).clicked();
+                    if let Some(reading) = &panel.reading {
+                        ui.spinner();
+                        ui.label(format!("{} / {}", reading.done.load(Ordering::Relaxed), reading.parts));
+                        ui.weak(t(msg!("Reading objects and dependencies…")));
+                    }
                 });
             });
         });
@@ -800,22 +856,13 @@ impl BimApp {
             return;
         }
         // Parts that are only listed are read first, and come in once they are.
+        apply &= panel.reading.is_none() && !stale;
         let ready = |r: &Row| r.selected && r.selectable(panel.partial, panel.snapshots, panel.update);
         let unread: Vec<usize> = panel.rows.iter().enumerate().filter(|(_, r)| apply && r.listed() && ready(r)).map(|(i, _)| i).collect();
         if !unread.is_empty() {
-            // What is being read to be looked at waits for its turn.
             panel.read_parts(unread, true, &self.session.model, ctx);
         } else if apply && panel.rows.iter().any(ready) {
-            let selected: Vec<_> = panel
-                .rows
-                .iter()
-                .filter(|r| r.selected && r.selectable(panel.partial, panel.snapshots, panel.update))
-                .filter_map(|r| r.definition.as_deref())
-                .collect();
-            match self.exec(
-                "object_load",
-                &json!({"objects":selected,"update":panel.update,"materials":panel.materials.as_ref(),"skip_failed":true}),
-            ) {
+            match panel.load_selected(|args| self.exec("object_load", args)) {
                 Ok(result) => {
                     if let Some(d) = self.ac.objects.dialog.as_mut() {
                         d.thumbnails.clear();
