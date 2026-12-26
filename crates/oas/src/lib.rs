@@ -4,6 +4,18 @@ use serde_json::{Value, json};
 pub const MAX_PACKAGE: usize = 64 << 20;
 pub const MAX_OBJECTS: usize = 10_000;
 pub const VERSION: u64 = 2;
+/// Leave capacity for interactive work. Conversion and validation run in
+/// separate phases, with at most one in-flight definition per worker.
+/// Default to four lanes to limit contention. A process can request a smaller
+/// pool or use up to eight workers when the machine has enough processors.
+pub fn library_parallelism() -> usize {
+    let available = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let limit = (available / 2).clamp(1, 8);
+    std::env::var("OPENARCHISTUDIO_LIBRARY_THREADS")
+        .ok()
+        .and_then(|s| s.parse::<std::num::NonZeroUsize>().ok())
+        .map_or(limit.min(4), |n| limit.min(n.get()))
+}
 
 const FIELDS: &[(&str, &str)] = &[
     ("id", "library_id"),

@@ -7507,15 +7507,30 @@ impl Model {
         }
         let mut v = serde_json::Map::new();
         let (mut images, mut objects) = (None, None);
+        // The sorted top level visits images before objects. Borrow the
+        // second section from the input, without buffering a second DOM.
+        let mut pending = top.get("objects").copied().map(RawValue::get);
         for (key, raw) in top {
             budget.check()?;
             if key == "images" {
-                images = known_members::<Picture>(raw.get(), budget)?;
+                if let Some(other) = pending.filter(|s| pair_sections(raw.get().len(), s.len(), budget)) {
+                    let (pictures, library) =
+                        rayon::join(|| known_members::<Picture>(raw.get(), budget), || known_members::<ObjectDefinition>(other, budget));
+                    (images, objects) = (pictures?, library?);
+                    budget.check()?;
+                    // Even a rejected map has had its fast attempt. Retry
+                    // each rejected section below in the original order.
+                    pending = None;
+                } else {
+                    images = known_members::<Picture>(raw.get(), budget)?;
+                }
                 if images.is_some() {
                     continue;
                 }
             } else if key == "objects" {
-                objects = known_members::<ObjectDefinition>(raw.get(), budget)?;
+                if let Some(text) = pending {
+                    objects = known_members::<ObjectDefinition>(text, budget)?;
+                }
                 if objects.is_some() {
                     continue;
                 }
@@ -13126,35 +13141,36 @@ impl Model {
     /// goes through them one by one, so what it says is what it always said (`a_check_on_every_core_..` holds the two together).
     fn tally_on_every_core(&self, progress: Option<&crate::progress::Progress>) -> Option<Tally<'_>> {
         use rayon::prelude::*;
-        // Rebuilding a cut component can cost more than checking thousands of
-        // plain members. Such components often have consecutive IDs, so avoid
-        // putting the entire reconstruction on one worker.
+        // A hosted library object can take as long as a cut solid to validate.
+        // Doors and windows often have consecutive IDs: batching by ID count
+        // alone can leave a whole building's openings on one worker.
         let expensive = |e: &Element| match e {
+            Element::Door(o) | Element::Window(o) => o.object.is_some(),
             Element::Component(c) => !c.solid_cuts.is_empty(),
             Element::Shell(sh) => !sh.solid_cuts.is_empty(),
             _ => false,
         };
-        let many_cuts = self.elements.len() >= 32 && self.elements.iter().filter(|(_, e)| expensive(e)).nth(31).is_some();
-        if !many_cuts && self.elements.len() < 20_000 {
+        let many_shapes = self.elements.len() >= 32 && self.elements.iter().filter(|(_, e)| expensive(e)).nth(31).is_some();
+        if !many_shapes && self.elements.len() < 20_000 {
             return None;
         }
         let all: Vec<(Id, &Element)> = self.elements.iter().map(|(id, e)| (*id, e)).collect();
-        let (mut size, mut cuts) = (0, 0);
+        let (mut size, mut shapes) = (0, 0);
         let batches: Vec<_> = all
             .split_inclusive(|(_, e)| {
                 size += 1;
-                if many_cuts && expensive(e) {
-                    cuts += 1
+                if many_shapes && expensive(e) {
+                    shapes += 1
                 }
-                if cuts < 4 && size < 4096 {
+                if shapes < 4 && size < 4096 {
                     return false;
                 }
-                (size, cuts) = (0, 0);
+                (size, shapes) = (0, 0);
                 true
             })
             .collect();
-        // The batches balance the expensive cuts. Counting individual elements here
-        // would put the bar near 100% while most of those cuts are still pending.
+        // The batches balance the expensive shapes. Counting individual elements here
+        // would put the bar near 100% while most of those shapes are still pending.
         if let Some(p) = progress {
             p.count_in_batches(batches.len());
         }
@@ -13176,7 +13192,7 @@ impl Model {
                 })
                 .collect::<Vec<_>>()
         };
-        let parts = if many_cuts { crate::view3d::render_pool()?.install(check) } else { check() };
+        let parts = if many_shapes { crate::view3d::render_pool()?.install(check) } else { check() };
         let mut whole = Tally::default();
         for part in parts {
             whole.join(part?)?;
@@ -16189,6 +16205,15 @@ fn fresh_uid() -> u64 {
     mix(nanos ^ u64::from(std::process::id()).rotate_left(32))
 }
 
+/// At most one transient JSON member per section. If the remaining
+/// budget no longer covers the project reader's estimate, stay serial.
+fn pair_sections(images: usize, objects: usize, budget: &crate::memory::Budget) -> bool {
+    let bytes = (images as u64).saturating_add(objects as u64);
+    images.min(objects) >= 256 << 10
+        && rayon::current_num_threads() > 1
+        && budget.left().is_none_or(|left| bytes.saturating_mul(crate::memory::PROJECT) <= left)
+}
+
 /// Large project maps can briefly cost more as intermediate JSON values
 /// than their final typed entries. Read one entry at a time. Leave duplicate
 /// keys and unfamiliar fields to the ordinary path, which keeps the last
@@ -16525,6 +16550,41 @@ mod tests {
     }
 
     #[test]
+    fn opening_validation_batches_merge_spans_and_recheck_the_first_bad_placement() {
+        let (mut m, [a, _, thin, narrow]) = doors_in_two_walls();
+        m.elements.remove(thin);
+        m.elements.remove(narrow);
+        let host = m.insert(wall(m.guid(100000), P2(0., 6000.), P2(60000., 6000.)));
+        let mut last = a;
+        for i in 0..36 {
+            let mut element = m.elements.get(a).unwrap().clone();
+            let Element::Door(o) = &mut element else { panic!("expected a door") };
+            o.host = m.guid(host);
+            o.offset = 1000. + f64::from(i) * 1500.;
+            last = m.insert(element);
+        }
+        let combined = m.tally_on_every_core(None).expect("hosted objects have their own batches");
+        m.check_shared(&combined).unwrap();
+        drop(combined);
+        let Element::Door(o) = m.elements.get_mut(last).unwrap() else { panic!("expected a door") };
+        o.offset = 1200.;
+        let overlap = m.check_shared(&m.tally_on_every_core(None).unwrap()).unwrap_err();
+        assert!(overlap.contains("overlap in wall"), "{overlap}");
+        let mut serial = Tally::default();
+        for (&id, e) in &m.elements {
+            m.check_element(id, e, &mut serial).unwrap();
+        }
+        assert_eq!(m.check_shared(&serial), Err(overlap));
+        drop(serial);
+        let Element::Door(o) = m.elements.get_mut(last).unwrap() else { panic!("expected a door") };
+        o.params.insert("Width".into(), serde_json::json!(700.));
+        assert!(m.tally_on_every_core(None).is_none());
+        let mut serial = Tally::default();
+        let err = m.check_element(last, m.elements.get(last).unwrap(), &mut serial).unwrap_err();
+        assert!(err.contains("form 1"), "{err}");
+    }
+
+    #[test]
     fn opening_validation_still_checks_the_placement_after_an_identical_shape() {
         let (mut m, [a, b, _, _]) = doors_in_two_walls();
         if let Some(Element::Door(o)) = m.elements.get_mut(b) {
@@ -16614,6 +16674,46 @@ mod tests {
         let mut m = Model::new("t");
         m.insert(wall(m.guid(100000), P2(0.0, 0.0), P2(0.5, 0.0)));
         assert!(m.check().unwrap_err().contains("short"));
+    }
+
+    #[test]
+    fn project_member_buffers_pair_only_large_sections_with_room_for_both() {
+        use crate::memory::{Budget, MARGIN, Meter, PROJECT};
+        let meter = Meter { used: || 0, free: || Some(MARGIN + (1 << 20)) };
+        let tight = Budget::with(&meter, 0, PROJECT).unwrap().unwrap();
+        let large = 256 << 10;
+        rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap().install(|| {
+            assert!(pair_sections(large, large, &Budget::none()));
+            assert!(!pair_sections(large, large, &tight));
+            assert!(!pair_sections(large, 2, &Budget::none()));
+            assert!(!pair_sections(2, large, &Budget::none()));
+        });
+    }
+
+    #[test]
+    fn project_member_buffers_pair_keeps_last_duplicate_and_the_other_maps_unknown_fields() {
+        let mut file: serde_json::Value = serde_json::from_str(&Model::new("Maps").to_json().unwrap()).unwrap();
+        let (id, image) = file["images"].as_object().unwrap().iter().next().unwrap();
+        let mut earlier = image.clone();
+        earlier["name"] = serde_json::json!("Superseded");
+        let duplicate = format!("{}:{earlier},", serde_json::to_string(id).unwrap());
+        file["objects"].as_object_mut().unwrap().values_mut().next().unwrap()["extra/field~"] = serde_json::json!(42);
+        let mut text = file.to_string();
+        let padding = " ".repeat(256 << 10);
+        for field in ["images", "objects"] {
+            let at = crate::project_file::top_level_key(&text, field).unwrap() + 1;
+            text.insert_str(at, &padding);
+            if field == "images" {
+                text.insert_str(at, &duplicate);
+            }
+        }
+        let budget = crate::memory::Budget::none();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        let fast = pool.install(|| Model::read_parts(&text, &budget)).unwrap().unwrap();
+        let whole = Model::whole_parts(&text, &budget).unwrap();
+        assert_eq!(fast, whole);
+        assert_eq!(fast.1.len(), 1);
+        assert!(fast.1[0].ends_with("/extra~1field~0"));
     }
 
     #[test]

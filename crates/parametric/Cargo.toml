@@ -16,6 +16,7 @@ laz = ["openarchistudio-formats/default"]
 oracles = ["openarchistudio-formats/oracles"]
 
 [dependencies]
+openarchistudio-oas.workspace = true
 openarchistudio-formats.workspace = true
 openarchistudio-i18n = { workspace = true }
 serde = { workspace = true }
