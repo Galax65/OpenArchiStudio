@@ -194,6 +194,12 @@ fn shift_symbol(y: &mut super::SymbolText, node: Option<SymbolNode>, d: P2) {
             }
         }
         Part::Fill => {
+            if node.is_none() {
+                for [x, y, _] in &mut y.circles {
+                    *x = shifted_text(x, d.0);
+                    *y = shifted_text(y, d.1);
+                }
+            }
             if let Ok(mut rings) = super::text_loops(&y.fill) {
                 let by = |p: &mut [openarchistudio_core::object::Expr; 2]| *p = [shifted(&p[0], d.0), shifted(&p[1], d.1)];
                 match node {

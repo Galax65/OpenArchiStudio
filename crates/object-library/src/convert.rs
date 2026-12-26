@@ -32,6 +32,8 @@ const MAIN_SIZES: [&str; 4] = ["Width", "Depth", "Height", "ObjectZ"];
 /// The most formulas named while a part is read. Most name what is never drawn.
 #[cfg(feature = "archicad")]
 const MAX_NAMES: usize = 32_768;
+#[cfg(feature = "archicad")]
+const MAX_DEFINITION: usize = 8 << 20;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
 #[derive(Debug, Serialize)]
@@ -932,7 +934,7 @@ impl Builder {
             gdl::inked(self, &mut v);
         }
         self.size += v.to_string().len();
-        if self.size > 8 << 20 {
+        if self.size > MAX_DEFINITION {
             return Err("generated definition too large".into());
         }
         self.data[key].as_array_mut().ok_or("expected array")?.push(v);

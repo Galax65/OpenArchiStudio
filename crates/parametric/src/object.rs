@@ -952,6 +952,9 @@ pub enum VAlign {
 #[serde(deny_unknown_fields)]
 pub struct Fill {
     pub rings: Vec<Vec<[Expr; 2]>>,
+    /// Circular boundaries and holes, in the same axes as the straight rings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub circles: Vec<Circle>,
     /// An annotation object's alone.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "type")]
     pub type_name: Option<String>,
@@ -972,11 +975,27 @@ pub struct Fill {
 impl Fill {
     /// Its numbers and formulas: its points' and its ground's.
     pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
-        self.rings.iter().flatten().flatten().chain(&self.ground)
+        let circles = self.circles.iter().flat_map(|c| c.centre.iter().chain([&c.radius]));
+        self.rings.iter().flatten().flatten().chain(circles).chain(&self.ground)
     }
 
     pub fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
-        self.rings.iter_mut().flatten().flatten().chain(&mut self.ground)
+        let circles = self.circles.iter_mut().flat_map(|c| c.centre.iter_mut().chain([&mut c.radius]));
+        self.rings.iter_mut().flatten().flatten().chain(circles).chain(&mut self.ground)
+    }
+
+    fn round<'a>(&'a self, mut n: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<Vec<P2>>, String> {
+        self.circles
+            .iter()
+            .map(|c| {
+                let centre = P2(n(&c.centre[0])?, n(&c.centre[1])?);
+                let radius = n(&c.radius)?;
+                if radius <= 0. {
+                    return Err("a fill circle needs a positive radius".into());
+                }
+                Ok(disc(centre, radius))
+            })
+            .collect()
     }
 }
 
@@ -1242,10 +1261,11 @@ impl Mark {
 
 /// A disc as the plan draws it.
 pub fn disc(centre: P2, radius: f64) -> Vec<P2> {
-    const SIDES: usize = 24;
-    let at = |k: usize| (std::f64::consts::TAU * k as f64 / SIDES as f64).sin_cos();
-    (0..SIDES).map(at).map(|(s, c)| P2(centre.0 + radius * c, centre.1 + radius * s)).collect()
+    let at = |k: usize| (std::f64::consts::TAU * k as f64 / DISC_SIDES as f64).sin_cos();
+    (0..DISC_SIDES).map(at).map(|(s, c)| P2(centre.0 + radius * c, centre.1 + radius * s)).collect()
 }
+
+const DISC_SIDES: usize = 24;
 
 /// The most rings a component's `fill` symbol has, and points a ring of it has: a circle sketched round is chords of 5
 /// degrees at most. (An annotation object's fill has its own limits, `annotation::check`.)
@@ -3844,11 +3864,12 @@ impl ObjectDefinition {
             return Ok(None);
         }
         if let Some(f) = &sym.fill
-            && (f.rings.is_empty() || f.rings.len() > MAX_LOOPS || f.rings.iter().any(|l| l.len() < 3 || l.len() > MAX_LOOP_POINTS))
+            && (!(1..=MAX_LOOPS).contains(&(f.rings.len() + f.circles.len()))
+                || f.rings.iter().any(|l| l.len() < 3 || l.len() > MAX_LOOP_POINTS))
         {
             return Err(said(format!(
                 "its fill takes 1 to {MAX_LOOPS} rings, each of 3 to {MAX_LOOP_POINTS} points, not {} rings of {} points",
-                f.rings.len(),
+                f.rings.len() + f.circles.len(),
                 f.rings.iter().map(|l| l.len().to_string()).collect::<Vec<_>>().join(", ")
             )));
         }
@@ -3886,6 +3907,7 @@ impl ObjectDefinition {
                 }
                 rings.push(ring);
             }
+            rings.extend(f.round(&mut n)?);
             // Where a mask encloses nothing for these values there is nothing to hide.
             if sym.mask {
                 return Ok(Some((Mark::Mask(rings), sub, ink)));
@@ -5200,6 +5222,23 @@ mod tests {
             assert!(e.contains(why) && e.contains("symbol 1"), "{e}");
         }
         assert!(object(json!([[2, 10, 0]]), "annotation").unwrap_err().contains("annotation"));
+    }
+
+    #[test]
+    fn a_round_fill_tracks_its_centre_and_radius_like_a_disc() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"R","value":35,"instance":true}],
+            "types":{"T":{}},
+            "symbols":[{"fill":{"rings":[],"circles":[{"centre":["R",0],"radius":"R / 2"}],"ground":-1}}]
+        }))
+        .unwrap();
+        f.rename_parameter("R", "Size");
+        for r in [35., 80.] {
+            let values = f.values("T", &BTreeMap::from([("Size".into(), json!(r))])).unwrap();
+            let Mark::Fill { rings, ground, .. } = &f.marks(&values).unwrap()[0] else { panic!() };
+            assert_eq!(rings, &[disc(P2(r, 0.), r / 2.)]);
+            assert_eq!(*ground, Some(Ground::Paper));
+        }
     }
 
     /// Each symbol alone, as a plan draws it (what a front end boxes and lights it by): its mark sized by the values, none where

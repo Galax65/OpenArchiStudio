@@ -2719,7 +2719,8 @@ pub static ALL: &[Command] = &[
          number of the view's pen set, 1 to 255, or a formula of one; any other is the element's own. Its `style` (a line style, for \
          its line pattern) and its fill's `pattern` name one of the project's or such an input or choice. A component's fill takes \
          fixed: true for a pattern that lies by the project's axes, and `ground`, what is under the pattern: a pen, -1 for paper, \
-         0 for nothing. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
+         0 for nothing. A fill may have `circles` alongside `rings`. Each circle has centre [x,y] and a positive radius, \
+         numbers or formulas. Use rings: [] for circles alone. Use form, symbol, parameter, dimension, ref_plane or ref_line to patch one item \
          and delete_form, delete_symbol, delete_parameter, delete_dimension, delete_ref_plane or delete_ref_line to remove items. \
          Load .oas by path or pass an OAS record as definition. Preview with dry_run. \
          Use object_export to write .oas or .oaslib, \

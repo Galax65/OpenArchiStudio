@@ -449,6 +449,8 @@ struct SymbolText {
     style: String,
     /// A fill's rings: each its points, one a line, numbers or formulas, a blank line between rings.
     fill: String,
+    /// Centre X, Y and radius of each circular boundary.
+    circles: Vec<[String; 3]>,
     /// An annotation fill's project type: `Masking`, `Solid Black`, a hatch; blank, solid black.
     fill_type: String,
     /// The project's text type its label is drawn in; blank, the object's stroke lettering.
@@ -497,6 +499,7 @@ impl SymbolText {
             align: LabelAlign::Left,
             style: String::new(),
             fill: String::new(),
+            circles: Vec::new(),
             fill_type: String::new(),
             text_type: String::new(),
             letter_spacing: Vec::new(),
@@ -555,6 +558,7 @@ impl SymbolText {
         } else if let Some(f) = &y.fill {
             t.part = Part::Fill;
             t.fill = loops_text(&f.rings);
+            t.circles = f.circles.iter().map(|c| [ex(&c.centre[0]), ex(&c.centre[1]), ex(&c.radius)]).collect();
             t.fill_type = f.type_name.clone().unwrap_or_default();
             t.pattern = f.pattern.clone().unwrap_or_default();
             (t.fixed, t.ground) = (f.fixed, f.ground.as_ref().map(expr_text).unwrap_or_default());
@@ -597,8 +601,16 @@ impl SymbolText {
                 let type_name = (!self.fill_type.trim().is_empty()).then(|| self.fill_type.clone());
                 let pattern = (!self.pattern.trim().is_empty()).then(|| self.pattern.trim().to_string());
                 let ground = (!self.ground.trim().is_empty()).then(|| text_expr(&self.ground));
-                let fill =
-                    openarchistudio_core::object::Fill { rings: text_loops(&self.fill)?, type_name, pattern, fixed: self.fixed, ground };
+                let circles =
+                    self.circles.iter().map(|[x, y, r]| Circle { centre: [text_expr(x), text_expr(y)], radius: text_expr(r) }).collect();
+                let fill = openarchistudio_core::object::Fill {
+                    rings: text_loops(&self.fill)?,
+                    circles,
+                    type_name,
+                    pattern,
+                    fixed: self.fixed,
+                    ground,
+                };
                 Symbol { fill: Some(fill), ..base }
             }
             Part::Line => Symbol { line: text_profile(&self.line)?, ..base },
@@ -1665,6 +1677,16 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
                 .inner;
             r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, format!("{} {n}", t("Symbol Points"))));
             ui.end_row();
+            if y.part == Part::Fill {
+                for (j, circle) in y.circles.iter_mut().enumerate() {
+                    for (title, value) in [t("Symbol Centre X"), t("Symbol Centre Y"), t("Radius")].into_iter().zip(circle) {
+                        let label = format!("{} {} · {title}", t("Circle"), j + 1);
+                        ui.label(&label);
+                        field(ui, format!("{label} {n}"), value, w);
+                        ui.end_row();
+                    }
+                }
+            }
             if y.part == Part::Line {
                 ui.label(t("Line Style"));
                 pick_name(ui, ("fe-symbol-style", i), format!("{} {n}", t("Symbol Line Style")), &mut y.style, &choices.line_styles, w);
@@ -2653,6 +2675,7 @@ mod tests {
         let n = Expr::Number;
         let region = Symbol {
             fill: Some(openarchistudio_core::object::Fill {
+                circles: vec![Circle { centre: [n(70.), n(30.)], radius: Expr::Formula("Width / 10".into()) }],
                 rings: vec![
                     vec![[n(0.0), n(0.0)], [Expr::Formula("Width".into()), n(0.0)], [n(0.0), n(400.0)]],
                     vec![[n(10.0), n(10.0)], [n(50.0), n(10.0)], [n(10.0), n(50.0)]],

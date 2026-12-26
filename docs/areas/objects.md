@@ -1642,8 +1642,11 @@ tall, `at` the middle of the line, started, centred or ended there (`Align`); `{
 sets the horizontal anchor. A `dot` is a `Circle`, drawn solid in ink. Everything
 numeric is checked finite and within `MAX_COORD`; a label's height and a dot's radius must be above zero.
 
-A `fill` is one filled area, `{rings, type?, pattern?, fixed?, ground?}`: closed rings of points (numbers or formulas, as a `line`'s; the last
-point joins the first, so it isn't repeated). Which of the other two it takes depends on what the object draws on, and
+A `fill` describes one area with `{rings, circles?, type?, pattern?, fixed?, ground?}`. A ring joins its last point to its first.
+Each circle keeps its centre and radius as numbers or formulas. For instance,
+`{"rings":[],"circles":[{"centre":["Width / 2",0],"radius":"Width / 4"}]}` follows the object's width.
+The editor can move and resize the circle. Only the drawing breaks it into the same chords as a disc. A circle counts
+as one boundary and may enclose a hole or itself form a hole. Which attributes a fill takes depends on what the object draws on, and
 `ObjectDefinition::check` refuses the wrong one:
 
 - A **component** object's is a plan mark. It takes `pattern`, the project's fill pattern by name (drafting or model, as a filled

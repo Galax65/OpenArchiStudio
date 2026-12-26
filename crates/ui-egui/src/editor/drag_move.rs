@@ -536,6 +536,7 @@ impl ObjectEditor {
                     // A filled area goes with it: every point of every ring.
                     if let Some(f) = y.fill.as_mut() {
                         ok &= f.rings.iter_mut().flatten().all(by);
+                        ok &= f.circles.iter_mut().all(|c| by(&mut c.centre));
                     }
                     if !ok {
                         let was = Origin::back(&names.origin.symbols, i);

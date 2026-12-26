@@ -783,7 +783,8 @@ fn an_area_has_the_pattern_the_inputs_give_it_over_its_ground() {
     assert_eq!(fill(4), [json!("Input_hatch"), json!(-1), json!(null)], "it lies by the polygon");
     assert_eq!((fill(5), &marks[5]["mask"]), ([json!(null), json!(null), json!(null)], &json!(null)), "all pen");
     assert_eq!((fill(7), &marks[7]["mask"], &marks[7]["pen"]), ([json!(null), json!(null), json!(null)], &json!(true), &json!(19)));
-    assert_eq!(marks[8]["fill"]["rings"][0].as_array().unwrap().len(), 60, "a circle by its chords");
+    assert_eq!(marks[8]["fill"]["circles"], json!([{"centre":["1000","1000"],"radius":"1000"}]));
+    assert_eq!(marks[8]["fill"]["rings"], json!([]));
     assert!(marks.iter().all(|mark| mark["fill"]["outlined"].is_null()), "{object}");
     assert!(!issues.iter().any(|issue| issue.contains("fill")), "{issues:?}");
     assert_eq!((named(&object, "fillpattern"), &object["fill_patterns"]), (vec![("Input_hatch".into(), String::new())], &json!(null)));

@@ -95,6 +95,7 @@ pub fn marks_indexed<'a>(object: &'a ObjectDefinition, values: &BTreeMap<String,
                 }
                 rings.push(pts);
             }
+            rings.extend(f.round(&mut n)?);
             if rings.is_empty() {
                 return Err(said("a fill needs a ring".into()));
             }
@@ -235,10 +236,10 @@ pub fn check(object: &ObjectDefinition) -> Result<(), String> {
             return Err(said("it takes a `line` of up to 64 points, an `arc`, a `text`, a `dot` or a `fill`, one of them".into()));
         }
         if let Some(f) = &sym.fill {
-            if f.rings.is_empty() || f.rings.len() > MAX_RINGS {
+            if !(1..=MAX_RINGS).contains(&(f.rings.len() + f.circles.len())) {
                 return Err(said(format!("a fill takes 1 to {MAX_RINGS} rings")));
             }
-            if f.rings.iter().map(Vec::len).sum::<usize>() > MAX_FILL_POINTS {
+            if f.rings.iter().map(Vec::len).sum::<usize>() + f.circles.len() * super::DISC_SIDES > MAX_FILL_POINTS {
                 return Err(said(format!("a fill takes at most {MAX_FILL_POINTS} points")));
             }
             for ring in &f.rings {

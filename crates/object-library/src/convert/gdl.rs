@@ -691,6 +691,7 @@ impl Context<'_> {
     ) -> Result<()> {
         let marks = ["forms", "symbols"].map(|key| b.data[key].as_array().map_or(0, Vec::len));
         let before = self.projection.clone();
+        let base = b.size;
         b.vars.clone_from(inputs);
         b.guard = None;
         b.surface.clear();
@@ -701,6 +702,13 @@ impl Context<'_> {
         let Err(why) = self.run(b, entry, scripts, role, origin) else { return Ok(()) };
         let Some(test) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on) else { return Err(why) };
         let stopped = self.drawn(b, marks);
+        // A plan retry replaces the discarded marks. Charge model exploration cumulatively:
+        // the bodies produced while resolving a model choice still count against its work limit.
+        let plan = role == "2DSC";
+        let stopped_size = b.size;
+        if plan {
+            b.size = base;
+        }
         let mut sides = Vec::new();
         for answer in [true, false] {
             self.projection = before.clone();
@@ -709,6 +717,9 @@ impl Context<'_> {
             b.shared.answers.pop();
             let own = self.drawn(b, marks);
             if result.is_err() {
+                if plan {
+                    b.size = stopped_size;
+                }
                 self.redraw(b, stopped);
                 return Err(why);
             }
@@ -719,6 +730,15 @@ impl Context<'_> {
         let [other_forms, other_symbols] = no;
         let lists = [merge(b, &test, forms, other_forms)?, merge(b, &test, symbols, other_symbols)?];
         let projection = on.or(b, &test, off)?;
+        if plan {
+            // Include the new visibility conditions in the same mark budget.
+            b.size = base + lists.iter().flatten().map(|item| item.to_string().len()).sum::<usize>();
+            if b.size > MAX_DEFINITION {
+                b.size = stopped_size;
+                self.redraw(b, stopped);
+                return Err("generated definition too large".into());
+            }
+        }
         self.redraw(b, (lists, projection));
         Ok(())
     }
@@ -1247,12 +1267,19 @@ impl Context<'_> {
     ) -> Result<()> {
         let mut rings: Vec<Vec<[String; 2]>> =
             outline.rings.iter().filter(|(points, _)| points.len() > 3).map(|(p, _)| p[..p.len() - 1].to_vec()).collect();
+        let mut circles = Vec::new();
         for ([u, v], r) in &outline.circles {
-            let mut ring = frame.chords([u, v], r, ["0", "360"])?;
-            ring.pop();
-            rings.push(ring);
+            let arc = frame.arc([u, v], r, ["0", "360"])?;
+            if let Some(circle) = arc.get("arc") {
+                circles.push(json!({"centre":circle["centre"],"radius":circle["radius"]}));
+            } else {
+                // A non-uniform transform makes this an ellipse.
+                let mut ring = frame.chords([u, v], r, ["0", "360"])?;
+                ring.pop();
+                rings.push(ring);
+            }
         }
-        if rings.is_empty() {
+        if rings.is_empty() && circles.is_empty() {
             return Ok(());
         }
         let [lines, ground] = inks;
@@ -1260,6 +1287,9 @@ impl Context<'_> {
         // Said even where nothing is under the pattern: rings of no area then draw nothing.
         let ground = number(&ground).map_or_else(|_| json!(ground), |pen| json!(pen as i64));
         let mut fill = json!({"rings":rings,"pattern":hatch,"ground":ground});
+        if !circles.is_empty() {
+            fill["circles"] = json!(circles);
+        }
         // The pattern lies by the drawing unless the polygon has directions of its own.
         if marks & 8 == 0 {
             fill["fixed"] = json!(true);
