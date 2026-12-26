@@ -323,22 +323,37 @@ mod tests {
                     }
                 });
             }
-            let most = |free| {
-                for _ in 0..12 {
+            // The tokens change hands as the machine gets to it, which other tests may keep busy: until they have, for 20 s at most.
+            let most = |free, reached: fn(usize) -> bool| {
+                let mut seen = 0;
+                for _ in 0..200 {
                     load.now(0.0, free);
-                    std::thread::sleep(Duration::from_millis(10));
+                    std::thread::sleep(Duration::from_millis(60));
+                    let at_work = (0..40).map(|_| {
+                        std::thread::sleep(Duration::from_millis(1));
+                        busy.load(Ordering::Relaxed)
+                    });
+                    seen = at_work.max().unwrap_or_default();
+                    if reached(seen) {
+                        break;
+                    }
                 }
-                let seen = (0..40).map(|_| {
-                    std::thread::sleep(Duration::from_millis(1));
-                    busy.load(Ordering::Relaxed)
-                });
-                seen.max().unwrap_or_default()
+                seen
             };
-            let (little, plenty) = (most(1000), most(20_000));
+            let (little, plenty) = (most(1000, |n| n <= 1), most(20_000, |n| n > 6));
             ended.store(true, Ordering::Relaxed);
             assert!(little <= 1 && plenty > 6, "{little} at work with little memory, {plenty} with plenty");
         });
-        assert_eq!((load.working().tokens, load.client.available().unwrap()), (0, load.most));
+        // What was kept back comes back too.
+        let all = || (load.working().tokens, load.client.available().unwrap()) == (0, load.most);
+        for _ in 0..400 {
+            load.now(0.0, 20_000);
+            if all() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(all(), "{} free of {}", load.client.available().unwrap(), load.most);
     }
 
     #[test]

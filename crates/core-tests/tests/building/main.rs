@@ -74,6 +74,7 @@ mod storm_tests;
 mod structure_tests;
 mod takeoff_tests;
 mod wall_mitre_tests;
+mod wall_shape_tests;
 mod wall_top_offset_tests;
 mod walls_index_tests;
 mod walls_profile_tests;

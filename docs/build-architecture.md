@@ -207,6 +207,10 @@ Another session went through the commits up to `5add2de8f`. Each of its findings
 - `cargo fmt` reads the workspace on one thread, 12 s, longer than most builds: each crate is checked by a process of its own, 6 s for all and under 2 s
   for one but the window's.
 
+The names of the tests in the sources, and not of those that ran, were then compared with the sources before this work. `wall_shape_tests.rs`, 23 tests of
+slanted, curved and profiled walls, had lost its `mod` in `13bd3ed41`, long before: nothing built it, and the split left it out for that. All 23 pass and are
+back, in `core-tests`, and a test of `cargo verify` now holds every source to being a module of its crate.
+
 ### 8. What ships
 
 The applications as they ship were compared with those of `0a3e8c680`, before the core was split: a project of 190 MB opened from Archicad, saved, and

@@ -563,6 +563,36 @@ mod tests {
         assert_eq!(inline_tests("fn a() {}"), 9);
     }
 
+    /// A source no `mod` names is not compiled, and its tests are neither run nor missed.
+    #[test]
+    fn every_source_is_a_module_of_its_crate() {
+        let root = crate::root().unwrap();
+        let folders = ["crates", "apps"].iter().flat_map(|part| std::fs::read_dir(root.join(part)).unwrap());
+        let mut apart = Vec::new();
+        for folder in folders.map(|f| f.unwrap().path()) {
+            let files = rust_files(["src", "tests"].map(|part| folder.join(part)).into());
+            let texts: BTreeMap<&Path, String> = files.iter().map(|f| (f.as_path(), std::fs::read_to_string(f).unwrap())).collect();
+            let says = |file: &Path, line: &str| texts.get(file).is_some_and(|t| t.lines().any(|l| l.trim().ends_with(line)));
+            for file in &files {
+                let (name, within) = (file.file_name().unwrap().to_str().unwrap(), file.parent().unwrap());
+                let program = within.ends_with("tests") && within.parent() == Some(&folder);
+                if program || matches!(name, "main.rs" | "lib.rs") {
+                    continue;
+                }
+                // `a/mod.rs` is the module `a`, as `a.rs` beside the folder is.
+                let own = if name == "mod.rs" { within } else { &file.with_extension("") };
+                let (owner, module) = (own.parent().unwrap(), format!("mod {};", own.file_name().unwrap().to_str().unwrap()));
+                let above = ["lib.rs", "main.rs", "mod.rs"].map(|n| owner.join(n)).into_iter().chain([owner.with_extension("rs")]);
+                // A module in a module written in the file, or one whose place is given.
+                let placed = format!("{name}\"]");
+                if !above.into_iter().any(|f| says(&f, &module)) && !texts.keys().any(|f| says(f, &placed)) {
+                    apart.push(file.strip_prefix(&root).unwrap().to_path_buf());
+                }
+            }
+        }
+        assert!(apart.is_empty(), "no `mod` names these sources, so nothing builds them: {apart:#?}");
+    }
+
     #[test]
     fn a_test_a_macro_makes_can_be_anywhere_the_macro_is() {
         // Not written out, or this file would have such a macro.

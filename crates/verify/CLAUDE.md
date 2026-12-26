@@ -16,7 +16,8 @@ it is, with the measurements, in [the build's architecture](../../docs/build-arc
   from the source's folder, the crate's and the repository's. A path a test puts together of parts counts by the longest part that names a
   folder. `testdata/` also reaches all of its crate's tests, `OUTSIDE` has the folders read by a name no source writes, `APART` those nobody reads but by name, and any other
   file no source names reaches everything. `may_have` leaves out of a run by a test's name the programs whose sources don't have the word; a crate with a
-  macro that makes tests is never left out.
+  macro that makes tests is never left out. A source no `mod` names is built by nobody and its tests are missed by nobody, so
+  `every_source_is_a_module_of_its_crate` fails on one.
 - `load.rs`: how many processors the builds and the tests may work on, one budget of tokens that Cargo and the compiler draw from too (the
   jobserver protocol). A seventh of the processors is never touched. Those that other programs keep busy are taken off, and while less than
   `COMFORT` (5500 MB) is free two more go with each look, until each program has the one thread it cannot do without. They come back

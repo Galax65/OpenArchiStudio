@@ -776,7 +776,7 @@ fn layered(m: &Model, s: Solid) -> Vec<Solid> {
 /// [`layered`], each piece with the place of its layer among its type's, none where it has no layers. A wall's layer carries its
 /// function in its visibility bits ([`crate::object::visibility::with_layer`]): a view hiding Walls > Finish leaves it out. A
 /// framing member is no layer's: Walls > Framing shows and hides it.
-pub(crate) fn layered_with(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
+pub fn layered_with(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
     let Some(Element::Wall(w)) = m.elements.get(s.owner()) else { return layers_of(m, s) };
     let layers = m.type_layers("wall", &w.type_name);
     let member = crate::object::visibility::framing(s.vis()) == Some(true);
