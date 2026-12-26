@@ -217,6 +217,40 @@ pub fn json(text: &str, budget: &Budget) -> Result<Value, String> {
         .map_err(|e| budget.check().err().unwrap_or_else(|| e.to_string()))
 }
 
+/// Read the members of a JSON object one at a time under the same depth and
+/// memory checks as [`json`]. A caller rejecting a member or an unexpected
+/// shape gets `false` and discards its partial result for the ordinary reader.
+/// Cancellation and memory exhaustion always stop the read.
+pub fn json_members(text: &str, budget: &Budget, mut accept: impl FnMut(String, Value) -> bool) -> Result<bool, String> {
+    struct Members<'a>(&'a Budget, &'a mut dyn FnMut(String, Value) -> bool);
+
+    impl<'de> Visitor<'de> for Members<'_> {
+        type Value = ();
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("a JSON object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            while let Some(key) = map.next_key::<String>()? {
+                let value = map.next_value_seed(Metered(self.0))?;
+                self.0.check().map_err(<A::Error as de::Error>::custom)?;
+                if !(self.1)(key, value) {
+                    return Err(de::Error::custom("read the object as a whole"));
+                }
+                self.0.check().map_err(<A::Error as de::Error>::custom)?;
+            }
+            Ok(())
+        }
+    }
+
+    budget.check()?;
+    let mut de = serde_json::Deserializer::from_str(text);
+    let ok = de.deserialize_map(Members(budget, &mut accept)).and_then(|()| de.end()).is_ok();
+    budget.check()?;
+    Ok(ok)
+}
+
 struct Metered<'a>(&'a Budget);
 
 impl<'de> DeserializeSeed<'de> for Metered<'_> {
@@ -341,6 +375,26 @@ mod tests {
         w.sample(at(gb, 8 * gb));
         assert_eq!(w.sample(at(gb + gb / 4, gb)), None, "a quarter of a gigabyte is not swapping");
         assert_eq!(w.sample(at(2 * gb, gb)), Some(Swap::Began(gb)));
+    }
+
+    #[test]
+    fn project_member_buffers_keep_the_budget_inside_each_entry_and_stop_on_refusal() {
+        let input = format!(r#"{{"data":[{}]}}"#, vec!["0"; 1000].join(","));
+        let mut count = 0;
+        let result = json_members(&input, &budget(8_000_000), |_, _| {
+            count += 1;
+            true
+        });
+        assert!(result.unwrap_err().contains("memory"));
+        assert_eq!(count, 0);
+        let ok = json_members(r#"{"one":1,"two":2}"#, &Budget::none(), |_, _| {
+            count += 1;
+            false
+        })
+        .unwrap();
+        assert!(!ok);
+        assert_eq!(count, 1);
+        assert!(!json_members("[]", &Budget::none(), |_, _| true).unwrap());
     }
 
     #[test]

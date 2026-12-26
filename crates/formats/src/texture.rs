@@ -200,10 +200,11 @@ impl Texture {
 }
 
 /// A level of a picture's mip chain: rows of RGB, a pixel of each level the average of four of the one before.
+#[derive(Clone)]
 pub struct Level {
     w: usize,
     h: usize,
-    rgb: Vec<u8>,
+    rgb: Arc<Vec<u8>>,
 }
 
 impl Level {
@@ -248,7 +249,7 @@ impl Level {
                 }
             }
         }
-        Level { w, h, rgb }
+        Level { w, h, rgb: Arc::new(rgb) }
     }
 }
 
@@ -270,7 +271,25 @@ fn chain(base: Level) -> Vec<Level> {
 pub struct Picture {
     name: String,
     png: Arc<Vec<u8>>,
-    levels: Arc<Vec<Level>>,
+    pixels: Arc<Pixels>,
+}
+
+/// The original is always decoded and validated on read. Sheets that only
+/// carry it through to print need no reduced copies. A first thumbnail or
+/// texture builds those once, shared by every view and undo snapshot.
+struct Pixels {
+    full: Level,
+    levels: OnceLock<Arc<Vec<Level>>>,
+}
+
+impl Pixels {
+    fn new(full: Level) -> Arc<Self> {
+        Arc::new(Self { full, levels: OnceLock::new() })
+    }
+
+    fn levels(&self) -> &Arc<Vec<Level>> {
+        self.levels.get_or_init(|| Arc::new(chain(self.full.clone())))
+    }
 }
 
 impl std::fmt::Debug for Picture {
@@ -301,7 +320,7 @@ impl TryFrom<PictureFile> for Picture {
         let bytes = unbase64(&f.png).ok_or("a picture's data isn't base64")?;
         let base = decode(&bytes).map_err(|e| format!("picture `{}`: {e}", f.name))?;
         // Material imports already resized the stored file. Placed drawings keep their larger raster.
-        Ok(Picture { name: f.name, png: Arc::new(bytes), levels: Arc::new(chain(shrunk(base))) })
+        Ok(Picture { name: f.name, png: Arc::new(bytes), pixels: Pixels::new(shrunk(base)) })
     }
 }
 
@@ -358,7 +377,7 @@ impl Picture {
             whole = false;
             base = base.halved();
         };
-        Ok(Picture { name: name.chars().take(MAX_TEXT).collect(), png: Arc::new(file), levels: Arc::new(chain(base)) })
+        Ok(Picture { name: name.chars().take(MAX_TEXT).collect(), png: Arc::new(file), pixels: Pixels::new(base) })
     }
 
     /// The same, kept at most `side` px a side ([`MAX_SIDE`] at most): an image fill's at [`FILL_MAX_SIDE`].
@@ -386,12 +405,13 @@ impl Picture {
             return Picture::import(name, &file);
         }
         let base = decode(&file)?;
-        Ok(Picture { name: name.chars().take(MAX_TEXT).collect(), png: Arc::new(file), levels: Arc::new(chain(shrunk(base))) })
+        Ok(Picture { name: name.chars().take(MAX_TEXT).collect(), png: Arc::new(file), pixels: Pixels::new(shrunk(base)) })
     }
 
     /// Its pixels at its full size: its width and height, px, and their red, green and blue, row by row from the top.
     pub fn pixels(&self) -> (usize, usize, &[u8]) {
-        self.levels.first().map_or((0, 0, &[][..]), |l| (l.w, l.h, &l.rgb[..]))
+        let base = &self.pixels.full;
+        (base.w, base.h, &base.rgb)
     }
 
     /// The file it is kept as: a PNG, or a JPEG as it came.
@@ -413,7 +433,7 @@ impl Picture {
             return Some(hit);
         }
         let base = decode(bytes).ok().filter(|l| l.w.max(l.h) <= FILL_MAX_SIDE)?;
-        let picture = Picture { name: name.into(), png: Arc::new(bytes.to_vec()), levels: Arc::new(chain(base)) };
+        let picture = Picture { name: name.into(), png: Arc::new(bytes.to_vec()), pixels: Pixels::new(base) };
         if let Ok(mut r) = read.lock() {
             r.insert(name, picture.clone());
         }
@@ -426,16 +446,15 @@ impl Picture {
 
     /// Its width and height, px.
     pub fn size(&self) -> (usize, usize) {
-        self.levels.first().map_or((0, 0), |l| (l.w, l.h))
+        (self.pixels.full.w, self.pixels.full.h)
     }
 
     /// Its pixels scaled to `w` by `h` px as straight RGBA, all opaque (a picture is kept over white): taken from the smallest
     /// level at least that wide, each pixel the blend of the four nearest.
     pub fn rgba(&self, w: u32, h: u32) -> Vec<u8> {
         let (w, h) = (w.max(1) as usize, h.max(1) as usize);
-        let Some(level) = self.levels.iter().rev().find(|l| l.w >= w).or_else(|| self.levels.first()) else {
-            return vec![255; w * h * 4];
-        };
+        let base = &self.pixels.full;
+        let level = if w > (base.w / 2).max(1) { base } else { self.pixels.levels().iter().rev().find(|l| l.w >= w).unwrap_or(base) };
         let (lw, lh) = (level.w.max(1), level.h.max(1));
         let pixel = |x: i64, y: i64| -> [f64; 3] {
             let (x, y) = (x.clamp(0, lw as i64 - 1) as usize, y.clamp(0, lh as i64 - 1) as usize);
@@ -585,7 +604,7 @@ fn reduce_png(bytes: &[u8], side: usize) -> Result<Level, String> {
             flush(&mut rgb, row, y);
         }
     }
-    Ok(Level { w: cols, h: rows, rgb })
+    Ok(Level { w: cols, h: rows, rgb: Arc::new(rgb) })
 }
 
 fn png_size(bytes: &[u8]) -> Option<(u64, u64)> {
@@ -635,7 +654,7 @@ fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
         // Keep RGB scanlines directly. Composite alpha over white only for
         // images which carry it. This avoids an intermediate RGBA pixmap.
         if frame.color_type == png::ColorType::Rgb {
-            return Ok(Level { w, h, rgb: pixels });
+            return Ok(Level { w, h, rgb: Arc::new(pixels) });
         }
         let white = |c: u8, a: u8| 255 - (((255 - u16::from(c)) * u16::from(a) + 127) / 255) as u8;
         let mut rgb = Vec::with_capacity(w * h * 3);
@@ -657,7 +676,7 @@ fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
             }
             _ => return Err("unsupported PNG colour".into()),
         }
-        Ok(Level { w, h, rgb })
+        Ok(Level { w, h, rgb: Arc::new(rgb) })
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         let edge = if placed { 65535 } else { 8192 };
         let options = DecoderOptions::default().set_max_width(edge).set_max_height(edge);
@@ -678,7 +697,7 @@ fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
         if rgb.len() != w * h * 3 {
             return Err("it isn't a JPEG of colour OpenArchiStudio can read".into());
         }
-        Ok(Level { w, h, rgb })
+        Ok(Level { w, h, rgb: Arc::new(rgb) })
     } else {
         Err("it's neither a PNG nor a JPEG".into())
     }
@@ -686,6 +705,10 @@ fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
 
 /// Bytes from standard base64, or none if it isn't.
 pub fn unbase64(text: &str) -> Option<Vec<u8>> {
+    if let Some(bytes) = crate::commands::decode_base64(text) {
+        return Some(bytes);
+    }
+    // Text from other programs can have whitespace or omitted padding.
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let (mut held, mut bits) = (0_u32, 0_u32);
     for c in text.bytes() {
@@ -839,7 +862,7 @@ fn pattern(kind: Kind, color: [u8; 3]) -> Arc<Vec<Level>> {
             rgb.extend(shade(kind, c, x as f64 + 0.5, y as f64 + 0.5).map(|k| k.round().clamp(0.0, 255.0) as u8));
         }
     }
-    let made = Arc::new(chain(Level { w: SIDE, h: SIDE, rgb }));
+    let made = Arc::new(chain(Level { w: SIDE, h: SIDE, rgb: Arc::new(rgb) }));
     // Two that drew it at once keep the first's.
     match drawn.lock() {
         Ok(mut map) => {
@@ -884,7 +907,7 @@ impl Sampler {
     /// `texture` over a material of `color`, of a picture `images` holds; none for one that can't be: a picture it hasn't.
     pub fn new(texture: &Texture, color: [u8; 3], images: &BTreeMap<String, Picture>) -> Option<Sampler> {
         let levels = match texture.kind {
-            Kind::Image => Arc::clone(&images.get(&texture.image)?.levels),
+            Kind::Image => Arc::clone(images.get(&texture.image)?.pixels.levels()),
             kind => pattern(kind, color),
         };
         let base = levels.first()?;
@@ -1045,13 +1068,13 @@ mod tests {
         let from_jpeg = Picture::import("grad", JPEG).unwrap();
         assert_eq!(from_jpeg.size(), (16, 8));
         // What it holds: red rising across it, green down it (a JPEG is lossy, so to within a few levels).
-        let (a, b) = (from_jpeg.levels[0].at(0, 0), from_jpeg.levels[0].at(15, 7));
+        let (a, b) = (from_jpeg.pixels.full.at(0, 0), from_jpeg.pixels.full.at(15, 7));
         for (got, want) in a.iter().chain(&b).zip([0.0, 40.0, 200.0, 240.0, 180.0, 80.0]) {
             assert!((got - want).abs() < 12.0, "{a:?} {b:?}");
         }
         // Over white where a PNG lets it through: a pixel of 50 premultiplied and half clear shows 50 and the half of 255 under it.
         let clear = Picture::import("clear", &png(2, 2, [50, 50, 50, 128])).unwrap();
-        assert!((clear.levels[0].at(0, 0)[0] - 177.0).abs() < 3.0, "{:?}", clear.levels[0].at(0, 0));
+        assert!((clear.pixels.full.at(0, 0)[0] - 177.0).abs() < 3.0, "{:?}", clear.pixels.full.at(0, 0));
         // A picture goes in a project file as its PNG and comes back the same; its id is the same for the same bytes.
         let text = serde_json::to_string(&from_jpeg).unwrap();
         let back: Picture = serde_json::from_str(&text).unwrap();
@@ -1115,10 +1138,27 @@ mod tests {
     }
 
     #[test]
+    fn project_member_buffers_only_build_reduced_pixels_on_demand_and_share_them() {
+        let original = Picture::import("wall", &png(9, 7, [123, 51, 17, 255])).unwrap();
+        let text = serde_json::to_string(&original).unwrap();
+        let picture: Picture = serde_json::from_str(&text).unwrap();
+        let copy = picture.clone();
+        assert_eq!(copy.pixels(), original.pixels());
+        assert_eq!(picture.rgba(9, 7), original.rgba(9, 7));
+        assert!(picture.pixels.levels.get().is_none());
+        assert_eq!(copy.rgba(3, 2), [123, 51, 17, 255].repeat(6));
+        let built = picture.pixels.levels.get().unwrap();
+        assert!(Arc::ptr_eq(built, copy.pixels.levels()));
+        assert!(Arc::ptr_eq(&built[0].rgb, &picture.pixels.full.rgb));
+        assert_eq!(serde_json::to_string(&picture).unwrap(), text);
+    }
+
+    #[test]
     fn base64_reads_what_the_replies_write() {
         for bytes in [vec![], vec![0], vec![0, 1], vec![0, 1, 2], (0..=255).collect::<Vec<u8>>()] {
             assert_eq!(unbase64(&crate::commands::base64(&bytes)), Some(bytes));
         }
         assert_eq!(unbase64("AB!D"), None);
+        assert_eq!(unbase64(" YW\r\nI "), Some(b"ab".to_vec()));
     }
 }

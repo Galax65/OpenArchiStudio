@@ -27,7 +27,7 @@ type Error = serde_json::Error;
 pub fn unknown<'de, T: de::Deserialize<'de>>(v: &Value) -> Vec<String> {
     let found = RefCell::new(Vec::new());
     // What else is wrong with it is for the strict reading to say.
-    let _ = T::deserialize(Walk { v: v.clone(), at: String::new(), found: &found });
+    let _ = T::deserialize(Walk { v: v.clone(), at: String::new(), found: Some(&found) });
     found.into_inner()
 }
 
@@ -36,9 +36,16 @@ pub fn unknown<'de, T: de::Deserialize<'de>>(v: &Value) -> Vec<String> {
 /// this reader cannot handle a particular representation.
 pub(crate) fn read_known<T: de::DeserializeOwned>(v: Value, left: &mut Vec<String>) -> Result<T, Error> {
     let found = RefCell::new(Vec::new());
-    let value = T::deserialize(Walk { v, at: String::new(), found: &found })?;
+    let value = T::deserialize(Walk { v, at: String::new(), found: Some(&found) })?;
     left.extend(found.into_inner());
     Ok(value)
+}
+
+/// A separately buffered entry can fall back to the full reader for
+/// diagnostics. Check the same fields, without formatting a pointer at
+/// every level of every object in a project that has no unknown fields.
+pub(crate) fn complete<T: de::DeserializeOwned>(v: Value) -> Option<T> {
+    T::deserialize(Walk { v, at: String::new(), found: None }).ok()
 }
 
 /// The keys of an element's JSON (its `category`, and `guid`, taken out) that its kind doesn't have; none for a category
@@ -97,38 +104,38 @@ pub fn escaped(key: &str) -> String {
 struct Walk<'a> {
     v: Value,
     at: String,
-    found: &'a RefCell<Vec<String>>,
+    found: Option<&'a RefCell<Vec<String>>>,
 }
 
 impl<'a> Walk<'a> {
-    fn map(self, o: Map<String, Value>, fields: Option<&'static [&'static str]>) -> Entries<'a> {
-        let mut items = Vec::with_capacity(o.len());
-        for (k, v) in o {
-            if fields.is_some_and(|f| !f.contains(&k.as_str())) {
-                self.found.borrow_mut().push(step(&self.at, &k));
-                continue;
+    fn visit_map<'de, V: Visitor<'de>>(
+        self,
+        mut o: Map<String, Value>,
+        fields: Option<&'static [&'static str]>,
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        // List unknown keys before walking descendants, as in the full reader.
+        // Consume the map's own iterator instead of building another tree of Walk values.
+        if let Some(fields) = fields {
+            if let Some(found) = self.found {
+                o.retain(|key, _| {
+                    let known = fields.contains(&key.as_str());
+                    if !known {
+                        found.borrow_mut().push(step(&self.at, key));
+                    }
+                    known
+                });
+            } else if o.keys().any(|key| !fields.contains(&key.as_str())) {
+                return Err(de::Error::custom("unknown project field"));
             }
-            // Only containers can have an unknown descendant.
-            let at = if v.is_object() || v.is_array() { step(&self.at, &k) } else { String::new() };
-            items.push((k, Walk { v, at, found: self.found }));
         }
-        items.reverse();
-        Entries { items, value: None }
-    }
-
-    fn seq(self, a: Vec<Value>) -> Items<'a> {
-        let at = self.at;
-        let found = self.found;
-        let mut items: Vec<Walk<'a>> = a
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| {
-                let at = if v.is_object() || v.is_array() { format!("{at}/{i}") } else { String::new() };
-                Walk { v, at, found }
-            })
-            .collect();
-        items.reverse();
-        Items { items }
+        let len = o.len();
+        let mut map = Entries { items: o.into_iter(), value: None, at: self.at, found: self.found };
+        let result = visitor.visit_map(&mut map)?;
+        if map.items.len() != 0 || map.value.is_some() {
+            return Err(de::Error::invalid_length(len, &"fewer entries in map"));
+        }
+        Ok(result)
     }
 }
 
@@ -173,7 +180,16 @@ impl<'de> Deserializer<'de> for Walk<'_> {
 
     fn deserialize_seq<V: Visitor<'de>>(mut self, visitor: V) -> Result<V::Value, Error> {
         match std::mem::take(&mut self.v) {
-            Value::Array(a) => visitor.visit_seq(self.seq(a)),
+            Value::Array(a) => {
+                let len = a.len();
+                let mut seq = Items { items: a.into_iter().enumerate(), at: self.at, found: self.found };
+                let result = visitor.visit_seq(&mut seq)?;
+                // Tuple and fixed-size array visitors can stop after their last requested item.
+                if seq.items.len() != 0 {
+                    return Err(de::Error::invalid_length(len, &"fewer elements in array"));
+                }
+                Ok(result)
+            }
             v => v.deserialize_seq(visitor),
         }
     }
@@ -188,7 +204,7 @@ impl<'de> Deserializer<'de> for Walk<'_> {
 
     fn deserialize_map<V: Visitor<'de>>(mut self, visitor: V) -> Result<V::Value, Error> {
         match std::mem::take(&mut self.v) {
-            Value::Object(o) => visitor.visit_map(self.map(o, None)),
+            Value::Object(o) => self.visit_map(o, None, visitor),
             v => v.deserialize_map(visitor),
         }
     }
@@ -200,7 +216,7 @@ impl<'de> Deserializer<'de> for Walk<'_> {
         visitor: V,
     ) -> Result<V::Value, Error> {
         match std::mem::take(&mut self.v) {
-            Value::Object(o) => visitor.visit_map(self.map(o, Some(fields))),
+            Value::Object(o) => self.visit_map(o, Some(fields), visitor),
             v => v.deserialize_struct(name, fields, visitor),
         }
     }
@@ -214,7 +230,7 @@ impl<'de> Deserializer<'de> for Walk<'_> {
         match std::mem::take(&mut self.v) {
             Value::Object(o) if o.len() == 1 => {
                 let Some((k, v)) = o.into_iter().next() else { return Err(de::Error::custom("an empty enum")) };
-                let at = step(&self.at, &k);
+                let at = if self.found.is_some() { step(&self.at, &k) } else { String::new() };
                 visitor.visit_enum(Variant { name: k, walk: Walk { v, at, found: self.found } })
             }
             v => v.deserialize_enum(name, variants, visitor),
@@ -223,7 +239,9 @@ impl<'de> Deserializer<'de> for Walk<'_> {
 }
 
 struct Entries<'a> {
-    items: Vec<(String, Walk<'a>)>,
+    items: serde_json::map::IntoIter,
+    at: String,
+    found: Option<&'a RefCell<Vec<String>>>,
     value: Option<Walk<'a>>,
 }
 
@@ -231,9 +249,10 @@ impl<'de> MapAccess<'de> for Entries<'_> {
     type Error = Error;
 
     fn next_key_seed<K: DeserializeSeed<'de>>(&mut self, seed: K) -> Result<Option<K::Value>, Error> {
-        match self.items.pop() {
-            Some((k, w)) => {
-                self.value = Some(w);
+        match self.items.next() {
+            Some((k, v)) => {
+                let at = if self.found.is_some() && (v.is_object() || v.is_array()) { step(&self.at, &k) } else { String::new() };
+                self.value = Some(Walk { v, at, found: self.found });
                 seed.deserialize(Key(k)).map(Some)
             }
             None => Ok(None),
@@ -294,14 +313,22 @@ impl<'de> Deserializer<'de> for Key {
 }
 
 struct Items<'a> {
-    items: Vec<Walk<'a>>,
+    items: std::iter::Enumerate<std::vec::IntoIter<Value>>,
+    at: String,
+    found: Option<&'a RefCell<Vec<String>>>,
 }
 
 impl<'de> SeqAccess<'de> for Items<'_> {
     type Error = Error;
 
     fn next_element_seed<S: DeserializeSeed<'de>>(&mut self, seed: S) -> Result<Option<S::Value>, Error> {
-        self.items.pop().map(|w| seed.deserialize(w)).transpose()
+        let Some((i, v)) = self.items.next() else { return Ok(None) };
+        let at = if self.found.is_some() && (v.is_object() || v.is_array()) { format!("{}/{i}", self.at) } else { String::new() };
+        seed.deserialize(Walk { v, at, found: self.found }).map(Some)
+    }
+
+    fn size_hint(&self) -> Option<usize> {
+        Some(self.items.len())
     }
 }
 
@@ -356,6 +383,15 @@ mod tests {
             assert_eq!(element(name, &json!({"made_later": 1})), ["/made_later"], "{name}");
         }
         assert_eq!(element("hologram", &json!({"made_later": 1})), Vec::<String>::new());
+    }
+
+    #[test]
+    fn project_member_buffers_reject_trailing_coordinates() {
+        for value in [json!([1]), json!([1, 2]), json!([1, 2, 3])] {
+            let expected = serde_json::from_value::<[u8; 2]>(value.clone()).ok();
+            assert_eq!(complete::<[u8; 2]>(value.clone()), expected);
+            assert_eq!(read_known::<[u8; 2]>(value, &mut Vec::new()).ok(), expected);
+        }
     }
 
     #[test]

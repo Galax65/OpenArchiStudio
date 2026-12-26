@@ -18,7 +18,7 @@ pub(super) fn encode(model: &Model) -> Result<Vec<u8>, String> {
     }
     let text = model.to_json()?;
     within_limit(text.len() as u64)?;
-    let bytes = project_file::pack(&text, 6)?;
+    let bytes = project_file::pack(text, 6)?;
     within_limit(bytes.len() as u64)?;
     Ok(bytes)
 }
@@ -31,7 +31,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Model, String> {
     within_limit(size)?;
     let budget = Budget::start(size.max(packed), memory::PROJECT)?.unwrap_or_else(Budget::none);
     let text = if zipped {
-        Cow::Owned(project_file::unpack(bytes.to_vec(), size)?)
+        Cow::Owned(project_file::unpack_zip(bytes, size)?)
     } else {
         Cow::Borrowed(std::str::from_utf8(bytes).map_err(|e| format!("the snapshot isn't text: {e}"))?)
     };
@@ -98,12 +98,12 @@ mod tests {
         let session = Session::new();
         let mut project: serde_json::Value = serde_json::from_str(&session.model.to_json().unwrap()).unwrap();
         project["future_setting"] = json!(true);
-        let invalid = project_file::pack(&project.to_string(), 6).unwrap();
+        let invalid = project_file::pack(project.to_string(), 6).unwrap();
         assert!(decode(&invalid).err().unwrap().contains("can't read"));
 
         project.as_object_mut().unwrap().remove("future_setting");
         project["halftone"] = json!(0);
-        let invalid = project_file::pack(&project.to_string(), 6).unwrap();
+        let invalid = project_file::pack(project.to_string(), 6).unwrap();
         assert!(decode(&invalid).err().unwrap().contains("halftone"));
     }
 }

@@ -5289,6 +5289,14 @@ pub struct OpeningType {
     pub operation: Option<Operation>,
 }
 
+/// The same evaluation supplies a hosted object's dimensions and the
+/// values used when checking its solids and plan marks.
+struct EvaluatedOpening<'a> {
+    object: &'a ObjectDefinition,
+    wall: f64,
+    values: BTreeMap<String, crate::object::Val>,
+}
+
 /// What a door or a window can turn over: a swing door's hinge (`hand`) and the side it opens to (`facing`), a
 /// window's face (`facing`). Computed from its operation, so it is no rule of the model's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7436,6 +7444,7 @@ impl Model {
         use rayon::prelude::*;
         use serde_json::Value;
         use serde_json::value::RawValue;
+        budget.check()?;
         // One pass over the text: the elements' map read into its entries' raw text, the rest of the top kept as raw text too.
         let Ok(TopLevel { rest: top, elements }) = serde_json::from_str::<TopLevel>(text) else { return Ok(None) };
         if top.get("format").and_then(|raw| serde_json::from_str::<u32>(raw.get()).ok()) != Some(FORMAT) {
@@ -7475,6 +7484,7 @@ impl Model {
         for batch in raw.chunks(16_384) {
             budget.check()?;
             let read: Option<Vec<Read>> = batch.par_iter().map(one).collect();
+            budget.check()?;
             let Some(read) = read else { return Ok(None) };
             for (id, guid, e, left) in read {
                 unguided |= guid.is_none();
@@ -7496,14 +7506,37 @@ impl Model {
             p.phase(ui_msg!("Reading the project"), 0, 15, 15);
         }
         let mut v = serde_json::Map::new();
+        let (mut images, mut objects) = (None, None);
         for (key, raw) in top {
             budget.check()?;
+            if key == "images" {
+                images = known_members::<Picture>(raw.get(), budget)?;
+                if images.is_some() {
+                    continue;
+                }
+            } else if key == "objects" {
+                objects = known_members::<ObjectDefinition>(raw.get(), budget)?;
+                if objects.is_some() {
+                    continue;
+                }
+            }
             v.insert(key, crate::memory::json(raw.get(), budget)?);
         }
         v.insert("elements".into(), Value::Object(serde_json::Map::new()));
         let mut v = Value::Object(v);
-        let Ok(mut rest) = Model::read_rest(&mut v, left_out, budget, true) else { return Ok(None) };
+        let Ok(mut rest) = Model::read_rest(&mut v, left_out, budget, true) else {
+            // Cancellation and an exhausted budget also stop the diagnostic retry.
+            budget.check()?;
+            return Ok(None);
+        };
+        if let Some(images) = images {
+            rest.0.images = images;
+        }
+        if let Some(objects) = objects {
+            rest.0.objects = objects.into();
+        }
         rest.0.elements = elements;
+        budget.check()?;
         Ok(Some(rest))
     }
 
@@ -8446,11 +8479,15 @@ impl Model {
     /// The size of a door or window and its default sill: its type's, or its object's `Width`, `Height` and
     /// `Sill Height` for the type it is, in its wall, with the values it holds of its own; or why it has none.
     pub fn opening_dims(&self, e: &Element) -> Result<OpeningType, String> {
+        self.evaluate_opening(e).map(|(dims, _)| dims)
+    }
+
+    fn evaluate_opening(&self, e: &Element) -> Result<(OpeningType, Option<EvaluatedOpening<'_>>), String> {
         let (Element::Door(o) | Element::Window(o)) = e else { return Err(format!("{} isn't a door or a window", e.category())) };
         let is_door = matches!(e, Element::Door(_));
         let Some(name) = &o.object else {
             let types = if is_door { &self.types.door } else { &self.types.window };
-            return types.get(&o.type_name).copied().ok_or_else(|| {
+            return types.get(&o.type_name).copied().map(|dims| (dims, None)).ok_or_else(|| {
                 let names: Vec<&str> = types.keys().map(String::as_str).collect();
                 format!("type `{}` doesn't exist (there are: {})", o.type_name, names.join(", "))
             });
@@ -8470,12 +8507,13 @@ impl Model {
             _ => None,
         };
         let need = |key: &str| number(key).ok_or_else(|| format!("object `{name}` has no length `{key}`"));
-        Ok(OpeningType {
+        let dims = OpeningType {
             width: need(crate::object::WIDTH)?,
             height: need(crate::object::HEIGHT)?,
             sill: number(crate::object::SILL).unwrap_or(if is_door { 0.0 } else { 900.0 }),
             operation: f.operation,
-        })
+        };
+        Ok((dims, Some(EvaluatedOpening { object: f, wall, values })))
     }
 
     /// How a door of this object or project type opens, when the model knows it.
@@ -13429,6 +13467,7 @@ impl Model {
             spans,
             members_placed,
             shapes,
+            opening_shapes,
             project_info,
             grouped,
             panel_cells,
@@ -13880,11 +13919,21 @@ impl Model {
             }
             Element::Door(o) | Element::Window(o) => {
                 let w = self.wall(o.host).ok_or(format!("{who}: host wall {} doesn't exist", self.shown(o.host)))?;
-                let t = self.opening_dims(e).map_err(|e| format!("{who}: {e}"))?;
-                if let Some(f) = o.object.as_ref().and_then(|n| self.objects.get(n)) {
-                    self.object_values_ok(&who, o.object.as_deref().unwrap_or_default(), f, &o.params)?;
-                    let values = f.values_in(&o.type_name, &o.params, self.thickness(w)).map_err(|e| format!("{who}: {e}"))?;
-                    f.pieces(&values).and_then(|_| f.marks(&values)).map_err(|e| format!("{who}: {e}"))?;
+                let (t, evaluated) = self.evaluate_opening(e).map_err(|e| format!("{who}: {e}"))?;
+                if let Some(EvaluatedOpening { object: f, wall, values }) = evaluated {
+                    let name = o.object.as_deref().unwrap_or_default();
+                    self.object_values_ok(&who, name, f, &o.params)?;
+                    // Every input of the object has a resolved value here. Project
+                    // parameters outside this set never affect its geometry. A
+                    // placement overriding any input always builds separately.
+                    let defaults = o.params.keys().all(|k| !values.contains_key(k));
+                    let key = (name, o.type_name.as_str(), wall.to_bits());
+                    if !defaults || !opening_shapes.contains(&key) {
+                        f.pieces(&values).and_then(|_| f.marks(&values)).map_err(|e| format!("{who}: {e}"))?;
+                        if defaults {
+                            opening_shapes.insert(key);
+                        }
+                    }
                     size(&format!("{who} width"), t.width)?;
                     size(&format!("{who} height"), t.height)?;
                 }
@@ -15687,6 +15736,8 @@ struct Tally<'a> {
     members_placed: BTreeMap<Guid, usize>,
     /// Whether components' shapes build, by object, type and values (as JSON).
     shapes: HashMap<crate::component_geometry::Key, Result<(), String>>,
+    /// Hosted shapes already checked with their type defaults in this pass.
+    opening_shapes: BTreeSet<(&'a str, &'a str, u64)>,
     /// The project's information element, once seen.
     project_info: Option<Id>,
     /// Each group member: its group.
@@ -16138,6 +16189,24 @@ fn fresh_uid() -> u64 {
     mix(nanos ^ u64::from(std::process::id()).rotate_left(32))
 }
 
+/// Large project maps can briefly cost more as intermediate JSON values
+/// than their final typed entries. Read one entry at a time. Leave duplicate
+/// keys and unfamiliar fields to the ordinary path, which keeps the last
+/// spelling and reports all unknown fields in the original order.
+fn known_members<T: serde::de::DeserializeOwned>(
+    text: &str,
+    budget: &crate::memory::Budget,
+) -> Result<Option<BTreeMap<String, T>>, String> {
+    let mut entries = BTreeMap::new();
+    let complete = crate::memory::json_members(text, budget, |key, value| {
+        let std::collections::btree_map::Entry::Vacant(slot) = entries.entry(key) else { return false };
+        let Some(item) = crate::lenient::complete(value) else { return false };
+        slot.insert(item);
+        true
+    })?;
+    Ok(complete.then_some(entries))
+}
+
 /// A project file's top object as [`Model::read_on_every_core`] reads it in one pass: each element's raw text by its key, and each
 /// other field's raw text by its name. The last of a key said twice is the one kept, as a JSON value keeps it.
 struct TopLevel<'a> {
@@ -16407,6 +16476,68 @@ mod tests {
         assert!(m.opening_hole(&wall(m.guid(100000), P2(0.0, 0.0), P2(1000.0, 0.0)), 1000.0).is_none());
     }
 
+    // The form is valid at the normal width in a 200 mm wall. Changing
+    // either dimension can make the form fail while Width and Height still pass.
+    fn doors_in_two_walls() -> (Model, [Id; 4]) {
+        let mut m = Model::new("Hosted checks");
+        let a = m.insert(wall(m.guid(100000), P2(0., 0.), P2(6000., 0.)));
+        let mut thin = wall(m.guid(100000), P2(0., 3000.), P2(6000., 3000.));
+        if let Element::Wall(w) = &mut thin {
+            w.type_name = "Interior - 100mm".into();
+        }
+        let b = m.insert(thin);
+        let object = serde_json::from_value(serde_json::json!({
+            "category":"door", "types":{"Leaf":{}},
+            "parameters":[{"name":"Width","value":900,"instance":true},{"name":"Height","value":2100}],
+            "forms":[{"sketch":[{"centre":[0,0],"radius":10}], "from":0,
+                "to":"1000000 / ((Width - 700) * (Wall Thickness - 100))"}]
+        }))
+        .unwrap();
+        m.objects.insert("Test leaf".into(), object);
+        let ids = [(a, 1000., false), (a, 3000., false), (b, 1000., false), (a, 5000., true)].map(|(host, offset, custom)| {
+            let mut element = door(m.guid(host), offset);
+            if let Element::Door(o) = &mut element {
+                o.object = Some("Test leaf".into());
+                o.type_name = "Leaf".into();
+                if custom {
+                    o.params.insert("Width".into(), serde_json::json!(700.));
+                }
+            }
+            m.insert(element)
+        });
+        (m, ids)
+    }
+
+    #[test]
+    fn opening_validation_rechecks_formulas_for_a_new_host_thickness_or_override() {
+        let (m, [a, b, thin, narrow]) = doors_in_two_walls();
+        let mut seen = Tally::default();
+        for id in [a, b] {
+            m.check_element(id, m.elements.get(id).unwrap(), &mut seen).unwrap();
+        }
+        for id in [thin, narrow] {
+            let e = m.elements.get(id).unwrap();
+            assert!(m.opening_dims(e).is_ok());
+            let expected = m.check_element(id, e, &mut Tally::default()).unwrap_err();
+            assert!(expected.contains("form 1"), "{expected}");
+            assert_eq!(m.check_element(id, e, &mut seen), Err(expected));
+        }
+    }
+
+    #[test]
+    fn opening_validation_still_checks_the_placement_after_an_identical_shape() {
+        let (mut m, [a, b, _, _]) = doors_in_two_walls();
+        if let Some(Element::Door(o)) = m.elements.get_mut(b) {
+            o.offset = f64::NAN;
+        }
+        let mut seen = Tally::default();
+        m.check_element(a, m.elements.get(a).unwrap(), &mut seen).unwrap();
+        let e = m.elements.get(b).unwrap();
+        let expected = m.check_element(b, e, &mut Tally::default()).unwrap_err();
+        assert!(expected.contains("offset"), "{expected}");
+        assert_eq!(m.check_element(b, e, &mut seen), Err(expected));
+    }
+
     #[test]
     fn an_opening_can_extend_beyond_either_end_of_its_wall() {
         let mut m = Model::new("t");
@@ -16483,6 +16614,46 @@ mod tests {
         let mut m = Model::new("t");
         m.insert(wall(m.guid(100000), P2(0.0, 0.0), P2(0.5, 0.0)));
         assert!(m.check().unwrap_err().contains("short"));
+    }
+
+    #[test]
+    fn project_member_buffers_propagate_cancellation_without_full_retry() {
+        let progress = std::sync::Arc::new(crate::progress::Progress::new());
+        progress.cancel();
+        let budget = crate::memory::Budget::none().watched(Some(progress));
+        let stopped = budget.check().unwrap_err();
+        assert_eq!(Model::read_parts("{", &budget).unwrap_err(), stopped);
+        assert_eq!(Model::read_within("{", &budget).unwrap_err(), stopped);
+    }
+
+    #[test]
+    fn project_member_buffers_keep_embedded_images_objects_and_unfamiliar_field_paths() {
+        let budget = crate::memory::Budget::none();
+        let text = Model::new("Library").to_json().unwrap();
+        let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for field in ["images", "objects"] {
+            let map = file[field].as_object_mut().unwrap();
+            let entry = map.values_mut().next().unwrap();
+            entry["future/field~"] = serde_json::json!(42);
+        }
+        for (text, skipped) in [(text, 0), (file.to_string(), 2)] {
+            let (fast, left) = Model::read_on_every_core(&text, &budget).unwrap().unwrap();
+            let (whole, expected) = Model::read_whole(&text, &budget).unwrap();
+            assert_eq!(left, expected);
+            assert_eq!(left.len(), skipped);
+            assert!(left.iter().all(|p| p.ends_with("/future~1field~0")));
+            assert_eq!(fast, whole);
+            assert!(!fast.images.is_empty() && !fast.objects.is_empty());
+        }
+    }
+
+    #[test]
+    fn project_member_buffers_reserve_duplicates_and_unrecognised_values_for_the_full_reader() {
+        let budget = crate::memory::Budget::none();
+        assert_eq!(known_members::<u32>(r#"{"a":1}"#, &budget).unwrap().unwrap()["a"], 1);
+        for text in [r#"{"a":1,"a":2}"#, r#"{"a":1,"b":"wrong"}"#, "null"] {
+            assert!(known_members::<u32>(text, &budget).unwrap().is_none());
+        }
     }
 
     #[test]

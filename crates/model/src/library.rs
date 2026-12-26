@@ -1846,7 +1846,10 @@ impl Model {
     fn project_json(&self, compact: bool) -> Result<String, String> {
         let mut m = self.clone();
         m.sync_library();
-        let lib = m.library.clone();
+        // The reference visitors only need the name lookup through their
+        // callbacks. Keep the working copy's registry apart while visiting
+        // its values instead of copying every identity and index again.
+        let lib = std::mem::take(&mut m.library);
         let originals = m.objects.clone();
         let mut used = std::collections::BTreeSet::new();
         // While the objects have their names: their instance parameters' values, by the parameters' GUIDs.
@@ -1893,6 +1896,7 @@ impl Model {
             }
         }
         m.rekey_params(&|n| lib.guid(&Kind::Parameter, n).map(|g| g.to_string()));
+        m.library = lib;
         for link in m.catalog_refs.values_mut() {
             for (id, entry) in link.entries.drain(..) {
                 m.library.insert(id, entry)?;
@@ -1900,7 +1904,7 @@ impl Model {
         }
         // Compact, its elements written on every core (`project_file::json`): pretty JSON made a file a third bigger, and slower to read.
         let elements = std::mem::take(&mut m.elements);
-        crate::project_file::json(&m, &elements)
+        crate::project_file::json(m, elements)
     }
 
     pub(crate) fn unresolved_identities(&self) -> impl Iterator<Item = (Id, Guid)> + '_ {

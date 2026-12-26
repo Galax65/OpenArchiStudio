@@ -15,6 +15,7 @@ workspace = true
 oracles = ["dep:openarchistudio-features"]
 
 [dependencies]
+base64 = { workspace = true }
 openarchistudio-features = { workspace = true, optional = true }
 getrandom = { workspace = true }
 openarchistudio-i18n = { workspace = true }
