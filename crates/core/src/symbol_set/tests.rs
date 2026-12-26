@@ -462,7 +462,7 @@ fn an_unusable_symbol_offset_is_refused_and_never_breaks_the_plan() {
 
 /// A board on 230/400 V, and the `Circuit` and `Show Circuit` a component holds of its own (none where it holds no value).
 fn on_230(s: &mut Session) -> u64 {
-    crate::circuit_tests::board_on(s, "230/400 V")
+    crate::testing::circuits::board_on(s, "230/400 V")
 }
 
 fn label(s: &Session, id: u64) -> (Option<Value>, Option<Value>) {

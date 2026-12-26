@@ -106,8 +106,8 @@ jobs:
       - name: Core without LAZ
         if: matrix.name == 'Linux'
         run: |
-          cargo clippy -p openarchistudio-core --no-default-features --all-targets -- -D warnings
-          cargo test --config ci/fast-build.toml -p openarchistudio-core --no-default-features cloud
+          cargo clippy -p openarchistudio-core -p openarchistudio-core-tests --no-default-features --all-targets -- -D warnings
+          cargo test --config ci/fast-build.toml -p openarchistudio-core -p openarchistudio-core-tests --no-default-features cloud
 
       # The test fixture of the guest SDK is built with it for WebAssembly: the module the plugin tests load. It is
       # not in the repository, and `cargo test` fails without it here (the tests skip only outside CI). The plugin and

@@ -76,14 +76,19 @@ changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID a
 ## Testing
 
 - Filter while you work: `cargo verify core <part of a name>`. A module's own tests carry its path, so `schedule::`,
-  `view3d::`, `phasing::`, `graphics::`, `render::`, `library::`, `walls::` and `snap::` each run one area; the engine tests in
-  `tests.rs`, `mep_tests.rs` and `structure_tests.rs` are named for what they check (`cargo verify core tags`). They drive the engine through commands, as a front end drives it.
+  `view3d::`, `phasing::`, `graphics::`, `render::`, `library::`, `walls::` and `snap::` each run one area.
+- **The tests that drive the engine through commands, as a front end does, are a crate of their own**,
+  [crates/core-tests](../core-tests/CLAUDE.md): an edit of one never builds the core. New tests go there. Only what a module can't
+  show from outside is tested inside it.
+- **What the core holds its shortcuts to in tests** (a check of the whole model beside the check of what changed, a twin that goes
+  through every element, a counter of what was looked at) is `#[cfg(any(test, feature = "oracles"))]`: both crates' tests see it, and no
+  application is built with it. `testing.rs` is what the tests of both share: a house, a board, random edits.
 - A test through the public interface is a module of `tests/integration/main.rs`: one program, since each holds the whole core. A test
   that reads library parts goes to the command line's, `apps/openarchistudio-cli/tests/integration/`, so that a change of the
   reader doesn't build the core's tests again: the core depends on `openarchistudio-objects` nowhere, not even for tests.
 - `Model::check` runs after every command, several times over in tests, so what it repeats is dear. Object definitions are built once
   and remembered while they stay as they passed (`object/passed.rs`).
-- `hostile_params_never_panic_or_break_the_model` (`tests.rs`) runs the sweep in [tests/sweep.rs](src/tests/sweep.rs).
+- `hostile_params_never_panic_or_break_the_model` (`engine/tests.rs`) runs the sweep in [tests/sweep.rs](../core-tests/tests/engine/tests/sweep.rs).
   It tries the [shared inputs](../test-support/src/inputs.rs) against each command within the runner's thread budget.
   Its cost grows with the commands and the payloads. A command that left the very model it was given is not checked or
   drawn again. `cargo verify all` runs it, and `cargo verify core hostile_params`; the quick tier leaves it out. CI runs it on Linux
@@ -96,7 +101,7 @@ changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID a
 
 ## Working in the big files
 
-`commands.rs`, `model.rs`, `import.rs` and the two `tests.rs` files are thousands of lines: find what you need with a search
+`commands.rs`, `model.rs`, `import.rs` and `core-tests`' `tests.rs` are thousands of lines: find what you need with a search
 (`edit("name"`, `fn name`), read the part, and anchor a scripted edit on text that is unique in the file: a doc comment is often
 repeated. A new area's tests go in their own file or module, not on the end of `tests.rs`.
 

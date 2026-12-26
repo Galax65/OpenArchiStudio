@@ -53,7 +53,7 @@ impl Near {
     }
 }
 /// Scenes of fewer triangles are looked through whole, which costs less; in tests every scene has a hierarchy.
-const FEWEST: usize = if cfg!(test) { 1 } else { 4096 };
+const FEWEST: usize = if cfg!(any(test, feature = "oracles")) { 1 } else { 4096 };
 
 impl Scene {
     /// The hierarchy over the scene's triangles' runs, made the first time; none for a scene small enough to look through whole.

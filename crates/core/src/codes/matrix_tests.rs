@@ -1011,7 +1011,7 @@ mod at_the_limit {
         bc(&mut s, json!({"create":"Referenced","amendments":["Referenced"],"amend":"Referenced","rules":{S:{"On panel":sys("220 V")}}}))
             .unwrap();
         fill(&mut s, &[S], None);
-        crate::circuit_tests::board_on(&mut s, "On panel");
+        crate::testing::circuits::board_on(&mut s, "On panel");
         let before = snap(&s);
         let p = json!({"amendments":[],"rules":{S:{"Replacement":sys("220 V")}}});
         let r = bc(&mut s, p);

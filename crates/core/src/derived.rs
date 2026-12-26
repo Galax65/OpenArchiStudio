@@ -766,7 +766,7 @@ type KeptLook = (u64, u64, Arc<crate::graphics::LookOf>, bool, crate::graphics::
 /// The most looks kept with a model: a window's views, and the 3D view's.
 const LOOKS: usize = 16;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// How many looks were made of every element rather than kept or brought up to date: what tests count.
     pub(crate) static LOOKS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -1191,7 +1191,7 @@ impl Derived {
             .find(|(t, v, of, ..)| (*t, *v) == m.elements.base() && of.is(m, own))
             .and_then(|(.., looked, look)| look.updated(m, own, &m.elements.touched()?, *looked));
         let made = from_parent.unwrap_or_else(|| {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "oracles"))]
             LOOKS_MADE.with(|n| n.set(n.get() + 1));
             Look::made(m, own)
         });

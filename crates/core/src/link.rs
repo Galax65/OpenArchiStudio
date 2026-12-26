@@ -194,7 +194,7 @@ impl Views {
         let next = match kept.and_then(|(host, was, origins)| Some((patched(&host, &was, m)?, origins))) {
             Some(next) => {
                 // Its twin, which tests hold it to: the views' model made from nothing.
-                #[cfg(test)]
+                #[cfg(any(test, feature = "oracles"))]
                 {
                     let whole = made(m);
                     let (differ, settings) = whole.0.diff(&next.0);
@@ -207,7 +207,7 @@ impl Views {
                 next
             }
             None => {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "oracles"))]
                 MADE.with(|n| n.set(n.get() + 1));
                 made(m)
             }
@@ -220,7 +220,7 @@ impl Views {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// How many times this thread's [`Views`] made the views' model from nothing.
     static MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

@@ -384,7 +384,7 @@ fn projected_marks(
         found.sort_unstable();
         found.dedup();
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     assert_eq!(
         found,
         m.elements.iter().filter_map(|(id, e)| mine(*id, e)).collect::<Vec<_>>(),

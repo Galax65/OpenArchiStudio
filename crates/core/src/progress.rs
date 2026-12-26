@@ -38,7 +38,7 @@ impl Progress {
 
     /// The estimated share of a multi-stage job, in percent. Uncounted
     /// stages hold at their start instead of resetting the whole bar.
-    pub(crate) fn phase(&self, name: &'static str, total: u64, start: u8, end: u8) {
+    pub fn phase(&self, name: &'static str, total: u64, start: u8, end: u8) {
         debug_assert!(start <= end && end <= 100);
         self.begin(Stage { name, total, range: Some((start, end)) });
     }

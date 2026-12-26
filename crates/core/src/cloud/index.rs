@@ -472,11 +472,11 @@ fn encode(h: &Header, level: u8, recs: &[Rec]) -> Vec<u8> {
 
 /// How an index is built: what a worker holds at once and when a node is a leaf. Tests make them small.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Tuning {
+pub struct Tuning {
     /// The most points a worker sorts in memory: a bucket with more is split into its eight.
-    pub(crate) bucket: u64,
+    pub bucket: u64,
     /// A node with no more points than this keeps them all.
-    pub(crate) leaf: usize,
+    pub leaf: usize,
 }
 
 impl Default for Tuning {
@@ -574,18 +574,18 @@ pub fn build(
     budget: Option<&crate::memory::Budget>,
     progress: Option<Arc<Progress>>,
 ) -> Result<Built, String> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     let (tuning, cap) = TUNED.with(|t| t.get()).map_or((Tuning::default(), cap), |(t, most)| (t, cap.min(most)));
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "oracles")))]
     let tuning = Tuning::default();
     build_tuned(files, scale, out, cap, budget, progress, tuning)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// How the tests on this thread build an index through the commands, and the most points its sample keeps: small, so a
     /// small scan has levels below the sample.
-    pub(crate) static TUNED: std::cell::Cell<Option<(Tuning, usize)>> = const { std::cell::Cell::new(None) };
+    pub static TUNED: std::cell::Cell<Option<(Tuning, usize)>> = const { std::cell::Cell::new(None) };
 }
 
 pub(crate) fn build_tuned(

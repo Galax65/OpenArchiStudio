@@ -49,3 +49,18 @@ the core's unit tests, "apps" the desktop and the command line.
 | `commands.rs`, `open_file` | 121.4 | 9182 | 344 | 86.2 | 6188 | 269 |
 | a field in `Derived`, which every model holds | 192.1 | 10192 | 1266 | 124.6 | 9314 | 864 |
 | the core's tests from nothing, outside crates built | 338.0 | 10869 | 1671 | | | |
+
+## Stages
+
+### 1. The tests that drive the core from outside are a crate of their own
+
+146 modules, 65,700 lines, went from `crates/core/src` to `crates/core-tests`, four programs by area. The names of the tests before and
+after were compared: 2,154 are in the new crate and none is missing. In their places 4,135 of the core's tests passed, 13 are ignored as before,
+and the 22 that take more than a minute wait for `cargo verify all`. Clippy is clean.
+
+| Edit | Before, s | Peak, MB | Processor, s | After, s | Peak, MB | Processor, s |
+|---|---:|---:|---:|---:|---:|---:|
+| a core test (`scale_tests.rs`) | 81.3 | 7284 | 90 | 4.5 | 696 | 5 |
+
+The four programs from nothing, with the core they need, take 223 s and 7371 MB. The core's own unit tests are still a second build of
+the whole core.

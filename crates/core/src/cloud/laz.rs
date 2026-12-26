@@ -226,7 +226,7 @@ fn side_by_side(
 mod tests {
     use std::io::{Cursor, Seek, SeekFrom, Write};
 
-    use super::super::tests::las;
+    use super::super::testing::las;
     use super::super::{Format, Options, read, read_from};
 
     fn mm() -> Options {
@@ -443,7 +443,7 @@ mod tests {
             }
         }
         // And of the layered compression LAS 1.4's formats take.
-        let las14 = super::super::tests::las(4, 7, [0.01; 3], [0.0; 3], 0, &records(100));
+        let las14 = super::super::testing::las(4, 7, [0.01; 3], [0.0; 3], 0, &records(100));
         let good = laz_of(&las14, Chunks::Variable(32));
         for i in 0..good.len() {
             for v in [0xFF, good[i] ^ 0x5A] {

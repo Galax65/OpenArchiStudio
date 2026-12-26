@@ -1194,14 +1194,14 @@ pub(crate) fn layer_lines_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<Ve
 }
 
 #[derive(Default)]
-pub(crate) struct LayerGeometry {
+pub struct LayerGeometry {
     pub(crate) lines: Vec<Vec<P2>>,
     // A core can reach beyond the finish beside it at either end.
     butt: [Option<compound::Butt>; 2],
 }
 
 impl LayerGeometry {
-    pub(crate) fn joined(&self) -> bool {
+    pub fn joined(&self) -> bool {
         self.butt.iter().any(Option::is_some)
     }
 
@@ -1231,7 +1231,7 @@ impl LayerGeometry {
     }
 }
 
-pub(crate) fn layer_geometry(m: &Model, id: Id, index: Option<&Index>) -> LayerGeometry {
+pub fn layer_geometry(m: &Model, id: Id, index: Option<&Index>) -> LayerGeometry {
     layer_geometry_at(m, id, index, None)
 }
 
@@ -1394,7 +1394,7 @@ pub(crate) fn convex_pieces(ring: &[P2]) -> Vec<Vec<P2>> {
     geom::triangulate(&ccw).into_iter().map(|t| t.iter().filter_map(|i| ccw.get(*i).copied()).collect()).collect()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// The polygons cut by [`split`] on this thread: the tests of what is drawn assert on it, not on time, which varies with the
     /// load of the machine.
@@ -1404,7 +1404,7 @@ thread_local! {
 /// `ring` cut by the convex counter-clockwise `piece`: the part inside it (if any), and the parts
 /// outside, apart. A repeated point of the piece's is no edge to cut by.
 pub(crate) fn split(ring: Vec<P2>, piece: &[P2]) -> (Option<Vec<P2>>, Vec<Vec<P2>>) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     SPLITS.with(|n| n.set(n.get() + 1));
     let big = |r: &Vec<P2>| r.len() >= 3 && geom::area(r).abs() > 1.0;
     let mut inside = ring;
@@ -1564,7 +1564,7 @@ pub fn top_at(m: &Model, w: &Wall, s: f64) -> f64 {
 
 /// Along the line `off` mm to the left of straight wall `w`'s location line, from `s0` to `s1`: its base (with `top`, its
 /// top) as straight pieces `[from, to, height at from, height at to]`, in order, a new one wherever it changes plane.
-pub(crate) fn profile(m: &Model, w: &Wall, top: bool, off: f64, s0: f64, s1: f64) -> Vec<[f64; 4]> {
+pub fn profile(m: &Model, w: &Wall, top: bool, off: f64, s0: f64, s1: f64) -> Vec<[f64; 4]> {
     let (base, up) = bounds(m, w);
     let bound = if top { up } else { base };
     let axis = Axis::of(w);

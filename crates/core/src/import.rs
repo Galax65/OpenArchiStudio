@@ -668,7 +668,7 @@ type Batch = (Vec<(usize, Ahead)>, HashMap<u64, &'static str>);
 /// hold much memory at a time.
 const AHEAD: usize = 2048;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// The tests' switch: every body read one by one, as before anything was read ahead.
     static ONE_BY_ONE: Cell<bool> = const { Cell::new(false) };
@@ -700,7 +700,7 @@ impl<'a> Reader<'a> {
     /// here as reading them here would have. Whatever is read, and in whatever order, it is what reading them one by one
     /// gives, so a loop goes on as it was written.
     fn ahead(&self, products: &[u64]) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         if ONE_BY_ONE.with(Cell::get) {
             return;
         }
@@ -4779,7 +4779,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let new = OpeningType { width, height, sill: if is_door { 0.0 } else { sill }, operation };
         let types = if is_door { &mut m.types.door } else { &mut m.types.window };
         let type_name = kind(types, &base_name, same, new);
-        let mark = tags.remove(&id).unwrap_or_else(|| marks[usize::from(is_door)].next());
+        let mark = tags.remove(&id).unwrap_or_else(|| marks[usize::from(is_door)].take_next());
         let flip_hand = operated.map_or_else(|| enumeration(o.args.get(11)).is_some_and(|op| op.contains("RIGHT")), |(_, right)| right);
         let op = Opening {
             params: Default::default(),
@@ -4832,11 +4832,11 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let (room_name, number) = match (long, short) {
             (Some(n), Some(num)) => (n.to_string(), num.to_string()),
             (Some(n), None) | (None, Some(n)) => {
-                let num = numbers.next();
+                let num = numbers.take_next();
                 (n.to_string(), num)
             }
             (None, None) => {
-                let num = numbers.next();
+                let num = numbers.take_next();
                 ("Room".to_string(), num)
             }
         };

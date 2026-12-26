@@ -37,7 +37,7 @@ const MIN_DOT: f64 = 2.0;
 
 /// One thing a detail draws, in pixels from its own origin.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Op {
+pub enum Op {
     Line {
         pts: Vec<(f32, f32)>,
         pen: Pen,
@@ -57,8 +57,8 @@ pub(crate) enum Op {
 }
 
 /// A laid out detail: what it draws, and the room it takes, px.
-pub(crate) struct Layout {
-    pub(crate) ops: Vec<Op>,
+pub struct Layout {
+    pub ops: Vec<Op>,
     pub(crate) width: f32,
     pub(crate) height: f32,
     /// What it could not draw as asked, in English.
@@ -363,7 +363,7 @@ fn shape(ink: &mut Ink, m: &Model, path: &[P3], (left, top, w, h): (f32, f32, f3
 }
 
 /// Where a detail's lines and lettering stand, with `k` px to a millimetre of the member.
-pub(crate) fn layout(m: &Model, rd: &RebarDetail, k: f64) -> Option<Layout> {
+pub fn layout(m: &Model, rd: &RebarDetail, k: f64) -> Option<Layout> {
     let host = m.elements.id(rd.host)?;
     let b = rebar_detail::host_frame(m, rd)?;
     let bars = Bars::new(m);

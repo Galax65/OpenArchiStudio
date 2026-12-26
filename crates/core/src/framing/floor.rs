@@ -56,7 +56,7 @@ const NUDGE: f64 = 1e-4;
 
 /// The structure layer floor `f`'s members stand in ([`super::framed_layer`]): its index, and its underside and top,
 /// absolute.
-pub(crate) fn structure(m: &Model, f: &Floor) -> Option<(usize, [f64; 2])> {
+pub fn structure(m: &Model, f: &Floor) -> Option<(usize, [f64; 2])> {
     let layers = m.type_layers("floor", &f.type_name);
     let k = super::framed_layer(layers)?;
     let z = heights(m, f);

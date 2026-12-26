@@ -188,7 +188,7 @@ pub struct MadeIn {
 /// The commands that copy what stands: a copy is made in the session's phase and isn't taken down with its original.
 const COPIES: [&str; 3] = ["copy", "mirror", "rotate"];
 
-#[cfg_attr(test, derive(Clone))]
+#[cfg_attr(any(test, feature = "oracles"), derive(Clone))]
 pub struct Session {
     pub layer_context: (Option<Id>, Option<u32>),
     pub auto_group: bool,
@@ -211,8 +211,8 @@ pub struct Session {
     undo: Vec<(Step, Arc<Model>)>,
     redo: Vec<(Step, Arc<Model>)>,
     /// How many times a command's model was checked, for tests that it was or wasn't.
-    #[cfg(test)]
-    pub(crate) checks: usize,
+    #[cfg(any(test, feature = "oracles"))]
+    pub checks: usize,
     /// How many times the project was replaced, so a transaction knows its history went with it.
     resets: usize,
     /// How many of the oldest undo steps were dropped past [`UNDO_LIMIT`], so a [`Mark`] still finds its place.
@@ -264,7 +264,7 @@ pub struct Session {
     pub index_dir: Option<PathBuf>,
     /// Whether a Co-Work guest's command is running ([`crate::cowork::run_for_guest`]): then no command may read or write a file, so a
     /// guest never reaches the host's disk.
-    pub(crate) no_files: bool,
+    pub no_files: bool,
     /// Folder sessions permit only validated, portable reads within this root.
     pub(crate) central_root: Option<PathBuf>,
     /// Private, content-addressed imports of this replica, never another writer's staging area.
@@ -476,7 +476,7 @@ impl Session {
             demolish: None,
             undo: Vec::new(),
             redo: Vec::new(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "oracles"))]
             checks: 0,
             resets: 0,
             dropped: 0,
@@ -578,7 +578,7 @@ impl Session {
     }
 
     /// Whether the model is one a check passed, so a command checks only what it changes.
-    pub(crate) fn checked(&self) -> bool {
+    pub fn checked(&self) -> bool {
         self.verified.as_ref().is_some_and(|v| Arc::ptr_eq(v, &self.model))
     }
 
@@ -827,7 +827,7 @@ impl Session {
                 // unsaved imports already represent settled, checked models.
                 let opened = matches!(cmd.id, "open" | "recover") && self.saved.is_some() && self.checked();
                 if !opened && self.checked() {
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "oracles"))]
                     assert_eq!(self.model.check(), Ok(()), "`{}` went back to a model that doesn't pass", cmd.id);
                     return Ok(v);
                 }
@@ -897,19 +897,19 @@ impl Session {
                 }
                 // A library in step needs nothing; after a verified model, what the command changed says whether it is.
                 let in_step = if verified { self.model.library_in_step_since(&before) } else { self.model.library_in_step() };
-                #[cfg(test)]
+                #[cfg(any(test, feature = "oracles"))]
                 if verified && self.held_to_whole() {
                     assert_eq!(in_step, self.model.library_in_step(), "library_in_step_since differs after `{}` {params}", cmd.id);
                 }
                 if !in_step {
                     // After a verified model, what the command changed is synced; else (or when more than elements
                     // changed) the whole library.
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "oracles"))]
                     let oracle = (verified && self.held_to_whole()).then(|| sync_oracle(&self.model, &before));
                     if !(verified && self.model_mut().sync_since(&before)) {
                         self.model_mut().sync_library();
                     }
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "oracles"))]
                     if let Some(Some((incremental, whole))) = oracle {
                         assert!(
                             incremental.elements.iter().eq(whole.elements.iter()) && incremental.library.parts().eq(whole.library.parts()),
@@ -973,7 +973,7 @@ impl Session {
                     // A room's own floor and ceiling follow its boundary, on the levels the command changed.
                     crate::rooms::follow(self, &before)?;
                     // Tests hold that to what following every level makes.
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "oracles"))]
                     {
                         let mut whole = self.clone();
                         crate::rooms::follow_all(&mut whole)?;
@@ -1007,17 +1007,17 @@ impl Session {
                         // Even a single write detaches the model from the verified
                         // Arc. Only an unchanged project can reuse its check.
                         if opened && self.checked() {
-                            #[cfg(test)]
+                            #[cfg(any(test, feature = "oracles"))]
                             assert_eq!(self.model.check(), Ok(()), "invalid checked file");
                             return Ok(());
                         }
-                        #[cfg(test)]
+                        #[cfg(any(test, feature = "oracles"))]
                         {
                             self.checks += 1;
                         }
                         let checked = if verified { self.model.check_changed(&before) } else { self.model.check() };
                         // Tests hold the two to the same answer.
-                        #[cfg(test)]
+                        #[cfg(any(test, feature = "oracles"))]
                         if verified && self.held_to_whole() {
                             let full = self.model.check();
                             assert_eq!(checked, full, "check_changed differs from check after `{}` {params}", cmd.id);
@@ -1116,14 +1116,14 @@ impl Session {
     /// Whether a test holds what the check of this command's changes says to the check of the whole model: for each of the first
     /// commands of a session, more than any test of random edits takes, and then for one of sixteen. The whole model for each of
     /// thousands of commands was nearly all the time of the tests that run so many.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     fn held_to_whole(&self) -> bool {
         self.checks <= 200 || self.checks.is_multiple_of(16)
     }
 
     /// Whether the model now is the one the last command left that passed the check, so the next checks only what it changes.
-    #[cfg(test)]
-    pub(crate) fn verified_now(&self) -> bool {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn verified_now(&self) -> bool {
         self.verified.as_ref().is_some_and(|v| Arc::ptr_eq(v, &self.model))
     }
 
@@ -2388,7 +2388,7 @@ fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
 
 /// The library synced both ways, by what changed since `before` and whole, each new GUID made the same way in order:
 /// what the engine holds the incremental sync to in tests. None where the incremental one can't say.
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 fn sync_oracle(m: &Model, before: &Model) -> Option<(Model, Model)> {
     let counter = || {
         let mut n = 0u64;

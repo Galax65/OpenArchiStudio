@@ -132,7 +132,7 @@ pub(crate) fn read_workbook(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Export catalogue rows as literal strings through the common ODS writer.
-pub(crate) fn write(rows: &[Vec<String>]) -> Result<Vec<u8>, String> {
+pub fn write(rows: &[Vec<String>]) -> Result<Vec<u8>, String> {
     let (headings, rows) = rows.split_first().ok_or("ODS catalogue needs a header")?;
     if rows.len() >= MAX_ROWS {
         return Err("ODS catalogue has too many rows".into());

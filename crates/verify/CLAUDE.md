@@ -5,8 +5,8 @@ developing, which nothing ships and no crate depends on. How to call it is in [A
 
 - `main.rs`: the parts, what a changed file reaches (`reached`), the builds in their order and what is said of them. A new crate
   whose change reaches other parts than its folder's rule says adds a line to `reached`.
-  The core's `tests.rs`, `*_tests.rs` and `src/**/tests/` modules and [test support](../test-support/CLAUDE.md) select
-  the core unit tests, lint and formatting. Changes to modules that also contain application code keep the wider checks.
+  [The core's tests from outside](../core-tests/CLAUDE.md), the test modules inside it and [test support](../test-support/CLAUDE.md)
+  select the core's tests, lint and formatting. Changes to modules that also contain application code keep the wider checks.
 - `guard.rs`: a program and all it starts held to a memory limit. It starts once the limit and what the others may still take fit
   in the free memory with `RESERVE` left over. On a busy machine a single check may start with 4096 MB above the reserve
   and fewer Cargo jobs. With 12500 MB above it a build runs all its threads. A cold core test build or a retry waits for 10600 MB above the reserve on a 32 GB workstation.
@@ -46,7 +46,7 @@ less often:
   The rebuild took 155 s with a peak of 8821 MB. The old 855 s included a restart under memory pressure. Machine load
   differed between runs. The first build of the new cache took 473 s with eight jobs and dependencies already built,
   and 258 s with twelve at 12987 MB.
-- **Keep test workers and model-independent inputs separate.** Only the unit tests depend on `openarchistudio-test-support`.
+- **Keep test workers and model-independent inputs separate.** Only the core's tests, inside and outside, depend on `openarchistudio-test-support`.
   Build it at optimisation level 2 to avoid sharing its generic instances with the core. Replaying the switch from scoped
   threads to Rayon and parallel plan drawing now touches the worker and tower test. On the same Windows machine this
   regenerated 4 of 1529 objects in 90 s at 6727 MB peak. The test binary went from 171.3 to 170.3 MB. A first split at
@@ -62,6 +62,6 @@ less often:
 - **The usual priority.** Windows keeps a program that runs behind the others to a processor's slow cores, where the compiler, on
   one core most of the time, takes twice as long. What the machine's user needs is left free by the number of threads instead.
 
-A long test is as long as its slowest thread: cases that don't need each other run at once (`oracle_tests::at_once`), and what a
+A long test is as long as its slowest thread: cases that don't need each other run at once (`at_once` in [test support](../test-support/CLAUDE.md)), and what a
 test repeats for a model nothing changed it does once. In tests a session holds the check of what a command changed to the check
 of the whole model, for its first 200 commands and then for one of sixteen (`Session::held_to_whole`).

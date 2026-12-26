@@ -402,17 +402,19 @@ pub fn top(copc: &Copc, cap: usize) -> Result<(super::Scan, u8), String> {
     Ok((scan, levels))
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "oracles"))]
+#[doc(hidden)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+pub mod testing {
     use std::io::{Cursor, Seek, SeekFrom, Write};
 
-    use super::super::tests::las;
+    use super::super::testing::las;
     use super::*;
 
     /// A COPC file of `n` points over a cube 20 m wide about (10, 10, 10) m, as a writer lays one: its root's points first, then
     /// its two children's at level 1 (x below the middle, and above), each a LASzip chunk of its own, then the hierarchy's page.
     /// Point format 7 (colours), a millimetre to a unit; each point red and its intensity its place among them.
-    pub(crate) fn copc(n: i32) -> Vec<u8> {
+    pub fn copc(n: i32) -> Vec<u8> {
         let mut pts: Vec<([i32; 3], u16, [u16; 3])> =
             (0..n).map(|i| ([(i * 37) % 20_000, (i * 53) % 20_000, (i * 11) % 20_000], (i % 1000) as u16, [65535, 0, 0])).collect();
         // The root takes every tenth, the children the rest by their side of the middle.
@@ -497,6 +499,15 @@ pub(crate) mod tests {
         file[header + 54..header + 54 + INFO_LEN].copy_from_slice(&info);
         file
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::super::testing::las;
+    use super::testing::copc;
+    use super::*;
 
     fn opened(bytes: &[u8], name: &str) -> Result<Copc, String> {
         let dir = std::env::temp_dir().join(format!("openarchistudio-copc-{}-{name}", std::process::id()));

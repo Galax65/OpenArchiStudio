@@ -242,7 +242,7 @@ pub(crate) fn primitive(m: &Model, id: Id) -> Bounds {
     Bounds::Unknown
 }
 
-pub(crate) fn place_component(m: &Model, c: &crate::model::Component, bounds: [P3; 2]) -> Bounds {
+pub fn place_component(m: &Model, c: &crate::model::Component, bounds: [P3; 2]) -> Bounds {
     let placed = m.component_placement(c);
     padded((0..8).map(|k| {
         let [x, y, z] = [bounds[k & 1][0], bounds[(k >> 1) & 1][1], bounds[(k >> 2) & 1][2]];

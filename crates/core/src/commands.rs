@@ -4949,20 +4949,20 @@ pub(crate) fn next_room_number(m: &Model) -> String {
     }))
 }
 
-pub(crate) fn next_number<'a>(taken: impl Iterator<Item = &'a str>) -> String {
+pub fn next_number<'a>(taken: impl Iterator<Item = &'a str>) -> String {
     Numbering::new(taken).peek()
 }
 
 /// The marks taken, for [`next_number`] asked again and again as they grow by what it gives (an import's doors and rooms):
 /// each mark read once as it is taken, not every mark at each.
-pub(crate) struct Numbering {
+pub struct Numbering {
     taken: HashSet<String>,
     /// Each series by its prefix: how many marks it has, its largest number and the width its zero-padded ones keep.
     series: BTreeMap<String, (usize, u64, usize)>,
 }
 
 impl Numbering {
-    pub(crate) fn new<'a>(taken: impl Iterator<Item = &'a str>) -> Numbering {
+    pub fn new<'a>(taken: impl Iterator<Item = &'a str>) -> Numbering {
         let mut numbering = Numbering { taken: HashSet::new(), series: BTreeMap::new() };
         for t in taken {
             numbering.take(t);
@@ -4971,7 +4971,7 @@ impl Numbering {
     }
 
     /// `t` taken too.
-    pub(crate) fn take(&mut self, t: &str) {
+    pub fn take(&mut self, t: &str) {
         let t = t.trim();
         self.taken.insert(t.to_string());
         if t.len() > MAX_TEXT {
@@ -4989,7 +4989,7 @@ impl Numbering {
     }
 
     /// The next number, taken.
-    pub(crate) fn next(&mut self) -> String {
+    pub fn take_next(&mut self) -> String {
         let next = self.peek();
         self.take(&next);
         next
@@ -16369,7 +16369,7 @@ const OSM_PART_OF: &str = "OSM Part Of";
 
 /// The most masses one `building_shell` makes a shell for: a shell is about eleven elements, and every pitched roof is laid out
 /// again by each check after it.
-pub(crate) const MAX_SHELL: usize = 200;
+pub const MAX_SHELL: usize = 200;
 
 /// The text of the file `path` names (relative to the project's folder), up to [`MAX_FILE`].
 fn read_text_file(s: &Session, c: &str, path: &str) -> Result<String, String> {
@@ -17372,14 +17372,14 @@ const COMPONENT_REACH: f64 = 5000.0;
 /// Of the lines a plan of `level` shows that `keep` takes (walls' faces, centre lines and ends,
 /// doors' and windows' centres and jambs, grids, the centre lines and faces of the columns it cuts), the nearest `p`,
 /// within 100 mm.
-pub(crate) fn reference_near(m: &Model, level: impl Key, p: P2, keep: impl Fn(Line) -> bool) -> Option<Reference> {
+pub fn reference_near(m: &Model, level: impl Key, p: P2, keep: impl Fn(Line) -> bool) -> Option<Reference> {
     let level = m.guid(level);
     nearest_reference(m, level, p, keep, near_point(m, level, p, 100.0).into_iter())
 }
 
 /// [`reference_near`] among every element: its twin, which tests hold it to.
-#[cfg(test)]
-pub(crate) fn reference_near_everywhere(m: &Model, level: impl Key, p: P2, keep: impl Fn(Line) -> bool) -> Option<Reference> {
+#[cfg(any(test, feature = "oracles"))]
+pub fn reference_near_everywhere(m: &Model, level: impl Key, p: P2, keep: impl Fn(Line) -> bool) -> Option<Reference> {
     let level = m.guid(level);
     nearest_reference(m, level, p, keep, m.elements.iter().map(|(id, _)| *id))
 }
@@ -17404,7 +17404,7 @@ fn nearest_reference(m: &Model, level: Guid, p: P2, keep: impl Fn(Line) -> bool,
 /// Of the ends of the lines a plan of `level` (`view`, when not the level's own) shows (walls' centre lines and faces,
 /// doors' and windows' jambs, grids, the corners and centre lines of the columns it cuts, its detail lines), the nearest
 /// `p`, within 100 mm.
-pub(crate) fn endpoint_near(m: &Model, level: Guid, view: Option<Guid>, p: P2) -> Option<Reference> {
+pub fn endpoint_near(m: &Model, level: Guid, view: Option<Guid>, p: P2) -> Option<Reference> {
     let plan = view.unwrap_or(level);
     let mut ids = near_point(m, level, p, 100.0);
     // The view's detail lines: what points at it.
@@ -17413,8 +17413,8 @@ pub(crate) fn endpoint_near(m: &Model, level: Guid, view: Option<Guid>, p: P2) -
 }
 
 /// [`endpoint_near`] among every element: its twin, which tests hold it to.
-#[cfg(test)]
-pub(crate) fn endpoint_near_everywhere(m: &Model, level: Guid, view: Option<Guid>, p: P2) -> Option<Reference> {
+#[cfg(any(test, feature = "oracles"))]
+pub fn endpoint_near_everywhere(m: &Model, level: Guid, view: Option<Guid>, p: P2) -> Option<Reference> {
     nearest_end(m, level, view, p, m.elements.iter().map(|(id, _)| *id))
 }
 
@@ -30119,11 +30119,11 @@ fn delete(s: &mut Session, p: &Value) -> R {
     // A room's own floor and ceiling go with it, unless they are to be kept: then they stay, ordinary ones.
     let with = with_finishes(s, p)?;
     let p = with.as_ref().unwrap_or(p);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     let mut twin = s.clone();
     let sheets = s.model.sheets().len();
     let result = delete_indexed(s, p);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     {
         let expected = delete_from_scratch(&mut twin, p);
         assert_eq!(result, expected, "indexed deletion returned a different reply");
@@ -30416,7 +30416,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
     Ok(json!({"deleted": deleted, "removed_systems": removed_systems, "removed_members": removed_members}))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
     let c = "delete";
     let m = &s.model;

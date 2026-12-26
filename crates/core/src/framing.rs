@@ -540,7 +540,7 @@ pub(crate) fn check_wall_type(m: &Model, name: &str, t: &crate::model::WallType)
 }
 
 /// The structure layer a type's members stand in: the one marked `framed`, else the thickest (the first of the thickest).
-pub(crate) fn framed_layer(layers: &[crate::model::Layer]) -> Option<usize> {
+pub fn framed_layer(layers: &[crate::model::Layer]) -> Option<usize> {
     let structure = || layers.iter().enumerate().filter(|(_, l)| l.function == Function::Structure);
     if let Some((k, _)) = structure().find(|(_, l)| l.framed) {
         return Some(k);
@@ -1357,7 +1357,7 @@ pub(crate) fn unedited(m: &Model, id: Id) -> Result<Option<Framing>, String> {
 /// nearest its start, the first splice first. Where no split keeps every piece within `longest`, the split whose longest
 /// piece is shortest, in the fewest pieces, ties alike, and `too_long` is told the length along its slope of each piece longer
 /// than `longest`. A dynamic programme over the supports, O(n²).
-pub(crate) fn spliced(over: &[f64], iv: [f64; 2], longest: f64, sec: f64, reach: f64, mut too_long: impl FnMut(f64)) -> Vec<f64> {
+pub fn spliced(over: &[f64], iv: [f64; 2], longest: f64, sec: f64, reach: f64, mut too_long: impl FnMut(f64)) -> Vec<f64> {
     // The places a piece runs between: the run's start (0), each support, the run's end (`last`).
     let last = over.len() + 1;
     let place = |k: usize| if k == 0 { iv[0] } else { over.get(k - 1).copied().unwrap_or(iv[1]) };

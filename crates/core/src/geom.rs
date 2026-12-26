@@ -361,7 +361,7 @@ pub fn line_intersection(a: P2, b: P2, c: P2, d: P2) -> Option<P2> {
 }
 
 /// Where `a`→`b` properly crosses `c`→`d`, as a parameter along `a`→`b` strictly inside (0, 1).
-pub(crate) fn crossing(a: P2, b: P2, c: P2, d: P2) -> Option<f64> {
+pub fn crossing(a: P2, b: P2, c: P2, d: P2) -> Option<f64> {
     let (r, s) = (b - a, d - c);
     let den = r.cross(s);
     if den.abs() <= 1e-12 * r.length() * s.length() {
@@ -690,7 +690,7 @@ impl Faces {
             .collect();
         let found = Region { outer: outer.clone(), holes };
         // Its twin, which tests hold it to: every face asked, as `region_in` asks.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(Some(&found), region_in(&self.rings, p, tol).as_ref(), "faces found by their boxes aren't those every face gives");
         Some(found)
     }

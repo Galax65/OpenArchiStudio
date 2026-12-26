@@ -23,14 +23,14 @@ pub mod document;
 pub mod gpu;
 
 // Tests turn the pool off, on their own thread, to compare a picture drawn on every core with one drawn on one.
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     static SERIAL_RENDERING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Shared CPU rendering workers, bounded so background work leaves input and I/O capacity.
 pub(crate) fn render_pool() -> Option<&'static rayon::ThreadPool> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     if SERIAL_RENDERING.with(|serial| serial.get()) {
         return None;
     }
@@ -173,16 +173,16 @@ const AMBIENT_DARK: f64 = 0.6;
 pub(crate) fn add(a: P3, b: P3) -> P3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
-pub(crate) fn sub(a: P3, b: P3) -> P3 {
+pub fn sub(a: P3, b: P3) -> P3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 pub(crate) fn mul(a: P3, k: f64) -> P3 {
     [a[0] * k, a[1] * k, a[2] * k]
 }
-pub(crate) fn dot(a: P3, b: P3) -> f64 {
+pub fn dot(a: P3, b: P3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-pub(crate) fn cross(a: P3, b: P3) -> P3 {
+pub fn cross(a: P3, b: P3) -> P3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 pub(crate) fn unit(a: P3) -> P3 {
@@ -194,7 +194,7 @@ pub(crate) fn unit(a: P3) -> P3 {
 /// curved surfaces: a wall's outside or inside, a component's by its first triangle's place in the
 /// scene), so the facets read as one.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Tri {
+pub struct Tri {
     pub(crate) p: [P3; 3],
     owner: Id,
     color: Rgb,
@@ -287,7 +287,7 @@ impl Tri {
 
 /// A wall's plan frame: its start, along it, and square to it.
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) struct Frame {
+pub struct Frame {
     o: P2,
     u: P2,
     n: P2,
@@ -326,7 +326,7 @@ impl Frame {
 /// `shared` round one's sides are one surface with the sides of its owner's other shared meshes: a lofted curved wall's faces,
 /// each strip of it a piece of its own, shade and edge as one, as an upright curved wall's do.
 #[derive(Clone, PartialEq)]
-pub(crate) enum Solid {
+pub enum Solid {
     Box { owner: Id, color: Rgb, tex: u32, frame: Frame, a: (f64, f64), c: (f64, f64), z: (f64, f64) },
     Slab { owner: Id, color: Rgb, tex: u32, face: Vec<P3>, rise: f64 },
     Prism { owner: Id, color: Rgb, tex: u32, ring: Vec<P2>, bottom: Plane, top: Plane, curve: Option<(P2, f64)>, part: u32, vis: u32 },
@@ -634,14 +634,14 @@ fn plan(face: &[P3]) -> Vec<P2> {
 }
 
 impl Solid {
-    pub(crate) fn owner(&self) -> Id {
+    pub fn owner(&self) -> Id {
         match self {
             Solid::Box { owner, .. } | Solid::Slab { owner, .. } | Solid::Prism { owner, .. } | Solid::Mesh { owner, .. } => *owner,
         }
     }
 
     /// Its triangles, as the scene would take them.
-    pub(crate) fn triangles(&self) -> Vec<[P3; 3]> {
+    pub fn triangles(&self) -> Vec<[P3; 3]> {
         let mut made = Vec::new();
         self.tris(&mut made);
         made.into_iter().map(|t| t.p).collect()
@@ -670,8 +670,8 @@ impl Solid {
         look.shows_part(self.owner(), self.part() as u8) && part_of(*tex).is_none_or(|k| look.shows_curtain_part(k))
     }
 
-    #[cfg(test)]
-    pub(crate) fn color(&self) -> Rgb {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn color(&self) -> Rgb {
         match self {
             Solid::Box { color, .. } | Solid::Slab { color, .. } | Solid::Prism { color, .. } | Solid::Mesh { color, .. } => *color,
         }
@@ -679,7 +679,7 @@ impl Solid {
 
     /// Its form's Visibility Settings, packed ([`crate::object::visibility::packed`]), or a framed wall's piece's mark
     /// ([`crate::object::visibility::MEMBER`], `FRAMED`): 0 for anything drawn in every view.
-    pub(crate) fn vis(&self) -> u32 {
+    pub fn vis(&self) -> u32 {
         match self {
             Solid::Mesh { vis, .. } | Solid::Prism { vis, .. } => *vis,
             _ => 0,
@@ -687,7 +687,7 @@ impl Solid {
     }
 
     /// From its bottom to its top.
-    pub(crate) fn heights(&self) -> (f64, f64) {
+    pub fn heights(&self) -> (f64, f64) {
         match self {
             Solid::Box { z, .. } => *z,
             Solid::Slab { face, rise, .. } => {
@@ -744,7 +744,7 @@ impl Solid {
     }
 
     /// Its corners.
-    pub(crate) fn corners(&self) -> Vec<P3> {
+    pub fn corners(&self) -> Vec<P3> {
         let mut out = Vec::new();
         match self {
             Solid::Box { frame, a, c, z, .. } => {
@@ -790,7 +790,7 @@ impl Solid {
     /// The rings a section along unit `u` from `p`, `len` long, cuts it into, as (along, up) in mm: where it lies over the
     /// line, level or along a sloped face; a convex mesh that `cut` allows is cut by the plane through the line, where its
     /// edges cross it (a tube across is its ring, an ellipse if it is oblique).
-    pub(crate) fn cuts(&self, p: P2, u: P2, len: f64) -> Vec<Vec<P2>> {
+    pub fn cuts(&self, p: P2, u: P2, len: f64) -> Vec<Vec<P2>> {
         // A closed mesh, cut where it is: a form that isn't convex (a frame, a chair) as it is, a hole in it a hole.
         if let Solid::Mesh { tris, cut: true, .. } = self
             && let Some(rings) = slice(tris, p, u, len)
@@ -1205,7 +1205,7 @@ fn slab_tex(m: &Model, category: &str, type_name: &str) -> u32 {
 
 /// The model's solids: walls cut around their openings, door leaves and glass, floor slabs and
 /// ceilings, columns, stairs' steps and roofs' slopes.
-pub(crate) fn solids(m: &Model) -> Vec<Solid> {
+pub fn solids(m: &Model) -> Vec<Solid> {
     solids_cancellable(m, &|| false).unwrap_or_default()
 }
 
@@ -3040,8 +3040,8 @@ fn over(layer: u32, outer: u32) -> u32 {
 }
 
 /// The model's solids split into their material layers, used by the layer oracle tests.
-#[cfg(test)]
-pub(crate) fn shaded(m: &Model) -> Vec<Solid> {
+#[cfg(any(test, feature = "oracles"))]
+pub fn shaded(m: &Model) -> Vec<Solid> {
     solids(m).into_iter().flat_map(|s| layered(m, s)).collect()
 }
 
@@ -3687,7 +3687,7 @@ fn spans_of(tris: impl IntoIterator<Item = Tri>) -> Vec<Span> {
 }
 
 /// A triangle of the scene as a file takes it ([`Scene::facets`]).
-pub(crate) struct Facet {
+pub struct Facet {
     pub owner: Id,
     pub corners: [P3; 3],
     /// Unit, at the corners: the curve's where the triangle is on a curved surface, else its own, turned out as its corners wind.
@@ -5141,14 +5141,14 @@ pub fn node_dots(look: &Look, origin: P3, want: &Want, points: &crate::cloud::lo
 
 impl Scene {
     /// How many triangles `look` shows: the number [`facets`](Self::facets) yields.
-    pub(crate) fn shown(&self, look: &Look) -> usize {
+    pub fn shown(&self, look: &Look) -> usize {
         let plain = look.is_plain();
         self.tris.iter().filter(|t| (plain || t.seen_in(look)) && look.forms_show(t.vis, false)).count()
     }
 
     /// The triangles `look` shows, in the scene's order and as a picture shades them, for a file to hold: what the card's mesh
     /// is made of, less the textures and the edges.
-    pub(crate) fn facets<'a>(&'a self, look: &'a Look) -> impl Iterator<Item = Facet> + 'a {
+    pub fn facets<'a>(&'a self, look: &'a Look) -> impl Iterator<Item = Facet> + 'a {
         let plain = look.is_plain();
         self.tris.iter().enumerate().filter(move |(_, t)| (plain || t.seen_in(look)) && look.forms_show(t.vis, false)).map(move |(i, t)| {
             let face = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
@@ -6788,7 +6788,7 @@ pub fn placed_camera(v: &crate::model::View3D, width: u32, height: u32) -> Optio
 }
 
 /// Each element's top over plan point `p`: the highest top of its solids standing over it.
-pub(crate) fn tops_at(m: &Model, p: P2) -> BTreeMap<Id, f64> {
+pub fn tops_at(m: &Model, p: P2) -> BTreeMap<Id, f64> {
     let mut tops = BTreeMap::new();
     for s in solids(m).iter().filter(|s| s.over(p)) {
         let z = s.z_at(p).1;
@@ -7546,8 +7546,8 @@ impl Image {
     }
 
     /// Whether it is `other` to the pixel: its colours, and what each pixel picks, its face, and whether it's covered.
-    #[cfg(test)]
-    pub(crate) fn same_as(&self, other: &Image) -> Result<(), String> {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn same_as(&self, other: &Image) -> Result<(), String> {
         if (self.width, self.height) != (other.width, other.height) {
             return Err(format!("{}x{} against {}x{}", self.width, self.height, other.width, other.height));
         }

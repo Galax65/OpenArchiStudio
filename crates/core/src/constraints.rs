@@ -178,7 +178,7 @@ impl Model {
             .referrers(&g)
             .filter(|id| matches!(self.elements.get(*id), Some(Element::Dimension(d)) if constrained(d) && holds(d)))
             .collect();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(
             held,
             self.elements

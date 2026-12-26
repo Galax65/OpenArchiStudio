@@ -19,7 +19,7 @@ const MAX_NODES: usize = 1 << 20;
 const MAX_XML: usize = 256 << 20;
 /// Bytes read from the file at a time, and served from memory until a read falls outside them; small under test, so the
 /// tests cross from one to the next.
-const WINDOW: usize = if cfg!(test) { 8 << 10 } else { 1 << 20 };
+const WINDOW: usize = if cfg!(any(test, feature = "oracles")) { 8 << 10 } else { 1 << 20 };
 
 /// What a file may ask before any of it is unpacked. A bit-packed field can take no bits at all (a constant), so a few
 /// megabytes may declare billions of points, and every point costs a step for each field. A file is read a window at a

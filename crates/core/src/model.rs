@@ -1952,7 +1952,7 @@ impl PlacedImage {
     }
 
     /// The blank part of the frame has grips but no content to render.
-    pub(crate) fn content_bounds(&self, m: &Model) -> Option<[P2; 2]> {
+    pub fn content_bounds(&self, m: &Model) -> Option<[P2; 2]> {
         self.frame(m, self.crop?.map(|v| v.clamp(0., 1.)))
     }
 
@@ -7629,8 +7629,8 @@ impl Model {
     /// for what this version doesn't know, as [`Model::read_whole`] looks into all of them. None where the file is one the
     /// whole read must take (another format, invalid fields or non-object input), so its
     /// error, and what it leaves out, are what they always were. The other way is the oracle (`a_file_read_on_every_core_..`).
-    #[cfg(test)]
-    pub(crate) fn read_on_every_core(text: &str, budget: &crate::memory::Budget) -> Result<Option<(Model, Vec<String>)>, String> {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn read_on_every_core(text: &str, budget: &crate::memory::Budget) -> Result<Option<(Model, Vec<String>)>, String> {
         Self::read_parts(text, budget)?.map(|parts| Self::after_read(parts, budget)).transpose()
     }
 
@@ -7712,8 +7712,8 @@ impl Model {
     }
 
     /// [`Model::read_within`] the way it always was: the whole file as JSON values, every element looked into.
-    #[cfg(test)]
-    pub(crate) fn read_whole(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn read_whole(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
         Self::after_read(Self::whole_parts(text, budget)?, budget)
     }
     fn whole_parts(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
@@ -7946,7 +7946,7 @@ impl Model {
         let Some(g) = self.elements.guid(k) else { return Vec::new() };
         // What points at it, as the lookup keeps it, in the order of their ids.
         let found: Vec<Id> = self.lookup().referrers(&g).collect();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(
             found,
             self.elements.iter().filter(|(_, e)| e.refs().contains(&g)).map(|(id, _)| *id).collect::<Vec<_>>(),
@@ -8245,7 +8245,7 @@ impl Model {
         };
         let found = found.map(|(_, id)| self.guid(id));
         // Its twin, which tests hold it to: the first above of the levels sorted.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(found, self.levels().into_iter().find(|(_, l)| l.elevation > z + TOL).map(|(id, _)| self.guid(id)));
         found
     }
@@ -8331,7 +8331,7 @@ impl Model {
         };
         ids.sort_unstable();
         // Its twin, which tests hold it to: every column asked.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         if self.derived.made(&self.elements).is_some() {
             let found: BTreeSet<Id> = ids.iter().copied().collect();
             for (id, _) in self.elements.iter().filter(|(_, e)| e.column().is_some() && self.column_spans(e, z)) {
@@ -10562,7 +10562,7 @@ impl Model {
             }
         }
         // Its twin, which tests hold it to: every shaft asked of the geometry.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         {
             let (mut all, mut through) = (vec![face.iter().map(|p| P2(p[0], p[1])).collect::<Vec<P2>>()], Vec::new());
             for id in self.rare("shaft") {
@@ -10839,7 +10839,7 @@ impl Model {
     pub fn on_sheet(&self, sheet: impl Key) -> Vec<Id> {
         let g = self.guid(sheet);
         let ids: Vec<Id> = self.lookup().referrers(&g).collect();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         {
             let every: Vec<Id> = self.elements.iter().filter(|(_, e)| e.refs().contains(&g)).map(|(id, _)| *id).collect();
             assert_eq!(ids, every, "what is on sheet {g}");
@@ -10888,7 +10888,7 @@ impl Model {
         // The views from the lookup, rather than every element asked whether it is one.
         let mut taken: BTreeSet<&str> = self.views().into_iter().filter_map(|id| self.view_name(id)).collect();
         // Its twin, which tests hold it to: every element asked.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(taken, self.elements.keys().filter_map(|id| self.view_name(*id)).collect::<BTreeSet<&str>>());
         // A level's name is taken too, while its own plan has another.
         taken.extend(self.levels().into_iter().map(|(_, l)| l.name.as_str()));
@@ -12595,7 +12595,7 @@ impl Model {
         self.check_with_progress(None)
     }
 
-    pub(crate) fn check_with_progress(&self, progress: Option<&crate::progress::Progress>) -> Result<(), String> {
+    pub fn check_with_progress(&self, progress: Option<&crate::progress::Progress>) -> Result<(), String> {
         self.check_after(None, progress)
     }
 
@@ -13255,7 +13255,7 @@ impl Model {
             // A cancelled worker must not trigger the diagnostic pass.
             p.check()?;
         }
-        let t = match parts.filter(|_| !cfg!(test) || !ONE_BY_ONE.with(std::cell::Cell::get)) {
+        let t = match parts.filter(|_| !cfg!(any(test, feature = "oracles")) || !ONE_BY_ONE.with(std::cell::Cell::get)) {
             Some(t) => t,
             // The way it always was, which says the first thing wrong in the order of the ids.
             None => {
@@ -13584,7 +13584,7 @@ impl Model {
 
     /// [`Model::check`], where [`Model::check_changed`] can't tell what an edit reaches; tests count how often.
     fn check_all(&self, before: &Model) -> Result<(), String> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         FALLBACKS.with(|n| n.set(n.get() + 1));
         self.check_after(Some(before), None)
     }
@@ -15658,7 +15658,7 @@ impl Model {
     pub(crate) fn wall_index(&self) -> Arc<walls::Index> {
         let index = self.derived.index(&self.elements, &self.types, || walls::Index::new(self), |parent, ids| parent.updated(self, ids));
         // Its twin, which tests hold it to: the index made of every element.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert!(index.same(&walls::Index::new(self)), "the walls' index brought up to date isn't the one made of every element");
         index
     }
@@ -15687,7 +15687,7 @@ impl Model {
 
     /// Whether everything but the elements and the ids still to give is the same in both. Every field is named, so a new
     /// one must say how it compares.
-    pub(crate) fn same_settings(&self, o: &Model) -> bool {
+    pub fn same_settings(&self, o: &Model) -> bool {
         let Model {
             format,
             name,
@@ -15850,10 +15850,10 @@ pub fn culprit(error: &str) -> Option<Id> {
     words.next()?.trim_end_matches(':').parse().ok()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// How many times this thread's [`Model::check_changed`] checked the whole model.
-    pub(crate) static FALLBACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static FALLBACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What [`Model::check`] holds in common between elements while it goes through them.
@@ -15891,13 +15891,13 @@ struct Tally<'a> {
     panel_cells: BTreeSet<(Guid, i64, i64)>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// Whether [`Model::check`] goes through the elements one by one on this thread, for the tests that hold the two together.
-    pub(crate) static ONE_BY_ONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub static ONE_BY_ONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "oracles")))]
 thread_local! {
     static ONE_BY_ONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

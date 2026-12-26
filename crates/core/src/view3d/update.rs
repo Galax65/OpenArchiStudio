@@ -520,7 +520,7 @@ mod tests {
 
     use super::*;
     use crate::engine::Session;
-    use crate::oracle_tests::{Dice, edit};
+    use crate::testing::random::{Dice, edit};
     use crate::view3d::{AZIMUTH, ELEVATION};
 
     /// That `a`, a scene brought up to date, is `b`, the whole scene made again: the same triangles, faces, normals, textures'
@@ -837,10 +837,10 @@ mod tests {
     #[test]
     fn random_edits_of_a_tower_bring_its_scene_up_to_date_as_made_whole() {
         let model = crate::sample::tower::small_tower(1).unwrap();
-        crate::oracle_tests::at_once([1u64, 2], |seed| {
+        openarchistudio_test_support::at_once([1u64, 2], |seed| {
             let mut s = Session::new();
             s.reset(model.clone(), None);
-            crate::oracle_tests::frame_some(&mut s);
+            crate::testing::random::frame_some(&mut s);
             let mut scene = Scene::new(&s.model);
             let mut dice = Dice(0x9e37_79b9_7f4a_7c15 ^ seed);
             for _ in 0..25 {
@@ -855,13 +855,13 @@ mod tests {
     #[test]
     fn random_edits_of_the_other_kinds_bring_the_scene_up_to_date_as_made_whole() {
         let model = crate::sample::tower::small_tower(1).unwrap();
-        crate::oracle_tests::at_once([1u64, 2], |seed| {
+        openarchistudio_test_support::at_once([1u64, 2], |seed| {
             let mut s = Session::new();
             s.reset(model.clone(), None);
             let mut scene = Scene::new(&s.model);
             let mut dice = Dice(0x3d3d_7a11_c0de_0188 ^ seed);
             for _ in 0..30 {
-                let (cmd, p) = crate::oracle_tests::edit_more(&mut s, &mut dice);
+                let (cmd, p) = crate::testing::random::edit_more(&mut s, &mut dice);
                 scene = held(&mut s, scene, &cmd, &p);
             }
         });
@@ -884,7 +884,7 @@ mod tests {
 
 /// What an edit costs the 10-storey annotated tower's scene, against making it whole: `cargo test --release -p openarchistudio-core
 /// update_speed -- --ignored --nocapture`.
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 #[test]
 #[ignore]
 fn update_speed() {

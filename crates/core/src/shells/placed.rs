@@ -143,7 +143,7 @@ impl Shell {
     }
 
     /// Its outline from above and the holes in it, where it stands.
-    pub(crate) fn outlines(&self, m: &Model) -> Vec<Vec<P2>> {
+    pub fn outlines(&self, m: &Model) -> Vec<Vec<P2>> {
         let placed = self.placement(m);
         let Ok(whole) = self.whole(m) else { return Vec::new() };
         whole.iter().map(|p| placed.piece(p)).flat_map(|p| std::iter::once(p.outline).chain(p.holes)).collect()
@@ -172,7 +172,7 @@ impl Shell {
     }
 
     /// Its solids where they stand, a layer each, its cuts made.
-    pub(crate) fn solids(&self, m: &Model) -> Vec<Piece> {
+    pub fn solids(&self, m: &Model) -> Vec<Piece> {
         let placed = self.placement(m);
         self.body_in(m).iter().map(|p| placed.piece(p)).collect()
     }

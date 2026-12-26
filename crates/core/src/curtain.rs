@@ -855,7 +855,7 @@ pub fn malformed_since(m: &Model, before: &Model, known: &std::collections::BTre
         }
     };
     // Its twin, which tests hold it to: every wall laid out.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     assert_eq!(found, malformed_walls(m), "the walls laid out again by what changed aren't every malformed wall");
     found
 }

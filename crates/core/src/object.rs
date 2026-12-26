@@ -2127,7 +2127,7 @@ fn unit_word(chars: &[char]) -> Option<usize> {
 }
 
 /// A formula, read.
-pub(crate) enum Node {
+pub enum Node {
     Number(f64),
     Name(String),
     Minus(Box<Node>),
@@ -3926,7 +3926,7 @@ impl ObjectDefinition {
 
     /// Form `i`'s own solid, sized by `values`, before any void cuts it: `None` where its `visible`
     /// says it isn't there. `read`, its formulas as read already.
-    pub(crate) fn solid<'a>(
+    pub fn solid<'a>(
         &'a self,
         i: usize,
         values: &BTreeMap<String, Val>,
@@ -4283,7 +4283,7 @@ pub fn lettering(text: &str, at: P2, height: f64, align: Align) -> Vec<Vec<P2>> 
 }
 
 /// What `e` is worth for `values`: a number, or a formula worked out.
-pub(crate) fn worth(e: &Expr, values: &BTreeMap<String, Val>) -> Result<f64, String> {
+pub fn worth(e: &Expr, values: &BTreeMap<String, Val>) -> Result<f64, String> {
     number(e, values, &mut HashMap::new())
 }
 

@@ -183,8 +183,8 @@ pub struct Central {
     /// What is borrowed, by GUID, and by whom: the map a Co-Work lease fills ([`Session::held`]), here held until released.
     held: BTreeMap<Guid, String>,
     /// The full check a batch's result must pass: [`Model::check`], which a test may make stricter.
-    #[cfg(test)]
-    pub(crate) check: fn(&Model) -> Result<(), String>,
+    #[cfg(any(test, feature = "oracles"))]
+    pub check: fn(&Model) -> Result<(), String>,
 }
 
 impl Central {
@@ -211,7 +211,7 @@ impl Central {
             log: Vec::new(),
             limits,
             held: BTreeMap::new(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "oracles"))]
             check: Model::check,
         }
     }
@@ -253,12 +253,12 @@ impl Central {
         &self.held
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     fn full_check(&self, m: &Model) -> Result<(), String> {
         (self.check)(m)
     }
 
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "oracles")))]
     fn full_check(&self, m: &Model) -> Result<(), String> {
         m.check()
     }

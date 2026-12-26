@@ -19,7 +19,7 @@ struct Passed {
 const KEPT: usize = 64;
 static PASSED: Mutex<VecDeque<Passed>> = Mutex::new(VecDeque::new());
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! { pub(crate) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 /// The materials `objects` asked for when they passed, where the project answers the same now.
@@ -50,7 +50,7 @@ pub(crate) fn check(
         if before.as_ref().is_some_and(|(b, _)| b.get(name) == Some(definition)) {
             continue;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         BUILT.with(|n| n.set(n.get() + 1));
         definition.check_in(&ask, &mut vec![name.clone()], &mut 0).map_err(|e| format!("object `{name}`: {e}"))?;
     }

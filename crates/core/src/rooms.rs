@@ -274,7 +274,7 @@ pub(crate) fn follow(s: &mut Session, before: &Model) -> Result<(), String> {
 }
 
 /// [`follow`] of every level, whatever changed: what a file read needs, and what the tests hold `follow` to.
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 pub(crate) fn follow_all(s: &mut Session) -> Result<(), String> {
     follow_levels(s, None)
 }

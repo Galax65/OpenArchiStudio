@@ -118,7 +118,7 @@ impl SectionWork {
             MadeAgain::Cancelled => return None,
         }
         // Its twin, which tests hold it to: the work made of the whole model.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         self.same_as(&SectionWork::new(after), after);
         Some(true)
     }
@@ -275,7 +275,7 @@ impl SectionWork {
 
     /// Panics where this work isn't `whole`'s, the work made of all of `m`: each element's solids, and its box and points where
     /// neither defers them; and where what it keeps of itself to find what an edit reaches isn't what it holds.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     fn same_as(&self, whole: &SectionWork, m: &Model) {
         let ids: Vec<Id> = self.placed.iter().map(|(id, _)| *id).collect();
         let theirs: Vec<Id> = whole.placed.iter().map(|(id, _)| *id).collect();

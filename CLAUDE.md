@@ -121,7 +121,7 @@ One line per module: what it owns. Read its file and the named write-ups in `doc
 - `electrical.rs`: the electrical settings: voltages, distribution systems, wire types, panels and circuits (the `voltage`, `distribution_system`, `wire_type`, `panel` and `circuit` commands; also rules of the electrical code; [structure and MEP](docs/areas/structure-and-mep.md)).
 - `framing.rs`, `framing/*.rs`: wood framing worked out, never stored; `timber.rs`: `timber_framing`, read and never built ([structure and MEP](docs/areas/structure-and-mep.md#wood-framing)).
 - `coordinates.rs`: the Project Base Point, the Survey Point and the project's locations, and the transform to shared coordinates ([coordinates](docs/areas/coordinates.md)).
-- `tests.rs`, `mep_tests.rs`, `structure_tests.rs`, `eberick_tests.rs`, `reinforce_tests.rs`, `autosave_tests.rs`: the engine driven through commands.
+- `testing.rs`, [crates/core-tests](crates/core-tests/CLAUDE.md): the engine driven through commands, a crate of its own.
   [Test support](crates/test-support/CLAUDE.md) supplies the command sweep's inputs and shares work between test workers.
 
 Plugins: [notes](crates/plugin/CLAUDE.md), [sdk](crates/plugin-sdk/CLAUDE.md), [area](docs/areas/plugins.md), one `unsafe`.

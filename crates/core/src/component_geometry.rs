@@ -9,7 +9,7 @@ use crate::object::Piece;
 pub(crate) type Key = (String, String, bool, String);
 
 /// An element whose body is made in axes of its own and placed: an object's component, or a shell.
-pub(crate) trait Built {
+pub trait Built {
     /// What its body, its cuts made, is one of.
     fn shape_key(&self, m: &Model) -> Key;
     /// Its body before anything is cut from it.
@@ -352,13 +352,13 @@ impl<'a> Components<'a> {
                     crate::geom::hull(placed.map(|p| P2(p[0], p[1])).collect())
                 })
                 .collect();
-            #[cfg(test)]
+            #[cfg(any(test, feature = "oracles"))]
             assert_eq!(outlines, self.pieces(c).into_iter().flat_map(|p| p.outline).collect::<Vec<_>>());
             return outlines;
         }
         let outlines: Vec<P2> =
             self.local(c).iter().flat_map(|pc| pc.outline.iter().map(|q| placed.place([q.0, q.1, 0.0])).map(|p| P2(p[0], p[1]))).collect();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(outlines, self.pieces(c).into_iter().flat_map(|p| p.outline).collect::<Vec<_>>());
         outlines
     }

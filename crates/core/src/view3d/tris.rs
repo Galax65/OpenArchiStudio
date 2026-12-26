@@ -331,7 +331,7 @@ impl Tris {
 }
 
 /// What [`Tris::get`] takes: a triangle's place, or a range of them.
-pub(crate) trait Index {
+pub trait Index {
     type Out<'a>;
     fn of(self, tris: &Tris) -> Option<Self::Out<'_>>;
 }

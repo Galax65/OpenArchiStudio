@@ -5,6 +5,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 mod inputs;
 pub use inputs::hostile_parameters;
 
+/// Each case is independent. Share the runner's pool with the parallel parts of each drawing.
+pub fn at_once<T: Copy + Sync>(cases: impl IntoIterator<Item = T>, run: impl Fn(T) + Sync) {
+    let cases = Vec::from_iter(cases);
+    for_each(cases.len(), &|i| run(cases[i]));
+}
+
 /// Run each index exactly once. Compiling Rayon against a single callback type keeps the worker code independent
 /// of the model and of the closure types in the individual tests.
 pub fn for_each(count: usize, run: &(dyn Fn(usize) + Sync)) {

@@ -17,7 +17,7 @@ use crate::pen::Pen;
 use crate::render::{self, Drawing, PAPER, Part, Prim, Rgb, View};
 use crate::{font, schedule, table, view3d};
 
-pub(crate) mod detail;
+pub mod detail;
 mod panel;
 
 /// Paper px per mm in a sheet's drawing: plan lettering 10 px tall comes out 2 mm on paper.

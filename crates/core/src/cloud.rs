@@ -255,11 +255,11 @@ impl PartialEq for Cloud {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// The points [`Cloud::nearest`] has looked at on this thread: the tests assert on it, not on time, which varies with the
     /// load of the machine.
-    pub(crate) static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl Cloud {
@@ -497,7 +497,7 @@ impl Cloud {
         for x in x0..=x1 {
             for y in y0..=y1 {
                 for &i in grid.cells.get(&(x, y)).into_iter().flatten() {
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "oracles"))]
                     LOOKED.with(|n| n.set(n.get() + 1));
                     let Some(&p) = self.points.get(i as usize) else { continue };
                     let d = (f64::from(p[0]) - at[0]).hypot(f64::from(p[1]) - at[1]);
@@ -578,7 +578,7 @@ struct CloudFile {
     index: Option<lod::IndexRef>,
 }
 
-pub(crate) fn deflate(bytes: &[u8]) -> Vec<u8> {
+pub fn deflate(bytes: &[u8]) -> Vec<u8> {
     let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
     // Writing to a Vec doesn't fail.
     let _ = z.write_all(bytes);
@@ -1460,25 +1460,13 @@ fn las(src: &mut dyn Source, size: u64, every: u64, f: &mut impl FnMut(u64, Raw)
     records(src, start, count, len, every, &mut |at, r| f(at, h.point(r)?))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn mm() -> Options {
-        Options { scale: 1.0, ..Options::default() }
-    }
-
-    fn near(a: [f64; 3], b: [f64; 3], tol: f64) -> bool {
-        a.iter().zip(b).all(|(a, b)| (a - b).abs() <= tol)
-    }
-
-    fn all(s: &Scan) -> Vec<[f64; 3]> {
-        (0..s.points.len()).filter_map(|i| s.absolute(i)).collect()
-    }
-
+#[cfg(any(test, feature = "oracles"))]
+#[doc(hidden)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+pub mod testing {
     /// A LAS file: `minor` version, point format, scale and offset, and each point's record numbers, its
     /// intensity and its colour; `gap` bytes of variable length records between the header and the points.
-    pub(super) fn las(minor: u8, format: u8, scale: [f64; 3], offset: [f64; 3], gap: usize, pts: &[([i32; 3], u16, [u16; 3])]) -> Vec<u8> {
+    pub fn las(minor: u8, format: u8, scale: [f64; 3], offset: [f64; 3], gap: usize, pts: &[([i32; 3], u16, [u16; 3])]) -> Vec<u8> {
         let header = if minor >= 4 { 375 } else { 227 };
         let len: usize = match format {
             0 => 20,
@@ -1526,6 +1514,24 @@ mod tests {
             b.extend(r);
         }
         b
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::las;
+    use super::*;
+
+    fn mm() -> Options {
+        Options { scale: 1.0, ..Options::default() }
+    }
+
+    fn near(a: [f64; 3], b: [f64; 3], tol: f64) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() <= tol)
+    }
+
+    fn all(s: &Scan) -> Vec<[f64; 3]> {
+        (0..s.points.len()).filter_map(|i| s.absolute(i)).collect()
     }
 
     /// A PLY file of points with a normal's x between them and their colour, and an empty face element after.

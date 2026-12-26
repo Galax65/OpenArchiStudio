@@ -611,55 +611,6 @@ fn hostile_group_params_are_refused_and_change_nothing() {
     }
 }
 
-/// A model group in the sweep's base (walls and a door well away from the rest), and payloads for every group command: as
-/// meant, and with what is wrong.
-pub(crate) fn sweep_payloads(base: &mut Session) -> Vec<(&'static str, Value)> {
-    let w = ids_of(
-        &run(base, "wall", json!({"points": [[50000, 0], [54000, 0], [54000, 3000], [58000, 3000]], "top_level": "Level 2"})),
-        "ids",
-    );
-    let d = id_of(&run(base, "door", json!({"at": [52000, 0]})));
-    let g = run(base, "create_group", json!({"ids": [w[0], w[1], d], "name": "Sweep"}));
-    let gid = id_of(&g);
-    vec![
-        ("model_group", json!({"type": "Sweep", "at": [60000, 0], "levels": ["Level 1", "Level 2"], "flexible": true})),
-        ("model_group", json!({"type": "Sweep", "at": [60000, 0], "angle": 45, "mirrored": true})),
-        ("model_group", json!({"type": "Sweep", "at": [1e300, 0], "levels": [null, 5, "x"], "flexible": "yes"})),
-        ("model_group", json!({"type": "Sweep", "at": [0, 0], "levels": vec![100000; 500]})),
-        ("create_group", json!({"ids": [w[1], d]})),
-        ("create_group", json!({"ids": [d]})),
-        ("create_group", json!({"ids": [gid]})),
-        ("create_group", json!({"ids": [w[2], d, 100000], "only": "model"})),
-        ("create_group", json!({"ids": [w[2], 100000], "only": "detail"})),
-        ("create_group", json!({"ids": [w[2]], "only": 7})),
-        ("exclude_member", json!({"ids": [w[0]]})),
-        ("exclude_member", json!({"ids": [gid, d]})),
-        ("restore_excluded", json!({"id": gid})),
-        ("restore_excluded", json!({"ids": [w[0], u64::MAX]})),
-        ("edit_group", json!({"id": gid})),
-        ("edit_group", json!({"id": w[0]})),
-        ("add_to_group", json!({"ids": [w[2]]})),
-        ("remove_from_group", json!({"ids": [d]})),
-        ("finish_group", json!({})),
-        ("finish_group", json!({"x": 1})),
-        ("cancel_group", json!({})),
-        ("resolve_group", json!({"fix": "ungroup", "command": "move", "params": {"ids": [w[0]], "by": [0, 100]}})),
-        ("resolve_group", json!({"fix": "new_type", "command": "delete", "params": {"ids": [d]}})),
-        ("resolve_group", json!({"fix": "new_type", "command": "resolve_group", "params": {"fix": "ungroup"}})),
-        ("resolve_group", json!({"fix": 5, "command": [], "params": "x"})),
-        ("ungroup", json!({"ids": [gid, w[0]]})),
-        ("group_type", json!({"name": "Sweep", "kind": "model", "rename": "Swept"})),
-        ("group_type", json!({"name": "Sweep", "kind": "model", "delete": true})),
-        ("modify", json!({"id": gid, "flexible": true, "level": "Level 2"})),
-        ("modify", json!({"id": gid, "type": "Nope", "members": [], "levels": 5})),
-        ("move", json!({"ids": [gid], "by": [1e300, 0]})),
-        ("rotate", json!({"ids": [gid], "about": [0, 0], "angle": 33, "copy": true})),
-        ("mirror", json!({"ids": [gid], "axis": [[0, 0], [0, 1]]})),
-        ("delete", json!({"ids": [gid]})),
-        ("move", json!({"ids": [w[0]], "by": [0, 100]})),
-    ]
-}
-
 #[test]
 fn a_wall_outside_moved_into_a_grouped_wall_it_joins_is_a_conflict() {
     let (mut s, gid, ids) = grouped();

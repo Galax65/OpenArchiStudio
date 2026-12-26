@@ -349,7 +349,7 @@ impl<'a> Scene<'a> {
         // Its twin, which tests hold it to: every element of the model, each asked the same. What lies farther than `window`
         // from `p` is never snapped to (every pick below is within its reach, and the reach within the window), and the lookup
         // leaves out an element all of whose points and lines do: within the window, the two are the same.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         {
             let every = Scene::of_among(m, &at, p, window, look, skip, avoid, stair_corners, m.elements.iter());
             assert!(
@@ -362,7 +362,7 @@ impl<'a> Scene<'a> {
 
     /// What it holds within `window` of `p`, for its twin: the points and lines there, and every wall and curve (which the
     /// scene takes only near), the chords by their curve's element.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     #[allow(clippy::type_complexity)]
     fn within(
         &self,
@@ -542,7 +542,7 @@ impl<'a> Scene<'a> {
                         (along, stations.into_iter().map(|(at, _, _)| at).collect::<Vec<f64>>())
                     };
                     let anchors = m.derived.anchors(m, id, find);
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "oracles"))]
                     assert_eq!(*anchors, find(), "dimension {id}'s kept anchors aren't those found again");
                     let (along, places) = &*anchors;
                     for at in places {
@@ -803,7 +803,7 @@ enum Lent {
 /// The most elements an edit may ask [`Far`] to find again before it is made anew.
 const FAR_AGAIN: usize = 20_000;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// How many times a [`Far`] was brought up to date rather than made anew, on this thread.
     static FAR_UPDATED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -926,7 +926,7 @@ impl Far {
         }
         out.settings = now;
         // Its twin, which tests hold it to: made anew.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         {
             let whole = Far::of(m, view, stair_corners);
             assert_eq!(out.lent, whole.lent, "the snap's kept candidates brought up to date differ from those made anew");
@@ -1425,7 +1425,7 @@ pub struct Sketch<'a> {
     pub editing: Option<Id>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// The outlines [`in_sketch`] has built on this thread: the tests assert on it, not on time, which varies with the load of
     /// the machine.
@@ -1497,12 +1497,12 @@ fn outlines(
     };
     let mut near = among(&mut ids.iter().filter_map(|id| Some((id, m.elements.get(*id)?))));
     // Its twin, which tests hold it to: every element.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     assert_eq!(near, among(&mut m.elements.iter()), "the outlines near {p:?} from the lookup aren't every element's");
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.truncate(MAX_OUTLINES);
     for (_, id) in near {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         BUILT.with(|n| n.set(n.get() + 1));
         match m.elements.get(id) {
             Some(Element::Wall(_)) => {

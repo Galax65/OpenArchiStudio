@@ -46,7 +46,7 @@ impl Tile {
     }
 
     /// The same as `other`, numbers to the bit.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     fn same(&self, other: &Tile) -> bool {
         self.tallest.to_bits() == other.tallest.to_bits()
             && self.items.len() == other.items.len()
@@ -67,7 +67,7 @@ enum Placed {
     Opening(Guid),
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 impl Placed {
     fn same(&self, other: &Placed) -> bool {
         let span = |a: (f64, f64), b: (f64, f64)| a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits();
@@ -89,7 +89,7 @@ const SHIFT: u32 = 10;
 /// ([`Model::wall_index`]) and brought up to date by what a command changed ([`Index::updated`]): its parts are shared
 /// behind `Arc`s with the index it came from, so an edit copies what it touched.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Index {
+pub struct Index {
     /// Set only on a view's private index. The shared index follows the model.
     pub(crate) combination: u32,
     /// What each wall, run and opening put in it, by chunk of ids.
@@ -150,7 +150,7 @@ impl Index {
     }
 
     /// The same as `other`, numbers to the bit: what [`Index::updated`] is held to in tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     pub(crate) fn same(&self, other: &Index) -> bool {
         let placed = |a: &BTreeMap<Id, Arc<BTreeMap<Id, Placed>>>| -> Vec<(Id, Placed)> {
             a.values().flat_map(|c| c.iter().map(|(id, p)| (*id, *p))).collect()
@@ -600,7 +600,7 @@ mod tests {
         let model = crate::sample::tower::small_tower(1).unwrap_or_else(|e| panic!("{e}"));
         let mut s = Session::new();
         s.reset(model, None);
-        crate::oracle_tests::frame_some(&mut s);
+        crate::testing::random::frame_some(&mut s);
         let level = s.model.levels()[0].0;
         let roof = s
             .execute("roof", &json!({"boundary": [[-1000, -1000], [13000, -1000], [13000, 7000], [-1000, 7000]], "slope": 20, "level": level, "offset": 3500}))
@@ -613,13 +613,13 @@ mod tests {
         let attached = walls.iter().filter(|w| s.execute("modify", &json!({"id": w, "attach_top": roof})).is_ok()).count();
         assert!(attached > 0, "no wall under the roof attached to it: {walls:?}");
         s.model.wall_index();
-        let mut dice = crate::oracle_tests::Dice(0x1d3c_5e7f_9a0b_2c4d);
+        let mut dice = crate::testing::random::Dice(0x1d3c_5e7f_9a0b_2c4d);
         let mut updated = 0;
         for n in 0..60 {
             let (cmd, p) = if n % 7 == 6 {
                 (if n % 2 == 0 { "undo" } else { "redo" }.to_string(), json!({}))
             } else {
-                crate::oracle_tests::edit(&mut s, &mut dice)
+                crate::testing::random::edit(&mut s, &mut dice)
             };
             if s.execute(&cmd, &p).is_ok() {
                 updated += 1;

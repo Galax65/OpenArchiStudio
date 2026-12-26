@@ -13,6 +13,9 @@ workspace = true
 default = ["laz"]
 # Reads LAZ point clouds (the laz crate is Apache-2.0 only, so a binary built with it is Apache-2.0).
 laz = ["dep:laz"]
+# The checks of what the core works out from what changed against the whole computation, and what its tests count and share. Only
+# `crates/core-tests` asks for it.
+oracles = []
 
 [dependencies]
 openarchistudio-oas.workspace = true

@@ -81,7 +81,7 @@ pub struct Perspective {
     pub b: f32,
 }
 
-struct Tri {
+pub struct Tri {
     p: [P3; 3],
     /// Its element.
     id: Id,

@@ -60,8 +60,8 @@ pub const PAPER: Rgb = Rgb(255, 255, 255);
 pub const POCHE: Rgb = Rgb(168, 168, 168);
 /// A cut compound wall's layers that aren't its structure: lighter.
 pub const LIGHT_POCHE: Rgb = Rgb(212, 212, 212);
-pub(crate) const INK: Rgb = Rgb(25, 25, 25);
-pub(crate) const FAINT: Rgb = Rgb(120, 120, 120);
+pub const INK: Rgb = Rgb(25, 25, 25);
+pub const FAINT: Rgb = Rgb(120, 120, 120);
 /// How far apart a pattern's lines are in a [`Swatch`], px.
 const SWATCH_GAP: f64 = 6.0;
 /// A reference plane's line in plan.
@@ -511,7 +511,7 @@ pub struct Drawing {
     pub(crate) part: Part,
     sub: Option<&'static str>,
     /// How big annotation is drawn, times the pixels it is drawn in: see [`annotation`].
-    pub(crate) k: f32,
+    pub k: f32,
     /// How many times [`sheet::DENSITY`] pixels a mm of the paper the view stands for is, so the pens' size: `k`, not
     /// clamped ([`paper_of`]).
     paper: f32,
@@ -1094,7 +1094,7 @@ impl Drawing {
     }
     /// How many pixels wide `pen` draws here as the model: 0 for a hairline, which every painter draws as thin as it
     /// can. [`Drawing::weigh`] sizes annotation's at the end.
-    pub(crate) fn width(&self, pen: Pen) -> f32 {
+    pub fn width(&self, pen: Pen) -> f32 {
         (self.weights.mm(pen, false) * sheet::DENSITY) as f32 * self.paper
     }
     /// `px` pixels of annotation, as big as the view's scale makes them.
@@ -1223,7 +1223,7 @@ impl Drawing {
             self.pick_among(0..self.prims.len(), at, tol, linked)
         };
         // Its twin, which tests hold it to: every primitive looked at.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(
             picked,
             self.pick_among(0..self.prims.len(), at, tol, linked),
@@ -1553,7 +1553,7 @@ fn plan_elements<'a>(
     let candidates = near_only(m, found.iter().filter_map(|id| Some((*id, m.elements.get(*id)?))).collect(), near);
     let shown: Vec<(Id, &Element)> = plan_filter(m, key, level, r, components, candidates.into_iter());
     // Its twin, which tests hold it to: every element of the model, each asked the same.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     {
         let all = near_only(m, m.elements.iter().map(|(id, e)| (*id, e)).collect(), near);
         let every = plan_filter(m, key, level, r, components, all.into_iter());
@@ -1649,7 +1649,7 @@ fn plan_candidates<'a>(
 pub(crate) fn tags_of_level(m: &Model, lookup: &crate::derived::Lookup, level: Guid) -> std::collections::BTreeSet<Id> {
     // Kept with the model for the state of its elements: a plan asks at each draw, a snap at each move of the pointer.
     let kept = m.derived.level_tags(&m.elements, level, || find_tags_of_level(m, lookup, level));
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     assert_eq!(*kept, find_tags_of_level(m, lookup, level), "the kept tags of a level aren't those found again");
     (*kept).clone()
 }
@@ -2072,7 +2072,7 @@ fn cut_edges_by(
         kept.push(given[i]);
         let found = grid.near(i);
         // Its twin, which tests hold it to: every outline asked.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(found, (0..outlines.len()).filter(|&j| near(i, j)).collect::<Vec<_>>(), "the outlines near outline {i}");
         let others: Vec<&[P2]> = found.into_iter().filter(|&j| near(i, j) && covers(i, j)).map(|j| outlines[j].1.as_slice()).collect();
         if others.is_empty() {
@@ -2178,7 +2178,7 @@ fn turn_corners(runs: &mut [(Id, Vec<Vec<P2>>)], reach: f64) {
             }
             _ => (0..ends.len()).find(matches),
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(first, (0..ends.len()).find(|i| matches(i)), "the end a run carries on along");
         first.and_then(|i| ends.get(i)).map(|(p, q)| {
             let len = p.dist(*q);
@@ -2357,7 +2357,7 @@ pub(crate) fn plan_bounds(m: &Model, key: Guid, n: f64, uncropped: bool) -> (Vec
     }
     let shows = plan_shows_among(m, key, n, true);
     // Its twin, which tests hold it to, as [`draw_plan`]'s.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     assert!(
         shows == regions::uncounted(|| plan_shows_among(m, key, n, false)),
         "a plan shows other things among the elements that may show in it"
@@ -2366,7 +2366,7 @@ pub(crate) fn plan_bounds(m: &Model, key: Guid, n: f64, uncropped: bool) -> (Vec
 }
 
 /// The uncropped plan including the full size of section and elevation heads.
-pub(crate) fn plan_shows(m: &Model, plan: impl Key) -> Vec<P2> {
+pub fn plan_shows(m: &Model, plan: impl Key) -> Vec<P2> {
     let (mut points, heads) = plan_bounds(m, m.guid(plan), scale_of(m, plan), true);
     points.extend(heads);
     points
@@ -2734,7 +2734,7 @@ fn section_walls<'a>(
     let near = lookup.walls_near([a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)], grow);
     let walls: Vec<(Id, &crate::model::Wall)> = near.into_iter().filter_map(|id| Some((id, m.wall(id)?))).collect();
     // Its twin, which tests hold it to: no other wall's layer lines cross the line there.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     for (&id, e) in &m.elements {
         if let Element::Wall(_) = e
             && !walls.iter().any(|(w, _)| *w == id)
@@ -3082,7 +3082,7 @@ impl SectionWork {
     }
 
     /// The solids `look` shows, but the components'.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     fn shown<'a>(&'a self, look: &'a Look) -> impl Iterator<Item = &'a view3d::Solid> + 'a {
         self.solids.iter().filter(|s| s.seen_in(look))
     }
@@ -3165,7 +3165,7 @@ impl SectionWork {
             m.model_extent_of([P2(x0, y0), P2(x1, y1)].into_iter().filter(|_| x0 <= x1 && y0 <= y1))
         };
         // Its twin, which tests hold it to: of every solid's corners.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert_eq!(extent, m.model_extent(), "the model's extent from the components' farthest points");
         Some(*self.extent.get_or_init(|| extent))
     }
@@ -3179,7 +3179,7 @@ fn heights(m: &Model, w: &SectionWork, look: &Look, cancelled: &(dyn Fn() -> boo
     };
     let found = if w.deferred.is_empty() { of(&mut w.heights(look)) } else { w.deferred_heights(m, look, cancelled)? };
     // Its twin, which tests hold it to: of every solid the look shows.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     assert_eq!(
         found,
         of(&mut view3d::solids_among_cancellable(m, None, look.joins, cancelled)?
@@ -3227,7 +3227,7 @@ fn span(m: &Model, w: &SectionWork, v: &Section, look: &Look, cancelled: &(dyn F
     // Nothing shown, nothing found: no reach of its own.
     let solids = [least, most].into_iter().filter(|_| least <= most);
     // Its twin, which tests hold it to: every corner of every solid the look shows, as far along the line.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     {
         let fold = |xs: &mut dyn Iterator<Item = f64>| xs.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
         let every = view3d::solids_among_cancellable(m, None, look.joins, cancelled)?;
@@ -3558,7 +3558,8 @@ pub fn section_picture_kept_cancellable(
         return None;
     }
     // Its twin, which tests hold it to: the picture of the scene made whole.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
+    #[allow(clippy::panic)]
     {
         let solids = (&work.solids, &work.ranges, &work.placed[..], &work.boxes[..]);
         if let Err(e) = image.same_as(&Scene::section(m, solids, &cam, &clip, &look).cut_detailed(&cam, &clip, tints, &look, &detail)) {
@@ -3701,7 +3702,8 @@ pub(crate) fn section_picture_in(m: &Model, w: &SectionWork, id: impl Key, view:
     let picture =
         Scene::section(m, (&w.solids, &w.ranges, &w.placed, &w.boxes), &cam, &clip, &look).cut_detailed(&cam, &clip, tints, &look, &detail);
     // Its twin, which tests hold it to: the picture of the whole scene.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
+    #[allow(clippy::panic)]
     if let Err(e) = picture.same_as(&Scene::for_look(m, &look).cut_detailed(&cam, &clip, tints, &look, &detail)) {
         panic!("a section's picture from what can show in it isn't the whole scene's: {e}");
     }
@@ -3884,7 +3886,7 @@ fn section_base_cancellable(
     let mut cuts: std::collections::BTreeMap<Id, Vec<junctions::Cut>> = std::collections::BTreeMap::new();
     // A framed floor's or roof's members where the line cuts them: filled with the rest, patterned in their own material.
     let mut joists: std::collections::BTreeMap<Id, Vec<Vec<P2>>> = std::collections::BTreeMap::new();
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     let solids: Vec<&view3d::Solid> = work.shown(&look).collect();
     d.part(Part::Cut);
     // A bar lies inside the concrete it reinforces, so its cuts are dots over that poché, not pieces of it.
@@ -3894,7 +3896,7 @@ fn section_base_cancellable(
     // A mass is outlined where the line cuts it, below, not filled.
     // What lies all on one side of the line's upright plane is cut by none of it, whatever it is made of.
     let side = |q: P2| (q - v.start).dot(u.perp());
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     let one_side = |id: Id| {
         work.box_of(id).is_some_and(|[lo, hi]| {
             let s = [P2(lo[0], lo[1]), P2(hi[0], lo[1]), P2(hi[0], hi[1]), P2(lo[0], hi[1])].map(side);
@@ -3902,7 +3904,7 @@ fn section_base_cancellable(
         })
     };
     // Its twin, which tests hold it to: what is left out cuts nothing.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     for s in solids.iter().filter(|s| one_side(s.owner())) {
         if cancelled() {
             return None;
@@ -3968,7 +3970,7 @@ fn section_base_cancellable(
         _ => false,
     };
     for (at, (id, _)) in work.placed.iter().enumerate() {
-        if cfg!(not(test)) && !crossed(at) {
+        if cfg!(not(any(test, feature = "oracles"))) && !crossed(at) {
             continue;
         }
         if !look.shows(*id) {
@@ -3986,7 +3988,7 @@ fn section_base_cancellable(
         for s in view3d::lazy_solids(m, *id, e, &mut lazy).into_iter().filter(|s| look.forms_show(s.vis(), true)) {
             let rings = s.cuts(v.start + u * first, u, last - first);
             // Its twin, which tests hold it to: what is left out cuts nothing.
-            #[cfg(test)]
+            #[cfg(any(test, feature = "oracles"))]
             assert!(!one_side(*id) || rings.is_empty(), "{id} is cut by a line it lies all on one side of");
             for ring in rings {
                 let ring = ring.into_iter().map(|q| P2(q.0 + first, q.1)).collect();
@@ -5521,7 +5523,7 @@ fn draw_plan_near(m: &Model, plan: impl Key, view: View, up: bool, k: f32, n: f6
     let key = m.guid(plan);
     let d = draw_plan_among(m, key, view, up, k, n, titled, true, near);
     // Its twin, which tests hold it to: every element looked at, the walls joined through an index of every wall.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     {
         let every = regions::uncounted(|| draw_plan_among(m, key, view, up, k, n, titled, false, near));
         let same = d.prims.len() == every.prims.len()
@@ -9682,7 +9684,7 @@ pub(crate) fn annotation_symbol(d: &mut Drawing, m: &Model, a: &Annotation, shee
 /// millimetre: what a placed annotation and a heading's object both draw. `name` is the object's
 /// name in the project, for messages.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn annotation_marks(
+pub fn annotation_marks(
     d: &mut Drawing,
     m: &Model,
     name: &str,

@@ -39,14 +39,14 @@ pub struct PlanKept {
     raw: Raw,
     /// Each element the plan looked at that has a box in plan, mm: its own ([`plan_box`]) grown to what it drew.
     boxes: BTreeMap<Id, [f64; 4]>,
-    #[cfg(test)]
-    pub(crate) again: bool,
+    #[cfg(any(test, feature = "oracles"))]
+    pub again: bool,
 }
 
 /// Plan `how` of `m`, and what is kept of it: drawn again from `kept` where that is a draw of the same plan, else whole.
 pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Drawing, PlanKept) {
     let found = kept.filter(|k| k.how == how && !k.raw.whole).and_then(|k| again(m, k));
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     let again = found.is_some();
     let (raw, boxes) = match found {
         Some(found) => found,
@@ -58,7 +58,8 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
     };
     let d = plan_finish(m, how.key, how.up, how.titled, raw.d.copy(), &raw.underlay);
     // Its twin, which tests hold it to: the whole plan drawn again.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
+    #[allow(clippy::panic)]
     if again {
         let whole = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, None);
         for ((a, x), (b, y)) in raw.outlines.iter().zip(&whole.outlines) {
@@ -128,7 +129,7 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
         how,
         raw,
         boxes,
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         again,
     };
     (d, kept)
@@ -560,7 +561,7 @@ fn merge(mut old: Old, old_raw: Raw, new: Raw) -> Option<Raw> {
 }
 
 /// The first primitive where two drawings differ, in what it is or whose it is; none, the same.
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 pub(crate) fn first_difference(a: &Drawing, b: &Drawing) -> Option<usize> {
     let n = a.prims.len().max(b.prims.len());
     (0..n).find(|&i| {

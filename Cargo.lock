@@ -3113,6 +3113,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "openarchistudio-core-tests"
+version = "0.1.0"
+dependencies = [
+ "hayro",
+ "jpeg-encoder",
+ "openarchistudio-core",
+ "openarchistudio-oas",
+ "openarchistudio-test-support",
+ "serde_json",
+ "tempfile",
+ "tiny-skia",
+ "ttf-parser",
+ "zip",
+]
+
+[[package]]
 name = "openarchistudio-cowork"
 version = "0.1.0"
 dependencies = [

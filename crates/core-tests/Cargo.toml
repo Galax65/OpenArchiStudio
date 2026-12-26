@@ -1,0 +1,30 @@
+[package]
+name = "openarchistudio-core-tests"
+description = "The tests of the OpenArchiStudio core that drive it from outside"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["laz"]
+# LAZ scans are read, as in the core.
+laz = ["openarchistudio-core/laz"]
+
+# A few programs, each of an area: every one links the whole core. The core comes with its own checks of what it works out from
+# what changed (`oracles`). As development dependencies they stay out of the applications' builds.
+[dev-dependencies]
+openarchistudio-core = { path = "../core", version = "0.1.0", default-features = false, features = ["oracles"] }
+openarchistudio-oas.workspace = true
+openarchistudio-test-support.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+hayro = { workspace = true }
+jpeg-encoder = { workspace = true }
+tempfile = { workspace = true }
+tiny-skia = { workspace = true }
+ttf-parser = { workspace = true }
+zip = { workspace = true }

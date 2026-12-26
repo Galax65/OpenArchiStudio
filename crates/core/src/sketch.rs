@@ -402,14 +402,14 @@ impl Profile {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 thread_local! {
     /// What the sketches solved on this thread have taken, in steps: the pieces they were cut into, the pairs of pieces looked at,
     /// the points of loops looked into. The hostile tests assert on it, as time varies with the load of the machine.
     static SPENT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "oracles"))]
 fn spent(n: usize) {
     SPENT.with(|s| s.set(s.get().saturating_add(n)));
 }
@@ -550,7 +550,7 @@ fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64, paper: bool) -> Re
         }
         found.len() <= MAX_PROBLEMS
     });
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     spent(pieces.len() + work);
     let Ok(walked) = walked else { return Err(vec![Problem::TooMany { count: work, what: "steps" }]) };
     problems.extend(found.into_values().map(|(_, _, problem)| problem));
@@ -660,12 +660,12 @@ pub(crate) fn nested_regions(loops: &[Vec<P2>]) -> Result<Profile, Vec<Problem>>
             steps <= MAX_NEST
         });
         if steps > MAX_NEST {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "oracles"))]
             spent(steps);
             return Err(vec![Problem::TooMany { count: steps, what: "loops" }]);
         }
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "oracles"))]
     spent(steps);
     let mut regions: Vec<Region> = Vec::new();
     let mut region_of = vec![usize::MAX; loops.len()];
@@ -1005,7 +1005,7 @@ impl Welder {
         for x in cx - 1..=cx + 1 {
             for y in cy - 1..=cy + 1 {
                 for &n in self.cells.get(&(x, y)).into_iter().flatten() {
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "oracles"))]
                     spent(1);
                     if found.is_none_or(|f| n < f) && self.points[n].dist(p) <= tolerance {
                         found = Some(n);

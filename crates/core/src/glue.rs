@@ -87,12 +87,12 @@ pub(crate) fn on_base(m: &Model, r: &Run, category: &str, base: f64) -> Option<R
 thread_local! {
     /// The walls [`wall_of`] has looked at on this thread: the tests assert on it, not on time, which varies with the load of
     /// the machine.
-    pub(crate) static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The wall footing `id` is glued to, if it is glued to one: the nearest wall, where several stacked walls lie under
 /// the same footing, whose line is the footing's and whose base the footing's top meets.
-pub(crate) fn wall_of(m: &Model, id: Id) -> Option<Id> {
+pub fn wall_of(m: &Model, id: Id) -> Option<Id> {
     let e = m.elements.get(id)?;
     let (Some(f), category) = (e.run(), e.category()) else { return None };
     if category != "stripfooting" || !level(f) {
@@ -119,7 +119,7 @@ pub(crate) fn wall_of(m: &Model, id: Id) -> Option<Id> {
 /// changes those walls must take along.
 /// The footings come from the lookup's strip footings, in order of id, not from every element: a command moving one
 /// element of a million looked at all of them twice.
-pub(crate) fn footings_of(m: &Model, walls: &[Id]) -> Vec<(Id, Id)> {
+pub fn footings_of(m: &Model, walls: &[Id]) -> Vec<(Id, Id)> {
     if walls.is_empty() {
         return Vec::new();
     }

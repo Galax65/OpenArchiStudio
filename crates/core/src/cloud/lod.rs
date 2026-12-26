@@ -447,8 +447,8 @@ fn copy_file(from: &Path, to: &Path, progress: Option<&crate::progress::Progress
 }
 
 /// The tests that set what the cache may take, or that count what it holds, one at a time: the cache is every index's.
-#[cfg(test)]
-pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
+#[cfg(any(test, feature = "oracles"))]
+pub static SERIAL: Mutex<()> = Mutex::new(());
 
 #[cfg(test)]
 mod tests {

@@ -33,7 +33,7 @@ pub fn workbook(name: &str, headings: &[String], rows: &[Vec<Cell>]) -> Vec<u8> 
 }
 
 /// A part of a zip: its name, its bytes, and whether it goes in as it is (stored) rather than deflated.
-pub(crate) struct Part<'a> {
+pub struct Part<'a> {
     pub name: &'a str,
     pub data: &'a [u8],
     pub store: bool,
@@ -323,7 +323,7 @@ pub(crate) fn escape(s: &str) -> String {
 }
 
 /// The parts as a zip, in their order, each deflated or stored as it says.
-pub(crate) fn zip(parts: &[Part]) -> Vec<u8> {
+pub fn zip(parts: &[Part]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
     for &Part { name, data, store } in parts {

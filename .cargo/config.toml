@@ -6,10 +6,12 @@ i18n = "run --quiet -p openarchistudio-i18n --features tooling --"
 # From the repository root, append -- and one or more test name filters. The core's own tests are a program apart. The others select
 # the whole workspace, because Cargo gives each selection of packages its own features: another selection builds another core.
 core-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --config ci/core-tests.toml -p openarchistudio-core --lib"
+# The core through its commands: crates/core-tests.
+core-tests = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --config ci/core-tests.toml -p openarchistudio-core-tests"
 # The core and the command line driven from outside.
-integration-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --workspace --test *"
+integration-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --workspace --exclude openarchistudio-core-tests --test *"
 # The window's tests, with those of the small crates.
-window-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --workspace --exclude openarchistudio-core --lib --bins"
+window-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --workspace --exclude openarchistudio-core --exclude openarchistudio-core-tests --lib --bins"
 # Rune has a separate workspace and cache. Avoid linking optional readers and debug
 # info from its graphics dependencies for native UI tests.
 rune-test = "test --locked -j 4 --manifest-path crates/ui-rune/Cargo.toml --target-dir target/oas-rune --no-default-features --config profile.dev.debug=0 --config ci/local-tests.toml --lib"

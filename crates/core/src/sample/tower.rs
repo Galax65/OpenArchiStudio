@@ -119,8 +119,8 @@ fn storey(plate: Plate, drawings: Drawings) -> Result<std::sync::Arc<Model>, Str
 /// Tests of downstream operations share one immutable input floor. Each call
 /// stacks its own model, including fresh elements, levels and remapped hosts.
 /// The tower command and tests of the generator still exercise the full build.
-#[cfg(test)]
-pub(crate) fn small_tower(storeys: u32) -> Result<Model, String> {
+#[cfg(any(test, feature = "oracles"))]
+pub fn small_tower(storeys: u32) -> Result<Model, String> {
     static SOURCE: std::sync::OnceLock<Result<std::sync::Arc<Model>, String>> = std::sync::OnceLock::new();
     assert!((1..=MAX_STOREYS).contains(&storeys));
     let source = SOURCE.get_or_init(|| storey(Plate::SMALL, Drawings::default())).as_ref().map_err(Clone::clone)?;
@@ -967,7 +967,7 @@ mod tests {
         // All the plans at a given step read the same model. Finish both drawings of every plan before the next edit.
         let draw_all = |s: &Session| {
             let model = &s.model;
-            crate::oracle_tests::at_once(plans(s), |id| {
+            openarchistudio_test_support::at_once(plans(s), |id| {
                 crate::render::plan(model, id, 400, 300);
             });
         };

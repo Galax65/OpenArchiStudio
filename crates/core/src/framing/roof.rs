@@ -85,7 +85,7 @@ impl Face {
 
 /// How far up from the roof's underside the structure layer its members stand in ([`super::framed_layer`]) lies, as shares of
 /// the roof's plumb depth: its index, and its underside's and top's shares. None without one.
-pub(crate) fn structure(m: &Model, r: &Roof) -> Option<(usize, [f64; 2])> {
+pub fn structure(m: &Model, r: &Roof) -> Option<(usize, [f64; 2])> {
     let layers = m.type_layers("roof", &r.type_name);
     let k = super::framed_layer(layers)?;
     let shares = shares(m, r);

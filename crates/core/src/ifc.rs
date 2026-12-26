@@ -391,7 +391,7 @@ fn real(x: f64) -> String {
 }
 
 /// A direction's ratio: as a real, to twelve places, so a turn reads back to the millionth of a degree.
-pub(crate) fn ratio(x: f64) -> String {
+pub fn ratio(x: f64) -> String {
     let x = if x.is_finite() && x != 0.0 { x } else { 0.0 };
     format!("{x:.12}").trim_end_matches('0').to_string()
 }
@@ -1665,7 +1665,7 @@ pub fn export_as(m: &Model, at: Origin, schema: Schema) -> String {
 }
 
 /// [`export_as`], with or without the components referenced in the rooms they stand in.
-pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema) -> String {
+pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema) -> String {
     let rooms = crate::rooms::Rooms::new(m);
     let own = m.elements.with_guids().map(|(id, g, _)| (id, g)).collect();
     let mut w = Step {
@@ -4618,7 +4618,7 @@ component {"object":"Stand","at":[0,0]}"#,
 
     /// A board with a circuit of two luminaires, as `schema` writes it.
     fn board_in(schema: Schema) -> String {
-        use crate::circuit_tests::{board, lamps, make};
+        use crate::testing::circuits::{board, lamps, make};
         let mut s = Session::new();
         let (b, d) = (board(&mut s), lamps(&mut s, 2));
         make(&mut s, json!({"devices": d, "panel": b, "name": "Lighting", "rating": 10}));

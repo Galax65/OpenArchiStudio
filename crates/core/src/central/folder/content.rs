@@ -207,7 +207,7 @@ fn verified(share: &impl Share, content: &str, limit: u64, size: Option<u64>) ->
             }
             return Ok(bytes);
         }
-        if !cfg!(test) && attempt < 8 {
+        if !cfg!(any(test, feature = "oracles")) && attempt < 8 {
             std::thread::sleep(std::time::Duration::from_millis(1 << attempt));
         }
     }

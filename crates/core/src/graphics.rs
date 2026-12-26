@@ -1672,7 +1672,7 @@ impl Look {
     pub fn with(m: &Model, own: &Graphics) -> Look {
         let look = m.derived.look(m, own);
         // Its twin, which tests hold it to: the look made of every element.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "oracles"))]
         assert!(look == Look::made(m, own), "the look kept with the model isn't the one made of every element");
         look
     }
@@ -2143,21 +2143,13 @@ pub const MAX_NAME: usize = MAX_TEXT;
 /// What the graphics tests and the phasing tests share: commands, a house to draw, and ways to read what was drawn.
 #[cfg(test)]
 pub(crate) mod testing {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use crate::engine::Session;
     use crate::geom::P2;
     use crate::render::{self, Drawing, Prim, Rgb};
 
-    pub(crate) fn run(s: &mut Session, id: &str, p: Value) -> Value {
-        s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-    }
-
-    /// An 8 x 6 m box of walls on Level 1 (ids 3 to 6, the bottom one first).
-    pub(crate) fn house(s: &mut Session) -> Vec<u64> {
-        let r = run(s, "wall", json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true}));
-        r["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect()
-    }
+    pub(crate) use crate::testing::house::{house, run};
 
     pub(crate) fn plan(s: &Session, level: u64) -> Drawing {
         render::plan(&s.model, level, 1600, 1000)

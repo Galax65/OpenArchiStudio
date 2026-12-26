@@ -23,6 +23,9 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 const CORE: &str = "openarchistudio-core";
+/// The tests that drive the core from outside. They ask it to hold what it works out to the whole computation, so a selection with
+/// them builds the core with that: the applications' builds leave them out.
+const CORE_TESTS: &str = "openarchistudio-core-tests";
 /// A core test that took longer than this, in seconds, is run by `cargo verify all` and by its name.
 const LONG: f64 = 60.0;
 const SETTINGS: [&str; 5] = ["--locked", "--config", "ci/fast-build.toml", "--config", "ci/local-tests.toml"];
@@ -51,6 +54,8 @@ const PARTS: [(&str, Part); 6] = [
 ];
 
 struct Build {
+    /// What its log is called.
+    name: &'static str,
     /// What Cargo is asked for. All but the translator's and the core's own tests select the whole workspace: Cargo gives each
     /// selection of packages its own features, and so its own build of the core.
     select: &'static [&'static str],
@@ -60,14 +65,25 @@ struct Build {
     tests: u64,
 }
 
-fn build(part: Part) -> Option<Build> {
-    Some(match part {
-        Part::Objects => Build { select: &["-p", "openarchistudio-objects"], memory: 5000, tests: 3000 },
-        Part::Integration => Build { select: &["--workspace", "--test", "*"], memory: 15000, tests: 4000 },
-        Part::Window => Build { select: &["--workspace", "--exclude", CORE, "--lib", "--bins"], memory: 15000, tests: 10000 },
-        Part::Core => Build { select: &["--config", CORE_PROFILE, "-p", CORE, "--lib"], memory: 16000, tests: 12000 },
-        Part::Fmt | Part::Lint => return None,
-    })
+/// A part's builds, one after another: two of the core at once would take twice the memory.
+fn builds(part: Part) -> &'static [Build] {
+    match part {
+        Part::Objects => &[Build { name: "objects", select: &["-p", "openarchistudio-objects"], memory: 5000, tests: 3000 }],
+        Part::Integration => {
+            &[Build { name: "integration", select: &["--workspace", "--exclude", CORE_TESTS, "--test", "*"], memory: 15000, tests: 4000 }]
+        }
+        Part::Window => &[Build {
+            name: "window",
+            select: &["--workspace", "--exclude", CORE, "--exclude", CORE_TESTS, "--lib", "--bins"],
+            memory: 15000,
+            tests: 10000,
+        }],
+        Part::Core => &[
+            Build { name: "core-tests", select: &["--config", CORE_PROFILE, "-p", CORE_TESTS], memory: 16000, tests: 12000 },
+            Build { name: "core", select: &["--config", CORE_PROFILE, "-p", CORE, "--lib"], memory: 16000, tests: 12000 },
+        ],
+        Part::Fmt | Part::Lint => &[],
+    }
 }
 
 /// The parts a changed file can break.
@@ -84,8 +100,8 @@ fn reached(file: &str) -> &'static [Part] {
     if file == CORE_PROFILE {
         return &[Core];
     }
-    // These sources are only linked into the core unit tests. Integration and the desktop use the library.
-    if file.starts_with("crates/test-support/")
+    // These sources are only linked into the core's tests. Integration and the desktop use the library.
+    if within(&["crates/test-support/", "crates/core-tests/"])
         || file.starts_with("crates/core/src/") && (file.ends_with("/tests.rs") || file.ends_with("_tests.rs") || file.contains("/tests/"))
     {
         return &[Core, Lint];
@@ -166,7 +182,7 @@ impl Run {
     /// integration and window builds, down to the proc macros used by the core. Cargo only builds the test here.
     fn binaries(&self, targets: &[String]) -> Result<bool, String> {
         let mut args = Vec::from(SETTINGS);
-        args.extend(["--workspace", "--test", "lookup", "--message-format=short"]);
+        args.extend(["--workspace", "--exclude", CORE_TESTS, "--test", "lookup", "--message-format=short"]);
         let bins: &[&str] = match targets {
             [] => &["OpenArchiStudio", "openarchistudio-cli"],
             [target] if target == "desktop" => &["OpenArchiStudio"],
@@ -215,7 +231,7 @@ impl Run {
     fn cargo(&self, name: &str, memory: u64, threads: &[usize], command: &str, args: &[&str]) -> Result<(String, u64), String> {
         let log = self.out.join(format!("{name}.txt"));
         let mut left = threads.iter();
-        let mut cold = name == "core" && !self.warm_core(&log);
+        let mut cold = name.starts_with("core") && !self.warm_core(&log);
         loop {
             // A cold core can fill memory even before the parallel code generation starts. Reducing -j alone won't
             // help then. Wait for room before paying for that work, including after an interrupted compilation.
@@ -231,7 +247,7 @@ impl Run {
             let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
             match done.stopped {
                 Some(why) if left.len() > 0 => {
-                    cold = name == "core";
+                    cold = name.starts_with("core");
                     println!("       {name} was stopped: {why}; again with fewer threads");
                 }
                 Some(why) => return Err(format!("stopped: {why}; close other programs or try again: what was built is kept")),
@@ -241,46 +257,55 @@ impl Run {
         }
     }
 
-    fn part(&self, name: &str, part: Part) -> Vec<PathBuf> {
+    fn built(&self, b: &Build) -> Vec<PathBuf> {
         let start = Instant::now();
-        let took = || format!("{:.1} s", start.elapsed().as_secs_f64());
-        let mut peak = 0;
-        let result = match (part, build(part)) {
-            (_, Some(b)) => {
-                let mut args = vec!["--no-run", "--message-format=short"];
-                args.extend(SETTINGS.iter().chain(b.select));
-                self.cargo(name, b.memory, &[12, 4], "test", &args).and_then(|(text, most)| {
-                    peak = most;
-                    if text.contains("Compiling openarchistudio-core ") {
-                        self.cores.lock().unwrap_or_else(PoisonError::into_inner).push(name.to_owned());
-                    }
-                    let programs: Vec<_> = text.lines().filter_map(program).map(|p| self.root.join(p)).collect();
-                    if programs.is_empty() {
-                        return Err(format!("Cargo listed no test programs. See target/verify/{name}.txt"));
-                    }
-                    Ok(programs)
-                })
+        let mut args = vec!["--no-run", "--message-format=short"];
+        args.extend(SETTINGS.iter().chain(b.select));
+        let result = self.cargo(b.name, b.memory, &[12, 4], "test", &args).and_then(|(text, peak)| {
+            if text.contains("Compiling openarchistudio-core ") {
+                self.cores.lock().unwrap_or_else(PoisonError::into_inner).push(b.name.to_owned());
             }
-            (Part::Fmt, _) => self.cargo(name, 500, &[], "fmt", &["--check"]).map(|_| Vec::new()).map_err(|_| "run cargo fmt".to_owned()),
-            _ => {
-                // The core with its tests takes most, so it goes last and alone. The other targets are what the tests build, and
-                // the plain libraries aren't: they have the features no test asks for.
-                let lint = |select: &[&str], threads: usize| {
-                    let start = ["--message-format=short", "--keep-going", "--workspace", "--all-targets"];
-                    self.cargo(name, 14000, &[threads, 1], "clippy", &[&start, &SETTINGS[..], select, &["--", "-D", "warnings"]].concat())
-                };
-                lint(&["--exclude", CORE], 8).and_then(|_| lint(&[], 4)).map(|_| Vec::new())
+            let programs: Vec<_> = text.lines().filter_map(program).map(|p| self.root.join(p)).collect();
+            if programs.is_empty() {
+                Err(format!("Cargo listed no test programs. See target/verify/{}.txt", b.name))
+            } else {
+                Ok((programs, peak))
             }
-        };
+        });
+        let took = start.elapsed().as_secs_f64();
         match result {
-            Ok(programs) if programs.is_empty() => self.say(name, true, &took()),
-            Ok(programs) => {
-                println!("       {name} built in {}, {peak} MB at most", took());
-                return programs;
+            Ok((programs, peak)) => {
+                println!("       {} built in {took:.1} s, {peak} MB at most", b.name);
+                programs
             }
-            Err(e) => self.say(name, false, &format!("after {}: {e}", took())),
+            Err(e) => {
+                self.say(b.name, false, &format!("after {took:.1} s: {e}"));
+                Vec::new()
+            }
         }
-        Vec::new()
+    }
+
+    /// Formatting and Clippy.
+    fn checked(&self, name: &str, part: Part) {
+        let start = Instant::now();
+        let result = if part == Part::Fmt {
+            self.cargo(name, 500, &[], "fmt", &["--check"]).map_err(|_| "run cargo fmt".to_owned())
+        } else {
+            // The core with its tests takes most, so it goes last and alone. The other targets are what the tests build, and the
+            // plain libraries aren't: they have the features no test asks for.
+            let lint = |select: &[&str], threads: usize| {
+                let start = ["--message-format=short", "--keep-going", "--all-targets"];
+                self.cargo(name, 14000, &[threads, 1], "clippy", &[&start, &SETTINGS[..], select, &["--", "-D", "warnings"]].concat())
+            };
+            lint(&["--workspace", "--exclude", CORE, "--exclude", CORE_TESTS], 8)
+                .and_then(|_| lint(&["--workspace", "--exclude", CORE_TESTS], 4))
+                .and_then(|_| lint(&["-p", CORE_TESTS], 4))
+        };
+        let took = start.elapsed().as_secs_f64();
+        match result {
+            Ok(_) => self.say(name, true, &format!("{took:.1} s")),
+            Err(e) => self.say(name, false, &format!("after {took:.1} s: {e}")),
+        }
     }
 
     /// The tests of `programs`, the largest program first.
@@ -414,7 +439,7 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
     run.filters = args.into_iter().filter(|a| a != "all" && named(a).is_none()).collect();
     run.quick = !all && run.filters.iter().all(|f| f.starts_with('-'));
     // A build and the preceding tests can overlap. Divide the budget instead of giving both the whole machine.
-    if parts.iter().filter(|&&p| p != Part::Fmt).count() > 1 {
+    if parts.iter().map(|&p| builds(p).len().max(usize::from(p == Part::Lint))).sum::<usize>() > 1 {
         run.build_jobs = (jobs / 2).max(1);
     }
     let start = Instant::now();
@@ -422,12 +447,20 @@ fn verify(args: Vec<String>) -> Result<bool, String> {
         for (name, part) in PARTS.into_iter().filter(|(_, p)| parts.contains(p)) {
             let run = &run;
             if part == Part::Fmt {
-                scope.spawn(move || run.part(name, part));
+                scope.spawn(move || run.checked(name, part));
                 continue;
             }
-            let programs = run.part(name, part);
-            if let Some(b) = build(part).filter(|_| !programs.is_empty()) {
+            if part == Part::Lint {
+                run.checked(name, part);
+            }
+            for (i, b) in builds(part).iter().enumerate() {
+                let programs = run.built(b);
+                if programs.is_empty() {
+                    continue;
+                }
+                // What builds beside these tests: the part's next build, or the next part.
                 let reserved = match parts.iter().find(|&&p| p > part) {
+                    _ if i + 1 < builds(part).len() => run.build_jobs,
                     None => 0,
                     Some(Part::Lint) => run.build_jobs.min(4),
                     Some(_) => run.build_jobs,
@@ -485,8 +518,8 @@ mod tests {
         for path in [
             "crates/test-support/Cargo.toml",
             "crates/test-support/src/lib.rs",
-            "crates/core/src/tests/sweep.rs",
-            "crates/core/src/oracle_tests.rs",
+            "crates/core/src/codes/engine_tests.rs",
+            "crates/core-tests/tests/engine/tests/sweep.rs",
         ] {
             assert_eq!(reached(path), [Part::Core, Part::Lint]);
         }
