@@ -253,12 +253,12 @@ fn dwg_child(_: &[String]) -> Option<ExitCode> {
 
 /// Counts what this program allocates, so a file being read is held to the memory the machine has free (the core's `memory.rs`).
 #[global_allocator]
-static ALLOC: cap::Cap<std::alloc::System> = cap::Cap::new(std::alloc::System, usize::MAX);
+static ALLOC: openarchistudio_heap::Allocator = openarchistudio_heap::system();
 
 /// What the core measures a file being read by: what this program has allocated, and what the machine has free (less, where a
 /// container holds it to less).
 fn meter() -> openarchistudio_core::memory::Meter {
-    openarchistudio_core::memory::Meter { used: || ALLOC.allocated(), free: free_memory }
+    openarchistudio_core::memory::Meter { used: openarchistudio_heap::allocated, free: free_memory }
 }
 
 fn free_memory() -> Option<u64> {

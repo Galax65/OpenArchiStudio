@@ -19,7 +19,7 @@ dwg = ["dep:openarchistudio-dwg"]
 
 [dependencies]
 openarchistudio-archicad.workspace = true
-cap = { workspace = true }
+openarchistudio-heap = { workspace = true }
 sysinfo = { workspace = true }
 openarchistudio-core = { workspace = true }
 openarchistudio-build-id = { workspace = true }

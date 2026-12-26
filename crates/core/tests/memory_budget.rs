@@ -3,7 +3,6 @@
 
 #[cfg(test)]
 mod tests {
-    use std::alloc::System;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use openarchistudio_core::engine::Session;
@@ -11,7 +10,7 @@ mod tests {
     use serde_json::json;
 
     #[global_allocator]
-    static ALLOC: cap::Cap<System> = cap::Cap::new(System, usize::MAX);
+    static ALLOC: openarchistudio_heap::Allocator = openarchistudio_heap::system();
 
     /// What the meter says the machine has free.
     static FREE: AtomicU64 = AtomicU64::new(0);
@@ -27,7 +26,7 @@ mod tests {
     fn open_takes_a_file_as_large_as_the_memory_thats_free_and_refuses_or_stops_one_larger() {
         // What the reading itself holds, without the twins it is held to.
         openarchistudio_core::oracles::let_go();
-        memory::install(Meter { used: || ALLOC.allocated(), free: || Some(FREE.load(Ordering::Relaxed)) });
+        memory::install(Meter { used: openarchistudio_heap::allocated, free: || Some(FREE.load(Ordering::Relaxed)) });
         let dir = tempfile::tempdir().unwrap();
         let mut house = Session::new();
         house.script(openarchistudio_core::sample::SAMPLE).unwrap();

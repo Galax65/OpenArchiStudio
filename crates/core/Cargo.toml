@@ -30,7 +30,7 @@ tempfile = { workspace = true }
 # What the crates below hold their shortcuts to in tests (crates/geometry/src/oracles.rs).
 openarchistudio-exchange = { workspace = true, features = ["oracles"] }
 # A counting allocator, as the apps have, for the test of reads held to the memory that's free (`tests/memory_budget.rs`).
-cap = { workspace = true }
+openarchistudio-heap = { workspace = true }
 flate2 = { workspace = true }
 # Read by the examples.
 hayro = { workspace = true }

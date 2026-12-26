@@ -42,9 +42,9 @@ openarchistudio-cowork = { path = "../cowork" }
 serde_json = { version = "1", features = ["raw_value"] }
 # The system's language, on Windows and macOS too, where no environment variable says it.
 sys-locale = "0.3"
-# What reading a file may take of the machine's memory (the core's `memory.rs`): `main.rs` counts what the program allocates with cap and reads
-# what the machine has free with sysinfo, so neither holds an `unsafe` of ours. The same versions as the root workspace's, as `apps/openarchistudio-cli` has them.
-cap = "0.1"
+# The same process memory monitor as the command line and egui desktop.
+# System memory is measured with sysinfo.
+openarchistudio-heap = { path = "../heap" }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 # Pre-release: a pinned revision of `dev`, which is never rewritten. The features are Rune's default set minus the ones
 # OpenArchiStudio does not need (`audio-decode`/`ogg-audio`: no sound; `hunspell`: MPL-2.0 `spellbook`; `jspi`/`web-video`/`png`:

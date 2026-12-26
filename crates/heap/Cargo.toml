@@ -1,0 +1,14 @@
+[package]
+name = "openarchistudio-heap"
+description = "Process memory accounting for OpenArchiStudio file readers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Safe, inlined notifications around System, including allocation failure.
+interloc = "0.1.3"
