@@ -39,6 +39,8 @@ serde_json = { version = "1", features = ["raw_value"] }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 # Deflates PDF streams; png, under tiny-skia, already builds it.
 flate2 = "1"
+# Large .arch files use one standard Zstandard frame (ZIP method 93).
+zstd = { version = "0.13", default-features = false, features = ["zstdmt"] }
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 # Reads the JPEGs a texture is made of; the PNGs come in through tiny-skia.
 zune-jpeg = "0.5"

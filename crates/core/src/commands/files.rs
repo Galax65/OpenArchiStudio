@@ -967,7 +967,7 @@ pub(super) fn write_project(model: &Model, c: &str, p: &Value, path: &Path) -> R
     };
     let text = if compress { model.to_archive_json() } else { model.to_json() }.map_err(|e| bad(c, e))?;
     if compress {
-        let bytes = crate::project_file::pack(text, 6).map_err(|e| bad(c, e))?;
+        let bytes = crate::project_file::archive(text).map_err(|e| bad(c, e))?;
         crate::project_file::write(path, &bytes).map_err(|e| bad(c, e))?;
     } else {
         crate::autosave::atomic_write(path, &text).map_err(|e| bad(c, e))?;

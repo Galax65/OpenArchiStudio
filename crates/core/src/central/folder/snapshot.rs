@@ -18,7 +18,7 @@ pub(super) fn encode(model: &Model) -> Result<Vec<u8>, String> {
     }
     let text = model.to_json()?;
     within_limit(text.len() as u64)?;
-    let bytes = project_file::pack(text, 6)?;
+    let bytes = project_file::archive(text)?;
     within_limit(bytes.len() as u64)?;
     Ok(bytes)
 }

@@ -20,6 +20,7 @@ openarchistudio-geometry.workspace = true
 crs-definitions = { workspace = true }
 encoding_rs = { workspace = true }
 flate2 = { workspace = true }
+zstd = { workspace = true }
 getrandom = { workspace = true }
 hayro = { workspace = true }
 jpeg-encoder = { workspace = true }

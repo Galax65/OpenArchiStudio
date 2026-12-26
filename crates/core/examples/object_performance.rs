@@ -49,7 +49,7 @@ fn main() -> Result<(), String> {
         c.at.1 = (i / 100) as f64 * 2000.;
         ids.push(m.insert(seed.clone()));
     }
-    let bytes = project_file::pack(m.to_archive_json()?, 6)?;
+    let bytes = project_file::archive(m.to_archive_json()?)?;
     if let Some(path) = output {
         use std::io::Write;
         std::fs::File::create_new(&path).and_then(|mut file| file.write_all(&bytes)).map_err(|e| format!("{}: {e}", path.display()))?;

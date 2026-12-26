@@ -1,11 +1,11 @@
-//! A project file's bytes: its JSON, compact, in a zip of one entry (`project.json`), deflated on every core. Any zip tool opens
-//! one, and the JSON inside is what a project file always held, so a file is still read kindly ([`crate::lenient`]).
+//! A project is compact JSON in a standard ZIP entry (`project.json`).
+//! Large projects use Zstandard (method 93). A single frame lets other ZIP
+//! readers extract the entire project. Plain JSON is also a save option.
 //!
-//! The JSON is cut into pieces of [`PIECE`] bytes, each deflated on its own by a compressor of its own and ended with a sync
-//! flush, as pigz does: put together they are one deflate stream, which any inflater reads, and since no piece refers back
-//! past its own start, each can be inflated on its own too. Where they start and how long each is goes in a second entry,
-//! `pieces.json`, so a reader inflates them all at once; a file without it, or whose numbers don't add up, is inflated whole,
-//! in one go. A file that doesn't begin as a zip does is read as the JSON it is: every project saved before this.
+//! DEFLATE (method 8) streams may have an optional `pieces.json` index.
+//! Each piece is compressed independently and sync flushed except the last,
+//! so one inflater can read the complete stream without the index. A reader
+//! can also inflate disjoint bounded pieces and combine their checksums.
 //!
 //! A file is hostile: what an entry says it inflates to is held to what the caller allows before anything is inflated, and
 //! inflating stops at that size whatever the entry said.
@@ -18,7 +18,10 @@ use flate2::Status;
 use rayon::prelude::*;
 use serde::Deserialize;
 use serde::Serialize;
+use std::io::Read;
 use std::io::Write;
+
+const ZSTANDARD: u16 = 93;
 
 /// The entry the project's JSON is in.
 pub const ENTRY: &str = "project.json";
@@ -74,6 +77,51 @@ fn piece_lengths<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<u64>, D:
         }
     }
     de.deserialize_seq(Lengths)
+}
+
+/// Choose the ZIP method by the size of the JSON. Small projects fit one
+/// DEFLATE block. For large ones the Zstandard workers produce a single
+/// ordinary frame, so other ZIP readers need no OpenArchiStudio index.
+pub fn archive(json: impl AsRef<str>) -> Result<Vec<u8>, String> {
+    let data = json.as_ref().as_bytes();
+    if data.len() <= PIECE {
+        return pack(json, 6);
+    }
+    let size = data.len() as u64;
+    if size >= u64::from(u32::MAX) {
+        return Err(format!("a project's JSON of {size} bytes is past what a zip of this OpenArchiStudio holds (4 GiB)"));
+    }
+    // Reserve room once. The codec writes its result after the local header,
+    // without first building a second archive-sized compressed buffer.
+    let header = 30 + ENTRY.len();
+    let mut packed = Vec::new();
+    let bound = zstd::zstd_safe::compress_bound(data.len());
+    let spare = header + 46 + ENTRY.len() + 22;
+    packed.try_reserve_exact(bound.checked_add(spare).ok_or(DAMAGED)?).map_err(|e| e.to_string())?;
+    packed.resize(header, 0);
+    let mut crc = Crc::new();
+    let (result, ()) = rayon::join(
+        || -> std::io::Result<()> {
+            let mut writer = zstd::stream::Encoder::new(&mut packed, 1)?;
+            writer.set_pledged_src_size(Some(size))?;
+            let workers = (data.len() / (4 * PIECE)).min(rayon::current_num_threads().saturating_sub(1)).min(4);
+            if workers > 1 {
+                writer.multithread(workers as u32)?;
+            }
+            writer.write_all(data)?;
+            writer.finish()?;
+            Ok(())
+        },
+        || crc.update(data),
+    );
+    result.map_err(|e| format!("the project couldn't be compressed: {e}"))?;
+    drop(json);
+    let payload = packed.len() - header;
+    let mut zip = Zip::default();
+    zip.header(ENTRY, ZSTANDARD, payload as u64, crc.sum(), size)?;
+    packed[..header].copy_from_slice(&zip.out);
+    zip.out = packed;
+    zip.finish()
 }
 
 /// `json` in a project file's container: deflated on every core at `level` (0 to 9).
@@ -167,6 +215,7 @@ pub fn unpack_zip(bytes: &[u8], most: u64) -> Result<String, String> {
     let mut checksum = None;
     let raw = match entry.method {
         0 => data.to_vec(),
+        ZSTANDARD => unzstd(data, entry.size)?,
         8 => {
             let pieces = entries.iter().find(|e| e.name == PIECES && e.method == 0).and_then(|e| {
                 let d = e.data(bytes).ok()?;
@@ -214,6 +263,26 @@ impl Pieces {
             && sum(&self.raw) == Some(raw)
             && self.raw.iter().all(|r| *r <= PIECE as u64)
     }
+}
+
+/// A ZIP entry is a single frame. Validate both the frame and the ZIP
+/// length. A claim of several GiB in a tiny archive must not reserve it all.
+fn unzstd(data: &[u8], size: u64) -> Result<Vec<u8>, String> {
+    let stated = zstd::zstd_safe::get_frame_content_size(data).map_err(|_| DAMAGED)?;
+    if stated.is_some_and(|n| n != size) || zstd::zstd_safe::find_frame_compressed_size(data) != Ok(data.len()) {
+        return Err(DAMAGED.into());
+    }
+    let likely = (data.len() as u64).saturating_mul(16).min(size).min(1 << 28);
+    let mut out = Vec::new();
+    out.try_reserve_exact(likely as usize).map_err(|e| e.to_string())?;
+    let mut reader = zstd::stream::Decoder::with_buffer(data).map_err(|e| e.to_string())?.single_frame();
+    // Bound the codec's own history too, independently of claimed output.
+    reader.window_log_max(23).map_err(|e| e.to_string())?;
+    reader.by_ref().take(size.saturating_add(1)).read_to_end(&mut out).map_err(|e| format!("it can't be decompressed: {e}"))?;
+    if out.len() as u64 != size || !reader.finish().is_empty() {
+        return Err(DAMAGED.into());
+    }
+    Ok(out)
 }
 
 /// `data`, raw deflate, inflated to at most `most` bytes.
@@ -360,6 +429,7 @@ pub fn unzip_files(bytes: &[u8], most: u64) -> Result<Vec<(String, Vec<u8>)>, St
         let raw = match e.method {
             0 => data.to_vec(),
             8 => inflate(data, e.size)?,
+            ZSTANDARD => unzstd(data, e.size)?,
             m => return Err(format!("`{}` is compressed in a way this OpenArchiStudio doesn't read (zip method {m})", e.name)),
         };
         let mut crc = Crc::new();
@@ -455,17 +525,26 @@ impl Zip {
     }
 
     fn add_slices(&mut self, name: &str, method: u16, data: &[&[u8]], crc: u32, size: u64) -> Result<(), String> {
+        self.header(name, method, data.iter().map(|d| d.len() as u64).sum(), crc, size)?;
+        for slice in data {
+            self.out.extend_from_slice(slice);
+        }
+        Ok(())
+    }
+
+    fn header(&mut self, name: &str, method: u16, packed: u64, crc: u32, size: u64) -> Result<(), String> {
         let too_big = || "a project file of 4 GiB or more is past what this OpenArchiStudio writes".to_string();
         let offset = u32::try_from(self.out.len()).map_err(|_| too_big())?;
-        let packed = u32::try_from(data.iter().map(|d| d.len() as u64).sum::<u64>()).map_err(|_| too_big())?;
+        let packed = u32::try_from(packed).map_err(|_| too_big())?;
+        let version = if method == ZSTANDARD { 63u16 } else { 20 };
         let size = u32::try_from(size).map_err(|_| too_big())?;
         let header = |central: bool| {
             let mut h = Vec::with_capacity(46 + name.len());
             h.extend(if central { 0x0201_4b50u32 } else { 0x0403_4b50 }.to_le_bytes());
             if central {
-                h.extend(20u16.to_le_bytes()); // made by
+                h.extend(version.to_le_bytes()); // made by
             }
-            h.extend(20u16.to_le_bytes()); // version needed
+            h.extend(version.to_le_bytes()); // version needed
             h.extend(0x0800u16.to_le_bytes()); // the name is UTF-8
             h.extend(method.to_le_bytes());
             h.extend([0u8; 4]); // time and date: none
@@ -483,9 +562,6 @@ impl Zip {
             h
         };
         self.out.extend(header(false));
-        for slice in data {
-            self.out.extend_from_slice(slice);
-        }
         self.central.extend(header(true));
         self.count += 1;
         Ok(())
@@ -494,6 +570,9 @@ impl Zip {
     fn finish(mut self) -> Result<Vec<u8>, String> {
         let at = u32::try_from(self.out.len()).map_err(|_| "a project file of 4 GiB or more is past what this OpenArchiStudio writes")?;
         let len = self.central.len() as u32;
+        if u64::from(at) + u64::from(len) + 22 >= u64::from(u32::MAX) {
+            return Err("a project file of 4 GiB or more is past what this OpenArchiStudio writes".into());
+        }
         self.out.append(&mut self.central);
         self.out.extend(0x0605_4b50u32.to_le_bytes());
         self.out.extend([0u8; 4]); // disks
@@ -592,6 +671,42 @@ mod tests {
             let _ = unpack(packed[..cut].to_vec(), u64::MAX);
         }
         assert!(unpack(b"PK\x03\x04".to_vec(), 100).is_err());
+    }
+
+    #[test]
+    fn zip_buffers_choose_one_zstandard_frame_for_large_projects() {
+        let json = "街".repeat(4 * PIECE);
+        let packed = archive(&json).unwrap();
+        let es = entries(&packed).unwrap();
+        assert_eq!(es.len(), 1);
+        assert_eq!(es[0].method, ZSTANDARD);
+        let frame = es[0].data(&packed).unwrap();
+        assert_eq!(zstd::zstd_safe::find_frame_compressed_size(frame), Ok(frame.len()));
+        // Read with a standalone decoder, outside the project reader.
+        assert_eq!(zstd::stream::decode_all(frame).unwrap(), json.as_bytes());
+        let size = json.len() as u64;
+        assert_eq!(inflated_size(&packed), Some(size));
+        assert_eq!(unpack_zip(&packed, size).unwrap(), json);
+        assert_eq!(unzip_files(&packed, size).unwrap(), [(ENTRY.to_owned(), json.as_bytes().to_vec())]);
+        assert!(unpack_zip(&packed, size - 1).is_err());
+        let small = archive("{}").unwrap();
+        assert_eq!(entries(&small).unwrap()[0].method, 8);
+        assert_eq!(unpack(small, 2).unwrap(), "{}");
+    }
+
+    #[test]
+    fn zip_buffers_bound_zstandard_and_reject_bad_frames_and_bad_crc() {
+        let data = b"[1,2]";
+        let frame = zstd::stream::encode_all(&data[..], 1).unwrap();
+        assert_eq!(unzstd(&frame, 5).unwrap(), data);
+        for size in [0, 4, 6, 1 << 32] {
+            assert!(unzstd(&frame, size).is_err());
+        }
+        assert!(unzstd(&frame[..frame.len() - 1], 5).is_err());
+        assert!(unzstd(&frame.repeat(2), 10).is_err());
+        let mut zip = Zip::default();
+        zip.add(ENTRY, ZSTANDARD, &frame, 0, 5).unwrap();
+        assert!(unpack(zip.finish().unwrap(), 5).unwrap_err().contains("checksum"));
     }
 
     #[test]
