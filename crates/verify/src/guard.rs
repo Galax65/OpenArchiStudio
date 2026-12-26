@@ -1,7 +1,7 @@
 //! Programs run under a watch of the machine's memory: a build or a test run that would take what the user's own programs need is
 //! stopped, and starts only once there is room for it. One thread looks at every process five times a second; it also tells
 //! [`Load`] what the other programs do.
-use crate::load::Load;
+use crate::load::{COMFORT, Load};
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::path::Path;
@@ -22,7 +22,8 @@ const TICK: Duration = Duration::from_millis(200);
 /// How long a program waits for room before that is a failure: the user's own programs may hold it all day.
 const PATIENT: Duration = Duration::from_secs(1200);
 /// So long without a look at the machine, in pauses of whoever waits for a program (the clock runs on while a computer sleeps), and
-/// nobody would see the memory end.
+/// nobody would see the memory end. A look at every process takes 40 ms, and half a minute where other programs keep every processor
+/// busy: who waits then looks at the free memory alone, which takes none, and goes on while there is plenty.
 const BLIND: Duration = Duration::from_secs(15);
 /// Stopping a program that holds less, MB, would help nothing.
 const WORTH: u64 = 400;
@@ -41,6 +42,8 @@ struct Shared {
     looks: AtomicU64,
     patient: Duration,
     blind: Duration,
+    /// What memory is free, MB.
+    free: fn() -> Result<u64, String>,
 }
 
 /// The looks at the machine as one who waits for a program sees them.
@@ -191,14 +194,14 @@ impl Job {
 
 impl Room {
     pub fn new(load: Option<Arc<Load>>) -> Self {
-        let room = Self::unwatched(load, PATIENT, BLIND);
+        let room = Self::unwatched(load, PATIENT, BLIND, free);
         let watched = Arc::downgrade(&room.shared);
         std::thread::spawn(move || watch(&watched));
         room
     }
 
-    fn unwatched(load: Option<Arc<Load>>, patient: Duration, blind: Duration) -> Self {
-        let shared = Shared { jobs: Mutex::default(), left: Condvar::new(), load, looks: AtomicU64::new(0), patient, blind };
+    fn unwatched(load: Option<Arc<Load>>, patient: Duration, blind: Duration, free: fn() -> Result<u64, String>) -> Self {
+        let shared = Shared { jobs: Mutex::default(), left: Condvar::new(), load, looks: AtomicU64::new(0), patient, blind, free };
         Self { shared: Arc::new(shared) }
     }
 
@@ -210,7 +213,7 @@ impl Room {
         let mut start = Instant::now();
         loop {
             let owed: u64 = jobs.iter().map(|j| j.expected.saturating_sub(j.used)).sum();
-            let room = free()?.saturating_sub(owed + FLOOR);
+            let room = (self.shared.free)()?.saturating_sub(owed + FLOOR);
             let required = if jobs.is_empty() && !whole { expected.min(ALONE) } else { expected };
             if room >= required {
                 let id = jobs.iter().map(|j| j.id + 1).max().unwrap_or(0);
@@ -300,14 +303,15 @@ impl Place<'_> {
         self.job(|j| _ = j.stopped.get_or_insert_with(|| why.to_owned()));
     }
 
-    /// Whether nobody has looked at the machine for too long, told after each `pause` of one who waits: then what runs here is stopped.
+    /// Whether nobody has looked at the machine for too long and its memory may end, told after each `pause` of one who waits: then what
+    /// runs here is stopped.
     pub fn blind(&self, watched: &mut Watched, pause: Duration) -> bool {
         let looks = self.room.shared.looks.load(Ordering::Relaxed);
         if looks != watched.looks {
             *watched = Watched { looks, waited: Duration::ZERO };
         }
         watched.waited += pause;
-        let blind = watched.waited > self.room.shared.blind;
+        let blind = watched.waited > self.room.shared.blind && !(self.room.shared.free)().is_ok_and(|free| free >= COMFORT);
         if blind {
             self.stop("the machine's memory can't be watched");
         }
@@ -342,47 +346,80 @@ mod tests {
         command
     }
 
+    /// Takes 400 MB and holds them until it was seen to.
     #[test]
     #[ignore = "run by the tests below as a program that takes memory"]
     fn hungry() {
-        let mut held = Vec::new();
-        for _ in 0..60 {
-            held.push(vec![1u8; 10 << 20]);
+        let held: Vec<_> = (0..40).map(|_| vec![1u8; 10 << 20]).collect();
+        let seen = std::env::var_os("SEEN").unwrap();
+        for _ in 0..2400 {
+            if Path::new(&seen).exists() {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert_eq!(held.len(), 60);
+        assert_eq!(held.len(), 40);
     }
 
     fn fed(most: u64, until: Option<Duration>) -> Done {
         let dir = tempfile::tempdir().unwrap();
-        let room = Room::new(None);
+        let (room, seen) = (Room::new(None), dir.path().join("seen"));
         let place = room.enter("hungry", most, 100, false).unwrap();
-        let done = room.run(&mut again("guard::tests::hungry"), Some(&dir.path().join("log")), &place, until).unwrap();
-        drop(place);
+        let done = std::thread::scope(|scope| {
+            // Told when it was, however long the first look takes: a busy machine has no time to say it in.
+            scope.spawn(|| {
+                while room.shared.jobs().first().is_some_and(|j| j.peak < 300) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::fs::write(&seen, "")
+            });
+            let done = room.run(again("guard::tests::hungry").env("SEEN", &seen), Some(&dir.path().join("log")), &place, until);
+            drop(place);
+            done.unwrap()
+        });
         assert!(room.shared.jobs().is_empty(), "its room is given back");
         done
     }
 
     #[test]
     fn a_program_that_takes_more_than_it_may_is_stopped() {
-        let start = Instant::now();
         let done = fed(150, None);
-        assert!(!done.ok && done.stopped.as_ref().unwrap().contains("of the 150 it may"), "{:?}", done.stopped);
-        assert!(start.elapsed() < Duration::from_secs(20) && done.peak > 150);
+        assert!(!done.ok && done.stopped.as_ref().unwrap().contains("of the 150 it may") && done.peak > 150, "{:?}", done.stopped);
+    }
+
+    /// Runs what takes memory for `time` where nobody looks at the machine, and only `free` says what it has.
+    fn alone(free: fn() -> Result<u64, String>, time: Duration) -> Done {
+        let dir = tempfile::tempdir().unwrap();
+        let (seen, room) = (dir.path().join("seen"), Room::unwatched(None, PATIENT, Duration::from_millis(300), free));
+        room.shared.jobs().push(Job { most: 5000, ..Job::default() });
+        let (done, place) = (std::sync::atomic::AtomicBool::new(false), Place { room: &room, id: 0 });
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let start = Instant::now();
+                while start.elapsed() < time && !done.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::fs::write(&seen, "")
+            });
+            let ran = room.run(again("guard::tests::hungry").env("SEEN", &seen), Some(&dir.path().join("log")), &place, None);
+            done.store(true, Ordering::Relaxed);
+            ran.unwrap()
+        })
     }
 
     #[test]
     fn nothing_runs_on_when_the_memory_cannot_be_watched() {
-        let dir = tempfile::tempdir().unwrap();
-        let room = Room::unwatched(None, PATIENT, Duration::from_millis(500));
-        let place = room.enter("hungry", 5000, 100, false).unwrap();
-        let done = room.run(&mut again("guard::tests::hungry"), Some(&dir.path().join("log")), &place, None).unwrap();
-        assert!(!done.ok && done.stopped.as_deref() == Some("the machine's memory can't be watched"), "{:?}", done.stopped);
+        for free in [(|| Ok(COMFORT - 1)) as fn() -> _, || Err("no".to_owned())] {
+            let done = alone(free, Duration::from_secs(100));
+            assert!(!done.ok && done.stopped.as_deref() == Some("the machine's memory can't be watched"), "{:?}", done.stopped);
+        }
+        let done = alone(|| Ok(COMFORT), Duration::from_secs(2));
+        assert!(done.ok && done.stopped.is_none(), "a look that takes long stops nothing while there is plenty: {:?}", done.stopped);
     }
 
     #[test]
     fn a_program_there_is_never_room_for_is_a_failure_and_not_a_wait_for_ever() {
-        let room = Room::unwatched(None, Duration::ZERO, BLIND);
+        let room = Room::unwatched(None, Duration::ZERO, BLIND, free);
         let why = room.enter("huge", 1 << 40, 1 << 40, true).err().unwrap();
         assert!(why.contains("no room") && why.contains("close other programs"), "{why}");
         assert!(room.shared.jobs().is_empty());

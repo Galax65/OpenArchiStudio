@@ -25,8 +25,9 @@ it is, with the measurements, in [the build's architecture](../../docs/build-arc
   as the free memory holds (`begin`, `EACH` for one). A stopped program takes the tokens it held with it, and `settle` puts them back.
 - `guard.rs`: the last resort. One thread looks at every process five times a second. A program starts when what it is expected to take fits
   in the free memory over `FLOOR` (3000 MB), and with less than that free for three seconds the one started last is stopped and
-  tried again with few threads. A program there is no room for in 20 minutes (`PATIENT`) is a failure, and so is one nobody can watch: where the
-  machine's memory can't be read for 15 seconds (`BLIND`), what runs is stopped. It watches and stops, since a hard limit takes system calls and so `unsafe`, which the workspace forbids.
+  tried again with few threads. A program there is no room for in 20 minutes (`PATIENT`) is a failure, and so is one nobody can watch: after 15
+  seconds without a look (`BLIND`) whoever waits reads the free memory alone, and stops what runs unless there is `COMFORT` of it. The first look
+  at every process takes 40 ms, and half a minute while other programs keep every processor busy. It watches and stops, since a hard limit takes system calls and so `unsafe`, which the workspace forbids.
   `cargo verify within 5000 PROGRAM ARGUMENTS...` puts any other program under it, an import of a large project for one.
 - `shards.rs`: one test at a time in each process. **Each test that was chosen ends with a result it said itself, or the run fails**: a
   process that can't start, that crashes, ends as if all were well, says all passed and exits badly, or runs over its time (`LIMIT`) is reported with the test

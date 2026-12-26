@@ -201,6 +201,8 @@ Another session went through the commits up to `5add2de8f`. Each of its findings
   Every way for a test to end without saying so is now a failure, and each is tried in a test: a process that can't start, crashes, ends early or exits badly.
 - **Two heavy runs at once.** `within` took no turn, and a run read what changed before its turn came.
 - **Memory.** A build began with every thread whatever was free, and a stopped compiler took its tokens along for good.
+- **A busy machine.** Tried with other programs on all 28 threads: the watch takes 28 s for its first look at every process, and `cargo verify` took that for
+  a machine it can't watch and stopped the tests. Who waits now reads the free memory itself, and stops them only where it is short.
 - **The build identity** left out `crates/oas` and the reader of library parts.
 - **What ships didn't compile**, for one commit: its lowest crate named a crate that only the tests ask for. No daily check builds the
   applications without the tests' features, so `cargo verify` now checks them after a change of any manifest.
