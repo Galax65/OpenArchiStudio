@@ -99,15 +99,7 @@ fn cli(args: &[String], out: &mut impl Write) -> Result<(), String> {
     }
     let mut s = Session::new();
     s.dwg = dwg_reader();
-    s.object_reader = Some(openarchistudio_objects::read_sources);
-    #[cfg(feature = "archicad")]
-    {
-        s.library_reader = Some(openarchistudio_objects::library_assets);
-    }
-    #[cfg(feature = "archicad")]
-    {
-        s.object_sources = Some(openarchistudio_objects::discover);
-    }
+    openarchistudio_archicad::attach(&mut s);
     dwg_writer(&mut s);
     let plugins = load_plugins(&mut s);
     let mut seen = plugins.log().len();

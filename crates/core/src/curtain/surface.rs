@@ -11,7 +11,7 @@ use std::f64::consts::PI;
 
 use crate::geom::P2;
 use crate::model::{Model, Wall};
-use crate::walls::{Axis, MAX_SLANT};
+use crate::walls::MAX_SLANT;
 
 use super::{Direction, GridWay, SAME, Span, by_hand, divide};
 
@@ -38,7 +38,7 @@ impl Surface {
 
     /// A curved wall's, its chords between the lines of `columns` (along a run `length` long), their ends on its arc.
     pub(crate) fn curved(m: &Model, w: &Wall, plane: f64, columns: &[Span], length: f64) -> Surface {
-        let axis = Axis::of(w);
+        let axis = w.axis();
         let (Some((c, r, a0, sweep)), true) = (axis.arc(), length > 0.0) else { return Surface::straight(m, w, plane) };
         let mut lines: Vec<f64> = columns.iter().map(|s| s.from).chain([length]).collect();
         lines.dedup_by(|a, b| (*a - *b).abs() < SAME);
@@ -197,7 +197,7 @@ fn chord_turn(length: f64, r: f64) -> f64 {
 /// How long a curved wall's run is: the length of chords between its vertical grid lines whose turns add up to its sweep. Found by
 /// halving, as the lines a pattern lays depend on the length it's given. None for a straight wall.
 pub(crate) fn unrolled(w: &Wall, columns: &Direction, count: usize) -> Option<f64> {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (_, r, _, sweep) = axis.arc()?;
     let sweep = sweep.abs();
     if !(r.is_finite() && r > 0.0) {

@@ -29,7 +29,7 @@ thread_local! {
 }
 
 /// Shared CPU rendering workers, bounded so background work leaves input and I/O capacity.
-pub(crate) fn render_pool() -> Option<&'static rayon::ThreadPool> {
+pub fn render_pool() -> Option<&'static rayon::ThreadPool> {
     #[cfg(any(test, feature = "oracles"))]
     if SERIAL_RENDERING.with(|serial| serial.get()) {
         return None;
@@ -170,13 +170,13 @@ const AMBIENT_REACH: f64 = 4.0;
 /// How dark the deepest ambient shadow is: the share of the light it takes.
 const AMBIENT_DARK: f64 = 0.6;
 
-pub(crate) fn add(a: P3, b: P3) -> P3 {
+pub fn add(a: P3, b: P3) -> P3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 pub fn sub(a: P3, b: P3) -> P3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
-pub(crate) fn mul(a: P3, k: f64) -> P3 {
+pub fn mul(a: P3, k: f64) -> P3 {
     [a[0] * k, a[1] * k, a[2] * k]
 }
 pub fn dot(a: P3, b: P3) -> f64 {
@@ -185,7 +185,7 @@ pub fn dot(a: P3, b: P3) -> f64 {
 pub fn cross(a: P3, b: P3) -> P3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
-pub(crate) fn unit(a: P3) -> P3 {
+pub fn unit(a: P3) -> P3 {
     let l = dot(a, a).sqrt();
     if l > 0.0 { mul(a, 1.0 / l) } else { [0.0; 3] }
 }
@@ -1315,7 +1315,7 @@ pub(crate) fn bounds_among(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, [P3;
     witness_geometry(m, among).into_iter().map(|(id, h)| (id, h.bounds)).collect()
 }
 
-pub(crate) fn witness_geometry(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, crate::dims3d::HostGeometry> {
+pub fn witness_geometry(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, crate::dims3d::HostGeometry> {
     if among.is_empty() {
         return BTreeMap::new();
     }
@@ -1518,7 +1518,7 @@ fn lazy_run_box(m: &Model, id: Id, e: &Element) -> Option<[P3; 2]> {
 }
 
 /// The solids of an element whose preparation was deferred: a round run reads no wall, and a component no wall index.
-pub(crate) fn lazy_solids(m: &Model, id: Id, e: &Element, components: &mut crate::component_geometry::Components) -> Vec<Solid> {
+pub fn lazy_solids(m: &Model, id: Id, e: &Element, components: &mut crate::component_geometry::Components) -> Vec<Solid> {
     solids_in_with(m, &[(id, e)], None, components)
 }
 
@@ -1593,7 +1593,7 @@ fn imported_color(e: &Element) -> Rgb {
 /// projection of the faces below the cut balances its missing horizontal
 /// cap, even with multiple openings or disconnected pieces. A partially
 /// submerged triangle contributes the corresponding fraction of its area.
-pub(crate) fn shell_measures(tris: &[[P3; 3]], cut: Option<f64>) -> (f64, f64, f64) {
+pub fn shell_measures(tris: &[[P3; 3]], cut: Option<f64>) -> (f64, f64, f64) {
     let Some(&[origin, ..]) = tris.first() else { return (0., 0., 0.) };
     let (mut surface, mut volume, mut plan) = (0., 0., 0.);
     for &[a, b, c] in tris {
@@ -1696,7 +1696,7 @@ fn framed(m: &Model, id: Id, body: Vec<Solid>) -> Vec<Solid> {
     use crate::object::visibility::{FRAMED, MEMBER};
     let Some(w) = m.wall(id).filter(|w| m.wall_framing(w).is_some()) else { return body };
     let (Ok(Some(f)), Some((_, [lo, hi]))) = (crate::framing::wall(m, id), crate::framing::structure(m, w)) else { return body };
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let off = |q: P2| axis.project(q).1;
     // Each piece: the side of the band under `lo`, the band, the side over `hi`.
     let sides = |ring: &[P2]| -> [(Vec<P2>, u32); 3] {
@@ -1900,7 +1900,7 @@ fn shared_faces(m: &Model, solid: Solid) -> Solid {
     let Solid::Mesh { owner, color, tex, tris, caps, round, shared, cut, vis, part } = solid else { return solid };
     let as_it_was = |tris| Solid::Mesh { owner, color, tex, tris, caps, round, shared, cut, vis, part };
     let Some(w) = m.wall(owner) else { return as_it_was(tris) };
-    let axis = Axis::of(w);
+    let axis = w.axis();
     if axis.centre().is_none() {
         return as_it_was(tris);
     }
@@ -2759,7 +2759,7 @@ fn solids_in_with(
                 {
                     let color = if matches!(e, Element::Door(_)) { DOOR } else { GLASS };
                     let tex = if matches!(e, Element::Door(_)) { 0 } else { skin(m, m.language.word("Glass")) & !TEXTURE };
-                    let axis = Axis::of(w);
+                    let axis = w.axis();
                     let u = axis.tangent(o.offset);
                     let at = m.opening_frame(o).map_or_else(|| axis.at(o.offset, walls::centre(m, w)), |f| f.0);
                     let frame = Frame { o: at + u.perp() * o.frame_offset, u, n: u.perp() };
@@ -3286,7 +3286,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
             let Some(w) = m.wall(owner) else {
                 return vec![(Solid::Prism { owner, color, tex, ring, bottom, top, curve, part: tag, vis }, None)];
             };
-            let (axis, b) = (Axis::of(w), walls::boundaries(m, w));
+            let (axis, b) = (w.axis(), walls::boundaries(m, w));
             let off = |q: P2| axis.project(q).1;
             let n = layers.len();
             layers
@@ -4437,8 +4437,8 @@ impl Scene {
     }
 
     /// Its triangles, as a list, the scene kept.
-    #[cfg(test)]
-    pub(crate) fn tris_list(&self) -> Vec<Tri> {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn tris_list(&self) -> Vec<Tri> {
         self.tris.clone().into_list()
     }
 
@@ -4900,7 +4900,7 @@ fn rules_of(m: &Model, owners: impl Iterator<Item = Id>) -> HashMap<Id, Rule> {
             continue;
         }
         let rule = match m.elements.get(id) {
-            Some(Element::Wall(w)) => Some(Rule::Wall(Axis::of(w))),
+            Some(Element::Wall(w)) => Some(Rule::Wall(w.axis())),
             Some(e) if matches!(e.category(), "floor" | "roof" | "ceiling") => Some(Rule::Slab { sides: matches!(e, Element::Floor(_)) }),
             Some(e) if paint::faces(e.category()).contains(&"all") => Some(Rule::Whole),
             _ => None,
@@ -5297,8 +5297,8 @@ impl Scene {
     }
 
     /// [`hit`](Self::hit) among every triangle: the twin tests hold the hierarchy's to.
-    #[cfg(test)]
-    fn hit_every(&self, cam: &Camera, at: (f64, f64), look: &Look) -> Option<(f64, usize)> {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn hit_every(&self, cam: &Camera, at: (f64, f64), look: &Look) -> Option<(f64, usize)> {
         self.hit_among(cam, at, look, 0..self.tris.len())
     }
 
@@ -5363,8 +5363,8 @@ impl Scene {
     }
 
     /// [`corner_near`](Self::corner_near) among every triangle: the twin tests hold the hierarchy's to.
-    #[cfg(test)]
-    fn corner_near_every(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look) -> Option<P3> {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn corner_near_every(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look) -> Option<P3> {
         let seen = self.seen_near(cam, at, reach, look, true);
         self.corner_among(cam, at, reach, look, seen.into_iter(), true)
     }
@@ -5419,8 +5419,8 @@ impl Scene {
     }
 
     /// [`edge_near`](Self::edge_near) among every edge: the twin tests hold the hierarchy's to.
-    #[cfg(test)]
-    fn edge_near_every(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look) -> Option<([P3; 2], P3)> {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn edge_near_every(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look) -> Option<([P3; 2], P3)> {
         let seen = self.seen_near(cam, at, reach, look, true);
         self.edge_among(cam, at, reach, look, &self.edges_seen(cam, at, reach, &seen, true), true)
     }
@@ -5678,8 +5678,8 @@ impl Scene {
         }
     }
 
-    #[cfg(test)]
-    fn raster_reference(
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn raster_reference(
         &self,
         (cam, clip, cut): (&Camera, Option<&Clip>, Option<&Boxed>),
         (w, h): (usize, usize),
@@ -6580,7 +6580,7 @@ pub fn card_view(cam: &Camera, clip: &Clip, pivot: P3) -> (Camera, (P3, P3)) {
 /// A 3D view's section box as `cam` sees it: what of a pixel's depth, or of the model, it keeps. In a parallel view, the
 /// model point a pixel shows at a depth is the same sum for every pixel; in perspective, that sum gives the point on the plane
 /// through the target, and the point is along the line from the eye through it.
-pub(crate) struct Boxed {
+pub struct Boxed {
     lo: P3,
     hi: P3,
     /// The model point at pixel (0, 0) at depth 0, and how far it moves for a pixel across, a pixel down and a mm nearer.

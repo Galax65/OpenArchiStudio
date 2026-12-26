@@ -12,7 +12,6 @@ use crate::geom::{self, P2};
 use crate::graphics::{Detail, Look};
 use crate::model::{Element, Id, Layer, Model};
 use crate::render::{PAPER, Rgb};
-use crate::walls::Axis;
 
 /// How many faces' cuts a source keeps: the box's six, and as many again where faces were.
 const KEPT: usize = 12;
@@ -172,7 +171,7 @@ impl CapSource {
                 let along = m
                     .wall(owner)
                     .map(|w| {
-                        let axis = Axis::of(w);
+                        let axis = w.axis();
                         let n = corners.len().max(1) as f64;
                         let c = corners.iter().fold(P2(0.0, 0.0), |c, p| P2(c.0 + p[0] / n, c.1 + p[1] / n));
                         axis.tangent(axis.project(c).0)

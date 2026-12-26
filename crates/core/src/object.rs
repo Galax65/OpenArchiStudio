@@ -32,7 +32,7 @@ pub mod handles;
 mod kernel;
 #[cfg(test)]
 mod kernel_tests;
-pub(crate) mod lattice;
+pub mod lattice;
 pub mod nested;
 mod options;
 mod origin;

@@ -3034,13 +3034,13 @@ dependencies = [
  "eframe",
  "fmv-macos-events",
  "log",
+ "openarchistudio-archicad",
  "openarchistudio-assistant",
  "openarchistudio-core",
  "openarchistudio-cowork",
  "openarchistudio-dwg",
  "openarchistudio-geofetch",
  "openarchistudio-i18n",
- "openarchistudio-objects",
  "openarchistudio-plugin",
  "openarchistudio-pyaddins",
  "openarchistudio-ui-egui",
@@ -3048,6 +3048,22 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tempfile",
+]
+
+[[package]]
+name = "openarchistudio-archicad"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "openarchistudio-core",
+ "openarchistudio-i18n",
+ "openarchistudio-oas",
+ "openarchistudio-objects",
+ "rayon",
+ "serde_json",
+ "tempfile",
+ "tiny-skia",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -3067,6 +3083,7 @@ version = "0.1.0"
 dependencies = [
  "cap",
  "jxl-oxide",
+ "openarchistudio-archicad",
  "openarchistudio-core",
  "openarchistudio-dwg",
  "openarchistudio-objects",
@@ -3091,6 +3108,7 @@ dependencies = [
  "jpeg-encoder",
  "krilla",
  "laz",
+ "openarchistudio-features",
  "openarchistudio-i18n",
  "openarchistudio-oas",
  "openarchistudio-test-support",
@@ -3146,6 +3164,28 @@ version = "0.1.0"
 dependencies = [
  "acadrust",
  "openarchistudio-core",
+]
+
+[[package]]
+name = "openarchistudio-features"
+version = "0.1.0"
+dependencies = [
+ "brotli-decompressor",
+ "either",
+ "fastrand",
+ "float-cmp",
+ "foldhash 0.2.0",
+ "hashbrown 0.17.2",
+ "log",
+ "num-traits",
+ "once_cell",
+ "proc-macro2",
+ "serde_core",
+ "strict-num",
+ "syn 3.0.10",
+ "tiny-skia",
+ "tiny-skia-path 0.11.4",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

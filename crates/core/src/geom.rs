@@ -473,8 +473,8 @@ pub fn micron(p: P2) -> P2 {
 }
 
 /// [`faces`], the segments cut by every other: its twin, which tests hold it to.
-#[cfg(test)]
-pub(crate) fn faces_everywhere(segs: &[(P2, P2)], tol: f64) -> Vec<Vec<P2>> {
+#[cfg(any(test, feature = "oracles"))]
+pub fn faces_everywhere(segs: &[(P2, P2)], tol: f64) -> Vec<Vec<P2>> {
     faces_of(split_among(segs, tol, |_| (0..segs.len()).collect()), tol)
 }
 

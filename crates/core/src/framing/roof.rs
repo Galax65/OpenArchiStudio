@@ -590,7 +590,7 @@ pub fn roof(m: &Model, id: Id) -> Result<Option<Framing>, String> {
         let (supports, curved) = gather(m, &local_ring, plan, [lo - 4000.0, hi + 1000.0], [lo - 1000.0, hi + 1000.0], &local);
         for (wid, w) in curved {
             let c = walls::centre(m, w);
-            let mid = walls::Axis::of(w).at(walls::Axis::of(w).length() / 2.0, c);
+            let mid = w.axis().at(w.axis().length() / 2.0, c);
             if (walls::top_over(m, w, mid) - under.at(mid)).abs() <= BEARING && geom::contains(&outline, mid) {
                 out.warnings
                     .push(format!("{who}wall {wid} under it is curved: it isn't taken to bear the rafters; check what bears them there"));

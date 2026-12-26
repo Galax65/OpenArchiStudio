@@ -74,6 +74,8 @@ pub use gpu::{features_for, limits_for, points_drawn_by};
 mod asset_manager;
 mod constructions;
 mod coordination;
+mod document_3d;
+mod graphic_overrides;
 mod graphics;
 mod gridtypes;
 mod groups;
@@ -105,11 +107,8 @@ pub mod pacing;
 mod panelsched;
 mod paper;
 mod parameters;
-mod phasing;
-pub use openarchistudio_core::pln;
-mod document_3d;
-mod graphic_overrides;
 mod pen_sets;
+mod phasing;
 mod plugins;
 mod popup;
 mod presets;
@@ -5183,7 +5182,7 @@ impl BimApp {
 
     /// Open a project, or import a supported exchange file.
     pub(crate) fn open_path(&mut self, path: &Path) -> bool {
-        if pln::is_pln(path) {
+        if files::is_pln(path) {
             return self.open_in_background(path, false);
         }
         // An object opens in its own document, the project left as it is.

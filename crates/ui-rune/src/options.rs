@@ -287,7 +287,7 @@ impl Settings {
             object.insert("offset".into(), json!(middle));
         }
         if let (Some(w), Some(cursor)) = (m.wall(o.host), cursor) {
-            let side = Axis::of(w).project(cursor).1 < walls::centre(m, w);
+            let side = w.axis().project(cursor).1 < walls::centre(m, w);
             if !door {
                 object.insert("flip_facing".into(), json!(side ^ self.flip));
             } else if m.door_flips(o.object.as_deref(), &o.type_name).hand {

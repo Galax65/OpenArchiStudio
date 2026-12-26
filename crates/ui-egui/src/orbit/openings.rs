@@ -6,7 +6,7 @@
 
 use super::*;
 use openarchistudio_core::model::Element;
-use openarchistudio_core::walls::{self, Axis};
+use openarchistudio_core::walls::{self};
 use serde_json::Value;
 
 /// The colour of a shadow of what a click would make: a grey-blue, filled faintly, edged stronger.
@@ -79,7 +79,7 @@ impl BimApp {
         params["offset"] = json!(offset);
         params.as_object_mut().map(|p| p.remove("at"));
         // The side of the wall the cursor is on: a door swings into it, a window faces out of it.
-        let side = Axis::of(w).project(P2(hit.at[0], hit.at[1])).1 < walls::centre(base, w);
+        let side = w.axis().project(P2(hit.at[0], hit.at[1])).1 < walls::centre(base, w);
         if door {
             if base.door_flips(o.object.as_deref(), &o.type_name).hand {
                 params["flip_hand"] = json!(self.door_flip_hand);

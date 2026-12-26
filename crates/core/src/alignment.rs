@@ -266,7 +266,7 @@ impl AlignmentGuideService {
             if let Element::Wall(w) = e
                 && m.cut_by(w, level_guid)
             {
-                let axis = Axis::of(w);
+                let axis = w.axis();
                 let (f0, f1) = walls::faces(m, w);
                 walls_info.push((Some(*id), axis, (f0, f1)));
                 if axis.centre().is_none() && axis.length() > TOL {

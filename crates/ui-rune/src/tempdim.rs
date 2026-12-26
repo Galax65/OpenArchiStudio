@@ -84,7 +84,7 @@ fn wall_dims(m: &Model, id: Id, w: &Wall) -> Vec<Dim> {
 /// A door's or window's two stretches: from the start of its span to its middle, and from there to the end of the span.
 fn opening_dims(m: &Model, id: Id, o: &Opening) -> Vec<Dim> {
     let (Some(w), Some((start, end))) = (m.wall(o.host).filter(|w| w.arc == 0.0), m.opening_span(o)) else { return Vec::new() };
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (from, middle, to) = (axis.at(start, 0.0), axis.at(o.offset, 0.0), axis.at(end, 0.0));
     let side = (w.end - w.start).unit().perp();
     let off = Off { mm: m.thickness(w) / 2.0, px: 18.0 };

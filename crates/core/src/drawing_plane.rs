@@ -162,7 +162,7 @@ fn extent(m: &Model, id: Guid, e: &Element) -> Option<(Vec<P2>, (f64, f64))> {
         Element::Door(o) | Element::Window(o) => {
             let w = m.wall(o.host).filter(|w| w.arc == 0.0)?;
             let h = crate::walls::hole(m, w, e, o)?;
-            let (axis, (ext, int)) = (crate::walls::Axis::of(w), crate::walls::faces(m, w));
+            let (axis, (ext, int)) = (w.axis(), crate::walls::faces(m, w));
             let outline = vec![axis.at(h.s0, ext), axis.at(h.s1, ext), axis.at(h.s1, int), axis.at(h.s0, int)];
             Some((outline, (h.bottom, h.top)))
         }

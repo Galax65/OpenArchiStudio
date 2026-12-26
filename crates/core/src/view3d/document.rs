@@ -378,7 +378,7 @@ pub struct Document {
 }
 
 impl Document {
-    pub(crate) fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), String> {
         if self.lighting.iter().any(|k| !(-1.0..=1.0).contains(&k.incidence) || !(0.0..=2.0).contains(&k.gain)) {
             return Err("invalid directional light sample".into());
         }
@@ -413,7 +413,7 @@ impl Document {
 }
 
 /// Solve the two projection equations on the plane through the origin.
-pub(crate) fn centre([r, u]: [P3; 2], p: P2) -> P3 {
+pub fn centre([r, u]: [P3; 2], p: P2) -> P3 {
     let n = cross(r, u);
     mul(add(mul(cross(u, n), p.0), mul(cross(n, r), p.1)), 1. / dot(n, n))
 }

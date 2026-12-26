@@ -60,7 +60,7 @@ impl Groups {
     pub fn unresolved(&self) -> usize {
         self.tree.source_only.len()
     }
-    pub(crate) fn from_source(m: &Model, children: BTreeMap<Guid, Vec<Guid>>) -> Result<Self, String> {
+    pub fn from_source(m: &Model, children: BTreeMap<Guid, Vec<Guid>>) -> Result<Self, String> {
         let source_only =
             children.values().flatten().filter(|k| !children.contains_key(*k) && !m.elements.contains_key(**k)).copied().collect();
         Self::try_from(Tree { children, source_only })

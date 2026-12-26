@@ -132,7 +132,7 @@ impl ProjectInfo {
 
 impl Model {
     /// Field `field` of [`FIELDS`] set to `value`, the project's information made if it has none.
-    pub(crate) fn set_info(&mut self, field: &str, value: String) {
+    pub fn set_info(&mut self, field: &str, value: String) {
         let id = match self.project_info() {
             Some((id, _)) => id,
             None => self.insert(Element::ProjectInfo(ProjectInfo::default())),

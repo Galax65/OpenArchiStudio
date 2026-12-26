@@ -15,6 +15,19 @@ pub type Run = fn(&mut Session, &Value) -> Result<Value, String>;
 /// Optional source reader installed by the host. It cannot change a session.
 pub type ObjectSources = fn(Option<u16>) -> Result<Value, String>;
 pub type ObjectReader = fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool) -> Result<Value, String>;
+/// Reads another program's project as a new one, with the reader of library parts the session has. The app installs it, as it does
+/// the DWG reader; without one `open` says so.
+pub type ProjectReader = fn(&std::path::Path, Arc<crate::progress::Progress>, Option<LibraryReader>) -> Result<Imported, String>;
+
+/// A project [`ProjectReader`] read, and what it kept as geometry only or left out.
+pub struct Imported {
+    pub model: Arc<Model>,
+    pub proxies: usize,
+    pub skipped_drawings: usize,
+    pub skipped_elements: usize,
+    pub compatibility: Value,
+}
+
 pub type PartRevision = (String, String);
 /// The table of parameters a project stores for each of its placements of a part, and what it says of the wall of a door or a
 /// window.
@@ -221,6 +234,7 @@ pub struct Session {
     pub dwg: Option<crate::cad::DwgReader>,
     pub object_reader: Option<ObjectReader>,
     pub library_reader: Option<LibraryReader>,
+    pub project_reader: Option<ProjectReader>,
     pub object_sources: Option<ObjectSources>,
     /// The formats it exports to (`export`): the core's, and any the app registers (the DWG writer, from the DWG bridge).
     pub exports: crate::export::Registry,
@@ -483,6 +497,7 @@ impl Session {
             dwg: None,
             object_reader: None,
             library_reader: None,
+            project_reader: None,
             object_sources: None,
             exports: crate::export::Registry::default(),
             geo: None,

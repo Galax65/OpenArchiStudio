@@ -2482,7 +2482,7 @@ const SLABS: &[&str] = &["IFCSLAB", "IFCSLABSTANDARDCASE", "IFCSLABELEMENTEDCASE
 const COLUMNS: &[&str] = &["IFCCOLUMN", "IFCCOLUMNSTANDARDCASE"];
 
 /// The seed a file's own GUIDs are made from: the same text reads the same every time.
-pub(crate) fn seed(bytes: &[u8]) -> u64 {
+pub fn seed(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xCBF2_9CE4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01B3))
 }
 
@@ -3345,7 +3345,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             continue;
         }
         let Some(w) = m.wall(wid).cloned() else { continue };
-        let axis = Axis::of(&w);
+        let axis = w.axis();
         let along: Vec<P2> = (0..=8).map(|i| axis.at(axis.length() * f64::from(i) / 8.0, 0.0)).collect();
         let under = |rid: Id| {
             walls::underside(&m, rid, q).is_some_and(|z| (z - top).abs() <= 5.0)
@@ -4770,7 +4770,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         // to the other side when the opening itself (which is symmetric) is read back.
         let flip_facing = operation.is_some_and(crate::model::Operation::industrial)
             && m.wall(host).is_some_and(|w| {
-                let axis = crate::walls::Axis::of(w);
+                let axis = w.axis();
                 let at = axis.at((s0 + s1) / 2.0, crate::walls::centre(&m, w));
                 let normal = axis.tangent((s0 + s1) / 2.0).perp();
                 span(r.body(o).iter().flatten().map(|p| (r.flat(*p) - at).dot(normal))).is_some_and(|(lo, hi)| lo + hi < 0.0)

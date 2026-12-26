@@ -5,7 +5,6 @@ use std::{cell::RefCell, sync::Arc};
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::model::{Element, Guid, Id, Model};
-use openarchistudio_core::walls::Axis;
 use serde_json::{Value, json};
 
 use crate::lang::t;
@@ -77,7 +76,7 @@ impl BimApp {
         };
         let mut placed = o.clone();
         placed.host = m.guid(wall);
-        placed.offset = Axis::of(w).project(at).0;
+        placed.offset = w.axis().project(at).0;
         if let Some(centre) = m.centred(&placed, reach) {
             placed.offset = centre;
         }

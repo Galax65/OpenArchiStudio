@@ -50,7 +50,7 @@ how far out; Ruled two lines. **Edit Profile** opens the 3D view facing the prof
 
 ## Archicad and IFC
 
-`pln/shells.rs` reads every extruded shell of a PLN, standing anyhow: its profile with arcs, extrusion vector, outline and
+`crates/archicad/src/shells.rs` reads every extruded shell of a PLN, standing anyhow: its profile with arcs, extrusion vector, outline and
 holes on their planes, thickness, building material, surface and solid cuts. IFC4 has no shell class: one goes out as an
 IfcBuildingElementProxy with ObjectType `Shell`, a body for each layer and their materials.
 

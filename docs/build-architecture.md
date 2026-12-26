@@ -64,3 +64,18 @@ and the 22 that take more than a minute wait for `cargo verify all`. Clippy is c
 
 The four programs from nothing, with the core they need, take 223 s and 7371 MB. The core's own unit tests are still a second build of
 the whole core.
+
+### 2. The Archicad importer is a crate over the core
+
+`crates/core/src/pln` (12,200 lines) is `crates/archicad`. The core named it in one place, `open`, and now calls whatever reader a program
+gave its session (`Session.project_reader`), as it already did for library parts. The desktop, the command line, the MCP server and
+Rune give theirs with one call, `openarchistudio_archicad::attach`. An edit of the importer no longer touches the core or its tests.
+
+Methods that tied a lower type to a higher one became functions of the higher module (`graphics::dress`, `Wall::axis`,
+`groups::repeats`, `view3d::background::paint`, ...). They were what kept the layers in one cycle.
+
+### 3. One set of features
+
+Cargo gave each selection of packages its own features of the shared libraries, and so its own build of all that stands on them.
+`crates/features` asks for the union. The plans of the core's tests, the importer's tests, the integration tests and the window's tests were
+compared unit by unit: what they share is now the same unit in all of them.

@@ -2,7 +2,7 @@
 use super::*;
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::model::Element;
-use openarchistudio_core::walls::{self, Axis};
+use openarchistudio_core::walls::{self};
 
 /// Project the opening rectangle in its host plane, including a pending drag displacement.
 fn window_ring(model: &Model, id: Id, by: P2, screen: impl Fn(P3) -> Pos2) -> Option<[Pos2; 4]> {
@@ -96,9 +96,7 @@ impl PlacementDrag {
         let joined_end = w.join
             && base.lookup().walls_near_at(&ends, TOL).into_iter().filter(|other| *other != id).any(|other| {
                 base.wall(other).is_some_and(|other| {
-                    other.join
-                        && walls::stacked(base, w, other)
-                        && [w.start, w.end].iter().any(|p| Axis::of(other).distance(*p, 0.0) <= TOL)
+                    other.join && walls::stacked(base, w, other) && [w.start, w.end].iter().any(|p| other.axis().distance(*p, 0.0) <= TOL)
                 })
             });
         Some(Self::new(base, id, Picked::Wall { joined_end }, grab, axis))
@@ -107,7 +105,7 @@ impl PlacementDrag {
     pub(super) fn from_anchor(base: &Arc<Model>, id: Id, grab: P3) -> Option<Self> {
         let mut drag = match base.elements.get(id)? {
             Element::Window(w) | Element::Door(w) => {
-                let axis = Axis::of(base.wall(w.host)?).tangent(w.offset);
+                let axis = (base.wall(w.host)?).axis().tangent(w.offset);
                 Self::new(base, id, Picked::Window { offset: w.offset, sill: w.sill }, grab, axis)
             }
             Element::Wall(_) => Self::wall(base, id, grab)?,
@@ -275,7 +273,7 @@ fn move_points(m: &Model, scene: &Scene, id: Id) -> Vec<P3> {
     let Some(e) = m.elements.get(id) else { return Vec::new() };
     match e {
         Element::Wall(w) => {
-            let axis = Axis::of(w);
+            let axis = w.axis();
             let mut out = Vec::new();
             for s in [0., axis.length()] {
                 let q = axis.at(s, 0.);

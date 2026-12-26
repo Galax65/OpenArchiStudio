@@ -772,7 +772,7 @@ impl ObjectEditor {
             }
             super::at_origin(&f, &mut place);
             let (definitions, styles): (Vec<_>, Vec<_>) = extra.into_iter().map(|(name, g, o)| ((name, g), o)).unzip();
-            let (staged, ids) = model.with_preview_parts(definitions, place)?;
+            let (staged, ids) = openarchistudio_core::commands::objects::with_preview_parts(model, definitions, place)?;
             model = staged;
             for (id, style) in ids.into_iter().zip(styles) {
                 if let Some(guid) = model.elements.guid(id) {

@@ -16,7 +16,7 @@ use crate::geom::{self, P2};
 use crate::model::{Component, Element, Guid, Id, MAX_COORD, MAX_TEXT, Model, TOL};
 use crate::object::{Frame, Piece};
 use crate::view3d::{P3, cross, dot, sub, unit as view3d_unit};
-use crate::walls::{self, Axis};
+use crate::walls::{self};
 
 /// How far apart two numbers of a derived place may be and still be the same, mm.
 const SAME: f64 = 1e-9;
@@ -421,7 +421,7 @@ impl Model {
             return None;
         }
         if let Element::Wall(w) = e {
-            let axis = Axis::of(w);
+            let axis = w.axis();
             let (ext, int) = walls::faces(self, w);
             let exterior = face == FaceRole::Exterior;
             let q = axis.at(uv[0], if exterior { ext } else { int });
@@ -463,7 +463,7 @@ impl Model {
         }
         match e {
             Element::Wall(w) => {
-                let axis = Axis::of(w);
+                let axis = w.axis();
                 let p = P2(b[0], b[1]);
                 let along = if w.arc == 0.0 { (p - w.start).dot(axis.tangent(0.0)) } else { axis.project(p).0 };
                 Some([along, b[2] - self.own_base(w)])
@@ -514,7 +514,7 @@ impl Model {
     pub fn face_role(&self, id: Id, at: P3, normal: P3) -> Option<FaceRole> {
         match self.elements.get(id)? {
             Element::Wall(w) => {
-                let axis = Axis::of(w);
+                let axis = w.axis();
                 wall_side(view3d_unit(normal), axis.tangent(axis.project(P2(at[0], at[1])).0).perp())
             }
             e if matches!(e.category(), "floor" | "ceiling" | "roof") => slab_side(view3d_unit(normal)),

@@ -40,7 +40,7 @@ pub struct TileReference {
 }
 
 impl TileReference {
-    pub(crate) fn valid(&self) -> bool {
+    pub fn valid(&self) -> bool {
         !self.name.trim().is_empty()
             && self.name.len() <= 4096
             && self.size.iter().all(|n| (SHORTEST..=LONGEST).contains(n))

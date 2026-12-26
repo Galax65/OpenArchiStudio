@@ -4,7 +4,7 @@
 use super::{Capped, Expr, P2};
 use crate::geom::Region;
 
-pub(crate) const MAX_BARS: usize = 64;
+pub const MAX_BARS: usize = 64;
 
 fn axis(length: f64, count: f64, width: f64) -> Result<Vec<f64>, String> {
     if count.fract() != 0. || !(2.0..=MAX_BARS as f64).contains(&count) {

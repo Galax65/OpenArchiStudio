@@ -274,7 +274,7 @@ fn tiles_of(b: [f64; 4]) -> Option<[i64; 4]> {
 
 /// A wall's location line's box: its ends', or an arc's circle's.
 pub(crate) fn axis_box(w: &crate::model::Wall) -> [f64; 4] {
-    match crate::walls::Axis::of(w).arc() {
+    match w.axis().arc() {
         Some((c, r, _, _)) => [c.0 - r, c.1 - r, c.0 + r, c.1 + r],
         None => [w.start.0.min(w.end.0), w.start.1.min(w.end.1), w.start.0.max(w.end.0), w.start.1.max(w.end.1)],
     }
@@ -691,8 +691,8 @@ impl Lookup {
     }
 
     /// Whether it shares chunks with `other`: whether one was brought up to date from the other.
-    #[cfg(test)]
-    fn shares(&self, other: &Lookup) -> bool {
+    #[cfg(any(test, feature = "oracles"))]
+    pub fn shares(&self, other: &Lookup) -> bool {
         self.refs.iter().any(|(k, c)| other.refs.get(k).is_some_and(|d| Arc::ptr_eq(c, d)))
     }
 }
@@ -1381,7 +1381,7 @@ mod tests {
         let m = small_tower(2).unwrap();
         let l = m.lookup();
         let walls: Vec<(Id, &crate::model::Wall)> = l.walls().filter_map(|id| Some((id, m.wall(id)?))).collect();
-        let on = |p: crate::geom::P2, w: &crate::model::Wall| crate::walls::Axis::of(w).distance(p, 0.0) <= crate::model::TOL;
+        let on = |p: crate::geom::P2, w: &crate::model::Wall| w.axis().distance(p, 0.0) <= crate::model::TOL;
         let mut pairs = 0;
         for (a, wa) in &walls {
             let near = l.walls_near(axis_box(wa), 2.0 * crate::model::TOL);
@@ -1408,7 +1408,7 @@ mod tests {
         }
         let l = m.lookup();
         let walls: Vec<(Id, &crate::model::Wall)> = l.walls().filter_map(|id| Some((id, m.wall(id)?))).collect();
-        let on = |p: crate::geom::P2, w: &crate::model::Wall| crate::walls::Axis::of(w).distance(p, 0.0) <= crate::model::TOL;
+        let on = |p: crate::geom::P2, w: &crate::model::Wall| w.axis().distance(p, 0.0) <= crate::model::TOL;
         let mut pairs = 0;
         for (a, wa) in &walls {
             let at = (axis_box(wa), m.base_z(wa), m.top_z(wa));

@@ -240,7 +240,7 @@ impl Panel {
                     let mut settings = files.settings();
                     settings["guids"] = json!(some);
                     let stop = || cancel.load(Ordering::Relaxed);
-                    let report = openarchistudio_core::pln::source_report(reader, &files.paths, &settings, &stop)?;
+                    let report = reader(&files.paths, &settings, &stop)?;
                     let (read, own) = rows_of(report, &model, &cancel)?;
                     rows.extend(read);
                     merge(&mut materials, own);
@@ -369,7 +369,7 @@ fn prepare(source: Source, m: &Model, cancel: &AtomicBool) -> Reply {
                     return Ok((entries.iter().map(listed).collect(), Value::Null));
                 }
             }
-            openarchistudio_core::pln::source_report(reader, &files.paths, &files.settings(), &stop)?
+            reader(&files.paths, &files.settings(), &stop)?
         }
     };
     rows_of(report, m, cancel)

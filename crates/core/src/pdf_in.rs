@@ -637,7 +637,7 @@ impl PdfDoc {
 
     /// Two pages can have identical thumbnails but different vector data.
     /// Keep a PDF page distinct from both other pages and plain pictures.
-    pub(crate) fn picture_id(&self) -> String {
+    pub fn picture_id(&self) -> String {
         use std::fmt::Write;
         let hash = ring::digest::digest(&ring::digest::SHA256, &self.bytes);
         let mut id = format!("pdf-{}-", self.page);

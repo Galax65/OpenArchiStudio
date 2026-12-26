@@ -192,7 +192,7 @@ impl ObjectEditor {
             }
             (format!("{name} (part {})", k + 1), g)
         });
-        let (mut model, ids) = model.with_preview_parts(definitions, place)?;
+        let (mut model, ids) = openarchistudio_core::commands::objects::with_preview_parts(model, definitions, place)?;
         let part: BTreeMap<_, _> = ids.into_iter().zip(parts).collect();
         // A part {3D} overrides, or reveals in magenta, drawn so.
         let apart = self.apart_forms(None, f, &values, &by_view);

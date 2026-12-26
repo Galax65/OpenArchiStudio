@@ -25,7 +25,7 @@ use openarchistudio_core::model::{
 use openarchistudio_core::render::{self, Drawing, Prim, Rgb, View};
 use openarchistudio_core::snap::{self, Found, Kind, Reach, Snaps};
 use openarchistudio_core::view3d::shape_snap_plan;
-use openarchistudio_core::walls::{self, Axis};
+use openarchistudio_core::walls::{self};
 use openarchistudio_core::{floor_outline_faces, opening_of};
 use serde_json::{Value, json};
 
@@ -1740,7 +1740,7 @@ fn padlock(p: &Painter, at: Pos2, locked: bool, ink: Color32) {
 /// a span too short to draw.
 pub(crate) fn opening_dimensions(p: &Painter, m: &Model, v: &View, o: &openarchistudio_core::model::Opening) -> Vec<(Pos2, String, f64)> {
     let (Some(w), Some((start, end))) = (m.wall(o.host).filter(|w| w.arc == 0.0), m.opening_span(o)) else { return Vec::new() };
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (origin, c) = (p.clip_rect().min, axis.at(o.offset, 0.0));
     let (from, to) = (axis.at(start, 0.0), axis.at(end, 0.0));
     let screen = |q: P2| pos(origin, v.px(q));
@@ -3555,7 +3555,7 @@ impl BimApp {
         // The Curtain Grid tool: where the cursor would place a line.
         if let Tool::CurtainGrid { wall, way } = self.tool {
             let aim = self.canvas.cursor.zip(model.wall(wall)).and_then(|(q, w)| {
-                let (along, off) = openarchistudio_core::walls::Axis::of(w).project(q);
+                let (along, off) = w.axis().project(q);
                 let (ext, int) = openarchistudio_core::walls::faces(&model, w);
                 let reach = f64::from(PICK) / view.scale;
                 let near = off >= int - reach && off <= ext + reach && way == openarchistudio_core::curtain::GridWay::Vertical;
@@ -4236,7 +4236,7 @@ impl BimApp {
                 params["offset"] = json!(middle);
             }
             if let Some(w) = m.wall(o.host) {
-                let side = Axis::of(w).project(cursor).1 < walls::centre(m, w);
+                let side = w.axis().project(cursor).1 < walls::centre(m, w);
                 if door {
                     if m.door_flips(o.object.as_deref(), &o.type_name).hand {
                         params["flip_hand"] = json!(self.door_flip_hand);
@@ -6221,7 +6221,7 @@ impl BimApp {
                 Some(w) => {
                     let moved = Wall { start: moved_ends.0, end: moved_ends.1, ..w.clone() };
                     let (ext, int) = walls::faces(m, &moved);
-                    let axis = Axis::of(&moved);
+                    let axis = moved.axis();
                     let (left, right) = (axis.points(0.0, axis.length(), ext), axis.points(0.0, axis.length(), int));
                     left.into_iter().chain(right.into_iter().rev()).collect()
                 }
@@ -6904,7 +6904,7 @@ impl BimApp {
         let off = (m.thickness(w) / 2.0 * v.scale) as f32 + 18.0;
         let stroke = Stroke::new(1.0, pal().accent);
         let p = ui.painter_at(rect);
-        let axis = Axis::of(w);
+        let axis = w.axis();
         let length = axis.length();
         // Along a curved wall, an arc round its outside; its number at the arc's middle.
         let middle = if axis.centre().is_some() {

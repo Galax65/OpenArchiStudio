@@ -18,7 +18,7 @@ const EDGE_ON: f64 = 1e-4;
 
 /// A shell in its own axes.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Body {
+pub struct Body {
     /// Its reference surface less its holes, seen from the side its body is on.
     pub reference: Mesh,
     /// Each layer closed.

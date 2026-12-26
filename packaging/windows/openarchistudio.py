@@ -22,7 +22,7 @@ def main():
     for family in ("ibm-plex-mono", "ibm-plex-sans", "inter"):
         license_file = Path("fonts") / family / "OFL.txt"
         files[license_file] = ROOT / "assets" / license_file
-    reader = Path("crates/core/src/pln/README.md")
+    reader = Path("crates/archicad/README.md")
     files[reader] = ROOT / reader
     for file in files.values():
         if not file.is_file():

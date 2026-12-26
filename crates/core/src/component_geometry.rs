@@ -195,7 +195,7 @@ fn local_envelope(m: &Model, c: &Component) -> Option<[[f64; 3]; 2]> {
     object.conservative_bounds(&values)
 }
 
-pub(crate) struct Components<'a> {
+pub struct Components<'a> {
     model: &'a Model,
     local: BTreeMap<Key, std::sync::Arc<Vec<Piece>>>,
     /// The heights of the model's components with no values of their own, over their base, by object, type and mirroring:
@@ -209,7 +209,7 @@ pub(crate) struct Components<'a> {
 }
 
 impl<'a> Components<'a> {
-    pub(crate) fn new(model: &'a Model) -> Self {
+    pub fn new(model: &'a Model) -> Self {
         Self {
             model,
             local: BTreeMap::new(),

@@ -191,7 +191,7 @@ pub(crate) fn roof_of(s: &Session, id: Id) -> Roof {
         let line = match e {
             Element::Beam(_) => m.run_geom(e).map(|g| (P2(g.a[0], g.a[1]), P2(g.b[0], g.b[1]), g.width / 2.0)),
             Element::Wall(w) if w.arc == 0.0 => {
-                let axis = openarchistudio_core::walls::Axis::of(w);
+                let axis = w.axis();
                 let c = openarchistudio_core::walls::centre(m, w);
                 Some((axis.at(0.0, c), axis.at(axis.length(), c), m.thickness(w) / 2.0))
             }

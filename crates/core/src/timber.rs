@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::engine::Session;
 use crate::geom;
 use crate::model::{Element, Function, Guid, Id, MAX_COORD, Model, TOL, Wall};
-use crate::walls::{self, Axis};
+use crate::walls::{self};
 
 const MAX_STATIONS: usize = 4096;
 const EPS: f64 = 1e-6;
@@ -106,7 +106,7 @@ fn layout(rule: &Request, length: f64, height: f64, cut: [f64; 4], window: Guid)
 // Restrict this first layout to an isolated wall. The spatial lookup supplies candidates; test their
 // actual plan outlines against the host footprint so sharing a tile alone never rejects a wall.
 fn touching_wall(m: &Model, id: Id, w: &Wall) -> Option<Id> {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let dir = axis.tangent(0.);
     let (ext, int) = walls::faces(m, w);
     let reach = walls::reach(m, w)?;
@@ -166,7 +166,7 @@ pub(crate) fn query(s: &mut Session, params: &Value) -> Result<Value, String> {
     let dims = m.opening_dims(e)?;
     let (middle, sill) = m.opening_middle(o);
     let cut = [middle - dims.width / 2., middle + dims.width / 2., sill, sill + dims.height];
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (base, top) = walls::heights(m, w);
     let result = layout(&rule, axis.length(), top - base, cut, window)?;
     let interior = walls::boundaries(m, w)[index + 1];

@@ -25,7 +25,7 @@ use crate::commands::bad;
 use crate::engine::Session;
 use crate::geom::{self, P2};
 use crate::model::{Element, Function, Guid, Id, MAX_COORD, Model, TOL, Wall};
-use crate::walls::{self, Axis, Plane, Prism};
+use crate::walls::{self, Plane, Prism};
 
 pub mod edit;
 pub mod floor;
@@ -660,7 +660,7 @@ pub(crate) fn check(m: &Model, w: &Wall) -> Result<(), String> {
             w.type_name
         )
     })?;
-    let length = Axis::of(w).length();
+    let length = w.axis().length();
     if length / t.spacing > MAX_STATIONS {
         return Err(format!(
             "framing type `{name}` puts more than {MAX_STATIONS} studs along its {length:.0} mm; frame a shorter wall or space them wider"
@@ -787,7 +787,7 @@ fn laps(m: &Model, w: &Wall, o: &Wall) -> bool {
 /// near structure face of the other; where it butts into another's side, that one's near structure face; elsewhere where its
 /// own structure layer's shorter edge ends.
 fn end(m: &Model, id: Id, w: &Wall, k: usize, across: [f64; 2], at_end: bool) -> End {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let u = axis.tangent(0.0);
     let along = |q: P2| (q - w.start).dot(u);
     let mid = (across[0] + across[1]) / 2.0;
@@ -850,7 +850,7 @@ fn end(m: &Model, id: Id, w: &Wall, k: usize, across: [f64; 2], at_end: bool) ->
 /// wall's: by their GUIDs, `[from, to]` along it, and whether its upper top plate laps over this one's (square to it, and
 /// `laps`).
 fn tees(m: &Model, id: Id, w: &Wall, mid: f64) -> Vec<(Guid, [f64; 2], bool)> {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (u, len) = (axis.tangent(0.0), axis.length());
     let (ext, int) = walls::faces(m, w);
     let Some(reach) = walls::reach(m, w).filter(|_| w.join) else { return Vec::new() };
@@ -906,7 +906,7 @@ pub(crate) fn unedited(m: &Model, id: Id) -> Result<Option<Framing>, String> {
     check(m, w)?;
     let (Some(t), Some((k, across))) = (m.types.framing.get(name), structure(m, w)) else { return Ok(None) };
     let layer = m.types.wall.get(&w.type_name).and_then(|wt| wt.layers.get(k));
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let mid = (across[0] + across[1]) / 2.0;
     let mut out = Framing {
         host: m.guid(id),

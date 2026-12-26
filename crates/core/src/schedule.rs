@@ -15,7 +15,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::commands::{category, element_json_with};
+use crate::commands::{category, element_fields};
 use crate::component_geometry::Built;
 use crate::language::Language;
 use crate::model::{Element, Id, MAX_COORD, MAX_TEXT, Model, ParameterKind, Schedule};
@@ -38,7 +38,7 @@ pub fn swatch(s: &str) -> Option<crate::render::Rgb> {
 mod contacts;
 mod finishes;
 mod inventory;
-pub(crate) use inventory::ROLE;
+pub use inventory::ROLE;
 mod materials;
 mod preview;
 pub use preview::{is_preview, preview};
@@ -1137,7 +1137,7 @@ pub(crate) fn field_value_with(m: &Model, id: impl crate::ids::Key, name: &str, 
     let kind = fields(m, cat).into_iter().find(|(n, _)| n == name)?.1;
     let formulas = BTreeMap::new();
     let mut row =
-        Row { m, id, e, cat, json: element_json_with(m, id, rooms), formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
+        Row { m, id, e, cat, json: element_fields(m, id, rooms), formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
     match row.get(name) {
         Value::Null => None,
         v => Some((kind, v)),
@@ -1368,7 +1368,7 @@ pub fn picks(m: &Model, cats: &[String], rules: &[Filter]) -> BTreeSet<Id> {
             id,
             e,
             cat: e.category(),
-            json: element_json_with(m, id, &rooms),
+            json: element_fields(m, id, &rooms),
             formulas: &formulas,
             done: BTreeMap::new(),
             faces: Default::default(),
@@ -1804,7 +1804,7 @@ fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, 
             .elements
             .iter()
             .filter(|(_, e)| cats.iter().any(|c| c == e.category()))
-            .map(|(id, e)| (*id, e, element_json_with(m, *id, &rooms)))
+            .map(|(id, e)| (*id, e, element_fields(m, *id, &rooms)))
             .collect();
     }
     if cat == "framingmember" {
@@ -1857,7 +1857,7 @@ fn sources<'a>(m: &'a Model, sc: &Schedule, cat: &str) -> Vec<(Id, &'a Element, 
             .elements
             .iter()
             .filter(|(_, e)| e.category() == cat || cat == "opening" && matches!(e, Element::Door(_) | Element::Window(_)))
-            .map(|(id, e)| (*id, e, element_json_with(m, *id, &rooms)))
+            .map(|(id, e)| (*id, e, element_fields(m, *id, &rooms)))
             .collect();
     }
     let mut out = Vec::new();

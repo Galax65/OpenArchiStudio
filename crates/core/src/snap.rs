@@ -585,7 +585,7 @@ impl<'a> Scene<'a> {
                     }
                 }
                 Element::Wall(w) => {
-                    let a = Axis::of(w);
+                    let a = w.axis();
                     if !near(&a.extent()) || !m.cut_by(w, view) {
                         continue;
                     }
@@ -609,7 +609,7 @@ impl<'a> Scene<'a> {
                 // own. Only where the plan draws the opening: its wall spans the cut plane, and so does its hole.
                 Element::Door(o) | Element::Window(o) => {
                     let Some(w) = m.wall(o.host) else { continue };
-                    let axis = Axis::of(w);
+                    let axis = w.axis();
                     // Its wall's own extent first: the hole's type and the wall's heights are dearer than a far door is.
                     if !near(&axis.extent()) {
                         continue;
@@ -1483,7 +1483,7 @@ fn outlines(
             .filter(|(id, _)| look.shows(**id) && editing != Some(**id) && !avoid.contains(*id))
             .filter_map(|(id, e)| match e {
                 Element::Wall(w) => {
-                    let d = crate::walls::Axis::of(w).distance(p, 0.0);
+                    let d = w.axis().distance(p, 0.0);
                     let within = if slabs { d <= window } else { d - m.thickness(w) / 2.0 <= reach };
                     (within && m.cut_by(w, view)).then_some((d, *id))
                 }
@@ -2137,7 +2137,7 @@ mod tests {
             })
             .expect("the door");
         let w = m.wall(o.host).expect("its wall");
-        let (axis, (ext, int)) = (Axis::of(w), crate::walls::faces(&m, w));
+        let (axis, (ext, int)) = (w.axis(), crate::walls::faces(&m, w));
         let half = m.opening_type(&Element::Door(o.clone())).expect("its type").width / 2.0;
         let sn = Snaps::default();
         // The left jamb, at both of the wall's faces: an end of the opening, not the wall's own line.
@@ -2191,7 +2191,7 @@ mod tests {
             })
             .expect("the window");
         let w = m.wall(o.host).expect("its wall");
-        let (axis, (ext, _)) = (Axis::of(w), crate::walls::faces(&m, w));
+        let (axis, (ext, _)) = (w.axis(), crate::walls::faces(&m, w));
         let half = m.opening_type(&Element::Window(o.clone())).expect("its type").width / 2.0;
         let jamb = axis.at(o.offset - half, ext);
         let f = at(&m, jamb + P2(20.0, 10.0), &[], &sn);
@@ -2260,7 +2260,7 @@ mod tests {
                 _ => None,
             })
             .expect("the wall");
-        let axis = Axis::of(&w);
+        let axis = w.axis();
         let (ext, int) = walls::faces(&m, &w);
         // Only the wall's own line: the points are their own test.
         let o = Snaps::only(Kind::Nearest);
@@ -2334,7 +2334,7 @@ mod tests {
     fn an_arcs_only_reference_is_its_centre_line() {
         let m = model(r#"wall {"points": [[0,0],[6000,0]], "arc": 30}"#);
         let w = m.elements.values().find_map(|e| if let Element::Wall(w) = e { Some(w.clone()) } else { None }).expect("the wall");
-        let axis = Axis::of(&w);
+        let axis = w.axis();
         let mid = axis.at(axis.length() / 2.0, 0.0);
         let f = at(&m, mid + P2(0.0, 10.0), &[], &Snaps::only(Kind::Nearest));
         assert_eq!((f.kind, f.face), (Kind::Nearest, Some(Face::Centre)), "{f:?}");
@@ -2417,7 +2417,7 @@ mod tests {
             .values()
             .find_map(|e| match e {
                 Element::Wall(w) if w.arc != 0.0 => {
-                    let a = Axis::of(w);
+                    let a = w.axis();
                     Some(a.at(a.length() / 2.0, 0.0))
                 }
                 _ => None,

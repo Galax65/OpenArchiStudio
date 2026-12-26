@@ -1,0 +1,1204 @@
+//! AC27 and AC30 public view definitions and references from live paper drawings.
+use super::*;
+use openarchistudio_core::{
+    browser::{Folder, Item, SourcePlacement, SourceView},
+    geom::P2,
+    model::{Element, PlanView, Viewport},
+};
+
+fn saved_projection<'a>(db: &'a Records, id: Id) -> Result<Data<'a>> {
+    let source = db.one(db.get(id), "view-source")?;
+    let options = db.one(source, "view-options")?;
+    db.one(options, "view-projection")
+}
+
+fn projection_axes(settings: Data<'_>, origin: usize) -> Result<[[f64; 3]; 2]> {
+    let mut r = [0.; 3];
+    let mut u = [0.; 3];
+    for i in 0..3 {
+        let factor = settings.number(origin + 16 * i)?;
+        let angle = settings.number(origin + 16 * i + 8)?.to_radians();
+        r[i] = factor * angle.cos();
+        u[i] = -factor * angle.sin();
+    }
+    Ok([r, u])
+}
+
+fn pair(v: Data<'_>, at: usize) -> Result<[P2; 2]> {
+    let [x, y, a, b] = v.point(at)?;
+    require(a > x && b > y, "empty frame")?;
+    Ok([P2(x, y), P2(a, b)])
+}
+
+fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, Id)> {
+    let node = db.get(id);
+    let source = db.one(node, "view-source")?;
+    let options = db.one(source, "view-options")?;
+    let mut name = node.text(63)?;
+    let mut code = String::new();
+    let mut level = None;
+    let (kind, base) = ["story", "sheet-index", "document-3d", "interior-source", "worksheet", "axonometry"]
+        .into_iter()
+        .find_map(|k| db.link(source, k).ok().map(|b| (k, b)))
+        .ok_or("view source")?;
+    let v = db.get(base);
+    let label = match kind {
+        "story" => {
+            let floor = i32::from(v.short(60)? as i16);
+            level = Some(floor);
+            code = format!("{}.", floor + 1);
+            v.text(64)?
+        }
+        "sheet-index" => v.text(83)?,
+        "document-3d" => {
+            code = v.text(59)?;
+            v.text(65 + 2 * v.int(59)?)?
+        }
+        "interior-source" => {
+            code = v.text(66 + 2 * v.int(60)?)?;
+            v.text(60)?
+        }
+        "worksheet" => {
+            code = v.text(61)?;
+            v.text(67 + 2 * v.int(61)?)?
+        }
+        _ => "Axonometry".into(),
+    };
+    if name.trim().is_empty() {
+        name = label;
+    }
+    let get = |kind| db.one(options, kind).and_then(|v| v.text(53)).unwrap_or_default();
+    let scale = db.one(options, "view-scale")?.int(47)? as f64;
+    require((1.0..=100000.).contains(&scale), "saved scale")?;
+    let zoom = db.one(options, "view-zoom").ok().filter(|v| v.byte(47) == Ok(1)).and_then(|v| pair(v, 90).ok());
+    Ok((
+        SourceView {
+            id: native_guid(id),
+            source: native_guid(base),
+            name,
+            folder: folder.into(),
+            code,
+            kind: kind.into(),
+            scale,
+            zoom,
+            layers: get("view-layers"),
+            pens: get("view-pens"),
+            model_options: get("view-model"),
+            overrides: get("view-overrides"),
+            dimensions: get("view-dimensions"),
+            renovation: get("view-renovation"),
+            placements: Vec::new(),
+        },
+        level,
+        base,
+    ))
+}
+
+// AC27 stores a fixed point directly. A model snap has an additional
+// reference whose final link table can also indicate a deleted host.
+#[derive(Clone, Copy)]
+enum Snap {
+    Fixed,
+    Model(openarchistudio_core::ids::Guid),
+    Lost,
+    Unknown,
+}
+/// A section is bounded by the two ends of the sight line, its depth
+/// line, and the lower and upper limits. The view's x is the coordinate
+/// along the right vector in project space, not distance from the left end.
+#[derive(Clone, Copy)]
+pub(super) struct Elevation {
+    right: [f64; 3],
+    near: P2,
+    clip: openarchistudio_core::model::SectionBox,
+}
+
+impl Elevation {
+    fn read(b: Data<'_>) -> Result<Self> {
+        let extra = if b.short(43)? == 131 { 4 } else { 0 };
+        let [x, y, a, z] = b.point(390 + extra)?;
+        let [p, q, c, d] = b.point(466 + extra)?;
+        let [lo, hi] = b.point(297)?;
+        Self::from_planes([x, y, a, z], [p, q, c, d], [lo, hi])
+    }
+    fn from_planes([x, y, a, z]: [f64; 4], [p, q, c, d]: [f64; 4], [lo, hi]: [f64; 2]) -> Result<Self> {
+        let delta = P2(p - x, q - y);
+        let width = (a - x).hypot(z - y);
+        let depth = delta.0.hypot(delta.1);
+        require(width > 0.1 && depth > 0.1 && hi > lo, "invalid elevation volume")?;
+        require(
+            (P2(c - a, d - z) - delta).length() < 0.1 && delta.dot(P2(a - x, z - y)).abs() < 0.01 * width * depth,
+            "invalid elevation direction",
+        )?;
+        // Section boxes in the native scene are axis-aligned. Use the tight
+        // enclosing box here, with the original element set and projection.
+        // The end plane may be drawn directly on a cabinet facade. Rounded
+        // insertion points and rotations differ by a few microns.
+        // Keep the specified storey heights exact. A vertical margin
+        // would expose a strip of the back wall above a flush cabinet.
+        let tolerance = 0.05;
+        let min = [x.min(a).min(p).min(c) - tolerance, y.min(z).min(q).min(d) - tolerance, lo];
+        let max = [x.max(a).max(p).max(c) + tolerance, y.max(z).max(q).max(d) + tolerance, hi];
+        Ok(Self {
+            right: [delta.1 / depth, -delta.0 / depth, 0.],
+            near: P2(x, y),
+            clip: openarchistudio_core::model::SectionBox { min, max, on: true },
+        })
+    }
+    fn project_back(self, [s, h]: [f64; 2]) -> [f64; 3] {
+        let r = P2(self.right[0], self.right[1]);
+        let p = self.near + r * (s - self.near.dot(r));
+        [p.0, p.1, h]
+    }
+}
+
+pub(super) fn projection_owner(db: &Records, v: Data<'_>) -> Result<Id> {
+    db.link(v, "document-db")
+        .or_else(|_| db.link(v, "interior-db"))
+        .or_else(|_| db.link(v, "elevation-db"))
+        .or_else(|_| db.link(v, "worksheet-db"))
+}
+
+pub(super) fn linked_model(db: &Records, r: Data<'_>) -> Option<openarchistudio_core::ids::Guid> {
+    for back in [149, 116, 17, 50] {
+        if let Some(i) = r.0.len().checked_sub(back)
+            && let Ok(id) = r.id(i)
+            && [
+                "floor",
+                "object",
+                "wall",
+                "column",
+                "beam",
+                "roof",
+                "window",
+                "door",
+                "morph",
+                "stair",
+                "shell",
+                "railing",
+                "multi-roof",
+                "opening",
+            ]
+            .iter()
+            .any(|k| db.is(id, k))
+        {
+            return Some(native_guid(id));
+        }
+    }
+    // A segment projection names the segment in the normal link slot.
+    // The parent is in the extended trailer after the drawing data. Check
+    // the reverse link before using it as a witness or elevation member.
+    let tail = r.0.len().checked_sub(361)?;
+    if r.0.get(104..108)? != [1, 0, 9, 1] || 112usize.checked_add(r.int(108).ok()?)? != tail {
+        return None;
+    }
+    let parent = r.id(tail + 16).ok()?;
+    let part = r.id(tail + 245).ok()?;
+    if (db.is(parent, "column") && db.is(part, "colseg")
+        || db.is(parent, "beam") && db.is(part, "beamseg")
+        || db.is(parent, "object") && db.contains_record(part))
+        && db.get(parent).0.windows(16).any(|v| v == part.to_be_bytes())
+    {
+        return Some(native_guid(parent));
+    }
+    None
+}
+
+// The AC27 polygon keeps vertex identities after the contour end indices.
+// A slab can be cut into several pieces without changing its element GUID.
+// Reusing the nearest corner then silently dimensions the wrong piece.
+fn slab_vertices(v: Data<'_>) -> Option<BTreeMap<usize, P2>> {
+    let shift = 2 * v.int(110).ok()?;
+    let read = |at: usize| -> Result<BTreeMap<usize, P2>> {
+        let (n, arcs, k) = (v.int(at)?, v.int(at + 4)?, v.int(at + 8)?);
+        require((4..=65536).contains(&n) && arcs <= n && (1..=n / 4).contains(&k), "slab contours")?;
+        let points = at + 28;
+        let ends = points + 16 * n + if arcs == 0 { 0 } else { 16 * (arcs + 1) };
+        let ids = ends + 4 * k + 14;
+        require(v.int(ends)? == 0 && v.int(ids - 8)? == n + 1 && v.int(ids - 4)? == 0, "slab vertex table")?;
+        let mut start = 0;
+        let mut vertices = BTreeMap::new();
+        for j in 1..=k {
+            let end = v.int(ends + 4 * j)?;
+            require(end >= start + 4 && end <= n, "slab contour")?;
+            require(v.int(ids + start * 4)? == v.int(ids + (end - 1) * 4)?, "slab vertex closure")?;
+            for i in start..end - 1 {
+                let key = v.int(ids + 4 * i)?;
+                let [x, y] = v.point(points + 16 * i)?;
+                require(key != 0 && vertices.insert(key, P2(x, y)).is_none(), "slab vertex identity")?;
+            }
+            start = end;
+        }
+        require(start == n, "slab vertex count")?;
+        Ok(vertices)
+    };
+    read(shift + 323).or_else(|_| read(shift + 427)).ok()
+}
+
+// This witness variant names a 3D vertex. Projected sections and arbitrary
+// points on faces use other reference systems and must not be discarded.
+fn vertex_key(w: Data<'_>) -> Option<usize> {
+    let at = w.0.len().checked_sub(143)?;
+    if at < 2 || w.short(at - 2).ok()? != 1 || w.short(at + 4).ok()? != 135 {
+        return None;
+    }
+    w.int(at).ok().filter(|&key| key != 0)
+}
+
+// A point without a model reference may also be an unsupported snap.
+// Only the short point record with its independent flag set is explicit.
+fn independent_point(data: Data<'_>) -> bool {
+    data.0.len() == 304 && data.short(163) == Ok(7) && data.byte(165) == Ok(1)
+}
+
+fn snap(db: &Records, w: Id) -> Snap {
+    let Ok(r) = db.one(db.get(w), "document-element") else {
+        for kind in
+            ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair", "opening", "hatch", "line", "arc"]
+        {
+            if let Ok(id) = db.link(db.get(w), kind) {
+                return Snap::Model(native_guid(id));
+            }
+        }
+        return if independent_point(db.get(w)) { Snap::Fixed } else { Snap::Unknown };
+    };
+    if let Some(g) = linked_model(db, r) {
+        return Snap::Model(g);
+    }
+    // With no remaining group link, the document index can be the
+    // last record and the database moves one or two links to the left.
+    if r.0.len() >= 116
+        && [17, 50, 83].into_iter().any(|back| {
+            r.id(r.0.len() - back).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
+        })
+    {
+        Snap::Lost
+    } else {
+        Snap::Unknown
+    }
+}
+
+#[derive(Default)]
+struct Number {
+    name: String,
+    pen: Option<u8>,
+    value: Option<String>,
+    label: Option<[f64; 2]>,
+}
+
+fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Result<Number> {
+    let t = db.one(db.get(last), "witness-text")?;
+    let size = round(t.number(100)?);
+    let font = t.text(118)?;
+    // Three counted font names precede the optional literal replacement.
+    let mut at = 118;
+    for _ in 0..3 {
+        at += 6 + 2 * t.int(at)?;
+    }
+    let at = at + 15;
+    let literal = t.text(at)?;
+    require(literal.chars().count() <= openarchistudio_core::dims::MAX_DIM_TEXT, "dimension text length")?;
+    let i = at + 4 + 2 * t.int(at)?;
+    let number = |n| u8::try_from(n).ok().filter(|&p| p != 0);
+    let pen = number(record.short(162)?);
+    let marker = number(record.short(220)?);
+    let text = number(t.short(i)?);
+    let label = if t.byte(i + 3)? == 1 { Some(t.point(i + 30)?) } else { None };
+    // The local placement block is optional and can include a leader.
+    // Font metrics, frame and background are in the fixed tail after it.
+    let tail = t.0.len().checked_sub(162).filter(|&start| start >= i).ok_or("short dimension lettering")?;
+    let face = t.byte(108)?;
+    let framed = t.byte(tail + 7)? == 1;
+    let opaque = t.byte(tail + 8)? == 1;
+    let frame_number = if framed { number(t.short(tail + 9)?).unwrap_or_default() } else { 0 };
+    let background_number = if opaque { number(t.short(tail + 11)?).unwrap_or_default() } else { 0 };
+    let width_factor = round(t.number(tail + 69)?);
+    let tracking = round(t.number(tail + 77)?);
+    let horizontal_text = record.byte(223)? == 1;
+    // AC27 stores 1.25 for a 1 mm slash and 2.5 for a 1 mm dot.
+    // A native diagonal is measured along the stroke.
+    let height = round(record.number(149)? * 0.8);
+    use openarchistudio_core::dims::Tick;
+    let (tick, tick_size) = match record.byte(161)? {
+        0 => (Tick::Crossbar, height),
+        1 => (Tick::Ring, height),
+        2 => (Tick::HalfDiagonal, height * std::f64::consts::SQRT_2),
+        3 => (Tick::NotchedOpenArrow, height),
+        4 => (Tick::NotchedHollowArrow, height),
+        5 => (Tick::NotchedArrow, height),
+        6 => (Tick::Diagonal, height * std::f64::consts::SQRT_2),
+        7 => (Tick::CrossedRing, height),
+        8 => (Tick::WideOpenArrow, height),
+        9 => (Tick::WideHollowArrow, height),
+        10 => (Tick::WideArrow, height),
+        11 => (Tick::Dot, height),
+        12 => (Tick::Target, height),
+        13 => (Tick::Chevron, height),
+        14 => (Tick::OpenArrow, height),
+        15 => (Tick::HollowArrow, height),
+        16 => (Tick::Arrow, height),
+        17 => (Tick::RightAngle, height),
+        code => return Err(format!("unknown dimension marker {code}")),
+    };
+    let w = db.get(last);
+    let mode = w.byte(156)?;
+    let distance = w.mm(148)?;
+    use openarchistudio_core::dims::Witness;
+    let witness = match mode {
+        0 => Witness::Hidden,
+        1 => Witness::Short,
+        2 => Witness::GapToElement,
+        3 => Witness::Fixed,
+        _ => return Err(format!("unknown dimension witness mode {mode}")),
+    };
+    let marker_number = marker.filter(|p| Some(*p) != pen).unwrap_or_default();
+    let text_number = text.filter(|p| Some(*p) != pen).unwrap_or_default();
+    let position = record.byte(222)?;
+    let text_only = record.byte(116)? == 1;
+    let text_position = match position {
+        1 => openarchistudio_core::dims::TextPosition::Inline,
+        2 => openarchistudio_core::dims::TextPosition::Below,
+        _ => openarchistudio_core::dims::TextPosition::Above,
+    };
+    use openarchistudio_core::dims::TextFit;
+    let text_fit = match record.int(349)? {
+        0 => TextFit::Classic,
+        1 => TextFit::Flexible,
+        2 => TextFit::Centred,
+        10 => TextFit::None,
+        _ => TextFit::Flexible,
+    };
+    let shift_neighbours = record.byte(353)? == 1;
+    let allow_below = record.byte(354)? == 1;
+    let overlap_markers = record.byte(355)? == 1;
+    let extend = record.byte(356)? == 0;
+    let mut name = format!(
+        "PLN · {font} · {size} · {height} · {mode}/{distance} · {marker_number}/{text_number} · {position}/{}",
+        u8::from(text_only)
+    );
+    if tick != Tick::Diagonal {
+        name.push_str(&format!(" · {tick:?}"));
+    }
+    if text_fit != TextFit::Flexible || shift_neighbours || !allow_below || overlap_markers || !extend {
+        let flags = [shift_neighbours, allow_below, overlap_markers, extend].map(u8::from);
+        name.push_str(&format!(" · {text_fit:?} {}{}{}{}", flags[0], flags[1], flags[2], flags[3]));
+    }
+    if framed || opaque {
+        name.push_str(&format!(" · {}/{frame_number} · {}/{background_number}", u8::from(framed), u8::from(opaque)));
+    }
+    if face != 0 || horizontal_text || width_factor != 1. || tracking != 1. {
+        name.push_str(&format!(" · {face}/{}/{width_factor}/{tracking}", u8::from(horizontal_text)));
+    }
+    if !m.dimension_types.contains_key(&name) {
+        require(m.dimension_types.len() < 4096, "dimension types limit")?;
+        let style = openarchistudio_core::dims::DimensionType {
+            font,
+            text_size: size,
+            tick,
+            tick_size,
+            bold: face & 1 != 0,
+            italic: face & 2 != 0,
+            underline: face & 4 != 0,
+            width_factor,
+            tracking,
+            horizontal_text,
+            framed,
+            frame_number,
+            background_number,
+            line_extension: if extend { height * 0.75 } else { 0. },
+            text_fit,
+            shift_neighbours,
+            allow_below,
+            overlap_markers,
+            marker_number,
+            text_number,
+            text_position,
+            text_only,
+            witness,
+            witness_length: if witness == Witness::Fixed { distance } else { 5. },
+            witness_gap: if witness == Witness::GapToElement { distance } else { 0. },
+            witness_extension: height * 0.9375,
+            text_offset: 0.4,
+            background: if opaque {
+                openarchistudio_core::dims::Background::Opaque
+            } else {
+                openarchistudio_core::dims::Background::Transparent
+            },
+            ..Default::default()
+        };
+        style.check(&name)?;
+        m.dimension_types.insert(name.clone(), style);
+    }
+    Ok(Number { name, pen, label, value: (!literal.is_empty()).then_some(literal) })
+}
+
+/// The view a document's dimensions go in, its scale and the elevation it looks at.
+type DimensionSource = (openarchistudio_core::ids::Guid, f64, Option<Elevation>);
+
+impl Project<'_> {
+    // A project-map elevation can own drawings even when the user has
+    // never saved a view of it. Keep the navigator identity separate from
+    // the database and from the marker on the floor plan.
+    pub(super) fn elevation_key(&self, owner: Id) -> Result<Id> {
+        let rec = self.db.one(self.db.get(owner), "elevation-source")?;
+        self.db.link(rec, "elevation-item")
+    }
+    fn project_elevation(&mut self, owner: Id) -> Result<(openarchistudio_core::ids::Guid, f64, Elevation)> {
+        let db = self.db;
+        let v = db.get(owner);
+        let id = self.elevation_key(owner)?;
+        let plane = db.one(v, "interior-plane")?;
+        let marker = db.link(plane, "elevation")?;
+        let name = v.text(63)?;
+        let code = v.text(69 + 2 * name.encode_utf16().count())?;
+        let extra = if plane.short(43)? == 131 { 4 } else { 0 };
+        let [x, y, a, z] = plane.point(310 + extra)?;
+        let [p, q, c, d] = plane.point(348 + extra)?;
+        let [hi, lo] = plane.point(209)?;
+        let elevation = Elevation::from_planes([x, y, a, z], [p, q, c, d], [lo, hi])?;
+        let members: std::collections::BTreeSet<_> =
+            db.many(v, "document-element").into_iter().filter_map(|id| linked_model(db, db.get(id))).collect();
+        require(!members.is_empty(), "no elevation elements")?;
+        let [rx, ry, _] = elevation.right;
+        let (left, right) = (x * rx + y * ry, a * rx + z * ry);
+        let src = SourceView {
+            id: native_guid(id),
+            source: native_guid(marker),
+            folder: String::new(),
+            name,
+            code,
+            kind: "elevation".into(),
+            scale: 100.,
+            zoom: Some([P2(left.min(right), lo), P2(left.max(right), hi)]),
+            layers: String::new(),
+            pens: String::new(),
+            model_options: String::new(),
+            overrides: String::new(),
+            dimensions: String::new(),
+            renovation: String::new(),
+            placements: Vec::new(),
+        };
+        self.projected_view(id, &src, [elevation.right, [0., 0., 1.]], Some(members), Some(elevation.clip))?;
+        self.report.partial(marker, "live elevation with fitted frame and default scale");
+        Ok((src.id, src.scale, elevation))
+    }
+    pub(super) fn dimension_sources(&mut self) -> Result<BTreeMap<Id, DimensionSource>> {
+        let db = self.db;
+        // A chain is owned by a document, including when several views of it
+        // have different scale, zoom and layers. Store its geometry once.
+        let mut owners = BTreeMap::new();
+        let m = &self.session.model;
+        for &base in db.ids("document-3d").iter().chain(db.ids("interior-source")).chain(db.ids("worksheet")) {
+            if let Ok(key) = projection_owner(db, db.get(base))
+                && let Some(src) = m
+                    .browser
+                    .sources
+                    .iter()
+                    .find(|v| v.source == native_guid(base) && matches!(m.elements.get(v.id), Some(Element::View3D(_))))
+            {
+                let plane = db.one(db.get(base), "interior-plane").ok().and_then(|b| Elevation::read(b).ok());
+                owners.insert(key, (src.id, src.scale, plane));
+            }
+        }
+        for &key in db.ids("elevation-db") {
+            match self.project_elevation(key) {
+                Ok((id, scale, plane)) => {
+                    owners.insert(key, (id, scale, Some(plane)));
+                }
+                Err(e) => self.report.skip("elevation database", key, &e),
+            }
+        }
+        for (&owner, &(view, scale, _)) in &owners {
+            self.annotations_on(owner, native_guid(view.as_u128()).as_u128(), scale)?;
+        }
+        let m = &self.session.model;
+        for (&db_id, floor) in &self.databases {
+            if let Some(level) = m.view_named(&self.levels[floor].name) {
+                owners.insert(db_id, (m.guid(level), 1., None));
+            }
+        }
+        Ok(owners)
+    }
+
+    pub(super) fn document_dimensions(&mut self, owners: BTreeMap<Id, DimensionSource>) -> Result<()> {
+        use openarchistudio_core::model::{DimKind, Dimension3D, DimensionChain3D, Ref3};
+        let db = self.db;
+        let type_name = self.session.model.dimension_type_for_new(DimKind::Aligned);
+        let base_snaps: BTreeMap<_, _> = db.ids("witness").iter().map(|&w| (w, snap(db, w))).collect();
+        let m = &self.session.model;
+        let mut hosts: std::collections::BTreeSet<_> = base_snaps
+            .values()
+            .filter_map(|s| match *s {
+                Snap::Model(g) => m.elements.id(g),
+                _ => None,
+            })
+            .collect();
+        // Give an unsketched slab stable edge identities only when a
+        // witness refers to it. Never straighten an existing curved sketch.
+        let m = self.session.model_mut();
+        for &id in &hosts {
+            if let Some(Element::Floor(f)) = m.elements.get_mut(id)
+                && f.sketch.is_empty()
+            {
+                let lines = openarchistudio_core::sketch::lines_of(&f.boundary, &f.openings);
+                if openarchistudio_core::sketch::draws(&lines, &f.boundary, &f.openings) {
+                    f.sketch = lines;
+                }
+            }
+        }
+        super::sync_attributes(m);
+        let m = &self.session.model;
+        // In an interior elevation the marker and its offset line can both
+        // be in front of the furniture. The linked, visible model parts in
+        // the elevation database define the occupied depth beyond them.
+        // Gather their bounds once, together with the dimension witnesses.
+        let mut interiors = Vec::new();
+        for src in m.browser.sources.iter().filter(|s| s.kind == "interior-source") {
+            if let Some(Element::View3D(v)) = m.elements.get(src.id)
+                && let Some(doc) = &v.document
+                && let (Some(members), Some([right, _])) = (&doc.members, doc.axes)
+            {
+                let ids: Vec<_> = members.iter().filter_map(|&g| m.elements.id(g)).collect();
+                hosts.extend(ids.iter().copied());
+                interiors.push((src.id, right, ids));
+            }
+        }
+        let boxes = openarchistudio_core::view3d::witness_geometry(m, &hosts);
+        for (view, right, members) in interiors {
+            self.progress.check()?;
+            if let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(view)
+                && let Some(clip) = &mut v.section_box
+            {
+                // Grow only away from the viewer. Keep the two lateral
+                // planes, the near plane and the original height limits.
+                for [lo, hi] in members.iter().filter_map(|id| boxes.get(id).map(|h| &h.bounds)) {
+                    if hi[2] < clip.min[2] || lo[2] > clip.max[2] {
+                        continue;
+                    }
+                    for (axis, sign) in [-right[1], right[0]].into_iter().enumerate() {
+                        if sign > 1e-6 {
+                            clip.max[axis] = clip.max[axis].max(hi[axis] + 0.05);
+                        } else if sign < -1e-6 {
+                            clip.min[axis] = clip.min[axis].min(lo[axis] - 0.05);
+                        }
+                    }
+                }
+            }
+        }
+        let mut slabs = HashMap::new();
+        let slab_ids: HashMap<_, _> = db.ids("floor").iter().map(|&id| (native_guid(id), id)).collect();
+        for &id in db.ids("dimension") {
+            self.progress.check()?;
+            let record = db.get(id);
+            let Ok(key) = projection_owner(db, record).or_else(|_| db.link(record, "database")) else {
+                self.report.skip("dimension", id, "missing source database");
+                continue;
+            };
+            let Some(&(view, _, plane)) = owners.get(&key) else {
+                self.report.skip("3D dimension", id, "missing 3D document");
+                continue;
+            };
+            let witnesses = db.many(record, "witness");
+            if witnesses.len() < 2 {
+                self.report.skip("3D dimension", id, "missing witnesses");
+                continue;
+            }
+            let mut snaps = BTreeMap::new();
+            let mut vertices = BTreeMap::new();
+            for &w in &witnesses {
+                let mut reference = base_snaps[&w];
+                if db.is(key, "document-db")
+                    && let Snap::Model(g) = reference
+                    && let Some(&slab) = slab_ids.get(&g)
+                    && let Some(index) = vertex_key(db.get(w))
+                    && let Some(points) = slabs.entry(slab).or_insert_with(|| slab_vertices(db.get(slab)))
+                {
+                    if let Some(&point) = points.get(&index) {
+                        vertices.insert(w, point);
+                    } else {
+                        reference = Snap::Lost;
+                    }
+                }
+                let source = match reference {
+                    Snap::Fixed => Some("fixed_point"),
+                    Snap::Lost if matches!(base_snaps[&w], Snap::Model(_)) => Some("missing_slab_vertex"),
+                    Snap::Lost => Some("missing_source_element"),
+                    Snap::Model(_) | Snap::Unknown => None,
+                };
+                if let Some(reason) = source {
+                    self.report.witness_sources.insert(native_guid(w), reason);
+                }
+                snaps.insert(w, reference);
+            }
+            let chain_axis = std::cell::OnceCell::new();
+            // The archive may still contain deleted intermediate snaps.
+            // Retain their segments for inspection. The next surviving
+            // witness measures from the previous surviving one.
+            let mut start = 0;
+            for (i, pair) in witnesses.windows(2).enumerate() {
+                let [first, last] = [pair[0], pair[1]];
+                if !matches!(snaps.get(&first), Some(Snap::Lost)) {
+                    start = i;
+                }
+                let number = read_number(db, record, last, self.session.model_mut()).unwrap_or_else(|e| {
+                    self.report.partial(last, &e);
+                    Number { name: type_name.clone(), ..Number::default() }
+                });
+                let segment = || -> Result<Dimension3D> {
+                    let mut detached = pair.iter().any(|key| matches!(snaps.get(key), Some(Snap::Lost)));
+                    let a = db.one(db.get(first), "witness-position")?;
+                    let b = db.one(db.get(last), "witness-position")?;
+                    let pt = |v: Data, origin| -> Result<[f64; 3]> {
+                        match plane {
+                            Some(p) => Ok(p.project_back(v.point(if origin { 71 } else { 87 })?)),
+                            None if db.is(key, "worksheet-db") || db.is(key, "database") => {
+                                let [x, y] = v.point(if origin { 71 } else { 87 })?;
+                                Ok([x, y, 0.])
+                            }
+                            None => v.point(if origin { 103 } else { 127 }),
+                        }
+                    };
+                    let mut ends = [pt(a, false)?, pt(b, false)?];
+                    // An independent point in a 3D document carries its own
+                    // model coordinates. The position block can still name
+                    // the first point of the old chain after hosts were deleted.
+                    let fixed = |w: Id| -> Option<[f64; 3]> {
+                        let data = db.get(w);
+                        if !db.is(key, "document-db") || !matches!(snaps.get(&w), Some(Snap::Fixed)) {
+                            return None;
+                        }
+                        let point = data.point(124).ok()?;
+                        let pos = pt(db.one(data, "witness-position").ok()?, false).ok()?;
+                        let axis = unit(sub(pt(b, false).ok()?, pt(a, false).ok()?));
+                        (dot(sub(point, pos), axis).abs() < 0.001).then_some(point)
+                    };
+                    let origin = |w, v| fixed(w).map_or_else(|| pt(v, true), Ok);
+                    let mut origins = [origin(first, a)?, origin(last, b)?];
+                    let mut expected = b.mm(151)?;
+                    let mut first = first;
+                    let mut retained_measure = None;
+                    // Accept a continuous, collinear run only. A missing
+                    // terminal point never extrapolates the chain.
+                    let attached = |w: Id| match snaps.get(&w) {
+                        Some(Snap::Model(g)) => self.session.model.elements.id(*g).is_some_and(|id| boxes.contains_key(&id)),
+                        Some(Snap::Fixed) => fixed(w).is_some(),
+                        _ => false,
+                    };
+                    if i > start && attached(witnesses[start]) && attached(last) {
+                        let linked = || -> Result<_> {
+                            let old = db.one(db.get(witnesses[start]), "witness-position")?;
+                            let p = pt(old, false)?;
+                            let mut total = expected;
+                            for &w in &witnesses[start + 1..=i] {
+                                total += db.one(db.get(w), "witness-position")?.mm(151)?;
+                            }
+                            let diff = openarchistudio_core::view3d::sub(ends[1], p);
+                            let length = openarchistudio_core::view3d::dot(diff, diff).sqrt();
+                            require(length > 0.001 && (length - total).abs() < 0.001, "discontinuous dimension gap")?;
+                            Ok((p, origin(witnesses[start], old)?, length))
+                        };
+                        if let Ok((p, origin, length)) = linked() {
+                            // The last witness retains the original readout, even
+                            // when a missing neighbour lengthens the visible line.
+                            // Its manual offset already refers to the visible span.
+                            if number.value.is_none() && expected > 0.001 {
+                                retained_measure = Some(expected);
+                            }
+                            ends[0] = p;
+                            origins[0] = origin;
+                            expected = length;
+                            first = witnesses[start];
+                            detached = false;
+                        }
+                    }
+                    let m = &self.session.model;
+                    let hosts = std::array::from_fn(|i| {
+                        let Snap::Model(g) = *snaps.get(&[first, last][i])? else { return None };
+                        let mut point = origins[i];
+                        if let Some(&P2(x, y)) = vertices.get(&[first, last][i]) {
+                            point = [x, y, point[2]];
+                        }
+                        let mut anchor = boxes.get(&m.elements.id(g)?)?.anchor(m, g, point);
+                        // Preserve the saved station as the measurement baseline.
+                        // Resolution applies the shift to the current corner exactly once.
+                        if let Some(openarchistudio_core::model::WitnessAttachment::Boundary { vertex, .. }) = &mut anchor.attachment {
+                            *vertex = P2(origins[i][0], origins[i][1]);
+                        }
+                        if anchor.attachment.is_none()
+                            && matches!(m.elements.get(g), Some(Element::DetailLine(_) | Element::FilledRegion(_)))
+                        {
+                            return None;
+                        }
+                        Some(anchor)
+                    });
+                    // Distinct snaps can lie at the same station. Retain the axis
+                    // of their chain so moving one host can separate them again.
+                    use openarchistudio_core::view3d::{dot, sub, unit};
+                    let delta = sub(ends[1], ends[0]);
+                    let axis = if dot(delta, delta) <= 1e-10 {
+                        *chain_axis.get_or_init(|| {
+                            witnesses
+                                .iter()
+                                .filter_map(|&id| pt(db.one(db.get(id), "witness-position").ok()?, false).ok())
+                                .map(|at| sub(at, ends[0]))
+                                .find(|&v| dot(v, v) > 1e-10)
+                                .map(unit)
+                        })
+                    } else {
+                        None
+                    };
+                    // A planar drawing has a zero normal. Spatial dimensions
+                    // keep the sign, including those on an inverted plane.
+                    let normal = [record.number(325)?, record.number(333)?, record.number(341)?];
+                    let plane_normal = ((dot(normal, normal) - 1.).abs() < 1e-5).then(|| unit(normal));
+                    let d = Dimension3D {
+                        view,
+                        at: ends[0],
+                        type_name: number.name,
+                        refs: ends.map(|at| Ref3 { at, edge: None }),
+                        chain: Some(Box::new(DimensionChain3D {
+                            axis,
+                            plane_normal,
+                            source: native_guid(id),
+                            witnesses: [native_guid(first), native_guid(last)],
+                            origins,
+                            anchors: hosts,
+                            detached,
+                            value: number.value,
+                            retained_measure,
+                            label: number.label,
+                            lettering: None,
+                        })),
+                    };
+                    let len = openarchistudio_core::dims3d::length(&d);
+                    require(len > 1e-5 || axis.is_some(), "coincident 3D witnesses")?;
+                    require((len - expected).abs() < 0.001, "inconsistent 3D dimension value")?;
+                    Ok(d)
+                };
+                let built = segment();
+                if let Ok(d) = &built
+                    && let Some(c) = d.chain.as_deref()
+                {
+                    if c.detached {
+                        self.report.partial(last, "missing model reference, segment retained but hidden");
+                    } else if c.witnesses[0] != native_guid(first) {
+                        self.report
+                            .partial(last, "dimension continued between surviving witnesses, check original label against measured length");
+                    }
+                }
+                if let Err(e) = built.and_then(|d| self.add_paper_element(last, Element::Dimension3D(d))) {
+                    self.report.skip("3D dimension segment", last, &e);
+                } else if let Some(pen) =
+                    number.pen.or_else(|| record.short(162).ok().and_then(|n| u8::try_from(n).ok()).filter(|&n| n > 0))
+                {
+                    self.session.model_mut().pen_sets.numbers.insert(native_guid(last), pen);
+                }
+            }
+            self.report.partial(
+                id,
+                if db.is(key, "database") {
+                    "plan dimension chain, subelement constraints incomplete"
+                } else {
+                    "3D dimension chain, subelement constraints incomplete"
+                },
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn saved_views(&mut self) -> Result<()> {
+        let db = self.db;
+        let mut seen = HashSet::new();
+        let mut folders = Vec::new();
+        let mut sources = Vec::new();
+        let mut labels = HashSet::new();
+        for group in db.ids("view-folder").iter().copied().map(Some).chain([None]) {
+            let (folder, ids) = match group {
+                Some(g) => {
+                    let v = db.get(g);
+                    (v.text(65).unwrap_or_default(), db.many(v, "saved-view"))
+                }
+                None => (String::new(), db.ids("saved-view").to_vec()),
+            };
+            let mut rows = Vec::new();
+            for id in ids {
+                if !seen.insert(id) {
+                    continue;
+                }
+                self.progress.check()?;
+                let (data, level, base) = match read(db, id, &folder) {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        self.report.skip("saved view", id, &e);
+                        continue;
+                    }
+                };
+                if let Some(level) = level {
+                    match self.plan_view(id, &data, level) {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "saved plan without complete overrides");
+                        }
+                        Err(e) => self.report.skip("plan view", id, &e),
+                    }
+                } else if data.kind == "sheet-index" {
+                    if let Err(e) = self.sheet_index(id, &data) {
+                        self.report.skip("sheet index", id, &e);
+                    }
+                } else if data.kind == "worksheet" {
+                    let result = db
+                        .one(db.get(base), "worksheet-db")
+                        .and_then(|_| self.projected_view(id, &data, [[1., 0., 0.], [0., 1., 0.]], Some(Default::default()), None));
+                    match result {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "vector worksheet with partial decoration");
+                        }
+                        Err(e) => self.report.skip("worksheet", id, &e),
+                    }
+                } else if data.kind == "interior-source" {
+                    match self.interior_view(id, &data, base) {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "interior elevation with partial host geometry and annotations");
+                        }
+                        Err(e) => self.report.skip("interior elevation", id, &e),
+                    }
+                } else if data.kind == "axonometry" {
+                    match self.axonometry(id, &data) {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "live axonometry with fitted frame and partial display settings");
+                        }
+                        Err(e) => self.report.skip("axonometry", id, &e),
+                    }
+                } else if data.kind == "document-3d" {
+                    match self.document_view(id, &data, base) {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "vector 3D document with incomplete model and annotations");
+                        }
+                        Err(e) => self.report.skip("3D document", id, &e),
+                    }
+                } else {
+                    self.report.partial(id, "saved view settings retained without a live projection");
+                }
+                // The saved view can have a different sun from its source document.
+                // Keep the document's settings if the optional snapshot is absent.
+                if let Ok(p) = saved_projection(db, id)
+                    && let (Ok(azimuth), Ok(altitude)) = (p.number(51), p.number(59))
+                    && let Some(view) = self.session.model_mut().elements.get_mut(data.id)
+                    && let Some(g) = openarchistudio_core::graphics::graphics_mut(view)
+                {
+                    g.sun.azimuth = azimuth.rem_euclid(360.);
+                    g.sun.altitude = altitude.clamp(0.1, 90.);
+                }
+                sources.push(data);
+            }
+            if !rows.is_empty() && !folder.trim().is_empty() {
+                let name: String = folder.replace('/', "∕").chars().take(openarchistudio_core::model::MAX_TEXT).collect();
+                if labels.insert(name.clone()) {
+                    let mut group = Folder::new(&name);
+                    group.items = rows;
+                    folders.push(group);
+                }
+            }
+        }
+        let m = self.session.model_mut();
+        m.browser.sources = sources;
+        if !folders.is_empty() {
+            m.browser.mode = openarchistudio_core::browser::Mode::Folders;
+        }
+        m.browser.views.folders.extend(folders);
+        Ok(())
+    }
+
+    // Two-column sheet lists carry ordered sheet references. The title,
+    // field headings, column widths and text attributes precede the rows.
+    fn sheet_index(&mut self, id: Id, source: &SourceView) -> Result<()> {
+        use openarchistudio_core::schedule::{Field, SheetIndex};
+        let db = self.db;
+        let mut choices =
+            db.ids("index-definition").iter().map(|&g| db.get(g)).filter(|v| v.text(81).as_deref() == Ok(source.name.as_str()));
+        let v = choices.next().ok_or("missing index definition")?;
+        require(choices.next().is_none(), "ambiguous index definition")?;
+        let current = v.short(43)? == 131;
+        let shift = 2 * v.int(81)? + if current { 10 } else { 0 };
+        let mut font = v.text(shift + 494)?;
+        let font_units = v.int(shift + 494)?;
+        if let Some((name, _)) = font.split_once(" Кириллический") {
+            font = name.into();
+        }
+        let row = v.number(shift + 500 + 2 * font_units)?;
+        let size = v.number(shift + 484)?;
+        let title_at = shift + if current { 2013 } else { 2009 };
+        let title = v.text(title_at)?;
+        let header = if current { 160 } else { 144 };
+        let next = if current { 367 } else { 312 };
+        let number = title_at + header + next + 2 * v.int(title_at)?;
+        let first_source = number + header + 2 * v.int(number)?;
+        let name = first_source + next + 2 * v.int(first_source)?;
+        let heading = |at| v.text(at);
+        let width = |at| v.number(at + 12 + 2 * v.int(at)?);
+        let widths = [width(number)?, width(name)?];
+        let sheets: Vec<_> = db.many(v, "layout").into_iter().map(native_guid).collect();
+        let count_at = name + 2 * v.int(name)? + if current { 518 } else { 451 };
+        require(!sheets.is_empty() && sheets.len() == v.int(count_at)?, "unsupported project index columns or selection")?;
+        let fields = vec![
+            Field { name: "Number".into(), heading: Some(heading(number)?), ..Default::default() },
+            Field { name: "Name".into(), heading: Some(heading(name)?), ..Default::default() },
+        ];
+        let index = SheetIndex { title, font, size, row, widths, sheets, folder: None };
+        let sc = openarchistudio_core::model::Schedule {
+            name: source.name.clone(),
+            of: "sheet".into(),
+            fields,
+            sheet_index: Some(index),
+            ..Default::default()
+        };
+        self.add_paper_element(id, Element::Schedule(sc))?;
+        self.report.partial(id, "live sheet list with inferred column breaks");
+        Ok(())
+    }
+
+    fn plan_view(&mut self, id: Id, data: &SourceView, floor: i32) -> Result<()> {
+        let m = &self.session.model;
+        let level = &self.levels.get(&floor).ok_or("missing storey")?.name;
+        let level = m.view_named(level).ok_or("missing plan")?;
+        let mut name = data.name.clone();
+        let mut n = 1;
+        while m.view_named(&name).is_some() {
+            name = format!("{} · {n}", data.name);
+            n += 1;
+        }
+        let mut plan = PlanView {
+            level: m.guid(level),
+            name,
+            primary: false,
+            level_annotations: true,
+            ceiling: false,
+            view_range: Default::default(),
+            crop: None,
+            crop_visible: false,
+            graphics: Default::default(),
+            parent: None,
+            section_box: false,
+            underlay: None,
+            scope_box: None,
+        };
+        plan.graphics.scale = Some(data.scale);
+        self.add_paper_element(id, Element::PlanView(plan))
+    }
+
+    fn axonometry(&mut self, id: Id, src: &SourceView) -> Result<()> {
+        use openarchistudio_core::view3d::{cross, dot, unit};
+        let settings = saved_projection(self.db, id)?;
+        require(settings.byte(90)? == 0, "perspective camera in axonometry")?;
+        let [r, u] = projection_axes(settings, 158)?;
+        let back = cross(r, u);
+        require(dot(back, back) > 1e-10, "invalid view direction")?;
+        let mut v = openarchistudio_core::model::View3D::default_view();
+        v.name = src.name.clone();
+        let mut n = 1;
+        while self.session.model.view_named(&v.name).is_some() {
+            n += 1;
+            v.name = format!("{} · {n}", src.name);
+        }
+        v.azimuth = (-r[0]).atan2(r[1]).to_degrees();
+        v.elevation = unit(back)[2].clamp(-1., 1.).asin().to_degrees().clamp(-89., 89.);
+        v.graphics.scale = Some(src.scale);
+        self.add_paper_element(id, Element::View3D(v))
+    }
+
+    fn document_view(&mut self, id: Id, src: &SourceView, base: Id) -> Result<()> {
+        let db = self.db;
+        let owner = db.one(db.get(base), "document-db")?;
+        let settings = db.one(owner, "document-settings")?;
+        let count = settings.int(510)?;
+        let length = count.checked_mul(16).ok_or("selection size")?;
+        require(length <= settings.0.len(), "selection extent")?;
+        let origin = 726 + length;
+        // The visibility options have their own version. Both extra words
+        // are after the camera, so do not shift axes or lighting calibration.
+        let extra = match settings.short(origin + 134)? {
+            3 => 0,
+            4 => 4,
+            _ => return Err("unsupported projection options".into()),
+        };
+        require(settings.0.len() == origin + 305 + extra, "unknown projection layout")?;
+        let members = if settings.byte(508)? == 1 {
+            let mut ids = std::collections::BTreeSet::new();
+            for i in 0..count {
+                ids.insert(native_guid(settings.id(514 + 16 * i)?));
+            }
+            Some(ids)
+        } else {
+            None
+        };
+        let [r, u] = projection_axes(settings, origin)?;
+        let azimuth = settings.number(origin - 107)?;
+        let altitude = settings.number(origin - 99)?;
+        let sun = openarchistudio_core::graphics::Sun {
+            azimuth: azimuth.rem_euclid(360.),
+            altitude: altitude.clamp(0.1, 90.),
+            ..Default::default()
+        };
+        let lighting = if settings.byte(origin + 146)? != 3 {
+            super::lighting::samples(db, owner, &self.session.model, [r, u], sun.direction())
+        } else {
+            Vec::new()
+        };
+        self.projected_view(id, src, [r, u], members, None)?;
+        if let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(native_guid(id)) {
+            let projection = &mut v.graphics.projection;
+            // 2 = illuminated colour, 3 = native surface colour without lighting.
+            projection.shaded_fill = settings.byte(origin + 146)? != 3;
+            projection.cut_pen = Some(1);
+            projection.outline_pen = (settings.byte(origin + 150)? == 1).then_some(settings.byte(origin + 151)?.max(1) as u8);
+            projection.hidden_edges = settings.byte(origin + 163 + extra / 2)? == 1;
+            projection.hidden_style = self.line_types.get(&settings.short(origin + 167 + extra)?).cloned();
+            projection.hidden_pen = settings.byte(origin + 171 + extra)?.max(1) as u8;
+            v.graphics.sun = openarchistudio_core::graphics::Sun {
+                shadows: settings.byte(origin + 178 + extra)? == 1,
+                contours: settings.byte(origin + 179 + extra)? == 1,
+                ..sun
+            };
+            if let Some(doc) = &mut v.document {
+                doc.lighting = lighting;
+            }
+        }
+        Ok(())
+    }
+    fn interior_view(&mut self, id: Id, src: &SourceView, base: Id) -> Result<()> {
+        let v = self.db.get(base);
+        let db = self.db;
+        let elevation = Elevation::read(db.one(v, "interior-plane")?)?;
+        let owner = db.one(v, "interior-db")?;
+        let members: std::collections::BTreeSet<_> =
+            db.many(owner, "document-element").into_iter().filter_map(|id| linked_model(db, db.get(id))).collect();
+        require(!members.is_empty(), "no elevation elements")?;
+        self.projected_view(id, src, [elevation.right, [0., 0., 1.]], Some(members), Some(elevation.clip))
+    }
+
+    fn projected_view(
+        &mut self,
+        id: Id,
+        src: &SourceView,
+        axes: [[f64; 3]; 2],
+        members: Option<std::collections::BTreeSet<openarchistudio_core::ids::Guid>>,
+        clip: Option<openarchistudio_core::model::SectionBox>,
+    ) -> Result<()> {
+        use openarchistudio_core::model::{ParallelFrame, View3D};
+        use openarchistudio_core::view3d::{
+            cross,
+            document::{Document, centre},
+            dot, unit,
+        };
+        let [r, u] = axes;
+
+        let back = unit(cross(r, u));
+        let bounds = src.zoom.ok_or("no saved bounds for 3D document")?;
+        let doc = Document {
+            source: src.source,
+            reference: src.code.clone(),
+            members,
+            axes: Some(axes),
+            bounds,
+            paper_offsets: Default::default(),
+            lighting: Vec::new(),
+        };
+        doc.check()?;
+        let mut v = View3D::default_view();
+        v.section_box = clip;
+        // Interior elevations use the paint colour directly. A 3D document's
+        // own surface mode is restored from its projection record below.
+        v.graphics.projection.shaded_fill = src.kind != "interior-source";
+        v.name = if src.kind == "worksheet" || clip.is_some() { format!("{} {}", src.code, src.name) } else { src.name.clone() };
+        let mut n = 1;
+        while self.session.model.view_named(&v.name).is_some() {
+            v.name = format!("{} · {n}", src.name);
+            n += 1;
+        }
+        v.azimuth = (-r[0]).atan2(r[1]).to_degrees();
+        v.elevation = back[2].clamp(-1., 1.).asin().to_degrees().clamp(-89., 89.);
+        v.parallel_frame = Some(ParallelFrame {
+            target: centre(axes, (bounds[0] + bounds[1]) * 0.5),
+            height: (bounds[1] - bounds[0]).1 / dot(u, u).sqrt(),
+        });
+        v.document = Some(Box::new(doc));
+        v.graphics.scale = Some(src.scale);
+        v.graphics.style = openarchistudio_core::graphics::VisualStyle::Shaded;
+        self.add_paper_element(id, Element::View3D(v))
+    }
+
+    pub(super) fn linked_drawing(&mut self, sheet: Id, key: Id) -> Result<bool> {
+        let db = self.db;
+        let id = db.link(db.get(key), "drawing")?;
+        let v = db.get(id);
+        let Ok(link) = db.one(v, "linked-drawing") else { return Ok(false) };
+        let reference = db.one(link, "drawing-source")?;
+        let source = native_guid(reference.id(if reference.byte(44)? == 4 { 46 } else { 50 })?);
+        let m = self.session.model_mut();
+        let Some(info) = m.browser.sources.iter_mut().find(|r| r.id == source) else { return Ok(false) };
+        let frame = pair(v, 145)?;
+        let [x, y] = v.point(120)?;
+        let origin = P2(x, y);
+        let extra = v.int(181)?.checked_mul(20).ok_or("drawing polygon length")?;
+        v.bytes(185, extra)?;
+        let angle = openarchistudio_core::model::normalize_angle(v.number(440 + extra)?.to_degrees());
+        let ratio = if v.short(47)? == 131 { 648 } else { 652 };
+        let scale = 1. / (v.number(ratio + extra)? * v.number(432 + extra)?);
+        require((1.0..=100000.).contains(&scale), "source scale")?;
+        let sheet = native_guid(sheet);
+        info.placements.push(SourcePlacement { id: native_guid(id), sheet, origin, frame, scale, angle });
+        require(
+            m.plan_view(source).is_some()
+                || matches!(m.elements.get(source), Some(Element::Schedule(_)))
+                || matches!(m.elements.get(source),Some(Element::View3D(v)) if v.document.is_some()),
+            "missing live projection",
+        )?;
+        let mut polygon = Vec::new();
+        let n = v.int(177)?;
+        require(n == 5 && v.int(185)? == 1, "unsupported drawing polygon")?;
+        if extra != 0 {
+            require(v.int(181)? == 4 && v.int(189)? == 0, "unsupported drawing arcs")?;
+            let P2(w, h) = frame[1] - frame[0];
+            for i in 0..4 {
+                let [x, y] = v.point(205 + 16 * i)?;
+                let (x, y) = ((x - frame[0].0) / w - 0.5, (y - frame[0].1) / h - 0.5);
+                let at = 301 + 16 * i;
+                let start = v.int(at)?;
+                require(
+                    (1..=4).contains(&start)
+                        && v.int(at + 4)? == start + 1
+                        && (v.number(at + 8)? - std::f64::consts::FRAC_PI_2).abs() < 1e-8
+                        && (x.hypot(y) - 0.5).abs() < 1e-6
+                        && (w - h).abs() < 0.0001,
+                    "noncircular drawing arcs",
+                )?;
+            }
+            polygon = openarchistudio_core::sheet::ellipse_frame();
+        }
+        require(angle == 0., "rotated plan frame")?;
+        let at = (frame[0] + frame[1]) * 0.5;
+        let crop = frame.map(|p| (p - origin) * scale);
+        let vp = Viewport {
+            polygon,
+            sheet,
+            view: source,
+            at,
+            scale,
+            angle,
+            follow_scale: false,
+            detail_number: None,
+            crop: Some(crop),
+            transparent: true,
+            hide_title: true,
+            border: extra != 0,
+            anchor: 4,
+        };
+        self.add_paper_element(id, Element::Viewport(vp))?;
+        self.report.partial(id, "linked drawing with approximate view graphics");
+        Ok(true)
+    }
+}

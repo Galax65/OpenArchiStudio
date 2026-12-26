@@ -38,14 +38,14 @@ use crate::sketch::{self, SketchLine};
 use crate::table::{Cell, Column as TableColumn, Merge, Table as TableAnnotation, TableKind, TableStyle};
 use crate::texture::{self, Kind, Picture, Texture};
 use crate::units::Units;
-use crate::walls::{self, Axis, Face as WallFace, stacked};
+use crate::walls::{self, Face as WallFace, stacked};
 use crate::workplane::{Surface, WorkPlane};
 use crate::{pdf, render, schedule, sheet, snap, stairs, view3d};
 
 mod bars;
 mod carrier;
 mod catalogue;
-pub(crate) mod objects;
+pub mod objects;
 mod quantities;
 mod rebar_detail;
 mod work_plane;
@@ -4629,12 +4629,12 @@ fn level_name(m: &Model, id: impl Key) -> String {
 
 /// An insert's signed offset, including the continuation of the location line.
 fn along(w: &Wall, p: P2) -> f64 {
-    Axis::of(w).station(p).0
+    w.axis().station(p).0
 }
 
 /// How far `p` is from a wall's centre line.
 fn off_centre(m: &Model, w: &Wall, p: P2) -> f64 {
-    Axis::of(w).distance(p, walls::centre(m, w))
+    w.axis().distance(p, walls::centre(m, w))
 }
 
 /// The nearest wall at `at` on any level, with the heights it spans: what a level that does not cut it should be told about.
@@ -4803,7 +4803,7 @@ pub fn floor_outline_faces_of(
         let (ext, int) = walls::faces(m, w);
         let thickness = (ext - int).abs();
         thickest = thickest.max(thickness);
-        let axis = Axis::of(w);
+        let axis = w.axis();
         let mid = axis.length() / 2.0;
         // Just off either face: which side the floor's area is on.
         let probe = thickness / 2.0 + 1.0;
@@ -5046,6 +5046,15 @@ pub fn element_json(m: &Model, id: Id) -> Value {
 
 /// [`element_json`], a room's boundary found among `rooms`: what one look at many elements shares.
 pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
+    let mut fields = element_fields(m, id, rooms);
+    if let Some(Element::Viewport(v)) = m.elements.get(id) {
+        fields["size"] = json!(sheet::placed_size(m, v, v.scale));
+    }
+    fields
+}
+
+/// [`element_json_with`] without what only a drawing measures: a viewport's size on its sheet.
+pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
     let Some(e) = m.elements.get(id) else { return Value::Null };
     let mut extra = Map::new();
     extra.insert("id".into(), json!(id));
@@ -5258,7 +5267,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             }
         }
         Element::Wall(w) => {
-            let axis = Axis::of(w);
+            let axis = w.axis();
             extra.insert("length".into(), json!(hundredth(axis.length() * 1e4) / 1e4));
             extra.insert("height".into(), json!(hundredth(m.top_z(w) - m.base_z(w))));
             extra.insert("thickness".into(), json!(m.types.wall.get(&w.type_name).map_or(0., |t| t.thickness)));
@@ -5469,7 +5478,6 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
         }
         Element::Viewport(v) => {
             extra.insert("title".into(), json!(m.view_name(v.view)));
-            extra.insert("size".into(), json!(sheet::placed_size(m, v, v.scale)));
             extra.insert("follow_scale".into(), json!(v.follow_scale));
         }
         Element::Section(v) => {
@@ -5910,7 +5918,7 @@ pub(crate) fn open_at(s: &mut Session, file: &Path, discard_current: bool, p: &V
     let reply = open_file(s, &params)?;
     let mut reply = with_links(s, reply);
     // The baseline follows reloaded links. A read-only PLN starts an unsaved project.
-    if crate::pln::is_pln(file) {
+    if crate::files::is_pln(file) {
         s.mark_unsaved();
     } else {
         s.mark_saved();
@@ -6025,8 +6033,9 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     } || ext(&path) == crate::files::TEMPLATE;
     let size = std::fs::metadata(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?.len();
     let ifc = ext(&path) == "ifc";
-    if crate::pln::is_pln(&path) {
-        let imported = crate::pln::read(&path, s.progress.clone().unwrap_or_default(), s.library_reader)?;
+    if crate::files::is_pln(&path) {
+        let read = s.project_reader.ok_or_else(|| bad(c, "this build has no PLN reader"))?;
+        let imported = read(&path, s.progress.clone().unwrap_or_default(), s.library_reader)?;
         let mut counts = BTreeMap::<&str, usize>::new();
         for element in imported.model.elements.values() {
             *counts.entry(element.category()).or_default() += 1;
@@ -7242,7 +7251,7 @@ fn render_view(s: &mut Session, p: &Value) -> R {
         }
         // Its background where nothing is drawn.
         if let Some(v) = &held {
-            v.background.paint(&mut image, &m.images, &cam);
+            crate::view3d::background::paint(&v.background, &mut image, &m.images, &cam);
         }
         // Its dimensions, over the picture.
         if let Some(v) = three {
@@ -15436,7 +15445,7 @@ fn flip(s: &mut Session, p: &Value) -> R {
             _ => None,
         })
         .collect();
-    let lengths: BTreeMap<Guid, f64> = walls.iter().filter_map(|id| Some((m.guid(*id), Axis::of(m.wall(*id)?).length()))).collect();
+    let lengths: BTreeMap<Guid, f64> = walls.iter().filter_map(|id| Some((m.guid(*id), (m.wall(*id)?).axis().length()))).collect();
     let opening_guids: BTreeSet<_> = carried.iter().map(|&id| m.guid(id)).collect();
     let mut dimensions = Vec::new();
     let mut sides = Vec::new();
@@ -15676,7 +15685,7 @@ fn floor(s: &mut Session, p: &Value) -> R {
 
 /// Imported polygon tables already have explicit starts and ends. Snapping
 /// consecutive vertices like interactive input would collapse thin finishes.
-pub(crate) fn floor_with_vertices(s: &mut Session, p: &Value, exact: bool) -> R {
+pub fn floor_with_vertices(s: &mut Session, p: &Value, exact: bool) -> R {
     let c = "floor";
     let m = &s.model;
     let level = level_param(c, m, p, "level")?;
@@ -22674,7 +22683,7 @@ fn new_sheet(s: &mut Session, p: &Value) -> R {
     sheet_with_guid(s, p, None)
 }
 
-pub(crate) fn sheet_with_guid(s: &mut Session, p: &Value, guid: Option<Guid>) -> R {
+pub fn sheet_with_guid(s: &mut Session, p: &Value, guid: Option<Guid>) -> R {
     let c = "sheet";
     only(c, p, &["number", "name", "size", "orientation", "title_block", "params", "master", "subset", "info"])?;
     let m = &s.model;
@@ -26749,11 +26758,11 @@ fn modify(s: &mut Session, p: &Value) -> R {
             && !fields.contains_key("end")
         {
             let (before, after) = (walls::faces(m, &Wall { location: old.location, ..w.clone() }).0, walls::faces(m, w).0);
-            let axis = Axis::of(w);
+            let axis = w.axis();
             let length = axis.length();
             (w.start, w.end) = (micron(axis.at(0.0, before - after)), micron(axis.at(length, before - after)));
             // Along an arc, its doors' and windows' offsets grow or shrink with it.
-            let k = Axis::of(w).length() / length.max(1e-9);
+            let k = w.axis().length() / length.max(1e-9);
             if (k - 1.0).abs() > 1e-12 {
                 for (oid, oe) in &m.elements {
                     if let Element::Door(o) | Element::Window(o) = oe
@@ -27394,7 +27403,7 @@ fn side_mirrored(m: &Model, e: &Element) -> Option<Element> {
     let Element::Component(cp) = e else { return None };
     let mut cp = cp.clone();
     let h = cp.host.as_mut()?;
-    let length = Axis::of(m.wall(h.host.guid())?).length();
+    let length = (m.wall(h.host.guid())?).axis().length();
     h.uv[0] = length - h.uv[0];
     cp.angle = 180.0 - cp.angle + 0.0;
     cp.mirrored = !cp.mirrored;
@@ -27670,7 +27679,7 @@ fn relocate(c: &str, s: &mut Session, ids: &[Id], mo: &Motion, end: Option<bool>
                     *end = micron(at + (to - from));
                     break;
                 }
-                if Axis::of(before).distance(at, 0.0) <= TOL {
+                if before.axis().distance(at, 0.0) <= TOL {
                     let straight = w.arc == 0.0 && after.arc == 0.0;
                     *end =
                         geom::line_intersection(w.start, w.end, after.start, after.end).filter(|_| straight).map_or_else(|| f(at), micron);
@@ -27874,10 +27883,10 @@ fn relocate(c: &str, s: &mut Session, ids: &[Id], mo: &Motion, end: Option<bool>
         let Some(host) = m.elements.id(o.host) else { continue };
         let (Some(before), Some(after)) = (old(&host), walls.get(&host)) else { continue };
         let along = carried(o.host) || moving.contains(&id);
-        let spot = Axis::of(before).at(o.offset, 0.0);
+        let spot = before.axis().at(o.offset, 0.0);
         let at = if along { f(spot) } else { spot };
         let mut o = o.clone();
-        let (axis, straight) = (Axis::of(after), after.arc == 0.0);
+        let (axis, straight) = (after.axis(), after.arc == 0.0);
         o.offset = if straight { (at - after.start).dot(axis.tangent(0.0)) } else { axis.station(at).0 };
         // Its mirror image runs back the other way: the door hangs on the other jamb, toward the same side.
         if mo.mirror && carried(o.host) {
@@ -27990,7 +27999,7 @@ fn duplicate(c: &str, s: &mut Session, ids: &[Id], mo: &Motion) -> R {
             match &mut e {
                 // On a mirrored copy, which runs back the other way: from its other end, on the other jamb.
                 Element::Door(o) | Element::Window(o) if mo.mirror => {
-                    o.offset = m.wall(o.host).map_or(o.offset, |w| Axis::of(w).length() - o.offset);
+                    o.offset = m.wall(o.host).map_or(o.offset, |w| w.axis().length() - o.offset);
                     o.flip_hand = !o.flip_hand;
                 }
                 Element::Railing(r) if mo.mirror => r.side = r.side.map(other_side),
@@ -28554,7 +28563,7 @@ fn wall_length(s: &mut Session, p: &Value) -> R {
     let before = Arc::clone(&s.model);
     let by;
     if w.arc != 0.0 {
-        let length = Axis::of(&w).length();
+        let length = w.axis().length();
         if length <= TOL {
             return Err(bad(c, "the wall has no length"));
         }
@@ -28573,7 +28582,7 @@ fn wall_length(s: &mut Session, p: &Value) -> R {
     }
     crate::constraints::keep(s, &before)?;
     let Some(now) = s.model.wall(id) else { return Err(bad(c, "the wall is gone")) };
-    let length = Axis::of(now).length();
+    let length = now.axis().length();
     if (length - value).abs() > 0.01 {
         return Err(bad(c, format!("the wall can't be {value}: what keeps it is joined to something that stays")));
     }
@@ -29262,7 +29271,7 @@ fn split(s: &mut Session, p: &Value) -> R {
     if off_centre(m, &w, at) > m.thickness(&w) / 2.0 + 100.0 {
         return Err(bad(c, format!("[{}, {}] isn't on wall {id}", at.0, at.1)));
     }
-    let axis = Axis::of(&w);
+    let axis = w.axis();
     let len = axis.length();
     // Along a straight wall, to the micron; an arc keeps its exact share.
     let along = if w.arc == 0.0 { (axis.project(at).0 * 1e3).round() / 1e3 } else { axis.project(at).0 };
@@ -29497,7 +29506,7 @@ fn trim_extend(s: &mut Session, p: &Value) -> R {
 /// The doors and windows of straight wall `id` as they are once it is `before` becomes `after` (cut back at an end): each
 /// where it was in the plan, so its offset along the wall moves by what the start moved.
 fn keep_openings(m: &Model, id: Id, before: &Wall, after: &Wall) -> Vec<(Id, Element)> {
-    let (was, now) = (Axis::of(before), Axis::of(after));
+    let (was, now) = (before.axis(), after.axis());
     let mut out = Vec::new();
     for (&oid, e) in &m.elements {
         let (Element::Door(o) | Element::Window(o)) = e else { continue };

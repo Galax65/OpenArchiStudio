@@ -12,7 +12,6 @@ use openarchistudio_core::curtain::{
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::model::{Element, Id, Location, Model};
 use openarchistudio_core::units::Units;
-use openarchistudio_core::walls;
 use openarchistudio_i18n::msg;
 use serde_json::json;
 
@@ -504,7 +503,7 @@ pub(crate) fn tab_wall(m: &Model, selection: &[Id], under: &[Id], hovered: Optio
 /// The curtain wall `id`, and what's at the plan's cut plane under `at`. `l` is its layout.
 pub(crate) fn parts_under(m: &Model, l: &curtain::Layout, view: Id, id: Id, at: P2, scale: f64) -> Option<(Id, Vec<Address>)> {
     let w = m.wall(id).filter(|w| curtain::pattern(m, w).is_some())?;
-    let axis = walls::Axis::of(w);
+    let axis = w.axis();
     let (along, _) = axis.project(at);
     let up = m.plan_range(view).cut - m.own_base(w);
     let reach = REACH.max(f64::from(crate::canvas::PICK) / scale.max(f64::MIN_POSITIVE));

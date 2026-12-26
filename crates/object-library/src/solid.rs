@@ -5,7 +5,7 @@ use super::{Result, array};
 type Point = [f64; 3];
 
 /// One stored body: its triangles, and whether they close it. Leaves and clothes are often sheets.
-pub(super) struct Body {
+pub struct Body {
     pub triangles: Vec<[Point; 3]>,
     pub closed: bool,
 }

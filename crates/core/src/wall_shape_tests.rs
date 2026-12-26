@@ -463,7 +463,7 @@ fn a_curved_slanted_walls_faces_are_one_smooth_surface_in_3d_across_its_pieces()
         let s = session(script);
         let id = walls(&s)[0];
         let w = s.model.wall(id).unwrap_or_else(|| panic!("no wall"));
-        let centre = crate::walls::Axis::of(w).centre().unwrap_or_else(|| panic!("an arc"));
+        let centre = w.axis().centre().unwrap_or_else(|| panic!("an arc"));
         let mut tris = Vec::new();
         for solid in solids(&s.model).iter().filter(|x| x.owner() == id) {
             solid.tris(&mut tris);
@@ -611,7 +611,7 @@ fn layers_lean_with_their_walls(s: &Session, what: &str) -> Vec<(Id, Vec<f64>)> 
     for id in walls(s) {
         let Some(w) = s.model.wall(id) else { continue };
         let b = crate::walls::boundaries(&s.model, w);
-        let axis = crate::walls::Axis::of(w);
+        let axis = w.axis();
         let wide = 1.0 / w.slant.to_radians().cos();
         let whole = volume(&triangles_of(s, id));
         let mut by_layer = vec![0.0; b.len() - 1];

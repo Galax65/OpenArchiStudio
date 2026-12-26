@@ -533,8 +533,9 @@ fn document_with(pages: &[Page], settings: &Settings, compress: bool) -> Result<
 }
 
 /// A one-page file of `d` on `paper`, its content streams left as text: what the tests read.
-#[cfg(test)]
-pub(crate) fn contents(d: &Drawing, paper: P2) -> (String, Vec<u8>) {
+#[cfg(any(test, feature = "oracles"))]
+#[allow(clippy::unwrap_used)]
+pub fn contents(d: &Drawing, paper: P2) -> (String, Vec<u8>) {
     let bytes = document_with(&[Page::new(d, paper)], &Settings::default(), false).unwrap();
     (String::from_utf8_lossy(&bytes).into_owned(), bytes)
 }

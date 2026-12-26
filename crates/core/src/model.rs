@@ -1912,7 +1912,7 @@ pub struct PlacedImage {
 pub const MAX_IMAGE_WIDTH: f64 = 1e7;
 
 impl PlacedImage {
-    pub(crate) fn valid_crop(&self, m: &Model) -> bool {
+    pub fn valid_crop(&self, m: &Model) -> bool {
         if !(0.0..360.0).contains(&self.angle) {
             return false;
         }
@@ -7372,7 +7372,7 @@ impl Model {
         (c.object.clone(), c.type_name.clone(), c.mirrored, key)
     }
 
-    pub(crate) fn shape_key(&self, c: &Component) -> crate::component_geometry::Key {
+    pub fn shape_key(&self, c: &Component) -> crate::component_geometry::Key {
         let mut key = self.uncut_shape_key(c);
         if !c.solid_cuts.is_empty() {
             // Operands can depend on neighbours, openings, levels and joins.
@@ -7393,7 +7393,7 @@ impl Model {
         Built::body(c, self, &self.shape_key(c)).map(|parts| (*parts).clone()).unwrap_or_else(|_| self.uncut_pieces(c))
     }
 
-    pub(crate) fn uncut_pieces(&self, c: &Component) -> Vec<Piece> {
+    pub fn uncut_pieces(&self, c: &Component) -> Vec<Piece> {
         let Some(f) = self.objects.get(&c.object) else { return Vec::new() };
         let Ok(pieces) = f.values(&c.type_name, &c.params).and_then(|v| f.pieces_at(&v, c.adaptive.as_ref())) else { return Vec::new() };
         if !c.mirrored {
@@ -8751,7 +8751,7 @@ impl Model {
         let w = self.wall(o.host)?;
         let sill = self.own_base(w) + o.sill;
         let across = if slanted || w.slant == 0.0 { sill } else { sill + self.opening_rise(o) / 2.0 };
-        let axis = walls::Axis::of(w);
+        let axis = w.axis();
         let (at, u) = (axis.at(o.offset, walls::centre(self, w) + walls::lean(self, w, across)), axis.tangent(o.offset));
         let n = u.perp();
         let lean = if slanted { self.host_lean(o) } else { 0.0 };
@@ -8838,7 +8838,7 @@ impl Model {
                 None => self.opening_type(e)?.height,
             };
         let mut space = crate::model::MAX_COORD;
-        let length = walls::Axis::of(wall).length();
+        let length = wall.axis().length();
         let bottom = bottom.max(self.base_z(wall));
         let top = top.min(self.top_z(wall));
         let mut limit = None;
@@ -9887,7 +9887,7 @@ impl Model {
 
     /// Order linked slab operators before the floors they cut. A model
     /// loaded from disk can contain a cycle even before it is validated.
-    pub(crate) fn floor_cut_order(&self, f: &Floor) -> Result<Vec<Guid>, String> {
+    pub fn floor_cut_order(&self, f: &Floor) -> Result<Vec<Guid>, String> {
         fn visit(
             m: &Model,
             f: &Floor,
@@ -10954,9 +10954,9 @@ impl Model {
     pub fn anchor(&self, id: impl Key) -> Option<P2> {
         let middle = |a: P2, b: P2| Some((a + b) * 0.5);
         match self.elements.get(id)? {
-            Element::Door(o) | Element::Window(o) => self.wall(o.host).map(|w| walls::Axis::of(w).at(o.offset, 0.0)),
+            Element::Door(o) | Element::Window(o) => self.wall(o.host).map(|w| w.axis().at(o.offset, 0.0)),
             Element::Wall(w) => {
-                let axis = walls::Axis::of(w);
+                let axis = w.axis();
                 Some(axis.at(axis.length() / 2.0, 0.0))
             }
             Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => Some(c.at),
@@ -10985,7 +10985,7 @@ impl Model {
         };
         let (ext, int) = walls::faces(self, w);
         let outside = o.flip_facing == matches!(e, Element::Door(_));
-        let p = walls::Axis::of(w).tangent(o.offset).perp() * if outside { ext + 400.0 } else { int - 400.0 };
+        let p = w.axis().tangent(o.offset).perp() * if outside { ext + 400.0 } else { int - 400.0 };
         // `+ 0.0`: no `-0` in files.
         P2(p.0 + 0.0, p.1 + 0.0)
     }
@@ -11085,7 +11085,7 @@ impl Model {
             (Some(Element::Grid(_)), _) => Err(format!("grid {} has no faces; measure to its line", r.id)),
             (Some(e @ (Element::Column(_) | Element::StructuralColumn(_))), face) => self.column_reference_line(e, face, r.id),
             (Some(Element::Wall(w)), face) => {
-                let axis = walls::Axis::of(w);
+                let axis = w.axis();
                 let (ext, int) = walls::faces(self, w);
                 let (a, b) = match axis.radius() {
                     Some(_) if !matches!(face, Face::Start | Face::End) => {
@@ -11125,7 +11125,7 @@ impl Model {
                         return Err(format!("{what} has a centre and two jambs, start and end; measure to one of those"));
                     }
                 };
-                let (axis, (ext, int)) = (walls::Axis::of(w), walls::faces(self, w));
+                let (axis, (ext, int)) = (w.axis(), walls::faces(self, w));
                 Ok((axis.at(along, int), axis.at(along, ext)))
             }
             // A straight detail line: its line, or a short line square to it at either end.
@@ -11165,7 +11165,7 @@ impl Model {
         let pick = |(a, b): Line| if end == End::Start { a } else { b };
         match (self.elements.get(r.id), r.face) {
             (Some(Element::Wall(w)), face @ (Face::Centre | Face::Left | Face::Right)) => {
-                let axis = walls::Axis::of(w);
+                let axis = w.axis();
                 let (ext, int) = walls::faces(self, w);
                 let off = match face {
                     Face::Left => ext,
@@ -11296,7 +11296,7 @@ impl Model {
     /// curved wall, or a side with no such line across from its middle.
     pub fn wall_clearances(&self, id: impl Key) -> [Option<Clearance>; 2] {
         let Some(w) = self.wall(id).filter(|w| w.arc == 0.0) else { return [None, None] };
-        let (axis, (ext, int)) = (walls::Axis::of(w), walls::faces(self, w));
+        let (axis, (ext, int)) = (w.axis(), walls::faces(self, w));
         let length = axis.length();
         if length <= TOL {
             return [None, None];
@@ -11320,7 +11320,7 @@ impl Model {
             .filter_map(|(_, id, e)| match e {
                 Element::Grid(g) => Some((Reference::line(id, Face::Centre), (g.start, g.end))),
                 Element::Wall(w) if self.straight_at(w, level) => {
-                    let (axis, (ext, int)) = (walls::Axis::of(w), walls::faces(self, w));
+                    let (axis, (ext, int)) = (w.axis(), walls::faces(self, w));
                     let mid = (ext + int) / 2.0;
                     Some((Reference::line(id, Face::Centre), (axis.at(0.0, mid), axis.at(axis.length(), mid))))
                 }
@@ -11335,7 +11335,7 @@ impl Model {
     /// Revit's do to wall faces. None on a curved wall.
     pub fn opening_span(&self, o: &Opening) -> Option<(f64, f64)> {
         let host = self.wall(o.host).filter(|w| w.arc == 0.0)?;
-        let axis = walls::Axis::of(host);
+        let axis = host.axis();
         let length = axis.length();
         if length <= TOL {
             return None;
@@ -11353,7 +11353,7 @@ impl Model {
                 _ => None,
             })
             .flat_map(|w| {
-                let (axis, (ext, int)) = (walls::Axis::of(w), walls::faces(self, w));
+                let (axis, (ext, int)) = (w.axis(), walls::faces(self, w));
                 [ext, int].map(|off| (axis.at(0.0, off), axis.at(axis.length(), off)))
             })
             .filter_map(|(p, q)| {
@@ -11390,7 +11390,7 @@ impl Model {
                 _ => Err(format!("{} {} isn't round; {what}", e.category(), r.id)),
             },
             Some(Element::Wall(w)) => {
-                let (axis, (ext, int)) = (walls::Axis::of(w), walls::faces(self, w));
+                let (axis, (ext, int)) = (w.axis(), walls::faces(self, w));
                 let off = match r.face {
                     Face::Left => ext,
                     Face::Right => int,
@@ -11423,7 +11423,7 @@ impl Model {
         }
         match self.elements.get(r.id) {
             Some(Element::Wall(w)) => {
-                let axis = walls::Axis::of(w);
+                let axis = w.axis();
                 let Some((c, radius, a0, sweep)) = axis.arc() else { return Err(format!("wall {} is straight; {what}", r.id)) };
                 let (ext, int) = walls::faces(self, w);
                 let off = match r.face {
@@ -13555,7 +13555,7 @@ impl Model {
 
     /// Validate one newly imported element before accepting dependent records.
     /// Cross-element constraints still run in the final whole-model check.
-    pub(crate) fn check_import_element(&self, id: Id) -> Result<(), String> {
+    pub fn check_import_element(&self, id: Id) -> Result<(), String> {
         if let Some(Element::Door(o) | Element::Window(o)) = self.elements.get(id) {
             self.check_import_with_inserts(id, self.lookup().referrers(&o.host))
         } else {
@@ -13565,7 +13565,7 @@ impl Model {
 
     /// During bulk construction the caller already knows the inserts sharing
     /// this host. Building the entire spatial index per opening is quadratic.
-    pub(crate) fn check_import_with_inserts(&self, id: Id, related: impl Iterator<Item = Id>) -> Result<(), String> {
+    pub fn check_import_with_inserts(&self, id: Id, related: impl Iterator<Item = Id>) -> Result<(), String> {
         let element = self.elements.get(id).ok_or("missing import element")?;
         let mut tally = Tally::default();
         self.check_element(id, element, &mut tally)?;
@@ -13894,7 +13894,7 @@ impl Model {
                 }
                 coord(&format!("{who} base_offset"), w.base_offset)?;
                 // An arc within reach: all of its circle inside the model's limits.
-                let axis = walls::Axis::of(w);
+                let axis = w.axis();
                 let reach = axis.centre().zip(axis.radius()).is_none_or(|(c, r)| c.0.abs().max(c.1.abs()) + r <= MAX_COORD);
                 if !(w.arc.is_finite() && w.arc.abs() < 360.0 && reach) {
                     return Err(format!("{who}: arc {}° isn't between -360° and 360°, reaching no farther than 1000 km", w.arc));
@@ -14092,7 +14092,7 @@ impl Model {
                 // Its opening, its object's datums' middle and bottom (`opening_middle`), in the wall.
                 let (middle, sill) = self.opening_middle(o);
                 let (a, b) = (middle - t.width / 2.0, middle + t.width / 2.0);
-                let length = crate::walls::Axis::of(w).length();
+                let length = w.axis().length();
                 // The insertion point and the sill may both be outside the
                 // wall. Only have the cuts compete for space *inside* it.
                 let (a, b) = (a.max(0.), b.min(length));

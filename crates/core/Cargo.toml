@@ -18,6 +18,7 @@ laz = ["dep:laz"]
 oracles = []
 
 [dependencies]
+openarchistudio-features.workspace = true
 openarchistudio-oas.workspace = true
 openarchistudio-i18n = { workspace = true }
 serde = { workspace = true }

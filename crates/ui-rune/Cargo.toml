@@ -20,16 +20,16 @@ path = "src/main.rs"
 
 [features]
 default = ["dwg", "archicad-live"]
-archicad = ["openarchistudio-objects/archicad"]
-archicad-live = ["archicad","openarchistudio-objects/live"]
+archicad = ["openarchistudio-archicad/archicad"]
+archicad-live = ["archicad", "openarchistudio-archicad/live"]
 # Reads DWG drawings in `import_cad`, through openarchistudio-dwg, which uses acadrust (MPL-2.0, unmodified; NOTICE).
 dwg = ["dep:openarchistudio-dwg"]
 
 [dependencies]
 openarchistudio-core = { path = "../core" }
-openarchistudio-objects = { path = "../object-library", default-features = false }
+openarchistudio-archicad = { path = "../archicad" }
 openarchistudio-dwg = { path = "../dwg", optional = true }
-openarchistudio-i18n = { path = "../i18n", default-features = false }
+openarchistudio-i18n = { path = "../i18n" }
 # The user's Python scripts (PyAddins): the folder, finding Python and running a script in a process of its own. No network, and no `unsafe` in it.
 openarchistudio-pyaddins = { path = "../pyaddins" }
 # The WASM sandbox plugins run in (pure Rust, `wasmi`): the folder, the manifests, the permissions and the log. No network, and no `unsafe` of its own here.
@@ -101,6 +101,8 @@ dbg_macro = "warn"
 
 # The core draws plans in software: optimised in debug builds too, as in the root workspace.
 [profile.dev.package.openarchistudio-core]
+opt-level = 2
+[profile.dev.package.openarchistudio-archicad]
 opt-level = 2
 
 [profile.dev.package.acadrust]

@@ -15,7 +15,6 @@ use serde_json::value::RawValue;
 use crate::geom::P2;
 use crate::lines::DetailLine;
 use crate::model::{Dimension, Element, Finish, Guid, HostRef, Id, Model, Note, Spot, TOL, Tag};
-use crate::walls::Axis;
 
 /// What a clipboard's text says it is.
 pub const KIND: &str = "openarchistudio clipboard";
@@ -484,7 +483,7 @@ fn points_of(m: &Model, id: Id, with: &BTreeSet<Id>) -> Vec<P2> {
     if let Some(Element::Door(o) | Element::Window(o)) = m.elements.get(id)
         && m.elements.id(o.host).is_none_or(|h| !with.contains(&h))
     {
-        return m.wall(o.host).map(|w| vec![Axis::of(w).at(o.offset, 0.0)]).unwrap_or_default();
+        return m.wall(o.host).map(|w| vec![w.axis().at(o.offset, 0.0)]).unwrap_or_default();
     }
     let _ = crate::commands::transformed("paste", m, id, &mo, with);
     seen.into_inner()
@@ -867,7 +866,7 @@ fn rehost(
     levels: &BTreeMap<Guid, Option<Guid>>,
 ) -> Result<crate::model::Opening, String> {
     let w = from.wall(o.host).ok_or("it was copied without its wall")?;
-    let at = Axis::of(w).at(o.offset, 0.0) + by;
+    let at = w.axis().at(o.offset, 0.0) + by;
     let level = levels.get(&w.level).copied().flatten().or_else(|| to.level(w.level).map(|_| w.level));
     let host = to
         .elements
@@ -877,7 +876,7 @@ fn rehost(
             _ => None,
         })
         .find(|(_, h)| {
-            let a = Axis::of(h);
+            let a = h.axis();
             let (s, off) = a.project(at);
             off.abs() <= to.thickness(h) / 2.0 + 1.0 && s > TOL && s < a.length() - TOL
         });
@@ -886,7 +885,7 @@ fn rehost(
     };
     let mut o = o.clone();
     o.host = to.guid(hid);
-    o.offset = (Axis::of(h).project(at).0 * 1e3).round() / 1e3;
+    o.offset = (h.axis().project(at).0 * 1e3).round() / 1e3;
     Ok(o)
 }
 

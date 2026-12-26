@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::geom::{self, P2};
 use crate::model::{CUT_HEIGHT, Element, Guid, Id, Model, RoomArea};
 use crate::rooms::Rooms;
-use crate::walls::{self, Axis};
+use crate::walls::{self};
 
 /// What a description says it is, and its version.
 pub const FORMAT: &str = "openarchistudio-crosscheck";
@@ -50,7 +50,7 @@ pub fn tolerance(quantity: &str, a: f64, b: f64) -> f64 {
 
 /// A wall's centre line: its start, its end and, of an arc, a point halfway along; and its length.
 fn centre_line(m: &Model, w: &crate::model::Wall) -> (P2, P2, Option<P2>, f64) {
-    let (axis, c) = (Axis::of(w), walls::centre(m, w));
+    let (axis, c) = (w.axis(), walls::centre(m, w));
     let len = axis.length();
     let (start, end) = (axis.at(0.0, c), axis.at(len, c));
     match axis.arc() {
@@ -110,7 +110,7 @@ pub fn describe(m: &Model) -> Value {
                 let (dims, c) = (m.opening_dims(e).ok(), walls::centre(m, host));
                 openings.push(json!({
                     "guid": g, "id": id, "kind": e.category(), "host": o.host,
-                    "at": point(Axis::of(host).at(o.offset, c)),
+                    "at": point(host.axis().at(o.offset, c)),
                     "width": dims.as_ref().map(|d| d.width), "height": dims.as_ref().map(|d| d.height), "sill": o.sill,
                 }));
             }
@@ -308,7 +308,7 @@ mod tests {
         let (s, t) = (p(&dw["start"]), p(&dw["end"]));
         assert!((s.dist(t) - w.start.dist(w.end)).abs() < 1e-6);
         let (ext, int) = walls::faces(&m, w);
-        let off = Axis::of(w).project(s).1;
+        let off = w.axis().project(s).1;
         assert!((off - (ext + int) / 2.0).abs() < 1e-6, "{off} {ext} {int}");
         assert!(d["left_out"]["tag"].as_u64().unwrap() > 0, "{}", d["left_out"]);
     }

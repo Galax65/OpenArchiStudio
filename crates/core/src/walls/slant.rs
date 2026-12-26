@@ -8,7 +8,7 @@
 //! An upright wall joined at an end to a slanted one is lofted the same way ([`lofted`]): its end follows the slanted wall's face
 //! up the wall, as Revit's does; an edited profile's too, each stretch between its edges' planes.
 
-use super::{Axis, Bound, Hole, Index, Plane, arms, boundaries, bounds, cap_heights, cap_with, faces_at, hole, lean, openings_of, profile};
+use super::{Bound, Hole, Index, Plane, arms, boundaries, bounds, cap_heights, cap_with, faces_at, hole, lean, openings_of, profile};
 use crate::geom::{self, P2};
 use crate::model::{Element, Id, Model};
 
@@ -52,7 +52,7 @@ fn pieces_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
         return Vec::new();
     }
     let guid = m.guid(id);
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let len = axis.length();
     let holes: Vec<Hole> = if openings {
         openings_of(m, id, index)
@@ -217,7 +217,7 @@ pub(crate) fn layer_slab(m: &Model, id: Id, k: usize, [lo, hi]: [P3; 2]) -> Opti
     let slant = if w.slant.is_finite() { w.slant.clamp(-super::MAX_SLANT, super::MAX_SLANT) } else { 0.0 };
     let wide = 1.0 / slant.to_radians().cos();
     let thick = m.thickness(w).abs() * wide + 1.0;
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let len = axis.length();
     // Past its ends as far as the piece reaches, no farther round an arc than its radius.
     let reach = (P2(hi[0], hi[1]).dist(P2(lo[0], lo[1])) + thick).min(axis.radius().unwrap_or(f64::INFINITY));

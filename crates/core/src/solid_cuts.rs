@@ -62,7 +62,7 @@ impl Element {
     }
 }
 
-pub(crate) fn operator(e: &Element) -> bool {
+pub fn operator(e: &Element) -> bool {
     matches!(
         e,
         Element::Wall(_)
@@ -77,11 +77,11 @@ pub(crate) fn operator(e: &Element) -> bool {
 
 const MAX_DEPTH: usize = 32;
 
-pub(crate) fn check(m: &Model, id: Id, c: &Component) -> Result<(), String> {
+pub fn check(m: &Model, id: Id, c: &Component) -> Result<(), String> {
     check_target(m, id, &c.solid_cuts)
 }
 
-pub(crate) fn check_target(m: &Model, id: Id, operators: &[Guid]) -> Result<(), String> {
+pub fn check_target(m: &Model, id: Id, operators: &[Guid]) -> Result<(), String> {
     if operators.is_empty() {
         return Ok(());
     }
@@ -346,7 +346,7 @@ pub(crate) fn contact(m: &Model, c: &Component, mut faces: Mesh, corners: [[P3; 
 
 /// A structural sweep is already in world space. Keep the uncut solid
 /// representation when a linked operator has moved clear of the target.
-pub(crate) fn world(
+pub fn world(
     m: &Model,
     id: Id,
     index: Option<&crate::walls::Index>,

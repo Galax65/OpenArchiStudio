@@ -13,11 +13,11 @@ pub const MAX_FILL_POINTS: usize = MAX_PROFILE * MAX_RINGS;
 /// The most text types one object may hold of its own.
 pub const MAX_TEXT_TYPES: usize = 64;
 
-impl ObjectDefinition {
-    /// The text type `name` its lettering is in: its own of that name, else the project's (an object made before objects had
-    /// text types names the project's); none, where neither has it.
-    pub fn text_type<'a>(&'a self, project: &'a crate::model::Model, name: &str) -> Option<&'a crate::text::TextType> {
-        self.text_types.get(name).or_else(|| project.text_types.get(name))
+impl crate::model::Model {
+    /// The text type `name` the lettering of `object` is in: its own of that name, else the project's (an object made before
+    /// objects had text types names the project's); none, where neither has it.
+    pub fn text_type_in<'a>(&'a self, object: &'a ObjectDefinition, name: &str) -> Option<&'a crate::text::TextType> {
+        object.text_types.get(name).or_else(|| self.text_types.get(name))
     }
 }
 

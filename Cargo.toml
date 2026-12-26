@@ -22,8 +22,10 @@ openarchistudio-core = { path = "crates/core" }
 openarchistudio-test-support = { path = "crates/test-support" }
 openarchistudio-oas = { path = "crates/oas" }
 openarchistudio-objects = { path = "crates/object-library", default-features = false }
+openarchistudio-archicad = { path = "crates/archicad" }
+openarchistudio-features = { path = "crates/features" }
 openarchistudio-plugin = { path = "crates/plugin" }
-openarchistudio-i18n = { path = "crates/i18n", default-features = false }
+openarchistudio-i18n = { path = "crates/i18n" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
@@ -110,6 +112,8 @@ dbg_macro = "warn"
 
 # The 3D view renders in software: build the core optimised in debug builds too, so it orbits smoothly.
 [profile.dev.package.openarchistudio-core]
+opt-level = 2
+[profile.dev.package.openarchistudio-archicad]
 opt-level = 2
 
 # Opening a PLN translates the scripts of every library part it places.

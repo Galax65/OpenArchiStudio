@@ -794,7 +794,7 @@ pub fn place(m: &Model, t: &GroupType, x: &Member, f: &Frame) -> Result<Element,
     // A door's wall in the type: its length is its length placed.
     let host_len = |g: Guid| -> Option<f64> {
         t.members.iter().find(|y| y.guid == g).and_then(|y| match &y.element {
-            Element::Wall(w) => Some(crate::walls::Axis::of(w).length()),
+            Element::Wall(w) => Some(w.axis().length()),
             _ => None,
         })
     };
@@ -815,7 +815,7 @@ pub fn place(m: &Model, t: &GroupType, x: &Member, f: &Frame) -> Result<Element,
 /// or the view to tokens), and taken back to the group's frame.
 pub fn capture(m: &Model, e: &Element, p: Placement, map: &BTreeMap<Guid, Guid>, kind: Kind) -> Result<Element, String> {
     let len = match e {
-        Element::Door(o) | Element::Window(o) => m.wall(o.host).map(|w| crate::walls::Axis::of(w).length()),
+        Element::Door(o) | Element::Window(o) => m.wall(o.host).map(|w| w.axis().length()),
         _ => None,
     };
     let back = p.backward();
@@ -1340,15 +1340,15 @@ impl RepeatingDetail {
     pub fn count(&self) -> usize {
         self.places().map_or(0, |p| p.len())
     }
+}
 
-    /// Each repeat's members, placed.
-    pub fn members(&self, m: &Model) -> Vec<Element> {
-        self.places()
-            .unwrap_or_default()
-            .into_iter()
-            .flat_map(|(at, angle)| placed_type(m, &self.type_name, self.view, Placement { at, angle, mirrored: self.mirrored }))
-            .collect()
-    }
+/// The members of each repeat of `r`, placed.
+pub fn repeats(m: &Model, r: &RepeatingDetail) -> Vec<Element> {
+    r.places()
+        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|(at, angle)| placed_type(m, &r.type_name, r.view, Placement { at, angle, mirrored: r.mirrored }))
+        .collect()
 }
 
 /// What [`Model::check`] holds group instance `e` (element `id`, `who`) to: its type's, each member once, each slot one of

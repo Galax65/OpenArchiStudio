@@ -14,7 +14,7 @@ use openarchistudio_core::model::{Element, Id, Line, Model, TOL, Wall};
 use openarchistudio_core::render::View;
 use openarchistudio_core::sketch::{self as solver, Problem, SketchLine};
 use openarchistudio_core::units::Units;
-use openarchistudio_core::walls::{self, Axis, Face};
+use openarchistudio_core::walls::{self, Face};
 use serde_json::json;
 
 use crate::canvas::{box_shapes, tag};
@@ -678,7 +678,7 @@ fn on(x: P2, a: P2, b: P2) -> bool {
 /// on the location line, the side of an earlier pick of the same wall, and the interior side when there is none. `core`
 /// takes the core face rather than the finish.
 pub(crate) fn picked_face(m: &Model, id: Id, w: &Wall, at: P2, picks: &BTreeMap<usize, Pick>, core: bool, flip: bool) -> Face {
-    let side = Axis::of(w).project(at).1;
+    let side = w.axis().project(at).1;
     let centre = walls::centre(m, w);
     let left = if (side - centre).abs() <= TOL {
         picks.iter().rev().find(|(_, p)| p.wall == id).is_none_or(|(_, p)| !matches!(p.face, Face::InteriorFinish | Face::InteriorCore))

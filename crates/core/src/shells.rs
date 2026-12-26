@@ -336,7 +336,7 @@ impl Shell {
     }
 
     /// Its body in its own axes, `thickness` thick, a solid between each two of `depths`, mm from its reference surface.
-    pub(crate) fn body(&self, thickness: f64, depths: &[f64]) -> Result<Body, String> {
+    pub fn body(&self, thickness: f64, depths: &[f64]) -> Result<Body, String> {
         body::build(self, thickness, depths)
     }
 

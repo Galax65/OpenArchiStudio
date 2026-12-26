@@ -1,0 +1,1190 @@
+//! Experimental, read-only import of the observed Archicad 27 and 30 project layouts.
+//! The decoder only produces data. Commands are chosen here and executed on a
+//! private session, never parsed from file text or run against the live model.
+mod content;
+mod embedded;
+mod hatch;
+mod layers;
+mod library;
+mod library_objects;
+mod lighting;
+mod line_types;
+mod marks;
+mod object_definitions;
+pub use library::source_report;
+mod catalogues;
+mod categories;
+mod classifications;
+mod objects;
+mod openings;
+mod overrides;
+mod paper;
+mod properties;
+mod publishers;
+mod report_fields;
+mod resources;
+mod rof;
+mod schedules;
+mod selection_groups;
+mod shells;
+mod solids;
+mod source_parameters;
+mod stored;
+mod views;
+mod wall_cuts;
+mod wall_sections;
+
+use object_definitions::{ObjectDefinitions, Params};
+use openarchistudio_core::{
+    engine::{Imported, Session},
+    files::is_pln,
+    model::Model,
+    progress::Progress,
+};
+use rof::{Data, Id, Records};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// Hands `session` what reads Archicad's files: a project (`open`, Import PLN) and library parts, on their own or those a
+/// project places. The core knows neither.
+pub fn attach(session: &mut Session) {
+    session.project_reader = Some(read);
+    session.object_reader =
+        Some(|paths, settings, cancelled| source_report(openarchistudio_objects::read_sources, paths, settings, cancelled));
+    #[cfg(feature = "archicad")]
+    {
+        session.library_reader = Some(openarchistudio_objects::library_assets);
+        session.object_sources = Some(openarchistudio_objects::discover);
+    }
+}
+
+fn require(ok: bool, what: &str) -> Result<()> {
+    if ok { Ok(()) } else { Err(format!("PLN: {what}")) }
+}
+fn round(x: f64) -> f64 {
+    (x * 1e5).round_ties_even() / 1e5
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_sparse_project_checks_the_directory_and_can_cancel() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().set_len((128 << 20) + 1).unwrap();
+        let progress = Progress::new();
+        let error = records(file.path(), &progress).err().unwrap();
+        assert!(error.contains("ROF FDB"), "{error}");
+        progress.cancel();
+        assert_eq!(records(file.path(), &progress).err().unwrap(), openarchistudio_core::progress::CANCELLED);
+    }
+
+    #[test]
+    fn a_thin_slab_retains_four_vertices_and_the_external_guid() {
+        let mut s = Session::new();
+        let source = 0x78563412bc9af0de9123456789abcdef;
+        let reply = construct(&mut s, "floor", &json!({"boundary":[[0,0],[600,0],[600,1],[0,1]],"offset":32})).unwrap();
+        identify(&mut s, &reply, source).unwrap();
+        let id = reply["id"].as_u64().unwrap();
+        assert_eq!(s.model.guid(id).to_string(), "12345678-9abc-def0-9123-456789abcdef");
+        let Some(openarchistudio_core::model::Element::Floor(f)) = s.model.elements.get(id) else { panic!("missing floor") };
+        assert_eq!((f.boundary.len(), f.offset), (4, 32.));
+        s.model.check().unwrap();
+    }
+
+    #[test]
+    fn the_host_rejects_an_overlapping_import_without_losing_the_first_opening() {
+        let mut s = Session::new();
+        let wall = s.execute("wall", &json!({"points":[[0,0],[4000,0]],"height":5200})).unwrap()["ids"][0].clone();
+        for (index, sill) in [0., 2600., 2500.].into_iter().enumerate() {
+            let reply = construct(&mut s, "door", &json!({"wall":wall,"offset":2000,"sill":sill})).unwrap();
+            let result = identify(&mut s, &reply, 0x78563412bc9af0de9123456789abcdef + index as u128);
+            assert_eq!(result.is_ok(), index != 2, "{result:?}");
+        }
+        assert_eq!(s.model.rare("door").len(), 2);
+        s.model.check().unwrap();
+    }
+}
+
+/// Match the physical eave loop to the bearing polygon by direction
+/// and signed distance. Its first vertex need not be the same.
+fn eave_loop(v: Data<'_>, pivots: &[[f64; 2]], offsets: &[f64]) -> Result<Vec<[f64; 2]>> {
+    use openarchistudio_core::geom::{self, P2};
+
+    let n = pivots.len();
+    let at = 651 + 712 * n;
+    require(v.int(at)? == n + 1 && v.int(at + 8)? == 1, "roof eave contour")?;
+    let mut rim = (0..=n).map(|i| v.point::<2>(at + 28 + i * 16)).collect::<Result<Vec<_>>>()?;
+    require(rim.pop() == rim.first().copied(), "open eave contour")?;
+    let point = |[x, y]: [f64; 2]| P2(x, y);
+    let pivot: Vec<_> = pivots.iter().copied().map(point).collect();
+    let side = geom::area(&pivot).signum();
+    let outer: Vec<_> = rim.iter().copied().map(point).collect();
+    if side != geom::area(&outer).signum() {
+        rim.reverse();
+    }
+    for _ in 0..n {
+        let matches = geom::ring_edges(&pivot).zip(offsets).enumerate().all(|(i, ((a, b), d))| {
+            let inward = (b - a).unit().perp() * side;
+            *d >= 0. && [rim[i], rim[(i + 1) % n]].into_iter().all(|p| ((point(p) - a).dot(inward) + d).abs() <= 0.01)
+        });
+        if matches {
+            return Ok(rim);
+        }
+        rim.rotate_left(1);
+    }
+    Err("eave and bearing lines do not agree".into())
+}
+
+fn records(source: &Path, progress: &Progress) -> Result<Records> {
+    records_with_cancel(source, progress, &|| false)
+}
+
+fn records_with_cancel(source: &Path, progress: &Progress, cancelled: &dyn Fn() -> bool) -> Result<Records> {
+    progress.check()?;
+    progress.phase(openarchistudio_i18n::ui_msg!("Reading the file"), 0, 0, 3);
+    let input = std::fs::File::open(source).map_err(|e| e.to_string())?;
+    rof::decode(input, progress, cancelled)
+}
+
+/// A project as the engine takes it (`openarchistudio_core::engine::ProjectReader`).
+pub fn read(source: &Path, progress: Arc<Progress>, reader: Option<openarchistudio_core::engine::LibraryReader>) -> Result<Imported> {
+    let db = records(source, &progress)?;
+    let mut project = Project::new(&db, &progress)?;
+    project.session.library_reader = reader;
+    if let Some(name) = source.file_stem().and_then(|s| s.to_str()) {
+        project.session.model_mut().name = name.to_owned();
+    }
+    project.build(source)?;
+    progress.check()?;
+    let model = project.session.model_mut();
+    progress.check()?;
+    progress.phase(openarchistudio_i18n::ui_msg!("Checking the project"), model.elements.len() as u64, 97, 99);
+    model.resolve();
+    sync_attributes(model);
+    model.check_with_progress(Some(&progress)).map_err(|e| format!("PLN: {e}"))?;
+    progress.check()?;
+    progress.phase(openarchistudio_i18n::ui_msg!("Finalizing the project"), 0, 99, 99);
+    let compatibility = project.report.report(&db, model);
+    Ok(Imported {
+        model: project.session.model,
+        proxies: project.objects.proxies,
+        skipped_drawings: project.skipped_drawings,
+        skipped_elements: project.report.skipped.values().map(Vec::len).sum(),
+        compatibility,
+    })
+}
+
+// A library entry without a native identifier still needs the same GUID
+// on repeated reads. Use the same namespace for early folder references,
+// sketch lines and the final library pass. Explicit identities win.
+fn sync_attributes(m: &mut Model) {
+    let seed = m.uid;
+    m.sync_library_with(&mut |_, kind, name| {
+        let key = format!("{}/{name}", kind.map_or_else(|| "part".to_owned(), ToString::to_string));
+        openarchistudio_core::ids::Guid::seeded(seed, openarchistudio_core::import::seed(key.as_bytes()))
+    });
+}
+
+struct Wall {
+    offsets: HashMap<Id, f64>,
+    id: Value,
+    level: i32,
+    length: f64,
+    surface: usize,
+    reversed: bool,
+    base_offset: f64,
+}
+struct Level {
+    source: Id,
+    name: String,
+    elevation: f64,
+}
+struct Project<'a> {
+    db: &'a Records,
+    progress: &'a Progress,
+    session: Session,
+    levels: BTreeMap<i32, Level>,
+    databases: HashMap<Id, i32>,
+    line_types: HashMap<usize, String>,
+    fill_names: HashMap<usize, String>,
+    building_names: HashMap<usize, String>,
+    surfaces: HashMap<usize, String>,
+    materials: HashMap<usize, usize>,
+    types: HashSet<String>,
+    walls: HashMap<Id, Wall>,
+    floor_styles: HashMap<Id, (usize, usize)>,
+    objects: ObjectDefinitions,
+    library: library_objects::LibraryObjects,
+    skipped_drawings: usize,
+    report: Compatibility,
+}
+
+// The ROF identifier uses Windows GUID field order. Assign it before a
+// dependent element can hold a reference to the newly built host.
+fn native_guid(id: Id) -> openarchistudio_core::ids::Guid {
+    let mut b = id.to_be_bytes();
+    b[..4].reverse();
+    b[4..6].reverse();
+    b[6..8].reverse();
+    openarchistudio_core::ids::Guid::from_u128(u128::from_be_bytes(b))
+}
+
+fn identify(session: &mut Session, reply: &Value, id: Id) -> Result<()> {
+    identify_checked(session, reply, id, |m, key| m.check_import_element(key))
+}
+
+fn identify_checked(session: &mut Session, reply: &Value, id: Id, check: impl FnOnce(&mut Model, u64) -> Result<()>) -> Result<()> {
+    let key = reply["id"].as_u64().or_else(|| reply["ids"][0].as_u64()).ok_or("PLN: no created element")?;
+    let elements = &mut session.model_mut().elements;
+    let element = elements.get(key).cloned().ok_or("PLN: missing created element")?;
+    let result = elements.insert_as(key, native_guid(id), element).and_then(|()| check(session.model_mut(), key));
+    if result.is_err() {
+        session.model_mut().elements.remove(key);
+    }
+    result
+}
+
+// Only for the private session discarded on failure. The enclosing open
+// command commits a single checked model. Thousands of undo snapshots and
+// whole-model validations here would make loading a project quadratic.
+fn construct(s: &mut Session, name: &'static str, p: &Value) -> Result<Value> {
+    require(
+        matches!(
+            name,
+            "type"
+                | "material"
+                | "wall"
+                | "stair"
+                | "railing"
+                | "floor"
+                | "roof"
+                | "shell"
+                | "column"
+                | "beam"
+                | "paint"
+                | "filled_region"
+                | "object"
+                | "window"
+                | "door"
+                | "component"
+                | "sheet"
+                | "master_layout"
+                | "place"
+                | "elevation"
+                | "browser_folder"
+                | "browser_organization"
+        ),
+        "unsupported construction",
+    )?;
+    if name == "floor" {
+        return openarchistudio_core::commands::floor_with_vertices(s, p, true);
+    }
+    let command = openarchistudio_core::engine::find(name).ok_or("PLN: missing constructor")?;
+    (command.run)(s, p)
+}
+
+#[derive(Default)]
+struct Compatibility {
+    missing_fonts: BTreeMap<String, String>,
+    skipped: BTreeMap<String, Vec<String>>,
+    partial: BTreeMap<String, Vec<String>>,
+    // A witness can belong to two segments. Classify its source only once.
+    witness_sources: BTreeMap<openarchistudio_core::ids::Guid, &'static str>,
+}
+
+impl Compatibility {
+    fn skip(&mut self, kind: &str, id: Id, why: &str) {
+        self.skipped.entry(format!("{kind}: {why}")).or_default().push(native_guid(id).to_string());
+    }
+    fn partial(&mut self, id: Id, why: &str) {
+        self.partial.entry(why.to_owned()).or_default().push(native_guid(id).to_string());
+    }
+    fn report(&self, db: &Records, m: &Model) -> Value {
+        use openarchistudio_core::model::{Element, WitnessAttachment};
+        let mut witnesses = BTreeMap::new();
+        let mut segments = 0;
+        let mut detached = 0;
+        for (_, e) in m.elements.iter() {
+            let Element::Dimension3D(d) = e else { continue };
+            let Some(chain) = d.chain.as_deref() else { continue };
+            segments += 1;
+            detached += usize::from(chain.detached);
+            for (&key, a) in chain.witnesses.iter().zip(&chain.anchors) {
+                let link = match a {
+                    None => self.witness_sources.get(&key).copied().unwrap_or("unresolved"),
+                    Some(a) => match a.attachment {
+                        Some(WitnessAttachment::Drawing { .. }) => "drawing_curve",
+                        Some(WitnessAttachment::Boundary { .. }) => "sketch_vertex",
+                        Some(WitnessAttachment::Object { .. }) => "object_axes",
+                        None => "host_bounds",
+                    },
+                };
+                witnesses.insert(key, link);
+            }
+        }
+        let mut links = BTreeMap::<_, usize>::new();
+        for kind in witnesses.into_values() {
+            *links.entry(kind).or_default() += 1;
+        }
+        let mut classes = BTreeMap::new();
+        for (&class, &count) in &db.classes {
+            classes.insert(native_guid(class).to_string(), json!({"records":count, "role":rof::role(class)}));
+        }
+        json!({"records":db.classes.values().sum::<usize>(), "classes":classes,
+            "dimensions":{"segments":segments,"detached_segments":detached,"witnesses":links},
+            "skipped":self.skipped,"partial":self.partial,"missing_fonts":self.missing_fonts,
+            "unresolved": ["library scripts and dependencies", "view settings and layers", "dimensions and annotations", "layout graphics and external files"]})
+    }
+}
+
+// AC27 stores a variable UTF-16 user ID immediately before the wall axis.
+fn wall_start(v: Data<'_>) -> Result<usize> {
+    let len = v.int(122)?;
+    require(len <= 65536, "wall id length")?;
+    Ok(126 + 2 * len)
+}
+
+// A polygonal wall has an extra variable-length contour before the usual
+// section fields. Its two station indices are not the wall flip flag.
+fn wall_fields(v: Data<'_>, at: usize) -> Result<usize> {
+    if v.byte(at + 209)? != 1 {
+        return Ok(at);
+    }
+    let n = v.int(at + 249)?;
+    require(
+        (4..=100_000).contains(&n)
+            && v.short(at + 215)? == 31
+            && v.int(at + 253)? == 0
+            && v.int(at + 257)? == 1
+            && v.int(at + 210)? == 127 + 24 * n,
+        "unsupported wall contour",
+    )?;
+    Ok(at + 14 + v.int(at + 210)?)
+}
+
+fn wall_outline(v: Data<'_>, at: usize) -> Result<Vec<openarchistudio_core::geom::P2>> {
+    use openarchistudio_core::geom::P2;
+    let [x, y, a, b] = v.point(at)?;
+    let start = P2(x, y);
+    let axis = P2(a, b) - start;
+    let len = axis.length();
+    require(len > 0.001, "wall length")?;
+    let mut profile = Vec::new();
+    for j in 0..v.int(at + 249)? {
+        let [x, y] = v.point(at + 277 + 16 * j)?;
+        let delta = P2(x, y) - start;
+        profile.push(P2(delta.dot(axis) / (len * len), axis.cross(delta) / len));
+    }
+    require(profile.first() == profile.last(), "open wall outline")?;
+    profile.pop();
+    Ok(profile)
+}
+
+/// The reference line of a polygonal wall need not follow any particular
+/// face. Door and window positions use its local axes. Align the editable
+/// stations with the common opening direction, preserving every vertex.
+struct HostingAxis {
+    ends: [openarchistudio_core::geom::P2; 2],
+    profile: Vec<openarchistudio_core::geom::P2>,
+    thickness: f64,
+    offsets: HashMap<Id, f64>,
+}
+fn hosting_axis(db: &Records, v: Data<'_>, at: usize) -> Result<HostingAxis> {
+    use openarchistudio_core::geom::P2;
+    let [x, y, a, b] = v.point(at)?;
+    let origin = P2(x, y);
+    let u = (P2(a, b) - origin).unit();
+    let world = |p: P2| origin + u * p.0 + u.perp() * p.1;
+    let length = (P2(a, b) - origin).length();
+    let ring = wall_outline(v, at)?.into_iter().map(|p| P2(p.0 * length, p.1)).collect::<Vec<_>>();
+    let mut basis: Option<(P2, P2)> = None;
+    let mut positions = Vec::new();
+    for id in db.many(v, "door").into_iter().chain(db.many(v, "window")) {
+        let d = db.get(id);
+        let [x, y] = d.point(255)?;
+        let p = P2(x, y);
+        let n = P2(d.number(271)?, d.number(279)?);
+        require((n.length() - 1.).abs() < 1e-5, "opening normal")?;
+        let (start, normal) = *basis.get_or_insert((p, n.unit()));
+        require(normal.cross(n).abs() < 1e-5 && (p - start).dot(normal).abs() < 0.1, "multiple hosting planes")?;
+        positions.push((id, p));
+    }
+    let (p, n) = basis.ok_or("no polygonal inserts")?;
+    let tangent = n.perp();
+    let station = |q: P2| (q - p).dot(tangent);
+    let min = ring.iter().map(|&q| station(q)).fold(f64::INFINITY, f64::min);
+    let max = ring.iter().map(|&q| station(q)).fold(f64::NEG_INFINITY, f64::max);
+    require(max - min > 0.001, "wall length")?;
+    let mut depth = f64::INFINITY;
+    for (a, b) in openarchistudio_core::geom::ring_edges(&ring) {
+        let (x, y) = (station(a), station(b));
+        if (x > 0.) != (y > 0.) {
+            let hit = (a + (b - a) * (x / (x - y)) - p).dot(n);
+            if hit > 0.1 {
+                depth = depth.min(hit);
+            }
+        }
+    }
+    require(depth.is_finite(), "missing opposite face")?;
+    let center = p + n * (depth / 2.);
+    let ends = [min, max].map(|s| world(center + tangent * s));
+    let profile = ring.iter().map(|&q| P2((station(q) - min) / (max - min), tangent.cross(q - center))).collect();
+    let offsets = positions.into_iter().map(|(id, q)| (id, station(q) - min)).collect();
+    Ok(HostingAxis { ends, profile, thickness: round(depth), offsets })
+}
+
+fn wall_dimensions(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
+    let i = wall_start(v)?;
+    let [t, other] = v.point(i + 77)?;
+    let height = v.mm(i + 153)?;
+    let fields = wall_fields(v, i)?;
+    require(matches!(v.short(fields + 225)?, 1 | 3) && v.int(fields + 215)? <= 65535, "wall structure")?;
+    if fields != i {
+        let ring = wall_outline(v, i)?;
+        require(openarchistudio_core::geom::area(&ring).abs() > 0. && t > 0. && height > 0., "degenerate polygonal wall")?;
+        return Ok((t, height));
+    }
+    require(matches!(v.int(i + 40)?, 1 | 3), "wall axis")?;
+    require(t > 0. && t == other && height > 0., "wall section")?;
+    Ok((t, height))
+}
+
+// Two AC27 slab layouts are in use. A texture transform can precede
+// the polygon table. Verify closed contours and cumulative ends for both.
+fn slab(v: Data<'_>, p: &mut Value) -> Result<(usize, f64, usize)> {
+    let n = v.int(110)?;
+    require(n <= 65536, "slab id length")?;
+    let shift = n * 2;
+    let thickness = v.mm(shift + 131)?;
+    require(thickness > 0., "slab thickness")?;
+    p["offset"] = json!(round(v.mm(shift + 114)? + v.mm(shift + 123)?));
+    let contour = |at: usize| -> Result<(Value, usize)> {
+        let (n, arcs, k) = (v.int(at)?, v.int(at + 4)?, v.int(at + 8)?);
+        require((4..=65536).contains(&n) && (1..=n / 4).contains(&k), "slab contours")?;
+        require(arcs <= n, "slab arc count")?;
+        let points = at + 28;
+        let data = points + 16 * n;
+        let ends = data + if arcs > 0 { 16 * (arcs + 1) } else { 0 };
+        let mut sweeps = HashMap::new();
+        for i in 1..=arcs {
+            let p = data + i * 16;
+            let j = v.int(p)?;
+            let angle = v.number(p + 8)?.to_degrees();
+            require(
+                j > 0 && j < n && v.int(p + 4)? == j + 1 && angle.abs() < 360. && sweeps.insert(j, angle).is_none(),
+                "slab arc indices",
+            )?;
+        }
+        let mut start = v.int(ends)?;
+        require(start == 0 && v.int(ends + 4 * k)? == n, "contour limits")?;
+        let mut loops = Vec::new();
+        let mut sketch = Vec::<openarchistudio_core::sketch::SketchLine>::new();
+        for j in 1..=k {
+            let end = v.int(ends + 4 * j)?;
+            require(end >= start + 4 && end <= n, "slab contour")?;
+            let mut ring = (start..end).map(|i| v.point::<2>(points + 16 * i)).collect::<Result<Vec<_>>>()?;
+            if arcs > 0 {
+                for (i, pair) in ring.windows(2).enumerate() {
+                    let [x, y] = pair[0];
+                    let [a, b] = pair[1];
+                    let angle = sweeps.remove(&(start + i + 1)).unwrap_or(0.);
+                    sketch.push(
+                        openarchistudio_core::curves::Curve::arc(
+                            openarchistudio_core::geom::P2(x, y),
+                            openarchistudio_core::geom::P2(a, b),
+                            angle,
+                        )
+                        .into(),
+                    );
+                }
+            }
+            require(ring.pop() == ring.first().copied(), "open contour")?;
+            loops.push(ring);
+            start = end;
+        }
+        require(sweeps.is_empty(), "unused slab arc")?;
+        let fields = if arcs > 0 { json!({"sketch":sketch}) } else { json!({"boundary":loops[0],"openings":loops[1..]}) };
+        // The default edge finish follows the polygon, loop indices, and one
+        // 27-byte trim record for each edge (closing vertices excluded).
+        let side = ends + 81 + 8 * k + 8 * n + 27 * (n - k);
+        Ok((fields, side))
+    };
+    let (profile, side) = contour(shift + 323).or_else(|_| contour(shift + 427))?;
+    for (field, value) in profile.as_object().ok_or("floor profile")? {
+        p[field] = value.clone();
+    }
+    Ok((shift, thickness, side))
+}
+
+struct Storeys {
+    databases: HashMap<Id, i32>,
+    levels: BTreeMap<i32, Level>,
+}
+
+impl Storeys {
+    fn read(db: &Records) -> Result<Self> {
+        let mut databases = HashMap::new();
+        let mut levels = BTreeMap::new();
+        for &id in db.ids("story") {
+            let v = db.get(id);
+            let database = db.link(v, "database")?;
+            let i = i32::from(v.short(60)? as i16);
+            let name = v.text(64)?;
+            require(
+                name == db.get(database).text(49)? && !levels.contains_key(&i) && databases.insert(database, i).is_none(),
+                "storey mismatch",
+            )?;
+            levels.insert(i, Level { source: id, name, elevation: f64::NAN });
+        }
+        require(!levels.is_empty(), "no supported Archicad storeys")?;
+        if let [table] = db.ids("storeys") {
+            let v = db.get(*table);
+            let mut cursor = 52;
+            for level in levels.values_mut() {
+                require(v.text(cursor + 10)? == level.name, "storey table mismatch")?;
+                level.elevation = v.mm(cursor)?;
+                cursor += 19 + 2 * v.int(cursor + 10)?;
+            }
+        } else {
+            // A wall constrained to the next storey supplies both datums.
+            for &id in db.ids("wall") {
+                let v = db.get(id);
+                if let [vertical] = db.many(v, "vertical").as_slice() {
+                    let top = db.get(*vertical).mm(118)?;
+                    let i = *databases.get(&db.link(v, "database")?).ok_or("unknown wall storey")?;
+                    for (n, z) in [(i, top - v.mm(293)?), (i + 1, top)] {
+                        if let Some(level) = levels.get_mut(&n)
+                            && level.elevation.is_nan()
+                        {
+                            level.elevation = z;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Self { databases, levels })
+    }
+
+    fn elevation(&self, db: &Records, item: Data<'_>) -> Result<f64> {
+        let database = db.link(item, "database")?;
+        self.databases
+            .get(&database)
+            .and_then(|i| self.levels.get(i))
+            .map(|level| level.elevation)
+            .filter(|z| z.is_finite())
+            .ok_or_else(|| "unknown storey elevation".into())
+    }
+}
+
+fn building_surface(v: Data<'_>, start: usize) -> Result<usize> {
+    v.int(start + 57 + 2 * v.int(start + 37)?)
+}
+
+impl<'a> Project<'a> {
+    fn new(db: &'a Records, progress: &'a Progress) -> Result<Self> {
+        let Storeys { databases, levels } = Storeys::read(db)?;
+        let mut session = Session::new();
+        // Keep imported attribute indices local to this file.
+        session.model_mut().pen_sets = Default::default();
+        for (i, level) in levels.values().enumerate() {
+            require(level.elevation.is_finite(), "missing storey elevation")?;
+            let mut p = json!({"name":level.name,"elevation":level.elevation});
+            let cmd = if i < 2 {
+                p["id"] = json!(100000 + i);
+                "modify"
+            } else {
+                "level"
+            };
+            let reply = session.execute(cmd, &p)?;
+            // The first two levels reuse the starter elements. Bind all
+            // levels to the story, which is also the saved plan's source.
+            identify(&mut session, if i < 2 { &p } else { &reply }, level.source)?;
+        }
+        // The starter template has already assigned random IDs. No
+        // imported element refers to the template at this point.
+        let model = session.model_mut();
+        let project_id = db
+            .ids("project-fields")
+            .first()
+            .copied()
+            .or_else(|| levels.values().next().map(|l| l.source))
+            .ok_or("missing project identity")?;
+        model.uid = openarchistudio_core::import::seed(&project_id.to_be_bytes());
+        model.library = Default::default();
+        model.forget_parts();
+        sync_attributes(model);
+        Ok(Self {
+            db,
+            progress,
+            session,
+            levels,
+            databases,
+            line_types: HashMap::new(),
+            fill_names: HashMap::new(),
+            building_names: HashMap::new(),
+            surfaces: HashMap::new(),
+            materials: HashMap::new(),
+            types: HashSet::new(),
+            walls: HashMap::new(),
+            floor_styles: HashMap::new(),
+            objects: ObjectDefinitions::default(),
+            library: Default::default(),
+            skipped_drawings: 0,
+            report: Compatibility::default(),
+        })
+    }
+    fn build(&mut self, source: &Path) -> Result<()> {
+        let db = self.db;
+        let kinds =
+            ["wall", "floor", "stair", "railing", "roof", "multi-roof", "column", "morph", "shell", "beam", "window", "door", "opening"];
+        let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
+        self.progress.phase(
+            openarchistudio_i18n::ui_msg!("Building model geometry"),
+            (count + db.ids("surface").len() + db.ids("object").len()) as u64,
+            20,
+            49,
+        );
+        let (pictures, placed) = self.fill_attributes(source)?;
+        self.attributes(pictures)?;
+        self.line_types()?;
+        self.library = library_objects::LibraryObjects::new(placed, |id| objects::coat(db.get(id)));
+        self.objects()?;
+        for kind in ["elevation", "interior-elevation"] {
+            for &id in db.ids(kind) {
+                if db.link(db.get(id), "interior-plane").is_ok() {
+                    continue;
+                }
+                self.report.skip(kind, id, "unsupported class");
+            }
+        }
+        for kind in kinds {
+            for &id in db.ids(kind) {
+                self.progress.check()?;
+                let v = db.get(id);
+                let result = if kind == "opening" {
+                    self.wall_cut(id, v)
+                } else {
+                    let floor = *self.databases.get(&db.link(v, "database")?).ok_or("unknown storey")?;
+                    self.element(kind, id, v, floor)
+                };
+                if let Err(e) = result {
+                    self.report.skip(kind, id, &e);
+                }
+                self.progress.step(1);
+            }
+        }
+        require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
+        self.objects.install(&mut self.session, self.progress, &mut self.report)?;
+        // A wall lists its independent openings in evaluation order. The
+        // physical order of their records in the archive is unrelated.
+        for &wall in db.ids("wall") {
+            let links = db.many(db.get(wall), "opening");
+            for (position, id) in links.into_iter().enumerate() {
+                if let Some(openarchistudio_core::model::Element::Component(c)) = self.session.model_mut().elements.get_mut(native_guid(id))
+                    && let Some(h) = c.host.as_mut()
+                    && matches!(h.host, openarchistudio_core::hosting::HostRef::Face { element, .. } if element == native_guid(wall))
+                {
+                    h.cut_order = Some(u32::try_from(position).map_err(|_| "opening order overflow")?);
+                }
+            }
+        }
+        self.progress.check()?;
+        self.progress.phase(openarchistudio_i18n::ui_msg!("Preparing views and attributes"), 0, 62, 62);
+        self.source_parameters()?;
+        self.element_marks()?;
+        self.category_values()?;
+        self.column_joins()?;
+        self.saved_views()?;
+        // A witness can snap to a plan line or the edge of a fill in
+        // an elevation. Install these hosts before binding any chain.
+        self.progress.check()?;
+        self.progress.phase(openarchistudio_i18n::ui_msg!("Preparing graphics and dimensions"), 0, 68, 68);
+        let owners = self.dimension_sources()?;
+        self.palettes()?;
+        let ink = self.model_graphics()?;
+        self.document_dimensions(owners)?;
+        self.book(ink)?;
+        self.progress.check()?;
+        self.progress.phase(openarchistudio_i18n::ui_msg!("Loading layers and project settings"), 0, 90, 90);
+        self.publishers()?;
+        self.graphic_attributes()?;
+        for &id in db.ids("arc") {
+            if self.session.model.elements.get(native_guid(id)).is_none() {
+                self.report.skip("arc", id, "unresolved drawing or curve");
+            }
+        }
+        let schedule_layers = self.project_layers()?;
+        self.selection_groups()?;
+        self.classifications()?;
+        self.project_properties()?;
+        self.project_resources(&schedule_layers)?;
+        self.progress.check()?;
+        self.progress.phase(openarchistudio_i18n::ui_msg!("Joining model elements"), 0, 94, 94);
+        self.wall_trims()?;
+        self.wall_joins()?;
+        self.solid_joins()
+    }
+    fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
+        for role in ["surface", "building"] {
+            for &id in self.db.ids(role) {
+                self.progress.check()?;
+                let v = self.db.get(id);
+                let name = v.text(55)?;
+                let start = 59 + 2 * v.int(55)?;
+                let index = v.int(start + 2)?;
+                require(!name.trim().is_empty(), "empty material name")?;
+                if role == "surface" {
+                    let channel = |i| v.short(start + i).map(|x| (x + 128) / 257);
+                    let color = [channel(37)? as u8, channel(39)? as u8, channel(41)? as u8];
+                    let alpha = v.short(start + 49)?;
+                    require(alpha <= 100 && self.surfaces.insert(index, name.clone()).is_none(), "invalid surface")?;
+                    // Install the complete attribute before pruning orphan pictures.
+                    // An individual material edit would drop tiles needed by later surfaces.
+                    let mat = self.session.model_mut().materials.entry(name.clone()).or_default();
+                    mat.color = color;
+                    mat.surface_index = Some(index);
+                    mat.transparency = alpha as u8;
+                    if let Some((reference, texture)) = pictures.remove(&id) {
+                        mat.texture_reference = Some(reference);
+                        mat.texture = texture;
+                    }
+                    if let Ok(key) = v.int(start + 71)
+                        && let Some(fill) = self.fill_names.get(&key)
+                    {
+                        mat.surface_pattern = Some(fill.clone());
+                    }
+                    self.progress.step(1);
+                } else {
+                    let surface = building_surface(v, start)?;
+                    if let Err(why) = self.building_attribute(v, start, index, surface, name) {
+                        self.report.partial(id, &why);
+                    }
+                    require(self.materials.insert(index, surface).is_none(), "ambiguous material")?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn building_attribute(&mut self, v: Data<'_>, start: usize, index: usize, surface: usize, mut name: String) -> Result<()> {
+        let finish = self.finish(surface)?.to_owned();
+        let m = self.session.model_mut();
+        let mut mat = m.materials.get(&finish).ok_or("building surface")?.clone();
+        let pos = start + 41 + 2 * v.int(start + 37)?;
+        let key = v.int(pos + 6)?;
+        mat.cut_pattern = Some(self.fill_names.get(&key).ok_or("missing cut fill")?.clone());
+        mat.density = v.number(pos + 32)?;
+        // The serialized intersection rank is a linear internal scale.
+        let priority = ((v.int(pos)? as f64 - 4298.) / 1.613).round().clamp(0., 999.) as u16;
+        let foreground = u8::try_from(v.short(pos + 10)?).map_err(|_| "building pen")?;
+        let background = v.short(pos + 12)? as i16;
+        require(
+            foreground > 0 && (-1..=255).contains(&background) && (0.0..=openarchistudio_core::takeoff::MAX_DENSITY).contains(&mat.density),
+            "building properties",
+        )?;
+        mat.building = Some(openarchistudio_core::model::BuildingMaterial {
+            source_index: Some(index),
+            code: v.text(start + 37)?,
+            finish,
+            priority,
+            foreground,
+            background,
+            orientation: match v.short(pos + 14)? {
+                2 => openarchistudio_core::model::FillOrientation::Element,
+                3 => openarchistudio_core::model::FillOrientation::Layer,
+                _ => openarchistudio_core::model::FillOrientation::Project,
+            },
+            conductivity: v.number(pos + 24)?,
+            heat_capacity: v.number(pos + 40)?,
+            collisions: v.byte(pos + 61)? != 0,
+            embodied_energy: v.number(pos + 62)?,
+            embodied_carbon: v.number(pos + 70)?,
+            ..Default::default()
+        });
+        if m.materials.contains_key(&name) {
+            name = format!("{name} · {index}");
+        }
+        require(!m.materials.contains_key(&name), "duplicate construction name")?;
+        self.building_names.insert(index, name.clone());
+        m.materials.insert(name, mat);
+        Ok(())
+    }
+    fn base(&self, v: Data<'_>, at: usize) -> Result<usize> {
+        let key = v.int(at)?;
+        self.materials.contains_key(&key).then_some(key).ok_or_else(|| "unknown building material".into())
+    }
+    fn finish(&self, i: usize) -> Result<&str> {
+        self.surfaces.get(&i).map(String::as_str).ok_or_else(|| "unknown surface".into())
+    }
+    fn element(&mut self, kind: &'static str, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
+        let db = self.db;
+        let level = native_guid(self.levels[&floor].source);
+        let mut p = json!({"level":level});
+        let mut circular = false;
+        let mut finishes = Vec::new();
+        let mut hosting = None;
+        let mut wall_section = None;
+        let (base, dims) = match kind {
+            "wall" => {
+                let at = wall_start(v)?;
+                let [x, y, u, w] = v.point(at)?;
+                let (mut t, height) = wall_dimensions(db, v)?;
+                require((x - u).hypot(y - w) > 0.001, "wall length")?;
+                let fields = wall_fields(v, at)?;
+                // The two ordering words after the layer and story fields
+                // survive a save to a newer file and a change of record order.
+                p["takeoff_order"] = json!([v.int(100)?, v.int(104)?]);
+                let reversed = fields == at && v.int(at + 40)? == 1;
+                if fields != at {
+                    // First and last exterior edges, inclusive. The chain
+                    // can pass the last vertex and continue at the first.
+                    let (first, last, n) = (v.int(at + 32)?, v.int(at + 36)?, v.int(at + 249)? - 1);
+                    if (1..=n).contains(&first) && (1..=n).contains(&last) {
+                        let count = (last + n - first) % n + 1;
+                        p["exterior_edges"] = json!((0..count).map(|i| (first - 1 + i) % n + 1).collect::<Vec<_>>());
+                    } else {
+                        self.report.partial(id, "polygonal wall without a valid exterior edge chain");
+                    }
+                    hosting = hosting_axis(db, v, at).ok();
+                    if let Some(axis) = &hosting {
+                        p["opening_depth"] = json!(axis.thickness);
+                        p["plan_profile"] = json!(axis.profile);
+                        self.report.partial(id, "polygonal wall with opening-aligned reference axis");
+                    } else {
+                        p["plan_profile"] = json!(wall_outline(v, at)?);
+                    }
+                } else if v.short(fields + 225)? == 3 {
+                    match wall_sections::read(db, v, &self.building_names) {
+                        Ok(profile) => {
+                            let (lo, hi) = profile.bounds();
+                            t = round(hi.0 - lo.0);
+                            wall_section = Some(profile);
+                            self.report.partial(id, "wall section with skin materials, no profile modifiers");
+                        }
+                        Err(_) => self.report.partial(id, "profiled wall approximated by rectangular section"),
+                    }
+                }
+                let reference = if v.short(47)? == 131 { 239 } else { 245 };
+                p["location"] = json!(match v.byte(fields + reference)? {
+                    0 => "exterior-finish",
+                    1 => "centre",
+                    2 => "interior-finish",
+                    _ => return Err("wall reference".into()),
+                });
+                p["points"] = if reversed { json!([[u, w], [x, y]]) } else { json!([[x, y], [u, w]]) };
+                if let Some(profile) = &wall_section {
+                    let (lo, hi) = profile.bounds();
+                    p["location"] = json!(if lo.0.abs() < 0.001 {
+                        "interior-finish"
+                    } else if hi.0.abs() < 0.001 {
+                        "exterior-finish"
+                    } else {
+                        "centre"
+                    });
+                }
+                if let Some(axis) = &hosting {
+                    p["points"] = json!(axis.ends);
+                    p["location"] = json!("centre");
+                }
+                p["height"] = json!(height);
+                p["base_offset"] = json!(v.mm(at + 161)?);
+                let base = self.base(v, fields + 215)?;
+                let mut surfaces = [self.materials[&base]; 3];
+                for (n, i) in [56, 62, 68].into_iter().enumerate() {
+                    if v.byte(at + i)? == 1 {
+                        surfaces[n] = v.int(at + i + 2)?;
+                    }
+                }
+                let [outside, inside, side] = surfaces;
+                if side != outside && side != inside {
+                    self.report.partial(id, "independent wall end finish");
+                }
+                if outside == inside && side == outside {
+                    finishes.push(("all", outside));
+                } else {
+                    finishes.extend([("exterior", outside), ("interior", inside)]);
+                }
+                (base, vec![t])
+            }
+            "floor" => {
+                let (shift, thickness, side) = slab(v, &mut p)?;
+                p["home_plan_only"] = json!(true);
+                self.floor_styles.insert(id, (shift, side));
+                for (face, at) in [("top", shift + 144), ("bottom", shift + 153), ("sides", side)] {
+                    if v.byte(at - 3) == Ok(1)
+                        && let Ok(i) = v.int(at)
+                    {
+                        finishes.push((face, i));
+                    }
+                }
+                (self.base(v, shift + 187)?, vec![thickness])
+            }
+            "multi-roof" => {
+                require(v.int(390)? == 5 && v.int(398)? == 1, "multi-roof contour")?;
+                let pts = (0..5).map(|i| v.point::<2>(418 + i * 16)).collect::<Result<Vec<_>>>()?;
+                require(pts[0] == pts[4], "open roof contour")?;
+                let mut gables = Vec::new();
+                let mut slopes = [0.; 4];
+                let mut offsets = [0.; 4];
+                let mut pitch = None;
+                for (i, slope) in slopes.iter_mut().enumerate() {
+                    let at = 626 + 712 * i;
+                    require(v.short(at - 2)? == 5, "multi-roof edge block")?;
+                    let angle = v.number(at)?;
+                    offsets[i] = v.mm(at + 33)?;
+                    if (angle - 90.).abs() < 1e-6 {
+                        gables.push(i);
+                    } else {
+                        require(angle > 0. && angle < 90., "unsupported roof pitch")?;
+                        *slope = angle;
+                        pitch = Some(angle);
+                    }
+                }
+                let pitch = pitch.ok_or("missing pitched roof edge")?;
+                p = json!({"level":level,"boundary":pts[..4],"offset":v.mm(340)?,"slope":pitch,"slopes":slopes,"gables":gables});
+                match eave_loop(v, &pts[..4], &offsets) {
+                    Ok(rim) => {
+                        p["boundary"] = json!(rim);
+                        p["pivot_offsets"] = json!(offsets);
+                    }
+                    Err(reason) => self.report.partial(id, &reason),
+                }
+                (self.base(v, 189)?, vec![v.mm(141)?])
+            }
+            "roof" => {
+                let pts = (0..5).map(|i| v.point::<2>(462 + i * 16)).collect::<Result<Vec<_>>>()?;
+                require(pts[0] == pts[4], "roof contour")?;
+                let axis = [v.point::<2>(357)?, v.point(373)?];
+                // The eave is clipped by the end walls. Its reference line
+                // can extend beyond either corner of the actual footprint.
+                let origin = openarchistudio_core::geom::P2(axis[0][0], axis[0][1]);
+                let end = openarchistudio_core::geom::P2(axis[1][0], axis[1][1]);
+                require(origin.dist(end) > 0.001, "roof axis length")?;
+                let dir = (end - origin).unit();
+                let side = pts
+                    .windows(2)
+                    .position(|pair| pair.iter().all(|&[x, y]| dir.cross(openarchistudio_core::geom::P2(x, y) - origin).abs() < 0.01))
+                    .ok_or("roof axis")?;
+                self.report.partial(id, "pitched roof with vertical end cuts");
+                let gables: Vec<_> = (0..4).filter(|&j| j != side).collect();
+                p = json!({"level":level,"boundary":pts[..4],"offset":v.mm(340)?,"slope":v.number(349)?,"gables":gables});
+                (self.base(v, 189)?, vec![v.mm(141)?])
+            }
+            "column" | "beam" => {
+                let col = kind == "column";
+                let segment = db.one(v, if col { "colseg" } else { "beamseg" })?;
+                let profile = if col && let Ok(circle) = db.one(segment, "circle-profile") {
+                    require((circle.mm(79)? - circle.mm(87)?).abs() < 0.001, "elliptical column")?;
+                    circular = true;
+                    circle
+                } else {
+                    db.one(segment, "profile")?
+                };
+                let [x, y, z, u, w, h] = v.point(if col { 119 } else { 123 })?;
+                if col {
+                    require(x == u && y == w, "sloping column")?;
+                    p = json!({"level":level,"at":[x,y],"height":h-z,"base_offset":z});
+                } else {
+                    let rise = if v.short(821) == Ok(2) { v.mm(823)? } else { 0.0 };
+                    p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"rise":rise,"justify":"top"});
+                    if rise != 0. {
+                        let chord = (u - x).hypot(w - y).hypot(h - z);
+                        let radius = chord * chord / (8. * rise.abs()) + rise.abs() / 2.;
+                        // A tangent sweep with roughly 1.25 mm radial deviation.
+                        // Preserve the same pitch on each portion of a split arc.
+                        let n = (std::f64::consts::PI * (radius / 2.5).sqrt()).floor();
+                        p["tangent_segments"] = json!(n.clamp(12., 256.) as u16);
+                    }
+                }
+                if col
+                    && segment.byte(137) == Ok(1)
+                    && let Ok(side) = segment.int(139)
+                {
+                    finishes.push(("all", side));
+                    if segment.byte(144) == Ok(1) && segment.int(146) != Ok(side) {
+                        self.report.partial(id, "separate column end finish");
+                    }
+                }
+                (self.base(segment, 119)?, vec![profile.mm(79)?, profile.mm(87)?])
+            }
+            "window" | "door" => return self.opening(id, v, kind, floor),
+            "morph" => return self.solid(id, v, floor),
+            "shell" => return self.shell(id, v, floor),
+            "stair" if v.int(6128).is_ok_and(|n| (2..=256).contains(&n)) => return self.straight_stair(id, v, floor),
+            "stair" => return self.stair(id, v, floor),
+            "railing" => return self.railing(id, v, floor),
+            _ => return Err("unsupported element".into()),
+        };
+        let kind = if kind == "multi-roof" { "roof" } else { kind };
+        let size = dims.iter().map(f64::to_string).collect::<Vec<_>>().join("x");
+        let section = if circular { "Ø" } else { "" };
+        let name = match &wall_section {
+            Some(profile) => format!("PLN {kind} {} · {size} · {base}", profile.name),
+            None => format!("PLN {kind} {section}{size} · {base}"),
+        };
+        if !self.types.contains(&name) {
+            let mat = self.building_names.get(&base).map(String::as_str).unwrap_or(self.finish(self.materials[&base])?);
+            let mut ty = json!({"category":kind,"name":name});
+            if kind == "floor" {
+                ty["tangent_arcs"] = json!(true);
+            }
+            if let Some(profile) = wall_section {
+                ty["wall_section"] = json!(profile);
+            }
+            if dims.len() == 1 {
+                ty["layers"] = json!([{"function":"structure","material":mat,"thickness":dims[0]}]);
+            } else {
+                ty["width"] = json!(dims[0]);
+                ty["depth"] = json!(dims[1]);
+                if circular {
+                    ty["round"] = json!(true);
+                    // The AC27 circular section is measured on its chords,
+                    // including in net volume and subtractions from slabs.
+                    ty["sides"] = json!(28);
+                }
+                if matches!(kind, "beam" | "column") {
+                    ty["material"] = json!(mat);
+                }
+            }
+            construct(&mut self.session, "type", &ty)?;
+            self.types.insert(name.clone());
+        }
+        p["type"] = json!(name);
+        let reply = construct(&mut self.session, kind, &p)?;
+        identify(&mut self.session, &reply, id)?;
+        if kind == "wall" {
+            let at = wall_start(v)?;
+            let [x, y, u, w] = v.point(at)?;
+            let reversed = wall_fields(v, at)? == at && v.int(at + 40)? == 1;
+            self.walls.insert(
+                id,
+                Wall {
+                    id: reply["ids"][0].clone(),
+                    level: floor,
+                    length: hosting.as_ref().map_or_else(|| (x - u).hypot(y - w), |axis| (axis.ends[1] - axis.ends[0]).length()),
+                    offsets: hosting.map(|axis| axis.offsets).unwrap_or_default(),
+                    surface: self.materials[&base],
+                    reversed,
+                    base_offset: v.mm(at + 161)?,
+                },
+            );
+        }
+        if kind == "column" && finishes.is_empty() {
+            finishes.push(("all", self.materials[&base]));
+        }
+        let shared = finishes.len() == 3 && finishes.iter().all(|x| x.1 == finishes[0].1);
+        if shared {
+            finishes.truncate(1);
+        }
+        for (face, surface) in finishes {
+            if let Some(material) = self.surfaces.get(&surface) {
+                let target = if kind == "wall" { &reply["ids"][0] } else { &reply["id"] };
+                let mut args = json!({"id":target,"material":material});
+                if !shared && face != "all" {
+                    args["face"] = json!(face);
+                }
+                if let Err(e) = construct(&mut self.session, "paint", &args) {
+                    self.report.partial(id, &e);
+                }
+            } else {
+                self.report.partial(id, "unknown finish");
+            }
+        }
+        Ok(())
+    }
+    // The local baseline belongs to the walking line. The plane origin
+    // can lie well inside the flight and is not the first riser.
+    fn straight_stair(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
+        let n = v.int(6128)?;
+        let width = v.mm(6099)?;
+        let rise = v.mm(6107)?;
+        let tread = v.mm(6140)?;
+        let [x, y, z] = v.point(6161)?;
+        let [u, w, a, b] = v.point(2989)?;
+        let (xx, xy, yx, yy) = (v.number(6185)?, v.number(6193)?, v.number(6209)?, v.number(6217)?);
+        require(
+            (2..=256).contains(&n)
+                && rise > 0.
+                && tread > 0.
+                && (v.mm(6132)? * n as f64 - rise).abs() < 0.5
+                && (a - u).abs() < 0.1
+                && (b - w - tread * n as f64).abs() < 0.5
+                && (xx.hypot(xy) - 1.).abs() < 1e-6
+                && (yx.hypot(yy) - 1.).abs() < 1e-6
+                && (xx * yy - xy * yx - 1.).abs() < 1e-6,
+            "unsupported stair baseline",
+        )?;
+        let start = [x + u * xx + w * yx, y + u * xy + w * yy];
+        let angle = yy.atan2(yx).to_degrees();
+        let reply = construct(
+            &mut self.session,
+            "stair",
+            &json!({
+                "level":native_guid(self.levels[&floor].source),"base_offset":-z,"height":rise,"width":width,
+                "riser":rise/n as f64,"tread":tread,"start":start,"angle":angle,"railings":false
+            }),
+        )?;
+        identify(&mut self.session, &reply, id)?;
+        self.report.partial(id, "straight flight, standard supports and nosings");
+        Ok(())
+    }
+
+    fn railing(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
+        let mut path = Vec::new();
+        let mut offsets = Vec::new();
+        // The prototype node precedes the counted list of actual nodes.
+        let nodes = self.db.many(v, "railing-node");
+        let list = nodes.get(1..).filter(|s| s.len() >= 2).ok_or("missing railing nodes")?;
+        let at = v.0.windows(16).position(|a| a == list[0].to_be_bytes()).ok_or("missing node list")?;
+        require(at >= 4 && v.int(at - 4)? == list.len(), "inconsistent railing node count")?;
+        for (i, &node) in list.iter().enumerate() {
+            require(v.id(at + i * 16)? == node, "unordered railing nodes")?;
+            let key = self.db.link(self.db.get(node), "railing-point")?;
+            let [x, y, z] = self.db.get(key).point(49)?;
+            path.push([x, y]);
+            offsets.push(z);
+        }
+        require(path.len() >= 2, "missing railing path")?;
+        let reply = construct(
+            &mut self.session,
+            "railing",
+            &json!({
+                "level":native_guid(self.levels[&floor].source),"path":path,"node_offsets":offsets
+            }),
+        )?;
+        identify(&mut self.session, &reply, id)?;
+        self.report.partial(id, "original reference line with standard posts and handrails");
+        Ok(())
+    }
+    fn stair(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
+        let count = self.db.many(v, "riser").len();
+        require((4..=256).contains(&count) && count.is_multiple_of(2) && count == self.db.many(v, "tread").len(), "stair runs")?;
+        let n = count / 2;
+        let [dx, dy] = v.point(9903)?;
+        let (width, step) = (v.mm(10031)?, v.mm(2620)?);
+        let x1 = dx + v.mm(3325)? - width / 2.;
+        let x2 = dx + v.mm(3357)? - width / 2.;
+        let y0 = dy + v.mm(3333)?;
+        let y1 = y0 + (n - 1) as f64 * step;
+        let yl = dy + v.mm(3349)? + width / 2.;
+        let mut sketch = Vec::new();
+        for j in 0..count {
+            let (x, y) = if j < n { (x1, y0 + j as f64 * step) } else { (x2, y1 - (j - n) as f64 * step) };
+            let y = (y * 1e4).round() / 1e4;
+            sketch.push(json!({"riser":[[x,y],[x+width,y]]}));
+        }
+        sketch[n - 1]["outline"] = json!([[x1, y1], [x2 + width, y1], [x2 + width, yl], [x1, yl]]);
+        let top = &self.levels.get(&(floor + 1)).ok_or("missing upper storey")?.name;
+        let reply = construct(
+            &mut self.session,
+            "stair",
+            &json!({"level":native_guid(self.levels[&floor].source),"top_level":top,"sketch":sketch,"width":width,"railings":false}),
+        )?;
+        identify(&mut self.session, &reply, id)
+    }
+}

@@ -13,7 +13,6 @@ use crate::geom::{self, P2};
 use crate::ids::Guid;
 use crate::library::Kind;
 use crate::model::{Element, Location, MAX_COORD, Model, Wall, WallType};
-use crate::walls::Axis;
 
 mod shaped;
 mod surface;
@@ -872,7 +871,7 @@ fn cells(m: &Model, l: &CurtainLayout, w: &Wall) -> f64 {
     // A storey's cut rows come on top of what the height alone would make.
     let storeys = w.curtain.as_ref().filter(|_| l.anchor_rows).map_or(0, |e| e.levels.len().min(MAX_ANCHORS)) as f64;
     let face = Surface::straight(m, w, 0.0).height(m.own_top(w) - m.own_base(w));
-    (stretches(&l.columns, Axis::of(w).length()) + by_hand(GridWay::Vertical))
+    (stretches(&l.columns, w.axis().length()) + by_hand(GridWay::Vertical))
         * (stretches(&l.rows, face) + storeys * 2.0 * l.rows.segments.len() as f64 + by_hand(GridWay::Horizontal))
 }
 
@@ -1721,7 +1720,7 @@ fn layout_with(m: &Model, w: &Wall, walled: &[(i64, i64)]) -> Layout {
     // Along its run (a curved wall's chords between its vertical grid lines) and up its face (a slanted wall's slope).
     let plane = grid_plane(m, w);
     let straight = Surface::straight(m, w, plane);
-    let length = surface::unrolled(w, &l.columns, l.columns.segments.len()).unwrap_or_else(|| Axis::of(w).length());
+    let length = surface::unrolled(w, &l.columns, l.columns.segments.len()).unwrap_or_else(|| w.axis().length());
     let height = straight.height(m.own_top(w) - m.own_base(w));
     let region = region_of(m, w, length, height);
     let mut edits = Edits::of(w.curtain.as_ref(), walled);
@@ -2076,7 +2075,7 @@ fn meeting<'a>(m: &'a Model, w: &Wall, at_end: bool) -> Option<Meeting<'a>> {
             found = Some((o, at_its_end));
         } else {
             // A wall running through the node makes it no corner.
-            let axis = Axis::of(o);
+            let axis = o.axis();
             let (s, across) = axis.project(node);
             let (ext, int) = crate::walls::faces(m, o);
             if s > crate::model::TOL && s < axis.length() - crate::model::TOL && (int..=ext).contains(&across) {
@@ -2174,7 +2173,7 @@ fn furthest(ring: &[[f64; 2]; 4], band: (f64, f64), at_end: bool) -> Option<f64>
 
 /// What's `band` across wall `w` from its far end to where it stops at the mullion `post` at this end (`at_end`), on the plan.
 fn stopped(m: &Model, w: &Wall, at_end: bool, band: (f64, f64), post: &[P2; 4]) -> [P2; 4] {
-    let (u, plane, length) = ((w.end - w.start).unit(), grid_plane(m, w), Axis::of(w).length());
+    let (u, plane, length) = ((w.end - w.start).unit(), grid_plane(m, w), w.axis().length());
     let ring = post.map(|q| [(q - w.start).dot(u), (q - w.start).dot(u.perp()) - plane]);
     let far = if at_end { 0.0 } else { length };
     let stop = furthest(&ring, band, at_end).unwrap_or(if at_end { length } else { 0.0 });
@@ -2267,7 +2266,7 @@ fn mitre_at(m: &Model, w: &Wall, meet: Option<&Meeting>) -> Option<Mitre> {
     let (su, ou) = ((w.end - w.start).unit(), (o.end - o.start).unit());
     let (mine_inside, theirs_inside) = (v.dot(su.perp()) > 0.0, u.dot(ou.perp()) > 0.0);
     // The other wall's horizontal mullions at its end there, as `build` would have them.
-    let (length, height) = (Axis::of(o).length(), m.own_top(o) - m.own_base(o));
+    let (length, height) = (o.axis().length(), m.own_top(o) - m.own_base(o));
     let (mut columns, mut rows) = (divide(&l.columns, length), rows_of(l, o, height));
     if let Some(e) = o.curtain.as_ref().filter(|e| !e.grids.is_empty()) {
         by_hand(&mut columns, e, GridWay::Vertical, length, l.columns.segments.len());
@@ -2354,7 +2353,7 @@ fn post_at(m: &Model, w: &Wall, meet: Option<&Meeting>) -> Option<(Post, String)
     // still cross, each stopped at the mullion: a sharp corner, past what the mullion covers.
     let partner = meet.other;
     let (up, plane_o) = ((partner.end - partner.start).unit(), grid_plane(m, partner));
-    let reach_o = Axis::of(partner).length().max(Axis::of(w).length()) * 2.0;
+    let reach_o = partner.axis().length().max(w.axis().length()) * 2.0;
     let strip = |band: (f64, f64)| {
         [(-reach_o, band.0), (reach_o, band.0), (reach_o, band.1), (-reach_o, band.1)]
             .map(|(a, c)| local(partner.start + up * a + up.perp() * (plane_o + c)))
@@ -2470,7 +2469,7 @@ pub fn line_on_face(m: &Model, w: &Wall, way: GridWay, at: f64) -> [[f64; 3]; 2]
 
 /// A curtain wall's outline on a plan: what shows it selected, its parts left as they are until Tab picks one.
 pub fn outline_on_plan(m: &Model, w: &Wall) -> [P2; 4] {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (ext, int) = crate::walls::faces(m, w);
     [axis.at(0.0, int), axis.at(axis.length(), int), axis.at(axis.length(), ext), axis.at(0.0, ext)]
 }
@@ -3081,7 +3080,7 @@ fn panel_plan(m: &Model) -> PanelPlan {
         walled.sort_unstable();
         walled.dedup();
         let laid = layout_with(m, host, &walled);
-        let (axis, plane) = (Axis::of(host), grid_plane(m, host));
+        let (axis, plane) = (host.axis(), grid_plane(m, host));
         let mut kept = Vec::new();
         for (id, w, p) in walls {
             match laid.walls.iter().find(|h| (h.column, h.row) == (p.column, p.row)) {
@@ -3273,7 +3272,7 @@ fn check_wall(m: &Model, id: u64, w: &Wall, l: &CurtainLayout) -> Result<(), Str
         }
     }
     // Curved, its chords turn round its arc: none may be wider than the arc's circle.
-    if let Some(r) = Axis::of(w).radius()
+    if let Some(r) = w.axis().radius()
         && let Some(widest) = l.columns.segments.iter().copied().reduce(f64::max).filter(|s| *s > 2.0 * r)
     {
         return Err(format!(

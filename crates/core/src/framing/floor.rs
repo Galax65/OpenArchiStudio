@@ -43,7 +43,7 @@ use super::{EPS, Framing, Grain, Layout, MAX_STATIONS, Member, Role, spliced};
 use crate::derived::Group;
 use crate::geom::{self, P2};
 use crate::model::{Element, Floor, Guid, Id, Model, TOL};
-use crate::walls::{self, Axis};
+use crate::walls::{self};
 
 /// How near the joists' underside the top of a beam or a wall must lie to bear them, mm.
 pub const BEARING: f64 = 10.0;
@@ -507,7 +507,7 @@ pub fn floor(m: &Model, id: Id) -> Result<Option<Framing>, String> {
             if (m.base_z(w) - top).abs() > BEARING {
                 continue;
             }
-            let axis = Axis::of(w);
+            let axis = w.axis();
             let c = walls::centre(m, w);
             standing.push((wid, m.guid(wid), local(axis.at(0.0, c)), local(axis.at(axis.length(), c))));
         }
@@ -602,7 +602,7 @@ pub(super) fn gather<'m>(
     }
     for wid in lookup.walls_near_at(&[(plan, wall_band[0], wall_band[1])], 0.0) {
         let Some(w) = m.wall(wid) else { continue };
-        let axis = Axis::of(w);
+        let axis = w.axis();
         let c = walls::centre(m, w);
         let plan_ends = [axis.at(0.0, c), axis.at(axis.length(), c)];
         let ends = plan_ends.map(local);

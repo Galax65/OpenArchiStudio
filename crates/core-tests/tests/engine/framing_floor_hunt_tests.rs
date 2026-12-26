@@ -184,7 +184,7 @@ fn floor_of(s: &Session, id: Id) -> Floor {
                 }
             }
             Element::Wall(w) if w.arc == 0.0 => {
-                let axis = openarchistudio_core::walls::Axis::of(w);
+                let axis = w.axis();
                 let c = openarchistudio_core::walls::centre(m, w);
                 let (a, b) = (axis.at(0.0, c), axis.at(axis.length(), c));
                 let u = (b - a).unit();

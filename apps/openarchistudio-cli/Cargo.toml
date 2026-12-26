@@ -12,13 +12,13 @@ workspace = true
 
 [features]
 default = ["dwg","archicad-live"]
-archicad = ["openarchistudio-objects/archicad"]
-archicad-live = ["archicad","openarchistudio-objects/live"]
+archicad = ["openarchistudio-archicad/archicad"]
+archicad-live = ["archicad", "openarchistudio-archicad/live"]
 # Reads DWG drawings in `import_cad`, through openarchistudio-dwg, which uses acadrust (MPL-2.0, unmodified; NOTICE).
 dwg = ["dep:openarchistudio-dwg"]
 
 [dependencies]
-openarchistudio-objects.workspace = true
+openarchistudio-archicad.workspace = true
 cap = { workspace = true }
 sysinfo = { workspace = true }
 openarchistudio-core = { workspace = true }

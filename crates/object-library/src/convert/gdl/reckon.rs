@@ -155,7 +155,7 @@ pub(super) fn numbers<const N: usize>(p: [f64; N]) -> [String; N] {
 
 /// Corners, and the faces between them.
 #[derive(Default)]
-pub(super) struct Body {
+pub struct Body {
     points: Vec<P3>,
     known: BTreeMap<P3, u32>,
     faces: Vec<Vec<Vec<u32>>>,

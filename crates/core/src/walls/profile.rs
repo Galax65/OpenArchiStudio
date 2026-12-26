@@ -6,7 +6,7 @@
 //! one of its edges up to another, a plane each. Those make the wall's prisms as its base and top do an unedited wall's, its
 //! caps and joins as ever, its doors' and windows' holes cut out of them.
 
-use super::{Axis, Plane};
+use super::Plane;
 use crate::geom::{self, P2};
 use crate::model::{Model, Wall};
 
@@ -53,7 +53,7 @@ fn edges_at(w: &Wall, s: f64) -> Vec<(Edge, Edge)> {
 /// The planes over the plan between which wall `w` stands at `s` along it: each stretch its profile covers there, its bottom
 /// and its top, as heights in the model.
 pub(crate) fn planes_at(m: &Model, w: &Wall, s: f64) -> Vec<(Plane, Plane)> {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let u = axis.tangent(0.0);
     let base = m.own_base(w);
     // `along` of a point in plan is (q - start) · u: an edge's height there is a plane.

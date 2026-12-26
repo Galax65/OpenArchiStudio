@@ -6,7 +6,6 @@ use openarchistudio_core::curtain::{self, Address, Layout};
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::model::{Element, Wall};
-use openarchistudio_core::walls::Axis;
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
@@ -119,8 +118,8 @@ fn the_glass_stops_square_against_the_corner_mullion_and_is_never_mitred() {
     let ids = chain(&mut s, json!([[0, 0], [4000, 0], [4000, 4000]]));
     let (a, b) = (layout_of(&s, ids[0]), layout_of(&s, ids[1]));
     let post = ring(&s, ids[0], Address::Corner { column: 1, row: 0 });
-    let (axis_a, plane_a) = (Axis::of(wall_of(&s, ids[0])), curtain::grid_plane(&s.model, wall_of(&s, ids[0])));
-    let (axis_b, plane_b) = (Axis::of(wall_of(&s, ids[1])), curtain::grid_plane(&s.model, wall_of(&s, ids[1])));
+    let (axis_a, plane_a) = (wall_of(&s, ids[0]).axis(), curtain::grid_plane(&s.model, wall_of(&s, ids[0])));
+    let (axis_b, plane_b) = (wall_of(&s, ids[1]).axis(), curtain::grid_plane(&s.model, wall_of(&s, ids[1])));
     let reach_a = post.iter().map(|q| axis_a.project(*q).0).fold(f64::MAX, f64::min);
     let reach_b = post.iter().map(|q| axis_b.project(*q).0).fold(f64::MIN, f64::max);
     assert!(plane_a.is_finite() && plane_b.is_finite());
@@ -159,8 +158,8 @@ fn the_offsets_put_a_corner_mullion_where_the_mullions_centre_lines_meet_whichev
         let r = ring(&s, ids[0], Address::Corner { column: 1, row: 0 });
         let centre = (r[0] + r[2]) * 0.5;
         let (wa, wb) = (wall_of(&s, ids[0]), wall_of(&s, ids[1]));
-        let on_a = Axis::of(wa).project(centre).1 - curtain::grid_plane(&s.model, wa);
-        let on_b = Axis::of(wb).project(centre).1 - curtain::grid_plane(&s.model, wb);
+        let on_a = wa.axis().project(centre).1 - curtain::grid_plane(&s.model, wa);
+        let on_b = wb.axis().project(centre).1 - curtain::grid_plane(&s.model, wb);
         assert!((on_a - 50.0).abs() < 1e-6, "turning {turn}: {on_a} from the one wall's plane");
         assert!((on_b - 50.0).abs() < 1e-6, "turning {turn}: {on_b} from the other's");
     }
@@ -905,7 +904,7 @@ fn a_plan_draws_a_mitred_horizontal_mullion_cut_not_square() {
     assert!(shape.plan.is_some());
     // Along the bar's two long faces: one stops short of where the other reaches, at the mitre.
     let wall = wall_of(&s, ids[0]);
-    let (axis, _) = (Axis::of(wall), ());
+    let (axis, _) = (wall.axis(), ());
     let along = |q: P2| (q - wall.start).dot((wall.end - wall.start).unit());
     let across = |q: P2| (q - wall.start).dot((wall.end - wall.start).unit().perp());
     let mut near: Vec<P2> = x.to_vec();
@@ -1079,7 +1078,7 @@ fn a_merged_panel_can_be_replaced_with_a_wall_over_all_of_it() {
     let hole = l.walls.iter().find(|h| (h.column, h.row) == (1, 1)).expect("a hole for it");
     assert!(hole.clear[1] - hole.clear[0] > 1900.0 && hole.clear[3] - hole.clear[2] > 1900.0, "{:?}", hole.clear);
     let w = wall_of(&s, wall);
-    let along = Axis::of(w).length();
+    let along = w.axis().length();
     assert!((along - (hole.clear[1] - hole.clear[0])).abs() < 1.0, "{along} along {:?}", hole.clear);
     assert!((w.height - (hole.clear[3] - hole.clear[2])).abs() < 1.0, "{} high {:?}", w.height, hole.clear);
     // It hosts a door, as any wall.

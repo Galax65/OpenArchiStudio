@@ -29,11 +29,13 @@ pub struct Axis {
     arc: Option<(P2, f64, f64, f64)>,
 }
 
-impl Axis {
-    pub fn of(w: &Wall) -> Axis {
-        Axis::new(w.start, w.end, w.arc)
+impl Wall {
+    pub fn axis(&self) -> Axis {
+        Axis::new(self.start, self.end, self.arc)
     }
+}
 
+impl Axis {
     /// From `start` to `end`, turning `arc` degrees.
     pub fn new(start: P2, end: P2, arc: f64) -> Axis {
         let (sweep, d) = (arc.to_radians(), start.dist(end));
@@ -374,7 +376,7 @@ pub(crate) fn face_line_in(m: &Model, id: Id, face: Face, offset: f64, index: Op
         _ => None,
     })?;
     let at = base + face.away(offset);
-    let axis = Axis::of(w);
+    let axis = w.axis();
     // A face that is one of the layers' boundaries keeps the corner a compound type shares; any other line is cut
     // where the wall's cap crosses it.
     if let Some(k) = boundaries(m, w).iter().position(|o| (*o - at).abs() <= 1e-9) {
@@ -494,7 +496,7 @@ fn along_arm(a: &Arm, b: &Arm) -> (f64, f64) {
 /// Wall `w` leaving the node at its start, or with `at_end`, at its end.
 /// At height `z`, a slanted wall's faces are where it has leant to there ([`faces_at`]); without one, at its base.
 pub(crate) fn arm_at(m: &Model, id: Id, w: &Wall, at_end: bool, mine: bool, z: Option<f64>) -> Arm {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (ext, int) = faces_at(m, w, z);
     let s = if at_end { axis.length() } else { 0.0 };
     let t = axis.tangent(s);
@@ -517,7 +519,7 @@ pub(crate) fn arm_at(m: &Model, id: Id, w: &Wall, at_end: bool, mine: bool, z: O
 
 /// The line across wall `w` at its start (or `at_end`, its end), from its interior face to its exterior at its foot.
 fn end_across(m: &Model, w: &Wall, at_end: bool) -> (P2, P2) {
-    let ax = Axis::of(w);
+    let ax = w.axis();
     let s = if at_end { ax.length() } else { 0.0 };
     let (ext, int) = faces(m, w);
     (ax.at(s, int), ax.at(s, ext))
@@ -543,7 +545,7 @@ pub(crate) fn ends_meet(m: &Model, w: &Wall, at_end: bool, o: &Wall, o_end: bool
             // reference line, the two transverse faces can still touch.
             // Treat it as a through wall, not as a second corner.
             let tee = |point: P2, wall: &Wall, incoming: &Wall| {
-                let ax = Axis::of(wall);
+                let ax = wall.axis();
                 let (s, offset) = ax.station(point);
                 offset.abs() < 0.01 && s.min(ax.length() - s) >= m.thickness(incoming) - 0.01
             };
@@ -554,8 +556,8 @@ pub(crate) fn ends_meet(m: &Model, w: &Wall, at_end: bool, o: &Wall, o_end: bool
         }
         // Square to the same line: one running on from the other, the thinner's across within the thicker's.
         None => {
-            let (tw, to) = (Axis::of(w).tangent(if at_end { Axis::of(w).length() } else { 0.0 }), {
-                let ax = Axis::of(o);
+            let (tw, to) = (w.axis().tangent(if at_end { w.axis().length() } else { 0.0 }), {
+                let ax = o.axis();
                 ax.tangent(if o_end { ax.length() } else { 0.0 })
             });
             // Leaving the node opposite ways: one's end is the other's start, or both ends, or both starts.
@@ -626,7 +628,7 @@ fn arms(
             // A wall it ends on: the node within its thickness, between its ends.
             // Whether it ends on the other is asked at their feet, so a slanted one leaning away from the node keeps the join all the
             // way up; its faces are where they have leant to.
-            let ax = Axis::of(o);
+            let ax = o.axis();
             let (s, across) = ax.project(node);
             let (foot_ext, foot_int) = faces(m, o);
             let (ext, int) = faces_at(m, o, z);
@@ -675,7 +677,7 @@ fn arms(
     let angle = |a: &Arm| (a.way.1 + 0.).atan2(a.way.0);
     let distance = |a: &Arm| {
         let Some(o) = m.wall(a.id) else { return f64::INFINITY };
-        if a.through { Axis::of(o).station(node).1.abs() } else { node.dist(if a.at_end { o.end } else { o.start }) }
+        if a.through { o.axis().station(node).1.abs() } else { node.dist(if a.at_end { o.end } else { o.start }) }
     };
     let offset = |a: &Arm| a.way.cross(a.centre - node) + 0.;
     arms.sort_by(|a, b| {
@@ -777,13 +779,13 @@ fn square_pair(m: &Model, a: &Wall, b: &Wall) -> bool {
 }
 
 /// The leading wall at a multi-way junction owns a fully contained square return.
-pub(crate) fn covers_return(m: &Model, leader: Guid, target: Guid) -> bool {
+pub fn covers_return(m: &Model, leader: Guid, target: Guid) -> bool {
     let (Some(a), Some(b)) = (m.wall(leader), m.wall(target)) else { return false };
     if !square_pair(m, a, b) || !m.can_cut_wall(leader) {
         return false;
     }
     let width = m.thickness(a);
-    let axis = Axis::of(a);
+    let axis = a.axis();
     if axis.length() <= width + 0.01
         || (b.start.dist(b.end) - width).abs() > 0.01
         || (m.thickness(b) - width).abs() > 0.01
@@ -847,7 +849,7 @@ fn end_geometry(m: &Model, id: Id, at_end: bool, index: Option<&Index>, keep: &i
     // same point for every wall at the node: where each two neighbours' centre lines cross, taken together. Walls leaning apart
     // may cross far off, which is no corner: then each ends at its own end, square, at that height.
     // Half the shortest wall there: as far as a wall it ends on stops it.
-    let half = arms.iter().filter_map(|a| m.wall(a.id)).map(|o| Axis::of(o).length() / 2.0).fold(f64::INFINITY, f64::min);
+    let half = arms.iter().filter_map(|a| m.wall(a.id)).map(|o| o.axis().length() / 2.0).fold(f64::INFINITY, f64::min);
     // A join of slanted walls is worked out one way at every height, its foot too, so it keeps its shape as it rises: from where
     // the centre lines cross, a face's crossing allowed twice as far, as the corner moves among walls leaning unlike.
     let leaning = arms.iter().any(|a| a.leans);
@@ -987,7 +989,7 @@ pub(crate) fn outline_at_in(m: &Model, id: Id, index: Option<&Index>, z: f64) ->
     if !w.plan_profile.is_empty() {
         return footprint(w);
     }
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (ext, int) = faces_at(m, w, Some(z));
     let len = axis.length();
     let between = |pts: Vec<P2>| {
@@ -1017,7 +1019,7 @@ pub(crate) fn centre_line_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<P2
 /// A centre line joined only to walls kept by the caller, such as those bounding a level at its computation height.
 pub(crate) fn centre_line_filtered(m: &Model, id: Id, index: Option<&Index>, keep: &impl Fn(&Wall) -> bool) -> Vec<P2> {
     let Some(w) = m.wall(id) else { return Vec::new() };
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let mut line = axis.points(0.0, axis.length(), centre(m, w));
     for at_end in [false, true] {
         let (arms, _) = arms(m, id, at_end, index, keep, false, None);
@@ -1138,7 +1140,7 @@ pub(crate) fn exterior_area(edges: &[Finish], tris: &[[crate::view3d::P3; 3]]) -
     total
 }
 
-pub(crate) fn footprint(w: &Wall) -> Vec<P2> {
+pub fn footprint(w: &Wall) -> Vec<P2> {
     let d = w.end - w.start;
     let left = d.unit().perp();
     let mut ring: Vec<_> = w.plan_profile.iter().map(|p| w.start + d * p.0 + left * p.1).collect();
@@ -1154,7 +1156,7 @@ pub(crate) fn outline_filtered(m: &Model, id: Id, index: Option<&Index>, keep: &
     if !w.plan_profile.is_empty() {
         return footprint(w);
     }
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (ext, int) = faces(m, w);
     let len = axis.length();
     let between = |pts: Vec<P2>| {
@@ -1238,7 +1240,7 @@ pub fn layer_geometry(m: &Model, id: Id, index: Option<&Index>) -> LayerGeometry
 /// [`layer_geometry`] at height `z`, its ends as [`cap_at`] has them there; at every height, without one.
 pub(crate) fn layer_geometry_at(m: &Model, id: Id, index: Option<&Index>, z: Option<f64>) -> LayerGeometry {
     let Some(w) = m.wall(id) else { return LayerGeometry::default() };
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let len = axis.length();
     let end = |at_end: bool| {
         let whole = end_geometry(m, id, at_end, index, &|_| true, z);
@@ -1421,7 +1423,7 @@ pub(crate) fn split(ring: Vec<P2>, piece: &[P2]) -> (Option<Vec<P2>>, Vec<Vec<P2
 }
 
 /// What's left of `rings` outside `hole`: convex pieces, counter-clockwise.
-pub(crate) fn minus(rings: &[Vec<P2>], hole: &[P2]) -> Vec<Vec<P2>> {
+pub fn minus(rings: &[Vec<P2>], hole: &[P2]) -> Vec<Vec<P2>> {
     subtract_hole(rings, hole, false)
 }
 
@@ -1546,7 +1548,7 @@ fn bounds(m: &Model, w: &Wall) -> (Bound, Bound) {
 
 /// A wall's base under the point `s` mm along its centre line.
 pub fn base_at(m: &Model, w: &Wall, s: f64) -> f64 {
-    bounds(m, w).0.at(Axis::of(w).at(s, centre(m, w)))
+    bounds(m, w).0.at(w.axis().at(s, centre(m, w)))
 }
 
 /// A wall's top over plan point `q`: what it's attached to there, else its own top.
@@ -1559,7 +1561,7 @@ pub fn top_at(m: &Model, w: &Wall, s: f64) -> f64 {
     if let Some(up) = profile::top_at(w, s) {
         return m.own_base(w) + up;
     }
-    bounds(m, w).1.at(Axis::of(w).at(s, centre(m, w)))
+    bounds(m, w).1.at(w.axis().at(s, centre(m, w)))
 }
 
 /// Along the line `off` mm to the left of straight wall `w`'s location line, from `s0` to `s1`: its base (with `top`, its
@@ -1567,7 +1569,7 @@ pub fn top_at(m: &Model, w: &Wall, s: f64) -> f64 {
 pub fn profile(m: &Model, w: &Wall, top: bool, off: f64, s0: f64, s1: f64) -> Vec<[f64; 4]> {
     let (base, up) = bounds(m, w);
     let bound = if top { up } else { base };
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (p, q) = (axis.at(s0, off), axis.at(s1, off));
     let mut cuts = vec![s0, s1];
     for (ring, _) in &bound.regions {
@@ -1602,7 +1604,7 @@ pub fn heights(m: &Model, w: &Wall) -> (f64, f64) {
         return (m.own_base(w), m.own_top(w));
     }
     let (base, top) = bounds(m, w);
-    let (axis, (ext, int)) = (Axis::of(w), faces(m, w));
+    let (axis, (ext, int)) = (w.axis(), faces(m, w));
     let len = axis.length();
     let pts: Vec<P2> =
         [ext, (ext + int) / 2.0, int].iter().flat_map(|off| (0..=32).map(move |i| axis.at(len * f64::from(i) / 32.0, *off))).collect();
@@ -1671,7 +1673,7 @@ pub fn column_prisms(m: &Model, e: &Element) -> Vec<Prism> {
 pub fn notches(m: &Model, id: Id) -> Vec<[P2; 2]> {
     let Some(w) = m.wall(id) else { return Vec::new() };
     let guid = m.guid(id);
-    let (axis, (ext, int)) = (Axis::of(w), faces(m, w));
+    let (axis, (ext, int)) = (w.axis(), faces(m, w));
     let mut out = Vec::new();
     for e in m.lookup().referrers(&guid).filter_map(|k| m.elements.get(k)) {
         let (Element::Door(o) | Element::Window(o)) = e else { continue };
@@ -1808,7 +1810,7 @@ pub(crate) fn shell_supports(m: &Model, shell: &crate::shells::Shell) -> Vec<Id>
 /// trimmed top here would feed the result back to its defining shell.
 pub(crate) fn support_prism(m: &Model, id: Id) -> Option<Vec<[[f64; 3]; 3]>> {
     let wall = m.wall(id)?;
-    let axis = Axis::of(wall);
+    let axis = wall.axis();
     let (outer, inner) = faces(m, wall);
     let (base, top) = (m.own_base(wall), m.own_top(wall));
     if top <= base || outer <= inner {
@@ -2134,7 +2136,7 @@ fn shaped_cutter(m: &Model, g: Guid) -> bool {
         })
 }
 
-pub(crate) fn wall_cut_order(m: &Model, id: Id) -> Result<Vec<Id>, String> {
+pub fn wall_cut_order(m: &Model, id: Id) -> Result<Vec<Id>, String> {
     use std::collections::BTreeSet;
     fn visit(m: &Model, id: Id, path: &mut BTreeSet<Id>, done: &mut BTreeSet<Id>, order: &mut Vec<Id>) -> Result<(), String> {
         if path.len() >= 32 || !path.insert(id) {
@@ -2441,7 +2443,7 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
 fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&Index>, purpose: Purpose) -> Vec<Prism> {
     let Some(w) = m.wall(id) else { return Vec::new() };
     let guid = m.guid(id);
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (ext, int) = faces(m, w);
     let len = axis.length();
     // The openings: along the wall, and up it; one whose voids cut the wall leaves its rectangle to them.
@@ -2714,7 +2716,7 @@ fn wall_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
         // below a gable. The end drawn inside the width of a parallel
         // finish or short of the through wall's axis is not a cut.
         if gable_over(m, op, w) && m.layers_join(index.map_or(0, |i| i.combination), id, other) {
-            let axis = Axis::of(w);
+            let axis = w.axis();
             let (s, u) = axis.station(op.start);
             let (t, v) = axis.station(op.end);
             if u * v <= 0. && (u - v).abs() > TOL {
@@ -2899,7 +2901,7 @@ fn cutter(m: &Model, id: Guid) -> Option<(Vec<P2>, f64, f64)> {
         return None;
     }
     let ring = if w.plan_profile.is_empty() {
-        let axis = Axis::of(w);
+        let axis = w.axis();
         let (ext, int) = faces(m, w);
         vec![axis.at(0., ext), axis.at(0., int), axis.at(axis.length(), int), axis.at(axis.length(), ext)]
     } else {
@@ -3339,7 +3341,7 @@ mod tests {
         let s = session(r#"wall {"points": [[0, 0], [4000, 0]], "arc": 180}"#);
         let m = &s.model;
         let w = m.wall(100002).unwrap_or_else(|| panic!("no wall"));
-        let axis = Axis::of(w);
+        let axis = w.axis();
         let line = face_line(m, 100002, Face::InteriorFinish, 0.0).unwrap_or_else(|| panic!("no line"));
         assert!(near(line.start(), axis.at(0.0, -100.0)) && near(line.end(), axis.at(axis.length(), -100.0)), "{line:?}");
         let centre = axis.centre().unwrap_or_else(|| panic!("no centre"));

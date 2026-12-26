@@ -73,7 +73,7 @@ pub fn length(d: &Dimension3D) -> f64 {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ObjectFrame {
+pub struct ObjectFrame {
     origin: P3,
     axes: [P3; 3],
     extent: [P3; 2],
@@ -98,7 +98,7 @@ impl ObjectFrame {
     }
 }
 
-pub(crate) struct HostGeometry {
+pub struct HostGeometry {
     pub bounds: [P3; 2],
     pub frame: Option<ObjectFrame>,
 }
@@ -185,7 +185,7 @@ impl HostGeometry {
 }
 
 impl HostGeometry {
-    pub(crate) fn anchor(&self, m: &Model, element: crate::ids::Guid, p: P3) -> crate::model::DimensionHost {
+    pub fn anchor(&self, m: &Model, element: crate::ids::Guid, p: P3) -> crate::model::DimensionHost {
         use crate::model::WitnessAttachment;
         // Match only the exact corner, never a nearby edge or a different
         // host. The sketch line keeps its identity across boundary edits.

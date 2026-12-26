@@ -1151,7 +1151,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
             && r.view == guid
         {
             d.own(Some(nid));
-            render::detail_members(&mut d, m, &r.members(m));
+            render::detail_members(&mut d, m, &crate::groups::repeats(m, r));
         }
         if let Element::Image(im) = e
             && im.level == guid

@@ -3,32 +3,30 @@
 use super::*;
 use crate::object::{Category, ObjectDefinition, Parameter};
 
-impl Model {
-    /// Build a disposable object preview with one selectable element per part. Place them
-    /// using the regular component rules, then sync and validate once. No undo history
-    /// or intermediate copies of the growing scratch project are needed.
-    pub fn with_preview_parts(
-        self,
-        definitions: impl IntoIterator<Item = (String, ObjectDefinition)>,
-        mut placement: Value,
-    ) -> Result<(Self, Vec<Id>), String> {
-        let mut scratch = Session::new();
-        scratch.model = std::sync::Arc::new(self);
-        let mut ids = Vec::new();
-        if !placement.is_object() {
-            return Err("expected an object placement".into());
-        }
-        for (name, definition) in definitions {
-            placement["object"] = json!(name);
-            scratch.model_mut().objects.insert(name, definition);
-            let made = work_plane::component(&mut scratch, &placement)?;
-            ids.push(made["id"].as_u64().ok_or("missing preview component")?);
-        }
-        let mut model = std::sync::Arc::unwrap_or_clone(scratch.model);
-        model.sync_library();
-        model.check()?;
-        Ok((model, ids))
+/// Build a disposable object preview with one selectable element per part. Place them
+/// using the regular component rules, then sync and validate once. No undo history
+/// or intermediate copies of the growing scratch project are needed.
+pub fn with_preview_parts(
+    model: Model,
+    definitions: impl IntoIterator<Item = (String, ObjectDefinition)>,
+    mut placement: Value,
+) -> Result<(Model, Vec<Id>), String> {
+    let mut scratch = Session::new();
+    scratch.model = std::sync::Arc::new(model);
+    let mut ids = Vec::new();
+    if !placement.is_object() {
+        return Err("expected an object placement".into());
     }
+    for (name, definition) in definitions {
+        placement["object"] = json!(name);
+        scratch.model_mut().objects.insert(name, definition);
+        let made = work_plane::component(&mut scratch, &placement)?;
+        ids.push(made["id"].as_u64().ok_or("missing preview component")?);
+    }
+    let mut model = std::sync::Arc::unwrap_or_clone(scratch.model);
+    model.sync_library();
+    model.check()?;
+    Ok((model, ids))
 }
 
 struct Target<'a> {
@@ -368,7 +366,7 @@ fn read(s: &Session, p: &Value) -> R {
     } else {
         let paths: Vec<PathBuf> = serde_json::from_value(p["paths"].clone()).map_err(|_| "paths must be an array of files or folders")?;
         let reader = s.object_reader.ok_or("no library reader installed")?;
-        crate::pln::source_report(reader, &paths, &p["settings"], &|| false)?
+        reader(&paths, &p["settings"], &|| false)?
     };
     let mut totals = BTreeMap::new();
     let materials = report.get_mut("materials").map(Value::take).unwrap_or_default();

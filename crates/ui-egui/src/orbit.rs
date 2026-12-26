@@ -1718,7 +1718,7 @@ impl Orbit {
                 {
                     image.capped(&cam, caps, tints, &look);
                 }
-                backdrop.paint(&mut image, &model.images, &cam);
+                openarchistudio_core::view3d::background::paint(&backdrop, &mut image, &model.images, &cam);
                 // The model shaded as ever, on the theme's ground: only the background is paper white.
                 let ground = color(render::PAPER);
                 let (rgba, _) = image.rgba.as_chunks::<4>();

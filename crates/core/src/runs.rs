@@ -9,7 +9,7 @@ use crate::geom::{self, P2};
 use crate::model::{Element, Id, Justify, MAX_SLOPE, Model, Run, RunType, TOL, Wall, heading};
 use crate::profiles::Piece;
 use crate::view3d::{P3, add, cross, mul, sub, unit};
-use crate::walls::{self, Axis, Plane};
+use crate::walls::{self, Plane};
 
 /// Sides a round run's tube is drawn with.
 pub const SIDES: usize = 24;
@@ -447,7 +447,7 @@ fn run_arm_at(g: &Geom, s: f64, forward: bool, mine: bool) -> walls::Arm {
 
 /// A wall's arm at `s` mm along its line, as [`walls::arm_at`] makes one at an end: left of its way first.
 fn wall_arm_at(m: &Model, w: &Wall, s: f64, forward: bool, mine: bool) -> walls::Arm {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (ext, int) = walls::faces(m, w);
     let t = axis.tangent(s);
     let (way, ccw, cw) = if forward { (t, ext, int) } else { (t * -1.0, int, ext) };
@@ -550,7 +550,7 @@ fn arms(m: &Model, id: Id, at_end: bool, g: &Geom, index: Option<&walls::Index>)
             if !w.join || !(lo - TOL <= m.top_z(w) && m.base_z(w) - TOL <= hi) {
                 continue;
             }
-            let axis = Axis::of(w);
+            let axis = w.axis();
             // A straight wall directly over a footing at this joint is already represented by that run. Counting
             // the wall as another arm made the adjoining footing see a through-joint too: the duplicate collinear
             // arm set `through` and put the node back into the cap, breaking the mitre.

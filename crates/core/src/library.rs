@@ -1519,7 +1519,7 @@ impl Model {
     }
 
     /// Every part's id and GUID taken away, for [`Model::sync_library_with`] to give them anew.
-    pub(crate) fn forget_parts(&mut self) {
+    pub fn forget_parts(&mut self) {
         let t = &mut *self.types;
         let layers = t
             .wall

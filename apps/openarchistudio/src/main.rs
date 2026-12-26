@@ -115,15 +115,7 @@ fn main() -> ExitCode {
     };
     let mut session = Session::new();
     session.dwg = dwg_reader();
-    session.object_reader = Some(openarchistudio_objects::read_sources);
-    #[cfg(feature = "archicad")]
-    {
-        session.library_reader = Some(openarchistudio_objects::library_assets);
-    }
-    #[cfg(feature = "archicad")]
-    {
-        session.object_sources = Some(openarchistudio_objects::discover);
-    }
+    openarchistudio_archicad::attach(&mut session);
     // OpenStreetMap, when the user asks for them: none where the network is not wanted
     // (`OPENARCHISTUDIO_NO_NETWORK`, a Flatpak), and then the window says so. The cache sits beside the favorites.
     session.geo = openarchistudio_geofetch::Geofetch::desktop(
@@ -161,7 +153,7 @@ fn main() -> ExitCode {
                 eprintln!("OpenArchiStudio: unknown option `{flag}`\n\n{USAGE}");
                 return ExitCode::FAILURE;
             }
-            file if openarchistudio_ui_egui::pln::is_pln(Path::new(file)) || openarchistudio_core::files::is_object(Path::new(file)) => {
+            file if openarchistudio_core::files::is_pln(Path::new(file)) || openarchistudio_core::files::is_object(Path::new(file)) => {
                 later = Some(PathBuf::from(file));
                 Ok(())
             }

@@ -54,15 +54,7 @@ pub fn opens_later(path: &Path) -> bool {
 /// A session as a window starts one: the DWG reader and writer of `openarchistudio-dwg` handed to it (`dwg.rs`).
 fn fresh() -> Session {
     let mut session = Session::new();
-    session.object_reader = Some(openarchistudio_objects::read_sources);
-    #[cfg(feature = "archicad")]
-    {
-        session.library_reader = Some(openarchistudio_objects::library_assets);
-    }
-    #[cfg(feature = "archicad-live")]
-    {
-        session.object_sources = Some(openarchistudio_objects::discover);
-    }
+    openarchistudio_archicad::attach(&mut session);
     crate::dwg::attach(&mut session);
     session
 }

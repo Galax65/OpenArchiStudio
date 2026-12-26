@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::geom::P2;
 use crate::model::{Column, Element, Id, Model, Wall};
 use crate::view3d::P3;
-use crate::walls::{self, Axis};
+use crate::walls::{self};
 
 /// What a drag from it changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +77,7 @@ fn box_handles(b: &crate::scope_box::ScopeBox) -> Vec<(Handle, P3)> {
 }
 
 fn wall_handles(m: &Model, w: &Wall) -> Vec<(Handle, P3)> {
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let (ext, int) = walls::faces(m, w);
     let (mid, long) = ((ext + int) / 2.0, axis.length());
     let on = |s: f64, z: f64| {
@@ -116,7 +116,7 @@ fn column_handles(m: &Model, e: &Element, c: &Column) -> Vec<(Handle, P3)> {
 /// wall, along its arc. None for what isn't a wall.
 pub fn location_line(m: &Model, id: Id) -> Vec<P3> {
     let Some(w) = m.wall(id) else { return Vec::new() };
-    let axis = Axis::of(w);
+    let axis = w.axis();
     let long = axis.length();
     // Sampled, so a curved one's arc and a base that follows a sloping floor show as they are.
     let n = if axis.centre().is_some() || w.attach_base.is_some() { 32 } else { 1 };

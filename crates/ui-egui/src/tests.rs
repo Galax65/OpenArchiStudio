@@ -5664,7 +5664,7 @@ fn a_typed_length_draws_the_line_at_it_and_a_click_places_it() {
     assert!(h.state().typed_length.is_empty() && h.state().drawing.other.is_empty(), "the number is spent");
     let wall = ids(&h, "wall")[0];
     let m = &h.state().session.model;
-    let length = openarchistudio_core::walls::Axis::of(m.wall(wall).expect("the wall")).length();
+    let length = (m.wall(wall).expect("the wall")).axis().length();
     assert!((length - 500.0).abs() < 0.01, "the wall is 500 long: {length}");
 }
 

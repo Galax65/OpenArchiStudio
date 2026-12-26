@@ -55,7 +55,7 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     }
     s.execute("object_export", &json!({"objects":["Shelf","oas.table"],"path":path,"origin":"Local studio"})).unwrap();
     let mut other = Session::new();
-    other.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut other);
     let params = json!({"paths":[path]});
     let report = other.execute("library_scan", &params).unwrap();
     assert_eq!(report["totals"]["converted"], 2);
@@ -237,7 +237,7 @@ fn gdl_translates_parameters_macro_returns_arrays_and_visibility_offline() {
     std::fs::write(dir.path().join("Damaged.lcf"), b"truncated").unwrap();
     std::fs::write(dir.path().join("Two.gdl"), "! test\rblock 1, 1, 1\raddz 1\rblock 1, 1, 1").unwrap();
     let mut s = Session::new();
-    s.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut s);
     let params = json!({"paths":[dir.path()]});
     let report = s.execute("library_scan", &params).unwrap();
     assert_eq!(report["totals"], json!({"converted":3,"dependency":3,"unsupported":2}), "{}", report["entries"]);
@@ -449,7 +449,7 @@ fn packages_resolve_dependencies_and_keep_the_same_gsm_in_a_folder_or_archive() 
 fn additional_catalog_places_a_sheet_marker_adaptive_panel_and_site_objects() {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/object-library/catalog");
     let mut s = Session::new();
-    s.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut s);
     let params = json!({"paths":[source]});
     let imported = s.execute("library_import", &params).unwrap();
     assert_eq!(imported["totals"], json!({"converted":9}));
@@ -542,7 +542,7 @@ fn an_assembly_keeps_individual_sizes_and_can_be_placed_without_its_sources() {
     assert!(s.execute("object_load", &json!({"objects":[ambiguous],"update":true})).is_err());
     s.execute("object_export", &json!({"objects":["Workspace"],"path":pack})).unwrap();
     let mut clean = Session::new();
-    clean.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut clean);
     clean.execute("library_import", &json!({"paths":[pack]})).unwrap();
     clean.execute("object_place", &json!({"object":"Workspace","at":[0,0]})).unwrap();
     let text = clean.model.to_archive_json().unwrap();
@@ -565,7 +565,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     std::fs::write(&src, "roty 90\naddz 0.2\ncylind 0.7,0.07\ndel 2\nrotx 90\nblock 1.2,0.4,0.2\ndel 1\nrotz 45\nmulx -1\nblock 1,0.5,0.1")
         .unwrap();
     let mut s = Session::new();
-    s.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut s);
     let report = s.execute("library_import", &json!({"paths":[src]})).unwrap();
     assert_eq!(report["totals"], json!({"converted":1}), "{report}");
     let f = &s.model.objects["Axles"];
@@ -948,7 +948,7 @@ impl Translated {
         );
         std::fs::write(&part, text).unwrap();
         let mut s = Session::new();
-        s.object_reader = Some(openarchistudio_objects::read_sources);
+        openarchistudio_archicad::attach(&mut s);
         let report = s
             .execute("library_import", &json!({"paths":[part],"allow_partial":true}))
             .unwrap_or_else(|why| panic!("{script}\n{plan}\n{why}"));
@@ -1149,7 +1149,7 @@ fn a_name_nothing_sets_reads_as_zero_but_an_unread_parameter_stops_the_script() 
         <Dictionary Name="q"/></Parameters></ParamSection><Script_3D><![CDATA[block A,1,q]]></Script_3D></Symbol>"#;
     std::fs::write(&source, text).unwrap();
     let mut s = Session::new();
-    s.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut s);
     let report = s.execute("library_scan", &json!({"paths":[source]})).unwrap();
     assert!(report.to_string().contains("unknown variable q"), "{report}");
     assert_eq!(report["totals"], json!({"unsupported":1}), "{report}");
@@ -1562,7 +1562,7 @@ fn a_fixed_import_requires_its_own_opt_in_and_does_not_offer_dead_controls() {
         </Script_3D></Symbol>"#;
     std::fs::write(&path, source).unwrap();
     let mut s = Session::new();
-    s.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut s);
     let report = s.execute("library_scan", &json!({"paths":[path]})).unwrap();
     assert_eq!(report["totals"], json!({"static":1}), "{report}");
     assert!(s.execute("library_import", &json!({"paths":[path],"allow_partial":true})).is_err());
@@ -1577,7 +1577,7 @@ fn a_fixed_import_requires_its_own_opt_in_and_does_not_offer_dead_controls() {
 fn residential_library_places_its_variants_and_reports_wall_capacity() {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/object-library/residential");
     let mut s = Session::new();
-    s.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut s);
     let imported = s.execute("library_import", &json!({"paths":[source]})).unwrap();
     assert_eq!(imported["totals"], json!({"converted":11}), "{imported}");
     let wall = s.execute("wall", &json!({"points":[[0,0],[65000,0]]})).unwrap()["ids"][0].clone();
@@ -1629,7 +1629,7 @@ fn a_library_of_many_parts_comes_in_as_one_step_without_those_that_fail() {
         std::fs::write(dir.path().join(format!("{name}.xml")), part).unwrap();
     }
     let mut s = Session::new();
-    s.object_reader = Some(openarchistudio_objects::read_sources);
+    openarchistudio_archicad::attach(&mut s);
     s.execute("object_place", &json!({"object":"oas.table","at":[0,0]})).unwrap();
     let before = s.model.to_json().unwrap();
     let guids: Vec<_> = (0..60).map(guid).collect();

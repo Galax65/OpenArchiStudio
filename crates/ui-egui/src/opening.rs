@@ -68,7 +68,7 @@ impl BimApp {
     pub(crate) fn import_pln_dialog(&mut self, ctx: &Context) {
         let dialog = rfd::AsyncFileDialog::new().add_filter("Archicad PLN", &["pln"]);
         self.ask_file(ctx, dialog, false, |app, path| {
-            if !crate::pln::is_pln(&path) {
+            if !openarchistudio_core::files::is_pln(&path) {
                 app.status = Status { text: t(msg!("Choose an Archicad .pln file.")).into(), error: true };
             } else {
                 app.read_in_background(&path, Then::Import);
@@ -94,16 +94,16 @@ impl BimApp {
         let (send, answer) = channel();
         let (to, watched, dwg) = (path.to_path_buf(), Arc::clone(&progress), self.session.dwg.clone());
         // Opening and importing a PLN both resolve library textures on this worker.
-        let library_reader = self.session.library_reader;
+        let (library_reader, project_reader) = (self.session.library_reader, self.session.project_reader);
         let index_dir = self.session.index_dir.clone();
-        if crate::pln::is_pln(path) && matches!(self.cowork, Some(crate::cowork::Live::Guest(_))) {
+        if openarchistudio_core::files::is_pln(path) && matches!(self.cowork, Some(crate::cowork::Live::Guest(_))) {
             self.status = Status { text: t(msg!("PLN import requires a local project.")).into(), error: true };
             return false;
         }
         let template = match then {
             Then::Open { template } => template,
             // Keep the conversion notes for an import as well as an open.
-            Then::Import if crate::pln::is_pln(path) => false,
+            Then::Import if openarchistudio_core::files::is_pln(path) => false,
             // Read as the command reads it (its own links not followed), and handed to it.
             Then::Link { .. } | Then::Import => {
                 let spawned = std::thread::Builder::new().name("read".into()).spawn(move || {
@@ -117,6 +117,7 @@ impl BimApp {
             let mut s = Session::new();
             s.dwg = dwg;
             s.library_reader = library_reader;
+            s.project_reader = project_reader;
             // `open` looks there for the scans' indexes the project's paths don't find.
             s.index_dir = index_dir;
             s.progress = Some(watched);
@@ -174,12 +175,12 @@ impl BimApp {
                 if reply["left_out_count"].as_u64().unwrap_or(0) > 0 {
                     self.session.incomplete_source = Some(path.clone());
                 }
-                if crate::pln::is_pln(&path) {
+                if openarchistudio_core::files::is_pln(&path) {
                     self.session.mark_unsaved();
                 }
                 self.status = Status::default();
                 self.opened(&path, &reply);
-                if crate::pln::is_pln(&path) {
+                if openarchistudio_core::files::is_pln(&path) {
                     self.open_3d(None);
                     self.status.text = tf("Opened {} as a new project. Save as .arch to keep it.", &[&file]);
                     self.pln_notes(&reply);
@@ -202,7 +203,7 @@ impl BimApp {
                 self.status = Status { text: tf("Reading {} was cancelled; the project stays as it was.", &[&file]), error: false };
             }
             (Err(e), Then::Open { .. }) => {
-                if crate::pln::is_pln(&path) {
+                if openarchistudio_core::files::is_pln(&path) {
                     self.status = Status { text: tf("Couldn't read {}: {}", &[&file, &e]), error: true };
                     self.forget_recent_if_gone(&path);
                 } else {
@@ -246,7 +247,7 @@ impl BimApp {
         let seconds = job.since.elapsed().as_secs();
         let mut cancel = false;
         let (title, doing) = match job.then {
-            Then::Open { .. } if crate::pln::is_pln(&job.path) => (msg!("Importing"), msg!("Importing {}")),
+            Then::Open { .. } if openarchistudio_core::files::is_pln(&job.path) => (msg!("Importing"), msg!("Importing {}")),
             Then::Open { .. } => (msg!("Opening"), msg!("Opening {}")),
             Then::Link { .. } => (msg!("Linking"), msg!("Linking {}")),
             Then::Import => (msg!("Importing"), msg!("Importing {}")),

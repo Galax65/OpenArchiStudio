@@ -22,7 +22,7 @@ pub struct Skin {
 }
 
 impl Section {
-    pub(crate) fn bounds(&self) -> (P2, P2) {
+    pub fn bounds(&self) -> (P2, P2) {
         let mut lo = P2(f64::INFINITY, f64::INFINITY);
         let mut hi = P2(f64::NEG_INFINITY, f64::NEG_INFINITY);
         for p in self.skins.iter().flat_map(|s| &s.outline) {
@@ -32,7 +32,7 @@ impl Section {
         (lo, hi)
     }
 
-    pub(crate) fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), String> {
         if self.name.trim().is_empty()
             || self.skins.is_empty()
             || self.skins.len() > 128

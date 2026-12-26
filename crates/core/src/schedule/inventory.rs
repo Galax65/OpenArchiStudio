@@ -8,7 +8,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 
-pub(crate) const ROLE: &str = "Component Role";
+pub const ROLE: &str = "Component Role";
 
 pub(super) const FIELDS: &[Own] = &[
     ("Category", Kind::Text, From::Inventory("", "category")),
@@ -309,7 +309,7 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
     match e {
         Element::Wall(w) => {
             j["height"] = json!(m.top_z(w) - m.base_z(w));
-            j["length"] = json!(crate::walls::Axis::of(w).length());
+            j["length"] = json!(w.axis().length());
             if let Some(t) = m.types.wall.get(&w.type_name) {
                 j["thickness"] = json!(t.thickness);
                 j["width"] = json!(t.thickness);

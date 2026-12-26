@@ -12,7 +12,7 @@ use openarchistudio_core::geom::{self, P2};
 use openarchistudio_core::model::{self, Element, Face, Guid, Id, Model, Reference};
 use openarchistudio_core::render::View;
 use openarchistudio_core::snap::{Found, Kind};
-use openarchistudio_core::walls::{self, Axis};
+use openarchistudio_core::walls::{self};
 
 /// How many temporary references a view keeps: the oldest goes when a fourth is marked.
 pub(crate) const CAP: usize = 3;
@@ -321,7 +321,7 @@ fn connected_among<'e>(
         }
         let dir = match e {
             Element::Wall(w) if m.straight_at(w, level) => {
-                let (axis, (ext, int)) = (Axis::of(w), walls::faces(m, w));
+                let (axis, (ext, int)) = (w.axis(), walls::faces(m, w));
                 let len = axis.length();
                 let slack = 4.0 * m.thickness(w) + 10.0;
                 let lines = [

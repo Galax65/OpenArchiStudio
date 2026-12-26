@@ -84,7 +84,7 @@ fn diameter_and_arc_length_dimensions_pick_what_is_round_then_where_they_go() {
     let wall = ids(&h, "wall").into_iter().max().unwrap_or_default();
     let mid = match h.state().session.model.elements.get(wall) {
         Some(Element::Wall(w)) => {
-            let axis = openarchistudio_core::walls::Axis::of(w);
+            let axis = w.axis();
             axis.at(axis.length() / 2.0, 0.0)
         }
         _ => P2(0.0, 0.0),

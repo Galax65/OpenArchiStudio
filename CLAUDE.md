@@ -135,7 +135,9 @@ PyAddins, the user's scripts: [notes](crates/pyaddins/CLAUDE.md), [area](docs/ar
 `crates/i18n` (`openarchistudio-i18n`; [notes](crates/i18n/CLAUDE.md)): embedded lookup, build-time PO compilation and the
 `cargo i18n` extraction, merge and validation tools. Area: [translations](docs/areas/translations.md).
 
-`crates/verify` (`cargo verify`): [notes](crates/verify/CLAUDE.md).
+`crates/verify` (`cargo verify`): [notes](crates/verify/CLAUDE.md). `crates/features`: the shared libraries' features, no code: [notes](crates/features/CLAUDE.md).
+
+`crates/archicad` (PLN projects read as a model; `attach` gives a session its Archicad readers): [notes](crates/archicad/CLAUDE.md).
 
 `crates/geofetch`: [notes](crates/geofetch/CLAUDE.md), [area](docs/areas/geofetch.md).
 

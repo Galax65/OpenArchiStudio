@@ -1,0 +1,624 @@
+//! Archicad 27 and 30 ROF FDB containers. All offsets are relative to a checked
+//! block. Never follow references outside the file or execute library code.
+//! Format notes: https://www.innerscene.com/tools/pln-file-format
+//! QuickLZ level 1: https://github.com/ReSpeak/quicklz/blob/master/Format.md
+
+use super::{Result, require};
+use openarchistudio_core::progress::Progress;
+use std::collections::{HashMap, HashSet};
+
+pub(super) type Id = u128;
+
+// Binary fields are little endian. Treat ids as opaque byte strings.
+#[derive(Clone, Copy)]
+pub(super) struct Data<'a>(pub &'a [u8]);
+impl<'a> Data<'a> {
+    pub fn bytes(self, i: usize, n: usize) -> Result<&'a [u8]> {
+        self.0.get(i..i.saturating_add(n)).ok_or_else(|| "truncated block".into())
+    }
+    fn array<const N: usize>(self, i: usize) -> Result<[u8; N]> {
+        self.bytes(i, N)?.try_into().map_err(|_| "truncated field".into())
+    }
+    pub fn id(self, i: usize) -> Result<Id> {
+        Ok(Id::from_be_bytes(self.array(i)?))
+    }
+    pub fn byte(self, i: usize) -> Result<usize> {
+        Ok(self.array::<1>(i)?[0] as usize)
+    }
+    pub fn short(self, i: usize) -> Result<usize> {
+        Ok(u16::from_le_bytes(self.array(i)?) as usize)
+    }
+    pub fn int(self, i: usize) -> Result<usize> {
+        Ok(u32::from_le_bytes(self.array(i)?) as usize)
+    }
+    fn long(self, i: usize) -> Result<usize> {
+        usize::try_from(u64::from_le_bytes(self.array(i)?)).map_err(|_| "invalid offset".into())
+    }
+    pub fn real(self, i: usize) -> Result<f64> {
+        Ok(f64::from_le_bytes(self.array(i)?))
+    }
+    pub fn number(self, i: usize) -> Result<f64> {
+        let x = self.real(i)?;
+        require(x.abs() < 1e5, "coordinate")?;
+        Ok(x)
+    }
+    pub fn mm(self, i: usize) -> Result<f64> {
+        Ok(super::round(self.number(i)? * 1000.))
+    }
+    pub fn point<const N: usize>(self, i: usize) -> Result<[f64; N]> {
+        let mut p = [0.; N];
+        for (j, x) in p.iter_mut().enumerate() {
+            *x = self.mm(i + j * 8)?;
+        }
+        Ok(p)
+    }
+    pub fn text(self, i: usize) -> Result<String> {
+        let n = self.int(i)?;
+        require(n <= 65536, "string length")?;
+        let words: Vec<_> = self.bytes(i + 4, 2 * n)?.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+        String::from_utf16(&words).map_err(|_| "invalid UTF-16".into())
+    }
+    fn block(self, i: usize) -> Result<Data<'a>> {
+        require(self.bytes(i, 2)? == b"BL", "block header")?;
+        let len = self.int(i + 2)?.checked_mul(16).ok_or("block extent")?;
+        require(len > 0, "empty block")?;
+        Ok(Data(self.bytes(i, len)?))
+    }
+}
+
+// Decode one independent QuickLZ chunk. References can overlap the output.
+fn quicklz(src: Data<'_>, limit: usize, out: &mut Vec<u8>) -> Result<usize> {
+    let flag = src.byte(0)?;
+    let (packed, size, mut pos) = if flag & 2 == 0 { (src.byte(1)?, src.byte(2)?, 3) } else { (src.int(1)?, src.int(5)?, 9) };
+    require(flag & 0xfc == 0x44 && packed >= pos && (1..=limit).contains(&size), "QuickLZ header")?;
+    let src = Data(src.bytes(0, packed)?);
+    if flag & 1 == 0 {
+        require(packed == size + pos, "literal length")?;
+        out.extend_from_slice(src.bytes(pos, size)?);
+        return Ok(packed);
+    }
+    let mut last = [usize::MAX; 4096];
+    let mut cursor = out.len();
+    let end = cursor + size;
+    let mut control = 1;
+    while out.len() < end {
+        if control == 1 {
+            control = src.int(pos)?;
+            require(control >> 31 == 1, "QuickLZ control")?;
+            pos += 4;
+        }
+        let start = out.len();
+        let copy = control & 1 != 0;
+        control >>= 1;
+        if copy {
+            let token = src.short(pos)?;
+            pos += 2;
+            let mut n = (token & 15) + 2;
+            if n == 2 {
+                n = src.byte(pos)?;
+                pos += 1;
+            }
+            let base = last[token >> 4];
+            require(base < start && (3..=end - start).contains(&n), "QuickLZ reference")?;
+            for i in base..base + n {
+                out.push(out[i]);
+            }
+        } else {
+            out.push(src.byte(pos)? as u8);
+            pos += 1;
+        }
+        let stop = if copy { start + 1 } else { start.saturating_sub(1) };
+        while cursor < stop {
+            let w = out[cursor] as usize | (out[cursor + 1] as usize) << 8 | (out[cursor + 2] as usize) << 16;
+            last[(w ^ (w >> 12)) & 4095] = cursor;
+            cursor += 1;
+        }
+        if copy {
+            cursor = out.len();
+        }
+    }
+    require(pos == packed, "QuickLZ length")?;
+    Ok(pos)
+}
+
+// Large resources can span many chunks. Check actual headroom before
+// allocating and bound decompression work independently of file length.
+fn reserve(out: &mut Vec<u8>, size: usize, budget: &openarchistudio_core::memory::Budget) -> Result<()> {
+    let extra = size.saturating_sub(out.capacity());
+    if extra > 0 && budget.left().is_some_and(|room| extra as u64 > room) {
+        return Err(format!("PLN: insufficient available memory for {} more bytes", extra));
+    }
+    out.try_reserve_exact(size.saturating_sub(out.len())).map_err(|e| e.to_string())
+}
+
+fn group(
+    x: Data<'_>,
+    remaining: &mut usize,
+    budget: &openarchistudio_core::memory::Budget,
+    check: &dyn Fn() -> Result<()>,
+) -> Result<Vec<u8>> {
+    require(x.id(0)? == 0x79a8a99645b44af3983833c33a061b06, "group signature")?;
+    let (size, count) = (x.long(16)?, x.long(24)?);
+    require(
+        count > 0
+            && count <= x.0.len().saturating_sub(32) / 7
+            && (count..=count.saturating_mul(1 << 20)).contains(&size)
+            && size <= *remaining,
+        "group size",
+    )?;
+    *remaining -= size;
+    let mut out = Vec::new();
+    reserve(&mut out, size, budget)?;
+    let mut pos = 32;
+    for _ in 0..count {
+        check()?;
+        let n = x.int(pos)?;
+        pos += 4;
+        let used = quicklz(Data(x.bytes(pos, n)?), (size - out.len()).min(1 << 20), &mut out)?;
+        require(used == n, "group chunk")?;
+        pos += n;
+    }
+    require(out.len() == size && pos + 2 + x.short(pos)? == x.0.len(), "group trailer")?;
+    Ok(out)
+}
+
+fn payload(
+    x: Data<'_>,
+    remaining: &mut usize,
+    budget: &openarchistudio_core::memory::Budget,
+    check: &dyn Fn() -> Result<()>,
+) -> Result<Vec<u8>> {
+    let kind = x.byte(10)?;
+    let (len, start) = if x.byte(9)? & 15 < 7 { (x.short(27)?, 29) } else { (x.int(27)?, 31) };
+    let (size, at) = if kind == 132 { (len, start + 4) } else { (x.int(start)?, start + 8) };
+    require(size <= *remaining, "payload exceeds decompression work budget")?;
+    require(
+        match kind {
+            132 => size == len,
+            133 => size <= len.saturating_mul(8),
+            134 => size <= len.saturating_mul(256),
+            _ => false,
+        },
+        "invalid payload encoding or expansion",
+    )?;
+    *remaining -= size;
+    let src = x.bytes(at, len)?;
+    let mut out = Vec::new();
+    reserve(&mut out, size, budget)?;
+    match kind {
+        132 => out.extend_from_slice(src),
+        133 => {
+            let mut input = src.iter().copied();
+            while let Some(mask) = input.next() {
+                if out.len().is_multiple_of(1 << 20) {
+                    check()?;
+                }
+                require(out.len() < size, "trailing mask")?;
+                for bit in 0..8.min(size - out.len()) {
+                    out.push(if mask & (1 << bit) != 0 { input.next().ok_or("short mask")? } else { 0 });
+                }
+            }
+        }
+        134 => {
+            let mut pos = 0;
+            while pos < len {
+                check()?;
+                pos += quicklz(Data(&src[pos..]), (size - out.len()).min(1 << 18), &mut out)?;
+            }
+        }
+        _ => return Err(format!("unsupported encoding {kind}")),
+    }
+    require(out.len() == size, "payload length")?;
+    Ok(out)
+}
+
+pub(super) fn role(id: Id) -> Option<&'static str> {
+    Some(match id {
+        0x0f4a4e6b52bc234ab0a211ab07918e26 => "fill-definition",
+        0x1abab22742def348ae17b16c0dccab32 => "pen-set",
+        0xe23fda6f758e3f4eb8c0d0c4777e5d4d => "layer",
+        0x078cd82d1a67eb4a94f13b18279b5d63 => "layer-combination",
+        0xc00e9f19182f2e49801d10870b49baae => "window-state",
+        0x623bfe0d0da5434fb05cc99ed9f5aeed => "schedule-db",
+        0x0a5253b81fb0b440ad9c8e855cb09a72 => "saved-view",
+        0xb5c95d947a054447be31aeafc88d4820 => "view-folder",
+        0x918a8d050b97e54eb8082c7aaae75328 => "view-source",
+        0x00651dd336c2ef469d1904273dd684fd => "view-options",
+        0x5d4695626aca5a4381be315664f94477 => "axonometry",
+        0xd9b366b174d4d148a084a9c5454305c2 => "view-projection",
+        0xba3a19419ca44a47a747092239f8f5b6 => "sheet-index",
+        0x43a3cddaf0476845b4e6303a08b519a2 => "index-definition",
+        0xfdeb065080f11a4386598bb3e65075dd => "document-3d",
+        0xc2bb4499e6c5e440a0a96ccc782f0e90 => "document-db",
+        0xa577a69b48ab93468133e819cec8e262 => "interior-db",
+        0xd9d1271d70167b4780da06e7c33ee262 => "interior-plane",
+        0xab88df94e31ba94dad268e5dad5ad019 => "document-settings",
+        0x15b15de369db4e4dac7f88062efde491 => "document-element",
+        0x0c3b512f78dd6b4dace94ad592778170 => "interior-source",
+        0x781918c8cfdd1846b67cdbc771fff3b7 => "worksheet",
+        0xca1c7648254da541a1c30fe97a74ebd8 => "worksheet-db",
+        0x9831cf0cf3d79a449df6c703ff87d6d4 => "view-layers",
+        0x418c96f7b25df944b784653c640be6d8 => "view-pens",
+        0x43c95c931b9cdb41a0514505c08d6093 => "view-dimensions",
+        0x3893424df0b47e4d8c329e1af7490ad8 => "view-model",
+        0xd929163d0460a243ac6f13fc633bd933 => "view-renovation",
+        0x311ba97124ef0f459572f9c92b33ed01 => "view-overrides",
+        0x78cdb80670bb4a44a6034d8a2a61f781 => "view-scale",
+        0xc61e38d752f7b449a2f31e1a7aaa2b15 => "view-zoom",
+        0xe30734bafd8ab74e9f53f197ff35c20e => "linked-drawing",
+        0x9ac5e679eea35f41bb0e20f2930f9405 => "drawing-source",
+        0x66743b9812b0db43a637bc6f93076c34 => "book",
+        0xc19717cfec694846b5c557f898ab530b => "subset",
+        0xc9dc3b97f6e24f4685fb833be20f5de5 => "layout-node",
+        0xd16a19f02ad5db4fa4e04806a12a7b7e => "navigator-set",
+        0x049bbf10ce4dba4ebfb8367837adab35 => "publisher-item",
+        0x07e797fa3ecb8a46949fe47f279fa71e => "publisher-name",
+        0xf8c2c0213ca2f042a7b57d4f0c9d0fc0 => "publisher-options",
+        0xa5450eaf37fb8e4d9132d739c85efb91 => "layout-link",
+        0x736fb13919c440468ceb682d7a0e8ff9 => "layout-info",
+        0x5111de930adce64fb39454d7430988b5 => "master-info",
+        0xaace92200d502045b62a63403a643735 => "master-link",
+        0xf2ee769dcfa7b243b09b6d83d9607baa => "master-node",
+        0x77c780f02e1ddf4091b4c6169b14e516 => "navigator-data",
+        0xb6524e7ff2b9c541866844dc0c515ad9 => "shell",
+        0x79aa46679874ea4bbad8191cdad31d05 => "opening",
+        0xbae7ba61e451214c83c91d52c0d9c3b9 => "wall-frame",
+        0x99090647a4070c4a9ce88f5ec70d87fb => "multi-roof",
+        0x1ae65a4c17af854b93e0005c987d5f5b => "railing",
+        0xd5d14bf595714e4e8833f307fef2e569 => "railing-node",
+        0x14178fd9926df640b37cc63ba2c145b1 => "railing-point",
+        0xe5385d96ad0ce44bb5024f5e907815dc => "dimension",
+        0xcbee9357e232dd4fb216739ff6c806c4 => "witness",
+        0x631df7a4b4c2e44bb7bd8b0a57651b73 => "witness-position",
+        0x53345f7cb195ac4d9aa4ba1489c732f9 => "witness-text",
+        0x0cb501161fa67c448b740f578c003d88 => "label",
+        0x346130666af70f41991dc9ee97b541ec => "hatch",
+        0x2b7b49f3fc11ae498424d933780bacce => "arc",
+        0x968caa7416467747bdeb2f1b056d78cd => "elevation",
+        0x10b74ffbc8089546a420a4c142e04d33 => "elevation-db",
+        0x4ffc827e1f9320499e4dfccc8e879ac9 => "elevation-source",
+        0xeafd54c11685674797edc1d7538a339d => "elevation-item",
+        0xf7e137d2bc4d544e8cce9f1c3c7d2a8c => "interior-elevation",
+        0xdb598755ea6a804bb47ffcd070b825cd => "picture",
+        0x0d8e607a2b901d468cd9b63016765787 => "graphic-combination",
+        0xf06074c56177324dac216305bd801bad => "graphic-rule",
+        0x092a310a0071f945a0746cd90ea081eb => "graphic-assignment",
+        0xfa461dd369f6424dbac2b9e67cfcf548 => "status-enumeration",
+        0xbc5a56da9f4c044bac591c7ebac80cc9 => "status-option",
+        0xd94bc14a4db49e46aada209d8a7ef7e2 => "selection-group",
+        0xe2230b3e9b5c974b81c4fe065523ffcd => "renovation-filter",
+        0x13ed39d61f3d88449e8aca46d074a14d => "renovation-book",
+        0x156c197479f87942b7a8a86b36b57ae6 => "graphic-book",
+        0x6c13b115d5559d489a8f05a216460e56 => "graphic-group",
+        0xa29eeecf2eca1b46833c0ab3b7a24f3c => "schedule-item",
+        0x4627086a5fc9eb41bc3dfa877db258d3 => "schedule-scheme",
+        0xa3e625c3e26ebe45894b237752936606 => "component-scheme",
+        0x3095068add4e554b9534e87158a7c2d0 => "surface-scheme",
+        0x67a3ba1d3d55e64c947c8c24a18df8da => "wall-trim",
+        0x238ba24755f6fa49b2191511ca52c49a => "solid-operation",
+        0xf5dae0a932095440b976d8f207bb865a => "wall-column",
+        0x4926126852d146408c2d8880dfd880bf => "wall-junction",
+        0x831738d5196ae84d9e522e04a3978db0 => "slab-column",
+        0x6e03b09e992bb14db043051fb1817f47 => "wall-beam",
+        0x5fc45972e3974a43bc9efe3bcf980947 => "beam-slab",
+        0x6131ee92817eb24ca403b814edb2ae37 => "beam-junction",
+        0x0500f6f7d035464387ab29e087ac0bbf => "beam-column",
+        0xd45234e2b28afa47b6f198c2e65722ee => "list-item",
+        0x0e4ce346847e0d49adcfbc13605e2224 => "list-definition",
+        0xea2d06e2fbcfe6488b07a0eefac20d71 => "project-fields",
+        0x313297c1cebd0d418ab87d628b449087 => "zone-category",
+        0x93a4ef5691439649a0561f18c2e4efdf => "library-entry",
+        0xe02affd5ddebb549a850b5cfe9e0b438 => "surface",
+        0x9b5e0c2b5e608f4baaaecc166f03bee5 => "building",
+        0x057dc524136d20458ffae7542785ab12 => "photo",
+        0xcde72b806ce1004bbcc54bdc0d287cc6 => "current-inputs",
+        0x14321661fac7a841bbe6817da0323144 => "program-inputs",
+        0x97dffdeb793c604ca20f21869b0857f0 => "category-value",
+        0x77a7111ff5d536439b5a963800153712 => "project-property",
+        0xdcf1cde91791b646bd325adba41a52c2 => "property-group",
+        0x274c0f42b870c2439d9df74ef1ee9b47 => "classification-system",
+        0xd1f9e19bd913ff45813e01c7846cd0c2 => "classification-item",
+        0x7d22db11e4dbaf4588b66fddea993f71 => "params",
+        0xc3ceefdbbf1b6748b8b3c4f7c859df61 => "object",
+        0xaf5e42b03c166c41b030050e538b85e0 => "tread",
+        0x81aed3bfc0d25f4dbadaa005458c7c3e => "riser",
+        0x9db37a3173e252488ab31223970e418f => "stair-member",
+        0xf1312736815df449b6a196fb6801128b => "stair-plate",
+        0xbe1d4f9e62936f459b2f6abb72028bbc => "marker",
+        0x3da3fc2b38bde349bf6d52ac8b850b9f => "part",
+        0xdd231e04ca9f534a96338865f82a3a40 => "master",
+        0x3cafac32b8269345926cf81a205550ba => "layout",
+        0x4d243b8ca4a5d645b917ce005c1c6161 => "drawref",
+        0x528cbe2db393b546a0a92492c45c2ab3 => "drawing",
+        0x88867cc6a39e5847be552808f8982bfa => "stored-drawing",
+        0x4a793f7f092ff24aa19ff99210247ae2 => "drawing-data",
+        0xae7ec0e62a5a974595a973e7543ac91e => "note",
+        0x737dfebd781cca4a809b1b25747e3126 => "line",
+        0x3fbb701cc400ba49bcfd07204ae33d7a => "line-marker",
+        0x6ee7b99d473f6a4182d9f63a9de807e7 => "line-type",
+        0x228bdcb06dadf14b97335077b6588fc4 => "border",
+        0x98652b46f057a541ae81739c8f487e04 => "wall-section",
+        0x3151ab31ae818141a7147e4d3dd1a91d => "section-attribute",
+        0x8245654faf33524eabfcc35d46765ec4 => "wall",
+        0x0d9d7c5f4ba84042a67df1458abafd0e => "foot",
+        0xff774432267a534da38e8f39f678c2b8 => "vertical",
+        0xa061f1934e4cf74da1004fd0e8c4f1e1 => "window",
+        0x8976f0d8fa9cbe4faeb40a60b8e667ee => "door",
+        0x75125c944879d44187449d22d72ca486 => "floor",
+        0x85ebe813335aa347a4d41e05296aec7e => "column",
+        0xab821a7acd69e640a7d876564f981cf9 => "colseg",
+        0x551919c4c687b64fb0745f094fe9f6a6 => "profile",
+        0x3929c1d605d9e040aa57f7c8d687dc7b => "circle-profile",
+        0x85d2c2a57c5a684a95549eda9d4556ca => "beam",
+        0xc67babcb3ae033419161c28ed3368672 => "beamseg",
+        0x256b04bcd6271a46a6e56fa0e8594a95 => "database",
+        0xcbb8a72f33eed6488daa8a3fe02bddea => "storeys",
+        0xd3858d46688b6d48903456beaad7ad95 => "bounds",
+        0x67acb6252b597048912d3fd0d55006c9 => "story",
+        0x9561abecf585e04bbec93316bd3d3a76 => "story-visibility",
+        0x7b3c36e60e94eb4daf958b3b39e86bd2 => "morph",
+        0xad8c58f158255c49820bf3bcf4651007 => "body",
+        0x157f0ffab429054980fac6769109847b => "stair",
+        0x21764c9de9512345a3baf2121777bcbe => "roof",
+        _ => return None,
+    })
+}
+
+/// Most candidate links in an unaligned scan are coordinates or strings.
+/// Reject absent prefixes cheaply, then check the full GUID and record kind.
+struct Group {
+    ids: Vec<Id>,
+    prefixes: Box<[u64; 1024]>,
+}
+
+impl Default for Group {
+    fn default() -> Self {
+        Self { ids: Vec::new(), prefixes: Box::new([0; 1024]) }
+    }
+}
+
+impl Group {
+    fn push(&mut self, id: Id) {
+        let prefix = (id >> 112) as usize;
+        self.prefixes[prefix >> 6] |= 1u64 << (prefix & 63);
+        self.ids.push(id);
+    }
+}
+
+pub(super) struct Records {
+    objects: HashMap<Id, (&'static str, Vec<u8>)>,
+    groups: HashMap<&'static str, Group>,
+    pub classes: std::collections::BTreeMap<Id, usize>,
+}
+impl Records {
+    pub fn ids(&self, kind: &str) -> &[Id] {
+        self.groups.get(kind).map_or(&[], |group| group.ids.as_slice())
+    }
+    pub fn get(&self, id: Id) -> Data<'_> {
+        Data(&self.objects[&id].1)
+    }
+    pub(super) fn contains_record(&self, id: Id) -> bool {
+        self.objects.contains_key(&id)
+    }
+    pub fn is(&self, id: Id, kind: &str) -> bool {
+        self.objects.get(&id).is_some_and(|r| r.0 == kind)
+    }
+    pub fn many(&self, v: Data<'_>, kind: &str) -> Vec<Id> {
+        // Preserve the order of the links in the owner, ignoring repeated ids.
+        let mut seen = HashSet::new();
+        let Some(group) = self.groups.get(kind) else { return Vec::new() };
+        v.0.windows(16)
+            .filter_map(|s| {
+                let prefix = u16::from_be_bytes([s[0], s[1]]) as usize;
+                if group.prefixes[prefix >> 6] & (1u64 << (prefix & 63)) == 0 {
+                    return None;
+                }
+                let id = Id::from_be_bytes(s.try_into().ok()?);
+                (self.objects.get(&id)?.0 == kind && seen.insert(id)).then_some(id)
+            })
+            .collect()
+    }
+    pub fn link(&self, v: Data<'_>, kind: &str) -> Result<Id> {
+        match self.many(v, kind).as_slice() {
+            [id] => Ok(*id),
+            _ => Err(format!("ambiguous or missing {kind} link")),
+        }
+    }
+    pub fn one(&self, v: Data<'_>, kind: &str) -> Result<Data<'_>> {
+        Ok(self.get(self.link(v, kind)?))
+    }
+}
+
+// The file signature is identical in AC27 and AC30. In revision 131 the
+// repeated class id and its version list are followed by section lengths.
+// Keep the field offsets used by the typed readers independent of this
+// directory. Only consume known layouts, never scan a payload for a version.
+fn element_fields(kind: &str, data: &mut Vec<u8>) -> Result<()> {
+    // (revision offset, version count, directory words, contains model data)
+    let (at, count, words, spatial) = match kind {
+        "profile" | "circle-profile" => (39, 5, 3, false),
+        "line-marker" | "witness-position" => (41, 3, 3, false),
+        "selection-group" | "interior-plane" => (43, 4, 4, false),
+        "interior-elevation" | "elevation" => (45, 5, 5, false),
+        "drawing" | "hatch" | "document-element" | "witness-text" | "note" | "label" | "picture" => (47, 6, 6, false),
+        "dimension" => (49, 7, 6, false),
+        "border" | "arc" => (49, 7, 7, false),
+        "witness" => (51, 6, 6, false),
+        "line" => (53, 7, 7, false),
+        "beamseg" | "colseg" => (45, 7, 5, true),
+        "wall" | "morph" | "railing" => (47, 6, 6, true),
+        "column" => (49, 7, 5, true),
+        "floor" | "stair" | "opening" => (51, 6, 6, true),
+        "beam" => (53, 7, 5, true),
+        "object" | "tread" | "riser" | "railing-node" => (53, 7, 7, true),
+        "door" | "window" | "shell" | "stair-member" => (55, 8, 8, true),
+        "roof" | "multi-roof" => (59, 8, 8, true),
+        _ => return Ok(()),
+    };
+    let v = Data(data);
+    if v.short(at) != Ok(131) || v.short(at + 2) != Ok(3) || v.id(at + 6)? != v.id(0)? {
+        return Ok(());
+    }
+    require(v.short(at + 22)? == count, "element version table")?;
+    let start = at + 24 + count * 2;
+    let mut end = start + words * 4;
+    if spatial {
+        let extra = v.int(start + 16)?;
+        require(extra == 98, "model field directory")?;
+        end += extra;
+    }
+    // The wall header itself lost a word. Keep the revision and the full
+    // repeated class id for consumers that need a revision-specific field.
+    let first = start + if kind == "wall" { 4 } else { 0 };
+    require(end <= data.len(), "short element directory")?;
+    data.drain(first..end);
+    // A few sections have a second length word or new flags before the
+    // placement, attachment or reference fields.
+    let (offset, len) = match kind {
+        "beam" => (627, 4),
+        "column" => (623, 4),
+        "colseg" => (164, 4),
+        "opening" => (170, 4),
+        "door" | "window" => (348, 4),
+        "witness" => (158, 18),
+        "dimension" => (357, 1),
+        _ => return Ok(()),
+    };
+    require(offset + len <= data.len(), "short element section")?;
+    data.drain(offset..offset + len);
+    Ok(())
+}
+
+// Read the directory first and visit allocations in disk order. Project length
+// bounds addresses, never the number of bytes to allocate at once.
+pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn Fn() -> bool) -> Result<Records> {
+    use openarchistudio_core::memory::Budget;
+    use std::io::{BufReader, Read, Seek, SeekFrom};
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    let budget = Budget::start(0, 1)?.unwrap_or_else(Budget::none);
+    let check = || -> Result<()> {
+        if cancelled() {
+            return Err(openarchistudio_core::progress::CANCELLED.into());
+        }
+        progress.check()?;
+        budget.check()
+    };
+    let mut reader = BufReader::with_capacity(256 << 10, file);
+    let mut position = 0u64;
+    let mut read = |offset: u64, size: usize, buf: &mut Vec<u8>| -> Result<()> {
+        check()?;
+        require(offset <= length && size as u64 <= length - offset, "allocation extent")?;
+        if offset != position {
+            reader.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+        }
+        buf.clear();
+        reserve(buf, size, &budget)?;
+        buf.resize(size, 0);
+        for chunk in buf.chunks_mut(1 << 20) {
+            check()?;
+            reader.read_exact(chunk).map_err(|e| e.to_string())?;
+        }
+        position = offset + size as u64;
+        Ok(())
+    };
+    let mut header = Vec::new();
+    read(0, 67, &mut header)?;
+    let b = Data(&header);
+    require(b.0.starts_with(b"ROF FDB ") && b.short(38)? == 65000, "expected an Archicad ROF FDB project")?;
+    let base = b.int(63)? as u64 * 16 + 32;
+    require(base > 32 && base < length, "root extent")?;
+    let mut rows = Vec::new();
+    let mut class_bytes = None;
+    let mut directory = false;
+    let mut pos = 32;
+    let mut buf = Vec::new();
+    while pos < base {
+        read(pos, 8, &mut header)?;
+        let h = Data(&header);
+        require(h.bytes(0, 2)? == b"BL", "root block")?;
+        let size = h.int(2)? as u64 * 16;
+        require(size > 0 && size <= base - pos, "root block length")?;
+        let tag = h.short(6)?;
+        if matches!(tag, 65001 | 65003) {
+            read(pos, usize::try_from(size).map_err(|_| "directory extent")?, &mut buf)?;
+            let x = Data(&buf).block(0)?;
+            let len = x.int(27)?;
+            if tag == 65001 {
+                require(class_bytes.is_none() && len <= 65536 * 16, "invalid class table")?;
+                class_bytes = Some(x.bytes(31, len)?.to_vec());
+            } else {
+                require(!directory && len >= 40 && (len - 40).is_multiple_of(30), "directory size")?;
+                directory = true;
+                for row in x.bytes(71, len - 40)?.as_chunks::<30>().0 {
+                    let row = Data(row);
+                    let tag = row.short(0)?;
+                    let units = row.int(10)?;
+                    if units == 0 {
+                        require(tag == 65502, "directory row")?;
+                        continue;
+                    }
+                    let start = row.long(2)? as u64;
+                    require(start <= (length - base) / 16, "allocation offset")?;
+                    let i = base + start * 16;
+                    let size = units.checked_mul(16).ok_or("allocation size")?;
+                    require(size as u64 <= length - i, "allocation outside file")?;
+                    if rows.len().is_multiple_of(8192) {
+                        check()?;
+                        rows.try_reserve(1).map_err(|e| e.to_string())?;
+                    }
+                    rows.push((i, size, tag, row.id(14)?));
+                }
+            }
+        }
+        pos += size;
+    }
+    let classes = Data(class_bytes.as_deref().ok_or("missing class table")?);
+    require(directory, "missing directory")?;
+    rows.sort_unstable();
+    // Bound cumulative decoding work relative to the actual packed data, not
+    // the length of a possibly sparse file. Retained bytes have a separate cap.
+    let packed = rows.iter().map(|r| r.1).fold(0usize, usize::saturating_add);
+    let mut expanded = packed.saturating_mul(64).max(64 << 20);
+    let mut remaining = expanded;
+    let mut retained = budget.left().unwrap_or(u64::MAX);
+    let mut seen = HashSet::new();
+    let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
+    progress.phase(openarchistudio_i18n::ui_msg!("Reading elements"), rows.len() as u64, 3, 20);
+    for (i, size, tag, expected) in rows {
+        require(i >= pos, "overlapping allocations")?;
+        pos = i + size as u64;
+        read(i, size, &mut buf)?;
+        let mut x = Data(&buf);
+        let unpacked;
+        if tag == 65400 {
+            unpacked = group(x, &mut expanded, &budget, &check).map_err(|e| format!("PLN group at {i}: {e}"))?;
+            x = Data(&unpacked);
+        } else {
+            let item = x.block(0)?;
+            require(item.short(6)? == tag && item.0.len() == size && item.id(11)? == expected, "allocation mismatch")?;
+        }
+        while !x.0.is_empty() {
+            check()?;
+            let raw = x.block(0)?;
+            x = Data(&x.0[raw.0.len()..]);
+            let ty = raw.short(6)?;
+            if ty == 65500 {
+                continue;
+            }
+            let guid = raw.id(11)?;
+            require(seen.insert(guid), "invalid or duplicate object id")?;
+            let class = classes.id(ty * 16)?;
+            let mut data = payload(raw, &mut remaining, &budget, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?;
+            require(Data(&data).id(0)? == class, "class mismatch")?;
+            *db.classes.entry(class).or_default() += 1;
+            if let Some(kind) = role(class) {
+                retained = retained.checked_sub(data.len() as u64).ok_or("PLN: decoded data exceeds available memory")?;
+                element_fields(kind, &mut data)?;
+                db.groups.entry(kind).or_default().push(guid);
+                db.objects.insert(guid, (kind, data));
+            }
+        }
+        progress.step(1);
+    }
+    Ok(db)
+}

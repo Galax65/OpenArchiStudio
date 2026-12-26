@@ -368,7 +368,7 @@ fn tab_in_3d_reaches_a_part_above_the_plans_cut_plane() {
     let (m, w) = (&h.state().session.model, walls(&h).into_iter().find(|x| x.0 == id).unwrap().1);
     let plane = curtain::grid_plane(m, &w);
     let at = {
-        let q = openarchistudio_core::walls::Axis::of(&w).at(1000.0, plane);
+        let q = w.axis().at(1000.0, plane);
         h.state().screen3([q.0, q.1, 4500.0])
     };
     h.hover_at(at);
@@ -404,7 +404,7 @@ fn visibility_graphics_lists_panels_and_mullions_under_walls_and_tab_skips_what_
     h.state_mut().selection = vec![id];
     let w = walls(&h).into_iter().find(|x| x.0 == id).unwrap().1;
     let plane = openarchistudio_core::curtain::grid_plane(&h.state().session.model, &w);
-    let at = h.state().screen(openarchistudio_core::walls::Axis::of(&w).at(1960.0, plane));
+    let at = h.state().screen(w.axis().at(1960.0, plane));
     h.hover_at(at);
     h.run();
     // The mullion is hidden: its grid, which is no part to hide, and the panel.
@@ -430,7 +430,7 @@ fn tab_in_a_section_reaches_a_part_of_the_wall_it_looks_at() {
     h.run();
     let (m, w) = (&h.state().session.model, walls(&h).into_iter().find(|x| x.0 == id).unwrap().1);
     let plane = openarchistudio_core::curtain::grid_plane(m, &w);
-    let q = openarchistudio_core::walls::Axis::of(&w).at(1000.0, plane);
+    let q = w.axis().at(1000.0, plane);
     let shown = h.state().canvas.view(view).unwrap();
     let (cam, _) = openarchistudio_core::render::section_camera(m, view, shown).unwrap();
     let (x, y, _) = cam.project([q.0, q.1, 4500.0]);
@@ -574,7 +574,7 @@ fn horizontal_grids_are_placed_on_a_section_not_a_plan() {
     h.state_mut().open_sheet(Sheet::Section(view));
     h.run();
     let (m, w) = (&h.state().session.model, walls(&h).into_iter().find(|x| x.0 == id).unwrap().1);
-    let q = openarchistudio_core::walls::Axis::of(&w).at(1000.0, openarchistudio_core::curtain::grid_plane(m, &w));
+    let q = w.axis().at(1000.0, openarchistudio_core::curtain::grid_plane(m, &w));
     let shown = h.state().canvas.view(view).unwrap();
     let (cam, _) = openarchistudio_core::render::section_camera(m, view, shown).unwrap();
     let (x, y, _) = cam.project([q.0, q.1, 4500.0]);
@@ -720,7 +720,7 @@ fn a_horizontal_grid_picked_in_a_section_moves_with_the_move_tool() {
     h.state_mut().set_tool(crate::Tool::Move(None));
     h.run();
     let (m, w) = (&h.state().session.model, walls(&h).into_iter().find(|x| x.0 == id).unwrap().1);
-    let q = openarchistudio_core::walls::Axis::of(&w).at(1000.0, openarchistudio_core::curtain::grid_plane(m, &w));
+    let q = w.axis().at(1000.0, openarchistudio_core::curtain::grid_plane(m, &w));
     let shown = h.state().canvas.view(view).unwrap();
     let (cam, _) = openarchistudio_core::render::section_camera(m, view, shown).unwrap();
     let on = |z: f64| {
@@ -810,7 +810,7 @@ fn tab_reaches_a_grid_line_in_a_section_far_zoomed_out() {
 
 /// A ray straight through a wall along x at `along`, 1500 mm up.
 fn ray(w: &openarchistudio_core::model::Wall, along: f64) -> ([f64; 3], [f64; 3]) {
-    let q = openarchistudio_core::walls::Axis::of(w).at(along, 0.0);
+    let q = w.axis().at(along, 0.0);
     ([q.0, q.1 - 1000.0, 1500.0], [q.0, q.1 + 1000.0, 1500.0])
 }
 
@@ -835,7 +835,7 @@ fn add_remove_segments_clicked_in_a_section_merges_the_panels_and_a_second_click
     assert_eq!(h.state().tool, crate::Tool::CurtainSegment { wall: id }, "it stays on in a section");
     let line = openarchistudio_core::curtain::layout(&h.state().session.model, h.state().session.model.wall(id).unwrap()).columns[1].from;
     let (m, w) = (&h.state().session.model, walls(&h).into_iter().find(|x| x.0 == id).unwrap().1);
-    let q = openarchistudio_core::walls::Axis::of(&w).at(line + 20.0, openarchistudio_core::curtain::grid_plane(m, &w));
+    let q = w.axis().at(line + 20.0, openarchistudio_core::curtain::grid_plane(m, &w));
     let shown = h.state().canvas.view(view).unwrap();
     let (cam, _) = openarchistudio_core::render::section_camera(m, view, shown).unwrap();
     let (x, y, _) = cam.project([q.0, q.1, 500.0]);

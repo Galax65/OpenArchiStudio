@@ -26,7 +26,7 @@ use crate::phasing;
 use crate::quantities;
 use crate::stairs;
 use crate::view3d::P3;
-use crate::walls::{self, Axis};
+use crate::walls::{self};
 
 // What a GlobalId is for, so each one stays the same from export to export.
 const PROJECT: u64 = 1;
@@ -404,7 +404,7 @@ const DIGITS: &[u8; 64] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop
 /// the wall's GUID and its address on the pattern, so it stays through every export while the wall does. Returns the wall.
 fn curtain_wall(w: &mut Step, m: &Model, id: Id, wl: &crate::model::Wall, storey: u64) -> u64 {
     use crate::curtain::{self, PartKind};
-    let u = Axis::of(wl).tangent(0.0);
+    let u = wl.axis().tangent(0.0);
     let at = w.place(Some(storey), (wl.start.0, wl.start.1, wl.base_offset), Some(u));
     let ent =
         w.add(format!("IFCCURTAINWALL({},$,{},$,{},#{at},$,'{id}',.NOTDEFINED.)", w.guid(ELEMENT, id), s(&wl.type_name), s(&wl.type_name)));
@@ -1560,7 +1560,7 @@ fn member_quantities(
 /// both through its thickness (m³), its joins aside. An attached wall has no single height; its volumes follow its
 /// clipped prisms, its side areas those volumes over its thickness.
 fn wall_quantities(m: &Model, id: Id, wl: &crate::model::Wall) -> Vec<(&'static str, &'static str, f64)> {
-    let (length, width) = (Axis::of(wl).length(), m.thickness(wl));
+    let (length, width) = (wl.axis().length(), m.thickness(wl));
     let mut values = vec![("Length", "LENGTH", length), ("Width", "LENGTH", width)];
     if wl.attach_top.is_none() && wl.attach_base.is_none() {
         values.push(("Height", "LENGTH", m.top_z(wl) - m.base_z(wl)));
@@ -1918,7 +1918,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             }
             Element::Wall(wl) => {
                 let Some(&(_, storey)) = storeys.get(&wl.level) else { continue };
-                let (path, base) = (Axis::of(wl), m.own_base(wl));
+                let (path, base) = (wl.axis(), m.own_base(wl));
                 // Placed at its start, along the way it sets off: its axis, outline and openings in that frame.
                 let u = path.tangent(0.0);
                 let local = |p: P2| P2((p - wl.start).dot(u), (p - wl.start).dot(u.perp()));
@@ -2903,7 +2903,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 Box::new(move |p: P3| [p[0], p[1], p[2] - z])
             }
             Element::Wall(wl) if placed.contains_key(&host) => {
-                let (start, u, base) = (wl.start, Axis::of(wl).tangent(0.0), m.own_base(wl));
+                let (start, u, base) = (wl.start, wl.axis().tangent(0.0), m.own_base(wl));
                 Box::new(move |p: P3| {
                     let d = P2(p[0], p[1]) - start;
                     [d.dot(u), d.dot(u.perp()), p[2] - base]
@@ -2933,7 +2933,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
         // From its jamb toward the wall's start, square to the wall at its middle, in the wall's frame.
         // Its opening's middle and bottom are its object's datums' (`Model::opening_middle`), its forms drawn about them; across
         // the wall they stand off its middle as its object's origin says.
-        let axis = Axis::of(wl);
+        let axis = wl.axis();
         let ((middle, sill), across) = (m.opening_middle(o), -m.opening_origin(o)[1] + 0.0);
         let (u, way) = (axis.tangent(0.0), axis.tangent(middle));
         let jamb = axis.at(middle, walls::centre(m, wl)) - way * (t.width / 2.0) - wl.start;

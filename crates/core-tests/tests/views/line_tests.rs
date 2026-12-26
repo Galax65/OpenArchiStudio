@@ -462,7 +462,7 @@ fn fillet_keeps_doors_at_their_world_positions_even_past_the_new_end() {
     assert!(matches!(s.model.elements.get(near),Some(Element::Door(o)) if (o.offset+1000.).abs()<1e-6));
     let (Some(Element::Door(o)), Some(w)) = (s.model.elements.get(d), s.model.wall(a)) else { panic!("the door and its wall") };
     assert_eq!(w.start, P2(-1500.0, 0.0), "the wall's start moved");
-    let spot = openarchistudio_core::walls::Axis::of(w).at(o.offset, 0.0);
+    let spot = w.axis().at(o.offset, 0.0);
     assert!(spot.dist(P2(-3000.0, 0.0)) < 1e-6, "the door stands where it stood, not {spot:?}");
 }
 

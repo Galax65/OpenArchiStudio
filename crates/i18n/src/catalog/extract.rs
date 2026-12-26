@@ -159,13 +159,16 @@ fn sources(directory: &Path, paths: &mut BTreeSet<PathBuf>) -> Result<(), String
     Ok(())
 }
 
+/// The folders of the core: its own, and those of the crates it is made of or is handed.
+const CORE: &[&str] = &["crates/core/src", "crates/archicad/src"];
+
 pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
     // The folders whose calls to `t`, `tf`, `tc` and the widget helpers are messages: both windows for the interface's template, which
     // also reads the core for its `msg!` and `ui_msg!` markers (the labels of commands and shortcuts) and for nothing else of it.
     // A folder that is not there is an error.
     let read: &[&str] = match domain {
         "ui" => &["crates/ui-egui/src", "apps/openarchistudio/src", "crates/ui-rune/src"],
-        "project" => &["crates/core/src"],
+        "project" => CORE,
         _ => return Err(format!("unknown domain {domain:?}")),
     };
     let mut paths = BTreeSet::new();
@@ -173,7 +176,9 @@ pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
         sources(&root.join(directory), &mut paths)?;
     }
     if domain == "ui" {
-        sources(&root.join("crates/core/src"), &mut paths)?;
+        for directory in CORE {
+            sources(&root.join(directory), &mut paths)?;
+        }
     }
     let mut entries = Entries::new();
     for path in paths {
@@ -241,6 +246,13 @@ mod tests {
         document.entries.keys().map(|(_, message)| message.as_str()).collect()
     }
 
+    /// The core's folders, `code` in the first.
+    fn core(root: &Path, code: &str) {
+        for folder in CORE {
+            write(root, &format!("{folder}/b.rs"), if folder == &CORE[0] { code } else { "" });
+        }
+    }
+
     /// The egui window's two folders, which the interface's template needs beside Rune's.
     fn egui_window(root: &Path) {
         write(root, "crates/ui-egui/src/e.rs", r#"fn f() { t("Egui words"); }"#);
@@ -252,7 +264,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         egui_window(root.path());
         write(root.path(), "crates/ui-rune/src/a.rs", r#"fn f() { t("Rune words"); let _ = msg!("Rune marker"); }"#);
-        write(root.path(), "crates/core/src/b.rs", r#"fn g() { t("Core literal"); let _ = ui_msg!("Core marker"); }"#);
+        core(root.path(), r#"fn g() { t("Core literal"); let _ = ui_msg!("Core marker"); }"#);
         assert_eq!(keys(&extract(root.path(), "ui").unwrap()), BTreeSet::from(["Egui words", "Rune words", "Rune marker", "Core marker"]));
     }
 
@@ -262,7 +274,7 @@ mod tests {
         egui_window(root.path());
         write(root.path(), "crates/ui-rune/src/a.rs", r#"fn f() { t("Rune words"); }"#);
         assert!(extract(root.path(), "ui").is_err(), "the core's markers are missing: a template without them would lose the labels");
-        write(root.path(), "crates/core/src/b.rs", r#"fn g() { let _ = ui_msg!("Core marker"); }"#);
+        core(root.path(), r#"fn g() { let _ = ui_msg!("Core marker"); }"#);
         assert!(extract(root.path(), "ui").is_ok());
     }
 
@@ -273,7 +285,7 @@ mod tests {
             extract(root.path(), "ui").is_err() && extract(root.path(), "project").is_err(),
             "nothing to read is not an empty template"
         );
-        write(root.path(), "crates/core/src/b.rs", r#"fn g() { t("Core literal"); let _ = ui_msg!("Core marker"); }"#);
+        core(root.path(), r#"fn g() { t("Core literal"); let _ = ui_msg!("Core marker"); }"#);
         write(root.path(), "crates/ui-rune/src/a.rs", r#"fn f() { t("Rune words"); }"#);
         assert_eq!(keys(&extract(root.path(), "project").unwrap()), BTreeSet::from(["Core literal"]));
         assert!(extract(root.path(), "other").is_err());

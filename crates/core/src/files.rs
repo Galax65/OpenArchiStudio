@@ -47,8 +47,13 @@ pub fn is_project(path: &Path) -> bool {
     has(path, &PROJECTS)
 }
 
+/// Another program's project, read as a new one (`engine::ProjectReader`).
+pub fn is_pln(path: &Path) -> bool {
+    has(path, &["pln"])
+}
+
 pub(crate) fn check_model(path: &Path) -> Result<(), String> {
-    if has(path, &MODELS) || crate::pln::is_pln(path) {
+    if has(path, &MODELS) || is_pln(path) {
         Ok(())
     } else {
         Err(format!("{}: expected .arch, .tarch, .barch, .pln or .ifc", path.display()))

@@ -1,0 +1,30 @@
+[package]
+name = "openarchistudio-archicad"
+description = "Offline, read-only import of Archicad projects for OpenArchiStudio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The library part readers a session is given beside the project reader.
+archicad = ["openarchistudio-objects/archicad"]
+live = ["archicad", "openarchistudio-objects/live"]
+
+[dependencies]
+# The reader is handed to a session as the core's `ProjectReader`. The core never depends on this crate.
+openarchistudio-core.workspace = true
+openarchistudio-i18n.workspace = true
+openarchistudio-oas.workspace = true
+openarchistudio-objects.workspace = true
+flate2.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+tiny-skia.workspace = true
+ttf-parser.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
