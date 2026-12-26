@@ -66,6 +66,8 @@ pub struct Reach {
     pub lint: BTreeSet<String>,
     /// The documents the agents read are checked by a test of their own.
     pub docs: bool,
+    /// What the crates ask of each other changed: the applications as they ship, without what the tests ask for, are another build.
+    pub shipped: bool,
 }
 
 /// What a file of the repository stands for.
@@ -293,6 +295,7 @@ impl Workspace {
             });
             is.collect::<Vec<_>>().into_iter().chain(readers)
         });
+        reach.shipped = files.iter().any(|f| f.ends_with("Cargo.toml") || *f == "Cargo.lock");
         for what in whats {
             match what {
                 What::Nothing | What::Unknown => {}

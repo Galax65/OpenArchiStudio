@@ -143,6 +143,7 @@ fn plan(workspace: &Workspace, words: &[String], changed: impl FnOnce() -> Resul
     let core = workspace.core();
     let mut first = BTreeSet::new();
     let mut docs = false;
+    let mut shipped = all || parts.contains(&Part::Lint);
     let mut fmt: BTreeSet<String> = workspace.packages.keys().cloned().collect();
     let (mut programs, lint): (BTreeSet<Program>, BTreeSet<String>);
     if all {
@@ -158,6 +159,7 @@ fn plan(workspace: &Workspace, words: &[String], changed: impl FnOnce() -> Resul
     } else {
         let reach = changed()?;
         fmt.clone_from(&reach.near);
+        shipped = reach.shipped;
         (programs, lint) = if near {
             (reach.programs.into_iter().filter(|p| reach.near.contains(&p.package)).collect(), reach.near)
         } else {
@@ -188,7 +190,7 @@ fn plan(workspace: &Workspace, words: &[String], changed: impl FnOnce() -> Resul
     if !parts.contains(&Part::Fmt) {
         fmt.clear();
     }
-    Ok(Plan { fmt, steps, lint, shipped: all, quick: !all && filters.iter().all(|f| f.starts_with('-')), named })
+    Ok(Plan { fmt, steps, lint, shipped, quick: !all && filters.iter().all(|f| f.starts_with('-')), named })
 }
 
 impl Plan {
@@ -674,7 +676,8 @@ mod tests {
         let test = asked(&["hostile_params_never_panic"], &[]);
         assert!(!test.quick && test.fmt.is_empty() && steps(&test).iter().flat_map(|s| &s.1).any(|l| l == "core-tests-engine"));
         let lint = asked(&["lint"], &[]);
-        assert!(lint.steps.is_empty() && !lint.lint.is_empty() && !lint.shipped);
+        assert!(lint.steps.is_empty() && !lint.lint.is_empty() && lint.shipped);
+        assert!(asked(&[], &["crates/geometry/Cargo.toml"]).shipped && !asked(&[], &["crates/geometry/src/lib.rs"]).shipped);
         let workspace = Workspace::read(&root().unwrap()).unwrap();
         let select = |word: &str| asked(&[word], &[]).steps[0].select(&workspace).join(" ");
         assert_eq!(select("model"), "--features oracles -p openarchistudio-model --lib");

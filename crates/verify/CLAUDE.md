@@ -44,6 +44,8 @@ The compiler reads a crate on one processor, and an edit builds its crate and al
   [crates/window-features](../window-features/CLAUDE.md) ask for the union of the outside libraries' features, and a crate whose tests
   want a feature of it depends on itself with that feature for development. `cargo verify` reports a crate built twice in one run, and
   `crates/features` says how to find the library that differs.
+- **What ships is another build**, with neither the tests' features nor these settings. `cargo verify all`, `cargo verify lint` and a run after a
+  change of a `Cargo.toml` check that the applications compile that way.
 - **What only tests need is let go of at run time.** The core's twins (`oracles`) are in every local build and in none that ships. An
   application's `main` and the window's tests call `oracles::let_go()`.
 - **Nothing the lowest crates read changes with every edit.** The build identity is a crate only programs depend on and leaves tests out, and the

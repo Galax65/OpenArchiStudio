@@ -4,6 +4,7 @@
 //! A crate of [the core](../../core/CLAUDE.md), which has all of it under its own name: use `openarchistudio_core`.
 
 // The features every build shares (crates/features).
+#[cfg(feature = "oracles")]
 use openarchistudio_features as _;
 
 pub mod bcf;
