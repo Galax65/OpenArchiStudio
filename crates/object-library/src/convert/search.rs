@@ -923,6 +923,10 @@ fn matching_local<'a>(formula: &str, answers: &'a std::collections::BTreeMap<Str
     if let Some(name) = answers.get(formula) {
         return Some(name);
     }
+    answers.get(&fold_operands(formula, answers)?).map(String::as_str)
+}
+
+fn fold_operands(formula: &str, answers: &std::collections::BTreeMap<String, String>) -> Option<String> {
     if !formula.contains("Value_") || formula.contains(['"', '\'', '`']) {
         return None;
     }
@@ -945,22 +949,114 @@ fn matching_local<'a>(formula: &str, answers: &'a std::collections::BTreeMap<Str
         }
         folded.push(c);
     }
-    groups.is_empty().then_some(())?;
-    answers.get(&folded).map(String::as_str)
+    groups.is_empty().then_some(folded)
 }
 
 /// When the first count is not an existing control, holding it may draw
 /// more bodies before the next, independent stop. Require an exact prefix
 /// and an unchanged, independently drawn plan, without spending a new trial.
 fn longer_model(found: &Found, next: &Found) -> bool {
+    next.held.len() == found.held.len() + 1
+        && next.held.is_superset(&found.held)
+        && found.builder.data["forms"].as_array().is_some_and(|old| old.iter().all(|f| f.get("void").is_none() && f.get("group").is_none()))
+        && found.builder.data["plan_forms"] == 0
+        && extends(found, next)
+}
+
+/// Keep the entire old view outside the matching counts, and add only
+/// independent bodies under those counts. The script remains partial
+/// even if this one case reached its end.
+pub(super) fn loop_extension(found: &Found, mut next: Found) -> Option<Found> {
+    fn groups(forms: &[serde_json::Value]) -> BTreeSet<&str> {
+        forms
+            .iter()
+            .flat_map(|form| {
+                form["group"].as_str().into_iter().chain(form["cut_groups"].as_array().into_iter().flatten().filter_map(|v| v.as_str()))
+            })
+            .collect()
+    }
+
+    let trial = next.builder.loop_cases.take()?;
+    let tests = trial.tests;
+    if tests.is_empty() || found.held != next.held || next.builder.data["parameters"] != found.builder.data["parameters"] {
+        return None;
+    }
+    next.attempt.stopped[0] = true;
+    let first = found.builder.data["forms"].as_array()?.len();
+    let b = &mut next.builder;
+    if b.data["forms"].as_array()?.len() <= first {
+        return None;
+    }
+    let projection = b.data["plan_forms"].as_str().map(str::to_owned);
+    let (old, new) = b.data["forms"].as_array_mut()?.split_at_mut(first);
+    if !groups(old).is_disjoint(&groups(new)) {
+        return None;
+    }
+    let mut tests = tests.into_iter();
+    let mut count = b.shared.keep(tests.next()?).ok()?;
+    for condition in tests {
+        let condition = b.shared.keep(condition).ok()?;
+        count = b.shared.keep(format!("and({count},{condition})")).ok()?;
+    }
+    // Never let an additional body leak into a projection of the old
+    // model. The projection switch itself must be unchanged (extends).
+    if let Some(project) = projection {
+        count = b.shared.keep(format!("and({count},not({project}))")).ok()?;
+    }
+    for form in new {
+        let size = form.to_string().len();
+        let test = match form.get("visible") {
+            None => count.clone(),
+            Some(prior) => b.shared.keep(format!("and({count},{})", prior.as_str()?)).ok()?,
+        };
+        form["visible"] = test.into();
+        b.size += form.to_string().len().saturating_sub(size);
+    }
+    if b.size > super::MAX_DEFINITION {
+        return None;
+    }
+    // A switch representing an unsupported addition must not be offered
+    // as a way to make the rest of the object disappear. Keep its actual
+    // source setting only if neither the old nor the new view used it,
+    // including points and the host depth. Use the normal held-input path.
+    if !trial.omitted.is_empty() {
+        let mut extra = vec![next.attempt.depth.as_str()];
+        for point in b.plan_points.iter().chain(&b.projected_points) {
+            super::texts(point, &mut extra);
+        }
+        if !trial.omitted.is_disjoint(&b.used()) || !trial.omitted.is_disjoint(&b.shared.reads(extra)) {
+            return None;
+        }
+        b.data["parameters"].as_array_mut()?.retain(|p| p["name"].as_str().is_none_or(|key| !trial.omitted.contains(key)));
+        next.held.extend(trial.omitted);
+    }
+    // Test the final guards too. Even the visibility conditions added
+    // above can spend the last bytes needed for a plan snap.
+    if !extends(found, &next) {
+        return None;
+    }
+    next.notes.extend(found.notes.iter().cloned());
+    next.notes.push("additional model forms only for matching loop counts".into());
+    Some(next)
+}
+
+fn extends(found: &Found, next: &Found) -> bool {
     use serde_json::Value;
-    fn same(a: &Value, b: &Value, names: &std::collections::BTreeMap<&str, &str>) -> bool {
+    fn same(
+        a: &Value,
+        b: &Value,
+        names: &std::collections::BTreeMap<&str, &str>,
+        answers: &std::collections::BTreeMap<String, String>,
+    ) -> bool {
         match (a, b) {
-            (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, names)),
+            (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, names, answers)),
             (Value::Object(a), Value::Object(b)) => {
-                a.len() == b.len() && a.iter().all(|(k, a)| b.get(k).is_some_and(|b| same(a, b, names)))
+                a.len() == b.len() && a.iter().all(|(k, a)| b.get(k).is_some_and(|b| same(a, b, names, answers)))
             }
-            (Value::String(a), Value::String(b)) if a.contains("Value_") => renumber(a, names) == *b,
+            (Value::String(a), Value::String(b)) if a.contains("Value_") => {
+                let left = renumber(a, names);
+                left == *b || (b.contains("Value_") && fold_operands(&left, answers).as_ref() == Some(b))
+            }
             _ => a == b,
         }
     }
@@ -968,25 +1064,22 @@ fn longer_model(found: &Found, next: &Found) -> bool {
     let (Some(old), Some(new)) = (a.data["forms"].as_array(), b.data["forms"].as_array()) else { return false };
     if found.attempt.stopped != [true, false]
         || next.attempt.stopped != found.attempt.stopped
-        || next.held.len() != found.held.len() + 1
-        || !next.held.is_superset(&found.held)
         || found.attempt.dialog != next.attempt.dialog
         || found.attempt.stored != next.attempt.stored
         || old.is_empty()
         || new.len() <= old.len()
-        // Only a scoped cutter can follow a plain, ungrouped prefix.
-        // It names the new groups and cannot cut any of the old bodies.
-        || old.iter().any(|f| f.get("void").is_some() || f.get("group").is_some())
+        // Only scoped cutters are permitted. The caller also establishes
+        // that no cutter on one side of the prefix can affect the other.
         || new.iter().any(|f| f["cuts"] == "host" || f.get("void").is_some()
             && f["cut_groups"].as_array().is_none_or(|ids| ids.is_empty() || ids.iter().any(|v| !v.is_string())))
         || new[old.len()..].iter().all(|f| f.get("void").is_some())
-        || a.data["plan_forms"] != 0
-        || b.data["plan_forms"] != 0
+        || !(a.data["plan_forms"] == 0 || a.data["plan_forms"].is_string())
         || a.data["symbols"].as_array().is_none_or(|marks| marks.is_empty() || marks.iter().any(|m| !m["text"].is_null()))
         || !a.shared.measures.borrow().is_empty()
         || !b.shared.measures.borrow().is_empty()
         || a.size_sources != b.size_sources
         || a.plan_points.len() != b.plan_points.len()
+        || a.projected_points.len() != b.projected_points.len()
         || !b.unset.borrow().is_subset(&a.unset.borrow())
         || exceeds_model(b)
         || !b.used().is_superset(&a.used())
@@ -994,7 +1087,7 @@ fn longer_model(found: &Found, next: &Found) -> bool {
         return false;
     }
     let mut extra = vec![found.attempt.depth.as_str()];
-    for p in &a.plan_points {
+    for p in a.plan_points.iter().chain(&a.projected_points) {
         super::texts(p, &mut extra);
     }
     let mut read = a.read();
@@ -1010,9 +1103,16 @@ fn longer_model(found: &Found, next: &Found) -> bool {
         names.insert(name.as_str(), other);
     }
     renumber(&found.attempt.depth, &names) == next.attempt.depth
-        && old.iter().zip(new).all(|(x, y)| same(x, y, &names))
-        && same(&a.data["symbols"], &b.data["symbols"], &names)
-        && a.plan_points.iter().zip(&b.plan_points).all(|(x, y)| same(x, y, &names))
+        && old.iter().zip(new).all(|(x, y)| same(x, y, &names, &answers))
+        && same(&a.data["plan_forms"], &b.data["plan_forms"], &names, &answers)
+        && same(&a.data["symbols"], &b.data["symbols"], &names, &answers)
+        && a.plan_points.iter().zip(&b.plan_points).all(|(x, y)| same(x, y, &names, &answers))
+        && a.projected_points.iter().zip(&b.projected_points).all(|(x, y)| same(x, y, &names, &answers))
+        && (a.plan_points.is_empty() && a.projected_points.is_empty() || {
+            let old = a.retained_plan_points();
+            let new = b.retained_plan_points();
+            old.len() == new.len() && old.iter().zip(&new).all(|(x, y)| same(x, y, &names, &answers))
+        })
 }
 
 /// Hold as few more inputs as let both scripts run to their end. Each round
@@ -1137,6 +1237,393 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn angular_row(settings: &str, count: i64, model: &str, trial: bool) -> Found {
+        use crate::{Catalog, Entry, Part, source::Scripts};
+        let part = Part { signature: "GSYM".into(), ..Part::default() };
+        let entry = Entry { path: "Row.gsm".into(), part: Some(part), ..Entry::default() };
+        let (catalog, loaded, mut scripts) = (Catalog::default(), gdl::Loaded::default(), Scripts::default());
+        scripts.by_role.insert("VLSC".into(), settings.into());
+        scripts.by_role.insert("3DSC".into(), format!("block 1,1,sides\n{model}"));
+        scripts.by_role.insert("2DSC".into(), "line2 0,0,sides,1".into());
+        let draft = || {
+            let mut b = Builder::new();
+            b.shared.on = true;
+            b.input("Input_sides", "integer", json!(count)).unwrap();
+            b.input("Input_mode", "integer", json!(1)).unwrap();
+            b.vars.insert("sides".into(), "Input_sides".into());
+            b.vars.insert("mode".into(), "Input_mode".into());
+            if model.contains("accessory") {
+                b.input("Input_accessory", "yesno", json!(false)).unwrap();
+                b.vars.insert("accessory".into(), "Input_accessory".into());
+            }
+            b
+        };
+        let (mut builder, mut notes) = (draft(), Vec::new());
+        if trial {
+            let mut cases = gdl::lists::loop_cases(&catalog, &loaded, &entry, &scripts, &mut draft());
+            cases.inactive.insert("Input_accessory".into());
+            builder.loop_cases = Some(Box::new(cases));
+        }
+        let attempt = gdl::translate(&catalog, &loaded, &entry, &scripts, &mut builder, &mut notes, false).unwrap();
+        Found { builder, attempt, notes, held: BTreeSet::new() }
+    }
+
+    #[test]
+    fn loop_extension_keeps_the_common_prefix_of_two_interrupted_turns() {
+        let draw = |trial, extra: &str| {
+            angular_row(
+                "if mode=1 then\nvalues \"sides\" 1,3,4\nendif",
+                4,
+                &format!(
+                    "for i=1 to sides
+                         addx i*i
+                         block 0.1,0.2,0.3
+                         del 1
+                     next i
+                     if sin(mode*15)>0 then rotz 15
+                     if sin(mode*31)>0 then rotz 31
+                     if sin(mode*63)>0 then rotz 63
+                     if sin(mode*127)>0 then rotz 127
+                     if accessory then addx missing
+                     {extra}
+                     block 1,2,3
+                     prism sides,1, 0,0, 1,0, 1,1, 0,1"
+                ),
+                trial,
+            )
+        };
+        let first = draw(false, "");
+        let retry = draw(true, "");
+        assert!(retry.notes.iter().any(|note| note.ends_with("dynamic vertex count")), "{:?}", retry.notes);
+        let kept = loop_extension(&first, retry).unwrap();
+        assert_eq!(kept.attempt.stopped, [true, false]);
+        assert!(kept.held.contains("Input_accessory"));
+        assert!(kept.builder.data["parameters"].as_array().unwrap().iter().all(|p| p["name"] != "Input_accessory"));
+        assert!(kept.builder.data["forms"].as_array().unwrap().len() > 5);
+        // A switch controlling another visible body must remain editable.
+        let extra = "addx accessory*0.25";
+        assert!(loop_extension(&draw(false, extra), draw(true, extra)).is_none());
+    }
+
+    #[test]
+    fn loop_extension_keeps_only_the_assumptions_of_the_retained_model() {
+        // A replay of two different open cuts can reach a missing value
+        // past the original stop. It must not change the retained prefix.
+        let draw = |trial, before: &str| {
+            angular_row(
+                "if mode = 1 then\nvalues \"sides\" 1,3,4\nendif",
+                4,
+                &format!(
+                    "for i=1 to sides
+                         addx i*i
+                         block 1,1,1
+                         del 1
+                     next i
+                     {before}
+                     if mode=1 then
+                         cutpolya 4,0,0, 0.2,0.2,7, 0.4,0.2,7, 0.4,0.4,7, 0.2,0.4,7
+                         cutpolya 4,0,0, 0.6,0.6,7, 0.8,0.6,7, 0.8,0.8,7, 0.6,0.8,7
+                     else
+                         cutplane
+                     endif
+                     addx missingafter
+                     prism sides,1, 0,0, 1,0, 1,1, 0,1"
+                ),
+                trial,
+            )
+        };
+        let retained = draw(true, "");
+        assert!(retained.builder.unset.borrow().is_empty(), "{:?}", retained.notes);
+        assert!(retained.notes.iter().any(|note| note.contains("conditional cutting plane")), "{:?}", retained.notes);
+        assert!(loop_extension(&draw(false, ""), retained).is_some());
+        let bad = "addx missingbefore";
+        assert!(loop_extension(&draw(false, bad), draw(true, bad)).is_none());
+    }
+
+    #[test]
+    fn loop_extension_keeps_the_prefix_and_tests_every_offered_count() {
+        let draw = |trial| {
+            angular_row(
+                "if mode = 1 then\nvalues \"sides\" 1,3,4\nendif",
+                4,
+                "for i=1 to sides\naddx i*i\nblock 1,1,1\ndel 1\nnext i",
+                trial,
+            )
+        };
+        let initial = draw(false);
+        assert_eq!(initial.builder.data["forms"].as_array().unwrap().len(), 1);
+        let extended = loop_extension(&initial, draw(true)).unwrap();
+        assert_eq!(extended.attempt.stopped, [true, false]);
+        assert!(extended.notes.iter().any(|note| note.ends_with("dynamic loop bound")));
+        assert_eq!(initial.builder.data["symbols"], extended.builder.data["symbols"]);
+        let forms = extended.builder.data["forms"].as_array().unwrap();
+        assert_eq!(forms.len(), 5);
+        assert_eq!(forms[0], initial.builder.data["forms"][0]);
+        let offered = "or(or((Input_sides)=(1),(Input_sides)=(3)),(Input_sides)=(4))";
+        assert_eq!(forms[1]["visible"], offered);
+        assert_eq!(forms[4]["visible"], format!("and({offered},(4)<=(Input_sides))"));
+    }
+
+    #[test]
+    fn loop_extension_reserves_the_original_snaps_after_adding_visibility() {
+        let draw = |trial| {
+            let mut row = angular_row(
+                "if mode = 1 then\nvalues \"sides\" 1,3,4\nendif",
+                4,
+                "for i=1 to sides\naddx i*i\nblock 1,1,1\ndel 1\nnext i",
+                trial,
+            );
+            row.builder.plan_points.push(json!({"at": ["0", "0"]}));
+            row
+        };
+        let original = draw(false);
+        let mut retry = draw(true);
+        let extended = loop_extension(&original, draw(true)).unwrap();
+        let guards = extended.builder.size - retry.builder.size;
+        assert!(guards > 0);
+        retry.builder.size = crate::convert::MAX_DEFINITION - guards;
+        assert_eq!(retry.builder.retained_plan_points().len(), 1);
+        assert!(loop_extension(&original, retry).is_none());
+    }
+
+    #[test]
+    fn loop_extension_keeps_only_reachable_coordinates_for_each_count() {
+        let draw = |trial| {
+            angular_row(
+                "if mode = 1 then\nvalues \"sides\" 1,3,4\nendif",
+                4,
+                "for i=1 to sides
+                if mode=1 then addx i*i
+                if sides=4 then addy i*i
+                if mode=1 then
+                    if sides=4 then
+                        block 1,1,1
+                    else
+                        block 2,1,1
+                    endif
+                endif
+                if sides=4 then del 1
+                if mode=1 then del 1
+                next i",
+                trial,
+            )
+        };
+        let initial = draw(false);
+        let retry = draw(true);
+        assert_eq!(retry.attempt.stopped, [false, false], "{:?}", retry.notes);
+        let extended = loop_extension(&initial, retry).unwrap();
+        assert_eq!(initial.builder.data["parameters"], extended.builder.data["parameters"]);
+        assert_eq!(initial.builder.data["symbols"], extended.builder.data["symbols"]);
+        let forms = extended.builder.data["forms"].as_array().unwrap();
+        assert_eq!(forms[0], initial.builder.data["forms"][0]);
+        // Two stack choices pass through the first three steps. Only a
+        // count of four can reach the last one. Mode remains independent.
+        assert_eq!(forms.len(), 1 + 3 * 2 + 1);
+        assert!(forms[1..].iter().all(|f| f["visible"].is_string()));
+    }
+
+    #[test]
+    fn loop_extension_periodic_put_moves_the_open_skin_with_its_cut_and_keeps_the_plan() {
+        let draw = |trial| {
+            angular_row(
+                "",
+                2,
+                "cutplane 1,0
+                rotz 90
+                for ix=0 to (int(4/sides)+1)*sides*2 step sides
+                    put ix,0,mode
+                    if mode=1 then
+                        put ix+sides/4,1,0
+                    endif
+                    put ix+sides/2,1,0
+                    put ix+sides,0,mode
+                next ix
+                addx -sides
+                extrude nsp/3,0,0,sides,48,get(nsp)
+                del 2
+                cutend
+                block 1,1,ix",
+                trial,
+            )
+        };
+        let initial = draw(false);
+        let found = loop_extension(&initial, draw(true)).unwrap();
+        assert_eq!(found.attempt.stopped, [true, false]);
+        assert!(found.notes.iter().any(|n| n.ends_with("dynamic loop bound")));
+        assert_eq!(found.builder.data["symbols"], initial.builder.data["symbols"]);
+        let forms = found.builder.data["forms"].as_array().unwrap();
+        assert_eq!(forms.len(), 4);
+        assert_eq!(forms[0], initial.builder.data["forms"][0]);
+        let mut lengths = Vec::new();
+        for skin in &forms[1..3] {
+            assert_eq!(skin["allow_surface"], true);
+            lengths.push(skin["polyhedron"]["faces"].as_array().unwrap().len());
+            assert!(forms[3]["cut_groups"].as_array().unwrap().contains(&skin["group"]));
+            let inputs = |v: &serde_json::Value| found.builder.shared.reads(vec![v.as_str().unwrap()]);
+            assert!(inputs(&skin["repeat"][0][0]).contains("Input_sides"));
+            assert!(inputs(&skin["repeat"][0][2]).contains("Input_sides"));
+            assert!(inputs(&skin["visible"]).contains("Input_mode"));
+        }
+        lengths.sort_unstable();
+        // The skin has two triangles per consecutive pair, no connecting face or caps.
+        assert_eq!(lengths, [4, 6]);
+        assert!(!found.builder.read().contains("Loop_Counter"));
+    }
+
+    #[test]
+    fn loop_extension_periodic_put_rejects_gaps_changing_sections_and_consumed_queues() {
+        for (prefix, middle, last, mask) in [
+            ("", "ix+1,1,0", "ix+sides+1", 48),
+            ("", "ix+1,ix,0", "ix+sides", 48),
+            ("", "2*ix+1,1,0", "ix+sides", 48),
+            ("", "ix+1,1,0", "ix+sides", 49),
+            ("", "ix+1,1,-1", "ix+sides", 48),
+            ("put 1,0,0", "ix+1,1,0", "ix+sides", 48),
+            ("", "get(1),1,0", "ix+sides", 48),
+        ] {
+            let script = format!(
+                "{prefix}\nfor ix=0 to 10 step sides\nput ix,0,0\nput {middle}\nput {last},0,0\nnext ix\naddx 0\nextrude nsp/3,0,0,1,{mask},get(nsp)"
+            );
+            let draw = |trial| angular_row("", 2, &script, trial);
+            assert!(loop_extension(&draw(false), draw(true)).is_none(), "{script}");
+        }
+    }
+
+    #[test]
+    fn loop_extension_pops_the_active_count_and_the_extra_rotation() {
+        let draw = |trial| {
+            angular_row(
+                "if mode=1 then\nvalues \"sides\" 1,3,4\nendif",
+                4,
+                "addx 0.125
+                if mode=1 then rotz 15
+                for i=1 to sides
+                    if mode=1 then rotz 30
+                next i
+                if mode=1 then del sides+1
+                block 1,2,3
+                del 1
+                block 2,3,4",
+                trial,
+            )
+        };
+        let initial = draw(false);
+        let retry = draw(true);
+        assert_eq!(retry.attempt.stopped, [false, false], "{:?}", retry.notes);
+        assert!(!retry.notes.iter().any(|note| note.contains("more axes deleted")));
+        let expected = angular_row("", 4, "addx 0.125\nblock 1,2,3\ndel 1\nblock 2,3,4", false);
+        assert_eq!(retry.builder.data["forms"], expected.builder.data["forms"]);
+        let extended = loop_extension(&initial, retry).unwrap();
+        assert_eq!(extended.builder.data["parameters"], initial.builder.data["parameters"]);
+        assert_eq!(extended.builder.data["symbols"], initial.builder.data["symbols"]);
+        for form in &extended.builder.data["forms"].as_array().unwrap()[1..] {
+            assert_eq!(form["visible"], "or(or((Input_sides)=(1),(Input_sides)=(3)),(Input_sides)=(4))");
+        }
+    }
+
+    #[test]
+    fn loop_extension_preserves_unknown_pops_and_reports_a_real_underflow() {
+        let draw = |tail| {
+            angular_row(
+                "if mode=1 then\nvalues \"sides\" 1,3,4\nendif",
+                4,
+                &format!("for i=1 to sides\naddx 1\nnext i\n{tail}\nblock 1,2,3"),
+                true,
+            )
+        };
+        for tail in ["del sides+mode", "sides=mode\ndel sides+1", "del sides+0.25"] {
+            let retry = draw(tail);
+            assert!(retry.notes.iter().any(|note| note.ends_with("dynamic stack depth")), "{tail}: {:?}", retry.notes);
+            assert_eq!(retry.builder.data["forms"].as_array().unwrap().len(), 1);
+        }
+        let short = draw("del 1+sides");
+        assert!(short.notes.iter().any(|note| note.contains("more axes deleted")), "{:?}", short.notes);
+    }
+
+    #[test]
+    fn loop_extension_uses_the_reachable_turn_under_a_shifted_threshold() {
+        let draw = |trial| {
+            angular_row(
+                "if mode=1 then\nvalues \"sides\" 1,3,4\nendif",
+                4,
+                "for i=1 to sides
+                    addx i*i
+                    block 0.1,0.2,0.3
+                    del 1
+                next i
+                if mode-2>1 then rotz 15
+                if mode-2<1 then rotz 30
+                if mode<=2 then block 1,2,3",
+                trial,
+            )
+        };
+        let initial = draw(false);
+        let retry = draw(true);
+        assert_eq!(initial.attempt.stopped, [true, false], "{:?}", initial.notes);
+        assert_eq!(retry.attempt.stopped, [false, false], "{:?}", retry.notes);
+        let extended = loop_extension(&initial, retry).unwrap();
+        let forms = extended.builder.data["forms"].as_array().unwrap();
+        assert_eq!(forms.len(), 6);
+        let fixed = angular_row("", 4, "rotz 30\nblock 1,2,3", false);
+        let mut body = forms[5].clone();
+        assert!(body.as_object_mut().unwrap().remove("visible").is_some());
+        assert_eq!(body, fixed.builder.data["forms"][1]);
+        assert_eq!(extended.builder.data["parameters"], initial.builder.data["parameters"]);
+    }
+
+    #[test]
+    fn loop_extension_excludes_projected_views_and_rejects_a_changed_projection() {
+        let draw = |trial, projection: &str| {
+            let mut item = angular_row("", 3, "for i=1 to sides\naddx i*i\nblock 1,1,1\ndel 1\nnext i", trial);
+            item.builder.data["plan_forms"] = json!(projection);
+            item
+        };
+        let initial = draw(false, "Input_mode");
+        let more = loop_extension(&initial, draw(true, "Input_mode")).unwrap();
+        assert_eq!(initial.builder.data["forms"][0], more.builder.data["forms"][0]);
+        for form in &more.builder.data["forms"].as_array().unwrap()[1..] {
+            assert!(form["visible"].as_str().unwrap().ends_with(",not(Input_mode))"));
+        }
+        assert!(loop_extension(&initial, draw(true, "not(Input_mode)")).is_none());
+    }
+
+    #[test]
+    fn loop_extension_checks_the_actual_rounded_expression_and_preserves_a_later_stop() {
+        let draw = |trial| {
+            angular_row(
+                "values \"sides\" range [4,)",
+                24,
+                "n=sides\nif mode=2 then n=8\nfor i=0 to int(n/2)\naddx i*i\nblock 1,1,1\ndel 1\nnext i\nmissing_command",
+                trial,
+            )
+        };
+        let initial = draw(false);
+        let extended = loop_extension(&initial, draw(true)).unwrap();
+        let forms = extended.builder.data["forms"].as_array().unwrap();
+        assert_eq!(forms.len(), 14);
+        assert_eq!(forms[0], initial.builder.data["forms"][0]);
+        let test = forms[1]["visible"].as_str().unwrap();
+        assert!(test.contains("rounddown") && test.contains("Input_sides") && test.contains("Input_mode"));
+        assert!(test.contains(">=(12)") && test.contains("<(13)"));
+        assert!(forms[1..].iter().all(|f| f["visible"] == test));
+        assert!(extended.notes.iter().any(|note| note.contains("missing_command")));
+    }
+
+    #[test]
+    fn loop_extension_rejects_a_crossing_cut_a_changed_view_and_unbounded_work() {
+        let draw = |count, trial| angular_row("", count, "for i=1 to sides\naddx i*i\nblock 1,1,1\ndel 1\nnext i", trial);
+        assert!(loop_extension(&draw(65, false), draw(65, true)).is_none());
+        let mut initial = draw(4, false);
+        let mut trial = draw(4, true);
+        trial.builder.data["symbols"][0]["pen"] = json!(5);
+        assert!(loop_extension(&initial, trial).is_none());
+        let mut trial = draw(4, true);
+        initial.builder.data["forms"][0]["group"] = json!("Prefix");
+        trial.builder.data["forms"][0]["group"] = json!("Prefix");
+        trial.builder.data["forms"][1] = json!({"void":true,"cuts":"forms","cut_groups":["Prefix"]});
+        assert!(loop_extension(&initial, trial).is_none());
+    }
+
     fn interrupted(held: BTreeSet<String>) -> Result<Found> {
         let mut builder = Builder::new();
         builder.shared.on = true;
@@ -1204,6 +1691,13 @@ mod tests {
         assert!(longer_model(&first, &next));
         next.builder.data["symbols"][0]["line"][1][0] = json!(corner(&next.builder, true, "+"));
         assert!(!longer_model(&first, &next));
+        // The extra level can be in the mark itself, outside a named formula.
+        let plain = |b: &Builder, extra: bool, op| b.shared.formula(&corner(b, extra, op)).unwrap();
+        first.builder.data["symbols"][0]["line"][1][0] = json!(plain(&first.builder, false, "-"));
+        next.builder.data["symbols"][0]["line"][1][0] = json!(plain(&next.builder, true, "-"));
+        assert!(longer_model(&first, &next));
+        next.builder.data["symbols"][0]["line"][1][0] = json!(plain(&next.builder, true, "+"));
+        assert!(!longer_model(&first, &next));
     }
 
     #[test]
@@ -1216,6 +1710,12 @@ mod tests {
         let mut next = later();
         next.builder.plan_points[0]["x"] = json!("Value_1");
         assert!(!longer_model(&first, &next));
+        let mut next = later();
+        first.builder.projected_points.push(json!({"x":"cos(Width)", "y":"0"}));
+        assert!(!longer_model(&first, &next));
+        next.builder.projected_points.push(json!({"x":"sin(Width)", "y":"0"}));
+        assert!(!longer_model(&first, &next));
+        first.builder.projected_points.clear();
         let mut next = later();
         next.builder.data["forms"][0]["to"] = json!("Width + 1");
         assert!(!longer_model(&first, &next));

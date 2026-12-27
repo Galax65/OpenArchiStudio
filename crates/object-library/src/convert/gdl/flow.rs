@@ -3,9 +3,11 @@ use super::*;
 use expr::{expr, key};
 use faces::Faces;
 use queue::Buffer;
+mod prune;
 
 pub(super) type Lines = [(usize, String)];
 type Stack = Vec<Frame>;
+type Pop<'a> = (String, &'a Stack, usize);
 /// Coordinates that differ by input: the test each stack holds under. The
 /// tests exclude each other and cover every input. Empty for a single stack.
 type Paths = Vec<(String, Stack)>;
@@ -623,6 +625,57 @@ pub(super) fn negated(test: &str) -> String {
 
 fn finite(n: f64) -> Result<f64> {
     if n.is_finite() { Ok(n) } else { Err("non-finite loop bound".into()) }
+}
+
+/// Pick a case to try, not a bound on future values. The test on the
+/// original expression below is what proves the number of passes. Keep
+/// it safe to evaluate outside this arm: no arrays or varying divisors.
+fn loop_case(b: &mut Builder, first: f64, last: &str) -> Option<f64> {
+    fn sample(b: &Builder, text: &str, left: &mut usize) -> Option<f64> {
+        *left = left.checked_sub(1)?;
+        if let Some(n) = numeric(text) {
+            return Some(n);
+        }
+        if let Some(inner) = algebra::inner(text) {
+            return sample(b, inner, left);
+        }
+        if let Some((a, op, c)) = algebra::sides(text) {
+            if op == "/" && numeric(c)? == 0. {
+                return None;
+            }
+            let (a, c) = (sample(b, a, left)?, sample(b, c, left)?);
+            return numeric(&expr::combine(&a.to_string(), op, &c.to_string()).ok()?);
+        }
+        if let Some((call, parts)) = text.strip_suffix(')').and_then(|s| s.split_once('(')) {
+            return match (call, arguments(parts).ok()?.as_slice()) {
+                ("rounddown", [x]) => Some(sample(b, x, left)?.floor()),
+                ("not", [x]) => Some(f64::from(sample(b, x, left)? == 0.)),
+                ("if", [test, yes, no]) => {
+                    let on = sample(b, test, left)? != 0.;
+                    let (yes, no) = (sample(b, yes, left)?, sample(b, no, left)?);
+                    Some(if on { yes } else { no })
+                }
+                _ => None,
+            };
+        }
+        if let Some(local) = b.shared.formula(text) {
+            return sample(b, &local, left);
+        }
+        let input = b.data["parameters"].as_array()?.iter().find(|p| p["name"] == text && p["kind"] == "integer")?;
+        input["value"].as_f64()
+    }
+
+    if b.in_pass || first.fract() != 0. || !(0. ..=64.).contains(&first) || b.loop_cases.is_none() {
+        return None;
+    }
+    let stop = sample(b, last, &mut 128)?.floor();
+    if !(first..=64.).contains(&stop) {
+        return None;
+    }
+    let cases = b.loop_cases.as_mut()?;
+    let test = format!("and(({last})>=({stop}),({last})<({}))", stop + 1.);
+    cases.add(test)?;
+    Some(stop)
 }
 
 /// `guard`, made inside `outer`, without repeating it.
@@ -1597,6 +1650,16 @@ impl Context<'_> {
                     // What the arms around this one say already.
                     let known = if number(&test).is_err() { cases::settled(&b.shared, &b.guard, &test) } else { None };
                     let mut test = known.map_or(test, |x| u8::from(x != 0.).to_string());
+                    if scope.role == "3DSC"
+                        && !scope.in_master
+                        && !b.in_pass
+                        && no.is_empty()
+                        && !b.shared.answers.is_empty()
+                        && b.loop_cases.as_mut().is_some_and(|trial| trial.omit(&test))
+                    {
+                        lines = after;
+                        continue;
+                    }
                     if number(&test) == Ok(0.) && self.previews(b, &condition[..condition.len() - 4], no)? {
                         test = "1".into();
                     }
@@ -1642,12 +1705,32 @@ impl Context<'_> {
                     let (start, stop) = bounds.split_once(" to ").ok_or("FOR range")?;
                     let (stop, step) = stop.split_once(" step ").unwrap_or((stop, "1"));
                     let num = |b: &Builder, s: &str| b.fixed::<f64>(&expr(b, s)?, "dynamic loop bound").and_then(finite);
-                    let step = num(b, step)?;
+                    let step = match num(b, step) {
+                        Err(why)
+                            if why == "dynamic loop bound"
+                                && scope.role == "3DSC"
+                                && !scope.in_master
+                                && scope.open.is_none()
+                                && b.loop_cases.is_some()
+                                && !b.in_pass
+                                && start.trim() == "0" =>
+                        {
+                            // Only the isolated extrusion can be recovered. The counter
+                            // after a variable step and subsequent commands remain open.
+                            self.extruded_row(b, scope, (&var, stop, step), (&rest[..i], &rest[i + 1..]), (depth + 1, n))?;
+                            return Err(why);
+                        }
+                        result => result?,
+                    };
                     let (first, last) = (expr(b, start)?, expr(b, stop)?);
                     // Bounds the inputs choose from a few: each pass it may come to is one of its own.
                     if (number(&first).is_err() || number(&last).is_err())
                         && step.abs() == 1.
-                        && let (Some(starts), Some(ends)) = (cells::whole(b, &first), cells::whole(b, &last))
+                        && let Some(starts) = cells::whole(b, &first)
+                        && let Some(ends) = cells::whole(b, &last).or_else(|| {
+                            (scope.role == "3DSC" && !b.in_pass && first == "1" && step == 1.).then_some(())?;
+                            b.loop_cases.as_mut()?.choices(&b.shared, &last)
+                        })
                         && let (Some(low), Some(high)) = (starts.first().min(ends.first()), starts.last().max(ends.last()))
                         && high - low <= 64
                     {
@@ -1769,7 +1852,13 @@ impl Context<'_> {
                         lines = &rest[i + 1..];
                         continue;
                     }
-                    let (mut current, stop) = (num(b, start)?, num(b, stop)?);
+                    let mut current = num(b, start)?;
+                    let (stop, conditional) = match num(b, stop) {
+                        Err(why) if why == "dynamic loop bound" && scope.role == "3DSC" && step == 1. => {
+                            (loop_case(b, current, &last).ok_or(why)?, true)
+                        }
+                        result => (result?, false),
+                    };
                     if step == 0. {
                         return Err("zero loop step".into());
                     }
@@ -1781,7 +1870,11 @@ impl Context<'_> {
                         if exit.next != Next::Run {
                             return Ok(Exit { next: exit.next, dead, back });
                         }
-                        current = b.fixed::<f64>(b.vars.get(&var).ok_or("dynamic loop counter")?, "dynamic loop counter")? + step;
+                        let now = b.fixed::<f64>(b.vars.get(&var).ok_or("dynamic loop counter")?, "dynamic loop counter")?;
+                        if conditional && now != current {
+                            return Err("dynamic loop counter".into());
+                        }
+                        current = now + step;
                     }
                     b.vars.insert(var, current.to_string());
                     lines = &rest[i + 1..];
@@ -2016,7 +2109,14 @@ impl Context<'_> {
     /// only for a counter with a proven finite set of whole values.
     fn pop_counted(&mut self, b: &mut Builder, scope: &mut Scope<'_>, argument: &str) -> Result<bool> {
         let name = argument.trim().to_lowercase();
-        if matches!(name.as_str(), "top" | "all") || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        if matches!(name.as_str(), "top" | "all") || numeric(&name).is_some() {
+            return Ok(false);
+        }
+        if let Some(routes) = prune::pops(b, scope, argument)? {
+            (scope.offsets, scope.paths) = self.popped(b, routes)?;
+            return Ok(true);
+        }
+        if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
             return Ok(false);
         }
         let Some(value) = b.vars.get(&name) else { return Ok(false) };
@@ -2049,6 +2149,11 @@ impl Context<'_> {
         if !split || routes.is_empty() {
             return Ok(false);
         }
+        (scope.offsets, scope.paths) = self.popped(b, routes)?;
+        Ok(true)
+    }
+
+    fn popped(&mut self, b: &mut Builder, routes: Vec<Pop<'_>>) -> Result<(Stack, Paths)> {
         // A path and a count can be chosen independently. Fold prefixes
         // as we go, keeping at most two eight-path arms of real stacks.
         // Retain the guard even on a single prefix until all are present.
@@ -2065,8 +2170,7 @@ impl Context<'_> {
             }
             paths.push((test, stack[..keep].to_vec()));
         }
-        (scope.offsets, scope.paths) = collapse_paths(&b.shared, paths, true)?;
-        Ok(true)
+        collapse_paths(&b.shared, paths, true)
     }
 
     /// Run a statement in each set of coordinates an input chooses between.
@@ -2242,11 +2346,19 @@ impl Context<'_> {
         test: &str,
         mut run: impl FnMut(&mut Self, &mut Builder, &mut Scope<'_>, bool) -> Result<Exit>,
     ) -> Result<Exit> {
+        let live = prune::paths(b, scope, test);
+        if let Some([on, off]) = live
+            && (on == 0 || off == 0)
+        {
+            prune::keep(scope, on | off);
+            return run(self, b, scope, on != 0);
+        }
         let parent = b.guard.clone();
         let stacks = (scope.offsets.clone(), scope.paths.clone());
         let (queue, surface) = ((scope.buffer.clone(), scope.faces.clone()), b.surface.clone());
         let (cuts, opened) = (b.cuts.clone(), b.opened);
         let polygons = scope.polygons.clone();
+        let mut unchanged = live.is_some();
         let mut arm = |context: &mut Self, b: &mut Builder, scope: &mut Scope<'_>, test: &str, yes: bool| {
             b.vars.open_branch();
             b.guard = guard(&b.shared, &parent, test)?;
@@ -2257,9 +2369,15 @@ impl Context<'_> {
             if let Some(at) = scope.paths.iter().position(|(when, _)| when == test) {
                 scope.offsets = scope.paths.swap_remove(at).1;
                 scope.paths.clear();
+            } else if let Some([on, off]) = live {
+                prune::keep(scope, if yes { on } else { off });
             }
+            let incoming = unchanged.then(|| (scope.offsets.clone(), scope.paths.clone()));
             let group = scope.open.as_ref().map(|open| open.name.clone());
             let exit = run(context, b, scope, yes)?;
+            // If neither arm changed its own coordinates, retain the original
+            // partition. Rejoining subsets would repeatedly split every guard.
+            unchanged = incoming.is_some_and(|(offsets, paths)| offsets == scope.offsets && paths == scope.paths);
             if polygons != scope.polygons {
                 b.choose(test);
                 return Err("conditional polygon operation".into());
@@ -2309,6 +2427,7 @@ impl Context<'_> {
             scope.faces = buffer.1.join(b, test, other_buffer.1, "conditional state change").inspect_err(|_| b.choose(test))?;
             let aligned = if b.in_pass { row_origins(&b.shared, test, &stack.1, &other.1).inspect_err(|_| b.choose(test))? } else { None };
             (scope.offsets, scope.paths) = match aligned {
+                _ if unchanged => stacks,
                 Some(paths) => paths,
                 None => join_stacks(&b.shared, test, stack, other).inspect_err(|_| b.choose(test))?,
             };

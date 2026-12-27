@@ -2,6 +2,8 @@
 //! one pass draws. The pass is read once with a name in place of its counter, so what it draws says how it moves.
 use super::*;
 
+mod rows;
+
 /// Stands for the counter.
 const COUNTER: &str = "Loop_Counter";
 /// Stands for what the pass before this one left in a variable.

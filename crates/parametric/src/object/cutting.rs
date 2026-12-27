@@ -468,6 +468,28 @@ mod tests {
     }
 
     #[test]
+    fn repeated_open_surfaces_meet_the_same_two_cutting_planes() {
+        let forms = json!([
+            {"group":"row","allow_surface":true,"repeat":[[4,100,0,0]],
+             "polyhedron":{"points":[[0,0,0],[100,0,0],[100,0,75],[0,0,75]],"faces":[[[0,1,2]],[[0,2,3]]]}},
+            {"void":true,"cuts":"forms","cut_groups":["row"],"plane":"yz","reach":"below","to":50},
+            {"void":true,"cuts":"forms","cut_groups":["row"],"plane":"yz","reach":"above","from":"H + 50"}
+        ]);
+        for (height, intervals) in [(100, vec![(50., 100.), (100., 150.)]), (200, vec![(50., 100.), (100., 200.), (200., 250.)])] {
+            let pieces = built(forms.clone(), json!({"H":height})).unwrap();
+            assert_eq!(pieces.len(), intervals.len());
+            for (p, (left, right)) in pieces.iter().zip(intervals) {
+                assert!(p.surface && !p.fills());
+                let [lo, hi] = round(p.tris.iter().flatten()).unwrap();
+                assert!((lo[0] - left).abs() < 1e-6 && (hi[0] - right).abs() < 1e-6, "{lo:?} {hi:?}");
+                let area =
+                    p.tris.iter().map(|[a, b, c]| ((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])).abs() * 0.5).sum::<f64>();
+                assert!((area - 75. * (right - left)).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
     fn a_void_without_an_end_takes_all_beyond_its_plane() {
         let cut = |more: Value| {
             let mut form = json!({"void":true,"cuts":"forms"});

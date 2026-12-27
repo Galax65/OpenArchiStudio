@@ -362,8 +362,20 @@ impl Builder {
         if self.plan_points.is_empty() && self.projected_points.is_empty() {
             return;
         }
-        let mut points = std::mem::take(&mut self.plan_points);
-        let mut extra = std::mem::take(&mut self.projected_points);
+        let points = std::mem::take(&mut self.plan_points);
+        let extra = std::mem::take(&mut self.projected_points);
+        let points = self.select_plan_points(points, extra, issues);
+        if !points.is_empty() {
+            self.data["plan_points"] = Value::Array(points);
+        }
+    }
+
+    /// Preview the actual selection for a larger model, including point-only inputs.
+    pub(in crate::convert) fn retained_plan_points(&self) -> Vec<Value> {
+        self.select_plan_points(self.plan_points.clone(), self.projected_points.clone(), &mut Vec::new())
+    }
+
+    fn select_plan_points(&self, mut points: Vec<Value>, mut extra: Vec<Value>, issues: &mut Vec<String>) -> Vec<Value> {
         // Check the full declaration budget including settings, lettering and
         // attributes, before the final pass removes unused parameters.
         let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
@@ -495,8 +507,6 @@ impl Builder {
         if partial && !issues.iter().any(|issue| issue == "hotspot2 requires mapping") {
             issues.push("hotspot2 requires mapping".into());
         }
-        if !points.is_empty() {
-            self.data["plan_points"] = Value::Array(points);
-        }
+        points
     }
 }

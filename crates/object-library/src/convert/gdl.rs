@@ -916,6 +916,11 @@ impl Context<'_> {
         let Err(why) = self.run(b, entry, scripts, role, origin) else { return Ok(()) };
         let Some(Replay { test, cut }) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on) else { return Err(why) };
         let stopped = self.drawn(b, marks);
+        // A replay can reach a new loop or read an unassigned variable far
+        // beyond the stopped model. If we keep the earlier bodies, only
+        // their own assumptions apply. Work and exploration stay charged.
+        let assumptions =
+            b.loop_cases.as_ref().map(|trial| (trial.tests.clone(), trial.active.clone(), trial.omitted.clone(), b.unset.borrow().clone()));
         // A plan retry replaces the discarded marks. Charge model exploration cumulatively:
         // the bodies produced while resolving a model choice still count against its work limit.
         let plan = role == "2DSC";
@@ -931,14 +936,38 @@ impl Context<'_> {
             b.size = base;
         }
         let mut sides = Vec::new();
+        let mut common_stop = None;
         for answer in [true, false] {
+            // A view replay starts before its first FOR. Counts learned
+            // later may not select a different path in the old prefix.
+            if let Some(trial) = &mut b.loop_cases {
+                trial.active.clear();
+            }
             self.projection = before.clone();
             b.shared.answers.push((test.clone(), answer));
             let retry = b.needs.borrow().len();
             let result = self.cases(b, entry, scripts, role, inputs, depth + 1);
             b.shared.answers.pop();
             let own = self.drawn(b, marks);
-            if result.is_err() {
+            // Both answers to a coordinate split can reach the same
+            // unsupported statement beyond the loop. Merge their earlier
+            // work only if both progressed. The caller still verifies
+            // that all original forms and the independent plan survived.
+            if let Err(problem) = &result
+                && depth == 0
+                && !plan
+                && assumptions.as_ref().is_some_and(|(_, active, _, unset)| !active.is_empty() && b.unset.borrow().is_subset(unset))
+                && why.ends_with("conditional coordinate limit")
+                && problem != &why
+                && own.0[0].len() > stopped.0[0].len()
+                && (answer || common_stop.is_some())
+                && common_stop.as_ref().is_none_or(|first| first == problem)
+            {
+                common_stop = Some(problem.clone());
+                sides.push(own);
+                continue;
+            }
+            if result.is_err() || common_stop.is_some() {
                 // Replaying the view can keep a conditional cut editable. If that path
                 // stopped on a new input (e.g. the size of the profile being cut), try
                 // it before fixing the cut. Keep earlier views and all fallback choices.
@@ -950,6 +979,12 @@ impl Context<'_> {
                 }
                 if plan {
                     b.size = stopped_size;
+                }
+                if let (Some(trial), Some((tests, active, omitted, unset))) = (&mut b.loop_cases, assumptions) {
+                    trial.tests = tests;
+                    trial.active = active;
+                    trial.omitted = omitted;
+                    b.unset.replace(unset);
                 }
                 self.redraw(b, stopped);
                 return Err(why);
@@ -971,7 +1006,7 @@ impl Context<'_> {
             }
         }
         self.redraw(b, (lists, projection));
-        Ok(())
+        common_stop.map_or(Ok(()), Err)
     }
 
     /// Draw a fragment of the drawing stored with the part, or all of it.

@@ -364,9 +364,41 @@ fn read(
                         .iter()
                         .all(|&key| next.data[key].as_array().map(Vec::len) >= selected.builder.data[key].as_array().map(Vec::len))
                     && next.plan_points.len() >= selected.builder.plan_points.len()
+                    && next.projected_points.len() >= selected.builder.projected_points.len()
                     && next.used().is_superset(&selected.builder.used())
                 {
                     selected = search::Found { builder: next, attempt: view, notes, held: selected.held };
+                }
+            }
+            // An unbounded FOR may still draw a useful additional case. Only
+            // try it after selection, never while ranking or holding inputs.
+            if selected.attempt.stopped == [true, false]
+                && !selected.builder.is_empty("forms")
+                && (selected.builder.data["plan_forms"] == 0 || selected.builder.data["plan_forms"].is_string())
+                && selected.notes.iter().any(|note| note.starts_with("3DSC:") && note.ends_with("dynamic loop bound"))
+                && let (Ok(mut next), Ok(mut probe)) = (draft(&selected.held), draft(&selected.held))
+            {
+                let mut cases = gdl::lists::loop_cases(catalog, &loaded, entry, &scripts, &mut probe);
+                let used = selected.builder.used();
+                for param in next.data["parameters"].as_array().into_iter().flatten() {
+                    if param["kind"] == "yesno"
+                        && param["value"] == false
+                        && let Some(key) = param["name"].as_str()
+                        && !used.contains(key)
+                    {
+                        cases.inactive.insert(key.to_owned());
+                    }
+                }
+                next.loop_cases = Some(Box::new(cases));
+                next.lettering.compact = selected.builder.lettering.compact;
+                next.size_trial = selected.builder.size_trial;
+                next.deferred_projection = Some(false);
+                let mut notes = Vec::new();
+                if let Ok(attempt) = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut notes, false)
+                    && let Some(candidate) =
+                        search::loop_extension(&selected, search::Found { builder: next, attempt, notes, held: selected.held.clone() })
+                {
+                    selected = candidate;
                 }
             }
             // Extra axes must never compete with a shape for the size budget
@@ -1217,6 +1249,8 @@ struct Builder {
     groups: usize,
     /// Coordinates may include the temporary counter of an array candidate.
     in_pass: bool,
+    /// Only during a final 3D retry. All new bodies must satisfy every count.
+    loop_cases: Option<Box<gdl::lists::LoopCases>>,
     branch_probe: bool,
     shape: Option<search::Structure>,
     /// Just the counts of moving rows while finding an opening's first complete pair of views.
@@ -1274,6 +1308,7 @@ impl Builder {
             opened: 0,
             groups: 0,
             in_pass: false,
+            loop_cases: None,
             branch_probe: false,
             shape: None,
             counts: None,

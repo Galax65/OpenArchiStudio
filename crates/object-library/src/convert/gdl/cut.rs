@@ -774,10 +774,49 @@ impl Context<'_> {
         }
     }
 
+    /// With one intercept zero the plane moves along a local axis. Its
+    /// normal changes sign across the origin. At exactly zero it is the XY
+    /// plane instead. Use unit intercepts for direction only, so no division
+    /// by a moving length or interpolation of a plane basis is necessary.
+    fn sliding_plane(&mut self, b: &Builder, frame: &Frame, axis: usize, intercept: &str) -> Result<Vec<Value>> {
+        let d = b.shared.keep(intercept.to_owned())?;
+        let positive = format!("({d})>(0)");
+        let negative = format!("({d})<(0)");
+        // Equality has a tolerance. Use the complement of both strict
+        // tests to give even very small distances a single active cutter.
+        let zero = format!("not(or({positive},{negative}))");
+        let mut tools = Vec::new();
+        for (sign, test) in [(1., positive), (-1., negative), (0., zero)] {
+            let mut offsets = [0.; 2];
+            offsets[axis] = sign;
+            let (_, directions) = crossing(&offsets, false)?;
+            let mut origin = frame.clone();
+            if sign != 0. {
+                let mut local = ["0".to_owned(), "0".to_owned()];
+                local[axis] = mm(&d);
+                origin.at = frame.point(&local[0], &local[1], "0");
+            }
+            let plane = origin.on_plane([0.; 3], directions)?;
+            let mut tool = self.taking(b, plane.void(json!({}), [Some("0".into()), None])?);
+            tool["visible"] = json!(flow::guard(&b.shared, &b.guard, &test)?);
+            tools.push(tool);
+        }
+        Ok(tools)
+    }
+
     /// A cut can switch between a prism and a taper. Keep the methods
     /// separate: two different profiles need not represent the same opening
     /// even where both have the same limits.
     fn cut_shapes(&mut self, b: &mut Builder, frame: Frame, op: &str, values: Vec<String>, host: bool) -> Result<Vec<Value>> {
+        if op == "cutplane"
+            && let [x, y] = values.as_slice()
+        {
+            for (axis, d, other) in [(0, x, y), (1, y, x)] {
+                if number(other) == Ok(0.) && number(d).is_err() && settled(&b.shared, &b.guard, d).is_none() {
+                    return self.sliding_plane(b, &frame, axis, d);
+                }
+            }
+        }
         if let Some(shape) = &b.shape
             && matches!(op, "cutform" | "cutform{2}")
             && values.len() >= 7

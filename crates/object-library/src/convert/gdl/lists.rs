@@ -20,6 +20,79 @@ type Told = (Option<List>, Option<String>);
 #[derive(Default)]
 pub(super) struct Lists(BTreeMap<String, Vec<Told>>);
 
+/// Conditional VALUES need not cover all inputs. Only use them as cases
+/// to draw, never as limits on editing. This includes lists in macros.
+#[derive(Default)]
+pub(in crate::convert) struct LoopCases {
+    pub(in crate::convert) tests: BTreeSet<String>,
+    choices: BTreeMap<String, BTreeSet<i64>>,
+    /// Only counts already required by a visibility test on the added forms.
+    pub(super) active: BTreeMap<String, u64>,
+    pub(super) questions: usize,
+    /// Optional switches absent from the model and plan before the loop.
+    pub(in crate::convert) inactive: BTreeSet<String>,
+    pub(in crate::convert) omitted: BTreeSet<String>,
+}
+
+pub(in crate::convert) fn loop_cases(
+    catalog: &Catalog,
+    loaded: &Loaded,
+    entry: &Entry,
+    scripts: &source::Scripts,
+    b: &mut Builder,
+) -> LoopCases {
+    let mut cases = LoopCases::default();
+    let mut issues = Vec::new();
+    let mut context = Context { lists: Some(Lists::default()), ..Context::new(catalog, loaded, &mut issues) };
+    let vars = b.vars.clone();
+    context.settings(b, entry, scripts, &vars);
+    let lists = context.lists.take().unwrap_or_default();
+    for input in b.data["parameters"].as_array().into_iter().flatten().filter(|p| p["kind"] == "integer") {
+        let Some(key) = input["name"].as_str() else { continue };
+        let Some(own) = key.strip_prefix("Input_").and_then(|name| lists.0.get(name)) else { continue };
+        let counts: BTreeSet<_> = own
+            .iter()
+            .filter_map(|(list, _)| list.as_ref())
+            .flat_map(|list| &list.items)
+            .filter(|(n, _)| n.fract() == 0. && (1. ..=64.).contains(n))
+            .map(|(n, _)| *n as i64)
+            .collect();
+        if (2..=8).contains(&counts.len()) && input["value"].as_i64().is_some_and(|n| counts.contains(&n)) {
+            cases.choices.insert(key.to_owned(), counts);
+        }
+    }
+    cases
+}
+
+impl LoopCases {
+    /// On a coordinate replay only, a disabled extra can stay out of the
+    /// way of the rest of the model. Only accept that model if the switch
+    /// can stay at the original value without removing an editable input.
+    pub(super) fn omit(&mut self, test: &str) -> bool {
+        if self.active.is_empty() || !self.inactive.contains(test) || self.omitted.len() >= 8 && !self.omitted.contains(test) {
+            return false;
+        }
+        self.omitted.insert(test.to_owned());
+        true
+    }
+
+    pub(super) fn choices(&mut self, shared: &Shared, name: &str) -> Option<BTreeSet<i64>> {
+        let ends = self.choices.get(name)?.clone();
+        let test = ends.iter().map(|n| format!("({name})=({n})")).reduce(|a, b| format!("or({a},{b})"))?;
+        self.add(shared.keep(test).ok()?)?;
+        self.active.insert(name.to_owned(), ends.iter().fold(0, |mask, n| mask | (1_u64 << (n - 1))));
+        Some(ends)
+    }
+
+    pub(super) fn add(&mut self, test: String) -> Option<()> {
+        if self.tests.len() >= 8 && !self.tests.contains(&test) {
+            return None;
+        }
+        self.tests.insert(test);
+        Some(())
+    }
+}
+
 /// Where the word `range` stands in a list, outside its texts.
 fn range_at(source: &str) -> Option<usize> {
     let mut quote = None;

@@ -2092,6 +2092,71 @@ fn conditional_cuts_retry_the_unresolved_profile_before_fixing_the_opening() {
 }
 
 #[test]
+fn sliding_cutplane_matches_axis_direction_and_the_distinct_zero_case() {
+    let cut = |fields: &str| model(&format!("cutplane {fields}\nblock 1,1,1\ncutend"));
+    for (fields, plane) in [("a,0", "yz"), ("0,a", "xz")] {
+        let made = cut(fields);
+        let [solid, pos, neg, zero] = made.as_slice() else { panic!("{made:?}") };
+        for tool in &made[1..] {
+            assert_eq!(tool["cut_groups"], json!([solid["group"]]));
+        }
+        assert_eq!(pos["plane"], plane);
+        assert_eq!(neg["plane"], plane);
+        assert_eq!(pos["reach"], "above");
+        assert_eq!(neg["reach"], "below");
+        assert!(pos["from"].as_str().unwrap().contains("Width"));
+        assert_eq!(pos["from"], neg["to"]);
+        let (gt, lt) = (pos["visible"].as_str().unwrap(), neg["visible"].as_str().unwrap());
+        assert!(gt.ends_with(">(0)") && lt.ends_with("<(0)"));
+        assert_eq!(zero["visible"], format!("not(or({gt},{lt}))"));
+        let mut through_origin = zero.clone();
+        through_origin.as_object_mut().unwrap().remove("visible");
+        assert_eq!(through_origin, cut("0,0")[1]);
+    }
+}
+
+#[test]
+fn sliding_cutplane_follows_a_guarded_turn_and_closes_all_sides_once() {
+    let drawn = run_in(
+        "GSYM",
+        "3DSC",
+        "if flag then
+            rotz -a*30
+            cutplane a*cos(a*30),0
+            del 1
+        else
+            cutplane 1,0
+        endif
+        block 2,1,1
+        cutend
+        block 1,1,1",
+    )
+    .unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let forms = drawn.forms;
+    assert_eq!(forms.len(), 6);
+    for tool in &forms[1..4] {
+        assert!(tool["visible"].as_str().unwrap().contains("Flag"));
+        assert!(tool["transforms"].to_string().contains("Width"));
+        assert_eq!(tool["cut_groups"], json!([forms[0]["group"]]));
+    }
+    assert!(forms[1]["from"].as_str().unwrap().contains("cos("));
+    assert_eq!(forms[4]["visible"], "not(Flag)");
+    assert!(forms[5]["group"].is_null());
+}
+
+#[test]
+fn sliding_cutplane_does_not_change_other_signatures_or_guess_a_slope() {
+    for fields in ["a,1", "a,a", "a,0,0"] {
+        assert!(stop(&format!("cutplane {fields}")).ends_with("dynamic cutting plane"));
+    }
+    let angle = model("cutplane{2} a,0\nblock 1,1,1\ncutend");
+    assert_eq!(angle.len(), 2);
+    assert!(angle[1]["transforms"].to_string().contains("Width"));
+    assert_eq!(model("cutplane -1,0\nblock 1,1,1\ncutend")[1]["reach"], "below");
+}
+
+#[test]
 fn branch_cut_pair_adjacent_closures_pop_in_stack_order_without_replaying_the_view() {
     let script = "block 1,1,1
         if flag then cutplane 1,0
