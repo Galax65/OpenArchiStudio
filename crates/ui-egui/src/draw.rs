@@ -566,6 +566,7 @@ impl BimApp {
     /// What's typed dropped: a length, or a shape's numbers, and the reading back to Idle.
     pub(crate) fn clear_typed(&mut self) {
         self.ac.xy = false;
+        self.ac.tracker_pending = None;
         self.typed_length.clear();
         self.drawing.other.clear();
         self.drawing.field = 0;

@@ -47,6 +47,7 @@ pub(super) fn bar(ui: &mut Ui, label: &str, open: bool, body: impl FnOnce(&mut U
     let id = ui.make_persistent_id(("settings-section", label));
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
     let (r, button) = ui.allocate_exact_size(vec2(ui.available_width(), 23.), Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), t(label)));
     if button.clicked() {
         state.toggle(ui);
     }
@@ -74,6 +75,8 @@ pub(super) fn bar(ui: &mut Ui, label: &str, open: bool, body: impl FnOnce(&mut U
         "Rules and Standards" => Icon::DetailList,
         "Drawings on layout" | "Placement on layout" => Icon::PlaceView,
         "Size and appearance" => Icon::Dimension,
+        "Drawing frame" => Icon::Sheet,
+        "Title" => Icon::Text,
         "Identification" | "Identification and format" => Icon::ProjectInfo,
         "Title Block" => Icon::Sheet,
         _ => Icon::Parameters,

@@ -150,6 +150,39 @@ fn options(ui: &mut Ui, states: &[Settings], ids: &[Id]) -> Option<Value> {
 }
 
 impl BimApp {
+    /// The Info Box uses the same placement requests as Properties. An
+    /// unlinked picture still needs its pixels, and a frozen drawing must
+    /// keep the approved snapshot even if the source changes.
+    pub(crate) fn drawing_info_bar(&mut self, ui: &mut Ui, held: bool) {
+        if self.selection.is_empty() || self.object_doc() {
+            return;
+        }
+        let Some(states) = self.selection.iter().map(|&id| settings(&self.session.model, id)).collect::<Option<Vec<_>>>() else {
+            return;
+        };
+        ui.separator();
+        let enabled = !held && self.drawing_settings_enabled() && self.select_title_block.is_none();
+        ui.add_enabled_ui(enabled, |ui| {
+            ui.spacing_mut().interact_size.y = 25.;
+            ui.spacing_mut().item_spacing.x = 5.;
+            if let Some(args) = options(ui, &states, &self.selection) {
+                self.request_drawings(args);
+            }
+            ui.separator();
+            if ui
+                .add_enabled_ui(self.can_update_drawings(&self.selection), |ui| crate::icon_button(ui, crate::icons::Icon::Reload, UPDATE))
+                .inner
+                .clicked()
+            {
+                self.update_selected_drawings();
+            }
+            if crate::icon_button(ui, crate::icons::Icon::Schedule, TITLE).clicked() {
+                self.open_drawing_manager();
+                self.drawing_manager.panel.select(&self.session.model, &self.selection);
+            }
+        });
+    }
+
     pub(crate) fn drawings_available(&self) -> bool {
         !self.guest() && !self.object_doc() && self.session.can_prepare_drawings()
     }

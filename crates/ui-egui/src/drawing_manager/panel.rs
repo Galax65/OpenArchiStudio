@@ -2,6 +2,9 @@
 //! GUID, not by the displayed row number or a possibly reused element ID.
 use super::updates::Batch;
 use super::{CHECK, Id, Manager, Model, Settings, TITLE, UPDATE, Value, json, msg, t};
+use crate::icons::Icon;
+use crate::objects::controls;
+use crate::pal;
 use egui::{Button, Context, RichText, ScrollArea, Sense, Ui, vec2};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::Element;
@@ -40,6 +43,7 @@ pub(super) enum Access {
 const ID: usize = 1;
 const NAME: usize = 2;
 const STATUS: usize = 3;
+const ROW_HEIGHT: f32 = 22.;
 const LAYOUT: usize = 5;
 const COLUMNS: [&str; 10] = [
     msg!("Type"),
@@ -53,7 +57,7 @@ const COLUMNS: [&str; 10] = [
     msg!("Update Type"),
     super::STORE,
 ];
-const WIDTHS: [f32; COLUMNS.len()] = [122., 84., 194., 126., 94., 187., 178., 192., 148., 268.];
+const WIDTHS: [f32; COLUMNS.len()] = [126., 75., 194., 130., 83., 191., 166., 190., 148., 268.];
 const VISIBLE: [bool; COLUMNS.len()] = [true, true, true, true, true, true, true, true, false, false];
 
 impl Row {
@@ -92,6 +96,7 @@ struct Line {
     host: Option<Id>,
     source: Option<Id>,
     settings: Settings,
+    icon: Icon,
     cells: [String; COLUMNS.len()],
 }
 
@@ -155,7 +160,80 @@ impl Line {
             t(if settings.manual { msg!("Manual") } else { msg!("Automatic") }).to_owned(),
             yes(row.stored),
         ];
-        Some(Self { guid: model.guid(row.id), row, host, source, settings, cells })
+        let icon = match source.and_then(|id| model.elements.get(id)) {
+            Some(Element::Level(_) | Element::PlanView(_)) => Icon::Plan,
+            Some(Element::View3D(_)) => Icon::View3D,
+            Some(Element::Section(_)) => Icon::Section,
+            Some(Element::Elevation(_)) => Icon::Elevation,
+            Some(Element::Schedule(_) | Element::PanelSchedule(_)) => Icon::Schedule,
+            _ if row.kind == "image" => Icon::Image,
+            _ => Icon::PlaceView,
+        };
+        Some(Self { guid: model.guid(row.id), row, host, source, settings, icon, cells })
+    }
+
+    // A row is a single target, including the space between its columns.
+    // The full unabridged strings stay available on hover and to screen readers.
+    fn show_row(&self, ui: &mut Ui, panel: &Panel, selected: bool, active: bool) -> egui::Response {
+        let width = panel.visible_width().max(ui.available_width());
+        let (r, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, self.cells[NAME].as_str()));
+        let bg = if selected {
+            controls::selected(ui)
+        } else if response.hovered() {
+            pal().hover_fill
+        } else {
+            pal().surface
+        };
+        let p = ui.painter();
+        p.rect_filled(r, 0., bg);
+        let mut left = r.left();
+        let mut hovered = None;
+        for (i, text) in self.cells.iter().enumerate().filter(|(i, _)| panel.show[*i]) {
+            let rect = egui::Rect::from_min_size(egui::pos2(left, r.top()), vec2(panel.widths[i], ROW_HEIGHT));
+            left = rect.right();
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            if response.hover_pos().is_some_and(|at| rect.contains(at)) {
+                hovered = Some(text);
+            }
+            let mut start = rect.left() + 6.;
+            if i == 0 {
+                controls::picture(ui, self.icon, rect.left_center() + vec2(13., 0.), 16., pal().icon);
+                start += 18.;
+            }
+            if i == STATUS {
+                let ink = match self.row.status.as_str() {
+                    "missing" | "damaged" => pal().error,
+                    "modified" => ui.visuals().warn_fg_color,
+                    "current" | "embedded" => {
+                        if ui.visuals().dark_mode {
+                            egui::Color32::from_rgb(99, 203, 153)
+                        } else {
+                            egui::Color32::from_rgb(30, 124, 80)
+                        }
+                    }
+                    _ => pal().muted,
+                };
+                p.circle_filled(rect.left_center() + vec2(10., 0.), 3.5, ink);
+                start += 14.;
+            }
+            let mut label = RichText::new(text).size(12.5);
+            if active && i == NAME {
+                label = label.strong();
+            }
+            let label = egui::WidgetText::from(label);
+            let line =
+                label.into_galley(ui, Some(egui::TextWrapMode::Truncate), (rect.right() - start - 5.).max(1.), egui::TextStyle::Body);
+            let x = if i == ID || i == 4 { rect.center().x - line.size().x / 2. } else { start };
+            p.galley(egui::pos2(x, rect.center().y - line.size().y / 2.), line, pal().text);
+            p.vline(rect.right(), rect.y_range(), egui::Stroke::new(1., pal().border.gamma_multiply(0.38)));
+        }
+        if response.has_focus() {
+            p.rect_stroke(r, 0., crate::style::focus_ring(), egui::StrokeKind::Inside);
+        }
+        if let Some(text) = hovered { response.on_hover_text(text) } else { response }
     }
 
     fn show(&self) -> Option<Action> {
@@ -296,6 +374,10 @@ impl Panel {
         }
     }
 
+    fn visible_width(&self) -> f32 {
+        self.widths.iter().zip(self.show).filter(|(_, show)| *show).map(|(width, _)| *width).sum()
+    }
+
     fn headings(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             for (i, label) in COLUMNS.iter().enumerate() {
@@ -311,8 +393,16 @@ impl Panel {
                     ""
                 };
                 let text = format!("{} {order}", t(label));
+                let bg = if self.primary.0 == i { controls::selected(ui) } else { pal().bar };
                 let response = ui
-                    .add_sized([self.widths[i] - 5., 25.], Button::new(text).truncate())
+                    .add_sized(
+                        [self.widths[i] - 5., 25.],
+                        Button::new(RichText::new(text).size(12.).color(pal().text))
+                            .fill(bg)
+                            .stroke(egui::Stroke::NONE)
+                            .corner_radius(0.)
+                            .truncate(),
+                    )
                     .on_hover_text(t(msg!("Shift-click a second column to sort within groups.")));
                 if response.clicked() {
                     if ui.input(|k| k.modifiers.shift) && self.primary.0 != i {
@@ -327,6 +417,8 @@ impl Panel {
                 }
                 response.context_menu(|ui| self.columns(ui));
                 let grip = ui.allocate_response(vec2(5., 25.), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                ui.painter().rect_filled(grip.rect, 0., bg);
+                ui.painter().vline(grip.rect.right(), grip.rect.y_range(), egui::Stroke::new(1., pal().border));
                 if grip.dragged() {
                     self.widths[i] = (self.widths[i] + grip.drag_delta().x).clamp(48., 800.);
                 }
@@ -354,7 +446,7 @@ impl Panel {
     fn table(&mut self, ui: &mut Ui, model: &Model, sheet: Option<Id>, access: Access, action: &mut Option<Action>) {
         ScrollArea::horizontal().id_salt("drawing columns").show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0., 0.);
-            ui.set_min_width(self.widths.iter().zip(self.show).filter(|(_, show)| *show).map(|(width, _)| *width).sum());
+            ui.set_min_width(self.visible_width());
             self.headings(ui);
             let mut scroll = ScrollArea::vertical().id_salt("drawings").auto_shrink([false, false]);
             if std::mem::take(&mut self.reveal)
@@ -364,38 +456,14 @@ impl Panel {
                     .position(|r| self.selected.contains(&r.guid))
                     .or_else(|| self.rows.iter().position(|r| sheet.is_some() && sheet == r.host))
             {
-                scroll = scroll.vertical_scroll_offset(i.saturating_sub(2) as f32 * 24.);
+                scroll = scroll.vertical_scroll_offset(i.saturating_sub(2) as f32 * ROW_HEIGHT);
             }
-            scroll.show_rows(ui, 24., self.rows.len(), |ui, range| {
+            scroll.show_rows(ui, ROW_HEIGHT, self.rows.len(), |ui, range| {
                 for i in range {
                     let line = &self.rows[i];
                     let selected = self.selected.contains(&line.guid);
                     let active = sheet.is_some() && sheet == line.host;
-                    let response = ui
-                        .horizontal(|ui| {
-                            line.cells
-                                .iter()
-                                .enumerate()
-                                .filter(|(j, _)| self.show[*j])
-                                .map(|(j, text)| {
-                                    let mut label = RichText::new(text);
-                                    if active && j == NAME {
-                                        label = label.strong();
-                                    }
-                                    if j == STATUS && !selected {
-                                        label = match line.row.status.as_str() {
-                                            "damaged" | "missing" => label.color(ui.visuals().error_fg_color),
-                                            "modified" => label.color(ui.visuals().warn_fg_color),
-                                            _ => label,
-                                        };
-                                    }
-                                    let cell = Button::selectable(selected, label).truncate();
-                                    ui.add_sized([self.widths[j], 24.], cell).on_hover_text(text)
-                                })
-                                .reduce(|a, b| a.union(b))
-                        })
-                        .inner;
-                    let Some(response) = response else { continue };
+                    let response = line.show_row(ui, self, selected, active);
                     if response.double_clicked() {
                         *action = line.show();
                     }
@@ -414,7 +482,6 @@ impl Panel {
     }
 
     fn commands(&mut self, ui: &mut Ui, model: &Model, access: Access, menu: bool, action: &mut Option<Action>) {
-        use crate::icons::Icon;
         let picked: Vec<_> = self.rows.iter().filter(|r| self.selected.contains(&r.guid)).collect();
         let single = match picked.as_slice() {
             [line] => Some(*line),
@@ -499,6 +566,8 @@ impl Panel {
         {
             self.preview_ready(model, id);
         }
+        ui.spacing_mut().item_spacing = vec2(5., 4.);
+        ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(1);
         ui.horizontal_wrapped(|ui| self.commands(ui, model, access, false, &mut action));
         ui.horizontal_wrapped(|ui| {
             if ui.button(t("Select All")).clicked() {
@@ -518,14 +587,17 @@ impl Panel {
                 self.selected.clear();
                 self.anchor = None;
             }
-            ui.label(format!("{}  {} / {}", t(msg!("Selected")), self.selected.len(), self.rows.len()));
+            ui.separator();
+            ui.label(RichText::new(format!("{}  {} / {}", t(msg!("Selected")), self.selected.len(), self.rows.len())).strong());
             ui.menu_button(format!("{} ▼", t(msg!("Columns"))), |ui| self.columns(ui));
         });
         ui.separator();
         if self.rows.is_empty() {
             ui.weak(t(msg!("No drawings found.")));
         } else {
-            self.table(ui, model, active, access, &mut action);
+            egui::Frame::new().fill(pal().surface).stroke(egui::Stroke::new(1., pal().border)).show(ui, |ui| {
+                self.table(ui, model, active, access, &mut action);
+            });
         }
         if let Some(Action::Delete(ids)) = action {
             self.removing = ids;

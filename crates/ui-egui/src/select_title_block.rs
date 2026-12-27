@@ -55,7 +55,7 @@ struct Update {
 }
 
 impl BimApp {
-    fn drawing_settings_enabled(&self) -> bool {
+    pub(crate) fn drawing_settings_enabled(&self) -> bool {
         self.drawings_available()
             && !self.drawing_manager.busy()
             && self.session.read_only.is_none()
@@ -290,7 +290,13 @@ impl BimApp {
         } else {
             t(msg!("New layout"))
         };
-        let width = if document { 608. } else { 536. };
+        let width = if document {
+            608.
+        } else if d.drawing.is_some() && d.source.is_none() {
+            496.
+        } else {
+            536.
+        };
         let r = Modal::new(UiId::new(("select-title-block", d.editor.is_some())), title).width(width).show(ctx, |ui| {
             crate::popup::body_salted(ui, (d.drawing, d.source), |ui| {
                 ui.spacing_mut().item_spacing.y = 4.;
@@ -304,6 +310,23 @@ impl BimApp {
                     return;
                 }
                 if let Some(id) = d.drawing {
+                    ui.spacing_mut().item_spacing.y = 3.;
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(20., 21.), egui::Sense::hover());
+                        controls::picture(ui, crate::icons::Icon::PlaceView, r.center(), 17., crate::pal().icon);
+                        let name = match m.elements.get(id) {
+                            Some(Element::Viewport(v)) => m.view_name(v.view),
+                            Some(Element::Image(v)) => v.source_picture(&m).map(|p| p.name()),
+                            _ => None,
+                        };
+                        ui.add_sized(
+                            [ui.available_width() - 112., 21.],
+                            egui::Label::new(egui::RichText::new(name.unwrap_or("—")).strong()).truncate(),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(format!("{} 1", t(msg!("Selected"))));
+                        });
+                    });
                     self.drawing_panel(ui, &mut d, id);
                     if let Some(err) = &d.error {
                         ui.colored_label(crate::pal().error, err);

@@ -19,6 +19,9 @@ pub(crate) struct Workspace {
     pub marquee: bool,
     pub nodes_only: bool,
     pub xy: bool,
+    /// The other coordinate pair can take focus without changing a locked
+    /// vector. Convert only on the first edit, never on a round trip by Tab.
+    pub tracker_pending: Option<usize>,
     pub no_snaps: bool,
     pub orbit: bool,
     pub story_dialog: bool,
@@ -322,6 +325,7 @@ impl BimApp {
                             ui.spacing_mut().item_spacing.x = 4.;
                             ui.spacing_mut().interact_size.y = crate::info_box::HEIGHT;
                             self.selection_header(ui, &model, subject, held);
+                            self.drawing_info_bar(ui, held);
                         } else if ui
                             .add_enabled(!held, egui::Button::new(t(msg!("Default Settings"))).frame_when_inactive(false))
                             .on_hover_text("Ctrl+T")
@@ -886,10 +890,27 @@ impl BimApp {
         }
     }
 
+    pub(crate) fn tracker_key(&self, key: Key) -> bool {
+        matches!(key, Key::X | Key::Y | Key::R | Key::A)
+            || key == Key::F
+                && self.line_angle_field()
+                && self
+                    .shortcuts
+                    .action_for_chord(&crate::shortcuts::KeyChord::from_event(key, Modifiers::NONE))
+                    .is_some_and(|id| matches!(id.as_ref(), "ui.edit.next_field" | "ui.edit.prev_field"))
+    }
+
     pub(crate) fn tracker_mode(&mut self, xy: bool, field: usize) {
         if !self.line_angle_field() {
             return;
         }
+        if self.ac.xy != xy && (!self.typed_length.is_empty() || !self.drawing.other.is_empty()) {
+            self.ac.tracker_pending = Some(field);
+            self.drawing.armed = true;
+            self.drawing.selected = true;
+            return;
+        }
+        self.ac.tracker_pending = None;
         if self.ac.xy != xy {
             self.clear_typed();
             self.ac.xy = xy;
@@ -897,12 +918,45 @@ impl BimApp {
         self.select_tracker(field);
     }
 
+    pub(crate) fn tracker_field(&self) -> usize {
+        let pending = self.ac.tracker_pending;
+        2 * usize::from(self.ac.xy != pending.is_some()) + pending.unwrap_or(self.drawing.field).min(1)
+    }
+
+    pub(crate) fn step_tracker(&mut self, backwards: bool) {
+        if self.line_angle_field() && self.shortcuts.profile == crate::shortcuts::Profile::Archicad {
+            let next = match (self.drawing.armed, backwards) {
+                (false, false) => 0,
+                (false, true) => 3,
+                (true, _) => (self.tracker_field() + if backwards { 3 } else { 1 }) % 4,
+            };
+            self.tracker_mode(next >= 2, next % 2);
+        } else {
+            self.select_tracker(1 - self.drawing.field.min(1));
+        }
+    }
+
+    pub(crate) fn edit_tracker_field(&mut self) {
+        let Some(field) = self.ac.tracker_pending.take() else { return };
+        let xy = !self.ac.xy;
+        // A fully specified vector leaves its other component fixed when
+        // editing in the new coordinates. With one constraint the pointer
+        // still supplies the free component. Never parse rounded UI text.
+        let other = self.tracker_companion(xy, field);
+        self.clear_typed();
+        self.ac.xy = xy;
+        self.select_tracker(field);
+        self.drawing.other = other.unwrap_or_default();
+    }
+
     pub(crate) fn lock_tracker(&mut self, xy: bool, field: usize) {
         let (Some(base), Some(at)) = (self.base(), self.canvas.cursor) else { return };
         if !self.line_angle_field() {
             return;
         }
+        let at = self.typed_end(&[], self.canvas.found.get().map_or(at, |p| p.at));
         self.tracker_mode(xy, field);
+        self.edit_tracker_field();
         if self.typed_length.is_empty() {
             let d = at - base;
             if !xy && field == 1 {

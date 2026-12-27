@@ -3444,6 +3444,7 @@ impl BimApp {
                 // behind it. The field is cleared here, as the contextual keys would, and the event is
                 // consumed so no second handler deletes an element.
                 if action.as_ref() == "cmd.delete" && self.drawing.selected && modifiers.is_none() && physical == Key::Delete {
+                    self.edit_tracker_field();
                     self.typed_length.clear();
                     self.drawing.selected = false;
                     handled.push((*key, *physical_key, *modifiers));
@@ -3586,6 +3587,7 @@ impl BimApp {
         if backspace && self.drawing.selected {
             // A whole-selected field is cleared by Backspace, not clipped a digit at a time: the number goes and the field
             // catches up with the pointer again.
+            self.edit_tracker_field();
             self.typed_length.clear();
             self.drawing.selected = false;
             backspace = false;
@@ -3708,8 +3710,15 @@ impl BimApp {
             self.pin_under_cursor();
             ctx.request_repaint();
         }
-        let tracker_switch =
-            ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { key: Key::X | Key::Y | Key::A | Key::R, pressed: true, .. })));
+        let tracker_switch = ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, Event::Key { key, physical_key, pressed: true, .. } if self.tracker_key(physical_key.unwrap_or(*key))))
+        }) || self.line_angle_field()
+            && handled.iter().any(|(key, physical, _)| {
+                let key = physical.unwrap_or(*key);
+                self.tracker_key(key) || key == Key::Slash
+            });
         let typed: String = ctx.input(|i| {
             i.events
                 .iter()
@@ -3725,11 +3734,12 @@ impl BimApp {
         for ch in typed.chars() {
             let listening = self.base().is_some() || self.filleting() || self.rotating();
             // A bearing west of east is negative, so the angle field takes its sign; Rotate always has.
-            let negative_angle = (self.ac.xy || self.drawing.field == 1) && self.line_angle_field();
-            let sign = ch == '-' && (self.rotating() || negative_angle) && self.typed_length.is_empty();
+            let negative_angle = self.tracker_field() != 0 && self.line_angle_field();
+            let sign = ch == '-' && (self.rotating() || negative_angle) && (self.typed_length.is_empty() || self.drawing.selected);
             if listening && (ch.is_ascii_digit() || ch == '.' || sign || !self.typed_length.is_empty()) {
                 // The field `Tab` armed holds what is selected, so the first digit replaces it instead of appending.
                 if self.drawing.selected {
+                    self.edit_tracker_field();
                     self.typed_length.clear();
                     self.drawing.selected = false;
                 }
@@ -3753,7 +3763,7 @@ impl BimApp {
             i.events.retain(|event| {
                 let Event::Key { key, physical_key, pressed: true, repeat: false, modifiers, .. } = event else { return true };
                 let physical = physical_key.unwrap_or(*key);
-                let field = listening && matches!(physical, Key::X | Key::Y | Key::R | Key::A);
+                let field = listening && self.tracker_key(physical);
                 if !modifiers.is_none()
                     || !shortcuts::is_letter_or_digit(physical)
                     || (taking && !field)

@@ -2555,7 +2555,7 @@ impl BimApp {
                 true
             }
             "ui.edit.cartesian" => {
-                self.tracker_mode(!self.ac.xy, 0);
+                self.tracker_mode(self.tracker_field() < 2, 0);
                 true
             }
             "ui.edit.x" => {
@@ -2595,11 +2595,11 @@ impl BimApp {
                 true
             }
             "ui.edit.next_field" => {
-                self.select_tracker(1 - self.drawing.field.min(1));
+                self.step_tracker(false);
                 true
             }
             "ui.edit.prev_field" => {
-                self.select_tracker(1 - self.drawing.field.min(1));
+                self.step_tracker(true);
                 true
             }
             "ui.file.quit" => {

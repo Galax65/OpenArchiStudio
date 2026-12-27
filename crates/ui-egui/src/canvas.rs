@@ -3215,8 +3215,16 @@ impl BimApp {
         // While a rectangle is drawn, Tab moves between its width and its height; a line's or a wall's, its length and its angle.
         // From Idle the first Tab arms the length (nothing is typed yet, so there is nothing to move away from); after
         // that it swaps, and the field it moves onto is selected, so the first digit replaces rather than appends.
-        if tabbed && !wall_tabbed && !stair_tabbed && !sketch_tabbed && (self.typed_fields() == 2 || self.line_angle_field()) {
-            if self.drawing.armed {
+        let vector =
+            matches!(self.tool, Tool::Move(Some(_)) | Tool::Copy(Some(_))) && self.shortcuts.profile == crate::shortcuts::Profile::Archicad;
+        if vector && (tabbed || shift_tab) && !wall_tabbed && !stair_tabbed && !sketch_tabbed {
+            self.step_tracker(shift_tab);
+        } else if tabbed && !wall_tabbed && !stair_tabbed && !sketch_tabbed && (self.typed_fields() == 2 || self.line_angle_field()) {
+            // A chain keeps its two-field Tab gesture. Explicit X/Y or R/A
+            // also select a pair here, even with a pending coordinate edit.
+            if let Some(field) = &mut self.ac.tracker_pending {
+                *field = 1 - *field;
+            } else if self.drawing.armed {
                 std::mem::swap(&mut self.typed_length, &mut self.drawing.other);
                 self.drawing.field = 1 - self.drawing.field.min(1);
             }
@@ -8207,7 +8215,7 @@ impl BimApp {
         if let Some(&last) = chain.last() {
             p.extend(ruler_shapes(sc, last, next, GuideLook::of(sc.p, refined)));
             if let [.., prev, l] = chain
-                && !(self.drawing.armed && self.drawing.field == 1)
+                && !(self.drawing.armed && self.tracker_field() == 1)
             {
                 let (c, to_prev, to_next) = (sc.screen(*l), sc.screen(*prev) - sc.screen(*l), sc.screen(next) - sc.screen(*l));
                 p.extend(corner_arc(c, to_prev, to_next, GuideLook::of(sc.p, refined)));
@@ -8216,8 +8224,7 @@ impl BimApp {
         // With the angle in hand, the baseline it is read from (east) and the arc it turns through: degrees from east, as
         // the reading and the command say, so the two are never at odds. The arc is `corner_arc`'s 26 px, a screen size.
         if self.drawing.armed
-            && !self.ac.xy
-            && self.drawing.field == 1
+            && self.tracker_field() == 1
             && let Some(&base) = chain.last()
         {
             let c = sc.screen(base);
@@ -8232,21 +8239,12 @@ impl BimApp {
         }
         // One reading in every state: `line_reading` is its numbers and the field that takes the digits, so Idle, armed,
         // typing and locked are the same pill in the same place.
-        if let Some(reading) = self.line_reading(m, chain, next) {
-            if self.shortcuts.profile == crate::shortcuts::Profile::Archicad {
-                let (one, two) = if self.ac.xy {
-                    (
-                        ("X", reading.len.strip_prefix("X  ").unwrap_or(&reading.len), reading.len_locked),
-                        ("Y", reading.ang.strip_prefix("Y  ").unwrap_or(&reading.ang), reading.ang_locked),
-                    )
-                } else {
-                    (
-                        (t(openarchistudio_i18n::msg!("Distance")), reading.len.as_str(), reading.len_locked),
-                        (t(openarchistudio_i18n::msg!("Angle")), reading.ang.as_str(), reading.ang_locked),
-                    )
-                };
-                tracker::draw(p, cursor, &[one, two], reading.focus, reading.caret, [self.transform_bounds(), self.canvas.badge.get()]);
-            } else if refined {
+        if self.shortcuts.profile == crate::shortcuts::Profile::Archicad
+            && let Some(&last) = chain.last()
+        {
+            self.draw_tracker(p, cursor, m, last, next);
+        } else if let Some(reading) = self.line_reading(m, chain, next) {
+            if refined {
                 // Beside the segment's middle, on the outside of the corner it turns at, and clear of the line by the pill's
                 // own width so a wide pill never crosses back over a steep segment; the badge it must keep off is known.
                 let last = chain.last().copied().unwrap_or(next);

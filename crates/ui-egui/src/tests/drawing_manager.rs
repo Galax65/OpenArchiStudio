@@ -64,6 +64,32 @@ fn settings(h: &mut Harness<BimApp>, id: Id) {
 }
 
 #[test]
+fn drawing_manager_info_bar_handles_a_mixed_selection_and_keeps_manual_copies() {
+    use egui_kittest::kittest::NodeT;
+    let mut h = plans();
+    let v = ids(&h, "viewport");
+    let check = "Store Drawing in Project file";
+    h.state_mut().selection = vec![v[0]];
+    h.run();
+    assert!(highest(&h, check).unwrap().rect().center().y < 160.);
+    choose(&mut h, check);
+    assert_eq!(stored(&h, v[0]), (false, true));
+    assert_eq!(stored(&h, v[1]), (false, false));
+    choose(&mut h, "Manual");
+    assert!(highest(&h, check).unwrap().accesskit_node().is_disabled());
+    h.state_mut().selection.clone_from(&v);
+    h.run();
+    choose(&mut h, check);
+    assert_eq!(stored(&h, v[0]), (true, true));
+    assert_eq!(stored(&h, v[1]), (false, true));
+    assert!(highest(&h, check).unwrap().accesskit_node().is_disabled());
+    h.state_mut().exec("undo", &json!({})).unwrap();
+    wait(&mut h);
+    assert_eq!(stored(&h, v[0]), (true, true));
+    assert_eq!(stored(&h, v[1]), (false, false));
+}
+
+#[test]
 fn drawing_manager_dialog_defers_edits_and_saves_scale_with_mode_in_one_step() {
     use egui_kittest::kittest::NodeT;
     let mut h = plans();
@@ -74,6 +100,7 @@ fn drawing_manager_dialog_defers_edits_and_saves_scale_with_mode_in_one_step() {
     };
     let before = h.state().session.history().len();
     settings(&mut h, id);
+    choose(&mut h, "Size and appearance");
     choose(&mut h, "Manual");
     assert_eq!(stored(&h, id), (false, false));
     assert!(h.get_by_label("Store Drawing in Project file").accesskit_node().is_disabled());
@@ -83,6 +110,9 @@ fn drawing_manager_dialog_defers_edits_and_saves_scale_with_mode_in_one_step() {
     assert_eq!(scale(&h), 25.);
 
     settings(&mut h, id);
+    if h.query_by_label("1:50").is_none() {
+        choose(&mut h, "Size and appearance");
+    }
     choose(&mut h, "1:50");
     choose(&mut h, "Manual");
     choose(&mut h, "OK");
@@ -91,6 +121,9 @@ fn drawing_manager_dialog_defers_edits_and_saves_scale_with_mode_in_one_step() {
     assert_eq!(scale(&h), 50.);
     assert_eq!(h.state().session.history().len(), before + 1);
     settings(&mut h, id);
+    if h.query_by_label("1:20").is_none() {
+        choose(&mut h, "Size and appearance");
+    }
     choose(&mut h, "Automatic");
     choose(&mut h, "1:20");
     choose(&mut h, "Store Drawing in Project file");
@@ -134,6 +167,7 @@ fn drawing_manager_dialog_for_a_sheet_image_can_embed_an_external_picture() {
     assert_eq!(stored(&h, id), (false, false));
     settings(&mut h, id);
     choose(&mut h, "Manual");
+    choose(&mut h, "Drawing frame");
     choose(&mut h, "Crop drawing to frame");
     choose(&mut h, "OK");
     assert_eq!(stored(&h, id), (true, true));

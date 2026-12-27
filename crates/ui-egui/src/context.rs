@@ -11,6 +11,8 @@ use egui::{Button, Response, Ui};
 use crate::lang::t;
 use crate::{BimApp, Sheet, Tool};
 
+mod plan;
+
 /// The two scopes offered wherever a type can select its instances.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InstanceScope {
@@ -24,19 +26,27 @@ pub(crate) fn instances_menu(ui: &mut egui::Ui, enabled: bool, shortcut: bool) -
     let mut chosen = None;
     ui.add_enabled_ui(enabled, |ui| {
         ui.menu_button(t(msg!("Select All Instances")), |ui| {
-            for (scope, label) in [(InstanceScope::View, msg!("Visible in View")), (InstanceScope::Project, msg!("In Entire Project"))] {
-                let mut button = Button::new(t(label));
-                let keys = crate::shortcuts::hint_for_label("Select All Instances");
-                if shortcut && scope == InstanceScope::View && !keys.is_empty() {
-                    button = button.shortcut_text(keys.join(", "));
-                }
-                if ui.add(button).clicked() {
-                    chosen = Some(scope);
-                    ui.close();
-                }
-            }
+            chosen = instance_choices(ui, shortcut);
         });
     });
+    chosen
+}
+
+fn instance_choices(ui: &mut Ui, shortcut: bool) -> Option<InstanceScope> {
+    let mut chosen = None;
+    for (scope, label) in [(InstanceScope::View, msg!("Visible in View")), (InstanceScope::Project, msg!("In Entire Project"))] {
+        let mut button = Button::new(t(label));
+        if shortcut && scope == InstanceScope::View {
+            let keys = crate::shortcuts::hint_for_label("Select All Instances");
+            if !keys.is_empty() {
+                button = button.shortcut_text(keys.join(", "));
+            }
+        }
+        if ui.add(button).clicked() {
+            chosen = Some(scope);
+            ui.close();
+        }
+    }
     chosen
 }
 
@@ -116,6 +126,10 @@ pub(crate) enum Action {
     /// Esc: the tool's points, else the tool, else the selection.
     Cancel,
     ElementSettings,
+    CreateSimilar,
+    LayerSettings,
+    SetLayer(u32),
+    ClearSelection,
     Position,
     Move(bool),
     Rotate(bool),
@@ -198,6 +212,10 @@ impl Action {
         match self {
             Action::Cancel => "Cancel",
             Action::ElementSettings => msg!("Element Settings"),
+            Action::CreateSimilar => msg!("Create Similar"),
+            Action::LayerSettings => msg!("Layer Settings…"),
+            Action::SetLayer(_) => msg!("Layer assignment"),
+            Action::ClearSelection => msg!("Clear selection"),
             Action::Position => msg!("Change position"),
             Action::Move(false) => msg!("Move"),
             Action::Move(true) => msg!("Move a Copy"),
@@ -294,6 +312,37 @@ impl Item {
 /// The levels Change Base Level offers: each level's id, what the list says of it, and whether the selection is on it.
 pub(crate) type Levels = Vec<(openarchistudio_core::model::Id, String, bool)>;
 
+fn position_choices(ui: &mut Ui, chosen: &mut Option<Action>) {
+    for copy in [false, true] {
+        for (action, id) in [
+            (Action::Move(copy), if copy { "cmd.copy" } else { "cmd.move" }),
+            (Action::Rotate(copy), if copy { "ui.edit.rotate_copy" } else { "cmd.rotate" }),
+            (Action::Mirror(copy), if copy { "ui.edit.mirror_copy" } else { "ui.edit.mirror" }),
+        ] {
+            let key = crate::shortcuts::hint_for_action(id);
+            if ui.add(Button::new(t(action.label())).shortcut_text(key)).clicked() {
+                *chosen = Some(action);
+                ui.close();
+            }
+        }
+        ui.separator();
+    }
+    if ui.add(Button::new(t(Action::Multiply.label())).shortcut_text(crate::shortcuts::hint_for_action("ui.edit.multiply"))).clicked() {
+        *chosen = Some(Action::Multiply);
+        ui.close();
+    }
+}
+
+fn level_choices(ui: &mut Ui, levels: &Levels, chosen: &mut Option<Action>) {
+    for (id, name, on) in levels {
+        // The level it is on already is said, and changes nothing.
+        if ui.add_enabled(!on, Button::new(name.as_str()).selected(*on)).clicked() {
+            *chosen = Some(Action::ChangeLevel(Some(*id)));
+            ui.close();
+        }
+    }
+}
+
 /// The menu of `groups` on `response`'s right click; the item clicked goes to `chosen`. Free of the
 /// app, so a view drawing in a closure that holds it can still offer the menu. `levels` are Change Base Level's.
 pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, chosen: &mut Option<Action>) {
@@ -304,32 +353,7 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
             }
             for item in group {
                 if item.action == Action::Position {
-                    ui.menu_button(t(item.action.label()), |ui| {
-                        for copy in [false, true] {
-                            for (action, id) in [
-                                (Action::Move(copy), if copy { "cmd.copy" } else { "cmd.move" }),
-                                (Action::Rotate(copy), if copy { "ui.edit.rotate_copy" } else { "cmd.rotate" }),
-                                (Action::Mirror(copy), if copy { "ui.edit.mirror_copy" } else { "ui.edit.mirror" }),
-                            ] {
-                                let key = crate::shortcuts::hint_for_action(id);
-                                if ui.add(Button::new(t(action.label())).shortcut_text(key)).clicked() {
-                                    *chosen = Some(action);
-                                    ui.close();
-                                }
-                            }
-                            ui.separator();
-                        }
-                        if ui
-                            .add(
-                                Button::new(t(Action::Multiply.label()))
-                                    .shortcut_text(crate::shortcuts::hint_for_action("ui.edit.multiply")),
-                            )
-                            .clicked()
-                        {
-                            *chosen = Some(Action::Multiply);
-                            ui.close();
-                        }
-                    });
+                    ui.menu_button(t(item.action.label()), |ui| position_choices(ui, chosen));
                     continue;
                 }
                 if item.action == Action::Order(None) {
@@ -350,15 +374,7 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
                 }
                 if item.action == Action::ChangeLevel(None) {
                     ui.add_enabled_ui(item.enabled, |ui| {
-                        ui.menu_button(t(item.action.label()), |ui| {
-                            for (id, name, on) in levels {
-                                // The level it is on already is said, and changes nothing.
-                                if ui.add_enabled(!on, Button::new(name.as_str()).selected(*on)).clicked() {
-                                    *chosen = Some(Action::ChangeLevel(Some(*id)));
-                                    ui.close();
-                                }
-                            }
-                        });
+                        ui.menu_button(t(item.action.label()), |ui| level_choices(ui, levels, chosen));
                     });
                     continue;
                 }
@@ -595,6 +611,15 @@ impl BimApp {
         match action {
             Action::Cancel => self.escape(),
             Action::ElementSettings => self.open_element_settings(),
+            Action::CreateSimilar => self.create_similar(),
+            Action::LayerSettings => self.layer_settings(),
+            Action::SetLayer(layer) => {
+                if let Some(view) = self.layer_view() {
+                    self.run("layers", serde_json::json!({"view":view,"ids":self.selection,"layer":layer}));
+                    self.keep_visible_selection();
+                }
+            }
+            Action::ClearSelection => self.selection.clear(),
             Action::Position => {}
             Action::Move(copy) => self.set_tool(if copy { Tool::Copy(None) } else { Tool::Move(None) }),
             Action::Rotate(copy) => {
@@ -750,6 +775,10 @@ impl BimApp {
     /// The menu on a view's `response`, doing what's chosen from it.
     pub(crate) fn context_menu(&mut self, response: &Response) {
         let groups = self.context_items();
+        if plan::applies(self, &groups) {
+            plan::menu(self, response, &groups);
+            return;
+        }
         let levels = self.level_choices();
         let mut chosen = None;
         menu(response, &groups, &levels, &mut chosen);

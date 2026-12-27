@@ -2,6 +2,52 @@ use super::*;
 use egui_kittest::kittest::NodeT;
 
 #[test]
+fn plan_object_menu_keeps_clipboard_and_settings_in_reach_and_activates_the_variant() {
+    let mut h = app(&format!("{BOX}\nobject_place {{\"object\":\"oas.table\",\"variant\":\"1200 x 800\",\"at\":[3000,3000]}}"));
+    let id = ids(&h, "component")[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    let at = h.state().screen(P2(3000., 3000.));
+    let rows = [
+        "Object Settings",
+        "Create Similar",
+        "Cut to Clipboard",
+        "Copy to Clipboard",
+        "Paste",
+        "Delete",
+        "Change position",
+        "Clear selection",
+    ];
+    assert_eq!(offered(&mut h, at, &rows), rows);
+    let mut last = 0.;
+    for label in rows {
+        let rect = h.get_all_by(|n| n.label().is_some_and(|x| x.starts_with(label))).last().unwrap().rect();
+        assert!(rect.top() >= last && rect.bottom() <= h.ctx.content_rect().bottom(), "{label} at {rect:?}");
+        last = rect.bottom();
+    }
+    choose_item(&mut h, "Create Similar");
+    assert!(matches!(h.state().tool, Tool::Component));
+    assert_eq!(h.state().component.as_ref().map(|(key, ty)| (key.as_str(), ty.as_str())), Some(("Table", "1200 x 800")));
+    assert_eq!(ids(&h, "component"), [id]);
+}
+
+#[test]
+fn plan_object_menu_offers_layers_for_the_whole_selection_without_choosing_an_exemplar() {
+    let mut h = app(&format!(
+        "{BOX}\nobject_place {{\"object\":\"oas.table\",\"at\":[3000,3000]}}\nobject_place {{\"object\":\"oas.table\",\"at\":[5000,3000]}}"
+    ));
+    let objects = ids(&h, "component");
+    h.state_mut().selection = objects.clone();
+    h.run();
+    let at = h.state().screen(P2(3000., 3000.));
+    assert_eq!(offered(&mut h, at, &["Create Similar", "Layers"]), ["Layers"]);
+    choose_item(&mut h, "Layers");
+    choose_item(&mut h, "Layer Settings");
+    assert!(h.state().ac.layers.dialog.is_some());
+    assert_eq!(h.state().selection, objects);
+}
+
+#[test]
 fn object_settings_keep_a_local_size_and_let_the_architect_reset_it() {
     let mut h = wide(
         r#"object_place {"object":"oas.table","variant":"1200 x 800","at":[0,0]}

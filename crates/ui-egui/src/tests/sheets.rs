@@ -79,6 +79,7 @@ fn placed_drawing_settings() {
         h.render().unwrap().save(std::path::Path::new(&folder).join("view.png")).unwrap();
     }
     press(&mut h, "Back to drawing");
+    press(&mut h, "Size and appearance");
     press(&mut h, "Transparent background");
     press(&mut h, "OK");
     assert!(h.state().select_title_block.is_none());

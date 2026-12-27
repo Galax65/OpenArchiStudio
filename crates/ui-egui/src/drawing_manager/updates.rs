@@ -52,17 +52,21 @@ impl Readout {
 
     fn show(&mut self, ui: &mut Ui, app: &BimApp, id: Id) {
         let status = self.status(ui.ctx(), app, id);
-        ui.label(t(msg!("Update status")));
+        ui.label(egui::RichText::new(t(msg!("Update status"))).size(12.));
         ui.horizontal(|ui| {
             let enabled = self.pending.is_none() && !app.drawing_manager.busy() && app.drawings_available();
-            let check = ui.add_enabled_ui(enabled, |ui| crate::icon_button(ui, crate::icons::Icon::Check, CHECK));
+            let check = ui.add_enabled_ui(enabled, |ui| crate::icon_button(ui, crate::icons::Icon::Search, CHECK));
             if check.inner.clicked() {
                 self.pending =
                     Some(Pending { source: Source::new(app), args: json!({"action":"list","ids":[id]}), worker: None, cancelled: false });
                 ui.ctx().request_repaint();
             }
             let status = if self.pending.is_some() { msg!("Checking drawings…") } else { status };
-            ui.add(egui::Label::new(t(status)).truncate()).on_hover_text(t(status));
+            let r = ui
+                .add_sized([ui.available_width().max(30.), 22.], egui::Label::new(t(status)).halign(egui::Align::Min).truncate())
+                .on_hover_text(t(status))
+                .rect;
+            ui.painter().hline(r.x_range(), r.bottom(), egui::Stroke::new(1., crate::pal().border));
         });
     }
 }

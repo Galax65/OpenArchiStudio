@@ -43,7 +43,7 @@ impl BimApp {
                 source.path.is_some() && asset.is_some(),
             );
         });
-        section(ui, msg!("Size and appearance"), true, |ui| {
+        section(ui, msg!("Size and appearance"), false, |ui| {
             number(ui, "Width", &mut im.width, 0.01..=10000000., " mm");
             if let Some(mut height) = im.height(m) {
                 let old = height;
@@ -70,7 +70,7 @@ impl BimApp {
                 ui.checkbox(&mut im.front, t(msg!("In front of drawings")));
             });
         });
-        section(ui, msg!("Drawing frame"), true, |ui| {
+        section(ui, msg!("Drawing frame"), false, |ui| {
             let mut custom = im.crop.is_some();
             if ui.checkbox(&mut custom, t(msg!("Crop drawing to frame"))).changed() {
                 im.crop = custom.then_some([0., 0., 1., 1.]);
@@ -85,7 +85,7 @@ impl BimApp {
                 }
             }
         });
-        section(ui, msg!("Placement on layout"), true, |ui| {
+        section(ui, msg!("Placement on layout"), false, |ui| {
             number(ui, "X", &mut im.at.0, -1e7..=1e7, " mm");
             number(ui, "Y", &mut im.at.1, -1e7..=1e7, " mm");
         });

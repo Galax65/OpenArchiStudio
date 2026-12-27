@@ -137,6 +137,7 @@ impl BimApp {
             if let Some(layout) = m.elements.id(v.sheet).and_then(|id| m.sheet(id)) {
                 field(ui, msg!("Layout ID"), &format!("{} · {}", layout.number, layout.name));
             }
+            ui.separator();
             manual = self.drawing_update_fields(
                 ui,
                 &mut d.updates,
@@ -148,6 +149,9 @@ impl BimApp {
             if manual {
                 ui.weak(t(msg!("Switch to Automatic to edit the drawing scale or frame.")));
             }
+        });
+        item.ensure_frame(ui.ctx(), m, id, v, manual, source_scale);
+        section(ui, msg!("Size and appearance"), false, |ui| {
             if let Some(src) = src
                 && graphical
             {
@@ -157,9 +161,6 @@ impl BimApp {
                     layout_combo(ui, m, src, combo);
                 });
             }
-        });
-        item.ensure_frame(ui.ctx(), m, id, v, manual, source_scale);
-        section(ui, msg!("Size and appearance"), true, |ui| {
             if let Some(error) = &item.failed {
                 ui.colored_label(crate::pal().error, error);
             }
@@ -311,7 +312,7 @@ impl BimApp {
                 item.at = anchor - item.delta(size);
             }
         });
-        section(ui, msg!("Drawing frame"), v.crop.is_some(), |ui| {
+        section(ui, msg!("Drawing frame"), false, |ui| {
             ui.add_enabled_ui(!manual && item.size.is_some(), |ui| {
                 if matches!(
                     m.elements.get(v.view),
@@ -360,11 +361,22 @@ impl BimApp {
             ui.checkbox(&mut item.border, t(msg!("Print border")));
         });
         if graphical {
-            section(ui, msg!("Title"), false, |ui| {
+            section(ui, msg!("Title"), true, |ui| {
                 ui.checkbox(&mut item.title, t(msg!("Show drawing title")));
+                ui.add_enabled_ui(item.title, |ui| {
+                    controls::well().show(ui, |ui| {
+                        let width = ui.available_width();
+                        let scale = if item.follow { source_scale } else { item.scale };
+                        ui.horizontal(|ui| {
+                            ui.add_sized([width - 100., 22.], egui::Label::new(m.view_name(v.view).unwrap_or("—")).truncate());
+                            ui.label(format!("1:{scale:.0}"));
+                        });
+                        ui.separator();
+                    });
+                });
             });
         }
-        section(ui, msg!("Placement on layout"), true, |ui| {
+        section(ui, msg!("Placement on layout"), false, |ui| {
             let Some(size) = item.size else { return };
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
