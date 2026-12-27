@@ -82,8 +82,8 @@ fn fs_main_gamma_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
     return out_color_gamma;
 }
 
-// While a view zooms (motion.rs): a line's quad placed by its centre line, as wide on screen as it was drawn, its last pixel each
-// side faded on screen, so it stays sharp at any scale. A fill's corners are only placed.
+// While a view zooms (motion.rs): a line's quad placed by its centre line, as wide as its pen at that zoom and at least as wide as
+// it says, its last pixel each side faded on screen, so it stays sharp at any scale. A fill's corners are only placed.
 struct MotionOutput {
     @location(0) color: vec4<f32>,
     // How far across its line, and half how wide it is drawn, points; 0 and 0 for a fill.
@@ -93,15 +93,23 @@ struct MotionOutput {
 };
 
 @vertex
-fn vs_motion(@location(0) a_pos: vec2<f32>, @location(1) a_out: vec2<f32>, @location(2) a_half: f32, @location(3) a_color: u32) -> MotionOutput {
+fn vs_motion(
+    @location(0) a_pos: vec2<f32>,
+    @location(1) a_out: vec2<f32>,
+    @location(2) a_half: f32,
+    @location(3) a_least: f32,
+    @location(4) a_fades: f32,
+    @location(5) a_color: u32,
+) -> MotionOutput {
     var out: MotionOutput;
-    out.color = unpack_color(a_color);
+    // A pattern's lines brought together lose as much of their ink (premultiplied, so all of the colour).
+    out.color = unpack_color(a_color) * mix(1.0, min(1.0, r_locals.k), a_fades);
     let fade = 1.0 / r_locals.pixels_per_point;
-    let half = abs(a_half);
-    let reach = select(half + fade, 0.0, a_half == 0.0);
+    let half = max(a_half * r_locals.k, abs(a_least));
+    let reach = select(half + fade, 0.0, a_least == 0.0);
     let at = a_pos * r_locals.k + r_locals.moved + a_out * reach;
-    out.across = reach * sign(a_half);
-    out.half = select(half, -1.0, a_half == 0.0);
+    out.across = reach * sign(a_least);
+    out.half = select(half, -1.0, a_least == 0.0);
     out.position = vec4<f32>(2.0 * at.x / r_locals.screen_size.x - 1.0, 1.0 - 2.0 * at.y / r_locals.screen_size.y, 0.0, 1.0);
     return out;
 }

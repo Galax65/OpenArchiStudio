@@ -59,7 +59,9 @@ impl Pipeline {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 0 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 8, shader_location: 1 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 16, shader_location: 2 },
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 20, shader_location: 3 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 20, shader_location: 3 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 24, shader_location: 4 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 28, shader_location: 5 },
         ];
         let linear = format.is_srgb();
         let make = |label, vs, fs, stride, attributes: &[wgpu::VertexAttribute]| {
@@ -684,11 +686,11 @@ fn build(
                 let (Some(prim), Some(owner), Some(part)) = (d.prims.get(i), d.owners.get(i), d.parts.get(i)) else { continue };
                 let (first, indices) = (mesh.vertices.len(), mesh.indices.len());
                 // The same shapes, as the motion shader draws them while the view zooms.
-                let out = &mut |shape: epaint::Shape| {
-                    motion.add(&shape);
+                let out = &mut |shape: epaint::Shape, pen| {
+                    motion.add(&shape, pen);
                     tessellator.tessellate_shape(shape, &mut mesh)
                 };
-                canvas::paint_prim(out, reach, at, (prim, *owner, *part), &set, hovered, look.thin, &mut [].iter());
+                canvas::paint_with_pens(out, reach, at, (prim, *owner, *part), &set, hovered, look.thin, &mut [].iter());
                 if let Some(id) = owner
                     && mesh.vertices.len() > first
                 {

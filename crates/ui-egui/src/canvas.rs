@@ -1313,6 +1313,21 @@ pub(crate) fn paint_prim(
     out: &mut dyn FnMut(Shape),
     clip: Rect,
     at: Place,
+    prim: (&Prim, Option<Id>, render::Part),
+    selected: &HashSet<Id>,
+    hovered: Option<Id>,
+    thin: bool,
+    pictures: &mut std::slice::Iter<TextureId>,
+) {
+    paint_with_pens(&mut |shape, _| out(shape), clip, at, prim, selected, hovered, thin, pictures);
+}
+
+/// [`paint_prim`], each shape with the pen its lines are drawn with: what a zoom does to their width ([`crate::motion`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_with_pens(
+    put: &mut dyn FnMut(Shape, crate::motion::Pen),
+    clip: Rect,
+    at: Place,
     (prim, owner, part): (&Prim, Option<Id>, render::Part),
     selected: &HashSet<Id>,
     hovered: Option<Id>,
@@ -1323,10 +1338,16 @@ pub(crate) fn paint_prim(
         // An indexed pen can replace the part tag. The glyphs still have counters.
         let part = if part == render::Part::Picture { part } else { render::Part::Text };
         for p in fallback {
-            paint_prim(out, clip, at, (p, owner, part), selected, hovered, thin, pictures);
+            paint_with_pens(put, clip, at, (p, owner, part), selected, hovered, thin, pictures);
         }
         return;
     }
+    let width = match prim {
+        Prim::Line { width, .. } => Some(if thin { 0.0 } else { width * at.k }),
+        _ => None,
+    };
+    let pen = crate::motion::Pen { width, pattern: part == render::Part::Pattern };
+    let mut out = |shape| put(shape, pen);
     let color = |c: Rgb| if at.paper { Color32::from_rgb(c.0, c.1, c.2) } else { color(c) };
     if owner.is_some() && owner == at.hide {
         return;
@@ -1436,7 +1457,7 @@ pub(crate) fn paint_prim(
                     let k = at.k.max(f32::EPSILON);
                     let on: Vec<f32> = dash.iter().step_by(2).map(|x| x * k).collect();
                     let off: Vec<f32> = dash.iter().skip(1).step_by(2).map(|x| x * k).collect();
-                    Shape::dashed_line_with_offset(&pts, stroke, &on, &off, 0.0).into_iter().for_each(&mut *out);
+                    Shape::dashed_line_with_offset(&pts, stroke, &on, &off, 0.0).into_iter().for_each(&mut out);
                 }
                 None if *closed => {
                     out(outline(pts, stroke));
