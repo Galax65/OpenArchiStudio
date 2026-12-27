@@ -8,13 +8,21 @@ pub use openarchistudio_model::pen_sets::*;
 
 impl Drawing {
     pub(crate) fn apply_set(&mut self, m: &Model, key: u32, layout: bool) {
-        let Some(set) = m.pen_sets.sets.get(&key) else { return };
+        // Without a set, only what somebody gave a pen has one: the standard pens'. The rest keeps its line weights and colours.
+        let given = !m.pen_sets.sets.contains_key(&key);
+        let set = m.pen_sets.sets.get(&key).unwrap_or_else(|| standard());
+        let book = &m.pen_sets;
+        let indexed = |p: &crate::render::Part| matches!(p, crate::render::Part::IndexedPen(_) | crate::render::Part::PaperPen(_));
+        if given && book.numbers.is_empty() && book.outlines.is_empty() && !self.parts.iter().any(indexed) {
+            return;
+        }
         let k = self.paper_density();
         let mut prev = None;
         let mut number = None;
         let mut viewport = false;
         let mut fillable = false;
         let mut boundary = None;
+        let mut text = false;
         for (i, ((p, &owner), &weight)) in self.prims.iter_mut().zip(&self.owners).zip(&self.pens).enumerate() {
             if prev != owner {
                 prev = owner;
@@ -26,6 +34,7 @@ impl Drawing {
                         Some(Element::FilledRegion(_) | Element::Text(_) | Element::DetailLine(_) | Element::Dimension3D(_))
                     )
                 });
+                text = owner.is_some_and(|id| matches!(m.elements.get(id), Some(Element::Text(_))));
                 viewport = layout && owner.is_some_and(|id| matches!(m.elements.get(id), Some(Element::Viewport(_))));
             }
             if viewport || self.parts.get(i) == Some(&crate::render::Part::Paper) {
@@ -33,7 +42,7 @@ impl Drawing {
             }
             use crate::render::Part;
             if let Some(Part::IndexedPen(index) | Part::PaperPen(index)) = self.parts.get(i) {
-                if let Some(pen) = set.entry(*index) {
+                if let Some(pen) = set.entry(*index).filter(|_| !given || text) {
                     apply(p, pen, k, true);
                 }
                 continue;

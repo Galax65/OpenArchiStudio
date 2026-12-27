@@ -19,18 +19,13 @@ impl LabelParagraph {
         let [first, left, right] = &self.indents;
         let indents = [length(first)?, length(left)?, length(right)?];
         let tabs = self.tabs.iter().map(length).collect::<Result<Vec<_>, _>>()?;
-        Ok(ParagraphLayout { align: align as u8, line_spacing, indents, tabs })
-    }
-}
-
-impl ParagraphLayout {
-    fn advance(&self, c: &crate::text::Placed, x: f64) -> f64 {
-        if c.ch == '\t'
-            && let Some(stop) = self.tabs.iter().copied().find(|&at| at > x)
-        {
-            return stop - x;
-        }
-        c.advance
+        let align = match align as u8 {
+            2 => Align::Center,
+            3 => Align::Right,
+            4 => Align::Justify,
+            _ => Align::Left,
+        };
+        Ok(ParagraphLayout { align, line_spacing, indents, tabs })
     }
 }
 
@@ -38,96 +33,10 @@ impl LabelLayout {
     /// Wrap on spaces, retaining the original character indices and span formatting.
     /// The block's insertion point stays independent of the alignment of each paragraph.
     pub fn paragraph_layout(&self, t: &crate::text::TextType, text: &str, align: Align) -> (crate::text::Layout, f64, f64) {
-        let default = ParagraphLayout { align: 1, line_spacing: t.line_spacing, indents: [0.; 3], tabs: Vec::new() };
-        let row = |index: usize| self.paragraphs.get(index).or_else(|| self.paragraphs.last()).unwrap_or(&default);
-        let mut shaped = crate::text::note_layout(t, text, true, &self.runs);
-        let source: Vec<char> = text.chars().collect();
-        if let Some(width) = self.wrap {
-            let mut shown = source.clone();
-            for (i, line) in shaped.lines.iter().enumerate() {
-                let p = row(i);
-                let [first, left, right] = p.indents;
-                let mut x = first;
-                let mut space = None;
-                let mut content = false;
-                let mut j = 0;
-                while let Some(c) = line.chars.get(j) {
-                    x += p.advance(c, x);
-                    if matches!(c.ch, ' ' | '\t') {
-                        if content && label_layout::breakable_at(&source, c.index) {
-                            space = Some(j);
-                        }
-                    } else {
-                        content = true;
-                        if x > width - right
-                            && let Some(k) = space.take()
-                        {
-                            shown[line.start + k] = '\n';
-                            x = left;
-                            content = false;
-                            j = k + 1;
-                            continue;
-                        }
-                    }
-                    j += 1;
-                }
-            }
-            if shown != source {
-                shaped = crate::text::note_layout(t, &shown.into_iter().collect::<String>(), true, &self.runs);
-            }
-        }
-        let mut index = 0;
-        let mut first = true;
-        let mut width = self.wrap.unwrap_or_default();
-        let mut y = 0.;
-        let mut formats = Vec::with_capacity(shaped.lines.len());
-        for line in &mut shaped.lines {
-            let p = row(index);
-            let start = p.indents[usize::from(!first)];
-            let mut x = start;
-            for c in &mut line.chars {
-                c.x = x;
-                c.advance = p.advance(c, x);
-                x += c.advance;
-            }
-            width = width.max(x + p.indents[2]);
-            line.width = x - start;
-            line.left = start;
-            let size = line.baseline - line.top;
-            line.top = y;
-            line.baseline = y + size;
-            y += p.line_spacing * size;
-            first = source.get(line.end).is_none_or(|c| *c == '\n');
-            formats.push((p, first));
-            if first {
-                index += 1;
-            }
-        }
-        for (line, (p, last)) in shaped.lines.iter_mut().zip(formats) {
-            let extra = (width - line.left - line.width - p.indents[2]).max(0.);
-            let mut offset = match p.align {
-                2 => extra / 2.,
-                3 => extra,
-                _ => 0.,
-            };
-            line.left += offset;
-            let gaps = if p.align == 4 && !last { line.chars.iter().filter(|c| c.ch == ' ').count() } else { 0 };
-            for c in &mut line.chars {
-                c.x += offset;
-                if c.ch == ' ' && gaps > 0 {
-                    let add = extra / gaps as f64;
-                    c.advance += add;
-                    offset += add;
-                }
-            }
-            if gaps > 0 {
-                line.width += extra;
-            }
-        }
-        shaped.width = width;
-        shaped.height = shaped.lines.last().map_or(t.size, |line| line.baseline + 0.3 * t.size);
+        let shaped = crate::text::set(t, text, &self.runs, self.wrap, 0., &self.paragraphs);
+        let width = shaped.width;
         let along = match align {
-            Align::Left => 0.,
+            Align::Left | Align::Justify => 0.,
             Align::Center => width / 2.,
             Align::Right => width,
         };

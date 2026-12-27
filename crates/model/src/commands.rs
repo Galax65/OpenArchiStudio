@@ -740,7 +740,7 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
         }
         Element::Text(n) => {
             extra.insert("level".into(), json!(m.level_of(e)));
-            extra.insert("size".into(), json!(m.text_types.get(&n.type_name).map(|t| t.size)));
+            extra.insert("size".into(), json!(m.note_lettering(n).size));
         }
         Element::Table(t) => {
             let sh = crate::table::shown(m, t);

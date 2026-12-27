@@ -1221,6 +1221,10 @@ msgstr "Добавить ригель"
 msgid "Add a saved material or object to this project"
 msgstr "Добавить в проект сохранённый материал или объект"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Add a tab stop"
+msgstr "Добавить позицию табуляции"
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Add amendment"
 msgstr "Добавить поправку"
@@ -1501,9 +1505,21 @@ msgstr "Не удалось выровнять элемент. {}"
 msgid "Align can't take that: {}."
 msgstr "Невозможно выровнять. {}."
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align centre"
+msgstr "Выровнять по центру"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align left"
+msgstr "Выровнять по левому краю"
+
 #: crates/ui-egui/src/sketch3d.rs
 msgid "Align lines up with what a plan shows: in the 3D view, drag a line's end or draw it again."
 msgstr "Выравнивание выполняется на плане. В 3D-виде перетащите конец линии или начертите её заново."
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align right"
+msgstr "Выровнять по правому краю"
 
 #: crates/ui-egui/src/editor/views.rs
 #: crates/ui-rune/src/app/object/dims.rs
@@ -1604,6 +1620,10 @@ msgstr "Выровнено."
 #: crates/ui-egui/src/editor/views.rs
 msgid "Aligned: let go, then click the padlock to lock it there."
 msgstr "Выровнено. Отпустите кнопку мыши и нажмите на замок для фиксации."
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Alignment"
+msgstr "Выравнивание"
 
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/properties.rs
@@ -1851,6 +1871,10 @@ msgstr "Всегда"
 msgid "Always Vertical"
 msgstr "Всегда вертикально"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Always readable"
+msgstr "Всегда читаемый"
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr "Поправка"
@@ -1940,10 +1964,47 @@ msgstr "Подложка отображается под планом. Снач�
 msgid "Anchor"
 msgstr "Анкеровка"
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Anchor point"
 msgstr "Точка привязки"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom"
+msgstr "Точка привязки: внизу"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom left"
+msgstr "Точка привязки: внизу слева"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom right"
+msgstr "Точка привязки: внизу справа"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: centre"
+msgstr "Точка привязки: центр"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: left"
+msgstr "Точка привязки: слева"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: right"
+msgstr "Точка привязки: справа"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top"
+msgstr "Точка привязки: вверху"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top left"
+msgstr "Точка привязки: вверху слева"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top right"
+msgstr "Точка привязки: вверху справа"
 
 #: crates/ui-egui/src/properties.rs
 msgid "And:"
@@ -2778,6 +2839,7 @@ msgstr "Фон 3D-вида"
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/fillpatterns.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Background pen"
 msgstr "Перо фона"
 
@@ -3015,6 +3077,10 @@ msgstr "Переходы"
 msgid "Block"
 msgstr "Блок"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Block width"
+msgstr "Ширина блока"
+
 #: crates/ui-egui/src/framing_diagram.rs
 #: crates/ui-egui/src/framing_members.rs
 msgid "Blocking"
@@ -3043,7 +3109,7 @@ msgstr "Тело с другой стороны"
 msgid "Bold"
 msgstr "Полужирный"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Bold (Ctrl+B)"
 msgstr "Полужирный (Ctrl+B)"
 
@@ -3224,6 +3290,10 @@ msgstr "Перенос строки"
 #: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Break Drawing Link"
 msgstr "Разорвать связь чертежа"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Break the lines to fit the block's width"
+msgstr "Переносить строки по ширине блока"
 
 #: crates/model/src/model.rs
 msgid "Brick"
@@ -3454,6 +3524,10 @@ msgstr "По виду"
 #: crates/model/src/model.rs
 msgid "By Wall"
 msgstr "По стене"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "By colour"
+msgstr "По цвету"
 
 #: crates/ui-egui/src/attributes.rs
 msgid "By construction"
@@ -3978,7 +4052,6 @@ msgstr "Сантиметры"
 #: crates/ui-egui/src/curtain.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/objects/author.rs
 msgid "Centre"
 msgstr "Центр"
@@ -4172,10 +4245,6 @@ msgstr "Проверить фактическое заполнение кабе�
 #: crates/ui-rune/src/object/dialogs/selection.rs
 msgid "Check None"
 msgstr "Снять все отметки"
-
-#: crates/ui-egui/src/notes.rs
-msgid "Check Override Formatting in the Options Bar to make a part bold, italic or underlined."
-msgstr "Включите «Переопределить форматирование» на панели параметров, чтобы выделить часть текста полужирным, курсивом или подчёркиванием."
 
 #: crates/core/src/commands.rs
 msgid "Check Residual-Current Protection"
@@ -4576,7 +4645,7 @@ msgstr "Сбросить переопределения"
 msgid "Clear Recent Files"
 msgstr "Очистить список недавних файлов"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Clear formatting"
 msgstr "Сбросить форматирование"
 
@@ -7509,6 +7578,7 @@ msgstr "Угол в градусах, 6:12 или 50%. Нажмите Enter, з�
 #: crates/ui-egui/src/linestyles.rs
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/phasing.rs
 #: crates/ui-egui/src/presets.rs
@@ -10564,7 +10634,7 @@ msgstr "Высокий"
 
 #: crates/exchange/src/import.rs
 #: crates/parametric/src/graphics.rs
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/sketch.rs
@@ -10707,6 +10777,10 @@ msgstr "Первый конец"
 #: crates/ui-egui/src/browser_org.rs
 msgid "First characters"
 msgstr "Первые символы"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "First line"
+msgstr "Первая строка"
 
 #: crates/ui-egui/src/background.rs
 #: crates/ui-rune/src/ui/topbar.rs
@@ -11187,6 +11261,7 @@ msgstr "Фундамент"
 msgid "Four-Point Panel"
 msgstr "Панель по четырём точкам"
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/structure.rs
 #: crates/ui-rune/src/discipline/frame_rule.rs
 #: crates/ui-rune/src/messages.rs
@@ -12250,6 +12325,10 @@ msgstr "Скрывайте опорные плоскости по одной к�
 msgid "Hide selection in 3D"
 msgstr "Скрыть выборку в 3D"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Hide the drawing under the text"
+msgstr "Закрывать чертёж под текстом"
+
 #: crates/ui-egui/src/renovation.rs
 msgid "Hide zones"
 msgstr "Скрыть зоны"
@@ -13012,6 +13091,10 @@ msgstr "Приращение"
 msgid "Increment and Spread"
 msgstr "Приращение и смещение"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Indents and Tabs"
+msgstr "Отступы и табуляция"
+
 #: crates/ui-egui/src/spots.rs
 msgid "Indicator as Prefix / Suffix"
 msgstr "Обозначение как префикс или суффикс"
@@ -13115,6 +13198,10 @@ msgstr "Вставить из файла"
 #: crates/ui-egui/src/canvas/contours.rs
 msgid "Insert node"
 msgstr "Вставить узел"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Insert symbol"
+msgstr "Вставить символ"
 
 #: crates/ui-egui/src/lib.rs
 msgid "Insert the elements of an Archicad PLN file into this project. Undo removes the import."
@@ -13441,7 +13528,7 @@ msgstr "Элемент удалён."
 msgid "Italic"
 msgstr "Курсив"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Italic (Ctrl+I)"
 msgstr "Курсив (Ctrl+I)"
 
@@ -13582,6 +13669,10 @@ msgstr "Выравнивание"
 #: crates/ui-egui/src/structure.rs
 msgid "Justification:"
 msgstr "Выравнивание:"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Justify"
+msgstr "Выровнять по ширине"
 
 #: crates/ui-egui/src/parameters.rs
 msgid "Keep Both"
@@ -14064,6 +14155,7 @@ msgstr "Линия выноски"
 msgid "Leader Line Weight"
 msgstr "Толщина линии выноски"
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 msgid "Leader Type:"
 msgstr "Тип выноски:"
@@ -14071,6 +14163,10 @@ msgstr "Тип выноски:"
 #: crates/ui-egui/src/notes.rs
 msgid "Leader/Border Offset"
 msgstr "Отступ выноски/рамки"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Leading"
+msgstr "Межстрочный интервал"
 
 #: crates/parametric/src/object.rs
 msgid "Leaf Material"
@@ -14105,7 +14201,6 @@ msgstr "Не размещать копию в конечной точке."
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Left"
 msgstr "Слева"
@@ -14113,6 +14208,10 @@ msgstr "Слева"
 #: crates/parametric/src/object.rs
 msgid "Left Sash Angle"
 msgstr "Угол левой створки"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Left indent"
+msgstr "Отступ слева"
 
 #: crates/ui-egui/src/dock.rs
 msgid "Left of {}"
@@ -14226,6 +14325,10 @@ msgstr "Разрешить участникам этого чата без со�
 #: crates/ui-egui/src/notes.rs
 msgid "Letter spacing"
 msgstr "Межбуквенный интервал"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Letter width"
+msgstr "Ширина букв"
 
 #: crates/core/src/commands.rs
 #: crates/model/src/takeoff.rs
@@ -14422,6 +14525,7 @@ msgstr "Тип линии"
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/linestyles.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Line Weight"
 msgstr "Толщина линии"
 
@@ -17389,6 +17493,7 @@ msgstr "Вне меню «Создать»:"
 
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 msgid "Not on this system: drawn with {}"
@@ -17958,6 +18063,10 @@ msgstr "Смещение от основы"
 msgid "Offset from Surface:"
 msgstr "Смещение от поверхности:"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Offset from the text"
+msgstr "Отступ от текста"
+
 #: crates/ui-rune/src/object/tools/reading.rs
 msgid "Offset one of the object's reference planes. The datum stays fixed."
 msgstr "Базовый элемент неподвижен. Смещать можно собственную опорную плоскость объекта."
@@ -18142,6 +18251,7 @@ msgid "Only the source settings are available for this view."
 msgstr "Для этого вида доступны только исходные настройки."
 
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Opaque"
@@ -18677,8 +18787,6 @@ msgstr "Переопределено"
 msgid "Override"
 msgstr "Заменить"
 
-#: crates/ui-egui/src/notes.rs
-#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Override Formatting"
 msgstr "Переопределить форматирование"
@@ -18887,6 +18995,7 @@ msgstr "Панели: {}"
 
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Paper"
 msgstr "Бумага"
 
@@ -19214,10 +19323,15 @@ msgstr "Мощение"
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/linestyles/markers.rs
 #: crates/ui-egui/src/lineweights.rs
+#: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Pen"
 msgstr "Перо"
+
+#: crates/ui-egui/src/pen_palette.rs
+msgid "Pen palette"
+msgstr "Палитра перьев"
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
@@ -22647,7 +22761,6 @@ msgstr "Коньковая доска"
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/spots.rs
 msgid "Right"
@@ -22656,6 +22769,10 @@ msgstr "Справа"
 #: crates/parametric/src/object.rs
 msgid "Right Sash Angle"
 msgstr "Угол правой створки"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Right indent"
+msgstr "Отступ справа"
 
 #: crates/ui-egui/src/objects.rs
 msgid "Right width"
@@ -23028,6 +23145,10 @@ msgstr "Укажите начало и конец стороны, затем ш�
 #: crates/ui-rune/src/messages.rs
 msgid "Rotation"
 msgstr "Поворот"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Rotation Angle"
+msgstr "Угол поворота"
 
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Rotation X"
@@ -23648,6 +23769,7 @@ msgstr "Поиск штриховок"
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
@@ -26125,6 +26247,11 @@ msgstr "Спрямить ребро"
 msgid "Stretch over the view"
 msgstr "Растянуть на весь вид"
 
+#: crates/ui-egui/src/notes/format.rs
+#: crates/ui-egui/src/notes.rs
+msgid "Strikethrough"
+msgstr "Зачёркнутый"
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairtype.rs
 #: crates/ui-rune/src/messages.rs
@@ -26236,6 +26363,10 @@ msgstr "Перо вспомогательной сетки"
 msgid "Subject"
 msgstr "Тема"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Subscript"
+msgstr "Подстрочный"
+
 #: crates/ui-egui/src/layouts.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Subset"
@@ -26307,6 +26438,10 @@ msgstr "Положение солнца сохраняется с видом"
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
 msgstr "Параметры солнца"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Superscript"
+msgstr "Надстрочный"
 
 #: crates/ui-egui/src/properties.rs
 msgid "Supplies"
@@ -26722,6 +26857,14 @@ msgstr "СВЕРХУ"
 msgid "Tab Windows"
 msgstr "Окна на вкладках"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Tab stop"
+msgstr "Позиция табуляции"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Tab stops"
+msgstr "Табуляция"
+
 #: crates/ui-egui/src/groups.rs
 #: crates/ui-rune/src/app/groups.rs
 msgid "Tab to a member of a group and select it to exclude it"
@@ -26946,6 +27089,10 @@ msgstr "Текст"
 msgid "Text Background"
 msgstr "Фон текста"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Block Formatting"
+msgstr "Формат текстового блока"
+
 #: crates/ui-egui/src/spots.rs
 msgid "Text Color"
 msgstr "Цвет текста"
@@ -26953,12 +27100,17 @@ msgstr "Цвет текста"
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text Font"
 msgstr "Шрифт текста"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Formatting"
+msgstr "Формат текста"
 
 #: crates/ui-egui/src/spots.rs
 msgid "Text Location"
@@ -26991,6 +27143,7 @@ msgstr "Поворот текста"
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
@@ -26998,10 +27151,18 @@ msgstr "Поворот текста"
 msgid "Text Size"
 msgstr "Размер текста"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Style"
+msgstr "Стиль текста"
+
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text Types"
 msgstr "Типы текста"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Text Types: the lettering title blocks, dimensions and new texts start from"
+msgstr "Типы текста: шрифты, с которых начинаются надписи штампов, размеров и новые тексты"
 
 #: crates/ui-egui/src/project_units.rs
 msgid "Text by the sign"
@@ -27011,10 +27172,18 @@ msgstr "Текст рядом со знаком"
 msgid "Text colour"
 msgstr "Цвет текста"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text pen"
+msgstr "Перо текста"
+
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text position"
 msgstr "Положение текста"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text style"
+msgstr "Начертание"
 
 #: crates/ui-egui/src/notes.rs
 msgid "Text type `{}`"
@@ -29127,6 +29296,7 @@ msgstr "Прозрачность"
 
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Transparent"
@@ -29318,6 +29488,10 @@ msgstr "Повернуть модель на плане, например для
 msgid "Turn {}"
 msgstr "Поворот {}"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Turned upside down, the text turns half round in its place"
+msgstr "Перевёрнутый текст поворачивается на пол-оборота на своём месте"
+
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-rune/src/ui/object/sketch.rs
 msgid "Twist Left"
@@ -29507,7 +29681,7 @@ msgstr "Введите примечание на панели параметро
 msgid "Type the note in the Options Bar, then click where it goes: its top left corner."
 msgstr "Введите примечание на панели параметров и укажите его левый верхний угол."
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Type the note: Shift+Enter breaks the line, Enter or a click outside it finishes."
 msgstr "Введите примечание. Shift+Enter переносит строку, Enter или щелчок вне текста завершает ввод."
 
@@ -29523,7 +29697,6 @@ msgstr "Введите текст для поиска модели"
 msgid "Type where the project is, or the system's name or code."
 msgstr "Введите местоположение проекта, название или код системы."
 
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/typeprops.rs
 msgid "Type:"
 msgstr "Тип:"
@@ -29629,7 +29802,7 @@ msgstr "Вид подложки"
 msgid "Underline"
 msgstr "Подчёркивание"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Underline (Ctrl+U)"
 msgstr "Подчёркивание (Ctrl+U)"
 
@@ -30032,10 +30205,6 @@ msgstr "Использовать системный заголовок окна"
 #: crates/ui-egui/src/editor/exists.rs
 msgid "Use the version in this object"
 msgstr "Использовать версию из этого объекта"
-
-#: crates/ui-egui/src/notes.rs
-msgid "Use type font"
-msgstr "Шрифт типа текста"
 
 #: crates/ui-egui/src/parameters.rs
 msgid "Use {}"
@@ -31020,7 +31189,6 @@ msgstr "Широкая открытая стрелка"
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/lineweights.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block.rs
@@ -31110,6 +31278,7 @@ msgstr "Параметры окна и открывания"
 
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/graphic_overrides.rs
+#: crates/ui-egui/src/pen_palette.rs
 msgid "Window background"
 msgstr "Фон окна"
 
@@ -31293,6 +31462,10 @@ msgstr "Вместо текущего проекта откроется пуст
 #: crates/ui-egui/src/script.rs
 msgid "Would save to {}."
 msgstr "Будет сохранено в {}."
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Wrap Text"
+msgstr "Перенос строк"
 
 #: crates/ui-egui/src/editor.rs
 msgid "Wrap Width"
@@ -35939,3 +36112,9 @@ msgstr "Верх"
 #: crates/ui-egui/src/canvas/slab.rs
 #~ msgid "Insert boundary node"
 #~ msgstr "Добавить узел на контур"
+#: crates/ui-egui/src/notes.rs
+#~ msgid "Check Override Formatting in the Options Bar to make a part bold, italic or underlined."
+#~ msgstr "Включите «Переопределить форматирование» на панели параметров, чтобы выделить часть текста полужирным, курсивом или подчёркиванием."
+#: crates/ui-egui/src/notes.rs
+#~ msgid "Use type font"
+#~ msgstr "Шрифт типа текста"

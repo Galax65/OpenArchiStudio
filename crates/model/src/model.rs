@@ -1818,8 +1818,9 @@ impl Orient {
 /// of its first line, in the view's own terms; lettered as its text type says (`crate::text`); turned
 /// `angle` degrees counter-clockwise; with a leader to `leader`, straight, in two segments or curved as
 /// `leader_kind` says. With `override_format`, its `runs`
-/// make parts of it bold, italic or underlined, or not, whatever its type says; they stay when its type
+/// letter parts of it and set paragraphs of it otherwise than its lettering says; they stay when its type
 /// changes. `size` is a note's from before text types, which a file's reading gives a type of that size.
+/// Its `lettering` is its own, in place of its type's ([`Model::note_lettering`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Note {
@@ -1828,9 +1829,21 @@ pub struct Note {
     #[serde(default, skip_serializing_if = "crate::object::Align::is_left")]
     pub align: crate::object::Align,
     /// Minimum width for paragraph alignment in mm on paper. Does not
-    /// insert breaks or stretch glyphs when the text is edited.
+    /// insert breaks or stretch glyphs when the text is edited, unless the note wraps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alignment_width: Option<f64>,
+    /// Its lines break at spaces to fit `alignment_width`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
+    /// The point of its block that stands at `at`, whatever is written in it.
+    #[serde(default, skip_serializing_if = "TextAnchor::is_top_left")]
+    pub anchor: TextAnchor,
+    /// Turned upside down, it is drawn turned half round in its place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub readable: bool,
+    /// Its own font, size, letters, frame and ground. None: its text type's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lettering: Option<Box<crate::text::TextType>>,
     /// In its plan's reflected ceiling plan rather than its floor plan.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ceiling: bool,
@@ -1850,6 +1863,47 @@ pub struct Note {
     pub override_format: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<crate::text::Run>,
+}
+
+/// One of nine points of a text's block: its corners, the middles of its sides and its centre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextAnchor {
+    #[default]
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl TextAnchor {
+    /// Row by row, from the top left.
+    pub const ALL: [TextAnchor; 9] = [
+        TextAnchor::TopLeft,
+        TextAnchor::Top,
+        TextAnchor::TopRight,
+        TextAnchor::Left,
+        TextAnchor::Center,
+        TextAnchor::Right,
+        TextAnchor::BottomLeft,
+        TextAnchor::Bottom,
+        TextAnchor::BottomRight,
+    ];
+
+    /// How far along the block and how far down it stands, each from 0 to 1.
+    pub fn shares(self) -> (f64, f64) {
+        let i = self as u8;
+        (f64::from(i % 3) / 2.0, f64::from(i / 3) / 2.0)
+    }
+
+    fn is_top_left(&self) -> bool {
+        *self == TextAnchor::TopLeft
+    }
 }
 
 /// An annotation object placed in a view: its type's symbols, in the object's millimetres, with the instance's values.
@@ -6235,6 +6289,15 @@ impl Model {
     /// The name of the elevation type the standard adopts: its `Elevation`, else the first it owns.
     pub fn adopted_elevation_type_name(&self) -> Option<String> {
         self.standard_definition().adopted_elevation_type().map(|(name, _)| name.clone())
+    }
+
+    /// How note `n` is lettered where its runs say nothing: by its own lettering, else by its text type.
+    pub fn note_lettering<'a>(&'a self, n: &'a Note) -> std::borrow::Cow<'a, crate::text::TextType> {
+        use std::borrow::Cow;
+        match n.lettering.as_deref().or_else(|| self.text_types.get(&n.type_name)) {
+            Some(t) => Cow::Borrowed(t),
+            None => Cow::Owned(Default::default()),
+        }
     }
 
     /// The name of the text type the standard adopts, for annotations and dimensions.
@@ -12437,11 +12500,17 @@ impl Model {
                     return Err(format!("{who}: a text note needs text"));
                 }
                 if n.size.is_some() {
-                    return Err(format!("{who}: a note's size is its text type's; give it a `type` of that size (text_type makes one)"));
+                    return Err(format!("{who}: a note's size is in its `lettering` or its text type's; give it `lettering: {{size}}`"));
                 }
                 if !self.text_types.contains_key(&n.type_name) {
                     let there: Vec<&str> = self.text_types.keys().map(String::as_str).collect();
                     return Err(format!("{who}: there's no text type `{}` (there are: {})", n.type_name, there.join(", ")));
+                }
+                if let Some(own) = &n.lettering {
+                    own.check_who(&format!("{who}'s `lettering`"))?;
+                }
+                if n.wrap && n.alignment_width.is_none() {
+                    return Err(format!("{who}: a note that wraps needs `alignment_width`, the width its lines fit"));
                 }
                 crate::text::check_runs(who, &n.runs, len)?;
                 if n.alignment_width.is_some_and(|w| !(w > 0. && w <= MAX_COORD)) {

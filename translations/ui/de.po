@@ -1220,6 +1220,10 @@ msgstr ""
 msgid "Add a saved material or object to this project"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Add a tab stop"
+msgstr ""
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Add amendment"
 msgstr ""
@@ -1500,9 +1504,21 @@ msgstr ""
 msgid "Align can't take that: {}."
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align centre"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align left"
+msgstr ""
+
 #: crates/ui-egui/src/sketch3d.rs
 msgid "Align lines up with what a plan shows: in the 3D view, drag a line's end or draw it again."
 msgstr "Ausrichten richtet Linien an dem aus, was ein Grundriss zeigt: in der 3D-Ansicht das Ende einer Linie ziehen oder sie neu zeichnen."
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align right"
+msgstr ""
 
 #: crates/ui-egui/src/editor/views.rs
 #: crates/ui-rune/src/app/object/dims.rs
@@ -1602,6 +1618,10 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/views.rs
 msgid "Aligned: let go, then click the padlock to lock it there."
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Alignment"
 msgstr ""
 
 #: crates/ui-egui/src/editor.rs
@@ -1850,6 +1870,10 @@ msgstr "Immer"
 msgid "Always Vertical"
 msgstr "Immer vertikal"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Always readable"
+msgstr ""
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr ""
@@ -1939,9 +1963,46 @@ msgstr ""
 msgid "Anchor"
 msgstr "Verankerung"
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Anchor point"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom left"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom right"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: centre"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: left"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: right"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top left"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top right"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -2777,6 +2838,7 @@ msgstr "Hintergrund der 3D-Ansicht"
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/fillpatterns.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Background pen"
 msgstr ""
 
@@ -3014,6 +3076,10 @@ msgstr ""
 msgid "Block"
 msgstr "Block"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Block width"
+msgstr ""
+
 #: crates/ui-egui/src/framing_diagram.rs
 #: crates/ui-egui/src/framing_members.rs
 msgid "Blocking"
@@ -3042,7 +3108,7 @@ msgstr ""
 msgid "Bold"
 msgstr "Fett"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Bold (Ctrl+B)"
 msgstr "Fett (Strg+B)"
 
@@ -3222,6 +3288,10 @@ msgstr ""
 
 #: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Break Drawing Link"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Break the lines to fit the block's width"
 msgstr ""
 
 #: crates/model/src/model.rs
@@ -3452,6 +3522,10 @@ msgstr "Nach Ansicht"
 
 #: crates/model/src/model.rs
 msgid "By Wall"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "By colour"
 msgstr ""
 
 #: crates/ui-egui/src/attributes.rs
@@ -3977,7 +4051,6 @@ msgstr "Zentimeter"
 #: crates/ui-egui/src/curtain.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/objects/author.rs
 msgid "Centre"
 msgstr "Mittelpunkt"
@@ -4171,10 +4244,6 @@ msgstr ""
 #: crates/ui-rune/src/object/dialogs/selection.rs
 msgid "Check None"
 msgstr "Keine aktivieren"
-
-#: crates/ui-egui/src/notes.rs
-msgid "Check Override Formatting in the Options Bar to make a part bold, italic or underlined."
-msgstr "Optionenleiste: Formatierung überschreiben aktivieren, um einen Teil fett, kursiv oder unterstrichen zu setzen."
 
 #: crates/core/src/commands.rs
 msgid "Check Residual-Current Protection"
@@ -4575,7 +4644,7 @@ msgstr "Überschreibungen löschen"
 msgid "Clear Recent Files"
 msgstr "Zuletzt verwendete Dateien löschen"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Clear formatting"
 msgstr ""
 
@@ -7508,6 +7577,7 @@ msgstr ""
 #: crates/ui-egui/src/linestyles.rs
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/phasing.rs
 #: crates/ui-egui/src/presets.rs
@@ -10563,7 +10633,7 @@ msgstr "Fein"
 
 #: crates/exchange/src/import.rs
 #: crates/parametric/src/graphics.rs
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/sketch.rs
@@ -10705,6 +10775,10 @@ msgstr "Erstes Ende"
 
 #: crates/ui-egui/src/browser_org.rs
 msgid "First characters"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "First line"
 msgstr ""
 
 #: crates/ui-egui/src/background.rs
@@ -11186,6 +11260,7 @@ msgstr "Fundament"
 msgid "Four-Point Panel"
 msgstr "Vier-Punkt-Paneel"
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/structure.rs
 #: crates/ui-rune/src/discipline/frame_rule.rs
 #: crates/ui-rune/src/messages.rs
@@ -12249,6 +12324,10 @@ msgstr ""
 msgid "Hide selection in 3D"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Hide the drawing under the text"
+msgstr ""
+
 #: crates/ui-egui/src/renovation.rs
 msgid "Hide zones"
 msgstr ""
@@ -13011,6 +13090,10 @@ msgstr ""
 msgid "Increment and Spread"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Indents and Tabs"
+msgstr ""
+
 #: crates/ui-egui/src/spots.rs
 msgid "Indicator as Prefix / Suffix"
 msgstr ""
@@ -13113,6 +13196,10 @@ msgstr ""
 
 #: crates/ui-egui/src/canvas/contours.rs
 msgid "Insert node"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Insert symbol"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -13440,7 +13527,7 @@ msgstr "Es ist nicht mehr vorhanden."
 msgid "Italic"
 msgstr "Kursiv"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Italic (Ctrl+I)"
 msgstr "Kursiv (Strg+I)"
 
@@ -13581,6 +13668,10 @@ msgstr ""
 #: crates/ui-egui/src/structure.rs
 msgid "Justification:"
 msgstr "Ausrichtung:"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Justify"
+msgstr ""
 
 #: crates/ui-egui/src/parameters.rs
 msgid "Keep Both"
@@ -14063,6 +14154,7 @@ msgstr "Bezugslinie"
 msgid "Leader Line Weight"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 msgid "Leader Type:"
 msgstr ""
@@ -14070,6 +14162,10 @@ msgstr ""
 #: crates/ui-egui/src/notes.rs
 msgid "Leader/Border Offset"
 msgstr "Versatz Bezugslinie/Rahmen"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Leading"
+msgstr ""
 
 #: crates/parametric/src/object.rs
 msgid "Leaf Material"
@@ -14104,13 +14200,16 @@ msgstr ""
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Left"
 msgstr "Links"
 
 #: crates/parametric/src/object.rs
 msgid "Left Sash Angle"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Left indent"
 msgstr ""
 
 #: crates/ui-egui/src/dock.rs
@@ -14225,6 +14324,10 @@ msgstr "Soll der Chat dieser Sitzung Ihren AI-Schlüssel für andere ohne Schlü
 #: crates/ui-egui/src/notes.rs
 msgid "Letter spacing"
 msgstr "Zeichenabstand"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Letter width"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/model/src/takeoff.rs
@@ -14421,6 +14524,7 @@ msgstr ""
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/linestyles.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Line Weight"
 msgstr "Linienstärke"
 
@@ -17388,6 +17492,7 @@ msgstr "Von Neu nicht gelistet:"
 
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 msgid "Not on this system: drawn with {}"
@@ -17957,6 +18062,10 @@ msgstr "Versatz vom Basiselement"
 msgid "Offset from Surface:"
 msgstr "Versatz von der Oberfläche:"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Offset from the text"
+msgstr ""
+
 #: crates/ui-rune/src/object/tools/reading.rs
 msgid "Offset one of the object's reference planes. The datum stays fixed."
 msgstr ""
@@ -18141,6 +18250,7 @@ msgid "Only the source settings are available for this view."
 msgstr "Für diesen Ausschnitt sind nur die ursprünglichen Einstellungen verfügbar."
 
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Opaque"
@@ -18676,8 +18786,6 @@ msgstr "Überschrieben"
 msgid "Override"
 msgstr ""
 
-#: crates/ui-egui/src/notes.rs
-#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Override Formatting"
 msgstr "Formatierung überschreiben"
@@ -18886,6 +18994,7 @@ msgstr ""
 
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Paper"
 msgstr ""
 
@@ -19213,10 +19322,15 @@ msgstr ""
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/linestyles/markers.rs
 #: crates/ui-egui/src/lineweights.rs
+#: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Pen"
 msgstr "Stift"
+
+#: crates/ui-egui/src/pen_palette.rs
+msgid "Pen palette"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
@@ -22646,7 +22760,6 @@ msgstr ""
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/spots.rs
 msgid "Right"
@@ -22654,6 +22767,10 @@ msgstr "Rechts"
 
 #: crates/parametric/src/object.rs
 msgid "Right Sash Angle"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Right indent"
 msgstr ""
 
 #: crates/ui-egui/src/objects.rs
@@ -23027,6 +23144,10 @@ msgstr ""
 #: crates/ui-rune/src/messages.rs
 msgid "Rotation"
 msgstr "Rotation"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Rotation Angle"
+msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Rotation X"
@@ -23647,6 +23768,7 @@ msgstr ""
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
@@ -26124,6 +26246,11 @@ msgstr ""
 msgid "Stretch over the view"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+#: crates/ui-egui/src/notes.rs
+msgid "Strikethrough"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairtype.rs
 #: crates/ui-rune/src/messages.rs
@@ -26235,6 +26362,10 @@ msgstr "Stift des Unterrasters"
 msgid "Subject"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Subscript"
+msgstr ""
+
 #: crates/ui-egui/src/layouts.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Subset"
@@ -26305,6 +26436,10 @@ msgstr ""
 
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Superscript"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -26721,6 +26856,14 @@ msgstr ""
 msgid "Tab Windows"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Tab stop"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Tab stops"
+msgstr ""
+
 #: crates/ui-egui/src/groups.rs
 #: crates/ui-rune/src/app/groups.rs
 msgid "Tab to a member of a group and select it to exclude it"
@@ -26945,6 +27088,10 @@ msgstr "Text"
 msgid "Text Background"
 msgstr "Texthintergrund"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Block Formatting"
+msgstr ""
+
 #: crates/ui-egui/src/spots.rs
 msgid "Text Color"
 msgstr ""
@@ -26952,12 +27099,17 @@ msgstr ""
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text Font"
 msgstr "Textschriftart"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Formatting"
+msgstr ""
 
 #: crates/ui-egui/src/spots.rs
 msgid "Text Location"
@@ -26990,6 +27142,7 @@ msgstr ""
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
@@ -26997,9 +27150,17 @@ msgstr ""
 msgid "Text Size"
 msgstr "Textgröße"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Style"
+msgstr ""
+
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text Types"
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
+msgid "Text Types: the lettering title blocks, dimensions and new texts start from"
 msgstr ""
 
 #: crates/ui-egui/src/project_units.rs
@@ -27010,9 +27171,17 @@ msgstr "Text am Vorzeichen"
 msgid "Text colour"
 msgstr "Textfarbe"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text pen"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text position"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text style"
 msgstr ""
 
 #: crates/ui-egui/src/notes.rs
@@ -29126,6 +29295,7 @@ msgstr "Transparenz"
 
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Transparent"
@@ -29317,6 +29487,10 @@ msgstr ""
 msgid "Turn {}"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Turned upside down, the text turns half round in its place"
+msgstr ""
+
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-rune/src/ui/object/sketch.rs
 msgid "Twist Left"
@@ -29506,7 +29680,7 @@ msgstr "Notiz in der Optionsleiste eingeben, dann die Zielposition anklicken."
 msgid "Type the note in the Options Bar, then click where it goes: its top left corner."
 msgstr "Notiz in der Optionsleiste eingeben, dann die Zielposition anklicken: ihre linke obere Ecke."
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Type the note: Shift+Enter breaks the line, Enter or a click outside it finishes."
 msgstr "Notiz eingeben: Umschalt+Enter erzwingt einen Zeilenumbruch, Enter oder ein Klick außerhalb schließt ab."
 
@@ -29522,7 +29696,6 @@ msgstr ""
 msgid "Type where the project is, or the system's name or code."
 msgstr ""
 
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/typeprops.rs
 msgid "Type:"
 msgstr "Typ:"
@@ -29628,7 +29801,7 @@ msgstr ""
 msgid "Underline"
 msgstr "Unterstrichen"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Underline (Ctrl+U)"
 msgstr "Unterstrichen (Strg+U)"
 
@@ -30030,10 +30203,6 @@ msgstr "Systemtitelleiste verwenden"
 
 #: crates/ui-egui/src/editor/exists.rs
 msgid "Use the version in this object"
-msgstr ""
-
-#: crates/ui-egui/src/notes.rs
-msgid "Use type font"
 msgstr ""
 
 #: crates/ui-egui/src/parameters.rs
@@ -31019,7 +31188,6 @@ msgstr ""
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/lineweights.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block.rs
@@ -31109,6 +31277,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/graphic_overrides.rs
+#: crates/ui-egui/src/pen_palette.rs
 msgid "Window background"
 msgstr ""
 
@@ -31291,6 +31460,10 @@ msgstr ""
 
 #: crates/ui-egui/src/script.rs
 msgid "Would save to {}."
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Wrap Text"
 msgstr ""
 
 #: crates/ui-egui/src/editor.rs
@@ -36597,4 +36770,10 @@ msgstr "Oben"
 #~ msgstr ""
 #: crates/ui-egui/src/canvas/slab.rs
 #~ msgid "Insert boundary node"
+#~ msgstr ""
+#: crates/ui-egui/src/notes.rs
+#~ msgid "Check Override Formatting in the Options Bar to make a part bold, italic or underlined."
+#~ msgstr "Optionenleiste: Formatierung überschreiben aktivieren, um einen Teil fett, kursiv oder unterstrichen zu setzen."
+#: crates/ui-egui/src/notes.rs
+#~ msgid "Use type font"
 #~ msgstr ""

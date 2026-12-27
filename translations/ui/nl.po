@@ -1221,6 +1221,10 @@ msgstr "Een leuningregel toevoegen"
 msgid "Add a saved material or object to this project"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Add a tab stop"
+msgstr ""
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Add amendment"
 msgstr "Aanvulling toevoegen"
@@ -1501,9 +1505,21 @@ msgstr "Uitlijnen kan het daar niet plaatsen: {}"
 msgid "Align can't take that: {}."
 msgstr "Uitlijnen kan dat niet nemen: {}."
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align centre"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align left"
+msgstr ""
+
 #: crates/ui-egui/src/sketch3d.rs
 msgid "Align lines up with what a plan shows: in the 3D view, drag a line's end or draw it again."
 msgstr "Uitlijnen werkt met wat een plattegrond toont: sleep in de 3D-weergave het einde van een lijn of teken ze opnieuw."
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Align right"
+msgstr ""
 
 #: crates/ui-egui/src/editor/views.rs
 #: crates/ui-rune/src/app/object/dims.rs
@@ -1604,6 +1620,10 @@ msgstr "Uitgelijnd."
 #: crates/ui-egui/src/editor/views.rs
 msgid "Aligned: let go, then click the padlock to lock it there."
 msgstr "Uitgelijnd: laat los en klik dan op het hangslot om het daar te vergrendelen."
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Alignment"
+msgstr ""
 
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/properties.rs
@@ -1851,6 +1871,10 @@ msgstr "Altijd"
 msgid "Always Vertical"
 msgstr "Altijd verticaal"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Always readable"
+msgstr ""
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr "Aanvulling"
@@ -1940,9 +1964,46 @@ msgstr "Een onderlegger wordt onder een plattegrond getoond: open er eerst een."
 msgid "Anchor"
 msgstr "Anker"
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Anchor point"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom left"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: bottom right"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: centre"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: left"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: right"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top left"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Anchor: top right"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -2778,6 +2839,7 @@ msgstr "Achtergrond van de 3D-weergave"
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/fillpatterns.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Background pen"
 msgstr ""
 
@@ -3015,6 +3077,10 @@ msgstr "Overgangen"
 msgid "Block"
 msgstr "Blok"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Block width"
+msgstr ""
+
 #: crates/ui-egui/src/framing_diagram.rs
 #: crates/ui-egui/src/framing_members.rs
 msgid "Blocking"
@@ -3043,7 +3109,7 @@ msgstr ""
 msgid "Bold"
 msgstr "Vet"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Bold (Ctrl+B)"
 msgstr "Vet (Ctrl+B)"
 
@@ -3223,6 +3289,10 @@ msgstr ""
 
 #: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Break Drawing Link"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Break the lines to fit the block's width"
 msgstr ""
 
 #: crates/model/src/model.rs
@@ -3453,6 +3523,10 @@ msgstr "Per weergave"
 
 #: crates/model/src/model.rs
 msgid "By Wall"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "By colour"
 msgstr ""
 
 #: crates/ui-egui/src/attributes.rs
@@ -3978,7 +4052,6 @@ msgstr "Centimeter"
 #: crates/ui-egui/src/curtain.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/objects/author.rs
 msgid "Centre"
 msgstr "Hartlijn"
@@ -4172,10 +4245,6 @@ msgstr "Gemeten vullingsgraad van draagsystemen controleren"
 #: crates/ui-rune/src/object/dialogs/selection.rs
 msgid "Check None"
 msgstr "Niets aanvinken"
-
-#: crates/ui-egui/src/notes.rs
-msgid "Check Override Formatting in the Options Bar to make a part bold, italic or underlined."
-msgstr "Vink Opmaak overschrijven aan in de optiebalk om een deel vet, cursief of onderstreept te maken."
 
 #: crates/core/src/commands.rs
 msgid "Check Residual-Current Protection"
@@ -4576,7 +4645,7 @@ msgstr "Overschrijvingen wissen"
 msgid "Clear Recent Files"
 msgstr "Recente bestanden wissen"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Clear formatting"
 msgstr ""
 
@@ -7509,6 +7578,7 @@ msgstr "Graden, 6:12 of 50%. Druk op Enter en dan op Toepassen. Leeg/0 gebruikt 
 #: crates/ui-egui/src/linestyles.rs
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/phasing.rs
 #: crates/ui-egui/src/presets.rs
@@ -10564,7 +10634,7 @@ msgstr "Fijn"
 
 #: crates/exchange/src/import.rs
 #: crates/parametric/src/graphics.rs
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/sketch.rs
@@ -10706,6 +10776,10 @@ msgstr "Eerste uiteinde"
 
 #: crates/ui-egui/src/browser_org.rs
 msgid "First characters"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "First line"
 msgstr ""
 
 #: crates/ui-egui/src/background.rs
@@ -11187,6 +11261,7 @@ msgstr "Fundering"
 msgid "Four-Point Panel"
 msgstr "Vierpuntspaneel"
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/structure.rs
 #: crates/ui-rune/src/discipline/frame_rule.rs
 #: crates/ui-rune/src/messages.rs
@@ -12250,6 +12325,10 @@ msgstr ""
 msgid "Hide selection in 3D"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Hide the drawing under the text"
+msgstr ""
+
 #: crates/ui-egui/src/renovation.rs
 msgid "Hide zones"
 msgstr ""
@@ -13012,6 +13091,10 @@ msgstr ""
 msgid "Increment and Spread"
 msgstr ""
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Indents and Tabs"
+msgstr ""
+
 #: crates/ui-egui/src/spots.rs
 msgid "Indicator as Prefix / Suffix"
 msgstr "Indicator als voorvoegsel / achtervoegsel"
@@ -13114,6 +13197,10 @@ msgstr "Invoegen uit bestand"
 
 #: crates/ui-egui/src/canvas/contours.rs
 msgid "Insert node"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Insert symbol"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -13441,7 +13528,7 @@ msgstr "Het is er niet meer."
 msgid "Italic"
 msgstr "Cursief"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Italic (Ctrl+I)"
 msgstr "Cursief (Ctrl+I)"
 
@@ -13582,6 +13669,10 @@ msgstr "Uitlijning"
 #: crates/ui-egui/src/structure.rs
 msgid "Justification:"
 msgstr "Uitlijning:"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Justify"
+msgstr ""
 
 #: crates/ui-egui/src/parameters.rs
 msgid "Keep Both"
@@ -14064,6 +14155,7 @@ msgstr "Verwijslijn"
 msgid "Leader Line Weight"
 msgstr "Lijndikte van de verwijslijn"
 
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 msgid "Leader Type:"
 msgstr "Type verwijslijn:"
@@ -14071,6 +14163,10 @@ msgstr "Type verwijslijn:"
 #: crates/ui-egui/src/notes.rs
 msgid "Leader/Border Offset"
 msgstr "Verschuiving verwijslijn/rand"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Leading"
+msgstr ""
 
 #: crates/parametric/src/object.rs
 msgid "Leaf Material"
@@ -14105,13 +14201,16 @@ msgstr ""
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Left"
 msgstr "Links"
 
 #: crates/parametric/src/object.rs
 msgid "Left Sash Angle"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Left indent"
 msgstr ""
 
 #: crates/ui-egui/src/dock.rs
@@ -14226,6 +14325,10 @@ msgstr "Mag de chat van deze sessie jouw AI-sleutel gebruiken voor anderen die e
 #: crates/ui-egui/src/notes.rs
 msgid "Letter spacing"
 msgstr "Letterafstand"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Letter width"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/model/src/takeoff.rs
@@ -14422,6 +14525,7 @@ msgstr ""
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/linestyles.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Line Weight"
 msgstr "Lijndikte"
 
@@ -17389,6 +17493,7 @@ msgstr "Niet getoond door Nieuw:"
 
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 msgid "Not on this system: drawn with {}"
@@ -17958,6 +18063,10 @@ msgstr "Verschuiving t.o.v. host"
 msgid "Offset from Surface:"
 msgstr "Verschuiving vanaf oppervlak:"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Offset from the text"
+msgstr ""
+
 #: crates/ui-rune/src/object/tools/reading.rs
 msgid "Offset one of the object's reference planes. The datum stays fixed."
 msgstr ""
@@ -18142,6 +18251,7 @@ msgid "Only the source settings are available for this view."
 msgstr "Alleen de oorspronkelijke instellingen van deze weergave zijn beschikbaar."
 
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Opaque"
@@ -18677,8 +18787,6 @@ msgstr "Overschreven"
 msgid "Override"
 msgstr ""
 
-#: crates/ui-egui/src/notes.rs
-#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Override Formatting"
 msgstr "Opmaak overschrijven"
@@ -18887,6 +18995,7 @@ msgstr "Panelen: {}"
 
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Paper"
 msgstr "Papier"
 
@@ -19214,10 +19323,15 @@ msgstr "Bestrating"
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/linestyles/markers.rs
 #: crates/ui-egui/src/lineweights.rs
+#: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Pen"
 msgstr "Pen"
+
+#: crates/ui-egui/src/pen_palette.rs
+msgid "Pen palette"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
@@ -22647,7 +22761,6 @@ msgstr "Nokplank"
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/spots.rs
 msgid "Right"
@@ -22655,6 +22768,10 @@ msgstr "Rechts"
 
 #: crates/parametric/src/object.rs
 msgid "Right Sash Angle"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Right indent"
 msgstr ""
 
 #: crates/ui-egui/src/objects.rs
@@ -23028,6 +23145,10 @@ msgstr ""
 #: crates/ui-rune/src/messages.rs
 msgid "Rotation"
 msgstr "Rotatie"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Rotation Angle"
+msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Rotation X"
@@ -23648,6 +23769,7 @@ msgstr ""
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
@@ -26125,6 +26247,11 @@ msgstr ""
 msgid "Stretch over the view"
 msgstr "Over de weergave uitrekken"
 
+#: crates/ui-egui/src/notes/format.rs
+#: crates/ui-egui/src/notes.rs
+msgid "Strikethrough"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairtype.rs
 #: crates/ui-rune/src/messages.rs
@@ -26236,6 +26363,10 @@ msgstr "Pen van het subraster"
 msgid "Subject"
 msgstr "Onderwerp"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Subscript"
+msgstr ""
+
 #: crates/ui-egui/src/layouts.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Subset"
@@ -26306,6 +26437,10 @@ msgstr ""
 
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Superscript"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -26722,6 +26857,14 @@ msgstr "BOVEN"
 msgid "Tab Windows"
 msgstr "Vensters als tabbladen"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Tab stop"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Tab stops"
+msgstr ""
+
 #: crates/ui-egui/src/groups.rs
 #: crates/ui-rune/src/app/groups.rs
 msgid "Tab to a member of a group and select it to exclude it"
@@ -26946,6 +27089,10 @@ msgstr "Tekst"
 msgid "Text Background"
 msgstr "Tekstachtergrond"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Block Formatting"
+msgstr ""
+
 #: crates/ui-egui/src/spots.rs
 msgid "Text Color"
 msgstr "Tekstkleur"
@@ -26953,12 +27100,17 @@ msgstr "Tekstkleur"
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text Font"
 msgstr "Lettertype"
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Formatting"
+msgstr ""
 
 #: crates/ui-egui/src/spots.rs
 msgid "Text Location"
@@ -26991,6 +27143,7 @@ msgstr "Tekstrotatie"
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/spots.rs
@@ -26998,10 +27151,18 @@ msgstr "Tekstrotatie"
 msgid "Text Size"
 msgstr "Tekstgrootte"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text Style"
+msgstr ""
+
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text Types"
 msgstr "Teksttypes"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Text Types: the lettering title blocks, dimensions and new texts start from"
+msgstr ""
 
 #: crates/ui-egui/src/project_units.rs
 msgid "Text by the sign"
@@ -27011,9 +27172,17 @@ msgstr "Tekst bij het teken"
 msgid "Text colour"
 msgstr "Tekstkleur"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text pen"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text position"
+msgstr ""
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Text style"
 msgstr ""
 
 #: crates/ui-egui/src/notes.rs
@@ -29127,6 +29296,7 @@ msgstr "Transparantie"
 
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Transparent"
@@ -29318,6 +29488,10 @@ msgstr "Het hele model op de plattegrond draaien, bijvoorbeeld om het gebouw rec
 msgid "Turn {}"
 msgstr "{} draaien"
 
+#: crates/ui-egui/src/notes/format.rs
+msgid "Turned upside down, the text turns half round in its place"
+msgstr ""
+
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-rune/src/ui/object/sketch.rs
 msgid "Twist Left"
@@ -29507,7 +29681,7 @@ msgstr "Typ de notitie in de optiebalk en klik waar ze komt."
 msgid "Type the note in the Options Bar, then click where it goes: its top left corner."
 msgstr "Typ de notitie in de optiebalk en klik waar ze komt: haar linkerbovenhoek."
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Type the note: Shift+Enter breaks the line, Enter or a click outside it finishes."
 msgstr "Typ de notitie: Shift+Enter breekt de regel af, Enter of een klik erbuiten voltooit."
 
@@ -29523,7 +29697,6 @@ msgstr "Typ om de modellenlijst te verfijnen"
 msgid "Type where the project is, or the system's name or code."
 msgstr "Typ waar het project ligt, of de naam of code van het systeem."
 
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/typeprops.rs
 msgid "Type:"
 msgstr "Type:"
@@ -29629,7 +29802,7 @@ msgstr "Onderleggerweergave"
 msgid "Underline"
 msgstr "Onderstrepen"
 
-#: crates/ui-egui/src/notes.rs
+#: crates/ui-egui/src/notes/format.rs
 msgid "Underline (Ctrl+U)"
 msgstr "Onderstrepen (Ctrl+U)"
 
@@ -30031,10 +30204,6 @@ msgstr "De titelbalk van het systeem gebruiken"
 
 #: crates/ui-egui/src/editor/exists.rs
 msgid "Use the version in this object"
-msgstr ""
-
-#: crates/ui-egui/src/notes.rs
-msgid "Use type font"
 msgstr ""
 
 #: crates/ui-egui/src/parameters.rs
@@ -31020,7 +31189,6 @@ msgstr ""
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/lineweights.rs
-#: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block.rs
@@ -31110,6 +31278,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/graphic_overrides.rs
+#: crates/ui-egui/src/pen_palette.rs
 msgid "Window background"
 msgstr ""
 
@@ -31293,6 +31462,10 @@ msgstr "Zou het project vervangen door een leeg project."
 #: crates/ui-egui/src/script.rs
 msgid "Would save to {}."
 msgstr "Zou opslaan naar {}."
+
+#: crates/ui-egui/src/notes/format.rs
+msgid "Wrap Text"
+msgstr ""
 
 #: crates/ui-egui/src/editor.rs
 msgid "Wrap Width"
@@ -36795,4 +36968,10 @@ msgstr "Boven"
 #~ msgstr ""
 #: crates/ui-egui/src/canvas/slab.rs
 #~ msgid "Insert boundary node"
+#~ msgstr ""
+#: crates/ui-egui/src/notes.rs
+#~ msgid "Check Override Formatting in the Options Bar to make a part bold, italic or underlined."
+#~ msgstr "Vink Opmaak overschrijven aan in de optiebalk om een deel vet, cursief of onderstreept te maken."
+#: crates/ui-egui/src/notes.rs
+#~ msgid "Use type font"
 #~ msgstr ""

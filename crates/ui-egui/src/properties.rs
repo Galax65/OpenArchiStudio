@@ -377,12 +377,7 @@ fn rows(category: &str) -> &'static [Row] {
             ("Other", "orient", msg!("Orientation"), Shown),
             ("Other", "at", msg!("Line Through"), Point),
         ],
-        "text" => &[
-            ("Text", "text", "Text", Text),
-            ("Text", "override_format", msg!("Override Formatting"), Flag),
-            ("Other", "angle", "Rotation", Angle),
-            ("Other", "at", "Location", Point),
-        ],
+        "text" => &[("Text", "text", "Text", Text), ("Other", "at", "Location", Point)],
         "spot" => &[
             ("Dimensions", "elevation", "Elevation", LengthShown),
             ("Other", "host", msg!("Host"), Link),
@@ -2646,6 +2641,10 @@ impl BimApp {
             Subject::Elements(category) | Subject::New(category) => category,
             Subject::Mixed(_) | Subject::Plan(_) | Subject::CeilingPlan | Subject::View3D | Subject::Schedule => return None,
         };
+        // A text has its own font and settings, which Properties shows.
+        if category == "text" {
+            return None;
+        }
         let ids = self.palette_ids();
         if category == "component" {
             return self.component_type().map(|(_, ty)| (category, ty, ids));
@@ -2705,10 +2704,6 @@ impl BimApp {
         if let Some((category, name, elements)) = self.type_subject() {
             if category == "region" {
                 self.fill_patterns_dialog = Some(crate::fillpatterns::FillPatternsDialog::edit(&self.session.model, &name, elements));
-                return;
-            }
-            if category == "text" {
-                self.text_type_dialog = Some(crate::notes::TextTypeDialog::new(&self.session.model, name, elements));
                 return;
             }
             if matches!(category, "dimension" | "dimension3d") {
@@ -2893,6 +2888,11 @@ impl BimApp {
             self.floor_slope(ui, &model);
             self.sketch_slope(ui);
             self.sketch_pick(ui);
+            if matches!(subject, Subject::Element(id) if crate::notes::is_note(&model, id))
+                || matches!(subject, Subject::Elements("text") | Subject::New("text"))
+            {
+                self.note_settings(ui);
+            }
             if !ids.is_empty() {
                 // A sheet's paper is its title block type's while it has one, as Revit's: Size and Orientation are a sheet's
                 // of none.

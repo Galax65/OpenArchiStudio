@@ -26,8 +26,13 @@ fn every_kind_of_type_opens_in_one_dialog_of_one_size_with_object_type_duplicate
     ];
     let mut widths = Vec::new();
     for (id, category) in opened {
-        let of = ids(&h, category)[0];
-        h.state_mut().select_and_edit_type(of);
+        // A text has settings of its own: the project's text types open from the annotation settings.
+        if category == "text" {
+            h.state_mut().open_text_types();
+        } else {
+            let of = ids(&h, category)[0];
+            h.state_mut().select_and_edit_type(of);
+        }
         h.run();
         for label in ["Type Properties", "Object", "Type Parameters", "OK", "Cancel"] {
             let dialog = area(&h, id);

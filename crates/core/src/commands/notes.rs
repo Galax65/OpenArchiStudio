@@ -537,12 +537,29 @@ pub(super) fn tag(s: &mut Session, p: &Value) -> R {
 pub(super) fn text_note(s: &mut Session, p: &Value) -> R {
     let c = "text";
     if p.get("size").is_some() {
-        return Err(bad(c, "a note's size is its text type's: give `type` (`text_type` lists them, and makes one of a size)"));
+        return Err(bad(c, "a note's size is in its `lettering`: {size: 5}, or its text type's: give `type` (`text_type` lists them)"));
     }
     only(
         c,
         p,
-        &["text", "at", "view", "ceiling", "type", "angle", "align", "alignment_width", "leader", "leader_kind", "override_format", "runs"],
+        &[
+            "text",
+            "at",
+            "view",
+            "ceiling",
+            "type",
+            "lettering",
+            "angle",
+            "align",
+            "alignment_width",
+            "wrap",
+            "anchor",
+            "readable",
+            "leader",
+            "leader_kind",
+            "override_format",
+            "runs",
+        ],
     )?;
     let m = &s.model;
     let text = note_text(c, p)?.ok_or_else(|| bad(c, "`text` is required"))?;
@@ -551,6 +568,10 @@ pub(super) fn text_note(s: &mut Session, p: &Value) -> R {
     let type_name = match name_param(c, p, "type")? {
         Some(n) => n,
         None => crate::text::default_type(&m.text_types).cloned().ok_or_else(|| bad(c, "the project has no text type; make one first"))?,
+    };
+    let lettering = match p.get("lettering") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(Box::new(super::note_types::own_lettering(c, v, &m.text_types.get(&type_name).cloned().unwrap_or_default())?)),
     };
     let leader_kind = match name_param(c, p, "leader_kind")? {
         None => LeaderKind::Straight,
@@ -566,8 +587,17 @@ pub(super) fn text_note(s: &mut Session, p: &Value) -> R {
         alignment_width: num(c, p, "alignment_width")?,
         align: match name_param(c, p, "align")? {
             None => Default::default(),
-            Some(v) => serde_json::from_value(Value::String(v)).map_err(|_| bad(c, "align must be left, center or right"))?,
+            Some(v) => serde_json::from_value(Value::String(v)).map_err(|_| bad(c, "align must be left, center, right or justify"))?,
         },
+        wrap: flag(c, p, "wrap")?,
+        anchor: match name_param(c, p, "anchor")? {
+            None => Default::default(),
+            Some(v) => serde_json::from_value(Value::String(v.clone())).map_err(|_| {
+                bad(c, format!("`anchor` is top_left, top, top_right, left, center, right, bottom_left, bottom or bottom_right, not `{v}`"))
+            })?,
+        },
+        readable: flag(c, p, "readable")?,
+        lettering,
         view: m.guid(view),
         ceiling: ceiling_param(c, m, p, view)?,
         at,

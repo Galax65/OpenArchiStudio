@@ -323,6 +323,18 @@ line or grid east, north, west and south (`Model::clearances`, which finds them 
 A selected straight wall shows, besides its length, how far its centre line stands from the nearest parallel wall centre line or grid on
 each side, square to it from its middle (`Model::wall_clearances`; `wall_dimensions` draws them a little along it): a typed one moves the
 wall by the difference, the walls joined to it stretching (`move`).
+A text is set as Archicad sets one ([its settings](views-and-graphics.md)). While it is written, the Text Formatting palette stands over it (under it
+where there is no room; dragged, it stays) and formats what is selected, or, with nothing selected, what is typed next (`NoteEdit::next`): font, size,
+pen, styles, super- and subscript, symbols; and the paragraphs the selection is in: alignment, leading, indents, tab stops. All of a note selected is the
+note's own lettering, not a run. The ruler between them (`notes/ruler.rs`) has the paragraph's first line, left and right indents, the block's width
+and the tab stops as markers to drag; a press on it adds a tab stop, and one dragged off it is gone. Properties (Text Style, Text Block Formatting) and
+the Info Box set whole notes, those selected or, with the Text tool, the ones to come (`BimApp::note_look`). The font's list holds fonts alone:
+a text has no Type Selector and no Edit Type. The project's text types, which title blocks, dimensions and new texts start from, are in
+Options > Text Types.
+
+A pen is chosen in one field everywhere (`pen_palette.rs`): its number typed, or the sample beside it, which opens the palette of the set's pens, each in
+its colour over a line as heavy as it draws, with the number, millimetres and description of the one under the pointer.
+
 The Text tool's Leader (Options Bar) makes the first click the point the note's leader reaches and the next the note's top left corner,
 in a plan, a section or on a sheet (`write_note`); Esc between them forgets the first. Leader Type, beside it, is how that leader runs:
 Straight, Two Segment (a shoulder level with the note, its lettering's height long, then to the point) or Curved, an arc bowing from

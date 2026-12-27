@@ -5854,13 +5854,14 @@ impl BimApp {
             return;
         }
         // `\n` typed in the bar breaks the line.
-        let text = self.note_text.replace("\\n", "\n");
-        let mut p = json!({"text": text, "at": point(at), "view": view});
-        if let Some(arrow) = leader {
-            p["leader"] = point(arrow);
-            p["leader_kind"] = json!(self.note_leader_kind.name());
+        let mut e = crate::notes::NoteEdit::new(&self.session.model, view, at, self.next_note());
+        e.insert(&self.note_text.replace("\\n", "\n"));
+        if leader.is_some() {
+            (e.note.leader, e.note.leader_kind) = (leader, self.note_leader_kind);
         }
-        self.run("text", p);
+        if let Some((command, p)) = e.command(&self.session.model) {
+            self.run(command, p);
+        }
     }
 
     /// Rotate the selection about `centre` by `angle` degrees, counter-clockwise; with Copy, a
@@ -7993,7 +7994,7 @@ impl BimApp {
             }
             Tool::Text if !self.note_text.trim().is_empty() => {
                 let text = self.note_text.replace("\\n", "\n");
-                let mut n = crate::notes::NoteEdit::new(m, key, round(v.mm(q)), self.note_type()).note;
+                let mut n = crate::notes::NoteEdit::new(m, key, round(v.mm(q)), self.next_note()).note;
                 n.text = text;
                 n.leader = self.note_arrow.filter(|(view, _)| *view == key).map(|(_, arrow)| arrow);
                 n.leader_kind = self.note_leader_kind;

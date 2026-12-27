@@ -288,6 +288,25 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
                     Some("line" | "body") => continue,
                     _ => return Err(bad(c, format!("wall {id}: `keep` is `line` (its location line stays, the wall moves) or `body`"))),
                 },
+                // A note's own lettering, laid over what letters it now; another type letters it by itself again.
+                "lettering" if matches!(e, Element::Text(_)) => {
+                    if val.is_null() {
+                        obj.remove(k);
+                        continue;
+                    }
+                    let Element::Text(n) = e else { continue };
+                    let base = match fields.get("type").and_then(Value::as_str) {
+                        Some(t) => m.text_types.get(t).cloned().unwrap_or_default(),
+                        None => m.note_lettering(n).into_owned(),
+                    };
+                    let own = super::note_types::own_lettering(c, val, &base)?;
+                    obj.insert(k.clone(), serde_json::to_value(own).map_err(|e| bad(c, e))?);
+                    continue;
+                }
+                "type" if matches!(e, Element::Text(_)) && !fields.contains_key("lettering") => {
+                    obj.remove("lettering");
+                    val.clone()
+                }
                 // An image's height, and a PDF's scale (1 : n, its paper's size n times), set its width: it keeps its aspect.
                 "height" | "scale" if matches!(e, Element::Image(_)) => {
                     let Element::Image(im) = e else { continue };
@@ -479,6 +498,44 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
             && !fields.contains_key("runs")
         {
             n.runs = crate::text::remap(&old.text, &n.text, &old.runs);
+        }
+        // Another anchor point holds the block where it is.
+        if let (Element::Text(old), Element::Text(n)) = (e, &mut e2)
+            && old.anchor != n.anchor
+            && !fields.contains_key("at")
+        {
+            n.at = crate::render::note_anchored(m, &Note { angle: n.angle, ..old.clone() }, n.anchor);
+        }
+        // What the whole note is given, its parts take too.
+        if let Element::Text(n) = &mut e2
+            && fields.contains_key("align")
+            && !fields.contains_key("runs")
+        {
+            n.runs.iter_mut().for_each(|r| r.align = None);
+        }
+        if let (Element::Text(n), Some(own)) = (&mut e2, fields.get("lettering").and_then(Value::as_object))
+            && !fields.contains_key("runs")
+        {
+            for r in &mut n.runs {
+                for key in own.keys() {
+                    match key.as_str() {
+                        "font" => r.font = None,
+                        "size" => r.size = None,
+                        "bold" => r.bold = None,
+                        "italic" => r.italic = None,
+                        "underline" => r.underline = None,
+                        "strike" => r.strike = None,
+                        "pen" | "color" => r.pen = None,
+                        "line_spacing" => {
+                            if let Some(p) = &mut r.paragraph {
+                                Arc::make_mut(p).line_spacing = None;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            n.runs.retain(|r| !r.format().is_empty());
         }
         if let (Element::Image(old), Element::Image(new)) = (e, &mut e2) {
             new.linked_image.clone_from(&old.linked_image);

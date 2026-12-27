@@ -11,7 +11,7 @@ hostile: finite numbers, capped counts, memory from the budget (`memory.rs`), an
 - `osm.rs`, `map.rs`, `geo.rs`, `world.rs`, `places.rs`: OpenStreetMap's buildings, the map and its places ([OSM](../../docs/areas/osm-import.md)). `crs.rs`: map
   projections ([coordinates](../../docs/areas/coordinates.md)).
 - `texture.rs`: a texture's picture. `text.rs`, `text/`: text types' fonts (the system's, IBM Plex and our lettering), a note's
-  formatting runs and its layout. `pen.rs`: line weights as pens.
+  formatting runs and its layout (`text/paragraph.rs`: indents, tab stops, leading, justified and wrapped lines). `pen.rs`: line weights as pens.
 - `xlsx.rs`: a one-sheet workbook. `ods.rs`, `odt.rs`: OpenDocument. `project_file.rs`: a project's zip.
 
 Test: `cargo verify formats`.

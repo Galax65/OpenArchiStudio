@@ -94,7 +94,7 @@ pub(crate) fn element_lines(m: &Model, e: &Element) -> Vec<Line> {
         // Its outline's edges, which another element lines up with and which line up with another.
         Element::ScopeBox(b) => geom::ring_edges(&b.outline).collect(),
         Element::Section(s) | Element::Elevation(s) => vec![(s.start, s.end)],
-        Element::Text(n) => axes(n.at, n.angle, m.text_types.get(&n.type_name).map_or(crate::model::NOTE_SIZE, |t| t.size)),
+        Element::Text(n) => axes(n.at, n.angle, m.note_lettering(n).size),
         Element::PointCloud(p) => axes(p.at, p.angle, 100.0),
         Element::Link(l) => axes(l.at, l.angle, 100.0),
         // Its edges, square to the plan.

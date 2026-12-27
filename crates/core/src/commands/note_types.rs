@@ -2,24 +2,106 @@
 
 use super::*;
 
+/// What of a text's lettering `text_type` says, and a note's own `lettering`.
+pub(super) const LETTERING: [&str; 16] = [
+    "font",
+    "size",
+    "bold",
+    "italic",
+    "underline",
+    "strike",
+    "width_factor",
+    "tracking",
+    "line_spacing",
+    "color",
+    "border",
+    "border_offset",
+    "border_pen",
+    "border_size",
+    "background",
+    "pen",
+];
+
+/// What `p` says of lettering `t` ([`LETTERING`]'s keys), put into it.
+fn lettering_fields(c: &str, p: &Value, t: &mut crate::text::TextType) -> Result<(), String> {
+    if let Some(f) = name_param(c, p, "font")? {
+        // A font the type has already stays, though this system hasn't it (a project from another).
+        if !f.trim().eq_ignore_ascii_case(t.font.trim()) {
+            t.font = crate::text::known(&f).ok_or_else(|| {
+                let all = crate::text::families();
+                let word = f.split_whitespace().next().unwrap_or_default().to_lowercase();
+                let like: Vec<&str> = all.iter().map(String::as_str).filter(|n| n.to_lowercase().contains(&word)).take(12).collect();
+                let some: Vec<&str> = if like.is_empty() { all.iter().map(String::as_str).take(12).collect() } else { like };
+                let n = all.len();
+                bad(
+                    c,
+                    format!(
+                        "this system has no font `{f}` (it has {n}, such as: {}); `text_type` without `name` lists them",
+                        some.join(", ")
+                    ),
+                )
+            })?;
+        }
+    }
+    for (key, slot) in [
+        ("size", &mut t.size),
+        ("width_factor", &mut t.width_factor),
+        ("tracking", &mut t.tracking),
+        ("line_spacing", &mut t.line_spacing),
+        ("border_offset", &mut t.border_offset),
+    ] {
+        if let Some(x) = num(c, p, key)? {
+            *slot = x;
+        }
+    }
+    for (key, slot) in [
+        ("bold", &mut t.bold),
+        ("italic", &mut t.italic),
+        ("underline", &mut t.underline),
+        ("strike", &mut t.strike),
+        ("border", &mut t.border),
+    ] {
+        if !absent(p.get(key)) {
+            *slot = flag(c, p, key)?;
+        }
+    }
+    if let Some(v) = p.get("color").filter(|v| !v.is_null()) {
+        t.color = colour(v).ok_or_else(|| bad(c, format!("`color` is \"#rrggbb\" or [r, g, b], each 0 to 255, not {v}")))?;
+    }
+    if let Some(v) = p.get("border_size") {
+        t.border_size = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("border_size: {e}")))?;
+    }
+    if let Some(v) = p.get("border_pen").filter(|v| !v.is_null()) {
+        t.border_pen = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("`border_pen`: {e}")))?;
+    }
+    if let Some(v) = p.get("background") {
+        t.background = serde_json::from_value(v.clone())
+            .map_err(|_| bad(c, format!("`background` is 0 (the paper), a pen from 1 to 255, or null (none), not {v}")))?;
+    }
+    if let Some(v) = p.get("pen") {
+        t.pen = serde_json::from_value(v.clone())
+            .ok()
+            .filter(|pen| *pen != Some(0))
+            .ok_or_else(|| bad(c, format!("`pen` is a pen from 1 to 255 of the view's set, or null (its colour), not {v}")))?;
+    }
+    Ok(())
+}
+
+/// `base` with a note's `lettering` parameter `v` over it: an object of what differs.
+pub(super) fn own_lettering(c: &str, v: &Value, base: &crate::text::TextType) -> Result<crate::text::TextType, String> {
+    if !v.is_object() {
+        return Err(bad(c, format!("`lettering` is an object ({}), not {v}", LETTERING.join(", "))));
+    }
+    only(c, v, &LETTERING)?;
+    let mut t = base.clone();
+    lettering_fields(c, v, &mut t)?;
+    t.check_who("`lettering`").map_err(|e| bad(c, e))?;
+    Ok(t)
+}
+
 pub(super) fn text_type(s: &mut Session, p: &Value) -> R {
     let c = "text_type";
-    let keys = [
-        "font",
-        "size",
-        "bold",
-        "italic",
-        "underline",
-        "width_factor",
-        "tracking",
-        "line_spacing",
-        "color",
-        "border",
-        "border_offset",
-        "border_pen",
-        "border_size",
-    ];
-    only(c, p, &[&["name", "like", "rename", "delete"][..], &keys[..]].concat())?;
+    only(c, p, &[&["name", "like", "rename", "delete"][..], &LETTERING[..]].concat())?;
     let Some(name) = name_param(c, p, "name")? else {
         // What letters each type here: its font, or what stands in for it.
         let drawn: serde_json::Map<String, Value> =
@@ -53,50 +135,7 @@ pub(super) fn text_type(s: &mut Session, p: &Value) -> R {
         }
         (None, None) => crate::text::TextType::default(),
     };
-    if let Some(f) = name_param(c, p, "font")? {
-        // A font the type has already stays, though this system hasn't it (a project from another).
-        if !f.trim().eq_ignore_ascii_case(t.font.trim()) {
-            t.font = crate::text::known(&f).ok_or_else(|| {
-                let all = crate::text::families();
-                let word = f.split_whitespace().next().unwrap_or_default().to_lowercase();
-                let like: Vec<&str> = all.iter().map(String::as_str).filter(|n| n.to_lowercase().contains(&word)).take(12).collect();
-                let some: Vec<&str> = if like.is_empty() { all.iter().map(String::as_str).take(12).collect() } else { like };
-                let n = all.len();
-                bad(
-                    c,
-                    format!(
-                        "this system has no font `{f}` (it has {n}, such as: {}); `text_type` without `name` lists them",
-                        some.join(", ")
-                    ),
-                )
-            })?;
-        }
-    }
-    for (key, slot) in [
-        ("size", &mut t.size),
-        ("width_factor", &mut t.width_factor),
-        ("tracking", &mut t.tracking),
-        ("line_spacing", &mut t.line_spacing),
-        ("border_offset", &mut t.border_offset),
-    ] {
-        if let Some(x) = num(c, p, key)? {
-            *slot = x;
-        }
-    }
-    for (key, slot) in [("bold", &mut t.bold), ("italic", &mut t.italic), ("underline", &mut t.underline), ("border", &mut t.border)] {
-        if !absent(p.get(key)) {
-            *slot = flag(c, p, key)?;
-        }
-    }
-    if let Some(v) = p.get("color").filter(|v| !v.is_null()) {
-        t.color = colour(v).ok_or_else(|| bad(c, format!("`color` is \"#rrggbb\" or [r, g, b], each 0 to 255, not {v}")))?;
-    }
-    if let Some(v) = p.get("border_size") {
-        t.border_size = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("border_size: {e}")))?;
-    }
-    if let Some(v) = p.get("border_pen").filter(|v| !v.is_null()) {
-        t.border_pen = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("`border_pen`: {e}")))?;
-    }
+    lettering_fields(c, p, &mut t)?;
     let name = match name_param(c, p, "rename")? {
         Some(to) if to != name => {
             if m.text_types.contains_key(&to) {

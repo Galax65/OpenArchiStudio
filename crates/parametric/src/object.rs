@@ -1071,13 +1071,7 @@ pub struct LabelParagraph {
     pub tabs: Vec<Expr>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct ParagraphLayout {
-    align: u8,
-    line_spacing: f64,
-    indents: [f64; 3],
-    tabs: Vec<f64>,
-}
+pub use crate::text::ParagraphLayout;
 
 /// A local character style. A run can change its own formatting and pen
 /// independently of the face and pen used by the rest of the label.
@@ -5199,7 +5193,7 @@ pub fn lettering(text: &str, at: P2, height: f64, align: Align) -> Vec<Vec<P2>> 
     let width = f64::from(font::width(text, h));
     let left = at.0
         - match align {
-            Align::Left => 0.0,
+            Align::Left | Align::Justify => 0.0,
             Align::Center => width / 2.0,
             Align::Right => width,
         };
@@ -6269,7 +6263,7 @@ mod tests {
             spacing: vec![],
             runs: vec![],
             pens: vec![],
-            paragraphs: vec![ParagraphLayout { align: 4, line_spacing: 1.6, indents: [1., 2., 1.], tabs: vec![] }],
+            paragraphs: vec![ParagraphLayout { align: Align::Justify, line_spacing: 1.6, indents: [1., 2., 1.], tabs: vec![] }],
         };
         let (block, _, _) = l.paragraph_layout(&t, text, Align::Left);
         assert!(block.lines.len() > 1);

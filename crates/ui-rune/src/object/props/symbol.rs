@@ -129,6 +129,7 @@ pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
                     Align::Left => 0,
                     Align::Center => 1,
                     Align::Right => 2,
+                    Align::Justify => 0,
                 };
                 let options = ["Left", "Centre", "Right"].map(|s| t(s).to_string()).to_vec();
                 constraints.push(Row::choice(Field::SymbolAlign, "Align", Some(at), options));

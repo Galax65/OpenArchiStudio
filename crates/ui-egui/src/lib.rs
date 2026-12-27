@@ -110,6 +110,7 @@ pub mod pacing;
 mod panelsched;
 mod paper;
 mod parameters;
+mod pen_palette;
 mod pen_sets;
 mod phasing;
 mod plugins;
@@ -975,6 +976,10 @@ pub struct BimApp {
     pub(crate) note_arrow: Option<(Id, P2)>,
     /// The note being written on the canvas.
     note_edit: Option<notes::NoteEdit>,
+    /// How the Text tool sets its next note; none, as the project's usual text type.
+    note_look: Option<openarchistudio_core::model::Note>,
+    /// Settings of the notes selected on their way: the drag or the typing that changes them isn't over.
+    note_draft: Option<notes::format::Draft>,
     /// A table, legend or note block open in its editor.
     table_edit: Option<table_edit::TableEditor>,
     /// Text Type Properties, while it's open.
@@ -2165,6 +2170,8 @@ impl BimApp {
             note_leader_kind: LeaderKind::Straight,
             note_arrow: None,
             note_edit: None,
+            note_look: None,
+            note_draft: None,
             table_edit: None,
             text_type_dialog: None,
             dimension_type_dialog: None,
@@ -6682,6 +6689,10 @@ impl BimApp {
                 );
                 if list_row(ui, Icon::Halftone, "Halftone/Underlay", false, tip).clicked() {
                     self.open_halftone();
+                }
+                let tip = msg!("Text Types: the lettering title blocks, dimensions and new texts start from");
+                if list_row(ui, Icon::Text, "Text Types", false, tip).clicked() {
+                    self.open_text_types();
                 }
                 let tip = msg!(
                     "Asset Manager: the project's materials, fill types and patterns, line patterns and styles and pictures, where each is used, and their import and export as a .oasassets file"

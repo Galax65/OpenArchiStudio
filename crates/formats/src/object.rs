@@ -11,6 +11,8 @@ pub enum Align {
     Left,
     Center,
     Right,
+    /// Both sides: what a paragraph's lines but its last do in a block of a set width; elsewhere, left.
+    Justify,
 }
 
 impl Align {

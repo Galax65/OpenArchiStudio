@@ -45,7 +45,7 @@ pub fn scaled(e: &Element, about: P2, k: f64) -> Result<Element, &'static str> {
             im.at = f(im.at);
             im.width *= k;
         }
-        Element::Text(_) => return Err("text keeps its size: its text type says how big it's lettered"),
+        Element::Text(_) => return Err("text keeps its size: its lettering says how big it is"),
         Element::Tag(_) => return Err("a tag keeps its size: its type draws it, where what it tags is"),
         Element::Spot(_) => return Err("a spot dimension keeps its size: its type draws its symbol"),
         Element::NorthArrow(_) => return Err("a north arrow keeps its size on paper"),

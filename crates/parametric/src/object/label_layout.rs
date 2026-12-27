@@ -13,6 +13,9 @@ pub fn shaped_label(
     }
     let (shaped, along, down) = if !layout.paragraphs.is_empty() {
         layout.paragraph_layout(&t, text, *align)
+    } else if *align == crate::object::Align::Justify && layout.wrap.is_some() {
+        let paragraphs = crate::text::rows(&t, text, &layout.runs, *align);
+        crate::object::LabelLayout { paragraphs, ..(**layout).clone() }.paragraph_layout(&t, text, *align)
     } else if layout.runs.is_empty() && layout.wrap.is_none() {
         typed_label(&t, text, layout.wrap, *align, layout.valign, &layout.spacing)
     } else {
@@ -82,7 +85,7 @@ pub fn align_lines(layout: &mut crate::text::Layout, align: crate::object::Align
 /// first explicit setting in a line applies to all of its character runs.
 pub fn align_paragraphs(layout: &mut crate::text::Layout, align: crate::object::Align, mut runs: &[crate::text::Run]) -> f64 {
     let share = |align| match align {
-        crate::object::Align::Left => 0.0,
+        crate::object::Align::Left | crate::object::Align::Justify => 0.0,
         crate::object::Align::Center => 0.5,
         crate::object::Align::Right => 1.0,
     };
@@ -102,12 +105,6 @@ pub fn align_paragraphs(layout: &mut crate::text::Layout, align: crate::object::
     wide * share(align)
 }
 
-/// Break after ordinary spaces and tabs. A word joiner adjacent to the
-/// proposed break prevents it. Non-breaking spaces are never candidates.
-pub(super) fn breakable_at(letters: &[char], i: usize) -> bool {
-    matches!(letters.get(i), Some(' ' | '\t')) && !matches!(letters.get(i + 1), Some('\u{2060}' | '\u{feff}'))
-}
-
 /// Measure once, preserving character indices for all runs. Only shape a
 /// second time if a space actually turns into a line break.
 fn wrapped_layout(t: &crate::text::TextType, text: &str, runs: &[crate::text::Run], wrap: Option<f64>) -> crate::text::Layout {
@@ -123,7 +120,7 @@ fn wrapped_layout(t: &crate::text::TextType, text: &str, runs: &[crate::text::Ru
         for glyph in &line.chars {
             let right = glyph.x + glyph.advance;
             if matches!(glyph.ch, ' ' | '\t') {
-                if content && breakable_at(&letters, glyph.index) {
+                if content && crate::text::breakable_at(&letters, glyph.index) {
                     space = Some((glyph.index, right));
                 }
             } else {

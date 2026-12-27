@@ -369,6 +369,7 @@ impl BimApp {
                         {
                             ui.add_enabled_ui(!held, |ui| self.selection_geometry(ui, &model));
                         }
+                        let text = self.note_strip(ui);
                         let size = if selected {
                             let wide = self
                                 .selection
@@ -379,10 +380,12 @@ impl BimApp {
                         } else {
                             vec2(208., 50.)
                         };
-                        ui.allocate_ui_with_layout(size, egui::Layout::top_down(Align::Min), |ui| {
-                            ui.shrink_clip_rect(ui.max_rect());
-                            ui.add_enabled_ui(!held, |ui| self.type_selector(ui, &model, subject, selected));
-                        });
+                        if !text {
+                            ui.allocate_ui_with_layout(size, egui::Layout::top_down(Align::Min), |ui| {
+                                ui.shrink_clip_rect(ui.max_rect());
+                                ui.add_enabled_ui(!held, |ui| self.type_selector(ui, &model, subject, selected));
+                            });
+                        }
                         if self.type_subject().is_some() {
                             if icon_button(ui, Icon::TypeProperties, msg!("Edit type properties")).clicked() {
                                 self.edit_type();

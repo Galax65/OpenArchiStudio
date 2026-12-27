@@ -226,7 +226,13 @@ impl<W: Write> Save<W> {
                 let flags = u8::from(p.style.bold)
                     | (u8::from(p.style.italic) << 1)
                     | (u8::from(p.style.underline) << 2)
-                    | (u8::from(p.slant) << 3);
+                    | (u8::from(p.slant) << 3)
+                    | (u8::from(p.style.strike) << 4)
+                    | match p.style.script {
+                        None => 0,
+                        Some(text::Script::Super) => 1 << 5,
+                        Some(text::Script::Sub) => 1 << 6,
+                    };
                 self.out.write_all(&[flags])?;
                 self.shape(&p.shape)?;
             }
@@ -465,10 +471,17 @@ impl<R: Read> Load<R> {
                 require(text_range.end <= MAX_STRING)?;
                 let (size, x, advance) = (r.d()?, r.d()?, r.d()?);
                 let flags = r.byte()?;
-                require(flags < 16 && size > 0.)?;
-                let style = text::Style { bold: flags & 1 != 0, italic: flags & 2 != 0, underline: flags & 4 != 0 };
+                let script = match flags >> 5 {
+                    0 => None,
+                    1 => Some(text::Script::Super),
+                    2 => Some(text::Script::Sub),
+                    _ => return Err(invalid()),
+                };
+                require(size > 0.)?;
+                let on = |bit: u8| flags & (1 << bit) != 0;
+                let style = text::Style { bold: on(0), italic: on(1), underline: on(2), strike: on(4), script };
                 let shape = r.shape()?;
-                Ok(text::Placed { size, index: start + i, text_range, shape, slant: flags & 8 != 0, ch, x, advance, style })
+                Ok(text::Placed { size, index: start + i, text_range, shape, slant: on(3), ch, x, advance, style })
             })?;
             Ok(text::Line { left, start, end, top, baseline, width, chars })
         })?;
@@ -652,6 +665,8 @@ mod tests {
             italic: Some(true),
             bold: Some(true),
             underline: Some(true),
+            strike: Some(true),
+            script: Some(text::Script::Sub),
             size: Some(3.125),
             ..Default::default()
         };

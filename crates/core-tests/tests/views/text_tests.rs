@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::model::{Element, Id, LeaderKind, Model, Note};
-use openarchistudio_core::render::{self, View};
+use openarchistudio_core::render::{self, Drawing, Prim, View};
 
 fn run(s: &mut Session, c: &str, p: Value) -> Value {
     s.execute(c, &p).unwrap_or_else(|e| panic!("{c} {p}: {e}"))
@@ -167,8 +167,8 @@ fn a_notes_frame_turns_its_layout_into_the_drawing_and_back() {
     let view = View { angle: 0.0, scale: 0.1, cx: 0.0, cy: 0.0, width: 800, height: 400 };
     let d = render::draw(&s.model, 100_000, view);
     let n = note(&s, n);
-    let f = d.note_frame(&n);
     let layout = render::note_layout(&s.model, &n);
+    let f = d.note_frame(&n, &layout);
     let (x, y) = (layout.lines[1].chars[2].x, layout.lines[1].baseline);
     let back = f.mm(f.px((x, y)));
     assert!((back.0 - x).abs() < 1e-3 && (back.1 - y).abs() < 1e-3, "{back:?}");
@@ -300,7 +300,7 @@ fn glyph_identity_keeps_spaces_and_variable_weight_faces() {
     for (font, source, data) in [(text::SANS, Source::Sans, text::PLEX_SANS), (text::MONO, Source::Mono, text::PLEX_MONO)] {
         let t = TextType { font: font.into(), ..TextType::default() };
         let text = "H H";
-        let styles = [Style::default(), Style::default(), Style { bold: true, italic: true, underline: false }];
+        let styles = [Style::default(), Style::default(), Style { bold: true, italic: true, ..Style::default() }];
         let l = text::layout(&t, text, &styles);
         let mut parsed = ttf_parser::Face::parse(data, 0).unwrap();
         for p in &l.lines[0].chars {
@@ -326,4 +326,126 @@ fn glyph_identity_keeps_spaces_and_variable_weight_faces() {
             assert!(bold.advance > chars[0].advance, "synthetic bold adds its stroke width to the advance");
         }
     }
+}
+
+/// The plan of the first level at 0.1 px a mm, (3000, 2000) in its middle.
+fn plan(s: &Session) -> Drawing {
+    render::draw(&s.model, 100_000, View { width: 800, height: 600, scale: 0.1, cx: 3000.0, cy: 2000.0, angle: 0.0 })
+}
+
+/// A new project with note `p` in its first plan, and that plan.
+fn drawn(p: Value) -> (Session, Id, Drawing) {
+    let mut s = Session::new();
+    let id = id_of(&run(&mut s, "text", p));
+    let d = plan(&s);
+    (s, id, d)
+}
+
+#[test]
+fn a_note_has_a_lettering_of_its_own_that_no_other_shares_and_a_type_takes_back() {
+    let (mut s, id, _) = drawn(json!({"text": "Own words", "at": [3000, 2000], "lettering": {"size": 5, "strike": true}}));
+    let types = s.model.text_types.clone();
+    let lettering = |s: &Session| s.model.note_lettering(&note(s, id)).into_owned();
+    assert_eq!((lettering(&s).size, lettering(&s).strike, lettering(&s).font.as_str()), (5.0, true, "Arial"));
+    // A change of one thing keeps the rest, and takes that thing's overrides off its parts.
+    let runs = json!([{"from": 0, "to": 3, "font": "IBM Plex Mono", "bold": true}]);
+    run(&mut s, "modify", json!({"id": id, "override_format": true, "runs": runs}));
+    run(&mut s, "modify", json!({"id": id, "lettering": {"font": "IBM Plex Sans"}}));
+    let n = note(&s, id);
+    assert_eq!((lettering(&s).font.as_str(), lettering(&s).size), ("IBM Plex Sans", 5.0));
+    assert_eq!((n.runs.len(), n.runs[0].font.clone(), n.runs[0].bold), (1, None, Some(true)));
+    assert_eq!(s.model.text_types, types, "no type is made or changed");
+    // A text type is the note's lettering again, as null is.
+    run(&mut s, "modify", json!({"id": id, "type": "3.5mm"}));
+    assert_eq!((lettering(&s).size, note(&s, id).lettering), (3.5, None));
+    for bad in [json!({"size": 0}), json!({"wide": 1}), json!(5), json!({"background": 300}), json!({"font": "No Such Font Here"})] {
+        assert!(s.execute("modify", &json!({"id": id, "lettering": bad})).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_wrapped_note_breaks_at_its_width_and_its_anchor_stays_where_it_was_put() {
+    let long = "a rather long line of words that wraps";
+    let wrapped = json!({"text": long, "at": [3000, 2000], "alignment_width": 20, "wrap": true, "align": "justify"});
+    let (s, id, _) = drawn(wrapped.clone());
+    let layout = render::note_layout(&s.model, &note(&s, id));
+    assert!(layout.lines.len() > 2 && layout.width == 20.0, "{} lines, {}", layout.lines.len(), layout.width);
+    assert!(layout.lines[0].left + layout.lines[0].width > 20.0 - 1e-6, "justified");
+    let points = |anchor: &str, text: &str| {
+        let mut p = wrapped.clone();
+        (p["anchor"], p["text"]) = (json!(anchor), json!(text));
+        let (_, id, d) = drawn(p);
+        d.text_points_of(id)[0]
+    };
+    let at = (400.0, 300.0);
+    let near = |p: (f32, f32)| (p.0 - at.0).abs() < 0.01 && (p.1 - at.1).abs() < 0.01;
+    // The centre of its bottom side, however many lines there are.
+    for text in ["one", long] {
+        let q = points("bottom", text);
+        let low = q.iter().map(|p| p.1).fold(f32::MIN, f32::max);
+        assert!(q.iter().any(|&p| near(p) && p.1 == low), "{text}: {q:?}");
+        assert!(q.iter().all(|p| p.1 <= at.1 + 0.01));
+    }
+    let q = points("right", long);
+    assert!(q.iter().all(|p| p.0 <= at.0 + 0.01) && q.iter().any(|p| (p.0 - at.0).abs() < 0.01));
+    let mut s = s;
+    assert!(s.execute("modify", &json!({"id": id, "alignment_width": null})).is_err(), "a note that wraps needs a width");
+    // Another anchor point leaves the block where it is, however it is turned.
+    run(&mut s, "modify", json!({"id": id, "angle": 30}));
+    let was = plan(&s).text_points_of(id)[0].clone();
+    run(&mut s, "modify", json!({"id": id, "anchor": "bottom_right"}));
+    let now = plan(&s).text_points_of(id)[0].clone();
+    assert!(was.iter().zip(&now).all(|(a, b)| (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05), "{was:?} {now:?}");
+    assert_ne!(note(&s, id).at, P2(3000.0, 2000.0));
+}
+
+#[test]
+fn a_readable_note_turned_upside_down_reads_the_right_way_up_in_the_same_place() {
+    let at = |angle: f64, readable: bool| {
+        let (_, id, d) = drawn(json!({"text": "Up", "at": [3000, 2000], "angle": angle, "readable": readable}));
+        let Some(Prim::Text { frame, .. }) =
+            d.prims.iter().zip(&d.owners).find(|(p, o)| **o == Some(id) && matches!(p, Prim::Text { .. })).map(|p| p.0)
+        else {
+            panic!("no text")
+        };
+        let q = d.text_points_of(id)[0];
+        (frame.angle.rem_euclid(std::f32::consts::TAU), *q.last().unwrap())
+    };
+    let ((down, a), (up, b)) = (at(180.0, false), at(180.0, true));
+    assert!((down - std::f32::consts::PI).abs() < 1e-4 && up.min(std::f32::consts::TAU - up) < 1e-4, "{down} {up}");
+    assert!((a.0 - b.0).abs() < 0.1 && (a.1 - b.1).abs() < 3.0, "{a:?} {b:?}");
+    assert_eq!(at(30.0, true), at(30.0, false));
+}
+
+#[test]
+fn a_part_of_a_note_has_its_own_pen_and_a_ground_hides_what_is_under() {
+    let (mut s, id, _) = drawn(json!({"text": "ab", "at": [3000, 2000], "lettering": {"background": 0}, "override_format": true,
+        "runs": [{"from": 1, "to": 2, "pen": 7}]}));
+    run(&mut s, "pen_sets", json!({"save_as": "Mine"}));
+    let d = plan(&s);
+    let mine: Vec<_> = (0..d.prims.len()).filter(|&i| d.owners[i] == Some(id)).collect();
+    assert_eq!(d.parts[mine[0]], render::Part::Paper, "its ground is under its letters");
+    let parts: Vec<_> = mine[1..].iter().map(|&i| d.parts[i]).collect();
+    assert_eq!(parts, [render::Part::Text, render::Part::IndexedPen(7)]);
+    // Without a set a pen given is the standard one of its number, and the whole note's is its border's too.
+    let (mut s, id, d) = drawn(json!({"text": "ab", "at": [3000, 2000], "lettering": {"pen": 3, "border": true}}));
+    let ink = s.model.pens(Some(100_000)).entry(3).unwrap().rgb;
+    let inks: Vec<_> = (0..d.prims.len())
+        .filter(|&i| d.owners[i] == Some(id))
+        .map(|i| match &d.prims[i] {
+            Prim::Text { fallback, .. } => fallback
+                .iter()
+                .map(|p| match p {
+                    Prim::Fill { color, .. } | Prim::Line { color, .. } => [color.0, color.1, color.2],
+                    _ => panic!("neither a letter nor a line"),
+                })
+                .collect(),
+            Prim::Line { color, .. } => vec![[color.0, color.1, color.2]],
+            _ => panic!("neither a letter nor a line"),
+        })
+        .collect();
+    assert!(inks.len() == 2 && inks.iter().flatten().all(|c| *c == ink), "{inks:?} {ink:?}");
+    assert!(s.execute("modify", &json!({"id": id, "lettering": {"pen": 0}})).is_err());
+    let runs = json!([{"from": 0, "to": 1, "pen": 0}]);
+    assert!(s.execute("modify", &json!({"id": id, "runs": runs})).is_err(), "pens start at 1");
 }

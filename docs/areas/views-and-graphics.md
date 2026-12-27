@@ -324,9 +324,18 @@ type has it already. An object's own bold and italic faces are taken where it ha
 slanting it. A character a face hasn't is lettered from Plex Sans, then Plex Mono, then the system's wide fonts
 (`system::FALLBACKS`: Noto Sans CJK, Microsoft YaHei, PingFang…), else drawn as the lettering's question mark.
 `text::shape` reads a glyph's outline with `ttf-parser` once and keeps it. `text_type` without a name lists the fonts
-(`text::objects`) and what letters each type here (`drawn_with`); Type Properties shows "drawn with" when that differs. A note may override bold, italic and underline on parts of itself: `override_format`
-lets its `runs` (character ranges, a line break one character) count, each setting any of the three either way, so a part
-stays bold, or not, whatever type the note gets. `modify` with new `text` alone keeps the runs on what didn't change
+(`text::objects`) and what letters each type here (`drawn_with`); Type Properties shows "drawn with" when that differs.
+
+A note has settings of its own, as an Archicad text block has, and no type a person has to pick: its `type_name` is where it starts from, and
+`lettering` (a whole `TextType`: font, size, styles, pen or colour, leading, letter width and spacing, frame, `background`) is the note's own in its
+place (`Model::note_lettering`; `modify` with `lettering` merges the fields given into it, null gives it back to the type). The block:
+`anchor`, one of nine points, stays where it is as the block grows and is what `angle` turns it about (`modify` with another anchor alone
+moves `at` instead, so the block doesn't: `render::note_anchored`); `wrap` breaks the lines at `alignment_width`; `readable` turns a note that
+would be upside down half round in its place. Its parts are its `runs` (character ranges, a line break one character), which count while
+`override_format` is set: font, size, bold, italic, underline, strike, `script` (super or sub), `pen` and alignment, each either way, so a part
+stays bold, or not, whatever the note is given; and `paragraph` (leading, first line, left and right indents, tab stops), which `text::set`
+lays out (`text/paragraph.rs`). What a whole note is given with `lettering` or `align`, its runs lose, since the last word is the note's.
+A `pen` is a number of the view's pen set; without a set applied, the pens given by hand are the standard set's (`Model::pens`). `modify` with new `text` alone keeps the runs on what didn't change
 (`text::remap`: the common start and end keep theirs, what came in takes the format before it). `text::layout` lays a note out
 in mm on paper (lines `LINE_PITCH` sizes apart, each character's place and width), which notes and title blocks carry in
 `Prim::Text` with placement and exact fallback paint (letters as non-zero `Prim::Fill` rings, our lettering, Plex Mono's bold

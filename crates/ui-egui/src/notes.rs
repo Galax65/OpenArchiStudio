@@ -1,16 +1,17 @@
-//! Text notes edited where they are, as in Revit: the Text tool's click, or a double click on a note, opens its text on
-//! the canvas (a plan, a section or a sheet) with a caret. Typing writes, Shift+Enter breaks the line, Enter, Esc or a
-//! click outside it finishes, and the note is one `text` or `modify` command then. With Override Formatting, Ctrl+B,
-//! Ctrl+I and Ctrl+U (or the Options Bar's B, I and U) make the selected part bold, italic or underlined, or not. What it
+//! Text notes edited where they are: the Text tool's click, or a double click on a note, opens its text on
+//! the canvas (a plan, a section or a sheet) with a caret, its ruler over it (`notes/ruler.rs`) and the Text Formatting palette by it
+//! (`notes/format.rs`, with the settings of whole notes). Typing writes, Shift+Enter breaks the line, Enter, Esc or a
+//! click outside it finishes, and the note is one `text` or `modify` command then. Ctrl+B,
+//! Ctrl+I and Ctrl+U make the selected part bold, italic or underlined, or not. What it
 //! draws is the core's: the note as it will be (`render::sketch`), laid out by `render::note_layout`, so the caret and
-//! the selection stand on its letters. And Text Type Properties, the dialog Edit Type opens for a note.
+//! the selection stand on its letters. And Text Type Properties, for the project's text types and an object's.
+
+pub(crate) mod format;
+mod ruler;
 
 use crate::popup::Modal;
 
-use egui::{
-    Button, ComboBox, Context, DragValue, Event, Id as UiId, Key, PointerButton, Pos2, Response, RichText, Shape, Stroke, TextEdit, Ui,
-    vec2,
-};
+use egui::{ComboBox, Context, DragValue, Event, Id as UiId, Key, PointerButton, Pos2, Rect, Response, Shape, Stroke, TextEdit, Ui};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::model::{Element, Id, LeaderKind, Model, Note};
 use openarchistudio_core::render::{self, Drawing};
@@ -18,11 +19,11 @@ use openarchistudio_core::text::{self, Format, Layout, Style, TextType};
 use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
+use crate::BimApp;
 use crate::canvas::{Place, paint};
 use crate::lang::{t, tf};
 use crate::style::canvas_pal;
 use crate::typeprops::{self, Head, Naming};
-use crate::{BimApp, Status};
 
 /// Which of a note's formatting a key or a button flips.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,67 @@ pub(crate) enum Which {
     Bold,
     Italic,
     Underline,
+    Strike,
+}
+
+impl Which {
+    pub(crate) fn of(self, s: Style) -> bool {
+        match self {
+            Which::Bold => s.bold,
+            Which::Italic => s.italic,
+            Which::Underline => s.underline,
+            Which::Strike => s.strike,
+        }
+    }
+
+    pub(crate) fn own(self, t: &mut TextType) -> &mut bool {
+        match self {
+            Which::Bold => &mut t.bold,
+            Which::Italic => &mut t.italic,
+            Which::Underline => &mut t.underline,
+            Which::Strike => &mut t.strike,
+        }
+    }
+
+    pub(crate) fn part(self, f: &mut Format) -> &mut Option<bool> {
+        match self {
+            Which::Bold => &mut f.bold,
+            Which::Italic => &mut f.italic,
+            Which::Underline => &mut f.underline,
+            Which::Strike => &mut f.strike,
+        }
+    }
+}
+
+/// A note of nothing yet, lettered as text type `type_name` letters it.
+pub(crate) fn blank(type_name: String) -> Note {
+    Note {
+        view: openarchistudio_core::ids::Guid::default(),
+        ceiling: false,
+        at: P2(0.0, 0.0),
+        text: String::new(),
+        type_name,
+        size: None,
+        angle: 0.0,
+        leader: None,
+        leader_kind: LeaderKind::Straight,
+        align: Default::default(),
+        alignment_width: None,
+        wrap: false,
+        anchor: Default::default(),
+        readable: false,
+        lettering: None,
+        override_format: false,
+        runs: Vec::new(),
+    }
+}
+
+/// `now` letters otherwise than `was`: a frame of a fixed size, measured for what the letters were, goes round them as they are.
+fn reframe(was: &TextType, now: &mut TextType) {
+    let measure = |t: &TextType| (t.font.clone(), t.size, t.bold, t.italic, t.width_factor, t.tracking, t.line_spacing);
+    if now.border_size.is_some() && now.border_size == was.border_size && measure(was) != measure(now) {
+        now.border_size = None;
+    }
 }
 
 /// A note being written or rewritten on the canvas: its characters and what each overrides, the caret and the other
@@ -47,49 +109,49 @@ pub(crate) struct NoteEdit {
     pub anchor: usize,
     /// A drag selecting is on.
     pub(crate) drag: bool,
+    /// The format what is typed next takes, where one was asked for with nothing selected.
+    pub(crate) next: Option<Format>,
+    /// The marker of the ruler that the pointer has.
+    grab: Option<ruler::Grab>,
+    /// Where the ruler's top is on the screen, last it was drawn.
+    #[cfg(test)]
+    pub(crate) ruler: Option<f32>,
+    /// Where the palette was put, and as big as it was.
+    palette: Option<Rect>,
+    /// The palette shows the indents and tab stops in figures.
+    tabs_open: bool,
 }
 
 impl NoteEdit {
-    /// A new note of type `type_name` in view `view` at `at`, empty.
-    pub(crate) fn new(m: &Model, view: Id, at: P2, type_name: String) -> NoteEdit {
+    fn on(view: Id, note: Note) -> NoteEdit {
+        NoteEdit {
+            id: None,
+            view,
+            note,
+            chars: Vec::new(),
+            formats: Vec::new(),
+            caret: 0,
+            anchor: 0,
+            drag: false,
+            next: None,
+            grab: None,
+            #[cfg(test)]
+            ruler: None,
+            palette: None,
+            tabs_open: false,
+        }
+    }
+
+    /// A new note set as `look` in view `view` at `at`, empty.
+    pub(crate) fn new(m: &Model, view: Id, at: P2, look: Note) -> NoteEdit {
         // In a ceiling plan the command it makes says so (`BimApp::in_ceiling`).
-        let note = Note {
-            view: m.guid(view),
-            ceiling: false,
-            at,
-            text: String::new(),
-            type_name,
-            size: None,
-            angle: 0.0,
-            leader: None,
-            leader_kind: LeaderKind::Straight,
-            align: Default::default(),
-            alignment_width: None,
-            override_format: false,
-            runs: Vec::new(),
-        };
-        NoteEdit { id: None, view, note, chars: Vec::new(), formats: Vec::new(), caret: 0, anchor: 0, drag: false }
+        NoteEdit::on(view, Note { view: m.guid(view), at, ..look })
     }
 
     /// Text `text` to write over, its whole selected, as Revit opens a note: no note of a project's, but what an object's text
     /// is written with on the Object Editor's canvas (`editor/writing.rs`).
     pub(crate) fn plain(text: &str) -> NoteEdit {
-        let note = Note {
-            view: openarchistudio_core::ids::Guid::default(),
-            ceiling: false,
-            at: P2(0.0, 0.0),
-            text: String::new(),
-            type_name: String::new(),
-            size: None,
-            angle: 0.0,
-            leader: None,
-            leader_kind: LeaderKind::Straight,
-            align: Default::default(),
-            alignment_width: None,
-            override_format: false,
-            runs: Vec::new(),
-        };
-        let mut e = NoteEdit { id: None, view: 0, note, chars: Vec::new(), formats: Vec::new(), caret: 0, anchor: 0, drag: false };
+        let mut e = NoteEdit::on(0, blank(String::new()));
         e.chars = text.chars().collect();
         e.formats = vec![Format::default(); e.chars.len()];
         e.select_all();
@@ -101,9 +163,9 @@ impl NoteEdit {
         let Some(Element::Text(n)) = m.elements.get(id) else { return None };
         let view = m.elements.id(n.view)?;
         let chars: Vec<char> = n.text.chars().collect();
-        let formats = text::formats(&n.runs, chars.len());
-        let end = chars.len();
-        Some(NoteEdit { id: Some(id), view, note: n.clone(), chars, formats, caret: end, anchor: 0, drag: false })
+        // Runs that don't count aren't seen, so none are kept.
+        let formats = text::formats(if n.override_format { &n.runs } else { &[] }, chars.len());
+        Some(NoteEdit { id: Some(id), caret: chars.len(), chars, formats, ..NoteEdit::on(view, n.clone()) })
     }
 
     pub(crate) fn text(&self) -> String {
@@ -112,7 +174,8 @@ impl NoteEdit {
 
     /// The note as it stands now.
     pub(crate) fn draft(&self) -> Note {
-        Note { text: self.text(), runs: text::runs(&self.formats), ..self.note.clone() }
+        let runs = text::runs(&self.formats);
+        Note { text: self.text(), override_format: !runs.is_empty(), runs, ..self.note.clone() }
     }
 
     /// The selection, first place first.
@@ -132,11 +195,13 @@ impl NoteEdit {
         let typed: Vec<char> = s.replace("\r\n", "\n").chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).collect();
         let room = text::MAX_NOTE.saturating_sub(self.chars.len() - (b - a));
         let typed = &typed[..typed.len().min(room)];
-        let format = a.checked_sub(1).and_then(|i| self.formats.get(i)).cloned().unwrap_or_default();
+        // What replaces a selection takes its first character's.
+        let format = if a < b { self.formats[a].clone() } else { self.typing() };
         self.chars.splice(a..b, typed.iter().copied());
         self.formats.splice(a..b, std::iter::repeat_n(format, typed.len()));
         self.caret = a + typed.len();
         self.anchor = self.caret;
+        self.next = None;
     }
 
     /// Backspace (`forward` false) or Delete: the selection, else the character before or after the caret.
@@ -150,12 +215,14 @@ impl NoteEdit {
         };
         self.chars.drain(a..b);
         self.formats.drain(a..b);
+        self.next = None;
         self.caret = a;
         self.anchor = a;
     }
 
     /// The caret put at `to`; with `extend`, the selection's other end stays.
     pub(crate) fn put(&mut self, to: usize, extend: bool) {
+        self.next = None;
         self.caret = to.min(self.chars.len());
         if !extend {
             self.anchor = self.caret;
@@ -205,55 +272,25 @@ impl NoteEdit {
         (self.anchor, self.caret) = (start, end);
     }
 
-    /// The selection made bold, italic or underlined, or not: not when all of it is already, as its type `base` and what
-    /// it overrides letter it. Each character keeps it whatever type the note gets.
-    pub(crate) fn toggle(&mut self, base: Style, which: Which) {
-        let (a, b) = self.range();
-        if a == b {
-            return;
-        }
-        let get = |s: Style| match which {
-            Which::Bold => s.bold,
-            Which::Italic => s.italic,
-            Which::Underline => s.underline,
-        };
-        let on = !self.formats[a..b].iter().all(|f| get(f.over(base)));
-        for f in &mut self.formats[a..b] {
-            match which {
-                Which::Bold => f.bold = Some(on),
-                Which::Italic => f.italic = Some(on),
-                Which::Underline => f.underline = Some(on),
-            }
-        }
-    }
-
-    /// Whether every selected character is bold, italic or underlined, as its type `base` and its format letter it.
-    pub(crate) fn all(&self, base: Style, which: Which) -> bool {
-        let (a, b) = self.range();
-        let get = |f: &Format| {
-            let s = f.over(base);
-            match which {
-                Which::Bold => s.bold,
-                Which::Italic => s.italic,
-                Which::Underline => s.underline,
-            }
-        };
-        a < b && self.formats[a..b].iter().all(get)
-    }
-
     /// The command that makes the note as written: a new note's `text`, else a `modify` of what changed; none when there
     /// is nothing to make (a new note left empty, or one as it was).
     pub(crate) fn command(&self, m: &Model) -> Option<(&'static str, Value)> {
-        let n = self.draft();
+        let mut n = self.draft();
         if n.text.trim().is_empty() {
             return None;
         }
+        if let (Some(own), Some(Element::Text(was))) = (&mut n.lettering, self.id.and_then(|id| m.elements.get(id)))
+            && was.text != n.text
+            && was.lettering.as_ref().is_some_and(|w| w.border_size == own.border_size)
+        {
+            // A frame measured for what was written isn't one for what is.
+            own.border_size = None;
+        }
         let runs = serde_json::to_value(&n.runs).unwrap_or_default();
         let mut p = json!({"text": n.text, "at": [n.at.0, n.at.1], "type": n.type_name,
-                           "override_format": n.override_format, "runs": runs, "align": n.align, "leader_kind": n.leader_kind.name()});
-        if let Some(width) = n.alignment_width {
-            p["alignment_width"] = json!(width);
-        }
+                           "override_format": n.override_format, "runs": runs, "align": n.align, "leader_kind": n.leader_kind.name(),
+                           "alignment_width": n.alignment_width, "wrap": n.wrap, "anchor": n.anchor, "readable": n.readable, "angle": n.angle,
+                           "lettering": n.lettering});
         if let Some(l) = n.leader {
             p["leader"] = json!([l.0, l.1]);
         }
@@ -264,10 +301,13 @@ impl NoteEdit {
             }
             Some(id) => {
                 let was = match m.elements.get(id) {
-                    Some(Element::Text(was)) => was,
+                    Some(Element::Text(was)) => {
+                        let runs = if was.override_format { was.runs.clone() } else { Vec::new() };
+                        Note { override_format: !runs.is_empty(), runs, ..was.clone() }
+                    }
                     _ => return None,
                 };
-                (*was != n).then(|| {
+                (was != n).then(|| {
                     p["id"] = json!(id);
                     ("modify", p)
                 })
@@ -277,6 +317,11 @@ impl NoteEdit {
 }
 
 impl BimApp {
+    /// Text Type Properties on the project's text types, the usual one first.
+    pub(crate) fn open_text_types(&mut self) {
+        self.text_type_dialog = Some(TextTypeDialog::new(&self.session.model, self.note_type()));
+    }
+
     /// The text type the Text tool writes in: the one picked in the Type Selector, while the project has it, else 2.5mm.
     pub(crate) fn note_type(&self) -> String {
         let m = &self.session.model;
@@ -289,14 +334,13 @@ impl BimApp {
     /// A new note opened for writing in view `view` at `at`.
     pub(crate) fn start_note(&mut self, view: Id, at: P2) {
         self.finish_note();
-        let mut e = NoteEdit::new(&self.session.model, view, at, self.note_type());
+        let mut e = NoteEdit::new(&self.session.model, view, at, self.next_note());
         // A note placed with a leader keeps the kind the Options Bar showed; one without says nothing about a leader.
         if self.note_leader {
             e.note.leader_kind = self.note_leader_kind;
         }
         self.note_edit = Some(e);
-        self.status =
-            Status { text: t("Type the note: Shift+Enter breaks the line, Enter or a click outside it finishes.").into(), error: false };
+        self.say_how_to_write();
     }
 
     /// Note `id` opened for rewriting where it is.
@@ -329,20 +373,12 @@ impl BimApp {
         self.note_edit.as_ref().map(|e| e.id.unwrap_or(self.session.model.next_id))
     }
 
-    /// The type a note being written is lettered in.
-    fn edited_type(&self, e: &NoteEdit) -> TextType {
-        self.session.model.text_types.get(&e.note.type_name).cloned().unwrap_or_default()
-    }
-
     /// The keys while a note is being written: typing, the caret, the selection, the clipboard, its formatting, and
     /// finishing. They are the editor's alone.
     pub(crate) fn note_keys(&mut self, ctx: &Context) {
         let Some(mut e) = self.note_edit.take() else { return };
-        let base = self.edited_type(&e).style();
-        let runs = if e.note.override_format { text::runs(&e.formats) } else { Vec::new() };
-        let mut layout = text::note_layout(&self.edited_type(&e), &e.text(), e.note.override_format, &runs);
-        layout.width = layout.width.max(e.note.alignment_width.unwrap_or_default());
-        render::align_paragraphs(&mut layout, e.note.align, &runs);
+        let model = std::sync::Arc::clone(&self.session.model);
+        let layout = render::note_layout(&model, &e.draft());
         let events = ctx.input_mut(|i| {
             let (mine, rest): (Vec<Event>, Vec<Event>) = std::mem::take(&mut i.events)
                 .into_iter()
@@ -351,7 +387,6 @@ impl BimApp {
             mine
         });
         let mut finish = false;
-        let mut hint = None;
         for ev in events {
             match ev {
                 Event::Text(s) => e.insert(&s),
@@ -382,11 +417,7 @@ impl BimApp {
                                 Key::I => Which::Italic,
                                 _ => Which::Underline,
                             };
-                            if e.note.override_format {
-                                e.toggle(base, which);
-                            } else {
-                                hint = Some(t("Check Override Formatting in the Options Bar to make a part bold, italic or underlined."));
-                            }
+                            e.toggle(&model, which);
                         }
                         _ => {}
                     }
@@ -395,9 +426,6 @@ impl BimApp {
             }
         }
         self.note_edit = Some(e);
-        if let Some(h) = hint {
-            self.status = Status { text: h.into(), error: true };
-        }
         if finish {
             self.finish_note();
         }
@@ -412,8 +440,8 @@ impl BimApp {
         let draft = e.draft();
         let shown = render::sketch(&model, d.view, id, &Element::Text(draft.clone()));
         paint(p, Place { hide: None, ..at }, &shown, &[], None, self.thin, &[]);
-        let frame = shown.note_frame(&draft);
         let layout = render::note_layout(&model, &draft);
+        let frame = shown.note_frame(&draft, &layout);
         let screen = |q: (f64, f64)| at.pos(frame.px(q));
         // Its box, a dashed frame round what it says.
         let [l, top, r, b] = layout.frame(0.5 * layout.size);
@@ -426,6 +454,13 @@ impl BimApp {
         }
         let (x, y0, y1) = layout.caret(e.caret);
         p.line_segment([screen((x, y0)), screen((x, y1))], Stroke::new(1.5, canvas_pal().accent));
+        let ruler = ruler::Ruler::new(&layout, top, screen);
+        if let Some(ruler) = &ruler {
+            ruler.paint(p, e);
+            #[cfg(test)]
+            (e.ruler = Some(ruler.top()));
+        }
+        let block = Rect::from_points(&corners);
         // The pointer: a press in it puts the caret (Shift: takes the selection to it), a drag selects, a double click
         // takes a word; a press outside it finishes it.
         let inside = |q: (f64, f64)| q.0 >= l && q.0 <= r && q.1 >= top && q.1 <= b;
@@ -438,6 +473,11 @@ impl BimApp {
                 i.pointer.interact_pos(),
             )
         });
+        if ruler.is_some_and(|ruler| ruler.drive(ui, e, response.hovered())) {
+            e.drag = false;
+            self.format_palette(ui, block, p.clip_rect());
+            return;
+        }
         let local = pos.map(|q| frame.mm(((q.x - at.origin.x) / at.k, (q.y - at.origin.y) / at.k)));
         match local {
             Some(q) if pressed && response.hovered() && inside(q) => {
@@ -454,126 +494,7 @@ impl BimApp {
         if double && local.is_some_and(inside) {
             e.select_word(e.caret);
         }
-    }
-
-    /// The Options Bar while a note is being written: its type, Override Formatting, B, I and U, and Finish.
-    pub(crate) fn note_options(&mut self, ui: &mut Ui) {
-        let names: Vec<String> = self.session.model.text_types.keys().cloned().collect();
-        let Some(mut e) = self.note_edit.take() else { return };
-        let base = self.edited_type(&e).style();
-        let l = ui.label(t("Type:"));
-        ComboBox::from_id_salt("note-type")
-            .selected_text(&e.note.type_name)
-            .show_ui(ui, |ui| {
-                for n in &names {
-                    ui.selectable_value(&mut e.note.type_name, n.clone(), n);
-                }
-            })
-            .response
-            .labelled_by(l.id);
-        use openarchistudio_core::object::Align;
-        let alignments = [(Align::Left, t("Left")), (Align::Center, t("Centre")), (Align::Right, t("Right"))];
-        let (a, b) = e.range();
-        let first = e.chars[..a].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1);
-        let last =
-            e.chars[b.saturating_sub(1).max(a)..].iter().position(|c| *c == '\n').map_or(e.chars.len(), |i| i + b.saturating_sub(1).max(a));
-        let local = e.note.override_format
-            && !e.chars.is_empty()
-            && (first > 0 || last < e.chars.len())
-            && (a != b || e.formats.iter().any(|f| f.align.is_some()));
-        let selected = if local { e.formats[first..last].iter().find_map(|f| f.align).unwrap_or(e.note.align) } else { e.note.align };
-        let current = alignments.iter().find(|(a, _)| *a == selected).map_or("", |v| v.1);
-        ComboBox::from_id_salt("note-alignment").selected_text(current).width(92.).show_ui(ui, |ui| {
-            for (alignment, label) in alignments {
-                if ui.selectable_label(selected == alignment, label).clicked() {
-                    if local {
-                        for f in &mut e.formats[first..last] {
-                            f.align = (alignment != e.note.align).then_some(alignment);
-                        }
-                    } else {
-                        e.note.align = alignment;
-                        for f in &mut e.formats {
-                            f.align = None;
-                        }
-                    }
-                }
-            }
-        });
-        if let Some(w) = e.note.alignment_width.as_mut() {
-            ui.label(t("Width"));
-            ui.add(egui::DragValue::new(w).speed(0.1).range(0.01..=20000.).suffix(" mm"));
-        }
-        ui.checkbox(&mut e.note.override_format, t("Override Formatting"));
-        // A note that has a leader may have it run a different way, as Revit's Properties does.
-        if e.note.leader.is_some() {
-            leader_type(ui, &mut e.note.leader_kind);
-        }
-        let fmt = e.note.override_format;
-        for (which, label, tip) in [
-            (Which::Bold, "B", msg!("Bold (Ctrl+B)")),
-            (Which::Italic, "I", msg!("Italic (Ctrl+I)")),
-            (Which::Underline, "U", msg!("Underline (Ctrl+U)")),
-        ] {
-            let mut text = RichText::new(label).strong();
-            text = match which {
-                Which::Bold => text,
-                Which::Italic => text.italics(),
-                Which::Underline => text.underline(),
-            };
-            let on = e.all(base, which);
-            let r = ui.add_enabled(fmt, Button::new(text).selected(on).min_size(vec2(24.0, 22.0))).on_hover_text(t(tip));
-            if r.clicked() {
-                e.toggle(base, which);
-            }
-        }
-        let (start, end) = e.range();
-        if fmt && start < end {
-            let style = self.edited_type(&e);
-            let slice = &mut e.formats[start..end];
-            let font = |f: &Format| f.font.clone().unwrap_or_else(|| style.font.as_str().into());
-            let current = font(&slice[0]);
-            let mixed = slice.iter().any(|f| font(f) != current);
-            ComboBox::from_id_salt("note-range-font")
-                .selected_text(if mixed { "—" } else { current.as_ref() })
-                .width(142.)
-                .height(260.)
-                .show_ui(ui, |ui| {
-                    if ui.selectable_label(slice.iter().all(|f| f.font.is_none()), t(msg!("Use type font"))).clicked() {
-                        for f in slice.iter_mut() {
-                            f.font = None;
-                        }
-                    }
-                    for name in text::families() {
-                        if ui.selectable_label(!mixed && name == current.as_ref(), name.as_str()).clicked() {
-                            let face: std::sync::Arc<str> = name.into();
-                            for f in slice.iter_mut() {
-                                f.font = Some(face.clone());
-                            }
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(t("Text Font"));
-            let mut size = slice[0].size.unwrap_or(style.size);
-            let mixed = slice.iter().any(|f| f.size.unwrap_or(style.size) != size);
-            let mut control = DragValue::new(&mut size).range(0.1..=100.0).speed(0.05).max_decimals(4).suffix(" mm");
-            if mixed {
-                control = control.custom_formatter(|_, _| "—".into());
-            }
-            if ui.add(control).on_hover_text(t("Text Size")).changed() {
-                for f in slice.iter_mut() {
-                    f.size = Some(size);
-                }
-            }
-            if ui.button(t(msg!("Clear formatting"))).clicked() {
-                slice.fill(Format::default());
-            }
-        }
-        let finish = ui.button(t("Finish")).clicked();
-        self.note_edit = Some(e);
-        if finish {
-            self.finish_note();
-        }
+        self.format_palette(ui, block, p.clip_rect());
     }
 }
 
@@ -589,15 +510,13 @@ pub(crate) fn leader_type(ui: &mut Ui, kind: &mut LeaderKind) {
     }
 }
 
-/// Text Type Properties: one text type's font, size, lettering and border, Duplicate, and OK, Cancel and Apply. OK puts
-/// the notes it opened for on the type shown. Opened from an object document (`object`), it is the same dialog on that
-/// object's own text types: what it changes is the document's draft, and OK puts the texts and labels it opened for on the
+/// Text Type Properties: one text type's font, size, lettering and border, Duplicate, and OK, Cancel and Apply. Opened from
+/// an object document (`object`), it is the same dialog on that object's own text types: what it changes is the document's draft, and OK puts the texts and labels it opened for on the
 /// type shown.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextTypeDialog {
     name: String,
     t: TextType,
-    elements: Vec<Id>,
     /// The object document it edits the text types of, and the symbols it opened for, by their place; none, the project's.
     object: Option<(crate::editor::tabs::DocId, Vec<usize>)>,
     naming: Naming,
@@ -607,9 +526,9 @@ pub(crate) struct TextTypeDialog {
 }
 
 impl TextTypeDialog {
-    pub(crate) fn new(m: &Model, name: String, elements: Vec<Id>) -> TextTypeDialog {
+    pub(crate) fn new(m: &Model, name: String) -> TextTypeDialog {
         let t = m.text_types.get(&name).cloned().unwrap_or_default();
-        TextTypeDialog { name, t, elements, object: None, naming: Naming::None, error: None, find: String::new() }
+        TextTypeDialog { name, t, object: None, naming: Naming::None, error: None, find: String::new() }
     }
 
     /// The dialog on an object document's own text type `name` (of `types`, its draft's), for its symbols `symbols`.
@@ -620,15 +539,7 @@ impl TextTypeDialog {
         symbols: Vec<usize>,
     ) -> TextTypeDialog {
         let t = types.get(&name).cloned().unwrap_or_default();
-        TextTypeDialog {
-            name,
-            t,
-            elements: Vec::new(),
-            object: Some((doc, symbols)),
-            naming: Naming::None,
-            error: None,
-            find: String::new(),
-        }
+        TextTypeDialog { name, t, object: Some((doc, symbols)), naming: Naming::None, error: None, find: String::new() }
     }
 
     /// The object document it edits the text types of, if it does.
@@ -648,7 +559,8 @@ impl TextTypeDialog {
         let t = &self.t;
         json!({"name": name, "like": self.name, "font": t.font, "size": t.size, "bold": t.bold, "italic": t.italic,
                "underline": t.underline, "width_factor": t.width_factor, "tracking":t.tracking, "line_spacing":t.line_spacing, "color": t.color, "border": t.border,
-               "border_offset": t.border_offset, "border_pen": t.border_pen.0, "border_size": t.border_size})
+               "border_offset": t.border_offset, "border_pen": t.border_pen.0, "border_size": t.border_size, "strike": t.strike,
+               "background": t.background, "pen": t.pen})
     }
 }
 
@@ -744,6 +656,7 @@ impl BimApp {
                         tb.check(t("Bold"), &mut d.t.bold);
                         tb.check(t("Italic"), &mut d.t.italic);
                         tb.check(t("Underline"), &mut d.t.underline);
+                        tb.check(t(msg!("Strikethrough")), &mut d.t.strike);
                         tb.drag(t("Width Factor"), DragValue::new(&mut d.t.width_factor).range(0.1..=10.0).speed(0.01).max_decimals(2));
                         tb.drag(t("Letter spacing"), DragValue::new(&mut d.t.tracking).range(0.1..=10.).speed(0.01).max_decimals(3));
                         tb.drag(t("Line spacing"), DragValue::new(&mut d.t.line_spacing).range(0.5..=10.).speed(0.01).max_decimals(3));
@@ -777,15 +690,15 @@ impl BimApp {
         if duplicate {
             let p = crate::standards::duplicate_params(&self.session.model);
             if self.exec("custom_standard", &p).is_ok() {
-                d = TextTypeDialog { elements: d.elements, ..TextTypeDialog::new(&self.session.model, d.name.clone(), Vec::new()) };
+                d = TextTypeDialog::new(&self.session.model, d.name.clone());
             } else {
                 d.error = Some(self.status.text.clone());
             }
         }
         match asked {
-            Some(Head::Switch(name)) => d = TextTypeDialog { elements: d.elements, ..TextTypeDialog::new(&model, name, Vec::new()) },
+            Some(Head::Switch(name)) => d = TextTypeDialog::new(&model, name),
             Some(Head::Duplicate(name)) => match self.exec("text_type", &d.params(&name)) {
-                Ok(_) => d = TextTypeDialog { elements: d.elements, ..TextTypeDialog::new(&self.session.model, name, Vec::new()) },
+                Ok(_) => d = TextTypeDialog::new(&self.session.model, name),
                 Err(e) => d.error = Some(e),
             },
             Some(Head::Rename(to)) => match self.exec("text_type", &json!({"name": d.name, "rename": to})) {
@@ -795,7 +708,7 @@ impl BimApp {
                     }
                     // What was typed and not yet applied stays.
                     let typed = d.t.clone();
-                    d = TextTypeDialog { elements: d.elements, ..TextTypeDialog::new(&self.session.model, to, Vec::new()) };
+                    d = TextTypeDialog::new(&self.session.model, to);
                     d.t = typed;
                 }
                 Err(e) => d.error = Some(e),
@@ -804,16 +717,7 @@ impl BimApp {
         }
         if ok || apply {
             let changed = model.text_types.get(&d.name) != Some(&d.t);
-            let mut result = if changed { self.exec("text_type", &d.params(&d.name)).map(|_| ()) } else { Ok(()) };
-            let moved: Vec<Id> = d
-                .elements
-                .iter()
-                .copied()
-                .filter(|id| matches!(self.session.model.elements.get(*id), Some(Element::Text(n)) if n.type_name != d.name))
-                .collect();
-            if ok && result.is_ok() && !moved.is_empty() {
-                result = self.exec("modify", &json!({"ids": moved, "type": d.name})).map(|_| ());
-            }
+            let result = if changed { self.exec("text_type", &d.params(&d.name)).map(|_| ()) } else { Ok(()) };
             match result {
                 Ok(()) if ok => return,
                 Ok(()) => d.error = None,
@@ -900,7 +804,7 @@ mod tests {
 
     fn editing(text: &str) -> (Model, NoteEdit) {
         let m = Model::new("x");
-        let mut e = NoteEdit::new(&m, 100_000, P2(0.0, 0.0), "2.5mm".into());
+        let mut e = NoteEdit::new(&m, 100_000, P2(0.0, 0.0), blank("2.5mm".into()));
         e.insert(text);
         (m, e)
     }
@@ -925,14 +829,12 @@ mod tests {
     #[test]
     fn formatting_flips_the_selection_and_typing_takes_the_format_before_it() {
         let (m, mut e) = editing("plain words");
-        e.note.override_format = true;
         (e.anchor, e.caret) = (0, 5);
-        let base = Style::default();
-        e.toggle(base, Which::Bold);
-        assert!(e.all(base, Which::Bold));
-        e.toggle(base, Which::Bold);
-        assert!(!e.all(base, Which::Bold) && e.formats[0].bold == Some(false), "kept, as not bold, whatever the type");
-        e.toggle(base, Which::Italic);
+        e.toggle(&m, Which::Bold);
+        assert_eq!(e.shown(|f| f.bold), (Some(true), false));
+        e.toggle(&m, Which::Bold);
+        assert_eq!(e.shown(|f| f.bold), (Some(false), false), "kept, as not bold, whatever the note's lettering");
+        e.toggle(&m, Which::Italic);
         e.put(5, false);
         e.insert("!");
         assert_eq!(e.formats[5].italic, Some(true));

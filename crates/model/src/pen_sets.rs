@@ -43,6 +43,12 @@ impl Set {
 
 pub type Catalogue = BTreeMap<u32, Arc<Set>>;
 
+/// The pens of a view that no set is applied to.
+pub fn standard() -> &'static Arc<Set> {
+    static SET: std::sync::OnceLock<Arc<Set>> = std::sync::OnceLock::new();
+    SET.get_or_init(|| Arc::new(Set::new("Line Weights".into())))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Book {
@@ -114,6 +120,14 @@ impl Model {
             return self.pen_sets.assigned.get(&v.view).copied().unwrap_or(self.pen_sets.model);
         }
         self.pen_sets.model
+    }
+    /// The pens view `target` draws with, or the model's views without one: what a pen's number means there.
+    pub fn pens(&self, target: Option<Id>) -> &Arc<Set> {
+        self.pens_of(target.map_or(self.pen_sets.model, |id| self.pen_set(id)))
+    }
+    /// Pen set `key`, or the standard one when the project has none under it.
+    pub fn pens_of(&self, key: u32) -> &Arc<Set> {
+        self.pen_sets.sets.get(&key).unwrap_or_else(|| standard())
     }
     pub fn element_pen(&self, id: Id) -> Option<u8> {
         self.pen_sets.numbers.get(&self.guid(id)).copied()

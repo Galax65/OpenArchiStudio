@@ -21,7 +21,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 
+mod paragraph;
 pub mod system;
+
+pub use paragraph::*;
 
 /// IBM Plex Sans, its weights from 100 to 700 (OFL).
 pub const PLEX_SANS: &[u8] = include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Variable.ttf");
@@ -211,6 +214,8 @@ pub struct TextType {
     pub italic: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strike: bool,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub width_factor: f64,
     /// Line width ratio obtained by distributing extra space between letters.
@@ -227,6 +232,12 @@ pub struct TextType {
     pub border_size: Option<[f64; 2]>,
     #[serde(default = "default_pen")]
     pub border_pen: crate::pen::Pen,
+    /// What hides the drawing under it, out to its border: 0 the paper, else a pen of the view's set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<u8>,
+    /// The pen of the view's set a note is in, its letters, border and leader, in place of `color` and `border_pen`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<u8>,
 }
 
 fn default_pitch() -> f64 {
@@ -270,6 +281,7 @@ impl Default for TextType {
             bold: false,
             italic: false,
             underline: false,
+            strike: false,
             width_factor: 1.0,
             tracking: 1.0,
             color: [0, 0, 0],
@@ -277,6 +289,8 @@ impl Default for TextType {
             border_offset: default_offset(),
             border_size: None,
             border_pen: default_pen(),
+            background: None,
+            pen: None,
         }
     }
 }
@@ -312,12 +326,15 @@ impl TextType {
         if !(0.0..=50.0).contains(&self.border_offset) {
             return Err(format!("{who}: its border offset, {} mm, isn't from 0 to 50", self.border_offset));
         }
+        if self.pen == Some(0) {
+            return Err(format!("{who}: a pen is from 1 to 255"));
+        }
         Ok(())
     }
 
     /// How its notes are lettered where they override nothing.
     pub fn style(&self) -> Style {
-        Style { bold: self.bold, italic: self.italic, underline: self.underline }
+        Style { bold: self.bold, italic: self.italic, underline: self.underline, strike: self.strike, script: None }
     }
 }
 
@@ -363,6 +380,30 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    pub strike: bool,
+    pub script: Option<Script>,
+}
+
+/// A character raised or lowered against its line, and smaller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Script {
+    Super,
+    Sub,
+}
+
+/// How big a raised or lowered character is, of the size it would have.
+const SCRIPT: f64 = 0.6;
+
+impl Script {
+    /// How far up from the baseline a character of capital height `size` stands.
+    fn rise(self, size: f64) -> f64 {
+        match self {
+            // Its capitals end level with the line's.
+            Script::Super => size / SCRIPT - size,
+            Script::Sub => -0.4 * size,
+        }
+    }
 }
 
 /// What a part of a note overrides of its type's lettering: each of bold, italic and underline set either way, or left
@@ -386,6 +427,17 @@ pub struct Format {
     pub font: Option<std::sync::Arc<str>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike: Option<bool>,
+    /// Raised or lowered, and smaller.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<Script>,
+    /// A pen of the view's set, or the note's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<u8>,
+    /// Indents, tab stops and line spacing of the paragraphs it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paragraph: Option<Arc<Paragraph>>,
 }
 
 impl Format {
@@ -399,6 +451,8 @@ impl Format {
             bold: self.bold.unwrap_or(base.bold),
             italic: self.italic.unwrap_or(base.italic),
             underline: self.underline.unwrap_or(base.underline),
+            strike: self.strike.unwrap_or(base.strike),
+            script: self.script.or(base.script),
         }
     }
 }
@@ -425,6 +479,17 @@ pub struct Run {
     pub font: Option<std::sync::Arc<str>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike: Option<bool>,
+    /// Raised or lowered, and smaller.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<Script>,
+    /// A pen of the view's set, or the note's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<u8>,
+    /// Indents, tab stops and line spacing of the paragraphs it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paragraph: Option<Arc<Paragraph>>,
 }
 
 impl Run {
@@ -437,6 +502,10 @@ impl Run {
             underline: self.underline,
             font: self.font.clone(),
             size: self.size,
+            strike: self.strike,
+            script: self.script,
+            pen: self.pen,
+            paragraph: self.paragraph.clone(),
         }
     }
 }
@@ -465,7 +534,15 @@ pub fn check_component_runs(who: &str, runs: &[Run], len: usize, styles: usize) 
             return Err(format!("{who}: run {i} refers to a missing run style"));
         }
         if r.format().is_empty() {
-            return Err(format!("{who}: run {i} overrides nothing; give it `align`, `bold`, `italic`, `underline`, `font` or `size`"));
+            return Err(format!(
+                "{who}: run {i} overrides nothing; give it `align`, `paragraph`, `bold`, `italic`, `underline`, `strike`, `script`, `font`, `size` or `pen`"
+            ));
+        }
+        if r.pen == Some(0) {
+            return Err(format!("{who}: run {i}: a pen is from 1 to 255"));
+        }
+        if let Some(p) = &r.paragraph {
+            p.check(&format!("{who}: run {i}"))?;
         }
         if r.size.is_some_and(|s| !(s > 0. && s <= 100.)) {
             return Err(format!("{who}: run {i} needs a positive height up to 100 mm"));
@@ -511,6 +588,10 @@ pub fn runs(formats: &[Format]) -> Vec<Run> {
                 underline: f.underline,
                 font: f.font.clone(),
                 size: f.size,
+                strike: f.strike,
+                script: f.script,
+                pen: f.pen,
+                paragraph: f.paragraph.clone(),
             }),
         }
     }
@@ -761,6 +842,7 @@ fn layout_spans(t: &TextType, text: &str, styles: &[Style], mut runs: &[Run]) ->
             let name = run.and_then(|r| r.font.as_deref()).unwrap_or(&font);
             let size = run.and_then(|r| r.size).unwrap_or(size);
             line_size = line_size.max(size);
+            let size = if style.script.is_some() { size * SCRIPT } else { size };
             let face = resolve(name, style.bold, style.italic);
             let shape = shape(&face, ch);
             let advance = f64::from(shape.advance) * size * wf;
@@ -857,37 +939,44 @@ impl Layout {
                 let s = &c.shape;
                 let size = c.size as f32;
                 let slant = if c.slant { SLANT } else { 0.0 };
-                let (x0, base) = (c.x as f32, l.baseline as f32);
+                let rise = c.style.script.map_or(0., |s| s.rise(c.size));
+                let (x0, base) = (c.x as f32, (l.baseline - rise) as f32);
                 let at = |&(gx, gy): &(f32, f32)| (x0 + (gx * wf + slant * gy) * size, base - gy * size);
                 if !s.fill.is_empty() {
                     out.fill.push(s.fill.iter().map(|r| r.iter().map(at).collect()).collect());
                 }
                 out.strokes.extend(s.strokes.iter().map(|r| (r.iter().map(at).collect::<Vec<_>>(), s.stroke * size)));
             }
-            // An underline under each stretch of underlined characters.
-            let mut stretch: Option<(f64, f64)> = None;
-            let y = l.baseline + 0.18 * self.size;
-            for c in &l.chars {
-                match (&mut stretch, c.style.underline) {
-                    (Some((_, b)), true) => *b = c.x + c.advance,
-                    (None, true) => stretch = Some((c.x, c.x + c.advance)),
-                    (Some((a, b)), false) => {
-                        out.underlines.push(((*a, y), (*b, y)));
-                        stretch = None;
+            // An underline under each stretch of underlined characters, a line through each of those struck out: at one height
+            // along what stands at one height.
+            let under = l.baseline + 0.18 * self.size;
+            let through = |c: &Placed| l.baseline - c.style.script.map_or(0., |s| s.rise(c.size)) - 0.42 * c.size;
+            let mut rule = |on: &dyn Fn(&Placed) -> bool, at: &dyn Fn(&Placed) -> f64| {
+                let mut stretch: Option<(f64, f64, f64)> = None;
+                for c in l.chars.iter().filter(|c| on(c)) {
+                    let (a, b, y) = (c.x, c.x + c.advance, at(c));
+                    match &mut stretch {
+                        Some((_, end, was)) if (*end - a).abs() < 1e-9 && *was == y => *end = b,
+                        _ => {
+                            if let Some((a, b, y)) = stretch.replace((a, b, y)) {
+                                out.underlines.push(((a, y), (b, y)));
+                            }
+                        }
                     }
-                    (None, false) => {}
                 }
-            }
-            if let Some((a, b)) = stretch {
-                out.underlines.push(((a, y), (b, y)));
-            }
+                if let Some((a, b, y)) = stretch {
+                    out.underlines.push(((a, y), (b, y)));
+                }
+            };
+            rule(&|c| c.style.underline, &|_| under);
+            rule(&|c| c.style.strike, &through);
         }
         out.underline_width = 0.07 * size;
         out
     }
 }
 
-/// A layout's lettering, mm: what [`Layout::drawn`] gives.
+/// A layout's lettering, mm: what [`Layout::drawn`] gives; the lines through what is struck out are among its underlines.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawn {
     pub fill: Vec<Vec<Vec<(f32, f32)>>>,

@@ -9604,35 +9604,86 @@ pub(crate) fn detail_members(d: &mut Drawing, m: &Model, members: &[Element]) {
     }
 }
 
-/// A text note's type, laid out: what its drawing and a front end's editor read.
+/// A text note laid out in its lettering, its paragraphs set and its lines broken at its width when it wraps: what its
+/// drawing and a front end's editor read.
 pub fn note_layout(m: &Model, n: &Note) -> crate::text::Layout {
-    let t = m.text_types.get(&n.type_name).cloned().unwrap_or_default();
+    let t = m.note_lettering(n);
+    let runs = if n.override_format { n.runs.as_slice() } else { &[] };
+    let least = n.alignment_width.unwrap_or_default();
+    let wrap = n.alignment_width.filter(|_| n.wrap);
+    if crate::text::needs_setting(runs, n.align, wrap) {
+        return crate::text::set(&t, &n.text, runs, wrap, least, &crate::text::rows(&t, &n.text, runs, n.align));
+    }
     let mut layout = crate::text::note_layout(&t, &n.text, n.override_format, &n.runs);
-    layout.width = layout.width.max(n.alignment_width.unwrap_or_default());
-    align_paragraphs(&mut layout, n.align, if n.override_format { &n.runs } else { &[] });
+    layout.width = layout.width.max(least);
+    align_paragraphs(&mut layout, n.align, runs);
     layout
 }
 
+/// Where note `n` is to stand for its block to stay where it is with its `anchor` there.
+pub fn note_anchored(m: &Model, n: &Note, anchor: crate::model::TextAnchor) -> P2 {
+    if n.anchor == anchor {
+        return n.at;
+    }
+    let layout = note_layout(m, n);
+    // On a sheet a mm is a mm; in a view, as many as its scale says.
+    let scale = if m.sheet(n.view).is_some() { 1.0 } else { crate::graphics::scale_of(m, n.view) };
+    let ((ax, ay), (bx, by)) = (n.anchor.shares(), anchor.shares());
+    let (x, y) = ((bx - ax) * layout.width * scale, (ay - by) * layout.height * scale);
+    let (sin, cos) = n.angle.to_radians().sin_cos();
+    n.at + P2(x * cos - y * sin, x * sin + y * cos)
+}
+
 impl Drawing {
-    /// Where note `n` lands in this drawing.
-    pub fn note_frame(&self, n: &Note) -> NoteFrame {
+    /// Where note `n`, laid out as `layout`, lands in this drawing: its block's anchor at its point, and the block turned
+    /// half round where it stands when it would read upside down and is to stay readable.
+    pub fn note_frame(&self, n: &Note, layout: &crate::text::Layout) -> NoteFrame {
         // Counter-clockwise in the view, clockwise on screen.
-        NoteFrame { at: self.view.px(n.at), k: self.px(sheet::DENSITY as f32), angle: -(n.angle.to_radians() as f32) }
+        let mut frame = NoteFrame { at: self.view.px(n.at), k: self.px(sheet::DENSITY as f32), angle: -(n.angle.to_radians() as f32) };
+        let (along, down) = n.anchor.shares();
+        if (along, down) != (0.0, 0.0) {
+            frame.at = frame.px((-along * layout.width, -down * layout.height));
+        }
+        let turn = n.angle.rem_euclid(360.0);
+        if n.readable && turn > 90.0 + 1e-6 && turn < 270.0 + 1e-6 {
+            let caps = layout.lines.last().map_or(layout.size, |l| l.baseline);
+            frame.at = frame.px((layout.width, caps));
+            frame.angle += std::f32::consts::PI;
+        }
+        frame
     }
 }
 
-/// A text note: its lines down from its top left corner in its type's lettering, turned as it is, its border when its
-/// type has one, and its leader with an arrow at its end.
+/// A text note: its lines in its lettering, each part in its own pen, turned as it is, over its ground when it has one, its
+/// border when it has one, and its leader with an arrow at its end.
 pub(crate) fn note(d: &mut Drawing, m: &Model, n: &Note) {
-    let t = m.text_types.get(&n.type_name).cloned().unwrap_or_default();
+    let t = m.note_lettering(n);
     let layout = note_layout(m, n);
-    let frame = d.note_frame(n);
+    let frame = d.note_frame(n, &layout);
     let color = Rgb(t.color[0], t.color[1], t.color[2]);
-    lettering(d, &layout, frame, color);
+    let ring = |[l, top, r, b]: [f64; 4]| -> Vec<_> { [(l, top), (r, top), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect() };
+    if let Some(pen) = t.background {
+        let around = if t.border { layout.border_frame(&t) } else { layout.frame(0.2 * t.size) };
+        let part = std::mem::replace(&mut d.part, if pen == 0 { Part::Paper } else { Part::PaperPen(pen) });
+        d.push(Prim::Fill { rings: vec![ring(around)], color: PAPER, alpha: 255 });
+        d.part = part;
+    }
+    let part = d.part;
+    d.part = t.pen.map_or(part, Part::IndexedPen);
+    let pens: Vec<crate::object::LabelPen> = n
+        .runs
+        .iter()
+        .filter(|r| n.override_format && r.pen.is_some())
+        .map(|r| crate::object::LabelPen { from: r.from, to: r.to, pen: r.pen })
+        .collect();
+    if pens.is_empty() && t.pen.is_none() {
+        lettering(d, &layout, frame, color);
+    } else {
+        mixed_lettering(d, &layout, frame, color, t.pen, &pens);
+    }
     let off = if t.border { t.border_offset } else { 0.4 * t.size };
     if t.border {
-        let [l, top, r, b] = layout.border_frame(&t);
-        let ring = [(l, top), (r, top), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect();
+        let ring = ring(layout.border_frame(&t));
         d.stroke(ring, t.border_pen, color, None, true);
     }
     if let Some(to) = n.leader {
@@ -9670,6 +9721,7 @@ pub(crate) fn note(d: &mut Drawing, m: &Model, n: &Note) {
             }
         }
     }
+    d.part = part;
 }
 
 /// Where an annotation instance's own millimetres land: its `at`, turned and, mirrored, reflected, and how many model (or

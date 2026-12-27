@@ -1923,18 +1923,27 @@ pub static ALL: &[Command] = &[
     edit(
         "text",
         ui_msg!("Text"),
-        "{text, at: [x, y], view?, ceiling?, type?, angle?, align?: left | center | right, alignment_width?: paper mm, leader?: [x, y], leader_kind?, override_format?, runs?: [{from, to, \
-         bold?, italic?, underline?, font?, size?, align?}, …]} a text note. A run's `align` sets justification on each line it touches. \
-         The first line's top left is at `at`, in a view by name or id: a level's \
+        "{text, at: [x, y], view?, ceiling?, type?, lettering?: {font?, size?, bold?, italic?, underline?, strike?, width_factor?, tracking?, line_spacing?, \
+         color?, border?, border_offset?, border_pen?, border_size?, background?, pen?}, angle?, align?: left | center | right | justify, alignment_width?: paper mm, \
+         wrap?, anchor?, readable?, leader?: [x, y], leader_kind?, override_format?, runs?: [{from, to, bold?, italic?, underline?, strike?, \
+         script?: super | sub, font?, size?, pen?, align?, paragraph?: {line_spacing?, first?, left?, right?, tabs?}}, …]} a text note. \
+         `lettering` is the note's own font and settings, over its type's, which others don't share (`modify` with `lettering` changes what it says and \
+         keeps the rest; a new `type`, or null, drops it). `background` hides the drawing under it: 0, the paper, else a pen of the view's set; `pen` is the set's pen the note is in, in place of `color`. \
+         `alignment_width` is its block's width, and with `wrap` its lines break at spaces to fit it. `anchor` is the point of the block that stays at `at` \
+         as it is written (`modify` with another alone leaves the block where it is): top_left (the default), top, top_right, left, center, right, bottom_left, bottom or bottom_right. `readable` \
+         turns it half round when it would read upside down. \
+         A run's `align` and `paragraph` set each paragraph it touches: the first line's indent, the other lines' (`left`), the right one's, the tab \
+         stops from the block's left, in paper mm, and its line spacing. \
+         The first line's top left is at `at` unless `anchor` says otherwise, in a view by name or id: a level's \
          plan (the lowest by default; `at` in plan mm; `ceiling: true`, its reflected ceiling plan), a section or an elevation (`at` along its line from its start, and \
          up), or a sheet by number (`at` in paper mm). Lettered as its text `type` says (2.5mm unless told; `text_type` \
          lists and makes them: its font, its size, its border), turned `angle` degrees counter-clockwise; with `leader`, a \
          line to that point, `leader_kind` being how it runs there: `straight` (the default), `two_segment` (a shoulder \
          level with the note, its lettering's height long, then to the point) or `curved` (an arc bowing from that \
          shoulder's corner). Lines break at \\n. With `override_format`, each run makes characters `from` up to `to` \
-         (counted in characters, a line break one) in a font and height (mm), bold, italic or underlined, whatever the type \
+         (counted in characters, a line break one) in a font and height (mm), bold, italic, underlined, struck out, raised or lowered or in a pen, whatever the type \
          says; they stay when the type changes, and `modify` with a new `text` alone keeps them on what didn't change. Unspecified \
-         attributes follow the text type",
+         attributes follow the note's lettering",
         text_note,
     ),
     edit(
@@ -1986,8 +1995,8 @@ pub static ALL: &[Command] = &[
     edit(
         "text_type",
         ui_msg!("Text Types"),
-        "{name?, font?, size?, bold?, italic?, underline?, width_factor?, tracking?, line_spacing?, color?, border?, border_offset?, border_pen?, border_size?: [width_mm,height_mm] or null, \
-         like?, rename?, delete?: true} a text type of the project's: its `font`, any the system has, or one OpenArchiStudio carries \
+        "{name?, font?, size?, bold?, italic?, underline?, strike?, width_factor?, tracking?, line_spacing?, color?, border?, border_offset?, border_pen?, border_size?: [width_mm,height_mm] or null, \
+         background?: 0 (the paper), a pen or null, like?, rename?, delete?: true} a text type of the project's: its `font`, any the system has, or one OpenArchiStudio carries \
          (IBM Plex Sans, IBM Plex Mono, OpenArchiStudio Lettering: single-stroke capitals); Arial, the default, letters on any system \
          (where it isn't installed, Liberation Sans, Arimo, Helvetica or the like stands in, else IBM Plex Sans), and a font a \
          file names that this system hasn't is stood in for likewise. Its capitals' height on paper (`size`, mm, 2.5 for a new \
