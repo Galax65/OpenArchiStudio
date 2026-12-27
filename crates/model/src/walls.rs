@@ -30,9 +30,13 @@ pub mod compound;
 
 pub mod index;
 
+mod overlap;
+
 pub mod profile;
 
 pub mod slant;
+
+mod splay;
 
 impl Wall {
     pub fn axis(&self) -> Axis {
@@ -1027,7 +1031,7 @@ pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, stepped: 
         );
     }
     let vertical = |p: P2, u: P2, length| Finish { origin: [p.0, p.1, 0.], along: [u.0, u.1, 0.], across: [0., 0., 1.], length };
-    if stepped || matches!(purpose, Purpose::Takeoff { .. }) {
+    if stepped || matches!(purpose, Purpose::Takeoff { .. } | Purpose::Splay(_)) {
         let origin = w.start + left * faces(m, w).0;
         return Some(vec![vertical(origin, axis, None)]);
     }
@@ -1623,11 +1627,18 @@ pub(crate) enum Purpose {
     Model,
     Framed,
     Takeoff { ends: [Option<MeasuredEnd>; 2], envelopes: bool },
+    Splay([P2; 4]),
 }
 
 /// Use the same partition for both gross and net measurements. For
 /// unallocated mitres keep the equivalent length of the model body.
 pub(crate) fn takeoff(m: &Model, id: Id) -> Purpose {
+    if let Some(purpose) = splay::takeoff(m, id) {
+        return purpose;
+    }
+    if let Some(purpose) = overlap::takeoff(m, id) {
+        return purpose;
+    }
     let ends = [false, true].map(|end| measured_end(m, id, end));
     // At a crossing a low strip can reach one face but not the other.
     // The volume divided by thickness then measures neither face.
@@ -2838,8 +2849,14 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
     for pair in cuts.windows(2) {
         let &[a, b] = pair else { continue };
         let footprint_at = |z: Option<f64>| {
-            if !w.plan_profile.is_empty() {
-                let mut ring = footprint(w);
+            if !w.plan_profile.is_empty() || matches!(purpose, Purpose::Splay(_)) {
+                let mut ring = if let Purpose::Splay(points) = purpose {
+                    let mut ring = points.to_vec();
+                    ring.dedup();
+                    ring
+                } else {
+                    footprint(w)
+                };
                 let axis = (w.end - w.start).unit();
                 // Only trim at interior stations. An angled end may overhang
                 // the start or end of the location line.

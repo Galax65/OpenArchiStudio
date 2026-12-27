@@ -624,6 +624,130 @@ mod tests {
         }
     }
 
+    fn overlapping_walls() -> (Session, [u64; 5]) {
+        let mut s = Session::new();
+        for (name, width) in [("Stem", 300), ("Deep", 1600), ("Across", 500), ("Above", 400)] {
+            s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+        }
+        let ids=[
+            ("Stem",[[0,0],[0,4400]],0,6000,1),
+            ("Stem",[[0,3700],[0,5400]],0,2500,2),
+            ("Deep",[[800,3800],[0,3800]],0,2500,3),
+            ("Across",[[-1500,4400],[0,4400]],2500,3500,4),
+            ("Above",[[0,4400],[1500,4400]],3000,3000,5),
+        ].map(|(name,points,base,height,index)| {
+            let args=json!({"type":name,"points":points,"base_offset":base,"height":height,"location":"exterior-finish","takeoff_order":[index,1]});
+            s.execute("wall",&args).unwrap()["ids"][0].as_u64().unwrap()
+        });
+        (s, ids)
+    }
+
+    #[test]
+    fn ordered_overlap_takeoff_separates_the_low_corner_from_the_two_upper_bands() {
+        let (s, [tall, buried, deep, _, _]) = overlapping_walls();
+        let face = 4400. * 2500. + 3900. * 500. + 4000. * 3000.;
+        let q = s.model.quantities(tall).unwrap();
+        assert!((q.areas.net - face).abs() < 0.01);
+        assert!((q.volume - face * 300.).abs() < 0.01);
+        let q = s.model.quantities(buried).unwrap();
+        assert_eq!((q.areas.net, q.volume), (0., 0.));
+        let q = s.model.quantities(deep).unwrap();
+        assert!((q.areas.net - 500. * 2500.).abs() < 0.01);
+        assert!((q.volume - (800. * 1600. - 300. * 600.) * 2500.).abs() < 0.01);
+    }
+
+    #[test]
+    fn ordered_overlap_takeoff_requires_continuous_coverage_after_edits() {
+        let (mut s, [tall, buried, _, _, _]) = overlapping_walls();
+        s.execute("type", &json!({"category":"window","name":"Panel","width":300,"height":1000})).unwrap();
+        s.execute("window", &json!({"type":"Panel","wall":tall,"offset":3700})).unwrap();
+        assert!(s.model.volume(buried).unwrap() > 0.);
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(s.model.volume(buried).unwrap(), 0.);
+        s.execute("redo", &json!({})).unwrap();
+        assert!(s.model.volume(buried).unwrap() > 0.);
+    }
+
+    fn splayed_walls(span: f64, rotate: bool) -> (Session, [u64; 6]) {
+        let mut s = Session::new();
+        let x = span;
+        let ids = [
+            ("Front", 400, [[0., 0.], [0., 2000.]], [1, 2]),
+            ("Back", 200, [[x, -700.], [x, 2900.]], [1, 1]),
+            ("Bottom", 700, [[0., 0.], [x, 0.]], [1, 3]),
+            ("Top", 900, [[x, 2000.], [0., 2000.]], [1, 4]),
+            ("First", 300, [[2000., -700.], [x, -700.]], [2, 1]),
+            ("Last", 350, [[x, 2900.], [2000., 2900.]], [2, 2]),
+        ]
+        .map(|(name, width, points, rank)| {
+            s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+            let points = points.map(|[x, y]| if rotate { [100. - y, x - 600.] } else { [x, y] });
+            let args = json!({"type":name,"points":points,"height":3000,"location":"exterior-finish","takeoff_order":rank});
+            s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap()
+        });
+        (s, ids)
+    }
+
+    #[test]
+    fn ordered_splay_takeoff_counts_the_two_returns_and_the_outer_face() {
+        for (span, rotate) in [(400., false), (399.98, true)] {
+            let (mut s, [front, back, a, b, _, _]) = splayed_walls(span, rotate);
+            for (id, depth) in [(a, 700.), (b, 900.)] {
+                let q = s.model.quantities(id).unwrap();
+                assert!(q.areas.net.abs() < 0.01);
+                assert!((q.volume - span * span / 400. * depth / 2. * 3000.).abs() < 0.01);
+            }
+            let q = s.model.quantities(front).unwrap();
+            assert!((q.areas.net - 3600. * 3000.).abs() < 0.01);
+            assert!((q.volume - 2800. * 400. * 3000.).abs() < 0.01);
+            let q = s.model.quantities(back).unwrap();
+            assert!((q.areas.net - 2950. * 3000.).abs() < 0.01);
+            assert!((q.volume - 2950. * 200. * 3000.).abs() < 0.01);
+            s.execute("type", &json!({"category":"window","name":"Panel","width":800,"height":1000})).unwrap();
+            s.execute("window", &json!({"type":"Panel","wall":front,"offset":1000})).unwrap();
+            let q = s.model.quantities(front).unwrap();
+            assert!((q.areas.net - 10_000_000.).abs() < 0.01);
+            assert!((q.volume - 3_040_000_000.).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn ordered_splay_takeoff_distinguishes_finish_from_intersection_priority() {
+        let (mut s, [front, back, turn, _, _, _]) = splayed_walls(399.98, true);
+        for (finish, color, name) in [("Pale", "#cabbaa", "Outer"), ("Dark", "#333355", "Inner")] {
+            s.execute("material", &json!({"name":finish,"color":color})).unwrap();
+            s.execute("material", &json!({"name":name,"building":{"finish":finish,"priority":460,"foreground":1}})).unwrap();
+        }
+        for name in ["Front", "Back", "Top", "Bottom", "First", "Last"] {
+            let material = if name == "Front" { "Outer" } else { "Inner" };
+            s.model_mut().types.wall.get_mut(name).unwrap().layers[0].material = material.into();
+        }
+        assert!((s.model.quantities(front).unwrap().areas.net - 3600. * 3000.).abs() < 0.01);
+        assert!((s.model.volume(back).unwrap() - 2950. * 200. * 3000.).abs() < 0.01);
+        assert!(s.model.quantities(turn).unwrap().areas.net.abs() < 0.01);
+        s.execute("material", &json!({"name":"Outer","building":{"finish":"Pale","priority":461,"foreground":1}})).unwrap();
+        assert!(s.model.quantities(turn).unwrap().areas.net > 0.);
+        s.execute("undo", &json!({})).unwrap();
+        assert!(s.model.quantities(turn).unwrap().areas.net.abs() < 0.01);
+        s.model_mut().types.wall.get_mut("Top").unwrap().layers[0].material = "Outer".into();
+        assert!(s.model.quantities(turn).unwrap().areas.net > 0.);
+    }
+
+    #[test]
+    fn ordered_splay_takeoff_rechecks_the_far_corner_and_the_actual_width() {
+        let (mut s, [_, _, turn, _, _, last]) = splayed_walls(400., false);
+        s.execute("modify", &json!({"id":last,"join":false})).unwrap();
+        let ordinary = s.model.quantities(turn).unwrap();
+        s.execute("undo", &json!({})).unwrap();
+        let q = s.model.quantities(turn).unwrap();
+        assert!(q.areas.net.abs() < 0.01);
+        assert!(ordinary.areas.net > 0.);
+        s.execute("redo", &json!({})).unwrap();
+        assert_eq!(s.model.volume(turn).unwrap(), ordinary.volume);
+        let (s, [_, _, turn, _, _, _]) = splayed_walls(399., false);
+        assert!(s.model.quantities(turn).unwrap().areas.net > 0.);
+    }
+
     fn step_walls(reverse: bool, offset: i32, group: u32) -> (Session, [u64; 3]) {
         let mut s = Session::new();
         let (a, b) = if reverse { (400, 500) } else { (500, 400) };

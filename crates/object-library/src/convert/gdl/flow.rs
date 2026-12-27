@@ -1031,8 +1031,7 @@ impl Scope<'_> {
             return Err("group nesting limit".into());
         }
         let (mut forms, others) = (self.group(b, first, depth + 1)?, self.group(b, second, depth + 1)?);
-        let limit = if b.branch_probe { super::super::search::BRANCH_FORMS } else { MAX_FORMS };
-        if forms.len() + others.len() > limit {
+        if b.too_many_forms(forms.len() + others.len()) {
             return Err("group limit".into());
         }
         if op == "addgroup" {
@@ -1040,7 +1039,7 @@ impl Scope<'_> {
             return Ok(forms);
         }
         let made = if op == "subgroup" { cut::difference(b, forms, others) } else { cut::common(b, forms, others) }?;
-        if made.len() > limit { Err("group limit".into()) } else { Ok(made) }
+        if b.too_many_forms(made.len()) { Err("group limit".into()) } else { Ok(made) }
     }
 
     /// Keep what a group expression makes, for a variable to name.

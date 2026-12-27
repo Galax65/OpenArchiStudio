@@ -879,6 +879,8 @@ struct Shared {
     on: bool,
     names: std::cell::RefCell<BTreeMap<String, String>>,
     list: std::cell::RefCell<Vec<(String, String)>>,
+    counter_names: std::cell::RefCell<gdl::LoopNames>,
+    carried_names: std::cell::RefCell<gdl::LoopNames>,
     // The dependency graph uses the expression in list. The emitted local
     // stores a native text measurement with an explicit input and face.
     measures: std::cell::RefCell<BTreeMap<String, (Value, String)>>,

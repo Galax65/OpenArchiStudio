@@ -9,15 +9,29 @@ const LEFT: &str = "Loop_Left";
 /// As many as `repeat` takes.
 const MOST: &str = "256";
 
-/// The names a formula that mentions `mark` goes by, and `mark` itself.
-fn marked(shared: &Shared, mark: &str) -> BTreeSet<String> {
-    let mut found = BTreeSet::from([mark.to_owned()]);
-    for (name, formula) in shared.list.borrow().iter() {
-        if mentions(&found, formula) {
-            found.insert(name.clone());
+/// Locals are appended in dependency order. A later pass only needs to
+/// classify names added since the last query for this marker. Each script
+/// evaluation has its own table, including when a search retries a part.
+#[derive(Default)]
+pub(in crate::convert) struct LoopNames {
+    seen: usize,
+    names: std::rc::Rc<BTreeSet<String>>,
+}
+
+fn marked(shared: &Shared, mark: &str) -> std::rc::Rc<BTreeSet<String>> {
+    let locals = shared.list.borrow();
+    let mut cache = if mark == COUNTER { &shared.counter_names } else { &shared.carried_names }.borrow_mut();
+    let LoopNames { seen, names } = &mut *cache;
+    if names.is_empty() {
+        std::rc::Rc::make_mut(names).insert(mark.to_owned());
+    }
+    for (name, formula) in &locals[*seen..] {
+        if mentions(names, formula) {
+            std::rc::Rc::make_mut(names).insert(name.clone());
         }
     }
-    found
+    *seen = locals.len();
+    names.clone()
 }
 
 fn mentions(marked: &BTreeSet<String>, formula: &str) -> bool {
@@ -33,7 +47,7 @@ struct Line {
 /// How a pass that is read differs from the next.
 struct Pass<'a> {
     shared: &'a Shared,
-    marked: BTreeSet<String>,
+    marked: std::rc::Rc<BTreeSet<String>>,
     first: i64,
     steps: std::cell::Cell<usize>,
 }
@@ -658,4 +672,25 @@ impl Context<'_> {
         }
         result.map(|()| true)
     }
+}
+
+#[test]
+fn loop_names_follow_new_transitive_dependencies_without_changing_an_earlier_pass() {
+    let shared = Shared { on: true, ..Default::default() };
+    let local = |s: &str| shared.named(s.to_owned(), 0).unwrap();
+    let index = local("Loop_Counter + 1");
+    let other = local("Loop_Counter2 + 1");
+    let first = marked(&shared, COUNTER);
+    assert!(first.contains(&index) && !first.contains(&other));
+    assert!(!marked(&shared, LEFT).contains(&index));
+    let previous = local("Loop_Left + 3");
+    let sum = local(&format!("{index} + {previous}"));
+    let twice = local(&format!("{sum} * 2"));
+    let next = marked(&shared, COUNTER);
+    let carried = marked(&shared, LEFT);
+    assert!(!first.contains(&sum));
+    assert!(next.contains(&twice) && !next.contains(&previous));
+    assert!(carried.contains(&twice) && carried.contains(&previous));
+    assert!(std::rc::Rc::ptr_eq(&next, &marked(&shared, COUNTER)));
+    assert!(!marked(&Shared::default(), COUNTER).contains(&index));
 }

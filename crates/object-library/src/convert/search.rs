@@ -26,10 +26,24 @@ pub(super) fn crowded(b: &Builder) -> bool {
     b.data["symbols"].as_array().is_some_and(|s| s.len() > MAX_SYMBOLS && s.iter().filter(|mark| !blank(mark)).nth(MAX_SYMBOLS).is_some())
 }
 
+impl Builder {
+    /// Ask only where the alternate treatment of groups or the lower form
+    /// limit can change the answer. Count checks in rejected attempts too.
+    pub(super) fn testing_branches(&self) -> bool {
+        if let Some(shape) = &self.shape {
+            shape.probe_used.set(true);
+        }
+        self.branch_probe
+    }
+
+    pub(super) fn too_many_forms(&self, count: usize) -> bool {
+        count > MAX_FORMS || count > BRANCH_FORMS && self.testing_branches()
+    }
+}
+
 pub(super) fn exceeds_model(b: &Builder) -> bool {
-    let forms = if b.branch_probe { BRANCH_FORMS } else { MAX_FORMS };
     crowded(b)
-        || b.data["forms"].as_array().is_some_and(|s| s.len() > forms)
+        || b.data["forms"].as_array().is_some_and(|s| b.too_many_forms(s.len()))
         || b.shared.list.borrow().len() > MAX_LOCALS && b.formulas().len() > MAX_LOCALS
         || b.too_many_inputs()
 }
@@ -48,6 +62,7 @@ impl Found {
 /// Remember the inputs of those decisions during structural selection.
 #[derive(Clone, Default)]
 pub(super) struct Structure {
+    probe_used: std::rc::Rc<std::cell::Cell<bool>>,
     decisions: std::rc::Rc<std::cell::RefCell<BTreeSet<String>>>,
     opening: std::rc::Rc<std::cell::RefCell<BTreeSet<String>>>,
     spare: std::rc::Rc<std::cell::Cell<bool>>,
@@ -460,6 +475,13 @@ pub(super) fn select(
         let restore = opening.borrow().intersection(&full.held).cloned().collect();
         return Ok(restore_controls(full, restore));
     }
+    // Both searches start from the same controls. If the first never
+    // consulted the probe, the second would repeat the same requests and
+    // return exactly full.held. Preserve the replay for any spare round:
+    // it can affect which inputs are restored across searches.
+    if like.is_none() && full.builder.shape.as_ref().is_some_and(|shape| !shape.probe_used.get() && !shape.spare.get()) {
+        return Ok(full);
+    }
     let trial = search(&|held| run(held, true, false), names, pens, None);
     let Ok(trial) = trial else { return Ok(full) };
     if trial.held == full.held || trial.lacks() > full.lacks() || exceeds_model(&trial.builder) {
@@ -570,7 +592,7 @@ pub(super) fn search(run: Run, names: &[String], pens: &[String], like: Option<&
         }
     }
     let late = names.get(FEW..).unwrap_or_default();
-    let mut found = narrow(run, run(late.iter().chain(pens).cloned().collect())?)?;
+    let mut found = narrow(run, late.iter().chain(pens).cloned().collect())?;
     if late.is_empty() {
         return inked(run, found, pens);
     }
@@ -883,14 +905,22 @@ type Again<'a> = &'a mut dyn FnMut(&BTreeSet<String>) -> Result<(Found, bool)>;
 
 /// Hold as few more inputs as let both scripts run to their end. Each round
 /// adds those of one formula, and only a gain is kept.
-fn narrow(run: Run, first: Found) -> Result<Found> {
-    let start = first.held.clone();
+fn narrow(run: Run, initial: BTreeSet<String>) -> Result<Found> {
+    let first = run(initial.clone())?;
+    // A lettering retry can add a preset. Compare requests, not just
+    // the set of inputs ultimately held by the drawing.
+    let first_cost = (first.held == initial).then(|| (first.lacks(), first.builder.steps));
+    let start = if first_cost.is_some() { initial } else { first.held.clone() };
     let limit = first.builder.limit * 4;
-    let mut spent = first.builder.steps;
+    let spent = std::cell::Cell::new(first.builder.steps);
+    let charge = |steps| {
+        spent.set(spent.get() + steps);
+        spent.get() < limit
+    };
     let mut again = |held: &BTreeSet<String>| -> Result<_> {
         let next = run(held.clone())?;
-        spent += next.builder.steps;
-        Ok((next, spent < limit))
+        let more = charge(next.builder.steps);
+        Ok((next, more))
     };
     let (mut needs, mut asked) = (first.builder.structural(), first.builder.switches());
     let (mut found, mut tried, mut more) = (first, start.clone(), true);
@@ -939,6 +969,16 @@ fn narrow(run: Run, first: Found) -> Result<Found> {
         }
         let mut fewer = found.held.clone();
         fewer.remove(name);
+        // Releasing the last switch can return to the exact first request
+        // in this search. A strictly worse view cannot win, even on size.
+        // Account for the original work before considering any spare rounds.
+        if fewer == start
+            && let Some((lacks, steps)) = first_cost
+            && lacks > found.lacks()
+        {
+            more = charge(steps);
+            continue;
+        }
         let (next, left) = again(&fewer)?;
         more = left;
         // Keeping an expansion that no longer fits would force the next
@@ -972,7 +1012,7 @@ fn narrow(run: Run, first: Found) -> Result<Found> {
     }
     // Only lend a round if its entire step allowance also went unused.
     if spare_round
-        && spent <= limit.saturating_sub(found.builder.limit)
+        && spent.get() <= limit.saturating_sub(found.builder.limit)
         && let Some(shape) = &found.builder.shape
     {
         shape.spare.set(true);
@@ -1100,7 +1140,7 @@ mod tests {
                 held,
             })
         };
-        let found = narrow(&run, run(BTreeSet::new()).unwrap()).unwrap();
+        let found = narrow(&run, BTreeSet::new()).unwrap();
         assert_eq!(found.attempt.stopped, [false; 2]);
         assert!(found.held.contains("Facets") && !found.held.contains("Handle"));
         assert_eq!(found.builder.used(), BTreeSet::from(["Diameter", "Handle", "Width"].map(str::to_owned)));
@@ -1570,6 +1610,66 @@ mod tests {
     }
 
     #[test]
+    fn branch_search_probe_replays_when_the_limit_or_a_group_was_consulted_even_on_a_failed_trial() {
+        for reason in ["unused", "limit", "cut", "spare", "ordinary"] {
+            let shape = Structure::default();
+            let probes = std::cell::Cell::new(0);
+            let draw = |held: BTreeSet<String>, probe: bool, both: bool| {
+                assert!(!both);
+                let mut builder = Builder::new();
+                builder.branch_probe = probe;
+                if reason != "ordinary" {
+                    builder.shape = Some(shape.clone());
+                }
+                builder.limit = 100;
+                builder.steps = if reason == "spare" { 70 } else { 80 };
+                probes.set(probes.get() + usize::from(probe));
+                if held.is_empty() {
+                    builder.input("Panels", "integer", json!(1))?;
+                    builder.input("Trim", "integer", json!(1))?;
+                    builder.need("Panels + Trim");
+                    builder.data["forms"] = serde_json::Value::Array(vec![json!({"to":100}); BRANCH_FORMS + 1]);
+                    if reason == "limit" {
+                        assert_eq!(exceeds_model(&builder), probe);
+                    }
+                    if reason == "cut" {
+                        assert_eq!(builder.testing_branches(), probe);
+                    }
+                } else {
+                    builder.data["forms"] = json!([{"to":10}]);
+                }
+                let stopped = held.len() != 2;
+                Ok(Found {
+                    builder,
+                    attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [stopped, false] },
+                    notes: vec!["kept".to_owned()],
+                    held,
+                })
+            };
+            let names = ["Panels", "Trim"].map(str::to_owned);
+            let found = select(&draw, &names, &[], None).unwrap();
+            assert_eq!(found.held, BTreeSet::from(names));
+            assert_eq!(found.notes, ["kept"]);
+            assert_eq!(probes.get(), if reason == "unused" { 0 } else { 4 }, "{reason}");
+        }
+    }
+
+    #[test]
+    fn branch_search_probe_preserves_both_boundaries_of_the_group_limit() {
+        for probe in [false, true] {
+            let mut builder = Builder::new();
+            builder.branch_probe = probe;
+            builder.shape = Some(Structure::default());
+            assert!(!builder.too_many_forms(BRANCH_FORMS));
+            assert!(builder.too_many_forms(MAX_FORMS + 1));
+            assert!(!builder.shape.as_ref().unwrap().probe_used.get());
+            assert_eq!(builder.too_many_forms(BRANCH_FORMS + 1), probe);
+            assert_eq!(builder.too_many_forms(MAX_FORMS), probe);
+            assert!(builder.shape.as_ref().unwrap().probe_used.get());
+        }
+    }
+
+    #[test]
     fn branch_search_uses_the_entire_capacity_on_a_single_path_and_keeps_placement_choices() {
         let run = |held: BTreeSet<String>, probe: bool, require_both: bool| {
             assert!(!probe && !require_both);
@@ -1586,6 +1686,48 @@ mod tests {
         assert_eq!(result.builder.data["forms"].as_array().unwrap().len(), BRANCH_FORMS + 1);
         let placement = BTreeSet::from(["Mode".to_owned()]);
         assert_eq!(select(&run, &[], &[], Some(&placement)).unwrap().held, placement);
+    }
+
+    #[test]
+    fn branch_search_narrow_reuses_only_an_exact_losing_request_and_charges_its_steps() {
+        for (preset, steps, spare) in [(false, 75, true), (false, 80, false), (true, 80, false)] {
+            let shape = Structure::default();
+            let calls = std::cell::Cell::new(0);
+            let initial = BTreeSet::from(["HeldPen".to_owned(), "LateInput".to_owned()]);
+            let run = |mut held: BTreeSet<String>| {
+                calls.set(calls.get() + 1);
+                let mut builder = Builder::new();
+                builder.shape = Some(shape.clone());
+                builder.limit = 100;
+                builder.steps = steps;
+                let stopped = held == initial;
+                if stopped {
+                    if preset {
+                        held.insert("Preset".into());
+                    }
+                    for key in ["Handle", "Panels"] {
+                        builder.input(key, "integer", json!(1))?;
+                    }
+                    builder.need("Handle + Panels");
+                }
+                builder.data["forms"] = json!([{"to":10}]);
+                builder.data["symbols"] = json!([{"line":[[0,0],[1,1]]}]);
+                let notes = held.iter().cloned().collect();
+                Ok(Found {
+                    builder,
+                    attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [stopped, false] },
+                    notes,
+                    held,
+                })
+            };
+            let found = narrow(&run, initial.clone()).unwrap();
+            let mut expected = initial.clone();
+            expected.insert(if preset { "Preset" } else { "Panels" }.into());
+            assert_eq!(found.held, expected);
+            assert_eq!(found.notes, expected.into_iter().collect::<Vec<_>>());
+            assert_eq!(calls.get(), if preset { 4 } else { 3 });
+            assert_eq!(shape.spare.get(), spare);
+        }
     }
 
     #[test]
@@ -1611,7 +1753,7 @@ mod tests {
                 held,
             })
         };
-        let found = narrow(&run, run(BTreeSet::new()).unwrap()).unwrap();
+        let found = narrow(&run, BTreeSet::new()).unwrap();
         assert_eq!(found.held, BTreeSet::from(["Large".to_owned()]));
         assert!(!exceeds_model(&found.builder));
     }

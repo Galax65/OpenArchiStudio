@@ -307,7 +307,7 @@ pub(super) fn difference(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>)
     let (whole, cut): (Vec<_>, Vec<_>) = parted(&others)?;
     // The branch probe counts individual combinations of trimming planes
     // to estimate the cost of each switch. Share them in the final model.
-    if !b.branch_probe && cut.len() > 1 && whole.is_empty() && plane_tools(&others) {
+    if cut.len() > 1 && whole.is_empty() && plane_tools(&others) && !b.testing_branches() {
         return bounded(b, forms, others);
     }
     if cut.len() > 1 {

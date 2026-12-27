@@ -1647,8 +1647,8 @@ such as `{Span:%.2cm}` expects a value in metres. The same number formatting is 
 An unknown name, an invalid format or an unclosed field is an error. The displayed value is limited to `MAX_TEXT` characters.
 
 The library preview translates independent parts against one shared catalogue, then validates definitions against the same
-project and material table. Each phase defaults to four workers. The cap is half the available processors, at least one
-and at most eight. To choose another number up to that cap for a process, set `OPENARCHISTUDIO_LIBRARY_THREADS` to a positive integer before starting it. Use 1 for a
+project and material table. Each phase uses half the available logical processors by default, at least one
+and at most eight. To choose a lower limit for a process, set `OPENARCHISTUDIO_LIBRARY_THREADS` to a positive integer before starting it. Use 1 for a
 sequential import. Both phases return rows in source order. The preview byte limit covers all rows combined, and the
 project receives the accepted objects in a single undo step. Parts used by placements in a project use the same
 worker limit. Each worker translates its own versions without starting another thread. If the first worker

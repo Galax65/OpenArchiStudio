@@ -88,15 +88,15 @@ pub const fn max_fill_loops(points: usize) -> usize {
 
 /// Leave capacity for interactive work. Conversion and validation run in
 /// separate phases, with at most one in-flight definition per worker.
-/// Default to four lanes to limit contention. A process can request a smaller
-/// pool or use up to eight workers when the machine has enough processors.
+/// Use at most half the available processors, up to eight workers. The
+/// process can reserve additional capacity by requesting a smaller pool.
 pub fn library_parallelism() -> usize {
     let available = std::thread::available_parallelism().map_or(1, |n| n.get());
     let limit = (available / 2).clamp(1, 8);
     std::env::var("OPENARCHISTUDIO_LIBRARY_THREADS")
         .ok()
         .and_then(|s| s.parse::<std::num::NonZeroUsize>().ok())
-        .map_or(limit.min(4), |n| limit.min(n.get()))
+        .map_or(limit, |n| limit.min(n.get()))
 }
 
 const FIELDS: &[(&str, &str)] = &[

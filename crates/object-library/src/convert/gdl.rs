@@ -11,6 +11,7 @@ mod contour;
 mod cut;
 mod queue;
 pub(super) use algebra::Comparisons;
+pub(super) use array::LoopNames;
 pub(super) use cases::{Questions, settled};
 pub(super) use cut::{Cut, settle};
 pub(super) use flow::Loaded;
