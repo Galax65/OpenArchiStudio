@@ -46,7 +46,15 @@ impl Built for Component {
     }
 
     fn uncut(&self, m: &Model) -> Vec<Piece> {
-        m.uncut_pieces(self)
+        if self.solid_cuts.is_empty() {
+            return m.uncut_pieces(self);
+        }
+        // Two neighbours may have different operators but still start from
+        // the same solid. Subtract on a private copy, never on a shared mesh.
+        m.derived
+            .shape(m, &m.uncut_shape_key(self), || Ok(m.uncut_pieces(self)))
+            .map(std::sync::Arc::unwrap_or_clone)
+            .unwrap_or_else(|_| m.uncut_pieces(self))
     }
 
     fn placement(&self, m: &Model) -> crate::hosting::Placement {
@@ -193,8 +201,55 @@ pub fn plain_envelopes<'a>(
 
 fn local_envelope(m: &Model, c: &Component) -> Option<[[f64; 3]; 2]> {
     let object = m.objects.get(&c.object)?;
-    let values = object.values(&c.type_name, &c.params).ok()?;
+    let values = m.component_values(c).ok()?;
     object.conservative_bounds(&values)
+}
+
+type SymbolKey = (String, String, String, Option<crate::graphics::Detail>);
+
+/// Symbols in object coordinates, for the duration of a single drawing pass.
+/// The same input key may be drawn at several detail levels.
+#[derive(Default)]
+pub(crate) struct Symbols {
+    local: BTreeMap<SymbolKey, std::sync::Arc<Vec<crate::object::Tagged>>>,
+    bytes: usize,
+}
+
+impl Symbols {
+    pub(crate) fn marks(
+        &mut self,
+        c: &Component,
+        f: &crate::object::ObjectDefinition,
+        detail: Option<crate::graphics::Detail>,
+        draw: impl FnOnce() -> Result<Vec<crate::object::Tagged>, String>,
+    ) -> Result<std::sync::Arc<Vec<crate::object::Tagged>>, String> {
+        let Ok(params) = serde_json::to_string(&Model::object_overrides(f, &c.params)) else {
+            return draw().map(std::sync::Arc::new);
+        };
+        let key = (c.object.clone(), c.type_name.clone(), params, detail);
+        if let Some(kept) = self.local.get(&key) {
+            return Ok(kept.clone());
+        }
+        let marks = std::sync::Arc::new(draw()?);
+        // A fitting pass only needs the extent. Do not retain a whole
+        // project's worth of unique artwork to share its repeated symbols.
+        use crate::object::Mark;
+        let weight = marks
+            .iter()
+            .map(|(mark, _, _)| match mark {
+                Mark::Line(line) => 16 * line.len(),
+                Mark::Fill { rings, .. } | Mark::Mask(rings) => rings.iter().map(|r| 24 + 16 * r.len()).sum(),
+                Mark::Label { text, layout, .. } => 512 + text.len() * 2 + 128 * (layout.runs.len() + layout.paragraphs.len()),
+                Mark::Dot { .. } => 0,
+            })
+            .sum::<usize>();
+        let bytes = 192 + key.0.len() + key.1.len() + key.2.len() + std::mem::size_of_val(marks.as_slice()) + weight;
+        if self.bytes + bytes <= 16 << 20 {
+            self.local.insert(key, marks.clone());
+            self.bytes += bytes;
+        }
+        Ok(marks)
+    }
 }
 
 pub struct Components<'a> {
@@ -208,6 +263,7 @@ pub struct Components<'a> {
     envelopes: BTreeMap<Key, Option<[[f64; 3]; 2]>>,
     /// Each piece's corners, each once, by geometry: what a tilted copy's heights and outline in plan are found from.
     corners: BTreeMap<Key, Vec<Vec<[f64; 3]>>>,
+    symbols: Symbols,
 }
 
 impl<'a> Components<'a> {
@@ -219,7 +275,13 @@ impl<'a> Components<'a> {
             extremes: BTreeMap::new(),
             envelopes: BTreeMap::new(),
             corners: BTreeMap::new(),
+            symbols: Symbols::default(),
         }
+    }
+
+    /// Place the local marks of the variant in the component's own frame.
+    pub fn marks(&mut self, c: &Component, detail: Option<crate::graphics::Detail>) -> Vec<(crate::object::Mark, crate::object::Ink)> {
+        self.model.placed_component_marks(c, detail, None, Some(&mut self.symbols))
     }
 
     /// Supported local form envelopes, placed without building any triangles.

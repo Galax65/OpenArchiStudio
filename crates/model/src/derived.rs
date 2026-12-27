@@ -18,6 +18,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+mod values;
+
 const SHIFT: u32 = 10;
 
 fn bucket(g: &Guid) -> u16 {
@@ -748,6 +750,8 @@ pub struct Derived {
     /// Each component shape's pieces in its own axes, with the objects they were made of: shared by the model's copies, so a
     /// plan drawn again (a pan, an edit) makes no object's geometry again.
     shapes: Arc<Mutex<KeptShapes>>,
+    /// Dimensions, holes, plan and 3D all ask for the same variant.
+    values: Arc<Mutex<values::Values>>,
     pub(crate) operators: Mutex<crate::solid_cuts::Operators>,
     /// Geometry proven identical for the purpose of solid operations only.
     pub(crate) cuts: crate::solid_results::Cache,
@@ -1275,6 +1279,7 @@ impl Clone for Derived {
             looks: Mutex::new(Vec::new()),
             parent_looks: self.looks.lock().map(|l| l.clone()).unwrap_or_default(),
             shapes: Arc::clone(&self.shapes),
+            values: Arc::clone(&self.values),
             operators: Mutex::default(),
             cuts: self.cuts.clone(),
             framing: Mutex::new(None),

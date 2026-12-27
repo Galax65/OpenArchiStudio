@@ -5413,7 +5413,14 @@ pub struct OpeningType {
 struct EvaluatedOpening<'a> {
     object: &'a ObjectDefinition,
     wall: f64,
-    values: BTreeMap<String, crate::object::Val>,
+    values: Arc<BTreeMap<String, crate::object::Val>>,
+}
+
+#[derive(Clone, Copy)]
+enum OpeningView {
+    All,
+    Marks(crate::graphics::Detail),
+    Plan { detail: crate::graphics::Detail, symbolic: bool },
 }
 
 /// What a door or a window can turn over: a swing door's hinge (`hand`) and the side it opens to (`facing`), a
@@ -7269,7 +7276,7 @@ impl Model {
     pub fn component_adaptive_evaluation(&self, c: &Component) -> Result<crate::adaptive::Evaluation, String> {
         let object = self.objects.get(&c.object).ok_or("Unknown object")?;
         let definition = object.adaptive.as_ref().ok_or("Object is not adaptive")?;
-        let values = object.values(&c.type_name, &c.params)?;
+        let values = self.component_values(c)?;
         Ok(definition.evaluate(&values, c.adaptive.as_ref().unwrap_or(&definition.preview)))
     }
 
@@ -7291,14 +7298,19 @@ impl Model {
         placement.frames.iter().filter_map(|(n, f)| f.from_local(axes, c.mirrored).ok().map(|f| (*n, f))).collect()
     }
 
+    pub(crate) fn object_overrides<'a>(
+        f: &ObjectDefinition,
+        params: &'a BTreeMap<String, serde_json::Value>,
+    ) -> BTreeMap<&'a String, &'a serde_json::Value> {
+        params.iter().filter(|(name, _)| f.parameters.iter().any(|p| p.name == **name)).collect()
+    }
+
     /// What component `c`'s shape in its own axes is built from: its object, type, mirroring, and of its own values those its
     /// object evaluates, with its adaptive placement. Paint, phase, design-option and project parameters' values live in
     /// `params` too, but no form reads them ([`crate::object::ObjectDefinition::values`] reads its own parameters by name), so copies
     /// differing only in them, as an IFC's copies of one shape do, are built once.
     pub(crate) fn uncut_shape_key(&self, c: &Component) -> crate::component_geometry::Key {
-        let params = self.objects.get(&c.object).map(|object| {
-            c.params.iter().filter(|(name, _)| object.parameters.iter().any(|p| p.name == **name)).collect::<BTreeMap<_, _>>()
-        });
+        let params = self.objects.get(&c.object).map(|object| Self::object_overrides(object, &c.params));
         let key = serde_json::to_string(&(&params, &c.adaptive)).unwrap_or_default();
         (c.object.clone(), c.type_name.clone(), c.mirrored, key)
     }
@@ -7326,7 +7338,7 @@ impl Model {
 
     pub fn uncut_pieces(&self, c: &Component) -> Vec<Piece> {
         let Some(f) = self.objects.get(&c.object) else { return Vec::new() };
-        let Ok(pieces) = f.values(&c.type_name, &c.params).and_then(|v| f.pieces_at(&v, c.adaptive.as_ref())) else { return Vec::new() };
+        let Ok(pieces) = self.component_values(c).and_then(|v| f.pieces_at(&v, c.adaptive.as_ref())) else { return Vec::new() };
         if !c.mirrored {
             return pieces;
         }
@@ -7377,6 +7389,16 @@ impl Model {
         detail: Option<crate::graphics::Detail>,
         snap: Option<&mut dyn FnMut(crate::object::PlanSnap)>,
     ) -> Vec<(crate::object::Mark, crate::object::Ink)> {
+        self.placed_component_marks(c, detail, snap, None)
+    }
+
+    pub(crate) fn placed_component_marks(
+        &self,
+        c: &Component,
+        detail: Option<crate::graphics::Detail>,
+        snap: Option<&mut dyn FnMut(crate::object::PlanSnap)>,
+        symbols: Option<&mut crate::component_geometry::Symbols>,
+    ) -> Vec<(crate::object::Mark, crate::object::Ink)> {
         let Some(f) = self.objects.get(&c.object) else { return Vec::new() };
         if f.symbols.is_empty() && (snap.is_none() || f.plan_points.is_empty()) {
             return Vec::new();
@@ -7387,13 +7409,17 @@ impl Model {
             return Vec::new();
         }
         // An offset the checks would refuse (a tool's preview isn't checked) moves nothing.
-        let marks = f.values(&c.type_name, &c.params).and_then(|v| {
+        let marks = self.component_values(c).and_then(|v| {
             let by = crate::object::symbol_offset(&v).unwrap_or(P2(0.0, 0.0));
-            match detail {
+            let draw = || match detail {
                 Some(d) => f.marks_in(&v, d),
                 None => f.marks_tagged(&v),
-            }
-            .map(|m| (m, by, v))
+            };
+            let drawn = match symbols {
+                Some(s) => s.marks(c, f, detail, draw),
+                None => draw().map(Arc::new),
+            };
+            drawn.map(|m| (m, by, v))
         });
         let Ok((marks, by, values)) = marks else { return Vec::new() };
         let flip = if c.mirrored { -1.0 } else { 1.0 };
@@ -7410,7 +7436,7 @@ impl Model {
                 snap(crate::object::PlanSnap { at: place(p.at), ..p });
             }
         }
-        marks.into_iter().map(|(k, _, ink)| (k.map(place), ink)).collect()
+        marks.iter().map(|(k, _, ink)| (k.map(place), ink.clone())).collect()
     }
 
     /// Where component `c`'s plan symbols have their origin, when its Symbol Offset ([`crate::object::SYMBOL_OFFSET_X`]) moves
@@ -7424,7 +7450,7 @@ impl Model {
             return None;
         }
         let placed = self.component_placement(c);
-        let by = f.values(&c.type_name, &c.params).ok().and_then(|v| crate::object::symbol_offset(&v).ok())?;
+        let by = self.component_values(c).ok().and_then(|v| crate::object::symbol_offset(&v).ok())?;
         if !placed.upright || by == P2(0.0, 0.0) {
             return None;
         }
@@ -7446,7 +7472,7 @@ impl Model {
         if !placed.upright || self.placed_by_points(c) {
             return Vec::new();
         }
-        let Ok(values) = f.values(&c.type_name, &c.params) else { return Vec::new() };
+        let Ok(values) = self.component_values(c) else { return Vec::new() };
         let Ok(flexed) = f.flexed(&values) else { return Vec::new() };
         let flip = if c.mirrored { -1.0 } else { 1.0 };
         let place = |p: [f64; 3]| {
@@ -7481,8 +7507,7 @@ impl Model {
     /// has none, or the point doesn't work out.
     pub fn component_room_point(&self, c: &Component) -> [f64; 3] {
         let placed = self.component_placement(c);
-        let local =
-            self.objects.get(&c.object).and_then(|f| f.values(&c.type_name, &c.params).ok().and_then(|v| f.room_point(&v).ok().flatten()));
+        let local = self.objects.get(&c.object).and_then(|f| self.component_values(c).ok().and_then(|v| f.room_point(&v).ok().flatten()));
         let Some([x, y, z]) = local else { return placed.insertion };
         placed.place([x, if c.mirrored { -y } else { y }, z])
     }
@@ -8703,7 +8728,7 @@ impl Model {
             return Err(format!("object `{name}` isn't a {} object", e.category()));
         }
         let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.opening_depth_at(w, o.offset));
-        let values = f.values_in(&o.type_name, &o.params, wall)?;
+        let values = self.derived.opening_values(&self.objects, o, wall)?;
         let number = |key: &str| match values.get(key) {
             Some(crate::object::Val::Number(x)) => Some(*x),
             _ => None,
@@ -8807,11 +8832,11 @@ impl Model {
 
     /// A door's or window's height, as its type or object says; 0 where neither does.
     fn opening_rise(&self, o: &Opening) -> f64 {
-        let Some(name) = &o.object else {
+        if o.object.is_none() {
             return self.types.door.get(&o.type_name).or_else(|| self.types.window.get(&o.type_name)).map_or(0.0, |t| t.height);
-        };
+        }
         let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.opening_depth_at(w, o.offset));
-        match self.objects.get(name).and_then(|f| f.values_in(&o.type_name, &o.params, wall).ok()) {
+        match self.derived.opening_values(&self.objects, o, wall).ok() {
             Some(v) => match v.get(crate::object::HEIGHT) {
                 Some(crate::object::Val::Number(h)) => *h,
                 _ => 0.0,
@@ -8915,20 +8940,35 @@ impl Model {
     /// Project-owned industrial doors use the same pieces for their generated equipment; none for an ordinary project type
     /// or an object that doesn't build.
     pub fn opening_local(&self, e: &Element) -> Option<(Vec<Piece>, Vec<crate::object::Tagged>)> {
-        self.opening_local_at(e, None)
+        self.opening_local_at(e, OpeningView::All)
     }
 
-    /// [`Model::opening_local`], its marks those a plan at `detail` draws if it says.
-    fn opening_local_at(&self, e: &Element, detail: Option<crate::graphics::Detail>) -> Option<(Vec<Piece>, Vec<crate::object::Tagged>)> {
+    fn opening_local_at(&self, e: &Element, view: OpeningView) -> Option<(Vec<Piece>, Vec<crate::object::Tagged>)> {
         let (Element::Door(o) | Element::Window(o)) = e else { return None };
         let (pieces, marks) = if let Some(name) = &o.object {
             let f = self.objects.get(name)?;
-            let values = f.values_in(&o.type_name, &o.params, self.opening_depth_at(self.wall(o.host)?, o.offset)).ok()?;
-            let marks = match detail {
-                Some(d) => f.marks_in(&values, d),
-                None => f.marks_tagged(&values),
+            let values = self.derived.opening_values(&self.objects, o, self.opening_depth_at(self.wall(o.host)?, o.offset)).ok()?;
+            let marks = match view {
+                OpeningView::All => f.marks_tagged(&values),
+                OpeningView::Marks(d) | OpeningView::Plan { detail: d, .. } => f.marks_in(&values, d),
             };
-            (f.pieces(&values).ok()?, marks.ok()?)
+            let mut pieces = f.pieces(&values).ok()?;
+            if let OpeningView::Plan { detail, symbolic } = view {
+                // opening_pieces requires valid marks at every detail, but a broken hidden
+                // symbol must not suppress valid marks at this detail (e.g. in a preview).
+                let symbol_only = symbolic && marks.as_ref().is_ok_and(|m| !m.is_empty());
+                let all_valid = || {
+                    let filtered = !f.nested.is_empty()
+                        || f.symbols.iter().any(|s| !s.visibility.unwrap_or(crate::object::visibility::SYMBOL_DEFAULT).at(detail));
+                    if filtered { f.marks_tagged(&values).is_ok() } else { marks.is_ok() }
+                };
+                if symbol_only || !all_valid() {
+                    pieces.clear();
+                }
+                (pieces, marks.unwrap_or_default())
+            } else {
+                (pieces, marks.ok()?)
+            }
         } else {
             let t = self.opening_type(e)?;
             let operation = t.operation.filter(|op| matches!(e, Element::Door(_)) && op.industrial())?;
@@ -8971,7 +9011,7 @@ impl Model {
         }
         let Some(w) = self.wall(o.host) else { return Vec::new() };
         let depth = self.opening_depth_at(w, o.offset);
-        let Ok(voids) = f.values_in(&o.type_name, &o.params, depth).and_then(|v| f.host_voids(&v)) else {
+        let Ok(voids) = self.derived.opening_values(&self.objects, o, depth).and_then(|v| f.host_voids(&v)) else {
             return Vec::new();
         };
         let (fx, fy) = (if o.flip_hand { -1.0 } else { 1.0 }, if o.flip_facing { -1.0 } else { 1.0 });
@@ -9003,22 +9043,31 @@ impl Model {
     /// The marks a door's or window's object draws in plan, where it stands, each with the subcategory it is drawn in
     /// (`dooropening`; none, its category).
     pub fn opening_marks(&self, e: &Element) -> Vec<crate::object::Tagged> {
-        self.opening_marks_at(e, None)
+        self.opening_placed(e, OpeningView::All).1
     }
 
     /// [`Model::opening_marks`] that a plan at detail level `detail` draws ([`crate::object::ObjectDefinition::marks_in`]).
     pub fn opening_marks_in(&self, e: &Element, detail: crate::graphics::Detail) -> Vec<crate::object::Tagged> {
-        self.opening_marks_at(e, Some(detail))
+        self.opening_placed(e, OpeningView::Marks(detail)).1
     }
 
-    fn opening_marks_at(&self, e: &Element, detail: Option<crate::graphics::Detail>) -> Vec<crate::object::Tagged> {
-        let (Element::Door(o) | Element::Window(o)) = e else { return Vec::new() };
-        let (Some((_, marks)), Some(placed)) = (self.opening_local_at(e, detail), self.opening_placement(o)) else { return Vec::new() };
+    /// The pieces and marks a plan draws, built in a single opening frame.
+    /// Symbolic display falls back to the solids when the view has no marks.
+    pub fn opening_plan(&self, e: &Element, detail: crate::graphics::Detail, symbolic: bool) -> (Vec<Piece>, Vec<crate::object::Tagged>) {
+        self.opening_placed(e, OpeningView::Plan { detail, symbolic })
+    }
+
+    fn opening_placed(&self, e: &Element, view: OpeningView) -> (Vec<Piece>, Vec<crate::object::Tagged>) {
+        let (Element::Door(o) | Element::Window(o)) = e else { return Default::default() };
+        let (Some((pieces, marks)), Some(placed)) = (self.opening_local_at(e, view), self.opening_placement(o)) else {
+            return Default::default();
+        };
+        let pieces = if matches!(view, OpeningView::Plan { .. }) { pieces.iter().map(|pc| placed.piece(pc)).collect() } else { Vec::new() };
         let place = |q: P2| {
             let p = placed.place([q.0, q.1, 0.0]);
             P2(p[0], p[1])
         };
-        marks.into_iter().map(|(k, sub, ink)| (k.map(place), sub, ink)).collect()
+        (pieces, marks.into_iter().map(|(k, sub, ink)| (k.map(place), sub, ink)).collect())
     }
 
     /// The level an element stands on: a door's or window's is its wall's, a tag's its door's or
@@ -15042,13 +15091,15 @@ impl Model {
                     }
                     placement.check().map_err(|e| format!("{who}: {e}"))?;
                 }
-                // Its shape, built once for each object, type and values the project's components have.
+                // Only the unplaced definition is checked here. Each placement, its
+                // adaptive points and the actual subtraction are checked above.
                 let build = || {
-                    f.values(&c.type_name, &c.params)
-                        .and_then(|v| f.pieces(&v).and(f.marks(&v)).and(crate::object::symbol_offset(&v)))
-                        .map(|_| ())
+                    self.component_values(c).and_then(|v| f.pieces(&v).and(f.marks(&v)).and(crate::object::symbol_offset(&v))).map(|_| ())
                 };
-                let built = shapes.check(self.shape_key(c), build);
+                let built = match serde_json::to_string(&Self::object_overrides(f, &c.params)) {
+                    Ok(values) => shapes.check((&c.object, &c.type_name, values), build),
+                    Err(_) => build(),
+                };
                 built.map_err(|e| format!("{who}: {e}"))?;
             }
             Element::Column(col) | Element::StructuralColumn(col) | Element::Footing(col) => {
@@ -16039,7 +16090,7 @@ struct Tally<'a> {
     /// The members each view's detail groups and repeating details place.
     members_placed: BTreeMap<Guid, usize>,
     /// Whether components' shapes build, by object, type and values (as JSON).
-    shapes: ShapeChecks<crate::component_geometry::Key>,
+    shapes: ShapeChecks<(&'a str, &'a str, String)>,
     /// Hosted shapes already checked with their type defaults in this pass.
     opening_shapes: OpeningChecks<'a>,
     /// The project's information element, once seen.
@@ -16889,12 +16940,48 @@ mod tests {
     }
 
     #[test]
+    fn opening_plan_matches_separate_solids_and_marks_at_each_detail() {
+        use crate::graphics::Detail::{Coarse, Fine, Medium};
+        let (mut m, [a, b, thin, narrow]) = doors_in_two_walls();
+        m.objects.get_mut("Test leaf").unwrap().symbols = serde_json::from_value(serde_json::json!([
+            {"line":[[0,0],["Width",50]],"order":20},
+            {"line":[[0,10],[100,10]],"visibility":{"coarse":false,"fine":false},"order":10}
+        ]))
+        .unwrap();
+        let Element::Door(o) = m.elements.get_mut(b).unwrap() else { panic!("expected a door") };
+        o.flip_hand = true;
+        o.frame_offset = 25.;
+        let compare = |m: &Model, id| {
+            let e = m.elements.get(id).unwrap();
+            for detail in [Coarse, Medium, Fine] {
+                for symbolic in [false, true] {
+                    let marks = m.opening_marks_in(e, detail);
+                    let pieces = if symbolic && !marks.is_empty() { Vec::new() } else { m.opening_pieces(e) };
+                    assert_eq!(m.opening_plan(e, detail, symbolic), (pieces, marks));
+                }
+            }
+        };
+        for id in [a, b, thin, narrow] {
+            compare(&m, id);
+        }
+        let e = m.elements.get(b).unwrap();
+        assert!(!m.opening_plan(e, Coarse, true).0.is_empty());
+        assert_eq!(m.opening_plan(e, Medium, true).1.len(), 2);
+        // A bad mark hidden at Fine still invalidates the solids, not the visible mark.
+        m.objects.get_mut("Test leaf").unwrap().symbols[1].line[1][0] = crate::object::Expr::Formula("1 / 0".into());
+        compare(&m, b);
+        let (pieces, marks) = m.opening_plan(m.elements.get(b).unwrap(), Fine, false);
+        assert!(pieces.is_empty());
+        assert_eq!(marks.len(), 1);
+    }
+
+    #[test]
     fn plan_points_follow_instance_edits_reflection_and_rotation_without_extra_marks() {
         let mut m = Model::new("Snapping");
         let object = serde_json::from_value(serde_json::json!({
             "parameters":[{"name":"Span","value":80,"instance":true},{"name":"Extra","kind":"yesno","value":false,"instance":true}],
             "types":{"T":{}},
-            "symbols":[{"line":[[0,0],[100,0]]}],
+            "symbols":[{"line":[[0,0],["Span",20]],"visibility":{"coarse":false,"fine":true}}],
             "plan_points":[{"at":["Span / 2",20],"source_id":7},{"at":[20,30],"source_id":9,"visible":"Extra"}]
         }))
         .unwrap();
@@ -16905,7 +16992,23 @@ mod tests {
         .unwrap();
         let mut points = Vec::new();
         assert_eq!(m.component_marks_at(&c, None, Some(&mut |p| points.push(p))).len(), 1);
+        let inputs = m.component_values(&c).unwrap();
+        let mut other = c.clone();
+        other.mirrored = false;
+        other.params.insert("Project note".into(), serde_json::json!("front"));
+        assert!(Arc::ptr_eq(&inputs, &m.component_values(&other).unwrap()));
+        let mut pass = crate::component_geometry::Components::new(&m);
+        let fine = crate::graphics::Detail::Fine;
+        let original = pass.marks(&c, Some(fine));
+        assert_eq!(original, m.component_marks_in(&c, fine));
+        assert_eq!(pass.marks(&other, Some(fine)), m.component_marks_in(&other, fine));
+        assert_ne!(original, pass.marks(&other, Some(fine)));
+        assert!(pass.marks(&c, Some(crate::graphics::Detail::Coarse)).is_empty());
         c.params.insert("Span".into(), serde_json::json!(140));
+        assert!(!Arc::ptr_eq(&inputs, &m.component_values(&c).unwrap()));
+        assert_ne!(original, pass.marks(&c, Some(fine)));
+        assert_eq!(pass.marks(&c, Some(fine)), m.component_marks_in(&c, fine));
+        assert_eq!(m.component_values(&other).unwrap()["Span"], crate::object::Val::Number(80.));
         m.component_marks_at(&c, None, Some(&mut |p| points.push(p)));
         assert_eq!(points.iter().map(|p| p.at).collect::<Vec<_>>(), [P2(1020., 2040.), P2(1020., 2070.)]);
         c.params.insert("Extra".into(), serde_json::json!(true));
@@ -16978,6 +17081,48 @@ mod tests {
     }
 
     #[test]
+    fn component_validation_reuses_inputs_but_checks_each_placement_and_cut() {
+        let mut m = Model::new("Repeated parts");
+        let object = serde_json::from_value(serde_json::json!({
+            "parameters":[{"name":"Span","value":80,"instance":true}],
+            "types":{"T":{}},
+            "forms":[{"sketch":[{"centre":[0,0],"radius":10}],"from":0,"to":"1000 / (Span - 10)"}]
+        }))
+        .unwrap();
+        m.objects.insert("Test part".into(), object);
+        let mut c: Component = serde_json::from_value(serde_json::json!({
+            "object":"Test part","variant":"T","level":m.guid(100000),"at":[1000,2000]
+        }))
+        .unwrap();
+        c.params.insert("Span".into(), serde_json::json!(110));
+        let plain = m.insert(Element::Component(c.clone()));
+        let cutter = m.insert(wall(c.level, P2(0., 0.), P2(6000., 0.)));
+        c.mirrored = true;
+        c.at = P2(3000., 2000.);
+        c.solid_cuts.push(m.guid(cutter));
+        let cut = m.insert(Element::Component(c.clone()));
+        c.solid_cuts.push(m.guid(cutter));
+        let duplicate = m.insert(Element::Component(c.clone()));
+        c.solid_cuts.clear();
+        c.offset = f64::INFINITY;
+        let misplaced = m.insert(Element::Component(c.clone()));
+        c.offset = 0.;
+        c.params.insert("Span".into(), serde_json::json!(10));
+        let invalid = m.insert(Element::Component(c));
+
+        let mut seen = Tally::default();
+        for id in [plain, cut] {
+            m.check_element(id, m.elements.get(id).unwrap(), &mut seen).unwrap();
+        }
+        assert!(matches!(&seen.shapes, ShapeChecks::Local(map) if map.len() == 1));
+        for id in [duplicate, misplaced, invalid] {
+            let e = m.elements.get(id).unwrap();
+            let error = m.check_element(id, e, &mut Tally::default()).unwrap_err();
+            assert_eq!(m.check_element(id, e, &mut seen), Err(error));
+        }
+    }
+
+    #[test]
     fn opening_validation_reuses_a_default_shape_only_across_batches_of_one_pass() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let shared = OpeningChecks::parallel();
@@ -16998,6 +17143,82 @@ mod tests {
         b.opening(("A", "wide", key.2 + 1), true, build).unwrap();
         OpeningChecks::parallel().opening(key, true, build).unwrap();
         assert_eq!(builds.load(Ordering::Relaxed), 6);
+    }
+
+    #[test]
+    fn opening_validation_keeps_the_rebate_splay_and_frame_of_each_copy() {
+        let (mut m, [a, b, _, _]) = doors_in_two_walls();
+        let outline = |x: &str| {
+            let corners = [
+                [format!("-({x})"), "0".into()],
+                [x.into(), "0".into()],
+                [x.into(), "Height".into()],
+                [format!("-({x})"), "Height".into()],
+            ];
+            (0..4).map(|i| serde_json::json!({"start":corners[i],"end":corners[(i+1)%4]})).collect::<Vec<_>>()
+        };
+        let object = serde_json::from_value(serde_json::json!({
+            "category":"door", "types":{"Leaf":{}},
+            "parameters":[{"name":"Width","value":900},{"name":"Height","value":2100},
+                {"name":"RevealStep","value":30,"instance":true},{"name":"Flare","value":40,"instance":true},
+                {"name":"Frame","value":60,"instance":true}],
+            "forms":[
+                {"plane":"xz","void":true,"cuts":"host","sketch":outline("Width / 2 - RevealStep"),"from":0,"to":"Wall Thickness / 2 + 2"},
+                {"plane":"xz","void":true,"cuts":"host","sketch":outline("Width / 2 + Flare"),"top":outline("Width / 2"),"from":"-Wall Thickness / 2 - 2","to":0},
+                {"plane":"xz","sketch":outline("Width / 2"),"from":0,"to":"Frame"}]
+        })).unwrap();
+        m.objects.insert("Test leaf".into(), object);
+        let geometry = |m: &Model, id| {
+            let e = m.elements.get(id).unwrap();
+            let cuts = m.opening_voids_local(e);
+            assert_eq!(cuts.len(), 2);
+            let widths: Vec<_> = cuts.iter().map(|mesh| mesh.iter().flatten().map(|p| p[0].abs()).fold(0., f64::max)).collect();
+            let body = m.opening_local(e).unwrap().0;
+            let depth = body[0].tris.iter().flatten().map(|p| p[1].abs()).fold(0., f64::max);
+            (widths, depth)
+        };
+        assert_eq!(geometry(&m, a), (vec![420., 490.], 60.));
+        assert_eq!(geometry(&m, a), geometry(&m, b));
+        let Element::Door(o) = m.elements.get_mut(b).unwrap() else { panic!("expected a door") };
+        for (key, value) in [("RevealStep", 50), ("Flare", 80), ("Frame", 75)] {
+            o.params.insert(key.into(), serde_json::json!(value));
+        }
+        assert_eq!(geometry(&m, b), (vec![400., 530.], 75.));
+        assert_eq!(geometry(&m, a), (vec![420., 490.], 60.));
+    }
+
+    #[test]
+    fn opening_validation_shares_only_the_same_resolved_inputs_across_instances_and_edits() {
+        let (m, [a, b, thin, narrow]) = doors_in_two_walls();
+        let inputs = |model: &Model, id| model.evaluate_opening(model.elements.get(id).unwrap()).unwrap().1.unwrap().values;
+        let first = inputs(&m, a);
+        assert!(Arc::ptr_eq(&first, &inputs(&m, b)));
+        assert!(!Arc::ptr_eq(&first, &inputs(&m, thin)));
+        assert!(!Arc::ptr_eq(&first, &inputs(&m, narrow)));
+        let mut edited = m.clone();
+        let Element::Door(o) = edited.elements.get_mut(b).unwrap() else { panic!("expected a door") };
+        o.flip_hand = true;
+        o.offset += 250.;
+        assert!(Arc::ptr_eq(&first, &inputs(&edited, b)));
+        let Element::Door(o) = edited.elements.get_mut(b).unwrap() else { panic!("expected a door") };
+        o.params.insert("Width".into(), serde_json::json!(850));
+        let width = |model: &Model, id| model.opening_dims(model.elements.get(id).unwrap()).unwrap().width;
+        assert_eq!(width(&edited, b), 850.);
+        assert_eq!(width(&edited, a), 900.);
+        assert_eq!(width(&m, b), 900.);
+        let leaf = edited.objects.get_mut("Test leaf").unwrap();
+        leaf.parameters[0].value = serde_json::json!(920);
+        leaf.types.insert("Other".into(), BTreeMap::new());
+        assert_eq!(width(&edited, a), 920.);
+        assert_eq!(width(&edited, b), 850.);
+        assert_eq!(width(&m, a), 900.);
+        let changed = inputs(&edited, a);
+        let Element::Door(o) = edited.elements.get_mut(a).unwrap() else { panic!("expected a door") };
+        o.type_name = "Other".into();
+        assert!(!Arc::ptr_eq(&changed, &inputs(&edited, a)));
+        let Element::Door(o) = edited.elements.get_mut(a).unwrap() else { panic!("expected a door") };
+        o.type_name = "Missing".into();
+        assert!(edited.opening_dims(edited.elements.get(a).unwrap()).is_err());
     }
 
     #[test]

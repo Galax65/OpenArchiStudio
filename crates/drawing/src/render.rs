@@ -2193,7 +2193,7 @@ fn plan_shows_among(m: &Model, key: Guid, n: f64, among: bool) -> (Vec<P2>, Vec<
             Element::Shell(s) if s.level == level => extent.extend(s.outlines(m).into_iter().flatten()),
             Element::Component(c) if c.level == level => {
                 extent.extend(components.outlines(c));
-                for (mark, _) in m.component_marks(c) {
+                for (mark, _) in components.marks(c, None) {
                     extent.extend(mark.points());
                 }
             }
@@ -5640,7 +5640,7 @@ pub(crate) fn plan_raw(
         // The object may say itself what its plan is; one placed as a projection is always its forms.
         let shown = symbol.map(|s| s.display);
         let says = definition.filter(|o| o.plan_forms.is_some() && shown != Some(crate::project_layers::Representation::Projected));
-        let symbol_only = match says.and_then(|o| o.values(&c.type_name, &c.params).ok().and_then(|v| o.draws_forms_in_plan(&v))) {
+        let symbol_only = match says.and_then(|o| m.component_values(c).ok().and_then(|v| o.draws_forms_in_plan(&v))) {
             Some(draws) => !draws,
             None => {
                 has_marks
@@ -5681,7 +5681,7 @@ pub(crate) fn plan_raw(
         // Its symbols are annotation of its level: in that level's plan and ceiling plan, whatever height its forms reach, at
         // the detail levels their Visibility Settings say (Medium and Fine, unless they say).
         if has_marks && (explicit || c.level == level) && (!projected || pieces.is_empty()) {
-            let mut shown = m.component_marks_in(c, d.detail);
+            let mut shown = components.marks(c, Some(d.detail));
             if look.no_fill(id, false) {
                 shown.retain(|(mark, _)| !matches!(mark, crate::object::Mark::Fill { .. } | crate::object::Mark::Mask(_)));
             }
@@ -8063,8 +8063,7 @@ fn opening(
         // Where it is cut, as the plane cuts it (F10: a frame extruded across the wall is cut as its two jambs, not
         // outlined whole); its outline where the cut finds no ring.
         // One shown by its symbol is drawn by that alone, where it has one.
-        let symbols = m.opening_marks_in(e, detail);
-        let pieces = if symbolic && !symbols.is_empty() { Vec::new() } else { m.opening_pieces(e) };
+        let (pieces, symbols) = m.opening_plan(e, detail, symbolic);
         let mut cut_rings: Vec<Vec<P2>> = Vec::new();
         for piece in pieces.iter().filter(|p| p.bottom <= cut && cut < p.top && drawn(p)) {
             let outlines = view3d::level_outlines(&piece.tris, cut);
