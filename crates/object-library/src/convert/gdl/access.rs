@@ -38,6 +38,8 @@ pub(in crate::convert) struct Access {
     layout: Layout,
     unknown_page: bool,
     names: usize,
+    pub(super) delegated: bool,
+    replaced: Option<BTreeSet<String>>,
     pub(super) partial: bool,
 }
 
@@ -95,6 +97,23 @@ fn page(b: &Builder, raw: &str) -> Result<Page> {
 }
 
 impl Access {
+    /// Only one direct call with PARAMETERS ALL has a known correspondence
+    /// to this object's inputs. Helper macros with no panel do not own it.
+    pub(super) fn forwarded(&mut self, replaced: Option<BTreeSet<String>>) -> Result<()> {
+        if self.replaced.is_some() || replaced.is_none() {
+            return Err("ambiguous delegated panel".into());
+        }
+        self.replaced = replaced;
+        Ok(())
+    }
+
+    pub(super) fn incomplete_dialog(&mut self) {
+        self.partial = true;
+        if self.delegated {
+            self.fields.clear();
+        }
+    }
+
     pub(super) fn read(&mut self, b: &mut Builder, op: &str, raw: &str) -> Result<()> {
         if self.rules.len() + self.fields.len() >= 1024 {
             return Err("input rule limit".into());
@@ -189,6 +208,19 @@ impl Access {
                 } else {
                     name(b, field, matches!(op, "ui_infield{2}" | "ui_infield{3}" | "ui_listitem{2}"))?
                 };
+                if self.delegated && !name.is_empty() {
+                    // A shared spelling alone does not bind a macro's local,
+                    // its own default or a reassigned field to the caller.
+                    let input = format!("Input_{name}");
+                    let literal = expr::quoted(field).is_some_and(|(key, rest)| rest.trim().is_empty() && key.eq_ignore_ascii_case(&name));
+                    if !(literal || field.trim().eq_ignore_ascii_case(&name))
+                        || self.unknown_page
+                        || self.replaced.as_ref().is_none_or(|keys| keys.contains(&name))
+                        || !b.vars.get(&name).is_some_and(|v| v == &input || v == &format!("({input} / 1000)"))
+                    {
+                        return Err("unbound delegated field".into());
+                    }
+                }
                 if self.unknown_page {
                     page = Page::default();
                 } else {
@@ -265,7 +297,7 @@ impl Access {
             }
             let mut about = json!({"id":key});
             for (hide, property) in [(false, "locked"), (true, "hidden")] {
-                let condition = self.condition(b, &key, hide).and_then(|expr| fields.bind(b, &expr, params));
+                let condition = self.condition(b, &key, hide).and_then(|expr| fields.bind(b, &expr, params, true));
                 match condition {
                     Ok(test) if test != "0" => about[property] = json!(test),
                     Ok(_) => {}
@@ -286,7 +318,7 @@ impl Access {
                     control["group"] = json!(field.group);
                 }
                 if let Some(test) = &field.guard {
-                    let Ok(test) = fields.bind(b, test, params) else {
+                    let Ok(test) = fields.bind(b, test, params, !self.delegated) else {
                         self.partial = true;
                         continue;
                     };
@@ -336,7 +368,7 @@ struct Inputs<'a> {
 }
 
 impl Inputs<'_> {
-    fn bind(&mut self, b: &Builder, formula: &str, params: &mut Vec<Value>) -> Result<String> {
+    fn bind(&mut self, b: &Builder, formula: &str, params: &mut Vec<Value>, add: bool) -> Result<String> {
         if matches!(formula, "0" | "1") {
             return Ok(formula.to_owned());
         }
@@ -358,7 +390,10 @@ impl Inputs<'_> {
         let missing: BTreeSet<_> = words(&expanded)
             .filter(|word| !self.present.contains(*word) && (word.starts_with("Input_") || self.available.contains_key(*word)))
             .collect();
-        if self.present.len() + missing.len() > MAX_INPUTS || missing.iter().any(|name| !self.available.contains_key(*name)) {
+        if (!add && !missing.is_empty())
+            || self.present.len() + missing.len() > MAX_INPUTS
+            || missing.iter().any(|name| !self.available.contains_key(*name))
+        {
             return Err("unavailable input".into());
         }
         for name in missing {
@@ -395,6 +430,78 @@ fn expand(locals: &[(String, String)], formula: &str, before: usize, depth: usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn delegated(master: &str, panel: &str, rules: &str) -> (Value, Vec<String>) {
+        let entry = |path: &str| Entry { path: path.into(), part: Some(Part::default()), ..Entry::default() };
+        let catalog = Catalog { entries: vec![entry("Panel.gsm")], ..Catalog::default() };
+        let loaded = Loaded::default();
+        let mut caller = source::Scripts::default();
+        let mut b = Builder::new();
+        for key in ["reach", "gap", "lift"] {
+            caller.scalar(key, "length", 800.).unwrap();
+            b.input(&format!("Input_{key}"), "length", json!(800)).unwrap();
+            b.vars.insert(key.into(), format!("(Input_{key} / 1000)"));
+        }
+        for key in ["fixed", "unused"] {
+            caller.scalar(key, "yesno", 1.).unwrap();
+            b.input(&format!("Input_{key}"), "yesno", json!(true)).unwrap();
+            b.vars.insert(key.into(), format!("Input_{key}"));
+        }
+        let mut def = b.data.clone();
+        def["parameters"].as_array_mut().unwrap().truncate(4);
+        let mut called = caller.clone();
+        called.by_role.insert("UISC".into(), panel.into());
+        loaded.macros.borrow_mut().insert(("panel".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
+        caller.by_role.insert("1DSC".into(), master.into());
+        caller.by_role.insert("VLSC".into(), rules.into());
+        let (_, access) = lists::told(&catalog, &loaded, &entry("Main.gsm"), &caller, &mut b);
+        let mut issues = Vec::new();
+        let sizes = [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")];
+        assert!(access.apply(&b, &mut def, sizes, &mut issues).is_empty());
+        assert_eq!(def["parameters"].as_array().unwrap().len(), 4);
+        (def, issues)
+    }
+
+    #[test]
+    fn delegated_panels_follow_the_master_call_and_keep_the_original_inputs() {
+        let (def, issues) = delegated(
+            "if glob_script_type = 4 then call 'Panel' parameters all localKind = 1",
+            "ui_page 1,-1,'Section'\nui_infield 'fixed',0,0,80,18\n\
+             ui_page 2,1,'Label'\nif fixed then ui_infield{3} 'Reach',0,0,80,18 ui_tooltip 'Width'",
+            "",
+        );
+        let control = &def["parameters"][0]["input"]["controls"][0];
+        assert_eq!(control["show"], "Input_fixed", "{issues:?}");
+        assert_eq!(control["parent"], 1);
+        assert_eq!(control["page"], 2);
+        assert_eq!(control["tooltip"], "Width");
+        assert_eq!(def["parameters"][3]["input"]["controls"][0]["title"], "Section");
+    }
+
+    #[test]
+    fn delegated_panels_reject_overrides_reassignments_and_unavailable_guards() {
+        let (def, issues) = delegated(
+            "if glob_script_type = 4 then call 'Panel' parameters all gap = gap",
+            "ui_page 1,-1,'Sizes'\nui_infield 'reach',0,0,80,18\nui_infield 'gap',0,20,80,18\n\
+             lift = reach\nui_infield 'lift',0,40,80,18\nif unused then ui_infield 'fixed',0,60,80,18",
+            "hideparameter 'reach'\nif fixed then lock 'reach'",
+        );
+        let reach = &def["parameters"][0]["input"];
+        assert_eq!(reach["hidden"], "1");
+        assert_eq!(reach["locked"], "Input_fixed");
+        assert_eq!(reach["controls"][0]["title"], "Sizes");
+        assert!(def["parameters"].as_array().unwrap()[1..].iter().all(|p| p["input"]["controls"].is_null()));
+        assert!(issues.iter().any(|issue| issue.contains("custom controls")));
+    }
+
+    #[test]
+    fn delegated_panels_never_mix_calls_or_claim_an_unforwarded_field() {
+        for master in ["call 'Panel' parameters reach = reach", "call 'Panel' parameters all\ncall 'Panel' parameters all"] {
+            let (def, issues) = delegated(master, "ui_page 1,-1,'Sizes'\nui_infield 'reach',0,0,80,18", "");
+            assert!(def["parameters"][0]["input"]["controls"].is_null(), "{master}");
+            assert!(issues.iter().any(|issue| issue.contains("custom controls")));
+        }
+    }
 
     fn panels(ui: &str) -> Conversion {
         let entry = Entry {

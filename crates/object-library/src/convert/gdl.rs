@@ -1474,6 +1474,10 @@ impl Context<'_> {
             }
             self.warn(&format!("macro {} read at the revision its library has", short(name)));
         }
+        let panel = role == "UISC"
+            && self.access.as_ref().is_some_and(|access| access.delegated)
+            && scripts.by_role.get("UISC").is_some_and(|s| !s.trim().is_empty());
+        let mut replaced = None;
         let mut params = Variables { values: scripts.constants.clone(), ..Default::default() };
         for (k, &(kind, x)) in &scripts.fields {
             params.insert(k.clone(), if kind == "length" { (x / 1000.).to_string() } else { x.to_string() });
@@ -1492,6 +1496,9 @@ impl Context<'_> {
             {
                 // ALL passes the caller's parameters, never temporary variables.
                 // Explicit named arguments following ALL take precedence.
+                if panel && scope.in_master && self.stack.len() == 1 && b.guard.is_none() {
+                    replaced = Some(BTreeSet::new());
+                }
                 for key in &scope.parameters {
                     if let Some(value) = b.vars.get(key) {
                         params.insert(key.clone(), value.clone());
@@ -1507,6 +1514,9 @@ impl Context<'_> {
                 let (k, v) = pair.split_once('=').ok_or("expected named macro arguments")?;
                 let key = expr::key(b, k)?;
                 let value = Binding::read(b, v)?;
+                if let Some(keys) = &mut replaced {
+                    keys.insert(key.clone());
+                }
                 params.remove(&format!("{}{key}", labels::INPUT));
                 if let Binding::Text(text) = &value
                     && let Some(template) = labels::passing(b, v, text)
@@ -1524,6 +1534,9 @@ impl Context<'_> {
                     params.insert(key.clone(), near);
                 }
             }
+        }
+        if panel && let Some(access) = &mut self.access {
+            access.forwarded(replaced)?;
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
@@ -2361,7 +2374,7 @@ impl Context<'_> {
             && ((scope.role == "VLSC" && matches!(op.as_str(), "lock" | "unlock" | "hideparameter"))
                 || (scope.role == "UISC" && op.starts_with("ui_")))
         {
-            if access.read(b, &op, rest).is_err() {
+            if (access.delegated && (scope.in_master || self.stack.len() != 2)) || access.read(b, &op, rest).is_err() {
                 access.partial = true;
             }
             return Ok(());
