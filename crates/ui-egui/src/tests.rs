@@ -913,6 +913,61 @@ fn pace_cuts_the_events_of_a_frame_after_each_button_and_holds_the_rest_in_order
 }
 
 #[test]
+fn pace_keeps_a_press_and_its_release_in_one_frame_when_the_pointer_stays_within_the_click_distance() {
+    let mut app = BimApp::new(Session::new());
+    let a = pos2(1.0, 1.0);
+    let far = pos2(100.0, 100.0);
+    let mut events = vec![Event::PointerMoved(a), button(a, true), button(a, false), Event::PointerMoved(far)];
+    assert!(app.pace(&mut events), "what follows the click waits for the next frame");
+    assert_eq!(events, [Event::PointerMoved(a), button(a, true), button(a, false)], "the click stays whole");
+    let mut rest = Vec::new();
+    assert!(!app.pace(&mut rest));
+    assert_eq!(rest, [Event::PointerMoved(far)]);
+}
+
+#[test]
+fn one_press_and_release_in_one_frame_is_one_click() {
+    let mut h = app("");
+    tool(&mut h, "Wall");
+    let at = h.state().screen(P2(1000.0, 1000.0));
+    deliver(&mut h, vec![Event::PointerMoved(at), button(at, true), button(at, false)]);
+    assert_eq!(h.state().tool, Tool::Wall(vec![P2(1000.0, 1000.0)]), "one click makes one point");
+}
+
+#[test]
+fn slow_frames_stretch_the_click_limit_and_fast_ones_keep_the_default() {
+    let default = egui::InputOptions::default().max_click_duration;
+    let fast = app("");
+    assert_eq!(fast.ctx.options(|o| o.input_options.max_click_duration), default, "a fast render keeps egui's 0.8 s limit");
+    let mut slow = app_at("", 1.0);
+    for _ in 0..3 {
+        slow.step();
+    }
+    let stretched = slow.ctx.options(|o| o.input_options.max_click_duration);
+    assert!(stretched >= 2.5, "1 s frames stretch the click limit with room: {stretched}");
+}
+
+#[test]
+fn a_slow_frame_click_on_a_menu_opens_it_on_the_first_click() {
+    let mut h = app_at("", 1.0);
+    let at = highest(&h, menu_heading("Document")).unwrap().rect().center();
+    deliver(&mut h, vec![Event::PointerMoved(at), button(at, true), button(at, false)]);
+    assert!(egui::Popup::is_any_open(&h.ctx), "one click on a 1 s frame opens the menu");
+}
+
+#[test]
+fn a_click_split_across_two_slow_frames_still_opens_a_menu() {
+    let mut h = app_at("", 1.0);
+    for _ in 0..2 {
+        h.step();
+    }
+    let at = highest(&h, menu_heading("Document")).unwrap().rect().center();
+    deliver(&mut h, vec![Event::PointerMoved(at), button(at, true)]);
+    deliver(&mut h, vec![button(at, false)]);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the release in the next 1 s frame is still a click");
+}
+
+#[test]
 fn a_click_is_made_where_the_button_went_down_not_where_the_hand_had_got_to_by_the_frames_end() {
     let mut h = app("");
     tool(&mut h, "Wall");
