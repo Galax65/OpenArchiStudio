@@ -30,6 +30,8 @@ pub mod compound;
 
 pub mod index;
 
+mod lap;
+
 mod overlap;
 
 pub mod profile;
@@ -2358,6 +2360,7 @@ pub(crate) enum MeasuredEnd {
     Inset { primary: EndBand, alternate: Option<EndBand> },
     Lining { strip: EndBand, depth: f64, add: bool },
     Step { inner: P2, above: Option<f64> },
+    Lap { inset: f64, joint: lap::Joint },
 }
 
 impl MeasuredEnd {
@@ -2366,6 +2369,9 @@ impl MeasuredEnd {
     }
 
     fn inset(&self, z: Option<f64>) -> f64 {
+        if let Self::Lap { inset, .. } = self {
+            return *inset;
+        }
         let Self::Inset { primary, alternate } = self else { return 0. };
         let Some(z) = z else { return primary.shared };
         let within = |b: &EndBand| b.bottom <= z && z < b.top;
@@ -2822,6 +2828,12 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
         return Some(cap);
     }
     let layers = |w: &Wall| m.type_layers("wall", &w.type_name);
+    if w.location == Location::Centre
+        && arms.len() >= 3
+        && let Some(cap) = lap::measured(m, id, end, &arms, plain)
+    {
+        return Some(cap);
+    }
     // At a centred ordered end the bodies can touch well beyond
     // their reference segments. Such a wall has no share in this
     // corner, even if its thickness puts the node inside its body.
@@ -3240,6 +3252,10 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
         out = section.sweep(m, w, out);
     }
     for (end, cap) in [(false, first), (true, last)] {
+        if let Some(MeasuredEnd::Lap { joint, .. }) = cap {
+            out = joint.apply(m, id, out);
+            continue;
+        }
         let Some(MeasuredEnd::Lining { strip, depth, add }) = cap else { continue };
         let s = if end { len } else { 0. };
         let t = if end == add { s + strip.shared } else { s - strip.shared };

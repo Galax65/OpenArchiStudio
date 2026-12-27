@@ -839,6 +839,65 @@ mod tests {
         }
     }
 
+    #[test]
+    fn ordered_lap_takeoff_separates_a_low_return_from_the_outer_corner() {
+        // Two pairs of bends share the middle axis. One wider end
+        // passes through its corner; the opposite one stops short.
+        for (thin, wide, low, left, right) in [(160., 360., 90., 30., 50.), (220., 500., 180., 45., 20.)] {
+            let mut s = Session::new();
+            for (name, width) in [("Kerb", thin), ("Back", wide)] {
+                let layer = json!({"function":"structure","thickness":width});
+                s.execute("type", &json!({"category":"wall","name":name,"layers":[layer]})).unwrap();
+            }
+            let (len, arm, high) = (3200., 1400., 2600.);
+            let [a, b, run, first, back, last] = [
+                ("Kerb", low, 1, [[0., -arm], [0., 0.]]),
+                ("Kerb", low, 2, [[len, 0.], [len, arm]]),
+                ("Kerb", low, 3, [[0., 0.], [len, 0.]]),
+                ("Back", high, 4, [[len + right, arm + 100.], [len + right, 0.]]),
+                ("Back", high, 5, [[len + right, 0.], [-left, 0.]]),
+                ("Back", high, 6, [[-left, 0.], [-left, -arm - 100.]]),
+            ]
+            .map(|(name, height, rank, points)| {
+                let args = json!({"type":name,"height":height,"takeoff_order":[2,rank],"points":points});
+                s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap()
+            });
+            let check = |s: &Session| {
+                let (half, reach) = (thin / 2., wide / 2.);
+                // Sum the disjoint halves of the shoulder and subtract the
+                // same pieces at the receiving face. Both terminals must
+                // respect their unequal heights.
+                let branch = ((arm + reach) + (arm - half)) * half * low;
+                let length = len + left + right;
+                let notch = (wide + (reach - half)) * half * low;
+                for (id, face, volume) in [
+                    (a, (arm + reach) * low, branch),
+                    (b, (arm - half) * low, branch),
+                    (run, len * low, len * low * thin),
+                    (first, (arm + 100. + reach) * high, (arm + 100. + reach) * high * wide),
+                    (last, (arm + 100. - reach) * high, (arm + 100. - reach) * high * wide),
+                    (back, length * high - thin * low, length * high * wide - notch),
+                ] {
+                    let q = s.model.quantities(id).unwrap();
+                    assert!((q.areas.net - face).abs() < 0.01, "{id} area {} vs {face}", q.areas.net);
+                    assert!((q.volume - volume).abs() < 0.01, "{id} volume {} vs {volume}", q.volume);
+                    assert!(q.areas.openings.abs() < 0.01);
+                }
+            };
+            check(&s);
+            s.execute("move", &json!({"ids":[first,back,last],"by":[0,0,600]})).unwrap();
+            let plain = |s: &Session| {
+                let q = s.model.quantities(run).unwrap();
+                assert!((q.volume - (len - thin) * thin * low).abs() < 0.01);
+            };
+            plain(&s);
+            s.execute("undo", &json!({})).unwrap();
+            check(&s);
+            s.execute("redo", &json!({})).unwrap();
+            plain(&s);
+        }
+    }
+
     fn rebated_wall(y0: i32, y1: i32) -> (Session, u64) {
         wall_with_deck(&[[-100, y0], [4300, y0], [4300, y1], [-100, y1]], 2900)
     }
