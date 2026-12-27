@@ -141,8 +141,8 @@ pub struct Tri {
     /// `curve` names, and none where the mesh gave it no face. Two faces in one plane are two, so what a pick and a work plane
     /// take is the face clicked, not every triangle lying level with it.
     pub face: Option<u32>,
-    /// Its form's Visibility Settings, packed with its component's x axis ([`crate::object::visibility::packed`]); 0 for
-    /// anything drawn in every view.
+    /// Its form's visibility, component axis and solar shadows ([`crate::object::visibility::Shadow::packed`]).
+    /// Zero means visible in every view with the usual shadow settings.
     pub vis: u32,
     /// Low byte: the visibility tag (stair or railing). The two over it
     /// identify separate panes of a glazed door, the highest a shell's layer.
@@ -2031,17 +2031,17 @@ pub fn solids_in_with(
                 let cut = m.objects.get(&c.object).is_some_and(crate::object::ObjectDefinition::cuts_in_views);
                 let x = m.component_placement(c).axes[0];
                 for piece in components.solids(c) {
-                    let color = m.materials.get(&piece.material).map_or(COMPONENT, |x| Rgb(x.color[0], x.color[1], x.color[2]));
+                    let (color, tex) = object_finish(m, id, &piece, COMPONENT);
                     out.push(Solid::Mesh {
                         owner: id,
                         color,
-                        tex: skin(m, &piece.material),
+                        tex,
                         tris: piece.tris,
                         caps: piece.caps,
                         round: piece.round,
                         shared: false,
                         cut,
-                        vis: crate::object::visibility::packed(piece.vis, P2(x[0], x[1])),
+                        vis: piece.shadow.packed(piece.vis, P2(x[0], x[1])),
                         part: 0,
                     });
                 }
@@ -2235,11 +2235,10 @@ pub fn solids_in_with(
                     let cut = o.object.as_ref().and_then(|f| m.objects.get(f)).is_none_or(crate::object::ObjectDefinition::cuts_in_views);
                     let x = m.opening_frame(o).map_or(P2(1.0, 0.0), |(_, u, _)| u);
                     for (index, piece) in pieces.into_iter().enumerate() {
-                        let tex = skin(m, &piece.material);
+                        let (color, tex) = object_finish(m, id, &piece, fallback);
                         // Preserve the part across all faces of each glass
                         // leaf, including its sides and any cuts.
                         let pane = if matches!(e, Element::Door(_)) && tex >> 24 != 0 { index as u32 + 1 } else { 0 };
-                        let color = m.materials.get(&piece.material).map_or(fallback, |x| Rgb(x.color[0], x.color[1], x.color[2]));
                         out.push(Solid::Mesh {
                             owner: id,
                             color,
@@ -2249,7 +2248,7 @@ pub fn solids_in_with(
                             round: piece.round,
                             shared: false,
                             cut,
-                            vis: crate::object::visibility::packed(piece.vis, x),
+                            vis: piece.shadow.packed(piece.vis, x),
                             part: pane << 8,
                         });
                     }
@@ -2320,6 +2319,43 @@ fn prism(out: &mut Vec<Tri>, owner: Id, (color, tex): (Rgb, u32), face: &[P3], r
 /// In model millimetres. Independently placed parts may miss their
 /// intended plane by a few microns after a round trip through a CAD file.
 pub const FLUSH: f64 = 0.01;
+
+/// A project material overrides the local colour, which may come from the model's pen set.
+fn object_finish(m: &Model, id: Id, piece: &crate::object::Piece, fallback: Rgb) -> (Rgb, u32) {
+    if let Some(material) = m.materials.get(&piece.material) {
+        let [r, g, b] = material.color;
+        return (Rgb(r, g, b), skin(m, &piece.material));
+    }
+    match piece.tint {
+        Some(crate::object::Tint::Color([r, g, b], clear)) => (Rgb(r, g, b), u32::from(clear) << 24),
+        Some(crate::object::Tint::Pen(pen)) => {
+            let pen = if pen == 0 { m.element_pen(id).unwrap_or_default() } else { pen };
+            let color = m.pen_sets.sets.get(&m.pen_sets.model).and_then(|set| set.entry(pen)).map_or(fallback, |entry| {
+                let [r, g, b] = entry.rgb;
+                Rgb(r, g, b)
+            });
+            (color, 0)
+        }
+        None => (fallback, 0),
+    }
+}
+
+#[test]
+fn part_material_local_rgb_and_model_pen_reach_the_mesh_without_a_texture_index() {
+    let m = Model::new("Coatings");
+    let def: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
+        "types":{"T":{}},
+        "forms":[{"profile":[[0,0],[100,0],[100,50],[0,50]],"from":0,"to":40,"tint":{"rgb":[1,0.2,0.6],"transparency":0.65}},
+                 {"profile":[[0,0],[100,0],[100,50],[0,50]],"from":40,"to":60,"tint":{"pen":3}}]
+    }))
+    .unwrap();
+    let values = def.values("T", &BTreeMap::new()).unwrap();
+    let pieces = def.pieces(&values).unwrap();
+    let fallback = Rgb(2, 3, 4);
+    assert_eq!(object_finish(&m, 1, &pieces[0], fallback), (Rgb(255, 51, 153), 65 << 24));
+    let [r, g, b] = m.pen_sets.sets[&m.pen_sets.model].entry(3).unwrap().rgb;
+    assert_eq!(object_finish(&m, 1, &pieces[1], fallback), (Rgb(r, g, b), 0));
+}
 
 /// What a library material gives what is made of it: in the low 22 bits the surface id, one more than where it is in the
 /// library's order (0 for none), and in the high 8 how see-through it is, percent.

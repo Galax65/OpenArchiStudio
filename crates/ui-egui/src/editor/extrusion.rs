@@ -184,7 +184,16 @@ impl BimApp {
         }
         let (mut visible, mut void, mut edit_visibility) = (false, None, false);
         group(ui, msg!("Constraints"), |ui| {
-            if f.mesh() {
+            if let Some(text) = &mut f.inscription {
+                if f.original.inscription.as_ref().is_some_and(|l| l.parts.is_empty()) {
+                    ui.label(t("Text"));
+                    let w = width(ui);
+                    field(ui, format!("{} {}", t("Text"), i + 1), &mut text.value, w);
+                    ui.end_row();
+                }
+                number_row(ui, Some(units), msg!("Height"), &mut text.height, &values, &mut links, ((Field::Form(Slot::Radius), i), None));
+                number_row(ui, None, msg!("Rotation"), &mut text.angle, &values, &mut links, ((Field::Form(Slot::Rotation), i), None));
+            } else if f.mesh() {
                 ui.label(t("Mesh"));
                 let made = match &f.original.polyhedron {
                     Some(faces) => tf("{} faces, placed by formulas", &[&faces.faces.len().to_string()]),
@@ -267,6 +276,11 @@ impl BimApp {
         });
         group(ui, msg!("Identity Data"), |ui| {
             let l = ui.label(t("Solid/Void"));
+            if f.inscription.is_some() {
+                ui.label(t("Solid"));
+                ui.end_row();
+                return;
+            }
             let name = |v: bool| if v { t("Void") } else { t("Solid") };
             let c =
                 ComboBox::from_id_salt(("form-solid-void", i)).selected_text(name(f.void)).width(width(ui)).truncate().show_ui(ui, |ui| {

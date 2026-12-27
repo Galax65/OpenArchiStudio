@@ -1564,6 +1564,10 @@ pub struct DimensionChain3D {
     /// moves the same working point on its 3D bounding box.
     #[serde(default)]
     pub anchors: [Option<DimensionHost>; 2],
+    /// Evidence for an endpoint without a live anchor. An absent value
+    /// means that its origin was not established, even on a hidden span.
+    #[serde(default, skip_serializing_if = "no_witness_sources")]
+    pub witness_sources: [Option<DimensionWitnessSource>; 2],
     #[serde(default)]
     pub detached: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1578,6 +1582,38 @@ pub struct DimensionChain3D {
     pub label: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lettering: Option<Box<crate::dims::NumberStyle>>,
+}
+
+/// A point explicitly fixed in space or a broken reference in the source
+/// document. The identifiers describe the original records and never act
+/// as links to a nearby element, even if its geometry coincides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DimensionWitnessSource {
+    Independent,
+    /// The reference record in the document. The element it referred to is unknown.
+    MissingElement {
+        reference: Guid,
+    },
+    /// The source host is known, but its list of vertex IDs no longer contains this key.
+    MissingVertex {
+        element: Guid,
+        vertex: u32,
+    },
+}
+
+fn no_witness_sources(sources: &[Option<DimensionWitnessSource>; 2]) -> bool {
+    sources.iter().all(Option::is_none)
+}
+
+impl DimensionWitnessSource {
+    fn valid(self, detached: bool) -> bool {
+        match self {
+            Self::Independent => true,
+            Self::MissingElement { reference } => detached && reference.pending().is_none(),
+            Self::MissingVertex { element, vertex } => detached && element.pending().is_none() && vertex != 0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -7210,11 +7246,14 @@ impl Model {
         let flip = |p: [f64; 3]| [p[0], -p[1], p[2]];
         pieces
             .into_iter()
-            .map(|pc| Piece {
-                tris: pc.tris.iter().map(|[a, b, t]| [flip(*a), flip(*t), flip(*b)]).collect(),
-                outline: pc.outline.iter().rev().map(|q| P2(q.0, -q.1)).collect(),
-                holes: pc.holes.iter().map(|h| h.iter().rev().map(|q| P2(q.0, -q.1)).collect()).collect(),
-                ..pc
+            .map(|mut pc| {
+                pc.map_texture(flip, true);
+                Piece {
+                    tris: pc.tris.iter().map(|[a, b, t]| [flip(*a), flip(*t), flip(*b)]).collect(),
+                    outline: pc.outline.iter().rev().map(|q| P2(q.0, -q.1)).collect(),
+                    holes: pc.holes.iter().map(|h| h.iter().rev().map(|q| P2(q.0, -q.1)).collect()).collect(),
+                    ..pc
+                }
             })
             .collect()
     }
@@ -7223,17 +7262,23 @@ impl Model {
     /// where it stands, each with what its symbol says it is drawn in. A label is lettered upright in the
     /// object's axes, so it turns (and mirrors) with the component.
     pub fn component_marks(&self, c: &Component) -> Vec<(crate::object::Mark, crate::object::Ink)> {
-        self.component_marks_at(c, None)
+        self.component_marks_at(c, None, None)
     }
 
     /// [`Model::component_marks`] that a plan at detail level `detail` draws ([`crate::object::ObjectDefinition::marks_in`]).
     pub fn component_marks_in(&self, c: &Component, detail: crate::graphics::Detail) -> Vec<(crate::object::Mark, crate::object::Ink)> {
-        self.component_marks_at(c, Some(detail))
+        self.component_marks_at(c, Some(detail), None)
     }
 
-    fn component_marks_at(&self, c: &Component, detail: Option<crate::graphics::Detail>) -> Vec<(crate::object::Mark, crate::object::Ink)> {
+    /// Picking uses the very same values, symbol offset, reflection and frame as the marks.
+    pub(crate) fn component_marks_at(
+        &self,
+        c: &Component,
+        detail: Option<crate::graphics::Detail>,
+        snap: Option<&mut dyn FnMut(P2)>,
+    ) -> Vec<(crate::object::Mark, crate::object::Ink)> {
         let Some(f) = self.objects.get(&c.object) else { return Vec::new() };
-        if f.symbols.is_empty() {
+        if f.symbols.is_empty() && (snap.is_none() || f.plan_points.is_empty()) {
             return Vec::new();
         }
         // Tilted with its plane, it has no plan of its own to draw its symbols in.
@@ -7248,15 +7293,21 @@ impl Model {
                 Some(d) => f.marks_in(&v, d),
                 None => f.marks_tagged(&v),
             }
-            .map(|m| (m, by))
+            .map(|m| (m, by, v))
         });
-        let Ok((marks, by)) = marks else { return Vec::new() };
+        let Ok((marks, by, values)) = marks else { return Vec::new() };
         let flip = if c.mirrored { -1.0 } else { 1.0 };
         // Its Symbol Offset moves the symbols in its own axes before they are mirrored, turned and placed with it.
         let place = |q: P2| {
             let p = placed.place([q.0 + by.0, flip * (q.1 + by.1), 0.0]);
             P2(p[0], p[1])
         };
+        if let Some(snap) = snap
+            && !f.plan_points.is_empty()
+            && let Ok(points) = f.snap_points(&values)
+        {
+            points.into_iter().map(place).for_each(snap);
+        }
         marks.into_iter().map(|(k, _, ink)| (k.map(place), ink)).collect()
     }
 
@@ -7265,7 +7316,9 @@ impl Model {
     pub fn symbol_origin(&self, c: &Component) -> Option<P2> {
         let f = self.objects.get(&c.object)?;
         let named = |n: &str| f.parameters.iter().any(|p| p.name == n);
-        if f.symbols.is_empty() || !(named(crate::object::SYMBOL_OFFSET_X) || named(crate::object::SYMBOL_OFFSET_Y)) {
+        if (f.symbols.is_empty() && f.plan_points.is_empty())
+            || !(named(crate::object::SYMBOL_OFFSET_X) || named(crate::object::SYMBOL_OFFSET_Y))
+        {
             return None;
         }
         let placed = self.component_placement(c);
@@ -8756,7 +8809,8 @@ impl Model {
         let flip = |p: [f64; 3]| [fx * p[0] + 0.0, fy * p[1] + o.frame_offset, p[2]];
         let pieces = pieces
             .into_iter()
-            .map(|pc| {
+            .map(|mut pc| {
+                pc.map_texture(flip, mirrored);
                 let tris =
                     pc.tris.iter().map(|[a, b, c]| if mirrored { [flip(*a), flip(*c), flip(*b)] } else { [flip(*a), flip(*b), flip(*c)] });
                 let outline: Vec<P2> = pc.outline.iter().map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)).collect();
@@ -14045,6 +14099,11 @@ impl Model {
                     {
                         return Err(format!("{who}: invalid dimension label"));
                     }
+                    for (anchor, source) in c.anchors.iter().zip(c.witness_sources) {
+                        if source.is_some_and(|s| anchor.is_some() || !s.valid(c.detached)) {
+                            return Err(format!("{who}: inconsistent dimension witness source"));
+                        }
+                    }
                     for a in c.anchors.iter().flatten() {
                         if self.elements.get(a.element).is_none()
                             || a.attachment.is_some_and(|s| !s.valid())
@@ -16340,6 +16399,44 @@ mod tests {
     }
 
     #[test]
+    fn dimension_sources_round_trip_without_turning_a_missing_vertex_into_an_anchor() {
+        use serde_json::json;
+        let mut m = Model::new("Dimension sources");
+        let vertex = DimensionWitnessSource::MissingVertex { element: Guid::new(), vertex: 87 };
+        let fixed = DimensionWitnessSource::Independent;
+        let dimension = serde_json::from_value(json!({
+            "view":m.guid(100000), "type":m.dimension_type_for_new(DimKind::Aligned),
+            "refs":[{"at":[0,0,0]}, {"at":[600,0,0]}], "at":[0,200,0],
+            "chain":{
+                "source":Guid::new(), "witnesses":[Guid::new(),Guid::new()],
+                "origins":[[0,0,0],[600,0,0]], "detached":true, "witness_sources":[vertex,fixed]
+            }
+        }))
+        .unwrap();
+        let id = m.insert(Element::Dimension3D(dimension));
+        m.check_import_element(id).unwrap();
+        let (saved, warnings) = Model::read(&m.to_json().unwrap()).unwrap();
+        assert!(warnings.is_empty());
+        let Some(Element::Dimension3D(d)) = saved.elements.get(id) else { panic!("missing dimension") };
+        let chain = d.chain.as_ref().unwrap();
+        assert!(chain.detached);
+        assert_eq!(chain.anchors, [None, None]);
+        assert_eq!(chain.witness_sources, [Some(vertex), Some(fixed)]);
+        let Some(Element::Dimension3D(d)) = m.elements.get_mut(id) else { panic!("missing dimension") };
+        d.chain.as_mut().unwrap().detached = false;
+        assert!(m.check_import_element(id).unwrap_err().contains("inconsistent dimension witness source"));
+    }
+
+    #[test]
+    fn dimension_sources_reject_an_empty_reference_and_zero_vertex_number() {
+        let empty = Guid::from_u128(0);
+        assert!(!DimensionWitnessSource::MissingElement { reference: empty }.valid(true));
+        assert!(!DimensionWitnessSource::MissingElement { reference: Guid::of_id(100000) }.valid(true));
+        assert!(!DimensionWitnessSource::MissingVertex { element: Guid::new(), vertex: 0 }.valid(true));
+        assert!(DimensionWitnessSource::Independent.valid(false));
+    }
+
+    #[test]
     fn a_parallel_separator_does_not_treat_internal_arc_chord_ends_as_wall_caps() {
         let mut m = Model::new("Arc cap control");
         let level = m.guid(100000);
@@ -16552,10 +16649,34 @@ mod tests {
     }
 
     #[test]
+    fn plan_points_follow_instance_edits_reflection_and_rotation_without_extra_marks() {
+        let mut m = Model::new("Snapping");
+        let object = serde_json::from_value(serde_json::json!({
+            "parameters":[{"name":"Span","value":80,"instance":true}],"types":{"T":{}},
+            "symbols":[{"line":[[0,0],[100,0]]}],
+            "plan_points":[{"at":["Span / 2",20],"source_id":7}]
+        }))
+        .unwrap();
+        m.objects.insert("Test part".into(), object);
+        let mut c = serde_json::from_value(serde_json::json!({
+            "object":"Test part","variant":"T","level":m.guid(100000),"at":[1000,2000],"mirrored":true,"angle":90
+        }))
+        .unwrap();
+        let mut points = Vec::new();
+        assert_eq!(m.component_marks_at(&c, None, Some(&mut |p| points.push(p))).len(), 1);
+        c.params.insert("Span".into(), serde_json::json!(140));
+        m.component_marks_at(&c, None, Some(&mut |p| points.push(p)));
+        assert_eq!(points, [P2(1020., 2040.), P2(1020., 2070.)]);
+        c.tilt = Some([[1., 0., 0.], [0., 1., 0.]]);
+        m.component_marks_at(&c, None, Some(&mut |p| points.push(p)));
+        assert_eq!(points.len(), 2);
+    }
+
+    #[test]
     fn polygonal_opening_tracks_the_two_faces_after_a_move_and_a_reversal() {
         let mut m = Model::new("Stepped wall");
         let mut host = wall(m.guid(100000), P2(0., 0.), P2(4000., 0.));
-        let Element::Wall(w) = &mut host else { unreachable!() };
+        let Element::Wall(w) = &mut host else { panic!("expected a wall") };
         w.opening_depth = Some(300.);
         w.plan_profile = vec![P2(0., -150.), P2(0.5, -150.), P2(0.5, -350.), P2(1., -350.), P2(1., 150.), P2(0., 150.)];
         let id = m.insert(host);
@@ -16567,24 +16688,24 @@ mod tests {
         .unwrap();
         m.objects.insert("Test leaf".into(), object);
         let mut insert = door(m.guid(id), 1000.);
-        let Element::Door(o) = &mut insert else { unreachable!() };
+        let Element::Door(o) = &mut insert else { panic!("expected a door") };
         o.object = Some("Test leaf".into());
         o.type_name = "Leaf".into();
         let test = |m: &Model, e: &Element, depth, at| {
-            let Element::Door(o) = e else { unreachable!() };
+            let Element::Door(o) = e else { panic!("expected a door") };
             assert_eq!(m.opening_frame(o).unwrap().0, at);
             assert_eq!(m.opening_local(e).unwrap().0[0].top, depth);
         };
         test(&m, &insert, 300., P2(1000., 0.));
-        let Element::Door(o) = &mut insert else { unreachable!() };
+        let Element::Door(o) = &mut insert else { panic!("expected a door") };
         o.offset = 3000.;
         test(&m, &insert, 500., P2(3000., -100.));
-        let Some(Element::Wall(w)) = m.elements.get_mut(id) else { unreachable!() };
+        let Some(Element::Wall(w)) = m.elements.get_mut(id) else { panic!("missing wall") };
         std::mem::swap(&mut w.start, &mut w.end);
         for p in &mut w.plan_profile {
             *p = P2(1. - p.0, -p.1);
         }
-        let Element::Door(o) = &mut insert else { unreachable!() };
+        let Element::Door(o) = &mut insert else { panic!("expected a door") };
         o.offset = 1000.;
         test(&m, &insert, 500., P2(3000., -100.));
     }
@@ -16602,16 +16723,8 @@ mod tests {
         profile[1].1 = -350.;
         assert!(walls::stepped_opening(&profile, 4000., 1000., 300.).is_none());
         assert!(walls::stepped_opening(&flat, 4000., 1000., 200.).is_none());
-        let split = [
-            P2(0., -350.),
-            P2(1., -350.),
-            P2(1., -200.),
-            P2(0.5, -200.),
-            P2(0.5, -100.),
-            P2(1., -100.),
-            P2(1., 150.),
-            P2(0., 150.),
-        ];
+        let split =
+            [P2(0., -350.), P2(1., -350.), P2(1., -200.), P2(0.5, -200.), P2(0.5, -100.), P2(1., -100.), P2(1., 150.), P2(0., 150.)];
         assert!(walls::stepped_opening(&split, 4000., 2000., 300.).is_none());
         assert!(walls::stepped_opening(&split, 4000., 3000., 300.).is_none());
     }

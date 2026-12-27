@@ -101,6 +101,9 @@ impl Context<'_> {
         let origin = self.origins[0].clone();
         // What it stops at is no loss to the drawing.
         let complete = self.run(b, entry, scripts, "VLSC", origin).is_ok();
+        if !complete && let Some(access) = &mut self.access {
+            access.partial = true;
+        }
         self.drawn(b, marks);
         // The extra pass has one work budget for its settings and both views.
         if !b.size_trial {

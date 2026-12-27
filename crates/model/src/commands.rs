@@ -468,11 +468,8 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
                 extra.insert("at".into(), json!(m.anchor(id)));
                 // Of an object: every parameter's value, worked out. A door or a window of a project type has none: its
                 // Opening Area is the rectangle of its Width and Height.
-                let mut values = o
-                    .object
-                    .as_ref()
-                    .and_then(|n| m.objects.get(n))
-                    .and_then(|f| f.values_in(&o.type_name, &o.params, depth).ok());
+                let mut values =
+                    o.object.as_ref().and_then(|n| m.objects.get(n)).and_then(|f| f.values_in(&o.type_name, &o.params, depth).ok());
                 let area = values
                     .as_ref()
                     .and_then(|v| v.get(crate::object::OPENING_AREA))

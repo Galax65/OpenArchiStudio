@@ -18,9 +18,12 @@ mod drawing;
 mod libpack;
 mod package;
 mod preview;
+pub use package::package_preview_bytes;
 #[cfg(feature = "archicad")]
 mod solid;
 mod source;
+mod visit;
+pub use visit::visit_sources;
 #[cfg(feature = "archicad")]
 mod sources;
 pub use convert::{Conversion, convert};
@@ -147,12 +150,21 @@ pub struct Catalog {
     pub drawing_scale: Option<std::num::NonZeroU32>,
     #[serde(skip)]
     native: BTreeMap<String, serde_json::Value>,
+    /// Exact identities from the open project, including conflicting copies that
+    /// must not be silently replaced by an installed library.
+    #[cfg(feature = "archicad")]
+    #[serde(skip)]
+    project: BTreeSet<(String, String)>,
     /// A filtered scan retains the complete dependency index. Only the
     /// requested parts need their dimensions before conversion.
     #[serde(skip)]
     selection: Option<BTreeSet<String>>,
     #[serde(skip)]
     materials: BTreeMap<String, serde_json::Value>,
+    /// A packaging pass can keep two incompatible source palettes apart.
+    /// An ordinary import into a single project must still reject conflicts.
+    #[serde(skip)]
+    palettes: Option<BTreeMap<String, serde_json::Value>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, serde_json::Value>,
     pub entries: Vec<Entry>,
@@ -446,18 +458,29 @@ pub fn inspect_all(paths: &[&Path], cancelled: &dyn Fn() -> bool) -> Result<Cata
 }
 
 fn inspect_selected(paths: &[&Path], cancelled: &dyn Fn() -> bool, selection: Option<BTreeSet<String>>) -> Result<Catalog> {
+    inspect_into(paths, cancelled, Catalog { selection, ..Default::default() })
+}
+
+fn inspect_into(paths: &[&Path], cancelled: &dyn Fn() -> bool, catalog: Catalog) -> Result<Catalog> {
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
-    let mut catalog = Catalog { selection, ..Default::default() };
-    for path in paths {
-        let root = if paths.len() == 1 && path.is_dir() && !source::is_hsf(path) {
+    inspect_budgeted(paths, cancelled, catalog, &mut budget)
+}
+
+fn inspect_budgeted(paths: &[&Path], cancelled: &dyn Fn() -> bool, mut catalog: Catalog, budget: &mut Budget) -> Result<Catalog> {
+    for (i, path) in paths.iter().enumerate() {
+        let distinct;
+        let root = if catalog.palettes.is_some() && paths.iter().filter(|p| p.file_name() == path.file_name()).nth(1).is_some() {
+            distinct = PathBuf::from((i + 1).to_string()).join(path.file_name().unwrap_or_default());
+            distinct.as_path()
+        } else if paths.len() == 1 && path.is_dir() && !source::is_hsf(path) {
             Path::new("")
         } else {
             Path::new(path.file_name().unwrap_or_default())
         };
         if paths.len() == 1 {
-            scan(path, root, &mut catalog, &mut budget, 0, cancelled)?;
+            scan(path, root, &mut catalog, budget, 0, cancelled)?;
         } else {
-            scan_item(path, root, &mut catalog, &mut budget, 0, cancelled)?;
+            scan_item(path, root, &mut catalog, budget, 0, cancelled)?;
         }
     }
     #[cfg(feature = "archicad")]

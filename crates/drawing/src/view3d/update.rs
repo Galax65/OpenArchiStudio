@@ -142,6 +142,7 @@ impl Scene {
         }
         out.tris.shrink_to_fit();
         let (masses, levels, scans) = whole_model(after, &out.spans);
+        let mappings = super::mapping::Maps::for_scene(after, &out.spans, &out.tris, &skins, cancelled)?;
         Some(Scene {
             joins: self.joins,
             tris: out.tris,
@@ -151,6 +152,7 @@ impl Scene {
             shared,
             skins,
             frames: pattern_frames(after),
+            mappings,
             edges: std::sync::OnceLock::new(),
             near: std::sync::OnceLock::new(),
             masses,

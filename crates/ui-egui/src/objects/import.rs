@@ -65,6 +65,8 @@ pub(super) struct Panel {
     reading: Option<Reading>,
     /// Retry a failed automatic read only on a new selection or an explicit import.
     requested: Option<usize>,
+    packaging: Option<Packaging>,
+    packaged: Option<Value>,
     /// Parts chosen by name that turned out not to be ready.
     missed: usize,
     pending: Option<(usize, Receiver<Views>)>,
@@ -85,6 +87,11 @@ struct Reading {
     parts: usize,
     done: Arc<AtomicUsize>,
     result: Receiver<Reply>,
+}
+
+struct Packaging {
+    done: Arc<AtomicUsize>,
+    result: Receiver<Result<Value, String>>,
 }
 
 impl Drop for Panel {
@@ -232,6 +239,29 @@ impl Panel {
 }
 
 impl Panel {
+    fn package(&mut self, stream: engine::ObjectStream, folder: PathBuf, ctx: &Context) {
+        let Some(files) = &self.files else { return };
+        let params = json!({"paths":files.paths,"directory":folder,"settings":files.settings(),
+            "allow_partial":self.partial,"allow_static":self.snapshots});
+        let (sender, result) = mpsc::channel();
+        let done = Arc::new(AtomicUsize::new(0));
+        let (count, cancel, wake) = (Arc::clone(&done), Arc::clone(&self.cancelled), ctx.clone());
+        self.packaged = None;
+        self.error = None;
+        match std::thread::Builder::new().name("object-library-package".into()).spawn(move || {
+            let reply =
+                openarchistudio_core::commands::objects::packages::write(stream, &params, &|| cancel.load(Ordering::Relaxed), &mut |n| {
+                    count.store(n, Ordering::Relaxed)
+                });
+            if sender.send(reply).is_ok() {
+                wake.request_repaint();
+            }
+        }) {
+            Ok(_) => self.packaging = Some(Packaging { done, result }),
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
     /// Read listed parts on a thread of their own, a few at a time.
     fn read_parts(&mut self, rows: Vec<usize>, bring: bool, model: &Arc<Model>, ctx: &Context) {
         if self.reading.is_some() || self.result.is_some() {
@@ -417,7 +447,12 @@ fn prepare(source: Source, m: &Model, cancel: &AtomicBool) -> Reply {
                 let list = reader(&files.paths, &json!({"index":true}), &stop)?;
                 let named = |row: &&Value| row["guid"].as_str().is_some_and(|id| !id.is_empty());
                 let entries = list["entries"].as_array().map_or(&[][..], Vec::as_slice);
-                if entries.len() > READ_WHOLE && entries.iter().filter(named).count() * 2 > entries.len() {
+                // Native permanent IDs are not necessarily Archicad GUIDs.
+                // A portable package is already bounded for a complete preview.
+                if entries.len() > READ_WHOLE
+                    && !entries.iter().any(|entry| entry["kind"] == "OAS")
+                    && entries.iter().filter(named).count() * 2 > entries.len()
+                {
                     return Ok((entries.iter().map(listed).collect(), Value::Null));
                 }
             }
@@ -626,6 +661,31 @@ impl BimApp {
         if self.ac.objects.dialog.is_none() {
             return;
         }
+        if let Some(task) = &panel.packaging {
+            match task.result.try_recv() {
+                Ok(Ok(reply)) => panel.packaged = Some(reply),
+                Ok(Err(message)) => panel.error = Some(message),
+                Err(TryRecvError::Disconnected) => panel.error = Some(t(msg!("Library scan interrupted")).into()),
+                Err(TryRecvError::Empty) => {
+                    let mut close = false;
+                    let r = popup::Modal::new(UiId::new("library-import"), t(msg!("Export Objects"))).width(460.).show(ctx, |ui| {
+                        popup::body(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(format!("{} · {}", t(msg!("Object Library")), task.done.load(Ordering::Relaxed)));
+                            });
+                        });
+                        popup::footer(ui, |ui| close = ui.button(t("Cancel")).clicked());
+                    });
+                    if !close && !r.should_close() {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(150));
+                        self.ac.objects.import = Some(panel);
+                    }
+                    return;
+                }
+            }
+            panel.packaging = None;
+        }
         if let Some(result) = panel.result.as_ref() {
             let reply = match result.try_recv() {
                 Ok(reply) => Some(reply),
@@ -657,6 +717,12 @@ impl BimApp {
         let mut apply = panel.take_parts(ctx);
         let mut refresh = false;
         let mut stale = false;
+        let mut package = false;
+        let stream = self.session.object_stream.filter(|_| {
+            panel.result.is_none()
+                && panel.reading.is_none()
+                && panel.files.as_ref().is_some_and(|files| !files.paths.iter().any(|p| openarchistudio_core::files::is_pln(p)))
+        });
         let r = popup::Modal::new(UiId::new("library-import"), t(msg!("Import Object Library"))).width(855.).show(ctx, |ui| {
             popup::body(ui, |ui| {
                 if panel.result.is_none()
@@ -679,8 +745,12 @@ impl BimApp {
                         ui.label(format!("{} · {ready}", t(msg!("Ready to import"))));
                         ui.label(format!("{} · {partial}", t(msg!("Partial transfer"))));
                         let snapshots = panel.rows.iter().filter(|r| r.status == "static").count();
-                        if snapshots > 0 {
-                            ui.checkbox(&mut panel.snapshots, format!("{} · {snapshots}", t(msg!("Static geometry"))))
+                        if snapshots > 0 || stream.is_some() && panel.rows.iter().any(Row::listed) {
+                            let mut label = t(msg!("Static geometry")).to_owned();
+                            if snapshots > 0 {
+                                label.push_str(&format!(" · {snapshots}"));
+                            }
+                            ui.checkbox(&mut panel.snapshots, label)
                                 .on_hover_text(t(msg!("Import fixed geometry at the default dimensions")));
                         }
                     });
@@ -823,6 +893,17 @@ impl BimApp {
                 if panel.dependencies > 0 {
                     ui.weak(format!("{} · {}", t(msg!("Library dependency")), panel.dependencies));
                 }
+                if let Some(done) = &panel.packaged {
+                    let review = done["skipped"].as_u64().unwrap_or(0) + done["alternatives"].as_u64().unwrap_or(0);
+                    ui.label(format!(
+                        "{} · {}   {} × .oaslib   {} · {review}",
+                        t(msg!("Export Objects")),
+                        done["objects"],
+                        done["packages"],
+                        t(msg!("Requires review"))
+                    ));
+                    ui.monospace(done["report"].as_str().unwrap_or_default());
+                }
                 if let Some(error) = &panel.error {
                     ui.colored_label(pal().error, error);
                 }
@@ -835,6 +916,10 @@ impl BimApp {
                         refresh = ui.add_enabled(idle, egui::Button::new(t("Refresh"))).clicked();
                     } else {
                         apply |= ui.add_enabled(idle && count > 0, egui::Button::new(format!("{} · {count}", t(msg!("Import"))))).clicked();
+                        if stream.is_some() {
+                            let title = format!("{} · {} (.oaslib)", t(msg!("Export Objects")), t(msg!("All")));
+                            package = ui.add_enabled(idle, egui::Button::new(title)).on_hover_text(t(msg!("Object Library"))).clicked();
+                        }
                     }
                     close = ui.button(t("Cancel")).clicked();
                     if let Some(reading) = &panel.reading {
@@ -847,6 +932,17 @@ impl BimApp {
         });
         if close || r.should_close() {
             return;
+        }
+        if package && let Some(reader) = stream {
+            let dialog = rfd::AsyncFileDialog::new().set_title(t(msg!("Export Objects")));
+            let (cancel, wake) = (Arc::clone(&panel.cancelled), ctx.clone());
+            self.ask_folder(ctx, dialog, move |app, path| {
+                if let Some(panel) = &mut app.ac.objects.import
+                    && Arc::ptr_eq(&panel.cancelled, &cancel)
+                {
+                    panel.package(reader, path, &wake);
+                }
+            });
         }
         if refresh
             && let Some(files) = panel.files.take()

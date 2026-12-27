@@ -328,6 +328,13 @@ pub static ALL: &[Command] = &[
         objects::import,
         Files::Read,
     ),
+    other_files(
+        "library_package",
+        ui_msg!("Export Objects"),
+        "{paths:[file or folder,...], directory, settings?:{scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, allow_partial?, allow_static?, max_objects?, max_bytes?, origin?, license?} convert a whole library to standalone .oaslib files in a new folder under directory. Limits apply to each expanded package. See report.jsonl for every source, skipped object and alternate revision. No project changes",
+        objects::packages::run,
+        Files::Write,
+    ),
     edit(
         "object_load",
         ui_msg!("Load Objects"),

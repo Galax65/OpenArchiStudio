@@ -8,6 +8,81 @@ use serde_json::{Value, json};
 use super::*;
 use crate::app::App;
 
+#[test]
+fn input_panels_mixed_active_pages_keep_the_parameter_and_its_lock() {
+    let mut app = App::sample();
+    app.session
+        .execute(
+            "object",
+            &json!({
+                "name":"Hinge","library_id":"sample.hinge","types":{"Base":{}},
+                "parameters":[
+                    {"name":"Length","value":750,"input":{"id":"length","hidden":1,"locked":"Fixed","controls":[
+                        {"page":1,"title":"Front","order":1,"caption":"Span","show":"Fixed"},
+                        {"page":2,"title":"Side","order":2,"caption":"Depth","show":"not(Fixed)"}]}},
+                    {"name":"Fixed","value":false,"kind":"yesno"}],
+                "symbols":[{"line":[[0,0],["Length",0]]}]
+            }),
+        )
+        .unwrap();
+    let mut ids = Vec::new();
+    for fixed in [false, true] {
+        let placed = app
+            .session
+            .execute(
+                "component",
+                &json!({
+                    "object":"Hinge","at":[-42000,-42000],"values":{"Fixed":fixed}
+                }),
+            )
+            .unwrap();
+        ids.push(placed["id"].as_u64().unwrap());
+    }
+    app.select(vec![ids[0]]);
+    assert_eq!(app.palette.panel.row("params.Length").unwrap().label, "Depth");
+    app.select(ids);
+    let field = app.palette.panel.row("params.Length").unwrap();
+    assert_eq!(field.label, "Length");
+    assert!(matches!(field.editor, Editor::Read));
+}
+
+#[test]
+fn input_access_a_selection_shows_only_shared_visible_and_writable_fields() {
+    let mut app = App::sample();
+    app.session
+        .execute(
+            "object",
+            &json!({
+                "name":"Bracket","library_id":"sample.bracket","types":{"Base":{}},
+                "parameters":[
+                    {"name":"Length","value":750,"input":{"id":"length","locked":"Fixed"}},
+                    {"name":"Inset","value":10,"instance":true,"input":{"id":"inset","hidden":"Fixed"}},
+                    {"name":"Fixed","value":false,"kind":"yesno"}],
+                "symbols":[{"line":[[0,0],["Length","Inset"]]}]
+            }),
+        )
+        .unwrap();
+    let mut ids = Vec::new();
+    for fixed in [false, true] {
+        let placed = app
+            .session
+            .execute(
+                "component",
+                &json!({
+                    "object":"Bracket","at":[-42000,-42000],"values":{"Fixed":fixed}
+                }),
+            )
+            .unwrap();
+        ids.push(placed["id"].as_u64().unwrap());
+    }
+    app.select(ids.clone());
+    assert!(matches!(app.palette.panel.row("params.Length").unwrap().editor, Editor::Read));
+    assert!(app.palette.panel.row("params.Inset").is_none());
+    app.select(vec![ids[0]]);
+    assert!(app.palette.panel.row("params.Inset").is_some());
+    assert!(matches!(app.palette.panel.row("params.Length").unwrap().editor, Editor::Text { .. }));
+}
+
 fn walls(app: &App) -> Vec<Id> {
     app.session.model.elements.iter().filter(|(_, e)| matches!(e, Element::Wall(_))).map(|(id, _)| *id).collect()
 }

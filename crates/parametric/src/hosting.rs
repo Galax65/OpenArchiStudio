@@ -44,7 +44,9 @@ impl Placement {
     pub fn solid(&self, pc: &Piece) -> Piece {
         let tris: Vec<[P3; 3]> = pc.tris.iter().map(|t| t.map(|p| self.place(p))).collect();
         let (bottom, top) = tris.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
-        Piece { tris, outline: Vec::new(), holes: Vec::new(), bottom, top, ..pc.clone() }
+        let mut piece = Piece { tris, outline: Vec::new(), holes: Vec::new(), bottom, top, ..pc.clone() };
+        piece.map_texture(|p| self.place(p), false);
+        piece
     }
 
     /// A piece of the object's (mirrored already, if it is) where the component stands. Upright, its outline is placed and
@@ -52,6 +54,8 @@ impl Placement {
     /// above (their hull) and its bottom and top theirs.
     pub fn piece(&self, pc: &Piece) -> Piece {
         let tris: Vec<[P3; 3]> = pc.tris.iter().map(|t| t.map(|p| self.place(p))).collect();
+        let mut source = pc.clone();
+        source.map_texture(|p| self.place(p), false);
         if self.upright {
             let base = self.origin[2];
             return Piece {
@@ -60,12 +64,12 @@ impl Placement {
                 bottom: base + pc.bottom,
                 top: base + pc.top,
                 tris,
-                ..pc.clone()
+                ..source
             };
         }
         let all = tris.iter().flatten();
         let (bottom, top) = all.clone().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
         let outline = crate::geom::hull(all.filter(|p| p.iter().all(|v| v.is_finite())).map(|p| P2(p[0], p[1])).collect());
-        Piece { tris, outline, holes: Vec::new(), bottom, top, ..pc.clone() }
+        Piece { tris, outline, holes: Vec::new(), bottom, top, ..source }
     }
 }

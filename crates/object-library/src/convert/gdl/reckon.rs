@@ -185,21 +185,27 @@ impl Body {
 
     /// A face by its outline and its holes. One without area draws nothing.
     pub(super) fn face(&mut self, rings: impl IntoIterator<Item = Vec<u32>>) {
+        if let Some(face) = Self::face_rings(rings, |i| *i) {
+            self.faces.push(face);
+        }
+    }
+
+    /// Keep a face's source corner numbers in step with its geometry after
+    /// duplicate points, closing vertices and collapsed rings are removed.
+    pub(super) fn face_rings<T>(rings: impl IntoIterator<Item = Vec<T>>, point: impl Fn(&T) -> u32) -> Option<Vec<Vec<T>>> {
         let mut face = Vec::new();
         for (k, mut ring) in rings.into_iter().enumerate() {
-            ring.dedup();
-            while ring.len() > 1 && ring.first() == ring.last() {
+            ring.dedup_by_key(|i| point(i));
+            while ring.len() > 1 && point(&ring[0]) == point(&ring[ring.len() - 1]) {
                 ring.pop();
             }
             if ring.len() > 2 {
                 face.push(ring);
             } else if k == 0 {
-                return;
+                return None;
             }
         }
-        if !face.is_empty() {
-            self.faces.push(face);
-        }
+        (!face.is_empty()).then_some(face)
     }
 
     /// The two triangles between an edge and the same one further on.

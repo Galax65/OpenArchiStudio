@@ -151,6 +151,11 @@ pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
         constraints.push(Row::text(Field::SymbolPoints, "Points", points_text(&y.line)));
     }
     let mut graphics = vec![ctx.visible(Field::SymbolVisible, y.visible.as_ref())];
+    if !ctx.object.is_paper() {
+        let value = y.order.as_ref().map(expr_text).unwrap_or_default();
+        let bound = y.order.as_ref().is_some_and(|e| ctx.bound(e, Holds::Number));
+        graphics.push(Row::text(Field::SymbolOrder, "Display order", value).tied(Field::SymbolOrder, Holds::Number, bound));
+    }
     // Drawn in a subcategory a view hides or restyles apart (a door's swing in Doors > Opening), or the category.
     let mut subs: Vec<String> =
         openarchistudio_core::graphics::subcategories(ctx.category().graphics_category()).map(|s| s.name.to_string()).collect();
@@ -182,6 +187,7 @@ pub fn expr(y: &Symbol, field: &Field) -> Option<Expr> {
         Field::SymbolWrap => y.text.as_ref()?.wrap.clone(),
         Field::SymbolAnchor => y.text.as_ref()?.overrides.as_ref()?.anchor.clone(),
         Field::SymbolVisible => Some(y.visible.clone().unwrap_or(Expr::Number(1.0))),
+        Field::SymbolOrder => y.order.clone(),
         _ => None,
     }
 }
@@ -206,6 +212,7 @@ pub fn expr_patch(y: &Symbol, field: &Field, e: Expr) -> Result<Value, String> {
         Field::SymbolRotation if y.text.is_some() => json!({"text":{"angle":num::json(&e)}}),
         Field::SymbolWrap if y.text.is_some() => json!({"text":{"wrap":num::json(&e)}}),
         Field::SymbolAnchor if y.text.is_some() => json!({"text":{"overrides":{"anchor":num::json(&e)}}}),
+        Field::SymbolOrder => json!({"order":num::json(&e)}),
         Field::SymbolVisible => match &e {
             Expr::Number(x) => json!({"visible": visible_json(*x != 0.0)}),
             _ => json!({"visible": num::json(&e)}),
@@ -221,6 +228,8 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
     let set = |fields: Value| -> Result<Value, String> { Ok(json!({"symbol": part(y.id, y.guid, fields)?})) };
     match (field, edit) {
         (Field::SymbolPoints, Edit::Text(s)) => set(json!({"line": points(s)?})),
+        (Field::SymbolOrder, Edit::Text(s)) if s.trim().is_empty() => set(json!({"order":null})),
+        (Field::SymbolOrder, Edit::Text(s)) => expr_patch(y, field, free(s)?),
         (Field::SymbolWrap, Edit::Text(s)) if s.trim().is_empty() => set(json!({"text":{"wrap":null}})),
         (Field::SymbolCentre(_) | Field::SymbolRadius | Field::SymbolWrap, Edit::Text(s)) => {
             expr_patch(y, field, Expr::Number(num::typed(Holds::Length, s, ctx.units)?))

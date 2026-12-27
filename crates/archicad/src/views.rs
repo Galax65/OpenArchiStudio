@@ -3,7 +3,7 @@ use super::*;
 use openarchistudio_core::{
     browser::{Folder, Item, SourcePlacement, SourceView},
     geom::P2,
-    model::{Element, PlanView, Viewport},
+    model::{DimensionWitnessSource, Element, PlanView, Viewport},
 };
 
 fn saved_projection<'a>(db: &'a Records, id: Id) -> Result<Data<'a>> {
@@ -100,8 +100,22 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
 enum Snap {
     Fixed,
     Model(openarchistudio_core::ids::Guid),
-    Lost,
+    Lost(DimensionWitnessSource),
     Unknown,
+}
+
+impl Snap {
+    fn source(self) -> Option<DimensionWitnessSource> {
+        match self {
+            Self::Fixed => Some(DimensionWitnessSource::Independent),
+            // A local ID is not a permanent source reference. The span
+            // stays detached and the report calls the point unresolved.
+            Self::Lost(DimensionWitnessSource::MissingElement { reference }) if reference.pending().is_some() => None,
+            Self::Lost(DimensionWitnessSource::MissingVertex { element, .. }) if element.pending().is_some() => None,
+            Self::Lost(source) => Some(source),
+            Self::Model(_) | Self::Unknown => None,
+        }
+    }
 }
 /// A section is bounded by the two ends of the sight line, its depth
 /// line, and the lower and upper limits. The view's x is the coordinate
@@ -252,7 +266,7 @@ fn independent_point(data: Data<'_>) -> bool {
 }
 
 fn snap(db: &Records, w: Id) -> Snap {
-    let Ok(r) = db.one(db.get(w), "document-element") else {
+    let Ok(reference) = db.link(db.get(w), "document-element") else {
         for kind in
             ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair", "opening", "hatch", "line", "arc"]
         {
@@ -262,6 +276,7 @@ fn snap(db: &Records, w: Id) -> Snap {
         }
         return if independent_point(db.get(w)) { Snap::Fixed } else { Snap::Unknown };
     };
+    let r = db.get(reference);
     if let Some(g) = linked_model(db, r) {
         return Snap::Model(g);
     }
@@ -272,7 +287,7 @@ fn snap(db: &Records, w: Id) -> Snap {
             r.id(r.0.len() - back).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
         })
     {
-        Snap::Lost
+        Snap::Lost(DimensionWitnessSource::MissingElement { reference: native_guid(reference) })
     } else {
         Snap::Unknown
     }
@@ -616,17 +631,9 @@ impl Project<'_> {
                     if let Some(&point) = points.get(&index) {
                         vertices.insert(w, point);
                     } else {
-                        reference = Snap::Lost;
+                        // Vertex IDs are unsigned 32-bit fields in the source.
+                        reference = Snap::Lost(DimensionWitnessSource::MissingVertex { element: g, vertex: index as u32 });
                     }
-                }
-                let source = match reference {
-                    Snap::Fixed => Some("fixed_point"),
-                    Snap::Lost if matches!(base_snaps[&w], Snap::Model(_)) => Some("missing_slab_vertex"),
-                    Snap::Lost => Some("missing_source_element"),
-                    Snap::Model(_) | Snap::Unknown => None,
-                };
-                if let Some(reason) = source {
-                    self.report.witness_sources.insert(native_guid(w), reason);
                 }
                 snaps.insert(w, reference);
             }
@@ -637,7 +644,7 @@ impl Project<'_> {
             let mut start = 0;
             for (i, pair) in witnesses.windows(2).enumerate() {
                 let [first, last] = [pair[0], pair[1]];
-                if !matches!(snaps.get(&first), Some(Snap::Lost)) {
+                if !matches!(snaps.get(&first), Some(Snap::Lost(_))) {
                     start = i;
                 }
                 let number = read_number(db, record, last, self.session.model_mut()).unwrap_or_else(|e| {
@@ -645,7 +652,7 @@ impl Project<'_> {
                     Number { name: type_name.clone(), ..Number::default() }
                 });
                 let segment = || -> Result<Dimension3D> {
-                    let mut detached = pair.iter().any(|key| matches!(snaps.get(key), Some(Snap::Lost)));
+                    let mut detached = pair.iter().any(|key| matches!(snaps.get(key), Some(Snap::Lost(_))));
                     let a = db.one(db.get(first), "witness-position")?;
                     let b = db.one(db.get(last), "witness-position")?;
                     let pt = |v: Data, origin| -> Result<[f64; 3]> {
@@ -763,6 +770,7 @@ impl Project<'_> {
                             witnesses: [native_guid(first), native_guid(last)],
                             origins,
                             anchors: hosts,
+                            witness_sources: [first, last].map(|w| snaps.get(&w).copied().and_then(Snap::source)),
                             detached,
                             value: number.value,
                             retained_measure,

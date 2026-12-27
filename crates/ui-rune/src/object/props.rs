@@ -60,6 +60,9 @@ pub enum Field {
     FormFrom,
     FormTo,
     FormDepth,
+    FormText,
+    FormTextHeight,
+    FormTextRotation,
     FormAllowSurface,
     FormVisible,
     FormMaterial,
@@ -79,6 +82,7 @@ pub enum Field {
     SymbolWrap,
     SymbolAnchor,
     SymbolVisible,
+    SymbolOrder,
     SymbolSub,
     // A reference plane.
     PlaneName,
@@ -129,9 +133,10 @@ impl Field {
         match self {
             Name | WorkPlaneBased | AlwaysVertical | Shared | RoomPoint | Room(_) | CutInViews | ByCategory | OmniNumber | OmniTitle
             | DefaultElevation => Owner::Object,
-            FormFrom | FormTo | FormDepth | FormAllowSurface | FormVisible | FormMaterial | FormSolid | FormCuts => Owner::Form,
+            FormFrom | FormTo | FormDepth | FormText | FormTextHeight | FormTextRotation | FormAllowSurface | FormVisible
+            | FormMaterial | FormSolid | FormCuts => Owner::Form,
             SymbolPoints | SymbolCentre(_) | SymbolRadius | SymbolFrom | SymbolTo | SymbolText | SymbolAlign | SymbolVisible
-            | SymbolVAlign | SymbolRotation | SymbolSize | SymbolWrap | SymbolAnchor | SymbolSub => Owner::Symbol,
+            | SymbolVAlign | SymbolRotation | SymbolSize | SymbolWrap | SymbolAnchor | SymbolSub | SymbolOrder => Owner::Symbol,
             PlaneName | DefinesOrigin => Owner::Plane,
             ConnectorName
             | ConnectorSystem

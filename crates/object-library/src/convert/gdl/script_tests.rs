@@ -6,6 +6,7 @@ type P3 = [f64; 3];
 struct Drawn {
     forms: Vec<Value>,
     symbols: Vec<Value>,
+    points: Vec<Value>,
     needs: Vec<String>,
     issues: Vec<String>,
     locals: Vec<(String, String)>,
@@ -28,8 +29,47 @@ fn run_in(signature: &str, role: &str, script: &str) -> Result<Drawn> {
     if attempt.stopped.contains(&true) {
         return Err(issues.iter().find(|i| i.contains("DSC:")).cloned().unwrap_or_default());
     }
+    b.keep_plan_points(&mut issues);
     let mut take = |key: &str| b.data[key].as_array_mut().map(std::mem::take).unwrap_or_default();
-    Ok(Drawn { forms: take("forms"), symbols: take("symbols"), needs: b.structural(), issues, locals: b.shared.list.take() })
+    Ok(Drawn {
+        forms: take("forms"),
+        symbols: take("symbols"),
+        points: take("plan_points"),
+        needs: b.structural(),
+        issues,
+        locals: b.shared.list.take(),
+    })
+}
+
+#[test]
+fn plan_points_transform_like_lines_and_keep_identity_without_ink() {
+    let drawn = run_in("GSYM", "2DSC", "id = 32\nadd2 0.1, 0.2\nhotspot2 a, 0, id\nhotspot2 0, 0\nline2 a,0,0,0").unwrap();
+    assert_eq!(drawn.symbols.len(), 1);
+    assert_eq!(drawn.points.len(), 2);
+    assert_eq!(drawn.points[0]["at"], drawn.symbols[0]["line"][0]);
+    assert!(drawn.points[0]["at"][0].as_str().unwrap().contains("Width"));
+    assert_eq!(drawn.points[0]["source_id"], 32);
+    assert_eq!(drawn.points[1]["at"], drawn.symbols[0]["line"][1]);
+    assert!(drawn.points[1].get("source_id").is_none());
+    assert!(!drawn.issues.iter().any(|issue| issue.contains("hotspot2")));
+}
+
+#[test]
+fn plan_points_exclude_unresolved_conditional_duplicate_and_editing_handles() {
+    for code in [
+        "hotspot2 0,0,5\nhotspot2 1,0,5",
+        "hotspot2 0,0,1,a,1+128",
+        "hotspot2 0,1,1,a,3",
+        "hotspot2 unknown,0,3",
+        "hotspot2 0,0,flag",
+        "hotspot2 a,0,1",
+        "if flag then\nhotspot2 0,0,1\nendif",
+    ] {
+        let drawn = run_in("GSYM", "2DSC", &format!("{code}\nline2 0,0,1,0")).unwrap();
+        assert_eq!(drawn.symbols.len(), 1, "{code}");
+        assert!(drawn.points.is_empty(), "{code}");
+        assert!(drawn.issues.iter().any(|issue| issue.contains("hotspot2")), "{code}");
+    }
 }
 
 #[test]
@@ -57,6 +97,73 @@ fn model(script: &str) -> Vec<Value> {
 
 fn plan(script: &str) -> Vec<Value> {
     run_in("GSYM", "2DSC", script).unwrap_or_else(|why| panic!("{why}: {script}")).symbols
+}
+
+#[test]
+fn plan_order_drawindex_keeps_its_value_and_consumes_the_buffer_once() {
+    let source = "line2 0,-1,a,-1\ndrawindex 1\nline2 0,0,a,0\n\
+                  drawindex 19\nline2 0,1,a,1\nline2 0,2,a,2\n\
+                  drawindex 32\nline2 0,3,a,3\n\
+                  put 41,50\ndrawindex get(1)\nline2 0,4,a,4\n\
+                  drawindex get(1)\nline2 0,5,a,5";
+    let out = run_in("GSYM", "2DSC", source).unwrap();
+    assert!(out.issues.iter().all(|i| !i.contains("drawindex")), "{:?}", out.issues);
+    assert!(out.needs.is_empty(), "{:?}", out.needs);
+    assert!(out.symbols[0].get("order").is_none());
+    let order: Vec<_> = out.symbols[1..].iter().map(|m| m["order"].as_f64().unwrap()).collect();
+    assert_eq!(order, [1., 19., 19., 32., 41., 50.]);
+}
+
+#[test]
+fn plan_order_may_change_with_the_instance_without_fixing_the_switch() {
+    for (setup, previous) in [("", "0"), ("drawindex 10\n", "10")] {
+        let out = run_in("GSYM", "2DSC", &format!("{setup}if flag then drawindex 40\nline2 0,0,a,0")).unwrap();
+        assert!(out.needs.is_empty(), "{:?}", out.needs);
+        assert_eq!(out.symbols.len(), 1);
+        assert_eq!(out.symbols[0]["order"], format!("if(Flag,40,{previous})"));
+    }
+    let marks = plan("drawindex 30\ndrawindex 10*a\nline2 0,0,1,1");
+    let value = marks[0]["order"].as_str().expect("a formula of the width");
+    assert!(value.contains("Width") && value.ends_with(",30)"), "{value}");
+}
+
+#[test]
+fn plan_order_marks_polygons_captions_masks_and_arcs() {
+    let marks = plan(
+        "drawindex 30\nfill 64\npoly2 4,7, 0,0, 2,0, 2,1, 0,1\n\
+         drawindex 10\ntext2 0,0,\"Door\"\n\
+         drawindex 20\nfill 65\npoly2 4,2, 0,0, 2,0, 2,1, 0,1\n\
+         drawindex 40\narc2 0,0,1,0,90",
+    );
+    for (key, order) in [("fill", 30.), ("line", 30.), ("text", 10.), ("mask", 20.), ("arc", 40.)] {
+        let mark = marks.iter().find(|m| !m[key].is_null()).unwrap_or_else(|| panic!("{key}: {marks:?}"));
+        assert_eq!(mark["order"].as_f64(), Some(order), "{mark}");
+    }
+}
+
+#[test]
+fn plan_order_chain_lines_cannot_cross_a_change_of_order() {
+    // Compaction starts above 64 marks. Only the first two segments share an endpoint.
+    let mut source = String::from("drawindex 20\nline2 0,0,1,0\ndrawindex 40\nline2 1,0,1,1");
+    for x in 2..67 {
+        source.push_str(&format!("\nline2 {x},0,{x},1"));
+    }
+    let marks = plan(&source);
+    assert_eq!(marks.len(), 67);
+    assert_eq!(marks[0]["order"].as_f64(), Some(20.));
+    assert_eq!(marks[1]["order"].as_f64(), Some(40.));
+    assert_eq!(marks[0]["line"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn plan_order_invalid_drawindex_leaves_the_previous_setting_and_a_diagnostic() {
+    for value in ["0", "-1", "51", "\"bad\""] {
+        let source = format!("drawindex 20\nline2 0,0,1,0\ndrawindex {value}\nline2 0,1,1,1");
+        let out = run_in("GSYM", "2DSC", &source).unwrap();
+        assert_eq!(out.symbols.len(), 2);
+        assert!(out.issues.iter().any(|i| i.contains("drawindex")), "{value}: {:?}", out.issues);
+        assert!(out.symbols.iter().all(|s| s["order"].as_f64() == Some(20.)), "{value}: {:?}", out.symbols);
+    }
 }
 
 fn stop(script: &str) -> String {
@@ -1109,14 +1216,103 @@ fn only_a_part_that_belongs_in_a_wall_misses_the_wall() {
 }
 
 #[test]
+fn part_solid_text_plain_keeps_thickness_style_material_and_local_axes() {
+    let (definition, issues) = painted(
+        "define style 'Carved' 'IBM Plex Sans', 175, 5, 2\nset style 'Carved'\nmaterial wood\n\
+         rotx 90\naddx 0.3\ntext 0.012, 0, 'O'\nblock 1,1,1",
+    );
+    let forms = definition["forms"].as_array().unwrap();
+    assert_eq!(forms.len(), 2, "{issues:?}");
+    assert_eq!(coats(&definition), ["Input_wood", "Input_wood"]);
+    let text = &forms[0]["inscription"];
+    assert_eq!(text["value"], "O");
+    assert_eq!(text["height"], "175");
+    assert_eq!(text["size_mode"], "model");
+    assert_eq!(text["align"], "center");
+    assert_eq!(text["valign"], "middle");
+    assert_eq!(definition["text_types"][text["text_type"].as_str().unwrap()]["italic"], true);
+    assert_eq!(forms[0]["to"], "12");
+    assert!(forms[0]["transforms"].as_array().is_some_and(|t| t.len() >= 2));
+    assert!(definition["symbols"].as_array().is_none_or(Vec::is_empty));
+}
+
+#[test]
+fn part_solid_text_numeric_loop_can_leave_letters_flat_and_keep_model_inputs() {
+    let forms = model("define style 'Dial' 'IBM Plex Sans', a*75, 5, 0\nstyle 'Dial'\nfor k=1 to 3\ntext 0,0,k\nnext k");
+    assert_eq!(forms.len(), 3);
+    for (i, form) in forms.iter().enumerate() {
+        assert_eq!(form["inscription"]["value"], (i + 1).to_string());
+        assert_eq!(form["allow_surface"], true);
+        assert_eq!(form["to"], "0");
+        assert!(form["inscription"]["height"].as_str().unwrap().contains("Width"));
+    }
+    let forms = model("text a/2,0,'mark'");
+    assert!(forms[0]["to"].as_str().unwrap().contains("Width"));
+}
+
+#[test]
+fn part_solid_text_master_style_and_scalar_string_survive_assignment() {
+    let entry = Entry { path: "Panel.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+    let mut scripts = source::Scripts::default();
+    scripts.by_role.insert("1DSC".into(), "define style 'Face' 'IBM Plex Sans', 17, 7, 0\nset style 'Face'".into());
+    scripts.by_role.insert("3DSC".into(), "copy=message\ntext 0.01,0,copy".into());
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.data["name"] = json!("Panel");
+    b.vars.insert("string:message".into(), "OPEN".into());
+    b.vars.insert("\u{2}input:message".into(), "message\0OPEN".into());
+    let mut issues = Vec::new();
+    let attempt = translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+    assert_eq!(attempt.stopped, [false; 2], "{issues:?}");
+    let object = b.finish().unwrap();
+    let text = &object["forms"][0]["inscription"];
+    assert_eq!(text["value"], "{Input_message}", "{issues:?} {object}");
+    assert_eq!(text["height"], "17");
+    assert!(object["parameters"].as_array().unwrap().iter().any(|p| p["name"] == "Input_message" && p["value"] == "OPEN"));
+}
+
+#[test]
+fn part_solid_text_rich_block_retains_runs_anchor_angle_and_insertion_point() {
+    let (object, issues) = painted(
+        r#"define style{2} "normal" "IBM Plex Sans", 20, 0
+        define style{2} "accent" "IBM Plex Sans", 35, 1
+        paragraph "line" 1,0,0,0,1
+            style "normal"
+            "A"
+            style "accent"
+            "B"
+        endparagraph
+        textblock "block" 120,9,30,1,1,1,"line"
+        richtext 0.25,0.5,0.008,0,"block""#,
+    );
+    let body = &object["forms"][0];
+    let text = &body["inscription"];
+    assert_eq!(body["to"], "8", "{issues:?} {object}");
+    assert_eq!(text["at"], json!(["250", "500"]));
+    assert_eq!(text["value"], "AB");
+    assert_eq!(text["wrap"], "120");
+    assert_eq!(text["align"], "right");
+    assert_eq!(text["valign"], "bottom");
+    assert_eq!(text["angle"], "30");
+    assert!(text["runs"].as_array().unwrap().iter().any(|r| r["from"] == 1 && r["bold"] == true && r["size"] == 35.));
+}
+
+#[test]
+fn part_solid_text_reserved_operands_do_not_invent_new_shapes() {
+    let result = run_in("GSYM", "3DSC", "text 0.01,1,'bad'\nblock 1,1,1").unwrap();
+    assert_eq!(result.forms.len(), 1);
+    assert!(result.issues.iter().any(|s| s.contains("reserved operand")));
+}
+
+#[test]
 fn what_is_only_shown_does_not_stop_a_script() {
-    for line in [
-        "text 0.1, 0, \"mark\"",
-        "light 1, 1, 1, 1",
-        "define material \"m\" 2, 1, 0, 0",
-        "toler 0.01",
-        "paragraph \"p\" 1, 0, 0, 0, 1\n\"text\"\nendparagraph",
-    ] {
+    let forms = model("text 0.1, 0, \"mark\"\nblock 1, 1, 1");
+    assert_eq!(forms.len(), 2);
+    assert_eq!(forms[0]["inscription"]["value"], "mark");
+    assert!(forms[1]["profile"].is_array());
+    for line in
+        ["light 1, 1, 1, 1", "define material \"m\" 2, 1, 0, 0", "toler 0.01", "paragraph \"p\" 1, 0, 0, 0, 1\n\"text\"\nendparagraph"]
+    {
         assert_eq!(model(&format!("{line}\nblock 1, 1, 1")).len(), 1, "{line}");
     }
     assert_eq!(model("block 1,\n1, 1,").len(), 1);
@@ -1399,6 +1595,43 @@ fn conditional_cuts_retry_the_unresolved_profile_before_fixing_the_opening() {
     let (b, stopped) = run("5");
     assert!(stopped);
     assert_eq!(b.structural(), ["Detail"]);
+}
+
+#[test]
+fn branch_cut_pair_adjacent_closures_pop_in_stack_order_without_replaying_the_view() {
+    let script = "block 1,1,1
+        if flag then cutplane 1,0
+        block 2,2,2
+        if a > 0.4 then cutplane 0,1
+        block 3,3,3
+        if flag then cutend
+        if a > 0.4 then cutend
+        block 4,4,4";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let forms = drawn.forms;
+    assert_eq!(forms.len(), 6);
+    assert!(forms[0]["group"].is_null() && forms[5]["group"].is_null());
+    assert_eq!(forms[3]["cut_groups"], json!([forms[2]["group"]]));
+    assert_eq!(forms[4]["cut_groups"], json!([forms[1]["group"], forms[2]["group"]]));
+    assert!(forms[3]["visible"].as_str().unwrap().contains("Width"));
+    assert!(forms[4]["visible"].as_str().unwrap().contains("Flag"));
+}
+
+#[test]
+fn branch_cut_pair_adjacent_closures_require_both_original_tests_and_no_intervening_body() {
+    for between in ["block 3,3,3\nif a > 0.4 then cutend", "if a > 0.7 then cutend"] {
+        let script = format!(
+            "if flag then cutplane 1,0
+            if a > 0.4 then cutplane 0,1
+            block 1,1,1
+            if flag then cutend
+            {between}
+            block 2,2,2"
+        );
+        let drawn = run_in("GSYM", "3DSC", &script).unwrap();
+        assert!(!drawn.needs.is_empty());
+    }
 }
 
 #[test]
@@ -1693,6 +1926,76 @@ fn coats(object: &Value) -> Vec<String> {
 }
 
 #[test]
+fn part_material_local_rgb_and_transparency_follow_the_selected_definition() {
+    let (definition, issues) = painted(
+        "define material \"First\" 1, 0.1, 0.2, 0.3, 0, 0, 0, 0.4, 0, 0\n\
+         define material \"Second\" 2, 1, 0, 0\n\
+         material \"First\"\nblock 1,1,1\n\
+         n=ind(material,\"Second\")\nmaterial n\nblock 1,1,1\n\
+         material wood\nblock 1,1,1",
+    );
+    assert_eq!(coats(&definition), ["", "", "Input_wood"]);
+    let forms = &definition["forms"];
+    assert_eq!(forms[0]["tint"]["rgb"], json!([0.1, 0.2, 0.3]));
+    assert_eq!(forms[0]["tint"]["transparency"], 0.4);
+    assert_eq!(forms[1]["tint"]["rgb"], json!([1.0, 0.0, 0.0]));
+    assert!(forms[2].get("tint").is_none());
+    assert!(!issues.iter().any(|s| s == "material requires mapping"), "{issues:?}");
+}
+
+#[test]
+fn part_material_zero_uses_the_active_pen_but_not_for_the_next_named_material() {
+    let (definition, issues) = painted("pen 13\nmaterial 0\nblock 1,1,1\npen 17\nblock 1,1,1\nmaterial metal\nblock 1,1,1");
+    let forms = &definition["forms"];
+    assert_eq!(forms[0]["tint"]["pen"], 13.0);
+    assert_eq!(forms[1]["tint"]["pen"], 17.0);
+    assert!(forms[2].get("tint").is_none());
+    assert_eq!(forms[2]["material"], "Input_metal");
+    assert!(!issues.iter().any(|s| s == "material requires mapping"), "{issues:?}");
+}
+
+#[test]
+fn part_material_local_colour_can_alternate_with_a_real_surface_input() {
+    let (definition, _) =
+        painted("define material \"Pigment\" 2, 0.2, 0, 0.5\nmaterial wood\nif flag then material \"Pigment\"\nblock 1,1,1");
+    assert_eq!(coats(&definition), ["if(Flag,0,Input_wood)"]);
+    let form = &definition["forms"][0];
+    assert!(form["visible"].is_null());
+    assert!(form["tint"]["enabled"].as_str().is_some_and(|s| s.contains("Flag")), "{form}");
+    assert!(!definition.to_string().contains("inline:"));
+}
+
+#[test]
+fn part_material_project_index_is_a_separate_input_from_an_equal_named_value() {
+    let (definition, _) = painted("material wood\nblock 1,1,1\nmaterial 12\nblock 1,1,1\nmaterial 12\nblock 1,1,1");
+    assert_eq!(coats(&definition), ["Input_wood", "Input_Surface_12", "Input_Surface_12"]);
+    let surfaces = definition["parameters"].as_array().unwrap().iter().filter(|v| v["kind"] == "material").count();
+    assert_eq!(surfaces, 2);
+}
+
+#[test]
+fn part_material_parameter_arrays_and_reserved_materials_retain_their_own_sources() {
+    let entry = Entry { path: "Sample.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Default::default() };
+    let mut scripts = source::Scripts::default();
+    scripts.constant("array:panels".into(), "2".into()).unwrap();
+    for (name, index) in [("panels[1]", "9"), ("panels[2]", "12"), ("ac_coat", "7")] {
+        scripts.constant(name.into(), index.into()).unwrap();
+        scripts.named.insert(name.into(), source::MATERIAL);
+    }
+    scripts.by_role.insert("3DSC".into(), "material panels[2]\nblock 1,1,1\nmaterial ac_coat\nblock 1,1,1".into());
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.data["name"] = json!("Sample");
+    b.vars.values.extend(scripts.constants.clone());
+    b.attributes(&scripts);
+    let mut issues = Vec::new();
+    translate(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, &mut issues, false).unwrap();
+    let definition = b.finish().unwrap();
+    assert_eq!(coats(&definition), ["Input_Cell_2_0_panels", "Input_ac_coat"]);
+    assert_eq!(definition["parameters"].as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn a_body_has_the_surface_the_inputs_give_it() {
     let (object, issues) = painted(
         "dim mats[2]\nmats[1] = wood\nmats[2] = metal\nother = wood\nif flag then other = metal\nmaterial wood\nblock 1, 1, 1\n\
@@ -1706,7 +2009,8 @@ fn a_body_has_the_surface_the_inputs_give_it() {
     assert_eq!(coats(&object), ["Input_wood", chosen, "Input_metal", "", some, "Input_wood", some, "Input_metal"]);
     let inputs: Vec<_> = object["parameters"].as_array().unwrap().iter().skip(1).cloned().collect();
     assert_eq!(inputs, ["Input_metal", "Input_wood"].map(|name| json!({"name":name,"kind":"material","value":""})));
-    assert!(issues.iter().any(|i| i.contains("material requires mapping")), "{issues:?}");
+    // Index zero follows the active pen. Both named inputs are resolved as well.
+    assert!(!issues.iter().any(|i| i.contains("material requires mapping")), "{issues:?}");
     assert!(issues.iter().any(|i| i.contains("share the surface of its sides")), "{issues:?}");
 }
 
@@ -2326,6 +2630,53 @@ fn plan_polygon_display_keeps_an_unbounded_mask_visible_in_the_report() {
 }
 
 #[test]
+fn parameter_buffer_plan_grid_keeps_one_hatch_and_exactly_the_source_edges() {
+    let (object, issues) = styled(
+        r#"fill hatch
+        for i = 0 to 18
+            for j = 0 to 18
+                if flag then
+                    put i+0.2,j+0.2,1, i+0.2,j+0.8,1, i+0.8,j+0.8,1, i+0.8,j+0.2,1, i+0.2,j+0.2,-1
+                endif
+            next j
+        next i
+        if flag then
+            poly2_b 5+nsp/3,7,ink,ground, 0,0,1, 19,0,1, 19,19,1, 0,19,1, 0,0,-1, use(nsp)
+        endif"#,
+    );
+    let marks = object["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 363, "{issues:?}");
+    assert!(marks.iter().all(|m| m["visible"].as_str().is_some_and(|s| s.contains("Flag"))));
+    let fill = &marks[0]["fill"];
+    assert_eq!(fill["pattern"], "Input_hatch");
+    assert_eq!(fill["ground"], "Input_ground");
+    assert_eq!(fill["fixed"], true);
+    assert_eq!(marks[0]["pen"], "Input_ink");
+    let rings = fill["rings"].as_array().unwrap();
+    assert_eq!(rings.len(), 362);
+    for (ring, stroke) in rings.iter().zip(&marks[1..]) {
+        let edges = stroke["line"].as_array().unwrap();
+        assert_eq!(edges.len(), 5);
+        assert_eq!(edges.first(), edges.last());
+        assert_eq!(&edges[..4], ring.as_array().unwrap().as_slice());
+    }
+}
+
+#[test]
+fn parameter_buffer_plan_grid_refuses_too_many_boundaries_before_drawing() {
+    let result = run_in(
+        "GSYM",
+        "2DSC",
+        r#"for i = 1 to 513
+            put i,0,1, i+0.5,0,1, i,1,1, i,0,-1
+        next i
+        poly2_b nsp/3,7,1,0,get(nsp)"#,
+    );
+    let error = result.err().unwrap_or_default();
+    assert!(error.contains("plan fill boundary limit"), "{error}");
+}
+
+#[test]
 fn an_area_has_the_pattern_the_inputs_give_it_over_its_ground() {
     let ring = "0,0,1, 2,0,1, 2,1,1, 0,1,1, 0,0,-1";
     let (object, issues) = styled(&format!(
@@ -2665,6 +3016,44 @@ fn the_view_options_nobody_has_chosen_hide_nothing_of_a_part() {
     assert_eq!(forms(sample).len(), 1);
 }
 
+fn arch_hole(bottom_x: &str, spring: &str, crown: &str) -> Value {
+    let hole = format!(
+        "wallhole 8, 1, {bottom_x},0,15, 0.6,{spring},15, 0,{spring},900, 0,{crown},3015, \
+         0,{spring},900, -0.6,{spring},3015, -0.6,0,15, {bottom_x},0,-1"
+    );
+    let door = hosted("DSYM", [&hole, ""], Value::Null);
+    door["forms"].as_array().unwrap().iter().find(|f| f["cuts"] == "host" && !f["sketch"].is_null()).unwrap().clone()
+}
+
+#[test]
+fn an_arched_wall_hole_keeps_its_curve_when_the_sill_crosses_it() {
+    let hole = arch_hole("0.6", "-0.2", "0.4");
+    let lines = &hole["sketch"];
+    assert_eq!(lines.as_array().unwrap().len(), 5);
+    assert!(!lines[1]["turn"].is_null() && !lines[2]["turn"].is_null());
+    assert_eq!(lines[0]["start"], lines[0]["end"]);
+    assert_eq!(lines[3]["start"], lines[3]["end"]);
+    assert_eq!(lines[4]["end"], lines[0]["start"]);
+    assert_eq!(lines[4]["start"], lines[3]["end"]);
+    assert_eq!(lines[1]["end"][1], "400");
+    assert_eq!(hole["profile_bounds"][1], "0");
+
+    // Raising and lowering the crown must still work after conversion.
+    let live = arch_hole("0.6", "b - 0.6", "b");
+    assert!(live["profile_bounds"][1].is_string(), "{live}");
+    assert_ne!(live["sketch"][0]["start"][1], "0");
+    assert_ne!(live["sketch"][0]["start"][1], live["sketch"][0]["end"][1]);
+}
+
+#[test]
+fn an_arched_wall_hole_leaves_a_sloping_jamb_and_an_uncrossed_sill_alone() {
+    for hole in [arch_hole("0.75", "-0.2", "0.4"), arch_hole("0.6", "0.2", "0.8")] {
+        assert!(hole["profile_bounds"].is_null());
+        assert_eq!(hole["sketch"][0]["start"][1], "0");
+        assert_ne!(hole["sketch"][0]["end"][1], "0");
+    }
+}
+
 #[test]
 fn dynamic_cut_method_preserves_the_static_tools_their_guard_and_targets() {
     let shape = |method: &str, x: &str, z: &str| {
@@ -2958,6 +3347,178 @@ fn a_net_of_heights_is_a_body_with_a_base_and_sides() {
 }
 
 /// The bodies of a script that calls the macro `Rows`, and that macro's.
+#[test]
+fn part_uv_compound_axes_stop_at_body_and_do_not_create_geometry() {
+    let axes = "base\nvert 0,0,0\nvert 1,0,0\nvert 0,1,0\nvert 0,0,1";
+    let source = format!(
+        "block 1,1,1\n{axes}\ncoor 2+256,-1,-2,-3,-4\nbody 1\n\
+         block 1,1,2\n{axes}\ncoor{{2}} 5,32+128,1,2,3,4\nbody 1\nblock 1,1,3"
+    );
+    let out = run_in("GSYM", "3DSC", &source).unwrap();
+    assert!(out.issues.iter().all(|i| !i.contains("texture")), "{:?}", out.issues);
+    assert_eq!(out.forms.len(), 3);
+    assert_eq!(out.forms[0]["texture_map"]["projection"], "box");
+    let second = &out.forms[1]["texture_map"];
+    assert_eq!(second["projection"], "capped");
+    assert_eq!(second["align"], json!([true, false, true]));
+    assert_eq!(second["points"][1][0], "1000");
+    assert!(out.forms[2]["texture_map"].is_null());
+}
+
+#[test]
+fn part_uv_inline_projection_keeps_the_texture_origin_editable() {
+    let out = run_in("GSYM", "3DSC", "block 1,1,1\ncoor{3} 6,0, a,0,0, a+1,0,0, a,1,0, a,0,1\nbody -1").unwrap();
+    assert_eq!(out.forms.len(), 1);
+    let map = &out.forms[0]["texture_map"];
+    assert_eq!(map["projection"], "plane");
+    assert!(map["points"][0][0].as_str().is_some_and(|x| x.contains("Width")), "{map}");
+    assert!(out.needs.is_empty(), "{:?}", out.needs);
+}
+
+#[test]
+fn part_uv_texture_vertices_follow_the_mesh_and_never_change_its_outline() {
+    let edges = "edge 1,2,0,0,0\nedge 2,3,0,0,0\nedge 3,1,0,0,0\npgon 3,0,0,1,2,3\nbody -1";
+    let vertices = "teve 0,0,0,0,0\nteve 1,0,0,2,0\nteve 0,1,0,0,1";
+    let textured = model(&format!("{vertices}\n{edges}"));
+    let ordinary = model(&format!("vert 0,0,0\nvert 1,0,0\nvert 0,1,0\n{edges}"));
+    let mixed = model(&format!("vert 0,0,0\nteve 1,0,0,2,0\nteve 0,1,0,0,1\n{edges}"));
+    assert_eq!(textured[0]["polyhedron"], ordinary[0]["polyhedron"]);
+    assert_eq!(textured[0]["texture_map"]["uv"][1][0].as_f64(), Some(2.));
+    assert_eq!(mixed, ordinary);
+}
+
+#[test]
+fn part_uv_seam_preserves_the_shared_edge_and_each_faces_texture_choice() {
+    let rows = "teve 0,0,0,0,0\nteve 1,0,0,1,0\nteve 1,1,0,1,1\nteve 0,1,0,0,1\nteve 0,0,0,a,0\n\
+                edge 1,2,0,0,0\nedge 2,3,0,0,0\nedge 3,1,0,0,0\n\
+                edge 3,5,0,0,0\nedge 3,4,0,0,0\nedge 4,5,0,0,0\n\
+                pgon 3,0,0,1,2,3\npgon 3,0,0,-4,5,6\nbody -1";
+    let out = run_in("GSYM", "3DSC", rows).unwrap();
+    assert!(out.issues.iter().all(|i| !i.contains("texture")), "{:?}", out.issues);
+    let form = &out.forms[0];
+    assert_eq!(form["polyhedron"]["points"].as_array().unwrap().len(), 4);
+    assert_eq!(form["polyhedron"]["faces"], json!([[[0, 1, 2]], [[0, 2, 3]]]));
+    let map = &form["texture_map"];
+    assert_eq!(map["corner_indices"], json!([0, 1, 2, 3, 2, 4]));
+    assert_eq!(map["uv"][0][0].as_f64(), Some(0.));
+    assert!(map["uv"][3][0].as_str().unwrap().contains("Width"));
+    let joined = model(&rows.replace("0,0,0,a,0", "0,0,0,0,0"));
+    assert_eq!(form["polyhedron"], joined[0]["polyhedron"]);
+    assert!(joined[0]["texture_map"].get("corner_indices").is_none());
+}
+
+#[test]
+fn part_uv_seam_uses_a_polygons_own_coordinates_and_preserves_its_neighbors() {
+    let vertices = "vert 0,0,0\nvert 1,0,0\nvert 1,1,0\nvert 0,1,0";
+    let textured = "teve 0,0,0,0,0\nteve 1,0,0,1,0\nteve 1,1,0,1,1\nteve 0,1,0,0,1";
+    let edges = "edge 1,2,0,0,0\nedge 2,3,0,0,0\nedge 3,1,0,0,0\nedge 3,4,0,0,0\nedge 4,1,0,0,0";
+    let first = "pgon{2} 3,0,0,4096,1,0,0,2,1,0,3,1,1";
+    let ordinary = "pgon 3,0,0,1,2,3";
+    for (points, top) in [(vertices, first), (textured, ordinary)] {
+        for header in ["pgon{2} 3,0,0,4096", "pgon{3} 3,0,0,0,16"] {
+            let script = format!("{points}\n{edges}\n{top}\n{header},-3,2,0,4,3,1,5,2,1\nbody -1");
+            let out = run_in("GSYM", "3DSC", &script).unwrap();
+            assert!(out.issues.iter().all(|i| !i.contains("texture")), "{:?}", out.issues);
+            let map = &out.forms[0]["texture_map"];
+            assert_eq!(map["corner_indices"], json!([0, 1, 2, 3, 4, 5]));
+            assert_eq!(map["uv"][0][0].as_f64(), Some(0.));
+            assert_eq!(map["uv"][3][0].as_f64(), Some(2.));
+        }
+    }
+    let partial = format!("{vertices}\n{edges}\n{ordinary}\npgon{{2}} 3,0,0,4096,-3,2,0,4,3,1,5,2,1\nbody -1");
+    let out = run_in("GSYM", "3DSC", &partial).unwrap();
+    assert_eq!(out.forms.len(), 1);
+    assert!(out.forms[0].get("texture_map").is_none());
+    assert!(out.issues.iter().any(|i| i == "texture coordinates require mapping"));
+}
+
+#[test]
+fn part_uv_seam_normalizes_the_same_rings_as_the_geometry() {
+    let uv = ["0", "1", "2", "3", "4", "0"].map(|u| [u.to_owned(), "0".into()]);
+    let ids = [0, 1, 2, 0, 3, 0];
+    let rings = [vec![vec![0, 5, 1, 2, 0], vec![1, 2, 2]], vec![vec![0, 1]], vec![vec![3, 2, 4]]];
+    let map = mapping::vertices(&uv, &ids, 4, &rings).unwrap();
+    assert_eq!(map["corner_indices"], json!([0, 1, 2, 3, 2, 4]));
+    assert!(mapping::vertices(&uv, &ids, 4, &[vec![vec![0, 3, 1, 2]]]).is_none());
+}
+
+#[test]
+fn part_uv_custom_projection_prefers_face_vertices_to_auxiliary_coordinates() {
+    let forms = model(
+        "teve 0,0,0,0,0\nteve 1,0,0,0,0\nteve 0,1,0,0,0\nteve 0,0,1,0,0\ncoor 1024,-1,-2,-3,-4\n\
+         teve 0,0,0,1,2\nteve 1,0,0,2,2\nteve 0,1,0,1,3\n\
+         edge 5,6,0,0,0\nedge 6,7,0,0,0\nedge 7,5,0,0,0\npgon 3,0,0,1,2,3\nbody -1",
+    );
+    let uv = &forms[0]["texture_map"]["uv"];
+    assert_eq!(uv[0][0].as_f64(), Some(1.));
+    assert_eq!(uv[2][1].as_f64(), Some(3.));
+}
+
+#[test]
+fn part_uv_bad_mapping_keeps_the_form_and_a_diagnostic() {
+    for bad in ["coor 2,-1,-2,-3,-4", "coor{3} 7,0, 0,0,0, 1,0,0, 0,1,0, 0,0,1", "coor{3} 2,0, 0,0,0, 0,0,0, 0,1,0, 0,0,1"] {
+        let out = run_in("GSYM", "3DSC", &format!("block 1,1,1\n{bad}\nbody -1")).unwrap();
+        assert_eq!(out.forms.len(), 1);
+        assert!(out.forms[0]["texture_map"].is_null());
+        assert!(out.issues.iter().any(|i| i == "texture coordinates require mapping"), "{:?}", out.issues);
+    }
+}
+
+#[test]
+fn part_shadow_casting_is_independent_of_receiving() {
+    let out = run_in(
+        "GSYM",
+        "3DSC",
+        "shadow off, on\nblock 1,1,1\n\
+        addx 2\nshadow on, off\nblock 1,1,1\n\
+        addx 2\nshadow auto, off\nblock 1,1,1",
+    )
+    .unwrap();
+    assert_eq!(out.forms.len(), 3);
+    assert!(out.issues.iter().all(|i| !i.contains("shadow")), "{:?}", out.issues);
+    for (form, (cast, receive)) in out.forms.iter().zip([("off", true), ("on", false), ("auto", false)]) {
+        assert_eq!(form["shadow"]["cast"], cast, "{form}");
+        assert_eq!(form["shadow"]["receive"].as_bool().unwrap_or(true), receive, "{form}");
+        assert!(form["visible"].is_null(), "shadow policy must not hide a body");
+    }
+}
+
+#[test]
+fn part_shadow_a_macro_inherits_its_callers_policy_and_restores_it_on_return() {
+    let caller = "shadow off, on\ncall 'Rows'\naddx 4\nblock 1,1,1";
+    let callee = "block 1,1,1\naddx 2\nshadow on, off\nblock 1,1,1";
+    let forms = with_macro(caller, callee);
+    assert_eq!(forms.len(), 3);
+    assert_eq!(forms[0]["shadow"]["cast"], "off");
+    assert_eq!(forms[1]["shadow"]["cast"], "on");
+    assert_eq!(forms[1]["shadow"]["receive"], false);
+    assert_eq!(forms[2]["shadow"], forms[0]["shadow"]);
+}
+
+#[test]
+fn part_shadow_follows_a_switch_without_making_the_body_conditional() {
+    let source = "shadow auto\nif flag then shadow off,off\nblock 1,1,1";
+    let out = run_in("GSYM", "3DSC", source).unwrap();
+    assert!(out.needs.is_empty(), "{:?}", out.needs);
+    assert_eq!(out.forms.len(), 1);
+    let form = &out.forms[0];
+    assert!(form["visible"].is_null());
+    for name in ["cast_formula", "receive_formula"] {
+        assert!(form["shadow"][name].as_str().is_some_and(|s| s.contains("Flag")), "{form}");
+    }
+}
+
+#[test]
+fn part_shadow_rejects_bad_arguments_and_keeps_the_last_valid_setting() {
+    for invalid in ["on,auto", "maybe", "on,on,off"] {
+        let out = run_in("GSYM", "3DSC", &format!("block 1,1,1\nshadow off,off\nshadow {invalid}\nblock 1,1,1")).unwrap();
+        assert_eq!(out.forms.len(), 2);
+        assert!(out.forms[0].get("shadow").is_none());
+        assert_eq!(out.forms[1]["shadow"], json!({"cast":"off","receive":false}));
+        assert!(out.issues.iter().any(|issue| issue.contains("shadow")), "{:?}", out.issues);
+    }
+}
+
 fn with_macro(script: &str, rows: &str) -> Vec<Value> {
     let part = |script: &str| {
         let mut scripts = source::Scripts::default();

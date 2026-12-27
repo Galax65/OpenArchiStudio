@@ -617,6 +617,17 @@ impl Mesh {
         };
         let textured =
             |t: &super::Tri| !lines && scene.skins.get(t.texture() as usize).is_some_and(Option::is_some) && colour(t) == t.color;
+        // The current card shader derives texture coordinates from the world normal. Let the
+        // CPU draw the view only when a visible textured surface needs its own mapping.
+        if !lines
+            && !scene.mappings.is_empty()
+            && shown.iter().any(|&i| {
+                let i = i as usize;
+                scene.mappings.contains(i) && scene.tris.get(i).is_some_and(|t| textured(&t))
+            })
+        {
+            return Err("this view uses object texture coordinates".into());
+        }
         let packed = |t: &super::Tri| {
             let Rgb(r, g, b) = colour(t);
             u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16

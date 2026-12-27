@@ -507,7 +507,12 @@ impl<'a> Scene<'a> {
                 for ring in rings {
                     s.ring(&ring, Some(id));
                 }
-                for (mark, _) in m.component_marks(c) {
+                let mut snap = |p| {
+                    if near(&[p]) {
+                        s.points.push((p, Kind::Endpoint, Some(id)));
+                    }
+                };
+                for (mark, _) in m.component_marks_at(c, None, Some(&mut snap)) {
                     match mark {
                         crate::object::Mark::Line(pts) => {
                             for w in pts.windows(2) {

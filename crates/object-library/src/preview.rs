@@ -1,26 +1,13 @@
 //! Independent library parts share a read-only macro index. The calling thread
 //! owns cancellation, the preview budget and the order in which the user sees results.
 use super::{Catalog, Entry, Result, convert};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, sync_channel};
-use std::time::Duration;
 
 fn row(catalog: &Catalog, entry: &Entry) -> (&'static str, Value, usize) {
-    let result = convert::on_worker(catalog, entry);
-    let part = entry.part.as_ref();
-    let mut row = json!({"path":result.path,"status":result.status,"issues":result.issues,
-        "guid":part.map(|p| &p.guid),"revision":part.map(|p| &p.revision),
-        "features":result.features, "source_version":part.map(|p|p.version),
-        "parameters":part.and_then(|p| p.parameters),"sizes_mm":part.map(|p| &p.sizes_mm),
-        "dependencies":part.map_or(0,|p|p.dependencies.len())});
-    if let Some(def) = result.definition {
-        row["name"] = def["name"].clone();
-        row["definition"] = def;
-    }
+    let (status, row) = super::visit::converted(entry, convert::on_worker(catalog, entry));
     let size = row.to_string().len();
-    (result.status, row, size)
+    (status, row, size)
 }
 
 pub(super) fn parts(catalog: &Catalog, cancelled: &dyn Fn() -> bool, totals: &mut BTreeMap<&'static str, usize>) -> Result<Vec<Value>> {
@@ -36,7 +23,7 @@ pub(super) fn parts(catalog: &Catalog, cancelled: &dyn Fn() -> bool, totals: &mu
         }
         selected.push(entry);
     }
-    collect(catalog, &selected, cancelled, totals, openarchistudio_oas::library_parallelism(), 64 << 20)
+    collect(catalog, &selected, cancelled, totals, openarchistudio_oas::library_parallelism(), openarchistudio_oas::MAX_PACKAGE)
 }
 
 fn collect(
@@ -47,48 +34,20 @@ fn collect(
     threads: usize,
     mut remaining: usize,
 ) -> Result<Vec<Value>> {
-    let next = AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        // With no queue, at most one unchecked definition per worker is live.
-        // On cancel or failure the receiver drops before the scope joins the workers.
-        let (send, receive) = sync_channel(0);
-        for _ in 0..threads.min(selected.len()) {
-            let (send, next) = (send.clone(), &next);
-            if convert::worker()
-                .spawn_scoped(scope, move || {
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(entry) = selected.get(i) else { break };
-                        if send.send((i, row(catalog, entry))).is_err() {
-                            break;
-                        }
-                    }
-                })
-                .is_err()
-            {
-                break;
-            }
-        }
-        drop(send);
-        let mut rows = vec![Value::Null; selected.len()];
-        let mut done = 0;
-        while done < selected.len() {
-            if cancelled() {
-                return Err("cancelled".into());
-            }
-            match receive.recv_timeout(Duration::from_millis(50)) {
-                Ok((i, (status, row, size))) => {
-                    remaining = remaining.checked_sub(size).ok_or("preview too large, select fewer sources")?;
-                    *totals.entry(status).or_default() += 1;
-                    rows[i] = row;
-                    done += 1;
-                }
-                Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) => return Err("not enough memory to read the library".into()),
-            }
-        }
-        Ok(rows)
-    })
+    let mut rows = Vec::with_capacity(selected.len());
+    super::visit::ordered(
+        selected.len(),
+        threads,
+        cancelled,
+        |i| row(catalog, selected[i]),
+        |_, (status, row, size)| {
+            remaining = remaining.checked_sub(size).ok_or("preview too large, select fewer sources")?;
+            *totals.entry(status).or_default() += 1;
+            rows.push(row);
+            Ok(())
+        },
+    )?;
+    Ok(rows)
 }
 
 #[cfg(test)]

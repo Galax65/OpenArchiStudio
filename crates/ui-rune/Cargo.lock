@@ -2770,9 +2770,9 @@ dependencies = [
  "tempfile",
  "ttf-parser",
  "zip",
+ "zstd",
  "zune-core",
  "zune-jpeg",
- "zstd",
 ]
 
 [[package]]
@@ -2817,6 +2817,7 @@ dependencies = [
 name = "openarchistudio-oas"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
 ]
 

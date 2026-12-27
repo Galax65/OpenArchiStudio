@@ -134,7 +134,7 @@ an area plan and the revision history) prints from OpenArchiStudio alone.
 
 The [native library plan](docs/object-library-plan.ru.md) tracks acceptance of the object model, placement,
 authoring, packages and project migration. See the [format guide](tools/object-library/README.md) for OAS 2,
-OASLIB 2 and the common commands used by the desktop, CLI and MCP.
+OASLIB 3 and the common commands used by the desktop, CLI and MCP.
 
 | Item | Size |
 |---|---|

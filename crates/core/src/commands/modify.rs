@@ -315,6 +315,17 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
             }
         }
         let mut e2 = serde_json::from_value::<Element>(v).map_err(|e| bad(c, format!("element {id}: {e}")))?;
+        if let Some(edits) = fields.get("values").or_else(|| fields.get("params")).and_then(Value::as_object)
+            && let Some((key, variant)) = e2.object_ref()
+            && let Some(object) = m.objects.get(key).filter(|f| f.has_input_rules())
+        {
+            let same = e.object_ref() == Some((key, variant));
+            let empty = BTreeMap::new();
+            let local = e.params().filter(|_| same).unwrap_or(&empty);
+            // Nulls on a replacement detach the previous object's overrides.
+            let changed = edits.iter().filter(|(_, v)| same || !v.is_null());
+            object.check_input_edits(variant, local, changed).map_err(|why| bad(c, format!("element {id}: {why}")))?;
+        }
         if let Element::Wall(w) = &mut e2
             && fields.contains_key("attach_top")
             && !fields.contains_key("trim_top")

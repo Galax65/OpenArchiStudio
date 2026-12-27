@@ -1,0 +1,183 @@
+//! Surface references of 3D bodies. Keep the project's indices separate from
+//! the negative references to colours defined in the part and its macros.
+use super::*;
+
+pub(super) const PREFIX: &str = "\u{2}localColour";
+const INLINE: &str = "inline:";
+const MATTE: &str = "inline:pen";
+
+pub(super) fn key(name: &str) -> String {
+    // No field or dictionary separators in a key joined as a scalar.
+    let mut key = String::from(PREFIX);
+    for byte in name.to_lowercase().bytes() {
+        use std::fmt::Write;
+        let _ = write!(key, "{byte:02x}");
+    }
+    key
+}
+
+/// The RGB components and the transparency coefficient of DEFINE MATERIAL.
+/// Return whether its surface model has additional effects that need review.
+pub(super) fn define(b: &mut Builder, source: &str) -> Result<bool> {
+    let (name, tail) = expr::prefix(b, source.trim(), 4)?;
+    let name = string(&name)?;
+    if name.trim().is_empty() || name.len() > 256 || b.colours.len() >= 1024 {
+        return Err("invalid name or local surface limit".into());
+    }
+    let args = arguments(tail.trim_start().trim_start_matches(','))?;
+    let kind = expr::expr(b, args.first().ok_or("missing type")?)?.parse::<usize>().map_err(|_| "dynamic type")?;
+    let base = match kind % 10 {
+        0 => 16,
+        1 => 9,
+        2..=7 => 3,
+        _ => return Err("unknown type".into()),
+    };
+    let extra = match kind / 10 {
+        0 => 0,
+        1 => 1,
+        2 => 3,
+        _ => return Err("unknown type".into()),
+    };
+    if args.len() != 1 + base + extra {
+        return Err("wrong parameter count".into());
+    }
+    let read = |i: usize| {
+        let value = expr::expr(b, args[i])?;
+        if number(&value).is_ok_and(|x| !(0.0..=1.0).contains(&x)) {
+            return Err("colour or transparency outside 0..1".to_owned());
+        }
+        b.shared.keep(value)
+    };
+    let colour = [read(1)?, read(2)?, read(3)?, if base >= 9 { read(7)? } else { "0".into() }];
+    b.colours.push(colour);
+    b.vars.insert(key(&name), format!("-{}", b.colours.len()));
+    Ok(kind != 2)
+}
+
+/// A straight-line placement in a stored binary assembly keeps either the
+/// name of the source parameter or an explicit project index.
+pub(in crate::convert) fn stored(b: &mut Builder, raw: &str) -> Option<String> {
+    let input = format!("Input_{raw}");
+    if b.named.get(&input).is_some_and(|(kind, _)| *kind == source::MATERIAL) {
+        return Some(input);
+    }
+    let index = raw.parse::<u32>().ok().filter(|n| *n > 0)?;
+    read(b, Binding::Number(index.to_string()))
+}
+
+/// The source may transmit a surface by an editable input, a project index
+/// or a local name. Equal indices on two genuine inputs do not make them one.
+pub(super) fn read(b: &mut Builder, binding: Binding) -> Option<String> {
+    let index = match binding {
+        Binding::Surface(_, value) if b.names(source::MATERIAL, &value) => return Some(b.shared.paint(value)),
+        Binding::Text(name) if name.len() <= 256 => b.vars.get(&key(&name))?.clone(),
+        Binding::Number(index) => index,
+        _ => return None,
+    };
+    let i = index.parse::<i32>().ok()?;
+    if i < 0 {
+        let n = i.unsigned_abs() as usize;
+        return (n <= b.colours.len()).then(|| format!("{INLINE}{n}"));
+    }
+    if i == 0 {
+        let pen = b.vars.get(PEN)?;
+        if number(pen).is_ok_and(|p| p != -1. && (!(1.0..=255.0).contains(&p) || p.fract() != 0.)) {
+            return None;
+        }
+        return Some(MATTE.into());
+    }
+    let name = format!("Input_Surface_{i}");
+    if !b.named.contains_key(&name) && b.named.len() >= 4096 {
+        return None;
+    }
+    b.named.insert(name.clone(), (source::MATERIAL, index));
+    Some(name)
+}
+
+/// A material choice and its local fallback. When both arms contain an
+/// ordinary material, leave the original choice and all its formulas intact.
+#[derive(Clone, Default)]
+struct Paint {
+    material: String,
+    enabled: String,
+    pen: Option<String>,
+    rgb: Option<[String; 4]>,
+}
+
+impl Paint {
+    fn plain(name: &str) -> Self {
+        Self { material: if name == "0" { String::new() } else { name.into() }, enabled: "0".into(), ..Self::default() }
+    }
+
+    fn join(self, b: &Builder, test: &str, no: Self) -> Result<Self> {
+        let choose = |a: &str, c: &str| if a == c { Ok(a.to_owned()) } else { b.shared.keep(format!("if({test},{a},{c})")) };
+        let rgb = match (self.rgb, no.rgb) {
+            (Some(a), Some(c)) => Some([choose(&a[0], &c[0])?, choose(&a[1], &c[1])?, choose(&a[2], &c[2])?, choose(&a[3], &c[3])?]),
+            (a, c) => a.or(c),
+        };
+        let pen = match (self.pen, no.pen) {
+            (None, None) => None,
+            (a, c) => Some(choose(a.as_deref().unwrap_or("0"), c.as_deref().unwrap_or("0"))?),
+        };
+        Ok(Self { material: b.shared.tint(test, self.material, no.material), enabled: choose(&self.enabled, &no.enabled)?, pen, rgb })
+    }
+}
+
+fn resolve(b: &Builder, name: &str, seen: &mut BTreeMap<String, Paint>, depth: u8) -> Result<Paint> {
+    if depth > 32 || seen.len() > 256 {
+        return Err("local surface choice limit".into());
+    }
+    if name == MATTE {
+        return Ok(Paint { enabled: "1".into(), pen: b.vars.get(PEN).cloned(), ..Paint::default() });
+    }
+    if let Some(id) = name.strip_prefix(INLINE) {
+        let rgb = id.parse::<usize>().ok().and_then(|n| b.colours.get(n.checked_sub(1)?)).ok_or("unknown local surface")?;
+        return Ok(Paint { enabled: "1".into(), rgb: Some(rgb.clone()), ..Paint::default() });
+    }
+    let Some(id) = name.strip_prefix("Value_") else { return Ok(Paint::plain(name)) };
+    if let Some(known) = seen.get(name) {
+        return Ok(known.clone());
+    }
+    let formula = id
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| b.shared.list.borrow().get(n.checked_sub(1)?).map(|(_, f)| f.clone()))
+        .ok_or("missing surface choice")?;
+    let Some(arms) = formula.strip_prefix("if(").and_then(|v| v.strip_suffix(')')) else { return Ok(Paint::plain(name)) };
+    let [test, yes, no] = arguments(arms)?[..] else { return Err("invalid surface choice".into()) };
+    let yes = resolve(b, yes, seen, depth + 1)?;
+    let no = resolve(b, no, seen, depth + 1)?;
+    let result = if yes.enabled == "0" && no.enabled == "0" { Paint::plain(name) } else { yes.join(b, test, no)? };
+    seen.insert(name.to_owned(), result.clone());
+    Ok(result)
+}
+
+pub(in crate::convert) fn finish(b: &Builder, form: &mut Value) -> Result<()> {
+    let Some(raw) = form["material"].as_str() else { return Ok(()) };
+    if !raw.starts_with(INLINE) && (!raw.starts_with("Value_") || (b.colours.is_empty() && !b.vars.contains_key(PEN))) {
+        return Ok(());
+    }
+    let paint = resolve(b, raw, &mut BTreeMap::new(), 0)?;
+    if paint.enabled == "0" {
+        return Ok(());
+    }
+    form["material"] = json!(paint.material);
+    let value = |s: String| number(&s).map_or_else(|_| json!(s), |n| json!(n));
+    let mut tint = json!({});
+    if paint.enabled != "1" {
+        tint["enabled"] = value(paint.enabled)
+    }
+    if let Some(pen) = paint.pen {
+        tint["pen"] = value(pen)
+    }
+    if let Some([r, g, blue, clear]) = paint.rgb {
+        tint["rgb"] = json!([value(r), value(g), value(blue)]);
+        if clear != "0" {
+            tint["transparency"] = value(clear)
+        }
+    }
+    if !tint.as_object().is_some_and(|o| o.is_empty()) {
+        form["tint"] = tint
+    }
+    Ok(())
+}

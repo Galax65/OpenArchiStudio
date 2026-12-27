@@ -625,7 +625,7 @@ fn context_panels(doc: &ObjectDoc) -> Vec<Panel> {
     match doc.selection.only() {
         Some(super::select::Picked::Form(i)) => {
             out.push(p("Work Plane", vec![b("edit-work-plane", "Edit Work Plane", Act::Dialog(Kind::WorkPlane))]));
-            let edit = object.and_then(|f| f.forms.get(i)).filter(|f| f.mesh.is_empty()).map(|f| edit_label(f.kind()));
+            let edit = object.and_then(|f| f.forms.get(i)).filter(|f| !f.faceted()).map(|f| edit_label(f.kind()));
             out.push(p("Mode", edit.map(|label| keyed("object", "edit-form", label)).into_iter().collect()));
             out.push(p("Visibility", vec![b("visibility", "Visibility Settings", Act::Dialog(Kind::Visibility))]));
         }

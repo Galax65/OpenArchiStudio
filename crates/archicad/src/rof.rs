@@ -308,7 +308,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x0e4ce346847e0d49adcfbc13605e2224 => "list-definition",
         0xea2d06e2fbcfe6488b07a0eefac20d71 => "project-fields",
         0x313297c1cebd0d418ab87d628b449087 => "zone-category",
-        0x93a4ef5691439649a0561f18c2e4efdf => "library-entry",
+        0x93a4ef5691439649a0561f18c2e4efdf | super::embedded::ARCHIVED => "library-entry",
         0xe02affd5ddebb549a850b5cfe9e0b438 => "surface",
         0x9b5e0c2b5e608f4baaaecc166f03bee5 => "building",
         0x057dc524136d20458ffae7542785ab12 => "photo",
@@ -701,6 +701,13 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
             require(Data(&data).id(0)? == class, "class mismatch")?;
             *db.classes.entry(class).or_default() += 1;
             if let Some(kind) = role(class) {
+                // Retain archive scripts for the existing library path, not unrelated
+                // MIME payloads. Keep malformed records for per-object diagnostics.
+                if class == super::embedded::ARCHIVED
+                    && (raw.byte(8)? != 1 || guid == 0 || matches!(super::embedded::file(Data(&data)), Ok(None)))
+                {
+                    continue;
+                }
                 retained = retained.checked_sub(data.len() as u64).ok_or("PLN: decoded data exceeds available memory")?;
                 element_fields(kind, &mut data)?;
                 db.groups.entry(kind).or_default().push(guid);

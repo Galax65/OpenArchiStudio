@@ -80,8 +80,8 @@ impl ObjectDefinition {
                 }
                 continue;
             }
-            // A sweep's solid follows its path: no box of it without building it.
-            if form.revolves() || form.kind().swept() {
+            // Text needs its actual glyphs. Let exact geometry establish its box.
+            if form.inscription.is_some() || form.revolves() || form.kind().swept() {
                 return None;
             }
             // A blend's box is its base's and its top's together, between its ends.

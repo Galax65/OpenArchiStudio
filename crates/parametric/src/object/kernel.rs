@@ -73,6 +73,7 @@ impl MeshSolid {
             (p.bottom, p.top) = heights(&tris);
             p.caps = tris.len();
             p.round = false;
+            p.invalidate_vertex_mapping();
             p.tris = tris;
             if trim {
                 p.trim_outline();

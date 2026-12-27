@@ -57,7 +57,15 @@ impl Map {
             if i % 2048 == 0 && cancelled() {
                 return None;
             }
-            if !t.seen_in(look) || look.wire(t.owner) || t.alpha(look) > 0 || !look.forms_show(t.vis, false) {
+            // The solar map is binary. A transmitting material cannot be an
+            // opaque blocker, even when the object asks to cast small details.
+            // A graphical override, on the other hand, doesn't change the material.
+            if !t.seen_in(look)
+                || look.wire(t.owner)
+                || t.clearness() > 0
+                || !crate::object::visibility::Shadow::from_packed(t.vis).casts(t.alpha(look) > 0)
+                || !look.forms_show(t.vis, false)
+            {
                 continue;
             }
             let mut add_face = |points: [P3; 3]| {

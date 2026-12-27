@@ -50,6 +50,9 @@ pub(crate) fn pieces(operation: Operation, width: f64, height: f64, face: f64, m
                 round: false,
                 surface: false,
                 no_volume: false,
+                shadow: Default::default(),
+                tint: None,
+                texture_map: None,
                 vis: None,
                 layer: None,
             })

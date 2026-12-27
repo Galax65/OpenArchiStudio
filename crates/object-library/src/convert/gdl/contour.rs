@@ -275,20 +275,35 @@ impl Path {
             3000 | 4000 => {
                 let centre = self.pivot.clone().ok_or("missing polygon centre")?;
                 let from = both(less(&start, &centre))?;
+                let mut on_circle = false;
                 let (to, turn) = if code == 3000 {
                     let ray = both(less(&arg, &centre))?;
                     let (near, far) = (keep(dot(&from, &from))?, keep(dot(&ray, &ray))?);
                     let (side, along) = (keep(dot(&left(&from), &ray))?, keep(dot(&from, &ray))?);
                     let turn = keep(format!("2*atan(({side})/(sqrt(({near})*({far}))+({along})))"))?;
-                    let factor = keep(format!("sqrt(({near})/({far}))"))?;
-                    (ray.map(|v| product(&v, &factor)), turn)
+                    // A point on a fixed-radius arc can move with the centre.
+                    // Keep the exact endpoint of that arc, so its jamb remains
+                    // vertical and its height is shared with the opposite one.
+                    let radius_squared = |p: &Place| {
+                        let x = algebra::together(&p[0], -1., &centre[0])?;
+                        let y = algebra::together(&p[1], -1., &centre[1])?;
+                        Some(x * x + y * y)
+                    };
+                    on_circle = radius_squared(&start).is_some_and(|r| r.is_finite() && r > 0. && radius_squared(&arg) == Some(r));
+                    if on_circle {
+                        (ray, turn)
+                    } else {
+                        let factor = keep(format!("sqrt(({near})/({far}))"))?;
+                        (ray.map(|v| product(&v, &factor)), turn)
+                    }
                 } else {
                     let turn = arg[1].clone();
                     (blend(&from, &format!("cos({turn})"), &left(&from), &format!("sin({turn})")), turn)
                 };
                 let forward = keep(format!("if(({turn})<0,-1,1)"))?;
                 let heading = left(&to).map(|v| product(&v, &forward));
-                (std::array::from_fn(|i| add(&centre[i], &to[i])), turn, heading, Some(centre))
+                let end = if on_circle { arg } else { std::array::from_fn(|i| add(&centre[i], &to[i])) };
+                (end, turn, heading, Some(centre))
             }
             _ => return Err(format!("unsupported polygon code {code}")),
         };

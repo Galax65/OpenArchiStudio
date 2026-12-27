@@ -19,6 +19,17 @@ pub type Run = fn(&mut Session, &Value) -> Result<Value, String>;
 pub type ObjectSources = fn(Option<u16>) -> Result<Value, String>;
 
 pub type ObjectReader = fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool) -> Result<Value, String>;
+/// A library pass with the whole dependency index in scope. Each call hands over
+/// one inventory row and lends the catalog's materials for its native validation.
+pub type ObjectVisitor =
+    fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool, &mut dyn FnMut(Value, &Value) -> Result<(), String>) -> Result<Value, String>;
+/// A library writer has to keep each output within the reader's preview
+/// budget as well as within the format's expanded byte limit.
+#[derive(Clone, Copy)]
+pub struct ObjectStream {
+    pub visit: ObjectVisitor,
+    pub preview_bytes: fn(&str, &Value) -> Result<usize, String>,
+}
 
 /// Reads another program's project as a new one, with the reader of library parts the session has. The app installs it, as it does
 /// the DWG reader; without one `open` says so.
@@ -44,10 +55,14 @@ pub type PlacedPart = (Value, std::collections::BTreeMap<u128, std::collections:
 
 pub type PlacedParts = std::collections::BTreeMap<PartRevision, Vec<PlacedPart>>;
 
+/// A project's embedded parts are records (id, leaf name, payload), never paths
+/// to open. Report unreadable records by id without discarding valid siblings.
 pub type LibraryReader = fn(
     &[std::path::PathBuf],
     &std::collections::BTreeSet<String>,
     &PlacedTables,
+    &[(u128, String, &[u8])],
+    &mut dyn FnMut(u128, &str),
     &dyn Fn() -> bool,
 ) -> Result<(std::collections::BTreeMap<String, Vec<u8>>, PlacedParts), String>;
 
@@ -243,6 +258,7 @@ pub struct Session {
     /// What reads a DWG drawing, when the app has one (`cad::DwgReader`); none says to save it as DXF.
     pub dwg: Option<crate::cad::DwgReader>,
     pub object_reader: Option<ObjectReader>,
+    pub object_stream: Option<ObjectStream>,
     pub library_reader: Option<LibraryReader>,
     pub project_reader: Option<ProjectReader>,
     pub object_sources: Option<ObjectSources>,
@@ -506,6 +522,7 @@ impl Session {
             dropped: 0,
             dwg: None,
             object_reader: None,
+            object_stream: None,
             library_reader: None,
             project_reader: None,
             object_sources: None,

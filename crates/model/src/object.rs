@@ -37,6 +37,42 @@ pub mod validate;
 
 pub mod views;
 
+/// Multi-selection edits are safe only for fields editable on every placement.
+#[derive(Default)]
+pub struct InputRows {
+    pub hidden: std::collections::BTreeSet<String>,
+    pub locked: std::collections::BTreeSet<String>,
+    /// Only fields displayed alike on the whole selection share a page and a label.
+    pub controls: BTreeMap<String, Control>,
+}
+
+impl crate::model::Model {
+    pub fn input_rows(&self, ids: &[crate::model::Id]) -> InputRows {
+        let mut rows = InputRows::default();
+        for (index, id) in ids.iter().enumerate() {
+            let Some(element) = self.elements.get(*id) else { continue };
+            let Some((name, variant)) = element.object_ref() else { continue };
+            let Some(def) = self.objects.get(name).filter(|def| def.has_input_rules()) else { continue };
+            let Some(local) = element.params() else { continue };
+            let states = def.input_states(variant, local);
+            if index == 0 {
+                rows.controls = states.iter().filter_map(|(name, s)| Some((name.clone(), s.control(None)?.clone()))).collect();
+            } else {
+                rows.controls.retain(|name, c| states.get(name).and_then(|s| s.control(None)) == Some(c));
+            }
+            for (name, state) in states {
+                if !state.listed() {
+                    rows.hidden.insert(name.clone());
+                }
+                if state.locked {
+                    rows.locked.insert(name);
+                }
+            }
+        }
+        rows
+    }
+}
+
 /// The objects a new project starts with, OpenArchiStudio's own: tables, chairs, beds, sofas, desks,
 /// wardrobes, base cabinets, WCs, washbasins and bathtubs, named in `language`, their formulas in
 /// its words. A table or a chair stands on its centre, its back (a chair's) to its +y; the rest

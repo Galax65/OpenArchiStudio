@@ -49,6 +49,7 @@ impl Exit {
 
 /// A group that has begun, and what stands aside until it ends.
 struct Open {
+    first_form: usize,
     name: String,
     offsets: Stack,
     paths: Paths,
@@ -60,6 +61,7 @@ struct Open {
 /// What a script has when some inputs leave it early.
 #[derive(PartialEq)]
 pub(super) struct State {
+    first_form: usize,
     vars: BTreeMap<String, String>,
     stacks: (Stack, Paths),
     cuts: Vec<Cut>,
@@ -520,6 +522,27 @@ fn end(lines: &Lines, block: &str) -> Result<(usize, Option<usize>)> {
     Err(format!("unterminated {block}"))
 }
 
+/// Recognize a second, side-effect-free, single-statement IF. Its
+/// condition can only read an existing scalar with an optional numeric
+/// comparison. Do not speculatively consume a buffer, call or assignment.
+fn next_cut(b: &Builder, after: &Lines) -> Option<String> {
+    let [(_, header), (_, close), (_, end), ..] = after else { return None };
+    if op(header) != "if" || !close.eq_ignore_ascii_case("cutend") || !end.eq_ignore_ascii_case("endif") {
+        return None;
+    }
+    let lower = header[2..].to_ascii_lowercase();
+    let test = lower.strip_suffix("then")?.trim();
+    let name = match test.split_once(['=', '<', '>']) {
+        Some((variable, limit)) if limit.trim().parse::<f64>().ok()?.is_finite() => variable.trim(),
+        _ => test,
+    };
+    if !expr::identifier(name) || !b.vars.contains_key(name) {
+        return None;
+    }
+    let value = b.shared.answered(expr(b, test).ok()?);
+    (number(&value).is_err() && cases::settled(&b.shared, &b.guard, &value).is_none()).then_some(value)
+}
+
 /// Two adjacent IFs can populate the same record under complementary
 /// flags. Joining after either IF alone would discard fields missing from
 /// its other arm. Only fold simple stores, which cannot change the next
@@ -803,6 +826,8 @@ pub(super) struct Scope<'a> {
     pub(super) buffer: Buffer,
     pub(super) faces: Faces,
     pub(super) polygons: polyops::Channel,
+    /// Compound forms in the current body begin here. BASE only resets the vertex counters.
+    pub(super) first_form: usize,
     groups: BTreeMap<String, Vec<Value>>,
     /// The group being described, which may begin under one condition and end under another.
     open: Option<Open>,
@@ -837,6 +862,7 @@ impl<'a> Scope<'a> {
             buffer: Default::default(),
             faces: Faces::default(),
             polygons: Default::default(),
+            first_form: 0,
             groups: BTreeMap::new(),
             open: None,
             exits: Vec::new(),
@@ -908,6 +934,7 @@ impl Scope<'_> {
         }
         let Some(open) = self.open.take() else { return Err("no group to end".into()) };
         let shapes = std::mem::replace(&mut b.data["forms"], open.forms);
+        self.first_form = open.first_form;
         (self.offsets, self.paths) = (open.offsets, open.paths);
         b.cuts = open.cuts;
         self.inherited_cuts = open.inherited;
@@ -921,6 +948,7 @@ impl Scope<'_> {
 
     /// Stand where `state` was taken, with its variables.
     pub(super) fn restore(&mut self, b: &mut Builder, state: State) {
+        self.first_form = state.first_form;
         b.vars.values = state.vars;
         (self.offsets, self.paths) = state.stacks;
         b.cuts = state.cuts;
@@ -937,6 +965,7 @@ impl Scope<'_> {
 
     pub(super) fn state(&self, b: &Builder) -> State {
         State {
+            first_form: self.first_form,
             vars: b.vars.values.clone(),
             stacks: (self.offsets.clone(), self.paths.clone()),
             cuts: b.cuts.clone(),
@@ -1008,7 +1037,15 @@ impl Scope<'_> {
         let outer = b.guard.clone();
         let result = forms.iter().try_for_each(|form| {
             b.step()?;
-            let placed = frame.place(form)?;
+            let mut placed = frame.place(form)?;
+            if let Some(map) = placed.get_mut("texture_map").filter(|v| v.get("points").is_some())
+                && frame.hold(map).is_err()
+            {
+                b.texture_issue = true;
+                if let Some(fields) = placed.as_object_mut() {
+                    fields.remove("texture_map");
+                }
+            }
             b.guard = both(&b.shared, &placed["visible"].as_str().map(str::to_owned), &outer)?;
             b.push("forms", placed)
         });
@@ -1548,6 +1585,16 @@ impl Context<'_> {
                         self.block(b, scope, if value == 0. { no } else { yes }, depth + 1, n)?
                     } else {
                         if alt.is_none()
+                            && matches!(yes, [(_, statement)] if statement.eq_ignore_ascii_case("cutend"))
+                            && b.cuts.len().saturating_sub(scope.inherited_cuts) >= 2
+                            && let Some(next) = next_cut(b, after)
+                            && cut::close_pair(b, scope.inherited_cuts, &test, &next)?
+                        {
+                            b.shared.tests.borrow_mut().insert(positive(&next).0.to_owned());
+                            lines = &after[3..];
+                            continue;
+                        }
+                        if alt.is_none()
                             && no.is_empty()
                             && let Some(pair) = record_alternative(b, &test, yes, after)
                         {
@@ -1718,7 +1765,7 @@ impl Context<'_> {
                 }
                 "paragraph" => {
                     let ends = rest.iter().position(|(_, code)| op(code) == "endparagraph").ok_or("unterminated paragraph")?;
-                    if scope.role == "2DSC"
+                    if matches!(scope.role, "2DSC" | "3DSC")
                         && let Err(problem) = b.lettering(|b| super::labels::paragraph(b, &code[name.len()..], &rest[..ends]))
                     {
                         self.warn(&format!("symbol paragraph: {problem}"));
@@ -1762,6 +1809,7 @@ impl Context<'_> {
                     }
                     // GROUP has its own basis but shares the attribute and variable state.
                     scope.open = Some(Open {
+                        first_form: std::mem::take(&mut scope.first_form),
                         name: key,
                         offsets: std::mem::replace(&mut scope.offsets, vec![Frame::default()]),
                         paths: std::mem::take(&mut scope.paths),

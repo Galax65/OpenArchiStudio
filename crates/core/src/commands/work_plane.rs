@@ -181,6 +181,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
         v if absent(v) => BTreeMap::new(),
         v => return Err(bad(c, format!("`values` is {{parameter: value}}, not {}", v.unwrap_or(&Value::Null)))),
     };
+    f.check_input_edits(&type_name, &BTreeMap::new(), &params).map_err(|why| bad(c, why))?;
     let adaptive = p
         .get("adaptive")
         .filter(|v| !v.is_null())

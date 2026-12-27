@@ -302,8 +302,14 @@ impl Scene<'_> {
     pub fn hit(&self, p: Pt, plane: Option<Guid>) -> Option<Picked> {
         let q = self.view.mm(p);
         if matches!(self.which, Which::Plan | Which::Ceiling)
-            && let Some(i) =
-                openarchistudio_core::render::symbol_label_at(self.drawing, &self.staged.model, self.object, self.values, self.detail, q)
+            && let Some(i) = openarchistudio_core::render::component_symbol_at(
+                self.drawing,
+                &self.staged.model,
+                self.object,
+                self.values,
+                self.detail,
+                q,
+            )
         {
             return Some(Picked::Symbol(i));
         }

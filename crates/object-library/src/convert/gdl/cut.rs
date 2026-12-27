@@ -419,6 +419,30 @@ pub(super) fn join_branch(b: &mut Builder, known: usize, test: &str, yes: Vec<Cu
     extra.iter().all(|cut| cut.id <= known && cut.only.is_some() && implies(&b.shared, &cut.only, &closed)).then_some(shorter)
 }
 
+/// Two adjacent conditional CUTENDs without intervening operations can
+/// close a pair in opening order. The number of active planes is unchanged
+/// by permuting these two pops, but each tool must retain its own start.
+pub(super) fn close_pair(b: &mut Builder, inherited: usize, first: &str, second: &str) -> Result<bool> {
+    let Some([.., one, two]) = b.cuts.get(inherited..) else { return Ok(false) };
+    let matches = |cut: &Cut, test: &str| {
+        let Some(active) = &cut.only else { return false };
+        let Some(parent) = &b.guard else { return active == test };
+        let expected = format!("and({parent},{test})");
+        *active == expected || b.shared.formula(active).as_ref() == Some(&expected)
+    };
+    if first == second || !matches(one, first) || !matches(two, second) {
+        return Ok(false);
+    }
+    // The first IF has been charged. Account for the next IF and both
+    // CUTENDs, closing the innermost tool before the outer one.
+    b.step()?;
+    for _ in 0..2 {
+        b.step()?;
+        b.cuts.pop().ok_or("missing cut")?.close(b)?;
+    }
+    Ok(true)
+}
+
 /// A loop that does nothing but close every cut opened by this section.
 /// Individual passes need not test the same input as any single plane. Prove
 /// the total on every reachable path before popping anything, in stack order.
@@ -606,6 +630,60 @@ fn long_enough(names: &[(String, String)], guard: &str, x: &str, z: &str, left: 
     (offset(a, x) && offset(c, z)) || (offset(a, z) && offset(c, x))
 }
 
+/// A wall opening's sill can lie above the spring of its arch. The two
+/// jambs would then run backwards across the arcs. Close the arch at its
+/// spring and trim the resulting chords at the original sill. All three
+/// levels can move independently after placement.
+fn arch_sill(b: &Builder, void: &mut Value) -> Result<()> {
+    if void["plane"] != "xz" || !void["profile_bounds"].is_null() || void["inside"] == true {
+        return Ok(());
+    }
+    // Rectangular cuts have a profile and no sketch. IndexMut would insert a null
+    // sketch, which is not a valid native sequence when the object is opened.
+    let Some(lines) = void.get_mut("sketch").and_then(Value::as_array_mut).filter(|lines| lines.len() == 5) else { return Ok(()) };
+    // Exactly one closed chain, in either direction, with two successive
+    // arcs, vertical jambs of equal height and one horizontal base.
+    let Some(start) = (0..5).find(|&i| lines[i]["turn"].is_null() && !lines[(i + 1) % 5]["turn"].is_null()) else {
+        return Ok(());
+    };
+    let [up, first, last, down, base] = [0, 1, 2, 3, 4].map(|i| (start + i) % 5);
+    if lines[last]["turn"].is_null()
+        || !lines[down]["turn"].is_null()
+        || !lines[base]["turn"].is_null()
+        || (0..5).any(|i| !lines[i]["end"].is_array() || lines[i]["end"] != lines[(i + 1) % 5]["start"])
+        || [up, down].iter().any(|&i| lines[i]["start"][0] != lines[i]["end"][0])
+        || lines[up]["end"][1] != lines[down]["start"][1]
+        || lines[base]["start"][1] != lines[base]["end"][1]
+    {
+        return Ok(());
+    }
+    let point = |i: usize, k: usize| {
+        let value = lines[i]["end"][k].as_str().ok_or("missing arch coordinate")?;
+        b.shared.keep(value.to_owned())
+    };
+    let (sill, spring, crown) = (point(base, 1)?, point(up, 1)?, point(first, 1)?);
+    let (a, x, c) = (point(up, 0)?, point(first, 0)?, point(last, 0)?);
+    let between = |a: &str, x: &str, c: &str| b.shared.keep(expr::combine(&expr::combine(a, "<", x)?, "and", &expr::combine(x, "<", c)?)?);
+    let centred = b.shared.keep(expr::combine(&between(&a, &x, &c)?, "or", &between(&c, &x, &a)?)?)?;
+    let cut = expr::combine(&between(&spring, &sill, &crown)?, "and", &centred)?;
+    // Only the bottom is a clipping edge. Leave the other three sides at
+    // the model's full coordinate extent, including for a bulging arc.
+    const EXTENT: i32 = 1_000_000_000;
+    let (foot, lower) = match number(&cut) {
+        Ok(0.) => return Ok(()),
+        Ok(_) => (spring, sill),
+        Err(_) => {
+            let cut = b.shared.keep(cut)?;
+            (b.shared.keep(format!("if({cut},{spring},{sill})"))?, b.shared.keep(format!("if({cut},{sill},-{EXTENT})"))?)
+        }
+    };
+    for (i, end) in [(up, "start"), (down, "end"), (base, "start"), (base, "end")] {
+        lines[i][end][1] = json!(foot);
+    }
+    void["profile_bounds"] = json!([-EXTENT, lower, EXTENT, EXTENT]);
+    Ok(())
+}
+
 impl Context<'_> {
     /// The voids of one cutting statement, in these coordinates and for the
     /// inputs that are here.
@@ -627,7 +705,10 @@ impl Context<'_> {
             values.insert(2, "0".into());
         }
         let op = if niche { "cutform" } else { "cutpolya" };
-        for void in self.cut_shapes(b, frame, op, values, true)? {
+        for mut void in self.cut_shapes(b, frame, op, values, true)? {
+            // Recesses in the two faces can have the same curved top
+            // as a through opening. Bound each before applying its guard.
+            arch_sill(b, &mut void)?;
             let guard = std::mem::replace(&mut b.guard, void["visible"].as_str().map(str::to_owned));
             let pushed = b.push("forms", void);
             b.guard = guard;

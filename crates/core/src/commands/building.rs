@@ -434,6 +434,7 @@ pub(super) fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Openi
                 Some(t) => t,
                 None => f.types.keys().next().cloned().ok_or_else(|| bad(c, format!("object `{name}` has no variant")))?,
             };
+            f.check_input_edits(&type_name, &BTreeMap::new(), &params).map_err(|why| bad(c, why))?;
             let values = f.values(&type_name, &params).map_err(|e| bad(c, e))?;
             let sill = match values.get(crate::object::SILL) {
                 Some(crate::object::Val::Number(x)) => Some(*x),

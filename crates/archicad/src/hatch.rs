@@ -243,6 +243,7 @@ impl Project<'_> {
         }
         if !requests.is_empty() || !tables.is_empty() {
             let mut local = BTreeMap::new();
+            let mut parts = Vec::new();
             for &id in self.db.ids("library-entry") {
                 self.progress.check()?;
                 match embedded::file(self.db.get(id)) {
@@ -252,6 +253,9 @@ impl Project<'_> {
                             && requests.contains_key(&name.to_lowercase())
                         {
                             local.entry(name.to_lowercase()).or_insert(payload);
+                        } else if !tables.is_empty() && leaf.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("gsm")) {
+                            // Include unplaced macros: an exact revision can refer to them by GUID.
+                            parts.push((id, leaf, payload));
                         }
                     }
                     Ok(None) => {}
@@ -260,8 +264,11 @@ impl Project<'_> {
             }
             let missing: std::collections::BTreeSet<_> = requests.keys().filter(|s| !local.contains_key(*s)).cloned().collect();
             let bytes = if let Some(read) = self.session.library_reader.filter(|_| !missing.is_empty() || !tables.is_empty()) {
-                let (tiles, parts) = read(&library_sources(source), &missing, &tables, &|| self.progress.cancelled())?;
-                placed = parts;
+                let (tiles, converted) =
+                    read(&library_sources(source), &missing, &tables, &parts, &mut |id, issue| self.report.partial(id, issue), &|| {
+                        self.progress.cancelled()
+                    })?;
+                placed = converted;
                 tiles
             } else {
                 BTreeMap::new()

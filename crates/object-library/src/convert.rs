@@ -338,8 +338,8 @@ fn read(
                     match source::placed_forms(entry, part, &scripts) {
                         Ok(forms) => {
                             for mut form in forms {
-                                // Standalone parts have no project attribute table.
-                                form["material"] = json!("");
+                                let raw = form["material"].as_str().unwrap_or_default();
+                                form["material"] = json!(gdl::materials::stored(&mut builder, raw).unwrap_or_default());
                                 builder.push("forms", form)?;
                             }
                             issues.push("detailed binary geometry, materials require a project attribute table".into());
@@ -401,6 +401,7 @@ fn read(
                         }
                     }
                     issues.push(STATIC.into());
+                    fixed.keep_plan_points(&mut issues);
                     let mut def = fixed.finish()?;
                     if part.is_opening() {
                         host::stand(&mut def, part, &retry.depth, &host::whole(), [None, None])?;
@@ -425,29 +426,37 @@ fn read(
             // not the source declarations or the geometry of a retry.
             let hole = part.is_opening() && !stopped.contains(&true);
             let size_sources = std::mem::take(&mut builder.size_sources);
+            builder.keep_plan_points(&mut issues);
             let mut def = if hole { builder.empty_or_not()? } else { builder.finish()? };
             if count == 0 && !held.is_empty() {
                 issues.push(STATIC.into());
             }
             if count > 0 {
-                let usage = geometry_inputs(&mut def, attempt.depth.as_str());
-                let unused = usage["unlinked"].as_u64().unwrap_or(0);
+                links = Some(geometry_inputs(&mut def, attempt.depth.as_str()));
+            }
+            if part.is_opening() {
+                host::stand(&mut def, part, &attempt.depth, &held, size_sources)?;
+            }
+            let mut plain = draft(&kept)?;
+            let (lists, access) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain);
+            let restored = access.apply(&plain, &mut def, dimensions(part), &mut issues);
+            if let Some(usage) = &mut links {
+                let unused = usage["unlinked"].as_u64().unwrap_or(0).saturating_sub(restored.len() as u64);
+                if !restored.is_empty() {
+                    usage["settings"] = json!(restored);
+                    usage["unlinked"] = json!(unused);
+                }
                 if unused > 0 {
                     issues.push(format!("{unused} inputs absent from the transferred plan and model. Excluded from editing."));
                     if def["parameters"].as_array().is_none_or(Vec::is_empty) {
                         issues.push(STATIC.into());
                     }
                 }
-                links = Some(usage);
-            }
-            if part.is_opening() {
-                host::stand(&mut def, part, &attempt.depth, &held, size_sources)?;
             }
             if def["parameters"].as_array().is_some_and(|p| p.len() > MAX_INPUTS) {
                 return Err(format!("object exceeds the model limit of {MAX_INPUTS} parameters"));
             }
-            let mut plain = draft(&kept)?;
-            dress(&mut def, &scripts, dimensions(part), &gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain));
+            dress(&mut def, &scripts, dimensions(part), &lists);
             Ok(Some(def))
         }
     })();
@@ -455,7 +464,7 @@ fn read(
     let truncated = omitted > 0;
     #[cfg(not(feature = "archicad"))]
     let truncated = false;
-    let (definition, status) = match result {
+    let (mut definition, mut status) = match result {
         Ok(None) => (None, "dependency"),
         Ok(Some(d)) if issues.is_empty() && !truncated => (Some(d), "converted"),
         Ok(Some(d)) if issues.last().is_some_and(|s| s == STATIC) => (Some(d), "static"),
@@ -465,6 +474,34 @@ fn read(
             (None, "unsupported")
         }
     };
+    // Keep source warnings meaningful when a converted object is read again
+    // from a native package, a loose object or a project export.
+    if let (Some(part), Some(data)) = (&entry.part, definition.as_mut()) {
+        use openarchistudio_oas::{LibrarySource, TransferStatus};
+        if part.signature == "OAS" {
+            match openarchistudio_oas::source_status(data) {
+                Ok("native" | "converted") => {}
+                Ok(previous) => status = previous,
+                Err(problem) => {
+                    status = "unsupported";
+                    definition = None;
+                    issues.push(problem);
+                }
+            }
+        } else {
+            let source = LibrarySource {
+                name: entry.path.rsplit(['/', '\\']).next().unwrap_or_default().into(),
+                guid: part.guid.clone(),
+                revision: part.revision.clone(),
+                status: match status {
+                    "static" => TransferStatus::Static,
+                    "partial" => TransferStatus::Partial,
+                    _ => TransferStatus::Converted,
+                },
+            };
+            data["library_source"] = json!(source);
+        }
+    }
     let features = inventory(entry, definition.as_ref(), status);
     // Keep diagnostics from previous attempts, but flag interruptions only
     // for the attempt that actually produced the returned geometry.
@@ -523,13 +560,15 @@ fn dress(def: &mut Value, scripts: &source::Scripts, sizes: [(&str, &str); 3], l
         if !own.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
             continue;
         }
-        let mut about = json!({ "id": own });
+        let mut about = input.get("input").cloned().unwrap_or_else(|| json!({ "id": own }));
         // Sizes have names of their own.
         if let Some(title) = scripts.titles.get(&own).filter(|_| size.is_none()) {
             if !title.text.is_empty() {
                 about["labels"] = json!({ LIBRARY: title.text });
             }
-            if !title.hidden && !title.heading.is_empty() {
+            if title.hidden {
+                about["hidden"] = json!(1);
+            } else if !title.heading.is_empty() {
                 input["group"] = json!(title.heading);
             }
         }
@@ -612,7 +651,16 @@ fn geometry_inputs(def: &mut Value, depth: &str) -> Value {
         keys.iter().for_each(|key| texts(&def[*key], &mut formulas));
         formulas.push(depth);
         let shared = def["locals"].as_array().map_or(&[][..], Vec::as_slice);
-        let found = reads(formulas, shared.iter().filter_map(|local| Some((local["name"].as_str()?, local["formula"].as_str()?))));
+        let found = reads(
+            formulas,
+            shared.iter().flat_map(|local| {
+                let name = local["name"].as_str();
+                let measure = &local["measure"];
+                [&local["formula"], &measure["input"], &measure["bold"], &measure["italic"]]
+                    .into_iter()
+                    .filter_map(move |expr| Some((name?, expr.as_str()?)))
+            }),
+        );
         inputs.intersection(&found).map(|name| name.to_string()).collect()
     };
     let (plan, model) = (linked(&["symbols", "plan_forms"]), linked(&["forms"]));
@@ -745,6 +793,9 @@ struct Shared {
     on: bool,
     names: std::cell::RefCell<BTreeMap<String, String>>,
     list: std::cell::RefCell<Vec<(String, String)>>,
+    // The dependency graph uses the expression in list. The emitted local
+    // stores a native text measurement with an explicit input and face.
+    measures: std::cell::RefCell<BTreeMap<String, (Value, String)>>,
     /// A structural or parameter script needs distinct execution paths for
     /// control flow, even if both strings would render alike on the plan.
     structural: bool,
@@ -975,6 +1026,8 @@ struct Builder {
     /// The cuts open where the script is.
     cuts: Vec<gdl::Cut>,
     lettering: gdl::labels::Definitions,
+    /// Optional snap references. They cannot decide which geometry or inputs fit.
+    plan_points: Vec<Value>,
     opened: usize,
     groups: usize,
     /// Coordinates may include the temporary counter of an array candidate.
@@ -988,11 +1041,16 @@ struct Builder {
     data: Value,
     vars: Variables,
     surface: String,
+    /// Local surface colours in order of definition, independent of the project's indices.
+    colours: Vec<[String; 4]>,
     guard: Option<String>,
     steps: usize,
     input_limit: usize,
     limit: usize,
     size: usize,
+    /// Dropped texture information must not discard the geometry of the same body.
+    #[cfg(feature = "archicad")]
+    texture_issue: bool,
     /// Formulas a script stopped at for want of their value, innermost first.
     needs: std::cell::RefCell<Vec<String>>,
     /// Names read as zero because nothing sets them.
@@ -1014,6 +1072,7 @@ impl Builder {
         Self {
             cuts: vec![],
             lettering: Default::default(),
+            plan_points: Vec::new(),
             opened: 0,
             groups: 0,
             in_pass: false,
@@ -1024,11 +1083,14 @@ impl Builder {
             data: json!({"parameters":[],"types":{"Standard":{}},"forms":[],"symbols":[]}),
             vars: Variables::default(),
             surface: String::new(),
+            colours: Vec::new(),
             guard: None,
             steps: 0,
             input_limit: MAX_INPUTS,
             limit: 98_304,
             size: 0,
+            #[cfg(feature = "archicad")]
+            texture_issue: false,
             needs: Default::default(),
             unset: Default::default(),
             shared: Default::default(),
@@ -1318,7 +1380,9 @@ impl Builder {
 
     /// Add a solid, unless the script draws only its edges there.
     #[cfg(feature = "archicad")]
-    fn body(&mut self, form: Value) -> Result<()> {
+    fn body(&mut self, mut form: Value) -> Result<()> {
+        gdl::shadowed(self, &mut form)?;
+        gdl::materials::finish(self, &mut form)?;
         let wire = match self.vars.get(gdl::WIRE).map(String::as_str) {
             None | Some("0") => return self.push("forms", form),
             Some("1") => return Ok(()),
@@ -1337,8 +1401,22 @@ impl Builder {
 
     /// The part's own surfaces, line types and fills, each an input that names a material, a line style or a pattern of the user's.
     fn attributes(&mut self, scripts: &source::Scripts) {
-        for (name, kind) in scripts.named.iter().filter(|(name, _)| !name.starts_with("ac_") && !name.starts_with("glob_")) {
-            let key = format!("Input_{name}");
+        for (name, kind) in &scripts.named {
+            if name.starts_with("glob_") || (name.starts_with("ac_") && *kind != source::MATERIAL) {
+                continue;
+            }
+            // Input names from the part are lower case. Keep array cells disjoint from them,
+            // including two cells whose current indices happen to be equal.
+            let key = if let Some((base, address)) = name.split_once('[') {
+                let Some(address) = address.strip_suffix(']') else { continue };
+                let (row, column) = address.split_once("][").unwrap_or((address, "0"));
+                format!("Input_Cell_{row}_{column}_{base}")
+            } else {
+                format!("Input_{name}")
+            };
+            if key.len() > 128 {
+                continue;
+            }
             self.vars.values.insert(format!("{}{name}", gdl::SURFACE), key.clone());
             self.named.insert(key, (kind, scripts.constants.get(name).cloned().unwrap_or_default()));
         }
@@ -1397,6 +1475,14 @@ impl Builder {
         }
         let used = self.read();
         let read: BTreeSet<_> = used.iter().filter(|name| name.starts_with("Value_")).collect();
+        let mut measures = self.shared.measures.take();
+        for (name, (local, value)) in &measures {
+            if read.contains(name)
+                && let Some(input) = local["measure"]["input"].as_str()
+            {
+                self.lettering.inputs.entry(input.to_owned()).or_insert_with(|| value.clone());
+            }
+        }
         for (name, value) in std::mem::take(&mut self.lettering.inputs) {
             if used.contains(&name) {
                 self.input(&name, "text", json!(value))?;
@@ -1410,7 +1496,7 @@ impl Builder {
             .filter(|(name, _)| read.contains(name))
             .map(|(name, formula)| match coats.get(&name) {
                 Some((kind, choice)) => json!({"name":name,"kind":kind,"formula":choice}),
-                None => json!({"name":name,"formula":formula}),
+                None => measures.remove(&name).map_or_else(|| json!({"name":name,"formula":formula}), |(local, _)| local),
             })
             .collect();
         if !used.is_empty() {

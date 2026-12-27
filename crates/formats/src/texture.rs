@@ -916,6 +916,11 @@ impl Sampler {
         (texel.is_finite() && texel > 0.0).then_some(Sampler { levels, size: texture.size, turn: (s, c), offset: texture.offset, texel })
     }
 
+    /// The texture in tile fractions, before applying the material's turn and offset.
+    pub fn at_fraction(&self, u: f64, v: f64, foot: f64) -> Rgb {
+        self.at(u * self.size[0], v * self.size[1], foot)
+    }
+
     /// The colour at `(u, v)` mm over its face, for a pixel that covers `foot` mm of it: the coarser level of the picture
     /// where a pixel covers more than one of its own.
     pub fn at(&self, u: f64, v: f64, foot: f64) -> Rgb {

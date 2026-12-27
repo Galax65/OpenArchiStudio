@@ -68,7 +68,7 @@ fn middle(lines: &[FormLine], num: &mut dyn FnMut(&Expr) -> Result<f64, String>)
 pub fn handles_3d(drawn: &ObjectDefinition, ty: &str, values: &BTreeMap<String, Val>, i: usize) -> Vec<Handle3d> {
     let Some(form) = drawn.forms.get(i) else { return Vec::new() };
     let kind = form.kind();
-    if !matches!(kind, FormKind::Extrusion | FormKind::Blend) || !form.mesh.is_empty() {
+    if !matches!(kind, FormKind::Extrusion | FormKind::Blend) || form.faceted() {
         return Vec::new();
     }
     let shown = drawn.flexed(values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| drawn.clone());

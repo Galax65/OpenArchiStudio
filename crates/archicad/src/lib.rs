@@ -56,6 +56,10 @@ pub fn attach(session: &mut Session) {
     session.project_reader = Some(read);
     session.object_reader =
         Some(|paths, settings, cancelled| source_report(openarchistudio_objects::read_sources, paths, settings, cancelled));
+    session.object_stream = Some(openarchistudio_core::engine::ObjectStream {
+        visit: openarchistudio_objects::visit_sources,
+        preview_bytes: openarchistudio_objects::package_preview_bytes,
+    });
     #[cfg(feature = "archicad")]
     {
         session.library_reader = Some(openarchistudio_objects::library_assets);
@@ -73,6 +77,54 @@ fn round(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dimension_sources_report_distinguishes_unresolved_fixed_and_shared_broken_witnesses() {
+        use openarchistudio_core::ids::Guid;
+        use openarchistudio_core::model::{DimKind, DimensionWitnessSource, Element};
+        let mut m = Model::new("Witness report");
+        let (source, record, slab) = (Guid::new(), Guid::new(), Guid::new());
+        let keys = [Guid::new(), Guid::new(), Guid::new(), Guid::new()];
+        let evidence = [
+            Some(DimensionWitnessSource::MissingElement { reference: record }),
+            Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 17 }),
+            Some(DimensionWitnessSource::Independent),
+            None,
+        ];
+        let mut ids = Vec::new();
+        for i in 0..3 {
+            let points = [[i * 200, 0, 0], [(i + 1) * 200, 0, 0]];
+            let dimension = serde_json::from_value(json!({
+                "view":m.guid(100000), "type":m.dimension_type_for_new(DimKind::Aligned),
+                "refs":[{"at":points[0]}, {"at":points[1]}], "at":[0,200,0],
+                "chain":{
+                    "source":source, "witnesses":[keys[i],keys[i+1]], "origins":points,
+                    "detached":i < 2, "witness_sources":[evidence[i],evidence[i+1]]
+                }
+            }))
+            .unwrap();
+            ids.push(m.insert(Element::Dimension3D(dimension)));
+        }
+        let report = Compatibility::dimensions(&m);
+        assert_eq!(report["segments"], 3);
+        assert_eq!(report["detached_segments"], 2);
+        assert_eq!(
+            report["witnesses"],
+            json!({
+                "missing_source_element":1,"missing_slab_vertex":1,"fixed_point":1,"unresolved":1
+            })
+        );
+        let missing = &report["missing"];
+        assert_eq!(missing.as_object().unwrap().len(), 2);
+        assert_eq!(missing[keys[0].to_string()]["source"], json!({"document_element":record}));
+        assert_eq!(missing[keys[1].to_string()]["source"], json!({"element":slab,"vertex":17}));
+        // Two different IDs in the source records are not a confirmed match.
+        let Some(Element::Dimension3D(d)) = m.elements.get_mut(ids[1]) else { panic!("missing dimension") };
+        d.chain.as_mut().unwrap().witness_sources[0] = Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 18 });
+        let report = Compatibility::dimensions(&m);
+        assert_eq!(report["witnesses"]["unresolved"], 2);
+        assert!(report["missing"].get(keys[1].to_string()).is_none());
+    }
 
     #[test]
     fn large_sparse_project_checks_the_directory_and_can_cancel() {
@@ -295,8 +347,6 @@ struct Compatibility {
     missing_fonts: BTreeMap<String, String>,
     skipped: BTreeMap<String, Vec<String>>,
     partial: BTreeMap<String, Vec<String>>,
-    // A witness can belong to two segments. Classify its source only once.
-    witness_sources: BTreeMap<openarchistudio_core::ids::Guid, &'static str>,
 }
 
 impl Compatibility {
@@ -306,9 +356,12 @@ impl Compatibility {
     fn partial(&mut self, id: Id, why: &str) {
         self.partial.entry(why.to_owned()).or_default().push(native_guid(id).to_string());
     }
-    fn report(&self, db: &Records, m: &Model) -> Value {
-        use openarchistudio_core::model::{Element, WitnessAttachment};
+    /// Use the same evidence a reopened project has. The two segments
+    /// that share a witness must agree before it can be classified.
+    fn dimensions(m: &Model) -> Value {
+        use openarchistudio_core::model::{DimensionWitnessSource, Element, WitnessAttachment};
         let mut witnesses = BTreeMap::new();
+        let mut missing = BTreeMap::new();
         let mut segments = 0;
         let mut detached = 0;
         for (_, e) in m.elements.iter() {
@@ -316,9 +369,14 @@ impl Compatibility {
             let Some(chain) = d.chain.as_deref() else { continue };
             segments += 1;
             detached += usize::from(chain.detached);
-            for (&key, a) in chain.witnesses.iter().zip(&chain.anchors) {
+            for ((&key, a), source) in chain.witnesses.iter().zip(&chain.anchors).zip(chain.witness_sources) {
                 let link = match a {
-                    None => self.witness_sources.get(&key).copied().unwrap_or("unresolved"),
+                    None => match source {
+                        Some(DimensionWitnessSource::Independent) => "fixed_point",
+                        Some(DimensionWitnessSource::MissingElement { .. }) => "missing_source_element",
+                        Some(DimensionWitnessSource::MissingVertex { .. }) => "missing_slab_vertex",
+                        None => "unresolved",
+                    },
                     Some(a) => match a.attachment {
                         Some(WitnessAttachment::Drawing { .. }) => "drawing_curve",
                         Some(WitnessAttachment::Boundary { .. }) => "sketch_vertex",
@@ -326,19 +384,34 @@ impl Compatibility {
                         None => "host_bounds",
                     },
                 };
-                witnesses.insert(key, link);
+                let evidence = (link, source);
+                let previous = witnesses.entry(key).or_insert(evidence);
+                if *previous != evidence {
+                    *previous = ("unresolved", None);
+                    missing.remove(&key);
+                } else if let Some(record) = match source {
+                    Some(DimensionWitnessSource::MissingElement { reference }) => Some(json!({"document_element":reference})),
+                    Some(DimensionWitnessSource::MissingVertex { element, vertex }) => Some(json!({"element":element,"vertex":vertex})),
+                    _ => None,
+                } {
+                    missing.insert(key, json!({"reason":link, "view":d.view, "chain":chain.source, "source":record}));
+                }
             }
         }
         let mut links = BTreeMap::<_, usize>::new();
-        for kind in witnesses.into_values() {
+        for (kind, _) in witnesses.into_values() {
             *links.entry(kind).or_default() += 1;
         }
+        json!({"segments":segments,"detached_segments":detached,"witnesses":links,"missing":missing})
+    }
+
+    fn report(&self, db: &Records, m: &Model) -> Value {
         let mut classes = BTreeMap::new();
         for (&class, &count) in &db.classes {
             classes.insert(native_guid(class).to_string(), json!({"records":count, "role":rof::role(class)}));
         }
         json!({"records":db.classes.values().sum::<usize>(), "classes":classes,
-            "dimensions":{"segments":segments,"detached_segments":detached,"witnesses":links},
+            "dimensions": Self::dimensions(m),
             "skipped":self.skipped,"partial":self.partial,"missing_fonts":self.missing_fonts,
             "unresolved": ["library scripts and dependencies", "view settings and layers", "dimensions and annotations", "layout graphics and external files"]})
     }

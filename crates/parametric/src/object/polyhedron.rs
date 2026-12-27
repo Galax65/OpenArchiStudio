@@ -73,24 +73,56 @@ impl Polyhedron {
     }
 
     /// Its faces as triangles, a solid's turned out. None where the parameters leave it no area.
-    pub(super) fn triangles(&self, at: &[P3], surface: bool) -> Vec<[P3; 3]> {
+    pub(super) fn triangles(
+        &self,
+        at: &[P3],
+        surface: bool,
+        mut samples: Option<&mut texture::Samples<'_>>,
+    ) -> Result<Vec<[P3; 3]>, String> {
         let mut tris = Vec::new();
+        let indexed = samples.as_ref().is_some_and(|s| s.indexed());
+        let (mut rings, mut points, mut start) = (Vec::<Vec<u32>>::new(), Vec::new(), 0);
         for face in &self.faces {
-            for ids in face_triangles(face, at) {
-                let [a, b, c] = ids.map(|i| at.get(i as usize).copied().unwrap_or_default());
+            // Only a seam needs occurrence IDs. Reuse this face's buffers
+            // and keep the original point indices for ordinary polyhedra.
+            let (rings, positions) = if indexed {
+                points.clear();
+                rings.resize_with(face.len(), Vec::new);
+                for (staged, ring) in rings.iter_mut().zip(face) {
+                    staged.clear();
+                    for &i in ring {
+                        staged.push(u32::try_from(points.len()).map_err(|_| "face corner limit")?);
+                        points.push(*at.get(i as usize).ok_or("invalid face corner")?);
+                    }
+                }
+                (rings.as_slice(), points.as_slice())
+            } else {
+                (face.as_slice(), at)
+            };
+            for ids in face_triangles(rings, positions) {
+                let [a, b, c] = ids.map(|i| positions.get(i as usize).copied().unwrap_or_default());
                 // Corners that come together leave a face without area.
                 if a != b && b != c && a != c {
+                    if let Some(samples) = samples.as_deref_mut() {
+                        samples.emit(start, ids)?;
+                    }
                     tris.push([a, b, c]);
                 }
+            }
+            if indexed {
+                start += positions.len();
             }
         }
         if let Some(from) = tris.first().map(|t| t[0]).filter(|_| !surface) {
             let volume: f64 = tris.iter().map(|t| t.map(|p| add(p, mul(from, -1.)))).map(|[a, b, c]| dot(a, cross(b, c))).sum();
             if volume < 0. {
                 tris.iter_mut().for_each(|t| t.swap(1, 2));
+                if let Some(samples) = samples {
+                    samples.turn_out();
+                }
             }
         }
-        tris
+        Ok(tris)
     }
 }
 

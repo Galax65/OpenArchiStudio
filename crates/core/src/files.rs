@@ -107,7 +107,7 @@ pub fn check_library_entry(
     materials: &serde_json::Value,
 ) -> Result<crate::object::ObjectDefinition, String> {
     use serde_json::json;
-    let (f, (pieces, marks)) = checked_object(m, &entry["definition"], materials)?;
+    let (mut f, (pieces, marks)) = checked_object(m, &entry["definition"], materials)?;
     if entry["features"].is_object() && entry["features"]["materials"] != "native" && f.adaptive.is_none() {
         let hidden_model = pieces == 0 && entry["features"]["model"]["forms"].as_u64().unwrap_or_default() > 0;
         let hidden_plan = marks == 0 && entry["features"]["plan"]["symbols"].as_u64().unwrap_or_default() > 0;
@@ -126,6 +126,11 @@ pub fn check_library_entry(
             }
             if pieces == 0 && marks == 0 && entry["status"] == "converted" {
                 entry["status"] = json!("partial");
+                if let Some(source) = f.library_source.as_mut() {
+                    source.status = openarchistudio_oas::TransferStatus::Partial;
+                    entry["definition"]["library_source"] = json!(source);
+                    entry["library_source"] = json!(source);
+                }
             }
         }
     }

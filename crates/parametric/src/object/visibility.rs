@@ -215,6 +215,73 @@ pub fn framing(bits: u32) -> Option<bool> {
     }
 }
 
+/// Solar shadows of a surface. Automatic casting follows its material's transparency.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShadowCast {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shadow {
+    #[serde(default)]
+    pub cast: ShadowCast,
+    #[serde(default = "yes")]
+    pub receive: bool,
+}
+
+impl Default for Shadow {
+    fn default() -> Self {
+        Self { cast: ShadowCast::Auto, receive: true }
+    }
+}
+
+// Bits 27 and 28 encode a framing host only on triangles tagged MEMBER or FRAMED.
+// Object forms never have either tag, leaving both bits free without enlarging Tri.
+const ALWAYS_CAST: u32 = 1 << 27;
+const NEVER_CAST: u32 = 1 << 28;
+const NO_RECEIVE: u32 = 1 << 7;
+
+impl Shadow {
+    pub fn casts(self, transparent: bool) -> bool {
+        match self.cast {
+            ShadowCast::Auto => !transparent,
+            ShadowCast::On => true,
+            ShadowCast::Off => false,
+        }
+    }
+
+    pub fn packed(self, vis: Option<Visibility>, x: P2) -> u32 {
+        let cast = match self.cast {
+            ShadowCast::Auto => 0,
+            ShadowCast::On => ALWAYS_CAST,
+            ShadowCast::Off => NEVER_CAST,
+        };
+        packed(vis, x) | cast | if self.receive { 0 } else { NO_RECEIVE }
+    }
+
+    pub fn from_packed(bits: u32) -> Self {
+        if bits & (MEMBER | FRAMED) != 0 {
+            return Self::default();
+        }
+        let cast = match bits & (ALWAYS_CAST | NEVER_CAST) {
+            ALWAYS_CAST => ShadowCast::On,
+            NEVER_CAST => ShadowCast::Off,
+            _ => ShadowCast::Auto,
+        };
+        Self { cast, receive: bits & NO_RECEIVE == 0 }
+    }
+
+    /// Only shadow settings, independent of the instance's orientation, can be shared by copies.
+    pub fn only_shadows(bits: u32) -> bool {
+        bits & !(ALWAYS_CAST | NEVER_CAST | NO_RECEIVE) == 0
+    }
+}
+
 /// Settings `v` of a part whose component's x axis runs along `x` in plan, packed for a triangle: 0 for none. The flags say
 /// what hides it; the axis is kept to a half turn, which is all [`class`] reads.
 pub fn packed(v: Option<Visibility>, x: P2) -> u32 {
@@ -274,6 +341,29 @@ impl FormView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn part_shadow_packing_keeps_direction_detail_framing_and_layer_bits() {
+        let vis = Visibility { front_back: false, medium: false, ..Default::default() };
+        let x = P2(1., -2.);
+        let before = packed(Some(vis), x);
+        for cast in [ShadowCast::Auto, ShadowCast::On, ShadowCast::Off] {
+            for receive in [true, false] {
+                let shadow = Shadow { cast, receive };
+                let bits = shadow.packed(Some(vis), x);
+                assert_eq!(unpacked(bits), unpacked(before));
+                assert_eq!(Shadow::from_packed(bits), shadow);
+                assert_eq!(framing(bits), None);
+                assert_eq!(layer(bits), None);
+                assert_eq!(shadow.casts(true), cast == ShadowCast::On);
+                assert_eq!(shadow.casts(false), cast != ShadowCast::Off);
+            }
+        }
+        assert_eq!(Shadow::default().packed(None, x), 0);
+        for bits in [MEMBER | ROOF, FRAMED | FLOOR, MEMBER | FLOOR, FRAMED | ROOF] {
+            assert_eq!(Shadow::from_packed(bits), Shadow::default());
+        }
+    }
 
     #[test]
     fn packing_keeps_the_settings_and_the_axis_to_a_half_turn() {

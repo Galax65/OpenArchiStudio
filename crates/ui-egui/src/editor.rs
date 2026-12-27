@@ -152,11 +152,19 @@ enum Shape {
     Sketch,
 }
 
+#[derive(Clone, PartialEq)]
+struct InscriptionText {
+    value: String,
+    height: String,
+    angle: String,
+}
+
 /// A form as typed.
 #[derive(Clone, PartialEq)]
 struct FormText {
     /// What it was: what the editor doesn't edit (a mesh's triangles) stays as it was.
     original: Form,
+    inscription: Option<Box<InscriptionText>>,
     shape: Shape,
     /// The plane it is drawn on, kept as it was unless a datum is picked.
     host: PlaneRef,
@@ -214,6 +222,13 @@ impl FormText {
         };
         FormText {
             original: f.clone(),
+            inscription: f.inscription.as_ref().map(|l| {
+                Box::new(InscriptionText {
+                    value: l.value.clone(),
+                    height: expr_text(&l.height),
+                    angle: l.angle.as_ref().map(expr_text).unwrap_or_else(|| "0".into()),
+                })
+            }),
             shape,
             host: f.host,
             profile: corners.as_deref().map(profile_text).unwrap_or_default(),
@@ -237,7 +252,7 @@ impl FormText {
         FormText { profile, to: "1000".into(), axis: ["0".into(), "0".into(), "0".into(), "1".into()], ..FormText::of(&Form::default()) }
     }
 
-    /// Whether the triangles of a file are what it's made of.
+    /// A shape with faces of its own has no editable profile sketch.
     fn mesh(&self) -> bool {
         self.original.faceted()
     }
@@ -246,6 +261,7 @@ impl FormText {
     fn describe(&self) -> String {
         use openarchistudio_core::object::forms::FormKind;
         let what = match (self.mesh(), self.shape, self.revolve) {
+            _ if self.inscription.is_some() => t("Text"),
             (true, _, _) => t("Mesh"),
             _ if self.original.kind() == FormKind::Blend => t("Blend"),
             _ if self.original.kind() == FormKind::Sweep => t("Sweep"),
@@ -277,6 +293,19 @@ impl FormText {
         f.material = self.material.trim().to_string();
         f.visible = (!self.visible.trim().is_empty()).then(|| text_expr(&self.visible));
         f.void = self.void;
+        if let (Some(text), Some(label)) = (&self.inscription, f.inscription.as_deref_mut()) {
+            if text.value != label.value && label.parts.is_empty() {
+                if !label.runs.is_empty() {
+                    label.runs = openarchistudio_core::text::remap(&label.value, &text.value, &label.runs);
+                }
+                label.value.clone_from(&text.value);
+            }
+            label.height = text_expr(&text.height);
+            if label.angle.is_some() || text.angle != "0" {
+                label.angle = Some(text_expr(&text.angle));
+            }
+            (f.from, f.to) = (text_expr(&self.from), text_expr(&self.to));
+        }
         if self.mesh() {
             return Ok(f);
         }
@@ -482,6 +511,8 @@ struct SymbolText {
     color: Option<[u8; 3]>,
     /// The number of its pen in the view's set, or a formula of it; blank, the element's.
     pen: String,
+    /// The display priority inside a component, as a number or a formula. Blank keeps the ordinary order.
+    order: String,
     /// Whether it only hides what is under it, and its array: both as the object has them.
     mask: bool,
     repeat: Vec<[Expr; 3]>,
@@ -521,6 +552,7 @@ impl SymbolText {
             ground: String::new(),
             color: None,
             pen: String::new(),
+            order: String::new(),
             mask: false,
             repeat: Vec::new(),
         };
@@ -544,6 +576,7 @@ impl SymbolText {
         t.visibility = y.visibility;
         t.color = y.color;
         t.pen = y.pen.as_ref().map(expr_text).unwrap_or_default();
+        t.order = y.order.as_ref().map(expr_text).unwrap_or_default();
         (t.mask, t.repeat) = (y.mask, y.repeat.clone());
         if let Some(c) = &y.arc {
             (t.part, t.centre, t.radius, t.from, t.to) =
@@ -587,7 +620,8 @@ impl SymbolText {
         let style = (!self.style.trim().is_empty()).then(|| self.style.clone());
         let (visibility, color, mask, repeat) = (self.visibility, self.color, self.mask, self.repeat.clone());
         let pen = (!self.pen.trim().is_empty()).then(|| text_expr(&self.pen));
-        let base = Symbol { visible, id, guid, subcategory, visibility, style, color, pen, mask, repeat, ..Symbol::default() };
+        let order = (!self.order.trim().is_empty()).then(|| text_expr(&self.order));
+        let base = Symbol { visible, id, guid, subcategory, visibility, style, color, pen, order, mask, repeat, ..Symbol::default() };
         Ok(match self.part {
             Part::Arc => Symbol {
                 arc: Some(Curve { centre, radius: text_expr(&self.radius), from: text_expr(&self.from), to: text_expr(&self.to) }),
@@ -669,12 +703,14 @@ pub(crate) struct ObjectEditor {
     /// The name the project has it under, when it has it.
     original: Option<String>,
     library_id: String,
+    library_source: Option<openarchistudio_core::object::LibrarySource>,
     localized_names: BTreeMap<String, String>,
     name: String,
     category: Category,
     params: Vec<ParamText>,
     /// Intermediate formula results used by the geometry and the text fields.
     locals: Vec<openarchistudio_core::object::Local>,
+    plan_points: Vec<openarchistudio_core::object::PlanPoint>,
     /// Each type's name, and for each parameter of its own what's typed (blank: the object's).
     types: Vec<(String, BTreeMap<String, String>)>,
     forms: Vec<FormText>,
@@ -908,11 +944,13 @@ impl ObjectEditor {
         let mut ed = ObjectEditor {
             original: Some(name.to_string()),
             library_id: f.library_id.clone(),
+            library_source: f.library_source.clone(),
             localized_names: f.localized_names.clone(),
             name: name.to_string(),
             category: f.category,
             params,
             locals: f.locals.clone(),
+            plan_points: f.plan_points.clone(),
             types,
             forms: f.forms.iter().map(FormText::of).collect(),
             adaptive: f.adaptive.clone(),
@@ -1221,6 +1259,7 @@ impl ObjectEditor {
         let operation = self.operation.filter(|_| self.category.hosted());
         let mut object = ObjectDefinition {
             library_id: self.library_id.clone(),
+            library_source: self.library_source.clone(),
             localized_names: self.localized_names.clone(),
             category: self.category,
             // A kind the category it now is has no row for goes with the change of category.
@@ -1228,6 +1267,7 @@ impl ObjectEditor {
             ifc: self.ifc.clone(),
             parameters,
             locals: self.locals.clone(),
+            plan_points: self.plan_points.clone(),
             types,
             forms,
             symbols,
@@ -1949,6 +1989,9 @@ fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &Sty
             ui.label(t("Pen")).on_hover_text(t("A pen of the view's set, 1 to 255, or a formula. Blank or 0, the element's own."));
             field(ui, format!("{} {n}", t("Symbol Pen")), &mut y.pen, w);
             ui.end_row();
+            ui.label(t("Display order")).on_hover_text("10, 20, 30, 40, 50");
+            field(ui, format!("{} {n}", t("Display order")), &mut y.order, w);
+            ui.end_row();
         }
         // F8: the detail levels it is drawn at (Object Element Visibility Settings), named short so the column stays narrow.
         ui.label(t("Detail Levels"));
@@ -2463,6 +2506,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn part_solid_text_egui_keeps_styles_and_live_axes_when_editing_and_reopening() {
+        let object: ObjectDefinition = serde_json::from_value(json!({
+            "types":{"T":{}},
+            "forms":[{"to":2,"transforms":[{"move":[12,34,56]}],"inscription":{"at":[0,0],"height":10,
+                "text_type":"Title","size_mode":"model","value":"A BC","runs":[{"from":2,"to":4,"bold":true}]}}],
+            "text_types":{"Title":{"font":"IBM Plex Sans","size":3}}
+        }))
+        .unwrap();
+        let mut ed = ObjectEditor::of("Sign", &object);
+        let typed = ed.text_types.remove("Title").unwrap();
+        ed.text_types.insert("Large".into(), typed);
+        ed.rename_text_type("Title", "Large");
+        let form = &mut ed.forms[0];
+        form.to = "7".into();
+        let draft = form.inscription.as_deref_mut().unwrap();
+        draft.value = "ABCD BC".into();
+        draft.height = "36".into();
+        draft.angle = "25".into();
+        let saved = ed.object_definition().unwrap();
+        let opened = ObjectEditor::of("Sign", &saved).object_definition().unwrap();
+        let form = &opened.forms[0];
+        let text = form.inscription.as_deref().unwrap();
+        assert_eq!(text.value, "ABCD BC");
+        assert_eq!(text.text_type.as_deref(), Some("Large"));
+        assert_eq!((text.runs[0].from, text.runs[0].to, text.runs[0].bold), (5, 7, Some(true)));
+        assert_eq!(text.height, Expr::Number(36.));
+        assert_eq!(text.angle, Some(Expr::Number(25.)));
+        assert_eq!(form.to, Expr::Number(7.));
+        assert_eq!(form.transforms, object.forms[0].transforms);
+    }
+
+    #[test]
     fn plan_text_editor_retains_rich_letters_while_writing_and_on_reopen() {
         let object: ObjectDefinition = serde_json::from_value(json!({
             "types":{"T":{}},
@@ -2696,6 +2771,18 @@ mod tests {
         text.circle = ["0".into(), "0".into(), "R".into()];
         let f = text.form().unwrap();
         assert!(f.corners().is_none() && f.circle().is_some_and(|c| c.radius == Expr::Formula("R".into())));
+    }
+
+    #[test]
+    fn plan_order_an_editor_round_trip_preserves_the_expression_until_cleared() {
+        let mut line = SymbolText::blank(Part::Line);
+        line.order = "if(Swing,10,40)".into();
+        let ordered = line.symbol().unwrap();
+        assert_eq!(ordered.order, Some(Expr::Formula(line.order.clone())));
+        let mut reopened = SymbolText::of(&ordered);
+        assert_eq!(reopened.symbol().unwrap(), ordered);
+        reopened.order.clear();
+        assert!(reopened.symbol().unwrap().order.is_none());
     }
 
     #[test]

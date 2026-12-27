@@ -101,6 +101,7 @@ pub(in crate::convert) struct Definitions {
     pub(in crate::convert) compact: bool,
     pub(in crate::convert) inputs: BTreeMap<String, String>,
     pub(super) used_defaults: std::cell::Cell<bool>,
+    pub(super) estimated_width: std::cell::Cell<bool>,
     styles: Vec<Rc<Style>>,
     paragraphs: Vec<Rc<Paragraph>>,
     blocks: Vec<Block>,
@@ -468,6 +469,37 @@ pub(super) fn select(b: &mut Builder, source: &str) -> Result<()> {
         return Err("unresolved style".into());
     }
     Ok(())
+}
+
+/// Keep a direct, unmodified text parameter live in STW. Equality of
+/// two defaults is not evidence that they refer to the same input.
+pub(super) fn measured_input(b: &Builder, source: &str, actual: &str) -> Option<String> {
+    let source = source.trim();
+    if !b.shared.on || source.len() > 255 || !source.chars().all(|c| c == '_' || c.is_alphanumeric()) {
+        return None;
+    }
+    let key = source.to_lowercase();
+    let (field, original) = b.vars.get(&format!("{INPUT}{key}"))?.split_once('\0')?;
+    if field.starts_with('\u{2}') || original != actual || original.is_empty() || original.chars().count() > 256 {
+        return None;
+    }
+    let id = cases::settled(&b.shared, &b.guard, b.vars.get(FACE)?)?;
+    let style = b.lettering.styles.get((id as usize).checked_sub(1)?)?;
+    let input = format!("Input_{field}");
+    let flag = |name: &str, bit: u8| style.attrs.get(name).cloned().unwrap_or_else(|| u8::from(style.face & bit != 0).to_string());
+    let (bold, italic) = (flag("bold", 1), flag("italic", 2));
+    let height = &style.height;
+    let mut measures = b.shared.measures.borrow_mut();
+    let key = format!("advance({input},{id},{height},{bold},{italic})");
+    if measures.len() >= openarchistudio_oas::MAX_TEXT_TYPES && !b.shared.names.borrow().contains_key(&key) {
+        return None;
+    }
+    let name = b.shared.named(key, 0).ok()?;
+    measures.entry(name.clone()).or_insert_with(|| {
+        let local = json!({"name":name,"formula":height,"measure":{"input":input,"font":style.family,"bold":bold,"italic":italic}});
+        (local, original.to_owned())
+    });
+    Some(name)
 }
 
 fn current(b: &Builder) -> Rc<Style> {
@@ -908,7 +940,7 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn overrides(&self, group: &Block, base: &Self, fallback: &str, warnings: &mut BTreeSet<String>) -> (Value, Value) {
+    fn overrides(&self, group: &Block, base: &Self, fallback: &str, solid: bool, warnings: &mut BTreeSet<String>) -> (Value, Value) {
         let style = self.style;
         let mut run = json!({});
         let mut binding = json!({});
@@ -939,7 +971,7 @@ impl Run<'_> {
             let height = if group.paper { style.height.clone() } else { mm(&style.height) };
             match number(&height) {
                 Ok(h) if h > 0. && h <= 100. => run["size"] = json!(h),
-                Ok(h) if h <= 0. || group.paper => {
+                Ok(h) if h <= 0. || group.paper && !solid => {
                     warnings.insert(format!("invalid inline text height {h} mm, using the base height"));
                 }
                 _ => binding["size"] = json!(height),
@@ -985,11 +1017,20 @@ fn formatted(group: &Block) -> Result<(String, Vec<Run<'_>>)> {
     Ok((rich, runs))
 }
 
-fn label(b: &mut Builder, frame: &Frame, at: &[String; 2], group: &Block, base: &Run<'_>) -> Result<Value> {
+struct Placement<'a> {
+    frame: &'a Frame,
+    at: [String; 2],
+    depth: Option<String>,
+}
+
+fn label(b: &mut Builder, place: &Placement<'_>, group: &Block, base: &Run<'_>) -> Result<Value> {
     let (style, first) = (base.style, base.row);
+    let at = &place.at;
     let height = if group.paper { style.height.clone() } else { mm(&style.height) };
     let width = if group.paper { group.width.clone() } else { mm(&group.width) };
-    let angle = frame.baseline(&group.angle, &b.shared)?;
+    // A solid carries the whole frame, including reflections. Only turn the
+    // block about its own anchor before applying that frame.
+    let angle = if place.depth.is_some() { group.angle.clone() } else { place.frame.baseline(&group.angle, &b.shared)? };
     if number(&height).is_ok_and(|h| h <= 0.) {
         return Err("nonpositive text height".into());
     }
@@ -1049,7 +1090,7 @@ fn label(b: &mut Builder, frame: &Frame, at: &[String; 2], group: &Block, base: 
         }
         label["overrides"]["paragraphs"] = Value::Array(paragraphs);
     }
-    if !group.paper {
+    if !group.paper || place.depth.is_some() {
         label["size_mode"] = json!("model");
     } else if number(&height).is_err() {
         label["size_mode"] = json!("paper");
@@ -1060,7 +1101,7 @@ fn label(b: &mut Builder, frame: &Frame, at: &[String; 2], group: &Block, base: 
     Ok(label)
 }
 
-fn emit(b: &mut Builder, frame: &Frame, at: [String; 2], group: &Block) -> Result<()> {
+fn emit(b: &mut Builder, place: &Placement<'_>, group: &Block) -> Result<()> {
     let (rich, runs) = formatted(group)?;
     let mut choices = Choices::default();
     let values = versions(b, &rich, &mut choices)?;
@@ -1091,7 +1132,7 @@ fn emit(b: &mut Builder, frame: &Frame, at: [String; 2], group: &Block) -> Resul
                 start = end;
                 continue;
             }
-            let (mut span, binding) = run.overrides(group, base, before.as_deref().unwrap_or(OWN), &mut warnings);
+            let (mut span, binding) = run.overrides(group, base, before.as_deref().unwrap_or(OWN), place.depth.is_some(), &mut warnings);
             if binding.as_object().is_some_and(|o| !o.is_empty()) {
                 let id = *indices.entry(binding.to_string()).or_insert_with(|| {
                     styles.push(binding);
@@ -1109,7 +1150,7 @@ fn emit(b: &mut Builder, frame: &Frame, at: [String; 2], group: &Block) -> Resul
         if words.trim().is_empty() {
             return Ok(());
         }
-        let mut label = label(b, frame, &at, group, base)?;
+        let mut label = label(b, place, group, base)?;
         if !styles.is_empty() {
             label["overrides"]["run_styles"] = Value::Array(styles);
         }
@@ -1127,6 +1168,11 @@ fn emit(b: &mut Builder, frame: &Frame, at: [String; 2], group: &Block) -> Resul
         label["value"] = json!(words);
         label["runs"] = json!(spans);
         b.guard = guard;
+        if let Some(depth) = &place.depth {
+            let mut form = json!({"inscription":label,"to":depth,"material":b.surface,"allow_surface":true});
+            place.frame.hold(&mut form)?;
+            return b.body(form);
+        }
         b.push("symbols", json!({"text":label}))
     });
     b.guard = outer;
@@ -1166,17 +1212,34 @@ pub(super) fn command(b: &mut Builder, frame: &Frame, op: &str, source: &str, bu
         return block(b, source, op == "textblock_");
     }
     let args = arguments(source)?;
-    let [x, y, text] = args[..] else { return Err("invalid label operands".into()) };
     let read = |b: &mut Builder, raw: &str| expr::expr(b, raw);
-    let x = taken(b, x, buffer, read)?;
-    let y = taken(b, y, buffer, read)?;
-    // GDL uses metres for the insertion point even when the size is on paper.
-    let at = frame.profile(&mm(&x), &mm(&y))?;
-    if op == "richtext2" {
+    let (at, depth, text) = match (op, args.as_slice()) {
+        ("text2" | "richtext2", &[x, y, text]) => {
+            let x = taken(b, x, buffer, read)?;
+            let y = taken(b, y, buffer, read)?;
+            (frame.profile(&mm(&x), &mm(&y))?, None, text)
+        }
+        ("text", &[d, reserved, text]) | ("richtext", &[_, _, d, reserved, text]) => {
+            let at = if op == "richtext" {
+                [mm(&taken(b, args[0], buffer, read)?), mm(&taken(b, args[1], buffer, read)?)]
+            } else {
+                ["0".into(), "0".into()]
+            };
+            let depth = mm(&taken(b, d, buffer, read)?);
+            let reserved = taken(b, reserved, buffer, read)?;
+            if cases::settled(&b.shared, &b.guard, &reserved) != Some(0.) {
+                return Err("reserved operand must be zero".into());
+            }
+            (at, Some(depth), text)
+        }
+        _ => return Err("invalid label operands".into()),
+    };
+    let place = Placement { frame, at, depth };
+    if matches!(op, "richtext" | "richtext2") {
         let reference = reference(b, BLOCK, &expr::rhs(b, text)?)?.ok_or("missing block")?;
         draw_each(b, &reference, |b, id| {
             let group = b.lettering.blocks.get(id).ok_or("missing block")?.clone();
-            emit(b, frame, at.clone(), &group)
+            emit(b, &place, &group)
         })
     } else {
         let value = taken(b, text, buffer, |b, raw| expr::rhs(b, raw))?;
@@ -1184,15 +1247,15 @@ pub(super) fn command(b: &mut Builder, frame: &Frame, op: &str, source: &str, bu
         if let Some(reference) = b.vars.get(FACE).cloned() {
             draw_each(b, &reference, |b, id| {
                 let style = b.lettering.styles.get(id).ok_or("missing style")?.clone();
-                plain(b, frame, at.clone(), style, words.clone())
+                plain(b, &place, style, words.clone())
             })
         } else {
-            plain(b, frame, at, current(b), words)
+            plain(b, &place, current(b), words)
         }
     }
 }
 
-fn plain(b: &mut Builder, frame: &Frame, at: [String; 2], style: Rc<Style>, words: String) -> Result<()> {
+fn plain(b: &mut Builder, place: &Placement<'_>, style: Rc<Style>, words: String) -> Result<()> {
     let anchor = style.anchor;
     let mut attrs = Attributes::new();
     if let Some(a) = style.attrs.get("anchor") {
@@ -1210,7 +1273,7 @@ fn plain(b: &mut Builder, frame: &Frame, at: [String; 2], style: Rc<Style>, word
     };
     let group =
         Block { attrs, paragraphs: vec![Rc::new(para)], anchor, width: "0".into(), angle: "0".into(), wide: 1., tracking: 1., paper: true };
-    emit(b, frame, at, &group)
+    emit(b, place, &group)
 }
 
 #[test]

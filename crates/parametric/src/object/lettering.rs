@@ -49,18 +49,25 @@ impl LabelLayout {
                 let [first, left, right] = p.indents;
                 let mut x = first;
                 let mut space = None;
+                let mut content = false;
                 let mut j = 0;
                 while let Some(c) = line.chars.get(j) {
                     x += p.advance(c, x);
                     if matches!(c.ch, ' ' | '\t') {
-                        space = Some(j);
-                    } else if x > width - right
-                        && let Some(k) = space.take()
-                    {
-                        shown[line.start + k] = '\n';
-                        x = left;
-                        j = k + 1;
-                        continue;
+                        if content && label_layout::breakable_at(&source, c.index) {
+                            space = Some(j);
+                        }
+                    } else {
+                        content = true;
+                        if x > width - right
+                            && let Some(k) = space.take()
+                        {
+                            shown[line.start + k] = '\n';
+                            x = left;
+                            content = false;
+                            j = k + 1;
+                            continue;
+                        }
                     }
                     j += 1;
                 }

@@ -239,7 +239,8 @@ impl ObjectDefinition {
         meter.spend()?;
         let pieces = nested.pieces_metered(&own, None, meter)?;
         let mirrored = !placed.right_handed();
-        for piece in pieces {
+        for mut piece in pieces {
+            piece.map_texture(|p| placed.point(p), mirrored);
             let mut tris: Vec<[P3; 3]> = piece.tris.iter().map(|t| t.map(|p| placed.point(p))).collect();
             if mirrored {
                 tris.iter_mut().for_each(|t| t.swap(1, 2));

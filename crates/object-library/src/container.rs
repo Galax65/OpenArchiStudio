@@ -65,6 +65,8 @@ pub fn library_assets(
     paths: &[PathBuf],
     names: &BTreeSet<String>,
     tables: &placed::Tables,
+    project: &[(u128, String, &[u8])],
+    partial: &mut dyn FnMut(u128, &str),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Pictures, BTreeMap<Key, Vec<placed::Placed>>)> {
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
@@ -122,7 +124,7 @@ pub fn library_assets(
     if cancelled() {
         return Err("cancelled".into());
     }
-    Ok((found, placed::placed_parts(paths, tables, cancelled)?))
+    Ok((found, placed::placed_parts(paths, tables, project, partial, cancelled)?))
 }
 
 pub(super) fn walk<R: Read + Seek>(

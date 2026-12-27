@@ -237,7 +237,7 @@ impl ObjectDoc {
     pub fn edit_sketch(&mut self, i: usize) -> Result<(), String> {
         let object = self.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
         let f = object.forms.get(i).ok_or_else(|| t("the form is gone").to_string())?.clone();
-        if !f.mesh.is_empty() {
+        if f.faceted() {
             return Err(t("A mesh from a file has no sketch to edit.").to_string());
         }
         object.frame(&f.host)?;

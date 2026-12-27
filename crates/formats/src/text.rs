@@ -581,6 +581,9 @@ pub fn shape(face: &Face, c: char) -> Arc<Shape> {
 }
 
 fn made(face: &Face, c: char) -> Shape {
+    if matches!(c, '\u{2060}' | '\u{feff}') {
+        return Shape::default();
+    }
     if c == '\t' {
         let space = made(face, ' ');
         return Shape { advance: space.advance * TAB as f32, ..Shape::default() };

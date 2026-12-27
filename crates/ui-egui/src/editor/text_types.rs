@@ -61,6 +61,11 @@ impl ObjectEditor {
 
     /// Its text type `was` is called `to` now: the texts and labels in it, and the one new texts are placed in, follow.
     pub(crate) fn rename_text_type(&mut self, was: &str, to: &str) {
+        for label in self.forms.iter_mut().filter_map(|f| f.original.inscription.as_deref_mut()) {
+            if label.text_type.as_deref() == Some(was) {
+                label.text_type = Some(to.to_owned());
+            }
+        }
         for y in self.symbols.iter_mut().filter(|y| y.text_type == was) {
             y.text_type = to.to_string();
         }

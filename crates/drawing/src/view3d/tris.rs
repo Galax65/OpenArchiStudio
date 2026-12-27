@@ -21,6 +21,7 @@ struct Look {
     curve: Option<usize>,
     face: Option<u32>,
     part: u32,
+    vis: u32,
 }
 
 impl Look {
@@ -31,7 +32,14 @@ impl Look {
             Some(_) => return None,
             None => None,
         };
-        (t.vis == 0).then_some(Look { color: [t.color.0, t.color.1, t.color.2], tex: t.tex, curve, face: t.face, part: t.part })
+        crate::object::visibility::Shadow::only_shadows(t.vis).then_some(Look {
+            color: [t.color.0, t.color.1, t.color.2],
+            tex: t.tex,
+            curve,
+            face: t.face,
+            part: t.part,
+            vis: t.vis,
+        })
     }
 }
 
@@ -64,7 +72,7 @@ impl Copied {
             tex: l.tex,
             curve: l.curve.map(|k| (owner, k)),
             face: l.face,
-            vis: 0,
+            vis: l.vis,
             part: l.part,
         })
     }
@@ -182,6 +190,16 @@ impl Tris {
     /// How many triangles are held once, as copies of a shape.
     pub fn copied(&self) -> usize {
         self.copies.last().map_or(0, |c| c.before + c.len())
+    }
+
+    /// Read the surface under a pixel without placing a copy's three vertices.
+    pub(super) fn receives_shadow(&self, i: usize) -> bool {
+        let bits = match self.locate(i) {
+            Some(Ok((copy, j))) => copy.looks[j].vis,
+            Some(Err(k)) => self.own[k].vis,
+            None => return true,
+        };
+        crate::object::visibility::Shadow::from_packed(bits).receive
     }
 
     /// Where triangle `i` is: in the copy it is of and which of its triangles, or which of those held as they are.
@@ -424,6 +442,22 @@ mod tests {
 
     fn tri(owner: u64, p: [P3; 3], color: u8) -> Tri {
         Tri { p, owner, color: Rgb(color, 0, 0), tex: 0, curve: None, face: Some(0), vis: 0, part: 0 }
+    }
+
+    #[test]
+    fn part_shadow_copies_share_the_shape_but_may_receive_shadows_differently() {
+        use crate::geom::P2;
+        use crate::object::visibility::Shadow;
+        let p = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]];
+        let place = |owner| ComponentInstance { owner, shape: 0, at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] };
+        let mut dark = tri(2, p, 5);
+        dark.vis = Shadow { receive: false, ..Shadow::default() }.packed(None, P2(1., 0.));
+        let tris = vec![tri(1, p, 5), dark];
+        let copies = Tris::compact(tris.clone(), &[(0, place(1)), (1, place(2))], &[vec![p]], &mut Shared::default());
+        assert_eq!(copies.copied(), 2);
+        assert!(copies.receives_shadow(0));
+        assert!(!copies.receives_shadow(1));
+        assert_eq!(copies.iter().collect::<Vec<_>>(), tris);
     }
 
     #[test]

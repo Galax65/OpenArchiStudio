@@ -318,6 +318,41 @@ fn equals_ties_a_row_to_a_parameter_and_a_new_parameter_and_the_tie_are_one_step
 }
 
 #[test]
+fn part_solid_text_rune_updates_the_form_in_place_with_undo_and_redo() {
+    let mut d = doc(Category::Furniture);
+    d.edit(json!({
+        "text_types":{"Title":{"font":"IBM Plex Sans","size":3}},
+        "forms":[{"to":2,"transforms":[{"move":[12,34,56]}],"inscription":{"at":[0,0],"height":10,
+            "text_type":"Title","size_mode":"model","value":"ABCD BC","runs":[{"from":5,"to":7,"bold":true}]}}]
+    }))
+    .expect("a model inscription");
+    pick(&mut d, Picked::Form(0));
+    let before = form(&d, 0);
+    assert_eq!(shown(&panel(&d), "formtext"), Some("ABCD BC"));
+    edit(&mut d, Field::FormText, Edit::Text("A BC")).expect("shorter text");
+    let after = form(&d, 0);
+    let text = after.inscription.as_deref().unwrap();
+    assert_eq!(text.value, "A BC");
+    assert_eq!((text.runs[0].from, text.runs[0].to, text.runs[0].bold), (2, 4, Some(true)));
+    assert_eq!(after.guid, before.guid);
+    assert_eq!(after.transforms, before.transforms);
+    assert!(d.undo());
+    assert_eq!(form(&d, 0), before);
+    assert!(d.redo());
+    assert_eq!(form(&d, 0), after);
+    pick(&mut d, Picked::Form(0));
+    edit(&mut d, Field::FormTextHeight, Edit::Text("35")).expect("height");
+    edit(&mut d, Field::FormTextRotation, Edit::Text("45")).expect("angle");
+    edit(&mut d, Field::FormDepth, Edit::Text("4")).expect("depth");
+    let body = form(&d, 0);
+    let label = body.inscription.unwrap();
+    assert_eq!(label.height, Expr::Number(35.));
+    assert_eq!(label.angle, Some(Expr::Number(45.)));
+    assert_eq!(body.to, Expr::Number(4.));
+    assert!(d.edit_sketch(0).is_err());
+}
+
+#[test]
 fn plan_text_editor_moves_formatting_with_the_letters() {
     let mut d = doc(Category::Furniture);
     d.edit(json!({
@@ -390,6 +425,22 @@ fn a_symbols_rows_are_its_numbers_and_one_symbol_patch_changes_them() {
     for bad in ["", "NaN", "1e999"] {
         assert!(edit(&mut d, Field::SymbolRadius, Edit::Text(bad)).is_err(), "{bad:?}");
     }
+}
+
+#[test]
+fn plan_order_editing_a_symbol_keeps_its_formula_and_can_reset_it() {
+    let mut d = doc(Category::Furniture);
+    d.edit(json!({"symbols":[{"line":[[0,0],[0,900]]}]})).expect("a line");
+    pick(&mut d, Picked::Symbol(0));
+    edit(&mut d, Field::SymbolOrder, Edit::Text("10 + 20")).expect("a formula");
+    assert_eq!(shown(&panel(&d), "symbolorder"), Some("10 + 20"));
+    edit(&mut d, Field::SymbolPoints, Edit::Text("0, 0; 100, 100")).expect("new points");
+    let order = |d: &ObjectDoc| d.object_definition().and_then(|f| f.symbols[0].order.clone());
+    assert_eq!(order(&d), Some(Expr::Formula("10 + 20".into())));
+    edit(&mut d, Field::SymbolOrder, Edit::Text("40")).expect("a number");
+    assert_eq!(order(&d), Some(Expr::Number(40.)));
+    edit(&mut d, Field::SymbolOrder, Edit::Text("")).expect("ordinary order");
+    assert_eq!(order(&d), None);
 }
 
 #[test]

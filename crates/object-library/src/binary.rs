@@ -74,7 +74,7 @@ fn parameter_block(data: &[u8]) -> Result<(&[u8], usize)> {
     Ok((&data[start..], end))
 }
 
-fn parameters(data: &[u8], part: &mut Part) -> Result<()> {
+pub(super) fn parameters(data: &[u8], part: &mut Part) -> Result<()> {
     let (block, end) = parameter_block(data)?;
     let records = block[16..end].as_chunks::<72>().0;
     part.parameters = Some(records.len() as u32);
@@ -245,6 +245,7 @@ pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Script
     for name in own.constants.keys().filter_map(|key| key.strip_prefix("array:")) {
         let cells = [format!("{name}["), format!("string:{name}[")];
         scripts.constants.retain(|key, _| !cells.iter().any(|start| key.starts_with(start)));
+        scripts.named.retain(|key, _| !key.starts_with(&cells[0]));
     }
     for (size, key) in [("A", "a"), ("B", "b"), ("ZZYZX", "zzyzx")] {
         if let Some((_, mm)) = own.fields.get(key) {
@@ -342,6 +343,9 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
                         None => format!("{name}[{}]", i + 1),
                         Some(row) => format!("{name}[{}][{}]", row + 1, i % columns + 1),
                     };
+                    if tag == 9 {
+                        scripts.named.insert(key.clone(), source::MATERIAL);
+                    }
                     scripts.constant(key, value)?;
                 }
             }
@@ -425,6 +429,29 @@ mod tests {
         );
         data.truncate(data.len() - 4);
         assert!(titles(&data, end).is_none(), "titles outside the table");
+    }
+
+    #[test]
+    fn part_material_placed_cells_replace_surface_indices_including_a_shorter_array() {
+        let mut bytes = vec![0u8; 96];
+        bytes[0] = 1;
+        bytes[16] = 9;
+        bytes[18] = 1;
+        bytes[20] = 2;
+        bytes[40..44].copy_from_slice(b"Face");
+        bytes[72] = 88;
+        bytes[76] = 8;
+        bytes[88] = 11;
+        bytes[92] = 29;
+        let mut scripts = source::Scripts::default();
+        scripts.named.insert("face[3]".into(), source::MATERIAL);
+        scripts.constants.insert("face[3]".into(), "5".into());
+        placed(&bytes, &mut Part::default(), &mut scripts).unwrap();
+        assert_eq!(scripts.named.len(), 2);
+        for (cell, index) in [("face[1]", "11"), ("face[2]", "29")] {
+            assert_eq!(scripts.named[cell], source::MATERIAL);
+            assert_eq!(scripts.constants[cell], index);
+        }
     }
 
     #[test]

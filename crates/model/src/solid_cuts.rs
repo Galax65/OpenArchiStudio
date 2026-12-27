@@ -257,7 +257,11 @@ impl Cuts {
                     },
                 };
                 if p.surface {
-                    let cut = by.exposed(std::mem::take(&mut p.tris), meter, true)?;
+                    let old = if p.has_vertex_mapping() { p.tris.clone() } else { std::mem::take(&mut p.tris) };
+                    let cut = by.exposed(old, meter, true)?;
+                    if cut != p.tris {
+                        p.invalidate_vertex_mapping();
+                    }
                     *b = span(&cut);
                     p.bottom = b[0][2];
                     p.top = b[1][2];
@@ -276,6 +280,7 @@ impl Cuts {
                         tree.take(by, meter)?;
                     }
                 } else if trim_overlapping(&mut p.tris, b, by, meter)? {
+                    p.invalidate_vertex_mapping();
                     p.bottom = b[0][2];
                     p.top = b[1][2];
                     p.caps = p.tris.len();
@@ -299,6 +304,7 @@ impl Cuts {
                     p.top = hi[2];
                     p.caps = tris.len();
                     p.round = false;
+                    p.invalidate_vertex_mapping();
                     p.tris = tris;
                 }
             }

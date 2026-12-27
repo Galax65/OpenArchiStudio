@@ -403,6 +403,7 @@ impl Form {
             .chain(self.mesh_transform.as_deref().into_iter().flatten().flatten())
             .chain(self.mesh_lift.as_deref().into_iter().flatten())
             .chain(self.polyhedron.iter().flat_map(|p| p.points.iter().flatten()))
+            .chain(self.inscription.iter().flat_map(|text| text.exprs()))
             .chain(self.repeat.iter().flatten())
             .chain(self.transforms.iter().flat_map(super::Transform::exprs))
     }

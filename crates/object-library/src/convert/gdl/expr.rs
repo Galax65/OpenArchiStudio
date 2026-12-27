@@ -764,18 +764,31 @@ impl<'a> Parser<'a> {
                 return self.text(&name, &args);
             }
             if name == "ind" {
-                // The attributes of the library have no index here.
-                self.variable(depth + 1, true)?;
+                let kind = self.variable(depth + 1, true)?;
                 let named = self.eat(",").then(|| self.parse(0, depth + 1)).transpose()?;
-                return if named.is_some() && self.eat(")") { Ok("0".into()) } else { Err("invalid IND".into()) };
+                let named = named.filter(|_| self.eat(")")).ok_or("invalid IND")?;
+                if kind == "material"
+                    && let Ok(label) = string(&named)
+                    && let Some(index) = self.vars.get(&super::materials::key(&label))
+                {
+                    return Ok(index.clone());
+                }
+                // Other attributes of a standalone library have no project index here.
+                return Ok("0".into());
             }
             if name == "stw" {
+                let source = self.tail;
                 let text = self.parse(0, depth + 1)?;
+                let input = source.get(..source.len().saturating_sub(self.tail.len()));
                 if !self.eat(")") {
                     return Err("unclosed function".into());
                 }
                 let size = self.vars.get(super::STYLE).map_or("3", String::as_str);
                 let text = if text.starts_with('"') { string(&text)? } else { format!("{FOLLOWS}{text}{FOLLOWS}") };
+                if let Some(value) = input.and_then(|s| super::labels::measured_input(self.b, s, &text)) {
+                    return Ok(value);
+                }
+                self.b.lettering.estimated_width.set(true);
                 return width(&self.b.shared, &text, size);
             }
             if matches!(name.as_str(), "vardim1" | "vardim2") {

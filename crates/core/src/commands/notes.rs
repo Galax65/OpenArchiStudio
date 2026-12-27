@@ -635,6 +635,7 @@ pub(super) fn annotation(s: &mut Session, p: &Value) -> R {
         let names: Vec<&str> = f.parameters.iter().map(|p| p.name.as_str()).collect();
         return Err(bad(c, format!("`values`: `{k}` isn't a parameter of `{object}` (there are: {})", names.join(", "))));
     }
+    f.check_input_edits(&type_name, &BTreeMap::new(), &params).map_err(|why| bad(c, why))?;
     let values = f.values(&type_name, &params).map_err(|e| bad(c, e))?;
     crate::object::annotation::marks(f, &values).map_err(|e| bad(c, e))?;
     let size = crate::object::annotation::bounds(f, &values)

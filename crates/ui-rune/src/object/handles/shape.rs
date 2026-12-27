@@ -93,7 +93,7 @@ pub fn shape_handles(
 ) -> Vec<ShapeHandle> {
     let Some(form) = drawn.forms.get(i) else { return Vec::new() };
     let kind = form.kind();
-    if !matches!(kind, FormKind::Extrusion | FormKind::Blend) || !form.mesh.is_empty() {
+    if !matches!(kind, FormKind::Extrusion | FormKind::Blend) || form.faceted() {
         return Vec::new();
     }
     let flexed = if form.guid.is_nil() { shown.forms.get(i) } else { shown.forms.iter().find(|f| f.guid == form.guid) };

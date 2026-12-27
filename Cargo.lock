@@ -3173,6 +3173,7 @@ dependencies = [
  "tempfile",
  "tiny-skia",
  "ttf-parser",
+ "winapi",
  "zip",
 ]
 
@@ -3251,6 +3252,7 @@ version = "0.1.0"
 dependencies = [
  "brotli-decompressor",
  "bytemuck",
+ "cc",
  "either",
  "fastrand",
  "float-cmp",
@@ -3362,6 +3364,7 @@ dependencies = [
 name = "openarchistudio-oas"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
 ]
 

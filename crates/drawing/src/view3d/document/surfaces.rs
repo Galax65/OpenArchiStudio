@@ -119,6 +119,7 @@ impl Curves {
     pub(super) fn ink(&self, t: &Tri, joinable: bool, look: &Look, k: &Projector, points: [P3; 3], shaded: bool) -> Ink {
         let mut ink = Ink {
             owner: t.owner,
+            receives_shadow: crate::object::visibility::Shadow::from_packed(t.vis).receive,
             edge: t.edge(look, Rgb(0, 0, 0)),
             color: t.surface(look),
             light: [0.; 3],
@@ -228,6 +229,7 @@ impl Curves {
 
 pub(super) struct Ink {
     owner: Id,
+    receives_shadow: bool,
     edge: Rgb,
     color: Rgb,
     light: P3,
@@ -245,6 +247,7 @@ impl Ink {
     pub(super) fn cap(t: &super::super::CapTri, filled: bool) -> Self {
         Self {
             owner: t.owner,
+            receives_shadow: true,
             edge: Rgb(0, 0, 0),
             color: if filled { t.color } else { Rgb(255, 255, 255) },
             light: [1.; 3],
@@ -429,7 +432,7 @@ struct Cast {
 
 impl Cast {
     fn receive(&mut self, map: &super::sun::Map, k: &Projector, face: &Face, pieces: &[Ring], ink: &Ink, shaded: bool) -> bool {
-        if pieces.is_empty() {
+        if !ink.receives_shadow || pieces.is_empty() {
             return true;
         }
         // A back-facing receiver has no direct light. Otherwise the face
@@ -824,5 +827,54 @@ impl<'a> Joins<'a> {
         }
         self.cuts.clear();
         self.spans.clear();
+    }
+}
+
+#[test]
+fn part_shadow_a_transmitting_pane_cannot_be_an_opaque_sun_blocker() {
+    use crate::object::visibility::{Shadow, ShadowCast};
+    use crate::view3d::Camera;
+    let mut look = Look::default();
+    look.sun.shadows = true;
+    look.sun.azimuth = 0.;
+    look.sun.altitude = 45.;
+    let k = Camera { width: 128, height: 128, azimuth: 0., elevation: 90., target: [0.; 3], scale: 1., lens: None }.projector();
+    let mut scene = Scene::new(&crate::model::Model::new("Solar"));
+    let p = [[70., -30., 100.], [130., -30., 100.], [100., 30., 100.]];
+    let vis = Shadow { cast: ShadowCast::On, receive: true }.packed(None, P2(1., 0.));
+    for (clearness, shade) in [(0, true), (87, false), (100, false)] {
+        scene.tris = vec![Tri { p, vis, owner: 1, tex: clearness << 24, ..Tri::default() }].into();
+        let map = super::sun::Map::new(&scene, &look, &k, &|| false);
+        assert_eq!(map.is_some_and(|s| s.occluded([0., 0., 0.])), shade);
+    }
+}
+
+#[test]
+fn part_shadow_the_vector_document_observes_each_receiving_face() {
+    use crate::object::visibility::Shadow;
+    use crate::view3d::Camera;
+    let mut look = Look::default();
+    look.sun.shadows = true;
+    look.sun.azimuth = 0.;
+    look.sun.altitude = 45.;
+    let k = Camera { width: 128, height: 128, azimuth: 0., elevation: 90., target: [0.; 3], scale: 1., lens: None }.projector();
+    let mut scene = Scene::new(&crate::model::Model::new("Solar"));
+    // At 45 degrees this triangle shades a smaller one on the same object's base.
+    let p = [[70., -30., 100.], [130., -30., 100.], [100., 30., 100.]];
+    scene.tris = vec![Tri { p, owner: 1, ..Tri::default() }].into();
+    let map = super::sun::Map::new(&scene, &look, &k, &|| false).unwrap();
+    for receive in [true, false] {
+        let p = [[-10., -10., 0.], [10., -10., 0.], [0., 10., 0.]];
+        let vis = Shadow { receive, ..Shadow::default() }.packed(None, P2(1., 0.));
+        let t = Tri { p, vis, owner: 1, ..Tri::default() };
+        let points = p.map(|q| {
+            let (x, y, z) = k.at(q);
+            [x, y, z]
+        });
+        let ink = Curves::default().ink(&t, false, &look, &k, points, false);
+        let face = Face::new(points).unwrap();
+        let mut cast = Cast::default();
+        assert!(cast.receive(&map, &k, &face, &[points.to_vec()], &ink, false));
+        assert_eq!(!cast.fill.groups.is_empty(), receive);
     }
 }

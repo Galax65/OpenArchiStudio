@@ -2450,10 +2450,17 @@ impl ObjectEditor {
         .then(|| response.interact_pointer_pos())
         .flatten()
         .and_then(|p| scene.as_ref().and_then(|s| s.form_hit(at_view(p))));
-        // A component label has the same oriented box for a click as it does for writing.
-        let component_label_at = |q| {
+        // A symbol's display level determines what a click reaches. A label keeps its oriented writing box.
+        let component_symbol_at = |q| {
             if !annotation && matches!(which, Which::Plan | Which::Ceiling) {
-                openarchistudio_core::render::symbol_label_at(&c.drawing, &c.staged.model, object.as_ref()?, &values, self.views.detail, q)
+                openarchistudio_core::render::component_symbol_at(
+                    &c.drawing,
+                    &c.staged.model,
+                    object.as_ref()?,
+                    &values,
+                    self.views.detail,
+                    q,
+                )
             } else {
                 None
             }
@@ -2468,7 +2475,7 @@ impl ObjectEditor {
         .flatten()
         .and_then(|p| {
             let q = at_view(p);
-            if annotation { self.symbol_at(&c.staged.model, q, 6.0 / view.scale.max(1e-9)).map(|(i, _)| i) } else { component_label_at(q) }
+            if annotation { self.symbol_at(&c.staged.model, q, 6.0 / view.scale.max(1e-9)).map(|(i, _)| i) } else { component_symbol_at(q) }
         })
         .filter(|i| self.writable(*i) || self.is_label(*i));
         // A box let go where it began (a slow or a shaky click, which egui calls a drag) is the click there (FE-20).
@@ -2591,7 +2598,7 @@ impl ObjectEditor {
                     _ => Vec::new(),
                 };
                 on_dims = Some((hit, lengths));
-            } else if let Some(i) = component_label_at(q) {
+            } else if let Some(i) = component_symbol_at(q) {
                 select = Some(Some(Picked::Symbol(i)));
             } else if annotation && let Some((i, _)) = self.symbol_at(&c.staged.model, q, 6.0 / view.scale.max(1e-9)) {
                 select = Some(Some(Picked::Symbol(i)));

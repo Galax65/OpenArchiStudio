@@ -97,6 +97,7 @@ impl Budget {
         self.copies = self.copies.checked_sub(1).ok_or("too many form copies")?;
         self.triangles = self.triangles.checked_sub(seed.tris.len()).ok_or("too many triangles in form arrays")?;
         let mut piece = seed.clone();
+        piece.map_texture(|p| std::array::from_fn(|i| p[i] + d[i]), false);
         for p in piece.tris.iter_mut().flatten() {
             for k in 0..3 {
                 p[k] += d[k];

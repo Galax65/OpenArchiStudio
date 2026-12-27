@@ -6562,9 +6562,9 @@ pub fn symbol_label_layout(d: &Drawing, m: &Model, mark: &crate::object::Mark) -
     Some((shaped, frame))
 }
 
-/// The topmost typed component label under the pointer. The view and the output both
-/// use the same laid-out text, including the orientation and the component's text type.
-pub fn symbol_label_at(
+/// The object editors pick in reverse paint order, keeping the index of the source symbol.
+/// For an ordinary component without display priorities only its typed labels take a click here.
+pub fn component_symbol_at(
     d: &Drawing,
     m: &Model,
     object: &crate::object::ObjectDefinition,
@@ -6572,15 +6572,35 @@ pub fn symbol_label_at(
     detail: crate::graphics::Detail,
     q: P2,
 ) -> Option<usize> {
+    use crate::object::Mark;
     if object.is_paper() {
         return None;
     }
-    object.symbols.iter().enumerate().rev().find_map(|(i, symbol)| {
-        symbol.text.as_ref()?.text_type.as_ref()?;
-        let mark = object.symbol_mark(i, values, Some(detail)).ok()??;
-        let (shaped, frame) = symbol_label_layout(d, m, &mark)?;
+    let label = |mark: &Mark| {
+        let (shaped, frame) = symbol_label_layout(d, m, mark)?;
         let (x, y) = frame.mm((q.0 as f32, -q.1 as f32));
-        ((0.0..=shaped.width).contains(&x) && (0.0..=shaped.height).contains(&y)).then_some(i)
+        Some((0.0..=shaped.width).contains(&x) && (0.0..=shaped.height).contains(&y))
+    };
+    if object.symbols.iter().all(|symbol| symbol.order.is_none()) {
+        return object.symbols.iter().enumerate().rev().find_map(|(i, symbol)| {
+            symbol.text.as_ref()?.text_type.as_ref()?;
+            let mark = object.symbol_mark(i, values, Some(detail)).ok()??;
+            label(&mark)?.then_some(i)
+        });
+    }
+    let shown = object.symbols_indexed(values, detail).ok()?;
+    let ordered = shown.iter().any(|(_, (_, _, ink))| ink.order.is_some());
+    let reach = 4. / d.view.scale.max(1e-9);
+    let near = |path: &[P2]| path.windows(2).any(|w| geom::dist_to_segment(q, w[0], w[1]) <= reach);
+    layered(&shown, |(_, (mark, _, ink))| (mark, ink.order)).into_iter().rev().find_map(|(i, (mark, ..))| {
+        let hit = match mark {
+            Mark::Label { .. } => label(mark).unwrap_or_else(|| ordered && symbol_lettering(mark).iter().any(|line| near(line))),
+            _ if !ordered => false,
+            Mark::Dot { centre, radius } => centre.dist(q) <= *radius,
+            Mark::Line(path) => near(path),
+            Mark::Fill { rings, .. } | Mark::Mask(rings) => rings.iter().filter(|ring| geom::contains(ring, q)).count() % 2 == 1,
+        };
+        hit.then_some(*i)
     })
 }
 
@@ -6645,7 +6665,7 @@ fn mixed_lettering(
 /// included, and halftone fades them.
 fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, crate::object::Ink)]) {
     use crate::object::{Ground, Mark};
-    for (mark, own) in layered(marks, |(mark, _)| mark) {
+    for (mark, own) in layered(marks, |(mark, ink)| (mark, ink.order)) {
         let ink = own.color.map_or(INK, |[r, g, b]| Rgb(r, g, b));
         let mut begin = d.prims.len();
         match mark {
@@ -6715,22 +6735,48 @@ fn hide(d: &mut Drawing, regions: &[geom::Region], under: Part) {
     d.part = saved;
 }
 
-/// The order an object's marks are drawn in: a mask, or a fill with a ground, over all before it, and a fill under the lines
-/// around it.
-fn layered<T>(marks: &[T], mark: impl Fn(&T) -> &crate::object::Mark) -> Vec<&T> {
+/// Within an explicit display level, fills precede line work and lettering. Each class keeps
+/// source order. Unspecified marks retain their relative order, including mask boundaries.
+fn layered<T>(marks: &[T], key: impl Fn(&T) -> (&crate::object::Mark, Option<u8>)) -> Vec<&T> {
     use crate::object::Mark;
     let hides = |mark: &Mark| matches!(mark, Mark::Mask(_) | Mark::Fill { ground: Some(_), .. });
-    let mut order = Vec::with_capacity(marks.len());
-    for layer in marks.chunk_by(|_, next| !hides(mark(next))) {
-        let mut layer: Vec<&T> = layer.iter().collect();
-        layer.sort_by_key(|item| match mark(item) {
+    let mut order: Vec<_> = marks.iter().collect();
+    if order.len() < 2 {
+        return order;
+    }
+    let mut plain = 0;
+    if order.iter().any(|item| key(item).1.is_some()) {
+        // Keep unspecified marks together on top. A mask at an explicit level must not
+        // split the ordinary sequence or reorder two marks with equal priority.
+        order.sort_by_key(|item| {
+            let (mark, level) = key(item);
+            let Some(level) = level else { return (50, 3) };
+            let class = match mark {
+                Mark::Mask(_) | Mark::Fill { .. } | Mark::Dot { .. } => 0,
+                Mark::Line(_) => 1,
+                Mark::Label { .. } => 2,
+            };
+            (level, class)
+        });
+        plain = order.partition_point(|item| key(item).1.is_some());
+    }
+    for layer in order[plain..].chunk_by_mut(|_, next| !hides(key(next).0)) {
+        layer.sort_by_key(|item| match key(item).0 {
             mark if hides(mark) => 0,
             Mark::Fill { .. } => 1,
             _ => 2,
         });
-        order.extend(layer);
     }
     order
+}
+
+/// A door or window keeps the subcategory of each visible symbol through ordering.
+fn opening_marks(d: &mut Drawing, m: &Model, shown: &[crate::object::Tagged]) {
+    for (mark, sub, ink) in layered(shown, |(mark, _, ink)| (mark, ink.order)) {
+        d.sub(*sub);
+        marks(d, m, &[(mark.clone(), ink.clone())]);
+    }
+    d.sub(None);
 }
 
 /// A component object's fill symbol: its rings nested as a drafting filled region's sketch is (`regions`), each outline less
@@ -7933,11 +7979,7 @@ fn opening(
         }
         // Each in its subcategory, which the view may hide (Doors > Opening: the swing) or draw its own way.
         let shown: Vec<_> = symbols.into_iter().filter(|(_, sub, _)| !sub.is_some_and(hides)).collect();
-        for (mark, sub, ink) in layered(&shown, |(mark, ..)| mark) {
-            d.sub(*sub);
-            marks(d, m, &[(mark.clone(), ink.clone())]);
-        }
-        d.sub(None);
+        opening_marks(d, m, &shown);
         d.part(Part::Cut);
         return;
     }
@@ -10812,6 +10854,104 @@ mod tests {
     }
 
     #[test]
+    fn plan_order_an_instance_changes_the_top_symbol_on_screen_in_print_and_for_a_click() {
+        let m = Model::new("Order");
+        let object: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
+            "category":"furniture","types":{"T":{}},
+            "parameters":[{"name":"Front","kind":"yesno","instance":true,"value":false}],
+            "symbols":[
+                {"dot":{"centre":[0,0],"radius":10},"order":"if(Front,50,10)","color":[255,0,0]},
+                {"dot":{"centre":[0,0],"radius":10},"order":30,"color":[0,0,255]}
+            ]
+        }))
+        .unwrap();
+        let detail = crate::graphics::Detail::Fine;
+        let view = View { angle: 0., scale: 2., cx: 0., cy: 0., width: 64, height: 64 };
+        for front in [false, true] {
+            let values = object.values("T", &std::collections::BTreeMap::from([("Front".to_string(), serde_json::json!(front))])).unwrap();
+            let symbols: Vec<_> = object.marks_in(&values, detail).unwrap().into_iter().map(|(mark, _, ink)| (mark, ink)).collect();
+            let mut d = Drawing::new(view);
+            marks(&mut d, &m, &symbols);
+            let pixels = rgba(&d, None).unwrap();
+            let centre = (32 * 64 + 32) * 4;
+            let expected = if front { [255, 0, 0, 255] } else { [0, 0, 255, 255] };
+            assert_eq!(&pixels[centre..centre + 4], &expected);
+            assert_eq!(component_symbol_at(&d, &m, &object, &values, detail, P2(0., 0.)), Some(usize::from(!front)));
+            let (pdf, _) = crate::pdf::contents(&d, P2(64., 64.));
+            let words: Vec<_> = pdf.split_whitespace().collect();
+            let fill = |r: f32, b: f32| {
+                words.windows(4).position(|w| w[3] == "rg" && w[0].parse() == Ok(r) && w[1].parse() == Ok(0_f32) && w[2].parse() == Ok(b))
+            };
+            assert_eq!(fill(1., 0.).expect("red fill") > fill(0., 1.).expect("blue fill"), front);
+        }
+    }
+
+    #[test]
+    fn plan_order_opening_keeps_subcategories_and_breaks_ties_inside_each_level() {
+        let m = Model::new("Order");
+        let object: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
+            "category":"door","types":{"T":{}},
+            "text_types":{"Title":{"font":"Arial","size":2.5}},
+            "symbols":[
+                {"order":10,"text":{"at":[0,0],"height":2.5,"text_type":"Title","value":"First"}},
+                {"order":30,"text":{"at":[0,0],"height":2.5,"text_type":"Title","value":"Last"}},
+                {"order":30,"line":[[0,0],[10,10]],"color":[255,0,0],"subcategory":"Opening"},
+                {"order":30,"line":[[0,0],[10,0]],"color":[0,0,255]},
+                {"order":30,"fill":{"rings":[[[-20,-20],[20,-20],[20,20],[-20,20]]]}}
+            ]
+        }))
+        .unwrap();
+        let symbols = object.marks_tagged(&Default::default()).unwrap();
+        let mut d = Drawing::new(View { angle: 0., scale: 1., cx: 0., cy: 0., width: 128, height: 128 });
+        opening_marks(&mut d, &m, &symbols);
+        assert!(matches!(
+            d.prims.as_slice(),
+            [
+                Prim::Text { .. },
+                Prim::Fill { .. },
+                Prim::Line { color: Rgb(255, 0, 0), .. },
+                Prim::Line { color: Rgb(0, 0, 255), .. },
+                Prim::Text { .. }
+            ]
+        ));
+        assert_eq!(d.subs, [None, None, Some("dooropening"), None, None]);
+    }
+
+    #[test]
+    fn plan_order_a_higher_mask_covers_a_caption_but_its_hole_leaves_the_caption_selectable() {
+        let m = Model::new("Order");
+        let object: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
+            "types":{"T":{}},
+            "text_types":{"Title":{"font":"Arial","size":3}},
+            "symbols":[
+                {"order":50,"mask":true,"fill":{"rings":[
+                    [[-80,-80],[80,-80],[80,80],[-80,80]],[[-5,-5],[-5,5],[5,5],[5,-5]]
+                ]}},
+                {"order":30,"text":{"at":[0,0],"height":3,"text_type":"Title","align":"center","valign":"middle","value":"Front"}},
+                {"order":10,"text":{"at":[0,0],"height":3,"text_type":"Title","align":"center","valign":"middle","value":"Back"}}
+            ]
+        }))
+        .unwrap();
+        let d = Drawing::new(View { angle: 0., scale: 1., cx: 0., cy: 0., width: 256, height: 256 });
+        let hit = |x| component_symbol_at(&d, &m, &object, &Default::default(), crate::graphics::Detail::Fine, P2(x, 0.));
+        assert_eq!(hit(0.), Some(1));
+        assert_eq!(hit(12.), Some(0));
+    }
+
+    #[test]
+    fn plan_order_unspecified_symbols_keep_their_mask_boundaries() {
+        use crate::object::Mark;
+        let marks = [
+            (Mark::Line(vec![P2(0., 0.), P2(1., 0.)]), None),
+            (Mark::Mask(vec![]), Some(20)),
+            (Mark::Mask(vec![]), None),
+            (Mark::Line(vec![P2(0., 1.), P2(1., 1.)]), None),
+        ];
+        let order = layered(&marks, |(mark, level)| (mark, *level));
+        assert_eq!(order, [&marks[1], &marks[0], &marks[2], &marks[3]]);
+    }
+
+    #[test]
     fn plan_text_editor_wrap_keeps_spaces_and_caret_indices() {
         let m = Model::new("Plan");
         let object: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
@@ -10861,8 +11001,8 @@ mod tests {
                     let (a, b) = view.px(*p);
                     assert!((x - a).abs().max((y - b).abs()) < 1e-3);
                 }
-                assert_eq!(symbol_label_at(&d, &m, &object, &values, detail, P2(40., 60.)), Some(0));
-                assert_eq!(symbol_label_at(&d, &m, &object, &values, detail, P2(-10000., 60.)), None);
+                assert_eq!(component_symbol_at(&d, &m, &object, &values, detail, P2(40., 60.)), Some(0));
+                assert_eq!(component_symbol_at(&d, &m, &object, &values, detail, P2(-10000., 60.)), None);
             }
         }
     }

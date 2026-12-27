@@ -7,7 +7,7 @@ mod import;
 mod openings;
 mod replace;
 use openarchistudio_core::model::Component;
-use openarchistudio_core::object::{Category, InputRole, Kind, Mark, ObjectDefinition, Parameter as ObjectParameter, Piece};
+use openarchistudio_core::object::{Category, Control, InputRole, Kind, Mark, ObjectDefinition, Parameter as ObjectParameter, Piece};
 use openarchistudio_core::project_layers::{PlanSymbol, Representation, Stories};
 pub(crate) use openings::folder_row;
 
@@ -85,6 +85,7 @@ pub(crate) struct Dialog {
     name_lang: crate::lang::Lang,
     labels: BTreeMap<String, BTreeMap<String, String>>,
     page: &'static str,
+    input_page: Option<u32>,
     transoms: BTreeMap<String, f64>,
     angle: f64,
     mirror: bool,
@@ -288,6 +289,7 @@ impl BimApp {
             name_lang: crate::lang::get(),
             labels: Default::default(),
             page: "",
+            input_page: None,
             transoms: Default::default(),
             opening_lines: true,
             search: String::new(),
@@ -886,6 +888,7 @@ impl Dialog {
         self.edits.clear();
         self.transoms.clear();
         self.page = "";
+        self.input_page = None;
         self.shared = false;
         self.other_scope.clear();
         self.impact = None;
@@ -1378,7 +1381,10 @@ fn door_count(ui: &mut Ui, m: &Model, d: &mut Dialog, f: &ObjectDefinition) {
 }
 
 fn opening_controls(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog) {
-    if d.category == "component" || d.object.is_empty() {
+    if d.category == "component"
+        || d.object.is_empty()
+        || f.parameters.iter().any(|p| p.input.as_ref().is_some_and(|i| !i.controls.is_empty()))
+    {
         d.page = "";
         return;
     }
@@ -1603,8 +1609,14 @@ fn source_parameters(ui: &mut Ui, m: &Model, d: &mut Dialog) {
 fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, dimensions: bool) {
     let Some(set) = f.types.get(&d.variant) else { return };
     let system = d.object.is_empty();
+    let states = f.input_states(&d.variant, &d.edits);
     let fields = f.parameters.iter().filter(|p| {
-        !p.instance && !p.reporting && p.formula.is_none() && p.kind != Kind::ObjectVariant && (!system || set.contains_key(&p.name))
+        !p.instance
+            && !p.reporting
+            && p.formula.is_none()
+            && p.kind != Kind::ObjectVariant
+            && (!system || set.contains_key(&p.name))
+            && states.get(&p.name).is_none_or(|state| state.listed())
     });
     let primary = fields
         .clone()
@@ -1625,6 +1637,35 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
             .unwrap_or_default()
     };
     let mut visible = fields.filter(|p| primary.contains(&p.name.as_str()) == dimensions).collect::<Vec<_>>();
+    if !dimensions {
+        let mut pages = Vec::new();
+        for p in &visible {
+            if let Some(state) = states.get(&p.name) {
+                pages.extend(state.controls.iter());
+            }
+        }
+        pages.sort_by_key(|c| Control::position(Some(c)));
+        let mut seen = std::collections::BTreeSet::new();
+        pages.retain(|c| c.page != 0 && seen.insert(c.page));
+        d.input_page = d.input_page.filter(|id| seen.contains(id));
+        if !pages.is_empty() {
+            let label = pages.iter().find(|c| Some(c.page) == d.input_page).map_or_else(|| t("All").to_string(), |c| c.page_name());
+            ComboBox::from_id_salt("object-input-pages").selected_text(label).show_ui(ui, |ui| {
+                ui.selectable_value(&mut d.input_page, None, t("All"));
+                for page in pages {
+                    ui.selectable_value(&mut d.input_page, Some(page.page), page.page_name());
+                }
+            });
+        }
+    }
+    let panel = if dimensions { None } else { d.input_page };
+    let control = |key: &str| states.get(key).and_then(|state| state.control(panel));
+    if panel.is_some() {
+        visible.retain(|p| control(&p.name).is_some());
+    }
+    if !dimensions {
+        visible.sort_by_key(|p| Control::position(control(&p.name)));
+    }
     if !dimensions && matches!(d.page, TRIM_OUT | TRIM_IN) {
         let order = if d.page == TRIM_OUT {
             ["Outer Casing", "Outer Equal Sides", "Outer Side Width", "Outer Right Width", "Outer Head Width"]
@@ -1633,6 +1674,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
         };
         visible.sort_by_key(|p| order.iter().position(|&n| p.name == n || p.name == m.language.word(n)).unwrap_or(order.len()));
     }
+    let mut previous = None;
     for p in visible {
         let key = &p.name;
         if !d.ids.is_empty()
@@ -1671,8 +1713,19 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
             });
         let mut v = value(key, &d.edits);
         let old = v.clone();
+        if !dimensions {
+            let heading = control(key).map(|c| c.heading());
+            if previous != heading {
+                if let Some(text) = &heading {
+                    ui.strong(text.as_str());
+                } else {
+                    ui.separator();
+                }
+                previous = heading;
+            }
+        }
         ui.push_id(key, |ui| {
-            if !active {
+            if !active || states.get(key).is_some_and(|state| state.locked) {
                 ui.disable();
             }
             ui.horizontal(|ui| {
@@ -1691,35 +1744,40 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                         }) - if overridden { 25. } else { 0. },
                         21.,
                     ],
-                    egui::Label::new(if let Some(label) = p.input.as_ref().and_then(|i| i.title(crate::lang::get().code())) {
-                        label
-                    } else if f.category.hosted() && f.parameters.iter().any(|q| q.name == "FrameFace") && !dimensions {
-                        match key.as_str() {
-                            "Frame" => t("Frame Width"),
-                            "Depth" => t("Frame Depth"),
-                            "Leaf" => t("Leaf Thickness"),
-                            "TransomHeight" => t("Top Transom Height"),
-                            "Rail" => t("Mullion Width"),
-                            "Reveal" => t(msg!("Reveal from outside")),
-                            "BackReveal" => t(msg!("Reveal from inside")),
-                            "Rebate" => t(msg!("Rebate width")),
-                            "Glass" => t(msg!("Glass thickness")),
-                            _ if key.starts_with("RatioLeaf") => t(msg!("Cumulative leaf ratio")),
-                            _ => t(key),
-                        }
-                    } else if key == "Sill Height" && d.sill.is_none() {
-                        t(msg!("Sill level"))
-                    } else if key == "Sill Height" && d.sill.is_some() {
-                        t("Default Sill Height")
-                    } else if is("Outer Equal Sides") || is("Inner Equal Sides") {
-                        t(msg!("Equal side widths"))
-                    } else if is("Outer Side Width") || is("Inner Side Width") {
-                        t(if coupled { msg!("Side width") } else { msg!("Left width") })
-                    } else if is("Outer Right Width") || is("Inner Right Width") {
-                        t(msg!("Right width"))
-                    } else {
-                        t(key)
-                    })
+                    egui::Label::new(
+                        if let Some(label) = control(key)
+                            .and_then(Control::label)
+                            .or_else(|| p.input.as_ref().and_then(|i| i.title(crate::lang::get().code())))
+                        {
+                            label
+                        } else if f.category.hosted() && f.parameters.iter().any(|q| q.name == "FrameFace") && !dimensions {
+                            match key.as_str() {
+                                "Frame" => t("Frame Width"),
+                                "Depth" => t("Frame Depth"),
+                                "Leaf" => t("Leaf Thickness"),
+                                "TransomHeight" => t("Top Transom Height"),
+                                "Rail" => t("Mullion Width"),
+                                "Reveal" => t(msg!("Reveal from outside")),
+                                "BackReveal" => t(msg!("Reveal from inside")),
+                                "Rebate" => t(msg!("Rebate width")),
+                                "Glass" => t(msg!("Glass thickness")),
+                                _ if key.starts_with("RatioLeaf") => t(msg!("Cumulative leaf ratio")),
+                                _ => t(key),
+                            }
+                        } else if key == "Sill Height" && d.sill.is_none() {
+                            t(msg!("Sill level"))
+                        } else if key == "Sill Height" && d.sill.is_some() {
+                            t("Default Sill Height")
+                        } else if is("Outer Equal Sides") || is("Inner Equal Sides") {
+                            t(msg!("Equal side widths"))
+                        } else if is("Outer Side Width") || is("Inner Side Width") {
+                            t(if coupled { msg!("Side width") } else { msg!("Left width") })
+                        } else if is("Outer Right Width") || is("Inner Right Width") {
+                            t(msg!("Right width"))
+                        } else {
+                            t(key)
+                        },
+                    )
                     .truncate(),
                 )
                 .on_hover_text(key);
@@ -1796,6 +1854,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                 let other = primary[usize::from(primary[0] == key)];
                 let before = old.as_f64().unwrap_or_default();
                 if before > 0.
+                    && states.get(other).is_none_or(|state| !state.locked)
                     && let Some(n) = value(other, &d.edits).as_f64()
                 {
                     d.edits.insert(other.to_string(), json!(n * v.as_f64().unwrap_or_default() / before));

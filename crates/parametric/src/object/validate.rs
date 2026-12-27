@@ -151,10 +151,20 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
         }
     }
     for local in &f.locals {
-        add(&mut out, &|| format!("local `{}`", local.name), &local.formula);
+        let who = || format!("local `{}`", local.name);
+        add(&mut out, &who, &local.formula);
+        if let Some(m) = &local.measure {
+            add(&mut out, &who, &m.bold);
+            add(&mut out, &who, &m.italic);
+        }
     }
     for (i, form) in f.forms.iter().enumerate() {
-        let exprs = form.sketch_exprs().chain([&form.from, &form.to]).chain(&form.visible);
+        let exprs = form
+            .sketch_exprs()
+            .chain([&form.from, &form.to])
+            .chain(&form.visible)
+            .chain(form.appearance_exprs())
+            .chain(form.texture_map.iter().flat_map(|m| m.exprs()));
         for e in exprs {
             add(&mut out, &|| format!("form {}", i + 1), e);
         }
@@ -168,6 +178,7 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
             .flatten()
             .chain(&sym.visible)
             .chain(&sym.pen)
+            .chain(&sym.order)
             .chain(sym.repeat.iter().flatten())
             .chain(sym.arc.iter().flat_map(|c| c.centre.iter().chain([&c.radius, &c.from, &c.to])))
             .chain(label)
@@ -175,6 +186,11 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
             .chain(sym.fill.iter().flat_map(super::Fill::exprs));
         for e in exprs {
             add(&mut out, &|| format!("symbol {}", i + 1), e);
+        }
+    }
+    for (i, point) in f.plan_points.iter().enumerate() {
+        for e in &point.at {
+            add(&mut out, &|| format!("plan point {}", i + 1), e);
         }
     }
     for e in f.room_calculation_point.iter().flatten() {

@@ -3616,6 +3616,7 @@ impl BimApp {
         // The selected components' object, and their instance parameters' values: those of the parameter group a row's group
         // is listed in that group, so the palette shows each group once.
         let component = self.one_object(model, ids);
+        let access = component.as_ref().map(|_| model.input_rows(ids)).unwrap_or_default();
         let entries = Entries::of(model);
         let mut component_change = None;
         self.headed = groups.clone();
@@ -4083,10 +4084,10 @@ impl BimApp {
                 }
                 if let Some((object, values)) = component.as_ref() {
                     let own = |p: &&openarchistudio_core::object::Parameter| {
-                        p.instance && matches!(p.group(), Under::Group(x) if x.label() == group)
+                        p.instance && !access.controls.contains_key(&p.name) && matches!(p.group(), Under::Group(x) if x.label() == group)
                     };
                     let params: Vec<_> = object.parameters.iter().filter(own).collect();
-                    if let Some(c) = self.component_rows(ui, id, values, &params, &f, &entries) {
+                    if let Some(c) = self.component_rows(ui, id, values, &params, &f, &entries, &access) {
                         component_change = Some(c);
                     }
                 }
@@ -4652,32 +4653,44 @@ impl BimApp {
             ids.iter()
                 .any(|i| model.elements.get(i).is_some_and(|e| openarchistudio_core::object::title_block::read_from(model, e, n).is_some()))
         };
-        let listed = |p: &&openarchistudio_core::object::Parameter| p.instance && !bound(&p.name);
+        let access = model.input_rows(ids);
+        let listed = |p: &&openarchistudio_core::object::Parameter| p.instance && !bound(&p.name) && !access.hidden.contains(&p.name);
         // The parameter groups, then the object's own headings; a parameter group the element's own fields headed already holds its
         // parameters (`parameters`).
-        for g in Under::listed(f.parameters.iter().filter(listed).map(|p| p.group())) {
+        let sections = openarchistudio_core::object::Control::sections(f.parameters.iter().filter(listed), |p| {
+            (p.group(), access.controls.get(&p.name))
+        });
+        for (g, params) in sections {
             if matches!(&g, Under::Group(x) if headed.contains(&x.label())) {
                 continue;
             }
-            let params: Vec<_> = f.parameters.iter().filter(|p| listed(p) && p.group() == g).collect();
-            if params.is_empty() {
-                continue;
-            }
-            // A heading of Revit's folds under its own name; one of the object's under a key kept for it.
-            let group: &'static str = match &g {
-                Under::Group(x) => x.label(),
-                Under::Own(s) => self.collapse_key(s),
+            let group = g.label();
+            let open = if params.iter().any(|p| access.controls.contains_key(&p.name)) {
+                // A page label belongs to its object. Do not retain it in
+                // the table of permanent keys for the built-in groups.
+                let key = UiId::new(("component-page", id, group));
+                let open = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(true);
+                if group_header(ui, group, open) {
+                    ui.data_mut(|d| d.insert_temp(key, !open));
+                }
+                open
+            } else {
+                let key = match &g {
+                    Under::Group(x) => x.label(),
+                    Under::Own(s) => self.collapse_key(s),
+                };
+                let open = !self.collapsed.contains(key);
+                if group_header(ui, t(key), open) && !self.collapsed.remove(key) {
+                    self.collapsed.insert(key);
+                }
+                open
             };
-            let open = !self.collapsed.contains(group);
-            if group_header(ui, t(group), open) && !self.collapsed.remove(group) {
-                self.collapsed.insert(group);
-            }
             if !open {
                 continue;
             }
             Frame::new().inner_margin(Margin { left: 8, right: 0, top: 2, bottom: 6 }).show(ui, |ui| {
                 Grid::new(("component", id, group)).num_columns(2).min_col_width(124.0).show(ui, |ui| {
-                    if let Some(c) = self.component_rows(ui, id, &values, &params, &fmt, &entries) {
+                    if let Some(c) = self.component_rows(ui, id, &values, &params, &fmt, &entries, &access) {
                         change = Some(c);
                     }
                 });
@@ -4706,6 +4719,7 @@ impl BimApp {
         params: &[&openarchistudio_core::object::Parameter],
         fmt: &Format,
         entries: &Entries,
+        access: &openarchistudio_core::object::InputRows,
     ) -> Option<(String, Result<Value, String>)> {
         let shared = |k: &str| {
             let v = values.first().map_or(&Value::Null, |v| &v[k]);
@@ -4713,8 +4727,11 @@ impl BimApp {
         };
         let mut change = None;
         for p in params {
+            if access.hidden.contains(&p.name) {
+                continue;
+            }
             let val = shared(&p.name);
-            let title = parameter_title(p);
+            let title = access.controls.get(&p.name).and_then(|c| c.label()).unwrap_or_else(|| parameter_title(p));
             let name = ui.label(title);
             if title != p.name {
                 name.clone().on_hover_text(&p.name);
@@ -4728,7 +4745,7 @@ impl BimApp {
             };
             match p.kind {
                 // What a formula works out, or a reporting parameter reads: shown, not typed.
-                _ if p.formula.is_some() || p.reporting => {
+                _ if p.formula.is_some() || p.reporting || access.locked.contains(&p.name) => {
                     ui.label(RichText::new(shown(kind, &val, fmt)).color(pal().muted));
                 }
                 _ if p.input.as_ref().is_some_and(|input| !input.choices.is_empty()) => {
@@ -5776,6 +5793,7 @@ struct ObjectField {
     typed: String,
     /// A formula's or a reporting parameter's, which is shown and not typed.
     computed: bool,
+    initial: Option<String>,
     group: Under,
     original: Option<OriginalLength>,
     /// The words of the values it may have, with what each is typed as.
@@ -5830,6 +5848,7 @@ impl ObjectDialog {
                     Some(Val::Number(x)) if p.kind == Holds::Length => Some(OriginalLength { text: length(*x), value: *x, edited: false }),
                     _ => None,
                 };
+                let guarded = f.has_input_rules();
                 f.parameters
                     .iter()
                     .filter(|p| !p.instance)
@@ -5846,6 +5865,7 @@ impl ObjectDialog {
                             kind: p.kind,
                             typed: typed(p, values.get(&p.name)),
                             computed: p.formula.is_some() || p.reporting,
+                            initial: guarded.then(|| typed(p, values.get(&p.name))),
                             group: p.group(),
                             original: original(p, values.get(&p.name)),
                             choices: p.input.iter().flat_map(|input| &input.choices).map(choice).collect(),
@@ -5872,9 +5892,11 @@ impl ObjectDialog {
     /// aren't what they hold.
     fn params(&self, name: &str, units: Units) -> Result<Value, String> {
         let mut set = serde_json::Map::new();
-        for ObjectField { name: key, kind, typed, original, .. } in
-            self.fields.iter().filter(|f| !f.computed && f.kind != Holds::ObjectVariant)
-        {
+        for ObjectField { name: key, kind, typed, original, .. } in self.fields.iter().filter(|f| {
+            !f.computed
+                && f.kind != Holds::ObjectVariant
+                && (name != self.name || f.initial.as_ref() != Some(&f.typed) || f.original.as_ref().is_some_and(|o| o.edited))
+        }) {
             let v = match kind {
                 Holds::Length => json!(
                     original
@@ -5905,21 +5927,37 @@ impl BimApp {
         let names: Vec<String> = model.objects.get(&d.object).map(|f| f.types.keys().cloned().collect()).unwrap_or_default();
         let entries = Entries::of(&model);
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
+        let states = model
+            .objects
+            .get(&d.object)
+            .filter(|f| f.has_input_rules())
+            .map(|f| {
+                let edits = d
+                    .params(&d.name, model.units)
+                    .ok()
+                    .and_then(|mut p| serde_json::from_value(p["types"][&d.name].take()).ok())
+                    .unwrap_or_default();
+                f.input_states(&d.name, &edits)
+            })
+            .unwrap_or_default();
         let r = Modal::new(UiId::new("object-type-properties"), t("Type Properties")).width(crate::typeprops::WIDTH).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 asked = typeprops::head(ui, "object-type", &d.object, &names, &d.name, &mut d.naming, true, true);
                 let below = typeprops::foot_height(ui, d.error.is_some());
                 // Each parameter under its group: its own, else the one its kind goes under.
-                let groups = Under::listed(d.fields.iter().map(|f| f.group.clone()));
+                let listed = |f: &ObjectField| states.get(&f.name).is_none_or(|s| s.listed());
+                let control = |key: &str| states.get(key).and_then(|s| s.control(None));
+                let groups = openarchistudio_core::object::Control::sections(d.fields.iter_mut().filter(|f| listed(f)), |f| {
+                    (f.group.clone(), control(&f.name))
+                });
                 typeprops::table(ui, "object-type", below, |tb| {
-                    for g in groups {
+                    for (g, rows) in groups {
                         tb.group(g.label());
-                        for ObjectField { title: key, kind, typed, computed, original, choices, .. } in
-                            d.fields.iter_mut().filter(|f| f.group == g)
-                        {
+                        for ObjectField { name, title, kind, typed, computed, original, choices, .. } in rows {
+                            let key = control(name).and_then(|c| c.label()).unwrap_or(title.as_str());
                             match kind {
                                 // What a formula works out, shown as Revit greys it.
-                                _ if *computed => tb.shown(key, typed),
+                                _ if *computed || states.get(name).is_some_and(|s| s.locked) => tb.shown(key, typed),
                                 _ if !choices.is_empty() => {
                                     if let Some((_, text, length)) = tb.choose(key, typed, choices) {
                                         (*typed, *original) = (text.clone(), length.clone());

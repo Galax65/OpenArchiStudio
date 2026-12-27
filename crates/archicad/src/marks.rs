@@ -1,9 +1,46 @@
 //! User-visible instance marks are independent of the database GUID.
 //! An assembly identifier can be shared by hundreds of different parts.
 use super::{Project, Result, native_guid};
-use openarchistudio_core::model::{Element, MAX_TEXT, ProjectParameter};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::{Element, MAX_TEXT, Model, ProjectParameter};
+use std::collections::BTreeSet;
 
 pub(super) const ELEMENT_ID: &str = "Element ID";
+
+// A pair-only junction resolves which of two identical runs owns
+// their common body. A third arm at either end cannot decide this:
+// its place in a multi-way junction describes the turn instead.
+fn link_equal_runs(m: &mut Model, pair: &BTreeSet<(Guid, Guid)>, nodes: usize, owner: Guid, target: Guid) -> bool {
+    if nodes < 2 || !pair.contains(&(owner, target)) || pair.contains(&(target, owner)) {
+        return false;
+    }
+    let (Some(a), Some(b)) = (m.wall(owner), m.wall(target)) else { return false };
+    if a.type_name != b.type_name
+        || a.level != b.level
+        || a.location != b.location
+        || a.start != b.start
+        || a.end != b.end
+        || m.own_base(a) != m.own_base(b)
+        || m.own_top(a) != m.own_top(b)
+        || !m.can_cut_wall(owner)
+        || !m.can_cut_wall(target)
+        || [a, b].iter().any(|w| {
+            !w.join
+                || w.trim_top
+                || w.panel_of.is_some()
+                || !w.plan_profile.is_empty()
+                || !w.contacts.is_empty()
+                || !w.solid_cuts.is_empty()
+        })
+    {
+        return false;
+    }
+    // Keep both GUIDs and the relationship. Moving either wall,
+    // changing the joining layers or disabling Join can expose it.
+    let Some(Element::Wall(current)) = m.elements.get_mut(target) else { return false };
+    current.contacts.push(owner);
+    true
+}
 
 impl Project<'_> {
     pub(super) fn element_marks(&mut self) -> Result<()> {
@@ -102,6 +139,7 @@ impl Project<'_> {
         // A node contains an ordered list of walls, then a link to the
         // junction. At a tee there may be more than one pair at that node.
         let mut nodes = std::collections::BTreeMap::new();
+        let mut pairs = BTreeSet::new();
         for &id in db.ids("wall-junction") {
             self.progress.check()?;
             let link = db.get(id);
@@ -111,7 +149,9 @@ impl Project<'_> {
             if !(2..=4).contains(&walls.len()) {
                 continue;
             }
-            if walls.len() >= 3 {
+            if let [a, b] = walls.as_slice() {
+                pairs.insert((native_guid(*a), native_guid(*b)));
+            } else {
                 let leader = native_guid(walls[0]);
                 for &other in &walls[1..] {
                     let target = native_guid(other);
@@ -133,6 +173,9 @@ impl Project<'_> {
         }
         for ((a, b), ends) in nodes {
             for (base, target) in [(native_guid(a), native_guid(b)), (native_guid(b), native_guid(a))] {
+                if link_equal_runs(m, &pairs, ends.len(), base, target) {
+                    continue;
+                }
                 let (Some(op), Some(w)) = (m.wall(base), m.wall(target)) else { continue };
                 if op.type_name != w.type_name || w.contacts.contains(&base) || !m.can_cut_wall(base) {
                     continue;
@@ -411,5 +454,50 @@ fn body_cuts(e: &mut Element) -> Option<&mut Vec<openarchistudio_core::model::Gu
         Element::Component(c) => Some(&mut c.solid_cuts),
         Element::Shell(s) => Some(&mut s.solid_cuts),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openarchistudio_core::engine::Session;
+    use serde_json::json;
+
+    fn runs(offset: f64) -> (Session, Guid, Guid) {
+        let mut s = Session::new();
+        let [a, b] = [0., offset].map(|y| {
+            let wall = s.execute("wall", &json!({"points":[[0,y],[2500,y]],"height":3000})).unwrap();
+            s.model.guid(wall["ids"][0].as_u64().unwrap())
+        });
+        (s, a, b)
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_links_equal_runs_only_with_unambiguous_junctions() {
+        let (mut s, a, b) = runs(0.);
+        let pair = BTreeSet::from([(b, a)]);
+        assert!(!link_equal_runs(s.model_mut(), &pair, 1, b, a));
+        assert!(!link_equal_runs(s.model_mut(), &pair, 2, a, b));
+        assert!(!link_equal_runs(s.model_mut(), &BTreeSet::from([(a, b), (b, a)]), 2, b, a));
+        assert!(link_equal_runs(s.model_mut(), &pair, 2, b, a));
+        let [left, right] = [a, b].map(|g| s.model.elements.id(g).unwrap());
+        s.model_mut().resolve();
+        s.model.check().unwrap();
+        assert_eq!(s.model.volume(left), Some(0.));
+        assert_eq!(s.model.volume(right), Some(1_500_000_000.));
+        s.execute("modify", &json!({"id":right,"height":2000})).unwrap();
+        assert_eq!(s.model.volume(left), Some(500_000_000.));
+        assert_eq!(s.model.volume(right), Some(1_000_000_000.));
+        assert_eq!(s.model.guid(left), a);
+        assert_eq!(s.model.guid(right), b);
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_does_not_merge_nearby_runs() {
+        let (mut s, a, b) = runs(0.01);
+        assert!(!link_equal_runs(s.model_mut(), &BTreeSet::from([(b, a)]), 2, b, a));
+        for g in [a, b] {
+            assert!(s.model.wall(g).unwrap().contacts.is_empty());
+        }
     }
 }

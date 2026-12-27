@@ -2227,12 +2227,64 @@ fn measured_tee(m: &Model, [a, b, c]: [&Arm; 3]) -> Option<MeasuredEnd> {
     })
 }
 
+/// Two straight reference segments can meet at an end, cross inside
+/// both walls, or coincide over part of their length. Testing only the
+/// intersection of the infinite lines loses both tees and overlaps.
+fn reference_segments_meet(w: &Wall, other: &Wall) -> bool {
+    let touches =
+        |a: &Wall, b: &Wall| geom::dist_to_segment(a.start, b.start, b.end) <= TOL || geom::dist_to_segment(a.end, b.start, b.end) <= TOL;
+    touches(w, other) || touches(other, w) || geom::crossing(w.start, w.end, other.start, other.end).is_some()
+}
+
+// Two coincident runs with an active one-way contact supply one arm
+// of a square corner. The contact assigns the body to one GUID, but
+// the run's first place in the corner order is still the earlier of
+// the two. Keep the current arm when measuring it. Editing either
+// wall out of coincidence restores both arms.
+fn merge_linked_arm(m: &Model, arms: &mut Vec<Arm>, plain: impl Fn(&Wall) -> bool) -> Option<[u32; 2]> {
+    if arms.len() != 3 || arms.iter().any(|a| a.through || a.butts) {
+        return None;
+    }
+    let (i, j) = [(0, 1), (1, 2), (2, 0)].into_iter().find(|&(i, j)| {
+        let (a, b) = (&arms[i], &arms[j]);
+        a.way == b.way && a.cw == b.cw && a.ccw == b.ccw
+    })?;
+    let (a, b) = (&arms[i], &arms[j]);
+    let (x, y) = (m.wall(a.id)?, m.wall(b.id)?);
+    let c = &arms[3 - i - j];
+    let z = m.wall(c.id)?;
+    let node = |w: &Wall, arm: &Arm| if arm.at_end { w.end } else { w.start };
+    if a.way.dot(c.way).abs() >= 1e-6 || node(x, a).dist(node(z, c)) > TOL || !plain(z) || z.takeoff_order.is_none() {
+        return None;
+    }
+    let (first, second) = (x.takeoff_order?, y.takeoff_order?);
+    let linked = |host: &Wall, id: Id, peer: Id| {
+        let other = m.guid(peer);
+        host.contacts.contains(&other) && contact(m, id, other, None) == Some(true)
+    };
+    if x.type_name != y.type_name
+        || x.level != y.level
+        || x.location != y.location
+        || x.start != y.start
+        || x.end != y.end
+        || m.base_z(x) != m.base_z(y)
+        || m.top_z(x) != m.top_z(y)
+        || !plain(x)
+        || !plain(y)
+        || linked(x, a.id, b.id) == linked(y, b.id, a.id)
+    {
+        return None;
+    }
+    let mine = a.mine || b.mine;
+    let remove = if a.mine || (!b.mine && first <= second) { j } else { i };
+    arms.remove(remove);
+    mine.then_some(first.min(second))
+}
+
 fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     let w = m.wall(id)?;
     let mut rank = w.takeoff_order?;
-    let (arms, _) = arms(m, id, end, None, &|_| true, true, None);
-    let me = arms.iter().find(|a| a.mine)?;
-    let mut thickness = me.thick;
+    let (mut arms, _) = arms(m, id, end, None, &|_| true, true, None);
     let plain = |wall: &Wall| {
         wall.arc == 0.
             && wall.slant == 0.
@@ -2247,20 +2299,47 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     if !plain(w) {
         return None;
     }
+    let layers = |w: &Wall| m.type_layers("wall", &w.type_name);
+    // At a centred ordered end the bodies can touch well beyond
+    // their reference segments. Such a wall has no share in this
+    // corner, even if its thickness puts the node inside its body.
+    // Offset finishes, short returns and profiled walls keep their
+    // own rules. The drawn joint still uses all physical neighbours.
+    if arms.len() > 1 && w.location == Location::Centre && w.start.dist(w.end) > m.thickness(w) + TOL && layers(w).len() <= 1 {
+        arms.retain(|a| {
+            a.mine
+                || m.wall(a.id).is_none_or(|o| {
+                    o.takeoff_order.is_none()
+                        || !plain(o)
+                        || o.start.dist(o.end) <= a.thick + TOL
+                        || layers(o).len() > 1
+                        || reference_segments_meet(w, o)
+                })
+        });
+        if arms.len() == 1 {
+            return Some(MeasuredEnd::new(m, w, 0.));
+        }
+    }
+    if let Some(position) = merge_linked_arm(m, &mut arms, plain) {
+        rank = position;
+    }
+    let me = arms.iter().find(|a| a.mine)?;
+    let mut thickness = me.thick;
     if arms.len() >= 3
         && let Some(cap) = measured_lining(m, &arms, node(w, end))
     {
         return Some(cap);
     }
-    let layers = |w: &Wall| m.type_layers("wall", &w.type_name);
     let mut coincident = true;
+    let mut short = false;
     for arm in arms.iter().filter(|a| !a.mine) {
         let wall = m.wall(arm.id)?;
         if arm.through {
             return None;
         }
         let width = me.thick.max(arm.thick);
-        if arm.butts || !plain(wall) || w.start.dist(w.end).min(wall.start.dist(wall.end)) <= width + TOL {
+        short |= w.start.dist(w.end).min(wall.start.dist(wall.end)) <= width + TOL;
+        if arm.butts || !plain(wall) {
             return None;
         }
         match (layers(w), layers(wall)) {
@@ -2270,6 +2349,33 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
         }
         wall.takeoff_order?;
         coincident &= node(w, end).dist(node(wall, arm.at_end)) <= TOL;
+    }
+    if short {
+        // A short return can meet both a continuation of its own
+        // face and a cross wall. Where every neighbour lies wholly
+        // beyond the end plane there is no corner volume to share.
+        if arms.len() < 3 || w.start.dist(w.end) > me.thick + TOL {
+            return None;
+        }
+        let mut continuation = false;
+        let mut cross = false;
+        for a in arms.iter().filter(|a| !a.mine) {
+            if along_arm(me, a).1.abs() > 0.001 {
+                return None;
+            }
+            if me.way.dot(a.way).abs() < 1e-6 {
+                cross = true;
+            } else if me.way.dot(a.way) < 0. && me.way.cross(a.way).abs() < 1e-6 {
+                let other = m.wall(a.id)?;
+                if other.start.dist(other.end) > a.thick + TOL {
+                    return None;
+                }
+                continuation = true;
+            } else {
+                return None;
+            }
+        }
+        return (continuation && cross).then(|| MeasuredEnd::new(m, w, 0.));
     }
     if arms.len() >= 3 {
         let start = node(w, end);
@@ -2308,10 +2414,27 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
             if arms.len() != 2 || me.way.dot(arm.way).abs() >= 1e-6 {
                 return None;
             }
-            let (_, far) = along_arm(me, arm);
+            let (near, far) = along_arm(me, arm);
             let (lo, hi) = along_arm(arm, me);
+            // A shared face is the end of one wall and the side of
+            // the other. Count neither a spur nor a bevel on either side.
+            let flush = (near.abs() < 1e-6 && hi.abs() < 1e-6) || (far.abs() < 1e-6 && lo.abs() < 1e-6);
             // A corner touching at just one point has no overlap either.
-            return (far.abs() <= TOL && lo < -TOL && hi >= -TOL).then(|| MeasuredEnd::new(m, wall, 0.));
+            return (flush || (far.abs() <= TOL && lo < -TOL && hi >= -TOL)).then(|| MeasuredEnd::new(m, wall, 0.));
+        }
+        // A flush continuation and a perpendicular return can share
+        // this node without ever standing at the same height. Only
+        // the return changes the takeoff, within its own height band.
+        if arms.len() == 3
+            && me.way.dot(arm.way) < 0.
+            && me.way.cross(arm.way).abs() < 1e-6
+            && me.cw.dist(arm.ccw) < 1e-6
+            && me.ccw.dist(arm.cw) < 1e-6
+            && arms
+                .iter()
+                .any(|a| !a.mine && a.id != arm.id && me.way.dot(a.way).abs() < 1e-6 && m.wall(a.id).is_some_and(|o| !stacked(m, wall, o)))
+        {
+            continue;
         }
         if me.way.dot(arm.way).abs() < 1e-6 {
             if transverse.replace((arm, wall, order)).is_some() {

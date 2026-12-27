@@ -15,7 +15,8 @@ use crate::lang::{t, tf};
 /// extrusion or a cylinder, and a void says so.
 pub fn describe(f: &Form) -> String {
     let what = match f.kind() {
-        _ if !f.mesh.is_empty() => t("Mesh"),
+        _ if f.inscription.is_some() => t("Text"),
+        _ if f.faceted() => t("Mesh"),
         FormKind::Blend => t("Blend"),
         FormKind::Sweep => t("Sweep"),
         FormKind::SweptBlend => t("Swept Blend"),
@@ -76,9 +77,24 @@ pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
     let f = ctx.object.forms.get(i)?;
     let kind = f.kind();
     let mut constraints = Vec::new();
-    if !f.mesh.is_empty() {
+    if let Some(solid) = &f.polyhedron {
+        constraints.push(Row::read("Mesh", tf("{} faces, placed by formulas", &[&solid.faces.len().to_string()])));
+    } else if !f.mesh.is_empty() {
         constraints.push(Row::read("Mesh", tf("{} triangles, from a file", &[&f.mesh.len().to_string()])));
     } else {
+        if let Some(label) = f.inscription.as_deref() {
+            if label.parts.is_empty() {
+                constraints.push(Row::text(Field::FormText, "Text", label.value.clone()));
+            }
+            constraints.push(ctx.number("Height", Field::FormTextHeight, &label.height, Holds::Length, None));
+            constraints.push(ctx.number(
+                "Rotation",
+                Field::FormTextRotation,
+                label.angle.as_ref().unwrap_or(&Expr::Number(0.)),
+                Holds::Angle,
+                None,
+            ));
+        }
         if kind.swept() {
             // A sweep has no ends of its own: its path says where it goes, and its profiles what it sweeps, each a sketch.
             let lines = |n: usize| tf("Sketch, {} lines and arcs", &[&n.to_string()]);
@@ -131,8 +147,11 @@ pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
         };
         Row::choice(Field::FormMaterial, "Material", Some(current), options)
     };
-    let mut identity =
-        vec![Row::choice(Field::FormSolid, "Solid/Void", Some(usize::from(f.void)), vec![t("Solid").to_string(), t("Void").to_string()])];
+    let mut identity = if f.inscription.is_some() {
+        vec![Row::read("Solid/Void", t("Solid").to_string())]
+    } else {
+        vec![Row::choice(Field::FormSolid, "Solid/Void", Some(usize::from(f.void)), vec![t("Solid").to_string(), t("Void").to_string()])]
+    };
     // What a door's or a window's void cuts: the forms listed before it and the wall, the wall alone, or the forms alone.
     if f.void && ctx.category().hosted() {
         let now = match f.cuts() {
@@ -160,6 +179,8 @@ pub fn expr(f: &Form, field: &Field) -> Option<Expr> {
     match field {
         Field::FormFrom => Some(f.from.clone()),
         Field::FormTo => Some(f.to.clone()),
+        Field::FormTextHeight => Some(f.inscription.as_ref()?.height.clone()),
+        Field::FormTextRotation => Some(f.inscription.as_ref()?.angle.clone().unwrap_or(Expr::Number(0.))),
         // Shown is what a form is unless it says otherwise.
         Field::FormVisible => Some(f.visible.clone().unwrap_or(Expr::Number(1.0))),
         _ => None,
@@ -171,6 +192,8 @@ pub fn expr_patch(f: &Form, field: &Field, e: Expr) -> Result<Value, String> {
     let fields = match (field, &e) {
         (Field::FormFrom, _) => json!({"from": num::json(&e)}),
         (Field::FormTo, _) => json!({"to": num::json(&e)}),
+        (Field::FormTextHeight, _) if f.inscription.is_some() => json!({"inscription":{"height":num::json(&e)}}),
+        (Field::FormTextRotation, _) if f.inscription.is_some() => json!({"inscription":{"angle":num::json(&e)}}),
         (Field::FormVisible, Expr::Number(x)) => json!({"visible": visible_json(*x != 0.0)}),
         (Field::FormVisible, _) => json!({"visible": num::json(&e)}),
         _ => return Err(stale()),
@@ -183,6 +206,16 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
     let f = ctx.object.forms.get(i).ok_or_else(stale)?;
     let set = |fields: Value| -> Result<Value, String> { Ok(json!({"form": part(f.id, f.guid, fields)?})) };
     match (field, edit) {
+        (Field::FormText, Edit::Text(s)) if f.inscription.as_ref().is_some_and(|l| l.parts.is_empty()) => {
+            if s.chars().count() > num::MAX_TYPED {
+                return Err(tf("`{}` is too long", &["…"]));
+            }
+            set(json!({"inscription":{"value":s}}))
+        }
+        (Field::FormTextHeight | Field::FormTextRotation, Edit::Text(s)) => {
+            let holds = if *field == Field::FormTextHeight { Holds::Length } else { Holds::Angle };
+            expr_patch(f, field, Expr::Number(num::typed(holds, s, ctx.units)?))
+        }
         (Field::FormFrom | Field::FormTo, Edit::Text(s)) => {
             let holds = if f.kind() == FormKind::Revolve { Holds::Angle } else { Holds::Length };
             expr_patch(f, field, Expr::Number(num::typed(holds, s, ctx.units)?))
@@ -198,7 +231,9 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
             set(json!({"material": name}))
         }
         (Field::FormAllowSurface, Edit::Check(on)) => set(json!({"allow_surface": on})),
-        (Field::FormSolid, Edit::Choice(k)) => set(json!({"void": k == 1, "cuts": Value::Null, "allow_surface": false})),
+        (Field::FormSolid, Edit::Choice(k)) if f.inscription.is_none() => {
+            set(json!({"void": k == 1, "cuts": Value::Null, "allow_surface": false}))
+        }
         (Field::FormCuts, Edit::Choice(k)) => {
             let cuts = match k {
                 0 => Value::Null,

@@ -80,6 +80,19 @@ impl Placement {
             return self.scripts.constants.get(&format!("string:{own}")).map(|s| json!(s));
         }
         if [source::MATERIAL, source::LINE_STYLE, source::FILL_PATTERN].contains(&kind) {
+            if kind == source::MATERIAL {
+                if let Some(index) = own.strip_prefix("Surface_") {
+                    return index.parse::<u32>().ok().map(Value::from);
+                }
+                if let Some(cell) = own.strip_prefix("Cell_") {
+                    let mut parts = cell.splitn(3, '_');
+                    let row = parts.next()?.parse::<usize>().ok()?;
+                    let column = parts.next()?.parse::<usize>().ok()?;
+                    let base = parts.next()?;
+                    let key = if column == 0 { format!("{base}[{row}]") } else { format!("{base}[{row}][{column}]") };
+                    return self.scripts.constants.get(&key)?.parse::<u32>().ok().map(Value::from);
+                }
+            }
             return self.scripts.constants.get(own)?.parse::<u32>().ok().map(Value::from);
         }
         if self.scripts.pens.contains(own) {
@@ -94,23 +107,104 @@ impl Placement {
     }
 }
 
+/// Index project files using the same GSM reader and metadata budget as external
+/// sources. A project can carry macros that never appear in the placement table.
+fn project_parts(
+    catalog: &mut Catalog,
+    files: &[(u128, String, &[u8])],
+    budget: &mut Budget,
+    partial: &mut dyn FnMut(u128, &str),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    const NIL: &str = "00000000-0000-0000-0000-000000000000";
+    let mut previous = BTreeMap::<Key, (u128, usize)>::new();
+    let mut local = Vec::<Entry>::new();
+    for (id, name, data) in files {
+        if cancelled() {
+            return Err("cancelled".into());
+        }
+        budget.items += 1;
+        budget.take(0)?;
+        if name.len() > MAX_PATH
+            || name.contains(['/', '\\', ':', '\0'])
+            || name.chars().any(char::is_control)
+            || !name.rsplit_once('.').is_some_and(|(stem, ext)| !stem.trim().is_empty() && ext.eq_ignore_ascii_case("gsm"))
+        {
+            partial(*id, "invalid embedded GSM name");
+            continue;
+        }
+        let mut reader = std::io::Cursor::new(*data);
+        catalog.add(&mut reader, name.clone(), 0, data.len() as u64, budget)?;
+        let mut entry = catalog.entries.pop().ok_or("missing embedded part")?;
+        let Some(part) = &entry.part else {
+            partial(*id, entry.error.as_deref().unwrap_or("invalid embedded GSM"));
+            continue;
+        };
+        if part.guid == NIL || part.revision == NIL {
+            partial(*id, "embedded GSM without GUID or revision");
+            continue;
+        }
+        let key = (part.guid.clone(), part.revision.clone());
+        if let Some(&(first, index)) = previous.get(&key) {
+            let other = &mut local[index];
+            if other.embedded.as_deref() == Some(*data) {
+                continue;
+            }
+            // Keep the names reserved for macro lookup, but never read either
+            // conflicting body or let an external part replace the pair.
+            let issue = "conflicting embedded GSM files with the same GUID and revision";
+            if other.error.is_none() {
+                partial(first, issue);
+                other.error = Some(issue.into());
+                other.embedded = None;
+            }
+            partial(*id, issue);
+            entry.error = Some(issue.into());
+        } else {
+            budget.take(data.len())?;
+            entry.embedded = Some(std::sync::Arc::from(*data));
+            previous.insert(key.clone(), (*id, local.len()));
+            catalog.project.insert(key);
+        }
+        local.push(entry);
+    }
+    catalog.entries.retain(|entry| entry.part.as_ref().is_none_or(|p| !catalog.project.contains(&(p.guid.clone(), p.revision.clone()))));
+    if catalog.entries.len() + local.len() > MAX_ITEMS {
+        return Err("library index limit".into());
+    }
+    catalog.entries.extend(local);
+    Ok(())
+}
+
 /// Each requested part's translations. A part that isn't in the libraries, or not in that revision, is left out.
-pub fn placed_parts(paths: &[PathBuf], tables: &Tables, cancelled: &dyn Fn() -> bool) -> Result<BTreeMap<Key, Vec<Placed>>> {
+pub fn placed_parts(
+    paths: &[PathBuf],
+    tables: &Tables,
+    project: &[(u128, String, &[u8])],
+    partial: &mut dyn FnMut(u128, &str),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<BTreeMap<Key, Vec<Placed>>> {
     let lower = |(guid, revision): &Key| (guid.to_ascii_lowercase(), revision.to_ascii_lowercase());
     let ids = tables.keys().map(|key| lower(key).0).collect();
     let paths: Vec<_> = paths.iter().filter(|p| p.exists()).map(PathBuf::as_path).collect();
-    if paths.is_empty() || tables.is_empty() {
+    if tables.is_empty() || paths.is_empty() && project.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let catalog = inspect_selected(&paths, cancelled, Some(ids))?;
+    let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
+    let mut catalog = inspect_budgeted(&paths, cancelled, Catalog { selection: Some(ids), ..Default::default() }, &mut budget)?;
+    project_parts(&mut catalog, project, &mut budget, partial, cancelled)?;
+    let mut index = BTreeMap::new();
+    for entry in &catalog.entries {
+        if let Some(p) = entry.part.as_ref().filter(|p| p.placeable && entry.error.is_none()) {
+            index.entry((p.guid.to_ascii_lowercase(), p.revision.to_ascii_lowercase())).or_insert(entry);
+        }
+    }
     let mut work = Vec::new();
     for (key, table) in tables {
-        let wanted = lower(key);
-        let mut found = catalog
-            .entries
-            .iter()
-            .filter(|entry| entry.part.as_ref().is_some_and(|p| p.placeable && lower(&(p.guid.clone(), p.revision.clone())) == wanted));
-        if let Some(entry) = found.next() {
+        if let Some(&entry) = index.get(&lower(key)) {
             work.push((key, entry, table));
         }
     }
@@ -332,6 +426,19 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn part_material_placed_indices_follow_their_own_table_and_not_a_matching_value() {
+        let mut own = Placement { ids: vec![1], entry: Entry::default(), scripts: source::Scripts::default() };
+        own.scripts.constants.insert("panel[4][3]".into(), "17".into());
+        own.scripts.constants.insert("panel[4]".into(), "12".into());
+        own.scripts.constants.insert("ac_coat".into(), "61".into());
+        let index = |name| own.input(name, source::MATERIAL).unwrap();
+        assert_eq!(index("Input_Surface_12"), json!(12));
+        assert_eq!(index("Input_Cell_4_3_panel"), json!(17));
+        assert_eq!(index("Input_Cell_4_0_panel"), json!(12));
+        assert_eq!(index("Input_ac_coat"), json!(61));
     }
 
     #[test]

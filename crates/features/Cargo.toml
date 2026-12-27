@@ -64,6 +64,8 @@ windows-sys = { version = "0.61", features = [
 
 # The same for the libraries of the procedural macros, which Cargo keeps apart. Without a build script it leaves these out.
 [build-dependencies]
+# The project codec enables parallel native builds. Use the same cc for the standalone reader tests.
+cc = { version = "1", features = ["parallel"] }
 fastrand = "2"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 syn = { version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }

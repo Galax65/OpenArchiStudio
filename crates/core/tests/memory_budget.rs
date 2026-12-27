@@ -8,6 +8,8 @@ mod tests {
     use openarchistudio_core::engine::Session;
     use openarchistudio_core::memory::{self, Meter};
     use serde_json::json;
+    #[cfg(windows)]
+    use winapi as _;
 
     #[global_allocator]
     static ALLOC: openarchistudio_heap::Allocator = openarchistudio_heap::system();

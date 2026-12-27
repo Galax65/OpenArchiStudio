@@ -90,7 +90,11 @@ pub(crate) fn placements(source: &str, bodies: &[Body], budget: &mut Budget) -> 
         }
         match op {
             "end" => break,
-            "hotspot" | "pen" | "shadow" => continue,
+            "hotspot" | "pen" => continue,
+            "shadow" => {
+                shadow(&mut b, args)?;
+                continue;
+            }
             "material" if !args.is_empty() && args.len() <= 96 && args.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') => {
                 material = args.to_owned();
                 continue;
@@ -148,6 +152,7 @@ pub(crate) fn placements(source: &str, bodies: &[Body], budget: &mut Budget) -> 
             return Err("binary assembly limit".into());
         }
         form["material"] = json!(material);
+        shadowed(&b, &mut form)?;
         forms.push(form);
     }
     if skip || !has_body {
@@ -159,6 +164,17 @@ pub(crate) fn placements(source: &str, bodies: &[Body], budget: &mut Budget) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn part_shadow_settings_follow_the_binary_body_and_reset_on_the_next_directive() {
+        let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
+        let bodies = [Body { triangles: vec![[[0.; 3]; 3]], closed: true }];
+        let code = "SHADOW OFF, OFF\nbinary 0,1,1\nshadow auto\nbinary 0,1,1";
+        let forms = placements(code, &bodies, &mut budget).unwrap();
+        assert_eq!(forms[0]["shadow"], json!({"cast":"off","receive":false}));
+        assert_eq!(forms[1]["shadow"], json!({"cast":"auto","receive":true}));
+        assert!(placements("shadow off,auto\nbinary 0,1,1", &bodies, &mut budget).is_err());
+    }
 
     #[test]
     fn counter_on_a_hotspot_line_does_not_change_the_body_placement() {

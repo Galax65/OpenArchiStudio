@@ -12,6 +12,39 @@ object {"name":"Rail","types":{"A":{}},"forms":[{"profile":[[0,0],["Width",0],["
 component {"object":"Rail","at":[3000,2000]}
 "#;
 
+#[test]
+fn input_panels_use_the_active_control_caption_and_keep_the_original_edit_key() {
+    let rail = RAIL
+        .replace(r#""id":"steps""#, r#""id":"steps","hidden":1,"controls":[{"page":3,"order":0,"title":"Settings","group":"Height","caption":"Count","show":"Opens = 1"}]"#)
+        .replace(r#""id":"detail""#, r#""id":"detail","controls":[{"page":1,"title":"Settings","caption":"View"}]"#);
+    let mut h = app(&rail);
+    let id = ids(&h, "component")[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    assert_eq!(combo_value(&h, "Count"), "4");
+    choose(&mut h, "Count", "8");
+    choose(&mut h, "Aufschlag", "Aussen");
+    assert!(h.query_by_label("Count").is_none());
+    assert_eq!(value(&h, id, "Steps"), Some(8.));
+    press(&mut h, "Edit Type");
+    assert_eq!(combo_value(&h, "View"), "Mittel");
+}
+
+#[test]
+fn input_access_a_hidden_field_keeps_its_value_when_it_reappears() {
+    let rail = RAIL.replace(r#""id":"steps""#, r#""id":"steps","hidden":"Opens = 2""#);
+    let mut h = app(&rail);
+    let id = ids(&h, "component")[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    choose(&mut h, "Steps", "8");
+    choose(&mut h, "Aufschlag", "Aussen");
+    assert!(h.query_by_label("Steps").is_none());
+    assert_eq!(value(&h, id, "Steps"), Some(8.));
+    choose(&mut h, "Aufschlag", "Innen");
+    assert_eq!(combo_value(&h, "Steps"), "8");
+}
+
 fn value(h: &Harness<BimApp>, id: Id, name: &str) -> Option<f64> {
     openarchistudio_core::element_json(&h.state().session.model, id)["values"][name].as_f64()
 }

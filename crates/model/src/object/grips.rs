@@ -64,6 +64,10 @@ impl Model {
                     &[-1.]
                 }
             };
+            // Keep the centre computed from every dimension, even one without a movable handle.
+            if input.state(&values).locked {
+                continue;
+            }
             for &sign in sides {
                 handles.push(PlanHandle {
                     input: input.id.clone(),

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
 use openarchistudio_core::model::{Element, Id, Location, Model, ParameterKind, Scope};
-use openarchistudio_core::object::{Kind as Holds, Under};
+use openarchistudio_core::object::{Control, Kind as Holds, Under};
 use openarchistudio_core::phasing;
 use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
@@ -107,7 +107,19 @@ pub fn object_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
     let Some(object) = m.objects.get(*name) else { return Vec::new() };
     let entries = Entries::of(m);
     let mut groups: Vec<Group> = Vec::new();
-    for p in object.parameters.iter().filter(|p| p.instance).take(MOST_ROWS) {
+    let access = m.input_rows(ids);
+    let local_variants = object.has_input_rules() && object.allows_overrides();
+    let mut fields: Vec<_> = object
+        .parameters
+        .iter()
+        .filter(|p| {
+            (p.instance || local_variants && p.formula.is_none() && !p.reporting && p.kind != Holds::ObjectVariant)
+                && !access.hidden.contains(&p.name)
+        })
+        .take(MOST_ROWS)
+        .collect();
+    fields.sort_by_key(|p| Control::position(access.controls.get(&p.name)));
+    for p in fields {
         let val = shared(all.iter().map(|j| j["values"][p.name.as_str()].clone()).collect());
         let Some(key) = interned(format!("params.{}", p.name)) else { continue };
         let (kind, editor) = match p.kind {
@@ -122,12 +134,26 @@ pub fn object_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
             }
             Holds::ObjectVariant => (Kind::Text, Editor::Read),
         };
-        let editor = if p.formula.is_some() || p.reporting { Editor::Read } else { editor };
+        let editor = if p.formula.is_some() || p.reporting || access.locked.contains(&p.name) { Editor::Read } else { editor };
         let heading = match p.group() {
             Under::Group(g) => g.label(),
             Under::Own(_) => "Other",
         };
-        let row = text_row(key, &p.name, kind, editor, &val, m.units);
+        let control = access.controls.get(&p.name);
+        let title =
+            control.and_then(Control::label).or_else(|| p.input.as_ref().and_then(|i| i.title(m.language.code()))).unwrap_or(&p.name);
+        let row = text_row(key, title, kind, editor, &val, m.units);
+        if let Some(control) = control {
+            let name = control.heading();
+            // Reuse a key the row already owns. The control's text is user
+            // data and must not consume entries in the permanent key set.
+            if let Some(group) = groups.iter_mut().find(|g| g.key.starts_with("params.") && g.name == name) {
+                group.rows.push(row);
+            } else {
+                groups.push(Group { key, name, rows: vec![row] });
+            }
+            continue;
+        }
         match groups.iter_mut().find(|g| g.key == heading) {
             Some(g) => g.rows.push(row),
             None => groups.push(Group { key: heading, name: t(heading).to_string(), rows: vec![row] }),

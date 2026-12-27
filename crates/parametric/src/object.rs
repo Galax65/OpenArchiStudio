@@ -72,8 +72,10 @@ pub use visibility::Visibility;
 
 pub mod annotation;
 
+mod access;
 pub mod array;
 mod lettering;
+pub use access::{Control, InputState};
 
 pub mod bounds;
 
@@ -93,7 +95,11 @@ pub mod grips;
 
 pub mod handles;
 
+mod inscription;
+
 pub mod kernel;
+
+pub mod label_layout;
 
 pub mod lattice;
 
@@ -123,6 +129,7 @@ pub mod styles;
 
 pub mod title_block;
 
+pub mod texture;
 pub mod transform;
 
 pub mod validate;
@@ -687,7 +694,22 @@ pub struct Local {
     pub name: String,
     #[serde(default, skip_serializing_if = "LocalKind::is_number")]
     pub kind: LocalKind,
+    /// For a text measurement the formula gives the cap height in the calling units.
     pub formula: Expr,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<Box<TextMeasure>>,
+}
+
+/// Advance of the current text parameter using the same face and cap height as the drawn letters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextMeasure {
+    pub input: String,
+    pub font: String,
+    #[serde(default)]
+    pub bold: Expr,
+    #[serde(default)]
+    pub italic: Expr,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -710,6 +732,13 @@ pub struct Input {
     /// What each of the choices is called, in their order, by language code as in `labels`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub choice_labels: BTreeMap<String, Vec<String>>,
+    /// Conditions affect the editor only. Both the inherited and the saved value are still used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<Control>,
 }
 
 /// The language code of what a library calls things in a language it doesn't name.
@@ -1402,6 +1431,8 @@ pub struct Ink {
     pub color: Option<[u8; 3]>,
     pub pen: Option<u8>,
     pub style: Option<Arc<str>>,
+    /// The resolved display level within a component, lowest first. None keeps the ordinary mark order.
+    pub order: Option<u8>,
 }
 
 /// A mark, the subcategory key it is drawn in (`dooropening`; none, its object's category) and its symbol's ink.
@@ -1452,13 +1483,11 @@ pub fn disc(centre: P2, radius: f64) -> Vec<P2> {
     (0..DISC_SIDES).map(at).map(|(s, c)| P2(centre.0 + radius * c, centre.1 + radius * s)).collect()
 }
 
-const DISC_SIDES: usize = 24;
+use openarchistudio_oas::FILL_DISC_SIDES as DISC_SIDES;
 
-/// The most rings a component's `fill` symbol has, and points a ring of it has: a circle sketched round is chords of 5
-/// degrees at most. (An annotation object's fill has its own limits, `annotation::check`.)
-pub const MAX_LOOPS: usize = 256;
-
-pub const MAX_LOOP_POINTS: usize = 1024;
+/// A component fill shares its ring limits with the editor and converter.
+/// An annotation object's fill has its own limits in `annotation::check`.
+pub use openarchistudio_oas::{MAX_LOOP_POINTS, MAX_LOOPS, max_fill_loops};
 /// Preserve the aggregate vertex budget even for fills with one long boundary.
 pub const MAX_SYMBOL_POINTS: usize = 65_536;
 
@@ -1532,6 +1561,10 @@ pub struct Symbol {
     /// say 0, or any other number no pen has, for the element's own. A component's only; without a set it changes nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pen: Option<Expr>,
+    /// An optional display priority within a component, above zero and up to 50. The nearest of
+    /// 10, 20, 30, 40 and 50 wins. A formula can return zero to keep the ordinary mark order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Expr>,
     /// The subcategory of its object's category it is drawn in, by its English name (`Opening`: a door's swing, a window's
     /// opening lines), which a view hides and restyles apart from the rest ([`crate::graphics::SUBCATEGORIES`]); none, the
     /// category itself.
@@ -1709,6 +1742,87 @@ pub struct ConnectorValues {
     pub classification: String,
 }
 
+/// The colour of a surface that has no material assigned. Components and
+/// transparency are fractions of one. A positive pen takes precedence over RGB.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormTint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rgb: Option<[Expr; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transparency: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<Expr>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tint {
+    /// RGB and transparency as a percentage.
+    Color([u8; 3], u8),
+    /// A model pen, or the instance's own pen when zero.
+    Pen(u8),
+}
+
+impl FormTint {
+    fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.rgb.iter().flatten().chain(&self.transparency).chain(&self.pen).chain(&self.enabled)
+    }
+
+    fn evaluated<'a>(&'a self, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Option<Tint>, String> {
+        if let Some(on) = &self.enabled
+            && num(on)? == 0.
+        {
+            return Ok(None);
+        }
+        if let Some(pen) = &self.pen {
+            let n = num(pen)?;
+            if n == -1. {
+                return Ok(Some(Tint::Pen(0)));
+            }
+            if n.fract() == 0. && (1.0..=255.0).contains(&n) {
+                return Ok(Some(Tint::Pen(n as u8)));
+            }
+        }
+        let Some([r, g, b]) = &self.rgb else { return Ok(None) };
+        let mut channel = |value| num(value).map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
+        let rgb = [channel(r)?, channel(g)?, channel(b)?];
+        let transparency = self.transparency.as_ref().map(num).transpose()?.unwrap_or_default();
+        Ok(Some(Tint::Color(rgb, (transparency.clamp(0., 1.) * 100.).round() as u8)))
+    }
+}
+
+/// A form's solar shadow settings may vary independently with its instance parameters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum FormShadow {
+    Fixed(visibility::Shadow),
+    Conditional { cast_formula: Expr, receive_formula: Expr },
+}
+
+impl FormShadow {
+    fn evaluated<'a>(&'a self, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<visibility::Shadow, String> {
+        match self {
+            Self::Fixed(settings) => Ok(*settings),
+            Self::Conditional { cast_formula, receive_formula } => {
+                let cast = match num(cast_formula)? {
+                    0.0 => visibility::ShadowCast::Auto,
+                    1.0 => visibility::ShadowCast::On,
+                    2.0 => visibility::ShadowCast::Off,
+                    _ => return Err("shadow casting formula must give 0, 1 or 2".into()),
+                };
+                let receive = match num(receive_formula)? {
+                    0.0 => false,
+                    1.0 => true,
+                    _ => return Err("shadow receiving formula must give 0 or 1".into()),
+                };
+                Ok(visibility::Shadow { cast, receive })
+            }
+        }
+    }
+}
+
 /// A solid of an object, in its own axes (x along the component's angle, y to its left, z up from
 /// its base): a profile drawn on `host` and swept along its normal from `from` to `to`; or, with an
 /// `axis`, turned about it from `from` to `to` degrees; or triangles, as a file brings them. A
@@ -1771,6 +1885,13 @@ pub struct Form {
     pub material: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<Box<FormShadow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<Box<FormTint>>,
+    /// Texture axes in object space, or tile coordinates at the vertices of a polyhedron.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture_map: Option<Box<texture::Definition>>,
     /// Shared, so an undo step's copy of the model doesn't copy it.
     #[serde(default, skip_serializing_if = "no_mesh")]
     pub mesh: Arc<Vec<[P3; 3]>>,
@@ -1785,6 +1906,10 @@ pub struct Form {
     /// Faces whose corners formulas place, in the object's own axes. Shared, as a mesh is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub polyhedron: Option<Arc<Polyhedron>>,
+    /// Lettering in local XY, measured in model millimetres. Its contours
+    /// are evaluated with the other dimensions and swept from 'from' to 'to'.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inscription: Option<Box<Label>>,
     /// Local arrays. Each row gives the count including the seed and
     /// displacement to the next occurrence in x, y and z (mm).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1850,14 +1975,22 @@ impl Cuts {
 }
 
 impl Form {
+    fn appearance_exprs(&self) -> impl Iterator<Item = &Expr> {
+        let fields = match self.shadow.as_deref() {
+            Some(FormShadow::Conditional { cast_formula, receive_formula }) => Some([cast_formula, receive_formula]),
+            _ => None,
+        };
+        fields.into_iter().flatten().chain(self.tint.iter().flat_map(|t| t.exprs()))
+    }
+
     /// What it cuts, a void: as it says, else both.
     pub fn cuts(&self) -> Cuts {
         self.cuts.unwrap_or_default()
     }
 
-    /// Whether its faces are given, by a mesh or a polyhedron, rather than swept from a sketch.
+    /// Whether its faces come from a mesh, polyhedron or the contours of letters.
     pub fn faceted(&self) -> bool {
-        !self.mesh.is_empty() || self.polyhedron.is_some()
+        !self.mesh.is_empty() || self.polyhedron.is_some() || self.inscription.is_some()
     }
 }
 
@@ -1918,6 +2051,12 @@ struct FormIn {
     #[serde(default)]
     visible: Option<Expr>,
     #[serde(default)]
+    shadow: Option<Box<FormShadow>>,
+    #[serde(default)]
+    tint: Option<Box<FormTint>>,
+    #[serde(default)]
+    texture_map: Option<Box<texture::Definition>>,
+    #[serde(default)]
     mesh: Arc<Vec<[P3; 3]>>,
     #[serde(default)]
     mesh_transform: Option<Box<[[Expr; 3]; 2]>>,
@@ -1925,6 +2064,8 @@ struct FormIn {
     mesh_lift: Option<Box<[Expr; 2]>>,
     #[serde(default)]
     polyhedron: Option<Arc<Polyhedron>>,
+    #[serde(default)]
+    inscription: Option<Box<Label>>,
     #[serde(default)]
     repeat: Vec<[Expr; 4]>,
     #[serde(default)]
@@ -2001,10 +2142,14 @@ impl TryFrom<FormIn> for Form {
             void: f.void,
             material: f.material,
             visible: f.visible,
+            shadow: f.shadow,
+            tint: f.tint,
+            texture_map: f.texture_map,
             mesh: f.mesh,
             mesh_transform: f.mesh_transform,
             mesh_lift: f.mesh_lift,
             polyhedron: f.polyhedron,
+            inscription: f.inscription,
             repeat: f.repeat,
             transforms: f.transforms,
             top: f.top,
@@ -2020,6 +2165,18 @@ impl TryFrom<FormIn> for Form {
     }
 }
 
+pub use openarchistudio_oas::{LibrarySource, TransferStatus};
+
+/// A point for snapping on the plan. It draws no ink and is independent of the
+/// nine handles of the component's envelope. An omitted ID stays anonymous.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanPoint {
+    pub at: [Expr; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<u32>,
+}
+
 /// A library object shared by its placements. Variants store overrides of the
 /// input defaults. Reference planes and lines constrain the shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2028,6 +2185,8 @@ pub struct ObjectDefinition {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[serde(alias = "id")]
     pub library_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_source: Option<LibrarySource>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(alias = "names")]
     pub localized_names: BTreeMap<String, String>,
@@ -2079,6 +2238,8 @@ pub struct ObjectDefinition {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(alias = "plan")]
     pub symbols: Vec<Symbol>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan_points: Vec<PlanPoint>,
     /// How a door's or a window's leaves open, which IFC and schedules say; none, a door swings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<crate::model::Operation>,
@@ -2164,6 +2325,7 @@ impl Default for ObjectDefinition {
     fn default() -> ObjectDefinition {
         ObjectDefinition {
             library_id: String::new(),
+            library_source: None,
             localized_names: BTreeMap::new(),
             adaptive: None,
             category: Category::default(),
@@ -2180,6 +2342,7 @@ impl Default for ObjectDefinition {
             forms: Vec::new(),
             dimensions: Vec::new(),
             symbols: Vec::new(),
+            plan_points: Vec::new(),
             operation: None,
             connectors: Vec::new(),
             work_plane_based: false,
@@ -2285,6 +2448,9 @@ pub struct Piece {
     pub round: bool,
     /// Its form's Visibility Settings (and a nested instance's over them): where views draw it. None, as a file of 17 drew it.
     pub vis: Option<Visibility>,
+    pub shadow: visibility::Shadow,
+    pub tint: Option<Tint>,
+    pub texture_map: Option<Box<texture::Mapping>>,
     /// Which of its type's layers it is, a shell's; none for an object's.
     pub layer: Option<usize>,
 }
@@ -3020,8 +3186,20 @@ impl ObjectDefinition {
             if let Some(f) = &mut p.formula {
                 *f = renamed_in_formula(f, old, new);
             }
+            if let Some(input) = &mut p.input {
+                input.conditions_mut().for_each(&mut expr);
+            }
         }
-        self.locals.iter_mut().for_each(|local| expr(&mut local.formula));
+        for local in &mut self.locals {
+            expr(&mut local.formula);
+            if let Some(m) = &mut local.measure {
+                if m.input == old {
+                    m.input = new.to_owned();
+                }
+                expr(&mut m.bold);
+                expr(&mut m.italic);
+            }
+        }
         for values in self.types.values_mut() {
             if let Some(v) = values.remove(old) {
                 values.insert(new.to_string(), v);
@@ -3031,6 +3209,16 @@ impl ObjectDefinition {
             form.all_lines_mut().flat_map(sketch::FormLine::exprs_mut).for_each(&mut expr);
             [&mut form.from, &mut form.to].into_iter().for_each(&mut expr);
             form.visible.iter_mut().for_each(&mut expr);
+            if let Some(t) = form.tint.as_deref_mut() {
+                t.rgb.iter_mut().flatten().chain(&mut t.transparency).chain(&mut t.pen).chain(&mut t.enabled).for_each(&mut expr);
+            }
+            if let Some(map) = form.texture_map.as_mut() {
+                map.exprs_mut().for_each(&mut expr);
+            }
+            if let Some(FormShadow::Conditional { cast_formula, receive_formula }) = form.shadow.as_deref_mut() {
+                expr(cast_formula);
+                expr(receive_formula);
+            }
             form.lattice.iter_mut().flatten().for_each(&mut expr);
             form.circle_segments.iter_mut().for_each(&mut expr);
             form.end_radius.iter_mut().for_each(&mut expr);
@@ -3055,29 +3243,32 @@ impl ObjectDefinition {
                 form.material = new.to_string();
             }
         }
+        let signs = self.symbols.iter_mut().filter_map(|s| s.text.as_mut());
+        let reliefs = self.forms.iter_mut().filter_map(|f| f.inscription.as_deref_mut());
+        for l in signs.chain(reliefs) {
+            l.at.iter_mut()
+                .chain([&mut l.height])
+                .chain(l.wrap.iter_mut())
+                .chain(l.angle.iter_mut())
+                .chain(l.overrides.iter_mut().flat_map(|o| o.exprs_mut()))
+                .for_each(&mut expr);
+            if !l.runs.is_empty() {
+                l.runs = runs_after_fields(l, |field| Ok(renamed_in_label(field, old, new))).unwrap_or_else(|_| l.runs.clone());
+            }
+            l.value = renamed_in_label(&l.value, old, new);
+            for c in l.overrides.iter_mut().flat_map(|o| o.choices.values_mut()) {
+                c.yes = renamed_in_label(&c.yes, old, new);
+                c.no = renamed_in_label(&c.no, old, new);
+            }
+            for p in l.parts.iter_mut().filter(|p| p.parameter == old) {
+                p.parameter = new.to_string();
+            }
+        }
+        self.plan_points.iter_mut().flat_map(|point| &mut point.at).for_each(&mut expr);
         for sym in &mut self.symbols {
             sym.line.iter_mut().flatten().for_each(&mut expr);
             if let Some(a) = &mut sym.arc {
                 a.centre.iter_mut().chain([&mut a.radius, &mut a.from, &mut a.to]).for_each(&mut expr);
-            }
-            if let Some(l) = &mut sym.text {
-                l.at.iter_mut()
-                    .chain([&mut l.height])
-                    .chain(l.wrap.iter_mut())
-                    .chain(l.angle.iter_mut())
-                    .chain(l.overrides.iter_mut().flat_map(|o| o.exprs_mut()))
-                    .for_each(&mut expr);
-                if !l.runs.is_empty() {
-                    l.runs = runs_after_fields(l, |field| Ok(renamed_in_label(field, old, new))).unwrap_or_else(|_| l.runs.clone());
-                }
-                l.value = renamed_in_label(&l.value, old, new);
-                for c in l.overrides.iter_mut().flat_map(|o| o.choices.values_mut()) {
-                    c.yes = renamed_in_label(&c.yes, old, new);
-                    c.no = renamed_in_label(&c.no, old, new);
-                }
-                for p in l.parts.iter_mut().filter(|p| p.parameter == old) {
-                    p.parameter = new.to_string();
-                }
             }
             if let Some(d) = &mut sym.dot {
                 d.centre.iter_mut().chain([&mut d.radius]).for_each(&mut expr);
@@ -3091,7 +3282,7 @@ impl ObjectDefinition {
             if let Some(name) = sym.style.as_mut().filter(|name| *name == old && entry == Some(Kind::LineStyle)) {
                 *name = new.to_string();
             }
-            sym.visible.iter_mut().chain(&mut sym.pen).chain(sym.repeat.iter_mut().flatten()).for_each(&mut expr);
+            sym.visible.iter_mut().chain(&mut sym.pen).chain(&mut sym.order).chain(sym.repeat.iter_mut().flatten()).for_each(&mut expr);
         }
         self.room_calculation_point.iter_mut().flatten().chain(&mut self.plan_forms).for_each(&mut expr);
         self.drawing_area.iter_mut().flatten().flatten().for_each(&mut expr);
@@ -3316,7 +3507,19 @@ impl ObjectDefinition {
         let mut read = HashMap::new();
         for local in &self.locals {
             let value = match local.kind {
-                LocalKind::Number => number(&local.formula, done, &mut read).map(Val::Number),
+                LocalKind::Number => number(&local.formula, done, &mut read).and_then(|height| {
+                    let Some(m) = &local.measure else { return Ok(Val::Number(height)) };
+                    let Some(Val::Text(text)) = done.get(&m.input) else { return Err("missing measured text".into()) };
+                    let t = crate::text::TextType {
+                        font: m.font.clone(),
+                        size: height,
+                        bold: number(&m.bold, done, &mut read)? != 0.,
+                        italic: number(&m.italic, done, &mut read)? != 0.,
+                        ..Default::default()
+                    };
+                    let width = crate::text::note_layout(&t, text, false, &[]).width;
+                    if height > 0. && width.is_finite() { Ok(Val::Number(width)) } else { Err("invalid text measurement".into()) }
+                }),
                 LocalKind::Material | LocalKind::LineStyle | LocalKind::FillPattern => {
                     choices::entry(&local.formula, done, &mut read).map(Val::Text)
                 }
@@ -3426,12 +3629,16 @@ impl ObjectDefinition {
         if let Some(source) = &self.source {
             source.check()?;
         }
+        if let Some(source) = &self.library_source {
+            source.check()?;
+        }
         for (what, n, most) in [
             ("parameters", self.parameters.len(), MAX_PARAMETERS),
             ("locals", self.locals.len(), MAX_LOCALS),
             ("forms", self.forms.len(), MAX_FORMS),
             // A title block draws a whole sheet's stamp: as many as an old title block held.
             ("symbols", self.symbols.len(), if self.is_title_block() { crate::titleblock::MAX_ITEMS } else { MAX_SYMBOLS }),
+            ("plan points", self.plan_points.len(), MAX_LINE_POINTS),
             ("connectors", self.connectors.len(), MAX_CONNECTORS),
             ("types", self.types.len(), MAX_TYPES),
         ] {
@@ -3562,8 +3769,26 @@ impl ObjectDefinition {
         let chooses = |kind, name: &str| {
             parameters.get(name).is_some_and(|p| p.kind == kind) || locals.get(name).is_some_and(|kinds| kinds.contains(&kind))
         };
+        let mut measures = 0;
         for local in &self.locals {
             let who = format!("local `{}`", local.name);
+            if let Some(m) = &local.measure {
+                measures += 1;
+                if measures > openarchistudio_oas::MAX_TEXT_TYPES {
+                    return Err(format!("{who}: too many text measurements"));
+                }
+                if !local.kind.is_number() || !parameters.get(m.input.as_str()).is_some_and(|p| p.kind == Kind::Text) {
+                    return Err(format!("{who}: text measurement needs a text parameter and a numeric result"));
+                }
+                crate::text::TextType { font: m.font.clone(), ..Default::default() }.check_who(&who)?;
+                for e in [&m.bold, &m.italic] {
+                    if let Expr::Formula(f) = e
+                        && (long(f) || self::names(f)?.iter().any(|n| !names.contains(n.as_str()) && !self.built_in(n)))
+                    {
+                        return Err(format!("{who}: invalid expression for measured lettering"));
+                    }
+                }
+            }
             if !nameable(&local.name) || self.built_in(&local.name) {
                 return Err(format!("{who}: a name starts with a letter and holds letters, digits, `_` and spaces, up to {MAX_TEXT}"));
             }
@@ -3583,6 +3808,11 @@ impl ObjectDefinition {
             }
             if !names.insert(local.name.as_str()) {
                 return Err(format!("{who} is named twice, or as a parameter is"));
+            }
+        }
+        for p in &self.parameters {
+            if let Some(input) = &p.input {
+                input.check_access(|n| names.contains(n) || self.built_in(n)).map_err(|why| format!("{}: {why}", p.name))?;
             }
         }
         // A shared parameter's GUID is one parameter: two of one object never hold it.
@@ -3621,10 +3851,22 @@ impl ObjectDefinition {
         let trims = cutting::ToolPlanes::read(&self.forms)?;
         for (i, form) in self.forms.iter().enumerate() {
             let who = format!("form {}", i + 1);
-            let ways =
-                usize::from(form.boundary().next().is_some()) + usize::from(!form.mesh.is_empty()) + usize::from(form.polyhedron.is_some());
+            let ways = usize::from(form.boundary().next().is_some())
+                + usize::from(!form.mesh.is_empty())
+                + usize::from(form.polyhedron.is_some())
+                + usize::from(form.inscription.is_some());
             if ways != 1 && !(ways == 0 && form.reach.is_some()) {
-                return Err(format!("{who}: it takes a `sketch` (or its `profile` or `circle`), a `mesh` or a `polyhedron`, one of them"));
+                return Err(format!(
+                    "{who}: it takes a `sketch` (or its `profile` or `circle`), a `mesh`, a `polyhedron` or an `inscription`, one of them"
+                ));
+            }
+            if let Some(l) = &form.inscription {
+                if form.void || form.host != PlaneRef::default() || l.size != LabelSize::Model {
+                    return Err(format!("{who}: lettering needs model units in the form's own axes"));
+                }
+                if !l.text_type.as_ref().is_some_and(|s| self.text_types.contains_key(s)) {
+                    return Err(format!("{who}: an inscription needs one of the object's text types"));
+                }
             }
             form.check_cutting(&self.forms[..i], &trims).map_err(|why| format!("{who}: {why}"))?;
             if form.cuts.is_some() && !form.void {
@@ -3643,6 +3885,9 @@ impl ObjectDefinition {
                 return Err(format!("{who}: only a solid form can repeat on up to three axes"));
             }
             form.check_transforms().map_err(|why| format!("{who}: {why}"))?;
+            if let Some(map) = &form.texture_map {
+                map.check(form).map_err(|why| format!("{who}: {why}"))?;
+            }
             if form.sketch.len() > sketch::MAX_SKETCH {
                 return Err(format!("{who}: its sketch has {} lines, more than {}", form.sketch.len(), sketch::MAX_SKETCH));
             }
@@ -3681,7 +3926,15 @@ impl ObjectDefinition {
             if form.no_volume && form.void {
                 return Err(format!("{who}: no_volume is for a form that isn't a void"));
             }
-            let mut exprs = form.sketch_exprs().chain([&form.from, &form.to]).chain(&form.visible);
+            if form.tint.as_deref().is_some_and(|t| t.rgb.is_none() && (t.pen.is_none() || t.transparency.is_some())) {
+                return Err(format!("{who}: a surface tint needs RGB or a pen, and transparency needs RGB"));
+            }
+            let mut exprs = form
+                .sketch_exprs()
+                .chain([&form.from, &form.to])
+                .chain(&form.visible)
+                .chain(form.appearance_exprs())
+                .chain(form.texture_map.iter().flat_map(|m| m.exprs()));
             if exprs.any(|e| matches!(e, Expr::Formula(f) if long(f))) {
                 return Err(format!("{who}: a formula of it is longer than {MAX_FORMULA} characters"));
             }
@@ -3696,33 +3949,34 @@ impl ObjectDefinition {
                 }
             }
         }
-        for (i, y) in self.symbols.iter().enumerate() {
-            let Some(label) = &y.text else { continue };
+        let signs = self.symbols.iter().enumerate().filter_map(|(i, s)| Some(("symbol", i, s.text.as_ref()?)));
+        let reliefs = self.forms.iter().enumerate().filter_map(|(i, f)| Some(("form", i, f.inscription.as_deref()?)));
+        for (kind, i, label) in signs.chain(reliefs) {
             // A label's parts: each a parameter of the object's, its words on one line without braces.
             let styles = label.overrides.as_ref().map_or(0, |o| o.run_styles.len());
-            crate::text::check_component_runs(&format!("symbol {}", i + 1), &label.runs, label.value.chars().count(), styles)?;
+            crate::text::check_component_runs(&format!("{kind} {}", i + 1), &label.runs, label.value.chars().count(), styles)?;
             if label.overrides.is_some() && (self.is_paper() || !label.text_type.as_ref().is_some_and(|s| self.text_types.contains_key(s)))
             {
-                return Err(format!("symbol {}: text overrides need one of the component's text types", i + 1));
+                return Err(format!("{kind} {}: text overrides need one of the component's text types", i + 1));
             }
             if !label.runs.is_empty() && (!label.parts.is_empty() || label.text_type.is_none() || self.is_paper()) {
-                return Err(format!("symbol {}: text runs need a typed component label with a value", i + 1));
+                return Err(format!("{kind} {}: text runs need a typed component label with a value", i + 1));
             }
             if label.letter_spacing.len() > crate::text::MAX_NOTE || label.letter_spacing.iter().any(|s| !s.is_finite() || s.abs() > 1.) {
-                return Err(format!("symbol {}: letter spacing must be within one capital height", i + 1));
+                return Err(format!("{kind} {}: letter spacing must be within one capital height", i + 1));
             }
             if label
                 .text_type
                 .as_ref()
                 .is_some_and(|t| t.trim().is_empty() || t.chars().count() > MAX_TEXT || t.chars().any(char::is_control))
             {
-                return Err(format!("symbol {}: its text type needs a short name on one line", i + 1));
+                return Err(format!("{kind} {}: its text type needs a short name on one line", i + 1));
             }
             if label.parts.len() > MAX_LABEL_PARTS {
-                return Err(format!("symbol {}: its label has {} parts; a label shows up to {MAX_LABEL_PARTS}", i + 1, label.parts.len()));
+                return Err(format!("{kind} {}: its label has {} parts; a label shows up to {MAX_LABEL_PARTS}", i + 1, label.parts.len()));
             }
             for (k, p) in label.parts.iter().enumerate() {
-                let said = |e: String| format!("symbol {}: its label's part {}: {e}", i + 1, k + 1);
+                let said = |e: String| format!("{kind} {}: its label's part {}: {e}", i + 1, k + 1);
                 if !names.contains(p.parameter.as_str()) && !self.built_in(&p.parameter) {
                     let there: Vec<&str> = self.parameters.iter().map(|q| q.name.as_str()).collect();
                     return Err(said(format!(
@@ -3733,7 +3987,7 @@ impl ObjectDefinition {
                 }
                 part_words(p).map_err(said)?;
             }
-            label.check_fields(self).map_err(|e| format!("symbol {}: {e}", i + 1))?;
+            label.check_fields(self).map_err(|e| format!("{kind} {}: {e}", i + 1))?;
         }
         for (i, y) in self.symbols.iter().enumerate() {
             let Some(name) = &y.subcategory else { continue };
@@ -3748,6 +4002,17 @@ impl ObjectDefinition {
                 ));
             }
         }
+        let mut ids = BTreeSet::new();
+        for point in &self.plan_points {
+            if let Some(id) = point.source_id
+                && (id == 0 || !ids.insert(id))
+            {
+                return Err("a plan point ID must be positive and unique".into());
+            }
+            if point.at.iter().any(|e| matches!(e, Expr::Formula(f) if long(f))) {
+                return Err(format!("a formula of a plan point is longer than {MAX_FORMULA} characters"));
+            }
+        }
         let symbol_exprs = self.symbols.iter().flat_map(|y| {
             let label = y.text.iter().flat_map(Label::exprs);
             let dot = y.dot.iter().flat_map(|c| c.centre.iter().chain([&c.radius]));
@@ -3756,6 +4021,7 @@ impl ObjectDefinition {
                 .flatten()
                 .chain(&y.visible)
                 .chain(&y.pen)
+                .chain(&y.order)
                 .chain(y.repeat.iter().flatten())
                 .chain(y.arc.iter().flat_map(|c| c.centre.iter().chain([&c.radius, &c.from, &c.to])))
                 .chain(label)
@@ -3775,6 +4041,9 @@ impl ObjectDefinition {
                     i + 1,
                     Symbol::AXES
                 ));
+            }
+            if y.order.is_some() && self.is_paper() {
+                return Err(format!("symbol {}: `order` is for a component's symbol", i + 1));
             }
             if y.pen.is_some() && self.is_paper() {
                 return Err(format!(
@@ -3818,6 +4087,7 @@ impl ObjectDefinition {
                 .values_indexed(t, &BTreeMap::new(), DEFAULT_WALL, &BTreeMap::new(), &parameters)
                 .and_then(|v| {
                     let marks = self.marks_metered(&v, None, &mut meter)?.len();
+                    self.snap_points(&v)?;
                     if index == 0 {
                         first.1 = marks;
                     }
@@ -4080,6 +4350,36 @@ impl ObjectDefinition {
         detail: Option<crate::graphics::Detail>,
         meter: &mut nested::Meter,
     ) -> Result<Vec<Tagged>, String> {
+        let mut out = self.own_marks(values, detail, |_, mark| mark)?;
+        out.extend(self.nested_marks(values, detail, meter)?);
+        Ok(out)
+    }
+
+    /// Points in the same local coordinates as plan marks, in declaration order.
+    pub fn snap_points(&self, values: &BTreeMap<String, Val>) -> Result<Vec<P2>, String> {
+        let mut read = HashMap::new();
+        self.plan_points
+            .iter()
+            .enumerate()
+            .map(|(i, point)| {
+                let [x, y] = &point.at;
+                let mut n = |e| number(e, values, &mut read).map_err(|why| format!("plan point {}: {why}", i + 1));
+                Ok(P2(n(x)?, n(y)?))
+            })
+            .collect()
+    }
+
+    /// The object's own plan marks with their source indices for picking. Every copy selects its original symbol.
+    pub fn symbols_indexed(&self, values: &BTreeMap<String, Val>, detail: crate::graphics::Detail) -> Result<Vec<(usize, Tagged)>, String> {
+        self.own_marks(values, Some(detail), |i, mark| (i, mark))
+    }
+
+    fn own_marks<T>(
+        &self,
+        values: &BTreeMap<String, Val>,
+        detail: Option<crate::graphics::Detail>,
+        mut tagged: impl FnMut(usize, Tagged) -> T,
+    ) -> Result<Vec<T>, String> {
         let mut read = HashMap::new();
         let (mut out, mut left) = (Vec::new(), array::MAX_POINTS);
         for (i, sym) in self.symbols.iter().enumerate() {
@@ -4095,10 +4395,9 @@ impl ObjectDefinition {
                     }
                 }
             }
-            out.push((seed, sub, ink.clone()));
-            out.extend(copies.into_iter().map(|mark| (mark, sub, ink.clone())));
+            out.push(tagged(i, (seed, sub, ink.clone())));
+            out.extend(copies.into_iter().map(|mark| tagged(i, (mark, sub, ink.clone()))));
         }
-        out.extend(self.nested_marks(values, detail, meter)?);
         Ok(out)
     }
 
@@ -4112,6 +4411,73 @@ impl ObjectDefinition {
         detail: Option<crate::graphics::Detail>,
     ) -> Result<Option<Mark>, String> {
         Ok(self.symbol_read(i, values, detail, &mut HashMap::new())?.map(|(mark, ..)| mark))
+    }
+
+    fn evaluated_label<'a>(
+        &self,
+        l: &'a Label,
+        values: &BTreeMap<String, Val>,
+        mut n: impl FnMut(&'a Expr) -> Result<f64, String>,
+    ) -> Result<Option<Mark>, String> {
+        let (at, height) = (P2(n(&l.at[0])?, n(&l.at[1])?), n(&l.height)?);
+        if height <= 0.0 {
+            return Err(format!("its text has height {height}; it needs a height above zero"));
+        }
+        let (text, runs, pens) = l.content(self, values, 0, &mut n)?;
+        if text.trim().is_empty() && l.overrides.as_ref().is_some_and(|o| o.hide_empty || !o.choices.is_empty()) {
+            return Ok(None);
+        }
+        let wrap = l
+            .wrap
+            .as_ref()
+            .map(&mut n)
+            .transpose()?
+            .filter(|&w| w != 0. || !matches!(&l.wrap, Some(Expr::Formula(_))) || self.is_paper() || l.text_type.is_none());
+        if wrap.is_some_and(|w| w <= 0.) {
+            return Err("its text wrap needs a width above zero".into());
+        }
+        let (mut align, mut valign) = (l.align, l.valign);
+        let mut own = l.text_type.as_ref().and_then(|name| self.text_types.get(name)).cloned();
+
+        if let Some(o) = &l.overrides {
+            let t = own.as_mut().ok_or("its text overrides need an object text type")?;
+            let cols = [Align::Left, Align::Center, Align::Right];
+            if let Some(e) = &o.anchor {
+                let a = n(e)?.round();
+                if !(1.0..=9.0).contains(&a) {
+                    return Err("its text anchor must be between 1 and 9".into());
+                }
+                let a = a as usize - 1;
+                align = cols[a % 3];
+                valign = [VAlign::Top, VAlign::Middle, VAlign::Bottom][a / 3];
+            }
+            for (value, field) in [(&o.bold, &mut t.bold), (&o.italic, &mut t.italic), (&o.underline, &mut t.underline)] {
+                if let Some(e) = value {
+                    *field = n(e)? != 0.;
+                }
+            }
+            for (value, field) in
+                [(&o.tracking, &mut t.tracking), (&o.width_factor, &mut t.width_factor), (&o.line_spacing, &mut t.line_spacing)]
+            {
+                if let Some(e) = value {
+                    *field = n(e)?;
+                }
+            }
+            t.check_who("symbol text")?;
+        }
+        let layout = Box::new(LabelLayout {
+            name: l.text_type.clone(),
+            own,
+            size: l.size,
+            paragraphs: l.overrides.iter().flat_map(|o| &o.paragraphs).map(|p| p.evaluated(&mut n)).collect::<Result<_, _>>()?,
+            runs,
+            pens,
+            angle: l.angle.as_ref().map(&mut n).transpose()?,
+            valign,
+            wrap,
+            spacing: l.letter_spacing.clone(),
+        });
+        Ok(Some(Mark::Label { at, height, text, align, layout }))
     }
 
     /// [`ObjectDefinition::symbol_mark`] with its subcategory, `read` holding the formulas read already.
@@ -4138,20 +4504,20 @@ impl ObjectDefinition {
         if sym.fill.is_some() && self.is_paper() {
             return Ok(None);
         }
-        if let Some(f) = &sym.fill
-            && f.rings.iter().map(Vec::len).sum::<usize>() + f.circles.len() * DISC_SIDES > MAX_SYMBOL_POINTS
-        {
-            return Err(said(format!("its fill takes at most {MAX_SYMBOL_POINTS} points")));
-        }
-        if let Some(f) = &sym.fill
-            && (!(1..=MAX_LOOPS).contains(&(f.rings.len() + f.circles.len()))
-                || f.rings.iter().any(|l| l.len() < 3 || l.len() > MAX_LOOP_POINTS))
-        {
-            return Err(said(format!(
-                "its fill takes 1 to {MAX_LOOPS} rings, each of 3 to {MAX_LOOP_POINTS} points, not {} rings of {} points",
-                f.rings.len() + f.circles.len(),
-                f.rings.iter().map(|l| l.len().to_string()).collect::<Vec<_>>().join(", ")
-            )));
+        if let Some(f) = &sym.fill {
+            let points = f.rings.iter().map(Vec::len).sum::<usize>() + f.circles.len() * DISC_SIDES;
+            if points > MAX_SYMBOL_POINTS {
+                return Err(said(format!("its fill takes at most {MAX_SYMBOL_POINTS} points")));
+            }
+            let limit = max_fill_loops(points);
+            if !(1..=limit).contains(&(f.rings.len() + f.circles.len())) || f.rings.iter().any(|l| l.len() < 3 || l.len() > MAX_LOOP_POINTS)
+            {
+                return Err(said(format!(
+                    "its fill takes 1 to {limit} rings, each of 3 to {MAX_LOOP_POINTS} points, not {} rings of {} points",
+                    f.rings.len() + f.circles.len(),
+                    f.rings.iter().map(|l| l.len().to_string()).collect::<Vec<_>>().join(", ")
+                )));
+            }
         }
         if let Some(v) = &sym.visible
             && number(v, values, read).map_err(said)? == 0.0
@@ -4167,7 +4533,12 @@ impl ObjectDefinition {
         let mut n = |e: &'a Expr| number(e, values, read).map_err(said);
         let pen = sym.pen.as_ref().map(&mut n).transpose()?.map(f64::round).filter(|pen| (1.0..=255.0).contains(pen));
         let style = sym.style.as_ref().and_then(|name| self.drawn_in(Kind::LineStyle, name, values)).map(Arc::from);
-        let ink = Ink { color: sym.color, pen: pen.map(|pen| pen as u8), style };
+        let order = match sym.order.as_ref().map(&mut n).transpose()? {
+            None | Some(0.) => None,
+            Some(v) if v > 0. && v <= 50. => Some((v / 10.).round().max(1.) as u8 * 10),
+            Some(v) => return Err(said(format!("display priority {v} is outside 0 to 50"))),
+        };
+        let ink = Ink { color: sym.color, pen: pen.map(|pen| pen as u8), style, order };
         if let Some(c) = &sym.dot {
             let (centre, r) = (P2(n(&c.centre[0])?, n(&c.centre[1])?), n(&c.radius)?);
             if r <= 0.0 {
@@ -4209,71 +4580,8 @@ impl ObjectDefinition {
             return Ok(Some((mark, sub, ink)));
         }
         if let Some(l) = &sym.text {
-            let (at, height) = (P2(n(&l.at[0])?, n(&l.at[1])?), n(&l.height)?);
-            if height <= 0.0 {
-                return Err(said(format!("its text has height {height}; it needs a height above zero")));
-            }
-            let (text, runs, pens) = l.content(self, values, 0, &mut n).map_err(said)?;
-            if text.trim().is_empty() && l.overrides.as_ref().is_some_and(|o| o.hide_empty || !o.choices.is_empty()) {
-                return Ok(None);
-            }
-            let wrap = l
-                .wrap
-                .as_ref()
-                .map(&mut n)
-                .transpose()?
-                .filter(|&w| w != 0. || !matches!(&l.wrap, Some(Expr::Formula(_))) || self.is_paper() || l.text_type.is_none());
-            if wrap.is_some_and(|w| w <= 0.) {
-                return Err(said("its text wrap needs a width above zero".into()));
-            }
-            let (mut align, mut valign) = (l.align, l.valign);
-            let mut own = l.text_type.as_ref().and_then(|name| self.text_types.get(name)).cloned();
-
-            if let Some(o) = &l.overrides {
-                let t = own.as_mut().ok_or_else(|| said("its text overrides need an object text type".into()))?;
-                let cols = [Align::Left, Align::Center, Align::Right];
-                if let Some(e) = &o.anchor {
-                    let a = n(e)?.round();
-                    if !(1.0..=9.0).contains(&a) {
-                        return Err(said("its text anchor must be between 1 and 9".into()));
-                    }
-                    let a = a as usize - 1;
-                    align = cols[a % 3];
-                    valign = [VAlign::Top, VAlign::Middle, VAlign::Bottom][a / 3];
-                }
-                for (value, field) in [(&o.bold, &mut t.bold), (&o.italic, &mut t.italic), (&o.underline, &mut t.underline)] {
-                    if let Some(e) = value {
-                        *field = n(e)? != 0.;
-                    }
-                }
-                for (value, field) in
-                    [(&o.tracking, &mut t.tracking), (&o.width_factor, &mut t.width_factor), (&o.line_spacing, &mut t.line_spacing)]
-                {
-                    if let Some(e) = value {
-                        *field = n(e)?;
-                    }
-                }
-                t.check_who("symbol text").map_err(said)?;
-            }
-            let layout = Box::new(LabelLayout {
-                name: l.text_type.clone(),
-                own,
-                size: l.size,
-                paragraphs: l
-                    .overrides
-                    .iter()
-                    .flat_map(|o| &o.paragraphs)
-                    .map(|p| p.evaluated(&mut n))
-                    .collect::<Result<_, _>>()
-                    .map_err(said)?,
-                runs,
-                pens,
-                angle: l.angle.as_ref().map(&mut n).transpose()?,
-                valign,
-                wrap,
-                spacing: l.letter_spacing.clone(),
-            });
-            return Ok(Some((Mark::Label { at, height, text, align, layout }, sub, ink)));
+            let mark = self.evaluated_label(l, values, |e| number(e, values, read)).map_err(said)?;
+            return Ok(mark.map(|mark| (mark, sub, ink)));
         }
         let mut pts = Vec::new();
         for [a, b] in &sym.line {
@@ -4388,21 +4696,41 @@ impl ObjectDefinition {
         {
             return Ok(None);
         }
+        let shadow = form.shadow.as_deref().map(|settings| settings.evaluated(&mut num)).transpose()?.unwrap_or_default();
         let material = match values.get(&form.material) {
             Some(Val::Text(m)) => m.clone(),
             // A choice that these inputs don't come to.
             _ if self.names_material(&form.material) => String::new(),
             _ => form.material.clone(),
         };
+        let tint = if let Some(t) = form.tint.as_deref().filter(|_| material.is_empty()) { t.evaluated(&mut num)? } else { None };
         let mut placement = form.placement(&mut num)?;
         let mut piece = if !form.mesh.is_empty() {
-            mesh(&form.mesh, material, MeshPlacement::read(form, num)?, form.allow_surface)?
-        } else if let Some(polyhedron) = &form.polyhedron {
-            let tris = polyhedron.triangles(&polyhedron.corners(num)?, form.allow_surface);
+            mesh(&form.mesh, material, MeshPlacement::read(form, &mut num)?, form.allow_surface)?
+        } else if let Some(l) = form.inscription.as_deref() {
+            let Some(mark) = self.evaluated_label(l, values, &mut num)? else { return Ok(None) };
+            let (from, to) = (num(&form.from)?, num(&form.to)?);
+            if from == to && !form.allow_surface {
+                return Err("a flat inscription needs allow_surface".into());
+            }
+            let tris = inscription::triangles(self, &mark, from, to)?;
             if tris.is_empty() {
                 return Ok(None);
             }
-            surfaced(tris, material, form.allow_surface)?
+            surfaced(tris, material, from == to)?
+        } else if let Some(polyhedron) = &form.polyhedron {
+            let corners = polyhedron.corners(&mut num)?;
+            let mut samples = texture::Samples::read(form, &mut num)?;
+            let tris = polyhedron.triangles(&corners, form.allow_surface, samples.as_mut())?;
+            if tris.is_empty() {
+                return Ok(None);
+            }
+            let mut piece = surfaced(tris, material, form.allow_surface)?;
+            if let Some(samples) = samples {
+                let reversed = placement.as_ref().is_some_and(|axes| !axes.right_handed());
+                piece.texture_map = Some(samples.finish(reversed));
+            }
+            piece
         } else if form.kind() != forms::FormKind::Extrusion && form.kind() != forms::FormKind::Revolve {
             let frame = self.frame(&form.host).map_err(|e| format!("its host: {e}"))?;
             let (tris, plan) = forms::build(form, &frame, &mut num)?.unwrap_or_default();
@@ -4421,6 +4749,9 @@ impl ObjectDefinition {
                 round: false,
                 surface: form.open_sweep(),
                 no_volume: false,
+                shadow: Default::default(),
+                tint: None,
+                texture_map: None,
                 vis: None,
                 layer: None,
             }
@@ -4452,6 +4783,9 @@ impl ObjectDefinition {
                         round: false,
                         surface: false,
                         no_volume: false,
+                        shadow: Default::default(),
+                        tint: None,
+                        texture_map: None,
                         vis: None,
                         layer: None,
                     }
@@ -4503,14 +4837,35 @@ impl ObjectDefinition {
                     if placed.is_some() {
                         transform::within(&tris)?;
                     }
-                    Piece { tris, caps, outline, holes, bottom, top, material, round, surface, no_volume: false, vis: None, layer: None }
+                    Piece {
+                        tris,
+                        caps,
+                        outline,
+                        holes,
+                        bottom,
+                        top,
+                        material,
+                        round,
+                        surface,
+                        no_volume: false,
+                        vis: None,
+                        shadow: Default::default(),
+                        tint: None,
+                        texture_map: None,
+                        layer: None,
+                    }
                 }
             }
         };
         if let Some(axes) = placement {
             axes.place(&mut piece)?;
         }
-        Ok(Some(Piece { vis: form.visibility, no_volume: form.no_volume, ..piece }))
+        if let Some(map) = form.texture_map.as_deref()
+            && let Some(projection) = map.projection(&mut num)?
+        {
+            piece.texture_map = Some(Box::new(projection));
+        }
+        Ok(Some(Piece { vis: form.visibility, shadow, tint, no_volume: form.no_volume, ..piece }))
     }
 
     /// Where each of its forms lies, sized by `values`, before any void cuts it: its place in
@@ -5044,6 +5399,9 @@ fn surfaced(tris: Vec<[P3; 3]>, material: String, surface: bool) -> Result<Piece
         round: false,
         surface,
         no_volume: false,
+        shadow: Default::default(),
+        tint: None,
+        texture_map: None,
         vis: None,
         layer: None,
     })
@@ -5584,6 +5942,33 @@ mod tests {
         assert!(eval(&deep, &mut with(&values)).unwrap_err().contains("deep"));
     }
 
+    #[test]
+    fn plan_order_resolves_each_level_and_survives_rename_save_and_repetition() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "category":"furniture","types":{"T":{}},
+            "parameters":[{"name":"LevelChoice","kind":"number","value":1,"instance":true}],
+            "symbols":[{"line":[[0,0],[10,0]],"order":"LevelChoice","repeat":[[2,0,10]]},
+                       {"dot":{"centre":[0,0],"radius":1}}]
+        }))
+        .unwrap();
+        f.check(&|_| true).unwrap();
+        f.rename_parameter("LevelChoice", "Priority");
+        let saved = serde_json::to_value(&f).unwrap();
+        assert_eq!(saved["symbols"][0]["order"], "Priority");
+        assert!(saved["symbols"][1].get("order").is_none());
+        let opened: ObjectDefinition = serde_json::from_value(saved).unwrap();
+        opened.check(&|_| true).unwrap();
+        let levels = |value| {
+            let values = opened.values("T", &BTreeMap::from([("Priority".into(), json!(value))])).unwrap();
+            opened.marks_tagged(&values).map(|marks| marks.into_iter().map(|(_, _, ink)| ink.order).collect::<Vec<_>>())
+        };
+        for (value, level) in [(0.1, 10), (14., 10), (19., 20), (32., 30), (41., 40), (50., 50)] {
+            assert_eq!(levels(value).unwrap(), [Some(level), Some(level), None]);
+        }
+        assert_eq!(levels(0.).unwrap(), [None; 3]);
+        assert!(levels(51.).is_err());
+    }
+
     /// A symbol's array draws it as often, and as far apart, as its formulas say, and only on a component.
     #[test]
     fn a_symbol_repeats_as_its_formulas_say() {
@@ -5798,6 +6183,161 @@ mod tests {
     }
 
     #[test]
+    fn part_material_a_form_keeps_dynamic_colour_transparency_and_its_material_override() {
+        let mut def: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"R","kind":"number","value":0.2,"instance":true},
+                {"name":"Finish","kind":"material","value":"","instance":true}],
+            "types":{"T":{}},
+            "forms":[{"profile":[[0,0],[1,0],[1,1],[0,1]],"from":0,"to":2,"material":"Finish",
+                "tint":{"rgb":["R",0.4,0.6],"transparency":0.25}}]
+        }))
+        .unwrap();
+        def.rename_parameter("R", "Pigment");
+        let def: ObjectDefinition = serde_json::from_value(serde_json::to_value(def).unwrap()).unwrap();
+        let piece = |r: f64, material: &str| {
+            let v = def.values("T", &BTreeMap::from([("Pigment".to_owned(), json!(r)), ("Finish".to_owned(), json!(material))])).unwrap();
+            def.pieces(&v).unwrap().remove(0)
+        };
+        let (a, b) = (piece(0.2, ""), piece(0.8, ""));
+        assert_eq!(a.tint, Some(Tint::Color([51, 102, 153], 25)));
+        assert_eq!(b.tint, Some(Tint::Color([204, 102, 153], 25)));
+        assert_eq!(a.tris, b.tris);
+        assert_eq!(piece(0.8, "Oak").tint, None);
+    }
+
+    #[test]
+    fn part_uv_edit_rename_reopen_and_copy_keep_axes_with_the_shape() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Anchor","kind":"length","value":12,"instance":true}],"types":{"T":{}},
+            "forms":[{"profile":[[0,0],[100,0],[100,50],[0,50]],"from":0,"to":40,"repeat":[[2,500,0,0]],
+                "texture_map":{"projection":"box","points":[["Anchor",0,0],["Anchor+1",0,0],["Anchor",1,0],["Anchor",0,1]]}}]
+        }))
+        .unwrap();
+        f.check(&|_| true).unwrap();
+        f.rename_parameter("Anchor", "Shift");
+        let saved = serde_json::to_value(&f).unwrap();
+        assert_eq!(saved["forms"][0]["texture_map"]["points"][0][0], "Shift");
+        let f: ObjectDefinition = serde_json::from_value(saved).unwrap();
+        f.check(&|_| true).unwrap();
+        for offset in [12., 20.] {
+            let values = f.values("T", &BTreeMap::from([("Shift".into(), json!(offset))])).unwrap();
+            let pieces = f.pieces(&values).unwrap();
+            assert_eq!(pieces.len(), 2);
+            for (p, x) in pieces.iter().zip([offset, offset + 500.]) {
+                let Some(texture::Mapping::Axes { axes, .. }) = p.texture_map.as_deref() else { panic!("missing axes") };
+                assert_eq!(axes[0], [x, 0., 0.]);
+            }
+        }
+    }
+
+    #[test]
+    fn part_uv_explicit_coordinates_follow_a_triangulated_surface_and_reject_missing_vertices() {
+        let mut data = json!({
+            "types":{"T":{}},
+            "forms":[{"polyhedron":{"points":[[0,0,0],[100,0,0],[100,100,0],[0,100,0]],"faces":[[[0,1,2,3]]]},
+                "allow_surface":true,"texture_map":{"uv":[[0,0],[2,0],[2,1],[0,1]]}}]
+        });
+        let definition: ObjectDefinition = serde_json::from_value(data.clone()).unwrap();
+        let pieces = definition.pieces(&Default::default()).unwrap();
+        let piece = &pieces[0];
+        let Some(texture::Mapping::Vertices { uv, .. }) = piece.texture_map.as_deref() else { panic!("missing vertex UV") };
+        assert_eq!(uv.len(), 2);
+        for (&[x, y, _], pair) in piece.tris.iter().flatten().zip(uv.iter().flatten()) {
+            assert_eq!(*pair, [x / 50., y / 100.]);
+        }
+        data["forms"][0]["texture_map"]["uv"] = json!([[0, 0]]);
+        let bad: ObjectDefinition = serde_json::from_value(data).unwrap();
+        assert!(bad.check(&|_| true).is_err());
+    }
+
+    #[test]
+    fn part_uv_seam_survives_holes_parameter_edits_serialization_and_mirroring() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Bias","kind":"number","value":2,"instance":true}],"types":{"T":{}},
+            "forms":[{"allow_surface":true,"transforms":[{"scale":{"axis":[1,0,0],"origin":[0,0,0],"by":-1}}],
+                "polyhedron":{"points":[[0,0,0],[4,0,0],[4,4,0],[0,4,0],[1,1,0],[3,1,0],[3,3,0],[1,3,0],[-1,0,0]],
+                    "faces":[[[0,1,2,3],[4,7,6,5]],[[0,3,8]]]},
+                "texture_map":{"uv":[[0,0],[4,0],[4,4],[0,4],[1,1],[3,1],[3,3],[1,3],[-1,0],["Bias",0],["Bias",4]],
+                    "corner_indices":[0,1,2,3,4,7,6,5,9,10,8]}}]
+        }))
+        .unwrap();
+        f.check(&|_| true).unwrap();
+        f.rename_parameter("Bias", "Shift");
+        let saved = serde_json::to_value(f).unwrap();
+        assert_eq!(saved["forms"][0]["texture_map"]["uv"][9][0], "Shift");
+        let f: ObjectDefinition = serde_json::from_value(saved).unwrap();
+        f.check(&|_| true).unwrap();
+        for offset in [2., 5.] {
+            let values = f.values("T", &BTreeMap::from([("Shift".into(), json!(offset))])).unwrap();
+            let pieces = f.pieces(&values).unwrap();
+            let piece = &pieces[0];
+            let Some(texture::Mapping::Vertices { uv, reversed }) = piece.texture_map.as_deref() else { panic!("missing UV") };
+            assert!(*reversed);
+            assert_eq!(uv.len(), 9);
+            assert_eq!(piece.tris.len(), uv.len());
+            for (i, (tri, mut pairs)) in piece.tris.iter().zip(uv.iter().copied()).enumerate() {
+                pairs.swap(1, 2);
+                for (&[x, y, _], p) in tri.iter().zip(pairs) {
+                    let u = if i == 8 && x == 0. { offset } else { -x };
+                    assert_eq!(p, [u, y]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn part_uv_seam_follows_a_solids_outward_winding_and_rejects_bad_indices() {
+        let mut data = json!({
+            "types":{"T":{}},
+            "forms":[{"polyhedron":{"points":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],"faces":[[[0,1,2]],[[0,3,1]],[[0,2,3]],[[1,3,2]]]},
+                "texture_map":{"uv":[[0,0],[1,0],[0,1],[0,2]],"corner_indices":[0,1,2,0,3,1,0,2,3,1,3,2]}}]
+        });
+        let f: ObjectDefinition = serde_json::from_value(data.clone()).unwrap();
+        f.check(&|_| true).unwrap();
+        let pieces = f.pieces(&Default::default()).unwrap();
+        let piece = &pieces[0];
+        let Some(texture::Mapping::Vertices { uv, reversed }) = piece.texture_map.as_deref() else { panic!("missing UV") };
+        assert!(!*reversed);
+        assert_eq!(uv.len(), 4);
+        for (&[x, y, z], pair) in piece.tris.iter().flatten().zip(uv.iter().flatten()) {
+            assert_eq!(*pair, [x, y + z * 2.]);
+        }
+        for ids in
+            [json!([]), json!([0, 1, 2]), json!([0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 4]), json!([0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2, 0])]
+        {
+            data["forms"][0]["texture_map"]["corner_indices"] = ids;
+            let bad: ObjectDefinition = serde_json::from_value(data.clone()).unwrap();
+            assert!(bad.check(&|_| true).is_err());
+            assert!(bad.pieces(&Default::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn part_shadow_formulas_survive_rename_and_serialization_and_do_not_change_shape() {
+        let mut definition: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Flag","kind":"yesno","value":false,"instance":true}],
+            "types":{"T":{}},
+            "forms":[{"profile":[[0,0],[100,0],[100,50],[0,50]],"from":0,"to":40,
+                "shadow":{"cast_formula":"if(Flag,2,1)","receive_formula":"Flag"}}]
+        }))
+        .unwrap();
+        definition.rename_parameter("Flag", "West");
+        let stored = serde_json::to_string(&definition).unwrap();
+        let def: ObjectDefinition = serde_json::from_str(&stored).unwrap();
+        let piece = |flag| {
+            let values = def.values("T", &BTreeMap::from([("West".to_owned(), json!(flag))])).unwrap();
+            def.pieces(&values).unwrap().remove(0)
+        };
+        let (a, b) = (piece(false), piece(true));
+        assert_eq!(a.shadow.cast, visibility::ShadowCast::On);
+        assert!(!a.shadow.receive);
+        assert_eq!(b.shadow.cast, visibility::ShadowCast::Off);
+        assert!(b.shadow.receive);
+        assert_eq!(a.tris, b.tris);
+        assert_eq!(a.material, b.material);
+    }
+
+    #[test]
     fn plan_text_style_can_change_per_instance_without_modifying_the_type() {
         let mut f: ObjectDefinition = serde_json::from_value(json!({
             "parameters":[{"name":"Flag","kind":"yesno","value":false,"instance":true}],
@@ -5859,6 +6399,76 @@ mod tests {
 
     /// Each symbol alone, as a plan draws it (what a front end boxes and lights it by): its mark sized by the values, none where
     /// its Visible or its Visibility Settings leave it out, or past the end of the list; the marks of all are those of each.
+    #[test]
+    fn object_capacity_compact_fill_keeps_each_hole_in_one_region() {
+        let square = |x: i32, y: i32, d: i32| [[x, y], [x + d, y], [x + d, y + d], [x, y + d]];
+        let mut rings = vec![square(0, 0, 190)];
+        for i in 0..19 {
+            for j in 0..19 {
+                rings.push(square(10 * i + 2, 10 * j + 2, 6));
+            }
+        }
+        let object: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[], "types":{"T":{}}, "symbols":[{"fill":{"rings":rings,"ground":-1}}]
+        }))
+        .unwrap();
+        let values = object.values("T", &BTreeMap::new()).unwrap();
+        let marks = object.marks(&values).unwrap();
+        let [Mark::Fill { rings, .. }] = marks.as_slice() else { panic!() };
+        let before = crate::sketch::SPENT.with(std::cell::Cell::get);
+        let regions = mask_regions(rings);
+        let steps = crate::sketch::SPENT.with(std::cell::Cell::get) - before;
+        assert!(steps < 100_000, "{steps} steps for disjoint holes");
+        assert_eq!(regions.len(), 1);
+        assert_eq!(regions[0].holes.len(), 361);
+        assert_eq!(regions[0].area(), 190. * 190. - 361. * 36.);
+    }
+
+    #[test]
+    fn object_capacity_compact_fill_counts_circles_and_checks_hidden_boundaries() {
+        // Hidden: the capacity checks apply before evaluation or intersection tests.
+        let accepts = |count, corners, circles| {
+            let f: ObjectDefinition = serde_json::from_value(json!({
+                "parameters":[], "types":{"T":{}}, "symbols":[{"visible":0,"fill":{
+                    "rings":vec![vec![[0,0]; corners]; count],
+                    "circles":vec![json!({"centre":[1,1],"radius":1}); circles]
+                }}]
+            }))
+            .unwrap();
+            let values = f.values("T", &BTreeMap::new()).unwrap();
+            f.marks(&values).is_ok()
+        };
+        assert!(accepts(512, 8, 0));
+        assert!(!accepts(513, 3, 0));
+        assert!(accepts(509, 8, 1));
+        assert!(!accepts(510, 8, 1));
+        assert!(accepts(256, 17, 0));
+        assert!(!accepts(257, 17, 0));
+        assert!(!accepts(1, MAX_LOOP_POINTS + 1, 0));
+    }
+
+    #[test]
+    fn plan_points_validate_ids_and_coordinates_and_rename_their_inputs() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Span","value":70,"instance":true}],"types":{"T":{}},
+            "symbols":[{"line":[[0,0],[100,0]]}],
+            "plan_points":[{"at":["Span / 2",5],"source_id":17}]
+        }))
+        .unwrap();
+        f.check(&|_| true).unwrap();
+        f.rename_parameter("Span", "Length");
+        let v = f.values("T", &BTreeMap::from([("Length".into(), json!(350))])).unwrap();
+        assert_eq!(f.snap_points(&v).unwrap(), [P2(175., 5.)]);
+        assert_eq!(f.marks(&v).unwrap().len(), 1);
+        let mut f: ObjectDefinition = serde_json::from_value(serde_json::to_value(f).unwrap()).unwrap();
+        assert_eq!(f.plan_points[0].source_id, Some(17));
+        f.plan_points.push(f.plan_points[0].clone());
+        assert!(f.check(&|_| true).unwrap_err().contains("plan point ID"));
+        f.plan_points[1].source_id = None;
+        f.plan_points[1].at[0] = Expr::Formula("1 / 0".into());
+        assert!(f.check(&|_| true).unwrap_err().contains("plan point 2"));
+    }
+
     #[test]
     fn object_capacity_bounds_a_path_separately_from_a_triangulated_face() {
         let line: Vec<_> = (0..MAX_LINE_POINTS).map(|i| json!([i, 0])).collect();

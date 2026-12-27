@@ -6,6 +6,8 @@ use crate::object::Category;
 use crate::object::ObjectDefinition;
 use crate::object::Parameter;
 
+pub mod packages;
+
 /// Build a disposable object preview with one selectable element per part. Place them
 /// using the regular component rules, then sync and validate once. No undo history
 /// or intermediate copies of the growing scratch project are needed.
@@ -137,6 +139,8 @@ impl<'a> Target<'a> {
                 return Err(bad(c, format!("duplicate input {key}")));
             }
         }
+        let local = if p["shared"] == true { BTreeMap::new() } else { self.local() };
+        self.object.check_input_edits(self.variant, &local, &edits).map_err(|why| bad(c, why))?;
         Ok(edits)
     }
 }
@@ -163,17 +167,29 @@ pub(super) fn info(s: &mut Session, p: &Value) -> R {
     let t = Target::resolve(c, &s.model, p)?;
     let (linked, overridden) = s.model.variant_impact(t.key, t.variant);
     let set = &t.object.types[t.variant];
+    let local = t.local();
+    let states = t.object.input_states(t.variant, &local);
     let inputs: Vec<_> = t
         .fields()
-        .map(
-            |a| json!({"name":a.name,"kind":a.kind,"individual":a.instance,"input":a.input,"default":set.get(&a.name).unwrap_or(&a.value)}),
-        )
+        .map(|a| {
+            let mut field =
+                json!({"name":a.name,"kind":a.kind,"individual":a.instance,"input":a.input,"default":set.get(&a.name).unwrap_or(&a.value)});
+            if let Some(state) = states.get(&a.name) {
+                field["locked"] = json!(state.locked);
+                field["hidden"] = json!(state.hidden);
+                field["controls"] = json!(state.controls);
+            }
+            field
+        })
         .collect();
     let clearance =
         t.id.and_then(|id| s.model.opening_clearance(id, 0., None, None)).map(|(width, other)| json!({"width_mm":width,"neighbour":other}));
     let grips = t.id.filter(|_| t.same()).map(|id| s.model.object_plan_grips(id)).unwrap_or_default();
     let mut result = json!({"object":t.key,"library_id":t.object.library_id,"variant":t.variant,"grips":grips,"variants":t.object.types.keys().collect::<Vec<_>>(),"clearance":clearance,
-        "category":t.object.category,"adaptive":t.object.adaptive.is_some(),"inputs": inputs,"local":t.local(),"linked":linked,"overridden":overridden});
+        "category":t.object.category,"adaptive":t.object.adaptive.is_some(),"inputs": inputs,"local":local,"linked":linked,"overridden":overridden});
+    if let Some(source) = &t.object.library_source {
+        result["library_source"] = json!(source);
+    }
     if flag(c, p, "source")? {
         let id = t.id.ok_or("source values require a placement id")?;
         result["source"]=s.model.source_parameters(id).map_or(Value::Null,|(origin,fields)|{
@@ -660,7 +676,7 @@ fn load_one(s: &mut Session, definition: &Value, materials: &Value, update: bool
 }
 
 pub(super) fn export(s: &mut Session, p: &Value) -> R {
-    use crate::{favorites::MaterialEntry, project_file};
+    use crate::project_file;
     use openarchistudio_oas as oas;
     let c = "object_export";
     only(c, p, &["path", "objects", "license", "origin"])?;
@@ -681,44 +697,21 @@ pub(super) fn export(s: &mut Session, p: &Value) -> R {
         if !seen.insert(key) {
             return Err(bad(c, format!("duplicate object {key}")));
         }
-        let f = &s.model.objects[key];
-        // Carry the actual part identities for lossless transfer and use a
-        // separate content hash to compare independent installations.
-        let mut data = serde_json::to_value(f).map_err(|e| bad(c, e))?;
-        data["name"] = json!(key);
-        if f.library_id.is_empty() {
+        let record = packages::record(&s.model, key, &s.model.objects[key], package, || {
             let guid = s.model.library.guid(&LibKind::Object, key).ok_or("missing object GUID")?;
-            data["library_id"] = json!(format!("project.{guid}"));
-        }
-        let source = oas::encode(data)?;
-        if !source["id"].as_str().is_some_and(|s| s.len() <= 256 && !s.contains(['/', '\\'])) {
-            return Err(bad(c, "invalid object ID"));
-        }
-        let mut used = BTreeSet::new();
-        if package {
-            for name in f.materials() {
-                if !name.is_empty()
-                    && let Some(mat) = MaterialEntry::of(&s.model, name)
-                {
-                    used.insert(name);
-                    materials.entry(name).or_insert(mat);
-                }
-            }
-        }
-        let content = crate::files::object_source(key, &f.portable_object())?;
-        catalogue.push(json!({"name":key,"id":source["id"],"revision":oas::revision(&source),"content_revision":oas::revision(&content),"materials":used}));
-        left = left.checked_sub(source.to_string().len()).ok_or("library too large")?;
-        defs.push(source);
+            Ok(format!("project.{guid}"))
+        })
+        .map_err(|e| bad(c, e))?;
+        left = left.checked_sub(record.source.to_string().len()).ok_or("library too large")?;
+        catalogue.push(record.item);
+        materials.extend(record.materials);
+        defs.push(record.source);
     }
     let bytes = if package {
-        let manifest = json!({"oaslib":oas::VERSION,"objects":catalogue,"origin":string(c,p,"origin")?,"license":string(c,p,"license")?});
-        let manifest = serde_json::to_vec(&manifest).map_err(|e| bad(c, e))?;
+        let manifest = json!({"oaslib":oas::PACKAGE_VERSION,"objects":catalogue,
+            "origin":string(c,p,"origin")?,"license":string(c,p,"license")?});
         let objects = serde_json::to_vec(&defs).map_err(|e| bad(c, e))?;
-        let assets = serde_json::to_vec(&materials).map_err(|e| bad(c, e))?;
-        if manifest.len() + objects.len() + assets.len() > oas::MAX_PACKAGE {
-            return Err(bad(c, "library too large"));
-        }
-        project_file::zip_files(&[("manifest.json", &manifest, true), ("objects.json", &objects, true), ("materials.json", &assets, true)])?
+        packages::archive(&manifest, &objects, &materials, oas::MAX_PACKAGE).map_err(|e| bad(c, e))?
     } else {
         let formatted = serde_json::to_vec_pretty(&defs[0]).map_err(|e| bad(c, e))?;
         if formatted.len() <= oas::MAX_PACKAGE {

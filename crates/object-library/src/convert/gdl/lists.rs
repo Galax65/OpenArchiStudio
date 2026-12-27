@@ -177,13 +177,34 @@ pub(in crate::convert) fn told(
     entry: &Entry,
     scripts: &source::Scripts,
     b: &mut Builder,
-) -> BTreeMap<String, List> {
-    if !scripts.by_role.get("VLSC").is_some_and(|script| script.to_ascii_lowercase().contains("values")) {
-        return BTreeMap::new();
+) -> (BTreeMap<String, List>, access::Access) {
+    let source = scripts.by_role.get("VLSC").map(|script| script.to_ascii_lowercase()).unwrap_or_default();
+    let ui = scripts.by_role.get("UISC").is_some_and(|script| !script.trim().is_empty());
+    let rules = source.contains("lock") || source.contains("hideparameter") || source.contains("call");
+    if !rules && !ui && !source.contains("values") {
+        return Default::default();
     }
     let mut issues = Vec::new();
-    let mut context = Context { lists: Some(Lists::default()), ..Context::new(catalog, loaded, &mut issues) };
+    let mut context = Context {
+        lists: Some(Lists::default()),
+        access: rules.then(access::Access::default),
+        ..Context::new(catalog, loaded, &mut issues)
+    };
     let vars = b.vars.clone();
-    context.settings(b, entry, scripts, &vars);
-    context.lists.take().map(|lists| lists.finish(b)).unwrap_or_default()
+    if rules || source.contains("values") {
+        context.settings(b, entry, scripts, &vars);
+    }
+    let lists = context.lists.take().map(|lists| lists.finish(b)).unwrap_or_default();
+    if ui {
+        b.vars = vars;
+        context.dialog = true;
+        context.access.get_or_insert_default();
+        let origin = context.origins[0].clone();
+        if context.run(b, entry, scripts, "UISC", origin).is_err()
+            && let Some(access) = &mut context.access
+        {
+            access.partial = true;
+        }
+    }
+    (lists, context.access.unwrap_or_default())
 }

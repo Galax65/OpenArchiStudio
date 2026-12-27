@@ -1027,7 +1027,7 @@ impl ObjectEditor {
     /// holes and islands as they nest), each loop as its points (an arc as its chords), the region's; a new region symbol
     /// last, selected, or the one edited keeping all else it has (its pattern, colour, Visible and the rest).
     fn finish_region(&mut self, index: Option<usize>, units: openarchistudio_core::units::Units) -> Result<(), String> {
-        use openarchistudio_core::object::{MAX_LOOP_POINTS, MAX_LOOPS, MAX_SYMBOL_POINTS};
+        use openarchistudio_core::object::{MAX_LOOP_POINTS, MAX_SYMBOL_POINTS, max_fill_loops};
         let Some(s) = self.sketch.as_mut() else { return Ok(()) };
         let lines = s.boundary();
         let profile = match openarchistudio_core::sketch::solve(&lines) {
@@ -1044,11 +1044,13 @@ impl ObjectEditor {
             .flat_map(|r| std::iter::once(&r.outer).chain(&r.holes))
             .map(|ring| ring.iter().map(|p| [n(p.0), n(p.1)]).collect())
             .collect();
-        if loops.iter().map(Vec::len).sum::<usize>() > MAX_SYMBOL_POINTS {
+        let points = loops.iter().map(Vec::len).sum::<usize>();
+        if points > MAX_SYMBOL_POINTS {
             return Err(tf("A filled region takes up to {} points in total.", &[&MAX_SYMBOL_POINTS.to_string()]));
         }
-        if loops.len() > MAX_LOOPS || loops.iter().any(|l| l.len() > MAX_LOOP_POINTS) {
-            let most = [MAX_LOOPS.to_string(), MAX_LOOP_POINTS.to_string()];
+        let limit = max_fill_loops(points);
+        if loops.len() > limit || loops.iter().any(|l| l.len() > MAX_LOOP_POINTS) {
+            let most = [limit.to_string(), MAX_LOOP_POINTS.to_string()];
             return Err(tf(
                 "A filled region takes up to {} loops of up to {} points each: draw fewer, or with fewer arcs.",
                 &[&most[0], &most[1]],

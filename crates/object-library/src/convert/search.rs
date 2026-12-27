@@ -1531,7 +1531,8 @@ mod tests {
         // A structural preview could not release either input. With the
         // whole script only the vertex count is needed for the wall cut.
         let both = BTreeSet::from(["Count", "Sill"].map(str::to_owned));
-        let found = restore_cut(&run, run(both.clone()).unwrap(), both.clone(), BTreeSet::new(), |_| unreachable!());
+        let unexpected = |_: &BTreeSet<String>| -> BTreeSet<String> { panic!("restoring the cut should use the existing placement") };
+        let found = restore_cut(&run, run(both.clone()).unwrap(), both.clone(), BTreeSet::new(), unexpected);
         assert_eq!(found.builder.used(), BTreeSet::from(["Sill".to_owned()]));
         assert_eq!(found.held, BTreeSet::from(["Count".to_owned()]));
         let no_cut = |held| {
@@ -1539,7 +1540,7 @@ mod tests {
             lost.builder.data["forms"][0]["cuts"] = json!(null);
             Ok(lost)
         };
-        let found = restore_cut(&no_cut, run(both.clone()).unwrap(), both.clone(), BTreeSet::new(), |_| unreachable!());
+        let found = restore_cut(&no_cut, run(both.clone()).unwrap(), both.clone(), BTreeSet::new(), unexpected);
         assert_eq!(found.held, both);
     }
 
@@ -1734,11 +1735,10 @@ mod tests {
             b.input("Input_Frame_Length", "length", json!(5))?;
             b.data["forms"] = json!([{"to":"Input_Frame_Length"}]);
             let mut stopped = false;
-            for name in fields.into_iter().filter(|name| !held.contains(*name)) {
+            if let Some(name) = fields.into_iter().find(|name| !held.contains(*name)) {
                 b.input(name, "number", json!(1))?;
                 b.need(name);
                 stopped = true;
-                break;
             }
             if !held.contains(editable) {
                 b.input(editable, "angle", json!(5))?;

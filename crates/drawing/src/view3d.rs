@@ -252,6 +252,7 @@ impl PreparedSolids {
 pub mod caps;
 
 pub mod fragments;
+mod mapping;
 
 pub mod picking;
 
@@ -1308,6 +1309,8 @@ pub struct Scene {
     /// Each element's pattern frame — where its top's model pattern starts and how far it is turned, degrees
     /// counter-clockwise — so the texture a ground shows in 3D turns with the pattern a plan draws.
     pub frames: BTreeMap<Id, [f64; 3]>,
+    /// Only ranges that override the normal world-space texture projection.
+    mappings: mapping::Maps,
     /// The edges a wireframe draws, found when one is first asked for.
     edges: OnceLock<Vec<(usize, [P3; 2])>>,
     /// Its triangles in a hierarchy of boxes, in runs, made when a pick first asks ([`screen`]): what is near a pixel.
@@ -1885,6 +1888,7 @@ impl Scene {
             return None;
         }
         let (masses, levels, scans) = whole_model(m, &made.spans);
+        let mappings = mapping::Maps::for_scene(m, &made.spans, &made.tris, &made.skins, cancelled)?;
         Some(Scene {
             joins,
             tris: made.tris,
@@ -1894,6 +1898,7 @@ impl Scene {
             shared: made.shared,
             skins: made.skins,
             frames: pattern_frames(m),
+            mappings,
             masses,
             levels,
             boxes: scope_boxes(m),
@@ -2119,6 +2124,7 @@ impl Scene {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let spin = move |v: P3| [v[0] * cos - v[1] * sin, v[0] * sin + v[1] * cos, v[2]];
         let turn = move |p: P3| spin(sub(p, about));
+        self.mappings.turn(turn, spin);
         let tris: Vec<Tri> = std::mem::take(&mut self.tris)
             .into_list()
             .into_iter()
@@ -2161,6 +2167,7 @@ impl Scene {
             shared: tris::Shared::default(),
             skins: Vec::new(),
             frames: BTreeMap::new(),
+            mappings: Default::default(),
             masses: BTreeSet::new(),
             levels: Vec::new(),
             boxes: Vec::new(),
@@ -3680,7 +3687,7 @@ impl Scene {
                     if i % 4096 == 0 && cancelled() {
                         break;
                     }
-                    if z.is_finite() {
+                    if z.is_finite() && self.tris.receives_shadow(hit[i] as usize) {
                         let p = [(i % w) as f64 + 0.5, (i / w) as f64 + 0.5, f64::from(z)];
                         mask[i] = map.occluded(document::sun::unproject(&camera, p));
                     }
@@ -3770,10 +3777,15 @@ impl Scene {
             if !plain && colour(&tri) != tri.color {
                 return None;
             }
-            let [ox, oy, turn] = self.frames.get(&tri.owner).copied().unwrap_or([0.0, 0.0, 0.0]);
-            let [across, up, n] = basis(&tri, turn);
             let (x, y) = ((k % w) as f64 + 0.5, (k / w) as f64 + 0.5);
             let at = cam.point_at((x, y), f64::from(z));
+            if !self.mappings.is_empty()
+                && let Some(color) = self.mappings.at(t, &tri, at, sampler, foot)
+            {
+                return Some(color);
+            }
+            let [ox, oy, turn] = self.frames.get(&tri.owner).copied().unwrap_or([0.0, 0.0, 0.0]);
+            let [across, up, n] = basis(&tri, turn);
             // A ground's pattern starts where a plan's does; a wall's or a roof's is anchored to the world.
             let p = if n[2] > PAVED { [at[0] - ox, at[1] - oy, at[2]] } else { at };
             Some(sampler.at(dot(p, across), dot(p, up), foot))
@@ -5198,6 +5210,52 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn part_shadow_only_the_requested_form_casts_and_the_receiver_can_opt_out() {
+        use serde_json::json;
+        // At 45 degrees from +X, the box at x = 200 and z = 200 shades the centre of the base.
+        // It is invisible to the shadow ray only when its policy says so. Both pieces share one owner.
+        let draw = |cast: &str, receive: bool| {
+            let mut m = Model::new("Sun");
+            let object = serde_json::from_value(json!({
+                "types":{"T":{}},
+                "forms":[
+                    {"profile":[[-300,-300],[300,-300],[300,300],[-300,300]],"from":-20,"to":0,
+                        "shadow":{"cast":"off","receive":receive}},
+                    {"profile":[[115,-85],[285,-85],[285,85],[115,85]],"from":180,"to":200,
+                        "shadow":{"cast":cast,"receive":true}}
+                ]
+            }))
+            .unwrap();
+            m.objects.insert("Sample".into(), object);
+            let level = m.guid(m.levels()[0].0);
+            let component = serde_json::from_value(json!({"object":"Sample","variant":"T","level":level,"at":[0,0]})).unwrap();
+            let id = m.insert(Element::Component(component));
+            let scene = Scene::new(&m);
+            let mut look = Look::default();
+            look.sun.shadows = true;
+            look.sun.azimuth = 0.;
+            look.sun.altitude = 45.;
+            let camera = Camera { width: 128, height: 128, azimuth: 0., elevation: 90., target: [0.; 3], scale: 0.15, lens: None };
+            let map = document::sun::Map::new(&scene, &look, &camera.projector(), &|| false);
+            assert_eq!(map.is_some_and(|s| s.occluded([0., 0., 0.])), cast != "off");
+            let image = scene.render_in(&camera, &[], &look);
+            let centre = 64 * 128 + 64;
+            assert_eq!(image.owners[image.hit[centre] as usize], id);
+            (scene.tris.len(), image.rgba[centre * 4], image.depth[centre])
+        };
+        let lit = draw("off", true);
+        let shade = draw("on", true);
+        let ignored = draw("on", false);
+        let normal = draw("auto", true);
+        assert!(lit.0 > 0);
+        assert_eq!(shade, normal);
+        assert_eq!((lit.0, lit.2), (shade.0, shade.2));
+        assert_eq!((lit.0, lit.2), (ignored.0, ignored.2));
+        assert!(shade.1 < lit.1, "the receiver should darken");
+        assert_eq!(lit.1, ignored.1);
+    }
 
     #[test]
     fn a_framing_members_top_and_bottom_are_one_face_each_and_two_members_never_share_one() {

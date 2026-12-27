@@ -6,6 +6,12 @@ use reckon::{Body, P3, known};
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Faces {
     points: Vec<(Frame, [String; 3])>,
+    /// An explicit texture coordinate must be present at every vertex of a textured mesh.
+    uv: Vec<[String; 2]>,
+    /// Explicit polygon coordinates override TEVE only for that face.
+    face_uv: BTreeMap<usize, Vec<[String; 2]>>,
+    mapping: Option<Value>,
+    custom: bool,
     edges: Vec<[usize; 2]>,
     /// Each face's outline, then its holes, by point.
     rings: Vec<Vec<Vec<usize>>>,
@@ -67,12 +73,17 @@ impl Faces {
         self.points.is_empty() && self.edges.is_empty() && self.rings.is_empty()
     }
 
-    pub(super) fn point(&mut self, frame: &Frame, at: &[String]) -> Result<()> {
+    pub(super) fn point(&mut self, frame: &Frame, at: &[String], textured: bool) -> Result<()> {
         let [x, y, z, ..] = at else { return Err("invalid vertex".into()) };
         if self.points.len() >= Body::CORNERS {
             return Err("body limit".into());
         }
         self.points.push((frame.clone(), [mm(x), mm(y), mm(z)]));
+        // A mixture of VERT and TEVE disables vertex mapping for this body.
+        if textured && self.uv.len() + 1 == self.points.len() {
+            let [_, _, _, u, v] = at else { return Err("invalid textured vertex".into()) };
+            self.uv.push([u.clone(), v.clone()]);
+        }
         Ok(())
     }
 
@@ -85,6 +96,9 @@ impl Faces {
         if self.points.len() >= Body::CORNERS {
             return Err("body limit".into());
         }
+        if self.uv.len() == self.points.len() {
+            self.uv.append(&mut vertex.uv);
+        }
         self.points.append(&mut vertex.points);
         Ok(())
     }
@@ -92,7 +106,14 @@ impl Faces {
     /// One set of indexed faces, with the position of each vertex selected
     /// by the original condition. Never infer correspondence by proximity.
     pub(super) fn join(mut self, b: &mut Builder, test: &str, other: Self, mismatch: &str) -> Result<Self> {
-        if self.points.len() != other.points.len() || self.edges != other.edges || self.rings != other.rings {
+        if self.points.len() != other.points.len()
+            || self.edges != other.edges
+            || self.rings != other.rings
+            || self.uv.len() != other.uv.len()
+            || self.face_uv.keys().ne(other.face_uv.keys())
+            || self.mapping != other.mapping
+            || self.custom != other.custom
+        {
             return Err(mismatch.to_owned());
         }
         if self == other {
@@ -103,6 +124,16 @@ impl Faces {
             return Err(mismatch.to_owned());
         }
         let test = b.shared.keep(test.to_owned())?;
+        let pairs = self.uv.iter_mut().chain(self.face_uv.values_mut().flatten());
+        let alternatives = other.uv.into_iter().chain(other.face_uv.into_values().flatten());
+        for (pair, alt) in pairs.zip(alternatives) {
+            for (here, there) in pair.iter_mut().zip(alt) {
+                if *here != there {
+                    b.step()?;
+                    *here = coordinate(&b.shared, &test, here, &there)?;
+                }
+            }
+        }
         for ((frame, point), (mut alternate, mut q)) in self.points.iter_mut().zip(other.points) {
             if *frame == alternate && *point == q {
                 continue;
@@ -125,6 +156,25 @@ impl Faces {
             }
         }
         Ok(self)
+    }
+
+    pub(super) fn wrap(&mut self, b: &mut Builder, frame: &Frame, first: usize, op: &str, args: &[String]) -> Result<()> {
+        let Some(mapping) = mapping::projection(b, frame, op, args, |raw| {
+            let i = place(index(raw)?.checked_abs().ok_or("invalid texture vertex")?, self.points.len())?;
+            Ok(self.points[i].clone())
+        })?
+        else {
+            self.custom = true;
+            return Ok(());
+        };
+        if self.rings.is_empty() && first < mapping::count(b) {
+            mapping::attach(b, first, &mapping)
+        } else if self.rings.is_empty() {
+            Err("no preceding body".into())
+        } else {
+            self.mapping = Some(mapping);
+            Ok(())
+        }
     }
 
     pub(super) fn edge(&mut self, args: &[String]) -> Result<()> {
@@ -164,9 +214,32 @@ impl Faces {
         Ok(())
     }
 
+    /// One pair per directed edge's starting vertex. The zero that
+    /// separates holes names no vertex and contributes no texture sample.
+    pub(super) fn textured_face(&mut self, triples: &[String]) -> Result<()> {
+        let (triples, tail) = triples.as_chunks::<3>();
+        if !tail.is_empty() {
+            return Err("invalid textured face".into());
+        }
+        let mut edges = Vec::new();
+        let mut pairs = Vec::new();
+        for [edge, u, v] in triples {
+            edges.push(edge.clone());
+            if index(edge)? != 0 {
+                pairs.push([u.clone(), v.clone()]);
+            }
+        }
+        let n = self.rings.len();
+        self.face(&edges)?;
+        if self.rings.len() > n {
+            self.face_uv.insert(n, pairs);
+        }
+        Ok(())
+    }
+
     /// Draw what has been described, in the axes its points share.
     pub(super) fn finish(&mut self, b: &mut Builder) -> Result<()> {
-        let Self { points, rings, .. } = std::mem::take(self);
+        let Self { points, rings, uv, face_uv, mapping, custom, .. } = std::mem::take(self);
         let Some((frame, _)) = points.first().filter(|_| !rings.is_empty()) else { return Ok(()) };
         let mut frame = frame.clone();
         let together = points.iter().all(|(other, _)| *other == frame);
@@ -192,7 +265,27 @@ impl Faces {
             b.step()?;
             body.face(face.iter().map(|ring| ring.iter().map(|i| at[*i]).collect::<Vec<_>>()));
         }
-        body.draw(b, &frame)
+        let explicit = custom || uv.len() == points.len() || !face_uv.is_empty();
+        let mut local = None;
+        if !face_uv.is_empty() {
+            let global = mapping.is_none() && uv.len() == points.len();
+            local = mapping::by_corner(&at, &rings, |face, corner, v| match face_uv.get(&face) {
+                Some(pairs) => pairs.get(corner),
+                None if global => uv.get(v),
+                None => None,
+            });
+            b.texture_issue |= local.is_none();
+        }
+        let mapping = local.or(mapping).or_else(|| mapping::vertices(&uv, &at, body.len(), &rings));
+        b.texture_issue |= explicit && mapping.is_none();
+        let first = mapping::count(b);
+        body.draw(b, &frame)?;
+        if let Some(mapping) = mapping
+            && mapping::attach(b, first, &mapping).is_err()
+        {
+            b.texture_issue = true;
+        }
+        Ok(())
     }
 }
 
@@ -234,11 +327,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn part_uv_conditional_vertices_keep_corresponding_pairs_or_reject_missing_mapping() {
+        let mut b = Builder::new();
+        let vertex = |u: &str| {
+            let mut face = Faces::default();
+            face.point(&Frame::default(), &["0", "1", "2", u, "0"].map(str::to_owned), true).unwrap();
+            face
+        };
+        let mut full = Faces::default();
+        full.append_vertex(vertex("0")).unwrap();
+        full.append_vertex(vertex("1").join(&mut b, "Flag", vertex("2"), "conditional face").unwrap()).unwrap();
+        assert_eq!(full.uv.len(), 2);
+        assert_eq!(full.uv[1], ["if(Flag,1,2)", "0"]);
+        let mut partial = full.clone();
+        partial.uv.pop();
+        assert_eq!(full.join(&mut b, "Flag", partial, "conditional face").err().as_deref(), Some("conditional face"));
+    }
+
+    #[test]
     fn alternative_face_axes_refuse_different_vertex_counts_edges_or_rings() {
         let mut b = Builder::new();
         let mut original = Faces::default();
         for p in [["0", "0", "0"], ["1", "0", "0"], ["0", "1", "0"]] {
-            original.point(&Frame::default(), &p.map(str::to_owned)).unwrap();
+            original.point(&Frame::default(), &p.map(str::to_owned), false).unwrap();
         }
         original.edges = vec![[0, 1], [1, 2], [2, 0]];
         original.rings = vec![vec![vec![0, 1, 2]]];

@@ -80,6 +80,147 @@ fn ordered_corner_takeoff_shares_only_the_common_height_and_keeps_the_mitre() {
 }
 
 #[test]
+fn ordered_corner_takeoff_ignores_bodies_that_miss_the_reference_segment() {
+    // Only the second wall reaches the first's axis. The low strip
+    // stops just short, and the far end lies within a wall's width
+    // without reaching that wall's axis.
+    let mut s = session(
+        r#"wall {"points":[[4000,0],[0,0]],"height":3000,"takeoff_order":[2,1]}
+           wall {"points":[[0,0],[0,4000]],"height":3000,"takeoff_order":[2,2]}
+           wall {"points":[[0,10],[0,2000]],"height":150,"takeoff_order":[2,3]}
+           wall {"points":[[4050,-1000],[4050,1000]],"height":3000,"takeoff_order":[2,4]}"#,
+    );
+    let before = outline(&s.model, 100002);
+    let check = |s: &Session, len: f64| {
+        let q = s.model.quantities(100002).unwrap();
+        assert_eq!(q.areas.net, len * 3000.);
+        assert_eq!(q.volume, len * 3000. * 200.);
+        assert_eq!(outline(&s.model, 100002), before);
+    };
+    check(&s, 4100.);
+    s.script(r#"modify {"id":100002,"takeoff_order":[2,5]}"#).unwrap();
+    check(&s, 3900.);
+    s.script("undo").unwrap();
+    check(&s, 4100.);
+    s.script("redo").unwrap();
+    check(&s, 3900.);
+}
+
+#[test]
+fn ordered_corner_takeoff_retains_a_crossing_inside_the_end() {
+    // Neither end touches the other axis. The reference segments
+    // actually cross 20 mm inside the first wall, so this is a tee.
+    let mut s = session(
+        r#"wall {"points":[[0,0],[4000,0]],"height":3000,"takeoff_order":[2,1]}
+           wall {"points":[[3980,-1000],[3980,1000]],"height":3000,"takeoff_order":[2,2]}"#,
+    );
+    let ordered = s.model.volume(100002).unwrap();
+    s.script(r#"modify {"id":100002,"takeoff_order":null}"#).unwrap();
+    assert_eq!(ordered, s.model.volume(100002).unwrap());
+}
+
+#[test]
+fn ordered_corner_takeoff_counts_a_linked_run_once_at_its_first_position() {
+    let mut s = session(
+        r#"wall {"points":[[0,0],[0,-4000]],"location":"interior-finish","height":3000,"takeoff_order":[2,1]}
+           wall {"points":[[2000,0],[0,0]],"location":"interior-finish","height":3000,"takeoff_order":[2,2]}
+           wall {"points":[[0,0],[0,-4000]],"location":"interior-finish","height":3000,"takeoff_order":[2,3]}"#,
+    );
+    let owner = s.model.guid(100004);
+    let Some(Element::Wall(shadowed)) = s.model_mut().elements.get_mut(100002) else { panic!("missing wall") };
+    shadowed.contacts.push(owner);
+    s.model_mut().resolve();
+    let lengths = |s: &Session| [100002, 100003, 100004].map(|id| s.model.volume(id).unwrap() / 600_000.);
+    assert_eq!(lengths(&s), [0., 1800., 4000.]);
+    s.script(r#"modify {"id":100002,"takeoff_order":[2,4]}"#).unwrap();
+    assert_eq!(lengths(&s), [0., 2000., 3800.]);
+    s.script("undo").unwrap();
+    assert_eq!(lengths(&s), [0., 1800., 4000.]);
+    s.script("redo").unwrap();
+    assert_eq!(lengths(&s), [0., 2000., 3800.]);
+}
+
+#[test]
+fn ordered_corner_takeoff_separates_a_straight_continuation_from_a_return_above_it() {
+    let mut s = session(
+        r#"wall {"points":[[4000,0],[0,0]],"height":5000,"takeoff_order":[2,1]}
+           wall {"points":[[0,0],[-4000,0]],"height":3000,"takeoff_order":[2,4]}
+           wall {"points":[[0,0],[0,4000]],"base_offset":3000,"height":2000,"takeoff_order":[2,2]}"#,
+    );
+    let corner = |s: &Session| {
+        [100002, 100003, 100004].map(|id| {
+            let q = s.model.quantities(id).unwrap();
+            (q.areas.net / 1e6, q.volume / 1e9)
+        })
+    };
+    let before = outline(&s.model, 100002);
+    // Below 3000 the two straight runs meet square. Above it the
+    // earlier wall owns 100 mm beyond the corner's reference point.
+    let first = [(20.2, 4.04), (12., 2.4), (7.8, 1.56)];
+    let last = [(19.8, 3.96), (12., 2.4), (8.2, 1.64)];
+    let check = |s: &Session, expected: [(f64, f64); 3]| {
+        for ((area, volume), (a, v)) in corner(s).into_iter().zip(expected) {
+            assert_eq!(area, a);
+            // The same cuboid can be summed in a different order at a return.
+            assert!((volume - v).abs() <= 2. * f64::EPSILON * v, "{volume} vs {v}");
+        }
+    };
+    check(&s, first);
+    s.script(r#"modify {"id":100002,"takeoff_order":[2,3]}"#).unwrap();
+    check(&s, last);
+    assert_eq!(outline(&s.model, 100002), before);
+    s.script("undo").unwrap();
+    check(&s, first);
+    s.script("redo").unwrap();
+    check(&s, last);
+
+    // Where all three stand, the stem meets a continuous run.
+    s.script(r#"modify {"id":100003,"height":5000}"#).unwrap();
+    let tee = corner(&s);
+    s.script(r#"modify {"id":100002,"takeoff_order":[2,1]}"#).unwrap();
+    assert_eq!(corner(&s), tee);
+}
+
+#[test]
+fn ordered_corner_takeoff_leaves_both_runs_whole_when_their_ends_touch_side_to_side() {
+    // The second wall's inner face is at x = 4000, where the first
+    // wall stops. There is a common face but no overlap to apportion.
+    let s = session(
+        r#"wall {"points":[[0,0],[4000,0]],"location":"exterior-finish","height":3000,"takeoff_order":[1,1]}
+           wall {"points":[[4200,0],[4200,-1000]],"location":"exterior-finish","height":3000,"takeoff_order":[1,2]}"#,
+    );
+    for (id, area) in [(100002, 12.), (100003, 3.)] {
+        let q = s.model.quantities(id).unwrap();
+        assert_eq!(q.areas.net, area * 1e6);
+        assert_eq!(q.volume, area * 2e8);
+    }
+}
+
+#[test]
+fn ordered_corner_takeoff_does_not_extend_a_short_return_past_a_flush_joint() {
+    // The short return occupies x < 0. Its continuation and the
+    // transverse wall fill x >= 0 and stop at the same end plane.
+    let mut s = session(
+        r#"type {"category":"wall","name":"Pier","thickness":1000}
+           type {"category":"wall","name":"Return","thickness":800}
+           wall {"points":[[0,0],[-400,0]],"location":"exterior-finish","type":"Pier","height":3000,"takeoff_order":[1,1]}
+           wall {"points":[[400,200],[0,200]],"location":"exterior-finish","type":"Return","height":3000,"takeoff_order":[1,2]}
+           wall {"points":[[0,-3000],[0,200]],"location":"exterior-finish","height":3000,"takeoff_order":[1,3]}"#,
+    );
+    let whole = |s: &Session| {
+        let q = s.model.quantities(100002).unwrap();
+        assert_eq!(q.areas.net, 1_200_000.);
+        assert_eq!(q.volume, 1_200_000_000.);
+    };
+    let before = outline(&s.model, 100002);
+    whole(&s);
+    s.script(r#"modify {"id":100002,"takeoff_order":null}"#).unwrap();
+    assert_eq!(outline(&s.model, 100002), before);
+    s.script("undo").unwrap();
+    whole(&s);
+}
+
+#[test]
 fn a_taller_wall_closes_the_corner_square_over_the_lower_one_it_mitres_with() {
     // An L: the east wall 3000 high, the north one 6000. Below 3000 they mitre; above, the north wall's end is square,
     // flush with the east wall's outer face, with no 45° face over the lower wall's top.

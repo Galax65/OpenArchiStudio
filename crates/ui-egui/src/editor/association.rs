@@ -78,8 +78,9 @@ impl Rows<'_> {
                     Slot::Visible => Some(&mut f.visible),
                     Slot::Material => Some(&mut f.material),
                     Slot::Centre(k) => f.circle.get_mut(k),
+                    Slot::Radius if f.inscription.is_some() => f.inscription.as_mut().map(|l| &mut l.height),
                     Slot::Radius => f.circle.get_mut(2),
-                    Slot::Rotation => None,
+                    Slot::Rotation => f.inscription.as_mut().map(|l| &mut l.angle),
                 }
             }
             Field::Symbol(slot) => {

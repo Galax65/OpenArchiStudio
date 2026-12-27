@@ -1,5 +1,6 @@
 //! Translate a bounded subset of GDL. Unresolved expressions never become zero.
 use super::*;
+pub(super) mod access;
 mod algebra;
 mod array;
 mod bent;
@@ -19,7 +20,9 @@ mod frame;
 pub(super) mod labels;
 mod leaning;
 pub(super) mod lists;
+mod mapping;
 mod mass;
+pub(super) mod materials;
 mod polyops;
 mod prism;
 mod profiles;
@@ -31,6 +34,7 @@ mod settings;
 mod skin;
 mod spline;
 use frame::Frame;
+use openarchistudio_oas::{FILL_DISC_SIDES, MAX_COMPACT_FILL_POINTS, MAX_LOOP_POINTS, max_fill_loops};
 
 /// When the plan script projects the model: never, always, for the inputs that
 /// pass a test, or in a view of its own that the model's top view is not.
@@ -311,9 +315,14 @@ pub(super) fn translate(
             stopped[index] = false;
             if index == 1 {
                 ctx.projection = Projection::Never;
+                b.plan_points.clear();
             }
             if let Err(e) = ctx.cases(b, entry, scripts, role, &inputs, 0) {
                 stopped[index] = true;
+                if index == 1 && !b.plan_points.is_empty() {
+                    b.plan_points.clear();
+                    ctx.warn("hotspot2 requires mapping");
+                }
                 // The preview retries only an empty view. When a speculative
                 // replacement must finish both views, a stopped nonempty
                 // model already rules it out. Keep inspecting both views
@@ -343,8 +352,14 @@ pub(super) fn translate(
     {
         chain_lines(lines);
     }
+    if b.lettering.estimated_width.get() {
+        ctx.warn("widths of texts estimated from the usual width of letters");
+    }
     if b.lettering.used_defaults.get() {
         ctx.warn("label text formatting uses default settings where the placement supplied none");
+    }
+    if b.texture_issue {
+        ctx.warn("texture coordinates require mapping");
     }
     if !b.unset.borrow().is_empty() {
         let names: Vec<_> = b.unset.borrow().iter().take(8).map(|name| short(name)).collect();
@@ -367,7 +382,7 @@ pub(super) fn translate(
 fn chain_lines(lines: &mut Vec<Value>) {
     for mut item in std::mem::take(lines) {
         if let Some(last) = lines.last_mut()
-            && ["visible", "repeat", "pen", "style"].iter().all(|key| last.get(key) == item.get(key))
+            && ["visible", "repeat", "pen", "style", "order"].iter().all(|key| last.get(key) == item.get(key))
             && let Some(previous) = last.get_mut("line").and_then(Value::as_array_mut)
             && let Some(next) = item.get_mut("line").and_then(Value::as_array_mut)
             && next.len() == 2
@@ -500,6 +515,10 @@ const BODIES: &[&str] = &[
 /// The variable that says whether bodies are drawn by their edges alone. No script can name it, and it joins after a branch
 /// as the others do.
 pub(super) const WIRE: &str = "\u{2}wire";
+/// A body's solar shadow settings, joined numerically like WIRE across conditional directives.
+/// An unset variable reads as zero, hence automatic casting and receiving by default.
+const SHADOW_CAST: &str = "\u{2}shadowCast";
+const NO_RECEIVE: &str = "\u{2}noReceive";
 /// How many sides a round body has.
 const RESOL: &str = "\u{2}resol";
 /// The index of the fill that areas of a plan are drawn with.
@@ -511,8 +530,13 @@ const LINE: &str = "surface:\u{2}line";
 const STYLE: &str = "\u{2}style";
 /// The pen a plan draws with: a number, or a formula of one.
 const PEN: &str = "\u{2}pen";
+/// The script's current plan priority. Zero is internal, for an arm before its first DRAWINDEX.
+const ORDER: &str = "\u{2}order";
 /// The pen the placement of the object has of its own, which no part of a library knows.
 const OWN: &str = "-1";
+/// Ordinary polygons and solid profiles. Plan regions can instead use the
+/// shared compact-fill budget, counting generated chords and holes together.
+const POLYGON_ROWS: usize = 512;
 /// The fills Archicad paints with its pen alone and with its background alone. Every project has them there.
 pub(super) const FOREGROUND: f64 = 64.;
 pub(super) const BACKGROUND: f64 = 65.;
@@ -579,6 +603,7 @@ struct Context<'a> {
     settings: Option<settings::Settings>,
     /// What the parameter script lets the inputs be, while that is what it is run for.
     lists: Option<lists::Lists>,
+    access: Option<access::Access>,
     /// The parameter buffer on its way into a macro or out of it.
     handed: queue::Buffer,
     /// How many conditions, loops and subroutines stand in one another now, those of the macros together.
@@ -608,6 +633,7 @@ impl<'a> Context<'a> {
             projection: Projection::Never,
             settings: None,
             lists: None,
+            access: None,
             handed: queue::Buffer::default(),
             deep: 0,
         }
@@ -876,6 +902,12 @@ impl Context<'_> {
         let plan = role == "2DSC";
         let stopped_size = b.size;
         if plan {
+            // A new execution chooses the plan. No unconditional point from
+            // the abandoned execution may leak through either choice.
+            if !b.plan_points.is_empty() {
+                b.plan_points.clear();
+                self.warn("hotspot2 requires mapping");
+            }
             b.size = base;
         }
         let mut sides = Vec::new();
@@ -1013,6 +1045,7 @@ impl Context<'_> {
             self.issues.push("text, array or attribute parameters kept at defaults".into());
         }
         let mut scope = flow::Scope::new(entry, role, origin);
+        scope.first_form = mapping::count(b);
         scope.inherited_cuts = b.cuts.len();
         // A part placed on its own starts with nothing put aside.
         let handed = std::mem::take(&mut self.handed);
@@ -1042,6 +1075,9 @@ impl Context<'_> {
             b.vars.insert(name.into(), "0".into());
         }
         b.vars.insert(PEN.into(), OWN.into());
+        if role == "2DSC" {
+            b.vars.insert(ORDER.into(), "0".into());
+        }
         let mut attribute = |name: &str| {
             b.vars.insert(name.into(), "1".into());
             if name.ends_with("_pen") {
@@ -1077,6 +1113,7 @@ impl Context<'_> {
         let kind = match role {
             "2DSC" => "2",
             "VLSC" => "5",
+            "UISC" => "4",
             _ => "3",
         };
         b.vars.insert("glob_script_type".into(), kind.into());
@@ -1145,9 +1182,6 @@ impl Context<'_> {
         }
         if *facts.ind.get_or_insert_with(|| calls(source, &["ind"]).next().is_some()) {
             self.warn("attributes asked for by name require mapping");
-        }
-        if has("stw") {
-            self.warn("widths of texts estimated from the usual width of letters");
         }
         if has("glob_scale") {
             let warning = format!("glob_scale evaluated at 1:{scale}");
@@ -1234,6 +1268,9 @@ impl Context<'_> {
             Some(found) => found,
             None => find(false)?.ok_or_else(|| format!("missing macro {}", short(name)))?,
         };
+        if let Some(issue) = &item.error {
+            return Err(issue.clone());
+        }
         let scripts = std::rc::Rc::new(source::load(item)?);
         if self.loaded.macros.borrow().len() < 64 {
             let bytes = scripts.by_role.values().map(String::len).sum::<usize>()
@@ -1285,7 +1322,10 @@ impl Context<'_> {
             && !d.revision.is_empty()
             && d.revision != p.revision
         {
-            if d.guid.is_empty() {
+            if d.guid.is_empty()
+                || self.catalog.project.contains(&(refs.guid.clone(), refs.revision.clone()))
+                || self.catalog.project.contains(&(p.guid.clone(), p.revision.clone()))
+            {
                 return Err(format!("macro revision mismatch: {}", short(name)));
             }
             self.warn(&format!("macro {} read at the revision its library has", short(name)));
@@ -1343,10 +1383,14 @@ impl Context<'_> {
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
-        for setting in [WIRE, RESOL, FILL, HATCH, LINE, STYLE, labels::FACE, PEN] {
+        for setting in [WIRE, SHADOW_CAST, NO_RECEIVE, RESOL, FILL, HATCH, LINE, STYLE, labels::FACE, PEN] {
             if let Some(value) = b.vars.get(setting) {
                 params.insert(setting.into(), value.clone());
             }
+        }
+        // A local surface remains available to macros called after its definition.
+        for (key, value) in descendants(&b.vars, materials::PREFIX.into()) {
+            params.insert(key.clone(), value.clone());
         }
         let vars = std::mem::replace(&mut b.vars, params);
         let surface = b.surface.clone();
@@ -1420,10 +1464,7 @@ impl Context<'_> {
 
     /// The surface of a solid whose top, bottom and sides are each given one: its sides', where they are not the same.
     fn coat(&mut self, b: &mut Builder, faces: &[&str]) -> String {
-        let read = |face: &&str| match Binding::read(b, face) {
-            Ok(Binding::Surface(_, surface)) => Some(b.shared.paint(surface)),
-            _ => None,
-        };
+        let read = |face: &&str| Binding::read(b, face).ok().and_then(|binding| materials::read(b, binding));
         let found: Vec<_> = faces.iter().map(read).collect();
         if found.contains(&None) {
             self.warn("material requires mapping");
@@ -1535,6 +1576,11 @@ impl Context<'_> {
         if rings.is_empty() && circles.is_empty() {
             return Ok(());
         }
+        // A projected circle may now cost more points than a disc.
+        let points = rings.iter().map(Vec::len).sum::<usize>() + circles.len() * FILL_DISC_SIDES;
+        if rings.len() + circles.len() > max_fill_loops(points) {
+            return Err("plan fill ring limit".into());
+        }
         let [lines, ground] = inks;
         let ground = ground.unwrap_or_else(|| OWN.into());
         // Said even where nothing is under the pattern: rings of no area then draw nothing.
@@ -1569,6 +1615,18 @@ impl Context<'_> {
             *frame = frame.workable(points.chunks_exact(stride).any(ring))?;
         }
         let n = points.len() / stride;
+        let mut expanded = 0;
+        let mut charge = |b: &mut Builder, corners: usize, count: usize| -> Result<()> {
+            if plan && n > POLYGON_ROWS {
+                expanded += corners;
+                if corners > MAX_LOOP_POINTS || expanded > MAX_COMPACT_FILL_POINTS || count > max_fill_loops(expanded) {
+                    return Err("plan fill boundary limit".into());
+                }
+                b.steps += corners;
+                b.step()?;
+            }
+            Ok(())
+        };
         let direction = if plan { None } else { frame.arc_direction().ok() };
         let mut profile = Vec::new();
         let mut rings = Vec::new();
@@ -1639,6 +1697,7 @@ impl Context<'_> {
                 4000 if profile.is_empty() && number(&point[1])?.abs() == 360. => {
                     // It may turn about the centre of the contour before.
                     let origin = path.pivot.as_ref().ok_or("missing circle centre")?.each_ref().map(|x| mm(x));
+                    charge(b, FILL_DISC_SIDES, circles.len() + rings.len() + 1)?;
                     circles.push((origin, mm(&point[0])));
                     continue;
                 }
@@ -1697,6 +1756,7 @@ impl Context<'_> {
                 path = path.afresh();
                 continue;
             }
+            charge(b, profile.len(), circles.len() + rings.len() + 1)?;
             profile.push(profile[0].clone());
             hidden.push((edges, back));
             rings.push((std::mem::take(&mut profile), std::mem::take(&mut path.turns)));
@@ -1738,6 +1798,7 @@ impl Context<'_> {
                         op.as_str(),
                         "wallline2"
                             | "wallarc2"
+                            | "drawindex"
                             | "line2"
                             | "circle2"
                             | "arc2"
@@ -1773,16 +1834,13 @@ impl Context<'_> {
             return self.statement(b, scope, rest);
         }
         if op == "material" {
-            // Of its own inputs only: a name or a number stands for a surface of the source project.
-            let found = if scope.role == "3DSC" { taken(b, rest, &mut scope.buffer, Binding::read).ok() } else { None };
-            b.surface = match found {
-                // A pen is no surface.
-                Some(Binding::Surface(_, surface)) if b.names(source::MATERIAL, &surface) => b.shared.paint(surface),
-                _ => {
+            if scope.role == "3DSC" {
+                let found = taken(b, rest, &mut scope.buffer, Binding::read).ok().and_then(|binding| materials::read(b, binding));
+                b.surface = found.unwrap_or_else(|| {
                     self.warn("material requires mapping");
                     String::new()
-                }
-            };
+                });
+            }
             return Ok(());
         }
         if op == "put" {
@@ -1863,6 +1921,12 @@ impl Context<'_> {
             };
             return Ok(());
         }
+        if op == "shadow" {
+            if let Err(problem) = shadow(b, rest) {
+                self.warn(&format!("shadow: {problem}"));
+            }
+            return Ok(());
+        }
         if op == "model" {
             let wire = match rest.to_ascii_lowercase().as_str() {
                 "solid" => "0",
@@ -1879,25 +1943,28 @@ impl Context<'_> {
             b.vars.insert(WIRE.into(), wire.into());
             return Ok(());
         }
-        if matches!(op.as_str(), "text2" | "richtext2" | "textblock" | "textblock_") {
-            if scope.role == "2DSC"
-                && let Err(problem) = b.lettering(|b| labels::command(b, &frame, &op, rest, &mut scope.buffer))
-            {
+        if matches!(op.as_str(), "text" | "richtext" | "text2" | "richtext2" | "textblock" | "textblock_") {
+            let applicable = match op.as_str() {
+                "text" | "richtext" => scope.role == "3DSC",
+                "text2" | "richtext2" => scope.role == "2DSC",
+                _ => matches!(scope.role, "2DSC" | "3DSC"),
+            };
+            if applicable && let Err(problem) = b.lettering(|b| labels::command(b, &frame, &op, rest, &mut scope.buffer)) {
                 if b.size > MAX_DEFINITION {
                     return Err(problem);
                 }
-                self.warn(&format!("symbol {op}: {problem}"));
+                let part = if scope.role == "2DSC" { "symbol" } else { "model" };
+                self.warn(&format!("{part} {op}: {problem}"));
             }
             return Ok(());
         }
-        if matches!(op.as_str(), "text" | "richtext" | "picture" | "picture2" | "picture2{2}" | "light") {
+        if matches!(op.as_str(), "picture" | "picture2" | "picture2{2}" | "light") {
             for arg in arguments(rest)?.into_iter().filter(|arg| arg.to_ascii_lowercase().contains("get")) {
                 operands(b, arg, &mut scope.buffer)?;
             }
             self.warn(match op.as_str() {
                 "light" => "light source not translated",
-                op if op.starts_with("picture") => "picture not translated",
-                _ => "text of the symbol not translated",
+                _ => "picture not translated",
             });
             return Ok(());
         }
@@ -1942,34 +2009,77 @@ impl Context<'_> {
         }
         if matches!(
             op.as_str(),
-            "vert" | "vert{2}" | "teve" | "vect" | "edge" | "pgon" | "pgon{2}" | "pipg" | "coor" | "coor{2}" | "coor{3}" | "base" | "body"
+            "vert"
+                | "vert{2}"
+                | "teve"
+                | "vect"
+                | "edge"
+                | "pgon"
+                | "pgon{2}"
+                | "pgon{3}"
+                | "pipg"
+                | "coor"
+                | "coor{2}"
+                | "coor{3}"
+                | "base"
+                | "body"
         ) {
             let args = if op == "base" { Vec::new() } else { operands(b, rest, &mut scope.buffer)? };
             match op.as_str() {
-                "vert" | "vert{2}" | "teve" => scope.faces.point(&frame, &args)?,
+                "vert" | "vert{2}" | "teve" => scope.faces.point(&frame, &args, op == "teve")?,
                 "edge" => scope.faces.edge(&args)?,
                 "pgon" => scope.faces.face(args.get(3..).ok_or("invalid face")?)?,
                 // After the wrap come the axes of a texture, or a place on it after each edge.
-                "pgon{2}" => {
+                "pgon{2}" | "pgon{3}" => {
                     let [count, _, _, wrap, edges @ ..] = args.as_slice() else { return Err("invalid face".into()) };
                     let count = b.fixed::<usize>(count, "dynamic vertex count")?;
                     let wrap = b.fixed::<u32>(wrap, "dynamic texture of a face")?;
-                    if wrap != 0 {
-                        self.warn("texture coordinates require mapping");
-                    }
-                    let edges: Vec<String> = match edges.len().checked_sub(count) {
-                        Some(0) => edges.to_vec(),
-                        Some(12) if wrap & 0xff != 0 => edges[12..].to_vec(),
-                        Some(more) if more == count * 2 => edges.iter().step_by(3).cloned().collect(),
-                        _ => return Err("invalid face".into()),
+                    let (wrap, edges) = if op == "pgon{3}" {
+                        let [flags, edges @ ..] = edges else { return Err("invalid face".into()) };
+                        let flags = b.fixed::<u32>(flags, "dynamic texture of a face")?;
+                        if wrap != 0 || !matches!(flags, 0 | 4 | 8 | 16) {
+                            return Err("unsupported texture projection of a face".into());
+                        }
+                        let needed = if flags == 0 { Some(count) } else { count.checked_mul(3) };
+                        if needed != Some(edges.len()) {
+                            return Err("invalid face".into());
+                        }
+                        (flags << 8, edges)
+                    } else {
+                        (wrap, edges)
                     };
-                    scope.faces.face(&edges)?;
+                    if matches!(wrap & !256, 1024 | 2048 | 4096) && count.checked_mul(3) == Some(edges.len()) {
+                        if wrap & !256 != 4096 {
+                            self.warn("per-face texture coordinates interpolated on triangles");
+                        }
+                        scope.faces.textured_face(edges)?;
+                    } else {
+                        if wrap != 0 {
+                            self.warn("texture coordinates require mapping");
+                        }
+                        let edges: Vec<String> = match edges.len().checked_sub(count) {
+                            Some(0) => edges.to_vec(),
+                            Some(12) if wrap & 0xff != 0 => edges[12..].to_vec(),
+                            Some(more) if more == count * 2 => edges.iter().step_by(3).cloned().collect(),
+                            _ => return Err("invalid face".into()),
+                        };
+                        scope.faces.face(&edges)?;
+                    }
                 }
                 "pipg" => scope.faces.face(args.get(7..).ok_or("invalid face")?)?,
-                "base" | "body" => scope.faces.finish(b)?,
+                "base" | "body" => {
+                    scope.faces.finish(b)?;
+                    if op == "body" {
+                        scope.first_form = mapping::count(b);
+                    }
+                }
                 "vect" => {}
-                // Points no face uses are the axes of a texture.
-                _ => self.warn("texture coordinates require mapping"),
+                _ => {
+                    if let Err(why) = scope.faces.wrap(b, &frame, scope.first_form, &op, &args) {
+                        b.texture_issue = true;
+                        self.warn(&format!("texture mapping: {why}"));
+                    }
+                }
             }
             return Ok(());
         }
@@ -1978,8 +2088,19 @@ impl Context<'_> {
         }
         if op == "define" {
             if let Some((kind, definition)) = rest.split_once(char::is_whitespace)
+                && kind.eq_ignore_ascii_case("material")
+                && scope.role == "3DSC"
+            {
+                match materials::define(b, definition) {
+                    Ok(true) => self.warn("local surface lighting, fill or texture requires review"),
+                    Ok(false) => {}
+                    Err(problem) => self.warn(&format!("local material: {problem}")),
+                }
+                return Ok(());
+            }
+            if let Some((kind, definition)) = rest.split_once(char::is_whitespace)
                 && matches!(kind.to_ascii_lowercase().as_str(), "style" | "style{2}")
-                && scope.role == "2DSC"
+                && matches!(scope.role, "2DSC" | "3DSC")
             {
                 if let Err(problem) = b.lettering(|b| labels::define(b, definition, kind.ends_with("{2}"))) {
                     self.warn(&format!("symbol style: {problem}"));
@@ -1997,7 +2118,7 @@ impl Context<'_> {
             }
             return Ok(());
         }
-        if op == "style" && scope.role == "2DSC" {
+        if op == "style" && matches!(scope.role, "2DSC" | "3DSC") {
             if let Err(problem) = b.lettering(|b| labels::select(b, rest)) {
                 self.warn(&format!("symbol style: {problem}"));
             }
@@ -2035,11 +2156,32 @@ impl Context<'_> {
             }
             return Ok(());
         }
+        if op == "drawindex" && scope.role == "2DSC" {
+            let value = taken(b, rest, &mut scope.buffer, |b, s| expr::expr(b, s));
+            match value.and_then(|v| draw_order(b, v)) {
+                Ok(order) => {
+                    b.vars.insert(ORDER.into(), order);
+                }
+                Err(reason) => self.warn(&format!("drawindex: {reason}")),
+            }
+            return Ok(());
+        }
         if op == "pen"
-            && scope.role != "3DSC"
             && let Ok(pen) = pen(b, rest, &mut scope.buffer)
         {
+            if scope.role == "3DSC" {
+                self.warn("3D contour pen requires review");
+            }
             b.vars.insert(PEN.into(), pen);
+            return Ok(());
+        }
+        if let Some(access) = &mut self.access
+            && ((scope.role == "VLSC" && matches!(op.as_str(), "lock" | "unlock" | "hideparameter"))
+                || (scope.role == "UISC" && op.starts_with("ui_")))
+        {
+            if access.read(b, &op, rest).is_err() {
+                access.partial = true;
+            }
             return Ok(());
         }
         if op == "parameters"
@@ -2056,6 +2198,21 @@ impl Context<'_> {
             self.lists = Some(lists);
             return read;
         }
+        if op == "hotspot2"
+            && scope.role == "2DSC"
+            && !scope.in_master
+            && !self.dialog
+            && !self.hosted
+            && self.stack.len() == 1
+            && b.guard.is_none()
+            && b.shared.answers.is_empty()
+            && !b.in_pass
+            && b.plan_points.len() < openarchistudio_oas::MAX_LINE_POINTS
+            && let Some(point) = plan_point(b, &frame, rest)
+        {
+            b.plan_points.push(point);
+            return Ok(());
+        }
         if matches!(
             op.as_str(),
             "parameters"
@@ -2071,7 +2228,6 @@ impl Context<'_> {
                 | "sect_attrs"
                 | "sect_attrs{2}"
                 | "sect_attrs{3}"
-                | "shadow"
                 | "pen"
                 | "fill"
                 | "line_type"
@@ -2143,7 +2299,7 @@ impl Context<'_> {
                     return Binding::Number("1".into()).set(&mut b.vars, key);
                 }
                 if verb == "request"
-                    && scope.role == "2DSC"
+                    && matches!(scope.role, "2DSC" | "3DSC")
                     && request.eq_ignore_ascii_case("height_of_style")
                     && matches!(targets.len(), 1 | 3)
                     && let Ok(name) = &argument
@@ -2158,7 +2314,7 @@ impl Context<'_> {
                     return Binding::Number(targets.len().to_string()).set(&mut b.vars, key);
                 }
                 if verb == "request"
-                    && scope.role == "2DSC"
+                    && matches!(scope.role, "2DSC" | "3DSC")
                     && request.eq_ignore_ascii_case("textblock_info")
                     && let (Ok(name), [width, height]) = (&argument, targets)
                     && let Ok([w, h]) = labels::measure::size(b, name)
@@ -2275,7 +2431,7 @@ impl Context<'_> {
                 return Binding::Number(least).set(&mut b.vars, key);
             }
             let result = taken(b, value, &mut scope.buffer, Binding::read)?;
-            if scope.role == "2DSC"
+            if matches!(scope.role, "2DSC" | "3DSC")
                 && !key.contains(['.', cells::INDEX])
                 && let Binding::Text(text) = &result
                 && let Some(template) = labels::passing(b, value, text)
@@ -2446,7 +2602,9 @@ impl Context<'_> {
                 self.warn("outlines without area not drawn");
                 return Ok(());
             }
-            if !(2..=512).contains(&n) || fields.len() != start + n * stride {
+            let plan = op.starts_with("poly2");
+            let limit = if plan { MAX_COMPACT_FILL_POINTS } else { POLYGON_ROWS };
+            if !(2..=limit).contains(&n) || fields.len() != start + n * stride {
                 return Err("invalid polygon arguments".into());
             }
             if stride == 5 && fields[start..].as_chunks::<5>().0.iter().any(|row| !section::same(&row[2], "0")) {
@@ -2455,7 +2613,6 @@ impl Context<'_> {
                 b.surface = before.unwrap_or_else(|| std::mem::take(&mut b.surface));
                 return made;
             }
-            let plan = op.starts_with("poly2");
             let outline = self.outline(b, &mut frame, &fields[start..], stride, plan)?;
             if outline.is_empty() {
                 self.warn("outlines without area not drawn");
@@ -2744,6 +2901,95 @@ impl Context<'_> {
     }
 }
 
+/// Ordinary plan snaps only. Reading them must not consume the buffer, register
+/// an input, mark an unknown variable as zero, or choose a structural branch.
+/// A parameter reference and flags describe an editing handle, not a snap.
+fn plan_point(b: &Builder, frame: &Frame, rest: &str) -> Option<Value> {
+    let args = arguments(rest).ok()?;
+    let [x, y, id @ ..] = args.as_slice() else { return None };
+    let scalar = |arg: &str| {
+        let name = arg.trim().to_ascii_lowercase();
+        if let Some(value) = numeric(&name) {
+            Some(value.to_string())
+        } else if expr::identifier(&name) && tagged(&b.vars, "string:", &name).is_none() {
+            b.vars.get(&name).cloned()
+        } else {
+            None
+        }
+    };
+    let id = match id {
+        [] => None,
+        [id] => {
+            let n = numeric(&scalar(id)?)?;
+            if n.fract() != 0. || !(1.0..=f64::from(i32::MAX)).contains(&n) {
+                return None;
+            }
+            Some(n as u32)
+        }
+        _ => return None,
+    };
+    let [x, y] = frame.profile(&mm(&scalar(x)?), &mm(&scalar(y)?)).ok()?;
+    let mut point = json!({"at":[limited(x).ok()?,limited(y).ok()?]});
+    if let Some(id) = id {
+        point["source_id"] = json!(id);
+    }
+    Some(point)
+}
+
+impl Builder {
+    /// Optional points are the last thing admitted to the selected definition.
+    /// A dynamic coordinate must be an expression the final, unconditional
+    /// drawing itself evaluates. Sharing just the input names is not enough:
+    /// the discarded branch of a divided expression might be undefined.
+    pub(super) fn keep_plan_points(&mut self, issues: &mut Vec<String>) {
+        if self.plan_points.is_empty() {
+            return;
+        }
+        let mut points = std::mem::take(&mut self.plan_points);
+        let count = points.len();
+        let mut ids = BTreeMap::<u64, usize>::new();
+        for id in points.iter().filter_map(|p| p["source_id"].as_u64()) {
+            *ids.entry(id).or_default() += 1;
+        }
+        let mut unchecked = BTreeSet::new();
+        for point in &points {
+            for value in point["at"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                if !numeric(value).is_some_and(|x| x.abs() <= 1e9) {
+                    unchecked.insert(value.to_owned());
+                }
+            }
+        }
+        for mark in self.data["symbols"].as_array().into_iter().flatten() {
+            if unchecked.is_empty() {
+                break;
+            }
+            if !mark["visible"].is_null() {
+                continue;
+            }
+            for node in [&mark["line"], &mark["arc"], &mark["dot"], &mark["fill"]["rings"]] {
+                let mut coordinates = Vec::new();
+                texts(node, &mut coordinates);
+                for value in coordinates {
+                    unchecked.remove(value);
+                }
+            }
+        }
+        points.retain(|p| {
+            p["source_id"].as_u64().is_none_or(|id| ids[&id] == 1)
+                && p["at"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|value| !unchecked.contains(value))
+        });
+        if self.size + serde_json::to_string(&points).map_or(MAX_DEFINITION + 1, |v| v.len() + 16) > MAX_DEFINITION {
+            points.clear();
+        }
+        if points.len() != count && !issues.iter().any(|issue| issue == "hotspot2 requires mapping") {
+            issues.push("hotspot2 requires mapping".into());
+        }
+        if !points.is_empty() {
+            self.data["plan_points"] = Value::Array(points);
+        }
+    }
+}
+
 fn mm(s: &str) -> String {
     number(s).map_or_else(|_| format!("({s})*1000"), |n| (n * 1000.).to_string())
 }
@@ -2829,8 +3075,25 @@ fn pen(b: &mut Builder, source: &str, buffer: &mut queue::Buffer) -> Result<Stri
     }
 }
 
-/// Give a mark of the plan the pen the script draws with, unless that is the placement's own, and a line its type.
+/// Keep the actual input, including a formula. The object rounds it to a display level after evaluation.
+/// An out-of-range choice leaves the last valid setting in effect.
+fn draw_order(b: &Builder, value: String) -> Result<String> {
+    if let Ok(index) = number(&value) {
+        return if index > 0. && index <= 50. { Ok(value) } else { Err("expected a number above 0 and at most 50".into()) };
+    }
+    let previous = b.vars.get(ORDER).map_or("0", String::as_str);
+    b.shared.keep(format!("if(and(({value})>0,({value})<=50),{value},{previous})"))
+}
+
+/// Give a mark its display priority and pen, and a line its type.
 pub(super) fn inked(b: &Builder, mark: &mut Value) {
+    if let Some(order) = b.vars.get(ORDER) {
+        match number(order) {
+            Ok(0.) => {}
+            Ok(n) => mark["order"] = json!(n),
+            Err(_) => mark["order"] = json!(order),
+        }
+    }
     if let Some(pen) = b.vars.get(PEN) {
         match number(pen) {
             Ok(pen) if (1.0..=255.0).contains(&pen) => mark["pen"] = json!(pen as u8),
@@ -2843,6 +3106,51 @@ pub(super) fn inked(b: &Builder, mark: &mut Value) {
     {
         mark["style"] = json!(line);
     }
+}
+
+fn shadow(b: &mut Builder, source: &str) -> Result<()> {
+    let args = arguments_up_to(source, 2)?;
+    let (cast, receive) = match args[..] {
+        [cast] => (cast, "on"),
+        [cast, receive] => (cast, receive),
+        _ => return Err("missing casting mode".into()),
+    };
+    let cast = match cast.to_ascii_lowercase().as_str() {
+        "auto" => "0",
+        "on" => "1",
+        "off" => "2",
+        _ => return Err("unknown casting mode".into()),
+    };
+    let ignore = match receive.to_ascii_lowercase().as_str() {
+        "on" => "0",
+        "off" => "1",
+        _ => return Err("unknown receiving mode".into()),
+    };
+    b.vars.insert(SHADOW_CAST.into(), cast.into());
+    b.vars.insert(NO_RECEIVE.into(), ignore.into());
+    Ok(())
+}
+
+pub(super) fn shadowed(b: &Builder, form: &mut Value) -> Result<()> {
+    if form["void"] == true {
+        return Ok(());
+    }
+    let Some(cast) = b.vars.get(SHADOW_CAST) else { return Ok(()) };
+    let ignore = b.vars.get(NO_RECEIVE).map_or("0", String::as_str);
+    let mode = match cast.as_str() {
+        "0" => Some("auto"),
+        "1" => Some("on"),
+        "2" => Some("off"),
+        _ => None,
+    };
+    form["shadow"] = match (mode, ignore) {
+        (Some(mode), "0" | "1") => json!({"cast":mode, "receive":ignore=="0"}),
+        _ => {
+            let receive = b.shared.keep(format!("not({ignore})"))?;
+            json!({"cast_formula":cast, "receive_formula":receive})
+        }
+    };
+    Ok(())
 }
 
 /// Read a formula with the values it takes of the parameter buffer, each under a name of its own meanwhile.

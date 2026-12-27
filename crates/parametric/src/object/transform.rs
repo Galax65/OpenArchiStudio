@@ -43,7 +43,7 @@ impl Transform {
     }
 
     /// `map` followed by this step.
-    fn after<'a>(&'a self, map: Frame, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Frame, String> {
+    pub(super) fn after<'a>(&'a self, map: Frame, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Frame, String> {
         let mut point = |[x, y, z]: &'a [Expr; 3]| -> Result<P3, String> { Ok([num(x)?, num(y)?, num(z)?]) };
         let next = match self {
             Self::Move(by) => Frame { origin: add(map.origin, point(by)?), ..map },

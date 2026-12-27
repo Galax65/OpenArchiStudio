@@ -800,6 +800,7 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
         // Only the object it holds: what a file says to rename or delete isn't for it to say.
         let mut object: Map<String, Value> = [
             "library_id",
+            "library_source",
             "localized_names",
             "category",
             "kind",
@@ -944,6 +945,7 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
     // worked out, and what's worth knowing. `dry_run` reads it the same way and says it changed nothing.
     let keys = [
         "library_id",
+        "library_source",
         "localized_names",
         "category",
         "kind",
@@ -1071,6 +1073,11 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
             return Err(bad(c, "library_id already assigned to another object"));
         }
         f.library_id = id;
+    }
+    if let Some(value) = p.get("library_source") {
+        let source: crate::object::LibrarySource = serde_json::from_value(value.clone()).map_err(|e| field("library_source", e))?;
+        source.check().map_err(|e| bad(c, e))?;
+        f.library_source = Some(source);
     }
     if let Some(names) = p.get("localized_names").filter(|v| !v.is_null()) {
         let names: BTreeMap<String, String> = serde_json::from_value(names.clone()).map_err(|e| field("localized_names", e))?;
@@ -1359,6 +1366,17 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
         f.merge_options(v).map_err(|e| bad(c, e))?;
     }
     if let Some(v) = p.get("types").filter(|v| !v.is_null()) {
+        // Loading a complete object initializes every saved value, including its locked ones.
+        if !loading
+            && let Some(old) = &was
+            && let Some(types) = v.as_object()
+        {
+            for (variant, set) in types {
+                if let Some(edits) = set.as_object() {
+                    old.check_input_edits(variant, &BTreeMap::new(), edits).map_err(|why| bad(c, why))?;
+                }
+            }
+        }
         let mut types = serde_json::to_value(&f.types).map_err(|e| bad(c, e))?;
         merge(&mut types, v);
         f.types = serde_json::from_value(types).map_err(|e| field("types", e))?;
@@ -1578,17 +1596,17 @@ where
             !(all || (is_axis && axis) || (!is_axis && profile))
         });
     }
-    // A symbol patch from Properties or the object command normally supplies just the new
+    // A lettering patch from Properties or the object command normally supplies just the new
     // string. Preserve the unchanged letters' styles, including ranges after a changed word.
-    if what == "symbol"
-        && patch["text"].get("runs").is_none()
-        && let (Some(old), Some(new), Some(runs)) =
-            (whole["text"]["value"].as_str(), patch["text"]["value"].as_str(), whole["text"].get("runs"))
+    let text = if what == "form" { "inscription" } else { "text" };
+    if matches!(what, "symbol" | "form")
+        && patch[text].get("runs").is_none()
+        && let (Some(old), Some(new), Some(runs)) = (whole[text]["value"].as_str(), patch[text]["value"].as_str(), whole[text].get("runs"))
         && old != new
         && new.chars().take(crate::model::MAX_TEXT + 1).count() <= crate::model::MAX_TEXT
     {
         let runs: Vec<crate::text::Run> = serde_json::from_value(runs.clone()).map_err(|e| bad(c, e))?;
-        patch["text"]["runs"] = json!(crate::text::remap(old, new, &runs));
+        patch[text]["runs"] = json!(crate::text::remap(old, new, &runs));
     }
     merge(&mut whole, &patch);
     parts[at] = serde_json::from_value(whole).map_err(|e| bad(c, format!("{what} {} of object \"{object}\": {e}", shown(key))))?;
