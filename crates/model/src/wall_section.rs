@@ -12,6 +12,9 @@ use crate::walls::faces;
 use serde::Deserialize;
 use serde::Serialize;
 
+/// Minimum resolvable transverse or vertical span of a section, in mm.
+pub(crate) const MIN_SPAN: f64 = 0.01;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Section {
@@ -53,7 +56,7 @@ impl Section {
             }
         }
         let (lo, hi) = self.bounds();
-        if hi.0 - lo.0 < 0.01 || hi.1 - lo.1 < 0.01 {
+        if hi.0 - lo.0 < MIN_SPAN || hi.1 - lo.1 < MIN_SPAN {
             return Err("degenerate wall section".into());
         }
         Ok(())
@@ -146,7 +149,7 @@ impl Section {
     /// section. Where skins overlap, only the part outside every other
     /// skin can reach the finish. Coplanar interfaces cancel when the
     /// actual triangles are measured after openings and joins.
-    pub(crate) fn exterior(&self, m: &Model, w: &Wall) -> Vec<(P2, P2)> {
+    pub(crate) fn exterior(&self, m: &Model, w: &Wall) -> Vec<(P2, P2, Option<P2>)> {
         let mut rings: Vec<_> = self.contours(m, w).collect();
         for r in &mut rings {
             if geom::area(r) < 0. {
@@ -162,14 +165,36 @@ impl Section {
                 }
                 let others = || rings.iter().enumerate().filter_map(|(j, r)| (i != j).then_some(r));
                 let mut ts = vec![0., 1.];
+                let mut folds = Vec::new();
+                let u = v.unit();
                 for r in others() {
-                    ts.extend(geom::ring_edges(r).filter_map(|(a, b)| geom::crossing(p, q, a, b)));
+                    for (a, b) in geom::ring_edges(r) {
+                        ts.extend(geom::crossing(p, q, a, b));
+                        // Only an opposing skin that shares a corner and spans the
+                        // same edge can be the back of a fold. A parallel air gap
+                        // and the ends of other strips are not contacts.
+                        if w.takeoff_order.is_some()
+                            && a.1 > b.1
+                            && (p.dist(b) <= 0.001 || q.dist(a) <= 0.001)
+                            && u.dot(b - p).abs() <= 0.001
+                            && u.dot(a - q).abs() <= 0.001
+                        {
+                            let gap = P2((b - p).cross(u), (a - q).cross(u));
+                            if gap.0.min(gap.1) >= -0.001 && gap.0.max(gap.1) > 0.001 {
+                                folds.push(gap);
+                            }
+                        }
+                    }
                 }
                 ts.sort_by(f64::total_cmp);
                 for pair in ts.windows(2) {
                     let (a, b) = (p + v * pair[0], p + v * pair[1]);
                     if a.dist(b) > 1e-6 && !others().any(|r| geom::contains(r, (a + b) * 0.5)) {
-                        edges.push((a, b));
+                        let fold = match folds.as_slice() {
+                            [gap] if a.dist(p) <= 0.001 && b.dist(q) <= 0.001 => Some(*gap),
+                            _ => None,
+                        };
+                        edges.push((a, b, fold));
                     }
                 }
             }

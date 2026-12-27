@@ -994,6 +994,8 @@ pub(crate) struct Finish {
     along: crate::view3d::P3,
     across: crate::view3d::P3,
     length: Option<f64>,
+    // Signed separation from a second skin at the two ends of the edge.
+    fold: Option<P2>,
 }
 
 /// Whether a hole has an edge within the thickness, as a recess and a stepped reveal do. The volume
@@ -1082,7 +1084,7 @@ pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, stepped: 
             section
                 .exterior(m, w)
                 .into_iter()
-                .map(|(p, q)| {
+                .map(|(p, q, fold)| {
                     let origin = w.start + left * p.0;
                     let unit = (q - p).unit();
                     Finish {
@@ -1090,12 +1092,14 @@ pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, stepped: 
                         along: [left.0 * unit.0, left.1 * unit.0, unit.1],
                         across: [axis.0, axis.1, 0.],
                         length: Some(p.dist(q)),
+                        fold,
                     }
                 })
                 .collect(),
         );
     }
-    let vertical = |p: P2, u: P2, length| Finish { origin: [p.0, p.1, 0.], along: [u.0, u.1, 0.], across: [0., 0., 1.], length };
+    let vertical =
+        |p: P2, u: P2, length| Finish { origin: [p.0, p.1, 0.], along: [u.0, u.1, 0.], across: [0., 0., 1.], length, fold: None };
     if stepped || matches!(purpose, Purpose::Takeoff { .. } | Purpose::Splay(_)) {
         let origin = w.start + left * faces(m, w).0;
         return Some(vec![vertical(origin, axis, None)]);
@@ -1115,16 +1119,111 @@ pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, stepped: 
     )
 }
 
+// A slab can leave just the closed end of a fold in two profile skins.
+// Compare the two actual rectangular strips after the cut. The material
+// on either side could have been removed independently by priority.
+struct Strip {
+    edge: usize,
+    lo: P2,
+    hi: P2,
+    area: f64,
+    close: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Folds(Vec<Strip>);
+
+impl Folds {
+    pub(crate) fn covered(mut self) -> f64 {
+        // The two skins need not share stations or diagonals. In section
+        // coordinates (run from the fold, station along the wall), start
+        // with the entire connected run from the shared corner. Splitting
+        // one face of a long taper must not turn its tip into a contact.
+        self.0.sort_unstable_by(|a, b| a.edge.cmp(&b.edge).then_with(|| a.lo.0.total_cmp(&b.lo.0)));
+        let mut covered = 0.;
+        for edge in self.0.chunk_by_mut(|a, b| a.edge == b.edge) {
+            let mut run: f64 = 0.;
+            let n = edge
+                .iter()
+                .take_while(|t| {
+                    if t.lo.0 > run + 0.001 {
+                        return false;
+                    }
+                    run = run.max(t.hi.0);
+                    true
+                })
+                .count();
+            let strips = &mut edge[..n];
+            strips.sort_unstable_by(|a, b| a.lo.1.total_cmp(&b.lo.1));
+            let mut bands = strips.iter().peekable();
+            while let Some(first) = bands.peek() {
+                let start = first.lo.1;
+                let mut end = start;
+                let mut span = [0.0_f64; 2];
+                let mut area = [0.0_f64; 2];
+                let mut closed = true;
+                while let Some(t) = bands.next_if(|t| t.lo.1 <= end + 0.001) {
+                    let i = usize::from(t.area < 0.);
+                    span[i] = span[i].max(t.hi.0);
+                    area[i] += t.area.abs();
+                    end = end.max(t.hi.1);
+                    closed &= t.close;
+                }
+                // A full rectangle must survive on BOTH skins, even if a
+                // slab cut them into different trapezoids. A rebate affecting
+                // only one skin leaves unmatched area and cannot cancel.
+                let width = end - start;
+                if closed
+                    && width > 0.002
+                    && (span[0] - span[1]).abs() <= crate::wall_section::MIN_SPAN
+                    && (0..2).all(|i| span[i] > 0.002 && (area[i] / width - span[i]).abs() <= 0.001)
+                {
+                    covered += area[0];
+                }
+            }
+        }
+        covered
+    }
+
+    fn triangle(&mut self, edge: usize, side: [P2; 3], distance: [f64; 3], gap: P2, length: f64) {
+        let area = geom::area(&side);
+        let on_face = distance.iter().all(|d| d.abs() <= 0.001);
+        let delta = side.map(|p| gap.0 + (gap.1 - gap.0) * (p.0 / length));
+        if area == 0. || (area > 0. && !on_face) || (area < 0. && (0..3).any(|i| (distance[i] - delta[i]).abs() > 0.001)) {
+            return;
+        }
+        let mut lo = P2(f64::INFINITY, f64::INFINITY);
+        let mut hi = P2(f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for p in side {
+            let x = if gap.0 < gap.1 { p.0 } else { length - p.0 };
+            lo = P2(lo.0.min(x), lo.1.min(p.1));
+            hi = P2(hi.0.max(x), hi.1.max(p.1));
+        }
+        if lo.0 >= -0.001 && hi.0 <= length + 0.001 {
+            // An exactly coplanar opposite triangle has already been
+            // subtracted by the ordinary signed area calculation.
+            let close = (area > 0. || !on_face) && delta.iter().all(|d| d.abs() <= crate::wall_section::MIN_SPAN);
+            self.0.push(Strip { edge, lo, hi, area, close });
+        }
+    }
+}
+
 /// Match the finished triangles to the selected faces. A cut may split
 /// one edge and triangulation may span several collinear ones. Clip to
 /// each finite segment so adjacent finishes never overlap.
-pub(crate) fn exterior_area(edges: &[Finish], tris: &[[crate::view3d::P3; 3]]) -> f64 {
+pub(crate) fn exterior_area(edges: &[Finish], tris: &[[crate::view3d::P3; 3]], folds: &mut Folds) -> f64 {
     use crate::view3d::{cross, dot, sub};
     let mut total = 0.;
-    for &Finish { origin, along, across, length } in edges {
+    for (edge, &Finish { origin, along, across, length, fold }) in edges.iter().enumerate() {
         let normal = cross(along, across);
         for tri in tris {
             let from = tri.map(|p| sub(p, origin));
+            if let (Some(gap), Some(len)) = (fold, length) {
+                let distance = from.map(|p| dot(normal, p));
+                if distance.iter().all(|&d| d >= -0.001 && d <= gap.0.max(gap.1) + 0.001) {
+                    folds.triangle(edge, from.map(|p| P2(dot(along, p), dot(across, p))), distance, gap, len);
+                }
+            }
             if from.iter().any(|&q| dot(normal, q).abs() > 0.001) {
                 continue;
             }

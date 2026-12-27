@@ -9713,12 +9713,14 @@ impl Model {
         let voids = walls::takeoff_voids(self, id, purpose);
         let beams = walls::beam_seats(self, id, None);
         let measured = |body: &[crate::view3d::Solid], z: f64, edges: Option<&[walls::Finish]>| {
+            let mut folds = walls::Folds::default();
             let sums = body.iter().map(|part| {
                 let faces = part.triangles();
                 let (_, volume, area) = crate::view3d::shell_measures(&faces, Some(z));
-                (volume, area, edges.map_or(0., |edges| walls::exterior_area(edges, &faces)))
+                (volume, area, edges.map_or(0., |edges| walls::exterior_area(edges, &faces, &mut folds)))
             });
-            sums.fold((0., 0., 0.), |(v, a, f), (dv, da, df)| (v + dv, a + da, f + df))
+            let (v, a, f) = sums.fold((0., 0., 0.), |(v, a, f), (dv, da, df)| (v + dv, a + da, f + df));
+            (v, a, f - folds.covered())
         };
         // Hosted objects with shaped voids deliberately leave the wall
         // prisms intact. Measure the same difference as the model view.
@@ -9734,16 +9736,18 @@ impl Model {
         let gross = walls::body_prisms(self, id, None, false, true, purpose);
         let stepped = stepped || (matches!(purpose, walls::Purpose::Model) && walls::rebated_face(self, w, &gross));
         let exterior = walls::exterior_segments(self, w, purpose, stepped);
+        let mut folds = walls::Folds::default();
         let gross = gross
             .into_iter()
             .map(|prism| {
                 if let Some(edges) = &exterior {
-                    walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles())
+                    walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles(), &mut folds)
                 } else {
                     walls::prism_volume(&prism) / thickness
                 }
             })
-            .sum::<f64>();
+            .sum::<f64>()
+            - folds.covered();
         let (lo, hi) = (self.base_z(w), self.top_z(w));
         let cut = self.plan_range(w.level).cut;
         // A hosted sill above the wall's foot does not remove any of its

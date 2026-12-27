@@ -776,6 +776,69 @@ mod tests {
         (s, id)
     }
 
+    #[test]
+    fn ordered_fold_takeoff_matches_surviving_skins_after_a_slab_cut() {
+        // The 450 by 600 rise makes a 750 mm face. A slab removes its
+        // middle third. Only a paired lower third can close at the fold.
+        for (shift, gap, priority, net, split) in [
+            (0., 0.018, 400, 650_000., false),
+            (0., 0.039, 400, 900_000., false),    // Even the lower third stays open.
+            (0.004, 0.018, 400, 900_000., false), // No shared corner.
+            (0., 0.018, 500, 1_100_000., false),  // Only the first skin is cut.
+            (0., 0.018, 400, 650_000., true),
+            (0., 0.039, 400, 900_000., true),
+        ] {
+            let mut s = Session::new();
+            s.execute("material", &json!({"name":"Finish","color":"#887766"})).unwrap();
+            for (name, rank) in [("Inside", 400), ("Outside", priority), ("Deck", 420)] {
+                s.execute("material", &json!({"name":name,"building":{"finish":"Finish","priority":rank,"foreground":1}})).unwrap();
+            }
+            let (run, rise) = (450. + 0.8 * gap, 600. - 0.6 * gap);
+            // A station on the far edge splits only the inside skin. Two
+            // halves of the same slab add an unrelated diagonal seam.
+            let mut inside = vec![[0, 0], [100, 0], [550, 600], [0, 600]];
+            if split {
+                inside.insert(3, [190, 600]);
+            }
+            let skins = json!([
+                {"material":"Inside","outline":inside},
+                {"material":"Outside","outline":[[100.+shift,0],[700,0],[700,600],[100.+shift+run,rise]]}
+            ]);
+            let layers = json!([{"function":"structure","thickness":700,"material":"Inside"}]);
+            let ty = json!({"category":"wall","name":"Panel","wall_section":{"name":"Fold","skins":skins},"layers":layers});
+            s.execute("type", &ty).unwrap();
+            let layers = json!([{"function":"structure","thickness":200,"material":"Deck"}]);
+            s.execute("type", &json!({"category":"floor","name":"Deck","layers":layers})).unwrap();
+            let args = json!({"type":"Panel","points":[[0,0],[1000,0]],"height":600,"takeoff_order":[2,1]});
+            let id = s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap();
+            let [a, b, c, d] = [[-100, -900], [1100, -900], [1100, 900], [-100, 900]];
+            let panels = if split { vec![vec![a, b, c], vec![a, c, d]] } else { vec![vec![a, b, c, d]] };
+            for boundary in &panels {
+                s.execute("floor", &json!({"type":"Deck","boundary":boundary,"offset":400})).unwrap();
+            }
+            let check = |s: &Session| {
+                let q = s.model.quantities(id).unwrap();
+                assert!((q.areas.net - net).abs() < 0.01, "{} vs {net}", q.areas.net);
+                assert!(q.areas.openings.abs() < 0.01);
+                // Exact trapezoid areas, including the taper: the finish
+                // rule must not fill a gap or change either body's volume.
+                let inside = 325. * 400.;
+                let outside = ((600. - shift) * (600. + rise) - 600. * run) * 0.5;
+                let cut = if priority > 420 { 0. } else { 200. * (600. - shift - 300. * run / rise) };
+                assert!((q.volume - 1000. * (inside + outside - cut)).abs() < 0.01);
+            };
+            check(&s);
+            for _ in &panels {
+                s.execute("undo", &json!({})).unwrap();
+            }
+            assert!((s.model.quantities(id).unwrap().areas.net - 1_350_000.).abs() < 0.01);
+            for _ in &panels {
+                s.execute("redo", &json!({})).unwrap();
+            }
+            check(&s);
+        }
+    }
+
     fn rebated_wall(y0: i32, y1: i32) -> (Session, u64) {
         wall_with_deck(&[[-100, y0], [4300, y0], [4300, y1], [-100, y1]], 2900)
     }
