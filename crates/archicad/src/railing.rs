@@ -57,7 +57,7 @@ pub(super) fn type_for(s: &mut Session, height: f64) -> Result<String> {
     if base.height == height && base.rails.is_empty() {
         return Ok(default.to_owned());
     }
-    let stem = format!("PLN railing - {height} mm");
+    let stem = format!("Railing {height} mm");
     let mut name = stem.clone();
     let mut i = 1;
     while let Some(t) = types.get(&name) {

@@ -7148,6 +7148,10 @@ msgstr "Vlastní"
 msgid "Custom (based on {})"
 msgstr ""
 
+#: crates/ui-egui/src/project_layers.rs
+msgid "Custom (this view)"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 msgid "Custom ({} × {} mm)"
 msgstr ""
@@ -7191,6 +7195,7 @@ msgstr ""
 
 #: crates/ui-egui/src/materials.rs
 #: crates/ui-egui/src/objectstyles.rs
+#: crates/ui-egui/src/standards.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Cut"
 msgstr "Řez"
@@ -14525,6 +14530,7 @@ msgstr ""
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/linestyles.rs
 #: crates/ui-egui/src/notes/format.rs
+#: crates/ui-egui/src/standards.rs
 msgid "Line Weight"
 msgstr "Tloušťka čáry"
 
@@ -19324,6 +19330,7 @@ msgstr ""
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/pen_sets.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Pen"
 msgstr "Pero"
@@ -21132,6 +21139,7 @@ msgstr ""
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/objectstyles.rs
 #: crates/ui-egui/src/select_title_block/view.rs
+#: crates/ui-egui/src/standards.rs
 #: crates/ui-rune/src/ui/topbar.rs
 msgid "Projection"
 msgstr "Průmět"
@@ -28917,6 +28925,7 @@ msgid "Tick Mark"
 msgstr "Ukončení čáry"
 
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/standards.rs
 msgid "Tick Mark Line Weight"
 msgstr "Tloušťka čáry ukončení"
 
@@ -29293,7 +29302,6 @@ msgstr ""
 msgid "Transparency"
 msgstr "Průhlednost"
 
-#: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/spots.rs
@@ -31275,8 +31283,6 @@ msgstr ""
 msgid "Window and opening settings"
 msgstr ""
 
-#: crates/ui-egui/src/constructions.rs
-#: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/pen_palette.rs
 msgid "Window background"
 msgstr ""

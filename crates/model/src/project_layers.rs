@@ -15,6 +15,9 @@ use std::collections::BTreeSet;
 #[serde(default, deny_unknown_fields)]
 pub struct Combination {
     pub name: String,
+    /// The switches of one view alone, as they are set in it: no combination to choose, and listed nowhere else.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub custom: bool,
     pub hidden: BTreeSet<u32>,
     pub locked: BTreeSet<u32>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
@@ -50,6 +53,25 @@ pub struct Layer {
 pub struct Catalogue {
     pub layers: BTreeMap<u32, Layer>,
     pub combinations: BTreeMap<u32, Combination>,
+    /// For the standard layers the project hasn't, those of its own that what would go on them goes on ([`automatic`]): a file
+    /// with layers of its own is read with those alone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stand_ins: BTreeMap<u32, u32>,
+}
+
+impl Catalogue {
+    /// Standard layer `key`, or the one that stands in for it; layer 0 is always there.
+    pub fn standard(&self, key: u32) -> u32 {
+        if self.layers.contains_key(&key) {
+            return key;
+        }
+        self.stand_ins.get(&key).copied().filter(|k| self.layers.contains_key(k)).unwrap_or(0)
+    }
+
+    /// The combinations there are to choose, and the one a view has of its own, if `current` is one.
+    pub fn choices(&self, current: u32) -> impl Iterator<Item = (u32, &Combination)> {
+        self.combinations.iter().map(|(k, c)| (*k, c)).filter(move |(k, c)| !c.custom || *k == current)
+    }
 }
 
 impl Default for Catalogue {
@@ -81,7 +103,7 @@ impl Default for Catalogue {
         .into_iter()
         .map(|(id, name, hidden)| (id, Combination { name: name.into(), hidden: hidden.into_iter().collect(), ..Combination::default() }))
         .collect();
-        Self { layers, combinations }
+        Self { layers, combinations, stand_ins: BTreeMap::new() }
     }
 }
 
@@ -192,7 +214,9 @@ impl Book {
         }
         let c = &self.catalogue;
         let mut names = BTreeSet::new();
-        if (0..=11).any(|k| !c.layers.contains_key(&k))
+        if !c.layers.contains_key(&0)
+            || (1..=11).any(|k| !c.layers.contains_key(&k) && !c.stand_ins.contains_key(&k))
+            || c.stand_ins.iter().any(|(k, v)| !(1..=11).contains(k) || !c.layers.contains_key(v))
             || c.layers.values().any(|l| l.name.trim().is_empty() || !names.insert(l.name.trim().to_lowercase()))
         {
             return Err("Missing standard layer or duplicate layer name".into());
@@ -202,7 +226,7 @@ impl Book {
             || !c.combinations.contains_key(&self.layout)
             || c.combinations.iter().any(|(id, v)| {
                 v.name.trim().is_empty()
-                    || !names.insert(v.name.trim().to_lowercase())
+                    || (!v.custom && !names.insert(v.name.trim().to_lowercase()))
                     || (*id == 0 && (!v.hidden.is_empty() || !v.locked.is_empty() || !v.wireframe.is_empty()))
                     || v.hidden
                         .iter()
@@ -319,7 +343,11 @@ impl Model {
     }
     pub fn project_layer(&self, id: Id) -> u32 {
         let id = self.layer_owner(id);
-        self.project_layers.members.get(&self.guid(id)).copied().unwrap_or_else(|| self.elements.get(id).map_or(0, automatic))
+        self.project_layers
+            .members
+            .get(&self.guid(id))
+            .copied()
+            .unwrap_or_else(|| self.project_layers.catalogue.standard(self.elements.get(id).map_or(0, automatic)))
     }
     pub fn layer_combination(&self, view: Id) -> u32 {
         if self.sheet(view).is_some() {
@@ -329,6 +357,21 @@ impl Model {
         } else {
             crate::graphics::graphics_of(self, view).map_or(0, |g| g.layer_combination)
         }
+    }
+    /// Forget the views' own switches no view has any more.
+    pub fn drop_custom_combinations(&mut self) {
+        let c = &self.project_layers.catalogue.combinations;
+        if !c.values().any(|v| v.custom) {
+            return;
+        }
+        let mut used = BTreeSet::from([0, self.project_layers.layout]);
+        for e in self.elements.values() {
+            used.extend(crate::graphics::graphics_of_element(e).map(|g| g.layer_combination));
+            if let Element::Schedule(sc) = e {
+                used.extend(sc.layer_combination.into_iter().chain(sc.contact_layers));
+            }
+        }
+        self.project_layers.catalogue.combinations.retain(|k, v| !v.custom || used.contains(k));
     }
     pub(crate) fn layers_join(&self, combination: u32, a: Id, b: Id) -> bool {
         let Some(c) = self.project_layers.catalogue.combinations.get(&combination) else { return true };

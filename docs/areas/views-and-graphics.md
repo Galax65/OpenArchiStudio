@@ -1072,6 +1072,19 @@ across, keeping its aspect, and the Modify tab offers only Move, Copy, the Mirro
 selected. Tests: `image_tests.rs`, `tests/manage_links.rs`. Still to come: on sheets and in sections, turned, and a PDF's clip
 paths (everything on a page is drawn, clipped or not).
 
+## Project layers
+
+`Model::project_layers` (`project_layers.rs`, the `layers` command, the window's Layers dialog) is a catalogue of layers and layer
+combinations, and `members`: the layer each element was put on. An element nobody put anywhere is on the standard layer of its kind
+(`project_layers::automatic`, 1 to 11). A project read from a file has the file's layers alone: the standard ones it hasn't are left out
+of the catalogue and `Catalogue::stand_ins` says which of its own each kind goes on instead (`Catalogue::standard`), the one most of that
+kind are on in the file. `Catalogue::validate` refuses a standard layer that is neither there nor stood in for, so read the layer an
+element is on through `Model::project_layer`, never by the standard number.
+
+A combination that is `custom` is the switches of one view alone, as they were set in it: it has no name to choose it by, so
+`Catalogue::choices(current)` leaves it out for every other view, the window shows it as "Custom (this view)", a schedule's Layer Combination column
+doesn't list it, and it goes when no view has it any more (`Model::drop_custom_combinations`).
+
 ## Grid types
 
 A grid (`Grid`, the `grid` command) is a named axis for dimensions and snaps, and it draws in a grid type (`grids.rs`,

@@ -1,7 +1,7 @@
 //! Project layers, shared by the Info Box, Quick Options and view settings.
 use super::*;
 use crate::{icons::Icon, objects::controls};
-use openarchistudio_core::project_layers::{Catalogue, Layer, assignable};
+use openarchistudio_core::project_layers::{Catalogue, Combination, Layer, assignable};
 
 #[derive(Default)]
 pub(crate) struct Palette {
@@ -12,6 +12,8 @@ pub(crate) struct Dialog {
     catalogue: Catalogue,
     view: Value,
     current: u32,
+    /// The view's as it opened.
+    own: u32,
     layer: u32,
     search: String,
     tree: bool,
@@ -21,7 +23,11 @@ pub(crate) struct Dialog {
     error: Option<String>,
 }
 pub(crate) fn label(m: &Model, key: u32) -> String {
-    m.project_layers.catalogue.combinations.get(&key).map(|c| t(&c.name).to_string()).unwrap_or_default()
+    m.project_layers.catalogue.combinations.get(&key).map(|c| title(c).to_string()).unwrap_or_default()
+}
+/// What a combination is called: a view's own switches have no name.
+pub(crate) fn title(c: &Combination) -> &str {
+    if c.custom { t(msg!("Custom (this view)")) } else { t(&c.name) }
 }
 
 impl BimApp {
@@ -57,11 +63,17 @@ impl BimApp {
         let m = &self.session.model;
         let id = view.as_u64().or_else(|| m.default_3d());
         let current = id.map_or(0, |i| m.layer_combination(i));
-        let layer = self.selection.first().map(|id| m.project_layer(*id)).or_else(|| self.tool_layer()).unwrap_or(1);
+        let layer = self
+            .selection
+            .first()
+            .map(|id| m.project_layer(*id))
+            .or_else(|| self.tool_layer())
+            .unwrap_or_else(|| m.project_layers.catalogue.standard(1));
         self.ac.layers.dialog = Some(Dialog {
             catalogue: m.project_layers.catalogue.clone(),
             view,
             current,
+            own: current,
             layer,
             folder: String::new(),
             edit: None,
@@ -263,9 +275,9 @@ impl BimApp {
         egui::Popup::menu(&button).width(width).show(|ui| {
             ui.set_width(width);
             ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
-            let mut list = m.project_layers.catalogue.combinations.iter().collect::<Vec<_>>();
+            let mut list = m.project_layers.catalogue.choices(old).collect::<Vec<_>>();
             list.sort_by(|(a, x), (b, y)| {
-                (**a != 0).cmp(&(**b != 0)).then_with(|| openarchistudio_core::browser::numbered_name_cmp(&x.name, &y.name))
+                (*a != 0).cmp(&(*b != 0)).then_with(|| openarchistudio_core::browser::numbered_name_cmp(&x.name, &y.name))
             });
             ScrollArea::vertical()
                 .id_salt("layer-combinations")
@@ -273,9 +285,9 @@ impl BimApp {
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    for (&k, c) in list {
+                    for (k, c) in list {
                         let selected = k == old;
-                        let name = t(&c.name);
+                        let name = title(c);
                         let row = ui.add_sized(vec2(ui.available_width(), 26.), egui::Button::selectable(selected, ""));
                         row.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, name));
                         let r = row.rect;
@@ -298,7 +310,7 @@ impl BimApp {
                         if selected && first {
                             row.scroll_to_me(Some(egui::Align::Center));
                         }
-                        if row.on_hover_text(t(&c.name)).clicked() {
+                        if row.on_hover_text(name).clicked() {
                             key = k;
                             ui.close();
                         }
@@ -338,9 +350,10 @@ impl BimApp {
                             });
                             ui.separator();
                             ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(421.).show(ui, |ui| {
-                                for (&key, c) in &mut d.catalogue.combinations {
+                                let own = d.own;
+                                for (&key, c) in d.catalogue.combinations.iter_mut().filter(|(k, c)| !c.custom || **k == own) {
                                     layer_row(ui, 341., key == d.current, |ui| {
-                                        if cell(ui, t(&c.name), 213.) {
+                                        if cell(ui, self::title(c), 213.) {
                                             d.current = key;
                                             d.edit = None;
                                             d.error = None;
@@ -354,13 +367,13 @@ impl BimApp {
                             if action(ui, Icon::LayerStack, msg!("New combination"), true, true) {
                                 let mut c = d.catalogue.combinations[&d.current].clone();
                                 let key = next(d.catalogue.combinations.keys());
-                                c.name = format!("{} {key}", t(msg!("Combination")));
+                                (c.name, c.custom) = (format!("{} {key}", t(msg!("Combination"))), false);
                                 d.catalogue.combinations.insert(key, c);
                                 d.current = key;
                                 d.edit = Some((Field::Combination, true));
                                 d.error = None;
                             }
-                            if action(ui, Icon::Edit, "Rename", d.current != 0, false) {
+                            if action(ui, Icon::Edit, "Rename", d.current != 0 && !d.catalogue.combinations[&d.current].custom, false) {
                                 d.edit = Some((Field::Combination, true));
                             }
                             if action(ui, Icon::Close, "Delete", d.current != 0, false) {

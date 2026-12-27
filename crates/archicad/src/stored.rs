@@ -123,7 +123,7 @@ impl Project<'_> {
     fn load_asset(&mut self, stored: &mut Stored, key: Id) -> Result<Asset> {
         let data = stored.inflate(self.db.get(key), self.progress)?;
         let (file, bounds) = source(Data(&data), self.progress)?;
-        let title = format!("PLN {}", native_guid(key));
+        let title = format!("Drawing {:08x}", key >> 96);
         let (pic, doc) = if file.starts_with(b"%PDF-") {
             let (pic, _, count) = openarchistudio_core::pdf_in::page(&title, file.to_vec(), 1)?;
             require(count == 1, "multi-page drawing needs page selection")?;

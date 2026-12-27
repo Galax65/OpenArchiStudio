@@ -353,3 +353,34 @@ fn a_plan_views_range_follows_a_view_template_that_controls_it() {
     run(&mut s, "graphics", json!({"view": "Level 1 Copy 1", "template": "Low"}));
     assert_eq!(s.model.view_range_of(copy).cut, 1500.0, "the template's range, as a level's plan takes it");
 }
+
+/// A file with layers of its own is read with those alone: what a new element goes on is said for each kind, and a view's own
+/// switches are no combination to choose.
+#[test]
+fn a_project_may_have_layers_of_its_own_alone_and_a_view_switches_of_its_own() {
+    let mut s = Session::default();
+    let level = s.model.levels()[0].0;
+    let mut catalogue = json!({
+        "layers": {"0": {"name": "General", "folder": ""}, "13": {"name": "Shell", "folder": ""}, "14": {"name": "Notes", "folder": ""}},
+        "combinations": {"0": {"name": "All layers"}, "5": {"name": "Plans", "hidden": [14]}, "6": {"name": "Plans", "custom": true, "hidden": [13]}},
+        "stand_ins": {"1": 13, "2": 13, "3": 13, "4": 13, "5": 13, "6": 0, "7": 0, "8": 14, "9": 0, "10": 0}
+    });
+    let e = s.execute("layers", &json!({"catalogue": catalogue})).unwrap_err().to_string();
+    assert!(e.contains("standard layer"), "one is neither there nor stood in for: {e}");
+    catalogue["stand_ins"]["11"] = json!(0);
+    s.execute("layers", &json!({"catalogue": catalogue, "view": level, "combination": 6})).unwrap();
+    let wall = s.execute("wall", &json!({"points": [[0, 0], [5000, 0]]})).unwrap()["ids"][0].as_u64().unwrap();
+    let text = s.execute("text", &json!({"view": level, "at": [0, 1000], "text": "Hall"})).unwrap()["id"].as_u64().unwrap();
+    assert_eq!((s.model.project_layer(wall), s.model.project_layer(text)), (13, 14));
+    assert!(!s.model.layer_visible(level, wall) && s.model.layer_visible(level, text));
+    let choices = |s: &Session, current| s.model.project_layers.catalogue.choices(current).map(|c| c.0).collect::<Vec<_>>();
+    assert_eq!((choices(&s, 6), choices(&s, 0)), (vec![0, 5, 6], vec![0, 5]));
+    // Another combination, and the view's own switches are gone; Undo brings them back.
+    s.execute("layers", &json!({"view": level, "combination": 5})).unwrap();
+    assert_eq!(choices(&s, 6), [0, 5]);
+    assert!(s.model.layer_visible(level, wall) && !s.model.layer_visible(level, text));
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.model.layer_combination(level), 6);
+    let read = openarchistudio_core::model::Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    assert_eq!(read.project_layers, s.model.project_layers);
+}

@@ -123,8 +123,8 @@ fn layout_combo(ui: &mut egui::Ui, m: &Model, view: Id, combo: &mut u32) {
         .width(ui.available_width().clamp(110., 260.))
         .selected_text(crate::project_layers::label(m, *combo))
         .show_ui(ui, |ui| {
-            for (&key, c) in &m.project_layers.catalogue.combinations {
-                ui.selectable_value(combo, key, t(&c.name));
+            for (key, c) in m.project_layers.catalogue.choices(m.layer_combination(view)) {
+                ui.selectable_value(combo, key, crate::project_layers::title(c));
             }
         })
         .response

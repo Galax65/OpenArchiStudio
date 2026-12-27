@@ -26,6 +26,12 @@ impl Project<'_> {
         let m = self.session.model_mut();
         let c = &mut m.project_layers.catalogue;
         let mut keys = HashMap::new();
+        // The file's layers are the project's, in place of those a new one starts with: `settle_layers` says which stand in for them.
+        if !db.ids("layer").is_empty() {
+            c.layers.retain(|k, _| *k == 0);
+            c.combinations.retain(|k, _| *k == 0);
+            c.stand_ins = (1..=11).map(|k| (k, 0)).collect();
+        }
         let mut used: HashSet<_> = c.layers.values().map(|l| l.name.trim().to_lowercase()).collect();
         for &id in db.ids("layer") {
             self.progress.check()?;
@@ -48,7 +54,7 @@ impl Project<'_> {
             {
                 base.set_intersection_group(target, group as u32);
             }
-            c.layers.insert(target, Layer { name: unique(name, &mut used), folder: "PLN".into() });
+            c.layers.insert(target, Layer { name: unique(name, &mut used), folder: String::new() });
         }
         let mut used: HashSet<_> = c.combinations.values().map(|l| l.name.trim().to_lowercase()).collect();
         let mut names = HashMap::new();
@@ -93,7 +99,7 @@ impl Project<'_> {
                         .unwrap_or_else(|| format!("{:08x}", id >> 96));
                     let next =
                         c.combinations.keys().next_back().copied().unwrap_or_default().checked_add(1).ok_or("combination overflow")?;
-                    (format!("PLN · {label}"), next, 65, owner)
+                    (label, next, 65, owner)
                 } else {
                     let (name, key, index) = attribute(v, 59)?;
                     (name, key.checked_add(5).ok_or("combination overflow")?, index, None)
@@ -138,7 +144,9 @@ impl Project<'_> {
                     } else {
                         names.insert(name.clone(), key);
                     }
-                    combo.name = unique(name, &mut used);
+                    // A snapshot is one view's switches, with nothing to choose it by.
+                    combo.custom = local;
+                    combo.name = if local { name } else { unique(name, &mut used) };
                     c.combinations.insert(key, combo);
                     if partial {
                         self.report.partial(id, "invalid layer display mode or missing layer");
@@ -148,6 +156,19 @@ impl Project<'_> {
                 Err(e) => self.report.skip("layer combination", id, &e),
             }
         }
+        let there: HashSet<u32> = c.combinations.keys().copied().collect();
+        let gone: Vec<_> = m
+            .elements
+            .iter()
+            .filter(|(_, e)| openarchistudio_core::graphics::graphics_of_element(e).is_some_and(|g| !there.contains(&g.layer_combination)))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            if let Some(g) = m.elements.get_mut(id).and_then(openarchistudio_core::graphics::graphics_mut) {
+                g.layer_combination = 0;
+            }
+        }
+        let c = &m.project_layers.catalogue;
         for source in &mut m.browser.sources {
             if let Some(&key) = custom.get(&source.id).or_else(|| names.get(&source.layers)) {
                 if source.layers.is_empty() {
@@ -262,5 +283,34 @@ impl Project<'_> {
             }
         }
         Ok(tables)
+    }
+
+    /// Where a new element goes: on the layer that most of its kind are on in the file, in place of the standard one the file hasn't.
+    /// What was read and has no layer stays on the one always shown.
+    pub(super) fn settle_layers(&mut self) {
+        use openarchistudio_core::project_layers::{assignable, automatic};
+        let m = self.session.model_mut();
+        if m.project_layers.catalogue.stand_ins.is_empty() {
+            return;
+        }
+        let mut counts: BTreeMap<u32, BTreeMap<u32, usize>> = BTreeMap::new();
+        let mut loose = Vec::new();
+        for (&id, e) in m.elements.iter() {
+            let kind = automatic(e);
+            if kind == 0 || !assignable(e) || m.layer_owner(id) != id {
+                continue;
+            }
+            let guid = m.guid(id);
+            match m.project_layers.members.get(&guid) {
+                Some(&layer) => *counts.entry(kind).or_default().entry(layer).or_default() += 1,
+                None => loose.push((guid, 0)),
+            }
+        }
+        m.project_layers.members.extend(loose);
+        for (kind, layers) in counts {
+            if let Some((&layer, _)) = layers.iter().max_by_key(|(k, n)| (**n, std::cmp::Reverse(**k))) {
+                m.project_layers.catalogue.stand_ins.insert(kind, layer);
+            }
+        }
     }
 }

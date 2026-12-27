@@ -165,10 +165,10 @@ fn native_type(s: &Session, row: Row, line: Vec<(P2, f64)>, height: f64) -> Resu
     bar.top = Some(top.name.clone());
     bar.bottom_offset = start;
     let t = RailingType { height, rails, posts: vec![post, bar], transition: row.transition, ..RailingType::default() };
-    railings::check_type(&s.model, "PLN railing", &t)?;
+    railings::check_type(&s.model, "railing", &t)?;
     let length = line.windows(2).map(|w| w[0].0.dist(w[1].0)).sum();
-    railings::check_count("PLN railing", &t, length)?;
-    railings::check_node_row("PLN railing", &t, &line, false)?;
+    railings::check_count("railing", &t, length)?;
+    railings::check_node_row("railing", &t, &line, false)?;
     let mut posts = Vec::new();
     let mut bars = Vec::new();
     for piece in railings::build(&t, line, &Ground::none(), false) {
@@ -190,7 +190,7 @@ fn native_type(s: &Session, row: Row, line: Vec<(P2, f64)>, height: f64) -> Resu
 }
 
 fn insert(s: &mut Session, t: &RailingType) -> Result<String> {
-    let stem = format!("PLN railing sections - {} mm", t.height);
+    let stem = format!("Railing with posts {} mm", t.height);
     let mut name = stem.clone();
     let mut i = 1;
     while let Some(old) = s.model.types.railing.get(&name) {

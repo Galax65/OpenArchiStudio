@@ -153,7 +153,7 @@ mod tests {
         definitions.install(&mut session, &Progress::new(), &mut Compatibility::default()).unwrap();
         session.model_mut().resolve();
         crate::sync_attributes(session.model_mut());
-        let obj = session.model.objects.get("PLN · Folding chair").unwrap();
+        let obj = session.model.objects.get("Folding chair").unwrap();
         assert!(obj.allows_overrides());
         for (size, width) in [("460 x 480 x 860", 460.), ("510 x 480 x 860", 510.)] {
             for seat in [430., 455., 500.] {

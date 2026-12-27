@@ -178,12 +178,16 @@ impl Project<'_> {
     pub(super) fn shell(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let (mut shell, thickness) = read(v)?;
         let base = self.base(v, 183)?;
-        let name = format!("PLN shell {thickness} · {base}");
-        if !self.types.contains(&name) {
-            let material = self.building_names.get(&base).map(String::as_str).unwrap_or(self.finish(self.materials[&base])?);
+        let what = format!("shell {thickness} {base}");
+        let material = match self.building_names.get(&base) {
+            Some(name) => name.clone(),
+            None => self.finish(self.materials[&base])?.to_owned(),
+        };
+        let name = self.type_name("shell", &what, &format!("{material} {thickness}"));
+        if !self.types.contains_key(&what) {
             let layers = json!([{"function":"structure","material":material,"thickness":thickness}]);
             construct(&mut self.session, "type", &json!({"category":"shell","name":name,"layers":layers}))?;
-            self.types.insert(name.clone());
+            self.types.insert(what, name.clone());
         }
         shell["type"] = json!(name);
         shell["level"] = json!(native_guid(self.levels[&floor].source));

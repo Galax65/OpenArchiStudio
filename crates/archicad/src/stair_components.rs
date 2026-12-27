@@ -160,7 +160,7 @@ impl Flight {
 }
 
 fn insert(s: &mut Session, t: &StairType) -> Result<String> {
-    let stem = format!("PLN side stringers - {} x {} mm", t.stringer_width, t.stringer_depth);
+    let stem = format!("Side stringers {} x {} mm", t.stringer_width, t.stringer_depth);
     let mut name = stem.clone();
     let mut i = 1;
     while let Some(old) = s.model.types.stair.get(&name) {
@@ -184,7 +184,7 @@ fn insert(s: &mut Session, t: &StairType) -> Result<String> {
 
 pub(super) fn type_for(project: &mut Project<'_>, owner: Id, flight: Flight) -> Result<Option<String>> {
     let Ok(t) = flight.read(project.db, owner) else { return Ok(None) };
-    if project.session.model.check_stair_type("PLN side stringers", &t).is_err() {
+    if project.session.model.check_stair_type("side stringers", &t).is_err() {
         return Ok(None);
     }
     insert(&mut project.session, &t).map(Some)

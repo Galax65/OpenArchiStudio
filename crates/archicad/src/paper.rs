@@ -205,8 +205,9 @@ impl Project<'_> {
                     }
                 }
             }
+            let mut types = BTreeMap::new();
             for note in db.many(v, "note") {
-                if let Err(e) = self.master_text(note, &mut symbols) {
+                if let Err(e) = self.master_text(note, &mut symbols, &mut types) {
                     self.report.skip("master text", note, &e);
                 }
             }
@@ -217,7 +218,7 @@ impl Project<'_> {
             construct(
                 &mut self.session,
                 "object",
-                &json!({"category":"title_block","name":name,"types":{"PLN":{}},"parameters":[{"name":"Sheet Width","value":w},{"name":"Sheet Height","value":h}],"symbols":symbols}),
+                &json!({"category":"title_block","name":name,"types":{"Standard":{}},"parameters":[{"name":"Sheet Width","value":w},{"name":"Sheet Height","value":h}],"symbols":symbols,"text_types":types}),
             )?;
             let mut master = name.clone();
             let mut suffix = 1;
@@ -228,7 +229,7 @@ impl Project<'_> {
             construct(
                 &mut self.session,
                 "master_layout",
-                &json!({"name":master,"definition":{"size":format!("{w}x{h}"),"orientation":"landscape","title_block":format!("{name}: PLN"),"settings":{"margins":margins,"rounded_print_origin":true}}}),
+                &json!({"name":master,"definition":{"size":format!("{w}x{h}"),"orientation":"landscape","title_block":format!("{name}: Standard"),"settings":{"margins":margins,"rounded_print_origin":true}}}),
             )?;
             for key in db.many(v, "drawref") {
                 match self.stored_drawing(&mut stored, id, Some(&master), key) {

@@ -7149,6 +7149,10 @@ msgstr "Пользовательские"
 msgid "Custom (based on {})"
 msgstr "Пользовательские (на основе {})"
 
+#: crates/ui-egui/src/project_layers.rs
+msgid "Custom (this view)"
+msgstr "Особая (только этот вид)"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Custom ({} × {} mm)"
 msgstr "Пользовательский ({} × {} мм)"
@@ -7192,6 +7196,7 @@ msgstr "Задать…"
 
 #: crates/ui-egui/src/materials.rs
 #: crates/ui-egui/src/objectstyles.rs
+#: crates/ui-egui/src/standards.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Cut"
 msgstr "Сечение"
@@ -14526,6 +14531,7 @@ msgstr "Тип линии"
 #: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/linestyles.rs
 #: crates/ui-egui/src/notes/format.rs
+#: crates/ui-egui/src/standards.rs
 msgid "Line Weight"
 msgstr "Толщина линии"
 
@@ -19325,6 +19331,7 @@ msgstr "Мощение"
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/pen_sets.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Pen"
 msgstr "Перо"
@@ -21133,6 +21140,7 @@ msgstr "Проекция и верх"
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/objectstyles.rs
 #: crates/ui-egui/src/select_title_block/view.rs
+#: crates/ui-egui/src/standards.rs
 #: crates/ui-rune/src/ui/topbar.rs
 msgid "Projection"
 msgstr "Проекция"
@@ -28918,6 +28926,7 @@ msgid "Tick Mark"
 msgstr "Засечка"
 
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/standards.rs
 msgid "Tick Mark Line Weight"
 msgstr "Толщина линии засечки"
 
@@ -29294,7 +29303,6 @@ msgstr "Высота фрамуги должна превышать ширину
 msgid "Transparency"
 msgstr "Прозрачность"
 
-#: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/spots.rs
@@ -31276,8 +31284,6 @@ msgstr "Параметры окна"
 msgid "Window and opening settings"
 msgstr "Параметры окна и открывания"
 
-#: crates/ui-egui/src/constructions.rs
-#: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/pen_palette.rs
 msgid "Window background"
 msgstr "Фон окна"

@@ -109,6 +109,7 @@ struct Paragraphs {
     valid: bool,
 }
 impl Paragraphs {
+    /// The runs that differ from the box's own lettering, and whether they say all the file does.
     fn formats(&self, font: &str, size: f64, pen: Option<u8>) -> (Vec<openarchistudio_core::text::Run>, bool) {
         if !self.valid {
             return (Vec::new(), false);
@@ -116,7 +117,8 @@ impl Paragraphs {
         let mut runs = Vec::new();
         let mut supported = true;
         for s in &self.spans {
-            supported &= usize::from(pen.unwrap_or_default()) == s.pen && s.bits & !7 == 0;
+            let own = u8::try_from(s.pen).ok().filter(|n| *n != 0);
+            supported &= (own.is_some() || pen.is_none()) && s.bits & !7 == 0;
             let run = openarchistudio_core::text::Run {
                 binding: None,
                 from: s.start,
@@ -130,6 +132,8 @@ impl Paragraphs {
                 underline: (s.bits & 4 != 0).then_some(true),
                 font: (font != s.face.as_ref()).then(|| s.face.clone()),
                 size: (size != s.size).then_some(s.size),
+                pen: own.filter(|_| own != pen),
+                ..Default::default()
             };
             if !run.format().is_empty() {
                 runs.push(run);
@@ -370,12 +374,32 @@ impl TextBox {
     }
 }
 
-impl Project<'_> {
-    fn text_style(&mut self, t: &TextBox) -> Result<String> {
-        let mut name = format!("PLN · {} · {} · {}{}", t.font, t.size, t.factor, if t.bold { " B" } else { "" });
-        if t.tracking != 1. {
-            name.push_str(&format!(" · ↔ {}", t.tracking));
+/// The name of `value` among `types`: that of one just like it, else `name`, with a number where another has it.
+pub(super) fn named<T: Clone + PartialEq>(types: &mut BTreeMap<String, T>, name: &str, value: &T) -> String {
+    let mut key = name.to_owned();
+    let mut n = 1;
+    while let Some(there) = types.get(&key) {
+        if there == value {
+            return key;
         }
+        n += 1;
+        key = format!("{name} ({n})");
+    }
+    types.insert(key.clone(), value.clone());
+    key
+}
+
+#[test]
+fn looks_that_are_the_same_share_a_name_and_others_are_numbered() {
+    let mut types = BTreeMap::from([("Arial 2.5".to_owned(), 1)]);
+    let names = [1, 2, 3, 2].map(|look| named(&mut types, "Arial 2.5", &look));
+    assert_eq!(names, ["Arial 2.5", "Arial 2.5 (2)", "Arial 2.5 (3)", "Arial 2.5 (2)"]);
+    assert_eq!(types.len(), 3);
+}
+
+impl Project<'_> {
+    /// The lettering of `t`, which is its own: a text of the file has no type to be of.
+    fn lettering(&mut self, t: &TextBox) -> Result<TextType> {
         let mut style = TextType {
             font: t.font.clone(),
             size: t.size,
@@ -385,33 +409,37 @@ impl Project<'_> {
             ..TextType::default()
         };
         if t.border {
-            let size = [round(t.width), round(t.height)];
-            name.push_str(&format!(" · □ {}×{}", size[0], size[1]));
             style.border = true;
             style.border_offset = 0.;
-            style.border_size = Some(size);
+            style.border_size = Some([round(t.width), round(t.height)]);
         }
         let lines = t.text.split('\n').count();
         let pitch = round(t.height / lines as f64 / t.size);
         if lines > 1 && (0.5..=10.).contains(&pitch) {
             style.line_spacing = pitch;
-            name.push_str(&format!(" · {pitch}"));
         }
-        style.check(&name)?;
-        if !self.session.model.text_types.contains_key(&name) {
-            require(self.session.model.text_types.len() < 4096, "text types limit")?;
-            let actual = openarchistudio_core::text::resolve(&t.font, t.bold, false);
-            if !actual.family().eq_ignore_ascii_case(&t.font) {
-                self.report.missing_fonts.insert(t.font.clone(), actual.family().to_owned());
-            }
-            self.session.model_mut().text_types.insert(name.clone(), style);
-        }
-        Ok(name)
+        style.check(&t.font)?;
+        self.note_font(&t.font, t.bold, false);
+        Ok(style)
     }
 
-    pub(super) fn master_text(&mut self, id: Id, symbols: &mut Vec<Value>) -> Result<()> {
+    /// Say it of a font that isn't on this system.
+    fn note_font(&mut self, font: &str, bold: bool, italic: bool) {
+        if self.report.missing_fonts.contains_key(font) {
+            return;
+        }
+        let actual = openarchistudio_core::text::resolve(font, bold, italic);
+        if !actual.family().eq_ignore_ascii_case(font) {
+            self.report.missing_fonts.insert(font.to_owned(), actual.family().to_owned());
+        }
+    }
+
+    /// A master layout's text as a symbol of its title block, lettered in one of the block's own text types.
+    pub(super) fn master_text(&mut self, id: Id, symbols: &mut Vec<Value>, types: &mut BTreeMap<String, TextType>) -> Result<()> {
         let t = TextBox::read(self.db.get(id))?;
-        let name = self.text_style(&t)?;
+        let style = self.lettering(&t)?;
+        let name = named(types, &format!("{} {}", t.font, t.size), &style);
+        require(types.len() <= openarchistudio_core::object::MAX_TEXT_TYPES, "text types limit")?;
         let dx = t.width * (t.justify as f64 - t.horizontal as f64) * 0.5;
         // Native middle alignment includes a descender allowance below
         // the last baseline. A measured line box can be asymmetric about
@@ -447,11 +475,11 @@ impl Project<'_> {
             label["parts"] = json!([{"parameter":parameter,"sample":""}]);
         } else if t.text.contains('<') {
             self.report.partial(id, "unresolved master field");
-        } else if let Some(style) = self.session.model.text_types.get(&name) {
+        } else {
             // Derive tracking, not a fixed width. Title fields with auto-text
             // substitutions must use the width of their live value.
             let layout =
-                openarchistudio_core::text::layout(style, &t.text, &openarchistudio_core::text::styles(style, &t.text, false, &[]));
+                openarchistudio_core::text::layout(&style, &t.text, &openarchistudio_core::text::styles(&style, &t.text, false, &[]));
             if layout.lines.len() == t.line_widths.len() {
                 let spacing: Vec<_> = layout
                     .lines
@@ -489,15 +517,12 @@ impl Project<'_> {
         } else {
             TextBox::read(v)?
         };
-        let name = self.text_style(&t)?;
-        let style = &self.session.model.text_types[&name];
-        let layout = openarchistudio_core::text::note_layout(style, &t.text, true, &t.runs);
+        let mut style = self.lettering(&t)?;
+        style.pen = t.pen;
+        let layout = openarchistudio_core::text::note_layout(&style, &t.text, true, &t.runs);
         for r in &t.runs {
             if let Some(font) = &r.font {
-                let actual = openarchistudio_core::text::resolve(font, r.bold.unwrap_or(t.bold), r.italic.unwrap_or_default());
-                if !actual.family().eq_ignore_ascii_case(font) {
-                    self.report.missing_fonts.insert(font.to_string(), actual.family().to_owned());
-                }
+                self.note_font(font, r.bold.unwrap_or(t.bold), r.italic.unwrap_or_default());
             }
         }
         // In a document the model stores the anchor. Its offset to the top
@@ -529,7 +554,11 @@ impl Project<'_> {
             ceiling: false,
             at,
             text: t.text,
-            type_name: name,
+            type_name: self.session.model.default_type("text").ok_or("no text type")?.to_owned(),
+            wrap: false,
+            anchor: Default::default(),
+            readable: false,
+            lettering: Some(Box::new(style)),
             size: None,
             angle: angle.to_degrees().rem_euclid(360.),
             leader: None,
@@ -544,11 +573,8 @@ impl Project<'_> {
         {
             doc.paper_offsets.insert(native_guid(id), offset);
         }
-        if let Some(n) = t.pen {
-            self.session.model_mut().pen_sets.numbers.insert(native_guid(id), n);
-        }
         if !t.full_runs {
-            self.report.partial(id, "source text includes unsupported character styles or separate pens");
+            self.report.partial(id, "source text includes unsupported character styles");
         }
         Ok(())
     }
@@ -576,7 +602,7 @@ impl Project<'_> {
             let photo = self.db.get(key);
             let bytes = photo.bytes(48, photo.int(44)?)?;
             self.progress.check()?;
-            let img = Picture::import_at(&format!("PLN {}", native_guid(key)), bytes, openarchistudio_core::texture::MAX_PLACED_SIDE)?;
+            let img = Picture::import_at(&format!("Picture {:08x}", key >> 96), bytes, openarchistudio_core::texture::MAX_PLACED_SIDE)?;
             let name = img.id();
             let images = &mut self.session.model_mut().images;
             require(images.contains_key(&name) || images.len() < openarchistudio_core::texture::MAX_IMAGES, "picture count")?;

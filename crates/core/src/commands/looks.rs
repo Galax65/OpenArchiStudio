@@ -484,6 +484,9 @@ pub(super) fn project_layers(s: &mut Session, p: &Value) -> R {
             set_graphics(s.model_mut(), source, g);
         }
     }
+    if p.get("combination").is_some() {
+        s.model_mut().drop_custom_combinations();
+    }
     if p.get("layer").is_some() {
         let layer = number("layer")?;
         if !s.model.project_layers.catalogue.layers.contains_key(&layer) {

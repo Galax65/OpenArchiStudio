@@ -2534,7 +2534,7 @@ pub const MAX_CHAIN: usize = 16;
 /// Triangles an object's variants may build together.
 pub const MAX_BUILT: usize = 400_000;
 
-pub use openarchistudio_oas::{MAX_FORMS, MAX_LINE_POINTS, MAX_LOCALS, MAX_PARAMETERS, MAX_SYMBOLS};
+pub use openarchistudio_oas::{MAX_FORMS, MAX_LINE_POINTS, MAX_LOCALS, MAX_PARAMETERS, MAX_SYMBOLS, MAX_TEXT_TYPES};
 
 pub const MAX_CONNECTORS: usize = 8;
 
@@ -3820,7 +3820,7 @@ impl ObjectDefinition {
             let who = format!("local `{}`", local.name);
             if let Some(m) = &local.measure {
                 measures += 1;
-                if measures > openarchistudio_oas::MAX_TEXT_TYPES {
+                if measures > MAX_TEXT_TYPES {
                     return Err(format!("{who}: too many text measurements"));
                 }
                 if !local.kind.is_number() || !parameters.get(m.input.as_str()).is_some_and(|p| p.kind == Kind::Text) {

@@ -185,7 +185,7 @@ impl<'a> Search<'a> {
             }
             "Layer Combination" => {
                 let layer = m.project_layer(id);
-                let visible = m.project_layers.catalogue.combinations.values().filter(|c| !c.hidden.contains(&layer));
+                let visible = m.project_layers.catalogue.combinations.values().filter(|c| !c.custom && !c.hidden.contains(&layer));
                 return Value::Array(visible.map(|c| Value::from(c.name.as_str())).collect());
             }
             "Level" => {

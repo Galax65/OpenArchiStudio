@@ -591,7 +591,7 @@ impl Project<'_> {
                     self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
                 } else {
                     let m = self.session.model_mut();
-                    let mut name = format!("PLN {} #{:02x}{:02x}{:02x}", a.pattern, a.color[0], a.color[1], a.color[2]);
+                    let mut name = format!("Fill {} #{:02x}{:02x}{:02x}", a.pattern, a.color[0], a.color[1], a.color[2]);
                     let mut base = openarchistudio_core::fills::default_region_type(&m.region_types, m.language)
                         .and_then(|k| m.region_types.get(k))
                         .ok_or("solid region type")?
@@ -603,7 +603,7 @@ impl Project<'_> {
                     } else if !a.solid {
                         // Approximate screen percentages with editable paper hatching.
                         // Keep the gaps open for the model underneath.
-                        let key = format!("PLN · {}", a.pattern);
+                        let key = format!("Fill {}", a.pattern);
                         let coverage = a.bits.iter().map(|b| b.count_ones()).sum::<u32>() as f64 / 64.;
                         let line = ink
                             .hatch

@@ -151,6 +151,11 @@ impl Shape {
     }
 }
 impl ObjectDefinitions {
+    /// None yet, their names to be others than those the project has.
+    pub fn beside(objects: &BTreeMap<String, openarchistudio_core::object::ObjectDefinition>) -> Self {
+        Self { names: objects.keys().cloned().collect(), ..Self::default() }
+    }
+
     // One formula graph can serve many sizes. Do not mix geometries just
     // because their measured dimensions happen to be equal.
     pub fn register(&mut self, category: &str, label: &str, shape: Shape, instance: Option<(Id, Value)>) {
@@ -220,11 +225,11 @@ impl ObjectDefinitions {
         let structure = Value::Array(structure);
         let key = structure.to_string();
         let index = *self.shapes.entry(key).or_insert_with(|| {
-            let mut name = format!("PLN · {label}");
+            let mut name = label.to_owned();
             let mut n = 1;
             while !self.names.insert(name.clone()) {
                 n += 1;
-                name = format!("PLN · {label} · {n}");
+                name = format!("{label} ({n})");
             }
             let mut def = json!({"name":name,"category":category,"parameters":parameters,"types":{},"forms":forms,"symbols":symbols});
             if on_face {

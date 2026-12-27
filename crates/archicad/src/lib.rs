@@ -341,7 +341,8 @@ struct Project<'a> {
     building_names: HashMap<usize, String>,
     surfaces: HashMap<usize, String>,
     materials: HashMap<usize, usize>,
-    types: HashSet<String>,
+    /// The types made for what the file's elements are built of, by what tells them apart.
+    types: HashMap<String, String>,
     walls: HashMap<Id, Wall>,
     floor_styles: HashMap<Id, (usize, usize)>,
     objects: ObjectDefinitions,
@@ -787,6 +788,7 @@ impl<'a> Project<'a> {
         model.library = Default::default();
         model.forget_parts();
         sync_attributes(model);
+        let objects = ObjectDefinitions::beside(&session.model.objects);
         Ok(Self {
             db,
             progress,
@@ -798,10 +800,10 @@ impl<'a> Project<'a> {
             building_names: HashMap::new(),
             surfaces: HashMap::new(),
             materials: HashMap::new(),
-            types: HashSet::new(),
+            types: HashMap::new(),
             walls: HashMap::new(),
             floor_styles: HashMap::new(),
-            objects: ObjectDefinitions::default(),
+            objects,
             library: Default::default(),
             skipped_drawings: 0,
             report: Compatibility::default(),
@@ -910,7 +912,9 @@ impl<'a> Project<'a> {
         self.progress.phase(openarchistudio_i18n::ui_msg!("Joining model elements"), 0, 94, 94);
         self.wall_trims()?;
         let pairs = self.wall_joins()?;
-        self.solid_joins(&pairs)
+        self.solid_joins(&pairs)?;
+        self.settle_layers();
+        Ok(())
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {
@@ -1205,12 +1209,17 @@ impl<'a> Project<'a> {
         let kind = if kind == "multi-roof" { "roof" } else { kind };
         let size = dims.iter().map(f64::to_string).collect::<Vec<_>>().join("x");
         let section = if circular { "Ø" } else { "" };
-        let name = match &wall_section {
-            Some(profile) => format!("PLN {kind} {} · {size} · {base}", profile.name),
-            None => format!("PLN {kind} {section}{size} · {base}"),
+        let mat = match self.building_names.get(&base) {
+            Some(name) => name.clone(),
+            None => self.finish(self.materials[&base])?.to_owned(),
         };
-        if !self.types.contains(&name) {
-            let mat = self.building_names.get(&base).map(String::as_str).unwrap_or(self.finish(self.materials[&base])?);
+        // What it is built of and how thick, as nothing in the file names it.
+        let (what, title) = match &wall_section {
+            Some(profile) => (format!("{kind} {} {size} {base}", profile.name), format!("{} {size}", profile.name)),
+            None => (format!("{kind} {section}{size} {base}"), format!("{mat} {section}{size}")),
+        };
+        let name = self.type_name(kind, &what, &title);
+        if !self.types.contains_key(&what) {
             let mut ty = json!({"category":kind,"name":name});
             if kind == "floor" {
                 ty["tangent_arcs"] = json!(true);
@@ -1234,7 +1243,7 @@ impl<'a> Project<'a> {
                 }
             }
             construct(&mut self.session, "type", &ty)?;
-            self.types.insert(name.clone());
+            self.types.insert(what, name.clone());
         }
         p["type"] = json!(name);
         let reply = construct(&mut self.session, kind, &p)?;
@@ -1279,6 +1288,19 @@ impl<'a> Project<'a> {
         }
         Ok(())
     }
+    /// The type of `category` made for `what`, else the name for a new one: `title`, numbered where another has it.
+    fn type_name(&self, category: &str, what: &str, title: &str) -> String {
+        if let Some(name) = self.types.get(what) {
+            return name.clone();
+        }
+        let there = self.session.model.type_names(category);
+        let taken = |n: &str| there.iter().any(|t| *t == n);
+        if !taken(title) {
+            return title.to_owned();
+        }
+        (2..).map(|i| format!("{title} ({i})")).find(|n| !taken(n)).unwrap_or_default()
+    }
+
     // The local baseline belongs to the walking line. The plane origin
     // can lie well inside the flight and is not the first riser.
     fn straight_stair(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {

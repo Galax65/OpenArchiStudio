@@ -570,63 +570,45 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
     let allow_below = record.byte(354)? == 1;
     let overlap_markers = record.byte(355)? == 1;
     let extend = record.byte(356)? == 0;
-    let mut name = format!(
-        "PLN · {font} · {size} · {height} · {mode}/{distance} · {marker_number}/{text_number} · {position}/{}",
-        u8::from(text_only)
-    );
-    if tick != Tick::Diagonal {
-        name.push_str(&format!(" · {tick:?}"));
-    }
-    if text_fit != TextFit::Flexible || shift_neighbours || !allow_below || overlap_markers || !extend {
-        let flags = [shift_neighbours, allow_below, overlap_markers, extend].map(u8::from);
-        name.push_str(&format!(" · {text_fit:?} {}{}{}{}", flags[0], flags[1], flags[2], flags[3]));
-    }
-    if framed || opaque {
-        name.push_str(&format!(" · {}/{frame_number} · {}/{background_number}", u8::from(framed), u8::from(opaque)));
-    }
-    if face != 0 || horizontal_text || width_factor != 1. || tracking != 1. {
-        name.push_str(&format!(" · {face}/{}/{width_factor}/{tracking}", u8::from(horizontal_text)));
-    }
-    if !m.dimension_types.contains_key(&name) {
-        require(m.dimension_types.len() < 4096, "dimension types limit")?;
-        let style = openarchistudio_core::dims::DimensionType {
-            font,
-            text_size: size,
-            tick,
-            tick_size,
-            bold: face & 1 != 0,
-            italic: face & 2 != 0,
-            underline: face & 4 != 0,
-            width_factor,
-            tracking,
-            horizontal_text,
-            framed,
-            frame_number,
-            background_number,
-            line_extension: if extend { height * 0.75 } else { 0. },
-            text_fit,
-            shift_neighbours,
-            allow_below,
-            overlap_markers,
-            marker_number,
-            text_number,
-            text_position,
-            text_only,
-            witness,
-            witness_length: if witness == Witness::Fixed { distance } else { 5. },
-            witness_gap: if witness == Witness::GapToElement { distance } else { 0. },
-            witness_extension: height * 0.9375,
-            text_offset: 0.4,
-            background: if opaque {
-                openarchistudio_core::dims::Background::Opaque
-            } else {
-                openarchistudio_core::dims::Background::Transparent
-            },
-            ..Default::default()
-        };
-        style.check(&name)?;
-        m.dimension_types.insert(name.clone(), style);
-    }
+    let title = format!("{font} {size}");
+    let style = openarchistudio_core::dims::DimensionType {
+        font,
+        text_size: size,
+        tick,
+        tick_size,
+        bold: face & 1 != 0,
+        italic: face & 2 != 0,
+        underline: face & 4 != 0,
+        width_factor,
+        tracking,
+        horizontal_text,
+        framed,
+        frame_number,
+        background_number,
+        line_extension: if extend { height * 0.75 } else { 0. },
+        text_fit,
+        shift_neighbours,
+        allow_below,
+        overlap_markers,
+        marker_number,
+        text_number,
+        text_position,
+        text_only,
+        witness,
+        witness_length: if witness == Witness::Fixed { distance } else { 5. },
+        witness_gap: if witness == Witness::GapToElement { distance } else { 0. },
+        witness_extension: height * 0.9375,
+        text_offset: 0.4,
+        background: if opaque {
+            openarchistudio_core::dims::Background::Opaque
+        } else {
+            openarchistudio_core::dims::Background::Transparent
+        },
+        ..Default::default()
+    };
+    style.check(&title)?;
+    require(m.dimension_types.len() < 4096, "dimension types limit")?;
+    let name = content::named(&mut m.dimension_types, &title, &style);
     Ok(Number { name, pen, label, value: (!literal.is_empty()).then_some(literal) })
 }
 
