@@ -63,6 +63,8 @@ pub(crate) struct FillPatternsDialog {
     pictures: BTreeMap<String, Picture>,
     search: String,
     pens: Option<([u8; 3], [u8; 3])>,
+    /// The pens the region is drawn with, where its own are chosen from.
+    pen_set: std::sync::Arc<openarchistudio_core::pen_sets::Set>,
     borders: Vec<String>,
     border: Option<(String, String)>,
     /// Edit Type's pages: the type (0), or the patterns (1), which are all Manage's dialog shows.
@@ -135,6 +137,7 @@ impl FillPatternsDialog {
             tab: 1,
             search: String::new(),
             pens: None,
+            pen_set: m.pens(None).clone(),
             borders: m.line_styles.keys().cloned().collect(),
             border: None,
             types,
@@ -222,6 +225,7 @@ impl FillPatternsDialog {
             let pens = [r.foreground_pen.unwrap_or(0), r.background_pen.unwrap_or(0), r.border_pen.unwrap_or(0)];
             let border = r.line_style.clone().unwrap_or_default();
             d.pens = Some((pens, pens));
+            d.pen_set = m.pens(m.elements.id(r.view)).clone();
             d.border = Some((border.clone(), border));
         }
         (d.subject, d.tab) = (Some((row, elements)), 0);
@@ -639,10 +643,8 @@ fn edit_type(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) {
             tb.group(msg!("Region pens"));
             for (p, label) in pens.iter_mut().zip([msg!("Foreground pen"), msg!("Background pen"), msg!("Border pen")]) {
                 tb.row(t(label), |ui, _| {
-                    ui.add(DragValue::new(p).range(0..=255));
-                    if *p == 0 {
-                        ui.label(t(msg!("By type or style")));
-                    }
+                    let by_type = crate::pen_palette::Other { number: 0, label: msg!("By type or style"), color: None };
+                    crate::pen_palette::pen_field_u8(ui, &d.pen_set, t(label), None, p, &[by_type]);
                 });
             }
         }

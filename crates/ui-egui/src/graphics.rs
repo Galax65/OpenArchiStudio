@@ -21,7 +21,7 @@ use openarchistudio_core::graphics::{
     ANNOTATION, Applied, Dash, Detail, Graphics, Group, IMPORTED, MODEL, Override, PatternFill, SCANS, Style, VisualStyle,
 };
 use openarchistudio_core::model::{Element, Guid, Id, Model};
-use openarchistudio_core::pen::{MAX_PEN, Pen};
+use openarchistudio_core::pen::Pen;
 use openarchistudio_core::schedule;
 use openarchistudio_core::styles::ObjectStyle;
 use openarchistudio_core::units::Units;
@@ -1553,12 +1553,7 @@ fn line_rows(ui: &mut Ui, section: &str, s: &mut Style, weight: Pen) {
     }
     if let Some(w) = &mut s.weight {
         let name = format!("{}: {}", t(section), t("Line weight"));
-        let c = ComboBox::from_id_salt(("vg-weight", section)).selected_text(pen_name(*w)).width(110.0).show_ui(ui, |ui| {
-            for each in (0..=MAX_PEN).map(Pen) {
-                ui.selectable_value(w, each, pen_name(each));
-            }
-        });
-        c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, name.clone()));
+        crate::pen_palette::weight_field(ui, w, &name, 110.0);
     } else {
         ui.label("");
     }

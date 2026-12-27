@@ -604,10 +604,7 @@ impl BimApp {
                         // As Revit's: how it's drawn, then its lettering.
                         tb.group("Graphics");
                         tb.color(t("Color"), &mut d.t.color);
-                        tb.drag(
-                            t("Border Line Weight"),
-                            DragValue::new(&mut d.t.border_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN),
-                        );
+                        tb.weight(t("Border Line Weight"), &mut d.t.border_pen);
                         tb.check(t("Show Border"), &mut d.t.border);
                         if d.t.border {
                             let mut fixed = d.t.border_size.is_some();

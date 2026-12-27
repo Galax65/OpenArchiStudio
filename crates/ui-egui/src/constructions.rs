@@ -73,39 +73,9 @@ fn chip(ui: &mut Ui, m: &Model, name: &str) {
 }
 
 fn pen(ui: &mut Ui, m: &Model, n: &mut i16, bg: bool) {
-    ui.horizontal(|ui| {
-        ui.add(DragValue::new(n).range((if bg { -1 } else { 1 })..=255));
-        let tip = if bg { msg!("Background pen") } else { msg!("Foreground pen") };
-        let mark = match *n {
-            -1 => "▣",
-            0 => "∅",
-            _ => "   ",
-        };
-        ui.menu_button(RichText::new(mark).background_color(color(m, *n)), |ui| {
-            if bg {
-                for (value, label) in [(-1, msg!("Window background")), (0, msg!("Transparent"))] {
-                    if ui.selectable_value(n, value, t(label)).clicked() {
-                        ui.close();
-                    }
-                }
-            }
-            ui.spacing_mut().item_spacing = vec2(1., 1.);
-            Grid::new(("construction-pens", bg)).spacing([1., 1.]).show(ui, |ui| {
-                for i in 1..=255 {
-                    if ui.add_sized([15., 15.], Button::new("").fill(color(m, i)).selected(i == *n)).on_hover_text(i.to_string()).clicked()
-                    {
-                        *n = i;
-                        ui.close();
-                    }
-                    if i % 20 == 0 {
-                        ui.end_row();
-                    }
-                }
-            });
-        })
-        .response
-        .on_hover_text(t(tip));
-    });
+    use crate::pen_palette::{TRANSPARENT, WINDOW, pen_field};
+    let (name, others) = if bg { (msg!("Background pen"), &[WINDOW, TRANSPARENT][..]) } else { (msg!("Foreground pen"), &[][..]) };
+    pen_field(ui, m.pens_of(m.pen_sets.model), t(name), None, n, others);
 }
 
 impl Dialog {

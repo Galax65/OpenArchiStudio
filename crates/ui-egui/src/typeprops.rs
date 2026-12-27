@@ -400,6 +400,25 @@ impl Table<'_> {
         self.row(label, |ui, l| ui.add_sized([ui.available_width(), ui.spacing().interact_size.y], value).labelled_by(l));
     }
 
+    /// A row of a line weight, one of the pens 0 to 16.
+    pub(crate) fn weight(&mut self, label: &str, pen: &mut openarchistudio_core::pen::Pen) {
+        self.row(label, |ui, l| {
+            let width = ui.available_width();
+            crate::pen_palette::weight_field(ui, pen, label, width).labelled_by(l)
+        });
+    }
+
+    /// A row of a pen of `set`, or what one of the `others` is.
+    pub(crate) fn pen(
+        &mut self,
+        label: &str,
+        set: &openarchistudio_core::pen_sets::Set,
+        pen: &mut u8,
+        others: &[crate::pen_palette::Other],
+    ) {
+        self.row(label, |ui, l| crate::pen_palette::pen_field_u8(ui, set, label, Some(l), pen, others));
+    }
+
     /// A row of a colour.
     pub(crate) fn color(&mut self, label: &str, rgb: &mut [u8; 3]) {
         self.row(label, |ui, l| crate::colour::srgb(ui, rgb).labelled_by(l));

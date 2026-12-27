@@ -64,9 +64,6 @@ fn settings(ui: &mut Ui, m: &Model, key: u32, marker: &mut Marker) {
         Slash15,
         Slash30,
     ];
-    let entry = |n| m.pen_sets.sets.get(&key).and_then(|set| set.entry(n));
-    let default_ink = ui.visuals().text_color();
-    let color = |n| entry(n).map_or(default_ink, |p| Color32::from_rgb(p.rgb[0], p.rgb[1], p.rgb[2]));
     let mut set = None;
     Grid::new("line-marker-shapes").spacing(vec2(1., 1.)).show(ui, |ui| {
         for (i, shape) in forms.into_iter().enumerate() {
@@ -89,35 +86,8 @@ fn settings(ui: &mut Ui, m: &Model, key: u32, marker: &mut Marker) {
         ui.label(t("Size"));
         ui.add(DragValue::new(&mut marker.size).min_decimals(2).range(0.01..=1000.).speed(0.05).suffix(" mm"));
         ui.label(t(msg!("Pen")));
-        ui.add(DragValue::new(&mut marker.pen).range(1..=255));
-        let (r, _) = ui.allocate_exact_size(vec2(38., 17.), Sense::hover());
-        ui.painter().rect_filled(r, 1., color(marker.pen));
+        crate::pen_palette::pen_field_u8(ui, m.pens_of(key), t(msg!("Pen")), None, &mut marker.pen, &[]);
     });
-    if m.pen_sets.sets.contains_key(&key) {
-        Grid::new("line-marker-pens").spacing(vec2(1., 1.)).min_col_width(0.).min_row_height(0.).show(ui, |ui| {
-            for n in 1..=255u8 {
-                let (r, b) = ui.allocate_exact_size(vec2(15., 14.), Sense::click());
-                ui.painter().rect_filled(r, 0., color(n));
-                if n == marker.pen || b.hovered() {
-                    ui.painter().rect_stroke(
-                        r.shrink(1.),
-                        0.,
-                        Stroke::new(2., ui.visuals().selection.stroke.color),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                if b.clicked() {
-                    marker.pen = n;
-                }
-                if let Some(pen) = entry(n) {
-                    b.on_hover_text(format!("{n}  ·  {:.2} mm  {}", pen.mm, pen.description));
-                }
-                if n % 20 == 0 {
-                    ui.end_row();
-                }
-            }
-        });
-    }
 }
 
 fn option(ui: &mut Ui, m: &Model, key: u32, label: &str, head: &mut Option<Marker>) {

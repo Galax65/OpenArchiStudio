@@ -3,7 +3,6 @@ use egui::{Align, Context, DragValue, Layout, Painter, Rect, Stroke, Ui};
 use openarchistudio_core::background_grid::{BackgroundGrid, GridStyle};
 use openarchistudio_core::graphics::{self, Group};
 use openarchistudio_core::model::{Id, MAX_COORD};
-use openarchistudio_core::pen::MAX_PEN;
 use openarchistudio_core::render::View;
 use openarchistudio_core::units::Units;
 use openarchistudio_i18n::msg;
@@ -178,6 +177,6 @@ fn style(ui: &mut Ui, style: &mut GridStyle, colour: &str, pen: &str) {
         let l = ui.label(t(colour));
         crate::colour::srgb(ui, &mut style.color).labelled_by(l.id);
         let l = ui.label(t(pen));
-        ui.add(DragValue::new(&mut style.pen.0).range(0..=MAX_PEN)).labelled_by(l.id);
+        crate::pen_palette::weight_field(ui, &mut style.pen, t(pen), 110.0).labelled_by(l.id);
     });
 }

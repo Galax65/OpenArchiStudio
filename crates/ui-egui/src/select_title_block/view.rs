@@ -35,33 +35,9 @@ fn projection_pen(ui: &mut egui::Ui, m: &Model, key: u32, label: &str, value: &m
     });
 }
 fn indexed_pen(ui: &mut egui::Ui, m: &Model, key: u32, number: &mut u8) {
-    ui.add(egui::DragValue::new(number).range(1..=255));
-    if let Some(set) = m.pen_sets.sets.get(&key)
-        && let Some(pen) = set.entry(*number)
-    {
-        let [r, g, b] = pen.rgb;
-        let ink = egui::Color32::from_rgb(r, g, b);
-        let b = ui.add_sized([54., 19.], egui::Button::new("").fill(ink));
-        egui::Popup::menu(&b).show(|ui| {
-            egui::Grid::new("projection-pens").spacing(egui::vec2(1., 1.)).min_col_width(0.).min_row_height(0.).show(ui, |ui| {
-                for n in 1..=255u8 {
-                    let Some(p) = set.entry(n) else {
-                        continue;
-                    };
-                    let [r, g, b] = p.rgb;
-                    let pick = ui
-                        .add_sized([16., 16.], egui::Button::new("").fill(egui::Color32::from_rgb(r, g, b)))
-                        .on_hover_text(format!("{n}  ·  {:.2} mm  {}", p.mm, p.description));
-                    if pick.clicked() {
-                        *number = n;
-                        ui.close();
-                    }
-                    if n % 20 == 0 {
-                        ui.end_row();
-                    }
-                }
-            });
-        });
+    let set = m.pens_of(key);
+    crate::pen_palette::pen_field_u8(ui, set, t(msg!("Pen")), None, number, &[]);
+    if let Some(pen) = set.entry(*number) {
         ui.label(format!("{:.2} mm", pen.mm));
     }
 }

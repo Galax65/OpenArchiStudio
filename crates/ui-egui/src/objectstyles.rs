@@ -5,16 +5,15 @@ use crate::popup::Modal;
 
 use std::collections::BTreeMap;
 
-use egui::{Align, ComboBox, Context, Grid, Id as UiId, Layout, RichText, ScrollArea, Ui, WidgetInfo, WidgetType};
+use egui::{Align, Context, Grid, Id as UiId, Layout, RichText, ScrollArea};
 use openarchistudio_core::graphics::{CURTAIN_PARTS, MODEL};
 use openarchistudio_core::model::Model;
-use openarchistudio_core::pen::{MAX_PEN, Pen};
 use openarchistudio_core::styles::ObjectStyle;
 use serde_json::{Value, json};
 
 use crate::BimApp;
-use crate::graphics::pen_name;
 use crate::lang::{category, t};
+use crate::pen_palette::weight_field;
 
 /// The Object Styles dialog: every model category's pens as edited and not yet applied.
 pub(crate) struct ObjectStylesDialog {
@@ -45,16 +44,6 @@ fn row_name(key: &str) -> String {
         Some(s) => format!("{} > {}", category(s.parent, true), t(s.name)),
         None => category(key, true),
     }
-}
-
-/// A drop-down of the pens, named `name` for screen readers.
-fn pen_field(ui: &mut Ui, pen: &mut Pen, name: String) {
-    let c = ComboBox::from_id_salt(&name).selected_text(pen_name(*pen)).width(120.0).show_ui(ui, |ui| {
-        for each in (0..=MAX_PEN).map(Pen) {
-            ui.selectable_value(pen, each, pen_name(each));
-        }
-    });
-    c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, name.clone()));
 }
 
 impl BimApp {
@@ -95,8 +84,8 @@ impl BimApp {
                             let rows: Vec<(String, &mut ObjectStyle)> = rows.into_iter().map(|(_, n, s)| (n, s)).collect();
                             for (name, style) in rows {
                                 ui.label(&name);
-                                pen_field(ui, &mut style.projection, format!("{name}: {}", t("Projection")));
-                                pen_field(ui, &mut style.cut, format!("{name}: {}", t("Cut")));
+                                weight_field(ui, &mut style.projection, &format!("{name}: {}", t("Projection")), 120.0);
+                                weight_field(ui, &mut style.cut, &format!("{name}: {}", t("Cut")), 120.0);
                                 ui.end_row();
                             }
                         });

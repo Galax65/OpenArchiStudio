@@ -241,9 +241,11 @@ fn object_styles_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool) 
             ui.label(RichText::new(t("Cut Pen")).strong());
             ui.end_row();
             for (category, style) in &mut def.object_styles {
-                ui.label(crate::lang::category(category, true));
-                ui.add_enabled(editable, DragValue::new(&mut style.projection.0).range(0..=openarchistudio_core::pen::MAX_PEN));
-                ui.add_enabled(editable, DragValue::new(&mut style.cut.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+                let name = crate::lang::category(category, true);
+                ui.label(&name);
+                for (pen, end) in [(&mut style.projection, t("Projection")), (&mut style.cut, t("Cut"))] {
+                    ui.add_enabled_ui(editable, |ui| crate::pen_palette::weight_field(ui, pen, &format!("{name}: {end}"), 110.0));
+                }
                 ui.end_row();
             }
         });
@@ -422,7 +424,7 @@ fn t0(text: &str) -> String {
     t(text).to_string()
 }
 
-fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts: &[String]) {
+fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts: &[String], pens: &openarchistudio_core::pen_sets::Set) {
     Grid::new((name, "dimension-type-fields")).num_columns(2).min_col_width(180.0).show(ui, |ui| {
         ui.label("Dimension String Type");
         let mut string = dim.string;
@@ -454,17 +456,17 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.add(DragValue::new(&mut dim.tick_size).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm"));
         ui.end_row();
         ui.label("Line Weight");
-        ui.add(DragValue::new(&mut dim.line_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+        crate::pen_palette::weight_field(ui, &mut dim.line_pen, &format!("{name}: {}", t("Line Weight")), 110.0);
         ui.end_row();
         ui.label("Tick Mark Line Weight");
-        ui.add(DragValue::new(&mut dim.tick_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+        crate::pen_palette::weight_field(ui, &mut dim.tick_pen, &format!("{name}: {}", t("Tick Mark Line Weight")), 110.0);
         ui.end_row();
         ui.label("Dimension Line Extension");
         ui.add(DragValue::new(&mut dim.line_extension).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm"));
         ui.end_row();
         for (label, pen) in crate::dimtypes::numbers(dim) {
             ui.label(t(label));
-            ui.add(crate::dimtypes::pen_field(pen));
+            crate::pen_palette::pen_field_u8(ui, pens, t(label), None, pen, &[crate::dimtypes::INHERIT]);
             ui.end_row();
         }
         ui.label(t(openarchistudio_i18n::msg!("Show dimension text only")));
@@ -557,7 +559,8 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.end_row();
         if dim.background == Background::Opaque {
             ui.label(t(openarchistudio_i18n::msg!("Number background pen")));
-            ui.add(crate::dimtypes::pen_field(&mut dim.background_number));
+            let label = t(openarchistudio_i18n::msg!("Number background pen"));
+            crate::pen_palette::pen_field_u8(ui, pens, label, None, &mut dim.background_number, &[crate::dimtypes::INHERIT]);
             ui.end_row();
         }
         ui.label(t(openarchistudio_i18n::msg!("Frame numbers")));
@@ -565,7 +568,8 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.end_row();
         if dim.framed {
             ui.label(t(openarchistudio_i18n::msg!("Number frame pen")));
-            ui.add(crate::dimtypes::pen_field(&mut dim.frame_number));
+            let label = t(openarchistudio_i18n::msg!("Number frame pen"));
+            crate::pen_palette::pen_field_u8(ui, pens, label, None, &mut dim.frame_number, &[crate::dimtypes::INHERIT]);
             ui.end_row();
         }
         ui.label("Read Convention");
@@ -612,7 +616,7 @@ fn dimensions_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, m: 
     });
     let (type_name, mut dimension_type) = def.standard_dimension();
     ui.add_enabled_ui(editable, |ui| {
-        ui.collapsing(type_name, |ui| dimension_type_fields(ui, "standard-dimension", &mut dimension_type, fonts));
+        ui.collapsing(type_name, |ui| dimension_type_fields(ui, "standard-dimension", &mut dimension_type, fonts, m.pens(None)));
     });
     def.dimension_type = Some(dimension_type.clone());
     crate::dimtypes::preview(ui, m, &dimension_type, m.pen_sets.model);

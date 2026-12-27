@@ -160,11 +160,14 @@ fn palette(ui: &mut Ui, set: &Set, number: i16, others: &[Other]) -> Option<i16>
 /// A pen's field: its number typed, and the sample that opens the palette. True when it changed.
 pub(crate) fn pen_field(ui: &mut Ui, set: &Set, name: &str, label: Option<egui::Id>, number: &mut i16, others: &[Other]) -> bool {
     let least = others.iter().map(|o| o.number).min().unwrap_or(1).min(1);
-    // A colour that is no pen has no number to show.
-    let own = others.iter().find(|o| o.number == *number && o.number == 0 && o.color.is_some()).is_some();
+    // What is no pen has no number to show: a colour of its own, or what it is instead.
+    let own = others.iter().find(|o| o.number == *number && o.number == 0).map(|o| if o.color.is_some() { "—" } else { t(o.label) });
     ui.horizontal(|ui| {
         let value = DragValue::new(number).range(least..=255).speed(0.2);
-        let r = ui.add(if own { value.custom_formatter(|_, _| "—".into()) } else { value });
+        let r = ui.add(match own {
+            Some(own) => value.custom_formatter(move |_, _| own.to_owned()),
+            None => value,
+        });
         let r = match label {
             Some(label) => r.labelled_by(label),
             None => {
@@ -197,7 +200,7 @@ pub(crate) fn weight_field(ui: &mut Ui, pen: &mut Pen, name: &str, width: f32) -
                     ui.selectable_value(pen, each, pen_name(each));
                     // The samples stand in a column, clear of the longest name.
                     ui.add_space((98.0 - ui.min_rect().width()).max(0.0));
-                    let (rect, r) = ui.allocate_exact_size(vec2(74.0, 18.0), Sense::click());
+                    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width().max(74.0), 18.0), Sense::click());
                     line(ui.painter(), rect, Color32::BLACK, each.mm());
                     if r.clicked() {
                         *pen = each;

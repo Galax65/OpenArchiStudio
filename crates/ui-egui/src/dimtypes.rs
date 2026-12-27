@@ -103,9 +103,8 @@ pub(crate) fn numbers(t: &mut DimensionType) -> [(&'static str, &mut u8); 3] {
     ]
 }
 
-pub(crate) fn pen_field(n: &mut u8) -> DragValue<'_> {
-    DragValue::new(n).range(0..=255).custom_formatter(|n, _| if n == 0. { t(msg!("Inherit pen")).to_string() } else { format!("{n:.0}") })
-}
+/// The pen of the dimension itself, which its parts are in till they are given their own.
+pub(crate) const INHERIT: crate::pen_palette::Other = crate::pen_palette::Other { number: 0, label: msg!("Inherit pen"), color: None };
 
 /// Keep only the latest sample while dragging a value. The source of
 /// the image is the same dimension renderer used on the printed page.
@@ -205,11 +204,11 @@ impl BimApp {
                     tb.drag(t("Tick Mark Size"), mm(&mut d.t.tick_size));
                     if model.pen_sets.sets.contains_key(&set) {
                         for (label, pen) in numbers(&mut d.t).into_iter().take(2) {
-                            tb.drag(t(label), pen_field(pen));
+                            tb.pen(t(label), model.pens_of(set), pen, &[INHERIT]);
                         }
                     }
-                    tb.drag(t("Line Weight"), DragValue::new(&mut d.t.line_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
-                    tb.drag(t("Tick Mark Line Weight"), DragValue::new(&mut d.t.tick_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+                    tb.weight(t("Line Weight"), &mut d.t.line_pen);
+                    tb.weight(t("Tick Mark Line Weight"), &mut d.t.tick_pen);
                     tb.drag(t("Dimension Line Extension"), mm(&mut d.t.line_extension));
                     choice(
                         tb,
@@ -231,7 +230,7 @@ impl BimApp {
                     tb.drag(t("Baseline Spacing"), mm(&mut d.t.baseline_spacing));
                     tb.color(t("Color"), &mut d.t.color);
                     tb.group("Text");
-                    lettering_fields(tb, &mut d.t, model.pen_sets.sets.contains_key(&set), &mut d.find);
+                    lettering_fields(tb, &mut d.t, model.pen_sets.sets.get(&set), &mut d.find);
                     choice(tb, t(msg!("Text position")), &mut d.t.text_position, POSITIONS);
                     if d.t.text_position != TextPosition::Inline {
                         tb.drag(t("Text Offset"), mm(&mut d.t.text_offset));
@@ -333,10 +332,15 @@ impl BimApp {
     }
 }
 
-fn lettering_fields(tb: &mut Table, ty: &mut DimensionType, pens: bool, find: &mut String) {
+fn lettering_fields(
+    tb: &mut Table,
+    ty: &mut DimensionType,
+    pens: Option<&std::sync::Arc<openarchistudio_core::pen_sets::Set>>,
+    find: &mut String,
+) {
     let fonts = openarchistudio_core::text::families();
-    if pens {
-        tb.drag(t(msg!("Dimension text pen")), pen_field(&mut ty.text_number));
+    if let Some(set) = pens {
+        tb.pen(t(msg!("Dimension text pen")), set, &mut ty.text_number, &[INHERIT]);
     }
     let font = &mut ty.font;
     tb.row(t("Text Font"), |ui, l| {
@@ -367,12 +371,16 @@ fn lettering_fields(tb: &mut Table, ty: &mut DimensionType, pens: bool, find: &m
         &mut ty.background,
         &[(Background::Opaque, msg!("Opaque")), (Background::Transparent, msg!("Transparent"))],
     );
-    if ty.background == Background::Opaque && pens {
-        tb.drag(t(msg!("Number background pen")), pen_field(&mut ty.background_number));
+    if ty.background == Background::Opaque
+        && let Some(set) = pens
+    {
+        tb.pen(t(msg!("Number background pen")), set, &mut ty.background_number, &[INHERIT]);
     }
     tb.check(t(msg!("Frame numbers")), &mut ty.framed);
-    if ty.framed && pens {
-        tb.drag(t(msg!("Number frame pen")), pen_field(&mut ty.frame_number));
+    if ty.framed
+        && let Some(set) = pens
+    {
+        tb.pen(t(msg!("Number frame pen")), set, &mut ty.frame_number, &[INHERIT]);
     }
 }
 
@@ -535,7 +543,7 @@ impl BimApp {
                         let set = self.layer_id().map_or(model.pen_sets.model, |v| model.pen_set(v));
                         let below = typeprops::foot_height(ui, d.error.is_some());
                         typeprops::table(ui, "number-lettering", below, |tb| {
-                            lettering_fields(tb, &mut d.lettering, model.pen_sets.sets.contains_key(&set), &mut d.find);
+                            lettering_fields(tb, &mut d.lettering, model.pen_sets.sets.get(&set), &mut d.find);
                         });
                     }
                 }

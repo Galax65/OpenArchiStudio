@@ -13,11 +13,11 @@ use egui::{
 };
 use openarchistudio_core::lines::{LinePattern, LineStyle, SOLID, Segment};
 use openarchistudio_core::model::Model;
-use openarchistudio_core::pen::{MAX_PEN, Pen};
+use openarchistudio_core::pen::Pen;
 use serde_json::{Value, json};
 
-use crate::graphics::pen_name;
 use crate::lang::{t, tf};
+use crate::pen_palette::weight_field;
 use crate::renames::{self, Row};
 use crate::style::{ERROR_HEIGHT, boxed_text, dialog_room, dialog_row, pal};
 use crate::{BimApp, Status};
@@ -119,16 +119,6 @@ fn fresh(base: &str, taken: &[&str]) -> String {
     (1..).map(|i| format!("{base} {i}")).find(|n| !taken.contains(&n.as_str())).unwrap_or_default()
 }
 
-/// A drop-down of the pens, named `name` for screen readers.
-fn pen_field(ui: &mut Ui, pen: &mut Pen, name: String) {
-    let c = ComboBox::from_id_salt(&name).selected_text(pen_name(*pen)).width(120.0).show_ui(ui, |ui| {
-        for each in (0..=MAX_PEN).map(Pen) {
-            ui.selectable_value(pen, each, pen_name(each));
-        }
-    });
-    c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, name.clone()));
-}
-
 /// A text field named `name` for screen readers.
 fn name_field(ui: &mut Ui, text: &mut String, name: String) {
     let r = ui.add_sized(vec2(150.0, 20.0), TextEdit::singleline(text));
@@ -209,7 +199,7 @@ fn styles_tab(ui: &mut Ui, d: &mut LineStylesDialog, below: f32) {
                 }
                 let who = s.name.clone();
                 name_field(ui, &mut s.name, tf("{}: Name", &[&who]));
-                pen_field(ui, &mut s.pen, tf("{}: Line Weight", &[&who]));
+                weight_field(ui, &mut s.pen, &tf("{}: Line Weight", &[&who]), 120.0);
                 // Red, green and blue only: the alpha slider of an RGBA button premultiplies them and darkens the colour.
                 let r = crate::colour::srgb(ui, &mut s.color);
                 r.widget_info(|| WidgetInfo::labeled(WidgetType::ColorButton, true, tf("{}: Colour", &[&who])));

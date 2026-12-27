@@ -7844,6 +7844,7 @@ mod own_windows;
 mod panel_lists;
 mod parameters;
 mod patterns;
+mod pens;
 mod perspective;
 mod planviews;
 mod plugins;

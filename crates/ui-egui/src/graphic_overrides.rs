@@ -772,7 +772,6 @@ fn toggle<T>(ui: &mut Ui, title: &str, v: &mut Option<T>, default: impl FnOnce()
     }
 }
 fn ink(ui: &mut Ui, m: &Model, palette: u32, ink: &mut Ink, bg: bool) {
-    let min = if bg { -1 } else { 1 };
     let text = match *ink {
         Ink::Pen(_) => "Pen",
         Ink::Color(_) => "Color",
@@ -798,51 +797,8 @@ fn ink(ui: &mut Ui, m: &Model, palette: u32, ink: &mut Ink, bg: bool) {
             swatch(ui, crate::pal().accent);
         }
         Ink::Pen(n) => {
-            ui.add_sized([43., 22.], egui::DragValue::new(n).range(min..=255));
-            let (rect, response) = ui.allocate_exact_size(vec2(32., 20.), Sense::click());
-            ui.painter().rect(
-                rect,
-                1.,
-                rgb(m, palette, Ink::Pen(*n)),
-                egui::Stroke::new(1., ui.visuals().text_color()),
-                egui::StrokeKind::Inside,
-            );
-            if *n == 0 {
-                ui.painter().line_segment([rect.left_bottom(), rect.right_top()], (1., crate::pal().error));
-            }
-            egui::Popup::menu(&response).show(|ui| {
-                if bg {
-                    ui.horizontal(|ui| {
-                        for (i, s) in [(0, "Transparent"), (-1, msg!("Window background"))] {
-                            if ui.selectable_value(n, i, t(s)).clicked() {
-                                ui.close();
-                            }
-                        }
-                    });
-                }
-                ui.spacing_mut().item_spacing = vec2(1., 1.);
-                for row in 0..13 {
-                    ui.horizontal(|ui| {
-                        for i in 1 + row * 20..=(20 + row * 20).min(255) {
-                            let (r, b) = ui.allocate_exact_size(vec2(16., 16.), Sense::click());
-                            ui.painter().rect_filled(r, 0., rgb(m, palette, Ink::Pen(i)));
-                            if *n == i || b.hovered() {
-                                ui.painter().rect_stroke(r, 0., (2., crate::pal().accent), egui::StrokeKind::Outside);
-                            }
-                            let hint = m
-                                .pen_sets
-                                .sets
-                                .get(&palette)
-                                .and_then(|s| s.entry(i as u8))
-                                .map_or_else(|| i.to_string(), |p| format!("{i} · {:.2} mm · {}", p.mm, p.description));
-                            if b.on_hover_text(hint).clicked() {
-                                *n = i;
-                                ui.close();
-                            }
-                        }
-                    });
-                }
-            });
+            use crate::pen_palette::{TRANSPARENT, WINDOW, pen_field};
+            pen_field(ui, m.pens_of(palette), t("Pen"), None, n, if bg { &[WINDOW, TRANSPARENT] } else { &[] });
         }
     }
 }

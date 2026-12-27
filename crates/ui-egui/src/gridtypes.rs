@@ -103,7 +103,7 @@ impl BimApp {
                     let mut pattern = d.t.line_pattern.clone().unwrap_or_else(|| t(SOLID).to_string());
                     tb.pick(t("Line Pattern"), &mut pattern, &patterns);
                     d.t.line_pattern = (pattern != t(SOLID)).then_some(pattern);
-                    tb.drag(t("Line Weight"), DragValue::new(&mut d.t.line_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+                    tb.weight(t("Line Weight"), &mut d.t.line_pen);
                     tb.color(t("Color"), &mut d.t.color);
                     tb.group("Text");
                     let font = &mut d.t.font;

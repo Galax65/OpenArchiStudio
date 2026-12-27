@@ -291,8 +291,8 @@ fn type_rows(tb: &mut Table, d: &mut SpotTypeDialog, fonts: &[String]) {
     tb.group("Graphics");
     choice(tb, t("Leader Arrowhead"), &mut x.leader_arrowhead, &ARROWHEADS);
     tb.drag(t("Arrowhead Size"), mm(&mut x.arrowhead_size));
-    tb.drag(t("Leader Line Weight"), DragValue::new(&mut x.leader_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
-    tb.drag(t("Leader Arrowhead Line Weight"), DragValue::new(&mut x.arrowhead_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+    tb.weight(t("Leader Line Weight"), &mut x.leader_pen);
+    tb.weight(t("Leader Arrowhead Line Weight"), &mut x.arrowhead_pen);
     tb.color(t("Leader Color"), &mut x.leader_color);
     choice(
         tb,
