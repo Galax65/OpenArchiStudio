@@ -52,7 +52,7 @@ use openarchistudio_core::view3d::{
 use openarchistudio_core::workplane::{CursorPlane, Frame, cursor_plane};
 use serde_json::json;
 
-use crate::canvas::{PICK, SNAP, click_modifiers, color};
+use crate::canvas::{PICK, SNAP, STICK, click_modifiers, color};
 use crate::icons::Icon;
 use crate::lang::{t, tf};
 use crate::project_tab;
@@ -189,9 +189,12 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
         return None;
     }
     // What snapping near the pointer looks through (the Measure tool's, a 3D dimension's), made beside the view as it shows,
-    // not at the first move of the pointer over a big model.
+    // not at the first move of the pointer over a big model: Modify's goes without it until it is made (`Scene::picks_ready`).
+    // Here where no thread can be had.
     let picks = Arc::clone(&scene);
-    let _ = std::thread::Builder::new().name("openarchistudio-3d-picks".into()).spawn(move || picks.ready_for_picks());
+    if std::thread::Builder::new().name("openarchistudio-3d-picks".into()).spawn(move || picks.ready_for_picks()).is_err() {
+        scene.ready_for_picks();
+    }
     Some(SceneDone { heavy, model: job.model, view: job.view, scene: Ok(scene), fitted, mesh })
 }
 
@@ -2536,14 +2539,24 @@ impl BimApp {
                 },
             )
         };
+        // What a pick near the pointer looks through is made on another thread, seconds on a big model: until it is there the
+        // pointer lights what its pixel shows, and never makes the window wait for it. Then what is near it shows.
+        let picks_ready = scene.picks_ready();
+        if !picks_ready && hover.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
         let node_at = |picker: &Option<Picker>, at| {
             scene.corner_near(&cam, px(at), 8. * f64::from(ppp), &look3).and_then(|point| owner_at(picker, point))
         };
-        let node = hover.filter(|_| modify && !magnet).and_then(|at| node_at(&o.picker, at));
-        let contour = hover
-            .filter(|_| modify && !magnet && shift && node.is_none())
-            .and_then(|at| scene.edge_near(&cam, px(at), reach, &look3))
-            .and_then(|(_, p)| owner_at(&o.picker, p));
+        let edge_at = |picker: &Option<Picker>, at| {
+            scene.edge_near(&cam, px(at), f64::from(STICK) * f64::from(ppp), &look3).and_then(|(_, p)| owner_at(picker, p))
+        };
+        // The pointer sticks to a node, then an edge, near it: with Quick Selection where the picture shows nothing at the
+        // pointer itself, without it wherever it is.
+        let shows = |picker: &Option<Picker>, at| magnet && pick(picker, at).is_some();
+        let sticks = hover.filter(|at| modify && picks_ready && !shows(&o.picker, *at));
+        let node = sticks.and_then(|at| node_at(&o.picker, at));
+        let contour = sticks.filter(|_| node.is_none()).and_then(|at| edge_at(&o.picker, at));
         if node.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -3338,12 +3351,19 @@ impl BimApp {
             .filter(|_| modify && sketch_z.is_none() && self.roof_edge_edit.is_none() && !picking)
             .and_then(|at| point_at(at).find(|id| !chooses_owner || Some(at) != hover || hovered == Some(*id)));
         let clicked = click.filter(|_| sketch_z.is_none() && !picking && point_hit.is_none()).map(|at| {
+            let near = || {
+                if Some(at) == hover { node.or(contour) } else { node_at(&o.picker, at).or_else(|| edge_at(&o.picker, at)) }
+            };
             if modify && !magnet && self.roof_edge_edit.is_none() {
-                if Some(at) == hover { node } else { node_at(&o.picker, at) }
+                near()
             } else if chooses_owner && Some(at) == hover {
                 hovered
             } else {
-                dim_at(at).filter(|_| modify).or_else(|| pick(&o.picker, at).map(|h| h.id))
+                // What picks near the pointer look through is not waited for where the picture shows what is there.
+                dim_at(at)
+                    .filter(|_| modify)
+                    .or_else(|| pick(&o.picker, at).map(|h| h.id))
+                    .or_else(|| near().filter(|_| modify && self.roof_edge_edit.is_none()))
             }
         });
 

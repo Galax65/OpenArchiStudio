@@ -64,7 +64,6 @@ fn fewest() -> usize {
 }
 
 impl Scene {
-    /// The hierarchy over the scene's triangles' runs, made the first time; none for a scene small enough to look through whole.
     /// Makes what a pick near a pixel looks through ([`Scene::corner_near`], [`Scene::edge_near`], the face in front), as a
     /// scene's first pick would: for a view to make on the thread that makes its scene, rather than at the first move of the
     /// pointer.
@@ -72,8 +71,21 @@ impl Scene {
         let _ = self.near();
     }
 
+    /// Whether a pick near a pixel looks through what is there already: made ([`Scene::ready_for_picks`]) or not needed. While it
+    /// isn't, such a pick makes it, or waits for the thread that does, seconds on a big model: a view asks this first for a
+    /// pointer that only moves.
+    pub fn picks_ready(&self) -> bool {
+        !self.has_near() || self.near.get().is_some()
+    }
+
+    /// Whether the scene is looked through by a hierarchy: not one of few triangles, nor of more than its indexes count.
+    fn has_near(&self) -> bool {
+        self.tris.len() >= fewest() && u32::try_from(self.tris.len()).is_ok()
+    }
+
+    /// The hierarchy over the scene's triangles' runs, made the first time; none for a scene small enough to look through whole.
     pub fn near(&self) -> Option<&Near> {
-        if self.tris.len() < fewest() || u32::try_from(self.tris.len()).is_err() {
+        if !self.has_near() {
             return None;
         }
         Some(self.near.get_or_init(|| {

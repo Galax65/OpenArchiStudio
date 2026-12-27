@@ -43,6 +43,8 @@ use crate::{BimApp, Sheet, Status, Tool, icon_button, top_params};
 
 /// How near the cursor an element is picked, in px.
 pub(crate) const PICK: f32 = 6.0;
+/// How far Modify reaches to an edge, a node or a text's box, points: the pointer sticks to what is that near.
+pub(crate) const STICK: f32 = 8.0;
 /// How near the cursor a click snaps to a wall's end or a point of the chain, in px.
 pub(crate) const SNAP: f64 = 10.0;
 /// Zoom limits, px per mm: from 1000 km to 2 cm across 1000 px.
