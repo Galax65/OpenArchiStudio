@@ -1,7 +1,7 @@
 //! Screen triangles for an unchanged sheet. The same worker that draws
 //! the page turns the usual canvas shapes into egui meshes. This keeps
 //! pictures, overlays and selection in their normal stacking order.
-use super::{Drawing, Id, PICK, Place, Prim, TextureHandle, TextureId};
+use super::{Drawing, Id, Place, Prim, STICK, TextureHandle, TextureId};
 use crate::{canvas, view_worker::Cancel};
 use egui::epaint::{ClippedShape, Primitive, TessellationOptions, Tessellator};
 use egui::{Context, Mesh, Painter, Pos2, Rect, Shape};
@@ -68,7 +68,7 @@ fn cost(mesh: &Mesh) -> usize {
 impl Request {
     pub(super) fn prepare(self, d: &Drawing, cancel: &Cancel) -> Option<Frame> {
         let Self { screen, selected, mouse } = self;
-        let hovered = mouse.and_then(|q| d.pick_all_kept(q, PICK / screen.scale).first().copied());
+        let hovered = mouse.and_then(|q| d.pick_all_kept(q, STICK / screen.scale).first().copied());
         let set: HashSet<_> = selected.iter().copied().collect();
         // Pictures are uploaded by egui on the UI thread. Their slots here
         // are temporary and can only be bound to this very drawing.
@@ -164,7 +164,7 @@ fn paper_frame_matches_the_canvas_at_noninteger_scale_and_invalidates_with_its_i
     };
     let texture = Context::default().load_texture("sample", ColorImage::filled([8, 9], Color32::WHITE), TextureOptions::LINEAR);
     let pos = (28., 39.);
-    let hovered = d.pick(pos, PICK / screen.scale);
+    let hovered = d.pick(pos, STICK / screen.scale);
     let frame =
         screen.capture(&[3], Some(pos)).unwrap().prepare(&d, &Cancel::default()).unwrap().bind(std::slice::from_ref(&texture)).unwrap();
     assert_eq!(hovered, Some(1));

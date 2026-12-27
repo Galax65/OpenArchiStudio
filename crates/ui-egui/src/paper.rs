@@ -17,7 +17,7 @@ use openarchistudio_core::sheet::{self, DENSITY};
 use serde_json::json;
 
 use crate::browser::{BrowserDrag, DragPlace};
-use crate::canvas::{PICK, Place, SNAP, click_modifiers, paint};
+use crate::canvas::{Place, SNAP, STICK, click_modifiers, paint};
 use crate::lang::tf;
 use crate::style::pal;
 use crate::{BimApp, SCHEDULES, Sheet, Status, Tool};
@@ -374,7 +374,7 @@ impl BimApp {
         let at = Place { origin: rect.min + vec2(x, y), k: (view.scale / DENSITY) as f32, paper: true, hide: None };
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0., Color32::WHITE);
-        let hovered = local.and_then(|(u, v)| d.pick_all_kept(((u - x) / at.k, (v - y) / at.k), PICK / at.k).first().copied());
+        let hovered = local.and_then(|(u, v)| d.pick_all_kept(((u - x) / at.k, (v - y) / at.k), STICK / at.k).first().copied());
         paint(&p, at, &d, &self.selection, hovered, self.thin, &[]);
         self.dimension_numbers(ui, &model, rect, &d, at);
         if let Tool::DetailLine(path) = &self.tool {
@@ -445,7 +445,7 @@ impl BimApp {
         let p = ui.painter_at(rect);
         let screen = ink::Screen::new(ui.ctx(), &p, at, self.thin);
         let Some(d) = papers.request(ui, rect, &model, id, || screen.capture(&self.selection, mouse.map(drawn))) else { return };
-        let pick = |q: Pos2| d.pick_all_kept(drawn(q), PICK / at.k).first().copied();
+        let pick = |q: Pos2| d.pick_all_kept(drawn(q), STICK / at.k).first().copied();
         let hovered = mouse.and_then(pick);
         // A view dragged moves by the paper between where it was pressed and where it's let go.
         if response.drag_started_by(PointerButton::Primary)

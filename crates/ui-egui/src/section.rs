@@ -13,7 +13,7 @@ use openarchistudio_core::render::{self, Rgb, View};
 use openarchistudio_core::view3d::{Image, MAX_SIDE};
 use serde_json::json;
 
-use crate::canvas::{PICK, Place, click_modifiers, color, paint};
+use crate::canvas::{PICK, Place, STICK, click_modifiers, color, paint};
 use crate::orbit::rgb;
 use crate::project_tab;
 use crate::section_worker::{Frame, PickWork, Renderer, Request};
@@ -380,7 +380,7 @@ impl BimApp {
         // Under the cursor: what's drawn over the picture, else what the picture shows.
         let pick = |cut: &Cut, d: &render::Drawing, (x, y): (f32, f32)| {
             let (x, y) = unproject((x, y));
-            d.pick((x, y), PICK / k)
+            d.pick((x, y), STICK / k)
                 .or_else(|| cut.image.as_ref().filter(|_| displaying)?.pick(f64::from(x) * source_ppp[0], f64::from(y) * source_ppp[1]))
         };
         // Modify and Demolish pick what is under the cursor, and the section tools take their references from it.
@@ -419,7 +419,7 @@ impl BimApp {
         let (detail_under, other_under): (Vec<Id>, Vec<Id>) = local
             .map(|q| {
                 let (x, y) = unproject(q);
-                let under = d.pick_all((x, y), PICK / k);
+                let under = d.pick_all((x, y), STICK / k);
                 (
                     under
                         .iter()
@@ -469,7 +469,7 @@ impl BimApp {
         }
         let candidates = || {
             let (Some(at), Some(pixels)) = (local.map(unproject), shown_pixels) else { return (Vec::new(), Vec::new()) };
-            let overlay = d.pick_all(at, PICK / k);
+            let overlay = d.pick_all(at, STICK / k);
             let pixel = (f64::from(at.0) * source_ppp[0], f64::from(at.1) * source_ppp[1]);
             let work = self.cut.picking.get();
             let prepared = work.as_deref();
