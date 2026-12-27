@@ -263,6 +263,9 @@ fn read(
                     builder.lettering.compact = compact;
                     builder.branch_probe = probe;
                     builder.deferred_projection = Some(false);
+                    // Resolve nested intersections on the selected inputs. Freezing
+                    // more controls just to simplify the cutter can lose a view.
+                    builder.defer_intersections = true;
                     if sizing {
                         builder.counts.clone_from(&structure);
                     } else {
@@ -330,6 +333,42 @@ fn read(
                 };
                 selected = search::follow_sizes(&retry, selected);
             }
+            // A buffer length or closing edge may only be ambiguous outside
+            // the part's declared inputs. Give the selected set one more pass
+            // with exactly the constraints that will reach the editor.
+            if selected.attempt.stopped == [true, false]
+                && selected.notes.iter().any(|note| {
+                    ["dynamic vertex count", "dynamic closing arc", "group of a cut intersection"]
+                        .iter()
+                        .any(|reason| note.ends_with(reason))
+                })
+                && let (Ok(mut next), Ok(mut probe)) = (draft(&selected.held), draft(&selected.held))
+            {
+                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe);
+                let mut settings = next.data.clone();
+                dress(&mut settings, &scripts, dimensions(part), &lists);
+                next.shared.use_limits(Some(std::rc::Rc::new(InputLimits::read(&settings))));
+                next.lettering.compact = selected.builder.lettering.compact;
+                next.size_trial = selected.builder.size_trial;
+                next.require_both = true;
+                next.deferred_projection = Some(false);
+                let mut notes = Vec::new();
+                if let Ok(view) = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut notes, false)
+                    && !view.stopped.contains(&true)
+                    && view.depth == selected.attempt.depth
+                    && view.stored == selected.attempt.stored
+                    && view.dialog == selected.attempt.dialog
+                    && !exceeds_model(&next)
+                    && !next.is_empty("forms")
+                    && ["forms", "symbols"]
+                        .iter()
+                        .all(|&key| next.data[key].as_array().map(Vec::len) >= selected.builder.data[key].as_array().map(Vec::len))
+                    && next.plan_points.len() >= selected.builder.plan_points.len()
+                    && next.used().is_superset(&selected.builder.used())
+                {
+                    selected = search::Found { builder: next, attempt: view, notes, held: selected.held };
+                }
+            }
             // Extra axes must never compete with a shape for the size budget
             // or change which controls stay editable. Try once with exactly the
             // selected controls. Discard the pass unless it only adds mappings.
@@ -339,6 +378,7 @@ fn read(
                 && let Ok(mut next) = draft(&selected.held)
             {
                 let mut notes = Vec::new();
+                next.shared.use_limits(selected.builder.shared.limits.clone());
                 next.lettering.compact = selected.builder.lettering.compact;
                 next.size_trial = selected.builder.size_trial;
                 next.require_both = true;
@@ -363,6 +403,7 @@ fn read(
                 && let Ok(mut next) = draft(&selected.held)
             {
                 next.tiles = Some(Box::default());
+                next.shared.use_limits(selected.builder.shared.limits.clone());
                 next.lettering.compact = selected.builder.lettering.compact;
                 next.size_trial = selected.builder.size_trial;
                 next.deferred_projection = selected.builder.deferred_projection.map(|_| false);
@@ -693,6 +734,40 @@ fn limit(about: &mut Value, list: &gdl::lists::List, input: &Value) {
     }
 }
 
+/// Static constraints copied from the native parameter definitions. A length
+/// enters the script in metres, while the editor holds its bounds in mm.
+#[cfg(feature = "archicad")]
+#[derive(Default)]
+struct InputLimits {
+    choices: BTreeMap<String, Vec<f64>>,
+    bounds: BTreeMap<String, (f64, f64)>,
+}
+
+#[cfg(feature = "archicad")]
+impl InputLimits {
+    fn read(settings: &Value) -> Self {
+        let mut limits = Self::default();
+        for field in settings["parameters"].as_array().into_iter().flatten() {
+            let Some(name) = field["name"].as_str() else { continue };
+            let input = &field["input"];
+            if field["kind"] == "integer"
+                && let Some(items) = input["choices"].as_array().filter(|v| (1..=16).contains(&v.len()))
+                && let Some(values) = items.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()
+            {
+                limits.choices.insert(name.to_owned(), values);
+            }
+            if field["kind"].as_str().unwrap_or("length") == "length" {
+                let low = input["min"].as_f64().unwrap_or(f64::NEG_INFINITY);
+                let high = input["max"].as_f64().unwrap_or(f64::INFINITY);
+                if low <= high && (low.is_finite() || high.is_finite()) {
+                    limits.bounds.insert(format!("{name} / 1000"), (low / 1000., high / 1000.));
+                }
+            }
+        }
+        limits
+    }
+}
+
 /// The names a formula reads, among its functions.
 #[cfg(feature = "archicad")]
 fn words(formula: &str) -> impl Iterator<Item = &str> {
@@ -877,6 +952,7 @@ struct Replay {
 #[derive(Default)]
 struct Shared {
     on: bool,
+    limits: Option<std::rc::Rc<InputLimits>>,
     names: std::cell::RefCell<BTreeMap<String, String>>,
     list: std::cell::RefCell<Vec<(String, String)>>,
     counter_names: std::cell::RefCell<gdl::LoopNames>,
@@ -911,6 +987,14 @@ struct Shared {
 
 #[cfg(feature = "archicad")]
 impl Shared {
+    fn use_limits(&mut self, limits: Option<std::rc::Rc<InputLimits>>) {
+        // The cross-placement cache key does not include the input domain.
+        if limits.is_some() {
+            self.questions = None;
+        }
+        self.limits = limits;
+    }
+
     /// Local results are numbered consecutively as they are appended. Verify
     /// the spelling too, so a similarly named input never aliases a result.
     fn local<'a>(list: &'a [(String, String)], name: &str) -> Option<&'a (String, String)> {
@@ -1126,6 +1210,9 @@ struct Builder {
     lettering: gdl::labels::Definitions,
     /// Optional snap references. They cannot decide which geometry or inputs fit.
     plan_points: Vec<Value>,
+    /// Candidates with projected coordinates or a branch-local ID stay out
+    /// of geometry selection until the winning translation is known.
+    projected_points: Vec<Value>,
     opened: usize,
     groups: usize,
     /// Coordinates may include the temporary counter of an array candidate.
@@ -1158,6 +1245,7 @@ struct Builder {
     /// the selected drawing is eligible for a pass that adds them.
     #[cfg(feature = "archicad")]
     deferred_projection: Option<bool>,
+    defer_intersections: bool,
     /// Formulas a script stopped at for want of their value, innermost first.
     needs: std::cell::RefCell<Vec<String>>,
     /// Names read as zero because nothing sets them.
@@ -1182,6 +1270,7 @@ impl Builder {
             cuts: vec![],
             lettering: Default::default(),
             plan_points: Vec::new(),
+            projected_points: Vec::new(),
             opened: 0,
             groups: 0,
             in_pass: false,
@@ -1206,6 +1295,7 @@ impl Builder {
             tiles: None,
             #[cfg(feature = "archicad")]
             deferred_projection: None,
+            defer_intersections: false,
             needs: Default::default(),
             unset: Default::default(),
             component: Default::default(),

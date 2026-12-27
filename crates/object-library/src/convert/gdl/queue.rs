@@ -135,7 +135,9 @@ fn excluded(shared: &Shared, guard: &str, test: &str, budget: &mut usize) -> boo
 }
 
 fn possible(shared: &Shared, guard: &Option<String>, test: &str) -> bool {
-    !guard.as_deref().is_some_and(|p| excluded(shared, p, test, &mut 32)) && cases::settled(shared, guard, test) != Some(0.)
+    !guard.as_deref().is_some_and(|p| excluded(shared, p, test, &mut 32))
+        && cases::settled(shared, guard, test) != Some(0.)
+        && !cases::excluded_by_choices(shared, guard, test)
 }
 
 impl Buffer {

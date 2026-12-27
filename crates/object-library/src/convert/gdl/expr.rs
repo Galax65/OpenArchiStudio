@@ -9,6 +9,7 @@ struct Parser<'a> {
     /// Optional snaps can use arithmetic on known scalar names without
     /// registering formulas or changing the translation of the drawing.
     snap: bool,
+    projected: bool,
     /// An index may be left to the inputs in a name ([`cells`]).
     open: bool,
     /// STR{2} can also write the extra digits to a second variable.
@@ -41,14 +42,14 @@ fn parser<'a>(b: &'a Builder, s: &'a str) -> Result<Parser<'a>> {
     if s.len() > 8192 {
         return Err("expression limit".into());
     }
-    Ok(Parser { tail: s, b, vars: &b.vars, fuel: 1024, snap: false, open: false, outputs: Vec::new() })
+    Ok(Parser { tail: s, b, vars: &b.vars, fuel: 1024, snap: false, projected: false, open: false, outputs: Vec::new() })
 }
 
-pub(super) fn snap_scalar(b: &Builder, s: &str) -> Option<String> {
+pub(super) fn snap_scalar(b: &Builder, s: &str) -> Option<(String, bool)> {
     let mut p = parser(b, s).ok()?;
     p.snap = true;
     p.fuel = 64;
-    p.complete().ok()
+    Some((p.complete().ok()?, p.projected))
 }
 
 /// A definition may have a name made with string addition and no comma before its first argument.
@@ -80,7 +81,7 @@ fn named(b: &Builder, s: &str, open: bool) -> Result<String> {
         return Ok(s.trim().to_ascii_lowercase());
     }
     let s = s.to_lowercase();
-    let mut p = Parser { tail: &s, b, vars: &b.vars, fuel: 128, snap: false, open, outputs: Vec::new() };
+    let mut p = Parser { tail: &s, b, vars: &b.vars, fuel: 128, snap: false, projected: false, open, outputs: Vec::new() };
     let k = p.variable(0, false)?;
     if !p.tail.trim().is_empty() {
         return Err("invalid assignment".into());
@@ -734,6 +735,20 @@ impl<'a> Parser<'a> {
             }
             self.tail = &self.tail[name.len()..];
             let name = name.to_ascii_lowercase();
+            // These projections are total, bounded and do not touch the
+            // parameter buffer. Do not enter the normal function evaluator.
+            if matches!(name.as_str(), "sin" | "cos") && self.eat("(") {
+                let argument = self.parse(0, depth + 1)?;
+                if !self.eat(")") {
+                    return Err("invalid snap projection".into());
+                }
+                self.projected = true;
+                if let Some(angle) = numeric(&argument) {
+                    let angle = angle.to_radians();
+                    return checked(if name == "sin" { angle.sin() } else { angle.cos() });
+                }
+                return self.keep(format!("{name}({argument})"));
+            }
             if tagged(self.vars, "string:", &name).is_none()
                 && let Some(value) = self.vars.get(&name)
             {
@@ -816,7 +831,7 @@ impl<'a> Parser<'a> {
                     return Ok(value);
                 }
                 self.b.lettering.estimated_width.set(true);
-                return width(&self.b.shared, &text, size);
+                return super::labels::measure::string_width(&self.b.shared, &text, size);
             }
             if matches!(name.as_str(), "vardim1" | "vardim2") {
                 let key = self.variable(depth + 1, true)?;

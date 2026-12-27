@@ -249,7 +249,7 @@ fn trimmable(others: &[Value], allow_finite: bool) -> bool {
             continue;
         }
         let Some(targets) = form["cut_groups"].as_array() else { return false };
-        if targets.is_empty() || form["cuts"] != "forms" || form.get("inside").is_some() {
+        if targets.is_empty() || form["cuts"] != "forms" || form.get("inside").is_some() && form.get("reach").is_some() {
             return false;
         }
         let finite = allow_finite && form.get("reach").is_none();
@@ -307,6 +307,11 @@ pub(super) fn difference(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>)
     }
     // Keep the existing limit on the number of solid/void pairs.
     let (whole, cut): (Vec<_>, Vec<_>) = parted(&others)?;
+    // A minus (B intersect C) needs the actual clipped B. Treating C as
+    // another subtractive void would remove the opposite part of B.
+    if !b.defer_intersections && whole.is_empty() && others.iter().any(|f| f["inside"] == true) && trimmable(&others, true) {
+        return bounded(b, forms, others);
+    }
     if cut.len() > 1 && whole.is_empty() {
         // Subtracting a body with n holes the long way copies the input
         // n+1 times, adding one subtraction and two intersections per hole.

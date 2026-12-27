@@ -34,6 +34,8 @@ mod overlap;
 
 pub mod profile;
 
+mod returns;
+
 pub mod slant;
 
 mod splay;
@@ -1008,10 +1010,9 @@ pub(crate) fn stepped_cut(m: &Model, w: &Wall, voids: &[Vec<[crate::view3d::P3; 
         })
 }
 
-/// A slab can sit partway into a wall across its entire length. One
-/// side still has its whole upper edge, the other ends lower. Inspect
-/// the gross prisms after the priority cuts, before removing openings.
-pub(crate) fn rebated_top(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
+/// A slab can sit partway into the top or side of a wall. Inspect
+/// the gross prisms after priority cuts, before removing openings.
+pub(crate) fn rebated_face(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
     if w.takeoff_order.is_none()
         || w.arc != 0.
         || w.slant != 0.
@@ -1029,15 +1030,20 @@ pub(crate) fn rebated_top(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
     const EPS: f64 = 0.001;
     let (outer, inner) = faces(m, w);
     let top = m.own_top(w);
+    let base = m.own_base(w);
     let axis = w.axis();
     let length = axis.length();
     let mut upper = [0.; 2];
     let mut lower = [false; 2];
+    let mut lifted = true;
     for p in parts {
         if p.section_skin.is_some() || p.top.g != P2(0., 0.) {
             return false;
         }
         let high = (p.top.at(w.start) - top).abs() <= EPS;
+        if high && p.ring.iter().any(|&v| p.bottom.at(v) <= base + EPS) {
+            lifted = false;
+        }
         for (a, b) in geom::ring_edges(&p.ring) {
             let (s, u) = axis.station(a);
             let (t, v) = axis.station(b);
@@ -1055,7 +1061,16 @@ pub(crate) fn rebated_top(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
             }
         }
     }
-    [0, 1].into_iter().any(|i| (upper[i] - length).abs() <= EPS && upper[1 - i] <= EPS && lower[1 - i])
+    let intact = |i: usize| (upper[i] - length).abs() <= EPS;
+    [0, 1].into_iter().any(|i| {
+        // A seat at the head drops the opposite edge along its entire
+        // length. A groove below leaves both top edges intact, but
+        // only the indented face has a second edge below its head.
+        // With a separate head both faces can have lower edges at
+        // different heights, so measure the finish there too.
+        let other = 1 - i;
+        intact(i) && lower[other] && (upper[other] <= EPS || (intact(other) && (!lower[i] || lifted)))
+    })
 }
 
 pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, stepped: bool) -> Option<Vec<Finish>> {
@@ -2701,6 +2716,12 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     {
         return Some(step);
     }
+    if w.location == Location::ExteriorFinish
+        && (3..=5).contains(&arms.len())
+        && let Some(cap) = returns::ordered(m, w, &arms, plain)
+    {
+        return Some(cap);
+    }
     let layers = |w: &Wall| m.type_layers("wall", &w.type_name);
     // At a centred ordered end the bodies can touch well beyond
     // their reference segments. Such a wall has no share in this
@@ -3170,6 +3191,59 @@ fn gable_over(m: &Model, gable: &Wall, lower: &Wall) -> bool {
     matches!((gable_material, lower_material), (Some(a), Some(b)) if a >= b)
 }
 
+/// A profiled casing and the core occupying it share the same seat for
+/// the casing above. The seat belongs to the lower casing: a taller core
+/// is continuous above their common band. Use construction envelopes
+/// rather than resolved solids, since the core itself trims the casing.
+fn enclosed_band(m: &Model, id: Id, outer: Id, index: Option<&Index>) -> Option<(Vec<P2>, f64, f64)> {
+    const EPS: f64 = 0.001;
+    let core = m.wall(id)?;
+    let casing = m.wall(outer)?;
+    let &[cap] = casing.contacts.as_slice() else { return None };
+    let head = m.wall(cap)?;
+    let group = core.takeoff_order?[0];
+    let [skin] = m.type_layers("wall", &core.type_name) else { return None };
+    if casing.takeoff_order?[0] != group
+        || head.takeoff_order?[0] != group
+        || casing.level != core.level
+        || head.type_name != casing.type_name
+        || !matches!(m.type_layers("wall", &casing.type_name), [layer] if layer.material == skin.material)
+        || head.plan_profile.is_empty()
+        || m.thickness(core) >= m.thickness(casing) - EPS
+        || [core, casing, head].iter().any(|w| w.trim_top || !w.solid_cuts.is_empty())
+        || !core.contacts.is_empty()
+        || !head.contacts.is_empty()
+        || !contact(m, outer, m.guid(id), index)?
+        || !contact(m, outer, cap, index)?
+        || !contact(m, id, cap, index)?
+        || has_inserts(m, cap)
+    {
+        return None;
+    }
+    // Both stations of the enclosing axis must coincide with the core's,
+    // and that axis must pass strictly inside the core.
+    let axis = core.axis();
+    let [(s, u), (t, v)] = [casing.start, casing.end].map(|p| axis.station(p));
+    let (ext, int) = faces(m, core);
+    if s.min(t).abs() > EPS || (s.max(t) - axis.length()).abs() > EPS || (u - v).abs() > EPS || u <= int + EPS || u >= ext - EPS {
+        return None;
+    }
+    let (ring, foot, high) = cutter(m, m.guid(id))?;
+    let (shell, bottom, top) = cutter(m, m.guid(outer))?;
+    let (mask, lo, hi) = cutter(m, cap)?;
+    if (foot - bottom).abs() > EPS
+        || high <= top + EPS
+        || lo <= bottom + EPS
+        || lo >= top - EPS
+        || hi < top
+        || !minus(std::slice::from_ref(&ring), &shell).is_empty()
+        || !minus(&[shell], &mask).is_empty()
+    {
+        return None;
+    }
+    Some((ring, lo, top))
+}
+
 /// Gables cut the runs crossed by their axes below the bearing line.
 /// A straight wall that spans the whole run of a lower, thicker wall
 /// can occupy part of its thickness. The reference lines must either
@@ -3213,8 +3287,16 @@ fn wall_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
             }
             continue;
         }
+        if !op.plan_profile.is_empty() {
+            if w.plan_profile.is_empty()
+                && !op.contacts.is_empty()
+                && let Some((ring, lo, hi)) = enclosed_band(m, id, other, index)
+            {
+                parts = subtract_prism(parts, &ring, Plane::flat(lo), Plane::flat(hi));
+            }
+            continue;
+        }
         if !op.join
-            || !op.plan_profile.is_empty()
             || op.panel_of.is_some()
             || m.own_top(op) <= top + 0.001
             || (m.own_base(op) - base).abs() > 0.001

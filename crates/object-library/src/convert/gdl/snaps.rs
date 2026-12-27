@@ -4,30 +4,43 @@ use super::*;
 /// Ordinary plan snaps only. Reading them must not consume the buffer, register
 /// an input, mark an unknown variable as zero, or choose a structural branch.
 /// A parameter reference and flags describe an editing handle, not a snap.
-pub(super) fn plan_point(b: &Builder, frame: &Frame, rest: &str) -> Option<Value> {
+pub(super) fn plan_point(b: &Builder, frame: &Frame, rest: &str) -> Option<(Value, bool)> {
     let args = arguments(rest).ok()?;
     let [x, y, id @ ..] = args.as_slice() else { return None };
     let scalar = |arg: &str| expr::snap_scalar(b, arg);
+    let mut extended = false;
     let id = match id {
         [] => None,
         [id] => {
-            let n = numeric(&scalar(id)?)?;
-            if n.fract() != 0. || !(1.0..=f64::from(i32::MAX)).contains(&n) {
+            let (value, false) = scalar(id)? else { return None };
+            if let Some(n) = numeric(&value) {
+                Some(json!(point_id(n)?))
+            } else if b.guard.is_some() {
+                // A preceding alternative can advance the ID counter on
+                // just one path. Prove the ID after selecting the geometry.
+                extended = true;
+                Some(Value::String(limited(value).ok()?))
+            } else {
                 return None;
             }
-            Some(n as u32)
         }
         _ => return None,
     };
-    let [x, y] = frame.profile(&mm(&scalar(x)?), &mm(&scalar(y)?)).ok()?;
+    let (x, x_projected) = scalar(x)?;
+    let (y, y_projected) = scalar(y)?;
+    let [x, y] = frame.profile(&mm(&x), &mm(&y)).ok()?;
     let mut point = json!({"at":[limited(x).ok()?,limited(y).ok()?]});
     if let Some(id) = id {
-        point["source_id"] = json!(id);
+        point["source_id"] = id;
     }
     if let Some(test) = &b.guard {
         point["visible"] = json!(test);
     }
-    Some(point)
+    Some((point, extended || x_projected || y_projected))
+}
+
+fn point_id(n: f64) -> Option<u32> {
+    (n.fract() == 0. && (1.0..=f64::from(i32::MAX)).contains(&n)).then_some(n as u32)
 }
 
 /// Optional points are evaluated even when they are hidden. Admit only
@@ -37,16 +50,25 @@ struct Allowed<'a> {
     shared: &'a Shared,
     geometry: BTreeSet<&'a str>,
     switches: BTreeSet<&'a str>,
+    projected: bool,
+}
+
+#[derive(Default)]
+struct Proof {
+    visited: usize,
+    /// A position and a switch admit different sets of inputs. A proof
+    /// made deeper in the tree also works nearer its root, never vice versa.
+    accepted: [BTreeMap<String, u8>; 2],
 }
 
 impl Allowed<'_> {
-    fn accepts(&self, s: &str, test: bool, depth: u8, fuel: &mut usize) -> bool {
-        if depth > 32 || *fuel == 0 {
+    fn accepts(&self, s: &str, test: bool, depth: u8, fuel: &mut Proof) -> bool {
+        if depth > 32 || fuel.visited >= 1024 {
             return false;
         }
-        *fuel -= 1;
+        fuel.visited += 1;
         let s = s.trim();
-        let check = |part: &str, fuel: &mut usize| self.accepts(part, test, depth + 1, fuel);
+        let check = |part: &str, fuel: &mut Proof| self.accepts(part, test, depth + 1, fuel);
         if let Some(value) = numeric(s) {
             return value.abs() <= 1e9;
         }
@@ -57,6 +79,14 @@ impl Allowed<'_> {
             return check(inner, fuel);
         }
         if let Some((a, op, b)) = algebra::sides(s) {
+            // An angular projection has magnitude at most one. Still check
+            // both operands: a unit multiplier cannot make 1 / input safe.
+            if self.projected && op == "*" {
+                let unit = |v: &str| v.starts_with("sin(") || v.starts_with("cos(");
+                if unit(a) || unit(b) || numeric(b).is_some_and(|x| x.abs() <= 1e6) {
+                    return check(a, fuel) && check(b, fuel);
+                }
+            }
             return check(a, fuel)
                 && match op {
                     "*" if numeric(a).is_some_and(|x| x.abs() <= 1e6) => check(b, fuel),
@@ -69,7 +99,15 @@ impl Allowed<'_> {
             return self.geometry.contains(name);
         }
         if s.starts_with("Value_") {
-            return self.shared.formula(s).is_some_and(|v| check(&v, fuel));
+            let kind = usize::from(test);
+            if self.projected && fuel.accepted[kind].get(s).is_some_and(|d| *d >= depth) {
+                return true;
+            }
+            let valid = self.shared.formula(s).is_some_and(|v| check(&v, fuel));
+            if valid && self.projected {
+                fuel.accepted[kind].insert(s.to_owned(), depth);
+            }
+            return valid;
         }
         let Some((function, args)) = s.strip_suffix(')').and_then(|s| s.split_once('(')) else {
             return false;
@@ -78,6 +116,7 @@ impl Allowed<'_> {
             return false;
         };
         match (function, parts.as_slice()) {
+            ("sin" | "cos", [x]) if self.projected => check(x, fuel),
             ("not" | "abs", [x]) => check(x, fuel),
             ("and" | "or", [a, b]) => check(a, fuel) && check(b, fuel),
             // A switch can select a position without becoming a coordinate.
@@ -134,14 +173,21 @@ fn exclusive(shared: &Shared, a: &str, b: &str, depth: u8, fuel: &mut usize) -> 
 
 /// Preserve the original ID once. Expressions keep the source order,
 /// and each new position must exclude every preceding position.
-fn alternative(shared: &Shared, points: &[Value], indices: &[usize]) -> Option<Value> {
+fn alternative(shared: &Shared, points: &[Value], indices: &[usize], projected: bool) -> Option<Value> {
     let (&last, rest) = indices.split_last()?;
     let mut point = points[last].clone();
     let mut budget = 1024;
     for (n, &i) in rest.iter().enumerate().rev() {
         let a = points[i]["visible"].as_str()?;
         for &j in &indices[n + 1..] {
-            if !exclusive(shared, a, points[j]["visible"].as_str()?, 0, &mut budget) {
+            let other = points[j]["visible"].as_str()?;
+            if projected {
+                let mut path = GuardFacts::default();
+                if !path.admit(shared, a, 0, &mut budget) || !path.admit(shared, other, 0, &mut budget) {
+                    continue;
+                }
+            }
+            if !exclusive(shared, a, other, 0, &mut budget) {
                 return None;
             }
         }
@@ -158,21 +204,176 @@ fn alternative(shared: &Shared, points: &[Value], indices: &[usize]) -> Option<V
     Some(point)
 }
 
+/// A strict GDL equality is not a proof of disjoint native paths. The
+/// editor tolerates float noise in "=" but uses strict inequalities. For
+/// example a pitch just below 45 can also compare equal to 45. Keep the
+/// original predicates, relying on opposite Boolean facts or separated
+/// selector values only. Unresolved expressions never refute a path.
+#[derive(Default)]
+struct GuardFacts {
+    facts: BTreeMap<String, bool>,
+    modes: BTreeMap<String, f64>,
+}
+
+/// Even at the upper bound, the editor's 1e-9 relative tolerance cannot
+/// bridge a whole unit between two different integral choices.
+fn choice(s: &str) -> Option<(&str, f64)> {
+    let (a, "=", b) = algebra::sides(s)? else { return None };
+    let value = numeric(b)?;
+    (value.fract() == 0. && value.abs() <= 1e6).then_some((a, value))
+}
+
+impl GuardFacts {
+    fn known(&self, test: &str) -> Option<bool> {
+        let (s, negative) = positive(test);
+        if let Some(n) = numeric(s) {
+            return Some((n != 0.) != negative);
+        }
+        if let Some(&v) = self.facts.get(s) {
+            return Some(v != negative);
+        }
+        let (key, value) = choice(s)?;
+        Some((*self.modes.get(key)? == value) != negative)
+    }
+
+    /// Take only conjuncts that must hold. Leaving parts out on reaching a
+    /// limit weakens the premises and cannot create a new contradiction.
+    fn admit(&mut self, shared: &Shared, test: &str, depth: u8, left: &mut usize) -> bool {
+        if depth > 24 || *left == 0 {
+            return true;
+        }
+        *left -= 1;
+        if let Some(known) = self.known(test) {
+            return known;
+        }
+        let (s, negative) = positive(test);
+        self.facts.insert(s.to_owned(), !negative);
+        if negative {
+            return true;
+        }
+        if let Some((key, value)) = choice(s) {
+            self.modes.insert(key.to_owned(), value);
+        } else if let Some(local) = shared.formula(s) {
+            return self.admit(shared, &local, depth + 1, left);
+        } else if let Some(parts) = s.strip_prefix("and").and_then(algebra::inner)
+            && let Ok(parts) = arguments(parts)
+        {
+            return parts.into_iter().all(|part| self.admit(shared, part, depth + 1, left));
+        }
+        true
+    }
+
+    /// Substitute only a branch forced by this exact visibility predicate.
+    /// Use the normal arithmetic for the resulting constant ID expression.
+    fn counter(&self, shared: &Shared, s: &str, depth: u8, left: &mut usize) -> Option<String> {
+        if depth > 24 || *left == 0 {
+            return None;
+        }
+        *left -= 1;
+        let mut read = |s: &str| self.counter(shared, s, depth + 1, left);
+        if numeric(s).is_some() {
+            return Some(s.to_owned());
+        }
+        if let Some(local) = shared.formula(s) {
+            return read(&local);
+        }
+        if let Some(inner) = algebra::inner(s) {
+            return read(inner);
+        }
+        if let Some((a, op @ ("+" | "-" | "*" | "/"), b)) = algebra::sides(s) {
+            return expr::combine(&read(a)?, op, &read(b)?).ok();
+        }
+        let args = arguments(s.strip_prefix("if").and_then(algebra::inner)?).ok()?;
+        let [test, yes, no] = args.as_slice() else { return None };
+        read(if self.known(test)? { yes } else { no })
+    }
+}
+
+/// Add separately validated candidates without displacing an ordinary
+/// point or splitting a shared source ID into unrelated snap references.
+fn extend(allowed: &Allowed<'_>, points: &mut Vec<Value>, extra: Vec<Value>, blocked: &BTreeSet<u64>) -> bool {
+    let mut partial = false;
+    let mut groups = Vec::<Vec<Value>>::new();
+    let mut claimed = BTreeMap::new();
+    for mut point in extra {
+        let guard = point["visible"].as_str();
+        let mut path = GuardFacts::default();
+        if guard.is_some_and(|test| !path.admit(allowed.shared, test, 0, &mut 128)) {
+            continue;
+        }
+        if let Some(raw) = point["source_id"].as_str() {
+            let Some(id) = path.counter(allowed.shared, raw, 0, &mut 128).as_deref().and_then(numeric).and_then(point_id) else {
+                partial = true;
+                continue;
+            };
+            point["source_id"] = json!(id);
+        }
+        if let Some(id) = point["source_id"].as_u64() {
+            if blocked.contains(&id) {
+                partial = true;
+                continue;
+            }
+            let index = *claimed.entry(id).or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            groups[index].push(point);
+        } else {
+            groups.push(vec![point]);
+        }
+    }
+
+    let known: BTreeMap<_, _> = points.iter().enumerate().filter_map(|(i, p)| Some((p["source_id"].as_u64()?, i))).collect();
+    for mut group in groups {
+        let existing = group[0]["source_id"].as_u64().and_then(|id| known.get(&id));
+        if let Some(&i) = existing {
+            group.insert(0, points[i].clone());
+        } else if points.len() >= openarchistudio_oas::MAX_LINE_POINTS {
+            partial = true;
+            continue;
+        }
+        let point = if group.len() == 1 {
+            group.swap_remove(0)
+        } else if let Some(merged) = alternative(allowed.shared, &group, &(0..group.len()).collect::<Vec<_>>(), true) {
+            merged
+        } else {
+            partial = true;
+            continue;
+        };
+        let safe = |expr: &Value, test| expr.as_str().is_some_and(|s| allowed.accepts(s, test, 0, &mut Proof::default()));
+        if !point["visible"].is_null() && !safe(&point["visible"], true) || !safe(&point["at"][0], false) || !safe(&point["at"][1], false) {
+            partial = true;
+            continue;
+        }
+        if let Some(&i) = existing {
+            points[i] = point;
+        } else {
+            points.push(point);
+        }
+    }
+    partial
+}
+
 impl Builder {
     /// Optional points are the last thing admitted to the selected definition.
-    /// Unconditional points may reuse the drawing's exact coordinates.
-    /// A guarded point may also use bounded arithmetic on declared dimensions.
+    /// Keep the original points first. Spend spare capacity only on proven
+    /// coordinates, including dimensions used exclusively for snapping.
     pub(in crate::convert) fn keep_plan_points(&mut self, issues: &mut Vec<String>) {
-        if self.plan_points.is_empty() {
+        if self.plan_points.is_empty() && self.projected_points.is_empty() {
             return;
         }
         let mut points = std::mem::take(&mut self.plan_points);
+        let mut extra = std::mem::take(&mut self.projected_points);
         // Check the full declaration budget including settings, lettering and
         // attributes, before the final pass removes unused parameters.
         let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
-        let mut allowed = Allowed { shared: &self.shared, geometry: BTreeSet::new(), switches: BTreeSet::new() };
-        if points.iter().any(|p| !p["visible"].is_null())
-            && inputs.len() + self.named.len() + self.lettering.inputs.len() <= self.input_limit
+        let mut allowed = Allowed { shared: &self.shared, geometry: BTreeSet::new(), switches: BTreeSet::new(), projected: false };
+        let room = inputs.len() + self.named.len() + self.lettering.inputs.len() <= self.input_limit;
+        if room
+            && (!extra.is_empty()
+                || points
+                    .iter()
+                    .any(|p| !p["visible"].is_null() || (0..2).any(|axis| p["at"][axis].as_str().is_some_and(|s| numeric(s).is_none()))))
         {
             let used = self.read();
             for p in inputs {
@@ -188,10 +389,17 @@ impl Builder {
                     allowed.geometry.insert(name);
                 }
             }
-            // A conditional transformation can produce several copies of a
-            // single source ID. Remove only paths proven impossible for all
-            // values before counting collisions, never just today's off state.
-            points.retain(|p| p["visible"].as_str().is_none_or(|test| settled(&self.shared, &None, test) != Some(0.)));
+            // Use the strict GDL result only to preserve the original order
+            // of the primary snaps, including those with no explicit ID.
+            // A path near an angle boundary can still be active under the
+            // editor's equality test. Check it again with the extra points.
+            points.retain(|p| {
+                if p["visible"].as_str().is_some_and(|test| settled(&self.shared, &None, test) == Some(0.)) {
+                    extra.push(p.clone());
+                    return false;
+                }
+                true
+            });
         }
         let mut ids = BTreeMap::<u64, Vec<usize>>::new();
         for (index, p) in points.iter().enumerate() {
@@ -200,18 +408,28 @@ impl Builder {
             }
         }
         let mut collision = false;
-        for indices in ids.values().filter(|v| v.len() > 1) {
+        let mut blocked = BTreeSet::new();
+        for (&id, indices) in ids.iter().filter(|(_, v)| v.len() > 1) {
             let mut plain = indices.iter().copied().filter(|&i| points[i]["visible"].is_null());
             let keep = if let Some(index) = plain.next() {
                 collision = true;
                 plain.next().is_none().then_some(index)
-            } else if let Some(merged) = alternative(&self.shared, &points, indices) {
+            } else if let Some(merged) = alternative(&self.shared, &points, indices, false) {
                 points[indices[0]] = merged;
                 Some(indices[0])
             } else {
-                collision = true;
                 None
             };
+            if keep.is_none() {
+                if room && indices.iter().all(|&i| !points[i]["visible"].is_null()) {
+                    // Retry the whole group. Never recover one path by
+                    // forgetting a competing use of the same ID.
+                    extra.extend(indices.iter().map(|&i| points[i].clone()));
+                } else {
+                    collision = true;
+                    blocked.insert(id);
+                }
+            }
             for &i in indices {
                 if Some(i) != keep {
                     points[i] = Value::Null;
@@ -219,7 +437,6 @@ impl Builder {
             }
         }
         points.retain(|p| !p.is_null());
-        let count = points.len();
         let mut unchecked = BTreeSet::new();
         for point in &points {
             for value in point["at"].as_array().into_iter().flatten().filter_map(Value::as_str) {
@@ -245,23 +462,37 @@ impl Builder {
         }
         points.retain(|p| {
             let optional = p["visible"].as_str();
-            optional.is_none_or(|test| allowed.accepts(test, true, 0, &mut 1024))
-                && p["at"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .all(|value| !unchecked.contains(value) || (optional.is_some() && allowed.accepts(value, false, 0, &mut 1024)))
+            let keep = optional.is_none_or(|test| allowed.accepts(test, true, 0, &mut Proof::default()))
+                && p["at"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|value| {
+                    !unchecked.contains(value) || (optional.is_some() && allowed.accepts(value, false, 0, &mut Proof::default()))
+                });
+            if !keep {
+                extra.push(p.clone());
+            }
+            keep
         });
         let fits =
             |points: &[Value]| self.size + serde_json::to_string(points).map_or(MAX_DEFINITION + 1, |v| v.len() + 16) <= MAX_DEFINITION;
+        let mut partial = collision;
         if !fits(&points) {
+            partial = true;
             points.retain(|p| p["visible"].is_null());
             if !fits(&points) {
                 points.clear();
             }
+        } else if !extra.is_empty() && room {
+            allowed.projected = true;
+            let mut proposed = points.clone();
+            partial |= extend(&allowed, &mut proposed, extra, &blocked);
+            if fits(&proposed) {
+                points = proposed;
+            } else {
+                partial = true;
+            }
+        } else if !extra.is_empty() {
+            partial = true;
         }
-        if (collision || points.len() != count) && !issues.iter().any(|issue| issue == "hotspot2 requires mapping") {
+        if partial && !issues.iter().any(|issue| issue == "hotspot2 requires mapping") {
             issues.push("hotspot2 requires mapping".into());
         }
         if !points.is_empty() {

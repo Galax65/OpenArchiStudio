@@ -103,6 +103,12 @@ struct Lines {
     pitch: String,
 }
 
+impl Lines {
+    fn empty() -> Self {
+        Self { width: "0".into(), height: "0".into(), line: "0".into(), pitch: "0".into() }
+    }
+}
+
 impl Layout<'_> {
     fn finish(&self, out: &mut Lines) -> Result<()> {
         let s = self.shared;
@@ -160,13 +166,37 @@ impl Layout<'_> {
     }
 }
 
+/// STW can control the position and visibility of the very string it measures.
+/// Keep its choices and formatted numbers in the same units as TEXTBLOCK_INFO,
+/// without applying a block's wrapping, stretch or interline spacing.
+pub(in crate::convert::gdl) fn string_width(s: &Shared, text: &str, height: &str) -> Result<String> {
+    if !s.on || s.structural || !text.contains([expr::CHOSEN, expr::FOLLOWS]) {
+        return expr::width(s, text, height);
+    }
+    let start = s.list.borrow().len();
+    let mut layout = Layout { shared: s, limit: "0", stretch: "1".into(), remaining: 32_768 };
+    let mut out = Lines::empty();
+    let width = layout.append(&mut out, text, height, "0", 0).and_then(|()| largest(s, &out.width, &out.line));
+    if let Ok(width) = width {
+        return Ok(width);
+    }
+    // Exceeding a measurement limit must not consume the drawing's formula
+    // budget. The layout only appends local expressions through Shared::named.
+    let mut names = s.names.borrow_mut();
+    for (_, formula) in s.list.borrow_mut().drain(start..) {
+        names.remove(&formula);
+    }
+    drop(names);
+    expr::width(s, text, height)
+}
+
 fn block_size(s: &Shared, group: &Block) -> Result<[String; 2]> {
     let (rich, runs) = formatted(group)?;
     let wide = group.attrs.get("width_factor").cloned().unwrap_or_else(|| group.wide.to_string());
     let tracking = group.attrs.get("tracking").cloned().unwrap_or_else(|| group.tracking.to_string());
     let stretch = s.keep(frame::product(&wide, &tracking))?;
     let mut layout = Layout { shared: s, limit: &group.width, stretch, remaining: 32_768 };
-    let mut out = Lines { width: "0".into(), height: "0".into(), line: "0".into(), pitch: "0".into() };
+    let mut out = Lines::empty();
     for (text, run) in rich.split(BREAK).zip(runs) {
         let height = &run.style.height;
         let spacing = run.row.attrs.get("line_spacing").cloned().unwrap_or_else(|| (LINE_PITCH * run.row.spacing).to_string());

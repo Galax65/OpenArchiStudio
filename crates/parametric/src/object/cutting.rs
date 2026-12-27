@@ -57,13 +57,13 @@ impl ToolTrims {
             if !f.cut_groups.iter().any(|g| names.contains_key(g.as_str())) {
                 continue;
             }
-            // A finite trimmer is an ordinary subtractive void, with no
-            // group of its own. Endless trimmers must be pure half-spaces.
+            // A finite trimmer can leave either side of its boundary, with
+            // no group of its own. Endless trimmers must be subtractive half-spaces.
             let half_space = matches!(f.reach, Some(Reach::Above | Reach::Below))
                 && f.boundary().next().is_none()
                 && f.mesh.is_empty()
                 && f.polyhedron.is_none();
-            if !f.void || f.cuts() != Cuts::Forms || !f.group.is_empty() || f.inside || f.reach.is_some() && !half_space {
+            if !f.void || f.cuts() != Cuts::Forms || !f.group.is_empty() || f.reach.is_some() && (!half_space || f.inside) {
                 return Err(format!("form {}: trim a named cutter with an unnamed finite void or a half-space", i + 1));
             }
             let mut seen = BTreeSet::new();
@@ -400,11 +400,18 @@ mod tests {
             {"void":true,"cuts":"forms","cut_groups":["left","right"],"from":30,"to":"H","visible":"T > 0",
              "profile":[[-10,10],[110,10],[110,90],[-10,90]]}
         ]);
-        let data = serde_json::to_value(object(forms)).unwrap()["forms"].clone();
+        let mut data = serde_json::to_value(object(forms)).unwrap()["forms"].clone();
         for (height, enabled, restored) in [(90., 0., 0.), (90., 1., 60.), (170., 1., 140.)] {
             let pieces = built(data.clone(), json!({"H":height,"T":enabled})).unwrap();
             assert_eq!(pieces.len(), 2);
             near(&pieces[0], 1. - 2. * 20. * 50. * (200. - restored) / 2_000_000., [0., 0., 0.], [100., 100., 200.]);
+            near(&pieces[1], 1., [150., 0., 0.], [250., 100., 200.]);
+        }
+        data[4]["inside"] = json!(true);
+        for (height, enabled, removed) in [(90., 0., 200.), (90., 1., 60.), (170., 1., 140.)] {
+            let pieces = built(data.clone(), json!({"H":height,"T":enabled})).unwrap();
+            assert_eq!(pieces.len(), 2);
+            near(&pieces[0], 1. - 2. * 20. * 50. * removed / 2_000_000., [0., 0., 0.], [100., 100., 200.]);
             near(&pieces[1], 1., [150., 0., 0.], [250., 100., 200.]);
         }
     }
@@ -418,6 +425,9 @@ mod tests {
         let rejected = |forms| assert!(object(forms).check(&|_| true).is_err());
         rejected(json!([base, body]));
         rejected(json!([base, plane, body]));
+        let mut unbounded = plane.clone();
+        unbounded["inside"] = json!(true);
+        rejected(json!([base, body, unbounded]));
         rejected(json!([base, body, block(100., "blade"), plane]));
         for targets in [json!(["blade", "missing"]), json!(["base", "blade"]), json!(["blade", "blade"])] {
             let mut bad = plane.clone();

@@ -9732,7 +9732,7 @@ impl Model {
                 ((whole - v) - (face.abs() - f.abs()) * thickness).abs() > 1e-6 * whole
             });
         let gross = walls::body_prisms(self, id, None, false, true, purpose);
-        let stepped = stepped || (matches!(purpose, walls::Purpose::Model) && walls::rebated_top(self, w, &gross));
+        let stepped = stepped || (matches!(purpose, walls::Purpose::Model) && walls::rebated_face(self, w, &gross));
         let exterior = walls::exterior_segments(self, w, purpose, stepped);
         let gross = gross
             .into_iter()

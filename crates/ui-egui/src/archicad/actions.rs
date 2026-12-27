@@ -96,6 +96,10 @@ impl BimApp {
     }
 
     pub(crate) fn ac_fit_selection(&mut self) {
+        if self.sheet == Sheet::View3D && self.vector_document().is_none() {
+            self.orbit.fit_selected(self.moving());
+            return;
+        }
         self.show_plan_selection(self.selection.clone(), true);
     }
 

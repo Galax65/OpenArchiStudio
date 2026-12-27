@@ -4682,7 +4682,7 @@ impl ObjectDefinition {
                                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                                 std::collections::btree_map::Entry::Vacant(entry) => {
                                     let shape = kernel.form(self, trim, values, read).map_err(why)?;
-                                    entry.insert(shape.map(|s| kernel.cutter(s, false)))
+                                    entry.insert(shape.map(|s| kernel.cutter(s, trim.inside)))
                                 }
                             };
                             if let Some(tool) = tool {

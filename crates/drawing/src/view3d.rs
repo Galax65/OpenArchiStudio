@@ -2845,6 +2845,30 @@ impl Scene {
         solids.chain(levels).chain(scans)
     }
 
+    /// Frame the selected solids in the existing scene. The temporary box
+    /// affects the camera calculation only, never the displayed section.
+    pub fn fit_selected(&self, cam: Camera, look: &Look, ids: &[Id]) -> Camera {
+        // Clip the faces, not just their boxes. A diagonal wall can miss
+        // the section entirely even if its box spans both sides of it.
+        let projector = Camera { lens: None, ..cam }.projector();
+        let region = ids.iter().filter_map(|&id| {
+            let span = self.span(id)?;
+            let tris = self.tris.iter_from(span.at.start).take(span.at.len()).filter(|t| t.seen_in(look));
+            let section = look.section_box().filter(|(a, b)| (0..3).any(|i| span.bounds[0][i] < a[i] || span.bounds[1][i] > b[i]));
+            let Some(bx) = section else { return bounds(tris.flat_map(|t| t.p)) };
+            if !span.bounds_overlap(bx) {
+                return None;
+            }
+            let mut extent: Option<[P3; 2]> = None;
+            for tri in tris {
+                document::cut(tri.p, Some(bx), &projector, |p| extent = bounds(extent.into_iter().flatten().chain(p)));
+            }
+            extent
+        });
+        let Some([lo, hi]) = bounds(region.flatten()) else { return cam };
+        self.fit_from(cam, &look.clone().with_section_box(Some((lo, hi))))
+    }
+
     /// What `look` shows of the model, fitted into `cam`'s picture from where it looks and through its lens: in perspective,
     /// with the eye as far back as lets all of it in.
     pub fn fit_from(&self, cam: Camera, look: &Look) -> Camera {

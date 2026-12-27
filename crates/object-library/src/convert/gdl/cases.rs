@@ -281,6 +281,17 @@ impl Cases<'_, '_> {
                 op if apart(op, self.spans[x], self.spans[y]).is_some() => {
                     self.push(Node::Number(apart(op, self.spans[x], self.spans[y])?))
                 }
+                // A proof used to drop a buffer path has to agree both
+                // with exact script comparisons and with the native
+                // expression evaluator's relative tolerance. A non-finite
+                // result makes evaluation leave the question open.
+                "=" | "<>" if told && self.shared.limits.is_some() => {
+                    fn same(x: f64, y: f64) -> f64 {
+                        if x != y && (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1.) { f64::NAN } else { f64::from(x == y) }
+                    }
+                    let f: fn(f64, f64) -> f64 = if op == "=" { same } else { |x, y| 1. - same(x, y) };
+                    self.push(Node::Two(f, x, y))
+                }
                 op if told => self.push(Node::Two(compared(op, false)?, x, y)),
                 op => self.compare(a, op, b),
             };
@@ -351,7 +362,13 @@ impl Cases<'_, '_> {
         }
         let node = match self.terms.lookup(text) {
             Some(formula) => self.node(formula, depth + 1)?,
-            None => self.push(Node::Open)?,
+            None => {
+                let i = self.push(Node::Open)?;
+                if let Some(span) = self.shared.limits.as_ref().and_then(|limits| limits.bounds.get(text)) {
+                    self.spans[i] = *span;
+                }
+                i
+            }
         };
         self.named.insert(text.to_owned(), node);
         Some(node)
@@ -453,6 +470,44 @@ impl Cases<'_, '_> {
             values[i] = value.filter(|x| x.is_finite());
         }
     }
+}
+
+/// A conditional PUT may leave an unusable count only for levels absent
+/// from an integer selector. Bind one selector at a time. Any unknown, open
+/// comparison or incomplete evaluation leaves that buffer path in play.
+pub(super) fn excluded_by_choices(shared: &Shared, guard: &Option<String>, test: &str) -> bool {
+    let Some(limits) = &shared.limits else { return false };
+    if limits.choices.is_empty() {
+        return false;
+    }
+    let both = guard.as_ref().map_or_else(|| test.to_owned(), |g| format!("and({g},{test})"));
+    let names = shared.reads(vec![&both]);
+    let list = shared.list.borrow();
+    let mut left = WAYS;
+    for (name, choices) in limits.choices.iter().filter(|(k, _)| names.contains(*k)) {
+        if choices.is_empty() || choices.len() > left {
+            return false;
+        }
+        left -= choices.len();
+        let answer = |value| {
+            let mut terms = Terms { list: &list, incomplete: true, ..Default::default() };
+            let mut cases =
+                Cases { shared, terms: &mut terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
+            let bound = cases.push(Node::Number(value))?;
+            cases.named.insert(name.clone(), bound);
+            let asked = cases.node(&both, 0)?;
+            if cases.tells[asked] != (true, 0) {
+                return None;
+            }
+            let mut values = vec![None; cases.nodes.len()];
+            cases.evaluate(&cases.needed(asked, &[]), &vec![0.; cases.inputs.len()], &mut values);
+            values[asked]
+        };
+        if choices.iter().all(|&x| answer(x) == Some(0.)) {
+            return true;
+        }
+    }
+    false
 }
 
 fn ask(shared: &Shared, terms: &mut Terms<'_>, test: &str, formula: &str) -> Option<f64> {

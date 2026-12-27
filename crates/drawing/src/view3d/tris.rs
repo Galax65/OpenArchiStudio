@@ -293,7 +293,7 @@ impl Tris {
     }
 
     /// The triangles from `i` on.
-    fn iter_from(&self, i: usize) -> Iter<'_> {
+    pub(super) fn iter_from(&self, i: usize) -> Iter<'_> {
         self.iter_of(i, true)
     }
 

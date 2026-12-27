@@ -318,7 +318,9 @@ impl Path {
                         let y = algebra::together(&p[1], -1., &centre[1])?;
                         Some(x * x + y * y)
                     };
-                    on_circle = radius_squared(&start).is_some_and(|r| r.is_finite() && r > 0. && radius_squared(&arg) == Some(r));
+                    // Opposite offsets may differ by round-off after sums in metres.
+                    on_circle = radius_squared(&start)
+                        .is_some_and(|r| r.is_finite() && r > 0. && radius_squared(&arg).is_some_and(|s| (s - r).abs() <= 1e-12 * r));
                     if on_circle {
                         (ray, turn)
                     } else {

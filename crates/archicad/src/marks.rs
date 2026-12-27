@@ -624,6 +624,86 @@ mod tests {
         }
     }
 
+    fn ordered_return_wall(s: &mut Session, width: i32, points: [[i32; 2]; 2], range: [i32; 2], order: [u32; 2]) -> u64 {
+        let name = format!("Return {} {}", order[0], order[1]);
+        s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+        let args = json!({"type":name,"points":points,"base_offset":range[0],"height":range[1]-range[0],"location":"exterior-finish","takeoff_order":order});
+        s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap()
+    }
+
+    fn assert_return(s: &Session, id: u64, width: f64, area: f64) {
+        let q = s.model.quantities(id).unwrap();
+        assert!((q.areas.net - area).abs() < 0.01, "{id} area {}, expected {area}", q.areas.net);
+        assert!((q.volume - area * width).abs() < 0.01, "{id} volume {}, expected {}", q.volume, area * width);
+    }
+
+    #[test]
+    fn ordered_returns_keep_a_broad_end_on_the_reference_seam_and_short_of_the_far_axis() {
+        let mut s = Session::new();
+        let stem = ordered_return_wall(&mut s, 600, [[0, 5000], [0, 0]], [0, 3000], [4, 2]);
+        ordered_return_wall(&mut s, 400, [[4000, 5000], [-4000, 5000]], [100, 3000], [4, 1]);
+        ordered_return_wall(&mut s, 100, [[4000, 4900], [-4000, 4900]], [0, 2400], [3, 1]);
+        let cross = ordered_return_wall(&mut s, 400, [[4000, -300], [-4000, -300]], [100, 3000], [4, 3]);
+        assert_return(&s, stem, 600., 5000. * 3000.);
+        s.execute("type", &json!({"category":"window","name":"Panel","width":900,"height":1200,"sill":600})).unwrap();
+        s.execute("window", &json!({"type":"Panel","wall":stem,"offset":2500})).unwrap();
+        let area = 5000. * 3000. - 900. * 1200.;
+        assert_return(&s, stem, 600., area);
+        // Earlier/later is not interchangeable. An unranked neighbour
+        // must not be used to replace the lower end's ordinary cut.
+        let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(cross) else { panic!() };
+        w.takeoff_order = None;
+        s.model_mut().resolve();
+        assert!(s.model.quantities(stem).unwrap().areas.net < area - 1.);
+    }
+
+    #[test]
+    fn ordered_returns_only_remove_the_overlap_above_the_cross_wall_foot() {
+        let mut s = Session::new();
+        let stem = ordered_return_wall(&mut s, 300, [[0, 0], [0, 5000]], [0, 3000], [4, 1]);
+        let cross = ordered_return_wall(&mut s, 600, [[4000, 4800], [-4000, 4800]], [500, 3000], [4, 2]);
+        let area = 5000. * 3000. - 200. * 2500.;
+        assert_return(&s, stem, 300., area);
+        s.execute("modify", &json!({"id":cross,"join":false})).unwrap();
+        assert_return(&s, stem, 300., 5000. * 3000.);
+        s.execute("undo", &json!({})).unwrap();
+        assert_return(&s, stem, 300., area);
+    }
+
+    #[test]
+    fn ordered_returns_split_a_square_on_the_earlier_stem_and_ignore_tangent_backing() {
+        let mut s = Session::new();
+        let main = ordered_return_wall(&mut s, 500, [[-5000, 0], [0, 0]], [0, 3000], [4, 3]);
+        ordered_return_wall(&mut s, 400, [[0, 0], [4000, 0]], [0, 3000], [4, 1]);
+        let stem = ordered_return_wall(&mut s, 500, [[0, 0], [0, -4000]], [0, 3000], [3, 2]);
+        ordered_return_wall(&mut s, 300, [[-5000, 0], [-5000, 4000]], [300, 3000], [4, 2]);
+        ordered_return_wall(&mut s, 100, [[-5000, 4000], [-5000, -4000]], [0, 3000], [3, 3]);
+        assert_return(&s, main, 500., 4500. * 3000.);
+        assert_return(&s, stem, 500., 4000. * 3000.);
+        ordered_return_wall(&mut s, 500, [[0, -4000], [-3000, -4000]], [0, 3000], [3, 1]);
+        ordered_return_wall(&mut s, 400, [[0, -4000], [-4000, -4000]], [0, 3200], [4, 4]);
+        assert_return(&s, stem, 500., 3500. * 3000.);
+    }
+
+    #[test]
+    fn ordered_returns_recheck_the_whole_corner_when_the_lining_is_unjoined() {
+        let mut s = Session::new();
+        let main = ordered_return_wall(&mut s, 600, [[-5000, 0], [0, 0]], [0, 3000], [4, 3]);
+        let back = ordered_return_wall(&mut s, 500, [[5000, -600], [-350, -600]], [100, 3300], [4, 2]);
+        let stem = ordered_return_wall(&mut s, 350, [[-350, -210], [-350, 2500]], [0, 3300], [4, 1]);
+        let strip = ordered_return_wall(&mut s, 100, [[0, 0], [3000, 0]], [0, 2600], [3, 1]);
+        let check = |s: &Session| {
+            assert_return(s, main, 600., 5000. * 3000.);
+            assert_return(s, stem, 350., 2500. * 3000. + 2710. * 300.);
+            assert_return(s, back, 500., 5350. * 3200.);
+        };
+        check(&s);
+        s.execute("modify", &json!({"id":strip,"join":false})).unwrap();
+        assert!((s.model.quantities(main).unwrap().areas.net - 5000. * 3000.).abs() > 1.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s);
+    }
+
     fn flush_starts(width: i32, shift: i32) -> (Session, [u64; 3]) {
         let mut s = Session::new();
         let ids = [
@@ -679,7 +759,7 @@ mod tests {
         }
     }
 
-    fn rebated_wall(y0: i32, y1: i32) -> (Session, u64) {
+    fn wall_with_deck(boundary: &[[i32; 2]], offset: i32) -> (Session, u64) {
         let mut s = Session::new();
         s.execute("material", &json!({"name":"Stone finish","color":"#887766"})).unwrap();
         for (category, name, t) in [("wall", "Masonry", 320), ("floor", "Deck", 200)] {
@@ -691,9 +771,84 @@ mod tests {
         let id = s.execute("wall", &wall).unwrap()["ids"][0].as_u64().unwrap();
         s.execute("type", &json!({"category":"window","name":"Panel","width":1000,"height":1300,"sill":500})).unwrap();
         s.execute("window", &json!({"type":"Panel","wall":id,"offset":2100})).unwrap();
-        let slab = json!({"type":"Deck","boundary":[[-100,y0],[4300,y0],[4300,y1],[-100,y1]],"offset":2900});
+        let slab = json!({"type":"Deck","boundary":boundary,"offset":offset});
         s.execute("floor", &slab).unwrap();
         (s, id)
+    }
+
+    fn rebated_wall(y0: i32, y1: i32) -> (Session, u64) {
+        wall_with_deck(&[[-100, y0], [4300, y0], [4300, y1], [-100, y1]], 2900)
+    }
+
+    #[test]
+    fn ordered_rebate_takeoff_measures_a_groove_below_an_intact_head() {
+        let full = 4200. * 2800. - 1_300_000.;
+        for (lo, hi, depth, missing) in [(-80, 500, 80., 200.), (-500, -80, 240., 0.), (-500, 500, 320., 200.)] {
+            let (s, id) = wall_with_deck(&[[-100, lo], [4300, lo], [4300, hi], [-100, hi]], 2400);
+            let q = s.model.quantities(id).unwrap();
+            assert!((q.areas.net - (full - 4200. * missing)).abs() < 0.01);
+            assert!((q.areas.openings - 1_300_000.).abs() < 0.01);
+            assert!((q.volume - (full * 320. - 4200. * depth * 200.)).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn ordered_rebate_takeoff_excludes_a_notch_that_stops_behind_the_finish() {
+        // A 1700 mm notch stops 20 mm inside the wall. It leaves the
+        // finish intact there, yet the remaining 60 mm still removes volume.
+        let (mut s, id) =
+            wall_with_deck(&[[-100, -80], [4300, -80], [4300, 500], [2800, 500], [2800, -20], [1100, -20], [1100, 500], [-100, 500]], 2400);
+        let full = 4200. * 2800. - 1_300_000.;
+        let check = |s: &Session| {
+            let q = s.model.quantities(id).unwrap();
+            assert!((q.areas.net - (full - (4200. - 1700.) * 200.)).abs() < 0.01);
+            assert!((q.areas.openings - 1_300_000.).abs() < 0.01);
+            assert!((q.volume - (full * 320. - (4200. * 80. - 1700. * 20.) * 200.)).abs() < 0.01);
+        };
+        check(&s);
+        s.execute("undo", &json!({})).unwrap();
+        assert!((s.model.quantities(id).unwrap().areas.net - full).abs() < 0.01);
+        s.execute("redo", &json!({})).unwrap();
+        check(&s);
+    }
+
+    #[test]
+    fn ordered_rebate_takeoff_carries_a_cap_only_through_the_enclosing_wall() {
+        // The core rises above the lower casing. Its head remains
+        // present even though the upper casing reaches higher still.
+        let (mut s, id) = wall_with_deck(&[[-100, -500], [4300, -500], [4300, -80], [-100, -80]], 2200);
+        let skin = json!({"function":"structure","thickness":500,"material":"Masonry"});
+        s.execute("type", &json!({"category":"wall","name":"Casing","layers":[skin]})).unwrap();
+        let [lower, upper] = [(0, 2500, 2), (2200, 900, 3)].map(|(z, h, rank)| {
+            let args = json!({"type":"Casing","points":[[0,-160],[4200,-160]],"height":h,"base_offset":z,
+                "takeoff_order":[2,rank],"plan_profile":[[0,-250],[1,-250],[1,250],[0,250]]});
+            s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap()
+        });
+        let cap = s.model.guid(upper);
+        let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(lower) else { panic!() };
+        w.contacts.push(cap);
+        s.model_mut().resolve();
+        s.model.check().unwrap();
+        let check = |s: &Session, gap: f64| {
+            let area = 4200. * (2800. - gap) - 1_300_000.;
+            let q = s.model.quantities(id).unwrap();
+            assert!((q.areas.net - area).abs() < 0.01);
+            assert!((q.areas.openings - 1_300_000.).abs() < 0.01);
+            assert!((q.volume - (area * 320. - 4200. * 200. * 240.)).abs() < 0.01);
+        };
+        check(&s, 300.);
+        s.execute("move", &json!({"ids":[upper],"by":[80,0]})).unwrap();
+        check(&s, 0.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 300.);
+        s.execute("modify", &json!({"id":upper,"base_offset":2300})).unwrap();
+        check(&s, 200.);
+        s.execute("modify", &json!({"id":upper,"base_offset":2600})).unwrap();
+        check(&s, 0.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 200.);
+        s.execute("redo", &json!({})).unwrap();
+        check(&s, 0.);
     }
 
     #[test]

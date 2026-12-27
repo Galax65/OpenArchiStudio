@@ -325,11 +325,13 @@ pub(super) fn translate(
             if index == 1 {
                 ctx.projection = Projection::Never;
                 b.plan_points.clear();
+                b.projected_points.clear();
             }
             if let Err(e) = ctx.cases(b, entry, scripts, role, &inputs, 0) {
                 stopped[index] = true;
-                if index == 1 && !b.plan_points.is_empty() {
+                if index == 1 && (!b.plan_points.is_empty() || !b.projected_points.is_empty()) {
                     b.plan_points.clear();
+                    b.projected_points.clear();
                     ctx.warn("hotspot2 requires mapping");
                 }
                 // The preview retries only an empty view. When a speculative
@@ -921,8 +923,9 @@ impl Context<'_> {
         if plan {
             // A new execution chooses the plan. No unconditional point from
             // the abandoned execution may leak through either choice.
-            if !b.plan_points.is_empty() {
+            if !b.plan_points.is_empty() || !b.projected_points.is_empty() {
                 b.plan_points.clear();
+                b.projected_points.clear();
                 self.warn("hotspot2 requires mapping");
             }
             b.size = base;
@@ -2257,8 +2260,16 @@ impl Context<'_> {
             && self.stack.len() == 1
             && b.shared.answers.is_empty()
             && !b.in_pass
-            && let Some(point) = plan_point(b, &frame, rest)
+            && let Some((point, projected)) = plan_point(b, &frame, rest)
         {
+            if projected {
+                if b.projected_points.len() < openarchistudio_oas::MAX_LINE_POINTS {
+                    b.projected_points.push(point);
+                } else {
+                    self.warn("hotspot2 requires mapping");
+                }
+                return Ok(());
+            }
             if b.plan_points.len() >= openarchistudio_oas::MAX_LINE_POINTS {
                 self.warn("hotspot2 requires mapping");
                 // A new optional point must never displace an ordinary one.

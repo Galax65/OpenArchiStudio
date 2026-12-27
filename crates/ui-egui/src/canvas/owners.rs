@@ -332,6 +332,34 @@ wall {"points":[[75000,0],[77000,0]]}"#,
     }
 
     #[test]
+    fn plan_owners_fit_in_3d_stays_in_the_view_and_frames_only_the_selected_wall() {
+        let (mut app, _, ids) = walls();
+        app.open_3d(None);
+        let model = Arc::clone(&app.session.model);
+        let scene = Arc::new(Scene::new(&model));
+        let whole = scene.fit(45., 30., 800, 600);
+        app.selection = vec![ids[1]];
+        app.ac_fit_selection();
+        app.selection.clear();
+        let ctx = egui::Context::default();
+        assert!(app.orbit.prepare_fit(&ctx, &model).is_none());
+        assert!(app.orbit.busy());
+        app.orbit.camera = Some(whole);
+        app.orbit.scene = Some((Arc::clone(&model), Arc::clone(&scene)));
+        assert!(app.orbit.prepare_fit(&ctx, &model).is_none());
+        assert!(!app.orbit.busy());
+        assert!(app.sheet == Sheet::View3D);
+        let fitted = app.orbit.camera.unwrap();
+        assert!(fitted.target[0] > 74_000. && fitted.scale > whole.scale);
+        assert_eq!((fitted.azimuth, fitted.elevation, fitted.lens), (whole.azimuth, whole.elevation, whole.lens));
+        let cut = app.orbit.look(&model).with_section_box(Some(([-500.; 3], [5000.; 3])));
+        assert_eq!(scene.fit_selected(whole, &cut, &ids[1..]), whole);
+        app.orbit.fit();
+        assert!(app.orbit.prepare_fit(&ctx, &model).is_none());
+        assert_eq!(app.orbit.camera, Some(whole));
+    }
+
+    #[test]
     fn plan_owners_select_and_fit_offscreen_instances_without_using_the_partial_canvas() {
         let (mut app, level, ids) = walls();
         let model = Arc::clone(&app.session.model);

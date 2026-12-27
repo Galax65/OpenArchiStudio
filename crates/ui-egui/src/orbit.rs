@@ -238,6 +238,7 @@ fn build_caps(job: CapJob, cancel: &crate::view_worker::Cancel) -> Option<CapDon
 
 struct FitJob {
     model: Arc<Model>,
+    selected: Vec<Id>,
     /// The 3D view it is fitted as (none: the default `{3D}`).
     view: Option<Id>,
     scene: Arc<Scene>,
@@ -258,7 +259,11 @@ fn fit_scene(job: FitJob, cancel: &crate::view_worker::Cancel) -> Option<FitDone
         return None;
     }
     let look = Look::of_3d_view(&job.model, job.view);
-    let camera = job.scene.fit_from(job.camera, &look);
+    let camera = if job.selected.is_empty() {
+        job.scene.fit_from(job.camera, &look)
+    } else {
+        job.scene.fit_selected(job.camera, &look, &job.selected)
+    };
     (!cancel.cancelled()).then_some(FitDone { model: job.model, scene: job.scene, from: job.from, target: job.camera, camera })
 }
 
@@ -521,6 +526,7 @@ pub struct Orbit {
     picture_size: Option<egui::Vec2>,
     fit_worker: Option<crate::view_worker::Latest<FitJob, FitDone>>,
     fit_target: Option<Camera>,
+    fit_ids: Vec<Id>,
     fit_requested: Option<Camera>,
     fit_from: Option<Camera>,
     /// A drag under way: whether it orbits (else it pans), where the pointer was last, and the model point it orbits about,
@@ -650,6 +656,7 @@ impl Default for Orbit {
             picture_size: None,
             fit_worker: None,
             fit_target: None,
+            fit_ids: Vec::new(),
             fit_requested: None,
             fit_from: None,
             drag: None,
@@ -959,6 +966,7 @@ impl Orbit {
 
     /// Zoom to Fit: all the view shows of its model, from where the camera is, fitted on the worker.
     pub(crate) fn fit(&mut self) {
+        self.fit_ids.clear();
         if let Some(c) = self.camera {
             self.fit_target = Some(c);
             self.fit_requested = None;
@@ -966,9 +974,20 @@ impl Orbit {
         }
     }
 
+    /// Capture the selection at the command, even if it is cleared before
+    /// the fit worker starts.
+    pub(crate) fn fit_selected(&mut self, ids: Vec<Id>) {
+        if !ids.is_empty() {
+            self.glide = None;
+            self.glide_fit = false;
+            self.cancel_fit();
+            self.fit_ids = ids;
+        }
+    }
+
     /// Whether a fit asked for (Zoom to Fit, Home) is still to come.
     pub(crate) fn fitting(&self) -> bool {
-        self.fit_target.is_some()
+        self.fit_target.is_some() || !self.fit_ids.is_empty()
     }
 
     /// `cam`, of a picture in `rect` at `ppp` pixels a point, zoomed by the wheel and turned or panned by the middle button (Shift
@@ -1001,6 +1020,7 @@ impl Orbit {
     /// A fit asked for and not yet done, given up: the camera is being set otherwise (Previous Pan/Zoom), and the fit must not
     /// come back over it.
     pub(crate) fn cancel_fit(&mut self) {
+        self.fit_ids.clear();
         self.fit_worker = None;
         self.fit_target = None;
         self.fit_requested = None;
@@ -1009,6 +1029,7 @@ impl Orbit {
 
     /// Home: the camera turned to Revit's default orientation and fitted over the model on the worker, through `lens`.
     pub(crate) fn home(&mut self, lens: Option<f64>) {
+        self.fit_ids.clear();
         if let Some(c) = self.camera {
             self.fit_target = Some(Camera { azimuth: AZIMUTH, elevation: ELEVATION, lens, ..c });
             self.fit_requested = None;
@@ -1070,7 +1091,8 @@ impl Orbit {
     /// Whether a worker is making its scene, its fit or its caps.
     pub(crate) fn busy(&self) -> bool {
         use crate::view_worker::Latest;
-        self.worker.as_ref().is_some_and(Latest::busy)
+        self.fitting()
+            || self.worker.as_ref().is_some_and(Latest::busy)
             || self.fit_worker.as_ref().is_some_and(Latest::busy)
             || self.cap_worker.as_ref().is_some_and(Latest::busy)
     }
@@ -1136,10 +1158,7 @@ impl Orbit {
         self.cancel_placement_drag();
         self.worker = None;
         self.requested = None;
-        self.fit_worker = None;
-        self.fit_target = None;
-        self.fit_requested = None;
-        self.fit_from = None;
+        self.cancel_fit();
         self.fitting = false;
     }
 
@@ -1331,6 +1350,7 @@ impl Orbit {
         let scene = match done.scene {
             Ok(scene) => scene,
             Err(why) => {
+                self.cancel_fit();
                 self.loading_error = Some(why);
                 return;
             }
@@ -1347,10 +1367,7 @@ impl Orbit {
     pub(crate) fn prepare_fit(&mut self, ctx: &egui::Context, model: &Arc<Model>) -> Option<String> {
         if self.fit_from.is_some_and(|from| self.camera != Some(from)) {
             self.glide_fit = false;
-            self.fit_worker = None;
-            self.fit_target = None;
-            self.fit_requested = None;
-            self.fit_from = None;
+            self.cancel_fit();
         }
         if let Some(done) = self.fit_worker.as_ref().and_then(crate::view_worker::Latest::take)
             && self.fit_requested == Some(done.target)
@@ -1370,9 +1387,19 @@ impl Orbit {
             self.fit_requested = None;
             self.fit_from = None;
         }
+        if !self.fit_ids.is_empty() {
+            self.fit_target = self.camera;
+        }
         let (Some(target), Some(from), Some((_, scene))) = (self.fit_target, self.camera, &self.scene) else { return None };
         if self.fit_requested != Some(target) {
-            let job = FitJob { model: Arc::clone(model), view: self.view, scene: Arc::clone(scene), from, camera: target };
+            let job = FitJob {
+                model: Arc::clone(model),
+                view: self.view,
+                scene: Arc::clone(scene),
+                from,
+                camera: target,
+                selected: std::mem::take(&mut self.fit_ids),
+            };
             if cfg!(test) {
                 if let Some(done) = fit_scene(job, &crate::view_worker::Cancel::default()) {
                     self.camera = Some(done.camera);
@@ -1389,12 +1416,11 @@ impl Orbit {
         }
         if let Some(worker) = &self.fit_worker {
             if let Err(error) = worker.start() {
+                self.cancel_fit();
                 return Some(error);
             }
             if let Some(error) = worker.take_error() {
-                self.fit_target = None;
-                self.fit_requested = None;
-                self.fit_from = None;
+                self.cancel_fit();
                 return Some(error);
             }
             if worker.busy() {

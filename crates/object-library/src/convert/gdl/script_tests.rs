@@ -71,6 +71,162 @@ fn plan_points_accept_arithmetic_without_changing_the_drawing_or_its_inputs() {
     }
 }
 
+fn projected_points(script: &str) -> crate::convert::Conversion {
+    let entry = Entry {
+        path: "Offset.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut scripts = source::Scripts::default();
+    scripts.scalar("span", "length", 800.).unwrap();
+    scripts.scalar("inset", "length", 50.).unwrap();
+    scripts.scalar("pitch", "angle", 30.).unwrap();
+    scripts.scalar("mode", "integer", 2.).unwrap();
+    scripts.by_role.insert("2DSC".into(), format!("line2 0,0,span,0\n{script}"));
+    crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0
+}
+
+#[test]
+fn plan_points_projection_keeps_the_edited_offsets_and_angle_separate_from_ink() {
+    let result = projected_points("hotspot2 span*COS(pitch)/2, inset+SIN(pitch)*span, 61\nhotspot2 inset/2,0,62");
+    let def = result.definition.unwrap();
+    assert_eq!(def["symbols"].as_array().unwrap().len(), 1);
+    let points = def["plan_points"].as_array().unwrap();
+    assert_eq!(points.len(), 2, "{points:?} {:?}", result.issues);
+    let point = |id| points.iter().find(|p| p["source_id"] == id).unwrap();
+    assert!(point(61)["at"][0].as_str().unwrap().contains("cos(Input_pitch)"));
+    assert!(point(61)["at"][1].as_str().unwrap().contains("sin(Input_pitch)"));
+    assert!(point(62)["at"][0].as_str().unwrap().contains("Input_inset"));
+    let usage = &result.features["parameters"]["usage"];
+    assert_eq!(usage["plan"], json!(["Input_span"]));
+    assert_eq!(usage["model"], json!([]));
+    assert_eq!(usage["snaps"], json!(["Input_inset", "Input_pitch"]));
+    assert_eq!(usage["unlinked"], 1);
+}
+
+#[test]
+fn plan_points_projection_proves_the_counter_under_the_guard_and_merges_exclusive_ids() {
+    let result = projected_points(
+        "counter=40\nif mode=1 then\nhotspot2 span/2,0,counter\ncounter=counter+2\nendif\n\
+        if mode=2 then\nhotspot2 span*cos(pitch)/2,0,counter\ncounter=counter+1\nhotspot2 span*cos(pitch),inset,counter\nendif",
+    );
+    let def = result.definition.unwrap();
+    let points = def["plan_points"].as_array().unwrap();
+    assert_eq!(points.len(), 2, "{points:?} {:?}", result.issues);
+    assert_eq!(points[0]["source_id"], 40);
+    assert_eq!(points[1]["source_id"], 41);
+    let x = points[0]["at"][0].as_str().unwrap();
+    assert!(x.starts_with("if(") && x.contains("cos(Input_pitch)"), "{x}");
+    assert!(points[0]["visible"].as_str().unwrap().starts_with("or("));
+    assert!(points[1]["visible"].as_str().unwrap().contains("Input_mode"));
+    assert_eq!(result.features["parameters"]["usage"]["snaps"], json!(["Input_inset", "Input_mode", "Input_pitch"]));
+}
+
+#[test]
+fn plan_points_projection_rejects_opaque_id_unsafe_math_and_conflicts_without_consuming_the_buffer() {
+    let plain = run_in("GSYM", "2DSC", "put 2\nhotspot2 0,0,7\nline2 0,0,a,get(1)").unwrap();
+    let script = "put 2\nhotspot2 0,0,7\nhotspot2 a*cos(60),0,7\nhotspot2 sin(get(1)),0,8\n\
+        hotspot2 sin(unknown),0,9\nhotspot2 tan(a),0,10\nhotspot2 1/cos(a),0,11\n\
+        hotspot2 a*sin(45),0,12,a,2\nhotspot2 a*cos(45),0,flag\nline2 0,0,a,get(1)";
+    let drawn = run_in("GSYM", "2DSC", script).unwrap();
+    assert_eq!(drawn.symbols, plain.symbols);
+    assert_eq!(drawn.points, plain.points);
+    assert_eq!(drawn.locals, plain.locals);
+    assert_eq!(drawn.needs, plain.needs);
+    assert!(drawn.issues.iter().any(|issue| issue == "hotspot2 requires mapping"));
+}
+
+#[test]
+fn plan_points_projection_reuses_a_checked_local_only_for_the_same_kind_and_shallower_paths() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.input("Input_axis", "yesno", json!(false)).unwrap();
+    b.input("Input_length", "length", json!(500.)).unwrap();
+    let axis = b.shared.named("Input_axis".to_owned(), 0).unwrap();
+    let length = b.shared.named("Input_length".to_owned(), 0).unwrap();
+    let mut repeated = axis.clone();
+    for _ in 0..10 {
+        repeated = b.shared.named(format!("and({repeated},{repeated})"), 0).unwrap();
+    }
+    // Both positions of a conditional use the same local at the same
+    // depth, but a yes/no test cannot be reused as a position.
+    let invalid = format!("if({axis},{axis},0)");
+    // A shallow first use does not certify the local below the depth cap.
+    let deeper = format!("({length})+({}{length}{})", "abs(".repeat(31), ")".repeat(31));
+    b.projected_points = vec![
+        json!({"at":["5","0"],"visible":repeated,"source_id":16}),
+        json!({"at":[invalid,"0"],"source_id":17}),
+        json!({"at":[deeper,"0"],"source_id":18}),
+    ];
+    let mut issues = Vec::new();
+    b.keep_plan_points(&mut issues);
+    assert_eq!(b.data["plan_points"], json!([{"at":["5","0"],"visible":repeated,"source_id":16}]));
+    assert!(issues.iter().any(|issue| issue == "hotspot2 requires mapping"));
+}
+
+#[test]
+fn plan_points_projection_prunes_an_impossible_transform_but_keeps_ambiguous_branches_out() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.input("Input_pitch", "angle", json!(20.)).unwrap();
+    let mut path = "1".to_owned();
+    for i in 0..8 {
+        let name = format!("Input_turn{i}");
+        b.input(&name, "yesno", json!(false)).unwrap();
+        path = b.shared.named(format!("and({name},{path})"), 0).unwrap();
+    }
+    let active = "or(and((Input_pitch)>(0),(Input_pitch)<(45)),and((Input_pitch)<(0),(Input_pitch)>(-45)))";
+    let end = "or((Input_pitch)=(45),(Input_pitch)=(-45))";
+    let point = |id, guard: &str, x: &str| json!({"at":[x,"0"],"visible":guard,"source_id":id});
+    let distinct = format!("and({active},not({end}))");
+    let first = b.shared.named(format!("and({distinct},or(and({end},{path}),not({end})))"), 0).unwrap();
+    for (id, interval) in [(12, distinct.as_str()), (13, "(Input_pitch)>(0)"), (14, active)] {
+        let a = b.shared.named(format!("and({interval},or(and({end},{path}),not({end})))"), 0).unwrap();
+        let c = b.shared.named(format!("and({interval},and({end},{path}))"), 0).unwrap();
+        b.plan_points.push(point(id, &a, "2"));
+        b.plan_points.push(point(id, &c, "8"));
+    }
+    let mut issues = Vec::new();
+    b.keep_plan_points(&mut issues);
+    // At 45 degrees both uses of 13 can be active. Native equality also
+    // overlaps a strict "< 45" just below 45. Only 12 rules it out.
+    assert_eq!(b.data["plan_points"], json!([point(12, &first, "2")]));
+    assert!(issues.iter().any(|issue| issue == "hotspot2 requires mapping"));
+}
+
+#[test]
+fn plan_points_projection_keeps_nearby_angles_ambiguous_for_positions_and_counter_values() {
+    let mut b = Builder::new();
+    b.input("Input_pitch", "angle", json!(44.99999999)).unwrap();
+    let end = "(Input_pitch)=(45)";
+    let near = "(Input_pitch)=(44.99999999)";
+    let inside = "(Input_pitch)<(45)";
+    b.projected_points = vec![
+        json!({"at":["5","0"],"visible":end,"source_id":16}),
+        json!({"at":["8","0"],"visible":near,"source_id":16}),
+        json!({"at":["5","0"],"visible":end,"source_id":17}),
+        json!({"at":["8","0"],"visible":inside,"source_id":17}),
+        json!({"at":["5","0"],"visible":inside,"source_id":format!("if({end},18,19)")}),
+        json!({"at":["8","0"],"visible":format!("and({inside},{end})"),"source_id":20}),
+    ];
+    let mut issues = Vec::new();
+    b.keep_plan_points(&mut issues);
+    assert_eq!(b.data["plan_points"], json!([{"at":["8","0"],"visible":format!("and({inside},{end})"),"source_id":20}]));
+    assert!(issues.iter().any(|issue| issue == "hotspot2 requires mapping"));
+}
+
+#[test]
+fn plan_points_projection_preserves_prior_slots_including_unnumbered_points() {
+    let mut b = Builder::new();
+    b.input("Input_pitch", "angle", json!(30.)).unwrap();
+    let boundary = json!({"at":["1","0"],"visible":"and((Input_pitch)<(45),(Input_pitch)=(45))","source_id":33});
+    let anonymous = json!({"at":["2","0"]});
+    let ordinary = json!({"at":["3","0"],"source_id":34});
+    b.plan_points = vec![boundary.clone(), anonymous.clone(), ordinary.clone()];
+    b.keep_plan_points(&mut Vec::new());
+    assert_eq!(b.data["plan_points"], json!([anonymous, ordinary, boundary]));
+}
+
 #[test]
 fn plan_points_switches_keep_access_rules_but_are_not_drawing_inputs() {
     let entry = Entry {
@@ -916,6 +1072,42 @@ fn parameter_buffer_large_prisms_consume_one_batch_at_a_time() {
 }
 
 #[test]
+fn parameter_buffer_only_rules_out_counts_excluded_by_the_delivered_integer_choices() {
+    let guard = Some("not((Input_detail)=(4))".to_owned());
+    let test = "not((if((Input_detail)=(1),3,Input_detail))=(3))";
+    let limits = |items: Value| {
+        let settings = json!({"parameters":[{"name":"Input_detail","kind":"integer","input":{"choices":items}}]});
+        let mut shared = Shared::default();
+        shared.use_limits(Some(std::rc::Rc::new(InputLimits::read(&settings))));
+        shared
+    };
+    let fixed = limits(json!([1, 3, 4]));
+    assert!(cases::excluded_by_choices(&fixed, &guard, test));
+    assert!(!cases::excluded_by_choices(&fixed, &None, test));
+    assert!(!cases::excluded_by_choices(&fixed, &guard, "and((Input_detail)=(3),Other)"));
+    assert!(!cases::excluded_by_choices(&fixed, &guard, "(Input_detail)=(3.000000001)"));
+    for items in [json!([1, 2, 3, 4]), json!([]), json!(null)] {
+        assert!(!cases::excluded_by_choices(&limits(items), &guard, test));
+    }
+}
+
+#[test]
+fn parameter_buffer_respects_the_native_length_bounds_without_reusing_unbounded_answers() {
+    let compare = "(((Width / 1000))/(2))<>(0.14)";
+    let mut shared = Shared { questions: Some(Default::default()), ..Shared::default() };
+    assert_eq!(settled(&shared, &None, compare), None);
+    for (low, answer) in [(300, Some(1.)), (280, None), (100, None)] {
+        let settings = json!({"parameters":[{"name":"Width","kind":"length","input":{"min":low,"max":500}}]});
+        let mut next = Shared { questions: shared.questions.clone(), ..Shared::default() };
+        next.use_limits(Some(std::rc::Rc::new(InputLimits::read(&settings))));
+        assert!(next.questions.is_none());
+        assert_eq!(settled(&next, &None, compare), answer);
+    }
+    shared.questions = None;
+    assert_eq!(settled(&shared, &None, compare), None);
+}
+
+#[test]
 fn parameter_buffer_one_repeated_test_selects_only_two_counts() {
     let marks = plan(
         r#"for i = 1 to 300
@@ -1695,6 +1887,25 @@ fn bounded_group_difference_reuses_a_finite_trim_instead_of_expanding_all_holes(
     for blade in &forms[1..13] {
         assert_eq!(blade["cut_groups"][0], forms[0]["group"]);
         assert!(slot["cut_groups"].as_array().unwrap().contains(&blade["group"]));
+    }
+}
+
+#[test]
+fn bounded_group_difference_preserves_the_inside_of_each_trimmed_blade() {
+    let mut forms = model(
+        "group 'panel'\nblock 3,2,2\nendgroup\ngroup 'tools'\n\
+         cutform 4,1,1+2+32,0,0,1,1,0,0,7,1,0,7,1,1,7,0,1,7\n\
+         block 0.1,2,2\naddx 0.5\nblock 0.1,2,2\ndel 1\ncutend\nendgroup\n\
+         placegroup subgroup('panel','tools')",
+    );
+    cut::settle(&mut forms);
+    assert_eq!(forms.len(), 4);
+    assert_eq!(forms[3]["inside"], true);
+    for blade in &forms[1..3] {
+        assert_eq!(blade["void"], true);
+        assert!(blade["inside"].is_null());
+        assert_eq!(blade["cut_groups"][0], forms[0]["group"]);
+        assert!(forms[3]["cut_groups"].as_array().unwrap().contains(&blade["group"]));
     }
 }
 
@@ -2868,6 +3079,91 @@ fn plan_text_measure_decimal_columns_follow_the_number_and_the_other_row() {
     let used = shared.reads(vec![extent]);
     assert!(used.contains("Width") && used.contains("Flag"), "{extent}: {used:?}");
     assert!(!drawn.issues.iter().any(|issue| issue.contains("unanswered")));
+}
+
+#[test]
+fn plan_text_measure_stw_tracks_both_forms_of_str_like_the_same_unwrapped_block() {
+    let drawn = run_in(
+        "GSYM",
+        "2DSC",
+        r#"define style "digits" "Arial", 3, 5, 0
+        style "digits"
+        paragraph "line" 1,0,0,0,1
+            style "digits"
+            "№ " + str("%.0", a)
+        endparagraph
+        textblock "tag" 0,1,0,1,1,1,"line"
+        n = request("TEXTBLOCK_INFO", "tag", w, h)
+        line2 0,0,stw("№ " + str(a,1,0))/1000,w/1000
+        line2 0,0,stw("№ " + str("%.0",a))/1000,h/1000"#,
+    )
+    .unwrap();
+    assert_eq!(drawn.symbols.len(), 2, "{:?}", drawn.issues);
+    let end = &drawn.symbols[0]["line"][1];
+    assert_eq!(end[0], end[1]);
+    assert_eq!(drawn.symbols[1]["line"][1][0], end[0]);
+    let shared = Shared::default();
+    shared.list.borrow_mut().extend(drawn.locals);
+    assert!(shared.reads(vec![end[0].as_str().unwrap()]).contains("Width"));
+    assert!(drawn.issues.iter().any(|issue| issue.contains("widths of texts estimated")));
+}
+
+#[test]
+fn plan_text_measure_decimal_columns_keep_the_rule_below_an_area_attached_to_the_quantity() {
+    let drawn = run_in(
+        "GSYM",
+        "2DSC",
+        r#"caption = str(a,4,2)
+        if flag then caption = caption + " m2"
+        half = stw(caption)/2000
+        line2 -half,0,half,0"#,
+    )
+    .unwrap();
+    let shared = Shared::default();
+    shared.list.borrow_mut().extend(drawn.locals);
+    for point in drawn.symbols[0]["line"].as_array().unwrap() {
+        let used = shared.reads(vec![point[0].as_str().unwrap()]);
+        assert!(used.contains("Width") && used.contains("Flag"), "{point}: {used:?}");
+    }
+}
+
+#[test]
+fn plan_text_measure_stw_keeps_an_empty_choice_and_its_visibility_condition() {
+    let drawn = run_in(
+        "GSYM",
+        "2DSC",
+        r#"caption = ""
+        if flag then caption = "Подпись"
+        w = stw(caption)
+        if w > 0 then line2 0,0,w/1000,1"#,
+    )
+    .unwrap();
+    assert_eq!(drawn.symbols.len(), 1, "{:?}", drawn.issues);
+    let shared = Shared::default();
+    shared.list.borrow_mut().extend(drawn.locals);
+    let mark = &drawn.symbols[0];
+    for field in [&mark["visible"], &mark["line"][1][0]] {
+        assert!(shared.reads(vec![field.as_str().unwrap()]).contains("Flag"), "{mark:?}");
+    }
+}
+
+#[test]
+fn plan_text_measure_stw_limit_preserves_the_prior_estimate_and_formula_budget() {
+    let shared = Shared { on: true, ..Default::default() };
+    let existing = shared.named("Height+1".into(), 0).unwrap();
+    let mut deep = "word".to_owned();
+    for _ in 0..18 {
+        deep = expr::chosen(&shared, "Flag", &deep, "");
+    }
+    let mark = expr::FOLLOWS;
+    let text = format!("{mark}Width:%.0{mark}{deep}");
+    let width = labels::measure::string_width(&shared, &text, "3").unwrap();
+    assert_eq!(width, expr::width(&shared, &text, "3").unwrap());
+    assert_eq!(shared.formula(&existing).as_deref(), Some("Height+1"));
+    assert_eq!(shared.names.borrow().len(), 1);
+    assert_eq!(shared.list.borrow().len(), 1);
+    let fresh = shared.named("Width+1".into(), 0).unwrap();
+    assert_eq!(shared.formula(&fresh).as_deref(), Some("Width+1"));
 }
 
 #[test]

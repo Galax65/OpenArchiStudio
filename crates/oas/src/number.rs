@@ -67,13 +67,17 @@ pub fn decimal_field(format: &str) -> Option<DecimalField> {
         return None;
     }
     let spec = Format::parse(format).ok()?;
-    if spec.width != 0
+    // At least one digit, plus the point and every fractional digit when
+    // the format keeps them even for integers. A shorter field never pads.
+    let trim_integers = spec.flags.contains('~');
+    let minimum = if spec.precision == 0 || trim_integers { 1 } else { 2 + spec.precision };
+    if spec.width > minimum
         || !spec.flags.chars().all(|c| matches!(c, '-' | '~' | '0'))
         || matches!(spec.unit, "fi" | "ffi" | "fdi" | "e" | "dd" | "dms" | "surv" | "gr" | "rad" | "df" | "di")
     {
         return None;
     }
-    Some(DecimalField { multiplier: spec.multiplier().ok()?, places: spec.precision, trim_integers: spec.flags.contains('~') })
+    Some(DecimalField { multiplier: spec.multiplier().ok()?, places: spec.precision, trim_integers })
 }
 
 struct Format<'a> {
@@ -346,8 +350,28 @@ mod tests {
         assert_eq!((area.multiplier, area.places, area.trim_integers), (1., 2, true));
         let distance = decimal_field("%.1mm").unwrap();
         assert_eq!((distance.multiplier, distance.places, distance.trim_integers), (1000., 1, false));
-        for other in ["%.16ffi", "%*1.1m:extra", "%#0.2", "%+3.1", "%.2e", "%.2dms", "%.1unknown"] {
+        for format in ["%1.0", "%-1.0"] {
+            assert_eq!(decimal_field(format).unwrap().places, 0);
+            for value in [0., 9., 10., -11.] {
+                assert_eq!(dimension(format, value).unwrap(), dimension("%.0", value).unwrap());
+            }
+        }
+        for other in ["%2.0", "%-2.0", "%.16ffi", "%*1.1m:extra", "%#0.2", "%+3.1", "%.2e", "%.2dms", "%.1unknown"] {
             assert!(decimal_field(other).is_none(), "{other}");
+        }
+    }
+
+    #[test]
+    fn plan_text_measure_decimal_columns_only_count_guaranteed_fractional_digits() {
+        for format in ["%3.2", "%4.2", "%-4.2"] {
+            assert_eq!(decimal_field(format).unwrap().places, 2);
+            for value in [0., 1., 9.99, -10.25] {
+                assert_eq!(dimension(format, value).unwrap(), dimension("%.2", value).unwrap());
+            }
+        }
+        for format in ["%~4.2", "%5.2"] {
+            assert!(decimal_field(format).is_none());
+            assert!(dimension(format, 0.).unwrap().starts_with(' '));
         }
     }
 
