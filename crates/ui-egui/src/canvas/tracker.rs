@@ -64,7 +64,14 @@ impl BimApp {
         let values = self.tracker_values(m, from, next);
         let fields = [0, 1, 2, 3].map(|i| (names[i], values[i].0.as_str(), values[i].1));
         let focus = self.drawing.armed.then(|| self.tracker_field());
-        draw(p, cursor, &fields, focus, !self.drawing.selected, [self.transform_bounds(), self.canvas.badge.get()]);
+        draw(
+            p,
+            cursor,
+            &fields,
+            focus,
+            !self.drawing.selected,
+            [self.transform_bounds().or(self.contour_bounds()), self.canvas.badge.get()],
+        );
     }
 }
 

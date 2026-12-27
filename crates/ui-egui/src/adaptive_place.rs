@@ -98,9 +98,13 @@ impl BimApp {
     /// A drag from a grip of the adaptive instance selected moves that point over the plan, at its height; on release,
     /// `adaptive_move`.
     pub(crate) fn adaptive_grip_drag(&mut self, ui: &Ui, response: &Response, rect: Rect, v: &View, level: Id) {
-        if self.adaptive_gripped().is_none() {
+        let Some(own) = self.adaptive_gripped() else {
             self.adaptive_grip = None;
             return;
+        };
+        if let Some(Element::Component(c)) = self.session.model.elements.get(own) {
+            let points = self.session.model.adaptive_points(c);
+            self.canvas.note_grips(points.into_iter().map(|(_, f)| crate::canvas::pos(rect.min, v.px(P2(f.origin[0], f.origin[1])))));
         }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())

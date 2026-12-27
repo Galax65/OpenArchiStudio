@@ -2250,6 +2250,9 @@ impl BimApp {
             &[id] if modify => model.level(id).and_then(|l| Some((id, l.elevation, model.level_extent(id)?))),
             _ => None,
         };
+        if let Some((_, z, extent)) = level {
+            self.canvas.note_grips(geom::edge_grips(extent).map(|g| on_screen(&cam, rect, ppp, [g.0, g.1, z])));
+        }
         if let Some((id, z, extent)) = level
             && response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = ui.input(|i| i.pointer.press_origin())
@@ -2278,6 +2281,9 @@ impl BimApp {
         // The section box, while it's on; in Modify a drag from one of its grips moves that face along its axis, and the view
         // shows the cut as it goes. The command runs when the drag ends.
         let boxed = o.look(&model).section_box();
+        if let Some(b) = boxed.filter(|_| modify) {
+            self.canvas.note_grips(box_grips(b).into_iter().map(|p| on_screen(&cam, rect, ppp, p)));
+        }
         if let Some(b) = boxed
             && modify
             && o.grip.is_none()
@@ -2350,6 +2356,7 @@ impl BimApp {
         let handle_at = |cam: &Camera, at: Pos2| {
             own_handles.iter().find(|(_, q)| on_screen(cam, rect, ppp, *q).distance(at) <= crate::section_box::GRIP + 2.0).copied()
         };
+        self.canvas.note_grips(own_handles.iter().map(|(_, q)| on_screen(&cam, rect, ppp, *q)));
         if let Some(id) = single
             && !placement_captured
             && self.ac.selection_corner.is_none()
@@ -2396,6 +2403,9 @@ impl BimApp {
         };
         // A drag from a grip of the floor being shaped raises or lowers that point or corner, to the millimetre; the command
         // runs when the drag ends.
+        if lifting {
+            self.canvas.note_grips(handles.iter().map(|(_, p)| on_screen(&cam, rect, ppp, *p)));
+        }
         if lifting
             && o.grip.is_none()
             && o.boxing.is_none()

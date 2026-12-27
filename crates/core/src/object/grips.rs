@@ -37,6 +37,11 @@ impl PlanGrips {
         &self.handles
     }
 
+    /// Where its handles are.
+    pub fn points(&self) -> impl Iterator<Item = P2> + '_ {
+        self.handles.iter().map(|h| h.at)
+    }
+
     pub fn nearest(&self, point: P2, reach: f64) -> Option<usize> {
         self.handles
             .iter()

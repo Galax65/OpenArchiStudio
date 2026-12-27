@@ -3,11 +3,12 @@
 //! selection (click, Ctrl adds, Shift takes away, Tab for what's underneath, boxes), dragging,
 //! the tools' points, temporary dimensions, and previews of what a click would do.
 
+mod contours;
 mod framing;
 pub(crate) mod guides;
+mod held;
 mod object_grips;
 mod owners;
-mod slab;
 mod tracker;
 pub(crate) use guides::Guides;
 pub(crate) use openarchistudio_core::inquiry::PlanContents as Owners;
@@ -681,7 +682,8 @@ pub struct Canvas {
     framing_grip: Option<(Id, usize)>,
     object_grips: object_grips::Controls,
     selected_nodes: guides::SelectedNodes,
-    slab_drag: Option<slab::DragNode>,
+    contours: contours::Contours,
+    held: held::Held,
     /// Where the primary button last went down on a view, and when.
     press: Option<(Pos2, f64)>,
     /// The primary button's release this frame: where it went down, and whether it came up within
@@ -763,7 +765,8 @@ impl Default for Canvas {
             framing_grip: None,
             object_grips: object_grips::Controls::default(),
             selected_nodes: guides::SelectedNodes::default(),
-            slab_drag: None,
+            contours: Default::default(),
+            held: Default::default(),
             press: None,
             lifted: None,
             woke: None,
@@ -2968,7 +2971,9 @@ impl BimApp {
                 let Some(e) = model.elements.get(id) else { return false };
                 let near = |p: P2| p.dist(at) <= reach.point;
                 match e {
-                    Element::Floor(f) => slab::lines(f).iter().any(|l| l.curve.handles().into_iter().any(near)),
+                    Element::Floor(_) | Element::Ceiling(_) | Element::Roof(_) | Element::Shaft(_) | Element::FilledRegion(_) => {
+                        openarchistudio_core::contour::Contour::of(&model, id).is_some_and(|c| c.nodes().into_iter().any(near))
+                    }
                     Element::Wall(w) => near(w.start) || near(w.end),
                     Element::DetailLine(l) => l.curve.handles().into_iter().any(near),
                     Element::Component(c) => {
@@ -3383,6 +3388,8 @@ impl BimApp {
         let show_nodes = !placing_guide && self.tool == Tool::Modify && !self.ac.marquee && !sketching && !self.outline_pending;
         let nodes = self.canvas.selected_nodes.get(&model, &d.drawing, if show_nodes { &self.selection } else { &[] });
         let writing = self.writing_in(key);
+        // Underlay Settings' Move or Rotate is picking here: the view's own clicks and drags wait.
+        let picking = self.underlay_edit.is_some();
         let crop = self.crop_grips(ui, &response, rect, &view, key);
         let callout = self.callout_grips(ui, &response, rect, &view, key);
         let dragged = self.sketch_drag(ui, &response, rect, &view, level);
@@ -3403,9 +3410,16 @@ impl BimApp {
             && self.underlay_edit.is_none()
             && self.ac.selection_corner.is_none()
             && !self.passive;
-        let slab_edit = !self.passive && self.slab_controls(ui, &response, &view, level, if object_controls { &nodes } else { &[] });
+        let by_parts = show_nodes
+            && !writing
+            && !picking
+            && self.roof_edge_edit.is_none()
+            && self.dimension_refs_edit.is_none()
+            && self.ac.selection_corner.is_none()
+            && !self.passive;
+        let contour_edit = self.contour_controls(ui, &response, &view, (level, key), &nodes, hovered, by_parts);
         let resizing =
-            slab_edit || self.object_grip_drag(ui, &response, rect, &view, key, object_controls && self.selected_floor().is_none());
+            contour_edit || self.object_grip_drag(ui, &response, rect, &view, key, object_controls && self.selected_floor().is_none());
         if placing_guide && let Some(p) = self.clicked_at(&response) {
             let q = (p.x - rect.left(), p.y - rect.top());
             let at = self.snap_point(&model, level, &view, q, &[], ui.input(|i| i.modifiers.shift));
@@ -3416,8 +3430,6 @@ impl BimApp {
         let dragged = placing_guide || resizing || dragged;
         // A drag from an element moves the selection; from empty floor, it draws a selection box. Walls' Outline's open
         // panel takes every drag as a box over the walls it picks.
-        // Underlay Settings' Move or Rotate is picking here: the view's own clicks and drags wait.
-        let picking = self.underlay_edit.is_some();
         if response.drag_started_by(PointerButton::Primary)
             && self.tool == Tool::Modify
             && !resizing
@@ -3905,10 +3917,7 @@ impl BimApp {
         if self.canvas.drag.is_none() {
             guides::paint_nodes(&p, rect, &nodes, &view, local, (!self.group_suspended).then_some(model.as_ref()));
             self.canvas.object_grips.paint(&p, &view, rect, local, &model);
-            if let Some(drag) = &self.canvas.slab_drag {
-                drag.paint(&p, &view, rect);
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            }
+            self.paint_contour(&p, &view, rect);
         }
         if let (Some(from), Some(q)) = (self.ac.selection_corner, local) {
             p.extend(box_shapes(rect, from, q));
@@ -4140,6 +4149,9 @@ impl BimApp {
             return vec![Shape::closed_line(ring, Stroke::new(1.0, canvas_pal().muted))];
         }
         let modify = self.tool == Tool::Modify;
+        if modify {
+            self.canvas.note_grips(geom::edge_grips(region).map(at));
+        }
         if modify
             && response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
@@ -4222,6 +4234,7 @@ impl BimApp {
                 }
             }
         };
+        self.canvas.note_grips(geom::edge_grips(region).map(at));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
         {
@@ -4307,6 +4320,7 @@ impl BimApp {
             return Vec::new();
         };
         let at = |along: f64| pos(rect.min, view.px(P2(along, z)));
+        self.canvas.note_grips([at(a), at(b)]);
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
             && let Some(far) = [(false, a), (true, b)].into_iter().find(|(_, e)| at(*e).distance(o) <= 8.0).map(|(far, _)| far)
@@ -4364,6 +4378,7 @@ impl BimApp {
         };
         let grips = framing_grip_points(lo, hi);
         let screen = |q: P2| pos(rect.min, view.px(q));
+        self.canvas.note_grips(grips.iter().map(|q| screen(*q)));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
             && let Some(k) = grips.iter().position(|q| screen(*q).distance(o) <= FRAMING_GRIP)
@@ -6291,6 +6306,8 @@ impl BimApp {
             return;
         };
         let at = |p: P2| pos(rect.min, view.px(p));
+        // Its mark opens it: a click there takes nothing.
+        self.canvas.note_grips(elevation::grips(&v).into_iter().filter(|(part, _)| *part != Part::Mark).map(|(_, p)| at(p)));
         if response.drag_started_by(PointerButton::Primary)
             && self.canvas.crop_drag.is_none()
             && self.canvas.callout_drag.is_none()
@@ -6434,6 +6451,10 @@ impl BimApp {
         let m = std::sync::Arc::clone(&self.session.model);
         let Some(ends) = Self::grip_ends(&m, id) else { return };
         let at = |p: P2| pos(rect.min, view.px(p));
+        // A wall's are nodes of its contour, whose clicks are the action panel's.
+        if m.wall(id).is_none() {
+            self.canvas.note_grips([at(ends.0), at(ends.1)]);
+        }
         if response.drag_started_by(PointerButton::Primary)
             && self.canvas.crop_drag.is_none()
             && self.canvas.callout_drag.is_none()
@@ -8448,6 +8469,7 @@ impl BimApp {
             }
             return false;
         };
+        self.canvas.note_grips(f.shape.points.iter().map(|p| pos(rect.min, view.px(p.at))));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
         {

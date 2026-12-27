@@ -55,6 +55,7 @@ impl BimApp {
             return;
         };
         let at = |p: P2| pos(rect.min, view.px(p));
+        self.canvas.note_grips(stairs::grips(&m, &st).into_iter().map(|(_, p)| at(p)));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
         {

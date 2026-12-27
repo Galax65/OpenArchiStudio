@@ -3108,6 +3108,7 @@ impl BimApp {
         self.pane = self.view_rect;
         // The plan sets the cursor each frame it shows.
         self.canvas.cursor = None;
+        self.canvas.forget_grips();
         match self.sheet {
             Sheet::Plan(key) | Sheet::Ceiling(key) if self.session.model.plan_level(key).is_some() => self.canvas(ui, key),
             Sheet::Plan(_) | Sheet::Ceiling(_) => {
@@ -3134,6 +3135,7 @@ impl BimApp {
         self.temp_frame(ui);
         self.edit_group_frame(ui);
         self.transform_palette(ui);
+        self.contour_panel(ui);
     }
 
     /// Properties: shown, or hidden.
@@ -3513,6 +3515,17 @@ impl BimApp {
         }
         // Enter confirms Edit Dimension References; else it places a typed length, else builds the wall chain.
         let mut enter = pressed(Modifiers::NONE, Key::Enter);
+        // A contour's edit under the pointer ends with Enter; F goes through what it can do, Shift+F back.
+        if enter && self.enter_contour() {
+            enter = false;
+        }
+        if self.editing_contour() {
+            for (keys, back) in [(Modifiers::NONE, false), (Modifiers::SHIFT, true)] {
+                if pressed(keys, Key::F) {
+                    self.next_contour_action(back);
+                }
+            }
+        }
         // Scale's length is typed in its own popup, which takes its Enter.
         if matches!(self.tool, Tool::Scale(_)) {
             enter = false;
@@ -3758,7 +3771,7 @@ impl BimApp {
         // after it (feet, inches, fractions, a unit) is the length's until Enter. Letters typed
         // without Ctrl are no shortcut.
         for ch in typed.chars() {
-            let listening = self.base().is_some() || self.filleting() || self.rotating();
+            let listening = self.base().is_some() || self.filleting() || self.rotating() || self.editing_contour();
             // A bearing west of east is negative, so the angle field takes its sign; Rotate always has.
             let negative_angle = self.tracker_field() != 0 && self.line_angle_field();
             let sign = ch == '-' && (self.rotating() || negative_angle) && (self.typed_length.is_empty() || self.drawing.selected);
@@ -3775,7 +3788,7 @@ impl BimApp {
         }
 
         // Letters alone (W for Wall): a tool taking a typed length keeps the digits and the letters after them.
-        let listening = self.base().is_some() || self.filleting() || self.rotating();
+        let listening = self.base().is_some() || self.filleting() || self.rotating() || self.editing_contour();
         self.letter_keys(ctx, listening);
     }
 
@@ -4665,7 +4678,7 @@ impl BimApp {
             self.ac.orbit = false;
             return;
         }
-        if self.ac.guides.cancel() || self.cancel_node_drag() || self.canvas.cancel_object_resize() {
+        if self.ac.guides.cancel() || self.cancel_contour() || self.canvas.cancel_object_resize() {
             return;
         }
         if self.ac.leave_boundary.take().is_some() {
@@ -8954,6 +8967,7 @@ impl BimApp {
     ///
     /// A grip taken by a click stays in hand until the next one ([`canvas::Canvas::keep_in_hand`]).
     pub(crate) fn pace(&mut self, events: &mut Vec<Event>) -> bool {
+        self.canvas.keep_in_hand(events);
         let mut all = std::mem::take(&mut self.held);
         all.append(events);
         if let Some(cut) = pace_cut(&all) {

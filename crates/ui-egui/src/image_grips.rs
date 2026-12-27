@@ -56,6 +56,7 @@ impl BimApp {
             let (x, y) = view.px(q);
             rect.min + vec2(x, y)
         };
+        self.canvas.note_grips(corners(lo, hi).map(at));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
             && let Some(k) = corners(lo, hi).iter().position(|c| at(*c).distance(o) <= 8.0)

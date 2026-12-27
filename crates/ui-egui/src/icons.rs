@@ -252,6 +252,11 @@ icon_names! {
     PickFaces,
     AddVertex,
     DeleteVertex,
+    MoveNode,
+    Chamfer,
+    OffsetEdge,
+    OffsetAll,
+    CurveEdge,
     ConvertSpline,
     PointElement,
     MakeAdaptive,
@@ -820,6 +825,39 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             if !compact {
                 g.line(&[(5.5, 15.0), (10.0, 9.0), (13.0, 10.5)]);
             }
+        }
+        Icon::MoveNode => {
+            // A corner's grip, and an arrow from where it was to where it goes.
+            g.line(&[(3.0, 21.0), (6.5, 9.0), (21.0, 5.0)]);
+            g.closed(&[(4.5, 7.0), (8.5, 7.0), (8.5, 11.0), (4.5, 11.0)]);
+            g.line(&[(10.5, 13.0), (19.0, 20.0)]);
+            g.line(&[(14.5, 20.0), (19.0, 20.0), (19.0, 15.5)]);
+        }
+        Icon::Chamfer => {
+            // Two lines cut across where they'd meet.
+            g.line(&[(4.5, 21.0), (4.5, 12.5), (12.5, 4.5), (21.0, 4.5)]);
+            if !compact {
+                g.line(&[(4.5, 7.5), (4.5, 4.5), (7.5, 4.5)]);
+            }
+        }
+        Icon::OffsetEdge => {
+            // An outline's edge moved out beside itself.
+            g.line(&[(15.0, 5.0), (4.0, 5.0), (4.0, 19.0), (15.0, 19.0)]);
+            g.line(&[(20.5, 5.0), (20.5, 19.0)]);
+            g.line(&[(9.0, 12.0), (17.5, 12.0)]);
+            g.line(&[(14.5, 9.0), (17.5, 12.0), (14.5, 15.0)]);
+        }
+        Icon::OffsetAll => {
+            // An outline inside the one it is moved out to.
+            g.closed(&[(3.0, 3.0), (21.0, 3.0), (21.0, 21.0), (3.0, 21.0)]);
+            g.closed(&[(8.0, 8.0), (16.0, 8.0), (16.0, 16.0), (8.0, 16.0)]);
+        }
+        Icon::CurveEdge => {
+            // An edge between two grips, bent.
+            g.arc((12.0, 19.0), 8.5, 180.0, 360.0);
+            g.line(&[(6.0, 19.0), (18.0, 19.0)]);
+            g.closed(&[(2.0, 17.5), (5.0, 17.5), (5.0, 20.5), (2.0, 20.5)]);
+            g.closed(&[(19.0, 17.5), (22.0, 17.5), (22.0, 20.5), (19.0, 20.5)]);
         }
         Icon::ConvertSpline => {
             // A spline, and arrows turning one way and back: from points on it to points off it.

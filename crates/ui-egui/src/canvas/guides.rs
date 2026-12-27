@@ -192,6 +192,9 @@ impl SelectedNodes {
     }
 }
 
+/// The most nodes shown of one outline.
+const MOST_NODES: usize = 512;
+
 fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
     let mut out = Vec::new();
     let visible: HashSet<_> = d.owners.iter().flatten().copied().collect();
@@ -202,13 +205,9 @@ fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
         }
         let c = match m.elements.get(id) {
             Some(Element::Component(c)) if c.adaptive.is_none() => c,
-            Some(Element::Floor(f)) => {
-                let mut seen = HashSet::new();
-                for p in slab::lines(f).iter().flat_map(|l| l.curve.handles()) {
-                    if seen.insert((p.0.to_bits(), p.1.to_bits())) {
-                        out.push((id, p));
-                    }
-                }
+            Some(Element::Floor(_)) => {
+                let contour = openarchistudio_core::contour::Contour::of(m, id);
+                out.extend(contour.iter().flat_map(|c| c.nodes()).map(|p| (id, p)));
                 continue;
             }
             Some(e) if m.selection_group(id).is_some() && e.sketch().is_some() => {
@@ -239,6 +238,16 @@ fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
                         _ => {}
                     }
                 }
+                continue;
+            }
+            // A text by the corners, the sides' middles and the centre of its box.
+            Some(Element::Text(_)) => {
+                out.extend(d.text_points_of(id).into_iter().flatten().map(|p| (id, d.view.mm(p))));
+                continue;
+            }
+            Some(Element::Ceiling(_) | Element::Roof(_) | Element::Shaft(_) | Element::Shell(_) | Element::FilledRegion(_)) => {
+                let contour = openarchistudio_core::contour::Contour::of(m, id);
+                out.extend(contour.iter().flat_map(|c| c.nodes()).take(MOST_NODES).map(|p| (id, p)));
                 continue;
             }
             _ => continue,

@@ -695,7 +695,7 @@ pub(crate) fn mode_button(ui: &mut Ui, icon: Icon, label: &str, selected: bool) 
     mode_response(ui, icon, label, selected).clicked()
 }
 
-fn mode_response(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
+pub(crate) fn mode_response(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(31., 24.), Sense::click());
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, t(label)));
     let p = ui.painter();

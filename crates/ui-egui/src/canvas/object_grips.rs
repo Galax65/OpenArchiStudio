@@ -30,6 +30,7 @@ impl BimApp {
         }
         let Some(selection) = &mut controls.0 else { return false };
         let world = |p: Pos2| view.mm((p.x - rect.min.x, p.y - rect.min.y));
+        self.canvas.held.note(selection.points().map(|p| pos(rect.min, view.px(p))));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(start) = ui.input(|i| i.pointer.press_origin()).map(world)
         {

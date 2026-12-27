@@ -1210,6 +1210,37 @@ threads, only the tiles in view; the credit in the corner): drag to draw the box
 or the right button always moves), wheel or double click to zoom about the pointer, Go to (a pair pasted from a map). The site's place is
 marked. With no fetcher or no tile, the map is its lines of latitude and longitude. The tests (`tests/site.rs`) use a fake fetcher.
 
+## What Modify takes under the pointer
+
+The pointer sticks to what is near it in every view: an edge or a node within eight points of the screen (`canvas::STICK`) lights and
+is taken by the click, the nearest first. Over a fill, well inside its outline, a line or a text drawn over the fill goes before
+the fill (`Drawing::pick`). A text is its whole box, not its letters, turned as it is. With Quick Selection off, surfaces and boxes
+take no click: an element is taken by its nodes and edges alone, a text by nine points, its box's corners, the middles of the
+sides and the centre (`Drawing::text_points_of`, shown on a selected text). The 3D view does the same once the index near picks look
+through is made; until then what its pixel shows is taken.
+
+## The action panel
+
+Archicad's pet palette, on a plan (`canvas/contours.rs`; what an edit makes is the core's `contour.rs`, and the command `edit_contour`).
+Where the pointer rests by a node or an edge of a floor, ceiling, roof, shaft, shell, region, detail line or wall, a panel of icons
+comes up beside it: at once by what is selected, after a little longer by what is not. By a node: Move node, Round the corner, Cut the
+corner, Remove node, Offset all edges. By an edge: Offset edge, Insert node, Curve edge or Straighten edge, Offset all edges. Every
+panel also has Move, Rotate, Mirror and Multiply, which begin at that point, and an outline's has Edit Boundary. By a node of anything
+else the panel has those four alone.
+
+An edit is two clicks with nothing held between them. The first, on the node or edge or on an icon, begins it, and what it makes
+follows the pointer in the accent colour, with the length or radius beside it. The next click puts it down, as one step of Undo. An
+icon clicked meanwhile ends nothing: it changes what the edit does, as F and Shift+F do in turn, and All corners rounds or cuts every
+corner alike. A number typed is the length or the radius, and Enter ends the edit by it. Escape takes back the number, then the edit;
+the secondary button takes back the edit. What can't be made (an outline that would cross itself) is drawn in the error colour, says
+why when it is clicked, and goes on. A second click where the first was changes nothing, so a double click is no edit. A node pressed
+and held is still dragged. While an edit is on, the panel stands still near the pointer and comes along behind it once it is far.
+
+The other grips (a stair's, a crop region's, a section mark's, an object's, a scope box's, an image's, a grid's end, those of the 3D
+view) are taken both ways as well: `canvas/held.rs` keeps from the window what comes between the click that takes one and the click
+that puts it down, so to the grip's own code it is one drag. Each view names its grips as it looks for one (`Canvas::note_grips`).
+Escape or the secondary button puts a grip back where it was taken.
+
 ## Background grids
 
 Each plan, section and elevation keeps its canvas grid in its `Graphics::background_grid`, saved with the project, copied

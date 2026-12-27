@@ -227,13 +227,12 @@ impl BimApp {
             return;
         };
         let Some(end) = self.spot_end(id, view) else { return };
+        let (x, y) = view.px(end);
+        self.canvas.note_grips([rect.min + vec2(x, y)]);
         if response.drag_started_by(PointerButton::Primary)
-            && let Some(o) = ui.input(|i| i.pointer.press_origin())
+            && ui.input(|i| i.pointer.press_origin()).is_some_and(|o| (rect.min + vec2(x, y)).distance(o) <= 8.0)
         {
-            let (x, y) = view.px(end);
-            if (rect.min + vec2(x, y)).distance(o) <= 8.0 {
-                self.spot_grip = Some(id);
-            }
+            self.spot_grip = Some(id);
         }
         if self.spot_grip != Some(id) {
             self.spot_grip = None;

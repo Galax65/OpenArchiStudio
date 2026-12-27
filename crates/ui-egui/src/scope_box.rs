@@ -78,6 +78,7 @@ impl BimApp {
             let (x, y) = view.px(q);
             rect.min + vec2(x, y)
         };
+        self.canvas.note_grips(grips(&b).into_iter().map(|(_, p)| at(p)));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
             && let Some((g, _)) = grips(&b).into_iter().find(|(_, p)| at(*p).distance(o) <= REACH)

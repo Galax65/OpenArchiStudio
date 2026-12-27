@@ -858,6 +858,8 @@ fn clicking_the_plan_selects_the_element_drawn_nearest_the_cursor() {
     assert_eq!(h.state().selection, [door]);
     assert!(h.query_by_label("Flip Facing").is_some(), "the palette shows the door's properties");
     assert!(h.query_by_label("Selection Settings").is_some(), "the selection’s settings in the Info Box");
+    // The action panel the door had by it goes as the pointer leaves.
+    hover(&mut h, P2(3000.0, 3000.0));
     click(&mut h, P2(3000.0, 1000.0));
     assert!(h.state().selection.is_empty(), "empty floor selects nothing");
 }
@@ -7791,6 +7793,7 @@ mod clipboard;
 mod clouds;
 mod codes;
 mod contour;
+mod contour_edit;
 mod control;
 mod coordinates;
 mod coordination;

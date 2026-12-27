@@ -364,14 +364,14 @@ impl Sketch {
             .min_by(|a, b| a.2.total_cmp(&b.2))
     }
 
+    /// The ends and the other points of the lines picked, which a press takes to move them.
+    pub fn grips(&self) -> impl Iterator<Item = P2> + '_ {
+        self.picked.iter().filter_map(|&i| self.lines.get(i)).flat_map(|l| l.curve.handles())
+    }
+
     /// The end of a picked line within `reach` mm of `p`: a grip.
     pub fn grip_at(&self, p: P2, reach: f64) -> Option<P2> {
-        self.picked
-            .iter()
-            .filter_map(|&i| self.lines.get(i))
-            .flat_map(|l| l.curve.handles())
-            .filter(|q| q.dist(p) <= reach)
-            .min_by(|a, b| a.dist(p).total_cmp(&b.dist(p)))
+        self.grips().filter(|q| q.dist(p) <= reach).min_by(|a, b| a.dist(p).total_cmp(&b.dist(p)))
     }
 
     /// What a grip at `grip` being dragged is measured from, for Shift's square step and the guides: the far end of a
@@ -1359,6 +1359,9 @@ impl BimApp {
             return false;
         }
         let local = |p: Pos2| (p.x - rect.min.x, p.y - rect.min.y);
+        if let Some(sk) = &self.sketch {
+            self.canvas.note_grips(sk.grips().map(|q| crate::canvas::pos(rect.min, view.px(q))));
+        }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
             && let Some(sk) = &mut self.sketch
