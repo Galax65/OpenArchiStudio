@@ -166,6 +166,36 @@ fn named_planes_cut_and_beside_a_mark_are_drawn_again_as_the_whole_plan() {
     assert!(edits(&mut s, level, view, false, &list) > 0);
 }
 
+/// The shells are drawn after every component, whichever is older, and a framed wall's members after every wall's layers: kept as
+/// if each was drawn where its element comes, a plan with a shell older than a component was drawn whole after every edit.
+#[test]
+fn shells_among_components_framed_walls_and_regions_are_drawn_again_in_their_places() {
+    let mut s = Session::new();
+    s.script(
+        r#"shell {"profile": {"points": [[0, 0], [3000, 0]]}, "sweep": {"kind": "extruded", "along": [0, 2000, 0]}, "at": [0, 0]}
+            component {"object": "Table", "variant": "1600 x 900", "at": [1500, 6000]}
+            shell {"profile": {"points": [[0, 0], [3000, 0]]}, "sweep": {"kind": "extruded", "along": [0, 2000, 0]}, "at": [5000, 0]}
+            component {"object": "Table", "variant": "1600 x 900", "at": [6500, 6000]}
+            wall {"points": [[0, 9000], [8000, 9000]], "type": "Exterior - 300mm"}
+            wall {"points": [[0, 12000], [8000, 12000]], "type": "Interior - 100mm"}
+            filled_region {"type": "Diagonal Up", "sketch": [[[500, 4900], [2500, 4900]], [[2500, 4900], [2500, 5600]], [[2500, 5600], [500, 5600]], [[500, 5600], [500, 4900]]]}"#,
+    )
+    .unwrap();
+    let level = s.model.levels()[0].0;
+    let view = plan_fit(&s.model, level, 700, 700, false);
+    let (walls, tables, shells) = (of_kind(&s, "wall"), of_kind(&s, "component"), of_kind(&s, "shell"));
+    let region = of_kind(&s, "region")[0];
+    let list = [
+        ("move", json!({"ids": [walls[0]], "by": [100, 0]})),
+        ("move", json!({"ids": [tables[0]], "by": [0, 100]})),
+        ("move", json!({"ids": [shells[1]], "by": [100, 0]})),
+        ("move", json!({"ids": [walls[1]], "by": [0, 100]})),
+        ("move", json!({"ids": [region], "by": [200, 0]})),
+        ("undo", json!({})),
+    ];
+    assert_eq!(edits(&mut s, level, view, false, &list), list.len(), "each drawn again, not whole");
+}
+
 #[test]
 fn what_reaches_the_whole_plan_draws_it_whole() {
     let (mut s, level) = house();

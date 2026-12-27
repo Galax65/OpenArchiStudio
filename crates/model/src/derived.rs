@@ -750,6 +750,8 @@ pub struct Derived {
     /// Each component shape's pieces in its own axes, with the objects they were made of: shared by the model's copies, so a
     /// plan drawn again (a pan, an edit) makes no object's geometry again.
     shapes: Arc<Mutex<KeptShapes>>,
+    /// Bodies with something cut from them, by what they were cut from.
+    pub(crate) cut_bodies: crate::cut_bodies::CutBodies,
     /// Dimensions, holes, plan and 3D all ask for the same variant.
     values: Arc<Mutex<values::Values>>,
     pub(crate) operators: Mutex<crate::solid_cuts::Operators>,
@@ -769,6 +771,29 @@ struct KeptShapes {
     objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
     pieces: HashMap<crate::component_geometry::Key, Arc<Vec<crate::object::Piece>>>,
     bytes: usize,
+    /// The cut shapes of one state of the elements, which their keys hold: another state's are found again by what they were
+    /// cut from ([`crate::cut_bodies`]).
+    cut: HashMap<crate::component_geometry::Key, Arc<Vec<crate::object::Piece>>>,
+    cut_state: (u64, u64),
+}
+
+impl KeptShapes {
+    fn of(m: &crate::model::Model) -> KeptShapes {
+        KeptShapes {
+            operations: Some(m.solid_operations.identity()),
+            materials: Some(m.materials.identity()),
+            objects: Some(m.objects.identity()),
+            types: Some(m.types.identity()),
+            ..KeptShapes::default()
+        }
+    }
+
+    fn are_of(&self, m: &crate::model::Model) -> bool {
+        self.operations.as_ref().is_some_and(|f| f.is_of(&m.solid_operations))
+            && self.materials.as_ref().is_some_and(|f| f.is_of(&m.materials))
+            && self.objects.as_ref().is_some_and(|f| f.is_of(&m.objects))
+            && self.types.as_ref().is_some_and(|f| f.is_of(&m.types))
+    }
 }
 
 /// The most bytes of shapes' pieces kept with a model's copies; past that the oldest are let go, all at once.
@@ -1161,35 +1186,20 @@ impl Derived {
         &self,
         model: &crate::model::Model,
         key: &crate::component_geometry::Key,
-        make: impl FnOnce() -> Result<Vec<crate::object::Piece>, String>,
+        make: impl FnOnce() -> Result<Arc<Vec<crate::object::Piece>>, String>,
     ) -> Result<Arc<Vec<crate::object::Piece>>, String> {
-        let current = |state: &KeptShapes| {
-            state.operations.as_ref().is_some_and(|f| f.is_of(&model.solid_operations))
-                && state.materials.as_ref().is_some_and(|f| f.is_of(&model.materials))
-                && state.objects.as_ref().is_some_and(|f| f.is_of(&model.objects))
-                && state.types.as_ref().is_some_and(|f| f.is_of(&model.types))
-        };
         if let Ok(kept) = self.shapes.lock()
-            && current(&kept)
+            && kept.are_of(model)
             && let Some(pieces) = kept.pieces.get(key)
         {
             return Ok(Arc::clone(pieces));
         }
-        let made = Arc::new(make()?);
+        let made = make()?;
         if let Ok(mut kept) = self.shapes.lock() {
-            if !current(&kept) {
-                *kept = KeptShapes {
-                    operations: Some(model.solid_operations.identity()),
-                    materials: Some(model.materials.identity()),
-                    objects: Some(model.objects.identity()),
-                    types: Some(model.types.identity()),
-                    ..KeptShapes::default()
-                };
+            if !kept.are_of(model) {
+                *kept = KeptShapes::of(model);
             }
-            let bytes = made
-                .iter()
-                .map(|p| 72 * p.tris.len() + 16 * (p.outline.len() + p.holes.iter().map(Vec::len).sum::<usize>()) + 160)
-                .sum::<usize>();
+            let bytes = crate::cut_bodies::bytes(&made);
             if kept.bytes + bytes > SHAPES_BYTES {
                 kept.pieces.clear();
                 kept.bytes = 0;
@@ -1198,6 +1208,35 @@ impl Derived {
                 kept.bytes += bytes;
                 kept.pieces.insert(key.clone(), Arc::clone(&made));
             }
+        }
+        Ok(made)
+    }
+
+    /// The pieces of cut shape `key`, which holds the state of the elements it is cut in ([`crate::component_geometry::Built::shape_key`]).
+    pub(crate) fn cut_shape(
+        &self,
+        model: &crate::model::Model,
+        key: &crate::component_geometry::Key,
+        make: impl FnOnce() -> Result<Arc<Vec<crate::object::Piece>>, String>,
+    ) -> Result<Arc<Vec<crate::object::Piece>>, String> {
+        let state = model.cut_state();
+        if let Ok(kept) = self.shapes.lock()
+            && kept.cut_state == state
+            && kept.are_of(model)
+            && let Some(pieces) = kept.cut.get(key)
+        {
+            return Ok(Arc::clone(pieces));
+        }
+        let made = make()?;
+        if let Ok(mut kept) = self.shapes.lock() {
+            if !kept.are_of(model) {
+                *kept = KeptShapes::of(model);
+            }
+            if kept.cut_state != state {
+                kept.cut.clear();
+                kept.cut_state = state;
+            }
+            kept.cut.insert(key.clone(), Arc::clone(&made));
         }
         Ok(made)
     }
@@ -1279,6 +1318,7 @@ impl Clone for Derived {
             looks: Mutex::new(Vec::new()),
             parent_looks: self.looks.lock().map(|l| l.clone()).unwrap_or_default(),
             shapes: Arc::clone(&self.shapes),
+            cut_bodies: self.cut_bodies.clone(),
             values: Arc::clone(&self.values),
             operators: Mutex::default(),
             cuts: self.cuts.clone(),

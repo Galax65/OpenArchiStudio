@@ -372,6 +372,48 @@ mod tests {
         assert!(cache.before(level, view, false, 0).is_none());
     }
 
+    /// Two edits in a row, the second while a worker draws the plan after the first: the plan is drawn again from what the worker
+    /// made, not whole, though the view moves on from the plan of neither.
+    #[test]
+    fn plan_frame_an_edit_during_a_redraw_is_drawn_again_from_what_the_worker_made() {
+        let mut s = Session::new();
+        s.script(r#"wall {"points":[[0,0],[6000,0]]}"#).unwrap();
+        for k in 0..1100 {
+            s.execute("text", &serde_json::json!({"text": "x", "at": [k * 10, 5000]})).unwrap();
+        }
+        let level = s.model.levels()[0].0;
+        let wall = s.model.elements.iter().find_map(|(&id, e)| (e.category() == "wall").then_some(id)).unwrap();
+        let view = render::plan_fit(&s.model, level, 800, 420, false);
+        let mut cache = PlanCache::default();
+        let mut out = egui::Context::default().run_ui(Default::default(), |ui| {
+            let ctx = ui.ctx();
+            let look = crate::retained::Look::now(ctx, ui.painter(), egui::Pos2::ZERO, None, false);
+            let settle = |cache: &mut PlanCache, model: &Arc<Model>| {
+                for _ in 0..3000 {
+                    if let Some(d) = cache.moving(ctx, model, level, view, false, None, look, false)
+                        && !cache.busy()
+                    {
+                        return d;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                panic!("the worker never came");
+            };
+            settle(&mut cache, &s.model);
+            for step in 0..3 {
+                s.execute("move", &serde_json::json!({"ids": [wall], "by": [0, 100]})).unwrap();
+                // Asked for, and another edit before it is taken.
+                assert!(cache.moving(ctx, &s.model, level, view, false, None, look, false).is_none(), "{step}: not the plan of the edit");
+                s.execute("move", &serde_json::json!({"ids": [wall], "by": [100, 0]})).unwrap();
+                let d = settle(&mut cache, &s.model);
+                assert!(cache.kept.0.as_ref().is_some_and(|k| k.again), "{step}: drawn whole");
+                let exact = render::draw_near(&s.model, level, view);
+                assert!(render::rgba(&d, None).unwrap() == render::rgba(&exact, None).unwrap());
+            }
+        });
+        out.textures_delta.clear();
+    }
+
     #[test]
     fn plan_frame_combines_a_gesture_and_limits_the_delay_for_a_long_pan() {
         let (model, level) = walls();

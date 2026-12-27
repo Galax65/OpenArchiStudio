@@ -12,8 +12,8 @@ pub type Key = (String, String, bool, String);
 
 /// An element whose body is made in axes of its own and placed: an object's component, or a shell.
 pub trait Built {
-    /// What its body, its cuts made, is one of.
-    fn shape_key(&self, m: &Model) -> Key;
+    /// What its body, before anything is cut from it, is one of.
+    fn uncut_key(&self, m: &Model) -> Key;
     /// Its body before anything is cut from it.
     fn uncut(&self, m: &Model) -> Vec<Piece>;
     fn placement(&self, m: &Model) -> crate::hosting::Placement;
@@ -24,25 +24,35 @@ pub trait Built {
         Vec::new()
     }
 
+    /// What its body, its cuts made, is one of.
+    fn shape_key(&self, m: &Model) -> Key {
+        let mut key = self.uncut_key(m);
+        let supports = self.supports(m);
+        if !self.operators().is_empty() || !supports.is_empty() {
+            // Operands can depend on neighbours, openings, levels and joins.
+            // An unrelated edit may preserve the operators, never the placement.
+            use std::fmt::Write;
+            let _ = write!(key.3, "|{:?}|{:?}|{:?}|{supports:?}", m.cut_state(), self.operators(), self.placement(m));
+        }
+        key
+    }
+
     /// Its body in its own axes; none where it can't be cut.
     fn body(&self, m: &Model, key: &Key) -> Result<std::sync::Arc<Vec<Piece>>, String>
     where
         Self: Sized,
     {
-        m.derived.shape(m, key, || {
-            let supports = self.supports(m);
-            if self.operators().is_empty() && supports.is_empty() {
-                Ok(self.uncut(m))
-            } else {
-                crate::solid_cuts::subtract(m, self, &supports)
-            }
-        })
+        let supports = self.supports(m);
+        if self.operators().is_empty() && supports.is_empty() {
+            return m.derived.shape(m, key, || Ok(std::sync::Arc::new(self.uncut(m))));
+        }
+        m.derived.cut_shape(m, key, || crate::solid_cuts::subtract(m, self, &supports))
     }
 }
 
 impl Built for Component {
-    fn shape_key(&self, m: &Model) -> Key {
-        m.shape_key(self)
+    fn uncut_key(&self, m: &Model) -> Key {
+        m.uncut_shape_key(self)
     }
 
     fn uncut(&self, m: &Model) -> Vec<Piece> {
@@ -52,7 +62,7 @@ impl Built for Component {
         // Two neighbours may have different operators but still start from
         // the same solid. Subtract on a private copy, never on a shared mesh.
         m.derived
-            .shape(m, &m.uncut_shape_key(self), || Ok(m.uncut_pieces(self)))
+            .shape(m, &m.uncut_shape_key(self), || Ok(std::sync::Arc::new(m.uncut_pieces(self))))
             .map(std::sync::Arc::unwrap_or_clone)
             .unwrap_or_else(|_| m.uncut_pieces(self))
     }

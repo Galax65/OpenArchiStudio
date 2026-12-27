@@ -5,7 +5,7 @@ output: the pixels of the PNG, the primitives of the display list.
 
 - `render.rs`: plans, sections and elevations (a display list to SVG and PNG, and picking); `render/regions.rs`: region and model
   foreground compositing; `render/dimensions.rs`: dimensions, as their types say; `render/again.rs`, `render/section_again.rs`: what is drawn again after an
-  edit. `alignment.rs`: smart snapping's guides. `underlay.rs`: a view's underlay drawn.
+  edit. `render/apart.rs`: passes that draw each element by itself, on every core. `alignment.rs`: smart snapping's guides. `underlay.rs`: a view's underlay drawn.
 - `view3d.rs`: the 3D scene, its software rasterizer and picking; `view3d/gpu.rs`: its graphics card mesh and picking; `view3d/caps.rs`: what a
   section box cuts, filled; `view3d/tris.rs`: its triangles, each shape held once; `view3d/background.rs`: its background; `view3d/update.rs`,
   `view3d/fragments.rs`, `view3d/screen.rs`: the scene brought up to date ([the spatial core](../core/CLAUDE.md#the-spatial-core)). `gltf.rs`: the scene as glTF 2.0

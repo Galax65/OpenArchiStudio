@@ -115,7 +115,7 @@ impl Shell {
     /// Its solid in one, all its layers together, uncut.
     pub(crate) fn whole(&self, m: &Model) -> Result<Arc<Vec<Piece>>, String> {
         let key = ("\0shell whole".to_string(), self.type_name.clone(), self.flip, self.own_key());
-        m.derived.shape(m, &key, || Ok(Whole(self).uncut(m)))
+        m.derived.shape(m, &key, || Ok(Arc::new(Whole(self).uncut(m))))
     }
 
     /// Its solid in one, its cuts made.
@@ -241,8 +241,8 @@ impl Shell {
 struct Whole<'a>(&'a Shell);
 
 impl Built for Whole<'_> {
-    fn shape_key(&self, m: &Model) -> Key {
-        let (_, type_name, flip, own) = self.0.shape_key(m);
+    fn uncut_key(&self, m: &Model) -> Key {
+        let (_, type_name, flip, own) = self.0.uncut_key(m);
         ("\0shell whole".to_string(), type_name, flip, own)
     }
 
@@ -264,14 +264,8 @@ impl Built for Whole<'_> {
 }
 
 impl Built for Shell {
-    fn shape_key(&self, m: &Model) -> Key {
-        let mut own = self.own_key();
-        let supports = self.supports(m);
-        if !self.solid_cuts.is_empty() || !supports.is_empty() {
-            use std::fmt::Write;
-            let _ = write!(own, "|{:?}|{:?}|{:?}|{supports:?}", m.cut_state(), self.solid_cuts, self.placement(m));
-        }
-        ("\0shell".to_string(), self.type_name.clone(), self.flip, own)
+    fn uncut_key(&self, _: &Model) -> Key {
+        ("\0shell".to_string(), self.type_name.clone(), self.flip, self.own_key())
     }
 
     fn uncut(&self, m: &Model) -> Vec<Piece> {

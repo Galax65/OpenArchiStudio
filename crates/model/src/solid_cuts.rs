@@ -4,6 +4,8 @@
 
 use crate::component_geometry::Built;
 use crate::csg;
+use crate::cut_bodies::Print;
+use crate::cut_bodies::Printer;
 use crate::model::Component;
 use crate::model::Element;
 use crate::model::Guid;
@@ -17,10 +19,26 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 type Mesh = Vec<[P3; 3]>;
 
-type Placed = std::sync::Arc<Vec<Mesh>>;
+/// An operator's solids where it stands, and their print.
+#[derive(Default)]
+struct Meshes(Vec<Mesh>, Print);
+
+type Placed = std::sync::Arc<Meshes>;
+
+impl Meshes {
+    fn new(meshes: Vec<Mesh>) -> Placed {
+        let mut print = Printer::new();
+        for mesh in &meshes {
+            print.add(&mesh.len());
+            print.points(mesh.iter().flatten());
+        }
+        Placed::new(Meshes(meshes, print.print()))
+    }
+}
 
 // Each view may reuse the same cutting wall or object hundreds of times.
 // This cache belongs to one model snapshot. Drop it on the next change,
@@ -56,7 +74,7 @@ impl Operators {
                 ..Default::default()
             };
         }
-        let count = meshes.iter().map(Vec::len).sum::<usize>();
+        let count = meshes.0.iter().map(Vec::len).sum::<usize>();
         if count + self.triangles <= 400_000 && !self.meshes.contains_key(&id) {
             self.triangles += count;
             self.meshes.insert(id, meshes.clone());
@@ -193,50 +211,94 @@ impl Cuts {
             return Err("solid cut depth exceeded".into());
         }
         for &g in operators {
-            let Some(id) = m.elements.id(g) else { continue };
-            if !self.placed.contains_key(&id)
-                && let Ok(cache) = m.derived.operators.lock()
-                && cache.current(m)
-                && let Some(hit) = cache.meshes.get(&id)
-            {
-                self.placed.insert(id, hit.clone());
-            }
-            if !self.placed.contains_key(&id) {
-                let Some(e) = m.elements.get(id) else { continue };
-                self.placed.insert(id, Placed::default());
-                let meshes = match e {
-                    _ if m.solid_target(id) => {
-                        let triangles = crate::solid_results::cutter(m, id)?;
-                        if triangles.is_empty() { Vec::new() } else { vec![triangles] }
-                    }
-                    Element::Component(other) => self.placed_body(m, other, depth)?,
-                    Element::Shell(other) => self.placed_body(m, other, depth)?,
-                    _ if operator(e) => {
-                        let mut parts = crate::component_geometry::Components::new(m);
-                        crate::view3d::lazy_solids(m, id, e, &mut parts).iter().map(|s| s.triangles()).collect()
-                    }
-                    _ => Vec::new(),
-                };
-                let meshes = Placed::new(meshes);
-                if let Ok(mut cache) = m.derived.operators.lock() {
-                    cache.keep(m, id, &meshes);
-                }
-                self.placed.insert(id, meshes);
-            }
-            for mesh in self.placed[&id].iter() {
+            let Some(meshes) = self.load(m, g, depth)? else { continue };
+            for mesh in &meshes.0 {
                 cut(mesh, &mut self.meter)?;
             }
         }
         Ok(())
     }
 
+    /// Operator `g`'s solids, `depth` operators down.
+    fn load(&mut self, m: &Model, g: Guid, depth: usize) -> Result<Option<Placed>, String> {
+        let Some(id) = m.elements.id(g) else { return Ok(None) };
+        if !self.placed.contains_key(&id)
+            && let Ok(cache) = m.derived.operators.lock()
+            && cache.current(m)
+            && let Some(hit) = cache.meshes.get(&id)
+        {
+            self.placed.insert(id, hit.clone());
+        }
+        if !self.placed.contains_key(&id) {
+            let Some(e) = m.elements.get(id) else { return Ok(None) };
+            self.placed.insert(id, Placed::default());
+            let meshes = match e {
+                _ if m.solid_target(id) => {
+                    let triangles = crate::solid_results::cutter(m, id)?;
+                    if triangles.is_empty() { Vec::new() } else { vec![triangles] }
+                }
+                Element::Component(other) => self.placed_body(m, other, depth)?,
+                Element::Shell(other) => self.placed_body(m, other, depth)?,
+                _ if operator(e) => {
+                    let mut parts = crate::component_geometry::Components::new(m);
+                    crate::view3d::lazy_solids(m, id, e, &mut parts).iter().map(|s| s.triangles()).collect()
+                }
+                _ => Vec::new(),
+            };
+            let meshes = Meshes::new(meshes);
+            if let Ok(mut cache) = m.derived.operators.lock() {
+                cache.keep(m, id, &meshes);
+            }
+            self.placed.insert(id, meshes);
+        }
+        Ok(self.placed.get(&id).cloned())
+    }
+
+    /// What cutting `e` is made of, `depth` operators down.
+    fn print(&mut self, m: &Model, e: &impl Built, supports: &[Id], depth: usize) -> Result<Print, String> {
+        if depth >= MAX_DEPTH {
+            return Err("solid cut depth exceeded".into());
+        }
+        let mut print = Printer::new();
+        let frame = e.placement(m);
+        print.points(std::iter::once(&frame.origin).chain(&frame.axes));
+        for &id in supports {
+            let prism = crate::walls::support_prism(m, id).unwrap_or_default();
+            print.add(&prism.len());
+            print.points(prism.iter().flatten());
+        }
+        for &g in e.operators() {
+            print.add(&self.load(m, g, depth)?.map(|meshes| meshes.1));
+        }
+        Ok(print.print())
+    }
+
+    /// `e`'s body with its supports and operators cut from it: kept from when it was last cut from the same, or cut now.
+    fn body(&mut self, m: &Model, e: &impl Built, supports: &[Id], depth: usize) -> Result<Arc<Vec<Piece>>, String> {
+        let of = (e.uncut_key(m), self.print(m, e, supports, depth)?);
+        let cut = |cuts: &mut Self| -> Result<Vec<Piece>, String> {
+            let mut parts = e.uncut(m);
+            cuts.apply(m, e, supports, &mut parts, depth)?;
+            Ok(parts)
+        };
+        if let Some(kept) = m.derived.cut_bodies.get(m, &of) {
+            // Its twin, which tests hold it to: the body cut again.
+            #[cfg(any(test, feature = "oracles"))]
+            if crate::oracles::held() {
+                assert_eq!(cut(self).as_ref(), Ok(&*kept), "a cut body kept isn't the one cut again");
+            }
+            return Ok(kept);
+        }
+        let made = Arc::new(cut(self)?);
+        m.derived.cut_bodies.keep(m, of, &made);
+        Ok(made)
+    }
+
     /// What an operator is cut with, itself cut first.
     fn placed_body(&mut self, m: &Model, e: &impl Built, depth: usize) -> Result<Vec<Mesh>, String> {
-        let mut parts = e.uncut(m);
         let supports = e.supports(m);
-        if !e.operators().is_empty() || !supports.is_empty() {
-            self.apply(m, e, &supports, &mut parts, depth + 1)?;
-        }
+        let parts =
+            if e.operators().is_empty() && supports.is_empty() { Arc::new(e.uncut(m)) } else { self.body(m, e, &supports, depth + 1)? };
         let placement = e.placement(m);
         // A sheet may be cut, but cannot enclose a cutting volume.
         Ok(parts.iter().filter(|p| !p.surface).map(|p| placement.solid(p).tris).collect())
@@ -388,8 +450,6 @@ pub fn world(
     Ok(changed.then_some(triangles))
 }
 
-pub(crate) fn subtract(m: &Model, e: &impl Built, supports: &[Id]) -> Result<Vec<Piece>, String> {
-    let mut parts = e.uncut(m);
-    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.apply(m, e, supports, &mut parts, 0)?;
-    Ok(parts)
+pub(crate) fn subtract(m: &Model, e: &impl Built, supports: &[Id]) -> Result<Arc<Vec<Piece>>, String> {
+    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.body(m, e, supports, 0)
 }

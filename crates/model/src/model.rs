@@ -7316,14 +7316,7 @@ impl Model {
     }
 
     pub fn shape_key(&self, c: &Component) -> crate::component_geometry::Key {
-        let mut key = self.uncut_shape_key(c);
-        if !c.solid_cuts.is_empty() {
-            // Operands can depend on neighbours, openings, levels and joins.
-            // An unrelated edit may preserve the operators, never the placement.
-            use std::fmt::Write;
-            let _ = write!(key.3, "|{:?}|{:?}|{:?}", self.cut_state(), c.solid_cuts, self.component_placement(c));
-        }
-        key
+        Built::shape_key(c, self)
     }
 
     /// Component `c`'s solids in its own axes, mirrored if it is: each visible form's triangles, its

@@ -148,7 +148,7 @@ fn projected_marks(
     cam: &crate::view3d::Projector,
     look: &Look,
     mm: f64,
-    mut paper: Option<&mut crate::render::Drawing>,
+    paper: Option<&mut crate::render::Drawing>,
     boxes: &mut Witnesses,
 ) -> Vec<Mark> {
     let Some(g) = m.elements.guid(view) else { return Vec::new() };
@@ -206,17 +206,14 @@ fn projected_marks(
     // coincident pair can change which end is free.
     let mut starts = std::collections::BTreeMap::new();
     let mut ends = std::collections::BTreeMap::new();
-    let mut space = Vec::new();
-    let spans: Vec<_> = dims
-        .into_iter()
+    use rayon::prelude::*;
+    let boxes = &*boxes;
+    let found: Vec<_> = dims
+        .into_par_iter()
         .filter_map(|(id, d)| {
             let live = resolved(m, d, boxes);
-            if let Some(chain) = &live.chain {
-                if length(&live) <= 1e-5 {
-                    return None;
-                }
-                starts.insert((chain.source, chain.witnesses[0]), space.len());
-                ends.insert((chain.source, chain.witnesses[1]), space.len());
+            if live.chain.is_some() && length(&live) <= 1e-5 {
+                return None;
             }
             let t = number_type(m, &live);
             let (a, b) = line(&live);
@@ -225,21 +222,34 @@ fn projected_marks(
             let direction = ((u - x) / span, (v - y) / span);
             let scale = cam.scale_at(mul(add(a, b), 0.5)) / mm;
             let manual = live.chain.as_ref().and_then(|c| c.label).map(|p| p.map(|n| n * scale));
-            space.push(crate::dims::NumberSpace::new(&t, &number(m, &live, &t), span / mm, direction, manual));
-            Some((id, live))
+            let space = crate::dims::NumberSpace::new(&t, &number(m, &live, &t), span / mm, direction, manual);
+            Some(((id, live), space))
         })
         .collect();
+    let (spans, mut space): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+    for (k, (_, live)) in spans.iter().enumerate() {
+        if let Some(chain) = &live.chain {
+            starts.insert((chain.source, chain.witnesses[0]), k);
+            ends.insert((chain.source, chain.witnesses[1]), k);
+        }
+    }
     for ((_, live), slot) in spans.iter().zip(&mut space) {
         if let Some(c) = &live.chain {
             slot.adjacent = [ends.get(&(c.source, c.witnesses[0])).copied(), starts.get(&(c.source, c.witnesses[1])).copied()];
         }
     }
     crate::dims::NumberSpace::arrange(&mut space);
-    let mut out = Vec::new();
-    for ((id, live), slot) in spans.into_iter().zip(&space) {
-        out.extend(projected(m, id, &live, cam, mm, Some(slot), paper.as_deref_mut()));
-    }
-    out
+    let placed: Vec<_> = spans.iter().zip(&space).collect();
+    let marks: Vec<Vec<Mark>> = match paper {
+        Some(paper) => crate::render::apart::each(
+            paper,
+            &placed,
+            || (),
+            |d, (), ((id, live), slot)| projected(m, *id, live, cam, mm, Some(slot), Some(d)),
+        ),
+        None => placed.par_iter().map(|((id, live), slot)| projected(m, *id, live, cam, mm, Some(slot), None)).collect(),
+    };
+    marks.into_iter().flatten().collect()
 }
 
 /// What dimension `d` (element `owner`, or one being placed) draws through `cam`, `mm` pixels to a millimetre of paper: its

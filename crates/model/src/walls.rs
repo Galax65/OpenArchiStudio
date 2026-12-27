@@ -1567,7 +1567,7 @@ fn canopy(m: &Model, e: &Element) -> Option<Vec<(Vec<P2>, Plane)>> {
     // supported wall can then consume part of that skin in the final solid.
     let (parts, placement) = match e {
         Element::Component(c) if c.host.is_none() && c.adaptive.is_none() && c.solid_cuts.is_empty() => {
-            (m.derived.shape(m, &m.uncut_shape_key(c), || Ok(m.uncut_pieces(c))).ok()?, m.component_placement(c))
+            (m.derived.shape(m, &m.uncut_shape_key(c), || Ok(std::sync::Arc::new(m.uncut_pieces(c)))).ok()?, m.component_placement(c))
         }
         Element::Shell(s) if s.solid_cuts.is_empty() => (s.whole(m).ok()?, crate::component_geometry::Built::placement(s, m)),
         _ => return None,

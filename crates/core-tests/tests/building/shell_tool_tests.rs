@@ -274,6 +274,42 @@ fn solid_operation_keeps_free_moves_out_of_the_cut_cache_but_follows_an_operator
     assert!(s.model.volume(slab).unwrap() > cut);
 }
 
+/// Every edit cut all of a project's cut bodies again: a few hundred railings of an imported one held a plan for twenty seconds
+/// after a wall moved. A cut is made again only of another body, in another place or by other solids.
+#[test]
+fn a_cut_body_is_kept_through_every_edit_that_leaves_what_it_is_cut_from() {
+    use openarchistudio_core::component_geometry::Built;
+    use std::sync::Arc;
+    let mut s = Session::new();
+    let slab = deck(&mut s, json!({"offset": 1000}));
+    let wall = id(&json!({"id": run(&mut s, "wall", json!({"points": [[1000, 1500], [2000, 1500]], "height": 3000}))["ids"][0]}));
+    let far = id(&json!({"id": run(&mut s, "wall", json!({"points": [[20000, 0], [26000, 0]], "height": 3000}))["ids"][0]}));
+    run(&mut s, "modify", json!({"id": slab, "solid_cuts": [wall]}));
+    let body = |s: &Session| {
+        let Some(Element::Shell(sh)) = s.model.elements.get(slab) else { panic!("missing shell") };
+        Built::body(sh, &s.model, &sh.shape_key(&s.model)).unwrap()
+    };
+    let first = body(&s);
+    for (command, p) in [
+        ("move", json!({"ids": [far], "by": [0, 250]})),
+        ("wall", json!({"points": [[30000, 0], [36000, 0]]})),
+        ("modify", json!({"id": far, "height": 2700})),
+        ("undo", json!({})),
+        ("delete", json!({"ids": [far]})),
+        ("text", json!({"text": "Beside", "at": [9000, 0]})),
+    ] {
+        run(&mut s, command, p.clone());
+        assert!(Arc::ptr_eq(&first, &body(&s)), "{command} {p}: cut again");
+    }
+    // What cuts it moved, or its own place changed: another cut, and back, the one kept.
+    run(&mut s, "move", json!({"ids": [wall], "by": [300, 0]}));
+    assert!(!Arc::ptr_eq(&first, &body(&s)) && first != body(&s));
+    run(&mut s, "undo", json!({}));
+    assert!(Arc::ptr_eq(&first, &body(&s)));
+    run(&mut s, "move", json!({"ids": [slab], "by": [300, 0]}));
+    assert!(first != body(&s));
+}
+
 #[test]
 fn solid_operation_five_modes_keep_the_plan_and_update_visible_volume_without_the_operator() {
     use openarchistudio_core::view3d;

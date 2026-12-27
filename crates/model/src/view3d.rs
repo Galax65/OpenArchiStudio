@@ -1121,10 +1121,16 @@ pub fn solids_and_extremes_among(
         let boxes: Vec<Option<[P3; 2]>> = placed.iter().map(|(_, p): &(Id, Vec<P3>)| bounds(p.iter().copied())).collect();
         Some((solids, placed, boxes))
     };
-    let parts = match (elements.len() >= 1000).then(render_pool).flatten() {
-        Some(pool) => {
+    // A few asked for by name (the hosts of a view's dimensions) may each take long, as a railing cut by its neighbours does:
+    // shared out finely. Of a whole model only a big one is.
+    let run = match among {
+        Some(_) => (elements.len() > 8).then_some(4),
+        None => (elements.len() >= 1000).then_some(256),
+    };
+    let parts = match run.and_then(|n| Some((render_pool()?, n))) {
+        Some((pool, n)) => {
             use rayon::prelude::*;
-            pool.install(|| elements.par_chunks(256).map(part).collect::<Vec<_>>())
+            pool.install(|| elements.par_chunks(n).map(part).collect::<Vec<_>>())
         }
         None => vec![part(&elements)],
     };

@@ -376,11 +376,17 @@ impl PlanCache {
     ) -> Option<Arc<Drawing>> {
         // Whether it was idle first: then what it finished is all there is, and nothing can come after asking.
         let idle = !self.work.0.as_ref().is_some_and(crate::view_worker::Latest::busy);
+        // What it drew of the model before an edit made meanwhile is taken too, unless this model's plan is there already: it
+        // isn't shown as the plan of this model (below), but what the edit changed is drawn again from it. Let go, a second edit in
+        // a row had the whole plan drawn again.
+        let now = Arc::downgrade(model);
+        let drawn = self.shown.as_ref().is_some_and(|(m, id, _, up, ..)| m.ptr_eq(&now) && (*id, *up) == (level, ceiling));
         if let Some(done) = self.work.0.as_ref().and_then(crate::view_worker::Latest::take)
-            && done.model.ptr_eq(&Arc::downgrade(model))
             && (done.level, done.ceiling) == (level, ceiling)
+            && (done.model.ptr_eq(&now) || !drawn)
         {
             if let Some(owners) = done.owners
+                && done.model.ptr_eq(&now)
                 && done.attached == attached(model)
             {
                 self.remember_plan(model, level, ceiling, owners);

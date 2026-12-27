@@ -91,6 +91,11 @@ impl PlanKept {
 /// Plan `how` of `m`, and what is kept of it: drawn again from `kept` where that is a draw of the same plan, else whole.
 pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Drawing, PlanKept) {
     let mut witnesses = crate::dims3d::Witnesses::default();
+    let mut kept = kept;
+    // What its dimensions measure is the model's, whatever part of the plan is looked at and at any scale.
+    if let Some(k) = kept.as_mut().filter(|k| Arc::ptr_eq(&k.model, m) && k.how.key == how.key) {
+        witnesses = std::mem::take(&mut k.witnesses);
+    }
     let found = kept.filter(|k| k.how == how && !k.raw.whole).and_then(|k| again(m, k, &mut witnesses));
     #[cfg(any(test, feature = "oracles"))]
     let again = found.is_some();
