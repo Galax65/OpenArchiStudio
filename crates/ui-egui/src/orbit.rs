@@ -1101,10 +1101,7 @@ impl Orbit {
     /// Show 3D view `view` of `model` (none: the default `{3D}`). Another view looks as its own graphics say, so the mesh, the
     /// caps and the picture are rebuilt. Solids are reusable while layer intersection groups agree.
     pub(crate) fn show_view(&mut self, model: &Model, view: Option<Id>) {
-        let shown = |v: Option<Id>| {
-            v.filter(|v| matches!(model.elements.get(*v), Some(openarchistudio_core::model::Element::View3D(_))))
-                .or_else(|| model.default_3d())
-        };
+        let shown = |v| Self::resolved_view(model, v);
         if shown(self.view) == shown(view) {
             return;
         }
@@ -1204,6 +1201,28 @@ impl Orbit {
             }
         }
         None
+    }
+
+    // Temporary visibility can give an unnamed default view an ID only in the model being drawn.
+    fn resolved_view(model: &Model, view: Option<Id>) -> Option<Id> {
+        view.filter(|v| matches!(model.elements.get(*v), Some(openarchistudio_core::model::Element::View3D(_))))
+            .or_else(|| model.default_3d())
+    }
+
+    /// Only hand a search the scene and cut surfaces of the current view.
+    /// A box still being dragged has not been committed to the model.
+    pub(crate) fn selection_scene(&self, model: &Arc<Model>, view: Option<Id>) -> Option<(Arc<Scene>, Option<Arc<Caps>>)> {
+        let (source, scene) = self.scene.as_ref()?;
+        let shot = self.shown.as_ref()?;
+        if Self::resolved_view(model, self.view) != Self::resolved_view(model, view)
+            || !Arc::ptr_eq(source, model)
+            || !Arc::ptr_eq(&shot.0, model)
+            || shot.5.is_some()
+            || self.cap_worker.as_ref().is_some_and(crate::view_worker::Latest::busy)
+        {
+            return None;
+        }
+        Some((Arc::clone(scene), shot.6.clone()))
     }
 
     /// The caps the picture on screen shows, and the scene it was drawn from.

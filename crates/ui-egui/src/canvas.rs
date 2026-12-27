@@ -3,10 +3,14 @@
 //! selection (click, Ctrl adds, Shift takes away, Tab for what's underneath, boxes), dragging,
 //! the tools' points, temporary dimensions, and previews of what a click would do.
 
+mod framing;
 pub(crate) mod guides;
 mod object_grips;
+mod owners;
 mod slab;
 pub(crate) use guides::Guides;
+pub(crate) use openarchistudio_core::inquiry::PlanContents as Owners;
+pub(crate) use owners::PlanQueries;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -87,6 +91,10 @@ struct NumberInk {
 #[derive(Default, Clone)]
 pub(crate) struct PlanCache {
     shown: Option<PlanShot>,
+    framing: framing::Fits,
+    motion: framing::Motion,
+    /// Full-view membership and bounds are separate from the drawing near the pointer.
+    contents: Option<owners::Complete>,
     /// The pictures (a scan's) of the drawing shown, on the graphics card.
     pub(crate) pictures: Option<(Weak<Drawing>, Vec<TextureHandle>)>,
     /// Its triangles on the graphics card.
@@ -119,6 +127,8 @@ type RoomOutline = (Vec<P2>, bool);
 /// A plan's drawing and triangles asked of a worker: what a view that moved shows next.
 struct PlanJob {
     model: Arc<Model>,
+    before: Option<(View, render::PlanKept)>,
+    entire: bool,
     level: Id,
     view: View,
     ceiling: bool,
@@ -137,14 +147,42 @@ struct PlanDone {
     attached: usize,
     drawing: Arc<Drawing>,
     kept: render::PlanKept,
+    owners: Option<Owners>,
     made: Option<crate::retained::Made>,
 }
 
+/// An edit after a dock resize can still reuse the plan's original frame.
+/// A newly inserted picture or a change to the view's display settings may
+/// require the exact window. Check the result before publishing it.
+fn draw_edit(
+    model: &Arc<Model>,
+    level: Id,
+    view: View,
+    ceiling: bool,
+    entire: bool,
+    before: Option<(View, render::PlanKept)>,
+) -> (Drawing, render::PlanKept) {
+    let draw = |v, kept| {
+        if entire {
+            render::draw_fitted_kept(model, level, v, ceiling, kept)
+        } else {
+            render::draw_near_kept(model, level, v, ceiling, kept)
+        }
+    };
+    let Some((source, kept)) = before else { return draw(view, None) };
+    let result = draw(source, Some(kept));
+    if fits_drawing(&result.0, view) { result } else { draw(view, None) }
+}
+
 fn plan_job(job: PlanJob, cancel: &crate::view_worker::Cancel) -> Option<PlanDone> {
-    let PlanJob { model, level, view, ceiling, pipeline, look, selected, hovered } = job;
+    if cancel.cancelled() {
+        return None;
+    }
+    let PlanJob { model, before, entire, level, view, ceiling, pipeline, look, selected, hovered } = job;
     let attached = attached(&model);
-    // A view moved is drawn whole; what it is drawn of is kept for an edit to draw again from.
-    let (drawing, kept) = render::draw_near_kept(&model, level, view, ceiling, None);
+    let (drawing, kept) = draw_edit(&model, level, view, ceiling, entire, before);
+    let look = look.shifted(resize_offset(drawing.view, view));
+    let view = drawing.view;
     let drawing = Arc::new(drawing);
     if cancel.cancelled() {
         return None;
@@ -156,7 +194,8 @@ fn plan_job(job: PlanJob, cancel: &crate::view_worker::Cancel) -> Option<PlanDon
     if cancel.cancelled() {
         return None;
     }
-    Some(PlanDone { model: Arc::downgrade(&model), level, view, ceiling, attached, drawing, kept, made })
+    let owners = entire.then(|| Owners::from_complete(&drawing));
+    Some(PlanDone { model: Arc::downgrade(&model), level, view, ceiling, attached, drawing, kept, owners, made })
 }
 
 /// How many of the model's scans have their index open: a drawing made before one was opened is made again.
@@ -177,15 +216,60 @@ impl Clone for PlanWork {
 /// A drawing shown: of which model, level, view, plan or ceiling, with how many scans' indexes open.
 type PlanShot = (Weak<Model>, Id, View, bool, usize, Arc<Drawing>);
 
+/// The camera and projected scale stay fixed when a dock divider moves.
+/// The plan worker includes a full canvas of margin. The GPU keeps half a
+/// canvas on either side. Use the middle range so even a mesh rebuilt at its
+/// smallest size (e.g. on a theme change) covers the largest accepted clip.
+fn same_camera(a: View, b: View) -> bool {
+    (a.cx, a.cy, a.angle, a.scale) == (b.cx, b.cy, b.angle, b.scale)
+}
+
+fn fits_drawing(d: &Drawing, view: View) -> bool {
+    let source = d.view;
+    let fits = |old: u32, new: u32| {
+        let n = 3 * u64::from(new);
+        2 * u64::from(old) <= n && n <= 4 * u64::from(old)
+    };
+    source == view
+        || (same_camera(source, view) && !d.plan_depends_on_window() && fits(source.width, view.width) && fits(source.height, view.height))
+}
+
 impl PlanCache {
+    /// No new drawing, triangles, pictures or pointer data for a mark with no effect on the plan.
+    fn advance_marks(&mut self, model: &Arc<Model>, level: Id, view: View, ceiling: bool, open: usize) {
+        if !self.partial
+            && let Some((m, id, _, up, n, d)) = &mut self.shown
+            && (*id, *up, *n) == (level, ceiling, open)
+            && fits_drawing(d, view)
+            && !m.ptr_eq(&Arc::downgrade(model))
+            && self.kept.0.as_mut().is_some_and(|kept| kept.advance_marks(model))
+        {
+            if let Some(contents) = &mut self.contents {
+                contents.advance_marks(m, model, level, ceiling, open);
+            }
+            *m = Arc::downgrade(model);
+        }
+    }
+
+    /// Only a complete drawing covering this view can supply unchanged pieces.
+    fn before(&mut self, level: Id, view: View, ceiling: bool, open: usize) -> Option<(View, render::PlanKept)> {
+        let (_, id, source, up, n, d) = self.shown.as_ref()?;
+        if self.partial || (*id, *up, *n) != (level, ceiling, open) || !fits_drawing(d, view) {
+            return None;
+        }
+        Some((*source, self.kept.0.take()?))
+    }
+
     /// The drawing of a view at `view`: the one shown, or made now of the points of scans' indexes read already, the rest asked
     /// of a worker ([`PlanCache::complete`]).
     pub(crate) fn drawing(&mut self, model: &Arc<Model>, level: Id, view: View, ceiling: bool) -> Arc<Drawing> {
+        self.motion = Default::default();
         let open = attached(model);
+        self.advance_marks(model, level, view, ceiling, open);
         if let Some((m, id, v, up, n, drawing)) = &self.shown
             && m.ptr_eq(&Arc::downgrade(model))
             && *id == level
-            && *v == view
+            && (*v == view || (!self.partial && fits_drawing(drawing, view)))
             && *up == ceiling
             && *n == open
         {
@@ -193,13 +277,12 @@ impl PlanCache {
         }
         // Drawn again from the drawing shown where it is of the same view: what an edit changed, and what is near it. Not from one
         // that left points of scans' indexes out, or was made with other indexes open: its scans would be kept as they were.
-        let from = !self.partial && self.shown.as_ref().is_some_and(|(.., n, _)| *n == open);
-        let before = self.kept.0.take().filter(|_| from);
-        let ((drawing, kept), missing) = render::from_cache(|| render::draw_near_kept(model, level, view, ceiling, before));
+        let before = self.before(level, view, ceiling, open);
+        let ((drawing, kept), missing) = render::from_cache(|| draw_edit(model, level, view, ceiling, false, before));
         let drawing = Arc::new(drawing);
         self.kept = Kept(Some(kept));
         self.partial = missing > 0;
-        self.shown = Some((Arc::downgrade(model), level, view, ceiling, open, Arc::clone(&drawing)));
+        self.shown = Some((Arc::downgrade(model), level, drawing.view, ceiling, open, Arc::clone(&drawing)));
         drawing
     }
 
@@ -247,6 +330,8 @@ impl PlanCache {
             let (selected, hovered) = self.retained.tints();
             worker.request(PlanJob {
                 model: Arc::clone(model),
+                before: None,
+                entire: false,
                 level,
                 view,
                 ceiling,
@@ -266,9 +351,8 @@ impl PlanCache {
         None
     }
 
-    /// While panning, keep the last drawing. A large plan with no previous
-    /// drawing is built on the same worker. Until then there is nothing to pick.
-    /// Edits use the incremental drawing path so a resize shows immediately.
+    /// Pan the last drawing of the current model. A different level or an edit on
+    /// a large plan also goes to the worker. An obsolete drawing cannot be picked.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn moving(
         &mut self,
@@ -279,6 +363,7 @@ impl PlanCache {
         ceiling: bool,
         pipeline: Option<&Arc<crate::retained::Pipeline>>,
         look: crate::retained::Look,
+        navigating: bool,
     ) -> Option<Arc<Drawing>> {
         // Whether it was idle first: then what it finished is all there is, and nothing can come after asking.
         let idle = !self.work.0.as_ref().is_some_and(crate::view_worker::Latest::busy);
@@ -286,6 +371,11 @@ impl PlanCache {
             && done.model.ptr_eq(&Arc::downgrade(model))
             && (done.level, done.ceiling) == (level, ceiling)
         {
+            if let Some(owners) = done.owners
+                && done.attached == attached(model)
+            {
+                self.remember_plan(model, level, ceiling, owners);
+            }
             self.shown = Some((done.model, level, done.view, ceiling, done.attached, done.drawing));
             self.kept = Kept(Some(done.kept));
             match done.made {
@@ -295,18 +385,53 @@ impl PlanCache {
             self.partial = false;
         }
         let open = attached(model);
+        self.advance_marks(model, level, view, ceiling, open);
         let drawing = self
             .shown
             .as_ref()
             .filter(|(m, id, _, up, n, _)| m.ptr_eq(&Arc::downgrade(model)) && *id == level && *up == ceiling && *n == open)
             .map(|(.., drawing)| Arc::clone(drawing));
-        if drawing.is_none() && (self.shown.is_some() || model.elements.len() < 1_000) {
-            return Some(self.drawing(model, level, view, ceiling));
+        if self.framing.laying_out() && self.framing.fitted(model, level, ceiling, view) {
+            // Keep the valid drawing during layout just as during a pan.
+            // A provisional bar height must not launch a full plan job.
+            self.motion = Default::default();
+            ctx.request_repaint();
+            return drawing;
         }
-        if drawing.as_ref().is_some_and(|d| d.view == view) {
+        if drawing.is_none() {
+            self.motion = Default::default();
+            if model.elements.len() < 1_000 {
+                return Some(self.drawing(model, level, view, ceiling));
+            }
+        }
+        if let Some(d) = &drawing
+            && (d.view == view || (!self.partial && fits_drawing(d, view)))
+        {
+            if let Some(pipeline) = pipeline {
+                self.retained.align(ctx, pipeline, d, look, resize_offset(d.view, view));
+            }
+            self.motion = Default::default();
+            return drawing;
+        }
+        self.retained.stop_placing();
+        // The current drawing can already be transformed to the camera. Avoid starting
+        // another full draw for each short-lived intermediate position of a gesture.
+        let resizing = drawing.as_ref().is_some_and(|d| same_camera(d.view, view));
+        if resizing && ctx.input(|i| i.pointer.any_down()) {
+            // Even a clipped plan can follow the divider during the drag.
+            // Ask for the exact newly exposed area only on release.
+            return drawing;
+        }
+        if drawing.is_some()
+            && idle
+            && model.elements.len() >= 1_000
+            && self.motion.defer(ctx.input(|i| i.time), view, navigating || resizing)
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
             return drawing;
         }
         // One at a time, each for where the view is when it starts: a view that never stops still gets drawings.
+        let before = if idle { self.before(level, view, ceiling, open) } else { None };
         let wake = ctx.clone();
         let worker = self.work.0.get_or_insert_with(|| crate::view_worker::Latest::new(plan_job, move || wake.request_repaint()));
         if worker.take_error().is_some() {
@@ -316,6 +441,8 @@ impl PlanCache {
             let (selected, hovered) = self.retained.tints();
             worker.request(PlanJob {
                 model: Arc::clone(model),
+                before,
+                entire: self.framing.whole_at(level, ceiling, view),
                 level,
                 view,
                 ceiling,
@@ -332,9 +459,12 @@ impl PlanCache {
         drawing
     }
 
-    /// Whether a worker is making the next drawing.
+    /// Include the intervals before a drawing can be queued.
     pub(crate) fn busy(&self) -> bool {
-        self.work.0.as_ref().is_some_and(crate::view_worker::Latest::busy)
+        self.framing.pending()
+            || self.motion.pending()
+            || self.retained.placing()
+            || self.work.0.as_ref().is_some_and(crate::view_worker::Latest::busy)
     }
 
     /// Has a plan of this model reached the canvas, including a partial first drawing?
@@ -343,7 +473,6 @@ impl PlanCache {
     }
 
     /// The drawing shown now.
-    #[cfg(test)]
     pub(crate) fn shown_drawing(&self) -> Option<Arc<Drawing>> {
         self.shown.as_ref().map(|(.., drawing)| Arc::clone(drawing))
     }
@@ -371,6 +500,9 @@ impl PlanCache {
 
     /// Leaving the plans: nothing more is made, and what was is let go.
     pub(crate) fn suspend(&mut self) {
+        self.framing.stop();
+        self.retained.stop_placing();
+        self.motion = Default::default();
         self.work = PlanWork::default();
         self.kept = Kept(None);
         self.completing = None;
@@ -406,10 +538,15 @@ pub(crate) struct Shown {
     offset: Vec2,
 }
 
+fn resize_offset(source: View, view: View) -> Vec2 {
+    let delta = |a: u32, b: u32| (a as f32 - b as f32) * 0.5;
+    vec2(delta(view.width, source.width), delta(view.height, source.height))
+}
+
 impl Shown {
     pub(crate) fn new(drawing: Arc<Drawing>, view: View, origin: Pos2) -> Shown {
-        let (k, offset) = if drawing.view == view {
-            (1.0, Vec2::ZERO)
+        let (k, offset) = if same_camera(drawing.view, view) {
+            (1.0, resize_offset(drawing.view, view))
         } else {
             let (x, y) = view.px(drawing.view.mm((0.0, 0.0)));
             ((view.scale / drawing.view.scale) as f32, vec2(x, y))
@@ -819,6 +956,16 @@ impl Canvas {
         self.view(id)
     }
 
+    /// A dock resize can leave the drawing in its own pixel coordinates. It
+    /// already covers the final view when only the canvas origin has moved.
+    pub(crate) fn plan_ready(&self, level: Id, ceiling: bool) -> bool {
+        !self.drawing.busy()
+            && !self.drawing.partial
+            && self.drawing.shown.as_ref().is_some_and(|(_, id, _, up, _, d)| {
+                (*id, *up) == (level, ceiling) && self.view(level).is_some_and(|view| fits_drawing(d, view))
+            })
+    }
+
     /// Worker-computed initial framing, installed only if navigation has not supplied one.
     pub(crate) fn has_view(&self, id: Id) -> bool {
         self.cams.contains_key(&id)
@@ -832,6 +979,11 @@ impl Canvas {
     pub fn fit(&mut self, level: Id) {
         self.remember_zoom(level);
         self.cams.remove(&level);
+    }
+
+    fn fit_size(&self, rect: Rect) -> [u32; 2] {
+        // Clear of the cards floating over the top and foot, which take as much of each.
+        [rect.width().max(1.0) as u32, (rect.height() - self.room).max(1.0) as u32]
     }
 
     /// View `id` (a plan's level, a section or an elevation) in `rect`, fitted by `fit` the first
@@ -855,9 +1007,9 @@ impl Canvas {
         self.track(ui, response);
         self.rect = rect;
         self.level = Some(id);
+        let [width, height] = self.fit_size(rect);
         self.cams.entry(id).or_insert_with(|| {
-            // Clear of the cards floating over its top and foot, which take as much of each.
-            let v = fit(rect.width().max(1.0) as u32, (rect.height() - self.room).max(1.0) as u32);
+            let v = fit(width, height);
             Camera { scale: v.scale, cx: v.cx, cy: v.cy }
         });
         let woken = self.woken(ui);
@@ -2647,8 +2799,22 @@ impl BimApp {
     /// The plan `key` names, filling `ui`: a level's own, or a plan view of one. What is built is on the plan's level; what is
     /// dimensioned, tagged and noted is in the plan itself.
     pub(crate) fn canvas(&mut self, ui: &mut Ui, key: Id) {
-        // Clicks and drags; never the keyboard, which the shortcuts need.
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK | Sense::DRAG);
+        // A dock's resize handle straddles the boundary. Give it the same
+        // hit area from either side without shrinking the drawing or its clip.
+        use crate::dock::Side;
+        let (id, rect) = ui.allocate_space(ui.available_size());
+        let mut hit = rect;
+        let radius = ui.style().interaction.resize_grab_radius_side;
+        if rect.left() == self.views_rect.left() && !self.docking.side(Side::Left).is_empty() {
+            hit.min.x += radius;
+        }
+        if rect.right() == self.views_rect.right() && !self.docking.side(Side::Right).is_empty() {
+            hit.max.x -= radius;
+        }
+        if rect.bottom() == self.views_rect.bottom() && !self.docking.side(Side::Bottom).is_empty() {
+            hit.max.y -= radius;
+        }
+        let response = ui.interact(hit, id, Sense::CLICK | Sense::DRAG);
         let model = self.view_model();
         let level = model.plan_level(key).unwrap_or(key);
         let up = matches!(self.sheet, Sheet::Ceiling(_));
@@ -2656,6 +2822,39 @@ impl BimApp {
         let fit = |w, h| render::plan_fit(&model, key, w, h, up);
         // Oriented to true north, the plan turns on screen.
         self.canvas.turn(key, render::view_angle(&model, key));
+        let threaded = !cfg!(test) && model.elements.len() >= 1_000;
+        if threaded && !self.canvas.has_view(key) {
+            let size = self.canvas.fit_size(rect);
+            match self.canvas.drawing.framing.request(ui.ctx(), &model, key, up, size) {
+                Ok(Some(view)) => {
+                    self.canvas.fitted(key, view);
+                    if crate::style::compact() {
+                        self.canvas.drawing.framing.show_controls();
+                    }
+                }
+                Ok(None) => {
+                    self.canvas.rect = rect;
+                    self.canvas.level = Some(key);
+                    self.canvas.cursor = None;
+                    self.canvas.pointer.set(None);
+                    self.canvas.under_cursor.clear();
+                    self.canvas.under.clear();
+                    self.cowork_seen.pointer = None;
+                    ui.painter_at(rect).text(rect.center(), Align2::CENTER_CENTER, t("Drawing…"), FontId::proportional(14.), pal().muted);
+                    return;
+                }
+                // A failed worker leaves the original synchronous path available.
+                Err(text) => self.status = Status { text, error: true },
+            }
+        } else if threaded && self.canvas.drawing.framing.laying_out() {
+            let current = self.canvas.view(key);
+            let size = self.canvas.fit_size(rect);
+            if let Some(view) = self.canvas.drawing.framing.after_controls(&model, key, up, current, size) {
+                self.canvas.set_view(key, view.cx, view.cy, view.scale);
+            }
+        } else {
+            self.canvas.drawing.framing.stop();
+        }
         let Some((view, local)) = self.canvas.navigate(ui, &response, rect, key, fit) else { return };
         // The marked references belong to this view and to the tool that was drawing when they were made.
         self.canvas.now.set(ui.input(|i| i.time));
@@ -2677,19 +2876,22 @@ impl BimApp {
         let pipeline = self.card.canvas();
         // The window drawn on the processor moves the last drawing too, while a worker makes the next: making one each frame cost
         // a pan most of its frame.
-        let processor = self.drawn_on_processor.is_some();
+        let processor = self.drawn_on_processor.is_some() || threaded;
         let look = crate::retained::Look::now(ui.ctx(), &ui.painter_at(rect), rect.min, self.writing(), self.thin);
         let c = &mut self.canvas;
         c.cursor = local.map(|q| view.mm(q));
         // Screen points, not the view's own: a panel opening moves the view, and a pointer that has not moved with it
         // must not read as swept.
         c.pointer.set(local.map(|q| rect.min + vec2(q.0, q.1)));
+        let navigating = c.navigating;
         let d = match &pipeline {
-            Some(pipeline) => c.drawing.moving(ui.ctx(), &model, key, view, up, Some(pipeline), look),
-            None if processor => c.drawing.moving(ui.ctx(), &model, key, view, up, None, look),
+            Some(pipeline) => c.drawing.moving(ui.ctx(), &model, key, view, up, Some(pipeline), look, navigating),
+            None if processor => c.drawing.moving(ui.ctx(), &model, key, view, up, None, look, navigating),
             None => Some(c.drawing.drawing(&model, key, view, up)),
         };
         let Some(d) = d else {
+            c.under_cursor.clear();
+            c.under.clear();
             ui.painter_at(rect).text(rect.center(), Align2::CENTER_CENTER, t("Drawing…"), FontId::proportional(14.), pal().muted);
             return;
         };
@@ -3645,7 +3847,7 @@ impl BimApp {
         // A group hovered or selected: a dashed frame round its members and a cross at its origin, as Revit draws one.
         group_frames(&p, &model, &d, &lit, hover_lit);
         p.extend(self.framing_grip_shapes(&model, &view, rect));
-        self.ac.guides.paint(ui, rect, key, &view, &p);
+        self.ac.guides.paint(ui, rect, hit, key, &view, &p);
         if self.canvas.drag.is_none() {
             guides::paint_nodes(&p, rect, &nodes, &view, local, (!self.group_suspended).then_some(model.as_ref()));
             self.canvas.object_grips.paint(&p, &view, rect, local, &model);
@@ -3777,7 +3979,7 @@ impl BimApp {
     pub(crate) fn box_click(&mut self, q: (f32, f32), mods: Modifiers, inside: impl FnOnce((f32, f32), (f32, f32), bool) -> Vec<Id>) {
         self.canvas.chain_clear();
         if let Some(from) = self.ac.selection_corner.take() {
-            self.pick_up(inside(from, q, q.0 < from.0), mods);
+            self.pick_region(inside(from, q, q.0 < from.0), mods);
         } else {
             self.begin_selection_box(q, mods);
         }
@@ -3820,7 +4022,7 @@ impl BimApp {
             && let (Some(Drag::Box(from)), Some(q)) = (self.canvas.drag.take(), at)
             && self.finish_drag()
         {
-            self.pick_up(inside(from, q, q.0 < from.0), click_modifiers(ui));
+            self.pick_region(inside(from, q, q.0 < from.0), click_modifiers(ui));
         }
         match (self.canvas.drag, at) {
             (Some(Drag::Box(from)), Some(q)) => box_shapes(rect, from, q),
@@ -4185,6 +4387,9 @@ impl BimApp {
     }
 
     pub(crate) fn pick_up(&mut self, found: Vec<Id>, mods: Modifiers) {
+        if self.capture_find_example(&found, mods) {
+            return;
+        }
         // Edit Hosts' Add or Remove: the stair, ramp or floor picked joins the railing's hosts or leaves them.
         if self.railing_host_pick_up(&found) {
             return;
@@ -4193,15 +4398,19 @@ impl BimApp {
         if self.group_pick_up(&found) {
             return;
         }
-        let found = self.picked_members(found);
+        self.merge_selection(self.picked_members(found), mods);
+    }
+
+    /// Picking with a tool can change the document. Selection by criteria
+    /// shares modifier semantics, but never edits hosts or expands a match
+    /// into a group that may contain hidden or non-matching elements.
+    pub(crate) fn merge_selection(&mut self, found: Vec<Id>, mods: Modifiers) {
         if mods.shift {
-            self.selection.retain(|id| !found.contains(id));
+            let removed: std::collections::HashSet<_> = found.iter().copied().collect();
+            self.selection.retain(|id| !removed.contains(id));
         } else if mods.command {
-            for id in found {
-                if !self.selection.contains(&id) {
-                    self.selection.push(id);
-                }
-            }
+            let mut selected: std::collections::HashSet<_> = self.selection.iter().copied().collect();
+            self.selection.extend(found.into_iter().filter(|id| selected.insert(*id)));
         } else {
             self.selection = found;
         }

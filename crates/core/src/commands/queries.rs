@@ -183,7 +183,11 @@ pub(super) fn elements(s: &mut Session, p: &Value) -> R {
         .filter(|(id, e)| match &kinds {
             None => true,
             Some((name, kinds)) => kinds.get(e.category()).is_some_and(|kind| {
-                let held = schedule::field_value_with(m, **id, name, &rooms);
+                let held = match schedule::stored_field(m, e, name) {
+                    Some(Value::Null) => None,
+                    Some(v) => Some((*kind, v)),
+                    None => schedule::field_value_with(m, **id, name, &rooms),
+                };
                 let empty = held.as_ref().is_none_or(|(_, v)| v.is_null() || v.as_str() == Some(""));
                 match &value {
                     None => !empty,

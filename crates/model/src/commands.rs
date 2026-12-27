@@ -1295,7 +1295,14 @@ pub fn transform(c: &str, m: &Model, mut e: Element, id: Id, mo: &Motion, with: 
         // A mirror image is the object's, flipped. A tilt is taken before `angle`, which the mirror reflects across its own
         // line, so what is left of it is a reflection across the object's x and z: its directions' y the other way.
         Element::Component(cp) => {
-            (cp.at, cp.angle) = turned(f, cp.at, cp.angle);
+            // Translating an instance must preserve its orientation exactly.
+            // Reconstructing it from two points normalizes full turns and
+            // rounds angles, so even a small drag can invalidate its symbol.
+            if mo.slide.is_some() && !mo.mirror {
+                cp.at = f(cp.at);
+            } else {
+                (cp.at, cp.angle) = turned(f, cp.at, cp.angle);
+            }
             cp.mirrored ^= mo.mirror;
             if let (true, Some(t)) = (mo.mirror, &mut cp.tilt) {
                 t.iter_mut().for_each(|v| v[1] = -v[1]);

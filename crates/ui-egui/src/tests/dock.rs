@@ -37,6 +37,30 @@ fn two_plans() -> (Harness<'static, BimApp>, Sheet, Sheet) {
 }
 
 #[test]
+fn plan_frame_dock_divider_drags_in_both_directions_from_the_plan_edge() {
+    let (mut h, _, _) = two_plans();
+    let original = h.state().canvas.rect;
+    let first = h.state().canvas.drawing.shown_drawing().unwrap();
+    let divider = |h: &Harness<BimApp>| egui::PanelState::load(&h.ctx, egui::Id::new("ac-right")).unwrap().outer_rect.left();
+    let at = pos2(divider(&h), original.center().y);
+    let narrow = at - vec2(80., 0.);
+    drag_screen(&mut h, at, narrow, PointerButton::Primary);
+    assert!(
+        (divider(&h) - narrow.x).abs() < 1.,
+        "start {at:?} target {narrow:?} at {} canvas {original:?} now {:?} pane {:?}",
+        divider(&h),
+        h.state().canvas.rect,
+        h.state().views_rect
+    );
+    assert!((original.width() - h.state().canvas.rect.width() - 80.).abs() < 1.);
+    drag_screen(&mut h, narrow, at, PointerButton::Primary);
+    assert!((divider(&h) - at.x).abs() < 1.);
+    assert!((h.state().canvas.rect.width() - original.width()).abs() < 1.);
+    assert!(std::sync::Arc::ptr_eq(&first, &h.state().canvas.drawing.shown_drawing().unwrap()));
+    assert!(h.state().selection.is_empty());
+}
+
+#[test]
 fn the_project_browser_scrolls_from_anywhere_across_its_palette() {
     let mut h = app(BOX);
     // Low enough that its list is longer than the room it has.

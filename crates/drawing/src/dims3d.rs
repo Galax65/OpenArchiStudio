@@ -121,11 +121,25 @@ pub fn line_through(cam: &Camera, p: P3, q: P3, at: (f64, f64)) -> Option<P3> {
 
 /// What the 3D dimensions of `view` that `look` shows draw through `cam`, `mm` pixels to a millimetre of paper.
 pub fn marks(m: &Model, view: impl Key, cam: &Camera, look: &Look, mm: f64) -> Vec<Mark> {
-    projected_marks(m, view, &cam.projector(), look, mm, None)
+    projected_marks(m, view, &cam.projector(), look, mm, None, &mut Default::default())
 }
 
+pub(crate) type Witnesses = std::collections::BTreeMap<Id, HostGeometry>;
+
 pub(crate) fn draw_projected(m: &Model, view: impl Key, cam: &crate::view3d::Projector, look: &Look, mm: f64, paper: &mut Drawing) {
-    projected_marks(m, view, cam, look, mm, Some(paper));
+    draw_projected_kept(m, view, cam, look, mm, paper, &mut Default::default());
+}
+
+pub(crate) fn draw_projected_kept(
+    m: &Model,
+    view: impl Key,
+    cam: &crate::view3d::Projector,
+    look: &Look,
+    mm: f64,
+    paper: &mut Drawing,
+    witnesses: &mut Witnesses,
+) {
+    projected_marks(m, view, cam, look, mm, Some(paper), witnesses);
 }
 
 fn projected_marks(
@@ -135,6 +149,7 @@ fn projected_marks(
     look: &Look,
     mm: f64,
     mut paper: Option<&mut crate::render::Drawing>,
+    boxes: &mut Witnesses,
 ) -> Vec<Mark> {
     let Some(g) = m.elements.guid(view) else { return Vec::new() };
     let lookup = m.lookup();
@@ -172,7 +187,20 @@ fn projected_marks(
             _ => None,
         })
         .collect();
-    let boxes = current_bounds(m, dims.iter().map(|(_, d)| *d));
+    // The caller only keeps hosts known to be unchanged. Project every
+    // span again: an adjacent label can move with either endpoint.
+    if boxes.is_empty() {
+        *boxes = current_bounds(m, dims.iter().map(|(_, d)| *d));
+    } else {
+        let missing = dims
+            .iter()
+            .filter_map(|(_, d)| d.chain.as_deref())
+            .flat_map(|c| c.anchors.iter().flatten())
+            .filter_map(|a| m.elements.id(a.element))
+            .filter(|id| !boxes.contains_key(id))
+            .collect();
+        boxes.extend(crate::view3d::witness_geometry(m, &missing));
+    }
     // A witness shared with the next visible span has just one slash and
     // no line extension. Derive this at view time so filtering and moving a
     // coincident pair can change which end is free.
@@ -182,7 +210,7 @@ fn projected_marks(
     let spans: Vec<_> = dims
         .into_iter()
         .filter_map(|(id, d)| {
-            let live = resolved(m, d, &boxes);
+            let live = resolved(m, d, boxes);
             if let Some(chain) = &live.chain {
                 if length(&live) <= 1e-5 {
                     return None;

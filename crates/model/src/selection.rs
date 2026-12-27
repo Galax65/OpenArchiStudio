@@ -1,7 +1,9 @@
-//! Revit's Filter, on a selection, and more: what is selected is counted by category, each to keep or leave out; and, by
-//! any parameter the selected elements all have (a wall's Type, Base Constraint, Length; a door's Mark, Level), by the
-//! values they hold. The parameters are the schedules' fields (`schedule::fields`): those every selected element's
-//! category has, Category always first.
+//! Filter a selection by category or by its field values. The common fields of all selected elements are
+//! drawn from the schedules (`schedule::fields`), with Category first. Find and Select also supports
+//! independent criteria on mixed categories.
+
+mod criteria;
+pub use criteria::*;
 
 use crate::model::Id;
 use crate::model::Model;

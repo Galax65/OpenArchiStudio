@@ -1265,6 +1265,8 @@ fn walls_of_one_material_share_one_hatch_laid_from_the_origin_whichever_way_they
     let level = s.model.levels()[0].0;
     let view = View { angle: 0.0, scale: 0.1, cx: 3000.0, cy: 2000.0, width: 900, height: 700 };
     let d = draw(&s.model, level, view);
+    assert!(!d.plan_depends_on_window());
+    assert!(draw(&s.model, level, View { width: 540, ..view }).plan_depends_on_window());
     let mut ways = Vec::new();
     let mut lattice = Vec::new();
     for ((p, o), part) in d.prims.iter().zip(&d.owners).zip(&d.parts) {

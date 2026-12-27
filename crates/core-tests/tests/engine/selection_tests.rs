@@ -70,6 +70,36 @@ fn annotation_has_its_parameters_too_a_line_its_line_style() {
 }
 
 #[test]
+fn find_select_reports_matches_and_samples_without_undo_steps() {
+    let (mut s, walls, door) = house();
+    let (steps, before) = (s.history().len(), s.model.clone());
+    let guid = s.model.guid(walls[1]);
+    let criteria = json!({"mode":"auto","rules":[
+        {"field":"Category","value":"wall"},
+        {"field":"Type","value":"Thick"}
+    ]});
+    let result = s
+        .execute(
+            "find_select",
+            &json!({
+                "criteria":criteria, "within":[guid,door,walls[0],guid],
+                "fields":true, "choices":"Category", "sample":guid
+            }),
+        )
+        .unwrap();
+    assert_eq!(result["ids"], json!([walls[1]]));
+    assert_eq!(result["sample"], json!({"Category":"wall","Type":"Thick"}));
+    assert_eq!(result["choices"], json!(["door", "wall"]));
+    assert!(result["fields"].as_array().unwrap().iter().any(|f| f["name"] == "Height" && f["kind"] == "length"));
+    let empty = s.execute("find_select", &json!({"criteria":criteria,"within":[]})).unwrap();
+    assert_eq!(empty["ids"], json!([]));
+    let all = s.execute("find_select", &json!({"criteria":criteria})).unwrap();
+    assert_eq!(all["ids"], json!([walls[1], walls[3]]));
+    assert!(s.execute("find_select", &json!({"criteria":{"rules":[]} })).is_err());
+    assert_eq!((s.history().len(), &s.model), (steps, &before));
+}
+
+#[test]
 fn the_command_lists_the_groups_and_what_is_kept_and_changes_nothing() {
     let (mut s, walls, door) = house();
     let (steps, before) = (s.history().len(), s.model.clone());

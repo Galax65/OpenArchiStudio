@@ -86,7 +86,7 @@ impl Guides {
         })
     }
 
-    pub(super) fn paint(&mut self, ui: &mut Ui, rect: Rect, key: Id, view: &View, painter: &Painter) {
+    pub(super) fn paint(&mut self, ui: &mut Ui, rect: Rect, hit_area: Rect, key: Id, view: &View, painter: &Painter) {
         if self.hidden || rect.width() < 80.0 || rect.height() < 80.0 {
             return;
         }
@@ -117,7 +117,7 @@ impl Guides {
             let dir = line.normal.perp();
             let (x, y) = view.along(dir);
             let grip = center + vec2(x as f32, y as f32).normalized() * 48.;
-            let hit = Rect::from_center_size(grip, vec2(16., 16.)).intersect(rect);
+            let hit = Rect::from_center_size(grip, vec2(16., 16.)).intersect(hit_area);
             if !hit.is_positive() {
                 continue;
             }
@@ -146,7 +146,7 @@ impl Guides {
             let h = i < 2;
             let r = Rect::from_center_size(base, if h { vec2(34., 32.) } else { vec2(32., 34.) }).intersect(rect);
             let response = ui
-                .interact(r, ui.id().with(("guide-tab", key, i)), egui::Sense::DRAG)
+                .interact(r.intersect(hit_area), ui.id().with(("guide-tab", key, i)), egui::Sense::DRAG)
                 .on_hover_cursor(egui::CursorIcon::Grab)
                 .on_hover_text(t(msg!("Drag a guide into the plan")));
             painter.rect_filled(r, 3., if response.hovered() { crate::style::pal().select_fill } else { crate::style::pal().border });
@@ -226,6 +226,11 @@ fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
                 continue;
             }
             Some(Element::Door(_) | Element::Window(_)) => {
+                if let Some(nodes) = d.opening_nodes(id) {
+                    out.extend(nodes.iter().map(|&p| (id, p)));
+                    continue;
+                }
+                // A reused primitive may have no nodes from the current drawing pass.
                 // Use exactly the jambs and axis that dimensions and magnetic snaps use.
                 for (reference, (a, b)) in m.reference_lines(id) {
                     match reference.face {
@@ -295,5 +300,63 @@ impl BimApp {
         sc.p.circle_stroke(at, 6., Stroke::new(1.5, ink));
         let text = format!("{}    {:.1}°", sc.m.field(by.length()), by.1.atan2(by.0).to_degrees());
         tag(sc.p, at + vec2(16., 20.), Align2::LEFT_TOP, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openarchistudio_core::engine::Session;
+
+    fn check_references(m: &Model, drawing: &Drawing, ids: &[Id]) -> Vec<(Id, P2)> {
+        let nodes = selected_nodes(m, drawing, ids);
+        let mut uncached = Drawing::new(drawing.view);
+        uncached.owners.clone_from(&drawing.owners);
+        assert_eq!(nodes.len(), ids.len() * 5);
+        assert_eq!(nodes, selected_nodes(m, &uncached, ids));
+        nodes
+    }
+
+    #[test]
+    fn selected_opening_nodes_match_dimension_references_on_oblique_slanted_and_curved_walls() {
+        for wall in [
+            r#"wall {"points": [[0, 0], [6000, 4000]]}"#,
+            r#"wall {"points": [[0, 0], [6000, 0]], "height": 3000, "slant": -20}"#,
+            r#"wall {"points": [[-3000, 0], [3000, 0]], "arc": 180, "height": 3000}"#,
+        ] {
+            let mut s = Session::new();
+            s.script(wall).unwrap();
+            s.script(
+                r#"door {"wall": 100002, "offset": 2000}
+                        window {"wall": 100002, "offset": 4500}"#,
+            )
+            .unwrap();
+            let m = &s.model;
+            let drawing = render::plan(m, m.levels()[0].0, 800, 600);
+            let ids = [100003, 100004];
+            assert!(ids.iter().all(|&id| drawing.opening_nodes(id).is_some()));
+            check_references(m, &drawing, &ids);
+        }
+    }
+
+    #[test]
+    fn selected_opening_nodes_follow_the_current_model_after_redraw() {
+        let mut s = Session::new();
+        s.script(
+            r#"wall {"points": [[0, 0], [6000, 0]]}
+                    door {"at": [2500, 0]}
+                    window {"at": [4500, 0]}"#,
+        )
+        .unwrap();
+        let level = s.model.levels()[0].0;
+        let view = render::plan_fit(&s.model, level, 800, 600, false);
+        let (first, kept) = render::draw_near_kept(&s.model, level, view, false, None);
+        let ids = [100003, 100004];
+        let before = check_references(&s.model, &first, &ids);
+        s.execute("move", &json!({"ids":[ids[0]], "by":[100,0]})).unwrap();
+        let (again, _) = render::draw_near_kept(&s.model, level, view, false, Some(kept));
+        let after = check_references(&s.model, &again, &ids);
+        assert_ne!(before[0], after[0]);
+        assert_eq!(before[5..], after[5..]);
     }
 }

@@ -397,3 +397,21 @@ fn a_schedule_already_on_the_sheet_is_not_placed_again_and_an_escape_cancels_a_d
     assert_eq!(ids(&h, "viewport").len(), 1);
     assert_eq!(h.state().session.history().len(), steps);
 }
+
+#[test]
+fn paper_frame_returns_without_redrawing_and_never_uses_another_revision() {
+    let mut h = app("sheet {\"name\":\"A\"}\nsheet {\"name\":\"B\"}");
+    let ids = ids(&h, "sheet");
+    let [a, b] = ids[..] else { panic!("two sheets expected") };
+    let page = |h: &mut Harness<'static, BimApp>, id| {
+        h.state_mut().open_sheet(Sheet::Paper(id));
+        h.run();
+        h.state().paper.owners(&h.state().session.model, id).unwrap()
+    };
+    let first = page(&mut h, a);
+    let second = page(&mut h, b);
+    assert!(std::sync::Arc::ptr_eq(&page(&mut h, a), &first));
+    assert!(std::sync::Arc::ptr_eq(&page(&mut h, b), &second));
+    h.state_mut().session.execute("rename", &json!({"id":a,"rename":"New name"})).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&page(&mut h, a), &first));
+}

@@ -1242,8 +1242,10 @@ fn a_selection_of_several_categories_is_narrowed_to_one_in_properties_and_its_ed
     let mut h = app(&format!("{BOX}\ndoor {{\"at\": [2000, 0]}}"));
     let (walls, doors) = (ids(&h, "wall"), ids(&h, "door"));
     let all: Vec<Id> = walls.iter().chain(&doors).copied().collect();
+    let width = h.state().canvas.rect.width();
     h.state_mut().selection = all.clone();
     h.run();
+    assert!(h.state().canvas.rect.width() >= width - 1., "the category filter must not widen the dock");
     assert!(h.query_by_label("Base Offset").is_none(), "of two categories, no rows");
     // The palette's filter lists the selection's categories, as Revit's does; picking one shows its rows.
     h.get_by_value("Multiple Categories (5)").click();

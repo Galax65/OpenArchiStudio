@@ -589,6 +589,7 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.settings", "Settings", Category::File, ActionKind::Dialog, "Settings"),
     ("ui.settings.shortcuts", "Keyboard Shortcuts", Category::File, ActionKind::Dialog, "Keyboard Shortcuts"),
     ("ui.find", "Find", Category::Edit, ActionKind::Dialog, "Find"),
+    ("ui.find_select", msg!("Find and Select"), Category::Edit, ActionKind::Dialog, "Find and Select"),
     ("ui.edit.modify", "Modify", Category::Edit, ActionKind::Tool, "Modify"),
     ("ui.edit.select_all_instances", "Select All Instances", Category::Edit, ActionKind::Immediate, "Select All Instances"),
     ("ui.tool.floor_structural", "Floor: Structural", Category::Structure, ActionKind::Tool, "Floor: Structural"),
@@ -667,6 +668,7 @@ const DEFAULT_CHORDS: &[(&str, &[&str])] = &[
     ("cmd.open", &["Ctrl+O"]),
     ("cmd.new", &["Ctrl+N"]),
     ("ui.find", &["Ctrl+F"]),
+    ("ui.find_select", &["Ctrl+Shift+F"]),
     ("ui.settings", &["Ctrl+,"]),
     ("ui.settings.shortcuts", &["Ctrl+Shift+K"]),
     ("ui.palette.properties", &["Ctrl+1"]),
@@ -2836,6 +2838,10 @@ impl BimApp {
             }
             "ui.settings.shortcuts" => {
                 self.open_shortcuts();
+                true
+            }
+            "ui.find_select" => {
+                self.open_find_select();
                 true
             }
             "ui.find" => {

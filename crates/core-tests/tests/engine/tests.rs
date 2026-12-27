@@ -2463,6 +2463,20 @@ fn an_undo_step_shares_an_objects_triangles() {
 }
 
 #[test]
+fn moving_an_instance_preserves_its_exact_rotation() {
+    use openarchistudio_core::model::Element;
+    let mut s = Session::new();
+    let id = run(&mut s, "component", json!({"object":"Table","variant":"1600 x 900","at":[24000,30000]}))["id"].as_u64().unwrap();
+    // An imported angle can have more precision than an interactively entered one.
+    let Some(Element::Component(c)) = s.model_mut().elements.get_mut(id) else { panic!() };
+    c.angle = 275.123456789123;
+    let mut expected = c.clone();
+    run(&mut s, "move", json!({"ids":[id],"by":[0,65]}));
+    expected.at.1 += 65.;
+    assert_eq!(s.model.elements.get(id), Some(&Element::Component(expected)));
+}
+
+#[test]
 fn a_mirrored_component_is_its_objects_mirror_image() {
     let mut s = Session::new();
     // An L: what's mirrored shows.

@@ -6,6 +6,9 @@
 
 use crate::popup::Modal;
 
+mod selection;
+pub(crate) use selection::Selected;
+
 use openarchistudio_i18n::msg;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -19,8 +22,8 @@ use openarchistudio_core::dims::{self, Signs};
 use openarchistudio_core::element_json_with;
 use openarchistudio_core::library::Kind as LibKind;
 use openarchistudio_core::model::{
-    Element, Function, Guid, Id, Layer, Location, MAX_PAPER, MIN_PAPER, Model, PAPER_SIZES, ParameterKind, ProjectParameter, RoomArea,
-    Scope, WallArea, named_paper, paper as paper_mm,
+    Element, Function, Guid, Id, Layer, Location, MAX_PAPER, MIN_PAPER, Model, PAPER_SIZES, ParameterKind, RoomArea, Scope, WallArea,
+    named_paper, paper as paper_mm,
 };
 use openarchistudio_core::object::{Kind as Holds, Under, Val};
 use openarchistudio_core::rooms::Rooms;
@@ -2834,17 +2837,25 @@ impl BimApp {
                 if categories.len() > 1 {
                     let all = tf("Multiple Categories ({})", &[&self.selection.len().to_string()]);
                     let mut pick = None;
-                    ComboBox::from_id_salt("properties-filter").selected_text(&filter).width(ui.available_width()).show_ui(ui, |ui| {
-                        if ui.selectable_label(self.palette_filter.is_none(), &all).clicked() {
-                            pick = Some(None);
-                        }
-                        for (&category, n) in &categories {
-                            let on = self.palette_filter.as_ref().is_some_and(|(c, _)| *c == category);
-                            if ui.selectable_label(on, format!("{} ({n})", lang::category(category, true))).clicked() {
-                                pick = Some(Some(category));
+                    // In a horizontal layout Extend would push the dock into the drawing
+                    // for a long localized category/count, invalidating the entire plan.
+                    ComboBox::from_id_salt("properties-filter")
+                        .selected_text(&filter)
+                        .width(ui.available_width())
+                        .truncate()
+                        .show_ui(ui, |ui| {
+                            if ui.selectable_label(self.palette_filter.is_none(), &all).clicked() {
+                                pick = Some(None);
                             }
-                        }
-                    });
+                            for (&category, n) in &categories {
+                                let on = self.palette_filter.as_ref().is_some_and(|(c, _)| *c == category);
+                                if ui.selectable_label(on, format!("{} ({n})", lang::category(category, true))).clicked() {
+                                    pick = Some(Some(category));
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(&filter);
                     if let Some(category) = pick {
                         self.palette_filter = category.map(|c| (c, self.selection.clone()));
                     }
@@ -3616,7 +3627,6 @@ impl BimApp {
         // The selected components' object, and their instance parameters' values: those of the parameter group a row's group
         // is listed in that group, so the palette shows each group once.
         let component = self.one_object(model, ids);
-        let access = component.as_ref().map(|_| model.input_rows(ids)).unwrap_or_default();
         let entries = Entries::of(model);
         let mut component_change = None;
         self.headed = groups.clone();
@@ -4084,10 +4094,12 @@ impl BimApp {
                 }
                 if let Some((object, values)) = component.as_ref() {
                     let own = |p: &&openarchistudio_core::object::Parameter| {
-                        p.instance && !access.controls.contains_key(&p.name) && matches!(p.group(), Under::Group(x) if x.label() == group)
+                        p.instance
+                            && !values.access.controls.contains_key(&p.name)
+                            && matches!(p.group(), Under::Group(x) if x.label() == group)
                     };
                     let params: Vec<_> = object.parameters.iter().filter(own).collect();
-                    if let Some(c) = self.component_rows(ui, id, values, &params, &f, &entries, &access) {
+                    if let Some(c) = self.component_rows(ui, id, values, &params, &f, &entries) {
                         component_change = Some(c);
                     }
                 }
@@ -4649,12 +4661,10 @@ impl BimApp {
         let mut change: Option<(String, Result<Value, String>)> = None;
         // A title block's parameter for sheets is its sheet's, and one of the project's information the project's: each is set
         // there, and isn't listed here.
-        let bound = |n: &str| {
-            ids.iter()
-                .any(|i| model.elements.get(i).is_some_and(|e| openarchistudio_core::object::title_block::read_from(model, e, n).is_some()))
+        let access = &values.access;
+        let listed = |p: &&openarchistudio_core::object::Parameter| {
+            p.instance && !values.bound.contains(&p.name) && !access.hidden.contains(&p.name)
         };
-        let access = model.input_rows(ids);
-        let listed = |p: &&openarchistudio_core::object::Parameter| p.instance && !bound(&p.name) && !access.hidden.contains(&p.name);
         // The parameter groups, then the object's own headings; a parameter group the element's own fields headed already holds its
         // parameters (`parameters`).
         let sections = openarchistudio_core::object::Control::sections(f.parameters.iter().filter(listed), |p| {
@@ -4690,7 +4700,7 @@ impl BimApp {
             }
             Frame::new().inner_margin(Margin { left: 8, right: 0, top: 2, bottom: 6 }).show(ui, |ui| {
                 Grid::new(("component", id, group)).num_columns(2).min_col_width(124.0).show(ui, |ui| {
-                    if let Some(c) = self.component_rows(ui, id, &values, &params, &fmt, &entries, &access) {
+                    if let Some(c) = self.component_rows(ui, id, &values, &params, &fmt, &entries) {
                         change = Some(c);
                     }
                 });
@@ -4700,37 +4710,36 @@ impl BimApp {
     }
 
     /// The selected components' object, while they're all components of one, and each one's instance values.
-    fn one_object<'m>(&self, model: &'m Model, ids: &[Id]) -> Option<(&'m openarchistudio_core::object::ObjectDefinition, Vec<Value>)> {
+    fn one_object<'m>(
+        &mut self,
+        model: &'m Model,
+        ids: &[Id],
+    ) -> Option<(&'m openarchistudio_core::object::ObjectDefinition, Arc<selection::Inputs>)> {
         let objects: BTreeSet<&str> = ids.iter().filter_map(|id| model.elements.get(id)?.object_ref().map(|(f, _)| f)).collect();
         let objects: Vec<&str> = objects.into_iter().collect();
         let [name] = objects.as_slice() else { return None };
         let f = model.objects.get(*name).filter(|_| ids.iter().all(|i| model.elements.get(i).is_some_and(|e| e.object_ref().is_some())))?;
-        Some((f, self.elements_json(model, ids).iter().map(|j| j["values"].clone()).collect()))
+        Some((f, self.common_inputs(model, ids, f)))
     }
 
     /// Instance parameters `params` of an object, a row each in the grid being drawn, for the components whose `values` are
     /// given (`id` the first): as its parameters name them; what a formula works out, shown. What was edited, if anything.
-    #[allow(clippy::too_many_arguments)]
     fn component_rows(
         &mut self,
         ui: &mut Ui,
         id: Id,
-        values: &[Value],
+        values: &selection::Inputs,
         params: &[&openarchistudio_core::object::Parameter],
         fmt: &Format,
         entries: &Entries,
-        access: &openarchistudio_core::object::InputRows,
     ) -> Option<(String, Result<Value, String>)> {
-        let shared = |k: &str| {
-            let v = values.first().map_or(&Value::Null, |v| &v[k]);
-            if values.iter().all(|x| &x[k] == v) { v.clone() } else { Value::Null }
-        };
+        let access = &values.access;
         let mut change = None;
         for p in params {
             if access.hidden.contains(&p.name) {
                 continue;
             }
-            let val = shared(&p.name);
+            let val = values.shared.get(&p.name).cloned().unwrap_or(Value::Null);
             let control = access.controls.get(&p.name);
             let title = control.and_then(|c| c.label()).unwrap_or_else(|| parameter_title(p));
             let name = ui.label(title);
@@ -4998,44 +5007,12 @@ impl BimApp {
     /// field takes their values away. Of a group's members held to their type (`held`), only those
     /// that vary by group instance are set here; the rest are shown, as their group type has them.
     fn project_parameters(&mut self, ui: &mut Ui, model: &Model, ids: &[Id], held: bool) {
-        // A placed title block's are the Title Blocks category's.
-        let cats: BTreeSet<&str> = ids.iter().filter_map(|id| model.elements.get(id)).map(|e| model.parameter_category(e)).collect();
-        let (Some(&id), Some(&cat)) = (ids.first(), cats.first()) else { return };
-        // Blank across a selection may be values that differ, not none.
-        let value = |name: &str| -> Value {
-            let of = |i: &Id| {
-                model
-                    .elements
-                    .get(i)
-                    .and_then(|e| openarchistudio_core::parameters::value_of(model, e, name, model.parameters.get(name)?))
-                    .cloned()
-                    .unwrap_or(Value::Null)
-            };
-            let first = of(&id);
-            if ids.iter().all(|i| of(i) == first) { first } else { Value::Null }
-        };
-        // Each group, its own name or Project Parameters. A type parameter's value is in Type Properties, and one an object has
-        // tied to it is the object's, above.
-        let objects = |n: &str| {
-            ids.iter().any(|i| {
-                let object = model.elements.get(i).and_then(Element::object_ref).and_then(|(f, _)| model.objects.get(f));
-                object.is_some_and(|f| f.parameters.iter().any(|q| q.name == n))
-            })
-        };
-        let mut groups: BTreeMap<&str, Vec<(&String, &ProjectParameter)>> = BTreeMap::new();
-        for (n, p) in &model.parameters {
-            if cats.len() == 1
-                && p.categories.iter().any(|c| c == cat)
-                && p.scope == Scope::Instance
-                && !objects(n)
-                && (p.available_for.is_empty() || ids.iter().all(|i| model.elements.get(i).is_some_and(|e| p.applies_to(model, e))))
-            {
-                groups.entry(p.group.as_ref().map_or("Project Parameters", |u| u.label())).or_default().push((n, p));
-            }
-        }
+        let Some(&id) = ids.first() else { return };
+        let groups = self.common_parameters(model, ids);
         let units = model.units;
         let f = Format::of(model, self.show_units);
-        for (group, params) in groups {
+        for (group, params) in groups.iter() {
+            let group = group.as_str();
             let key: &'static str = if group == "Project Parameters" { "Project Parameters" } else { self.collapse_key(group) };
             let open = !self.collapsed.contains(key);
             if group_header(ui, t(group), open) && !self.collapsed.remove(key) {
@@ -5046,21 +5023,21 @@ impl BimApp {
             }
             let mut change: Option<(String, Result<Value, String>)> = None;
             grid(ui, ("project-parameters", id, group), |ui| {
-                for &(name, p) in &params {
-                    let val = value(name);
+                for (name, val) in params {
+                    let Some(p) = model.parameters.get(name) else { continue };
                     // Its group type's, for a held member: greyed, name and value.
                     let theirs = held && !p.vary_by_group;
                     let label = ui.add_enabled(!theirs, egui::Label::new(name.as_str()));
                     let label = if p.description.is_empty() { label } else { label.on_hover_text(&p.description) };
                     if p.read_only {
                         // Shown, and changed only by a command.
-                        ui.add_enabled(false, egui::Label::new(value_shown(p.kind, &val, &f)));
+                        ui.add_enabled(false, egui::Label::new(value_shown(p.kind, val, &f)));
                         ui.end_row();
                         continue;
                     }
                     if theirs {
                         // Its group type's: changed in Edit Group.
-                        ui.add_enabled(false, egui::Label::new(value_shown(p.kind, &val, &f)))
+                        ui.add_enabled(false, egui::Label::new(value_shown(p.kind, val, &f)))
                             .on_disabled_hover_text(t("Aligned per group type: change it in Edit Group."));
                         ui.end_row();
                         continue;
@@ -5077,7 +5054,7 @@ impl BimApp {
                             continue;
                         }
                         ParameterKind::Area => {
-                            if let Some(typed) = self.field(ui, id, &format!("params.{name}"), area_shown(&val, &f), label.id, "") {
+                            if let Some(typed) = self.field(ui, id, &format!("params.{name}"), area_shown(val, &f), label.id, "") {
                                 let v = if typed.trim().is_empty() { Ok(Value::Null) } else { area_parsed(&typed, units) };
                                 change = Some((name.to_string(), v));
                             }
@@ -5090,7 +5067,7 @@ impl BimApp {
                         ParameterKind::Number | ParameterKind::Integer => Number,
                         ParameterKind::Text => Text,
                     };
-                    if let Some(typed) = self.field(ui, id, &format!("params.{name}"), shown(field, &val, &f), label.id, "") {
+                    if let Some(typed) = self.field(ui, id, &format!("params.{name}"), shown(field, val, &f), label.id, "") {
                         let v = if typed.trim().is_empty() { Ok(Value::Null) } else { parse(field, &typed, units) };
                         change = Some((name.to_string(), v));
                     }

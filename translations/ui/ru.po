@@ -126,6 +126,14 @@ msgstr "1. Загрузите свои таблицы из файлов .csv и�
 msgid "2. Make its parameters in the project."
 msgstr "2. Создайте параметры системы в проекте."
 
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "2D elements"
+msgstr "2D-элементы"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "2D types"
+msgstr "Типы 2D"
+
 #: crates/ui-egui/src/classification.rs
 msgid "3. Classify: by hand, or with your AI agent."
 msgstr "3. Выполните классификацию вручную или с помощью ИИ-агента."
@@ -190,6 +198,10 @@ msgstr "3D-виды"
 msgid "3D cutting box"
 msgstr "Секущий параллелепипед"
 
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "3D elements"
+msgstr "3D-элементы"
+
 #: crates/ui-egui/src/mesh.rs
 msgid "3D models (OBJ, glTF)"
 msgstr "3D-модели (OBJ, glTF)"
@@ -198,6 +210,10 @@ msgstr "3D-модели (OBJ, glTF)"
 #: crates/ui-egui/src/shortcuts.rs
 msgid "3D projection settings"
 msgstr "Параметры 3D-проекции"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "3D types"
+msgstr "Типы 3D"
 
 #: crates/ui-egui/src/settings.rs
 msgid "3D view"
@@ -415,6 +431,10 @@ msgstr "Диалог выбора файла уже открыт ({}). Закр�
 msgid "A filled region takes up to {} loops of up to {} points each: draw fewer, or with fewer arcs."
 msgstr "В области заливки допускается до {} контуров, в каждом до {} точек. Уменьшите число контуров или дуг."
 
+#: crates/ui-egui/src/editor/sketch.rs
+msgid "A filled region takes up to {} points in total."
+msgstr "Область заливки может содержать в общей сложности до {} точек."
+
 #: crates/ui-egui/src/graphics.rs
 msgid "A filter is made in View > Filters"
 msgstr "Создайте фильтр в меню «Вид → Фильтры»"
@@ -627,6 +647,7 @@ msgstr "Плагин представляет собой папку с файл�
 msgid "A post always stands on the floor or the stair. A baluster can also stand on a rail."
 msgstr "Стойка всегда опирается на перекрытие или лестницу. Балясину можно также установить на ригель."
 
+#: crates/ui-egui/src/find_select/sets.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "A preset named “{}” already exists"
 msgstr "Набор «{}» уже существует"
@@ -813,6 +834,10 @@ msgstr "ИИ-агент"
 msgid "AI agents"
 msgstr "ИИ-агенты"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "AND"
+msgstr "И"
+
 #: crates/ui-egui/src/assistant.rs
 #: crates/ui-rune/src/messages.rs
 msgid "API key"
@@ -976,6 +1001,7 @@ msgstr "Адаптивная точка"
 msgid "Adaptive point {} placed: click point {} of {}."
 msgstr "Адаптивная точка {} размещена. Укажите точку {} из {}."
 
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/groups.rs
 #: crates/ui-egui/src/materials.rs
@@ -1209,6 +1235,10 @@ msgstr "Добавьте хотя бы один вариант"
 msgid "Add balusters"
 msgstr "Добавить балясины"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Add criteria"
+msgstr "Добавить критерии"
+
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "Add criterion"
 msgstr "Добавить критерий"
@@ -1220,6 +1250,10 @@ msgstr "Добавить фильтр:"
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Add from issue history"
 msgstr "Добавить из истории выпусков"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Add matches to selection"
+msgstr "Добавить найденные элементы к выделенным"
 
 #: crates/ui-egui/src/railingtype.rs
 msgid "Add posts"
@@ -1336,6 +1370,7 @@ msgstr "Адрес: {}, порт {}"
 msgid "Adds the landings the building code asks where a flight is too long; the landings it has stay as they are"
 msgstr "Добавить площадки по строительным нормам на слишком длинных маршах. Существующие площадки сохранятся"
 
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/manage_links.rs
 #: crates/ui-egui/src/project_templates.rs
 msgid "Add…"
@@ -1573,6 +1608,8 @@ msgstr "Направляющие выравнивания включены"
 #: crates/ui-egui/src/browser.rs
 #: crates/ui-egui/src/cad.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/objects/import.rs
+#: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/phasing.rs
 #: crates/ui-rune/src/views.rs
 msgid "All"
@@ -1590,6 +1627,7 @@ msgstr "Все категории"
 msgid "All element types"
 msgstr "Все типы элементов"
 
+#: crates/ui-egui/src/find_select/sets.rs
 #: crates/ui-egui/src/renovation.rs
 msgid "All elements"
 msgstr "Все элементы"
@@ -1635,6 +1673,10 @@ msgstr "Все листы ({}) в одном файле"
 #: crates/ui-egui/src/objects.rs
 msgid "All stories"
 msgstr "На всех этажах"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "All types"
+msgstr "Все типы"
 
 #: crates/ui-egui/src/context.rs
 #: crates/ui-rune/src/messages.rs
@@ -1862,6 +1904,7 @@ msgstr "Обводить контур объектов переднего пла
 msgid "An underlay is shown under a plan: open one first."
 msgstr "Подложка отображается под планом. Сначала откройте план."
 
+#: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/reinforce.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Anchor"
@@ -2457,6 +2500,7 @@ msgstr "Автор"
 
 #: crates/ui-egui/src/curtain.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/settings.rs
 msgid "Auto"
@@ -2486,6 +2530,10 @@ msgstr "Авто — совмещение базовых точек проект
 #: crates/ui-egui/src/properties.rs
 msgid "Auto Rotation"
 msgstr "Автоповорот"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Auto combines alternatives for the same field with OR and different fields with AND."
+msgstr "В режиме «Авто» значения одного поля объединяются условием «ИЛИ», а разные поля — условием «И»."
 
 #: crates/ui-egui/src/cad.rs
 msgid "Auto-Detect"
@@ -3284,6 +3332,10 @@ msgstr "Построение индекса"
 msgid "Built-in"
 msgstr "Встроенный"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Built-in criteria sets"
+msgstr "Встроенные Наборы Критериев"
+
 #: crates/ui-egui/src/standards.rs
 msgid "Built-in heads"
 msgstr "Встроенные маркеры"
@@ -3514,6 +3566,7 @@ msgstr "Укажите положение камеры и цель для соз
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/filter.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/finishes.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/graphics.rs
@@ -3521,6 +3574,7 @@ msgstr "Укажите положение камеры и цель для соз
 #: crates/ui-egui/src/halftone.rs
 #: crates/ui-egui/src/inquiry.rs
 #: crates/ui-egui/src/layouts.rs
+#: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/linestyles.rs
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/links.rs
@@ -3650,6 +3704,10 @@ msgstr "Отменено."
 #: crates/ui-egui/src/opening.rs
 msgid "Cancelling…"
 msgstr "Отмена…"
+
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "Cannot save criteria sets until the settings file can be read."
+msgstr "Не удалось прочитать файл настроек. Сохранение наборов критериев недоступно."
 
 #: crates/ui-egui/src/settings.rs
 msgid "Canvas colour"
@@ -3858,7 +3916,6 @@ msgstr "Сантиметры"
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/objects/author.rs
-#: crates/ui-rune/src/object/props/symbol.rs
 msgid "Centre"
 msgstr "Центр"
 
@@ -4160,6 +4217,10 @@ msgstr "Шеврон"
 msgid "Choice"
 msgstr "Выбор"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Choose"
+msgstr "Выбрать"
+
 #: crates/ui-egui/src/codes.rs
 msgid "Choose Amendments"
 msgstr "Выбрать поправки"
@@ -4233,6 +4294,10 @@ msgstr "Выберите папку"
 msgid "Choose how to group each tree independently."
 msgstr "Задайте группировку отдельно для каждого дерева."
 
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "Choose one of your criteria sets."
+msgstr "Выберите один из своих наборов критериев."
+
 #: crates/ui-egui/src/lib.rs
 msgid "Choose or remove the title block for this sheet"
 msgstr "Выбрать или убрать штамп листа"
@@ -4265,6 +4330,10 @@ msgstr "Задать точки каждого объекта при разме�
 msgid "Choose the views and detail levels that show this element"
 msgstr "Выбрать виды и уровни детализации для показа элемента"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Choose value"
+msgstr "Выбрать значение"
+
 #: crates/ui-egui/src/objects/author.rs
 msgid "Choose where the insertion point lies along this dimension. The step applies only to dragging."
 msgstr "Укажите положение точки вставки вдоль этого размера. Шаг действует только при перетаскивании."
@@ -4285,6 +4354,7 @@ msgstr "Выбрать…"
 msgid "Chord Length"
 msgstr "Длина хорды"
 
+#: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/leveltypes.rs
 #: crates/ui-egui/src/railingtype.rs
 msgid "Circle"
@@ -5426,6 +5496,7 @@ msgstr "По часовой стрелке"
 #: crates/ui-egui/src/editor/selection.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/favorites.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/graphics.rs
 #: crates/ui-egui/src/inquiry.rs
@@ -5814,6 +5885,10 @@ msgstr "Бетонный блок"
 msgid "Concrete cover by exposure class, steel ratios, bars, stirrups and skin bars, used by the reinforcement check."
 msgstr "Защитный слой бетона по классу среды, коэффициенты армирования, стержни, хомуты и боковая арматура для проверки армирования."
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Condition"
+msgstr "Условие"
+
 #: crates/core/src/commands.rs
 msgid "Conduit"
 msgstr "Кабельная труба"
@@ -5975,6 +6050,10 @@ msgstr "Нарушены зависимости. {} не позволяет пе
 #: crates/ui-egui/src/stairtype.rs
 msgid "Construction"
 msgstr "Конструкция"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Contains"
+msgstr "содержит"
 
 #: crates/ui-egui/src/export/mod.rs
 msgid "Content"
@@ -6202,6 +6281,10 @@ msgstr "Копировать IFC GlobalId"
 #: crates/core/src/commands.rs
 msgid "Copy ODT Document Set"
 msgstr "Копировать комплект документов ODT"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Copy criteria from the last selected element"
+msgstr "Скопировать критерии последнего выбранного элемента"
 
 #: crates/ui-egui/src/info_box.rs
 msgid "Copy element ID"
@@ -6726,9 +6809,18 @@ msgstr "Короткая стойка"
 msgid "Cripple Stud"
 msgstr "Укороченная стойка"
 
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "Criteria"
 msgstr "Критерии"
+
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "Criteria set (XML)"
+msgstr "Набор критериев (XML)"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Criteria set name"
+msgstr "Имя Набора Критериев"
 
 #: crates/ui-egui/src/properties.rs
 msgid "Crop Region Visible"
@@ -6898,6 +6990,10 @@ msgstr "Специальное назначение ID"
 #: crates/ui-egui/src/export/mod.rs
 msgid "Custom region"
 msgstr "Заданная область"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Custom set"
+msgstr "Специальный"
 
 #: crates/ui-egui/src/export/mod.rs
 msgid "Custom size"
@@ -7282,6 +7378,7 @@ msgstr "Угол в градусах, 6:12 или 50%. Нажмите Enter, з�
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-egui/src/electrical.rs
 #: crates/ui-egui/src/fillpatterns.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/graphics.rs
 #: crates/ui-egui/src/layouts.rs
@@ -7475,6 +7572,10 @@ msgstr "Удалить выбранные элементы и зависящие
 #: crates/ui-egui/src/browser.rs
 msgid "Deleted {} items"
 msgstr "Удалено элементов: {}"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Delete…"
+msgstr "Удалить…"
 
 #: crates/model/src/panel_schedule.rs
 #: crates/ui-egui/src/properties.rs
@@ -7922,6 +8023,7 @@ msgstr "Показывать на 3D-видах и на видах:"
 
 #: crates/ui-egui/src/archicad.rs
 #: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/objects.rs
 msgid "Display order"
 msgstr "Порядок отображения"
@@ -8014,6 +8116,14 @@ msgstr "Документ"
 msgid "Documentation"
 msgstr "Документация"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Does not contain"
+msgstr "не содержит"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Does not equal"
+msgstr "не совпадает"
+
 #: crates/ui-egui/src/editor/connectors.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Domain"
@@ -8085,6 +8195,10 @@ msgstr "Дверь: укажите стену"
 #: crates/model/src/codes.rs
 msgid "Doors and Openings"
 msgstr "Двери и проёмы"
+
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "Doors and windows"
+msgstr "Двери и окна"
 
 #: crates/ui-egui/src/site/shell.rs
 msgid "Doors at the entrances"
@@ -8412,6 +8526,7 @@ msgid "Drawings on layout"
 msgstr "Чертежи на макете"
 
 #: crates/ui-egui/src/canvas.rs
+#: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/paper.rs
 #: crates/ui-egui/src/start.rs
 msgid "Drawing…"
@@ -9020,6 +9135,10 @@ msgstr "Изменить «{}»"
 msgid "Editable"
 msgstr "Можно изменить"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Editable elements"
+msgstr "Редактируемых"
+
 #: crates/ui-egui/src/settings.rs
 msgid "Editing"
 msgstr "Редактирование"
@@ -9142,6 +9261,10 @@ msgstr "Начало элемента"
 msgid "Element schedules"
 msgstr "Каталоги элементов"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Element type"
+msgstr "Тип элемента"
+
 #: crates/ui-egui/src/chain.rs
 msgid "Element {}"
 msgstr "Элемент {}"
@@ -9259,6 +9382,10 @@ msgstr "Выброс углерода"
 msgid "Embodied energy"
 msgstr "Энергозатраты"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Empty"
+msgstr "Пусто"
+
 #: crates/ui-egui/src/project_templates.rs
 msgid "Empty Project"
 msgstr "Пустой проект"
@@ -9375,6 +9502,14 @@ msgstr "Концы"
 msgid "Ends turned up"
 msgstr "Концы отогнуты вверх"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Ends with"
+msgstr "заканчивается на"
+
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "Enter a criteria set name of 1 to 128 characters."
+msgstr "Введите имя набора критериев длиной от 1 до 128 символов."
+
 #: crates/ui-egui/src/scale.rs
 msgid "Enter a length above 0."
 msgstr "Введите длину больше нуля."
@@ -9460,6 +9595,10 @@ msgstr "Отображение равенства"
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Equality Text"
 msgstr "Текст равенства"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Equals"
+msgstr "совпадает"
 
 #: crates/model/src/project_layers.rs
 msgid "Equipment"
@@ -9667,6 +9806,10 @@ msgstr "Экспорт параметров"
 msgid "Export Standard"
 msgstr "Экспорт стандарта"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Export XML…"
+msgstr "Экспорт XML…"
+
 #: crates/ui-rune/src/ui/export.rs
 msgid "Export as {}"
 msgstr "Экспорт в {}"
@@ -9697,6 +9840,7 @@ msgid "Exported {} assets."
 msgstr "Экспортировано ресурсов: {}."
 
 #: crates/ui-egui/src/export/worker.rs
+#: crates/ui-egui/src/find_select/sets.rs
 msgid "Exported {} to {}."
 msgstr "Экспортировано {} в {}."
 
@@ -10167,6 +10311,14 @@ msgstr "Найти инструмент, вид или команду"
 msgid "Find a tool, a view or a setting (Ctrl+F)"
 msgstr "Найти инструмент, вид или настройку (Ctrl+F)"
 
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/find_select/palette.rs
+#: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Find and Select"
+msgstr "Найти и Выбрать"
+
 #: crates/ui-egui/src/editor/document.rs
 msgid "Find and replace text in the object"
 msgstr "Найти и заменить текст в объекте"
@@ -10196,6 +10348,10 @@ msgstr "Заменено: {}"
 #: crates/ui-egui/src/parameters.rs
 msgid "Find:"
 msgstr "Найти:"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Finding elements…"
+msgstr "Поиск элементов…"
 
 #: crates/ui-egui/src/inquiry.rs
 msgid "Finds {} in the library, not elements."
@@ -11154,6 +11310,7 @@ msgstr "Отступ от элемента"
 msgid "Gate Valve"
 msgstr "Задвижка"
 
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 msgid "General"
@@ -11177,6 +11334,7 @@ msgstr "Типовая аннотация"
 msgid "Generic Panel"
 msgstr "Типовая панель"
 
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/lib.rs
 msgid "Geometry"
 msgstr "Геометрия"
@@ -11717,6 +11875,7 @@ msgstr "Расчётная температура для отопления"
 
 #: crates/parametric/src/object.rs
 #: crates/ui-egui/src/document_3d.rs
+#: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
@@ -11954,6 +12113,10 @@ msgstr "Собственный и этажом ниже"
 #: crates/ui-egui/src/objects.rs
 msgid "Home and one story up"
 msgstr "Собственный и этажом выше"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Home story"
+msgstr "Собственный этаж"
 
 #: crates/ui-egui/src/objects.rs
 msgid "Home story only"
@@ -12266,6 +12429,7 @@ msgstr "IFC GlobalId"
 msgid "IFC Survey"
 msgstr "Обзор IFC"
 
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 #: crates/ui-egui/src/select_title_block/view.rs
@@ -12428,6 +12592,10 @@ msgstr "Импорт параметров"
 #: crates/core/src/commands.rs
 msgid "Import Standard"
 msgstr "Импорт стандарта"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Import XML…"
+msgstr "Импорт XML…"
 
 #: crates/ui-egui/src/objects/import.rs
 msgid "Import fixed geometry at the default dimensions"
@@ -12736,6 +12904,10 @@ msgstr "Вставить значение"
 msgid "Insertion point"
 msgstr "Точка вставки"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Inside"
+msgstr "Внутри"
+
 #: crates/ui-egui/src/objects.rs
 msgid "Inside frame · mm"
 msgstr "В свету коробки · мм"
@@ -12921,6 +13093,10 @@ msgstr "Сохранить положение на исходном виде. Э
 msgid "Invalid Dimensions"
 msgstr "Недопустимые размеры"
 
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "Invalid OpenArchiStudio criteria set XML."
+msgstr "Некорректный XML-файл набора критериев OpenArchiStudio."
+
 #: crates/ui-egui/src/canvas.rs
 msgid "Invalid coordinates"
 msgstr "Неверные координаты"
@@ -12938,9 +13114,17 @@ msgstr "Невидимая"
 msgid "Is"
 msgstr "Совпадает"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Is empty"
+msgstr "пусто"
+
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "Is not"
 msgstr "Не совпадает"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Is not empty"
+msgstr "не пусто"
 
 #: crates/ui-egui/src/editor/temp_hide.rs
 #: crates/ui-egui/src/footer.rs
@@ -13506,6 +13690,7 @@ msgid "Latitude, longitude"
 msgstr "Широта, долгота"
 
 #: crates/model/src/schedule.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/project_layers.rs
@@ -13688,7 +13873,6 @@ msgstr "Не импортировать параметр из файла."
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/select_title_block.rs
-#: crates/ui-rune/src/object/props/symbol.rs
 msgid "Left"
 msgstr "Слева"
 
@@ -13886,6 +14070,10 @@ msgstr "Имя библиотечного элемента"
 #: crates/ui-egui/src/objects/import.rs
 msgid "Library dependency"
 msgstr "Зависимость"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Library object"
+msgstr "Библиотечный объект"
 
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/objects/replace.rs
@@ -14818,6 +15006,7 @@ msgstr "Поля не оставляют места для печати."
 
 #: crates/model/src/materials.rs
 #: crates/model/src/model.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/info_box.rs
 #: crates/ui-egui/src/steel.rs
 msgid "Mark"
@@ -14867,6 +15056,7 @@ msgid "Marker"
 msgstr "Маркер"
 
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Marquee"
 msgstr "Рамка выделения"
@@ -14957,6 +15147,10 @@ msgstr "Только слово целиком"
 #: crates/ui-egui/src/lib.rs
 msgid "Matched properties: applied type '{}' to {} element(s)"
 msgstr "Свойства скопированы. Тип «{}» применён к элементам ({} шт.)"
+
+#: crates/ui-egui/src/find_select/query.rs
+msgid "Matches"
+msgstr "Найдено"
 
 #: crates/model/src/schedule.rs
 #: crates/model/src/takeoff.rs
@@ -15390,6 +15584,7 @@ msgstr "Режим"
 #: crates/model/src/materials.rs
 #: crates/ui-egui/src/assistant.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/fillpatterns.rs
 #: crates/ui-egui/src/stairtype.rs
@@ -15950,6 +16145,10 @@ msgstr "Тиражировать"
 msgid "Multistorey"
 msgstr "Многоэтажная"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "My criteria sets"
+msgstr "Мои Наборы Критериев"
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "My presets"
 msgstr "Мои наборы"
@@ -15983,6 +16182,7 @@ msgstr "НЕ ЗАМКНУТО"
 #: crates/ui-egui/src/editor/types_dialog.rs
 #: crates/ui-egui/src/editor/work_plane.rs
 #: crates/ui-egui/src/electrical.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/layouts.rs
@@ -16530,6 +16730,7 @@ msgid "No markers"
 msgstr "Без окончаний"
 
 #: crates/ui-egui/src/attributes.rs
+#: crates/ui-egui/src/find_select/palette.rs
 msgid "No matches"
 msgstr "Нет совпадений"
 
@@ -16568,7 +16769,7 @@ msgstr "Выберите параметр слева и добавьте кно�
 msgid "No place, and no projected system of EPSG's, matches."
 msgstr "Подходящих мест и проекционных систем EPSG не найдено."
 
-#: crates/ui-egui/src/archicad/actions.rs
+#: crates/ui-egui/src/canvas/owners.rs
 msgid "No plan for this selection"
 msgstr "Для выбранных элементов нет плана"
 
@@ -17202,6 +17403,10 @@ msgstr "Числом"
 msgid "OK"
 msgstr "ОК"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "OR"
+msgstr "ИЛИ"
+
 #: crates/model/src/model.rs
 msgid "OSB"
 msgstr "ОСП"
@@ -17210,6 +17415,7 @@ msgstr "ОСП"
 #: crates/ui-egui/src/archicad.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/tabs.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/info_box.rs
 #: crates/ui-egui/src/objects/replace.rs
 #: crates/ui-egui/src/objects.rs
@@ -17320,6 +17526,7 @@ msgid "Object lettering"
 msgstr "Надписи объекта"
 
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-rune/src/object/dialogs/category.rs
 msgid "Object name"
 msgstr "Название объекта"
@@ -18086,6 +18293,10 @@ msgstr "Смещение контура: введите число в {}"
 msgid "Outlines only"
 msgstr "Только контур"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Outside"
+msgstr "Снаружи"
+
 #: crates/ui-egui/src/canvas.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairgrips.rs
@@ -18333,6 +18544,7 @@ msgstr "Граней на оборот"
 msgid "Panels: {}"
 msgstr "Панели: {}"
 
+#: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
 msgid "Paper"
 msgstr "Бумага"
@@ -19253,6 +19465,10 @@ msgstr "Укажите две точки направляющей линии"
 msgid "Pick two references or more, then click where the dimension goes."
 msgstr "Выберите минимум две привязки и укажите место размера."
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Pick up criteria with Alt+click"
+msgstr "Удерживая Alt, щёлкните по элементу, чтобы взять его параметры для поиска"
+
 #: crates/ui-egui/src/editor/document.rs
 msgid "Pick…"
 msgstr "Выбрать…"
@@ -19967,6 +20183,7 @@ msgstr "Разместить на рабочей плоскости"
 
 #: crates/ui-egui/src/cad.rs
 #: crates/ui-egui/src/clouds.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/links.rs
 msgid "Positioning"
 msgstr "Размещение"
@@ -20471,6 +20688,7 @@ msgstr "Проект…"
 
 #: crates/ui-egui/src/archicad.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-rune/src/ui/properties.rs
 msgid "Properties"
@@ -21328,6 +21546,7 @@ msgstr "Запомнить ключ"
 #: crates/ui-egui/src/classification.rs
 #: crates/ui-egui/src/codes.rs
 #: crates/ui-egui/src/favorites.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/graphics.rs
 #: crates/ui-egui/src/groups.rs
@@ -21468,6 +21687,10 @@ msgstr "Удалить последнюю"
 msgid "Remove last interior grid"
 msgstr "Удалить последнюю внутреннюю линию сетки"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Remove matches from selection"
+msgstr "Снять выделение с найденных элементов"
+
 #: crates/ui-egui/src/browser_org.rs
 msgid "Remove the Level"
 msgstr "Удалить уровень"
@@ -21571,6 +21794,7 @@ msgstr "Переименовать тип"
 msgid "Rename to"
 msgstr "Переименовать в"
 
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/templates.rs
 #: crates/ui-egui/src/typeprops.rs
 msgid "Rename…"
@@ -22058,7 +22282,6 @@ msgstr "Коньковая доска"
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/spots.rs
-#: crates/ui-rune/src/object/props/symbol.rs
 msgid "Right"
 msgstr "Справа"
 
@@ -22419,6 +22642,7 @@ msgid "Rotated rectangle: draw an edge, then set the width"
 msgstr "Укажите начало и конец стороны, затем ширину прямоугольника"
 
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
@@ -22633,6 +22857,7 @@ msgid "Sash Count"
 msgstr "Число створок"
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/publisher.rs
 #: crates/ui-egui/src/standards.rs
@@ -22713,6 +22938,10 @@ msgstr "Сохранить как вариант"
 #: crates/ui-rune/src/discipline/reinforce.rs
 msgid "Save as:"
 msgstr "Сохранить как:"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Save as…"
+msgstr "Сохранить как…"
 
 #: crates/ui-egui/src/codes.rs
 msgid "Save changes in {}"
@@ -23002,6 +23231,7 @@ msgid "Scroll with the mouse wheel"
 msgstr "Прокрутка колёсиком мыши"
 
 #: crates/ui-egui/src/classification.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/objects/replace.rs
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-rune/src/discipline/mapsystem.rs
@@ -23355,6 +23585,10 @@ msgstr "Выбрать по ID"
 msgid "Select by ID: select elements by their IDs, GUIDs or IFC GlobalIds, as many as you paste, and show them"
 msgstr "Выбрать по ID. Вставьте один или несколько ID, GUID или IFC GlobalId для выбора и показа элементов"
 
+#: crates/ui-egui/src/lib.rs
+msgid "Select by criteria in this view"
+msgstr "Выбрать элементы на этом виде по критериям"
+
 #: crates/ui-egui/src/editor/selection.rs
 msgid "Select elements by face in plans and elevations."
 msgstr "Выбирайте элементы по грани на планах и фасадах."
@@ -23502,6 +23736,10 @@ msgstr "Сначала выберите объекты для копирован
 #: crates/ui-rune/src/object/tools/modify.rs
 msgid "Select what {} takes first."
 msgstr "Сначала выберите объекты для команды «{}»."
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Selected"
+msgstr "Выбрано"
 
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Selected elements only"
@@ -24284,6 +24522,7 @@ msgid "Site and Climate"
 msgstr "Площадка и климат"
 
 #: crates/ui-egui/src/editor/connectors.rs
+#: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/linestyles/creator.rs
 #: crates/ui-egui/src/linestyles/markers.rs
 #: crates/ui-egui/src/properties.rs
@@ -25183,6 +25422,10 @@ msgstr "Запуск"
 msgid "Starts below the top"
 msgstr "Начало ниже верха"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Starts with"
+msgstr "начинается с"
+
 #: crates/ui-egui/src/project_layers.rs
 msgid "State"
 msgstr "Статус"
@@ -25605,6 +25848,7 @@ msgid "Suppress trailing 0's"
 msgstr "Скрывать конечные нули"
 
 #: crates/model/src/schedule.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/materials.rs
 msgid "Surface"
 msgstr "Поверхность"
@@ -25691,6 +25935,10 @@ msgstr "Поверхность, {}"
 #: crates/ui-rune/src/app/workplane.rs
 msgid "Surface, {}°"
 msgstr "Поверхность, {}°"
+
+#: crates/ui-egui/src/find_select/palette.rs
+msgid "Surfaces and materials"
+msgstr "Покрытия и материалы"
 
 #: crates/ui-egui/src/archicad.rs
 msgid "Surfaces…"
@@ -26183,11 +26431,14 @@ msgstr "Пробное размещение"
 #: crates/core/src/commands.rs
 #: crates/parametric/src/object.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor/text_types.rs
 #: crates/ui-egui/src/editor.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/materials.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/parameters.rs
+#: crates/ui-rune/src/object/props/form.rs
 #: crates/ui-rune/src/object/props/symbol.rs
 msgid "Text"
 msgstr "Текст"
@@ -26603,6 +26854,18 @@ msgstr "Состояние порта управления проектом (ope
 msgid "The copy is already on the reference level. Use Aligned to Same Place."
 msgstr "Копия уже на опорном уровне. Выберите вставку в то же место."
 
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "The criteria file exceeds 8 MiB."
+msgstr "Размер файла критериев превышает 8 МиБ."
+
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "The criteria set contains a character that XML cannot represent."
+msgstr "В наборе критериев есть недопустимый для XML символ."
+
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "The criteria sets have changed. Reopen Find and Select."
+msgstr "Наборы критериев изменились. Заново откройте панель «Найти и Выбрать»."
+
 #: crates/model/src/codes.rs
 msgid "The current each cable carries, the corrections for heat, grouping and soil, voltage drop, cable sizes and breakers."
 msgstr "Допустимые токи кабелей, поправки на температуру, группировку и грунт, падение напряжения, сечения и автоматические выключатели."
@@ -26697,6 +26960,10 @@ msgstr "Категории файла:"
 #: crates/ui-rune/src/app/cowork.rs
 msgid "The files with that message weren't ones the assistant takes"
 msgstr "Ассистент не поддерживает форматы вложений этого сообщения"
+
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "The first criterion must be the element type."
+msgstr "Первым критерием должен быть тип элемента."
 
 #: crates/ui-egui/src/cowork.rs
 msgid "The first guest hosts the session; the others move there"
@@ -27389,6 +27656,10 @@ msgstr "Подложка вида «{}»"
 #: crates/model/src/codes.rs
 msgid "The utility's service categories by supply system and use: the load or demand of each, with its breaker and cables."
 msgstr "Категории подключения по системе питания и назначению, установленная или расчётная мощность, автоматы и кабели."
+
+#: crates/ui-egui/src/find_select/query.rs
+msgid "The view changed. Run the search again."
+msgstr "Вид изменился. Повторите поиск."
 
 #: crates/ui-egui/src/sketch3d.rs
 msgid "The view is edge-on to the sketch's plane: turn it to pick on it."
@@ -28591,6 +28862,8 @@ msgstr "Последовательности из двух или трёх кл�
 #: crates/ui-egui/src/editor/edit_label.rs
 #: crates/ui-egui/src/editor/nested.rs
 #: crates/ui-egui/src/editor/types_dialog.rs
+#: crates/ui-egui/src/editor.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/parameters.rs
@@ -29021,6 +29294,10 @@ msgstr "Несохранённые изменения"
 msgid "Unshaped Top"
 msgstr "Исходная верхняя поверхность"
 
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "Unsupported criteria set file."
+msgstr "Формат файла наборов критериев не поддерживается."
+
 #: crates/ui-egui/src/plugin_form.rs
 msgid "Unsupported field: {}"
 msgstr "Неподдерживаемое поле: {}"
@@ -29256,6 +29533,7 @@ msgstr "В·А"
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/sketch_dims.rs
 #: crates/ui-egui/src/editor/types_dialog.rs
+#: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-egui/src/templates.rs
 #: crates/ui-egui/src/typeprops.rs
@@ -29756,6 +30034,10 @@ msgstr "Унитаз"
 msgid "Waist thickness"
 msgstr "Толщина марша"
 
+#: crates/ui-egui/src/find_select/query.rs
+msgid "Wait for the view to finish drawing"
+msgstr "Дождитесь окончания отрисовки вида"
+
 #: crates/ui-egui/src/stairtype.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Walk Line Arrow"
@@ -29835,6 +30117,7 @@ msgstr "Стена, задававшая границу, удалена. Лин�
 msgid "Wall: each click builds a wall; Enter or Esc ends the chain"
 msgstr "Стена: укажите точки стены. Enter или Esc завершает цепочку."
 
+#: crates/ui-egui/src/find_select/sets.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/sketch.rs
 #: crates/ui-egui/src/view_house.rs
@@ -30524,6 +30807,10 @@ msgstr "Вчера"
 msgid "You are in {}'s session. Your edits go to the host; the project stays read-only here when the session ends."
 msgstr "Вы в сеансе пользователя {}. Изменения передаются организатору. После завершения сеанса проект будет доступен только для чтения."
 
+#: crates/ui-egui/src/find_select/sets.rs
+msgid "You can keep up to 512 criteria sets."
+msgstr "Можно сохранить не более 512 наборов критериев."
+
 #: crates/ui-egui/src/cowork/door.rs
 #: crates/ui-rune/src/app/cowork/door.rs
 msgid "You host the Co-Work session now. The project is your copy of it: save it as a file of your own"
@@ -30818,6 +31105,7 @@ msgid "`{}` is required"
 msgstr "Заполните поле «{}»"
 
 #: crates/ui-rune/src/object/props/connector.rs
+#: crates/ui-rune/src/object/props/form.rs
 #: crates/ui-rune/src/object/props/nested.rs
 #: crates/ui-rune/src/object/props/num.rs
 #: crates/ui-rune/src/object/props/own.rs
@@ -32159,6 +32447,7 @@ msgid "{} entrances are not on any building"
 msgstr "Входов вне контуров зданий: {}"
 
 #: crates/ui-egui/src/editor/extrusion.rs
+#: crates/ui-rune/src/object/props/form.rs
 msgid "{} faces, placed by formulas"
 msgstr "{} граней, положение задают формулы"
 
@@ -34147,6 +34436,11 @@ msgctxt "category-plural"
 msgid "Wires"
 msgstr "Провода"
 
+#: crates/ui-egui/src/find_select/palette.rs
+msgctxt "find-select"
+msgid "Selection"
+msgstr "Выборка"
+
 #: crates/ui-egui/src/archicad.rs
 msgctxt "menu"
 msgid "Document"
@@ -35031,3 +35325,6 @@ msgstr "Верх"
 #: crates/ui-rune/src/tooling.rs:490
 #~ msgid "{}: the project has no family to place; load one first."
 #~ msgstr "{}: в проекте нет объектов для размещения. Сначала загрузите объект."
+#: crates/ui-egui/src/find_select/palette.rs
+#~ msgid "Selection"
+#~ msgstr "Выделение"

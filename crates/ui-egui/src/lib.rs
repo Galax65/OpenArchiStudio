@@ -49,6 +49,7 @@ mod favorites;
 mod fillpatterns;
 mod filter;
 mod find;
+mod find_select;
 mod finishes;
 mod fly;
 mod footer;
@@ -772,11 +773,15 @@ pub struct BimApp {
     /// What `element_json` says of the elements the palette has shown, of the model it was found in (`BimApp::elements_json`):
     /// the palette reads it every frame, and a component's room costs its level's room boundaries.
     palette_json: RefCell<Option<KeptJson>>,
+    /// Common instance fields of the exact selection shown in Properties.
+    palette_fields: properties::Selected,
     /// File > Settings, while open, at its page; the settings file, when the app was given one, and what it holds; the
     /// theme it asks for, put in force on the next frame.
     settings_page: Option<settings::Page>,
     /// Find (Ctrl+F), while it's open: what is typed in it.
     find: Option<String>,
+    find_select: Option<find_select::Palette>,
+    find_region: Option<find_select::Region>,
     /// The project's scale, the tools and panels the user took out, whether Edit Tools is on, and the kept presets
     /// (`presets.rs`); with what Settings' preset name field holds and why the last save was refused.
     scale: presets::Scale,
@@ -1119,6 +1124,7 @@ pub struct BimApp {
     /// Where the Options Bar was drawn last frame, for a view's navigation bar to keep clear of it (nothing when it isn't there).
     options_rect: Rect,
     canvas: canvas::Canvas,
+    plan_queries: canvas::PlanQueries,
     orbit: orbit::Orbit,
     /// Which 3D view the 3D tab shows: a view's id, or none for the default `{3D}` (made when it is first changed). Set by
     /// opening a camera view (`open_3d`), as Revit's 3D views each have their own tab.
@@ -2005,6 +2011,7 @@ impl BimApp {
             text_colour: None,
             palette_filter: None,
             palette_json: RefCell::new(None),
+            palette_fields: Default::default(),
             scan_contrast: footer::HIGH_CONTRAST,
             scan_memory_mb: None,
             scan_points: None,
@@ -2031,6 +2038,8 @@ impl BimApp {
             ribbon_bottom: Pos2::ZERO,
             settings_page: None,
             find: None,
+            find_select: None,
+            find_region: None,
             scale: presets::Scale::default(),
             tools_hidden: BTreeSet::new(),
             panels_hidden: BTreeSet::new(),
@@ -2229,6 +2238,7 @@ impl BimApp {
             measured: None,
             options_rect: Rect::NOTHING,
             canvas: canvas::Canvas::default(),
+            plan_queries: canvas::PlanQueries::default(),
             bench: None,
             frames: None,
             frame_limit: pacing::Limit::Auto,
@@ -2438,6 +2448,7 @@ impl BimApp {
         }
         // After that check: a reply that came as the project was replaced is not for the new one (`State::project_replaced`).
         self.poll_assistant(ctx);
+        self.poll_plan_query(ctx);
         self.keep_rehost();
     }
 
@@ -2985,6 +2996,7 @@ impl BimApp {
         self.palette_windows(&ctx);
         self.drag_and_drop(&ctx);
         self.warning(&ctx);
+        self.find_select_window(&ctx);
         self.dialogs(&ctx);
         self.find_window(&ctx);
         // What Edit Tools ticked or cleared, on the ribbon or in the Tools palette.
@@ -3007,6 +3019,9 @@ impl BimApp {
             titlebar::frame(ui);
         }
         self.start_dialogs(&ctx, frame);
+        if self.plan_queries.unsent() {
+            ctx.request_repaint();
+        }
         self.in_frame = false;
     }
 
@@ -3940,11 +3955,18 @@ impl BimApp {
 
     /// Both menus query the same core matching logic. View candidates come from the
     /// active view, including temporary visibility; the project scope omits that limit.
-    fn select_instances(&mut self, mut params: Value, scope: context::InstanceScope) {
+    fn select_instances(&mut self, params: Value, scope: context::InstanceScope) {
         if scope == context::InstanceScope::View {
+            return self.select_shown_instances(params);
+        }
+        self.apply_instances(params, None);
+    }
+
+    fn apply_instances(&mut self, mut params: Value, within: Option<&BTreeSet<Id>>) {
+        self.plan_queries = Default::default();
+        if let Some(within) = within {
             // The linked view model may draw linked ids; project selection contains only local instances.
-            params["within"] =
-                json!(self.shown().into_iter().filter(|id| self.session.model.elements.contains_key(id)).collect::<Vec<_>>());
+            params["within"] = json!(within.iter().copied().filter(|id| self.session.model.elements.contains_key(id)).collect::<Vec<_>>());
         }
         if let Some(reply) = self.run("select_instances", params) {
             let found = reply["ids"].as_array().map(|ids| ids.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
@@ -3986,14 +4008,15 @@ impl BimApp {
     /// What the open view shows: what a plan draws, in its view range and crop region; what a
     /// section or an elevation cuts and what its picture shows past its line; in 3D, the whole
     /// model but for what is hidden. Nothing on a sheet or in a schedule has a type to select.
-    fn shown(&mut self) -> BTreeSet<Id> {
+    fn select_shown_instances(&mut self, params: Value) {
         let m = self.view_model();
         let owners = |d: render::Drawing| d.owners.into_iter().flatten().collect::<BTreeSet<Id>>();
         // Fitted at any size: what a view shows doesn't depend on it.
         let (w, h) = (1600, 1000);
-        match self.sheet {
-            Sheet::Plan(level) => owners(render::plan(&m, level, w, h)),
-            Sheet::Ceiling(level) => owners(render::ceiling_plan(&m, level, w, h)),
+        let within = match self.sheet {
+            Sheet::Plan(level) | Sheet::Ceiling(level) => {
+                return self.plan_instances(m, level, matches!(self.sheet, Sheet::Ceiling(_)), params);
+            }
             Sheet::Section(id) => {
                 let view = render::section_fit(&m, id, w, h);
                 // ponytail: the picture leaves out what's hidden behind something nearer; test the
@@ -4007,7 +4030,8 @@ impl BimApp {
                 m.elements.keys().copied().filter(|id| look.shows(*id)).collect()
             }
             Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => BTreeSet::new(),
-        }
+        };
+        self.apply_instances(params, Some(&within));
     }
 
     /// The material the Paint tool lays: the one picked while the library has it, else the library's first.
@@ -4849,21 +4873,31 @@ impl BimApp {
     }
 
     /// Whether nothing is being made for what the window shows: no plan or 3D scene on a worker, nothing waited for.
-    pub(crate) fn settled(&self) -> bool {
-        !self.canvas.drawing.busy()
-            && self.orbit.waiting.is_none()
-            && !self.orbit.busy()
-            && !self.opening_busy()
-            && self.cloud_reading.is_none()
-            && !(matches!(self.sheet, Sheet::Section(_)) && self.cut.busy())
-            // The 3D view's picture is of the model as it is now, with what its links build: its scene made, on the card and drawn.
-            && !self.paper.busy()
-            && !self.calculation.pending(&self.session.model, self.sheet)
-            && match self.sheet{
-                Sheet::View3D => self.vector_document().map_or_else(||self.orbit.shows(&self.session.model)||self.orbit.shows(&self.session.seen()),|id|self.paper.shows(&self.session.model,id)),
-                Sheet::Paper(id)=>self.paper.shows(&self.session.model,id),
-                _=>true,
+    pub(crate) fn settled(&mut self) -> bool {
+        if self.find_select.as_ref().is_some_and(find_select::Palette::busy)
+            || self.plan_queries.busy()
+            || self.opening_busy()
+            || self.cloud_reading.is_some()
+            || self.calculation.pending(&self.session.model, self.sheet)
+        {
+            return false;
+        }
+        // A temporary isolate has its own model. Only its completed frame can
+        // signal readiness. An inactive view may still be winding down.
+        match self.sheet {
+            Sheet::View3D if self.vector_document().is_none() => {
+                let visible = self.view_model();
+                self.orbit.waiting.is_none() && !self.orbit.busy() && self.orbit.shows(&visible)
             }
+            Sheet::View3D => self.vector_document().is_some_and(|id| !self.paper.busy() && self.paper.shows(&self.session.model, id)),
+            Sheet::Paper(id) => !self.paper.busy() && self.paper.shows(&self.session.model, id),
+            Sheet::Section(_) => !self.cut.busy(),
+            Sheet::Plan(id) | Sheet::Ceiling(id) => {
+                let visible = self.view_model();
+                self.canvas.drawing.shows_plan_of(&visible, id) && self.canvas.plan_ready(id, matches!(self.sheet, Sheet::Ceiling(_)))
+            }
+            _ => true,
+        }
     }
 
     /// The first plan in a tab, as the Project Browser opens it.
@@ -5760,6 +5794,17 @@ impl BimApp {
                 .clicked()
             {
                 self.set_tool(Tool::Modify);
+            }
+            if big_button(
+                ui,
+                Icon::SelectById,
+                msg!("Find and Select"),
+                self.find_select.is_some(),
+                msg!("Select by criteria in this view"),
+            )
+            .clicked()
+            {
+                self.open_find_select();
             }
             if !self.selection.is_empty() {
                 let tip = msg!("Filter: keep some of the selection, by category or by the values of a parameter they all have");
@@ -8183,6 +8228,12 @@ impl BimApp {
                 let selected = self.active_object().map_or(self.selection.len(), |ed| ed.selected_count());
                 ui.label(format!(":{selected}"));
                 self.export_progress(ui);
+                if self.plan_queries.busy() {
+                    if ui.small_button(t("Cancel")).clicked() {
+                        self.plan_queries = Default::default();
+                    }
+                    ui.label(t("Drawing…"));
+                }
                 let (r, funnel) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::click());
                 icons::paint(ui.painter(), Icon::Filter, r, pal().icon);
                 funnel.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t("Filter Selection")));

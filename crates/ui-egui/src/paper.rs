@@ -22,12 +22,20 @@ use crate::lang::tf;
 use crate::style::pal;
 use crate::{BimApp, SCHEDULES, Sheet, Status, Tool};
 
+mod ink;
+#[cfg(test)]
+mod rename;
+
 /// The sheet on screen, between frames: its drawing and the pictures in it, and a view being
 /// dragged from a screen position at the initial zoom.
 #[derive(Default)]
 pub struct Papers {
     drawn: Option<(Arc<Model>, Id, Arc<Drawing>)>,
-    worker: Option<crate::view_worker::Latest<PaperKey, PaperOutput>>,
+    plans: Option<Arc<sheet::PlacedPlans>>,
+    worker: Option<crate::view_worker::Latest<PaperJob, PaperOutput>>,
+    previous: Option<Previous>,
+    reusable: bool,
+    ink: Option<ink::Frame>,
     pending: Option<PaperKey>,
     error: Option<String>,
     pub(crate) orbit_of: Option<Id>,
@@ -38,26 +46,121 @@ pub struct Papers {
 }
 
 type PaperKey = (Arc<Model>, Id);
-type PaperOutput = (Arc<Model>, Id, Option<Arc<Drawing>>);
-fn render_paper((m, id): PaperKey, cancel: &crate::view_worker::Cancel) -> Option<PaperOutput> {
+type Plans = Option<Arc<sheet::PlacedPlans>>;
+type PaperJob = (PaperKey, Option<ink::Request>, Plans);
+type PaperOutput = (Arc<Model>, Id, Option<Arc<Drawing>>, Plans, Option<ink::Frame>, bool);
+fn render_paper(((m, id), request, previous): PaperJob, cancel: &crate::view_worker::Cancel) -> Option<PaperOutput> {
     if cancel.cancelled() {
         return None;
     }
-    let drawing = match m.elements.get(id) {
-        Some(Element::View3D(v)) if v.document.is_some() => sheet::draw_view(&m, id, v.graphics.scale.unwrap_or(100.)),
-        _ => sheet::draw(&m, id),
+    let (drawing, plans) = match m.elements.get(id) {
+        Some(Element::View3D(v)) if v.document.is_some() => {
+            (sheet::draw_view(&m, id, v.graphics.scale.unwrap_or(100.)).map(Arc::new), None)
+        }
+        _ => match sheet::preview(&m, id, previous) {
+            Some((drawing, plans)) => (Some(drawing), Some(plans)),
+            None => (None, None),
+        },
     };
-    (!cancel.cancelled()).then(|| (m, id, drawing.map(Arc::new)))
+    let ink = match (&drawing, request) {
+        (Some(d), Some(request)) if !cancel.cancelled() && d.prims.len() >= 128 => request.prepare(d, cancel),
+        _ => None,
+    };
+    (!cancel.cancelled()).then(|| {
+        let reusable = drawing.as_deref().is_some_and(worth_keeping);
+        (m, id, drawing, plans, ink, reusable)
+    })
+}
+
+/// Architects often alternate two layouts. Keep one previous drawing and its
+/// textures together, but never pin a document revision by keeping a page.
+struct Previous {
+    model: std::sync::Weak<Model>,
+    id: Id,
+    drawing: Arc<Drawing>,
+    plans: Plans,
+    ink: Option<ink::Frame>,
+    pictures: Vec<TextureHandle>,
+}
+
+// Screen-space meshes have a separate limit in ink. Estimate vectors, the
+// spatial index and both CPU and GPU copies of the raster data on the worker.
+fn worth_keeping(d: &Drawing) -> bool {
+    fn cost(p: &Prim) -> usize {
+        match p {
+            Prim::Text { fallback, .. } => 512 + fallback.capacity() * size_of::<Prim>() + fallback.iter().map(cost).sum::<usize>(),
+            Prim::Line { pts, dash, .. } => 8 * pts.capacity() + dash.as_ref().map_or(0, |d| 4 * d.capacity()),
+            Prim::Image { rgba, .. } => 3 * rgba.capacity(),
+            Prim::Fill { rings, .. } => 24 * rings.capacity() + rings.iter().map(|r| r.capacity() * 8).sum::<usize>(),
+        }
+    }
+    const LIMIT: usize = 128 << 20;
+    let mut total = (size_of::<Prim>() + 128) * d.prims.capacity();
+    for p in &d.prims {
+        total += cost(p);
+        if total > LIMIT {
+            return false;
+        }
+    }
+    total <= LIMIT
 }
 
 impl Papers {
+    fn replace_page(
+        &mut self,
+        model: &Arc<Model>,
+        id: Id,
+        (drawing, plans): (Arc<Drawing>, Plans),
+        ink: Option<ink::Frame>,
+        pictures: Vec<TextureHandle>,
+        reusable: bool,
+    ) {
+        let old = self.drawn.replace((Arc::clone(model), id, drawing));
+        let plans = std::mem::replace(&mut self.plans, plans);
+        let ink = std::mem::replace(&mut self.ink, ink);
+        let pictures = std::mem::replace(&mut self.pictures, pictures);
+        let eligible = std::mem::replace(&mut self.reusable, reusable);
+        self.previous = old.and_then(|(prior, id, drawing)| {
+            (eligible
+                && Arc::ptr_eq(&prior, model)
+                && model.clouds.is_empty()
+                && (cfg!(test) || openarchistudio_core::memory::free().is_some_and(|b| b >= 1 << 30)))
+            .then(|| Previous { model: Arc::downgrade(model), id, drawing, plans, ink, pictures })
+        });
+    }
+
+    fn recall(&mut self, model: &Arc<Model>, id: Id) {
+        if let Some(page) = &self.previous {
+            if !page.model.ptr_eq(&Arc::downgrade(model)) {
+                self.previous = None;
+            } else if page.id == id
+                && let Some(page) = self.previous.take()
+            {
+                self.replace_page(model, id, (page.drawing, page.plans), page.ink, page.pictures, true);
+                self.error = None;
+            }
+        }
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.worker.as_ref().is_some_and(|w| w.busy())
     }
+    pub(crate) fn owners(&self, m: &Arc<Model>, id: Id) -> Option<Arc<Drawing>> {
+        self.drawn.as_ref().filter(|(active, key, _)| *key == id && Arc::ptr_eq(m, active)).map(|(_, _, d)| Arc::clone(d))
+    }
+
     pub(crate) fn shows(&self, m: &Arc<Model>, id: Id) -> bool {
         self.drawn.as_ref().is_some_and(|(active, key, _)| *key == id && Arc::ptr_eq(m, active))
     }
-    fn request(&mut self, ui: &mut Ui, rect: Rect, model: &Arc<Model>, id: Id) -> Option<Arc<Drawing>> {
+    fn request(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        model: &Arc<Model>,
+        id: Id,
+        capture: impl FnOnce() -> Option<ink::Request>,
+    ) -> Option<Arc<Drawing>> {
+        self.recall(model, id);
         if self.shows(model, id) {
             // Returning to a cached frame can supersede an unfinished request.
             if self.pending.take().is_some() {
@@ -66,27 +169,27 @@ impl Papers {
             return self.drawn.as_ref().map(|(_, _, d)| Arc::clone(d));
         }
         let done = if cfg!(test) {
-            render_paper((Arc::clone(model), id), &Default::default())
+            render_paper(((Arc::clone(model), id), capture(), self.plans.clone()), &Default::default())
         } else {
             let wake = ui.ctx().clone();
             let worker = self.worker.get_or_insert_with(|| crate::view_worker::Latest::new(render_paper, move || wake.request_repaint()));
             if !self.pending.as_ref().is_some_and(|(m, key)| *key == id && Arc::ptr_eq(m, model)) {
                 self.error = None;
                 self.pending = Some((Arc::clone(model), id));
-                worker.request((Arc::clone(model), id));
+                worker.request(((Arc::clone(model), id), capture(), self.plans.clone()));
             }
             if let Some(error) = worker.start().err().or_else(|| worker.take_error()) {
                 self.error = Some(error);
             }
             worker.take()
         };
-        if let Some((m, key, drawing)) = done
+        if let Some((m, key, drawing, plans, ink, reusable)) = done
             && key == id
             && Arc::ptr_eq(&m, model)
         {
             if let Some(d) = drawing {
                 self.pending = None;
-                self.pictures = d
+                let pictures: Vec<TextureHandle> = d
                     .prims
                     .iter()
                     .filter_map(|p| match p {
@@ -97,7 +200,8 @@ impl Papers {
                         _ => None,
                     })
                     .collect();
-                self.drawn = Some((m, key, Arc::clone(&d)));
+                let ink = ink.and_then(|frame| frame.bind(&pictures));
+                self.replace_page(&m, key, (Arc::clone(&d), plans), ink, pictures, reusable);
                 return Some(d);
             }
             self.error = Some(crate::lang::t("Error").into());
@@ -161,6 +265,10 @@ impl BimApp {
             }
             if ui.button(t(openarchistudio_i18n::msg!("Rebuild from model"))).clicked() {
                 self.paper.drawn = None;
+                self.paper.plans = None;
+                self.paper.previous = None;
+                self.paper.ink = None;
+                self.paper.worker = None;
                 self.paper.pending = None;
                 ui.close();
             }
@@ -169,7 +277,7 @@ impl BimApp {
                 ui.close();
             }
         });
-        let Some(d) = self.paper.request(ui, rect, &model, id) else { return };
+        let Some(d) = self.paper.request(ui, rect, &model, id, || None) else { return };
         let size = P2(f64::from(d.view.width) / DENSITY, f64::from(d.view.height) / DENSITY);
         let fit = |width, height| {
             let room = |n: u32, mm: f64| (f64::from(n) - 48.).max(1.) / mm.max(1.);
@@ -180,7 +288,7 @@ impl BimApp {
         let at = Place { origin: rect.min + vec2(x, y), k: (view.scale / DENSITY) as f32, paper: true, hide: None };
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0., Color32::WHITE);
-        let hovered = local.and_then(|(u, v)| d.pick(((u - x) / at.k, (v - y) / at.k), PICK / at.k));
+        let hovered = local.and_then(|(u, v)| d.pick_all_kept(((u - x) / at.k, (v - y) / at.k), PICK / at.k).first().copied());
         paint(&p, at, &d, &self.selection, hovered, self.thin, &[]);
         self.dimension_numbers(ui, &model, rect, &d, at);
         if let Tool::DetailLine(path) = &self.tool {
@@ -233,9 +341,6 @@ impl BimApp {
         // Where the pointer is on the paper, for the others in a Co-Work session.
         self.cowork_seen.pointer = local.map(|q| (id, view.mm(q)));
         let writing = self.writing();
-        let papers = &mut self.paper;
-        let Some(d) = papers.request(ui, rect, &model, id) else { return };
-        let pictures: Vec<TextureId> = papers.pictures.iter().map(TextureHandle::id).collect();
         // The drawing's pixels on screen: the paper's top left corner, k screen px a drawing px.
         let at = Place {
             origin: rect.min + vec2(view.px(P2(0.0, size.1)).0, view.px(P2(0.0, size.1)).1),
@@ -244,9 +349,16 @@ impl BimApp {
             hide: writing,
         };
         let drawn = |q: Pos2| ((q.x - at.origin.x) / at.k, (q.y - at.origin.y) / at.k);
-        let pick = |q: Pos2| d.pick(drawn(q), PICK / at.k);
+        // The worker has finished this drawing. Hover, drag and click can
+        // share its spatial index for the lifetime of the immutable page.
         let modify = self.tool == Tool::Modify;
-        let hovered = local.map(|(x, y)| rect.min + vec2(x, y)).filter(|_| modify && papers.drag.is_none()).and_then(pick);
+        let papers = &mut self.paper;
+        let mouse = local.map(|(x, y)| rect.min + vec2(x, y)).filter(|_| modify && papers.drag.is_none());
+        let p = ui.painter_at(rect);
+        let screen = ink::Screen::new(ui.ctx(), &p, at, self.thin);
+        let Some(d) = papers.request(ui, rect, &model, id, || screen.capture(&self.selection, mouse.map(drawn))) else { return };
+        let pick = |q: Pos2| d.pick_all_kept(drawn(q), PICK / at.k).first().copied();
+        let hovered = mouse.and_then(pick);
         // A view dragged moves by the paper between where it was pressed and where it's let go.
         if response.drag_started_by(PointerButton::Primary)
             && modify
@@ -269,11 +381,18 @@ impl BimApp {
             let delta = to - from;
             P2((f64::from(delta.x) / scale).round(), (-f64::from(delta.y) / scale).round())
         });
-        let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, pal().desk);
         let sheet_rect = Rect::from_two_pos(at.origin, rect.min + vec2(view.px(P2(size.0, 0.0)).0, view.px(P2(size.0, 0.0)).1));
         p.rect(sheet_rect, 0.0, Color32::WHITE, Stroke::new(1.0, pal().border), StrokeKind::Outside);
-        paint(&p, at, &d, &self.selection, hovered, self.thin, &pictures);
+        if let Some(frame) = &self.paper.ink
+            && frame.matches(&screen, &self.selection, hovered)
+            && p.opacity() == 1.
+        {
+            frame.paint(&p);
+        } else {
+            let pictures: Vec<TextureId> = self.paper.pictures.iter().map(TextureHandle::id).collect();
+            paint(&p, at, &d, &self.selection, hovered, self.thin, &pictures);
+        }
         if let Some(s) = openarchistudio_core::browser::layouts::settings(&model, id) {
             let [left, bottom, right, top] = s.area(size);
             let xy = |x: f64, y: f64| {

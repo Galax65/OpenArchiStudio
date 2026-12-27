@@ -554,6 +554,9 @@ fn an_image_fill_is_taken_in_small_and_shows_in_place_of_a_surfaces_patterns() {
     let d = openarchistudio_core::render::draw(&s.model, 100000, view);
     let pictures = pictures_of(&d, f);
     assert_eq!(pictures.len(), 1, "one picture over the floor");
+    assert!(d.plan_depends_on_window());
+    let outside = openarchistudio_core::render::draw(&s.model, 100000, View { cx: view.cx + 1_000_000., ..view });
+    assert!(pictures_of(&outside, f).is_empty() && outside.plan_depends_on_window());
     assert!(pictures[0].iter().all(|c| *c == Rgb(10, 120, 200)) && pictures[0].len() > 1000, "of the picture's colour");
     assert!(!inks(&d, f).1.contains(&Rgb(255, 0, 0)), "and no foreground lines");
     // Taken away, the patterns are back and the picture goes with it.

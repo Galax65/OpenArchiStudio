@@ -275,6 +275,9 @@ impl BimApp {
                     }
                     self.agents_toggle(ui);
                     ui.separator();
+                    if icon_button(ui, Icon::SelectById, msg!("Find and Select")).clicked() {
+                        self.open_find_select();
+                    }
                     if icon_button(ui, Icon::Search, "Find").clicked() {
                         self.find = Some(String::new());
                     }
@@ -474,6 +477,11 @@ impl BimApp {
     fn ac_menu(&mut self, ui: &mut Ui, tab: Tab) {
         ui.set_width(245.0);
         if tab == Tab::Modify {
+            if ui.button(t(msg!("Find and Select"))).clicked() {
+                self.open_find_select();
+                ui.close();
+            }
+            ui.separator();
             egui::containers::menu::SubMenuButton::new(t(msg!("Grouping"))).ui(ui, |ui| self.grouping_menu(ui));
             let mut action = None;
             ui.add_enabled_ui(self.order_available(), |ui| {

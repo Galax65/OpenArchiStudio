@@ -171,18 +171,18 @@ fn buffers<V: bytemuck::Pod>(
     if indices.is_empty() || (vertices.len() as u64 * stride).max(indices.len() as u64 * 4) > limit {
         return None;
     }
-    let buffer = |what: &str, size, usage| {
-        device.create_buffer(&wgpu::BufferDescriptor {
+    // Fill each run on creation. Reserve queue writes for later retinting,
+    // instead of staging every new vertex and index on the window's queue.
+    use wgpu::util::DeviceExt;
+    let buffer = |what: &str, contents, usage| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("{label} {what}")),
-            size,
+            contents,
             usage: usage | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
         })
     };
-    let v = buffer("vertices", vertices.len() as u64 * stride, wgpu::BufferUsages::VERTEX);
-    let i = buffer("indices", indices.len() as u64 * 4, wgpu::BufferUsages::INDEX);
-    pipeline.queue.write_buffer(&v, 0, bytemuck::cast_slice(vertices));
-    pipeline.queue.write_buffer(&i, 0, bytemuck::cast_slice(indices));
+    let v = buffer("vertices", bytemuck::cast_slice(vertices), wgpu::BufferUsages::VERTEX);
+    let i = buffer("indices", bytemuck::cast_slice(indices), wgpu::BufferUsages::INDEX);
     Some((v, i, count))
 }
 
@@ -289,6 +289,15 @@ impl Look {
             && (self.dark, self.ground, self.thin, self.hide) == (o.dark, o.ground, o.thin, o.hide)
     }
 
+    pub(crate) fn shifted(mut self, by: egui::Vec2) -> Self {
+        self.origin += by;
+        self
+    }
+
+    fn covers(&self, o: &Look) -> bool {
+        self.origin == o.origin && self.reach().contains_rect(o.clip)
+    }
+
     fn same_place(&self, o: &Look) -> bool {
         self.origin == o.origin && self.clip == o.clip
     }
@@ -346,6 +355,8 @@ struct Piece {
 #[derive(Default)]
 pub(crate) struct Retained {
     kept: Option<(Key, Kept)>,
+    placing: Option<Placement>,
+    dragging: bool,
     #[cfg(test)]
     pub(crate) built: u64,
     #[cfg(test)]
@@ -362,7 +373,58 @@ impl Clone for Retained {
     }
 }
 
+/// A dock resize leaves the plan intact. Only the screen-space snapping of
+/// its triangles needs finishing at the new origin after the pointer is up.
+struct Placement {
+    key: Key,
+    worker: crate::view_worker::Latest<(), Made>,
+}
+
 impl Retained {
+    pub(crate) fn placing(&self) -> bool {
+        self.placing.is_some()
+    }
+
+    pub(crate) fn stop_placing(&mut self) {
+        self.placing = None;
+        self.dragging = false;
+    }
+
+    pub(crate) fn align(&mut self, ctx: &Context, pipeline: &Arc<Pipeline>, d: &Arc<Drawing>, mut look: Look, shift: egui::Vec2) {
+        look.origin += shift;
+        let same = |key: &Key| Arc::ptr_eq(&key.drawing, d) && key.look.same_ink(&look);
+        if !matches!(&self.kept, Some((key, _)) if same(key) && !key.look.covers(&look)) {
+            self.stop_placing();
+            return;
+        }
+        self.dragging = ctx.input(|i| i.pointer.any_down());
+        if self.dragging {
+            self.placing = None;
+            return;
+        }
+        if !self.placing.as_ref().is_some_and(|p| same(&p.key) && p.key.look.same_place(&look)) {
+            let key = Key { drawing: Arc::clone(d), look };
+            let (selected, hovered) = self.tints();
+            let (pipeline, drawing, wake) = (Arc::clone(pipeline), Arc::clone(d), ctx.clone());
+            let worker = crate::view_worker::Latest::new(
+                move |(), cancel| make(&pipeline, Arc::clone(&drawing), look, &selected, hovered, &|| cancel.cancelled()),
+                move || wake.request_repaint(),
+            );
+            worker.request(());
+            self.placing = Some(Placement { key, worker });
+        }
+        if let Some(p) = &self.placing {
+            if let Some(made) = p.worker.take() {
+                self.adopt(made);
+            } else if p.worker.take_error().is_some() || p.worker.start().is_err() {
+                // A failed worker falls back to the regular painter at the exact position.
+                *self = Self::default();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            }
+        }
+    }
+
     /// Draws `d` through `p`, where `at` puts it, on a canvas whose top left is `base`, as [`canvas::paint`] would, from what is kept.
     /// Put anywhere else than its own place, what is kept of `d` is drawn moved rather than made again. False where it can't, and nothing is drawn.
     #[allow(clippy::too_many_arguments)]
@@ -382,9 +444,9 @@ impl Retained {
         if at.paper || p.opacity() != 1.0 || holds_picture(d) {
             return false;
         }
-        let look = Look::now(ctx, p, base, at.hide, thin);
-        let moved = at.k != 1.0 || at.origin != base;
-        let holds = |old: &Key| Arc::ptr_eq(&old.drawing, d) && old.look.same_ink(&look) && (moved || old.look.same_place(&look));
+        let moved = at.k != 1.0 || at.origin != base || self.dragging || self.placing();
+        let look = Look::now(ctx, p, if at.k == 1.0 { at.origin } else { base }, at.hide, thin);
+        let holds = |old: &Key| Arc::ptr_eq(&old.drawing, d) && old.look.same_ink(&look) && (moved || old.look.covers(&look));
         // Only the tints changed: the same triangles, their colours written where they are.
         if let Some((old, Kept::Mesh(mesh, tinted))) = &mut self.kept
             && holds(old)
@@ -452,6 +514,7 @@ impl Retained {
 
     /// What a worker made takes the place of what is kept.
     pub(crate) fn adopt(&mut self, made: Made) {
+        self.stop_placing();
         self.kept = Some((made.key, made.kept));
     }
 
@@ -995,11 +1058,11 @@ mod tests {
         app.theme_wanted = Some(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         let ctx = Context::default();
         let mut outputs: Vec<_> = (0..6).map(|i| step(&mut app, &ctx, i)).collect();
-        // The layout settles over the first frames, which moves the plan's view: on the card the frame shows the last drawing moved,
-        // which may round a pixel otherwise, until a worker brings the one for where it settled.
+        // A size-only change can settle on the retained drawing. The pixel
+        // comparison below still compares the complete window in both paths.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let mut i = 6;
-        while app.canvas.drawing.shown_drawing().map(|d| d.view) != app.canvas.current_view(level) {
+        while !app.canvas.plan_ready(level, false) {
             assert!(std::time::Instant::now() < deadline, "the worker published nothing");
             std::thread::sleep(std::time::Duration::from_millis(5));
             outputs.push(step(&mut app, &ctx, i));
@@ -1251,7 +1314,7 @@ mod tests {
         // The window's layout settles over its first frames, which is a view that moved too.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let mut i = 4;
-        while app.canvas.drawing.shown_drawing().unwrap().view != app.canvas.current_view(level).unwrap() {
+        while !app.canvas.plan_ready(level, false) {
             assert!(std::time::Instant::now() < deadline, "the worker published nothing");
             std::thread::sleep(std::time::Duration::from_millis(5));
             outputs.push(step(&mut app, &ctx, i));

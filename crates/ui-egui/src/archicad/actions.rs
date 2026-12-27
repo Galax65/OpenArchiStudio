@@ -90,15 +90,7 @@ impl BimApp {
     }
 
     pub(crate) fn ac_fit_selection(&mut self) {
-        if let Some((level, [lo, hi])) = openarchistudio_core::inquiry::shown(&self.session.model, &self.selection) {
-            let selected = self.selection.clone();
-            self.open_sheet(Sheet::Plan(level));
-            self.canvas.show(level, lo, hi);
-            self.selection = selected;
-            self.keep_visible_selection();
-        } else {
-            self.status = Status { text: t(msg!("No plan for this selection")).into(), error: true };
-        }
+        self.show_plan_selection(self.selection.clone(), true);
     }
 
     pub(super) fn ac_action_dialog(&mut self, ctx: &Context) {

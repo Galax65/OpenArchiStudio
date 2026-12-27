@@ -244,6 +244,11 @@ pub struct Drawing {
     /// A clear opening still picks the insert and, for filled walls,
     /// its host. A wall drawn only in outline has no face to pick here.
     apertures: Vec<(Id, Option<Id>, Vec<P2>)>,
+    /// World-space references of the openings drawn in this pass. A partial redraw deliberately
+    /// leaves reused openings absent: their current references can be read from the model.
+    opening_nodes: BTreeMap<Id, [P2; 5]>,
+    /// The plan omitted or placed something using the exact screen rectangle.
+    window_bound: bool,
     /// The pixels its image fills cover so far, held to [`MAX_IMAGE_FILL`].
     pictured: usize,
     /// Where its primitives are, for picking: made when it is first picked from, once it is finished.
@@ -263,6 +268,17 @@ fn ids_of(found: Vec<(Id, f64)>) -> Vec<Id> {
 }
 
 impl Drawing {
+    /// A canvas plan with no screen-dependent content can keep its geometry
+    /// through a dock resize. The canvas also checks the camera and margins.
+    pub fn plan_depends_on_window(&self) -> bool {
+        self.window_bound
+    }
+
+    /// The centre and both endpoints of each jamb, in the order of the plan's dimension references.
+    pub fn opening_nodes(&self, id: Id) -> Option<&[P2; 5]> {
+        self.opening_nodes.get(&id)
+    }
+
     /// Paint primitives in drawing order, paired with their top-level index for ownership and style.
     pub fn paint_prims(&self) -> impl DoubleEndedIterator<Item = (usize, &Prim)> {
         self.prims.iter().enumerate().flat_map(|(i, p)| p.paint().iter().map(move |p| (i, p)))
@@ -278,6 +294,8 @@ impl Drawing {
         d.parts = self.parts.clone();
         d.pens = self.pens.clone();
         d.apertures = self.apertures.clone();
+        d.opening_nodes = self.opening_nodes.clone();
+        d.window_bound = self.window_bound;
         d.notes = self.notes.clone();
         d.dimension_labels = self.dimension_labels.clone();
         d
@@ -323,6 +341,8 @@ impl Drawing {
             pattern_styles: std::collections::BTreeMap::new(),
             on_top: Vec::new(),
             apertures: Vec::new(),
+            opening_nodes: BTreeMap::new(),
+            window_bound: false,
             pictured: 0,
             grid: std::sync::OnceLock::new(),
             stages: Vec::new(),
@@ -350,6 +370,8 @@ impl Drawing {
         d.pattern_styles = self.pattern_styles.clone();
         d.on_top = self.on_top.clone();
         d.apertures = self.apertures.clone();
+        d.opening_nodes = self.opening_nodes.clone();
+        d.window_bound = self.window_bound;
         d.pictured = self.pictured;
         if self.regions.on() {
             d.regions = regions::Layers::new(self.regions.end(), None);
@@ -1983,34 +2005,103 @@ pub(crate) fn sin_cos_degrees(degrees: f64) -> (f32, f32) {
 }
 
 /// [`fit`] for a view turned `angle`: the points fitted as they lie on screen, the middle taken back to the model's.
-pub(crate) fn fit_turned(pts: &[P2], width: u32, height: u32, n: f64, angle: f64) -> View {
+#[cfg(test)]
+fn fit_turned(pts: &[P2], width: u32, height: u32, n: f64, angle: f64) -> View {
     if angle == 0.0 {
         return fit(pts, width, height, n);
     }
     let on_screen: Vec<P2> = pts.iter().map(|p| turn(*p, angle)).collect();
-    let v = fit(&on_screen, width, height, n);
+    back_to_model(fit(&on_screen, width, height, n), angle)
+}
+
+fn back_to_model(v: View, angle: f64) -> View {
+    if angle == 0.0 {
+        return v;
+    }
     let c = turn(P2(v.cx, v.cy), -angle);
     View { cx: c.0, cy: c.1, angle, ..v }
+}
+
+/// Exact model extents in the plan's orientation. Only annotation heads,
+/// which can fit in the margins, still need testing against individual pixels.
+pub struct PlanFraming {
+    bounds: [P2; 2],
+    expanded: [P2; 2],
+    heads: Vec<P2>,
+    denominator: f64,
+    angle: f64,
+}
+
+impl PlanFraming {
+    pub fn measure(m: &Model, level: impl Key, ceiling: bool) -> Self {
+        let level = m.guid(level);
+        let n = scale_of(m, level);
+        let (points, heads) = plan_bounds(m, level, n, ceiling);
+        Self::from_points(points, heads, n, view_angle(m, level))
+    }
+
+    fn from_points(mut points: Vec<P2>, heads: Vec<P2>, denominator: f64, angle: f64) -> Self {
+        if angle != 0.0 {
+            for p in &mut points {
+                *p = turn(*p, angle);
+            }
+        }
+        let bounds = fit_limits(&points);
+        let expanded = if heads.is_empty() {
+            bounds
+        } else {
+            // An empty plan's default square is a fallback, not part of the drawing.
+            if !points.is_empty() {
+                points.clear();
+                points.extend(bounds);
+            }
+            points.extend(heads.iter().map(|&p| if angle == 0.0 { p } else { turn(p, angle) }));
+            fit_limits(&points)
+        };
+        Self { bounds, expanded, heads, denominator, angle }
+    }
+
+    pub fn fit(&self, width: u32, height: u32) -> View {
+        let frame = |bounds| back_to_model(fit_by(|_| bounds, width, height, self.denominator), self.angle);
+        let view = frame(self.bounds);
+        // A short label sitting entirely in the margin leaves the model in place.
+        if self.heads.iter().any(|p| {
+            let (x, y) = view.px(*p);
+            x < 1.0 || y < 1.0 || x > width as f32 - 1.0 || y > height as f32 - 1.0
+        }) {
+            return frame(self.expanded);
+        }
+        view
+    }
 }
 
 /// Where [`plan`] and [`ceiling_plan`] stand the view of `level` to fit it into `width` x `height` px, without drawing it: what
 /// a window asks of a plan it fits, a tower's storey being a drawing of a hundred thousand primitives.
 pub fn plan_fit(m: &Model, level: impl Key, width: u32, height: u32, ceiling: bool) -> View {
-    let level = m.guid(level);
-    let n = scale_of(m, level);
-    let angle = view_angle(m, level);
-    let (mut points, heads) = plan_bounds(m, level, n, ceiling);
-    let view = fit_turned(&points, width, height, n, angle);
-    // The usual margin already fits short labels. Only expand the view when a head
-    // would be clipped, so changing a small annotation leaves the model in place.
-    if heads.iter().any(|p| {
-        let (x, y) = view.px(*p);
-        x < 1.0 || y < 1.0 || x > width as f32 - 1.0 || y > height as f32 - 1.0
-    }) {
-        points.extend(heads);
-        return fit_turned(&points, width, height, n, angle);
+    PlanFraming::measure(m, level, ceiling).fit(width, height)
+}
+
+#[test]
+fn plan_frame_fits_the_same_screen_limits_as_the_full_rotated_points_and_heads() {
+    let outline = vec![P2(-8000., -1000.), P2(12000., 300.), P2(11600., 5100.), P2(1900., -2100.)];
+    for angle in [0., 33.25, 90., -181.5] {
+        for points in [&[][..], outline.as_slice()] {
+            for heads in [vec![], vec![P2(600., 1000.)], vec![P2(31500., -1000.), P2(-100., 38000.)]] {
+                let frame = PlanFraming::from_points(points.to_vec(), heads.clone(), 100., angle);
+                for (width, height) in [(1, 1), (901, 443), (902, 444), (801, 1024)] {
+                    let mut expected = fit_turned(points, width, height, 100., angle);
+                    if heads.iter().any(|&p| {
+                        let (x, y) = expected.px(p);
+                        x < 1. || y < 1. || x > width as f32 - 1. || y > height as f32 - 1.
+                    }) {
+                        let all: Vec<_> = points.iter().chain(&heads).copied().collect();
+                        expected = fit_turned(&all, width, height, 100., angle);
+                    }
+                    assert_eq!(frame.fit(width, height), expected);
+                }
+            }
+        }
     }
-    view
 }
 
 /// The plan of `level` fitted into `width` x `height` px, as an image of it is made: with its name lettered at its bottom left.
@@ -2248,8 +2339,10 @@ pub fn sketch(m: &Model, view: View, id: Id, e: &Element) -> Drawing {
         }
         // Drawn at its sill, where the cut plane would pass through it whatever the plan's cut is.
         Element::Door(o) | Element::Window(o) => {
-            if let Some(w) = m.wall(o.host) {
-                opening(&mut d, m, e, o, w, m.own_base(w) + o.sill, true, &|_| false, true);
+            if let Some(w) = m.wall(o.host)
+                && let Some(h) = walls::hole(m, w, e, o)
+            {
+                opening(&mut d, m, e, o, w, h, m.own_base(w) + o.sill, true, &|_| false, true);
             }
         }
         Element::Stair(st) => stair(&mut d, m, st, st.level, &StairSubs::default(), false),
@@ -3507,6 +3600,8 @@ impl SectionOverlay {
             pattern_styles: b.pattern_styles.clone(),
             on_top: b.on_top.clone(),
             apertures: b.apertures.clone(),
+            opening_nodes: b.opening_nodes.clone(),
+            window_bound: b.window_bound,
             pictured: b.pictured,
             grid: std::sync::OnceLock::new(),
             stages: Vec::new(),
@@ -4557,15 +4652,32 @@ pub fn draw_near_kept(
     ceiling: bool,
     kept: Option<PlanKept>,
 ) -> (Drawing, PlanKept) {
-    let how = again::How {
-        key: m.guid(level),
-        view,
-        up: ceiling,
-        k: annotation(m, level, view),
-        n: scale_of(m, level),
-        titled: false,
-        near: near_box(&view),
-    };
+    draw_kept_region(m, level, view, ceiling, kept, near_box(&view))
+}
+
+/// The canvas at Zoom to Fit needs the whole floor anyway. Do not discard
+/// distant candidates or run the proximity test on each object: the same
+/// completed drawing will supply the set of selectable IDs for the floor.
+pub fn draw_fitted_kept(
+    m: &std::sync::Arc<Model>,
+    level: impl Key,
+    view: View,
+    ceiling: bool,
+    kept: Option<PlanKept>,
+) -> (Drawing, PlanKept) {
+    draw_kept_region(m, level, view, ceiling, kept, None)
+}
+
+fn draw_kept_region(
+    m: &std::sync::Arc<Model>,
+    level: impl Key,
+    view: View,
+    ceiling: bool,
+    kept: Option<PlanKept>,
+    near: Option<[f64; 4]>,
+) -> (Drawing, PlanKept) {
+    let how =
+        again::How { key: m.guid(level), view, up: ceiling, k: annotation(m, level, view), n: scale_of(m, level), titled: false, near };
     again::draw_kept(m, how, kept)
 }
 
@@ -4802,6 +4914,7 @@ fn scans(d: &mut Drawing, m: &Model, range: &PlanRange, look: &Look) {
             _ => None,
         })
         .collect();
+    d.window_bound |= !placed.is_empty();
     let step = view3d::every(placed.iter().map(|(_, _, c)| c.len()).sum());
     let (w, h) = (i64::from(d.view.width), i64::from(d.view.height));
     let (dot, half) = (view3d::DOT as i64, view3d::DOT as f64 / 2.0);
@@ -4935,6 +5048,8 @@ fn images(d: &mut Drawing, m: &Model, key: crate::ids::Guid, level: crate::ids::
         if im.front != front || im.level != level || im.view.is_some_and(|v| v != key) || !look.shows(id) {
             continue;
         }
+        // Even a picture just outside the old clip may come into view.
+        d.window_bound = true;
         d.own(Some(id));
         placed_picture(d, m, im);
     }
@@ -5135,6 +5250,7 @@ fn cad_imports(d: &mut Drawing, m: &Model, key: crate::ids::Guid, level: crate::
             continue;
         }
         let Some(cad) = m.cads.get(&ci.cad) else { continue };
+        d.window_bound = true;
         let place = crate::model::cad_place(ci);
         let Some([lo, hi]) = crate::dxf::union(view.map(|q| {
             let p = crate::model::cad_unplace(ci, q);
@@ -5239,7 +5355,7 @@ fn draw_plan_among(
     near: Option<[f64; 4]>,
 ) -> Drawing {
     let raw = plan_raw(m, key, view, up, k, n, among, near, None);
-    plan_finish(m, key, up, titled, raw.d, &raw.underlay)
+    plan_finish(m, key, up, titled, raw.d, &raw.underlay, &mut Default::default())
 }
 
 /// The passes of a plan's draw, in the order they draw: a primitive's pass is where a plan drawn again puts it ([`Drawing::stage`]).
@@ -5321,6 +5437,8 @@ pub(crate) struct Raw {
 
 /// What a plan drawn again draws again: its elements, those of them it draws again, and what it keeps of the draw before.
 pub(crate) struct Redraw<'a, 'b> {
+    /// Only the component pass can change, including the marks it draws.
+    pub(crate) free_only: bool,
     pub(crate) elements: Vec<(Id, &'a Element)>,
     pub(crate) only: std::collections::HashSet<Id>,
     /// The cut outlines of the draw before but for those of `only`.
@@ -5382,6 +5500,7 @@ pub(crate) fn plan_raw(
     d.pattern_styles = look.pattern_styles();
     let range = plan_range_of(m, key, level, up);
     let mut components = crate::component_geometry::Components::new(m);
+    let free_only = redraw.as_ref().is_some_and(|r| r.free_only);
     let (elements, only, kept, coloured_others, under_again, base) = match redraw {
         Some(r) => (r.elements, Some(r.only), Some(r.outlines), r.coloured, r.under, r.base),
         // Near the view only, where it asks: what lies farther draws nothing it shows.
@@ -5399,6 +5518,7 @@ pub(crate) fn plan_raw(
     // What it sees between its bottom and its view depth: drawn as the rest is, then lightened (its underlay).
     let mut underlay: std::collections::BTreeSet<Id> = std::collections::BTreeSet::new();
     let mut whole = look.sun.enabled();
+    d.window_bound |= whole;
     // The scans it sees, under all the rest; then its CAD drawings.
     d.stage(stage::BEHIND);
     if !up && under_again {
@@ -5536,7 +5656,6 @@ pub(crate) fn plan_raw(
         d.drawing(Some(id));
         let symbol = m.plan_symbol(id);
         let explicit = symbol.is_some_and(|s| s.stories != crate::project_layers::Stories::Relevant);
-        let mut pieces = components.pieces(c);
         let begin = d.prims.len();
         d.owner = Some(id);
         let definition = m.objects.get(&c.object).filter(|o| !o.symbols.is_empty());
@@ -5554,6 +5673,11 @@ pub(crate) fn plan_raw(
                     )
             }
         };
+        // A purely symbolic plan needs no placed triangles. For a projected
+        // instance the marks are its fallback when its projection is empty.
+        let projected = shown == Some(crate::project_layers::Representation::Projected);
+        let need_pieces = !up && !symbol_only || has_marks && projected;
+        let mut pieces = if need_pieces { components.pieces(c) } else { Vec::new() };
         if !up && !symbol_only && !pieces.is_empty() {
             let (bottom, top) = components.heights(c);
             if explicit || bottom < range.cut && top > range.depth || over_cut(m, e, &range, bottom) {
@@ -5579,10 +5703,7 @@ pub(crate) fn plan_raw(
         }
         // Its symbols are annotation of its level: in that level's plan and ceiling plan, whatever height its forms reach, at
         // the detail levels their Visibility Settings say (Medium and Fine, unless they say).
-        if has_marks
-            && (explicit || c.level == level)
-            && (symbol.is_none_or(|s| s.display != crate::project_layers::Representation::Projected) || pieces.is_empty())
-        {
+        if has_marks && (explicit || c.level == level) && (!projected || pieces.is_empty()) {
             let mut shown = m.component_marks_in(c, d.detail);
             if look.no_fill(id, false) {
                 shown.retain(|(mark, _)| !matches!(mark, crate::object::Mark::Fill { .. } | crate::object::Mark::Mask(_)));
@@ -5600,6 +5721,21 @@ pub(crate) fn plan_raw(
         if let Some(s) = symbol {
             symbol_lines(&mut d, m, begin, s);
         }
+    }
+    if free_only {
+        d.stage(0);
+        d.owner = None;
+        whole |= !d.notes.is_empty() || d.pictured != 0;
+        return Raw {
+            d,
+            underlay,
+            elements: elements.iter().map(|(id, _)| *id).collect(),
+            outlines: kept.unwrap_or_default(),
+            edges: Vec::new(),
+            rooms: room_boxes,
+            coloured: coloured_rooms,
+            whole,
+        };
     }
     // Shells as components are, and over that what the plane cuts of them, layer by layer.
     for (&id, e) in all().filter(|_| !up).filter(|(id, _)| shown(**id)) {
@@ -5941,16 +6077,20 @@ pub(crate) fn plan_raw(
             let symbol = m.plan_symbol(id);
             let mode = symbol.map_or(Representation::ProjectedOverhead, |s| s.display);
             let begin = d.prims.len();
-            let paint_gap = m.elements.id(o.host).is_none_or(|id| !look.no_fill(id, true))
-                && !walls::hole(m, w, e, o).is_some_and(|hole| reaches_floor(m, w, &hole, floor));
+            let Some(h) = walls::hole(m, w, e, o) else { continue };
+            let paint_gap = m.elements.id(o.host).is_none_or(|id| !look.no_fill(id, true)) && !reaches_floor(m, w, &h, floor);
             let flags = m.renovation_flags(&graphics, e);
             let visible = shown(id) && flags & crate::renovation::HIDE_SYMBOL == 0;
+            if visible {
+                // Use the nominal stations and faces of Model::reference_line, never the gap
+                // clipped by the cut plane. The centre is the object's datum, even on an arc.
+                let (axis, (ext, int)) = (w.axis(), walls::faces(m, w));
+                let [centre, start, end] = [m.opening_middle(o).0, h.s0, h.s1].map(|s| (axis.at(s, int), axis.at(s, ext)));
+                d.opening_nodes.insert(id, [(centre.0 + centre.1) * 0.5, start.0, start.1, end.0, end.1]);
+            }
             if mode != Representation::Overhead {
-                opening(&mut d, m, e, o, w, range.cut, visible, &|sub| graphics.hides(sub), paint_gap);
-                if shown(id)
-                    && flags & (crate::renovation::CROSS | crate::renovation::DEMOLISH_INFILL) != 0
-                    && let Some(h) = walls::hole(m, w, e, o)
-                {
+                opening(&mut d, m, e, o, w, h, range.cut, visible, &|sub| graphics.hides(sub), paint_gap);
+                if shown(id) && flags & (crate::renovation::CROSS | crate::renovation::DEMOLISH_INFILL) != 0 {
                     let a = w.axis();
                     let (u, v) = walls::faces_at(m, w, Some(range.cut));
                     let (s, t) = (h.s0.max(0.), h.s1.min(a.length()));
@@ -5966,7 +6106,7 @@ pub(crate) fn plan_raw(
                 }
             }
             if visible && !up && matches!(mode, Representation::ProjectedOverhead | Representation::Overhead) {
-                opening_over(&mut d, m, e, o, w, &range, mode == Representation::Overhead);
+                opening_over(&mut d, m, w, h, &range, mode == Representation::Overhead);
             }
             if let Some(s) = symbol {
                 symbol_lines(&mut d, m, begin, s);
@@ -6015,6 +6155,7 @@ pub(crate) fn plan_raw(
     // again or kept, so a plan drawn again letters its planes as the whole plan does.
     let named = lettered.traces.iter().any(|(id, ..)| matches!(m.elements.get(*id), Some(Element::RefPlane(rp)) if !rp.name.is_empty()));
     if named {
+        d.window_bound = true;
         let (pw, ph) = (d.view.width as f32, d.view.height as f32);
         let seen = |a: (f32, f32), b: (f32, f32)| a.0.max(b.0) >= 0.0 && a.0.min(b.0) <= pw && a.1.max(b.1) >= 0.0 && a.1.min(b.1) <= ph;
         for &(_, e) in elements.iter().filter(|(id, _)| shown(*id)) {
@@ -6395,6 +6536,7 @@ pub(crate) fn plan_finish(
     titled: bool,
     mut d: Drawing,
     underlay: &std::collections::BTreeSet<Id>,
+    witnesses: &mut crate::dims3d::Witnesses,
 ) -> Drawing {
     let view = d.view;
     let look = Look::of(m, key);
@@ -6414,7 +6556,7 @@ pub(crate) fn plan_finish(
         }
         .projector();
         let mm = f64::from(d.paper_density());
-        crate::dims3d::draw_projected(m, level, &k, &look, mm, &mut d);
+        crate::dims3d::draw_projected_kept(m, level, &k, &look, mm, &mut d, witnesses);
         d.own(None);
     }
     let crop = Crop::of(m, key).filter(|_| !up);
@@ -6522,8 +6664,7 @@ fn over_cut(m: &Model, e: &Element, r: &PlanRange, bottom: f64) -> bool {
 
 /// A door or a window all of it over a plan's cut plane and under its top, in a wall the plane cuts: seen from below, its
 /// jambs across the wall and a line along it between them, in projection; the wall isn't opened.
-fn opening_over(d: &mut Drawing, m: &Model, e: &Element, o: &Opening, w: &Wall, r: &PlanRange, entire: bool) {
-    let Some(h) = walls::hole(m, w, e, o) else { return };
+fn opening_over(d: &mut Drawing, m: &Model, w: &Wall, h: walls::Hole, r: &PlanRange, entire: bool) {
     if !entire && !(r.cut < h.bottom && h.bottom <= r.top) {
         return;
     }
@@ -7285,6 +7426,8 @@ fn image_fill(d: &mut Drawing, s: &Sampler, ring: &[P2], placed: (P2, f64)) {
     if ring.len() < 3 {
         return;
     }
+    // A fill outside this clip may become visible on the next resize.
+    d.window_bound = true;
     let part = std::mem::replace(&mut d.part, Part::Pattern);
     let pts: Vec<(f64, f64)> = ring.iter().map(|q| d.view.px(*q)).map(|(x, y)| (f64::from(x), f64::from(y))).collect();
     let (lo, hi) = pts
@@ -7403,9 +7546,16 @@ fn hatch(d: &mut Drawing, ring: &[P2], pattern: Pattern, u: P2, color: Rgb, gap:
     d.part = part;
 }
 
+fn crosses_clip(ring: &[P2], lo: P2, hi: P2) -> bool {
+    ring.iter().any(|q| q.0 < lo.0 || q.0 > hi.0 || q.1 < lo.1 || q.1 > hi.1)
+}
+
 fn hatching(d: &mut Drawing, ring: &[P2], pattern: Pattern, u: P2, color: Rgb, gap: f64, origin: P2) {
-    // The box the view shows, whole however it is turned.
+    // A clipped hatch may need more strokes when a dock uncovers its edge.
     let [lo, hi] = d.view.shown();
+    if pattern != Pattern::None {
+        d.window_bound |= crosses_clip(ring, lo, hi);
+    }
     let ring = [(P2(1.0, 0.0), lo.0), (P2(-1.0, 0.0), -hi.0), (P2(0.0, 1.0), lo.1), (P2(0.0, -1.0), -hi.1)]
         .into_iter()
         .fold(ring.to_vec(), |r, (n, k)| geom::clip(&r, |q| q.dot(n) - k));
@@ -7585,11 +7735,16 @@ fn clips(p: (f32, f32), q: (f32, f32), lo: (f32, f32), hi: (f32, f32)) -> bool {
 }
 
 /// A view fitting `pts` into the image, leaving the margin free: see [`fit_by`].
-fn fit(pts: &[P2], width: u32, height: u32, n: f64) -> View {
+fn fit_limits(pts: &[P2]) -> [P2; 2] {
     let lo = pts.iter().fold(P2(f64::MAX, f64::MAX), |a, p| P2(a.0.min(p.0), a.1.min(p.1)));
     let hi = pts.iter().fold(P2(f64::MIN, f64::MIN), |a, p| P2(a.0.max(p.0), a.1.max(p.1)));
     let (lo, hi) = if pts.is_empty() { (P2(-5000.0, -5000.0), P2(5000.0, 5000.0)) } else { (lo, hi) };
-    fit_by(|_| [lo, hi], width, height, n)
+    [lo, hi]
+}
+
+fn fit(pts: &[P2], width: u32, height: u32, n: f64) -> View {
+    let bounds = fit_limits(pts);
+    fit_by(|_| bounds, width, height, n)
 }
 
 /// A view fitting what `extent` says is shown at a scale (px per mm) into the image, leaving the margin free: `MARGIN` px
@@ -7884,13 +8039,16 @@ fn opening(
     e: &Element,
     o: &Opening,
     w: &Wall,
+    h: walls::Hole,
     cut: f64,
     shown: bool,
     hides: &dyn Fn(&str) -> bool,
     paint_gap: bool,
 ) {
     let symbolic = d.owner.and_then(|id| m.plan_symbol(id)).is_some_and(|s| s.display == crate::project_layers::Representation::Symbolic);
-    let Some(h) = (if symbolic { walls::hole(m, w, e, o) } else { m.opening_hole(e, cut) }) else { return };
+    if !(symbolic || h.bottom <= cut && cut < h.top) {
+        return;
+    }
     // A slanted wall's faces where the plane cuts it.
     let (axis, (ext, int)) = (w.axis(), walls::faces_at(m, w, Some(cut)));
     let (s0, s1) = (h.s0, h.s1);
@@ -8944,6 +9102,7 @@ fn fill_pattern(
     };
     let closest = p.lines.iter().map(|l| l.spacing).fold(f64::INFINITY, f64::min) * k * d.view.scale;
     if closest >= 1.0 {
+        d.window_bound |= rings.iter().any(|ring| crosses_clip(ring, lo, hi));
         match crate::fills::strokes_placed(p, rings, k, window, 50_000, placed) {
             Some(strokes) => {
                 for [a, b] in strokes {

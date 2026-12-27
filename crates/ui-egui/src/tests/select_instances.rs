@@ -125,3 +125,87 @@ fn select_instances_visible_scope_uses_the_named_3d_view() {
     shortcut(&mut h, "SA");
     assert_eq!(h.state().selection, [walls[0], walls[2], walls[3]]);
 }
+
+fn apply_palette(h: &mut Harness<'static, BimApp>, button: &str) {
+    // The window and its title can have the same accessibility label.
+    // Match the actual buttons beside the palette's counters.
+    let counts = h.get_by_label("Editable elements").rect().center();
+    let node = h
+        .query_all_by_label(button)
+        .filter(|node| node.rect().center().x > counts.x)
+        .min_by(|a, b| (a.rect().center().y - counts.y).abs().total_cmp(&(b.rect().center().y - counts.y).abs()))
+        .unwrap_or_else(|| panic!("no {button} in {}", names(h)));
+    node.click();
+    for _ in 0..400 {
+        h.step();
+        if h.state().find_select.as_ref().is_some_and(|p| !p.busy()) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("still finding elements");
+}
+
+// The same palette is left open while the active view and its temporary visibility change.
+#[test]
+fn find_select_adds_and_subtracts_only_visible_elements_on_plan_and_in_3d() {
+    let mut h = app(BOX);
+    let walls = ids(&h, "wall");
+    h.state_mut().selection = walls[0..2].to_vec();
+    h.state_mut().selection_group_action(true);
+    assert_eq!(h.state().picked_members(vec![walls[0]]).len(), 2);
+    h.state_mut().selection.clear();
+    let undo = h.state().session.undo_len();
+    h.state_mut().open_find_select();
+    h.run();
+    assert!(h.query_by_label("All types").is_some());
+    h.state_mut().selection = vec![walls[0]];
+    apply_palette(&mut h, "+");
+    assert_eq!(h.state().selection, walls);
+    apply_palette(&mut h, "−");
+    assert!(h.state().selection.is_empty());
+    press(&mut h, "Default 3D View");
+    h.state_mut().selection = vec![walls[0]];
+    h.state_mut().temp_hide(false);
+    h.state_mut().selection.clear();
+    h.run();
+    let drawn = h.state_mut().view_model();
+    assert!(h.state().orbit.shows(&drawn));
+    assert!(h.state().orbit.selection_scene(&drawn, h.state().layer_id()).is_some());
+    apply_palette(&mut h, "+");
+    assert_eq!(h.state().selection, walls[1..]);
+    apply_palette(&mut h, "−");
+    assert!(h.state().selection.is_empty());
+    assert_eq!(h.state().session.undo_len(), undo);
+}
+
+#[test]
+fn find_select_tracks_the_active_layout_schedule_and_section() {
+    let mut h = app(r#"wall {"points":[[0,0],[8000,0],[8000,6000],[0,6000]],"closed":true}
+           section {"name":"Across","start":[-1000,3000],"end":[9000,3000],"depth":2000}
+           schedule {"name":"Wall list","category":"wall"}
+           sheet {"name":"Plans","title_block":"none"}
+           place {"sheet":"A101","view":"Level 1","at":[195,148],"scale":50}"#);
+    let walls = ids(&h, "wall");
+    let viewport = ids(&h, "viewport");
+    let sheet = ids(&h, "sheet")[0];
+    let section = ids(&h, "section")[0];
+    let levels = ids(&h, "level");
+    assert_eq!(levels.len(), 2);
+    let schedule = ids(&h, "schedule")[0];
+    let undo = h.state().session.undo_len();
+    h.state_mut().open_find_select();
+    h.run();
+    // The two level lines and both cut side walls are selectable. The end walls are outside the depth.
+    let cut = vec![levels[0], levels[1], walls[1], walls[3]];
+    for (view, expected) in [(Sheet::Paper(sheet), viewport), (Sheet::Table(schedule), walls), (Sheet::Section(section), cut)] {
+        h.state_mut().open_sheet(view);
+        h.state_mut().selection.clear();
+        h.run();
+        apply_palette(&mut h, "+");
+        assert_eq!(h.state().selection, expected, "{view:?}");
+        apply_palette(&mut h, "−");
+        assert!(h.state().selection.is_empty());
+    }
+    assert_eq!(h.state().session.undo_len(), undo);
+}

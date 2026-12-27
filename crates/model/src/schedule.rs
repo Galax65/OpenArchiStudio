@@ -1186,6 +1186,66 @@ pub fn fields(m: &Model, cat: &str) -> Vec<(String, Kind)> {
     out
 }
 
+/// A query has already determined that the category offers this field.
+/// Reading a stored property or opening mark must not build the element's
+/// geometry, solve all input formulas, or collect every unrelated quantity.
+/// None means the regular computed row is needed. A known empty value is Null.
+pub fn stored_field(m: &Model, e: &Element, name: &str) -> Option<Value> {
+    if name == "Mark"
+        && let Element::Door(o) | Element::Window(o) = e
+    {
+        return Some(if o.mark.is_empty() { Value::Null } else { Value::from(o.mark.as_str()) });
+    }
+    // A native field and an object's own input take precedence over a project parameter.
+    if own_field(e.category(), name)
+        || name == crate::object::OPENING_AREA
+        || e.object_ref().is_some_and(|(key, _)| m.objects.get(key).is_some_and(|f| f.parameters.iter().any(|p| p.name == name)))
+    {
+        return None;
+    }
+    Some(project_value(m, e, e.category(), name))
+}
+
+fn project_value(m: &Model, e: &Element, category: &str, name: &str) -> Value {
+    if let Some(p) = m.parameters.get(name).filter(|p| p.categories.iter().any(|c| c == category)) {
+        return match crate::parameters::value_of(m, e, name, p) {
+            Some(v) => v.clone(),
+            // Unset, a yes or no is no, as the palette shows it.
+            None if p.kind == ParameterKind::YesNo => Value::Bool(false),
+            None => Value::Null,
+        };
+    }
+    Value::Null
+}
+
+/// A selection query knows the available fields in advance. Share the
+/// element's quantities and faces across all its requested fields.
+pub(crate) struct SelectionRow<'a>(Row<'a>);
+
+impl<'a> SelectionRow<'a> {
+    pub(crate) fn new(m: &'a Model, id: Id, e: &'a Element, rooms: &Rooms) -> Self {
+        static EMPTY: BTreeMap<&str, (&str, Kind)> = BTreeMap::new();
+        Self(Row {
+            m,
+            id,
+            e,
+            cat: e.category(),
+            json: element_fields(m, id, rooms),
+            formulas: &EMPTY,
+            done: BTreeMap::new(),
+            faces: Default::default(),
+        })
+    }
+
+    pub(crate) fn field(&self, name: &str) -> Value {
+        self.0.field(name)
+    }
+}
+
+pub(crate) fn face_base<'a>(m: &'a Model, e: &'a Element, face: &str) -> &'a str {
+    finishes::base(m, e, face)
+}
+
 /// Field `name` of element `id` as its category's schedule shows it (a length or an area in the project's units, a yes or no as
 /// `Yes` or `No`): what a tag shows. None where the element has no such field, or no value for it.
 pub fn field_text(m: &Model, id: impl crate::ids::Key, name: &str) -> Option<String> {
@@ -1777,15 +1837,7 @@ impl Row<'_> {
         }
         let cat = self.cat;
         let category = if cat == "opening" { self.e.category() } else { cat };
-        if let Some(p) = m.parameters.get(name).filter(|p| p.categories.iter().any(|c| c == category)) {
-            return match crate::parameters::value_of(m, self.e, name, p) {
-                Some(v) => v.clone(),
-                // Unset, a yes or no is no, as the palette shows it.
-                None if p.kind == ParameterKind::YesNo => Value::Bool(false),
-                None => Value::Null,
-            };
-        }
-        Value::Null
+        project_value(m, self.e, category, name)
     }
 
     /// Field `name`, holding `kind`, as its element's own category has it; else an area worked out from its sizes.

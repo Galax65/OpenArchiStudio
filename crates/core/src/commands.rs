@@ -4448,6 +4448,16 @@ pub static ALL: &[Command] = &[
         select_instances,
     ),
     other(
+        "find_select",
+        ui_msg!("Find and Select"),
+        "{criteria?: {mode?: auto | all | any, rules: [{field, op?, value?}, ...]}, within?: [id or GUID, ...], fields?: bool, choices?: field, sample?: id or GUID} \
+         read matching ids without changing the model or selection. Auto accepts alternatives for the same field and requires all different fields. \
+         Category keys include *, 2d and 3d. Operators: equal (default), not_equal, contains, not_contains, starts_with, ends_with, less, \
+         less_or_equal, greater, greater_or_equal, is_empty, is_not_empty. Values are strings, lengths in mm, areas in m², volumes in m³. \
+         Ask for fields, the choices of a field, or values of an example element. Omit within for the entire project",
+        find_select,
+    ),
+    other(
         "filter_selection",
         ui_msg!("Filter"),
         "{ids: [id or GUID, …], by?, keep?: [value, …]} Filter on a selection: `groups` [{value, count, ids}, …], \

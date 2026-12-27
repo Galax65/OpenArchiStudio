@@ -104,7 +104,7 @@ fn on_the_processor_a_view_moved_shows_the_last_drawing_until_a_worker_makes_the
     };
     let settled = |app: &mut BimApp, step: &mut dyn FnMut(&mut BimApp)| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while app.canvas.drawing.shown_drawing().map(|d| d.view) != app.canvas.current_view(level) {
+        while !app.canvas.plan_ready(level, false) {
             assert!(std::time::Instant::now() < deadline, "the worker published nothing");
             std::thread::sleep(std::time::Duration::from_millis(5));
             step(app);
@@ -120,4 +120,5 @@ fn on_the_processor_a_view_moved_shows_the_last_drawing_until_a_worker_makes_the
     assert!(Arc::ptr_eq(&first, &app.canvas.drawing.shown_drawing().unwrap()), "the frame that moved doesn't wait for a drawing");
     settled(&mut app, &mut step);
     assert!(!Arc::ptr_eq(&first, &app.canvas.drawing.shown_drawing().unwrap()), "the worker's drawing replaced it");
+    assert_eq!(app.canvas.drawing.shown_drawing().unwrap().view, app.canvas.current_view(level).unwrap());
 }

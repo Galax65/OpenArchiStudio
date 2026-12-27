@@ -10,7 +10,7 @@ use egui::{Align, Button, Context, Grid, Id as UiId, Label, Layout, RichText, Sc
 use openarchistudio_core::inquiry::{self, Names};
 
 use crate::lang::{category, t, tf};
-use crate::{BimApp, Sheet, Status};
+use crate::{BimApp, Status};
 
 /// Select by ID: what's typed or pasted, whether it adds to the selection, and whether the plan that shows it opens.
 pub(crate) struct SelectById {
@@ -100,9 +100,8 @@ impl BimApp {
                 self.selection.push(*id);
             }
         }
-        if show && let Some((level, [lo, hi])) = inquiry::shown(&self.session.model, &found.ids) {
-            self.open_sheet(Sheet::Plan(level));
-            self.canvas.show(level, lo, hi);
+        if show {
+            self.show_plan_selection(found.ids.clone(), false);
         }
         let n = found.ids.len().to_string();
         self.status = match found.missing.is_empty() {

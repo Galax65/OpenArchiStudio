@@ -435,6 +435,49 @@ pub(super) fn select_instances(s: &mut Session, p: &Value) -> R {
     Ok(json!({"ids": crate::selection::instances(m, &types, within.as_deref())}))
 }
 
+pub(super) fn find_select(s: &mut Session, p: &Value) -> R {
+    use crate::selection::{self, Criteria};
+    let c = "find_select";
+    let m = &s.model;
+    let fields = flag(c, p, "fields")?;
+    let choices = string(c, p, "choices")?;
+    let sample = p.get("sample").filter(|v| !v.is_null()).map(|v| element_id(c, m, v)).transpose()?;
+    let criteria = p
+        .get("criteria")
+        .filter(|v| !v.is_null())
+        .map(|v| serde_json::from_value::<Criteria>(v.clone()).map_err(|why| bad(c, why.to_string())))
+        .transpose()?;
+    if criteria.is_none() && !fields && choices.is_none() && sample.is_none() {
+        return Err(bad(c, "give criteria or request fields, choices or a sample"));
+    }
+    let within = match p.get("within") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(ids_param_with_limit(c, m, &json!({"ids": v}), m.elements.len().max(MAX_POINTS))?),
+    };
+    let mut reply = json!({});
+    if fields {
+        let list = within.as_deref().map_or_else(|| selection::all_criteria_fields(m), |ids| selection::criteria_fields(m, ids));
+        reply["fields"] = json!(list.into_iter().map(|(name, kind)| json!({"name": name, "kind": kind})).collect::<Vec<_>>());
+    }
+    if let Some(id) = sample {
+        let names = match &criteria {
+            Some(criteria) => criteria.rules.iter().map(|rule| rule.field.clone()).collect::<Vec<_>>(),
+            None => selection::criteria_fields(m, &[id]).into_iter().map(|(name, _)| name).collect(),
+        };
+        reply["sample"] = json!(selection::samples(m, id, names.iter().map(String::as_str)));
+    }
+    if criteria.is_some() || choices.is_some() {
+        let ids = within.unwrap_or_else(|| m.elements.keys().copied().collect());
+        if let Some(criteria) = criteria {
+            reply["ids"] = json!(selection::matching(m, &ids, &criteria).map_err(|why| bad(c, why))?);
+        }
+        if let Some(field) = choices {
+            reply["choices"] = json!(selection::choices(m, &ids, &field));
+        }
+    }
+    Ok(reply)
+}
+
 pub(super) fn filter_selection(s: &mut Session, p: &Value) -> R {
     let c = "filter_selection";
     let m = &s.model;

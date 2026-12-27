@@ -12,11 +12,13 @@
 //! zoom in 10                   ten notches of the wheel over the middle of the view, a frame apart (`out` the other way)
 //! pan 400 0 20                 a middle-button drag 400 px right over 20 frames
 //! drag 700 0 950 0 60          a primary drag between two plan points in mm over 60 frames
+//! drag_ui 720 300 800 300 15   a primary drag in window points, e.g. a dock divider
 //! view 3d                      the default 3D view (`view plan` the first plan)
 //! orbit 60                     Shift and the middle button dragged 6 px a frame for 60 frames
 //! view level Level 2           the plan of the level of that name (`view section`, `view elevation`: the first in id order)
 //! hover 200 0 40               the pointer moved 200 px right over 40 frames, no button held: what drafting does between clicks
 //! key Ctrl+Shift+G             a key pressed, with its modifiers (`key Escape`, `key W`)
+//! text Timber                  text entered into the focused field
 //! click                        the primary button pressed and let go where the pointer is
 //! idle 2                       two seconds of frames with nothing asked
 //! view 100018                  open a specific saved view, sheet or schedule by project id
@@ -30,7 +32,8 @@
 //!
 //! The report (`--bench-out FILE`, JSON) has each step's time, its frames' times (the time between frames, which holds
 //! everything the user waits for, and the window's own work in the frame), the memory the process had allocated and the
-//! longest frame; a summary goes to standard error as each step ends.
+//! longest frame; a summary goes to standard error as each step ends. A successful wait records the current view, selection,
+//! undo depth and unsaved state, plus the time until the first frame in its stable run.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -58,6 +61,11 @@ pub enum Step {
         dy: f32,
         frames: u32,
     },
+    DragUi {
+        from: Pos2,
+        to: Pos2,
+        frames: u32,
+    },
     Drag {
         from: P2,
         to: P2,
@@ -79,6 +87,7 @@ pub enum Step {
     },
     /// A key pressed and let go, with its modifiers.
     Key(egui::Key, Modifiers),
+    Text(String),
     /// The primary button pressed and let go where the pointer is.
     Click,
     Idle(Duration),
@@ -137,6 +146,14 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 };
                 Step::Zoom { notches: count(n.parse().map_err(|_| bad("a count expected"))?)?, inward }
             }
+            "drag_ui" => {
+                let v = numbers(5)?;
+                Step::DragUi {
+                    from: Pos2::new(v[0] as f32, v[1] as f32),
+                    to: Pos2::new(v[2] as f32, v[3] as f32),
+                    frames: count(v[4])?,
+                }
+            }
             "drag" => {
                 let v = numbers(5)?;
                 Step::Drag { from: P2(v[0], v[1]), to: P2(v[2], v[3]), frames: count(v[4])? }
@@ -163,6 +180,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 let modifiers = Modifiers { ctrl: c.ctrl, command: c.ctrl, shift: c.shift, alt: c.alt, mac_cmd: c.meta };
                 Step::Key(c.key, modifiers)
             }
+            "text" if !rest.is_empty() => Step::Text(rest.to_string()),
             "click" if rest.is_empty() => Step::Click,
             "command" if !rest.is_empty() => {
                 let (id, params) = rest.split_once(char::is_whitespace).map_or((rest, "{}"), |(id, p)| (id, p.trim()));
@@ -184,7 +202,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             }
             _ => {
                 return Err(bad(
-                    "not a step: open, wait, zoom, pan, drag, view, orbit, hover, key, action, click, rclick, select, idle, screenshot, command or quit",
+                    "not a step: open, wait, zoom, pan, drag, drag_ui, view, orbit, hover, key, text, action, click, rclick, select, idle, screenshot, command or quit",
                 ));
             }
         });
@@ -205,6 +223,8 @@ struct Frame {
 
 /// A step done, for the report.
 struct Done {
+    /// State observed after a wait, when any previous command has reached the screen.
+    settled: Option<Value>,
     /// Time from Open to the first completed window frame showing that project's plan.
     first_plan_ms: Option<f64>,
     step: String,
@@ -224,6 +244,8 @@ pub struct Bench {
     frames: Vec<Frame>,
     progress: u32,
     settled: u32,
+    plan_drawings: usize,
+    last_plan: std::sync::Weak<openarchistudio_core::render::Drawing>,
     /// The frame before's start.
     last: Option<Instant>,
     done: Vec<Done>,
@@ -253,6 +275,8 @@ impl Bench {
             frames: Vec::new(),
             progress: 0,
             settled: 0,
+            plan_drawings: 0,
+            last_plan: std::sync::Weak::new(),
             last: None,
             done: Vec::new(),
             opening_plan: None,
@@ -290,6 +314,9 @@ impl Bench {
                         Err(e) => format!("not written: {e}"),
                     };
                     self.finish(Some(note));
+                    // Encoding belongs to the screenshot, not the next
+                    // gesture's first frame interval.
+                    self.last = None;
                     break;
                 }
             }
@@ -315,6 +342,12 @@ impl Bench {
         {
             self.done[*index].first_plan_ms = Some(now.duration_since(*start).as_secs_f64() * 1000.);
             self.opening_plan = None;
+        }
+        if let Some(plan) = app.canvas.drawing.shown_drawing()
+            && !self.last_plan.ptr_eq(&std::sync::Arc::downgrade(&plan))
+        {
+            self.last_plan = std::sync::Arc::downgrade(&plan);
+            self.plan_drawings += 1;
         }
         // Every frame is drawn while a scenario runs, as if the user kept moving.
         ctx.request_repaint();
@@ -342,7 +375,22 @@ impl Bench {
             Step::Wait(most) => {
                 self.settled = if app.settled() { self.settled + 1 } else { 0 };
                 if self.settled >= SETTLED_FRAMES {
+                    // The extra frames verify readiness. Do not charge the user for them.
+                    let tail: f64 = self.frames.iter().rev().take((SETTLED_FRAMES - 1) as usize).map(|f| f.interval).sum();
+                    let ready_ms = (elapsed.as_secs_f64() - tail).max(0.0) * 1000.0;
                     self.finish(None);
+                    if let Some(done) = self.done.last_mut() {
+                        done.settled = Some(json!({
+                            "ready_ms": ready_ms,
+                            "plan_drawings": self.plan_drawings,
+                            "plan_rect": [app.canvas.rect.left(), app.canvas.rect.top(), app.canvas.rect.width(), app.canvas.rect.height()],
+                            "view": format!("{:?}", app.sheet),
+                            "selected": app.selection.len(),
+                            "selected_ids": &app.selection,
+                            "undo_depth": app.session.undo_len(),
+                            "dirty": app.dirty(),
+                        }));
+                    }
                 } else if elapsed > most {
                     self.finish(Some(format!("still busy after {} s", most.as_secs())));
                 }
@@ -361,6 +409,9 @@ impl Bench {
                 } else {
                     self.finish(None);
                 }
+            }
+            Step::DragUi { from, to, frames } => {
+                self.drag(from, (to - from) / frames as f32, frames, PointerButton::Primary, Modifiers::NONE);
             }
             Step::Drag { from, to, frames } => {
                 let (a, b) = (app.screen(from), app.screen(to));
@@ -415,6 +466,10 @@ impl Bench {
                     self.events.push(Event::ModifiersChanged(Modifiers::NONE));
                 }
                 self.progress += 1;
+            }
+            Step::Text(value) => {
+                self.events.push(Event::Text(value));
+                self.finish(None);
             }
             Step::Click => {
                 if self.progress == 0 {
@@ -488,6 +543,12 @@ impl Bench {
             }
             Step::Command(id, params) => {
                 let note = match app.exec(&id, &params) {
+                    Ok(reply) if id == "elements" => format!("{} matching elements", reply["count"]),
+                    Ok(reply)
+                        if matches!(id.as_str(), "select_instances" | "filter_selection" | "find_select") && reply["ids"].is_array() =>
+                    {
+                        format!("{} matching ids", reply["ids"].as_array().map_or(0, Vec::len))
+                    }
                     Ok(_) => format!("{id} done"),
                     Err(e) => format!("{id} failed: {e}"),
                 };
@@ -539,7 +600,7 @@ impl Bench {
         eprintln!("bench: {}", line(&step, seconds, &frames, note.as_deref()));
         let failures = crate::pacing::surface_failures();
         let surface_failures = failures.saturating_sub(std::mem::replace(&mut self.failures, failures));
-        self.done.push(Done { step, seconds, frames, note, surface_failures, first_plan_ms: None });
+        self.done.push(Done { step, seconds, frames, note, surface_failures, first_plan_ms: None, settled: None });
         self.at += 1;
         self.began = Instant::now();
         (self.progress, self.settled, self.shot) = (0, 0, None);
@@ -555,6 +616,7 @@ impl Bench {
                 let cpu: Vec<f64> = d.frames.iter().map(|f| f.cpu * 1000.0).collect();
                 json!({
                     "step": d.step,
+                    "settled": d.settled,
                     "seconds": d.seconds,
                     "first_plan_ms": d.first_plan_ms,
                     "note": d.note,
@@ -625,7 +687,7 @@ mod tests {
 
     #[test]
     fn a_scenario_reads_its_steps_and_says_which_line_is_not_one() {
-        let s = parse("open /a b.arch\n# a comment\nwait 60\nzoom in 3\nzoom out 2\npan 10 -5 4\nview 3d\norbit 9\nidle 1.5\nselect wall\naction Zoom to Fit\nkey W\nkey ctrl+shift+g\nclick 10 20\nrclick 1 2\nhover 5 6\nscreenshot x.png\nquit\n")
+        let s = parse("open /a b.arch\n# a comment\nwait 60\nzoom in 3\nzoom out 2\npan 10 -5 4\nview 3d\norbit 9\nidle 1.5\nselect wall\naction Zoom to Fit\nkey W\nkey ctrl+shift+g\nclick 10 20\nrclick 1 2\nhover 5 6\ntext Стул складной\nscreenshot x.png\nquit\n")
             .unwrap();
         assert_eq!(
             s,
@@ -645,6 +707,7 @@ mod tests {
                 Step::ClickAt { at: Pos2::new(10.0, 20.0), secondary: false },
                 Step::ClickAt { at: Pos2::new(1.0, 2.0), secondary: true },
                 Step::HoverAt(Pos2::new(5.0, 6.0)),
+                Step::Text("Стул складной".into()),
                 Step::Screenshot("x.png".into()),
                 Step::Quit,
             ]
@@ -652,6 +715,10 @@ mod tests {
         assert_eq!(
             parse("command move {\"ids\": [100001], \"by\": [0, 10]}\ncommand undo").unwrap(),
             vec![Step::Command("move".into(), json!({"ids": [100001], "by": [0, 10]})), Step::Command("undo".into(), json!({}))]
+        );
+        assert_eq!(
+            parse("drag_ui 10 20 30 40 6").unwrap(),
+            vec![Step::DragUi { from: Pos2::new(10., 20.), to: Pos2::new(30., 40.), frames: 6 }]
         );
         assert_eq!(parse("drag 700 -20 950 0 60").unwrap(), vec![Step::Drag { from: P2(700., -20.), to: P2(950., 0.), frames: 60 }]);
         for bad in [

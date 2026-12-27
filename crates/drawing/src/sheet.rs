@@ -33,6 +33,8 @@ use std::borrow::Cow;
 pub mod detail;
 
 pub mod panel;
+mod reuse;
+pub use reuse::{PlacedPlans, preview};
 
 /// Room around what a view shows, on paper, for grid bubbles and the like: mm.
 const ROOM: f64 = 12.0;
@@ -1039,6 +1041,10 @@ pub fn draw(m: &Model, id: impl Key) -> Option<Drawing> {
 /// [`draw`], with the place of each primitive an element on a view draws and the element (which its viewport owns, for a
 /// pick): how an export puts it on the element's layer.
 pub fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usize, Id)>)> {
+    compose(m, id, None)
+}
+
+fn compose(m: &Model, id: impl Key, mut reuse: Option<&mut reuse::Update>) -> Option<(Drawing, Vec<(usize, Id)>)> {
     let sheet = m.sheet(id)?;
     let guid = m.guid(id);
     sheet.paper()?;
@@ -1094,30 +1100,45 @@ pub fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usize, Id)>
     let work = Work::new();
     let offset = if sheet.info.is_some() { crate::browser::layouts::drawing_offset(m, m.elements.id(id)?) } else { 0 };
     for (index, (vid, vp)) in views.into_iter().enumerate() {
-        let Some((view, (ox, oy))) = frame_in(m, &work, vid) else { continue };
+        let cached = reuse.as_ref().and_then(|r| r.get(vid, &d));
+        let Some((view, (ox, oy))) = cached.as_ref().map(|(slot, _)| slot.frame).or_else(|| frame_in(m, &work, vid)) else { continue };
         d.own(Some(vid));
         // Paper under it, its own: a click anywhere over a view picks it.
         let (w, h) = (view.width as f32, view.height as f32);
         let middle = (ox + w / 2.0, oy + h / 2.0);
         let start = d.prims.len();
-        let frame = || {
-            if vp.polygon.is_empty() {
-                vec![(ox, oy), (ox + w, oy), (ox + w, oy + h), (ox, oy + h)]
-            } else {
-                render::FrameMask::new(view, &vp.polygon).border(ox, oy)
+        let slot = reuse.as_ref().and_then(|_| {
+            matches!(m.elements.get(vp.view), Some(Element::Level(_) | Element::PlanView(_)))
+                .then(|| reuse::Slot::start(&d, (view, (ox, oy))))
+        });
+        let reused = cached.is_some();
+        let titled = if let Some((slot, old)) = cached {
+            slot.append(old, &mut d);
+            Some(true)
+        } else {
+            let frame = || {
+                if vp.polygon.is_empty() {
+                    vec![(ox, oy), (ox + w, oy), (ox + w, oy + h), (ox, oy + h)]
+                } else {
+                    render::FrameMask::new(view, &vp.polygon).border(ox, oy)
+                }
+            };
+            if !vp.transparent {
+                d.push(Prim::Fill { alpha: 255, rings: vec![frame()], color: PAPER });
             }
+            // A schedule's title is its first row; it has no view title under it.
+            let titled = view_into(&mut d, m, &work, &mut scene, vp.view, view, (ox, oy), &mut drawn, Some((vid, vp)));
+            if vp.border {
+                d.part(Part::Projection);
+                d.push(Prim::Line { pts: frame(), width: 0.18 * DENSITY as f32, color: INK, dash: None, closed: true });
+            }
+            // The view and its paper turn about its middle; its title, drawn after, stays horizontal.
+            d.rotate_from(start, middle, vp.angle);
+            titled
         };
-        if !vp.transparent {
-            d.push(Prim::Fill { alpha: 255, rings: vec![frame()], color: PAPER });
+        if let (Some(update), Some(slot), Some(true)) = (reuse.as_mut(), slot, titled) {
+            update.remember(vid, slot, &d, reused);
         }
-        // A schedule's title is its first row; it has no view title under it.
-        let titled = view_into(&mut d, m, &work, &mut scene, vp.view, view, (ox, oy), &mut drawn, Some((vid, vp)));
-        if vp.border {
-            d.part(Part::Projection);
-            d.push(Prim::Line { pts: frame(), width: 0.18 * DENSITY as f32, color: INK, dash: None, closed: true });
-        }
-        // The view and its paper turn about its middle; its title, drawn after, stays horizontal.
-        d.rotate_from(start, middle, vp.angle);
         if vp.hide_title || titled != Some(true) {
             continue;
         }
@@ -1191,7 +1212,11 @@ pub fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usize, Id)>
     d.own(None);
     d.weigh(|_| true);
     d.apply_set(m, m.pen_sets.layout, true);
-    d.stack_paper(m, content_start, &mut drawn);
+    if let Some(update) = reuse {
+        update.stack(&mut d, m, content_start);
+    } else {
+        d.stack_paper(m, content_start, &mut drawn);
+    }
     if let Some(settings) = master.filter(|s| s.above) {
         d.own(m.elements.id(id));
         for im in &settings.pictures {

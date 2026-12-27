@@ -44,6 +44,64 @@ fn edits(s: &mut Session, level: Id, view: View, ceiling: bool, edits: &[(&str, 
 }
 
 #[test]
+fn plan_keeps_an_unreferenced_opening_mark_but_redraws_a_tag_or_moved_opening() {
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points": [[0, 0], [6000, 0]]}
+            door {"at": [2500, 0], "type": "Single 800 x 2100", "mark": "A"}"#,
+    )
+    .unwrap();
+    let door = of_kind(&s, "door")[0];
+    let level = s.model.levels()[0].0;
+    let view = plan_fit(&s.model, level, 600, 400, false);
+    let (unchanged, mut kept) = draw_near_kept(&s.model, level, view, false, None);
+    s.execute("modify", &json!({"id":door, "mark":"B"})).unwrap();
+    assert!(kept.advance_marks(&s.model));
+    assert!(rgba(&unchanged, None).unwrap() == rgba(&draw_near(&s.model, level, view), None).unwrap());
+    s.execute("move", &json!({"ids":[door], "by":[100,0]})).unwrap();
+    assert!(!kept.advance_marks(&s.model));
+    s.execute("tag", &json!({"ids":[door]})).unwrap();
+    let (_, mut tagged) = draw_near_kept(&s.model, level, view, false, None);
+    s.execute("modify", &json!({"id":door, "mark":"C"})).unwrap();
+    assert!(!tagged.advance_marks(&s.model));
+}
+
+#[test]
+fn plan_again_after_a_free_instance_move_keeps_cuts_and_updates_dimension_witnesses() {
+    use openarchistudio_core::model::Element;
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points": [[0, 0], [6000, 0]]}
+            door {"at": [2500, 0], "type": "Single 800 x 2100"}
+            component {"object": "Table", "variant": "1600 x 900", "at": [1500, 1800]}
+            component {"object": "Table", "variant": "1600 x 900", "at": [4500, 1800]}"#,
+    )
+    .unwrap();
+    let level = s.model.levels()[0].0;
+    let tables = of_kind(&s, "component");
+    let hosts = openarchistudio_core::view3d::witness_geometry(&s.model, &tables.iter().copied().collect());
+    let anchors: Vec<_> = tables.iter().map(|&id| json!({"element":s.model.guid(id),"bounds":hosts[&id].bounds})).collect();
+    let fresh = || s.model.elements.fresh();
+    let d = serde_json::from_value(json!({
+        "view":s.model.guid(level), "refs":[{"at":[1500,1800,0]},{"at":[4500,1800,0]}], "at":[3000,3300,0],
+        "chain":{"source":fresh(),"witnesses":[fresh(), fresh()],"origins":[[1500,1800,0],[4500,1800,0]],"anchors":anchors}
+    }))
+    .unwrap();
+    let dim = s.model_mut().insert(Element::Dimension3D(d));
+    let view = plan_fit(&s.model, level, 640, 480, false);
+    let (a, kept) = draw_near_kept(&s.model, level, view, false, None);
+    let Some(Element::Component(c)) = s.model_mut().elements.get_mut(tables[0]) else { panic!() };
+    c.at.0 += 300.;
+    let (b, next) = draw_near_kept(&s.model, level, view, false, Some(kept));
+    assert!(next.again);
+    let whole = draw_near(&s.model, level, view);
+    assert!(rgba(&b, None).unwrap() == rgba(&whole, None).unwrap());
+    let label = |d: &Drawing| d.dimension_labels.iter().find(|l| l.owner == dim).unwrap().text.clone();
+    assert_ne!(label(&a), label(&b));
+    assert_eq!(label(&b), label(&whole));
+}
+
+#[test]
 fn a_plan_drawn_again_after_an_edit_is_the_whole_plan_drawn_again() {
     let (s, level) = house();
     let fit = plan_fit(&s.model, level, 900, 600, false);

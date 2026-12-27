@@ -92,7 +92,7 @@ pub(crate) const HIGH_CONTRAST: [u8; 3] = [220, 20, 60];
 
 /// `base` with the graphics of the view `sheet` changed as `temp` says. `three_d` is the 3D view on screen (a camera view
 /// by id, or none for the default `{3D}`).
-fn shadowed(base: &Arc<Model>, sheet: Sheet, three_d: Option<Id>, temp: &Temp) -> Result<Arc<Model>, String> {
+fn shadowed(base: &Arc<Model>, session: &Session, sheet: Sheet, three_d: Option<Id>, temp: &Temp) -> Result<Arc<Model>, String> {
     let (view, id) = match sheet {
         // A dependent view hides what its parent does.
         Sheet::Plan(l) | Sheet::Ceiling(l) => {
@@ -135,7 +135,13 @@ fn shadowed(base: &Arc<Model>, sheet: Sheet, three_d: Option<Id>, temp: &Temp) -
             els.iter().copied().chain(by_category).map(|i| (i.to_string(), paint.clone())).collect::<serde_json::Map<_, _>>().into();
     }
     let mut s = Session::new();
-    s.reset((**base).clone(), None);
+    // A temporary view can share the verified project snapshot until its graphics change.
+    // A linked composition or an unverified base still needs a complete check.
+    if Arc::ptr_eq(base, &session.model) && session.checked() {
+        s.reset_shared(Arc::clone(base), None);
+    } else {
+        s.reset((**base).clone(), None);
+    }
     if temp.hides() || temp.reveal {
         s.execute("graphics", &p)?;
     }
@@ -163,7 +169,7 @@ impl BimApp {
         {
             return Arc::clone(&s.model);
         }
-        match shadowed(&base, self.sheet, self.active_3d(), &temp) {
+        match shadowed(&base, &self.session, self.sheet, self.active_3d(), &temp) {
             Ok(model) => {
                 self.shadow = Some(Shadow { base, sheet: self.sheet, temp, model: Arc::clone(&model) });
                 model

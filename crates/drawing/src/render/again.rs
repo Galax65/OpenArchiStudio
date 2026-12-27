@@ -40,15 +40,58 @@ pub struct PlanKept {
     model: Arc<Model>,
     how: How,
     raw: Raw,
+    /// Bounds of dimension witnesses from this view, before projection.
+    witnesses: crate::dims3d::Witnesses,
     /// Each element the plan looked at that has a box in plan, mm: its own ([`plan_box`]) grown to what it drew.
     boxes: BTreeMap<Id, [f64; 4]>,
     #[cfg(any(test, feature = "oracles"))]
     pub again: bool,
 }
 
+impl PlanKept {
+    /// Keep a complete drawing across a change to an opening's mark alone.
+    /// The plan draws the mark through a tag or a property filter. A tag is
+    /// a referrer, and all filters are checked even on views using a template.
+    pub fn advance_marks(&mut self, model: &Arc<Model>) -> bool {
+        let before = &self.model;
+        let crate::ids::Changed::Ids(ids) = model.elements.changed_since(&before.elements) else { return false };
+        if ids.is_empty() || ids.len() > MOST {
+            return false;
+        }
+        for &id in &ids {
+            let (a, b) = match (before.elements.get(id), model.elements.get(id)) {
+                (Some(Element::Door(a)), Some(Element::Door(b))) | (Some(Element::Window(a)), Some(Element::Window(b))) => (a, b),
+                _ => return false,
+            };
+            if a.mark == b.mark || before.guid(id) != model.guid(id) {
+                return false;
+            }
+            let mut marked = a.clone();
+            marked.mark.clone_from(&b.mark);
+            if marked != *b {
+                return false;
+            }
+        }
+        let rules = model.project_layers.overrides.catalogue.rules.values().filter_map(|r| r.properties.as_ref());
+        if model.view_filters.values().chain(rules).any(|filter| filter.rules.iter().any(|r| r.field == "Mark"))
+            || !model.same_settings(before)
+        {
+            return false;
+        }
+        // All GUIDs and all references are identical in the two models.
+        let lookup = before.lookup();
+        if ids.iter().any(|&id| lookup.referrers(&before.guid(id)).next().is_some()) {
+            return false;
+        }
+        self.model = Arc::clone(model);
+        true
+    }
+}
+
 /// Plan `how` of `m`, and what is kept of it: drawn again from `kept` where that is a draw of the same plan, else whole.
 pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Drawing, PlanKept) {
-    let found = kept.filter(|k| k.how == how && !k.raw.whole).and_then(|k| again(m, k));
+    let mut witnesses = crate::dims3d::Witnesses::default();
+    let found = kept.filter(|k| k.how == how && !k.raw.whole).and_then(|k| again(m, k, &mut witnesses));
     #[cfg(any(test, feature = "oracles"))]
     let again = found.is_some();
     let (raw, boxes) = match found {
@@ -59,7 +102,7 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
             (raw, boxes)
         }
     };
-    let d = plan_finish(m, how.key, how.up, how.titled, raw.d.copy(), &raw.underlay);
+    let d = plan_finish(m, how.key, how.up, how.titled, raw.d.copy(), &raw.underlay, &mut witnesses);
     // Its twin, which tests hold it to: the whole plan drawn again.
     #[cfg(any(test, feature = "oracles"))]
     #[allow(clippy::panic)]
@@ -74,7 +117,7 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
         assert_eq!(raw.elements, whole.elements, "a plan drawn again looks at other elements than the whole plan drawn again");
         assert_eq!(raw.underlay, whole.underlay, "a plan drawn again has another underlay");
         assert_eq!(boxes, whole_boxes, "a plan drawn again keeps other boxes than the whole plan's");
-        let whole = plan_finish(m, how.key, how.up, how.titled, whole.d, &whole.underlay);
+        let whole = plan_finish(m, how.key, how.up, how.titled, whole.d, &whole.underlay, &mut Default::default());
         if let Some(i) = first_difference(&d, &whole) {
             let say = |d: &Drawing, raw: &Drawing| {
                 let kind = |p: Option<&Prim>| match p {
@@ -131,6 +174,7 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
         model: Arc::clone(m),
         how,
         raw,
+        witnesses,
         boxes,
         #[cfg(any(test, feature = "oracles"))]
         again,
@@ -261,9 +305,37 @@ fn boxes_of(m: &Model, raw: &Raw, only: Option<&HashSet<Id>>) -> BTreeMap<Id, [f
         .collect()
 }
 
+/// An unhosted instance moved in plan cannot change a wall or another body
+/// unless it is referenced. A 3D document may list it, and a projected dimension
+/// may refer to it: the latter is resolved anew after replacing its witness.
+/// Regions keeping model ink and names avoiding outlines need the usual pass.
+fn independent_moves(m: &Model, before: &Model, old: &Raw, changed: &BTreeSet<Id>) -> bool {
+    let lookup = before.lookup();
+    for &id in changed {
+        let (Some(Element::Component(a)), Some(Element::Component(b))) = (before.elements.get(id), m.elements.get(id)) else {
+            return false;
+        };
+        if a.host.is_some() || a.adaptive.is_some() || a.panel.is_some() || !a.solid_cuts.is_empty() || m.guid(id) != before.guid(id) {
+            return false;
+        }
+        let mut moved = a.clone();
+        moved.at = b.at;
+        if moved != *b
+            || !lookup.referrers(&m.guid(id)).all(|r| matches!(m.elements.get(r), Some(Element::Dimension3D(_) | Element::View3D(_))))
+        {
+            return false;
+        }
+    }
+    !old.elements.iter().any(|id| match m.elements.get(*id) {
+        Some(Element::FilledRegion(r)) => !r.overlay,
+        Some(Element::RefPlane(p)) => !p.name.is_empty(),
+        _ => false,
+    })
+}
+
 /// `kept` drawn again for `m`, with the boxes of what it looks at; none where it must be drawn whole.
-fn again(m: &Arc<Model>, kept: PlanKept) -> Option<(Raw, BTreeMap<Id, [f64; 4]>)> {
-    let PlanKept { model: before, how, raw: mut old, mut boxes, .. } = kept;
+fn again(m: &Arc<Model>, kept: PlanKept, witnesses: &mut crate::dims3d::Witnesses) -> Option<(Raw, BTreeMap<Id, [f64; 4]>)> {
+    let PlanKept { model: before, how, raw: mut old, mut boxes, witnesses: mut saved, .. } = kept;
     let changed = match m.changed_since(&before) {
         crate::ids::Changed::Ids(ids) => ids,
         crate::ids::Changed::All => return None,
@@ -310,9 +382,11 @@ fn again(m: &Arc<Model>, kept: PlanKept) -> Option<(Raw, BTreeMap<Id, [f64; 4]>)
     let old_elements: BTreeSet<Id> = old.elements.iter().copied().collect();
     let lookups = [m.lookup(), before.lookup()];
     let changed_set: HashSet<Id> = changed.iter().copied().collect();
-    let mut only = to_draw([m, &before], &old, &boxes, &changed, &reach, &lookups);
+    let isolated = independent_moves(m, &before, &old, &changed);
+    let mut only = if isolated { changed.clone() } else { to_draw([m, &before], &old, &boxes, &changed, &reach, &lookups) };
     // What is kept of the draw before, taken from as the plan drawn again is put together.
     let mut base = Old::new(std::mem::replace(&mut old.d, Drawing::new(how.view)), HashSet::new(), again_under);
+    base.keep_union = isolated;
     for _ in 0..TRIES {
         // Which of them the plan shows now: the rest look at what they did.
         let mut components = crate::component_geometry::Components::new(m);
@@ -332,23 +406,30 @@ fn again(m: &Arc<Model>, kept: PlanKept) -> Option<(Raw, BTreeMap<Id, [f64; 4]>)
         let outlines = old.outlines.iter().filter(|(id, _)| !only.contains(id)).cloned().collect();
         let only_set: HashSet<Id> = only.iter().copied().collect();
         base.only.clone_from(&only_set);
-        let redraw = Redraw { elements, only: only_set, outlines, coloured, under: again_under, base: Some(&mut base) };
+        let redraw =
+            Redraw { elements, only: only_set, outlines, coloured, under: again_under, base: Some(&mut base), free_only: isolated };
         let new = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, Some(redraw));
         if new.whole || (coloured || !new.coloured.is_empty()) != !old.coloured.is_empty() {
             return None;
         }
-        // What the changed elements draw now may reach past their boxes: drawn again with what is near that too.
-        reach.extend(drawn_boxes(&new.d, Some(&changed_set)).into_values());
-        let mut more = to_draw([m, &before], &old, &boxes, &changed, &reach, &lookups);
-        // An outline next to one drawn again whose inked edges changed too, as a corner carried on along another's changed.
-        more.extend(changed_edges(&old.edges, &new.edges, &only));
-        if !more.is_subset(&only) {
-            // What the regions drawn again took of the draw before is still in it, copied: free to take again.
-            base.taken.iter_mut().for_each(|t| *t = false);
-            only.extend(more);
-            continue;
+        if !isolated {
+            // What the changed elements draw now may reach past their boxes: drawn again with what is near that too.
+            reach.extend(drawn_boxes(&new.d, Some(&changed_set)).into_values());
+            let mut more = to_draw([m, &before], &old, &boxes, &changed, &reach, &lookups);
+            // An outline next to one drawn again whose inked edges changed too, as a corner carried on along another's changed.
+            more.extend(changed_edges(&old.edges, &new.edges, &only));
+            if !more.is_subset(&only) {
+                // What the regions drawn again took of the draw before is still in it, copied: free to take again.
+                base.taken.iter_mut().for_each(|t| *t = false);
+                only.extend(more);
+                continue;
+            }
         }
         let merged = merge(base, old, new)?;
+        if isolated {
+            saved.retain(|id, _| !changed.contains(id));
+            *witnesses = saved;
+        }
         // The boxes of what was drawn again, the rest as they were.
         boxes.retain(|id, _| !only.contains(id) && ids.contains(id));
         let only_set: HashSet<Id> = only.iter().copied().collect();
@@ -427,6 +508,8 @@ pub(crate) struct Old {
     only: HashSet<Id>,
     /// Whether the scans, pictures and CAD drawings are drawn again.
     under: bool,
+    /// A free placement neither changes cuts nor moves the site origins.
+    keep_union: bool,
 }
 
 impl Old {
@@ -434,7 +517,7 @@ impl Old {
         d.mark();
         let subs = d.take_subs();
         let taken = vec![false; d.prims.len()];
-        Old { d, subs, taken, only, under }
+        Old { d, subs, taken, only, under, keep_union: false }
     }
 
     /// Whether its primitive `i` is kept, `again` saying whether an element is drawn again; none where it is of no pass, or of
@@ -442,12 +525,55 @@ impl Old {
     fn keeps(&self, i: usize, again: &mut Among) -> Option<bool> {
         let (stage, drawer) = (*self.d.stages.get(i)?, *self.d.drawers.get(i)?);
         Some(match stage {
-            s if whole_pass(s) => false,
+            s if whole_pass(s) => self.keep_union,
             stage::BEHIND | stage::FRONT => !self.under,
             0 => return None,
             _ => !again.holds(drawer?),
         })
     }
+}
+
+/// A move of freestanding components can leave the sequence of all marks
+/// unchanged. Replace those slots in place, even on a plan whose other passes
+/// use a custom stacking order. Reject any change in count, pass or ownership.
+fn replace_moved(old: &mut Old, new: &mut Drawing) -> bool {
+    if !old.keep_union || old.under || old.taken.iter().any(|&t| t) {
+        return false;
+    }
+    let mut slots = Vec::with_capacity(new.prims.len());
+    for (i, &drawer) in old.d.drawers.iter().enumerate() {
+        if !drawer.is_some_and(|id| old.only.contains(&id)) {
+            continue;
+        }
+        let j = slots.len();
+        if j >= new.prims.len()
+            || old.d.stages[i] != stage::COMPONENT
+            || new.stages[j] != stage::COMPONENT
+            || new.drawers[j] != drawer
+            || old.d.owners[i] != new.owners[j]
+        {
+            return false;
+        }
+        slots.push(i);
+    }
+    if slots.len() != new.prims.len() {
+        return false;
+    }
+    let subs = new.take_subs();
+    for (j, i) in slots.into_iter().enumerate() {
+        std::mem::swap(&mut old.d.prims[i], &mut new.prims[j]);
+        old.d.parts[i] = new.parts[j];
+        old.d.pens[i] = new.pens[j];
+        old.subs[i] = subs[j];
+    }
+    new.prims = std::mem::take(&mut old.d.prims);
+    new.parts = std::mem::take(&mut old.d.parts);
+    new.owners = std::mem::take(&mut old.d.owners);
+    new.pens = std::mem::take(&mut old.d.pens);
+    new.subs = std::mem::take(&mut old.subs);
+    new.stages = std::mem::take(&mut old.d.stages);
+    new.drawers = std::mem::take(&mut old.d.drawers);
+    true
 }
 
 /// The primitives of `old` and `new` of passes before `upto`, each in its place: `old`'s but those of the elements drawn again and
@@ -456,6 +582,9 @@ impl Old {
 /// begin again from the whole draw before; else moved.
 pub(crate) fn splice(old: &mut Old, new: &mut Drawing, upto: u16, copy: bool) -> Option<()> {
     new.mark();
+    if upto == u16::MAX && !copy && replace_moved(old, new) {
+        return Some(());
+    }
     let mut kept = Vec::with_capacity(old.d.prims.len());
     let mut again = Among::new(Some(&old.only));
     for i in 0..old.d.prims.len() {
@@ -550,6 +679,11 @@ fn merge(mut old: Old, old_raw: Raw, new: Raw) -> Option<Raw> {
     let rooms = rooms.into_iter().filter(|(id, _)| !only.contains(id)).chain(new_rooms).collect();
     let coloured = coloured.into_iter().filter(|id| !only.contains(id)).chain(new_coloured).collect();
     splice(&mut old, &mut b, u16::MAX, false)?;
+    b.window_bound |= old.d.window_bound;
+    if old.keep_union {
+        b.on_top = old.d.on_top;
+        b.apertures = old.d.apertures;
+    }
     b.dimension_labels.extend(old.d.dimension_labels.into_iter().filter(|label| !old.only.contains(&label.owner)));
     b.dimension_labels.sort_by_key(|label| (label.owner, label.segment));
     if !old.under {
