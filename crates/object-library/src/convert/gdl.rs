@@ -22,6 +22,9 @@ pub(super) mod labels;
 mod leaning;
 pub(super) mod lists;
 mod mapping;
+pub(super) use mapping::adds_projections;
+mod snaps;
+use snaps::plan_point;
 mod mass;
 pub(super) mod materials;
 mod polyops;
@@ -290,6 +293,8 @@ pub(super) fn translate(
     }
     b.shared.structural = true;
     let derived = ctx.settle(b, entry, scripts, &mut inputs);
+    // Speculative settings reads do not describe what either drawing requested.
+    b.component.set(None);
     if b.size_trial && !derived {
         return Err("no verified opening dimensions".into());
     }
@@ -344,7 +349,7 @@ pub(super) fn translate(
     let scripted = scripts.by_role.get("2DSC").is_some_and(|script| !script.trim().is_empty());
     if !scripted && !dialog_only && b.is_empty("symbols") && entry.part.as_ref().is_some_and(|part| part.drawing_section.is_some()) {
         b.guard = None;
-        if let Err(why) = ctx.fragment(b, entry, &level, None) {
+        if let Err(why) = ctx.fragment(b, entry, &level, None, false) {
             ctx.warn(&why);
         }
     }
@@ -365,6 +370,11 @@ pub(super) fn translate(
     if !b.unset.borrow().is_empty() {
         let names: Vec<_> = b.unset.borrow().iter().take(8).map(|name| short(name)).collect();
         ctx.warn(&format!("variables nothing sets, read as zero: {}", names.join(", ")));
+    }
+    if !b.has_geometry()
+        && let Some((source, name)) = b.component.get()
+    {
+        ctx.warn(&format!("component requested unavailable {name} from {source}"));
     }
     // A plan script that ran to its end says all there is in the plan.
     if !stopped[1] && b.data["symbols"].as_array().is_some_and(|v| !v.is_empty()) {
@@ -959,7 +969,7 @@ impl Context<'_> {
     }
 
     /// Draw a fragment of the drawing stored with the part, or all of it.
-    fn fragment(&mut self, b: &mut Builder, entry: &Entry, frame: &Frame, index: Option<&str>) -> Result<()> {
+    fn fragment(&mut self, b: &mut Builder, entry: &Entry, frame: &Frame, index: Option<&str>, current: bool) -> Result<()> {
         use crate::drawing::{Shape, runs};
         let drawing = match self.drawings.get(&entry.path) {
             Some(drawing) => drawing.clone(),
@@ -976,6 +986,10 @@ impl Context<'_> {
                 drawing
             }
         };
+        if drawing.current_only && !current {
+            self.warn("stored attributes of a revision 35 drawing not translated");
+            return Ok(());
+        }
         if drawing.partial {
             self.warn("fills, texts and curves of the stored drawing not translated");
         }
@@ -1974,8 +1988,8 @@ impl Context<'_> {
         }
         if op == "fragment2" {
             let args = arguments(rest)?;
-            let [index, _] = args[..] else { return Err("invalid arguments for fragment2".into()) };
-            return self.fragment(b, scope.entry, &frame, (!index.eq_ignore_ascii_case("all")).then_some(index));
+            let [index, current] = args[..] else { return Err("invalid arguments for fragment2".into()) };
+            return self.fragment(b, scope.entry, &frame, (!index.eq_ignore_ascii_case("all")).then_some(index), current.trim() == "1");
         }
         if op == "resol" {
             // It only says how fine a round body is, so no reason to stop.
@@ -2216,12 +2230,18 @@ impl Context<'_> {
             && !self.dialog
             && !self.hosted
             && self.stack.len() == 1
-            && b.guard.is_none()
             && b.shared.answers.is_empty()
             && !b.in_pass
-            && b.plan_points.len() < openarchistudio_oas::MAX_LINE_POINTS
             && let Some(point) = plan_point(b, &frame, rest)
         {
+            if b.plan_points.len() >= openarchistudio_oas::MAX_LINE_POINTS {
+                self.warn("hotspot2 requires mapping");
+                // A new optional point must never displace an ordinary one.
+                let Some(i) = b.plan_points.iter().rposition(|p| !p["visible"].is_null()).filter(|_| b.guard.is_none()) else {
+                    return Ok(());
+                };
+                b.plan_points.remove(i);
+            }
             b.plan_points.push(point);
             return Ok(());
         }
@@ -2913,86 +2933,6 @@ impl Context<'_> {
     }
 }
 
-/// Ordinary plan snaps only. Reading them must not consume the buffer, register
-/// an input, mark an unknown variable as zero, or choose a structural branch.
-/// A parameter reference and flags describe an editing handle, not a snap.
-fn plan_point(b: &Builder, frame: &Frame, rest: &str) -> Option<Value> {
-    let args = arguments(rest).ok()?;
-    let [x, y, id @ ..] = args.as_slice() else { return None };
-    let scalar = |arg: &str| expr::snap_scalar(b, arg);
-    let id = match id {
-        [] => None,
-        [id] => {
-            let n = numeric(&scalar(id)?)?;
-            if n.fract() != 0. || !(1.0..=f64::from(i32::MAX)).contains(&n) {
-                return None;
-            }
-            Some(n as u32)
-        }
-        _ => return None,
-    };
-    let [x, y] = frame.profile(&mm(&scalar(x)?), &mm(&scalar(y)?)).ok()?;
-    let mut point = json!({"at":[limited(x).ok()?,limited(y).ok()?]});
-    if let Some(id) = id {
-        point["source_id"] = json!(id);
-    }
-    Some(point)
-}
-
-impl Builder {
-    /// Optional points are the last thing admitted to the selected definition.
-    /// A dynamic coordinate must be an expression the final, unconditional
-    /// drawing itself evaluates. Sharing just the input names is not enough:
-    /// the discarded branch of a divided expression might be undefined.
-    pub(super) fn keep_plan_points(&mut self, issues: &mut Vec<String>) {
-        if self.plan_points.is_empty() {
-            return;
-        }
-        let mut points = std::mem::take(&mut self.plan_points);
-        let count = points.len();
-        let mut ids = BTreeMap::<u64, usize>::new();
-        for id in points.iter().filter_map(|p| p["source_id"].as_u64()) {
-            *ids.entry(id).or_default() += 1;
-        }
-        let mut unchecked = BTreeSet::new();
-        for point in &points {
-            for value in point["at"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                if !numeric(value).is_some_and(|x| x.abs() <= 1e9) {
-                    unchecked.insert(value.to_owned());
-                }
-            }
-        }
-        for mark in self.data["symbols"].as_array().into_iter().flatten() {
-            if unchecked.is_empty() {
-                break;
-            }
-            if !mark["visible"].is_null() {
-                continue;
-            }
-            for node in [&mark["line"], &mark["arc"], &mark["dot"], &mark["fill"]["rings"]] {
-                let mut coordinates = Vec::new();
-                texts(node, &mut coordinates);
-                for value in coordinates {
-                    unchecked.remove(value);
-                }
-            }
-        }
-        points.retain(|p| {
-            p["source_id"].as_u64().is_none_or(|id| ids[&id] == 1)
-                && p["at"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|value| !unchecked.contains(value))
-        });
-        if self.size + serde_json::to_string(&points).map_or(MAX_DEFINITION + 1, |v| v.len() + 16) > MAX_DEFINITION {
-            points.clear();
-        }
-        if points.len() != count && !issues.iter().any(|issue| issue == "hotspot2 requires mapping") {
-            issues.push("hotspot2 requires mapping".into());
-        }
-        if !points.is_empty() {
-            self.data["plan_points"] = Value::Array(points);
-        }
-    }
-}
-
 fn mm(s: &str) -> String {
     number(s).map_or_else(|_| format!("({s})*1000"), |n| (n * 1000.).to_string())
 }
@@ -3232,6 +3172,30 @@ mod tests {
         assert_eq!(b.vars.values, before);
         assert!(taken(&mut b, "use(1) +", &mut buffer, Binding::read).is_err());
         assert_eq!(b.vars.values, before);
+    }
+
+    #[test]
+    fn stored_drawing_35_keeps_the_script_scale_and_requires_current_attributes() {
+        use crate::drawing::{read, tests::circular_section};
+        let entry = Entry { path: "Insignia.gsm".into(), ..Entry::default() };
+        let catalog = Catalog::default();
+        for (command, expected) in [("fragment2 1,1", 2), ("fragment2 all,1", 2), ("fragment2 2,1", 0), ("fragment2 1,0", 0)] {
+            let (mut issues, loaded) = (Vec::new(), Loaded::default());
+            let mut context = Context::new(&catalog, &loaded, &mut issues);
+            context.drawings.insert(entry.path.clone(), std::rc::Rc::new(read(&circular_section()).unwrap()));
+            let mut b = Builder::new();
+            b.input("Width", "length", json!(1000)).unwrap();
+            b.vars.insert("a".into(), "(Width / 1000)".into());
+            let mut scripts = source::Scripts::default();
+            scripts.by_role.insert("2DSC".into(), format!("mul2 a, 2\n{command}\ndel 1"));
+            context.run(&mut b, &entry, &scripts, "2DSC", Frame::default()).unwrap();
+            let marks = b.data["symbols"].as_array().unwrap();
+            assert_eq!(marks.len(), expected, "{command}: {issues:?}");
+            for mark in marks {
+                assert!(mark["line"][0][0].as_str().unwrap().contains("Width"));
+            }
+            assert_eq!(issues.iter().any(|issue| issue.contains("stored attributes")), command.ends_with(",0"));
+        }
     }
 
     #[test]

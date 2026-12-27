@@ -189,7 +189,7 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
         }
     }
     for (i, point) in f.plan_points.iter().enumerate() {
-        for e in &point.at {
+        for e in point.at.iter().chain(&point.visible) {
             add(&mut out, &|| format!("plan point {}", i + 1), e);
         }
     }

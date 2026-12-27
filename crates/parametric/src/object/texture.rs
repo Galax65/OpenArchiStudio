@@ -20,6 +20,10 @@ pub enum Projection {
 pub enum Definition {
     Axes {
         projection: Projection,
+        /// Apply this projection only when the expression is nonzero.
+        /// The form itself can remain visible with its ordinary mapping.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<Expr>,
         /// Origin, then endpoints of the three axes. All points are in millimetres.
         points: Box<[[Expr; 3]; 4]>,
         #[serde(default)]
@@ -38,19 +42,31 @@ pub enum Definition {
 
 impl Definition {
     pub(super) fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        let mut condition = None;
         let (points, steps, pairs): (&[[Expr; 3]], &[Transform], &[[Expr; 2]]) = match self {
-            Self::Axes { points, transforms, .. } => (points.as_slice(), transforms, &[]),
+            Self::Axes { points, transforms, enabled, .. } => {
+                condition = enabled.as_ref();
+                (points.as_slice(), transforms, &[])
+            }
             Self::Vertices { uv, .. } => (&[], &[], uv.as_slice()),
         };
-        points.iter().flatten().chain(steps.iter().flat_map(Transform::exprs)).chain(pairs.iter().flatten())
+        condition.into_iter().chain(points.iter().flatten()).chain(steps.iter().flat_map(Transform::exprs)).chain(pairs.iter().flatten())
     }
 
     pub(super) fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        let mut condition = None;
         let (points, steps, pairs): (&mut [[Expr; 3]], &mut [Transform], &mut [[Expr; 2]]) = match self {
-            Self::Axes { points, transforms, .. } => (points.as_mut_slice(), transforms, &mut []),
+            Self::Axes { points, transforms, enabled, .. } => {
+                condition = enabled.as_mut();
+                (points.as_mut_slice(), transforms, &mut [])
+            }
             Self::Vertices { uv, .. } => (&mut [], &mut [], Arc::make_mut(uv).as_mut_slice()),
         };
-        points.iter_mut().flatten().chain(steps.iter_mut().flat_map(Transform::exprs_mut)).chain(pairs.iter_mut().flatten())
+        condition
+            .into_iter()
+            .chain(points.iter_mut().flatten())
+            .chain(steps.iter_mut().flat_map(Transform::exprs_mut))
+            .chain(pairs.iter_mut().flatten())
     }
 
     pub(super) fn check(&self, form: &Form) -> Result<(), String> {
@@ -80,7 +96,12 @@ impl Definition {
     }
 
     pub(super) fn projection<'a>(&'a self, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Option<Mapping>, String> {
-        let Self::Axes { projection, points, align, transforms } = self else { return Ok(None) };
+        let Self::Axes { projection, enabled, points, align, transforms } = self else { return Ok(None) };
+        if let Some(test) = enabled
+            && num(test)? == 0.
+        {
+            return Ok(None);
+        }
         let frame = transforms.iter().rev().try_fold(Frame::LEVEL, |map, step| step.after(map, &mut num))?;
         let mut axes = [[0.; 3]; 4];
         for (out, [x, y, z]) in axes.iter_mut().zip(points.iter()) {

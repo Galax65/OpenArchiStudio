@@ -72,6 +72,87 @@ fn plan_points_accept_arithmetic_without_changing_the_drawing_or_its_inputs() {
 }
 
 #[test]
+fn plan_points_switches_keep_access_rules_but_are_not_drawing_inputs() {
+    let entry = Entry {
+        path: "Panel.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut scripts = source::Scripts::default();
+    scripts.scalar("span", "length", 800.).unwrap();
+    scripts.scalar("extra", "yesno", 0.).unwrap();
+    scripts.scalar("fixed", "yesno", 1.).unwrap();
+    scripts.by_role.insert("VLSC".into(), "hideparameter 'extra'\nif fixed then lock 'extra'".into());
+    scripts.by_role.insert("UISC".into(), "ui_page 1,0,'Plan'\nui_infield 'extra',0,0,90,16".into());
+    scripts.by_role.insert(
+        "2DSC".into(),
+        "line2 0,0,span,0\nhotspot2 0,0,1\nid=2\n\
+        if extra=1 then hotspot2 span,0,id : id=id+1\nif extra then hotspot2 0,0.2,3"
+            .into(),
+    );
+    let result = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0;
+    let def = result.definition.unwrap();
+    assert_eq!(def["symbols"].as_array().unwrap().len(), 1);
+    let points = def["plan_points"].as_array().unwrap();
+    assert_eq!(points.len(), 3, "{points:?} {:?}", result.issues);
+    assert!(points[0]["visible"].is_null());
+    assert_eq!(points[1]["source_id"], 2);
+    assert_eq!(points[1]["at"], def["symbols"][0]["line"][1]);
+    assert_eq!(points[2]["visible"], "Input_extra");
+    let usage = &result.features["parameters"]["usage"];
+    assert_eq!(usage["plan"], json!(["Input_span"]));
+    assert_eq!(usage["model"], json!([]));
+    assert_eq!(usage["snaps"], json!(["Input_extra"]));
+    assert_eq!(usage["settings"], json!(["Input_fixed"]));
+    assert_eq!(usage["unlinked"], 0);
+    let extra = &def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Input_extra").unwrap()["input"];
+    assert_eq!(extra["hidden"], "1");
+    assert_eq!(extra["locked"], "Input_fixed");
+    assert_eq!(extra["controls"][0]["page"], 1);
+}
+
+#[test]
+fn plan_points_merge_the_same_id_only_on_exclusive_paths() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.input("Input_extra", "yesno", json!(false)).unwrap();
+    b.input("Input_left", "yesno", json!(true)).unwrap();
+    b.input("Input_right", "yesno", json!(false)).unwrap();
+    let first = b.shared.named("and(Input_extra,or(Input_left,Input_right))".to_owned(), 0).unwrap();
+    let other = "and(Input_extra,and(not(Input_left),not(Input_right)))";
+    let p = |test: &str, id, x| json!({"source_id":id,"at":[x,"0"],"visible":test});
+    b.plan_points = vec![p(&first, 7, "5"), p(other, 7, "10"), p("Input_left", 8, "2"), p("Input_right", 8, "5")];
+    let mut issues = Vec::new();
+    b.keep_plan_points(&mut issues);
+    assert_eq!(
+        b.data["plan_points"],
+        json!([{"source_id":7,"at":[format!("if({first},5,10)"),"0"],"visible":format!("or({first},{other})")}])
+    );
+    assert!(issues.iter().any(|issue| issue == "hotspot2 requires mapping"));
+}
+
+#[test]
+fn plan_points_switches_never_displace_ordinary_points_or_add_unproved_expressions() {
+    for (test, id, coordinate, limit) in [
+        ("Input_extra", 7, "0", 2),
+        ("Input_extra", 8, "0", 1),
+        ("Input_extra", 8, "Input_extra/2", 2),
+        ("not(1/Input_extra)", 8, "0", 2),
+        ("Input_absent", 8, "0", 2),
+    ] {
+        let mut b = Builder::new();
+        b.input("Input_extra", "yesno", json!(false)).unwrap();
+        b.input("Width", "length", json!(1000)).unwrap();
+        b.input_limit = limit;
+        b.plan_points = vec![json!({"at":[coordinate,"0"],"source_id":id,"visible":test}), json!({"at":["5","0"],"source_id":7})];
+        let mut issues = Vec::new();
+        b.keep_plan_points(&mut issues);
+        assert_eq!(b.data["plan_points"], json!([{"at":["5","0"],"source_id":7}]));
+        assert!(issues.iter().any(|issue| issue == "hotspot2 requires mapping"));
+    }
+}
+
+#[test]
 fn plan_points_exclude_unresolved_conditional_duplicate_and_editing_handles() {
     for code in [
         "hotspot2 0,0,5\nhotspot2 1,0,5",
@@ -374,6 +455,39 @@ fn area(form: &Value) -> f64 {
 
 fn near(found: f64, expected: f64, share: f64) {
     assert!((found - expected).abs() <= expected.abs() * share + 1e-9, "{found} is not {expected}");
+}
+
+#[test]
+fn component_inputs_explain_empty_views_without_creating_geometry() {
+    for (role, test, source) in [
+        ("3DSC", "vardim1(STAIR_RISER_GEOMETRY)", "stair_riser_geometry from stair"),
+        ("3DSC", "vardim2(RAIL_POLYLINE_GEOMETRY)", "rail_polyline_geometry from railing"),
+        ("2DSC", "STAIR2D_CURRSTORY_LOCATION", "stair2d_currstory_location from stair"),
+        ("2DSC", "STAIR2D_LAYOUT_TYPES[2]", "stair2d_layout_types from stair"),
+        ("3DSC", "GLOB_MVO_CWFRAME_DETLEVEL", "glob_mvo_cwframe_detlevel from model view options"),
+    ] {
+        let draw = if role == "2DSC" { "line2 0,0,1,1" } else { "block 1,1,1" };
+        let empty = run_in("GSYM", role, &format!("if {test} = 0 then end\n{draw}")).unwrap();
+        assert!(empty.forms.is_empty() && empty.symbols.is_empty());
+        assert!(empty.issues.contains(&format!("component requested unavailable {source}")), "{:?}", empty.issues);
+    }
+}
+
+#[test]
+fn component_inputs_ignore_locals_declared_arrays_and_unread_branches() {
+    for script in [
+        "dim stair_riser_geometry[][]\nn=vardim1(stair_riser_geometry)",
+        "rail_type=0\nif rail_type=0 then end",
+        "n=vardim1(stair_riser_geometry_copy)",
+        "n=vardim1(rail_type)",
+        "dim stair2d_layout_types[5]\nn=stair2d_layout_types[2]",
+        "if 0 then n=vardim1(rail_polyline_geometry)",
+        "n=vardim1(stair_tread_geometry)\nblock 1,1,1",
+    ] {
+        let drawn = run_in("GSYM", "3DSC", script).unwrap();
+        assert!(!drawn.issues.iter().any(|issue| issue.starts_with("component requested unavailable")), "{:?}", drawn.issues);
+        assert_eq!(drawn.forms.len(), usize::from(script.ends_with("block 1,1,1")));
+    }
 }
 
 #[test]
@@ -3467,6 +3581,96 @@ fn part_uv_compound_axes_stop_at_body_and_do_not_create_geometry() {
     assert_eq!(second["align"], json!([true, false, true]));
     assert_eq!(second["points"][1][0], "1000");
     assert!(out.forms[2]["texture_map"].is_null());
+}
+
+#[test]
+fn part_uv_conditional_axes_keep_the_body_and_follow_the_original_switch() {
+    let rows = "block a,1,1\nif flag then\nbase\nvert 0,0,0\nvert a,0,0\nvert 0,1,0\nvert 0,0,1\n\
+                coor 2,-1,-2,-3,-4\nbase\nendif\nbody 1\nblock 1,1,1";
+    let out = run_in("GSYM", "3DSC", rows).unwrap();
+    assert!(out.issues.iter().all(|i| !i.contains("texture")), "{:?}", out.issues);
+    assert_eq!(out.forms.len(), 2);
+    assert!(out.forms[0]["visible"].is_null());
+    assert_eq!(out.forms[0]["texture_map"]["enabled"], "Flag");
+    assert_eq!(out.forms[0]["texture_map"]["projection"], "box");
+    assert!(out.forms[0]["texture_map"]["points"][1][0].as_str().unwrap().contains("Width"));
+    assert!(out.forms[1]["texture_map"].is_null());
+}
+
+#[test]
+fn part_uv_conditional_projection_never_selects_a_different_body_or_drops_a_control() {
+    let mut before = Builder::new();
+    before.deferred_projection = Some(false);
+    before.guard = Some("Flag".into());
+    before.data["forms"] = json!([{"from":"0","to":"Width"}]);
+    let axes = json!({"projection":"box","points":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]]});
+    assert!(mapping::attach(&mut before, 0, &axes).is_err());
+    assert_eq!(before.deferred_projection, Some(true));
+    assert_eq!(before.size, 0);
+    assert!(before.data["forms"][0]["texture_map"].is_null());
+    let mut after = Builder::new();
+    after.guard = before.guard.clone();
+    after.data.clone_from(&before.data);
+    mapping::attach(&mut after, 0, &axes).unwrap();
+    assert!(adds_projections(&before, &after));
+    after.data["forms"][0]["to"] = json!("120");
+    assert!(!adds_projections(&before, &after));
+    after.data["forms"][0]["to"] = json!("Width");
+    after.shared.list.borrow_mut().push(("Value_1".into(), "Width / 2".into()));
+    assert!(!adds_projections(&before, &after));
+}
+
+#[test]
+fn part_uv_conditional_axes_are_independent_of_a_missing_local_picture() {
+    let (definition, issues) = painted(
+        "define texture \"Swatch\" \"unavailable.png\",0.3,0.5,1,0\n\
+         define material \"Panel\" 21,0.2,0.3,0.4,0,0,0,0.1,0,0,0,0,ind(texture,\"Swatch\")\n\
+         material \"Panel\"\nblock 1,1,1\nif flag then\ncoor{3} 2,0, 0,0,0, 1,0,0, 0,1,0, 0,0,1\nendif\nbody 1",
+    );
+    let form = &definition["forms"][0];
+    assert_eq!(form["texture_map"]["enabled"], "Flag");
+    assert_eq!(form["tint"]["rgb"], json!([0.2, 0.3, 0.4]));
+    assert_eq!(form["tint"]["transparency"], 0.1);
+    assert!(issues.iter().any(|i| i == "local surface lighting, fill or texture requires review"), "{issues:?}");
+    assert!(!issues.iter().any(|i| i == "texture coordinates require mapping" || i == "material requires mapping"), "{issues:?}");
+}
+
+#[test]
+fn part_uv_conditional_axes_keep_disjoint_arms_and_reject_conflicting_overrides() {
+    let a = "coor{3} 2,0, 0,0,0, 1,0,0, 0,1,0, 0,0,1";
+    let b = "coor{3} 3,0, 0,0,0, 1,0,0, 0,1,0, 0,0,1";
+    let rows = format!("if flag then\nblock 1,1,1\n{a}\nelse\nblock 1,1,2\n{b}\nendif\nbody 1");
+    let out = run_in("GSYM", "3DSC", &rows).unwrap();
+    assert!(out.issues.iter().all(|i| !i.contains("texture")), "{:?}", out.issues);
+    assert_eq!(out.forms.len(), 2);
+    assert_eq!(out.forms[0]["texture_map"]["projection"], "box");
+    assert_eq!(out.forms[1]["texture_map"]["projection"], "cylinder");
+    assert!(out.forms.iter().all(|form| form["texture_map"]["enabled"].is_null()));
+    let conflict = format!("block 1,1,1\n{a}\nblock 1,1,2\nif flag then\n{b}\nendif\nbody 1");
+    let out = run_in("GSYM", "3DSC", &conflict).unwrap();
+    assert!(out.issues.iter().any(|i| i == "texture coordinates require mapping"));
+    assert_eq!(out.forms[0]["texture_map"]["projection"], "box");
+    assert!(out.forms[1]["texture_map"].is_null());
+}
+
+#[test]
+fn part_uv_conditional_axes_check_the_whole_transaction_before_writing() {
+    let mut b = Builder::new();
+    b.data["forms"] = json!([{},{"void":true}]);
+    let before = b.data["forms"].clone();
+    let axes = json!({"projection":"box","points":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]]});
+    b.guard = Some("Flag".into());
+    b.in_pass = true;
+    assert!(mapping::attach(&mut b, 0, &axes).is_err());
+    assert_eq!(b.data["forms"], before);
+    b.in_pass = false;
+    b.size = MAX_DEFINITION - 2 * (axes.to_string().len() + 16);
+    assert!(mapping::attach(&mut b, 0, &axes).is_err());
+    assert_eq!(b.data["forms"], before);
+    b.size = 0;
+    mapping::attach(&mut b, 0, &axes).unwrap();
+    assert_eq!(b.data["forms"][0]["texture_map"]["enabled"], "Flag");
+    assert!(b.data["forms"][1]["texture_map"].is_null());
 }
 
 #[test]

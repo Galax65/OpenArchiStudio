@@ -507,7 +507,8 @@ impl<'a> Scene<'a> {
                 for ring in rings {
                     s.ring(&ring, Some(id));
                 }
-                let mut snap = |p| {
+                let mut snap = |point: crate::object::PlanSnap| {
+                    let p = point.at;
                     if near(&[p]) {
                         s.points.push((p, Kind::Endpoint, Some(id)));
                     }

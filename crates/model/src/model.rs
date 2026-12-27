@@ -7273,12 +7273,24 @@ impl Model {
         self.component_marks_at(c, Some(detail), None)
     }
 
+    /// Active library snaps in model millimetres. Use the same placement and
+    /// symbol visibility as the plan picker, including for mirrored objects.
+    pub fn object_plan_points(&self, id: Id) -> Vec<crate::object::PlanSnap> {
+        let mut points = Vec::new();
+        if let Some(Element::Component(c)) = self.elements.get(id)
+            && self.objects.get(&c.object).is_some_and(|f| !f.plan_points.is_empty())
+        {
+            self.component_marks_at(c, None, Some(&mut |p| points.push(p)));
+        }
+        points
+    }
+
     /// Picking uses the very same values, symbol offset, reflection and frame as the marks.
     pub(crate) fn component_marks_at(
         &self,
         c: &Component,
         detail: Option<crate::graphics::Detail>,
-        snap: Option<&mut dyn FnMut(P2)>,
+        snap: Option<&mut dyn FnMut(crate::object::PlanSnap)>,
     ) -> Vec<(crate::object::Mark, crate::object::Ink)> {
         let Some(f) = self.objects.get(&c.object) else { return Vec::new() };
         if f.symbols.is_empty() && (snap.is_none() || f.plan_points.is_empty()) {
@@ -7309,7 +7321,9 @@ impl Model {
             && !f.plan_points.is_empty()
             && let Ok(points) = f.snap_points(&values)
         {
-            points.into_iter().map(place).for_each(snap);
+            for p in points {
+                snap(crate::object::PlanSnap { at: place(p.at), ..p });
+            }
         }
         marks.into_iter().map(|(k, _, ink)| (k.map(place), ink)).collect()
     }
@@ -16658,9 +16672,10 @@ mod tests {
     fn plan_points_follow_instance_edits_reflection_and_rotation_without_extra_marks() {
         let mut m = Model::new("Snapping");
         let object = serde_json::from_value(serde_json::json!({
-            "parameters":[{"name":"Span","value":80,"instance":true}],"types":{"T":{}},
+            "parameters":[{"name":"Span","value":80,"instance":true},{"name":"Extra","kind":"yesno","value":false,"instance":true}],
+            "types":{"T":{}},
             "symbols":[{"line":[[0,0],[100,0]]}],
-            "plan_points":[{"at":["Span / 2",20],"source_id":7}]
+            "plan_points":[{"at":["Span / 2",20],"source_id":7},{"at":[20,30],"source_id":9,"visible":"Extra"}]
         }))
         .unwrap();
         m.objects.insert("Test part".into(), object);
@@ -16672,7 +16687,14 @@ mod tests {
         assert_eq!(m.component_marks_at(&c, None, Some(&mut |p| points.push(p))).len(), 1);
         c.params.insert("Span".into(), serde_json::json!(140));
         m.component_marks_at(&c, None, Some(&mut |p| points.push(p)));
-        assert_eq!(points, [P2(1020., 2040.), P2(1020., 2070.)]);
+        assert_eq!(points.iter().map(|p| p.at).collect::<Vec<_>>(), [P2(1020., 2040.), P2(1020., 2070.)]);
+        c.params.insert("Extra".into(), serde_json::json!(true));
+        let mut more = Vec::new();
+        assert_eq!(m.component_marks_at(&c, None, Some(&mut |p| more.push(p))).len(), 1);
+        assert_eq!(
+            more.iter().map(|p| (p.source_id, p.at)).collect::<Vec<_>>(),
+            [(Some(7), P2(1020., 2070.)), (Some(9), P2(1030., 2020.))]
+        );
         c.tilt = Some([[1., 0., 0.], [0., 1., 0.]]);
         m.component_marks_at(&c, None, Some(&mut |p| points.push(p)));
         assert_eq!(points.len(), 2);

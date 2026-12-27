@@ -256,6 +256,7 @@ fn read(
                     let (mut builder, mut notes) = (draft(fixed)?, Vec::new());
                     builder.lettering.compact = compact;
                     builder.branch_probe = probe;
+                    builder.deferred_projection = Some(false);
                     if sizing {
                         builder.counts.clone_from(&structure);
                     } else {
@@ -315,12 +316,38 @@ fn read(
                 let retry = |held: BTreeSet<String>| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
                     builder.size_trial = true;
+                    builder.deferred_projection = Some(false);
                     builder.require_both = true;
                     builder.lettering.compact = compact;
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok(search::Found { builder, attempt, notes, held })
                 };
                 selected = search::follow_sizes(&retry, selected);
+            }
+            // Extra axes must never compete with a shape for the size budget
+            // or change which controls stay editable. Try once with exactly the
+            // selected controls. Discard the pass unless it only adds mappings.
+            if selected.builder.deferred_projection == Some(true)
+                && !selected.attempt.stopped.contains(&true)
+                && !exceeds_model(&selected.builder)
+                && let Ok(mut next) = draft(&selected.held)
+            {
+                let mut notes = Vec::new();
+                next.lettering.compact = selected.builder.lettering.compact;
+                next.size_trial = selected.builder.size_trial;
+                next.require_both = true;
+                if let Ok(view) = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut notes, false)
+                    && !view.stopped.contains(&true)
+                    && view.depth == selected.attempt.depth
+                    && view.stored == selected.attempt.stored
+                    && view.dialog == selected.attempt.dialog
+                    && !exceeds_model(&next)
+                    && gdl::adds_projections(&selected.builder, &next)
+                {
+                    selected.notes.retain(|note| !note.starts_with("texture mapping: ") && note != "texture coordinates require mapping");
+                    selected.notes.extend(notes);
+                    selected.builder = next;
+                }
             }
             let search::Found { mut builder, attempt, notes, held } = selected;
             for note in notes {
@@ -653,7 +680,7 @@ fn texts<'a>(node: &'a Value, found: &mut Vec<&'a str>) {
 #[cfg(feature = "archicad")]
 fn geometry_inputs(def: &mut Value, depth: &str) -> Value {
     let inputs: BTreeSet<_> = def["parameters"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).collect();
-    let linked = |keys: &[&str]| -> Vec<String> {
+    let linked = |keys: &[&str], depth: &str| -> Vec<String> {
         let mut formulas = Vec::new();
         keys.iter().for_each(|key| texts(&def[*key], &mut formulas));
         formulas.push(depth);
@@ -670,15 +697,23 @@ fn geometry_inputs(def: &mut Value, depth: &str) -> Value {
         );
         inputs.intersection(&found).map(|name| name.to_string()).collect()
     };
-    let (plan, model) = (linked(&["symbols", "plan_forms"]), linked(&["forms"]));
-    // Those of its materials are only there because a form has them.
-    let known: BTreeSet<_> = plan.iter().chain(&model).map(String::as_str).collect();
+    let (plan, model) = (linked(&["symbols", "plan_forms"], depth), linked(&["forms"], depth));
+    // Report only controls that would be lost if we kept the drawing
+    // alone. A width shared by a line and a snap is already in plan.
+    let mut known: BTreeSet<_> = plan.iter().chain(&model).map(String::as_str).collect();
+    let mut snaps = if def["plan_points"].is_array() { linked(&["plan_points"], "") } else { Vec::new() };
+    snaps.retain(|name| !known.contains(name.as_str()));
+    known.extend(snaps.iter().map(String::as_str));
     let count = inputs.len();
     if let Some(inputs) = def["parameters"].as_array_mut() {
         inputs.retain(|p| p["name"].as_str().is_none_or(|name| known.contains(name)));
     }
     let left = def["parameters"].as_array().map_or(0, Vec::len);
-    json!({"plan":plan, "model":model, "unlinked":count - left})
+    let mut usage = json!({"plan":plan, "model":model, "unlinked":count - left});
+    if !snaps.is_empty() {
+        usage["snaps"] = json!(snaps);
+    }
+    usage
 }
 
 /// Count emitted data, never infer visual parity from a successfully parsed script.
@@ -1068,10 +1103,16 @@ struct Builder {
     /// Dropped texture information must not discard the geometry of the same body.
     #[cfg(feature = "archicad")]
     texture_issue: bool,
+    /// While searching, record requests for optional projections. Only
+    /// the selected drawing is eligible for a pass that adds them.
+    #[cfg(feature = "archicad")]
+    deferred_projection: Option<bool>,
     /// Formulas a script stopped at for want of their value, innermost first.
     needs: std::cell::RefCell<Vec<String>>,
     /// Names read as zero because nothing sets them.
     unset: std::cell::RefCell<BTreeSet<String>>,
+    /// First unavailable component global. This diagnostic never ranks alternative inputs.
+    component: std::cell::Cell<Option<(&'static str, &'static str)>>,
     shared: Shared,
     /// The inputs that number a pen.
     pens: BTreeSet<String>,
@@ -1108,8 +1149,11 @@ impl Builder {
             size: 0,
             #[cfg(feature = "archicad")]
             texture_issue: false,
+            #[cfg(feature = "archicad")]
+            deferred_projection: None,
             needs: Default::default(),
             unset: Default::default(),
+            component: Default::default(),
             shared: Default::default(),
             pens: Default::default(),
             size_sources: Default::default(),
@@ -1204,7 +1248,7 @@ impl Builder {
     #[cfg(feature = "archicad")]
     fn read(&self) -> BTreeSet<String> {
         let mut read = Vec::new();
-        for key in ["forms", "symbols", "plan_forms"] {
+        for key in ["forms", "symbols", "plan_forms", "plan_points"] {
             texts(&self.data[key], &mut read);
         }
         self.shared.reads(read)

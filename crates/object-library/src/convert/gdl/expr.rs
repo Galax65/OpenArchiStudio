@@ -848,7 +848,10 @@ impl<'a> Parser<'a> {
                     }
                 }
                 // What nothing has made a list has no size.
-                let Some(sizes) = sizes else { return Ok("0".into()) };
+                let Some(sizes) = sizes else {
+                    self.unavailable(&key, true);
+                    return Ok("0".into());
+                };
                 // The second dimension may itself be a conditional expression.
                 let Some(declared) = sizes.splitn(2, ',').nth(dim) else { return Ok("0".into()) };
                 if declared != "0" {
@@ -999,6 +1002,69 @@ impl<'a> Parser<'a> {
         cells::read(self.b, &name, &|name| self.value(name), &either)
     }
 
+    /// Called only on reads that already have a zero fallback. The component
+    /// context belongs to a particular macro invocation, so check the bindings
+    /// here, before restoring the caller's variables. A local list can have
+    /// empty cells or no rows without using a host global.
+    fn unavailable(&self, name: &str, extent: bool) {
+        const LISTS: &[(&str, &[&str])] = &[
+            (
+                "stair",
+                &[
+                    "stair_tread_geometry",
+                    "stair_tread_flags",
+                    "stair_riser_geometry",
+                    "stair_riser_flags",
+                    "stair_structure_geometry",
+                    "stair_structure_flags",
+                    "stair2d_layout_types",
+                    "stair2d_polylines_geom",
+                    "stair2d_polylines_flags",
+                    "stair2d_struct_attributes",
+                    "stair2d_description_position",
+                    "stair2d_full_walkline_geom",
+                ],
+            ),
+            (
+                "railing",
+                &[
+                    "rail_polyline_geometry",
+                    "rail_segment_flags",
+                    "rail_cuts",
+                    "railingpanel_geometry",
+                    "railingpanel_flags",
+                    "railingpost_segment_cuts",
+                ],
+            ),
+            ("curtain wall", &["cwframe_bottom_cutplane", "cwframe_top_cutplane"]),
+            ("wall", &["wall_skins_params"]),
+        ];
+        const VALUES: &[(&str, &[&str])] = &[
+            ("stair", &["tread_thickness", "riser_height", "stair2d_currstory_location", "stair2d_visibility", "stair2d_customdisplay"]),
+            ("railing", &["rail_type", "railingpanel_type", "railingpost_type"]),
+            ("curtain wall", &["cwframe_bottom_cuttype", "cwframe_top_cuttype"]),
+            ("wall", &["wall_comps_name"]),
+            ("model view options", &["glob_mvo_cwframe_detlevel", "glob_mvo_stair_floor_plan_comp", "glob_mvo_stair_floor_plan_opt"]),
+        ];
+        if self.snap || self.b.component.get().is_some() || name.contains('.') {
+            return;
+        }
+        let root = name.split_once('[').map_or(name, |(base, _)| base);
+        let values = if extent || root != name { &[] } else { VALUES };
+        for &(source, keys) in LISTS.iter().chain(values) {
+            if let Some(&key) = keys.iter().find(|&&k| k == root) {
+                if !self.b.vars.known.contains(key)
+                    && !self.b.vars.counters.contains(key)
+                    && !self.vars.contains_key(key)
+                    && ["string:", "dict:", "array:", cells::OPEN].iter().all(|tag| tagged(self.vars, tag, key).is_none())
+                {
+                    self.b.component.set(Some((source, key)));
+                }
+                return;
+            }
+        }
+    }
+
     /// What a name stands for.
     fn value(&self, name: &str) -> Result<String> {
         if name == "glob_modpar_name"
@@ -1028,6 +1094,7 @@ impl<'a> Parser<'a> {
                     if self.b.vars.counters.contains(name) {
                         return Ok("0".into());
                     }
+                    self.unavailable(name, false);
                     self.b.unset.borrow_mut().insert(name.to_owned());
                     Ok("0".into())
                 }

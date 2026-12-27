@@ -362,7 +362,7 @@ pub static ALL: &[Command] = &[
     other(
         "object_info",
         ui_msg!("Object Details"),
-        "{id, source?} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and overrides per input. A placement also reports its plan grips in model coordinates (mm). With source:true, read the original parameter table, object and revision GUIDs at import. Source values are independent of later edits",
+        "{id, source?} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and overrides per input. A placement also reports its plan grips and, for objects with snap points, active plan_points in model coordinates (mm), with source_id when known. With source:true, read the original parameter table, object and revision GUIDs at import. Source values are independent of later edits",
         objects::info,
     ),
     edit(

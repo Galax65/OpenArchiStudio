@@ -9,23 +9,102 @@ pub(super) fn count(b: &Builder) -> usize {
 pub(super) fn attach(b: &mut Builder, first: usize, mapping: &Value) -> Result<()> {
     let forms = b.data["forms"].as_array_mut().ok_or("missing body")?;
     let forms = forms.get_mut(first..).ok_or("missing body")?;
+    if let Some(waiting) = &mut b.deferred_projection
+        && let Some(guard) = b.guard.as_deref()
+        && forms.iter().any(|f| f["visible"].as_str() != Some(guard))
+    {
+        *waiting = true;
+        return Err("a conditional mapping of a preceding body".into());
+    }
     let size = mapping.to_string().len() + 16;
-    let added = size.saturating_mul(forms.len());
+    let mut added = size.saturating_mul(forms.len());
+    // COOR can be inside an IF after a compound was emitted. Changing the
+    // input must switch the mapping without hiding or duplicating the body.
+    let mut conditional = None;
+    let guard = b.guard.as_deref();
+    let negative = |a: &str, b: &str| a.strip_prefix("not(").and_then(|s| s.strip_suffix(')')) == Some(b);
+    let applies = |form: &Value| {
+        if form["void"] == true {
+            return false;
+        }
+        !matches!((guard, form["visible"].as_str()), (Some(g), Some(v)) if negative(g, v) || negative(v, g))
+    };
+    let needs_test = |form: &Value| guard.is_some() && form["visible"].as_str() != guard;
+    if let Some(test) = guard {
+        let mut count = 0usize;
+        for form in forms.iter().filter(|f| applies(f) && needs_test(f)) {
+            // A speculative array pass can refer to an earlier form outside
+            // the pass. Never leave a temporary loop counter on that form.
+            if b.in_pass {
+                return Err("a conditional mapping of a preceding body".into());
+            }
+            let old = &form["texture_map"];
+            if old == mapping {
+                continue;
+            }
+            if !old.is_null() && old["enabled"].as_str() != Some(test) {
+                return Err("conditional override of an existing projection".into());
+            }
+            count += 1;
+        }
+        if count > 0 {
+            let mut active = mapping.clone();
+            active["enabled"] = json!(test);
+            let extra = (active.to_string().len() + 16).saturating_sub(size);
+            added = added.saturating_add(extra.saturating_mul(count));
+            conditional = Some(active);
+        }
+    }
     if b.size.saturating_add(added) > MAX_DEFINITION {
         return Err("texture definition limit".into());
     }
-    if let Some(guard) = b.guard.as_deref()
-        && forms.iter().any(|f| f["visible"].as_str() != Some(guard))
-    {
-        return Err("a conditional mapping of a preceding body".into());
-    }
-    for form in forms {
-        if form["void"] != true {
+    for form in forms.iter_mut().filter(|f| applies(f)) {
+        if !needs_test(form) {
             form["texture_map"] = mapping.clone();
+        } else if let Some(active) = &conditional
+            && &form["texture_map"] != mapping
+        {
+            form["texture_map"] = active.clone();
         }
     }
     b.size += added;
     Ok(())
+}
+
+/// A projection pass may add a texture map to an existing form. It cannot
+/// move a vertex, replace a map, change a shared expression or drop a control.
+pub(in crate::convert) fn adds_projections(before: &Builder, after: &Builder) -> bool {
+    let (Some(a), Some(b)) = (before.data["forms"].as_array(), after.data["forms"].as_array()) else {
+        return false;
+    };
+    if a.len() != b.len()
+        || before.plan_points != after.plan_points
+        || before.data["symbols"] != after.data["symbols"]
+        || before.data["plan_forms"] != after.data["plan_forms"]
+        || before.data["parameters"] != after.data["parameters"]
+        || *before.shared.list.borrow() != *after.shared.list.borrow()
+        || before.size_sources != after.size_sources
+    {
+        return false;
+    }
+    let mut added = false;
+    for (old, new) in a.iter().zip(b) {
+        if old == new {
+            continue;
+        }
+        let (Some(left), Some(right)) = (old.as_object(), new.as_object()) else {
+            return false;
+        };
+        if left.contains_key("texture_map")
+            || !right.contains_key("texture_map")
+            || right.len() != left.len() + 1
+            || left.iter().any(|(key, value)| right.get(key) != Some(value))
+        {
+            return false;
+        }
+        added = true;
+    }
+    added && after.used().is_superset(&before.used())
 }
 
 pub(super) fn projection(

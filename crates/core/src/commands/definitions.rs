@@ -810,6 +810,7 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
             "types",
             "forms",
             "symbols",
+            "plan_points",
             "operation",
             "connectors",
             "adaptive",
@@ -954,6 +955,7 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
         "locals",
         "forms",
         "symbols",
+        "plan_points",
         "operation",
         "connectors",
         "adaptive",
@@ -1193,6 +1195,9 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
     }
     if let Some(v) = p.get("region_types").filter(|v| !v.is_null()) {
         f.region_types = serde_json::from_value(v.clone()).map_err(|e| field("region_types", e))?;
+    }
+    if let Some(v) = p.get("plan_points").filter(|v| !v.is_null()) {
+        f.plan_points = serde_json::from_value(v.clone()).map_err(|e| field("plan_points", e))?;
     }
     if let Some(v) = p.get("symbols").filter(|v| !v.is_null()) {
         let mut symbols: Vec<crate::object::Symbol> = serde_json::from_value(v.clone()).map_err(|e| field("symbols", e))?;

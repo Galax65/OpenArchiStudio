@@ -2182,6 +2182,17 @@ pub struct PlanPoint {
     pub at: [Expr; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_id: Option<u32>,
+    /// An inactive point stays in the definition with its original ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<Expr>,
+}
+
+/// An active point. Filtering out a hidden point must not renumber the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct PlanSnap {
+    pub at: P2,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<u32>,
 }
 
 /// A library object shared by its placements. Variants store overrides of the
@@ -3272,7 +3283,7 @@ impl ObjectDefinition {
                 p.parameter = new.to_string();
             }
         }
-        self.plan_points.iter_mut().flat_map(|point| &mut point.at).for_each(&mut expr);
+        self.plan_points.iter_mut().flat_map(|point| point.at.iter_mut().chain(&mut point.visible)).for_each(&mut expr);
         for sym in &mut self.symbols {
             sym.line.iter_mut().flatten().for_each(&mut expr);
             if let Some(a) = &mut sym.arc {
@@ -4026,7 +4037,7 @@ impl ObjectDefinition {
             {
                 return Err("a plan point ID must be positive and unique".into());
             }
-            if point.at.iter().any(|e| matches!(e, Expr::Formula(f) if long(f))) {
+            if point.at.iter().chain(&point.visible).any(|e| matches!(e, Expr::Formula(f) if long(f))) {
                 return Err(format!("a formula of a plan point is longer than {MAX_FORMULA} characters"));
             }
         }
@@ -4373,17 +4384,19 @@ impl ObjectDefinition {
     }
 
     /// Points in the same local coordinates as plan marks, in declaration order.
-    pub fn snap_points(&self, values: &BTreeMap<String, Val>) -> Result<Vec<P2>, String> {
+    pub fn snap_points(&self, values: &BTreeMap<String, Val>) -> Result<Vec<PlanSnap>, String> {
         let mut read = HashMap::new();
-        self.plan_points
-            .iter()
-            .enumerate()
-            .map(|(i, point)| {
-                let [x, y] = &point.at;
-                let mut n = |e| number(e, values, &mut read).map_err(|why| format!("plan point {}: {why}", i + 1));
-                Ok(P2(n(x)?, n(y)?))
-            })
-            .collect()
+        let mut points = Vec::new();
+        for (i, point) in self.plan_points.iter().enumerate() {
+            let [x, y] = &point.at;
+            let mut n = |e| number(e, values, &mut read).map_err(|why| format!("plan point {}: {why}", i + 1));
+            // Validate coordinates even for inactive points.
+            let at = P2(n(x)?, n(y)?);
+            if point.visible.as_ref().map(n).transpose()? != Some(0.) {
+                points.push(PlanSnap { at, source_id: point.source_id });
+            }
+        }
+        Ok(points)
     }
 
     /// The object's own plan marks with their source indices for picking. Every copy selects its original symbol.
@@ -6223,6 +6236,33 @@ mod tests {
     }
 
     #[test]
+    fn part_uv_conditional_projection_survives_rename_reopen_and_instance_edits() {
+        let mut data = json!({
+            "parameters":[{"name":"Pattern","kind":"yesno","value":false,"instance":true}],"types":{"T":{}},
+            "forms":[{"profile":[[0,0],[120,0],[120,60],[0,60]],"from":0,"to":40,
+                "texture_map":{"projection":"box","enabled":"Pattern","points":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]]}}]
+        });
+        let mut def: ObjectDefinition = serde_json::from_value(data.clone()).unwrap();
+        def.check(&|_| true).unwrap();
+        def.rename_parameter("Pattern", "Grain");
+        let saved = serde_json::to_value(&def).unwrap();
+        assert_eq!(saved["forms"][0]["texture_map"]["enabled"], "Grain");
+        let def: ObjectDefinition = serde_json::from_value(saved).unwrap();
+        def.check(&|_| true).unwrap();
+        let piece = |enabled| {
+            let values = def.values("T", &BTreeMap::from([("Grain".into(), json!(enabled))])).unwrap();
+            def.pieces(&values).unwrap().remove(0)
+        };
+        let (off, on) = (piece(false), piece(true));
+        assert_eq!(off.tris, on.tris);
+        assert!(off.texture_map.is_none());
+        assert!(matches!(on.texture_map.as_deref(), Some(texture::Mapping::Axes { .. })));
+        data["forms"][0]["texture_map"]["enabled"] = json!("Missing");
+        let invalid: ObjectDefinition = serde_json::from_value(data).unwrap();
+        assert!(invalid.check(&|_| true).is_err());
+    }
+
+    #[test]
     fn part_uv_edit_rename_reopen_and_copy_keep_axes_with_the_shape() {
         let mut f: ObjectDefinition = serde_json::from_value(json!({
             "parameters":[{"name":"Anchor","kind":"length","value":12,"instance":true}],"types":{"T":{}},
@@ -6465,6 +6505,31 @@ mod tests {
     }
 
     #[test]
+    fn plan_points_keep_conditional_ids_and_validate_inactive_coordinates_after_reopening() {
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Extra","kind":"yesno","value":false,"instance":true}],"types":{"T":{}},
+            "symbols":[{"line":[[0,0],[100,0]]}],
+            "plan_points":[{"at":[10,20],"source_id":7,"visible":"(Extra)=(1)"},{"at":[90,15],"source_id":8}]
+        }))
+        .unwrap();
+        f.check(&|_| true).unwrap();
+        f.rename_parameter("Extra", "More");
+        let mut f: ObjectDefinition = serde_json::from_value(serde_json::to_value(f).unwrap()).unwrap();
+        f.check(&|_| true).unwrap();
+        let off = f.values("T", &BTreeMap::new()).unwrap();
+        let on = f.values("T", &BTreeMap::from([("More".into(), json!(true))])).unwrap();
+        let fixed = PlanSnap { at: P2(90., 15.), source_id: Some(8) };
+        assert_eq!(f.snap_points(&off).unwrap(), [fixed]);
+        assert_eq!(f.snap_points(&on).unwrap(), [PlanSnap { at: P2(10., 20.), source_id: Some(7) }, fixed]);
+        assert_eq!(f.plan_points[0].source_id, Some(7));
+        f.plan_points[0].at[0] = Expr::Formula("1 / 0".into());
+        assert!(f.check(&|_| true).unwrap_err().contains("plan point 1"));
+        f.plan_points[0].at[0] = Expr::Formula("10".into());
+        f.plan_points[0].visible = Some(Expr::Formula("Absent".into()));
+        assert!(f.check(&|_| true).is_err());
+    }
+
+    #[test]
     fn plan_points_validate_ids_and_coordinates_and_rename_their_inputs() {
         let mut f: ObjectDefinition = serde_json::from_value(json!({
             "parameters":[{"name":"Span","value":70,"instance":true}],"types":{"T":{}},
@@ -6475,7 +6540,7 @@ mod tests {
         f.check(&|_| true).unwrap();
         f.rename_parameter("Span", "Length");
         let v = f.values("T", &BTreeMap::from([("Length".into(), json!(350))])).unwrap();
-        assert_eq!(f.snap_points(&v).unwrap(), [P2(175., 5.)]);
+        assert_eq!(f.snap_points(&v).unwrap(), [PlanSnap { at: P2(175., 5.), source_id: Some(17) }]);
         assert_eq!(f.marks(&v).unwrap().len(), 1);
         let mut f: ObjectDefinition = serde_json::from_value(serde_json::to_value(f).unwrap()).unwrap();
         assert_eq!(f.plan_points[0].source_id, Some(17));

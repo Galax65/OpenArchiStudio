@@ -187,6 +187,9 @@ pub(super) fn info(s: &mut Session, p: &Value) -> R {
     let grips = t.id.filter(|_| t.same()).map(|id| s.model.object_plan_grips(id)).unwrap_or_default();
     let mut result = json!({"object":t.key,"library_id":t.object.library_id,"variant":t.variant,"grips":grips,"variants":t.object.types.keys().collect::<Vec<_>>(),"clearance":clearance,
         "category":t.object.category,"adaptive":t.object.adaptive.is_some(),"inputs": inputs,"local":local,"linked":linked,"overridden":overridden});
+    if let Some(id) = t.id.filter(|_| t.same() && !t.object.plan_points.is_empty()) {
+        result["plan_points"] = json!(s.model.object_plan_points(id));
+    }
     if let Some(source) = &t.object.library_source {
         result["library_source"] = json!(source);
     }

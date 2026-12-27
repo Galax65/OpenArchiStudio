@@ -519,6 +519,36 @@ fn an_object_says_whether_its_plan_draws_its_forms_beside_its_symbols() {
 }
 
 #[test]
+fn plan_points_report_only_active_source_ids_in_model_coordinates() {
+    let mut s = Session::new();
+    s.execute(
+        "object_load",
+        &json!({"objects":[{
+            "name":"Bracket","category":"generic","variants":{"A":{}},
+            "inputs":[{"name":"Extra","kind":"yesno","value":false,"instance":true}],
+            "plan":[{"line":[[0,0],[100,0]]}],
+            "plan_points":[{"at":[10,20],"source_id":7,"visible":"Extra"},{"at":[90,15],"source_id":8},{"at":[0,0]}]
+        }]}),
+    )
+    .unwrap();
+    let id = s.execute("object_place", &json!({"object":"Bracket","at":[1000,2000],"mirrored":true})).unwrap()["id"].clone();
+    let info = |s: &mut Session| s.execute("object_info", &json!({"id":id})).unwrap()["plan_points"].clone();
+    let fixed = info(&mut s);
+    assert_eq!(fixed, json!([{"at":[1090.0,1985.0],"source_id":8},{"at":[1000.0,2000.0]}]));
+    s.execute("object_edit", &json!({"id":id,"values":{"Extra":true}})).unwrap();
+    let all = info(&mut s);
+    assert_eq!(all[0], json!({"at":[1010.0,1980.0],"source_id":7}));
+    assert_eq!(&all.as_array().unwrap()[1..], fixed.as_array().unwrap());
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(info(&mut s), fixed);
+    s.execute("redo", &json!({})).unwrap();
+    assert_eq!(info(&mut s), all);
+    let (reopened, skipped) = Model::read(&s.model.to_archive_json().unwrap()).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(json!(reopened.object_plan_points(id.as_u64().unwrap())), all);
+}
+
+#[test]
 fn plan_grips_use_local_axes_and_keep_the_insertion_point() {
     use openarchistudio_core::geom::P2;
     let mut s = Session::new();
