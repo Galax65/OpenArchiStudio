@@ -293,6 +293,48 @@ fn independent_point(data: Data<'_>) -> bool {
     data.0.len() == 304 && data.short(163) == Ok(7) && data.byte(165) == Ok(1)
 }
 
+// On a floor plan an independent pick keeps its own XY just before its
+// spatial coordinates. Its cached position can refer to an older pick,
+// even the project origin. Use the independent coordinates only if they
+// project onto this exact station and the cached ones do not.
+fn fixed_plan_origin(w: Data<'_>, at: [f64; 3], along: [f64; 3], saved: [f64; 3]) -> [f64; 3] {
+    use openarchistudio_core::view3d::{dot, sub};
+    let aligned = |p| dot(sub(p, at), along).abs() < 0.001;
+    if aligned(saved) {
+        return saved;
+    }
+    let Ok([x, y]) = w.point(108) else { return saved };
+    if aligned([x, y, 0.]) { [x, y, 0.] } else { saved }
+}
+
+#[test]
+fn fixed_plan_origin_uses_the_independent_pick_on_the_dimension_station() {
+    let mut bytes = [0; 304];
+    bytes[163..166].copy_from_slice(&[7, 0, 1]);
+    bytes[108..116].copy_from_slice(&1.925_f64.to_le_bytes());
+    bytes[116..124].copy_from_slice(&0.82_f64.to_le_bytes());
+    let w = Data(&bytes);
+    assert!(independent_point(w));
+    let pick = [1925., 820., 0.];
+    assert_eq!(fixed_plan_origin(w, [1925., 1700., 0.], [1., 0., 0.], [0.; 3]), pick);
+    assert_eq!(fixed_plan_origin(w, [2300., 820., 0.], [0., 1., 0.], [2300., 760., 0.]), pick);
+    assert_eq!(fixed_plan_origin(w, [1125., 1420., 0.], [0.6, 0.8, 0.], [0.; 3]), pick);
+}
+
+#[test]
+fn fixed_plan_origin_preserves_a_valid_zero_and_rejects_an_unrelated_pick() {
+    let mut bytes = [0; 304];
+    bytes[163..166].copy_from_slice(&[7, 0, 1]);
+    bytes[116..124].copy_from_slice(&0.82_f64.to_le_bytes());
+    let w = Data(&bytes);
+    let along = [1., 0., 0.];
+    assert_eq!(fixed_plan_origin(w, [0., 444., 0.], along, [0.; 3]), [0.; 3]);
+    let old = [21., 34., 0.];
+    assert_eq!(fixed_plan_origin(w, [12., 444., 0.], along, old), old);
+    assert_eq!(fixed_plan_origin(w, [0., 444., 0.], [0.; 3], old), old);
+    assert_eq!(fixed_plan_origin(Data(&[]), [0., 444., 0.], along, old), old);
+}
+
 // A section may still remember a source element after losing its model
 // link. Only the simple object and slab layouts have been verified.
 // These fields describe the old projection and never supply a live snap.
@@ -895,6 +937,14 @@ impl Project<'_> {
                     } else {
                         None
                     };
+                    if plane.is_none() && db.is(key, "database") {
+                        let along = axis.unwrap_or_else(|| unit(delta));
+                        for (i, w) in [first, last].into_iter().enumerate() {
+                            if matches!(snaps.get(&w), Some(Snap::Fixed)) {
+                                origins[i] = fixed_plan_origin(db.get(w), ends[i], along, origins[i]);
+                            }
+                        }
+                    }
                     // A planar drawing has a zero normal. Spatial dimensions
                     // keep the sign, including those on an inverted plane.
                     let normal = [record.number(325)?, record.number(333)?, record.number(341)?];
