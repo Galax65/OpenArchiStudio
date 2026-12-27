@@ -393,7 +393,9 @@ impl Compatibility {
                     missing.remove(&key);
                 } else if let Some(record) = match source {
                     Some(DimensionWitnessSource::MissingElement { reference }) => Some(views::missing_source(db, reference)),
-                    Some(DimensionWitnessSource::MissingVertex { element, vertex }) => Some(json!({"element":element,"vertex":vertex})),
+                    Some(DimensionWitnessSource::MissingVertex { element, vertex }) => {
+                        Some(views::missing_vertex(db, key, element, vertex))
+                    }
                     _ => None,
                 } {
                     missing.insert(key, json!({"reason":link, "view":d.view, "chain":chain.source, "source":record}));

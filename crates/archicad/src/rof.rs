@@ -502,6 +502,88 @@ fn dimension_sources_keep_the_recorded_owner_of_detached_projections() {
 }
 
 #[test]
+fn dimension_sources_keep_the_projection_for_a_missing_vertex_only_with_both_links() {
+    let witness = 0x78346592a2a19f48b5bc670118901122_u128;
+    let other = 0x8899aabbccddeeff0123456789abcdef_u128;
+    let owner = 0x112233445566778899aabbccddeeff00_u128;
+    let doc = 0x10111213141516171819202122232425_u128;
+    let view = 0xfedcba98765432100123456789abcdef_u128;
+    let relation = 0xfbc46b3834ea874280674f16b966b7af_u128;
+    let slab = 0x75125c944879d44187449d22d72ca486_u128;
+    let projection = 0x15b15de369db4e4dac7f88062efde491_u128;
+    let mut point = vec![0; 349];
+    point[204] = 1;
+    point[206] = 17;
+    point[210] = 135;
+    point[282] = 0x12;
+    point[283..299].copy_from_slice(&relation.to_be_bytes());
+    point[299..315].copy_from_slice(&doc.to_be_bytes());
+    for (tail, multiple, swapped) in [(166, false, false), (133, true, false), (166, true, true)] {
+        let n = 640;
+        let mut bytes = vec![0; n];
+        bytes[..16].copy_from_slice(&projection.to_be_bytes());
+        bytes[47] = 130;
+        bytes[49] = 3;
+        bytes[53..69].copy_from_slice(&projection.to_be_bytes());
+        bytes[69] = 6;
+        bytes[104..108].copy_from_slice(&[1, 0, 9, 1]);
+        bytes[108] = 12;
+        bytes[124..140].copy_from_slice(&slab.to_be_bytes());
+        bytes[156..172].copy_from_slice(&owner.to_be_bytes());
+        let end = n - tail;
+        let head = end - if multiple { 53 } else { 33 };
+        bytes[head - 6..head - 2].copy_from_slice(&((n - head + 2) as u32).to_le_bytes());
+        bytes[head - 2] = 1;
+        bytes[head] = if multiple { 1 } else { 0x11 };
+        bytes[head + 1..head + 17].copy_from_slice(&relation.to_be_bytes());
+        if multiple {
+            bytes[head + 17] = 2;
+            bytes[end - 32..end - 16].copy_from_slice(&other.to_be_bytes());
+        }
+        bytes[end - 16..end].copy_from_slice(&witness.to_be_bytes());
+        let live = if swapped { n - 17 } else { end + 17 };
+        bytes[live..live + 16].copy_from_slice(&owner.to_be_bytes());
+        bytes[end + 33] = 0x12;
+        bytes[end + 34..end + 50].copy_from_slice(&0xd1895284f49c9b4c9180744cbf6834f9_u128.to_be_bytes());
+        bytes[end + 50..end + 66].copy_from_slice(&view.to_be_bytes());
+
+        let mut db = Records::default();
+        for (id, kind, data) in [
+            (witness, "witness", point.clone()),
+            (other, "witness", Vec::new()),
+            (owner, "floor", Vec::new()),
+            (doc, "document-element", bytes.clone()),
+            (view, "document-db", Vec::new()),
+        ] {
+            db.groups.entry(kind).or_default().push(id);
+            db.objects.insert(id, (kind, data));
+        }
+        let source = |records: &Records| super::views::missing_vertex(records, super::native_guid(witness), super::native_guid(owner), 17);
+        let minimal = serde_json::json!({"element":super::native_guid(owner),"vertex":17});
+        let mut detailed = minimal.clone();
+        detailed["document_element"] = serde_json::json!(super::native_guid(doc));
+        assert_eq!(source(&db), detailed);
+        for at in [head - 6, head - 2, head, head + 1, head + 17, end - 16, live, end + 34, 156, 140] {
+            db.objects.get_mut(&doc).unwrap().1[at] ^= 1;
+            assert_eq!(source(&db), minimal, "bad projection at {at}");
+            db.objects.get_mut(&doc).unwrap().1[at] ^= 1;
+        }
+        for at in [206, 210, 283, 299] {
+            db.objects.get_mut(&witness).unwrap().1[at] ^= 1;
+            assert_eq!(source(&db), minimal, "bad witness at {at}");
+            db.objects.get_mut(&witness).unwrap().1[at] ^= 1;
+        }
+        db.objects.get_mut(&witness).unwrap().1.insert(0, 0);
+        assert_eq!(source(&db), minimal);
+        db.objects.get_mut(&witness).unwrap().1.clone_from(&point);
+        if multiple {
+            db.objects.get_mut(&doc).unwrap().1[end - 32..end - 16].copy_from_slice(&witness.to_be_bytes());
+            assert_eq!(source(&db), minimal);
+        }
+    }
+}
+
+#[test]
 fn polygonal_opening_context_uses_the_hosting_axis_depth() {
     let wall_id = Id::from_be_bytes([1; 16]);
     let door_id = Id::from_be_bytes([2; 16]);

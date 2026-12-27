@@ -9,9 +9,11 @@ type Position = [String; 2];
 #[derive(Clone, PartialEq)]
 pub(super) struct Polygon {
     points: Vec<Position>,
-    marks: Vec<i32>,
+    marks: Vec<String>,
     // Some lists repeat the first vertex, others point one past the list.
-    closing: Option<i32>,
+    closing: Option<String>,
+    // Index of the first vertex of a strictly enclosed second ring.
+    hole: Option<usize>,
     default: i32,
 }
 
@@ -106,7 +108,7 @@ fn winding(ring: &[Point]) -> Result<i32> {
 }
 
 impl Polygon {
-    pub(super) fn read(b: &mut Builder, coords: &[String], end: usize, default: i32, infos: &[i32]) -> Result<Self> {
+    pub(super) fn read(b: &mut Builder, coords: &[String], end: usize, default: i32, infos: &[String]) -> Result<Self> {
         let mut points = Vec::new();
         let mut marks = infos.to_vec();
         let (triples, extra) = coords.as_chunks::<3>();
@@ -131,8 +133,21 @@ impl Polygon {
         } else {
             return Err("invalid polygon contour end".into());
         };
-        let mut polygon = Self { points, marks, closing, default };
-        let grid = Grid::new(b, &[&polygon])?;
+        let mut polygon = Self { points, marks, closing, default, hole: None };
+        let prior = b.needs.borrow().len();
+        let grid = match Grid::new(b, &[&polygon]) {
+            Ok(grid) => grid,
+            Err(reason) if reason == "dynamic polygon vertex order" && polygon.is_box(b) => {
+                // Storage followed by direct retrieval needs no relative
+                // order of the two x (or y) formulas. Keep the four corners
+                // and their edge tags together even when the axes reverse.
+                // Offset, clipping and containment still require their own
+                // ordered grid and fail before using an unresolved rank.
+                b.needs.borrow_mut().truncate(prior);
+                return Ok(polygon);
+            }
+            Err(reason) => return Err(reason),
+        };
         if winding(&grid.ring(b, &polygon)?)? < 0 {
             // Keep the first corner. The tag belongs to the edge, not its starting vertex.
             polygon.points[1..].reverse();
@@ -141,17 +156,78 @@ impl Polygon {
         Ok(polygon)
     }
 
-    pub(super) fn end(&self) -> usize {
-        self.points.len() + 1
+    fn is_box(&self, b: &Builder) -> bool {
+        let [a, c, d, e] = self.points.as_slice() else { return false };
+        let spans = |x: &str, y: &str| {
+            if x == y || algebra::together(x, -1., y) == Some(0.) {
+                return false;
+            }
+            reckon::Reckon(&b.shared).less(x, y).is_ok_and(|delta| cases::settled(&b.shared, &b.guard, &delta) != Some(0.))
+        };
+        let sides = |axis: usize| a[axis] == c[axis] && d[axis] == e[axis] && c[1 - axis] == d[1 - axis] && e[1 - axis] == a[1 - axis];
+        (sides(0) || sides(1)) && spans(&a[0], &d[0]) && spans(&a[1], &d[1])
+    }
+
+    /// A stored contour may be retrieved directly, without clipping. Validate
+    /// both rings on one grid. Every occupied cell of the opening must be
+    /// surrounded by occupied cells of the outer ring, even at its corners.
+    pub(super) fn with_hole(mut self, b: &mut Builder, mut hole: Self) -> Result<Self> {
+        if self.closing.is_none() || hole.closing.is_none() {
+            return Err("unclosed polygon contours".into());
+        }
+        let grid = Grid::new(b, &[&self, &hole])?;
+        let (width, height) = (grid.0[0].len(), grid.0[1].len());
+        charge(b, width * height * 11)?;
+        let outer = interior(&grid.ring(b, &self)?, width, height);
+        let inner = interior(&grid.ring(b, &hole)?, width, height);
+        for (i, &filled) in inner.iter().enumerate() {
+            if !filled {
+                continue;
+            }
+            let (x, y) = (i % width, i / width);
+            if x == 0
+                || y == 0
+                || x + 1 >= width
+                || y + 1 >= height
+                || (y - 1..=y + 1).any(|j| (x - 1..=x + 1).any(|k| !outer[j * width + k]))
+            {
+                return Err("polygon hole touches or escapes outer contour".into());
+            }
+        }
+        // The hole is clockwise. Retain the tag of each edge when reversing.
+        hole.points[1..].reverse();
+        hole.marks.reverse();
+        self.closing = None;
+        self.hole = Some(self.points.len());
+        self.points.extend(hole.points);
+        self.marks.extend(hole.marks);
+        Ok(self)
+    }
+
+    pub(super) fn single(&self) -> Result<&Self> {
+        if self.hole.is_some() {
+            return Err("unsupported operation on polygon with holes".into());
+        }
+        Ok(self)
+    }
+
+    pub(super) fn ends(&self) -> Vec<String> {
+        // Multi-contour pends has a leading zero and counts the closing
+        // vertex of each ring. The flat coordinate list omits those copies.
+        if let Some(at) = self.hole {
+            vec!["0".into(), (at + 1).to_string(), (self.points.len() + 2).to_string()]
+        } else {
+            vec![(self.points.len() + 1).to_string()]
+        }
     }
 
     pub(super) fn vertices(&self) -> Vec<String> {
-        let closing = self.closing.map(|_| &self.points[0]);
+        let closing = self.closing.as_ref().map(|_| &self.points[0]);
         self.points.iter().chain(closing).flat_map(|[x, y]| [x.clone(), y.clone(), "0".into()]).collect()
     }
 
     pub(super) fn infos(&self) -> Vec<String> {
-        self.marks.iter().copied().chain(self.closing).map(|v| v.to_string()).collect()
+        self.marks.iter().chain(&self.closing).cloned().collect()
     }
 
     pub(super) fn offset(&self, b: &mut Builder, edge: usize, distance: f64) -> Result<Self> {
@@ -177,7 +253,7 @@ impl Polygon {
         Ok(poly)
     }
 
-    pub(super) fn intersect(&self, b: &mut Builder, other: &Self) -> Result<Vec<Self>> {
+    pub(super) fn clip(&self, b: &mut Builder, other: &Self, subtract: bool) -> Result<Vec<Self>> {
         let grid = Grid::new(b, &[self, other])?;
         let (a, c) = (grid.ring(b, self)?, grid.ring(b, other)?);
         let (width, height) = (grid.0[0].len(), grid.0[1].len());
@@ -185,14 +261,15 @@ impl Polygon {
         let inside_a = interior(&a, width, height);
         let inside_c = interior(&c, width, height);
         let mut border = BTreeMap::new();
-        keep_edges(&mut border, &a, &self.marks, &inside_c, width)?;
-        keep_edges(&mut border, &c, &other.marks, &inside_a, width)?;
+        let (first, second) = if subtract { (Side::Outside, Side::Cut) } else { (Side::Inside, Side::Inside) };
+        keep_edges(&mut border, &a, &self.marks, &inside_c, width, first)?;
+        keep_edges(&mut border, &c, &other.marks, &inside_a, width, second)?;
         let mut polygons = Vec::new();
         while let Some(&first) = border.keys().next() {
             let mut corners = Vec::new();
             let mut point = first;
             loop {
-                let (next, mark) = border.remove(&point).ok_or("open polygon intersection")?;
+                let (next, mark) = border.remove(&point).ok_or("open polygon clip")?;
                 corners.push((point, mark));
                 point = next;
                 if point == first {
@@ -207,19 +284,19 @@ impl Polygon {
                 let (prev, last) = corners[(i + n - 1) % n];
                 if last != tag || direction(prev, p) != direction(p, corners[(i + 1) % n].0) {
                     ring.push(p);
-                    marks.push(tag);
+                    marks.push(tag.to_owned());
                 }
             }
             if ring.len() > MAX_VERTICES || polygons.len() >= MAX_POLYGONS {
-                return Err("polygon intersection size limit".into());
+                return Err("polygon clip size limit".into());
             }
             charge(b, ring.len() * ring.len())?;
             if winding(&ring)? < 0 {
-                return Err("unsupported polygon intersection hole".into());
+                return Err("unsupported polygon clip hole".into());
             }
             let points = ring.into_iter().map(|p| grid.position(p)).collect();
-            let closing = self.closing.map(|_| self.default);
-            polygons.push(Self { points, marks, closing, default: self.default });
+            let closing = self.closing.as_ref().map(|_| self.default.to_string());
+            polygons.push(Self { points, marks, closing, default: self.default, hole: None });
         }
         Ok(polygons)
     }
@@ -244,12 +321,20 @@ fn interior(ring: &[Point], width: usize, height: usize) -> Vec<bool> {
     cells
 }
 
-type Border = BTreeMap<Point, (Point, i32)>;
+type Border<'a> = BTreeMap<Point, (Point, &'a str)>;
 
-/// Each positive boundary has its interior on its left. Keep precisely the
-/// segments for which that adjoining cell is inside the second polygon too.
-fn keep_edges(border: &mut Border, ring: &[Point], marks: &[i32], inside: &[bool], width: usize) -> Result<()> {
-    for ((mut p, q), &mark) in edges(ring).zip(marks) {
+/// The interior of each input ring is to the left of its edges. For a
+/// subtraction the new edges run backwards along the cutter. Both adjacent
+/// cells must be in the original ring, or the edge is merely a shared seam.
+#[derive(Clone, Copy)]
+enum Side {
+    Inside,
+    Outside,
+    Cut,
+}
+
+fn keep_edges<'a>(border: &mut Border<'a>, ring: &[Point], marks: &'a [String], inside: &[bool], width: usize, side: Side) -> Result<()> {
+    for ((mut p, q), mark) in edges(ring).zip(marks.iter().map(String::as_str)) {
         let axis = usize::from(p[0] == q[0]);
         while p != q {
             let mut next = p;
@@ -258,13 +343,23 @@ fn keep_edges(border: &mut Border, ring: &[Point], marks: &[i32], inside: &[bool
             } else {
                 next[axis] -= 1;
             }
-            let x = p[0].min(next[0]).checked_sub(usize::from(p[1] < next[1])).ok_or("invalid polygon winding")?;
-            let y = p[1].min(next[1]).checked_sub(usize::from(p[0] > next[0])).ok_or("invalid polygon winding")?;
-            if inside[y * width + x]
-                && let Some(previous) = border.insert(p, (next, mark))
-                && previous != (next, mark)
+            let adjacent = |left: bool| {
+                let x = p[0].min(next[0]).checked_sub(usize::from(axis == 1 && (p[1] < next[1]) == left))?;
+                let y = p[1].min(next[1]).checked_sub(usize::from(axis == 0 && (p[0] > next[0]) == left))?;
+                inside.get(y * width + x).copied()
+            };
+            let left = adjacent(true).ok_or("invalid polygon winding")?;
+            let retain = match side {
+                Side::Inside => left,
+                Side::Outside => !left,
+                Side::Cut => left && adjacent(false).unwrap_or(false),
+            };
+            let (start, end) = if matches!(side, Side::Cut) { (next, p) } else { (p, next) };
+            if retain
+                && let Some(previous) = border.insert(start, (end, mark))
+                && previous != (end, mark)
             {
-                return Err("ambiguous polygon intersection boundary".into());
+                return Err("ambiguous polygon boundary".into());
             }
             p = next;
         }

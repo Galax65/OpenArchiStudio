@@ -2,7 +2,7 @@
 //! An assembly identifier can be shared by hundreds of different parts.
 use super::{Project, Result, native_guid};
 use openarchistudio_core::ids::Guid;
-use openarchistudio_core::model::{Element, MAX_TEXT, Model, ProjectParameter};
+use openarchistudio_core::model::{Element, Location, MAX_TEXT, Model, ProjectParameter, Wall};
 use std::collections::BTreeSet;
 
 pub(super) const ELEMENT_ID: &str = "Element ID";
@@ -40,6 +40,116 @@ fn link_equal_runs(m: &mut Model, pair: &BTreeSet<(Guid, Guid)>, nodes: usize, o
     let Some(Element::Wall(current)) = m.elements.get_mut(target) else { return false };
     current.contacts.push(owner);
     true
+}
+
+/// A point on a straight reference segment, and its clearance to the nearer end.
+/// A T has only one through run. At an X the order in the junction decides.
+fn crossing_clearance(a: &Wall, b: &Wall) -> Option<(f64, f64)> {
+    let (u, v) = ((a.end - a.start).unit(), (b.end - b.start).unit());
+    if u.dot(v).abs() > 1e-8 {
+        return None;
+    }
+    let margin = |w: &Wall, offset: f64| offset.min(w.start.dist(w.end) - offset);
+    let x = margin(a, (b.start - a.start).dot(u));
+    let y = margin(b, (a.start - b.start).dot(v));
+    (x >= -0.001 && y >= -0.001).then_some((x, y))
+}
+
+/// Keep the cut between the actual elements. A cut mask uses the original
+/// construction envelope even when another participant also cuts its owner.
+fn link_crossings(m: &mut Model, pairs: &BTreeSet<(u128, [Guid; 2])>, triples: &[(u128, [Guid; 3])]) {
+    let plain = |g: Guid| {
+        let w = m.wall(g)?;
+        (w.location == Location::Centre
+            && w.takeoff_order.is_some()
+            && w.join
+            && !w.trim_top
+            && w.plan_profile.is_empty()
+            && w.panel_of.is_none()
+            && w.contacts.is_empty()
+            && w.solid_cuts.is_empty()
+            && m.can_cut_wall(g)
+            && m.type_layers("wall", &w.type_name).len() == 1
+            && openarchistudio_core::walls::openings_of(m, m.elements.id(g)?, None).next().is_none())
+        .then_some(w)
+    };
+    let same_base = |a: &Wall, b: &Wall| {
+        a.level == b.level
+            && (m.own_base(a) - m.own_base(b)).abs() < 0.001
+            && matches!((a.takeoff_order, b.takeoff_order), (Some([g, i]), Some([h, j])) if g == h && i != j)
+    };
+    let mut links = BTreeSet::new();
+    let direct = pairs.iter().map(|(_, pair)| (*pair, None));
+    let layered = triples.iter().map(|(_, [a, b, c])| ([*a, *b], Some(*c)));
+    for ([first, second], third) in direct.chain(layered) {
+        let (Some(a), Some(b)) = (plain(first), plain(second)) else { continue };
+        if a.type_name != b.type_name || !same_base(a, b) || (m.own_top(a) - m.own_top(b)).abs() >= 0.001 {
+            continue;
+        }
+        let Some((x, y)) = crossing_clearance(a, b) else { continue };
+        // A three-way vertex need not be a crossing. Accept a third
+        // participant here only when it follows one of the two axes.
+        if let Some(id) = third {
+            let Some(other) = plain(id) else { continue };
+            if !same_base(a, other)
+                || !same_base(b, other)
+                || ![(a, b), (b, a)].into_iter().any(|(run, cross)| {
+                    let axis = (run.end - run.start).unit();
+                    [other.start, other.end].iter().all(|p| axis.cross(*p - run.start).abs() <= 0.001)
+                        && crossing_clearance(other, cross).is_some()
+                })
+            {
+                continue;
+            }
+        }
+        let half = m.thickness(a) / 2. - 0.001;
+        if x >= half {
+            links.insert((first, second));
+        } else if y >= half {
+            links.insert((second, first));
+        }
+    }
+    for &(node, [strip, through, run]) in triples {
+        // The separate pair at the same node identifies the junction that
+        // remains above the short strip. A parallel pair alone is insufficient.
+        if !pairs.contains(&(node, [through, run])) || !links.contains(&(through, run)) || links.contains(&(run, through)) {
+            continue;
+        }
+        let (Some(low), Some(cross), Some(high)) = (plain(strip), plain(through), plain(run)) else { continue };
+        let axis = (high.end - high.start).unit();
+        if !same_base(low, high)
+            || m.own_top(low) >= m.own_top(high) - 0.001
+            || m.thickness(low) >= m.thickness(high) - 0.001
+            || m.type_layers("wall", &low.type_name)[0].material != m.type_layers("wall", &high.type_name)[0].material
+            || [low.start, low.end].iter().any(|p| axis.cross(*p - high.start).abs() > 0.001)
+            || crossing_clearance(low, cross).is_none()
+        {
+            continue;
+        }
+        links.insert((strip, through));
+        links.insert((strip, run));
+    }
+    // Install every operator of a wall together, in dependency order.
+    // Contradictory directions and chains beyond the wall cut depth stay out.
+    for _ in 1..32 {
+        if links.is_empty() {
+            break;
+        }
+        let targets = links.iter().map(|&(_, to)| to).collect::<BTreeSet<_>>();
+        let pending = links.iter().filter_map(|&(from, to)| targets.contains(&from).then_some(to)).collect::<BTreeSet<_>>();
+        if pending == targets {
+            break;
+        }
+        links.retain(|&(from, to)| {
+            if pending.contains(&to) {
+                return true;
+            }
+            if let Some(Element::Wall(w)) = m.elements.get_mut(to) {
+                w.contacts.push(from);
+            }
+            false
+        });
+    }
 }
 
 impl Project<'_> {
@@ -140,6 +250,8 @@ impl Project<'_> {
         // junction. At a tee there may be more than one pair at that node.
         let mut nodes = std::collections::BTreeMap::new();
         let mut pairs = BTreeSet::new();
+        let mut crossings = BTreeSet::new();
+        let mut triples = Vec::new();
         for &id in db.ids("wall-junction") {
             self.progress.check()?;
             let link = db.get(id);
@@ -148,6 +260,15 @@ impl Project<'_> {
             let walls = db.many(link, "wall");
             if !(2..=4).contains(&walls.len()) {
                 continue;
+            }
+            if walls.iter().all(|&id| m.wall(native_guid(id)).is_some_and(|w| w.location == Location::Centre)) {
+                match walls.as_slice() {
+                    [a, b] => {
+                        crossings.insert((node, [native_guid(*a), native_guid(*b)]));
+                    }
+                    [a, b, c] => triples.push((node, [native_guid(*a), native_guid(*b), native_guid(*c)])),
+                    _ => {}
+                }
             }
             if let [a, b] = walls.as_slice() {
                 pairs.insert((native_guid(*a), native_guid(*b)));
@@ -214,6 +335,7 @@ impl Project<'_> {
                 }
             }
         }
+        link_crossings(m, &crossings, &triples);
         Ok(())
     }
 
@@ -470,6 +592,125 @@ mod tests {
             s.model.guid(wall["ids"][0].as_u64().unwrap())
         });
         (s, a, b)
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_does_not_guess_an_ambiguous_crossing() {
+        let mut s = Session::new();
+        s.execute("type", &json!({"category":"wall","name":"Panel","layers":[{"function":"structure","thickness":200}]})).unwrap();
+        let [a, b] = [([[-1000, 0], [1000, 0]], 1), ([[0, -1000], [0, 1000]], 2)].map(|(points, order)| {
+            let wall = s.execute("wall", &json!({"type":"Panel","points":points,"height":3000,"takeoff_order":[1,order]})).unwrap();
+            s.model.guid(wall["ids"][0].as_u64().unwrap())
+        });
+        link_crossings(s.model_mut(), &BTreeSet::from([(1, [a, b]), (2, [b, a])]), &[]);
+        assert!(s.model.wall(a).unwrap().contacts.is_empty());
+        assert!(s.model.wall(b).unwrap().contacts.is_empty());
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_uses_a_strips_full_crossing_before_its_own_contacts() {
+        let mut s = Session::new();
+        for (name, width) in [("Narrow", 200), ("Broad", 400)] {
+            s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+        }
+        let [strip, low, through, run] = [
+            ("Narrow", [[-1000, 0], [1000, 0]], 100, 1),
+            ("Narrow", [[20, -1200], [20, 1200]], 100, 2),
+            ("Broad", [[0, -2000], [0, 2000]], 3000, 4),
+            ("Broad", [[-3000, 0], [3000, 0]], 3000, 3),
+        ]
+        .map(|(name, points, height, order)| {
+            let wall = s.execute("wall", &json!({"type":name,"points":points,"height":height,"takeoff_order":[1,order]})).unwrap();
+            s.model.guid(wall["ids"][0].as_u64().unwrap())
+        });
+        link_crossings(s.model_mut(), &BTreeSet::from([(1, [through, run]), (2, [low, strip])]), &[(1, [strip, through, run])]);
+        s.model_mut().resolve();
+        s.model.check().unwrap();
+        let id = s.model.elements.id(through).unwrap();
+        assert_eq!(s.model.wall(strip).unwrap().contacts, [low]);
+        assert_eq!(s.model.wall(through).unwrap().contacts, [strip]);
+        let body = openarchistudio_core::walls::wall_operations(&s.model, id, None);
+        assert!(!body.is_empty());
+        let q = s.model.quantities(id).unwrap();
+        assert_eq!(q.areas.net, 11_980_000.);
+        assert_eq!(q.volume, 4_792_000_000.);
+        assert_eq!(openarchistudio_core::walls::wall_operations(&s.model, id, None), body);
+
+        // An explicit operation must keep using the finished, notched strip.
+        if let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(strip) {
+            w.contacts.clear();
+            w.solid_cuts.push(low);
+        }
+        s.model_mut().resolve();
+        s.model.check().unwrap();
+        assert!((s.model.volume(id).unwrap() - 4_796_000_000.).abs() < 1.);
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_rejects_a_cycle_of_four_crossings() {
+        let mut s = Session::new();
+        s.execute("type", &json!({"category":"wall","name":"Panel","layers":[{"function":"structure","thickness":200}]})).unwrap();
+        let [a, b, c, d] = [
+            ([[-2000, 0], [2000, 0]], 1),
+            ([[0, -2000], [0, 2000]], 2),
+            ([[-2000, 1000], [2000, 1000]], 3),
+            ([[1000, -2000], [1000, 2000]], 4),
+        ]
+        .map(|(points, order)| {
+            let wall = s.execute("wall", &json!({"type":"Panel","points":points,"height":3000,"takeoff_order":[1,order]})).unwrap();
+            s.model.guid(wall["ids"][0].as_u64().unwrap())
+        });
+        link_crossings(s.model_mut(), &BTreeSet::from([(1, [a, b]), (2, [b, c]), (3, [c, d]), (4, [d, a])]), &[]);
+        for id in [a, b, c, d] {
+            assert!(s.model.wall(id).unwrap().contacts.is_empty());
+        }
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_preserves_the_outer_face_over_a_low_crossing() {
+        let mut s = Session::new();
+        for (name, width) in [("Narrow", 200), ("Broad", 400)] {
+            s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+        }
+        let [strip, through, run] = [
+            ("Narrow", [[-1000, 0], [1000, 0]], 100, 1),
+            ("Broad", [[0, -2000], [0, 2000]], 3000, 3),
+            ("Broad", [[-3000, 0], [3000, 0]], 3000, 2),
+        ]
+        .map(|(name, points, height, order)| {
+            let wall = s.execute("wall", &json!({"type":name,"points":points,"height":height,"takeoff_order":[1,order]})).unwrap();
+            s.model.guid(wall["ids"][0].as_u64().unwrap())
+        });
+        link_crossings(s.model_mut(), &BTreeSet::from([(1, [through, run])]), &[(1, [strip, through, run])]);
+        s.model_mut().resolve();
+        s.model.check().unwrap();
+        let q = |id| s.model.quantities(s.model.elements.id(id).unwrap()).unwrap();
+        assert_eq!(q(strip).volume, 40_000_000.);
+        assert_eq!(q(through).areas.net, 11_980_000.);
+        assert_eq!(q(through).volume, 4_792_000_000.);
+        assert_eq!(q(run).areas.net, 16_800_000.);
+        assert_eq!(q(run).volume, 6_688_000_000.);
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_needs_a_directed_crossing_and_keeps_the_tee_live() {
+        let mut s = Session::new();
+        s.execute("type", &json!({"category":"wall","name":"Panel","layers":[{"function":"structure","thickness":200}]})).unwrap();
+        let [a, b] = [[[0, 0], [2000, 0]], [[0, -1000], [0, 1000]]].map(|points| {
+            let wall =
+                s.execute("wall", &json!({"type":"Panel","points":points,"height":3000,"takeoff_order":[1,points[0][1]+1001]})).unwrap();
+            s.model.guid(wall["ids"][0].as_u64().unwrap())
+        });
+        let [left, right] = [a, b].map(|g| s.model.elements.id(g).unwrap());
+        link_crossings(s.model_mut(), &BTreeSet::from([(2, [a, b])]), &[]);
+        s.model_mut().resolve();
+        assert_eq!(s.model.wall(a).unwrap().contacts, [b]);
+        assert_eq!(s.model.volume(left), Some(1_140_000_000.));
+        assert_eq!(s.model.volume(right), Some(1_200_000_000.));
+        s.execute("modify", &json!({"id":right,"join":false})).unwrap();
+        assert_eq!(s.model.volume(left), Some(1_200_000_000.));
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(s.model.volume(left), Some(1_140_000_000.));
     }
 
     #[test]

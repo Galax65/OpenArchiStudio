@@ -393,6 +393,17 @@ pub(super) fn fixed_length(b: &Builder, length: &str) -> Result<()> {
 
 /// Every value of a list named on its own among others, row by row. What nobody has set is 0.
 pub(super) fn spread(b: &mut Builder, name: &str) -> Result<Option<Vec<String>>> {
+    Ok(spread_with_size(b, name)?.map(|array| array.values))
+}
+
+/// Dimensions and row-major cells from the same expansion. An open dimension
+/// is determined by the last written index, not by its zero in the declaration.
+pub(super) struct Expanded {
+    pub(super) size: [usize; 2],
+    pub(super) values: Vec<String>,
+}
+
+pub(super) fn spread_with_size(b: &mut Builder, name: &str) -> Result<Option<Expanded>> {
     let name = name.trim().to_lowercase();
     let Some(size) = b.vars.get(&format!("array:{name}")).cloned() else { return Ok(None) };
     if let Some(width) = variable_columns(&size) {
@@ -424,7 +435,8 @@ pub(super) fn spread(b: &mut Builder, name: &str) -> Result<Option<Vec<String>>>
     b.steps += sizes[0] * sizes[1];
     b.step()?;
     let every = (1..=sizes[0]).flat_map(|row| (1..=sizes[1]).map(move |column| [row, column]));
-    Ok(Some(every.map(|at| values.remove(&at).unwrap_or_else(|| "0".into())).collect()))
+    let values = every.map(|at| values.remove(&at).unwrap_or_else(|| "0".into())).collect();
+    Ok(Some(Expanded { size: sizes, values }))
 }
 
 /// `a` where `test` holds and `c` where it does not.

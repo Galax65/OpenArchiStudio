@@ -9579,7 +9579,7 @@ impl Model {
             return None;
         }
         let purpose = walls::takeoff(self, id);
-        let voids = walls::host_voids_in(self, id, None);
+        let voids = walls::takeoff_voids(self, id, purpose);
         let beams = walls::beam_seats(self, id, None);
         let measured = |body: &[crate::view3d::Solid], z: f64, edges: Option<&[walls::Finish]>| {
             let sums = body.iter().map(|part| {

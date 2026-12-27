@@ -296,28 +296,31 @@ fn independent_point(data: Data<'_>) -> bool {
 // A section may still remember a source element after losing its model
 // link. Only the simple object and slab layouts have been verified.
 // These fields describe the old projection and never supply a live snap.
+fn recorded_parent(r: Data<'_>) -> Option<(&'static str, Id)> {
+    if !matches!(r.short(47).ok()?, 130 | 131)
+        || r.short(49).ok()? != 3
+        || r.id(53).ok()? != r.id(0).ok()?
+        || r.short(69).ok()? != 6
+        || r.bytes(104, 4).ok()? != [1, 0, 9, 1]
+    {
+        return None;
+    }
+    // The reader has already removed the AC30 section directory.
+    let at = 112_usize.checked_add(r.int(108).ok()?)?;
+    if at <= 112 || at.checked_add(48 + 116)? > r.0.len() || r.id(at + 16).ok()? != 0 {
+        return None;
+    }
+    let kind @ ("floor" | "object") = rof::role(r.id(at).ok()?)? else { return None };
+    Some((kind, r.id(at + 32).ok()?))
+}
+
 pub(super) fn missing_source(db: &Records, reference: openarchistudio_core::ids::Guid) -> Value {
     let source = || {
         let id = native_guid(reference.as_u128()).as_u128();
         if !db.is(id, "document-element") {
             return None;
         }
-        let r = db.get(id);
-        if !matches!(r.short(47).ok()?, 130 | 131)
-            || r.short(49).ok()? != 3
-            || r.id(53).ok()? != r.id(0).ok()?
-            || r.short(69).ok()? != 6
-            || r.bytes(104, 4).ok()? != [1, 0, 9, 1]
-        {
-            return None;
-        }
-        // The reader has already removed the AC30 section directory.
-        let at = 112_usize.checked_add(r.int(108).ok()?)?;
-        if at <= 112 || at.checked_add(48 + 116)? > r.0.len() || r.id(at + 16).ok()? != 0 {
-            return None;
-        }
-        let kind @ ("floor" | "object") = rof::role(r.id(at).ok()?)? else { return None };
-        let owner = r.id(at + 32).ok()?;
+        let (kind, owner) = recorded_parent(db.get(id))?;
         let guid = native_guid(owner);
         (guid.pending().is_none() && !db.contains_record(owner)).then_some((guid, kind))
     };
@@ -325,6 +328,82 @@ pub(super) fn missing_source(db: &Records, reference: openarchistudio_core::ids:
         Some((guid, kind)) => json!({"document_element":reference,"recorded_element":guid,"recorded_type":kind}),
         None => json!({"document_element":reference}),
     }
+}
+
+// Relation tag shared by the witness and the list in its projection.
+const WITNESS_LINK: Id = 0xfbc46b3834ea874280674f16b966b7af;
+
+/// Read the typed relation backwards from the document link. One optional
+/// group changes the trailer size. A singleton has no count. Bound the work
+/// per diagnostic even for a record full of repeated witness IDs.
+fn lists_witness(db: &Records, r: Data<'_>, witness: Id) -> Option<bool> {
+    let n = r.0.len();
+    let mut at = [166, 133].into_iter().find_map(|tail| {
+        let start = n.checked_sub(tail)?;
+        (r.byte(start + 33).ok()? == 0x12
+            && r.id(start + 34).ok()? == 0xd1895284f49c9b4c9180744cbf6834f9
+            && db.is(r.id(start + 50).ok()?, "document-db"))
+        .then_some(start)
+    })?;
+    let mut found = 0;
+    for count in 1..=db.ids("witness").len().min(4096) {
+        at = at.checked_sub(16)?;
+        let item = r.id(at).ok()?;
+        if !db.is(item, "witness") {
+            return None;
+        }
+        found += usize::from(item == witness);
+        let head = at.checked_sub(if count == 1 { 17 } else { 21 })?;
+        if r.id(head + 1).ok()? != WITNESS_LINK {
+            continue;
+        }
+        let size = head.checked_sub(6)?;
+        let header = if count == 1 { r.byte(head).ok()? == 0x11 } else { r.byte(head).ok()? == 1 && r.int(head + 17).ok()? == count };
+        return Some(header && found == 1 && r.short(size + 4).ok()? == 1 && r.int(size).ok()? == n - head + 2);
+    }
+    None
+}
+
+/// Preserve a missing vertex's exact projection in the import report only.
+/// Never substitute an ordinal, an edge ID, or a nearby vertex.
+pub(super) fn missing_vertex(
+    db: &Records,
+    witness: openarchistudio_core::ids::Guid,
+    element: openarchistudio_core::ids::Guid,
+    vertex: u32,
+) -> Value {
+    let projection = || {
+        let key = native_guid(witness.as_u128()).as_u128();
+        let owner = native_guid(element.as_u128()).as_u128();
+        if !db.is(key, "witness") || !db.is(owner, "floor") {
+            return None;
+        }
+        let w = db.get(key);
+        // Both verified record layouts normalize to this size.
+        if w.0.len() != 349 {
+            return None;
+        }
+        let start = w.0.len() - 67;
+        if vertex_key(w)? != vertex as usize || w.byte(start).ok()? != 0x12 || w.id(start + 1).ok()? != WITNESS_LINK {
+            return None;
+        }
+        let id = w.id(start + 17).ok()?;
+        if !db.is(id, "document-element") || db.link(w, "document-element").ok()? != id {
+            return None;
+        }
+        let r = db.get(id);
+        let guid = native_guid(id);
+        (guid.pending().is_none()
+            && recorded_parent(r)? == ("floor", owner)
+            && linked_model(db, r)? == element
+            && lists_witness(db, r, key)?)
+        .then_some(guid)
+    };
+    let mut source = json!({"element":element, "vertex":vertex});
+    if let Some(id) = projection() {
+        source["document_element"] = json!(id);
+    }
+    source
 }
 
 fn snap(db: &Records, w: Id) -> Snap {

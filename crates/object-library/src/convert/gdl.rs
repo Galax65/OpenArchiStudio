@@ -37,6 +37,7 @@ mod section;
 mod settings;
 mod skin;
 mod spline;
+pub(super) mod surfaces;
 use frame::Frame;
 use openarchistudio_oas::{FILL_DISC_SIDES, MAX_COMPACT_FILL_POINTS, MAX_LOOP_POINTS, max_fill_loops};
 
@@ -1092,7 +1093,11 @@ impl Context<'_> {
         for &name in PREVIEW_PLACEMENT {
             b.vars.insert(name.into(), "0".into());
         }
-        b.vars.insert(PEN.into(), OWN.into());
+        // A 3D macro inherits its caller's current pen, including for
+        // MATERIAL 0. The private parameters of the call already hold it.
+        if role != "3DSC" || self.stack.len() == 1 || !b.vars.contains_key(PEN) {
+            b.vars.insert(PEN.into(), OWN.into());
+        }
         if role == "2DSC" {
             b.vars.insert(ORDER.into(), "0".into());
         }
@@ -2193,10 +2198,16 @@ impl Context<'_> {
             return Ok(());
         }
         if op == "pen"
-            && let Ok(pen) = pen(b, rest, &mut scope.buffer)
+            && let Ok(mut pen) = pen(b, rest, &mut scope.buffer)
         {
             if scope.role == "3DSC" {
                 self.warn("3D contour pen requires review");
+                // A missing GDL pen index selects pen 1. Set it where PEN runs:
+                // MATERIAL 0 follows subsequent changes of pen. OWN denotes the
+                // placement's pen, and a live choice still belongs to the user.
+                if number(&pen).is_ok_and(|p| p != -1. && p.fract() == 0. && !(1.0..=255.).contains(&p)) {
+                    pen = "1".into();
+                }
             }
             b.vars.insert(PEN.into(), pen);
             return Ok(());
@@ -2644,6 +2655,40 @@ impl Context<'_> {
                 let made = self.spread(b, &frame, &fields[1], &fields[start..]);
                 b.surface = before.unwrap_or_else(|| std::mem::take(&mut b.surface));
                 return made;
+            }
+            if plan
+                && stride == 3
+                && alternative.is_none()
+                && let Some(tests) = polyops::closings(b, &fields[start..])
+            {
+                let parent = b.guard.clone();
+                let result = (|| {
+                    let mut points = fields[start..].to_vec();
+                    let mut active = parent.clone();
+                    for (i, test) in tests.into_iter().enumerate() {
+                        let last = 3 * i + 2;
+                        if let Some(test) = test {
+                            if i >= 2 {
+                                b.guard = flow::guard(&b.shared, &active, &test)?;
+                                points[last] = "-1".into();
+                                let outline = self.outline(b, &mut frame, &points[..=last], stride, true)?;
+                                if !outline.is_empty() {
+                                    self.plan_polygon(b, &frame, &outline, marks, inks.clone())?;
+                                }
+                            }
+                            active = flow::guard(&b.shared, &active, &flow::negated(&test))?;
+                        }
+                        points[last] = "0".into();
+                    }
+                    b.guard = active;
+                    let outline = self.outline(b, &mut frame, &points, stride, true)?;
+                    if !outline.is_empty() {
+                        self.plan_polygon(b, &frame, &outline, marks, inks)?;
+                    }
+                    Ok(())
+                })();
+                b.guard = parent;
+                return result;
             }
             let outline = self.outline(b, &mut frame, &fields[start..], stride, plan)?;
             if outline.is_empty() {

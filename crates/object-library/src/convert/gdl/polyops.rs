@@ -85,12 +85,12 @@ impl Channel {
                 ("string:", session.container(key)?.iter().map(|(name, _)| name.clone()).collect())
             }
             "getvertices" => ("", session.result(&object)?.vertices()),
-            "getcontourends" => ("", vec![session.result(&object)?.end().to_string()]),
+            "getcontourends" => ("", session.result(&object)?.ends()),
             "getinhedgeinfos" => ("", session.result(&object)?.infos()),
             _ => ("string:", Rc::make_mut(session).operate(b, &function, &object)?),
         };
-        let n = values.len();
-        b.steps += n;
+        let n = if function.eq_ignore_ascii_case("getcontourends") && values.len() > 1 { values.len() - 1 } else { values.len() };
+        b.steps += values.len();
         b.step()?;
         let cells = values.into_iter().enumerate().map(|(i, v)| (kind, format!("[{}]", i + 1), v)).collect();
         Binding::Array("0".into(), None, cells).set(&mut b.vars, out)?;
@@ -128,6 +128,13 @@ impl Session {
     fn prepare(&mut self, b: &mut Builder, function: &str, name: String, args: &[&str]) -> Result<()> {
         match (function, args) {
             ("store", _) => self.insert(true, name, store(b, args)?),
+            ("dispose", [container]) => {
+                let key = text(b, container)?;
+                let list = self.containers.get_mut(&key).ok_or("unknown polygon container")?;
+                let index = list.iter().position(|(id, _)| id == &name).ok_or("unknown polygon")?;
+                list.remove(index);
+                Ok(())
+            }
             ("offsetparams", [edge, distance]) if name.is_empty() => {
                 let distance = b.fixed::<f64>(&expr::rhs(b, distance)?, "dynamic polygon offset")?;
                 if !distance.is_finite() {
@@ -146,6 +153,7 @@ impl Session {
                 }
                 self.container(&name)?;
                 match function {
+                    "emptycontainer" => self.containers.get_mut(&name).ok_or("unknown polygon container")?.clear(),
                     "setsourcecontainer" => self.source = name,
                     "setdestinationcontainer" => self.destination = name,
                     "deletecontainer" => {
@@ -167,14 +175,18 @@ impl Session {
 
     fn operate(&mut self, b: &mut Builder, function: &str, object: &str) -> Result<Vec<String>> {
         self.container(&self.destination)?;
-        let source = |name| self.polygon(&self.source, name);
+        let source = |name| self.polygon(&self.source, name)?.single();
         let output = if function.eq_ignore_ascii_case("OffsetEdge") {
             let (edge, distance) = self.offset.ok_or("missing polygon offset parameters")?;
             vec![source(object)?.offset(b, edge, distance)?]
         } else if let Some((a, c)) = function.split_once('/')
             && object.is_empty()
         {
-            source(a.trim())?.intersect(b, source(c.trim())?)?
+            source(a.trim())?.clip(b, source(c.trim())?, false)?
+        } else if let Some((a, c)) = function.split_once(" - ")
+            && object.is_empty()
+        {
+            source(a.trim())?.clip(b, source(c.trim())?, true)?
         } else {
             return Err("unsupported polygon operation".into());
         };
@@ -187,6 +199,55 @@ impl Session {
         }
         Ok(ids)
     }
+}
+
+/// A short plan polygon may mark its closing vertex with a conditional
+/// -1 instead of adding a duplicate corner. With at most four straight
+/// vertices there is no second ring. Keep each possible closing point
+/// visible only on the branch that reaches it.
+pub(super) fn closings(b: &Builder, points: &[String]) -> Option<Vec<Option<String>>> {
+    if !matches!(points.len(), 9 | 12) {
+        return None;
+    }
+    let mut tests = Vec::new();
+    for row in points.as_chunks::<3>().0 {
+        if row[2] == "0" {
+            tests.push(None);
+            continue;
+        }
+        let raw = b.shared.formula(&row[2]);
+        let expression = raw.as_deref().unwrap_or(&row[2]);
+        let args = arguments(expression.strip_prefix("if").and_then(algebra::inner)?).ok()?;
+        let test = match args.as_slice() {
+            [test, "-1", "0"] => test.to_string(),
+            [test, "0", "-1"] => flow::negated(test),
+            _ => return None,
+        };
+        tests.push(Some(test));
+    }
+    tests.iter().any(Option::is_some).then_some(tests)
+}
+
+/// The choice of an edge tag is independent of the contour topology.
+/// Keep bounded selections of integer tags until the consuming script
+/// reads them. Do not treat arbitrary scalar formulas as integers.
+fn edge_info(b: &Builder, value: &str) -> Result<String> {
+    fn integers(b: &Builder, value: &str, left: &mut usize) -> Option<()> {
+        *left = left.checked_sub(1)?;
+        if value.parse::<i32>().is_ok() {
+            return Some(());
+        }
+        let stored = b.shared.formula(value);
+        let source = stored.as_deref().unwrap_or(value);
+        let args = arguments(source.strip_prefix("if").and_then(algebra::inner)?).ok()?;
+        let [_, yes, no] = args.as_slice() else { return None };
+        integers(b, yes, left)?;
+        integers(b, no, left)
+    }
+    if integers(b, value, &mut 32).is_some() {
+        return b.shared.keep(value.to_owned());
+    }
+    Ok(b.fixed::<i32>(value, "dynamic polygon edge information")?.to_string())
 }
 
 fn store(b: &mut Builder, args: &[&str]) -> Result<Polygon> {
@@ -218,30 +279,37 @@ fn store(b: &mut Builder, args: &[&str]) -> Result<Polygon> {
             b.choose(test);
         }
     })?;
-    if !(4..=MAX_VERTICES).contains(&n) || count(b, contours)? != 1 {
+    let rings = count(b, contours)?;
+    if !(4..=MAX_VERTICES).contains(&n) || !(1..=2).contains(&rings) {
         return Err("unsupported polygon size or holes".into());
     }
-    let array = |b: &mut Builder, raw: &str, rows: usize, columns: usize| {
+    let array = |b: &mut Builder, raw: &str, rows: usize, columns: usize| -> Result<Vec<String>> {
         let name = expr::key(b, raw)?;
-        let shape = b.vars.get(&format!("array:{name}")).ok_or("missing polygon input array")?;
-        let cols = shape.split_once(',').map_or(1, |(_, n)| n.parse().unwrap_or(0));
-        if cols != columns {
+        let array = cells::spread_with_size(b, &name)?.ok_or("missing polygon input array")?;
+        if array.size != [rows, columns] {
             return Err("unexpected polygon array dimensions".to_string());
         }
-        cells::spread(b, &name)?.filter(|values| values.len() == rows * columns).ok_or_else(|| "invalid polygon array size".into())
+        Ok(array.values)
     };
     let points = array(b, points, n, 3)?;
-    let ends = array(b, ends, 1, 1)?;
+    let ends = array(b, ends, rings, 1)?;
     let end = b.fixed::<usize>(&ends[0], "dynamic polygon end")?;
     let (default, marks) = match extra {
-        [] => (0, vec![0; n]),
+        [] => (0, vec![String::from("0"); n]),
         [default, infos] => {
             let default = b.fixed::<i32>(&expr::rhs(b, default)?, "dynamic polygon edge default")?;
-            let infos =
-                array(b, infos, n, 1)?.iter().map(|v| b.fixed::<i32>(v, "dynamic polygon edge information")).collect::<Result<_>>()?;
+            let infos = array(b, infos, n, 1)?.iter().map(|v| edge_info(b, v)).collect::<Result<_>>()?;
             (default, infos)
         }
         _ => return Err("invalid polygon edge information".into()),
     };
-    Polygon::read(b, &points, end, default, &marks)
+    if rings == 1 {
+        return Polygon::read(b, &points, end, default, &marks);
+    }
+    if end < 5 || end > n.saturating_sub(5) || b.fixed::<usize>(&ends[1], "dynamic polygon end")? != n {
+        return Err("invalid polygon contour ends".into());
+    }
+    let outer = Polygon::read(b, &points[..3 * end], end, default, &marks[..end])?;
+    let inner = Polygon::read(b, &points[3 * end..], n - end, default, &marks[end..])?;
+    outer.with_hole(b, inner)
 }

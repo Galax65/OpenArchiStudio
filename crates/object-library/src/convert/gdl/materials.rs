@@ -66,19 +66,98 @@ pub(in crate::convert) fn stored(b: &mut Builder, raw: &str) -> Option<String> {
     read(b, Binding::Number(index.to_string()))
 }
 
+fn local(b: &Builder, index: i32) -> Option<String> {
+    let n = index.unsigned_abs() as usize;
+    (index < 0 && n <= b.colours.len()).then(|| format!("{INLINE}{n}"))
+}
+
+struct Selection {
+    paint: String,
+    /// An empty initial name followed by tests of one integer parameter.
+    choices: Option<(String, Vec<i32>)>,
+}
+
+pub(in crate::convert) fn covered(def: &Value, lists: &BTreeSet<(String, Vec<i32>)>) -> bool {
+    lists.iter().all(|(input, indices)| {
+        let Some(p) = def["parameters"].as_array().into_iter().flatten().find(|p| p["name"] == input.as_str()) else { return false };
+        let known = |v: &Value| v.as_f64().is_some_and(|n| indices.iter().any(|i| f64::from(*i) == n));
+        p["kind"] == "integer"
+            && p["formula"].is_null()
+            && known(&p["value"])
+            && p["input"]["choices"].as_array().is_some_and(|items| !items.is_empty() && items.iter().all(known))
+    })
+}
+
+/// A conditional string can select a complete local name. Keep the same
+/// test as the string, while leaving any unresolved project name for review.
+/// Charge every visit, even when both branches refer to the same earlier text.
+fn chosen(b: &Builder, guard: &Option<String>, name: &str, parent: usize, left: &mut usize) -> Option<Selection> {
+    *left = left.checked_sub(1)?;
+    let Some(id) = name.strip_prefix(expr::CHOSEN).and_then(|s| s.strip_suffix(expr::CHOSEN)) else {
+        if name.is_empty() {
+            return Some(Selection { paint: String::new(), choices: Some(Default::default()) });
+        }
+        if name.len() > 256 || name.contains([expr::CHOSEN, expr::FOLLOWS]) {
+            return None;
+        }
+        // DEFINE MATERIAL may be guarded by the same test as the name.
+        // The definition must exist throughout this arm, not just at the defaults.
+        let index = cases::settled(&b.shared, guard, b.vars.get(&key(name))?)?;
+        if index.fract() != 0. {
+            return None;
+        }
+        return Some(Selection { paint: local(b, index as i32)?, choices: None });
+    };
+    let id = id.parse::<usize>().ok().filter(|i| *i < parent)?;
+    let strings = b.shared.strings.borrow();
+    let [test, yes, no] = strings.get(id)?;
+    if let Some(answer) = cases::settled(&b.shared, guard, test) {
+        return chosen(b, guard, if answer == 0. { no } else { yes }, id, left);
+    }
+    let yes = chosen(b, &flow::guard(&b.shared, guard, test).ok()?, yes, id, left)?;
+    if yes.choices.is_some() {
+        return None;
+    }
+    let mut no = chosen(b, &flow::guard(&b.shared, guard, &flow::negated(test)).ok()?, no, id, left)?;
+    if let Some((input, indices)) = &mut no.choices {
+        // Prove only direct comparisons. An arithmetic expression or a second
+        // selector is not evidence that the final empty arm is impossible.
+        let (key, value) = test.strip_prefix('(')?.strip_suffix(')')?.split_once(")=(")?;
+        if !key.starts_with("Input_") || !expr::identifier(key) || (!input.is_empty() && input.as_str() != key) {
+            return None;
+        }
+        *input = key.to_owned();
+        indices.push(value.parse().ok()?);
+    }
+    let paint = b.shared.tint(test, yes.paint, no.paint);
+    (!paint.is_empty()).then_some(Selection { paint, choices: no.choices })
+}
+
 /// The source may transmit a surface by an editable input, a project index
 /// or a local name. Equal indices on two genuine inputs do not make them one.
 pub(super) fn read(b: &mut Builder, binding: Binding) -> Option<String> {
     let index = match binding {
         Binding::Surface(_, value) if b.names(source::MATERIAL, &value) => return Some(b.shared.paint(value)),
+        Binding::Text(name) if name.starts_with(expr::CHOSEN) => {
+            let selection = chosen(b, &b.guard, &name, usize::MAX, &mut 32)?;
+            if selection.paint.is_empty() {
+                return None;
+            }
+            if let Some(choices) = selection.choices {
+                if b.material_lists.len() >= MAX_INPUTS && !b.material_lists.contains(&choices) {
+                    return None;
+                }
+                b.material_lists.insert(choices);
+            }
+            return Some(selection.paint);
+        }
         Binding::Text(name) if name.len() <= 256 => b.vars.get(&key(&name))?.clone(),
         Binding::Number(index) => index,
         _ => return None,
     };
     let i = index.parse::<i32>().ok()?;
     if i < 0 {
-        let n = i.unsigned_abs() as usize;
-        return (n <= b.colours.len()).then(|| format!("{INLINE}{n}"));
+        return local(b, i);
     }
     if i == 0 {
         let pen = b.vars.get(PEN)?;

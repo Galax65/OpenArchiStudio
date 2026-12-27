@@ -349,6 +349,27 @@ endif"#
 }
 
 #[test]
+fn polygon_scope_uses_written_rows_and_columns_and_disposes_only_the_named_polygon() {
+    let ring = store_ring("item", "0,0, 3,0, 3,1, 0,1", "5,6,7,8", 4, 5).replace("[][3]", "[][]");
+    let script = format!(
+        r#"{CHANNEL}{ring}
+preparefunction h, "OffsetParams", "", 2, 1
+n = callfunction(h, "OffsetEdge", "item", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+preparefunction h, "Dispose", result[1], "out"
+m = callfunction(h, "GetDestinationPolygons", "", result)
+p = callfunction(h, "GetSourcePolygons", "", names)
+closeaddonscope h"#
+    );
+    assert_eq!(size(&script, "k+vertices[4]+m+p"), 17_000.);
+    let wrong = script.replace("result[1], \"out\"", "result[1], \"in\"");
+    assert!(stop(&wrong).contains("unknown polygon"));
+    // The total number of cells is still 12. A flat length check is insufficient.
+    let transposed = ring.replace("itemp[k][1]", "itemp[1][k]").replace("itemp[k][2]", "itemp[2][k]").replace("itemp[k][3]", "itemp[3][k]");
+    assert!(stop(&format!("{CHANNEL}{transposed}")).contains("unexpected polygon array dimensions"));
+}
+
+#[test]
 fn polygon_scope_preserves_explicit_closure_and_replaces_empty_results() {
     let main = store_ring("one", "0,0, 4,0, 4,2, 0,2, 0,0", "7,8,9,10,0", 5, 5);
     let touching = store_ring("two", "4,0, 5,0, 5,1, 4,1, 4,0", "2,3,4,5,0", 5, 5);
@@ -364,6 +385,110 @@ closeaddonscope h"#
 }
 
 #[test]
+fn polygon_scope_subtracts_across_a_border_and_can_empty_the_container() {
+    let top = store_ring("top", "0,0, 4,0, 4,2, 0,2", "1,2,3,4", 4, 5);
+    let notch = store_ring("slot", "1,0, 3,0, 3,1, 1,1", "5,6,7,8", 4, 5);
+    let script = format!(
+        r#"{CHANNEL}{top}{notch}
+n = callfunction(h, "top - slot", "", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+m = callfunction(h, "GetInhEdgeInfos", result[1], labels)
+preparefunction h, "EmptyContainer", "out", ""
+p = callfunction(h, "GetDestinationPolygons", "", result)
+q = callfunction(h, "slot - slot", "", names)
+closeaddonscope h"#
+    );
+    assert_eq!(size(&script, "n+k+m+p+q"), 33_000.);
+    assert_eq!(size(&script, "labels[2]*100+labels[3]*10+labels[4]"), 876_000.);
+    let skew = script.replace("4,2, 0,2", "4,2, cos(-89.999),2");
+    assert!(stop(&skew).contains("orthogonal polygon"));
+}
+
+#[test]
+fn polygon_scope_retrieves_an_opening_without_cutting_or_filling_it() {
+    let script = format!(
+        r#"{CHANNEL}
+dim path[][], finish[], tags[]
+put 0,0, 5,0, 5,4, 0,4, 0,0, 1,1, 4,1, 4,3, 1,3, 1,1
+for i = 1 to 10
+    path[i][1] = get(1)
+    path[i][2] = get(1)
+    path[i][3] = 0
+    tags[i] = i
+next i
+finish[1] = 5
+finish[2] = 10
+preparefunction h, "Store", "frame", 10, 2, path, finish, 0, tags
+preparefunction h, "SetDestinationContainer", "in", ""
+n = callfunction(h, "GetVertices", "frame", vertices)
+c = callfunction(h, "GetContourEnds", "frame", ends)
+m = callfunction(h, "GetInhEdgeInfos", "frame", labels)
+closeaddonscope h"#
+    );
+    assert_eq!(size(&script, "n+c+m+ends[2]+ends[3]"), 49_000.);
+    assert_eq!(size(&script, "vertices[17]*10+labels[5]"), 39_000.);
+    let touching = script.replace("1,1", "0,1").replace("1,3", "0,3");
+    assert!(stop(&touching).contains("hole touches"));
+    let invalid = script.replace("finish[2] = 10", "finish[2] = 9");
+    assert!(stop(&invalid).contains("invalid polygon contour ends"));
+}
+
+#[test]
+fn polygon_scope_keeps_both_dimensions_of_a_stored_rectangle_live() {
+    let table = store_ring("rail", "0,0, a,0, a,1+flag, 0,1+flag", "1,2,3,4", 4, 5).replace("[][3]", "[][]");
+    let script = format!(
+        r#"{CHANNEL}{table}
+preparefunction h, "SetDestinationContainer", "in", ""
+n = callfunction(h, "GetVertices", "rail", vertices)
+m = callfunction(h, "GetInhEdgeInfos", "rail", labels)
+line2 0,0,vertices[7],vertices[8]
+closeaddonscope h"#
+    );
+    let line = &plan(&script)[0]["line"][1];
+    assert!(line[0].as_str().unwrap().contains("Width") && line[1].as_str().unwrap().contains("Flag"), "{line}");
+    let zero = script.replace("a,1+flag, 0,1+flag", "a,0, 0,0");
+    assert!(stop(&zero).contains("polygon"));
+    let skew = script.replace("a,1+flag, 0,1+flag", "a+1,1+flag, 0,1+flag");
+    assert!(stop(&skew).contains("polygon"));
+    let offset =
+        format!("{CHANNEL}{table}preparefunction h, \"OffsetParams\", \"\", 2, 1\nn = callfunction(h, \"OffsetEdge\", \"rail\", result)");
+    assert!(stop(&offset).contains("dynamic polygon vertex order"));
+}
+
+#[test]
+fn polygon_scope_short_contours_keep_the_closing_test_and_following_line() {
+    let script = "edge=0\nif flag then edge=-1\npoly2_b 4,2,1,19, 0,0,0, a,0,0, a,2,edge, 0,2,0\nline2 0,0,1,1";
+    let marks = plan(script);
+    assert_eq!(marks.len(), 3, "{marks:?}");
+    assert_eq!(marks[0]["visible"], "Flag");
+    assert_eq!(marks[1]["visible"], "not(Flag)");
+    assert!(marks[2]["visible"].is_null());
+    let sizes = marks[..2].iter().map(|m| m["fill"]["rings"][0].as_array().unwrap().len()).collect::<Vec<_>>();
+    assert_eq!(sizes[0] + 1, sizes[1]);
+    let early = plan(&script.replace("a,0,0, a,2,edge", "a,0,edge, a,2,0"));
+    assert_eq!(early.len(), 2);
+    assert_eq!(early[0]["visible"], "not(Flag)");
+}
+
+#[test]
+fn polygon_scope_retains_conditional_edge_information_through_a_clip() {
+    let a = store_ring("top", "0,0, 4,0, 4,2, 0,2", "1,2,3,4", 4, 5);
+    let a = a.replace("tope[1] = 5", "if flag then topm[1] = 6\ntope[1] = 5");
+    let b = store_ring("box", "1,-1, 3,-1, 3,3, 1,3", "7,8,9,10", 4, 5);
+    let script = format!(
+        r#"{CHANNEL}{a}{b}
+n = callfunction(h, "top / box", "", result)
+m = callfunction(h, "GetInhEdgeInfos", result[1], labels)
+line2 0,0,labels[1],labels[2]
+closeaddonscope h"#
+    );
+    let line = &plan(&script)[0]["line"][1];
+    assert!(line[0].as_str().unwrap().contains("if(Flag,6,1)"), "{line}");
+    assert_eq!(line[1], "8000");
+    assert!(stop(&script.replace("topm[1] = 6", "topm[1] = 6.5")).contains("dynamic polygon edge information"));
+}
+
+#[test]
 fn polygon_scope_is_bounded_and_never_opens_external_extensions() {
     assert!(stop("h=initaddonscope(\"NotPolyOperations\",\"\",\"\")").contains("unsupported function initaddonscope"));
     let box4 = store_ring("unit", "0,0, 1,0, 1,1, 0,1", "0,0,0,0", 4, 5);
@@ -371,7 +496,7 @@ fn polygon_scope_is_bounded_and_never_opens_external_extensions() {
     let offset = "n = callfunction(h, \"OffsetEdge\", \"unit\", result)";
     assert!(stop(&format!("{prepare}closeaddonscope h\n{offset}")).contains("invalid polygon channel"));
     assert!(stop(&format!("{prepare}preparefunction h, \"OffsetParams\", \"\", 1, -2\n{offset}")).contains("topology"));
-    assert!(stop(&format!("{prepare}n = callfunction(h, \"unit - unit\", \"\", result)")).contains("unsupported polygon operation"));
+    assert!(stop(&format!("{prepare}n = callfunction(h, \"unit # unit\", \"\", result)")).contains("unsupported polygon operation"));
     let arc = box4.replace("unitp[k][3] = 0", "unitp[k][3] = 90");
     assert!(stop(&format!("{CHANNEL}{arc}")).contains("curved polygon edge"));
     let crossed = store_ring("looped", "0,0, 3,0, 3,2, 2,2, 2,-1, 0,-1", "1,2,3,4,5,6", 6, 7);
@@ -2082,6 +2207,74 @@ fn part_material_local_rgb_and_transparency_follow_the_selected_definition() {
 }
 
 #[test]
+fn part_material_chosen_name_keeps_live_local_colours_and_transparency() {
+    let (definition, issues) = painted(
+        "define material \"Pale\" 1, 0.8, 0.5, 0.3, 0, 0, 0, 0.25, 0, 0\n\
+         define material \"Dark\" 2, 0.1, 0.5, 0.6\n\
+         coating = \"pale\"\nif flag then coating = \"DARK\"\nmaterial coating\nblock 1,1,1\nmaterial metal\nblock 1,1,1",
+    );
+    assert!(!issues.iter().any(|s| s == "material requires mapping"), "{issues:?}");
+    let tint = &definition["forms"][0]["tint"];
+    assert_eq!(tint["rgb"], json!(["if(Flag,0.1,0.8)", 0.5, "if(Flag,0.6,0.3)"]));
+    assert_eq!(tint["transparency"], "if(Flag,0,0.25)");
+    assert_eq!(definition["forms"][1]["material"], "Input_metal");
+    assert!(definition["forms"][1].get("tint").is_none());
+    assert!(!definition.to_string().contains("inline:"));
+}
+
+#[test]
+fn part_material_chosen_name_is_defined_in_the_arm_that_selects_it() {
+    let (definition, issues) = painted(
+        "if flag then\n\
+         define material \"Front\" 2, 1, 0, 0\nfinish = \"Front\"\nelse\n\
+         define material \"Back\" 2, 0, 1, 0\nfinish = \"Back\"\nendif\nmaterial finish\nblock 1,1,1",
+    );
+    assert!(!issues.iter().any(|s| s == "material requires mapping"), "{issues:?}");
+    assert_eq!(definition["forms"][0]["tint"]["rgb"], json!(["if(Flag,1,0)", "if(Flag,0,1)", 0.0]));
+}
+
+#[test]
+fn part_material_chosen_name_keeps_colours_but_only_clears_a_gap_proven_unreachable() {
+    let panel = |values: &str| {
+        let entry = Entry {
+            path: "Panel.gsm".into(),
+            part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+            ..Entry::default()
+        };
+        let mut scripts = source::Scripts::default();
+        scripts.scalar("shade", "integer", 2.).unwrap();
+        scripts.by_role.insert("VLSC".into(), values.into());
+        scripts.by_role.insert(
+            "3DSC".into(),
+            "define material \"Red\" 2, 1, 0, 0\ndefine material \"Blue\" 2, 0, 0, 1\nfinish = \"\"\n\
+             if shade = 2 then finish = \"Red\"\nif shade = 5 then finish = \"Blue\"\nmaterial finish\nblock 1,1,1"
+                .into(),
+        );
+        crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0
+    };
+    for (values, review) in [("values 'shade' 2, 5", false), ("values 'shade' 2, 3, 5", true), ("", true)] {
+        let made = panel(values);
+        assert_eq!(made.issues.iter().any(|s| s == "material requires mapping"), review, "{values}: {:?}", made.issues);
+        let def = made.definition.unwrap();
+        let shade = def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Input_shade").unwrap();
+        assert_eq!(shade["kind"], "integer");
+        let tint = &def["forms"][0]["tint"];
+        assert!(tint["enabled"].as_str().is_some_and(|s| s.contains("Input_shade")), "{tint}");
+        assert!(tint["rgb"][0].as_str().is_some_and(|s| s.contains("Input_shade")), "{tint}");
+    }
+}
+
+#[test]
+fn part_material_chosen_name_preserves_unresolved_references_for_review() {
+    let (definition, issues) = painted(
+        "define material \"Known\" 2, 0.4, 0.2, 0.1\n\
+         finish = \"Known\"\nif flag then finish = \"Unknown\"\nmaterial finish\nblock 1,1,1",
+    );
+    assert!(issues.iter().any(|s| s == "material requires mapping"), "{issues:?}");
+    assert!(definition["forms"][0].get("tint").is_none());
+}
+
+#[test]
 fn part_material_additional_data_keeps_base_colour_and_transparency_without_evaluating_vendor_settings() {
     for separator in [",", ", ", " "] {
         let payload = "vendor_gain=unavailable(1,2),".repeat(360);
@@ -2108,6 +2301,30 @@ fn part_material_zero_uses_the_active_pen_but_not_for_the_next_named_material() 
     assert_eq!(forms[1]["tint"]["pen"], 17.0);
     assert!(forms[2].get("tint").is_none());
     assert_eq!(forms[2]["material"], "Input_metal");
+    assert!(!issues.iter().any(|s| s == "material requires mapping"), "{issues:?}");
+}
+
+#[test]
+fn part_material_matte_pen_uses_the_first_pen_for_missing_3d_indices_only() {
+    let (definition, issues) = painted(
+        "index3d = 0\nfinish = 0\npen index3d\nmaterial finish\nblock 1,1,1\npen 255\nblock 1,1,1\npen 256\nblock 1,1,1\nmaterial wood\nblock 1,1,1",
+    );
+    let forms = &definition["forms"];
+    assert_eq!(forms[0]["tint"]["pen"], 1.0);
+    assert_eq!(forms[1]["tint"]["pen"], 255.0);
+    assert_eq!(forms[2]["tint"]["pen"], 1.0);
+    assert!(forms[3].get("tint").is_none());
+    assert_eq!(forms[3]["material"], "Input_wood");
+    assert!(issues.iter().any(|s| s == "3D contour pen requires review"), "{issues:?}");
+    assert!(!issues.iter().any(|s| s == "material requires mapping"), "{issues:?}");
+}
+
+#[test]
+fn part_material_matte_pen_retains_the_placement_and_the_choice_of_ink() {
+    let (definition, issues) = painted("material 0\nblock 1,1,1\npen 18\nif flag then pen 0\nblock 1,1,1");
+    let forms = &definition["forms"];
+    assert_eq!(forms[0]["tint"]["pen"], -1.0);
+    assert_eq!(forms[1]["tint"]["pen"], "if(Flag,1,18)");
     assert!(!issues.iter().any(|s| s == "material requires mapping"), "{issues:?}");
 }
 
@@ -3811,6 +4028,17 @@ fn part_shadow_casting_is_independent_of_receiving() {
         assert_eq!(form["shadow"]["receive"].as_bool().unwrap_or(true), receive, "{form}");
         assert!(form["visible"].is_null(), "shadow policy must not hide a body");
     }
+}
+
+#[test]
+fn part_material_matte_pen_survives_a_macro_call_and_returns_to_the_caller() {
+    let caller = "pen 13\nmaterial 0\ncall 'Rows'\naddx 4\nblock 1,1,1";
+    let callee = "block 1,1,1\naddx 2\npen 21\nblock 1,1,1";
+    let forms = with_macro(caller, callee);
+    assert_eq!(forms.len(), 3);
+    assert_eq!(forms[0]["tint"]["pen"], 13.0);
+    assert_eq!(forms[1]["tint"]["pen"], 21.0);
+    assert_eq!(forms[2]["tint"]["pen"], 13.0);
 }
 
 #[test]

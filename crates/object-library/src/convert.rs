@@ -137,6 +137,8 @@ fn read(
     let mut omitted = 0usize;
     #[cfg(feature = "archicad")]
     let mut links = None;
+    #[cfg(feature = "archicad")]
+    let mut surface = None;
     let result = (|| {
         let part = entry.part.as_ref().ok_or_else(|| entry.error.clone().unwrap_or_else(|| "missing part".into()))?;
         if !part.placeable {
@@ -159,6 +161,7 @@ fn read(
         }
         #[cfg(feature = "archicad")]
         {
+            surface = gdl::surfaces::declared(part, &scripts);
             let name = Path::new(&entry.path).file_stem().unwrap_or_default().to_string_lossy();
             // Placement can supply three schedule dimensions and a finish. An opening
             // also has its reveal depth and an empty opening can measure its reveals.
@@ -460,6 +463,7 @@ fn read(
             // not the source declarations or the geometry of a retry.
             let hole = part.is_opening() && !stopped.contains(&true);
             let size_sources = std::mem::take(&mut builder.size_sources);
+            let material_lists = std::mem::take(&mut builder.material_lists);
             builder.keep_plan_points(&mut issues);
             let mut def = if hole { builder.empty_or_not()? } else { builder.finish()? };
             if count == 0 && !held.is_empty() {
@@ -491,6 +495,11 @@ fn read(
                 return Err(format!("object exceeds the model limit of {MAX_INPUTS} parameters"));
             }
             dress(&mut def, &scripts, dimensions(part), &lists);
+            // Only the choices actually delivered to the editor constrain a surface switch.
+            if !gdl::materials::covered(&def, &material_lists) && !issues.iter().any(|issue| issue == "material requires mapping") {
+                let end = issues.len() - usize::from(issues.last().is_some_and(|s| s == STATIC));
+                issues.insert(end, "material requires mapping".into());
+            }
             Ok(Some(def))
         }
     })();
@@ -542,6 +551,10 @@ fn read(
     #[cfg(feature = "archicad")]
     let features = {
         let mut features = features;
+        // A catalog surface is evidence for an attribute, never a placed object.
+        if let Some(value) = surface {
+            features["surface"] = value;
+        }
         if let Some(usage) = links {
             features["parameters"]["usage"] = usage;
         }
@@ -1095,6 +1108,9 @@ struct Builder {
     surface: String,
     /// Local surface colours in order of definition, independent of the project's indices.
     colours: Vec<[String; 4]>,
+    /// Local surface switches with a blank name outside the listed integers.
+    #[cfg(feature = "archicad")]
+    material_lists: BTreeSet<(String, Vec<i32>)>,
     guard: Option<String>,
     steps: usize,
     input_limit: usize,
@@ -1142,6 +1158,8 @@ impl Builder {
             vars: Variables::default(),
             surface: String::new(),
             colours: Vec::new(),
+            #[cfg(feature = "archicad")]
+            material_lists: BTreeSet::new(),
             guard: None,
             steps: 0,
             input_limit: MAX_INPUTS,

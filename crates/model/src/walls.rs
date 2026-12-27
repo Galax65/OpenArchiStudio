@@ -1027,7 +1027,7 @@ pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, stepped: 
         );
     }
     let vertical = |p: P2, u: P2, length| Finish { origin: [p.0, p.1, 0.], along: [u.0, u.1, 0.], across: [0., 0., 1.], length };
-    if stepped || matches!(purpose, Purpose::Takeoff(_)) {
+    if stepped || matches!(purpose, Purpose::Takeoff { .. }) {
         let origin = w.start + left * faces(m, w).0;
         return Some(vec![vertical(origin, axis, None)]);
     }
@@ -1622,14 +1622,22 @@ pub fn prisms_in(m: &Model, id: Id, openings: bool, index: Option<&Index>) -> Ve
 pub(crate) enum Purpose {
     Model,
     Framed,
-    Takeoff([Option<MeasuredEnd>; 2]),
+    Takeoff { ends: [Option<MeasuredEnd>; 2], envelopes: bool },
 }
 
 /// Use the same partition for both gross and net measurements. For
 /// unallocated mitres keep the equivalent length of the model body.
 pub(crate) fn takeoff(m: &Model, id: Id) -> Purpose {
     let ends = [false, true].map(|end| measured_end(m, id, end));
-    if ends.iter().any(Option::is_some) { Purpose::Takeoff(ends) } else { Purpose::Model }
+    // At a crossing a low strip can reach one face but not the other.
+    // The volume divided by thickness then measures neither face.
+    let crossing =
+        m.wall(id).is_some_and(|w| active_cuts(m, id, &[], &w.contacts, None).any(|g| m.wall(g).is_some_and(|o| centred_pair(w, o))));
+    if ends.iter().any(Option::is_some) || crossing {
+        Purpose::Takeoff { ends, envelopes: crossing && measured_envelopes(m, id) }
+    } else {
+        Purpose::Model
+    }
 }
 
 pub(crate) fn body_prisms(m: &Model, id: Id, index: Option<&Index>, openings: bool, voided: bool, purpose: Purpose) -> Vec<Prism> {
@@ -1734,6 +1742,12 @@ fn joins_automatically(e: &Element) -> bool {
     }
 }
 
+fn centred_pair(w: &Wall, other: &Wall) -> bool {
+    matches!((w.takeoff_order, other.takeoff_order), (Some([a, _]), Some([b, _])) if a == b)
+        && [w, other].iter().all(|a| a.location == Location::Centre && a.arc == 0. && a.plan_profile.is_empty())
+        && (w.type_name != other.type_name || (w.end - w.start).unit().dot((other.end - other.start).unit()).abs() < 1e-8)
+}
+
 /// Equal priority preserves the saved wall ordering, with columns before slabs, walls and beams.
 fn contact(m: &Model, host: Id, operator: Guid, index: Option<&Index>) -> Option<bool> {
     let other = m.elements.id(operator)?;
@@ -1743,6 +1757,12 @@ fn contact(m: &Model, host: Id, operator: Guid, index: Option<&Index>) -> Option
         return None;
     }
     if !joins_automatically(a) || !joins_automatically(b) || !m.layers_join(index.map_or(0, |i| i.combination), host, other) {
+        return None;
+    }
+    if let (Element::Wall(a), Element::Wall(b)) = (a, b)
+        && centred_pair(a, b)
+        && !reference_segments_meet(a, b)
+    {
         return None;
     }
     Some(match (construction_priority(m, a), construction_priority(m, b)) {
@@ -2024,16 +2044,61 @@ pub(crate) fn host_voids_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec
     out
 }
 
+fn has_inserts(m: &Model, g: Guid) -> bool {
+    m.lookup().referrers(&g).any(|id| match m.elements.get(id) {
+        Some(Element::Door(o) | Element::Window(o)) => o.host == g,
+        Some(Element::Component(c)) => c.host.is_some(),
+        _ => false,
+    })
+}
+
+/// Ordered automatic crossings partition the construction envelopes. A
+/// strip's own crossing does not put its share back into the next wall.
+/// Only measure this way for a fully checked chain of plain contacts.
+fn measured_envelopes(m: &Model, id: Id) -> bool {
+    let Ok(order) = wall_cut_order(m, id) else { return false };
+    let Some(host) = m.wall(id) else { return false };
+    let [layer] = m.type_layers("wall", &host.type_name) else { return false };
+    let mut nested = false;
+    for key in order {
+        let Some(w) = m.wall(key) else { return false };
+        let guid = m.guid(key);
+        if !w.solid_cuts.is_empty()
+            || w.trim_top
+            || w.panel_of.is_some()
+            || !m.can_cut_wall(guid)
+            || w.level != host.level
+            || (m.own_base(w) - m.own_base(host)).abs() >= 0.001
+            || !matches!(m.type_layers("wall", &w.type_name), [other] if other.material == layer.material)
+            || has_inserts(m, guid)
+            || w.contacts.iter().any(|&g| !m.wall(g).is_some_and(|o| centred_pair(w, o)))
+        {
+            return false;
+        }
+        if key != id && !w.contacts.is_empty() {
+            if !m.derived.column_contacts(m).columns(key).is_empty() || !beam_seats(m, key, None).is_empty() {
+                return false;
+            }
+            nested = true;
+        }
+    }
+    nested
+}
+
+pub(crate) fn takeoff_voids(m: &Model, id: Id, purpose: Purpose) -> Vec<Vec<[crate::view3d::P3; 3]>> {
+    if matches!(purpose, Purpose::Takeoff { envelopes: true, .. }) {
+        // cut_joins supplies the masks for these same contacts.
+        opening_cuts(m, id, None)
+    } else {
+        host_voids_in(m, id, None)
+    }
+}
+
 /// Operating walls may themselves have hosted openings and other
 /// subtractions. Use their finished bodies, starting at the leaves.
 fn shaped_cutter(m: &Model, g: Guid) -> bool {
     let Some(w) = m.wall(g) else { return false };
-    w.solid_cuts.iter().chain(&w.contacts).any(|&v| m.wall(v).is_some())
-        || m.lookup().referrers(&g).any(|id| match m.elements.get(id) {
-            Some(Element::Door(o) | Element::Window(o)) => o.host == g,
-            Some(Element::Component(c)) => c.host.is_some(),
-            _ => false,
-        })
+    w.solid_cuts.iter().chain(&w.contacts).any(|&v| m.wall(v).is_some()) || has_inserts(m, g)
 }
 
 pub fn wall_cut_order(m: &Model, id: Id) -> Result<Vec<Id>, String> {
@@ -2319,6 +2384,21 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
         if arms.len() == 1 {
             return Some(MeasuredEnd::new(m, w, 0.));
         }
+        // The directed contact takes the actual overlap out at the shared
+        // elevations. A second cap at the same tee would cut the winner too.
+        let owns = |host: Id, op: Id| {
+            m.wall(host).is_some_and(|a| a.contacts.contains(&m.guid(op))) && contact(m, host, m.guid(op), None) == Some(true)
+        };
+        let way = (w.end - w.start).unit();
+        if arms.iter().any(|a| {
+            a.through
+                && a.way.dot(way).abs() < 1e-8
+                && m.wall(a.id).is_some_and(|o| centred_pair(w, o))
+                && (owns(id, a.id) || owns(a.id, id))
+        }) && arms.iter().all(|a| a.through || a.way.cross(way).abs() < 1e-8)
+        {
+            return Some(MeasuredEnd::new(m, w, 0.));
+        }
     }
     if let Some(position) = merge_linked_arm(m, &mut arms, plain) {
         rank = position;
@@ -2491,7 +2571,7 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
     cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     let (start, end) = (cap_in(m, id, false, index), cap_in(m, id, true, index));
     let [first, last] = match purpose {
-        Purpose::Takeoff(ends) => ends,
+        Purpose::Takeoff { ends, .. } => ends,
         _ => [None, None],
     };
     // Where a wall it joins stops within its height, its ends change there: each band of height its own caps.
@@ -2671,7 +2751,7 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
             out = subtract_prism(out, &ring, bottom, top);
         }
     }
-    cut_joins(m, id, w, out, index)
+    cut_joins(m, id, w, out, index, purpose)
 }
 
 pub(crate) fn plan_box(mut points: impl Iterator<Item = P2>) -> Option<[f64; 4]> {
@@ -2942,9 +3022,9 @@ impl Model {
 /// Remove only the part between the cutter's two horizontal planes.
 /// Preserve the portions underneath and above, including under sloping
 /// roofs. The same prisms feed the model, sections and quantity takeoff.
-fn cut_joins(m: &Model, host: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
+fn cut_joins(m: &Model, host: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>, purpose: Purpose) -> Vec<Prism> {
     for id in cuts_with_columns(m, host, &w.solid_cuts, &w.contacts, index) {
-        if shaped_cutter(m, id) {
+        if !matches!(purpose, Purpose::Takeoff { envelopes: true, .. }) && shaped_cutter(m, id) {
             continue;
         }
         let Some((ring, lo, hi)) = cutter(m, id) else { continue };
