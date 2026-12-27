@@ -205,30 +205,125 @@ fn local_envelope(m: &Model, c: &Component) -> Option<[[f64; 3]; 2]> {
     object.conservative_bounds(&values)
 }
 
-type SymbolKey = (String, String, String, Option<crate::graphics::Detail>);
+const SYMBOL_BYTES: usize = 16 << 20;
+// Some(variant) keys the full overrides. None keys exact evaluated inputs
+// of the local drawing, independent of the variant that supplied them.
+type SymbolKey = (String, Option<String>, String, Option<crate::graphics::Detail>);
+type Marks = std::sync::Arc<Vec<crate::object::Tagged>>;
+
+/// Read every branch once per definition. Unanalysed symbols, nested parts
+/// and text substitutions keep the full variant key.
+fn symbol_inputs(f: &crate::object::ObjectDefinition) -> Option<Vec<String>> {
+    if !f.nested.is_empty() || f.symbols.is_empty() || f.symbols.len() > 128 {
+        return None;
+    }
+    if f.types.len() < 2 && !f.allows_overrides() && !f.parameters.iter().any(|p| p.instance) {
+        return None;
+    }
+    let mut names = std::collections::BTreeSet::new();
+    let mut left = 8192usize;
+    for symbol in &f.symbols {
+        if symbol.text.is_some() {
+            return None;
+        }
+        for name in symbol.style.iter().chain(symbol.fill.iter().filter_map(|fill| fill.pattern.as_ref())) {
+            left = left.checked_sub(name.len())?;
+            names.insert(name.clone());
+        }
+        for expr in symbol.exprs() {
+            left = left.checked_sub(1)?;
+            if let crate::object::Expr::Formula(text) = expr {
+                left = left.checked_sub(text.len())?;
+                if text.chars().count() > crate::object::MAX_FORMULA {
+                    return None;
+                }
+                names.extend(crate::object::names(text).ok()?);
+            }
+        }
+    }
+    (names.len() <= 64).then(|| names.into_iter().collect())
+}
 
 /// Symbols in object coordinates, for the duration of a single drawing pass.
 /// The same input key may be drawn at several detail levels.
 #[derive(Default)]
 pub(crate) struct Symbols {
-    local: BTreeMap<SymbolKey, std::sync::Arc<Vec<crate::object::Tagged>>>,
+    local: BTreeMap<SymbolKey, Marks>,
+    inputs: BTreeMap<String, Option<Vec<String>>>,
     bytes: usize,
 }
 
 impl Symbols {
+    fn projection(
+        &mut self,
+        c: &Component,
+        f: &crate::object::ObjectDefinition,
+        values: &BTreeMap<String, crate::object::Val>,
+        detail: Option<crate::graphics::Detail>,
+    ) -> Option<SymbolKey> {
+        use crate::object::Val;
+        if !self.inputs.contains_key(&c.object) {
+            if self.bytes + (16 << 10) > SYMBOL_BYTES {
+                return None;
+            }
+            let names = symbol_inputs(f);
+            let bytes = 192
+                + c.object.len()
+                + names.as_ref().map_or(0, |names| {
+                    names.capacity() * std::mem::size_of::<String>() + names.iter().map(String::capacity).sum::<usize>()
+                });
+            if self.bytes + bytes > SYMBOL_BYTES {
+                return None;
+            }
+            self.inputs.insert(c.object.clone(), names);
+            self.bytes += bytes;
+        }
+        let names = self.inputs.get(&c.object)?.as_ref()?;
+        // Compare resolved local values as well as parameters. Never infer an
+        // input from the displayed text, or round a dimension for matching.
+        let mut left = 4096usize;
+        let mut inputs = Vec::with_capacity(names.len());
+        for name in names {
+            inputs.push(match values.get(name)? {
+                Val::Number(n) => (Some(n.to_bits()), None),
+                Val::Text(s) => {
+                    left = left.checked_sub(s.len())?;
+                    (None, Some(s.as_str()))
+                }
+            });
+        }
+        Some((c.object.clone(), None, serde_json::to_string(&inputs).ok()?, detail))
+    }
+
+    fn keep(&mut self, key: SymbolKey, marks: &Marks, weight: usize) -> bool {
+        let bytes = 192 + key.0.capacity() + key.1.as_ref().map_or(0, String::capacity) + key.2.capacity() + weight;
+        if self.bytes + bytes > SYMBOL_BYTES {
+            return false;
+        }
+        self.local.insert(key, marks.clone());
+        self.bytes += bytes;
+        true
+    }
+
     pub(crate) fn marks(
         &mut self,
         c: &Component,
         f: &crate::object::ObjectDefinition,
+        values: &BTreeMap<String, crate::object::Val>,
         detail: Option<crate::graphics::Detail>,
         draw: impl FnOnce() -> Result<Vec<crate::object::Tagged>, String>,
-    ) -> Result<std::sync::Arc<Vec<crate::object::Tagged>>, String> {
+    ) -> Result<Marks, String> {
         let Ok(params) = serde_json::to_string(&Model::object_overrides(f, &c.params)) else {
             return draw().map(std::sync::Arc::new);
         };
-        let key = (c.object.clone(), c.type_name.clone(), params, detail);
+        let key = (c.object.clone(), Some(c.type_name.clone()), params, detail);
         if let Some(kept) = self.local.get(&key) {
             return Ok(kept.clone());
+        }
+        let projection = self.projection(c, f, values, detail);
+        if let Some(marks) = projection.as_ref().and_then(|k| self.local.get(k)).cloned() {
+            self.keep(key, &marks, 0);
+            return Ok(marks);
         }
         let marks = std::sync::Arc::new(draw()?);
         // A fitting pass only needs the extent. Do not retain a whole
@@ -243,10 +338,10 @@ impl Symbols {
                 Mark::Dot { .. } => 0,
             })
             .sum::<usize>();
-        let bytes = 192 + key.0.len() + key.1.len() + key.2.len() + std::mem::size_of_val(marks.as_slice()) + weight;
-        if self.bytes + bytes <= 16 << 20 {
-            self.local.insert(key, marks.clone());
-            self.bytes += bytes;
+        if self.keep(key, &marks, std::mem::size_of_val(marks.as_slice()) + weight)
+            && let Some(alias) = projection
+        {
+            self.keep(alias, &marks, 0);
         }
         Ok(marks)
     }
@@ -481,5 +576,83 @@ impl<'a> Components<'a> {
     pub fn pieces(&mut self, c: &impl Built) -> Vec<Piece> {
         let placed = c.placement(self.model);
         self.local(c).iter().map(|pc| placed.piece(pc)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graphics::Detail;
+    use crate::object::ObjectDefinition;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    #[test]
+    fn symbol_projection_shares_different_heights_but_observes_plan_values_style_and_detail() {
+        let m = Model::new("Projections");
+        let mut c: Component = serde_json::from_value(json!({
+            "object":"Cabinet","variant":"Low","level":m.guid(100000),"at":[0,0]
+        }))
+        .unwrap();
+        let f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[
+                {"name":"Height","value":750,"instance":true},
+                {"name":"Span","value":500,"instance":true},
+                {"name":"End","formula":"Span + 2"},
+                {"name":"Stroke","kind":"linestyle","value":"Solid","instance":true}
+            ],
+            "types":{"Low":{},"Tall":{"Height":900}},
+            "symbols":[{"line":[[0,0],["End",0]],"style":"Stroke"}]
+        }))
+        .unwrap();
+        let mut cache = Symbols::default();
+        let mut get = |c: &Component, detail| {
+            let v = f.values(&c.type_name, &c.params).unwrap();
+            let direct = f.marks_in(&v, detail).unwrap();
+            let got = cache.marks(c, &f, &v, Some(detail), || Ok(direct.clone())).unwrap();
+            assert_eq!(got.as_ref(), &direct);
+            got
+        };
+        let low = get(&c, Detail::Fine);
+        c.type_name = "Tall".into();
+        assert!(Arc::ptr_eq(&low, &get(&c, Detail::Fine)));
+        c.params.insert("Height".into(), json!(1400));
+        assert!(Arc::ptr_eq(&low, &get(&c, Detail::Fine)));
+        c.params.insert("Span".into(), json!(500.0000001));
+        let wider = get(&c, Detail::Fine);
+        assert!(!Arc::ptr_eq(&low, &wider));
+        c.params.insert("Stroke".into(), json!("Dashed"));
+        let dashed = get(&c, Detail::Fine);
+        assert!(!Arc::ptr_eq(&wider, &dashed));
+        assert!(get(&c, Detail::Coarse).is_empty());
+        assert!(cache.bytes <= SYMBOL_BYTES);
+    }
+
+    #[test]
+    fn symbol_projection_keeps_the_full_key_for_unanalysed_inputs() {
+        for symbol in [json!({"line":[[0,0],["Span +",0]]}), json!({"text":{"at":[0,0],"height":2.5,"value":"{Height}"}})] {
+            let f = serde_json::from_value(json!({"types":{"T":{},"U":{}},"symbols":[symbol]})).unwrap();
+            assert!(symbol_inputs(&f).is_none());
+        }
+    }
+
+    #[test]
+    fn symbol_projection_does_not_guess_missing_inputs_or_exceed_the_pass_budget() {
+        let m = Model::new("Preview");
+        let c = serde_json::from_value(json!({"object":"Part","variant":"T","level":m.guid(100000),"at":[0,0]})).unwrap();
+        let f: ObjectDefinition = serde_json::from_value(json!({
+            "types":{"T":{},"U":{}},
+            "symbols":[{"line":[[0,0],["if(1,10,Missing)",0]]}]
+        }))
+        .unwrap();
+        let values = BTreeMap::new();
+        let draw = || f.marks_tagged(&values);
+        let mut cache = Symbols::default();
+        let first = cache.marks(&c, &f, &values, None, draw).unwrap();
+        assert_eq!(cache.local.len(), 1);
+        assert!(Arc::ptr_eq(&first, &cache.marks(&c, &f, &values, None, draw).unwrap()));
+        let mut full = Symbols { bytes: SYMBOL_BYTES - 1, ..Default::default() };
+        assert_eq!(full.marks(&c, &f, &values, None, draw).unwrap(), first);
+        assert!(full.inputs.is_empty() && full.local.is_empty());
     }
 }

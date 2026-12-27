@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-/// One vertex: 52 bytes of 32-bit words here, 44 on the card, which takes the normals as 16-bit fractions.
+/// One vertex: 52 bytes of 32-bit words here, 40 on the card, which packs the normals and combines colour and texture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
     /// From [`Mesh::origin`], in mm.
@@ -142,9 +142,53 @@ pub struct Instance {
 /// [`Mesh::instances`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shape {
+    /// Two shapes can point at exactly the same vertices. Their copies and pick geometry stay separate.
     pub vertices: std::ops::Range<usize>,
     pub clear_from: usize,
     pub instances: std::ops::Range<usize>,
+}
+
+/// Intern the vertices just emitted for a shape. Different inputs can give the same visible geometry.
+/// Keep the draw order, plane tables, transparency boundaries and full precision locals of both shapes.
+fn share_vertices(vertices: &mut Vec<Vertex>, start: usize, seen: &mut super::QuickMap<(usize, u64), usize>) -> std::ops::Range<usize> {
+    use std::collections::hash_map::Entry;
+    use std::hash::{Hash, Hasher};
+
+    fn bits(v: &Vertex) -> ([[u32; 3]; 3], [u32; 4]) {
+        let Vertex { position, normal, face, color, owner, plane, tex } = *v;
+        ([position, normal, face].map(|p| p.map(f32::to_bits)), [color, owner, plane, tex])
+    }
+
+    let tail = &vertices[start..];
+    let len = tail.len();
+    if len == 0 {
+        return start..start;
+    }
+    // Sample just three vertices per shape. Only a mismatch behind the same sample calls for a full
+    // hash. Both probes require equality of every bit, and a second collision just leaves this shape alone.
+    let mut hash = super::Quick::default();
+    for i in [0, len / 2, len - 1] {
+        bits(&tail[i]).hash(&mut hash);
+    }
+    for full in [false, true] {
+        if full {
+            for v in tail {
+                bits(v).hash(&mut hash);
+            }
+        }
+        let at = match seen.entry((len, hash.finish())) {
+            Entry::Vacant(slot) => {
+                slot.insert(start);
+                break;
+            }
+            Entry::Occupied(slot) => *slot.get(),
+        };
+        if vertices[at..at + len].iter().map(bits).eq(tail.iter().map(bits)) {
+            vertices.truncate(start);
+            return at..at + len;
+        }
+    }
+    start..start + len
 }
 
 /// A run of [`Mesh::vertices`] (whole triangles), in the order the card draws them, and a box round it, from [`Mesh::origin`],
@@ -878,6 +922,7 @@ impl Mesh {
                 copies.push(copy);
             }
         }
+        let mut ranges = super::QuickMap::default();
         for (shape, (template, copies)) in templates.into_iter().zip(by_shape).enumerate() {
             if cancelled() {
                 return Ok(None);
@@ -895,7 +940,7 @@ impl Mesh {
             for &k in &order {
                 let Some(t) = local.get(k) else { continue };
                 if seen_through(&k) && clear_from.is_none() {
-                    clear_from = Some(mesh.shape_vertices.len());
+                    clear_from = Some(mesh.shape_vertices.len() - start);
                 }
                 let face = unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
                 let smooth = template.smooth.get(k).copied().flatten();
@@ -928,12 +973,9 @@ impl Mesh {
                 mesh.instances.push(Instance { at, axes, owner, clear_owner, planes });
                 mesh.copies.push(Copy { place, shape: index, key: first });
             }
-            let end = mesh.shape_vertices.len();
-            mesh.shapes.push(Shape {
-                vertices: start..end,
-                clear_from: clear_from.unwrap_or(end),
-                instances: first_instance..mesh.instances.len(),
-            });
+            let vertices = share_vertices(&mut mesh.shape_vertices, start, &mut ranges);
+            let clear_from = vertices.start + clear_from.unwrap_or(vertices.len());
+            mesh.shapes.push(Shape { vertices, clear_from, instances: first_instance..mesh.instances.len() });
             mesh.locals.push(Local {
                 tris: order.iter().filter_map(|k| local.get(*k).copied()).collect(),
                 faces: order.iter().map(|k| template.face.get(*k).copied().unwrap_or("")).collect(),
@@ -942,6 +984,7 @@ impl Mesh {
                 bvh: OnceLock::new(),
             });
         }
+        drop(ranges);
         if wireframe {
             let Some(edges) = scene.edges_cancellable(cancelled) else { return Ok(None) };
             mesh.wires.try_reserve_exact(edges.len()).map_err(room)?;
@@ -1877,6 +1920,25 @@ impl Bvh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_shape_vertices_check_every_word_even_when_the_sample_matches() {
+        let v = Vertex { position: [0.; 3], normal: [0., 0., 1.], face: [0., 0., 1.], color: 7, owner: 0, plane: 0, tex: 0 };
+        let mut vertices = Vec::new();
+        let mut seen = super::super::QuickMap::default();
+        let mut add = |middle: Vertex| {
+            let start = vertices.len();
+            vertices.extend([v, middle, v, v, v, v]);
+            share_vertices(&mut vertices, start, &mut seen)
+        };
+        let other = Vertex { position: [-0., 0., 0.], ..v };
+        assert_eq!(add(v), 0..6);
+        assert_eq!(add(other), 6..12);
+        assert_eq!(add(Vertex { tex: 2, ..v }), 12..18);
+        assert_eq!(add(other), 6..12);
+        assert_eq!(add(v), 0..6);
+        assert_eq!(vertices.len(), 18);
+    }
 
     #[test]
     fn a_hierarchy_made_on_many_threads_is_node_for_node_the_one_made_on_one() {

@@ -129,6 +129,26 @@ pub(crate) fn unknown_said(f: &ObjectDefinition) -> Vec<String> {
     unknown_names(f).into_iter().map(|(who, formula, n)| format!("{who}: formula `{formula}`: {}", missing(&n))).collect()
 }
 
+impl super::Symbol {
+    /// Numeric inputs to drawing this symbol, including copies and ink.
+    /// Text substitutions, line styles and patterns can also read string values.
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        let label = self.text.iter().flat_map(super::Label::exprs);
+        let dot = self.dot.iter().flat_map(|c| c.centre.iter().chain([&c.radius]));
+        self.line
+            .iter()
+            .flatten()
+            .chain(&self.visible)
+            .chain(&self.pen)
+            .chain(&self.order)
+            .chain(self.repeat.iter().flatten())
+            .chain(self.arc.iter().flat_map(|c| c.centre.iter().chain([&c.radius, &c.from, &c.to])))
+            .chain(label)
+            .chain(dot)
+            .chain(self.fill.iter().flat_map(super::Fill::exprs))
+    }
+}
+
 /// Syntax and names depend only on the expression and this object's declarations.
 /// Remember expressions with no diagnostics for this pass. Report all other
 /// occurrences, formatting their locations only when needed.
@@ -175,21 +195,7 @@ fn check_formulas<'a, T>(f: &'a ObjectDefinition, out: &mut Vec<T>, mut check: i
         }
     }
     for (i, sym) in f.symbols.iter().enumerate() {
-        let label = sym.text.iter().flat_map(super::Label::exprs);
-        let dot = sym.dot.iter().flat_map(|c| c.centre.iter().chain([&c.radius]));
-        let exprs = sym
-            .line
-            .iter()
-            .flatten()
-            .chain(&sym.visible)
-            .chain(&sym.pen)
-            .chain(&sym.order)
-            .chain(sym.repeat.iter().flatten())
-            .chain(sym.arc.iter().flat_map(|c| c.centre.iter().chain([&c.radius, &c.from, &c.to])))
-            .chain(label)
-            .chain(dot)
-            .chain(sym.fill.iter().flat_map(super::Fill::exprs));
-        for e in exprs {
+        for e in sym.exprs() {
             add(&|| format!("symbol {}", i + 1), e);
         }
     }

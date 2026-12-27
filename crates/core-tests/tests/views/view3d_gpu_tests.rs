@@ -295,6 +295,54 @@ fn with_lamps() -> Session {
 }
 
 #[test]
+fn shared_shape_vertices_follow_the_result_of_instance_parameters_through_an_edit() {
+    let mut s = Session::new();
+    s.execute("material", &json!({"name": "Housing", "color": [80, 90, 100]})).unwrap();
+    s.execute("material", &json!({"name": "Lens", "color": [250, 250, 230], "transparency": 60})).unwrap();
+    s.execute(
+        "object",
+        &json!({"name": "Bollard", "parameters": [{"name": "Height", "instance": true, "value": 700}],
+            "types": {"A": {}}, "forms": [
+                {"profile": [[0,0],[400,0],[400,400],[0,400]], "to": "max(750, Height)", "material": "Housing"},
+                {"profile": [[50,50],[350,50],[350,350],[50,350]], "from": "max(750, Height)",
+                 "to": "max(750, Height) + 100", "material": "Lens"}]}),
+    )
+    .unwrap();
+    s.execute("component", &json!({"object": "Bollard", "at": [0, 0], "values": {"Height": 650}})).unwrap();
+    let second = s.execute("component", &json!({"object": "Bollard", "at": [1200, 0], "angle": 90, "values": {"Height": 720}})).unwrap();
+
+    let build = |s: &Session| {
+        let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
+        assert_eq!(scene.shapes.len(), 2, "the two inputs have separate local shapes");
+        let mesh = Mesh::new(&scene, &look).unwrap();
+        assert_eq!(mesh.shapes.len(), 2);
+        assert_eq!(mesh.instances.len(), 2);
+        assert_ne!(mesh.instances[0].at, mesh.instances[1].at);
+        assert_ne!(mesh.instances[0].axes, mesh.instances[1].axes);
+        assert_ne!(mesh.instances[0].planes, mesh.instances[1].planes);
+        for shape in &mesh.shapes {
+            assert!(shape.vertices.start < shape.clear_from && shape.clear_from < shape.vertices.end);
+        }
+        copies_hold_the_flat_triangles(&mesh, &Mesh::flat(&scene, &look).unwrap());
+        mesh
+    };
+    let before = build(&s);
+    let per_shape = before.shapes[0].vertices.len();
+    assert_eq!(before.shapes[0].vertices, before.shapes[1].vertices);
+    assert_eq!(before.shapes[0].clear_from, before.shapes[1].clear_from);
+    assert_eq!(before.shape_vertices.len() - before.cube.len(), per_shape);
+    picks_as_the_picture(&s);
+
+    s.execute("modify", &json!({"id": second["id"], "params": {"Height": 1050}})).unwrap();
+    let after = build(&s);
+    assert_ne!(after.shapes[0].vertices, after.shapes[1].vertices);
+    assert_eq!(after.shape_vertices.len() - after.cube.len(), 2 * per_shape);
+    assert_eq!(after.triangles(), before.triangles());
+    s.execute("undo", &json!({})).unwrap();
+    same_mesh(&build(&s), &before, "undo restores sharing without moving either copy");
+}
+
+#[test]
 fn a_copy_seen_through_in_part_is_a_copy_with_two_owners() {
     let s = with_lamps();
     let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));

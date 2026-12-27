@@ -7416,7 +7416,7 @@ impl Model {
                 None => f.marks_tagged(&v),
             };
             let drawn = match symbols {
-                Some(s) => s.marks(c, f, detail, draw),
+                Some(s) => s.marks(c, f, &v, detail, draw),
                 None => draw().map(Arc::new),
             };
             drawn.map(|m| (m, by, v))
