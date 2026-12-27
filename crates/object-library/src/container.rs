@@ -69,27 +69,66 @@ pub fn library_assets(
     partial: &mut dyn FnMut(u128, &str),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Pictures, BTreeMap<Key, Vec<placed::Placed>>)> {
+    let mut found = pictures(paths, names, false, cancelled)?;
+    let placed = placed::placed_parts(paths, tables, project, partial, cancelled)?;
+    let mut wanted = BTreeSet::new();
+    'rows: for (row, _) in placed.values().flatten() {
+        for group in row["surface_tiles"].as_array().into_iter().flatten() {
+            for tile in group["tiles"].as_array().into_iter().flatten() {
+                if let Some(name) = tile["file"].as_str() {
+                    wanted.insert(name.to_owned());
+                    if wanted.len() > 64 {
+                        break 'rows;
+                    }
+                }
+            }
+        }
+    }
+    if (1..=64).contains(&wanted.len()) {
+        for (name, data) in pictures(paths, &wanted, true, cancelled)? {
+            // NUL is excluded from a library path. Do not mix these with
+            // page fills or surfaces resolved by the original reader.
+            found.insert(format!("\0tile:{name}"), data);
+        }
+    }
+    Ok((found, placed))
+}
+
+fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, unique_jpeg: bool, cancelled: &dyn Fn() -> bool) -> Result<Pictures> {
+    read_pictures(paths, names, unique_jpeg, cancelled, |path| {
+        let file = File::open(path).ok()?;
+        let meta = file.metadata().ok()?;
+        meta.is_file().then(|| (BufReader::new(file), meta.len()))
+    })
+}
+
+fn read_pictures<R: Read + Seek>(
+    paths: &[PathBuf],
+    names: &BTreeSet<String>,
+    unique_jpeg: bool,
+    cancelled: &dyn Fn() -> bool,
+    open: impl Fn(&Path) -> Option<(R, u64)>,
+) -> Result<Pictures> {
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
+    let mut inspected = 0;
+    let mut matches = BTreeSet::new();
+    let mut ambiguous = BTreeSet::new();
+    let mut limit = 16usize << 20;
     let mut found = BTreeMap::new();
     for path in paths {
-        if found.len() == names.len() || budget.exhausted {
+        if (!unique_jpeg && found.len() == names.len()) || budget.exhausted {
             break;
         }
         if cancelled() {
             return Err("cancelled".into());
         }
-        let Ok(file) = File::open(path) else { continue };
-        let Ok(meta) = file.metadata() else { continue };
-        if !meta.is_file() {
-            continue;
-        }
-        let mut r = BufReader::new(file);
+        let Some((mut r, len)) = open(path) else { continue };
         let mut pending = BTreeMap::new();
         let range = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("libpack")) {
-            let Ok(range) = libpack::library_range(&mut r, meta.len(), &mut budget, cancelled) else { continue };
+            let Ok(range) = libpack::library_range(&mut r, len, &mut budget, cancelled) else { continue };
             range
         } else {
-            0..meta.len()
+            0..len
         };
         let ok = walk(&mut r, range, "", &mut budget, cancelled, |r, path, offset, length, stored, budget| {
             let leaf = path.rsplit('/').next().unwrap_or_default();
@@ -98,6 +137,15 @@ pub fn library_assets(
                 return Ok(());
             }
             let key = base.to_lowercase();
+            if unique_jpeg && names.contains(&key) {
+                if !matches.insert(key.clone()) {
+                    ambiguous.insert(key);
+                    return Ok(());
+                }
+                if !matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg") {
+                    return Ok(());
+                }
+            }
             if !names.contains(&key)
                 || found.contains_key(&key)
                 || pending.contains_key(&key)
@@ -114,17 +162,71 @@ pub fn library_assets(
                 return Ok(());
             }
             budget.take(stored as usize)?;
+            if unique_jpeg {
+                let Some(next) = limit.checked_sub(stored as usize) else {
+                    budget.exhausted = true;
+                    return Err("tile budget exceeded".into());
+                };
+                limit = next;
+            }
             pending.insert(key, read_at(r, offset + prefix, stored as usize)?);
             Ok(())
         });
         if ok.is_ok() {
+            inspected += 1;
             found.extend(pending);
         }
     }
     if cancelled() {
         return Err("cancelled".into());
     }
-    Ok((found, placed::placed_parts(paths, tables, project, partial, cancelled)?))
+    if unique_jpeg {
+        // A missing or malformed container could hold a second match.
+        if budget.exhausted || inspected != paths.len() {
+            found.clear();
+        }
+        found.retain(|name, data| !ambiguous.contains(name) && data.starts_with(b"\xff\xd8\xff"));
+    }
+    Ok(found)
+}
+
+#[test]
+fn part_picture_needs_a_unique_match_in_a_complete_catalogue() {
+    use std::io::Cursor;
+    let jpeg = include_bytes!("../../formats/testdata/gradient.jpg");
+    let name = "Cloth.jpg";
+    let mut file = vec![0; 44 + 20 + 56 + 12];
+    file[..4].copy_from_slice(b"GLCF");
+    file[9] = 1;
+    file[24..28].copy_from_slice(b"MAIN");
+    file[39] = 1;
+    file[44..48].copy_from_slice(b"FILE");
+    file[44 + 27] = 56;
+    file[44 + 31] = (12 + 2 * name.len()) as u8;
+    file[108..112].copy_from_slice(&(jpeg.len() as u32).to_be_bytes());
+    file[131] = name.len() as u8;
+    file.extend(name.encode_utf16().flat_map(u16::to_be_bytes));
+    file.extend(jpeg);
+    let size = file.len() as u32;
+    file[40..44].copy_from_slice(&(size - 24).to_be_bytes());
+    file[60..64].copy_from_slice(&(size - 44).to_be_bytes());
+    let scan = |paths: &[PathBuf], strict| {
+        read_pictures(paths, &BTreeSet::from(["cloth".into()]), strict, &|| false, |path| {
+            let data = match path.to_str()? {
+                "missing" => return None,
+                "corrupt" => &file[..43],
+                _ => &file[..],
+            };
+            Some((Cursor::new(data), data.len() as u64))
+        })
+        .unwrap()
+    };
+    assert_eq!(scan(&["a".into()], true)["cloth"], jpeg.as_slice());
+    for other in ["missing", "corrupt", "b"] {
+        let both = ["a".into(), other.into()];
+        assert!(scan(&both, true).is_empty());
+        assert_eq!(scan(&both, false)["cloth"], jpeg.as_slice());
+    }
 }
 
 pub(super) fn walk<R: Read + Seek>(

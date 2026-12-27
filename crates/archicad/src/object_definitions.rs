@@ -308,6 +308,15 @@ impl ObjectDefinitions {
         self.stand(index, &size, values, Some(instance));
     }
 
+    /// Only definitions retained for placement can require local surface pictures.
+    pub(super) fn material_defaults(&self) -> impl Iterator<Item = &str> {
+        self.definitions
+            .iter()
+            .flat_map(|def| def["parameters"].as_array().into_iter().flatten())
+            .filter(|input| input["kind"] == "material")
+            .filter_map(|input| input["value"].as_str())
+    }
+
     pub fn install(&mut self, session: &mut Session, progress: &Progress, report: &mut Compatibility) -> Result<()> {
         progress.phase(
             openarchistudio_i18n::ui_msg!("Placing library objects"),

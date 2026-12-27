@@ -11,6 +11,7 @@ mod lighting;
 mod line_types;
 mod marks;
 mod object_definitions;
+mod object_tiles;
 pub use library::source_report;
 mod catalogues;
 mod categories;
@@ -728,11 +729,25 @@ impl<'a> Project<'a> {
             20,
             49,
         );
-        let (pictures, placed) = self.fill_attributes(source)?;
+        let (pictures, mut placed, tiles) = self.fill_attributes(source)?;
         self.attributes(pictures)?;
         self.line_types()?;
+        // Each photo and drawing-data record may still supply a picture
+        // when we load the sheets. Optional object surfaces come last.
+        let pending = object_tiles::prepare(
+            &self.session.model,
+            &mut placed,
+            tiles,
+            db.ids("photo").len() + db.ids("drawing-data").len(),
+            &mut self.report,
+            |id| objects::coat(db.get(id)),
+            || self.progress.check(),
+        )?;
         self.library = library_objects::LibraryObjects::new(placed, |id| objects::coat(db.get(id)));
         self.objects()?;
+        if pending.has_surfaces() {
+            pending.install(self.session.model_mut(), &self.objects);
+        }
         for kind in ["elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
                 if db.link(db.get(id), "interior-plane").is_ok() {

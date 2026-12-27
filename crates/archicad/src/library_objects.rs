@@ -162,6 +162,14 @@ impl Stand {
     }
 }
 
+/// Reserve the same extra attributes and dimensions as a normal placement.
+/// An optional texture must never displace a control or prevent placement.
+pub(super) fn accepts_tiles(definition: &Value, coated: bool) -> bool {
+    let spare = SIZES.len() + usize::from(coated);
+    definition["parameters"].as_array().is_some_and(|p| p.len() + spare <= openarchistudio_core::object::MAX_PARAMETERS)
+        && Part::new(definition.clone(), coated).is_ok()
+}
+
 impl LibraryObjects {
     /// The whole translations. `coat` says which surface a placement has all over, if any.
     pub fn new(found: openarchistudio_core::engine::PlacedParts, coat: impl Fn(Id) -> Option<usize>) -> Self {
@@ -216,6 +224,10 @@ impl LibraryObjects {
         for (name, kind) in &part.named {
             let own = values.get(name).and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
             let index = coat.filter(|_| *kind == Kind::Material).or(own);
+            if index.is_none() && *kind == Kind::Material && name.starts_with("Tile_") && !values.contains_key(name) {
+                // A local surface already has a native material as its default.
+                continue;
+            }
             values.insert(name.clone(), json!(index.and_then(|index| attributes.name(*kind, index)).unwrap_or_default()));
         }
         // The project holds metres, whose millimetres end in a rounding.
@@ -285,6 +297,27 @@ mod tests {
             ("guid".into(), "revision".into()),
             vec![(table(whole), BTreeMap::from([(1, values(1200.)), (2, values(800.))]))],
         )])
+    }
+
+    #[test]
+    fn part_picture_defaults_survive_placement_and_the_whole_object_surface_still_wins() {
+        let mut rows = found(true);
+        let (row, placed) = &mut rows.values_mut().next().unwrap()[0];
+        row["definition"]["parameters"][2]["value"] = json!("Foreign surface");
+        row["definition"]["parameters"].as_array_mut().unwrap().push(json!({"name":"Tile_1_1","kind":"material","value":"Weave"}));
+        row["definition"]["forms"][1]["material"] = json!("Tile_1_1");
+        for values in placed.values_mut() {
+            values.remove("Input_top");
+        }
+        let mut objects = LibraryObjects::new(rows, |id| (id == 2).then_some(9));
+        let surfaces = HashMap::from([(9, "Steel".to_string())]);
+        let stand = Stand { at: [0.; 2], angle: 0., mirrored: false, size: [1200., 500., 740.], bounds: None };
+        let first = objects.take(1, &stand, None, &finishes(&surfaces)).unwrap();
+        assert_eq!(first.values["Input_top"], "");
+        assert!(!first.values.contains_key("Tile_1_1"));
+        let second = objects.take(2, &stand, Some(9), &finishes(&surfaces)).unwrap();
+        assert_eq!(second.values["Input_top"], "Steel");
+        assert_eq!(second.values["Tile_1_1"], "Steel");
     }
 
     #[test]

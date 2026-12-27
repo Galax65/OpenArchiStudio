@@ -114,17 +114,28 @@ fn pattern(v: Data<'_>) -> Result<(usize, String, FillPattern, bool)> {
 // Never derive a filesystem path from a name embedded in a PLN. Local
 // companion archives win. A machine with no vendor installation can use
 // exactly the same LCFs next to the file or in its Libraries directory.
-fn library_sources(source: &Path) -> Vec<std::path::PathBuf> {
+fn library_sources(source: &Path) -> (Vec<std::path::PathBuf>, bool) {
     use std::path::PathBuf;
-    fn collect(dir: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+    fn collect(dir: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) -> bool {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) => return error.kind() == std::io::ErrorKind::NotFound,
+        };
+        let mut complete = true;
         let mut children = Vec::new();
-        for entry in entries.flatten() {
+        for entry in entries {
             if *budget == 0 || files.len() >= 128 {
-                break;
+                return false;
             }
+            let Ok(entry) = entry else {
+                complete = false;
+                continue;
+            };
             *budget -= 1;
-            let Ok(t) = entry.file_type() else { continue };
+            let Ok(t) = entry.file_type() else {
+                complete = false;
+                continue;
+            };
             let path = entry.path();
             if t.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("lcf") || s.eq_ignore_ascii_case("libpack")) {
                 files.push(path);
@@ -135,15 +146,17 @@ fn library_sources(source: &Path) -> Vec<std::path::PathBuf> {
         children.sort();
         for child in children {
             if *budget == 0 || files.len() >= 128 {
-                break;
+                return false;
             }
-            collect(&child, depth - 1, files, budget);
+            complete &= collect(&child, depth - 1, files, budget);
         }
+        complete
     }
     let mut files = Vec::new();
+    let mut complete = true;
     if let Some(parent) = source.parent() {
-        collect(parent, 0, &mut files, &mut 4096);
-        collect(&parent.join("Libraries"), 2, &mut files, &mut 8192);
+        complete &= collect(parent, 0, &mut files, &mut 4096);
+        complete &= collect(&parent.join("Libraries"), 2, &mut files, &mut 8192);
         files.sort();
     }
     #[cfg(windows)]
@@ -151,11 +164,11 @@ fn library_sources(source: &Path) -> Vec<std::path::PathBuf> {
         let graphisoft = PathBuf::from(root).join("Graphisoft");
         for version in ["Archicad 27", "Archicad 30"] {
             let start = files.len();
-            collect(&graphisoft.join(version), 3, &mut files, &mut 32768);
+            complete &= collect(&graphisoft.join(version), 3, &mut files, &mut 32768);
             files[start..].sort();
         }
     }
-    files
+    (files, complete)
 }
 
 use openarchistudio_core::texture::{Kind, Texture, TileReference};
@@ -176,7 +189,11 @@ fn surface_picture(v: Data<'_>) -> Result<Option<TileReference>> {
 }
 
 impl Project<'_> {
-    pub(super) fn fill_attributes(&mut self, source: &Path) -> Result<(SurfacePictures, openarchistudio_core::engine::PlacedParts)> {
+    pub(super) fn fill_attributes(
+        &mut self,
+        source: &Path,
+    ) -> Result<(SurfacePictures, openarchistudio_core::engine::PlacedParts, object_tiles::Pictures)> {
+        let mut tiles = object_tiles::Pictures::new();
         let mut requests: BTreeMap<String, Vec<(Id, String)>> = BTreeMap::new();
         for &id in self.db.ids("fill-definition") {
             self.progress.check()?;
@@ -243,33 +260,54 @@ impl Project<'_> {
         }
         if !requests.is_empty() || !tables.is_empty() {
             let mut local = BTreeMap::new();
+            let mut embedded_names = HashSet::new();
+            let mut embedded_complete = true;
             let mut parts = Vec::new();
             for &id in self.db.ids("library-entry") {
                 self.progress.check()?;
                 match embedded::file(self.db.get(id)) {
                     Ok(Some((leaf, payload))) => {
                         if let Some((name, ext)) = leaf.rsplit_once('.')
-                            && matches!(ext.to_ascii_lowercase().as_str(), "tif" | "tiff" | "jpg" | "jpeg" | "png")
-                            && requests.contains_key(&name.to_lowercase())
+                            && matches!(ext.to_ascii_lowercase().as_str(), "tif" | "tiff" | "jpg" | "jpeg" | "png" | "bmp")
                         {
-                            local.entry(name.to_lowercase()).or_insert(payload);
+                            embedded_names.insert(name.to_lowercase());
+                            if !ext.eq_ignore_ascii_case("bmp") && requests.contains_key(&name.to_lowercase()) {
+                                local.entry(name.to_lowercase()).or_insert(payload);
+                            }
                         } else if !tables.is_empty() && leaf.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("gsm")) {
                             // Include unplaced macros: an exact revision can refer to them by GUID.
                             parts.push((id, leaf, payload));
                         }
                     }
                     Ok(None) => {}
-                    Err(why) => self.report.partial(id, &why),
+                    Err(why) => {
+                        embedded_complete = false;
+                        self.report.partial(id, &why);
+                    }
                 }
             }
             let missing: std::collections::BTreeSet<_> = requests.keys().filter(|s| !local.contains_key(*s)).cloned().collect();
             let bytes = if let Some(read) = self.session.library_reader.filter(|_| !missing.is_empty() || !tables.is_empty()) {
-                let (tiles, converted) =
-                    read(&library_sources(source), &missing, &tables, &parts, &mut |id, issue| self.report.partial(id, issue), &|| {
+                let (libraries, complete) = library_sources(source);
+                let (mut artwork, converted) =
+                    read(&libraries, &missing, &tables, &parts, &mut |id, issue| self.report.partial(id, issue), &|| {
                         self.progress.cancelled()
                     })?;
                 placed = converted;
-                tiles
+                // Every local tile must identify a unique source. Reserve the
+                // original decode budget for project surfaces and page fills.
+                let extra: Vec<_> = artwork.keys().filter(|s| s.starts_with("\0tile:")).cloned().collect();
+                for key in extra {
+                    if let Some(data) = artwork.remove(&key)
+                        && complete
+                        && embedded_complete
+                        && let Some(name) = key.strip_prefix("\0tile:")
+                        && !embedded_names.contains(name)
+                    {
+                        tiles.insert(name.to_owned(), data);
+                    }
+                }
+                artwork
             } else {
                 BTreeMap::new()
             };
@@ -307,7 +345,7 @@ impl Project<'_> {
                 }
             }
         }
-        Ok((surfaces, placed))
+        Ok((surfaces, placed, tiles))
     }
 }
 

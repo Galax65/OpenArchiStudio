@@ -38,6 +38,7 @@ mod settings;
 mod skin;
 mod spline;
 pub(super) mod surfaces;
+pub(super) mod tiles;
 use frame::Frame;
 use openarchistudio_oas::{FILL_DISC_SIDES, MAX_COMPACT_FILL_POINTS, MAX_LOOP_POINTS, max_fill_loops};
 
@@ -2125,7 +2126,12 @@ impl Context<'_> {
                 match materials::define(b, definition) {
                     Ok(true) => self.warn("local surface lighting, fill or texture requires review"),
                     Ok(false) => {}
-                    Err(problem) => self.warn(&format!("local material: {problem}")),
+                    Err(problem) => {
+                        if let Some(trace) = &mut b.tiles {
+                            trace.invalid = true;
+                        }
+                        self.warn(&format!("local material: {problem}"));
+                    }
                 }
                 return Ok(());
             }
@@ -2140,6 +2146,13 @@ impl Context<'_> {
             }
             self.warn("local attribute definition requires mapping");
             let (kind, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            if kind.eq_ignore_ascii_case("texture") && scope.role == "3DSC" {
+                if b.tiles.is_some() {
+                    tiles::define(b, rest);
+                } else if b.saw_textures == Some(false) && tiles::candidate(rest) {
+                    b.saw_textures = Some(true);
+                }
+            }
             if matches!(kind.to_ascii_lowercase().as_str(), "style" | "style{2}")
                 && let Some((name, rest)) = expr::quoted(rest)
                 && let Some(size) = arguments(rest.trim_start().trim_start_matches(','))?.get(1)

@@ -2234,6 +2234,68 @@ fn part_material_chosen_name_is_defined_in_the_arm_that_selects_it() {
 }
 
 #[test]
+fn part_picture_keeps_the_texture_of_each_local_material_despite_identical_colours() {
+    let panel = |mask: i32, file: &str, section: &str, redefine: &str| {
+        let entry = Entry {
+            path: "Panel.gsm".into(),
+            part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+            ..Entry::default()
+        };
+        let mut scripts = source::Scripts::default();
+        scripts.scalar("finish_id", "integer", 7.).unwrap();
+        scripts.by_role.insert("VLSC".into(), "values 'finish_id' 3, 7".into());
+        scripts.by_role.insert(
+            section.into(),
+            format!(
+                r#"
+            define texture "a" "blue", 0.6, 1, 0, 0
+            define material "First" 22, 0.5, 0.4, 0, -1, -1, ind(texture, "a")
+            define texture "b" "{file}", 2, 0.5, {mask}, 0
+            define material "Second" 20, 0.5, 0.4, 0, 0.4,0.2,0,0,0,0,1,1,1,0,0,0,0,-1,-1,ind(texture,"b")
+            {redefine}
+        "#
+            ),
+        );
+        scripts.by_role.entry("3DSC".into()).or_default().push_str(
+            r#"
+            finish = ""
+            if finish_id = 3 then finish = "First"
+            if finish_id = 7 then finish = "Second"
+            material finish
+            block 1,1,1
+            block 2,1,1
+        "#,
+        );
+        crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0
+    };
+    let made = panel(0, "red", "3DSC", "");
+    assert_eq!(made.features["surface_tiles"], panel(0, "red", "1DSC", "").features["surface_tiles"]);
+    let group = &made.features["surface_tiles"][0];
+    assert_eq!(group["forms"], json!([0, 1]), "{:?}", made.issues);
+    assert_eq!(group["input"], "Input_finish_id");
+    assert_eq!(
+        group["tiles"],
+        json!([
+            {"index":7,"file":"red","size":[2000.,500.],"color":[128,102,0]},
+            {"index":3,"file":"blue","size":[600.,1000.],"color":[128,102,0]}
+        ])
+    );
+    let def = made.definition.unwrap();
+    assert!(def["forms"][0]["tint"]["enabled"].as_str().unwrap().contains("Input_finish_id"));
+    assert!(def["forms"][0][tiles::TRACE].is_null());
+    for incomplete in [panel(64, "red", "3DSC", ""), panel(0, "../red", "3DSC", ""), panel(0, "red", "3DSC", "define material 'Second' 99")]
+    {
+        assert!(incomplete.features["surface_tiles"].is_null());
+        // A part without an ID gets one derived from the source script.
+        // Unsupported texture declarations change that ID alone.
+        let mut fallback = incomplete.definition.unwrap();
+        assert_ne!(fallback["library_id"], def["library_id"]);
+        fallback["library_id"] = def["library_id"].clone();
+        assert_eq!(fallback, def);
+    }
+}
+
+#[test]
 fn part_material_chosen_name_keeps_colours_but_only_clears_a_gap_proven_unreachable() {
     let panel = |values: &str| {
         let entry = Entry {

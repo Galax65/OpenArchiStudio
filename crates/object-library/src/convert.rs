@@ -123,6 +123,8 @@ fn read(
 ) -> (Conversion, BTreeSet<String>, BTreeSet<String>) {
     #[cfg(feature = "archicad")]
     let placed = given.is_some();
+    #[cfg(feature = "archicad")]
+    let mut surface_tiles = None;
     let (given, like) = given.map_or((None, None), |(scripts, like)| (Some(scripts), like));
     #[cfg(not(feature = "archicad"))]
     let (kept, _) = (BTreeSet::new(), like);
@@ -174,6 +176,7 @@ fn read(
             // An input a script needs the value of is held at its own instead.
             let draft = |held: &BTreeSet<String>| -> Result<Builder> {
                 let mut builder = Builder::new();
+                builder.saw_textures = (placed && !part.is_opening()).then_some(false);
                 // Only attempts with the previous complete placement's controls
                 // benefit from this cache. Keep speculative passes out of it.
                 if like == Some(held) {
@@ -352,6 +355,28 @@ fn read(
                     selected.builder = next;
                 }
             }
+            // Optional pictures must not cost any geometry or editable controls.
+            // Trace the selected surfaces only on a complete placed object.
+            if selected.builder.saw_textures == Some(true)
+                && !selected.attempt.stopped.contains(&true)
+                && !exceeds_model(&selected.builder)
+                && let Ok(mut next) = draft(&selected.held)
+            {
+                next.tiles = Some(Box::default());
+                next.lettering.compact = selected.builder.lettering.compact;
+                next.size_trial = selected.builder.size_trial;
+                next.deferred_projection = selected.builder.deferred_projection.map(|_| false);
+                next.require_both = true;
+                if let Ok(view) = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut Vec::new(), false)
+                    && !view.stopped.contains(&true)
+                    && view.depth == selected.attempt.depth
+                    && view.stored == selected.attempt.stored
+                    && view.dialog == selected.attempt.dialog
+                    && !exceeds_model(&next)
+                {
+                    surface_tiles = gdl::tiles::plan(&selected.builder, next);
+                }
+            }
             let search::Found { mut builder, attempt, notes, held } = selected;
             for note in notes {
                 if !issues.contains(&note) {
@@ -428,6 +453,7 @@ fn read(
                     omitted = fixed.keep_plan_prefix(&mut issues);
                 }
                 if fixed.has_geometry() && !exceeds_model(&fixed) {
+                    surface_tiles = None;
                     stopped = retry.stopped;
                     if !failed {
                         issues.push("editable geometry exceeds model limits".into());
@@ -554,6 +580,11 @@ fn read(
         // A catalog surface is evidence for an attribute, never a placed object.
         if let Some(value) = surface {
             features["surface"] = value;
+        }
+        if definition.is_some()
+            && let Some(tiles) = surface_tiles
+        {
+            features["surface_tiles"] = tiles;
         }
         if let Some(usage) = links {
             features["parameters"]["usage"] = usage;
@@ -1119,6 +1150,8 @@ struct Builder {
     /// Dropped texture information must not discard the geometry of the same body.
     #[cfg(feature = "archicad")]
     texture_issue: bool,
+    saw_textures: Option<bool>,
+    tiles: Option<Box<gdl::tiles::Tiles>>,
     /// While searching, record requests for optional projections. Only
     /// the selected drawing is eligible for a pass that adds them.
     #[cfg(feature = "archicad")]
@@ -1167,6 +1200,8 @@ impl Builder {
             size: 0,
             #[cfg(feature = "archicad")]
             texture_issue: false,
+            saw_textures: None,
+            tiles: None,
             #[cfg(feature = "archicad")]
             deferred_projection: None,
             needs: Default::default(),

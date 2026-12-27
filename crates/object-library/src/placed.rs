@@ -373,13 +373,18 @@ fn versions(
             like = Some(held);
         }
         // The scripts may come another way to what is drawn already.
-        let shape = (whole, shape(result.definition.as_ref(), &placed));
+        let tiles = &result.features["surface_tiles"];
+        let shape = (whole, shape(result.definition.as_ref(), &placed), tiles.clone());
         if let Some(i) = shapes.iter().position(|known| *known == shape) {
             made[i].1.extend(placed);
             continue;
         }
         shapes.push(shape);
-        made.push((json!({"path":result.path,"whole":whole,"issues":result.issues,"definition":result.definition}), placed));
+        let mut row = json!({"path":result.path,"whole":whole,"issues":result.issues,"definition":result.definition});
+        if whole && !tiles.is_null() {
+            row["surface_tiles"] = tiles.clone();
+        }
+        made.push((row, placed));
     }
     for (result, placed) in &mut made {
         if let Some(definition) = result.get_mut("definition") {

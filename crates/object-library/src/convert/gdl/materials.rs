@@ -51,6 +51,12 @@ pub(super) fn define(b: &mut Builder, source: &str) -> Result<bool> {
     };
     let colour = [read(1)?, read(2)?, read(3)?, if base >= 9 { read(7)? } else { "0".into() }];
     b.colours.push(colour);
+    if kind / 10 == 2
+        && b.tiles.is_some()
+        && let Some(last) = args.last()
+    {
+        tiles::assign(b, last);
+    }
     b.vars.insert(key(&name), format!("-{}", b.colours.len()));
     Ok(kind != 2 || additional)
 }
@@ -266,7 +272,11 @@ pub(in crate::convert) fn finish(b: &Builder, form: &mut Value) -> Result<()> {
     if paint.enabled == "0" {
         return Ok(());
     }
+    let source = (b.tiles.is_some() && paint.material.is_empty() && paint.rgb.is_some()).then(|| raw.to_owned());
     form["material"] = json!(paint.material);
+    if let Some(source) = source {
+        form[tiles::TRACE] = json!(source);
+    }
     let value = |s: String| number(&s).map_or_else(|_| json!(s), |n| json!(n));
     let mut tint = json!({});
     if paint.enabled != "1" {

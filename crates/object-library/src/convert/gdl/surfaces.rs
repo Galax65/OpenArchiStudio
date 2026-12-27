@@ -18,7 +18,7 @@ fn name(s: &str) -> Option<&str> {
     rest.is_empty().then_some(value)
 }
 
-fn index<'a>(s: &'a str, kind: &str) -> Option<&'a str> {
+pub(super) fn index<'a>(s: &'a str, kind: &str) -> Option<&'a str> {
     let (op, rest) = s.strip_suffix(')')?.split_once('(')?;
     let (what, key) = rest.split_once(',')?;
     if !op.trim_end().eq_ignore_ascii_case("ind") || !what.trim().eq_ignore_ascii_case(kind) {
@@ -31,7 +31,7 @@ fn finite(s: &str) -> Option<f64> {
     s.parse::<f64>().ok().filter(|x| x.is_finite())
 }
 
-fn texture(s: &str) -> Option<(&str, Value)> {
+pub(super) fn texture(s: &str) -> Option<(&str, Value)> {
     let (key, values) = literal(s)?;
     let fields = arguments(values).ok()?;
     let [picture, x, y, mask, angle] = fields.as_slice() else { return None };
