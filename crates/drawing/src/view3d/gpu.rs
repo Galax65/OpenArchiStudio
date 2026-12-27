@@ -41,6 +41,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
+/// Ordinary material slots use 22 bits. With this bit the remaining bits address three words
+/// in the vertex shader's existing lookup buffer: the slot and the unwrapped tile coordinates.
+pub(super) const MAPPED: u32 = 1 << 30;
+
 /// One vertex: 52 bytes of 32-bit words here, 40 on the card, which packs the normals and combines colour and texture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
@@ -56,7 +60,7 @@ pub struct Vertex {
     pub owner: u32,
     /// One more than its plane's number: where it changes between pixels, an edge is drawn.
     pub plane: u32,
-    /// Its texture's place in [`Mesh::skins`], or 0 for none.
+    /// Its texture's place in [`Mesh::skins`], 0 for none, or a mapped corner in [`Mesh::instance_planes`].
     pub tex: u32,
 }
 
@@ -462,6 +466,7 @@ pub struct Mesh {
     pub shapes: Vec<Shape>,
     pub shape_vertices: Vec<Vertex>,
     pub instances: Vec<Instance>,
+    /// Plane numbers for instances and stand-ins, then optional texture records for individual corners.
     pub instance_planes: Vec<u32>,
     pub copies: Vec<Copy>,
     pub locals: Vec<Local>,
@@ -661,17 +666,7 @@ impl Mesh {
         };
         let textured =
             |t: &super::Tri| !lines && scene.skins.get(t.texture() as usize).is_some_and(Option::is_some) && colour(t) == t.color;
-        // The current card shader derives texture coordinates from the world normal. Let the
-        // CPU draw the view only when a visible textured surface needs its own mapping.
-        if !lines
-            && !scene.mappings.is_empty()
-            && shown.iter().any(|&i| {
-                let i = i as usize;
-                scene.mappings.contains(i) && scene.tris.get(i).is_some_and(|t| textured(&t))
-            })
-        {
-            return Err("this view uses object texture coordinates".into());
-        }
+        let mapped = !lines && !scene.mappings.is_empty();
         let packed = |t: &super::Tri| {
             let Rgb(r, g, b) = colour(t);
             u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16
@@ -694,6 +689,14 @@ impl Mesh {
                 return false;
             }
             if !(plain || (look.shows(place.owner) && scene.tris.get(first).is_none_or(|t| t.seen_in(look)))) {
+                return false;
+            }
+            // A projected texture can depend on the placement, even on an otherwise identical
+            // shape. Give these copies their own vertices. Other shapes still use instancing.
+            if mapped
+                && scene.mappings.overlaps(first, first + local.len())
+                && (first..first + local.len()).any(|i| scene.mappings.contains(i) && scene.tris.get(i).is_some_and(|t| textured(&t)))
+            {
                 return false;
             }
             // One owner for what is seen through of a copy, so one way see-through.
@@ -1080,6 +1083,30 @@ impl Mesh {
                 levels,
                 texel: plan.texel,
             };
+        }
+        // All material slots and plane offsets are now fixed. Keep the 40-byte corner layout:
+        // only a mapped, visible triangle needs any extra words. A corner's slot is part of
+        // its packed vertex key, so two sides of a UV seam cannot be indexed as one corner.
+        if mapped {
+            for (i, (tri, vertices)) in mesh.tris.iter().zip(mesh.vertices.as_chunks_mut::<3>().0).enumerate() {
+                if i % 8192 == 0 && cancelled() {
+                    return Ok(None);
+                }
+                let id = vertices[0].tex;
+                if id == 0 {
+                    continue;
+                }
+                let Some(Some(sampler)) = scene.skins.get(id as usize) else { continue };
+                let Some(uv) = scene.mappings.card_uv(tri.key as usize, tri.p, sampler)? else { continue };
+                if mesh.instance_planes.len() > MAPPED as usize - 9 {
+                    return Err("more mapped corners than the card can address".into());
+                }
+                mesh.instance_planes.try_reserve(9).map_err(room)?;
+                for (vertex, [u, v]) in vertices.iter_mut().zip(uv) {
+                    vertex.tex = MAPPED | mesh.instance_planes.len() as u32;
+                    mesh.instance_planes.extend([id, u.to_bits(), v.to_bits()]);
+                }
+            }
         }
         if cancelled() {
             return Ok(None);

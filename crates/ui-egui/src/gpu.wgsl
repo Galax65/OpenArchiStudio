@@ -115,8 +115,9 @@ struct Seg {
 @group(0) @binding(2) var<storage, read> segs: array<Seg>;
 @group(0) @binding(3) var<storage, read> skins: array<Skin>;
 @group(0) @binding(4) var<storage, read> texels: array<u32>;
-// Each copy's triangles' plane numbers, from where its instance says.
+// Each copy's triangles' plane numbers, then the material slot and UV of each mapped corner.
 @group(0) @binding(5) var<storage, read> planes: array<u32>;
+const MAPPED: u32 = 0x40000000u;
 
 @group(1) @binding(0) var scene_color: texture_2d<f32>;
 @group(1) @binding(1) var scene_ids: texture_2d<u32>;
@@ -142,10 +143,13 @@ fn texel(s: Skin, x: i32, y: i32) -> vec3<f32> {
 // A face as high up as this is a ground's: its texture lies in plan, as the processor's `basis` has it.
 const PAVED: f32 = 0.5;
 
-fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>) -> vec3<f32> {
-    let s = skins[id];
+fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let s = skins[id & ~MAPPED];
     if s.level.y == 0u || s.level.z == 0u {
         return vec3<f32>(128.0);
+    }
+    if (id & MAPPED) != 0u {
+        return tile_color(s, uv.x, uv.y);
     }
     // A ground's top takes the plan's axes, turned by the element's pattern angle, so one paving runs over its folds;
     // anything steeper takes the level across its own face. The processor's `basis` and `textured` ask it the same way.
@@ -167,8 +171,10 @@ fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>) -> vec3
     let oy = dot(p, up) - s.offset.y;
     let x = ox * s.turn.y + oy * s.turn.x;
     let y = oy * s.turn.y - ox * s.turn.x;
-    let fu = x / s.size.x;
-    let fv = -y / s.size.y;
+    return tile_color(s, x / s.size.x, -y / s.size.y);
+}
+
+fn tile_color(s: Skin, fu: f32, fv: f32) -> vec3<f32> {
     let px = (fu - floor(fu)) * f32(s.level.y) - 0.5;
     let py = (fv - floor(fv)) * f32(s.level.z) - 0.5;
     let x0 = floor(px);
@@ -212,6 +218,7 @@ struct SceneOut {
     @location(3) world: vec3<f32>,
     @location(4) @interpolate(flat) face: vec3<f32>,
     @location(5) @interpolate(flat) tex: u32,
+    @location(6) uv: vec2<f32>,
 }
 
 // A surface's corner: where it is from the mesh's origin, its normal and its face's, and the rest as a vertex holds them.
@@ -225,6 +232,12 @@ fn scene_out(position: vec3<f32>, normal: vec3<f32>, face: vec3<f32>, color: u32
     o.world = position;
     o.face = normalize(face);
     o.tex = tex;
+    o.uv = vec2<f32>(0.0);
+    if (tex & MAPPED) != 0u {
+        let k = tex & ~MAPPED;
+        o.tex = planes[k] | MAPPED;
+        o.uv = vec2<f32>(bitcast<f32>(planes[k + 1u]), bitcast<f32>(planes[k + 2u]));
+    }
     return o;
 }
 
@@ -287,7 +300,7 @@ fn shaded(in: SceneOut, front: bool) -> vec3<f32> {
         if in.ids.y != 0u {
             frame = owners[in.ids.y - 1u].frame;
         }
-        c = skin_color(in.tex, in.world, in.face, frame);
+        c = skin_color(in.tex, in.world, in.face, frame, in.uv);
     }
     return floor(c * select(in.light.y, in.light.x, front) + vec3<f32>(0.5));
 }

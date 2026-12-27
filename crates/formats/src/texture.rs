@@ -925,12 +925,40 @@ impl Sampler {
         self.at(u * self.size[0], v * self.size[1], foot)
     }
 
+    fn tile(&self, u: f64, v: f64) -> [f64; 2] {
+        let (x, y) = (u - self.offset[0], v - self.offset[1]);
+        let (x, y) = (x * self.turn.1 + y * self.turn.0, y * self.turn.1 - x * self.turn.0);
+        [x / self.size[0], -y / self.size[1]]
+    }
+
+    /// Unwrapped tile coordinates for perspective interpolation. Apply the same material transform
+    /// as `at` in double precision. Remove a whole number of tiles from the entire triangle together,
+    /// since wrapping individual corners would lose repeats and break seams.
+    pub fn triangle_uv(&self, points: [[f64; 2]; 3], fractions: bool) -> Option<[[f32; 2]; 3]> {
+        let base = self.levels.first()?;
+        let pixels = [base.w as f64, base.h as f64];
+        let uv = points.map(|[u, v]| if fractions { self.tile(u * self.size[0], v * self.size[1]) } else { self.tile(u, v) });
+        let mut out = [[0f32; 2]; 3];
+        for axis in 0..2 {
+            let [a, b, c] = uv.map(|p| p[axis]);
+            let shift = (0.5 * (a.min(b).min(c) + a.max(b).max(c))).round();
+            for (p, dest) in uv.iter().zip(&mut out) {
+                let relative = p[axis] - shift;
+                // Refuse a span too large to preserve 1/32 of the finest texel in the vertex data.
+                let error = p[axis].abs() * f64::EPSILON + relative.abs() * f64::from(f32::EPSILON);
+                if !relative.is_finite() || error * pixels[axis] > 1. / 32. {
+                    return None;
+                }
+                dest[axis] = relative as f32;
+            }
+        }
+        Some(out)
+    }
+
     /// The colour at `(u, v)` mm over its face, for a pixel that covers `foot` mm of it: the coarser level of the picture
     /// where a pixel covers more than one of its own.
     pub fn at(&self, u: f64, v: f64, foot: f64) -> Rgb {
-        let (x, y) = (u - self.offset[0], v - self.offset[1]);
-        let (x, y) = (x * self.turn.1 + y * self.turn.0, y * self.turn.1 - x * self.turn.0);
-        let (fu, fv) = (x / self.size[0], -y / self.size[1]);
+        let [fu, fv] = self.tile(u, v);
         let (fu, fv) = (fu - fu.floor(), fv - fv.floor());
         let Some(l) = self.levels.get(self.level_for(foot)) else { return Rgb(128, 128, 128) };
         let [r, g, b] = l.bilinear(fu, fv);

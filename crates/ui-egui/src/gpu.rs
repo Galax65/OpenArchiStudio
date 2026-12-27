@@ -3669,6 +3669,46 @@ floor {}"#,
     }
 
     #[test]
+    fn part_uv_card_draws_the_material_placed_on_the_object_in_perspective_and_through_a_cut() {
+        use serde_json::json;
+        let mut s = Session::new();
+        s.execute("material", &json!({"name":"Pattern", "texture":{"kind":"brick","size":[800,500],"offset":[32,18],"angle":21}})).unwrap();
+        s.execute(
+            "object",
+            &json!({"name":"Panel","types":{"A":{}},"forms":[
+                {"material":"Pattern","profile":[[0,0],[900,0],[900,300],[0,300]],"to":700,
+                 "texture_map":{"projection":"box","points":[[12,5,0],[12,6,0],[11,5,0],[12,5,1]]}}
+            ]}),
+        )
+        .unwrap();
+        s.execute(
+            "object",
+            &json!({"name":"Stand","types":{"A":{}},"forms":[
+                {"material":"Pattern","profile":[[0,0],[300,0],[300,300],[0,300]],"to":400}
+            ]}),
+        )
+        .unwrap();
+        let panel = s.execute("component", &json!({"object":"Panel","at":[0,0],"angle":23})).unwrap()["id"].as_u64().unwrap();
+        for x in [1100, 1600] {
+            s.execute("component", &json!({"object":"Stand","at":[x,0]})).unwrap();
+        }
+        let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
+        let mesh = Mesh::new(&scene, &look).unwrap();
+        assert_eq!(mesh.instances.len(), 2, "ordinary components remain instanced");
+        assert!(mesh.tris.iter().any(|t| t.hit().id == panel));
+        let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
+        let perspective = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
+        let Some(mut gpu) = headless() else {
+            eprintln!("no graphics adapter here: the card's picture is not compared");
+            return;
+        };
+        draws_through(&mut gpu, &s, &[], flat);
+        draws_through(&mut gpu, &s, &[], perspective);
+        cut_through(&mut s, [0.6, 0.7, 0.45]);
+        draws_through(&mut gpu, &s, &[], flat);
+    }
+
+    #[test]
     fn the_card_cuts_to_a_section_box_as_the_processor_does() {
         let Some(mut gpu) = headless() else {
             eprintln!("no graphics adapter here: the card's picture is not compared");

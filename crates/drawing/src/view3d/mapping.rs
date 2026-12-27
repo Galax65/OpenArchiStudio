@@ -78,6 +78,10 @@ impl Maps {
         self.0.range(..=i).next_back().is_some_and(|(_, (end, _))| i < *end)
     }
 
+    pub(super) fn overlaps(&self, first: usize, end: usize) -> bool {
+        self.0.range(..end).next_back().is_some_and(|(_, (last, _))| first < *last)
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -92,26 +96,58 @@ impl Maps {
         }
     }
 
-    pub(super) fn at(&self, i: usize, t: &Tri, p: P3, sampler: &Sampler, foot: f64) -> Option<Rgb> {
+    fn surface(&self, i: usize) -> Option<(usize, &Surface)> {
         let (&start, (end, surface)) = self.0.range(..=i).next_back()?;
-        if i >= *end {
-            return None;
-        }
+        (i < *end).then_some((i - start, surface))
+    }
+
+    /// Only projections affine over this triangle can be evaluated at its corners. The processor
+    /// evaluates a cylindrical or spherical projection at the actual surface point instead.
+    pub(super) fn card_uv(&self, i: usize, tri: [P3; 3], sampler: &Sampler) -> Result<Option<[[f32; 2]; 3]>, &'static str> {
+        let Some((index, surface)) = self.surface(i) else { return Ok(None) };
+        let (points, fractions) = match surface {
+            Surface::Projected { mode, origin, axes, dual } => {
+                if matches!(mode, Projection::Cylinder | Projection::Sphere) || (*mode == Projection::Capped && !face_axes(*axes, tri).1) {
+                    return Err("this view uses a curved object texture projection");
+                }
+                (tri.map(|p| project(*mode, *axes, *dual, sub(p, *origin), tri)), false)
+            }
+            Surface::Custom { uv, reversed } => {
+                let corners = oriented(uv, index, *reversed).ok_or("missing object texture coordinates")?;
+                (corners, true)
+            }
+        };
+        sampler.triangle_uv(points, fractions).map(Some).ok_or("object texture coordinates exceed graphics card precision")
+    }
+
+    pub(super) fn at(&self, i: usize, t: &Tri, p: P3, sampler: &Sampler, foot: f64) -> Option<Rgb> {
+        let (index, surface) = self.surface(i)?;
         match surface {
             Surface::Projected { mode, origin, axes, dual } => {
                 let [u, v] = project(*mode, *axes, *dual, sub(p, *origin), t.p);
                 Some(sampler.at(u, v, foot))
             }
             Surface::Custom { uv, reversed } => {
-                let mut corners = *uv.get(i - start)?;
-                if *reversed {
-                    corners.swap(1, 2);
-                }
+                let corners = oriented(uv, index, *reversed)?;
                 let [u, v] = interpolate(t.p, corners, p)?;
                 Some(sampler.at_fraction(u, v, foot))
             }
         }
     }
+}
+
+fn oriented(uv: &[TriangleUv], index: usize, reversed: bool) -> Option<TriangleUv> {
+    let mut corners = *uv.get(index)?;
+    if reversed {
+        corners.swap(1, 2);
+    }
+    Some(corners)
+}
+
+fn face_axes(axes: [P3; 3], [a, b, c]: [P3; 3]) -> (P3, bool) {
+    let normal = cross(sub(b, a), sub(c, a));
+    let [nx, ny, nz] = axes.map(|axis| dot(normal, axis));
+    ([nx, ny, nz], nz.abs() >= nx.abs().max(ny.abs()))
 }
 
 impl Surface {
@@ -148,14 +184,12 @@ impl Surface {
 
 /// Map the point in object axes. Using the triangle normal to select the side of a box
 /// keeps a shared surface continuous across its triangulation.
-fn project(mode: Projection, axes: [P3; 3], dual: [P3; 3], offset: P3, [a, b, c]: [P3; 3]) -> [f64; 2] {
+fn project(mode: Projection, axes: [P3; 3], dual: [P3; 3], offset: P3, tri: [P3; 3]) -> [f64; 2] {
     let [x, y, z] = dual.map(|axis| dot(offset, axis));
     if mode == Projection::Plane {
         return [x, y];
     }
-    let normal = cross(sub(b, a), sub(c, a));
-    let [nx, ny, nz] = axes.map(|axis| dot(normal, axis));
-    let cap = nz.abs() >= nx.abs().max(ny.abs());
+    let ([nx, ny, nz], cap) = face_axes(axes, tri);
     match mode {
         Projection::Plane => [x, y],
         Projection::Box | Projection::PlanarBox if cap => [x, y * nz.signum()],
@@ -228,9 +262,11 @@ mod tests {
 
     #[test]
     fn part_uv_seam_samples_both_sides_of_a_mirrored_shared_corner() {
+        use crate::graphics::Look;
         use crate::model::Material;
         use crate::texture::{Kind, Texture};
         use crate::view3d::Scene;
+        use crate::view3d::gpu::{MAPPED, Mesh};
         use serde_json::json;
 
         let mut m = Model::new("Tile");
@@ -251,6 +287,7 @@ mod tests {
         let scene = Scene::new(&m);
         let span = scene.spans.iter().find(|s| s.id == id).unwrap();
         assert_eq!(span.at.len(), 2);
+        let mesh = Mesh::new(&scene, &Look::of_3d(&m)).unwrap();
         let mut colors = Vec::new();
         // Row 7 is staggered. At u = 1/8 the point lands on another mortar joint.
         for (i, [u, v]) in span.at.clone().zip([[0., 0.], [0.0625, 0.0625]]) {
@@ -258,9 +295,41 @@ mod tests {
             let sampler = scene.skins[tri.texture() as usize].as_ref().unwrap();
             let expected = sampler.at_fraction(u, v, 1.);
             assert_eq!(scene.mappings.at(i, &tri, at, sampler, 1.), Some(expected));
+            let j = mesh.tris.iter().position(|t| t.key as usize == i).unwrap();
+            let corner = mesh.tris[j].p.iter().position(|&p| p == at).unwrap();
+            let encoded = mesh.vertices[j * 3 + corner].tex;
+            assert_ne!(encoded & MAPPED, 0);
+            let start = (encoded & !MAPPED) as usize;
+            let record = &mesh.instance_planes[start..start + 3];
+            assert_eq!(record[0], tri.texture());
+            assert_eq!([f32::from_bits(record[1]), f32::from_bits(record[2])], [u as f32, -v as f32]);
             colors.push(expected);
         }
         assert_ne!(colors[0], colors[1]);
+    }
+
+    #[test]
+    fn part_uv_card_preserves_repeats_and_declines_curves_and_unrepresentable_spans() {
+        use crate::texture::{Kind, Texture};
+        let mut tile = Texture::new(Kind::Brick);
+        tile.size = [100., 200.];
+        tile.offset = [25., 50.];
+        let sampler = Sampler::new(&tile, [100, 110, 120], &BTreeMap::new()).unwrap();
+        let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+        let tri = [[25., 50., 0.], [225., 50., 0.], [25., 150., 0.]];
+        let uv = |mode, tri| {
+            let map = Surface::Projected { mode, origin: [0.; 3], axes, dual: axes };
+            Maps(BTreeMap::from([(0, (1, map))])).card_uv(0, tri, &sampler)
+        };
+        for mode in [Projection::Plane, Projection::PlanarBox, Projection::Box, Projection::Capped] {
+            let [a, b, c] = uv(mode, tri).unwrap().unwrap();
+            assert_eq!(b[0] - a[0], 2.);
+            assert_eq!(c[1] - a[1], -0.5);
+        }
+        assert!(uv(Projection::Cylinder, tri).is_err());
+        assert!(uv(Projection::Sphere, tri).is_err());
+        assert!(uv(Projection::Capped, [[0.; 3], axes[0], axes[2]]).is_err());
+        assert!(uv(Projection::Plane, [[0.; 3], [1e15, 0., 0.], axes[1]]).is_err());
     }
 
     #[test]
