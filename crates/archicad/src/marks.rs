@@ -45,6 +45,64 @@ fn link_equal_runs(m: &mut Model, pair: &BTreeSet<(Guid, Guid)>, nodes: usize, o
     true
 }
 
+/// A cap can overlap a taller profiled wall along its entire declared
+/// finish. Use the actual edge (not a bounding box or a reference line)
+/// with the body to its left. A chain of finishes needs a separate rule.
+fn covered_front(owner: &Wall, cap: &Wall) -> bool {
+    let front = |w: &Wall| {
+        let edges = w.exterior_edges.as_ref()?;
+        if edges.len() != 1 {
+            return None;
+        }
+        let i = edges.first()?.checked_sub(1)?;
+        let (a, b) = openarchistudio_core::geom::ring_edges(&w.plan_profile).nth(i)?;
+        let d = w.end - w.start;
+        let at = |q: openarchistudio_core::geom::P2| w.start + d * q.0 + d.unit().perp() * q.1;
+        Some(if openarchistudio_core::geom::area(&w.plan_profile) < 0. { (at(b), at(a)) } else { (at(a), at(b)) })
+    };
+    let (Some((a, b)), Some((p, q))) = (front(owner), front(cap)) else { return false };
+    let u = (b - a).unit();
+    const EPS: f64 = 0.001;
+    u.dot(q - p) > EPS && u.cross(p - a).abs() <= EPS && u.cross(q - a).abs() <= EPS && u.dot(p - a) >= -EPS && u.dot(q - b) <= EPS
+}
+
+/// Only an unambiguous two-wall junction assigns the overlap. The wall
+/// rising from below keeps its body up to their common top. An explicit
+/// operation or another wall cutting that body takes precedence. Hosted
+/// inserts remain live through the normal shaped cutter path.
+fn link_profile_caps(m: &mut Model, pairs: &BTreeSet<(Guid, Guid)>, explicit: &BTreeSet<Guid>) {
+    let mut caps = std::collections::BTreeMap::new();
+    for &(owner, target) in pairs {
+        let (Some(a), Some(b)) = (m.wall(owner), m.wall(target)) else { continue };
+        if a.plan_profile.is_empty()
+            || b.plan_profile.is_empty()
+            || !a.contacts.is_empty()
+            || b.contacts.iter().any(|&g| m.wall(g).is_some())
+            || !a.solid_cuts.is_empty()
+            || !b.solid_cuts.is_empty()
+            || explicit.contains(&owner)
+            || explicit.contains(&target)
+            || pairs.contains(&(target, owner))
+            || !m.can_cut_wall(owner)
+            || !m.can_cut_wall(target)
+            || m.own_base(a) >= m.own_base(b) - 0.001
+            || (m.own_top(a) - m.own_top(b)).abs() > 0.001
+            || !covered_front(a, b)
+        {
+            continue;
+        }
+        caps.entry(target).and_modify(|g| *g = None).or_insert(Some(owner));
+    }
+    for (&target, &owner) in &caps {
+        if let Some(owner) = owner
+            && !caps.contains_key(&owner)
+            && let Some(Element::Wall(w)) = m.elements.get_mut(target)
+        {
+            w.contacts.push(owner);
+        }
+    }
+}
+
 /// A point on a straight reference segment, and its clearance to the nearer end.
 /// A T has only one through run. At an X the order in the junction decides.
 fn crossing_clearance(a: &Wall, b: &Wall) -> Option<(f64, f64)> {
@@ -210,7 +268,7 @@ impl Project<'_> {
     /// Vertical intersections. A pair of shared end nodes also occurs
     /// on stacked walls with coincident axes underneath a trimming body.
     /// Record the lower envelope only when both junctions agree.
-    pub(super) fn wall_joins(&mut self) -> Result<()> {
+    pub(super) fn wall_joins(&mut self) -> Result<BTreeSet<(Guid, Guid)>> {
         let db = self.db;
         let m = self.session.model_mut();
         // The beam junction references the two segments, not the
@@ -339,7 +397,7 @@ impl Project<'_> {
             }
         }
         link_crossings(m, &crossings, &triples);
-        Ok(())
+        Ok(pairs)
     }
 
     /// Every link identifies one wall and the top surface that trims it.
@@ -370,12 +428,13 @@ impl Project<'_> {
 
     // The pair is directional. The first GUID is the target, the second is
     // the operator. Other operation codes must not become plain subtraction.
-    pub(super) fn solid_joins(&mut self) -> Result<()> {
+    pub(super) fn solid_joins(&mut self, wall_pairs: &BTreeSet<(Guid, Guid)>) -> Result<()> {
         let db = self.db;
         let m = self.session.model_mut();
         let mut targets = std::collections::BTreeMap::new();
         let mut beams = std::collections::BTreeMap::new();
         let mut operations = solid::Pending::default();
+        let mut explicit_walls = BTreeSet::new();
         for &id in db.ids("solid-operation") {
             self.progress.check()?;
             let (target, op) = match solid::read(db.get(id)) {
@@ -386,6 +445,9 @@ impl Project<'_> {
                 }
             };
             let operator = op.operator;
+            if m.wall(target).is_some() {
+                explicit_walls.insert(target);
+            }
             if op.operation == Kind::SubtractUp {
                 if matches!(m.elements.get(operator), Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none())
                     && let Some(Element::Floor(f)) = m.elements.get_mut(target)
@@ -473,6 +535,7 @@ impl Project<'_> {
                 self.report.partial(id, "unresolved beam-column junction");
             }
         }
+        link_profile_caps(m, wall_pairs, &explicit_walls);
         // All workers see the same graph. If a failed operation has to be
         // removed, recompute subsequent targets in order on the new graph.
         let validate = |m: &openarchistudio_core::model::Model, key| -> Result<()> {
@@ -1400,6 +1463,65 @@ mod tests {
         assert_eq!(s.model.volume(left), Some(1_200_000_000.));
         s.execute("undo", &json!({})).unwrap();
         assert_eq!(s.model.volume(left), Some(1_140_000_000.));
+    }
+
+    fn profile_cap(offset: i32) -> (Session, Guid, Guid) {
+        let mut s = Session::new();
+        s.execute("material", &json!({"name":"Finish","color":"#887766"})).unwrap();
+        let [base, cap] = [("Body", 0, 0, 2800, 200), ("Cap", 900, 100, 2700, 750)].map(|(name, z, x0, x1, depth)| {
+            s.execute("material", &json!({"name":name,"building":{"finish":"Finish","priority":420,"foreground":1}})).unwrap();
+            let layers = json!([{"function":"structure","thickness":depth,"material":name}]);
+            s.execute("type", &json!({"category":"wall","name":name,"layers":layers})).unwrap();
+            let y = if z == 0 { 0 } else { offset };
+            let args = json!({"type":name,"points":[[x0,y],[x1,y]],"height":1000-z,"base_offset":z,
+                "location":"exterior-finish","plan_profile":[[0,0],[1,0],[1,depth],[0,depth]],"exterior_edges":[1]});
+            let id = s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap();
+            s.model.guid(id)
+        });
+        (s, base, cap)
+    }
+
+    #[test]
+    fn ordered_profile_cap_measures_the_shared_finish_once_and_keeps_both_walls_live() {
+        let (mut s, base, cap) = profile_cap(0);
+        link_profile_caps(s.model_mut(), &BTreeSet::from([(base, cap)]), &BTreeSet::new());
+        s.model_mut().resolve();
+        s.model.check().unwrap();
+        assert_eq!(s.model.wall(cap).unwrap().contacts, [base]);
+        let [a, b] = [base, cap].map(|g| s.model.elements.id(g).unwrap());
+        let check = |s: &Session, overlap: f64| {
+            let q = s.model.quantities(b).unwrap();
+            assert!((q.areas.net - 2600. * (100. - overlap)).abs() < 0.01);
+            assert!((q.volume - 2600. * (750. * 100. - 200. * overlap)).abs() < 0.01);
+            assert_eq!(s.model.guid(b), cap);
+        };
+        check(&s, 100.);
+        s.execute("modify", &json!({"id":a,"height":950})).unwrap();
+        check(&s, 50.);
+        s.execute("material", &json!({"name":"Body","building":{"finish":"Finish","priority":419,"foreground":1}})).unwrap();
+        check(&s, 0.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 50.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 100.);
+        s.execute("redo", &json!({})).unwrap();
+        check(&s, 50.);
+    }
+
+    #[test]
+    fn ordered_profile_cap_requires_a_directed_pair_and_a_shared_finish_without_an_explicit_operation() {
+        let (mut s, base, cap) = profile_cap(0);
+        let pair = BTreeSet::from([(base, cap)]);
+        link_profile_caps(s.model_mut(), &pair, &BTreeSet::from([base]));
+        link_profile_caps(s.model_mut(), &pair, &BTreeSet::from([cap]));
+        link_profile_caps(s.model_mut(), &BTreeSet::from([(cap, base)]), &BTreeSet::new());
+        link_profile_caps(s.model_mut(), &BTreeSet::from([(cap, base), (base, cap)]), &BTreeSet::new());
+        for g in [base, cap] {
+            assert!(s.model.wall(g).unwrap().contacts.is_empty());
+        }
+        let (mut s, base, cap) = profile_cap(1);
+        link_profile_caps(s.model_mut(), &BTreeSet::from([(base, cap)]), &BTreeSet::new());
+        assert!(s.model.wall(cap).unwrap().contacts.is_empty());
     }
 
     #[test]

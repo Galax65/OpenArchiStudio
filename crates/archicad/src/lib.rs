@@ -909,8 +909,8 @@ impl<'a> Project<'a> {
         self.progress.check()?;
         self.progress.phase(openarchistudio_i18n::ui_msg!("Joining model elements"), 0, 94, 94);
         self.wall_trims()?;
-        self.wall_joins()?;
-        self.solid_joins()
+        let pairs = self.wall_joins()?;
+        self.solid_joins(&pairs)
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {
