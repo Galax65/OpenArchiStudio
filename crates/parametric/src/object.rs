@@ -88,6 +88,7 @@ pub mod clipboard;
 pub mod constraints;
 
 pub mod cutting;
+mod fold;
 
 pub mod forms;
 
@@ -695,6 +696,8 @@ pub struct Local {
     #[serde(default, skip_serializing_if = "LocalKind::is_number")]
     pub kind: LocalKind,
     /// For a text measurement the formula gives the cap height in the calling units.
+    /// A numeric local may instead be `fold(count,seed,step)`. Only the step
+    /// can use `iteration()` (one-based) and `carry()` (the preceding result).
     pub formula: Expr,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measure: Option<Box<TextMeasure>>,
@@ -2767,8 +2770,15 @@ fn truth(b: bool) -> f64 {
 
 /// The value of `n`. Branches and boolean guards read only the names they need.
 /// Static validation walks all operands, including the ones skipped here.
-fn value(n: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>) -> Result<f64, String> {
-    Ok(match n {
+fn evaluate_node(n: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>, step: Option<&fold::Step<'_>>) -> Result<f64, String> {
+    if let Some(step) = step {
+        step.charge()?;
+    }
+    let value = |child: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>| evaluate_node(child, get, step);
+    let checked = |x: f64| {
+        if step.is_some() && !x.is_finite() { Err("non-finite result in fold".to_string()) } else { Ok(x) }
+    };
+    checked(match n {
         Node::Number(x) => *x,
         Node::Name(name) => get(name)?,
         Node::Minus(a) => -value(a, get)?,
@@ -2776,12 +2786,12 @@ fn value(n: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>) -> Result<f
             let mut x = value(first, get)?;
             for (op, n) in rest {
                 let y = value(n, get)?;
-                x = match op {
+                x = checked(match op {
                     '+' => x + y,
                     '-' => x - y,
                     '*' => x * y,
                     _ => x / y,
-                };
+                })?;
             }
             x
         }
@@ -2802,6 +2812,12 @@ fn value(n: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>) -> Result<f
             }
         }
         Node::Call(f, args) => {
+            if let Some(step) = step
+                && args.is_empty()
+                && let Some(x) = step.slot(f)
+            {
+                return Ok(x);
+            }
             let one = |get: &mut dyn FnMut(&str) -> Result<f64, String>| match args.as_slice() {
                 [a] => value(a, get),
                 _ => Err(format!("`{f}` takes one value, not {}", args.len())),
@@ -2862,44 +2878,47 @@ const FUNCTIONS: &str =
 /// The names `formula` reads, in every branch of its `if`s; or why it can't be worked out: it
 /// doesn't read, or calls a function there isn't or with the wrong number of values.
 pub fn names(formula: &str) -> Result<Vec<String>, String> {
-    fn walk(n: &Node, out: &mut Vec<String>) -> Result<(), String> {
-        match n {
-            Node::Number(_) => {}
-            Node::Name(name) if !out.contains(name) => out.push(name.clone()),
-            Node::Name(_) => {}
-            Node::Minus(a) => walk(a, out)?,
-            Node::Chain(first, rest) => {
-                walk(first, out)?;
-                for (_, n) in rest {
-                    walk(n, out)?;
-                }
-            }
-            Node::Op(_, a, b) => {
-                walk(a, out)?;
-                walk(b, out)?;
-            }
-            Node::Call(f, args) => {
-                let fits = match f.to_lowercase().as_str() {
-                    "if" => args.len() == 3,
-                    "and" | "or" | "min" | "max" => !args.is_empty(),
-                    "pi" => args.is_empty(),
-                    "not" | "abs" | "sqrt" | "round" | "roundup" | "rounddown" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan"
-                    | "exp" | "ln" | "log" => args.len() == 1,
-                    _ => return Err(format!("`{f}` isn't a function: there are {FUNCTIONS}")),
-                };
-                if !fits {
-                    return Err(format!("`{f}` doesn't take {} values", args.len()));
-                }
-                for a in args {
-                    walk(a, out)?;
-                }
+    let mut out = Vec::new();
+    operands(&parse(formula)?, &mut out, false).map_err(|e| format!("formula `{formula}`: {e}"))?;
+    Ok(out)
+}
+
+fn operands(n: &Node, out: &mut Vec<String>, step: bool) -> Result<(), String> {
+    let walk = |node: &Node, out: &mut Vec<String>| operands(node, out, step);
+    match n {
+        Node::Number(_) => {}
+        Node::Name(name) if !out.contains(name) => out.push(name.clone()),
+        Node::Name(_) => {}
+        Node::Minus(a) => walk(a, out)?,
+        Node::Chain(first, rest) => {
+            walk(first, out)?;
+            for (_, n) in rest {
+                walk(n, out)?;
             }
         }
-        Ok(())
+        Node::Op(_, a, b) => {
+            walk(a, out)?;
+            walk(b, out)?;
+        }
+        Node::Call(f, args) => {
+            let fits = match f.to_lowercase().as_str() {
+                "if" => args.len() == 3,
+                "and" | "or" | "min" | "max" => !args.is_empty(),
+                "pi" => args.is_empty(),
+                "iteration" | "carry" if step => args.is_empty(),
+                "not" | "abs" | "sqrt" | "round" | "roundup" | "rounddown" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp"
+                | "ln" | "log" => args.len() == 1,
+                _ => return Err(format!("`{f}` isn't a function: there are {FUNCTIONS}")),
+            };
+            if !fits {
+                return Err(format!("`{f}` doesn't take {} values", args.len()));
+            }
+            for a in args {
+                walk(a, out)?;
+            }
+        }
     }
-    let mut out = Vec::new();
-    walk(&parse(formula)?, &mut out).map_err(|e| format!("formula `{formula}`: {e}"))?;
-    Ok(out)
+    Ok(())
 }
 
 /// `formula` worked out, its parameters' values from `get`: numbers, lengths in mm and angles in
@@ -2929,7 +2948,7 @@ fn parse(formula: &str) -> Result<Node, String> {
 /// `formula`, read as `node`, worked out: a number, or why it isn't one.
 fn worked(formula: &str, node: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>) -> Result<f64, String> {
     let said = |e: String| format!("formula `{formula}`: {e}");
-    let x = value(node, get).map_err(said)?;
+    let x = evaluate_node(node, get, None).map_err(said)?;
     if x.is_finite() { Ok(x) } else { Err(said(format!("it comes to {x}, which isn't a number"))) }
 }
 
@@ -3493,7 +3512,8 @@ impl ObjectDefinition {
         for p in &self.parameters {
             self.resolve(&p.name, parameters, set, instance, &mut done, &mut Vec::new())?;
         }
-        self.work_out_locals(&mut done);
+        let folds = fold::Budget::new();
+        self.work_out_locals(&mut done, &folds)?;
         // A reporting parameter a dimension measures is what it measures, and the formulas that read it are worked out again
         // over it; no label reads one (`check_dimensions`), so the dimensions come out the same.
         let reported = self.reported(&done);
@@ -3503,7 +3523,7 @@ impl ObjectDefinition {
             for p in &self.parameters {
                 self.resolve(&p.name, parameters, set, instance, &mut done, &mut Vec::new())?;
             }
-            self.work_out_locals(&mut done);
+            self.work_out_locals(&mut done, &folds)?;
         }
         if !done.contains_key(OPENING_AREA) {
             let area = self.host_void_area(&done).or_else(|| {
@@ -3522,9 +3542,21 @@ impl ObjectDefinition {
 
     /// Its [`Local`]s' values, into `done`. One that doesn't come to a number for these inputs is left out, as a branch the
     /// inputs don't take may divide by nothing: only a formula that reads it then fails.
-    fn work_out_locals(&self, done: &mut BTreeMap<String, Val>) {
+    /// A fold is an explicit computation. Errors in an executed step or
+    /// its resource limits must reach the edit, even if a later arm hides it.
+    fn work_out_locals(&self, done: &mut BTreeMap<String, Val>, folds: &fold::Budget) -> Result<(), String> {
         let mut read = HashMap::new();
         for local in &self.locals {
+            if let Expr::Formula(f) = &local.formula
+                && fold::called(f)
+            {
+                if !local.kind.is_number() || local.measure.is_some() {
+                    return Err(format!("local `{}`: fold requires a numeric result without a text measurement", local.name));
+                }
+                let result = fold::evaluate(f, done, folds).map_err(|why| format!("local `{}`: {why}", local.name))?;
+                done.insert(local.name.clone(), result);
+                continue;
+            }
             let value = match local.kind {
                 LocalKind::Number => number(&local.formula, done, &mut read).and_then(|height| {
                     let Some(m) = &local.measure else { return Ok(Val::Number(height)) };
@@ -3547,6 +3579,7 @@ impl ObjectDefinition {
                 done.insert(local.name.clone(), value);
             }
         }
+        Ok(())
     }
 
     /// Parameter `name`'s value, and those it takes from, into `done`; `path`, the formulas being
@@ -3819,9 +3852,28 @@ impl ObjectDefinition {
                     let known = |n: &str| names.contains(n) && chooses(kind, n);
                     choices::check(&local.formula, kind, &known).map_err(|why| format!("{who}: {why}"))?;
                 }
+                // Every operand of a fold, even in an inactive arm, must
+                // refer to an existing numeric input or an earlier number.
+                let dependencies = if fold::called(f) {
+                    if !local.kind.is_number() || local.measure.is_some() {
+                        return Err(format!("{who}: fold requires a numeric result without a text measurement"));
+                    }
+                    let dependencies = fold::names(f).map_err(|why| format!("{who}: {why}"))?;
+                    for n in &dependencies {
+                        if !(names.contains(n.as_str()) || self.built_in(n))
+                            || parameters.get(n.as_str()).is_some_and(|p| p.kind.text())
+                            || locals.get(n.as_str()).is_some_and(|kinds| !kinds.is_empty())
+                        {
+                            return Err(format!("{who}: fold needs an earlier numeric value for `{n}`"));
+                        }
+                    }
+                    dependencies
+                } else {
+                    self::names(f).unwrap_or_default()
+                };
                 // In order, so none comes back to itself.
                 let later = |n: &String| !names.contains(n.as_str()) && locals.contains_key(n.as_str());
-                if let Some(n) = self::names(f).unwrap_or_default().into_iter().find(later) {
+                if let Some(n) = dependencies.into_iter().find(later) {
                     return Err(format!("{who} reads `{n}`, which is worked out after it: put `{n}` first"));
                 }
             }

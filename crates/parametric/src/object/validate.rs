@@ -58,8 +58,8 @@ pub(crate) fn problems(f: &ObjectDefinition, has_material: &dyn Fn(&str) -> bool
 fn formulas(f: &ObjectDefinition, out: &mut Vec<String>) {
     let declared = declarations(f);
     let mut missing = missing_parameter(f);
-    check_formulas(f, out, |who, formula, out| {
-        match names(formula) {
+    check_formulas(f, out, |who, formula, fold, out| {
+        match if fold { super::fold::names(formula) } else { names(formula) } {
             Err(e) => out.push(format!("{}: {e}", who())),
             Ok(found) => {
                 for n in found {
@@ -113,8 +113,9 @@ fn missing_parameter(f: &ObjectDefinition) -> impl FnMut(&str) -> String + '_ {
 pub fn unknown_names(f: &ObjectDefinition) -> Vec<(String, String, String)> {
     let declared = declarations(f);
     let mut out = Vec::new();
-    check_formulas(f, &mut out, |who, formula, out| {
-        for n in names(formula).unwrap_or_default() {
+    check_formulas(f, &mut out, |who, formula, fold, out| {
+        let inputs = if fold { super::fold::names(formula) } else { names(formula) };
+        for n in inputs.unwrap_or_default() {
             if !declared.contains_key(n.as_str()) && !f.built_in(&n) {
                 out.push((who(), formula.to_string(), n));
             }
@@ -152,37 +153,42 @@ impl super::Symbol {
 /// Syntax and names depend only on the expression and this object's declarations.
 /// Remember expressions with no diagnostics for this pass. Report all other
 /// occurrences, formatting their locations only when needed.
-fn check_formulas<'a, T>(f: &'a ObjectDefinition, out: &mut Vec<T>, mut check: impl FnMut(&dyn Fn() -> String, &str, &mut Vec<T>)) {
+fn check_formulas<'a, T>(f: &'a ObjectDefinition, out: &mut Vec<T>, mut check: impl FnMut(&dyn Fn() -> String, &str, bool, &mut Vec<T>)) {
     let mut clean = std::collections::HashSet::new();
-    let mut visit = |who: &dyn Fn() -> String, formula: &'a str| {
+    let mut visit = |who: &dyn Fn() -> String, formula: &'a str, fold: bool| {
         // ObjectDefinition::check reports expressions over the length limit.
-        if formula.chars().count() > MAX_FORMULA || clean.contains(formula) {
+        if formula.chars().count() > MAX_FORMULA || !fold && clean.contains(formula) {
             return;
         }
         let before = out.len();
-        check(who, formula, out);
-        if out.len() == before {
+        check(who, formula, fold, out);
+        if !fold && out.len() == before {
             clean.insert(formula);
         }
     };
     for p in &f.parameters {
         if let Some(formula) = &p.formula {
-            visit(&|| format!("parameter `{}`", p.name), formula);
+            visit(&|| format!("parameter `{}`", p.name), formula, false);
+        }
+    }
+    for local in &f.locals {
+        let who = || format!("local `{}`", local.name);
+        if let Expr::Formula(formula) = &local.formula {
+            visit(&who, formula, local.kind.is_number() && local.measure.is_none() && super::fold::called(formula));
+        }
+        if let Some(m) = &local.measure {
+            for e in [&m.bold, &m.italic] {
+                if let Expr::Formula(formula) = e {
+                    visit(&who, formula, false);
+                }
+            }
         }
     }
     let mut add = |who: &dyn Fn() -> String, e: &'a Expr| {
         if let Expr::Formula(formula) = e {
-            visit(who, formula);
+            visit(who, formula, false);
         }
     };
-    for local in &f.locals {
-        let who = || format!("local `{}`", local.name);
-        add(&who, &local.formula);
-        if let Some(m) = &local.measure {
-            add(&who, &m.bold);
-            add(&who, &m.italic);
-        }
-    }
     for (i, form) in f.forms.iter().enumerate() {
         let exprs = form
             .sketch_exprs()
@@ -337,7 +343,7 @@ fn repeated_object_formulas_keep_their_own_errors_in_order() {
     };
     let mut places = Vec::new();
     let mut visits = 0;
-    check_formulas(&f, &mut places, |who, formula, out| {
+    check_formulas(&f, &mut places, |who, formula, _, out| {
         visits += 1;
         if formula == "Missing" {
             out.push(who());
