@@ -1823,9 +1823,9 @@ impl Model {
     /// Each element's values of project parameters, keyed by what `key` makes of each parameter's name.
     fn rekey_params(&mut self, key: &dyn Fn(&str) -> Option<String>) {
         for params in self.elements.values_mut().filter_map(crate::model::Element::params_mut) {
-            let names: Vec<String> = params.keys().filter(|k| key(k).is_some()).cloned().collect();
-            for n in names {
-                if let (Some(v), Some(k)) = (params.remove(&n), key(&n)) {
+            let names: Vec<_> = params.keys().filter_map(|n| key(n).map(|k| (n.clone(), k))).collect();
+            for (n, k) in names {
+                if let Some(v) = params.remove(&n) {
                     params.insert(k, v);
                 }
             }
@@ -1835,15 +1835,25 @@ impl Model {
     /// The project as a file holds it: every name of a library entry its GUID, and the values of project parameters
     /// keyed by theirs.
     pub fn to_json(&self) -> Result<String, String> {
-        self.project_json(false)
+        self.project_json(false, false)
     }
 
     /// Keep editable definitions and only reference unused, exactly reproducible built-ins.
     pub fn to_archive_json(&self) -> Result<String, String> {
-        self.project_json(true)
+        self.project_json(true, false)
     }
 
-    fn project_json(&self, compact: bool) -> Result<String, String> {
+    /// The editor's ZIP can store original image files outside the JSON.
+    /// Plain JSON and worksharing snapshots remain self-contained text.
+    pub fn to_project_archive(&self) -> Result<Vec<u8>, String> {
+        if crate::project_file::store_pictures(&self.images) {
+            crate::project_file::archive_pictures(self.project_json(true, true)?, &self.images)
+        } else {
+            crate::project_file::archive(self.to_archive_json()?)
+        }
+    }
+
+    fn project_json(&self, compact: bool, separate_images: bool) -> Result<String, String> {
         let mut m = self.clone();
         m.sync_library();
         // The reference visitors only need the name lookup through their
@@ -1903,6 +1913,10 @@ impl Model {
             }
         }
         // Compact, its elements written on every core (`project_file::json`): pretty JSON made a file a third bigger, and slower to read.
+        // All picture IDs and GUIDs have already participated in rekeying.
+        if separate_images {
+            m.images.clear();
+        }
         let elements = std::mem::take(&mut m.elements);
         crate::project_file::json(m, elements)
     }
@@ -1978,7 +1992,9 @@ impl Model {
 
     /// What a file's GUIDs name, named again, and what has no id and GUID given them: what [`Model::to_json`] did, undone.
     pub fn names_from_file(&mut self) {
-        let lib = self.library.clone();
+        // As on save, only the callbacks need the registry while references
+        // are rewritten. Keep its indexes intact for the subsequent sync.
+        let lib = std::mem::take(&mut self.library);
         let name = |kind: &Kind, text: &str| {
             let (_, e) = lib.by_guid(Guid::parse(text).filter(|g| g.pending().is_none())?)?;
             (e.kind == *kind).then(|| e.name.clone())
@@ -1993,6 +2009,7 @@ impl Model {
             &|object, k| name(&Kind::ObjectInput, k).and_then(|n| n.strip_prefix(&format!("{object}: ")).map(String::from)),
             &name,
         );
+        self.library = lib;
         self.sync_library();
     }
 }
@@ -2120,6 +2137,58 @@ fn element_parts_mut(e: &mut Element, f: &mut dyn FnMut(&mut Id, &mut Guid)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_member_buffers_resolve_each_project_key_once_and_keep_other_values() {
+        let mut m = Model::new("Project keys");
+        let id = m.insert(
+            serde_json::from_value(serde_json::json!({
+                "category":"door", "variant":"Test", "host":Guid::new(), "offset":500,
+                "values":{"registered":4,"other":{"value":true}}
+            }))
+            .unwrap(),
+        );
+        let calls = std::cell::Cell::new(0);
+        m.rekey_params(&|key| {
+            if matches!(key, "registered" | "other") {
+                calls.set(calls.get() + 1);
+            }
+            (key == "registered").then(|| "converted".to_string())
+        });
+        assert_eq!(calls.get(), 2);
+        let values = m.elements.get(id).unwrap().params().unwrap();
+        assert_eq!(values.len(), 2);
+        assert_eq!(values["converted"], 4);
+        assert_eq!(values["other"], serde_json::json!({"value":true}));
+    }
+
+    #[test]
+    fn project_picture_members_use_the_same_model_reader_and_registry() {
+        use crate::project_file;
+        let mut model = Model::new("Pictures");
+        model.sync_library();
+        assert!(!model.images.is_empty());
+        let ordinary = model.to_archive_json().unwrap();
+        let budget = crate::memory::Budget::none();
+        let expected = Model::read_within(&ordinary, &budget).unwrap();
+        // Exercise the new member even on this deliberately small fixture.
+        let packed = project_file::archive_pictures(model.project_json(true, true).unwrap(), &model.images).unwrap();
+        assert_eq!(project_file::unpack_zip(&packed, u64::MAX).unwrap(), ordinary);
+        let parts = || project_file::unpack_parts(packed.clone(), u64::MAX).unwrap();
+        let (text, files) = parts();
+        assert!(files.is_some());
+        let restored = Model::read_document(&text, files, &budget).unwrap();
+        assert_eq!(restored, expected);
+        let missing = text.replace("\"images\":", "\"missing\":");
+        assert!(Model::read_document(&missing, parts().1, &budget).is_err());
+        let duplicate = text.replacen('{', "{\"images\":{},", 1);
+        assert!(Model::read_document(&duplicate, parts().1, &budget).is_err());
+        let progress = std::sync::Arc::new(crate::progress::Progress::new());
+        progress.cancel();
+        let stopped = budget.watched(Some(progress));
+        assert_eq!(Model::read_document(&text, parts().1, &stopped).unwrap_err(), stopped.check().unwrap_err());
+        assert_eq!(project_file::unpack(model.to_project_archive().unwrap(), u64::MAX).unwrap(), ordinary);
+    }
 
     #[test]
     fn parts_are_kept_by_id_and_by_guid_and_a_copy_shares_what_it_didnt_change() {

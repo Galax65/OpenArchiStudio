@@ -315,9 +315,9 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
         p.phase(ui_msg!("Unpacking the project"), 0, 2, 2);
         p.check().map_err(|e| bad(c, e))?;
     }
-    let text = crate::project_file::unpack(bytes, most)
+    let (text, images) = crate::project_file::unpack_parts(bytes, most)
         .map_err(|e| bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())))?;
-    let (mut m, left_out) = Model::read_within(&text, &budget).map_err(|e| match budget.check() {
+    let (mut m, left_out) = Model::read_document(&text, images, &budget).map_err(|e| match budget.check() {
         Ok(()) => bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())),
         Err(_) => bad(c, format!("{}: {e}", path.display())),
     })?;
@@ -965,11 +965,11 @@ pub(super) fn write_project(model: &Model, c: &str, p: &Value, path: &Path) -> R
         Some(Value::Bool(b)) => *b,
         Some(v) => return Err(bad(c, format!("`compress` is true or false, not {v}"))),
     };
-    let text = if compress { model.to_archive_json() } else { model.to_json() }.map_err(|e| bad(c, e))?;
     if compress {
-        let bytes = crate::project_file::archive(text).map_err(|e| bad(c, e))?;
+        let bytes = model.to_project_archive().map_err(|e| bad(c, e))?;
         crate::project_file::write(path, &bytes).map_err(|e| bad(c, e))?;
     } else {
+        let text = model.to_json().map_err(|e| bad(c, e))?;
         crate::autosave::atomic_write(path, &text).map_err(|e| bad(c, e))?;
     }
     Ok(compress)

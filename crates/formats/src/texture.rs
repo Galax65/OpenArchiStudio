@@ -318,9 +318,7 @@ impl TryFrom<PictureFile> for Picture {
 
     fn try_from(f: PictureFile) -> Result<Picture, String> {
         let bytes = unbase64(&f.png).ok_or("a picture's data isn't base64")?;
-        let base = decode(&bytes).map_err(|e| format!("picture `{}`: {e}", f.name))?;
-        // Material imports already resized the stored file. Placed drawings keep their larger raster.
-        Ok(Picture { name: f.name, png: Arc::new(bytes), pixels: Pixels::new(shrunk(base)) })
+        Picture::from_project(f.name, bytes)
     }
 }
 
@@ -337,6 +335,12 @@ impl<'de> Deserialize<'de> for Picture {
 }
 
 impl Picture {
+    pub(crate) fn from_project(name: String, bytes: Vec<u8>) -> Result<Self, String> {
+        let base = decode(&bytes).map_err(|e| format!("picture `{name}`: {e}"))?;
+        // Material imports already resized the stored file. Placed drawings keep their larger raster.
+        Ok(Picture { name, png: Arc::new(bytes), pixels: Pixels::new(shrunk(base)) })
+    }
+
     /// A picture named `name` from the bytes of a PNG or a JPEG file, for a material's texture; refused if it's neither, or too
     /// big to hold. It's kept at most [`MAX_SIDE`] px a side.
     pub fn import(name: &str, bytes: &[u8]) -> Result<Picture, String> {

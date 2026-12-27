@@ -7513,13 +7513,37 @@ impl Model {
 
     /// Read the model before validation and repair. Worksharing checkpoints use these values directly.
     pub fn read_parts(text: &str, budget: &crate::memory::Budget) -> Result<Option<(Model, Vec<String>)>, String> {
+        Self::read_sections(text, None, budget)
+    }
+
+    /// A binary image index cannot be retried as a map of inline pictures.
+    pub fn read_document(
+        text: &str,
+        files: Option<crate::project_file::PictureFiles>,
+        budget: &crate::memory::Budget,
+    ) -> Result<(Model, Vec<String>), String> {
+        if files.is_none() {
+            return Self::read_within(text, budget);
+        }
+        let parts = Self::read_sections(text, files, budget)?.ok_or("invalid project with binary pictures")?;
+        Self::after_read(parts, budget)
+    }
+
+    fn read_sections(
+        text: &str,
+        mut files: Option<crate::project_file::PictureFiles>,
+        budget: &crate::memory::Budget,
+    ) -> Result<Option<(Model, Vec<String>)>, String> {
         use crate::lenient;
         use rayon::prelude::*;
         use serde_json::Value;
         use serde_json::value::RawValue;
         budget.check()?;
         // One pass over the text: the elements' map read into its entries' raw text, the rest of the top kept as raw text too.
-        let Ok(TopLevel { rest: top, elements }) = serde_json::from_str::<TopLevel>(text) else { return Ok(None) };
+        let Ok(TopLevel { rest: top, elements, repeated_images }) = serde_json::from_str::<TopLevel>(text) else { return Ok(None) };
+        if files.is_some() && (repeated_images || !top.contains_key("images")) {
+            return Err("missing or duplicate project picture index".into());
+        }
         if top.get("format").and_then(|raw| serde_json::from_str::<u32>(raw.get()).ok()) != Some(FORMAT) {
             return Ok(None);
         }
@@ -7586,16 +7610,21 @@ impl Model {
         for (key, raw) in top {
             budget.check()?;
             if key == "images" {
-                if let Some(other) = pending.filter(|s| pair_sections(raw.get().len(), s.len(), budget)) {
-                    let (pictures, library) =
-                        rayon::join(|| known_members::<Picture>(raw.get(), budget), || known_members::<ObjectDefinition>(other, budget));
+                let binary = files.take();
+                let size = binary.as_ref().map_or_else(|| raw.get().len(), |f| f.estimated_json_bytes());
+                let read = || match binary {
+                    Some(f) => f.read(raw.get(), budget).map(Some),
+                    None => known_members::<Picture>(raw.get(), budget),
+                };
+                if let Some(other) = pending.filter(|s| pair_sections(size, s.len(), budget)) {
+                    let (pictures, library) = rayon::join(read, || known_members::<ObjectDefinition>(other, budget));
                     (images, objects) = (pictures?, library?);
                     budget.check()?;
                     // Even a rejected map has had its fast attempt. Retry
                     // each rejected section below in the original order.
                     pending = None;
                 } else {
-                    images = known_members::<Picture>(raw.get(), budget)?;
+                    images = read()?;
                 }
                 if images.is_some() {
                     continue;
@@ -13220,13 +13249,14 @@ impl Model {
         // A hosted library object can take as long as a cut solid to validate.
         // Doors and windows often have consecutive IDs: batching by ID count
         // alone can leave a whole building's openings on one worker.
-        let expensive = |e: &Element| match e {
-            Element::Door(o) | Element::Window(o) => o.object.is_some(),
-            Element::Component(c) => !c.solid_cuts.is_empty(),
-            Element::Shell(sh) => !sh.solid_cuts.is_empty(),
-            _ => false,
+        let weight = |e: &Element| match e {
+            Element::Door(o) | Element::Window(o) if o.object.is_some() => 4,
+            Element::Component(c) if c.solid_cuts.is_empty() => 1,
+            Element::Component(_) => 4,
+            Element::Shell(sh) if !sh.solid_cuts.is_empty() => 4,
+            _ => 0,
         };
-        let many_shapes = self.elements.len() >= 32 && self.elements.iter().filter(|(_, e)| expensive(e)).nth(31).is_some();
+        let many_shapes = self.elements.len() >= 32 && self.elements.iter().filter(|(_, e)| weight(e) > 0).nth(31).is_some();
         if !many_shapes && self.elements.len() < 20_000 {
             return None;
         }
@@ -13235,10 +13265,10 @@ impl Model {
         let batches: Vec<_> = all
             .split_inclusive(|(_, e)| {
                 size += 1;
-                if many_shapes && expensive(e) {
-                    shapes += 1
+                if many_shapes {
+                    shapes += weight(e)
                 }
-                if shapes < 4 && size < 4096 {
+                if shapes < 16 && size < 4096 {
                     return false;
                 }
                 (size, shapes) = (0, 0);
@@ -13250,11 +13280,13 @@ impl Model {
         if let Some(p) = progress {
             p.count_in_batches(batches.len());
         }
+        let opening_shapes = OpeningChecks::parallel();
+        let shapes = ShapeChecks::parallel();
         let check = || {
             batches
                 .par_iter()
                 .map(|chunk| {
-                    let mut t = Tally::default();
+                    let mut t = Tally { shapes: shapes.clone(), opening_shapes: opening_shapes.clone(), ..Tally::default() };
                     for &(id, e) in *chunk {
                         if progress.is_some_and(crate::progress::Progress::cancelled) {
                             return None;
@@ -14020,12 +14052,9 @@ impl Model {
                     // placement overriding any input always builds separately.
                     let defaults = o.params.keys().all(|k| !values.contains_key(k));
                     let key = (name, o.type_name.as_str(), wall.to_bits());
-                    if !defaults || !opening_shapes.contains(&key) {
-                        f.pieces(&values).and_then(|_| f.marks(&values)).map_err(|e| format!("{who}: {e}"))?;
-                        if defaults {
-                            opening_shapes.insert(key);
-                        }
-                    }
+                    opening_shapes
+                        .opening(key, defaults, || f.pieces(&values).and_then(|_| f.marks(&values)).map(|_| ()))
+                        .map_err(|e| format!("{who}: {e}"))?;
                     size(&format!("{who} width"), t.width)?;
                     size(&format!("{who} height"), t.height)?;
                 }
@@ -14896,7 +14925,7 @@ impl Model {
                         .and_then(|v| f.pieces(&v).and(f.marks(&v)).and(crate::object::symbol_offset(&v)))
                         .map(|_| ())
                 };
-                let built = shapes.entry(self.shape_key(c)).or_insert_with(build).clone();
+                let built = shapes.check(self.shape_key(c), build);
                 built.map_err(|e| format!("{who}: {e}"))?;
             }
             Element::Column(col) | Element::StructuralColumn(col) | Element::Footing(col) => {
@@ -15809,6 +15838,49 @@ thread_local! {
     pub static FALLBACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+type ShapeResult = Result<(), String>;
+type PendingChecks<K> = std::sync::Mutex<HashMap<K, Arc<std::sync::OnceLock<ShapeResult>>>>;
+
+/// A result lives only for one check of one immutable model. The element's
+/// own dimensions, references, parameters and placement are always checked.
+#[derive(Clone)]
+enum ShapeChecks<K> {
+    Local(HashMap<K, ShapeResult>),
+    Parallel(Arc<PendingChecks<K>>),
+}
+
+impl<K> Default for ShapeChecks<K> {
+    fn default() -> Self {
+        Self::Local(HashMap::new())
+    }
+}
+
+impl<K: Eq + std::hash::Hash> ShapeChecks<K> {
+    fn parallel() -> Self {
+        Self::Parallel(Arc::default())
+    }
+
+    fn check(&mut self, key: K, build: impl FnOnce() -> ShapeResult) -> ShapeResult {
+        match self {
+            Self::Local(map) => map.entry(key).or_insert_with(build).clone(),
+            Self::Parallel(checks) => {
+                // Drop the lock before evaluating any geometry. Shapes are
+                // synchronous and do not depend on other entries in this map.
+                let cell = checks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(key).or_default().clone();
+                cell.get_or_init(build).clone()
+            }
+        }
+    }
+}
+
+type OpeningChecks<'a> = ShapeChecks<(&'a str, &'a str, u64)>;
+
+impl<'b> ShapeChecks<(&'b str, &'b str, u64)> {
+    fn opening(&mut self, key: (&'b str, &'b str, u64), defaults: bool, build: impl FnOnce() -> ShapeResult) -> ShapeResult {
+        if defaults { self.check(key, build) } else { build() }
+    }
+}
+
 /// What [`Model::check`] holds in common between elements while it goes through them.
 #[derive(Default)]
 struct Tally<'a> {
@@ -15835,9 +15907,9 @@ struct Tally<'a> {
     /// The members each view's detail groups and repeating details place.
     members_placed: BTreeMap<Guid, usize>,
     /// Whether components' shapes build, by object, type and values (as JSON).
-    shapes: HashMap<crate::component_geometry::Key, Result<(), String>>,
+    shapes: ShapeChecks<crate::component_geometry::Key>,
     /// Hosted shapes already checked with their type defaults in this pass.
-    opening_shapes: BTreeSet<(&'a str, &'a str, u64)>,
+    opening_shapes: OpeningChecks<'a>,
     /// The project's information element, once seen.
     project_info: Option<Id>,
     /// Each group member: its group.
@@ -15913,7 +15985,7 @@ impl<'a> Tally<'a> {
             list.extend(spans);
             list.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
         }
-        self.shapes.extend(other.shapes);
+        // The per-pass shape results are no longer needed after checking the batches.
         Some(())
     }
 }
@@ -16320,6 +16392,7 @@ fn known_members<T: serde::de::DeserializeOwned>(
 /// other field's raw text by its name. The last of a key said twice is the one kept, as a JSON value keeps it.
 struct TopLevel<'a> {
     rest: BTreeMap<String, &'a serde_json::value::RawValue>,
+    repeated_images: bool,
     elements: Option<BTreeMap<String, &'a serde_json::value::RawValue>>,
 }
 
@@ -16332,11 +16405,12 @@ impl<'de: 'a, 'a> Deserialize<'de> for TopLevel<'a> {
                 f.write_str("a project's object")
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<TopLevel<'a>, A::Error> {
-                let mut top = TopLevel { rest: BTreeMap::new(), elements: None };
+                let mut top = TopLevel { rest: BTreeMap::new(), elements: None, repeated_images: false };
                 while let Some(key) = map.next_key::<String>()? {
                     if key == "elements" {
                         top.elements = Some(map.next_value()?);
                     } else {
+                        top.repeated_images |= key == "images" && top.rest.contains_key("images");
                         top.rest.insert(key, map.next_value()?);
                     }
                 }
@@ -16755,6 +16829,29 @@ mod tests {
             [P2(0., -350.), P2(1., -350.), P2(1., -200.), P2(0.5, -200.), P2(0.5, -100.), P2(1., -100.), P2(1., 150.), P2(0., 150.)];
         assert!(walls::stepped_opening(&split, 4000., 2000., 300.).is_none());
         assert!(walls::stepped_opening(&split, 4000., 3000., 300.).is_none());
+    }
+
+    #[test]
+    fn opening_validation_reuses_a_default_shape_only_across_batches_of_one_pass() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let shared = OpeningChecks::parallel();
+        let (mut a, mut b) = (shared.clone(), shared.clone());
+        let builds = AtomicUsize::new(0);
+        let build = || {
+            builds.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        };
+        let key = ("A", "wide", 300f64.to_bits());
+        let (first, second) = rayon::join(|| a.opening(key, true, build), || b.opening(key, true, build));
+        first.unwrap();
+        second.unwrap();
+        assert_eq!(builds.load(Ordering::Relaxed), 1);
+        b.opening(key, false, build).unwrap();
+        b.opening(("A", "narrow", key.2), true, build).unwrap();
+        b.opening(("B", "wide", key.2), true, build).unwrap();
+        b.opening(("A", "wide", key.2 + 1), true, build).unwrap();
+        OpeningChecks::parallel().opening(key, true, build).unwrap();
+        assert_eq!(builds.load(Ordering::Relaxed), 6);
     }
 
     #[test]

@@ -52,37 +52,31 @@ pub(crate) fn problems(f: &ObjectDefinition, has_material: &dyn Fn(&str) -> bool
     (errors, warnings)
 }
 
-/// Every formula the object holds, each with what holds it (`parameter `Width``, `form 2`, …): its parameters', its forms'
-/// sizes and `visible`, its symbols' sizes and `visible`, its room calculation point's, its connectors' and its adaptive
-/// definition's. A part that holds a formula is listed here as [`ObjectDefinition::rename_parameter`] walks it, so no formula goes
-/// unread.
 /// Every formula of the object read: the ones that don't read, saying why and where they stop, the ones that say a name it
 /// has no parameter of, and the ones that read words. `Wall Thickness`, the wall's own, counts as one of a door's or a
 /// window's; no other object's formulas may say it.
 fn formulas(f: &ObjectDefinition, out: &mut Vec<String>) {
     let declared = declarations(f);
     let mut missing = missing_parameter(f);
-    for (who, formula) in every_formula(f) {
-        // A formula longer than what it may be is `ObjectDefinition::check`'s to count, not read again here.
-        if formula.chars().count() > MAX_FORMULA {
-            continue;
-        }
+    check_formulas(f, out, |who, formula, out| {
         match names(formula) {
-            Err(e) => out.push(format!("{who}: {e}")),
+            Err(e) => out.push(format!("{}: {e}", who())),
             Ok(found) => {
                 for n in found {
                     match declared.get(n.as_str()) {
-                        None if !f.built_in(&n) => out.push(format!("{who}: formula `{formula}`: {}", missing(&n))),
+                        None if !f.built_in(&n) => out.push(format!("{}: formula `{formula}`: {}", who(), missing(&n))),
                         // A name of the project's is refused where it is worked out.
-                        Some(Some(kind)) => {
-                            out.push(format!("{who}: formula `{formula}` reads `{n}`, which is {}: a formula reads numbers", kind.said()))
-                        }
+                        Some(Some(kind)) => out.push(format!(
+                            "{}: formula `{formula}` reads `{n}`, which is {}: a formula reads numbers",
+                            who(),
+                            kind.said()
+                        )),
                         _ => {}
                     }
                 }
             }
         }
-    }
+    });
 }
 
 /// Each declared name and, even for duplicates, the first kind whose words a formula can't read.
@@ -119,16 +113,13 @@ fn missing_parameter(f: &ObjectDefinition) -> impl FnMut(&str) -> String + '_ {
 pub fn unknown_names(f: &ObjectDefinition) -> Vec<(String, String, String)> {
     let declared = declarations(f);
     let mut out = Vec::new();
-    for (who, formula) in every_formula(f) {
-        if formula.chars().count() > MAX_FORMULA {
-            continue;
-        }
+    check_formulas(f, &mut out, |who, formula, out| {
         for n in names(formula).unwrap_or_default() {
             if !declared.contains_key(n.as_str()) && !f.built_in(&n) {
-                out.push((who.clone(), formula.to_string(), n));
+                out.push((who(), formula.to_string(), n));
             }
         }
-    }
+    });
     out
 }
 
@@ -138,24 +129,38 @@ pub(crate) fn unknown_said(f: &ObjectDefinition) -> Vec<String> {
     unknown_names(f).into_iter().map(|(who, formula, n)| format!("{who}: formula `{formula}`: {}", missing(&n))).collect()
 }
 
-pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
-    fn add<'a>(out: &mut Vec<(String, &'a str)>, who: &dyn Fn() -> String, e: &'a Expr) {
-        if let Expr::Formula(formula) = e {
-            out.push((who(), formula.as_str()));
+/// Syntax and names depend only on the expression and this object's declarations.
+/// Remember expressions with no diagnostics for this pass. Report all other
+/// occurrences, formatting their locations only when needed.
+fn check_formulas<'a, T>(f: &'a ObjectDefinition, out: &mut Vec<T>, mut check: impl FnMut(&dyn Fn() -> String, &str, &mut Vec<T>)) {
+    let mut clean = std::collections::HashSet::new();
+    let mut visit = |who: &dyn Fn() -> String, formula: &'a str| {
+        // ObjectDefinition::check reports expressions over the length limit.
+        if formula.chars().count() > MAX_FORMULA || clean.contains(formula) {
+            return;
         }
-    }
-    let mut out: Vec<(String, &str)> = Vec::new();
+        let before = out.len();
+        check(who, formula, out);
+        if out.len() == before {
+            clean.insert(formula);
+        }
+    };
     for p in &f.parameters {
         if let Some(formula) = &p.formula {
-            out.push((format!("parameter `{}`", p.name), formula.as_str()));
+            visit(&|| format!("parameter `{}`", p.name), formula);
         }
     }
+    let mut add = |who: &dyn Fn() -> String, e: &'a Expr| {
+        if let Expr::Formula(formula) = e {
+            visit(who, formula);
+        }
+    };
     for local in &f.locals {
         let who = || format!("local `{}`", local.name);
-        add(&mut out, &who, &local.formula);
+        add(&who, &local.formula);
         if let Some(m) = &local.measure {
-            add(&mut out, &who, &m.bold);
-            add(&mut out, &who, &m.italic);
+            add(&who, &m.bold);
+            add(&who, &m.italic);
         }
     }
     for (i, form) in f.forms.iter().enumerate() {
@@ -166,7 +171,7 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
             .chain(form.appearance_exprs())
             .chain(form.texture_map.iter().flat_map(|m| m.exprs()));
         for e in exprs {
-            add(&mut out, &|| format!("form {}", i + 1), e);
+            add(&|| format!("form {}", i + 1), e);
         }
     }
     for (i, sym) in f.symbols.iter().enumerate() {
@@ -185,19 +190,19 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
             .chain(dot)
             .chain(sym.fill.iter().flat_map(super::Fill::exprs));
         for e in exprs {
-            add(&mut out, &|| format!("symbol {}", i + 1), e);
+            add(&|| format!("symbol {}", i + 1), e);
         }
     }
     for (i, point) in f.plan_points.iter().enumerate() {
         for e in point.at.iter().chain(&point.visible) {
-            add(&mut out, &|| format!("plan point {}", i + 1), e);
+            add(&|| format!("plan point {}", i + 1), e);
         }
     }
     for e in f.room_calculation_point.iter().flatten() {
-        add(&mut out, &|| "`room_calculation_point`".to_string(), e);
+        add(&|| "`room_calculation_point`".to_string(), e);
     }
     if let Some(e) = &f.plan_forms {
-        add(&mut out, &|| "`plan_forms`".to_string(), e);
+        add(&|| "`plan_forms`".to_string(), e);
     }
     for (i, c) in f.connectors.iter().enumerate() {
         let loads: &[Expr] = match &c.load_va {
@@ -205,24 +210,23 @@ pub(crate) fn every_formula(f: &ObjectDefinition) -> Vec<(String, &str)> {
             Load::PerPhase(v) => v,
         };
         for e in [&c.voltage, &c.power_factor].into_iter().chain(loads) {
-            add(&mut out, &|| format!("connector {}", i + 1), e);
+            add(&|| format!("connector {}", i + 1), e);
         }
     }
     if let Some(d) = &f.adaptive {
         for (id, e) in d.exprs() {
-            add(&mut out, &|| format!("adaptive element `{id}`"), e);
+            add(&|| format!("adaptive element `{id}`"), e);
         }
     }
     // A nested instance's place and the parameters it sets but its words, which name a host parameter or are words.
     for (i, inst) in f.nested_instances.iter().enumerate() {
         for e in inst.place_exprs() {
-            add(&mut out, &|| format!("nested instance {}", i + 1), e);
+            add(&|| format!("nested instance {}", i + 1), e);
         }
         for (k, e) in f.instance_exprs(inst) {
-            add(&mut out, &|| format!("nested instance {}'s `{k}`", i + 1), e);
+            add(&|| format!("nested instance {}'s `{k}`", i + 1), e);
         }
     }
-    out
 }
 
 /// What the forms' boxes say, over every type: a void that reaches no solid before it (but a door's or a window's, which
@@ -314,4 +318,32 @@ fn geometry(f: &ObjectDefinition, out: &mut Vec<String>) {
 fn whole(mm: f64) -> String {
     let mm = (mm * 10.0).round() / 10.0 + 0.0;
     format!("{mm}")
+}
+
+#[test]
+fn repeated_object_formulas_keep_their_own_errors_in_order() {
+    let known = Expr::Formula("2 + 3".into());
+    let missing = Expr::Formula("Missing".into());
+    let f = ObjectDefinition {
+        room_calculation_point: Some([known.clone(), known, missing.clone()]),
+        plan_forms: Some(missing),
+        ..ObjectDefinition::default()
+    };
+    let mut places = Vec::new();
+    let mut visits = 0;
+    check_formulas(&f, &mut places, |who, formula, out| {
+        visits += 1;
+        if formula == "Missing" {
+            out.push(who());
+        }
+    });
+    assert_eq!(visits, 3);
+    assert_eq!(places, ["`room_calculation_point`", "`plan_forms`"]);
+    assert_eq!(unknown_names(&f).into_iter().map(|(who, ..)| who).collect::<Vec<_>>(), places);
+    let mut errors = Vec::new();
+    formulas(&f, &mut errors);
+    assert_eq!(errors.len(), 2);
+    for (error, who) in errors.iter().zip(places) {
+        assert!(error.starts_with(&who), "{error}");
+    }
 }

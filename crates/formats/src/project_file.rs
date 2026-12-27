@@ -1,6 +1,6 @@
 //! A project is compact JSON in a standard ZIP entry (`project.json`).
-//! Large projects use Zstandard (method 93). A single frame lets other ZIP
-//! readers extract the entire project. Plain JSON is also a save option.
+//! Large projects use Zstandard (method 93). The editor can keep large
+//! PNG/JPEG collections in a stored member. Plain JSON is self-contained.
 //!
 //! DEFLATE (method 8) streams may have an optional `pieces.json` index.
 //! Each piece is compressed independently and sync flushed except the last,
@@ -20,6 +20,9 @@ use serde::Deserialize;
 use serde::Serialize;
 use std::io::Read;
 use std::io::Write;
+
+mod pictures;
+pub use pictures::{PictureFiles, archive_pictures, store_pictures, unpack_parts};
 
 const ZSTANDARD: u16 = 93;
 
@@ -83,8 +86,12 @@ fn piece_lengths<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<u64>, D:
 /// DEFLATE block. For large ones the Zstandard workers produce a single
 /// ordinary frame, so other ZIP readers need no OpenArchiStudio index.
 pub fn archive(json: impl AsRef<str>) -> Result<Vec<u8>, String> {
+    compressed(json, &[])
+}
+
+fn compressed(json: impl AsRef<str>, pictures: &[&[u8]]) -> Result<Vec<u8>, String> {
     let data = json.as_ref().as_bytes();
-    if data.len() <= PIECE {
+    if data.len() <= PIECE && pictures.is_empty() {
         return pack(json, 6);
     }
     let size = data.len() as u64;
@@ -96,7 +103,18 @@ pub fn archive(json: impl AsRef<str>) -> Result<Vec<u8>, String> {
     let header = 30 + ENTRY.len();
     let mut packed = Vec::new();
     let bound = zstd::zstd_safe::compress_bound(data.len());
-    let spare = header + 46 + ENTRY.len() + 22;
+    let mut spare = header + 46 + ENTRY.len() + 22;
+    let mut file_crc = Crc::new();
+    let mut files = 0usize;
+    if !pictures.is_empty() {
+        for file in pictures {
+            files = files.checked_add(file.len()).ok_or(DAMAGED)?;
+        }
+        if files >= u32::MAX as usize {
+            return Err("the pictures exceed this ZIP's 4 GiB limit".into());
+        }
+        spare = spare.checked_add(30 + 46 + 2 * pictures::ENTRY_NAME.len()).and_then(|n| n.checked_add(files)).ok_or(DAMAGED)?;
+    }
     packed.try_reserve_exact(bound.checked_add(spare).ok_or(DAMAGED)?).map_err(|e| e.to_string())?;
     packed.resize(header, 0);
     let mut crc = Crc::new();
@@ -112,7 +130,12 @@ pub fn archive(json: impl AsRef<str>) -> Result<Vec<u8>, String> {
             writer.finish()?;
             Ok(())
         },
-        || crc.update(data),
+        || {
+            crc.update(data);
+            for file in pictures {
+                file_crc.update(file);
+            }
+        },
     );
     result.map_err(|e| format!("the project couldn't be compressed: {e}"))?;
     drop(json);
@@ -121,6 +144,9 @@ pub fn archive(json: impl AsRef<str>) -> Result<Vec<u8>, String> {
     zip.header(ENTRY, ZSTANDARD, payload as u64, crc.sum(), size)?;
     packed[..header].copy_from_slice(&zip.out);
     zip.out = packed;
+    if !pictures.is_empty() {
+        zip.add_slices(pictures::ENTRY_NAME, 0, pictures, file_crc.sum(), files as u64)?;
+    }
     zip.finish()
 }
 
@@ -190,7 +216,7 @@ fn deflate(chunk: &[u8], level: u32, last: bool) -> Result<Vec<u8>, String> {
 
 /// What the project in zip `bytes` says it inflates to: none when they aren't a zip holding one.
 pub fn inflated_size(bytes: &[u8]) -> Option<u64> {
-    entries(bytes).ok()?.into_iter().find(|e| e.name == ENTRY).map(|e| e.size)
+    pictures::logical_size(&entries(bytes).ok()?)
 }
 
 /// The JSON of a project file's `bytes`: inflated from its container, held to `most` bytes; or the bytes as they are, when they
@@ -204,7 +230,14 @@ pub fn unpack(bytes: Vec<u8>, most: u64) -> Result<String, String> {
 
 /// Read an already borrowed zip without copying it, e.g. a central snapshot.
 pub fn unpack_zip(bytes: &[u8], most: u64) -> Result<String, String> {
-    let entries = entries(bytes)?;
+    let (text, files) = pictures::members(bytes, most)?;
+    match files {
+        None => Ok(text),
+        Some(range) => pictures::restore(&text, &bytes[range], most),
+    }
+}
+
+fn unpack_text(bytes: &[u8], entries: &[Entry], most: u64) -> Result<String, String> {
     let Some(entry) = entries.iter().find(|e| e.name == ENTRY) else {
         return Err(format!("it is a zip without a `{ENTRY}`: not an OpenArchiStudio project"));
     };
@@ -459,6 +492,10 @@ pub struct Entry {
 impl Entry {
     /// Its bytes in the zip, as they are stored.
     fn data<'a>(&self, b: &'a [u8]) -> Result<&'a [u8], String> {
+        Ok(&b[self.range(b)?])
+    }
+
+    fn range(&self, b: &[u8]) -> Result<std::ops::Range<usize>, String> {
         // A stored member is copied verbatim. Check the real copy length
         // against the declared size before either project or asset reads.
         if self.method == 0 && self.packed != self.size {
@@ -470,7 +507,8 @@ impl Entry {
         }
         let start = local + 30 + u16_at(b, local + 26).ok_or(DAMAGED)? + u16_at(b, local + 28).ok_or(DAMAGED)?;
         let len = usize::try_from(self.packed).map_err(|_| DAMAGED)?;
-        b.get(start..start.saturating_add(len)).ok_or_else(|| DAMAGED.into())
+        let end = start.checked_add(len).filter(|n| *n <= b.len()).ok_or(DAMAGED)?;
+        Ok(start..end)
     }
 }
 
