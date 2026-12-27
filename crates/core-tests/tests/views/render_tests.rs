@@ -124,7 +124,10 @@ fn text_carrier_fallback_is_exact() {
             assert_eq!(rgba(a, None).unwrap(), rgba(b, None).unwrap());
             for x in (10..180).step_by(7) {
                 for y in (15..120).step_by(7) {
-                    assert_eq!(a.pick_all((x as f32, y as f32), 2.0), b.pick_all((x as f32, y as f32), 2.0));
+                    // The carrier is picked by its box, the letters alone by what they draw.
+                    let (by_box, by_ink) = (a.pick_all((x as f32, y as f32), 2.0), b.pick_all((x as f32, y as f32), 2.0));
+                    assert!(by_ink.iter().all(|i| by_box.contains(i)), "{by_box:?} {by_ink:?}");
+                    assert!(by_box.iter().all(|i| *i == id || by_ink.contains(i)), "{by_box:?} {by_ink:?}");
                 }
             }
             for crossing in [true, false] {
@@ -1585,4 +1588,37 @@ fn a_section_draws_the_reference_planes_square_to_it() {
                 && matches!(prim, Prim::Line { pts, dash: Some(_), .. } if pts.len() == 2 && (pts[0].0 - x).abs() < 1.0 && (pts[1].0 - x).abs() < 1.0)
         });
     assert!(upright, "upright, 4000 along");
+}
+
+/// A pointer sticks to what is near it: a line across a region, beside it by a few pixels, is picked before the region under it,
+/// and lettering by the box it takes, or, by edges alone, by the box's corners, its sides' middles and its centre.
+#[test]
+fn a_pick_sticks_to_a_line_over_a_region_and_takes_a_text_by_its_box() {
+    let mut s = Session::new();
+    s.script(
+        r#"filled_region {"type": "Solid Black", "sketch": [[[0, 0], [10000, 0]], [[10000, 0], [10000, 8000]], [[10000, 8000], [0, 8000]], [[0, 8000], [0, 0]]]}
+            detail_line {"view": "Level 1", "start": [1000, 4000], "end": [9000, 4000]}
+            text {"view": "Level 1", "at": [3000, 7000], "text": "I     I"}"#,
+    )
+    .unwrap();
+    let level = s.model.levels().into_iter().next().unwrap().0;
+    let d = draw(&s.model, level, plan_fit(&s.model, level, 1000, 800, false));
+    let (x, y) = d.view.px(P2(5000., 4000.));
+    let line = d.pick_all_kept((x, y + 6.0), 8.0);
+    assert!(matches!(s.model.elements.get(&line[0]), Some(Element::DetailLine(_))), "{line:?}");
+    let region = *s.model.elements.iter().find(|(_, e)| matches!(e, Element::FilledRegion(_))).unwrap().0;
+    assert!(line.contains(&region), "Tab goes on to the region");
+    let middle = d.view.px(P2(5000., 2000.));
+    assert_eq!(d.pick_all_edges_kept(middle, 8.0), [0u64; 0], "by edges alone a region isn't picked inside it");
+    let edge = d.view.px(P2(5000., 0.));
+    assert_eq!(d.pick_all_edges_kept((edge.0, edge.1 + 7.0), 8.0), [region]);
+    let note = *s.model.elements.iter().find(|(_, e)| matches!(e, Element::Text(_))).unwrap().0;
+    let points = d.text_points_of(note);
+    let [left_top, .., centre] = points[0];
+    // Between the two letters, where nothing of it is drawn.
+    let gap = (centre.0 + 3.0, centre.1 + 2.0);
+    assert_eq!(d.pick_all_kept(gap, 2.0).first(), Some(&note));
+    for at in [left_top, centre] {
+        assert_eq!(d.pick_all_edges_kept((at.0 + 1.0, at.1), 3.0), [note]);
+    }
 }

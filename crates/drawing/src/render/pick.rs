@@ -29,7 +29,7 @@ impl Grid {
             let b = bounds(prim);
             g.boxes.push(b);
             let Ok(i) = u32::try_from(i) else { continue };
-            // Lettering isn't picked; what has no box is.
+            // What draws nothing has no box.
             if b[0] > b[2] {
                 continue;
             }
@@ -81,13 +81,14 @@ impl Grid {
     }
 }
 
-/// The box of what `prim` paints, px: `[x0, y0, x1, y1]`, a line's grown by half its width; an empty one (`x0 > x1`) for
-/// lettering, which nothing picks.
+/// The box of what `prim` paints, px: `[x0, y0, x1, y1]`, a line's grown by half its width, lettering's round the box it takes;
+/// an empty one (`x0 > x1`) for what paints nothing.
 pub(super) fn bounds(prim: &Prim) -> [f32; 4] {
     let mut b = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
     let mut add = |(x, y): (f32, f32), grow: f32| {
         b = [b[0].min(x - grow), b[1].min(y - grow), b[2].max(x + grow), b[3].max(y + grow)];
     };
+    text_points(prim).into_iter().flatten().for_each(|q| add(q, 0.0));
     for p in prim.paint() {
         match p {
             Prim::Fill { rings, .. } => rings.iter().flatten().for_each(|q| add(*q, 0.0)),

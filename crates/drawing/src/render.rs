@@ -889,7 +889,9 @@ impl Drawing {
 
     /// The element drawn nearest the pixel `at`, within `tol` px. Inside a fill beats lying on a
     /// line, so a grid line along a wall doesn't hide the wall; of equally near ones the last
-    /// drawn, which shows on top, wins.
+    /// drawn, which shows on top, wins. Well inside a fill, away from its outline, what is drawn over
+    /// it beats it from as near: a line across a floor, a wall's side. Lettering is picked by the box
+    /// it takes, as a fill is.
     pub fn pick(&self, at: (f32, f32), tol: f32) -> Option<Id> {
         self.pick_all(at, tol).first().copied()
     }
@@ -907,50 +909,59 @@ impl Drawing {
     }
 
     fn pick_all_of(&self, at: (f32, f32), tol: f32, linked: bool) -> Vec<Id> {
-        ids_of(self.pick_among(0..self.prims.len(), at, tol, linked))
+        ids_of(self.pick_among(0..self.prims.len(), at, tol, linked, true))
     }
 
     /// [`Drawing::pick_all`] of a drawing that no longer changes (a window's, behind an `Arc`): through a grid of where its
     /// primitives are, made at the first pick, so a pick looks at those near `at` alone. A storey of the 100-storey tower draws
     /// 70,000 primitives, and the window picks under the pointer at every frame.
     pub fn pick_all_kept(&self, at: (f32, f32), tol: f32) -> Vec<Id> {
-        ids_of(self.pick_kept(at, tol, false))
+        ids_of(self.pick_kept(at, tol, false, true))
+    }
+
+    /// [`Drawing::pick_all_kept`] by edges and nodes alone, as Archicad picks with Quick Selection off: a fill by its outline, not
+    /// inside it nor by its pattern, and lettering by its [`text_points`].
+    pub fn pick_all_edges_kept(&self, at: (f32, f32), tol: f32) -> Vec<Id> {
+        ids_of(self.pick_kept(at, tol, false, false))
     }
 
     /// [`Drawing::pick_all_measured`] as [`Drawing::pick_all_kept`] picks.
     pub fn pick_all_measured_kept(&self, at: (f32, f32), tol: f32) -> Vec<Id> {
-        ids_of(self.pick_kept(at, tol, true))
+        ids_of(self.pick_kept(at, tol, true, true))
     }
 
     /// [`Drawing::pick_all_kept`] with how near the cursor each element was drawn, in drawing pixels: what a caller orders
     /// candidates by when it must not depend on the order primitives happen to be drawn in.
     pub fn pick_all_ranked_kept(&self, at: (f32, f32), tol: f32) -> Vec<(Id, f64)> {
-        self.pick_kept(at, tol, false)
+        self.pick_kept(at, tol, false, true)
     }
 
-    fn pick_kept(&self, at: (f32, f32), tol: f32, linked: bool) -> Vec<(Id, f64)> {
+    fn pick_kept(&self, at: (f32, f32), tol: f32, linked: bool, surfaces: bool) -> Vec<(Id, f64)> {
         let grid = self.grid.get_or_init(|| pick::Grid::of(self));
         let picked = if grid.of_len(self.prims.len()) {
-            self.pick_among(grid.near(at, tol), at, tol, linked)
+            self.pick_among(grid.near(at, tol), at, tol, linked, surfaces)
         } else {
-            self.pick_among(0..self.prims.len(), at, tol, linked)
+            self.pick_among(0..self.prims.len(), at, tol, linked, surfaces)
         };
         // Its twin, which tests hold it to: every primitive looked at.
         #[cfg(any(test, feature = "oracles"))]
         if crate::oracles::held() {
             assert_eq!(
                 picked,
-                self.pick_among(0..self.prims.len(), at, tol, linked),
+                self.pick_among(0..self.prims.len(), at, tol, linked, surfaces),
                 "a pick among the primitives near isn't a pick among all"
             );
         }
         picked
     }
 
-    /// [`Drawing::pick_all_of`] among primitives `among`, in the order they are drawn, each element with its distance.
-    fn pick_among(&self, among: impl IntoIterator<Item = usize>, at: (f32, f32), tol: f32, linked: bool) -> Vec<(Id, f64)> {
+    /// [`Drawing::pick_all_of`] among primitives `among`, in the order they are drawn, each element with its distance: by its
+    /// surfaces too, or by its edges alone.
+    fn pick_among(&self, among: impl IntoIterator<Item = usize>, at: (f32, f32), tol: f32, linked: bool, surfaces: bool) -> Vec<(Id, f64)> {
         let p = P2(f64::from(at.0), f64::from(at.1));
         let ring = |pts: &[(f32, f32)]| -> Vec<P2> { pts.iter().map(|&(x, y)| P2(f64::from(x), f64::from(y))).collect() };
+        // A pick near the pointer; one of a pixel alone has no way to be off a fill's outline.
+        let inner = f64::from(tol) + CLEAR;
         let edges = |pts: &[P2], closed: bool| {
             let open = pts.windows(2).filter_map(|w| match w {
                 [a, b] => Some(geom::dist_to_segment(p, *a, *b)),
@@ -964,9 +975,20 @@ impl Drawing {
         };
         // Each element's nearest primitive: its distance, and how late it's drawn.
         let mut near: std::collections::BTreeMap<Id, (f64, usize)> = std::collections::BTreeMap::new();
-        let prims =
-            among.into_iter().filter_map(|i| Some((i, self.prims.get(i)?))).flat_map(|(i, p)| p.paint().iter().map(move |p| (i, p)));
+        // Those the pointer is well inside of, by the last drawn of their fills there.
+        let mut inside: std::collections::BTreeMap<Id, usize> = std::collections::BTreeMap::new();
+        // Lettering's box is looked at before its letters, which are drawn over it.
+        let prims = among
+            .into_iter()
+            .filter_map(|i| Some((i, self.prims.get(i)?)))
+            .flat_map(|(i, p)| matches!(p, Prim::Text { .. }).then_some((i, p)).into_iter().chain(p.paint().iter().map(move |p| (i, p))));
         for (order, prim) in prims {
+            if !surfaces
+                && self.parts.get(order).is_some_and(|part| matches!(part, Part::Pattern | Part::Text))
+                && !matches!(prim, Prim::Text { .. })
+            {
+                continue;
+            }
             let owner = self.owners.get(order).copied().flatten();
             // What a link builds is drawn and snapped to, never picked, but by a dimension; the fills that union it are no
             // element's.
@@ -974,13 +996,20 @@ impl Drawing {
             let d = match prim {
                 Prim::Fill { rings, .. } => {
                     let rings: Vec<Vec<P2>> = rings.iter().map(|r| ring(r)).collect();
-                    if rings.iter().filter(|r| geom::contains(r, p)).count() % 2 == 1 {
+                    let off = rings.iter().map(|r| edges(r, true)).fold(f64::INFINITY, f64::min);
+                    if surfaces && rings.iter().filter(|r| geom::contains(r, p)).count() % 2 == 1 {
+                        if off > inner {
+                            inside.insert(id, order);
+                        }
                         -1.0
                     } else {
-                        rings.iter().map(|r| edges(r, true)).fold(f64::INFINITY, f64::min)
+                        off
                     }
                 }
                 Prim::Line { pts, width, closed, .. } => (edges(&ring(pts), *closed) - f64::from(*width) / 2.0).max(0.0),
+                Prim::Image { at, width, height, angle, .. } if !surfaces => {
+                    edges(&ring(&Prim::image_corners(*at, *width, *height, *angle)), true)
+                }
                 Prim::Image { at, width, height, rgba, angle, .. } => {
                     let q = if angle.is_finite() && *angle != 0.0 {
                         let (sin, cos) = snap_sin_cos(angle.sin_cos());
@@ -992,7 +1021,14 @@ impl Drawing {
                     };
                     drawn_near(q, (*at, *width, *height), rgba, tol)
                 }
-                Prim::Text { .. } => continue,
+                Prim::Text { .. } if !surfaces => {
+                    text_points(prim).map_or(f64::INFINITY, |pts| ring(&pts).into_iter().map(|q| q.dist(p)).fold(f64::INFINITY, f64::min))
+                }
+                Prim::Text { frame, layout, .. } => {
+                    let ([l, t, r, b], (x, y)) = (layout.frame(0.0), frame.mm(at));
+                    let (dx, dy) = ((l - x).max(x - r), (t - y).max(y - b));
+                    if dx <= 0.0 && dy <= 0.0 { -1.0 } else { dx.max(0.0).hypot(dy.max(0.0)) * f64::from(frame.k) }
+                }
             };
             if d <= f64::from(tol) && near.get(&id).is_none_or(|&(b, _)| d <= b) {
                 near.insert(id, (d, order));
@@ -1001,7 +1037,7 @@ impl Drawing {
         // Use the final stack, so hidden symbols have no hit target and
         // drafting fills brought to the front still take precedence.
         let at_mm = self.view.mm(at);
-        for (insert, host, polygon) in &self.apertures {
+        for (insert, host, polygon) in self.apertures.iter().filter(|_| surfaces) {
             if !geom::contains(polygon, at_mm) {
                 continue;
             }
@@ -1013,10 +1049,24 @@ impl Drawing {
                 }
             }
         }
+        // Over a fill the pointer is well inside of, what is drawn after it and is near enough goes first, as if on it.
+        let under = near.iter().filter(|(_, (d, _))| *d < 0.0).max_by_key(|(_, (_, order))| *order).map(|(id, (_, order))| (*id, *order));
+        if let Some((_, floor)) = under.filter(|(id, order)| inside.get(id) == Some(order)) {
+            for (d, order) in near.values_mut() {
+                if *d >= 0.0 && *order > floor {
+                    *d = -2.0 + (*d / f64::from(tol).max(1.0)).min(1.0) * 0.5;
+                }
+            }
+        }
         let mut found: Vec<(Id, (f64, usize))> = near.into_iter().collect();
         let top = |id: &Id| !self.on_top.contains(id);
         found.sort_by(|a, b| top(&a.0).cmp(&top(&b.0)).then(a.1.0.total_cmp(&b.1.0)).then(b.1.1.cmp(&a.1.1)));
         found.into_iter().map(|(id, (d, _))| (id, d)).collect()
+    }
+
+    /// The lettering of `id`, by the points a front end takes it by ([`text_points`]), px.
+    pub fn text_points_of(&self, id: Id) -> Vec<[(f32, f32); 9]> {
+        self.prims.iter().zip(&self.owners).filter(|(_, owner)| **owner == Some(id)).filter_map(|(p, _)| text_points(p)).collect()
     }
 
     /// The elements drawn wholly inside the box between pixels `a` and `b`: Revit's window
@@ -1053,6 +1103,17 @@ impl Drawing {
         }
         seen.into_iter().filter(|(_, (all, any))| if crossing { *any } else { *all }).map(|(id, _)| id).collect()
     }
+}
+
+/// How much farther than a pick's reach the pointer is from a fill's outline to be well inside it, px.
+const CLEAR: f64 = 4.0;
+
+/// The points a front end takes lettering by, px: the corners of the box it takes, the middles of its sides, and its centre.
+pub fn text_points(prim: &Prim) -> Option<[(f32, f32); 9]> {
+    let Prim::Text { frame, layout, .. } = prim else { return None };
+    let [l, t, r, b] = layout.frame(0.0);
+    let (x, y) = ((l + r) / 2.0, (t + b) / 2.0);
+    Some([(l, t), (x, t), (r, t), (r, y), (r, b), (x, b), (l, b), (l, y), (x, y)].map(|p| frame.px(p)))
 }
 
 /// How far pixel point `p` is from the nearest pixel a picture (its corner, width and height) draws, of those within `tol`: -1

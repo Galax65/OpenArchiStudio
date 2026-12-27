@@ -589,6 +589,11 @@ impl Shown {
         self.drawing.pick_all_ranked_kept(self.own(at), tol / self.place.k)
     }
 
+    /// [`Shown::pick_all`] by edges and nodes alone: what Modify picks with Quick Selection off.
+    fn pick_all_edges(&self, at: (f32, f32), tol: f32) -> Vec<Id> {
+        self.drawing.pick_all_edges_kept(self.own(at), tol / self.place.k)
+    }
+
     /// [`Shown::pick_all`] with what links build too: what a dimension may measure to.
     pub(crate) fn pick_all_measured(&self, at: (f32, f32), tol: f32) -> Vec<Id> {
         self.drawing.pick_all_measured_kept(self.own(at), tol / self.place.k)
@@ -2950,16 +2955,16 @@ impl BimApp {
         let pick_mode = self.group_pick.filter(|_| scope.is_some());
         let picks = |ids: &[Id], boxed: bool| crate::groups::picks(&model, ids, scope.as_ref(), pick_mode, boxed);
         // Quick selection follows the visible drawing. With it off, constrain
-        // Modify to actual model nodes, independent of drafting snap settings.
+        // Modify to nodes, then edges, independent of drafting snap settings.
         let node_at = |q| {
             let at = view.mm(q);
-            let reach = Reach { point: 8. / view.scale, line: 0. };
+            let reach = Reach { point: f64::from(STICK) / view.scale, line: 0. };
             let f = snap::snap(&model, key, at, reach, &[], false, &Snaps::only(Kind::Endpoint));
-            let hits = d.pick_all(q, 8.);
+            let hits = d.pick_all(q, STICK);
             if let Some(id) = f.source.filter(|id| hits.contains(id)) {
                 return Some(id);
             }
-            hits.into_iter().find(|&id| {
+            let by_node = hits.into_iter().find(|&id| {
                 let Some(e) = model.elements.get(id) else { return false };
                 let near = |p: P2| p.dist(at) <= reach.point;
                 match e {
@@ -2976,7 +2981,8 @@ impl BimApp {
                             || model.reference_lines(id).into_iter().any(|(_, (a, b))| near(a) || near(b))
                     }
                 }
-            })
+            });
+            by_node.or_else(|| d.pick_all_edges(q, STICK).first().copied())
         };
         let node = local.filter(|_| !magnet && self.tool == Tool::Modify && !sketching).and_then(node_at);
         if node.is_some() {
@@ -2985,7 +2991,7 @@ impl BimApp {
         let under = match (&self.tool, local) {
             (Tool::Modify, Some(_)) if !sketching && !magnet => picks(node.as_slice(), false),
             (Tool::Modify, Some(q)) if !sketching => {
-                let ranked = d.pick_all_ranked(q, PICK);
+                let ranked = d.pick_all_ranked(q, STICK);
                 let picked = picks(&ranked.iter().map(|(id, _)| *id).collect::<Vec<_>>(), false);
                 let ranked: BTreeMap<Id, f64> = ranked.into_iter().collect();
                 crate::chain::order_under(&model, key, view.mm(q), picked, &ranked)
@@ -3278,7 +3284,7 @@ impl BimApp {
             match &tool {
                 Tool::Modify if sketching => None,
                 Tool::Modify if !magnet => picks(node_at(q).as_slice(), false).first().copied(),
-                Tool::Modify => picks(&d.pick_all(q, PICK), false).first().copied(),
+                Tool::Modify => picks(&d.pick_all(q, STICK), false).first().copied(),
                 Tool::SketchPick => d.pick(q, PICK).filter(|id| model.wall(*id).is_some()),
                 // A line to draw along, or to round.
                 Tool::DetailLine(_) | Tool::Wall(_) | Tool::SketchLine(_) if shape == draw::Shape::PickLines => {
@@ -3445,7 +3451,7 @@ impl BimApp {
                     self.grab(id);
                     Drag::Move { base }
                 } else {
-                    match if magnet { d.pick(o, PICK) } else { node_at(o) } {
+                    match if magnet { d.pick(o, STICK) } else { node_at(o) } {
                         Some(id) => {
                             self.grab(id);
                             let base = self.snap_point(&model, level, &view, o, &[], false);
