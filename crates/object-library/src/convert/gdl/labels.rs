@@ -514,7 +514,7 @@ fn current(b: &Builder) -> Rc<Style> {
 pub(super) const INPUT: &str = "\u{2}input:";
 
 pub(super) fn associate(vars: &mut Variables, key: &str, template: &str) {
-    if vars.len() < 2 * source::MAX_SOURCE_FIELDS + 8192
+    if vars.len() < MAX_VARIABLES
         && template.len() <= 4096
         && !template.contains('\0')
         && let Some(actual) = vars.get(&format!("string:{key}"))

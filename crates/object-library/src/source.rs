@@ -3,10 +3,13 @@ use super::*;
 
 const LIMIT: usize = 16 << 20;
 
-/// Includes service fields and array cells which may never become native inputs.
-/// Match the number of records the binary parameter table accepts.
+/// Named fields and the individual cells of their arrays have separate budgets.
 #[cfg(feature = "archicad")]
 pub(super) const MAX_SOURCE_FIELDS: usize = 8192;
+/// One full index range, shared by binary defaults, placed values and PUT/GET.
+/// This is a bound, not a reservation for each object.
+#[cfg(feature = "archicad")]
+pub(super) const MAX_ARRAY_CELLS: usize = 65_536;
 #[cfg(feature = "archicad")]
 const ROLES: [(&str, &str, &str); 9] = [
     ("1DSC", "Script_1D", "1d.gdl"),
@@ -72,7 +75,8 @@ pub(super) fn line(text: &str) -> String {
 #[cfg(feature = "archicad")]
 impl Scripts {
     pub(super) fn constant(&mut self, name: String, value: String) -> Result<()> {
-        if self.constants.len() >= MAX_SOURCE_FIELDS || value.len() > 4096 || self.constants.insert(name, value).is_some() {
+        if self.constants.len() >= MAX_SOURCE_FIELDS + MAX_ARRAY_CELLS || value.len() > 4096 || self.constants.insert(name, value).is_some()
+        {
             return Err("duplicate or oversized constant".into());
         }
         Ok(())

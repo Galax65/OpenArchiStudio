@@ -242,10 +242,16 @@ pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Script
     }
     let mut own = source::Scripts::default();
     values(table, end, &mut own)?;
-    for name in own.constants.keys().filter_map(|key| key.strip_prefix("array:")) {
-        let cells = [format!("{name}["), format!("string:{name}[")];
-        scripts.constants.retain(|key, _| !cells.iter().any(|start| key.starts_with(start)));
-        scripts.named.retain(|key, _| !key.starts_with(&cells[0]));
+    let replaced: BTreeSet<_> = own.constants.keys().filter_map(|key| key.strip_prefix("array:")).collect();
+    if !replaced.is_empty() {
+        // A shorter placed array replaces all cells of the default, including
+        // the unused tail. Visit the old cells once for the whole table.
+        let keep = |key: &str| {
+            let key = key.strip_prefix("string:").unwrap_or(key);
+            key.split_once('[').is_none_or(|(name, _)| !replaced.contains(name))
+        };
+        scripts.constants.retain(|key, _| keep(key));
+        scripts.named.retain(|key, _| keep(key));
     }
     for (size, key) in [("A", "a"), ("B", "b"), ("ZZYZX", "zzyzx")] {
         if let Some((_, mm)) = own.fields.get(key) {
@@ -253,6 +259,14 @@ pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Script
         }
     }
     scripts.constants.extend(own.constants);
+    if scripts.constants.len() > source::MAX_SOURCE_FIELDS {
+        let mut budget = ArrayBudget::default();
+        for (key, value) in &scripts.constants {
+            if key.contains('[') {
+                budget.take(value)?;
+            }
+        }
+    }
     scripts.fields.extend(own.fields);
     scripts.named.extend(own.named);
     scripts.pens.extend(own.pens);
@@ -263,7 +277,27 @@ pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Script
 /// A row of the parameter list that holds no value and heads those after it.
 const HEADING: u16 = 15;
 
+/// Sharing a range in the source must not multiply a large text table in memory.
+/// Preserve the old payload allowance even for a larger number of small cells.
+#[derive(Default)]
+struct ArrayBudget {
+    cells: usize,
+    bytes: usize,
+}
+
+impl ArrayBudget {
+    fn take(&mut self, value: &str) -> Result<()> {
+        self.cells += 1;
+        self.bytes += value.len();
+        if self.cells > source::MAX_ARRAY_CELLS || self.bytes > 32 << 20 {
+            return Err("parameter array limit".into());
+        }
+        Ok(())
+    }
+}
+
 fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()> {
+    let mut budget = ArrayBudget::default();
     for record in bytes[16..end].as_chunks::<72>().0 {
         let raw = record[24..56].split(|x| *x == 0).next().unwrap_or_default();
         let Ok(name) = std::str::from_utf8(raw) else { continue };
@@ -291,16 +325,21 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
             } else if record[2] == 1 && matches!(tag, 0 | 2..=13 | 16 | 17) {
                 let rows = int(record, 4)? as usize;
                 let columns = int(record, 8)? as usize;
-                let Some(count) = rows.checked_mul(columns.max(1)).filter(|n| *n > 0 && *n <= 1024) else { continue };
-                if scripts.constants.len() + count + 1 > source::MAX_SOURCE_FIELDS {
+                if rows == 0 {
                     continue;
                 }
+                let count = rows.checked_mul(columns.max(1)).filter(|n| *n <= source::MAX_ARRAY_CELLS).ok_or("parameter array limit")?;
                 // PARD aligns the entire value block, then appends the
                 // parameter descriptions. Never interpret that tail as cells.
                 let Some(len) = data.len().checked_sub(int(record, 64)? as usize) else {
                     return Err("invalid parameter array size".into());
                 };
-                let mut values = Vec::with_capacity(count);
+                let mut values = Vec::new();
+                let mut push = |value: String| -> Result<()> {
+                    budget.take(&value)?;
+                    values.push(value);
+                    Ok(())
+                };
                 match tag {
                     2..=4 | 6 if count * 8 == len => {
                         for cell in data[..len].as_chunks::<8>().0 {
@@ -308,7 +347,7 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
                             if !number.is_finite() {
                                 return Err("invalid array parameter".into());
                             }
-                            values.push(number.to_string());
+                            push(number.to_string())?;
                         }
                     }
                     12 if len <= count * 8194 + 8 => {
@@ -322,7 +361,7 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
                                     _ => return Err("invalid text array parameter".into()),
                                 }
                             }
-                            values.push(String::from_utf16(&units).map_err(|_| "invalid text array encoding")?);
+                            push(String::from_utf16(&units).map_err(|_| "invalid text array encoding")?)?;
                         }
                         if cells.len() > 3 || !len.is_multiple_of(8) {
                             continue;
@@ -331,7 +370,7 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
                     0 | 5 | 7..=11 | 13 | 16 | 17 if (count * 4).next_multiple_of(8) == len => {
                         for cell in data[..count * 4].as_chunks::<4>().0 {
                             let number = i32::from_le_bytes(*cell);
-                            values.push(if tag == 13 { i32::from(number != 0) } else { number }.to_string());
+                            push(if tag == 13 { i32::from(number != 0) } else { number }.to_string())?;
                         }
                     }
                     _ => continue,

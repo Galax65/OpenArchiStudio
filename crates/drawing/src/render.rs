@@ -5566,31 +5566,28 @@ pub(crate) fn plan_raw(
         let material = m.type_layers("floor", &f.type_name).first().and_then(|l| m.materials.get(&l.material));
         // The holes the voids of what is on its faces cut it with, where they are just under its top (T16b).
         let cut_by = slab_holes(m, id, crate::hosting::FaceRole::Top);
-        if !look.no_fill(id, false) {
-            let mut cover = Vec::new();
-            for (face, rise) in m.floor_slabs(f) {
-                for piece in less_holes(m.less_shafts(&face, rise).0, &cut_by) {
-                    let replaced = override_patterns(&mut d, m, std::slice::from_ref(&piece), false, (f.pattern_origin, f.pattern_angle));
-                    if !replaced && m.element_pen(id).is_some() {
-                        cover.push(piece);
-                    } else if !replaced
-                        && d.detail == Detail::Fine
-                        && let Some(x) = material
-                    {
-                        material_surface(&mut d, m, x, &piece, FAINT, (f.pattern_origin, f.pattern_angle));
-                    }
-                }
-            }
-            // Paint all fragments with one nonzero winding fill. Separate
-            // antialiased fills leave pale seams between adjacent triangles.
-            if let Some(pen) = m.element_pen(id)
-                && !cover.is_empty()
+        let mut cover = Vec::new();
+        let shafts = slab_pieces(m, m.floor_slabs(f), &cut_by, look.no_fill(id, false), |piece| {
+            let replaced = override_patterns(&mut d, m, std::slice::from_ref(&piece), false, (f.pattern_origin, f.pattern_angle));
+            if !replaced && m.element_pen(id).is_some() {
+                cover.push(piece);
+            } else if !replaced
+                && d.detail == Detail::Fine
+                && let Some(x) = material
             {
-                let prev = std::mem::replace(&mut d.part, Part::IndexedPen(pen));
-                d.fill(&cover, PAPER);
-                d.part = prev;
+                material_surface(&mut d, m, x, &piece, FAINT, (f.pattern_origin, f.pattern_angle));
             }
+        });
+        // Paint all fragments with one nonzero winding fill. Separate
+        // antialiased fills leave pale seams between adjacent triangles.
+        if !cover.is_empty()
+            && let Some(pen) = m.element_pen(id)
+        {
+            let prev = std::mem::replace(&mut d.part, Part::IndexedPen(pen));
+            d.fill(&cover, PAPER);
+            d.part = prev;
         }
+        drop(cover);
         for ring in std::iter::once(&f.boundary).chain(&f.openings).chain(&cut_by) {
             d.line(ring, BY_CATEGORY, FAINT, true);
         }
@@ -5602,7 +5599,7 @@ pub(crate) fn plan_raw(
                 }
             }
         }
-        holes(&mut d, m, &m.floor_slabs(f));
+        shaft_outlines(&mut d, m, shafts);
         if joist_lines
             && m.floor_framing(f).is_some()
             && let Ok(Some(framing)) = crate::framing::floor::floor(m, id)
@@ -7011,8 +7008,29 @@ fn less_holes(pieces: Vec<Vec<P2>>, holes: &[Vec<P2>]) -> Vec<Vec<P2>> {
     holes.iter().fold(pieces, |left, hole| walls::minus(&left, hole))
 }
 
-fn holes(d: &mut Drawing, m: &Model, slabs: &[(Vec<[f64; 3]>, f64)]) {
-    let cut: std::collections::BTreeSet<Id> = slabs.iter().flat_map(|(face, rise)| m.less_shafts(face, *rise).1).collect();
+/// Draw the remaining surface as each slab is cut. Even without a fill, keep the shafts that
+/// actually cut it, once each, for their outlines after the host's own edges.
+fn slab_pieces(
+    m: &Model,
+    slabs: Vec<(Vec<[f64; 3]>, f64)>,
+    cut_by: &[Vec<P2>],
+    no_fill: bool,
+    mut draw: impl FnMut(Vec<P2>),
+) -> std::collections::BTreeSet<Id> {
+    let mut cut = std::collections::BTreeSet::new();
+    for (face, rise) in slabs {
+        let (pieces, shafts) = m.less_shafts(&face, rise);
+        cut.extend(shafts);
+        if !no_fill {
+            for piece in less_holes(pieces, cut_by) {
+                draw(piece);
+            }
+        }
+    }
+    cut
+}
+
+fn shaft_outlines(d: &mut Drawing, m: &Model, cut: std::collections::BTreeSet<Id>) {
     for id in cut {
         if let Some(Element::Shaft(sh)) = m.elements.get(id) {
             d.line(&sh.boundary, Pen::PROJECTION, FAINT, true);
@@ -7658,29 +7676,29 @@ fn ceiling(d: &mut Drawing, m: &Model, id: Id, c: &Ceiling, no_fill: bool) {
     let material = m.type_layers("ceiling", &c.type_name).last().and_then(|l| m.materials.get(&l.material));
     // The holes the voids of what is on its faces cut it with, where they are just over its underside (T16b).
     let cut_by = slab_holes(m, id, crate::hosting::FaceRole::Bottom);
-    if !no_fill {
-        for (face, rise) in &slabs {
-            for piece in less_holes(m.less_shafts(face, *rise).0, &cut_by) {
-                let replaced = override_patterns(d, m, std::slice::from_ref(&piece), false, (P2(0.0, 0.0), 0.0));
-                if !replaced && let Some(x) = material {
-                    material_surface(d, m, x, &piece, INK, (P2(0.0, 0.0), 0.0));
-                }
-            }
+    // Keep the clipped polygons only for a tile grid that will actually be drawn.
+    let grid = m
+        .types
+        .ceiling
+        .get(&c.type_name)
+        .zip(bounds(&c.boundary))
+        .filter(|(t, (lo, hi))| t.grid > 0.0 && (hi.0 - lo.0).max(hi.1 - lo.1) / t.grid <= 2000.0);
+    let mut pieces = Vec::new();
+    let shafts = slab_pieces(m, slabs, &cut_by, no_fill, |piece| {
+        let replaced = override_patterns(d, m, std::slice::from_ref(&piece), false, (P2(0.0, 0.0), 0.0));
+        if !replaced && let Some(x) = material {
+            material_surface(d, m, x, &piece, INK, (P2(0.0, 0.0), 0.0));
         }
-    }
+        if !replaced && grid.is_some() {
+            pieces.push(piece);
+        }
+    });
     for ring in std::iter::once(&c.boundary).chain(&c.openings).chain(&cut_by) {
         d.line(ring, BY_CATEGORY, INK, true);
     }
-    holes(d, m, &slabs);
-    if no_fill || pattern_style(d, false).is_some_and(|s| s.foreground.is_some()) {
-        return;
-    }
-    let (Some(t), Some((lo, hi))) = (m.types.ceiling.get(&c.type_name), bounds(&c.boundary)) else { return };
+    shaft_outlines(d, m, shafts);
+    let Some((t, (lo, hi))) = grid.filter(|_| !pieces.is_empty()) else { return };
     // ponytail: tiles square to the axes; a ceiling's own grid angle when rooms turn.
-    if t.grid <= 0.0 || (hi.0 - lo.0).max(hi.1 - lo.1) / t.grid > 2000.0 {
-        return;
-    }
-    let pieces: Vec<Vec<P2>> = slabs.iter().flat_map(|(face, rise)| less_holes(m.less_shafts(face, *rise).0, &cut_by)).collect();
     let mid = (lo + hi) * 0.5;
     for (u, across, (a, b)) in
         [(P2(0.0, 1.0), P2(1.0, 0.0), (lo.0 - mid.0, hi.0 - mid.0)), (P2(1.0, 0.0), P2(0.0, 1.0), (lo.1 - mid.1, hi.1 - mid.1))]

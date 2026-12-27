@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 /// Up to eight distinct counts. Long numeric lists do not get a larger byte allowance.
 const WAYS: usize = 8;
-pub(super) const MAX_VALUES: usize = 16_384;
+pub(super) const MAX_VALUES: usize = source::MAX_ARRAY_CELLS;
 pub(super) const MAX_BYTES: usize = 4 << 20;
 
 pub(super) fn bytes(values: &[String]) -> usize {

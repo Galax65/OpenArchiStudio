@@ -100,12 +100,16 @@ impl Opening {
     /// when a program reads them, even for equal widths and wall depths.
     fn reveal_globals(host: Option<&Self>) -> [(&'static str, Option<f64>); 5] {
         let r = host.and_then(|o| o.built_in_reveal.as_ref());
+        // Disabled openings retain their last settings. The script sees the
+        // dimensions of the active jambs, including when it reads them
+        // without checking the switch. Unknown settings stay unknown.
+        let depth = |mm: fn(&BuiltInReveal) -> f64| r.map(|x| if x.enabled { mm(x) / 1000. } else { 0. });
         [
             ("wido_reveal_on", r.map(|x| f64::from(u8::from(x.enabled)))),
-            ("wido_head_depth", r.map(|x| x.head_mm / 1000.)),
-            ("wido_thres_depth", r.map(|x| x.sill_mm / 1000.)),
-            ("wido_left_jamb", r.map(|x| x.left_mm / 1000.)),
-            ("wido_right_jamb", r.map(|x| x.right_mm / 1000.)),
+            ("wido_head_depth", depth(|x| x.head_mm)),
+            ("wido_thres_depth", depth(|x| x.sill_mm)),
+            ("wido_left_jamb", depth(|x| x.left_mm)),
+            ("wido_right_jamb", depth(|x| x.right_mm)),
         ]
     }
 }

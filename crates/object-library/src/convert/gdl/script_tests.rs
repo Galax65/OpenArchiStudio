@@ -595,6 +595,30 @@ closeaddonscope h"#
 }
 
 #[test]
+fn polygon_scope_open_array_checks_the_contour_table_on_the_active_path() {
+    let ring = store_ring("item", "0,0, 4,0, 4,3, 0,3", "7,8,9,10", 4, 5);
+    let (data, store) = ring.split_once("preparefunction").unwrap();
+    let data = data.replace("iteme[1] = 5", "if flag then iteme[1] = 5");
+    let script = format!(
+        r#"{data}
+if flag then
+{CHANNEL}
+preparefunction{store}
+preparefunction h, "OffsetParams", "", 1, -1
+n = callfunction(h, "ResizeContour", "item", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+closeaddonscope h
+line2 vertices[1],vertices[2],vertices[7],vertices[8]
+endif"#
+    );
+    let drawn = run_in("GSYM", "2DSC", &script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    assert_eq!(drawn.symbols, plan("if flag then line2 1,1,3,2"));
+    let missing = script.replace("if flag then iteme", "if not(flag) then iteme");
+    assert!(stop(&missing).contains("unexpected polygon array dimensions"));
+}
+
+#[test]
 fn polygon_scope_coordinate_paths_keep_the_buffer_and_place_a_shared_resize_twice() {
     let panel = store_ring("panel", "0,0, 6,0, 6,4, 0,4", "1,2,3,4", 4, 5);
     let script = format!(
@@ -3986,17 +4010,21 @@ fn a_door_reads_its_builtin_reveal_separately_from_the_frame_inset() {
         let place = json!({"kind":"door","wall_thickness_mm":300,"reveal_mm":140,
             "built_in_reveal":{"enabled":enabled,"head_mm":60,"sill_mm":12,"left_mm":30,"right_mm":50}});
         let script = "block a,b,gs_frame_thk\nif wido_reveal_on then\nblock wido_left_jamb,wido_right_jamb,wido_head_depth\nendif";
-        hosted("DSYM", [script, "line2 wido_left_jamb,wido_thres_depth,wido_right_jamb,wido_head_depth"], place)
+        let plan = "line2 wido_left_jamb,wido_thres_depth,1+wido_right_jamb,wido_head_depth";
+        hosted("DSYM", [script, plan], place)
     };
     let off = draw(false);
     let on = draw(true);
     assert_eq!(off["forms"].as_array().unwrap().len(), 1);
     assert_eq!(on["forms"].as_array().unwrap().len(), 2);
     assert_eq!(on["forms"][0], off["forms"][0]);
-    assert_eq!(on["symbols"], off["symbols"]);
+    assert_eq!(off["symbols"][0]["line"][0][0], "0");
+    assert_eq!(off["symbols"][0]["line"][1][0], "1000");
+    assert_eq!(off["symbols"][0]["line"][0][1], off["symbols"][0]["line"][1][1]);
+    assert_eq!(on["parameters"], off["parameters"]);
     let line = &on["symbols"][0]["line"];
     assert_eq!(line[0][0], "30");
-    assert_eq!(line[1][0], "50");
+    assert_eq!(line[1][0], "1050");
     assert!(line[0][1].as_str().unwrap().contains("12"), "{line}");
     assert!(line[1][1].as_str().unwrap().contains("60"), "{line}");
     assert_eq!(on["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Reveal").unwrap()["value"], 140.);
@@ -4756,6 +4784,27 @@ fn open_array_table_rejects_a_variable_column_count_and_flattening() {
     for script in ["dim t[][]\nt[1][1]=1\nif flag then t[2][2]=2\nu=t", "dim t[][3]\nt[1][1]=1\nif flag then t[2][2]=2\nput t"] {
         assert!(stop(script).ends_with("dynamic array size"), "{script}");
     }
+}
+
+#[test]
+fn open_array_spread_under_a_repeated_test_uses_the_logical_stride() {
+    let script = "dim pair[][2]
+        pair[1][1] = 2
+        pair[1][2] = 5
+        if flag then pair[2][1] = 7
+        if flag then
+            put pair
+            block nsp, get(1), get(1)
+            extra = get(1)
+            unused = get(1)
+        else
+            put pair
+            block nsp, get(1), get(1)
+        endif
+        block nsp+1, 1, 1";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    assert_eq!(drawn.forms, model("if flag then\nblock 4,2,5\nelse\nblock 2,2,5\nendif\nblock 1,1,1"));
 }
 
 #[test]

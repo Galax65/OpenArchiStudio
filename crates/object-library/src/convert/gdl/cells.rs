@@ -353,6 +353,11 @@ pub(super) fn write(b: &mut Builder, name: String, value: Binding) -> Result<()>
     Ok(())
 }
 
+/// A list or a table with an open first dimension and a fixed stride.
+fn open_rows(size: &str) -> bool {
+    size == "0" || size.strip_prefix("0,").and_then(|width| width.parse::<usize>().ok()).is_some_and(|n| (1..=65536).contains(&n))
+}
+
 /// A named one-dimensional list keeps its logical length on a copy.
 /// Its storage is already bounded by the variables and evaluation
 /// limits. Never allocate from a size supplied by an input.
@@ -367,8 +372,7 @@ pub(super) fn copied_length(b: &Builder, list: &str, size: &str) -> Result<Optio
     // A table with fixed columns grows by rows just like a list.
     // The second dimension stays in the declaration, so the copy
     // needs no per-row metadata and never allocates rows * columns.
-    let table = size.strip_prefix("0,").and_then(|width| width.parse::<usize>().ok()).is_some_and(|n| (1..=65536).contains(&n));
-    if size == "0" || table {
+    if open_rows(size) {
         let last = cells(&b.vars, &format!("{list}[")).last().copied().unwrap_or(0);
         if come(&b.shared, length, &mut BTreeMap::new(), 0)
             .is_some_and(|sizes| sizes.points.iter().all(|n| (0..=last.min(65536)).contains(n)))
@@ -403,39 +407,74 @@ pub(super) struct Expanded {
     pub(super) values: Vec<String>,
 }
 
+fn entries<'a>(vars: &'a Variables, name: &'a str) -> impl Iterator<Item = ([usize; 2], bool, &'a String)> {
+    ["", "string:"].into_iter().flat_map(move |kind| {
+        let head = format!("{kind}{name}[");
+        let start = head.len();
+        descendants(vars, head).filter_map(move |(key, value)| {
+            let mut at = key[start..].trim_end_matches(']').split("][").map(str::parse::<usize>);
+            let row = at.next()?.ok()?;
+            let column = at.next().transpose().ok()?.unwrap_or(1);
+            at.next().is_none().then_some(([row, column], !kind.is_empty(), value))
+        })
+    })
+}
+
 pub(super) fn spread_with_size(b: &mut Builder, name: &str) -> Result<Option<Expanded>> {
     let name = name.trim().to_lowercase();
     let Some(size) = b.vars.get(&format!("array:{name}")).cloned() else { return Ok(None) };
     if let Some(width) = variable_columns(&size) {
         fixed_length(b, width)?;
     }
-    if let Some(length) = b.vars.get(&format!("{OPEN}{name}")) {
-        fixed_length(b, length)?;
-    }
-    let mut values: BTreeMap<[usize; 2], String> = BTreeMap::new();
-    for kind in ["", "string:"] {
-        let head = format!("{kind}{name}[");
-        for (key, value) in b.vars.range(head.clone()..).take_while(|(key, _)| key.starts_with(&head)) {
-            let mut at = key[head.len()..].trim_end_matches(']').split("][").map(str::parse::<usize>);
-            if let (Some(Ok(row)), column @ (None | Some(Ok(_))), None) = (at.next(), at.next(), at.next()) {
-                let value = if kind.is_empty() { value.clone() } else { json!(value).to_string() };
-                values.insert([row, column.and_then(std::result::Result::ok).unwrap_or(1)], value);
-            }
+    // Both arms can have left cells in the same storage. A later branch
+    // may prove exactly how many rows its operand list contains. Never
+    // infer the logical length from the longest arm or from default inputs.
+    let rows = match b.vars.get(&format!("{OPEN}{name}")) {
+        Some(length) if open_rows(&size) => Some(b.fixed::<usize>(length, "dynamic array size")?),
+        Some(length) => {
+            fixed_length(b, length)?;
+            None
         }
-    }
+        None => None,
+    };
     let mut sizes = [1, 1];
     for (dim, given) in size.split(',').enumerate().take(2) {
         // One that grows is as long as it is written.
-        let written = || values.keys().map(|at| at[dim]).max().unwrap_or(0);
+        let written = || entries(&b.vars, &name).map(|(at, _, _)| at[dim]).max().unwrap_or(0);
         sizes[dim] = given.parse::<usize>().ok().filter(|n| *n != 0).unwrap_or_else(written);
     }
-    if sizes[0].saturating_mul(sizes[1]) > 4096 {
+    if sizes[0].saturating_mul(sizes[1]) > source::MAX_ARRAY_CELLS {
         return Err("operand limit".into());
     }
     b.steps += sizes[0] * sizes[1];
     b.step()?;
-    let every = (1..=sizes[0]).flat_map(|row| (1..=sizes[1]).map(move |column| [row, column]));
-    let values = every.map(|at| values.remove(&at).unwrap_or_else(|| "0".into())).collect();
+    // Charge and bound the whole stored extent, including inactive rows.
+    // The logical count can only shorten it, never create extra cells.
+    if let Some(rows) = rows {
+        if rows > sizes[0] {
+            return Err("array length exceeds written rows".into());
+        }
+        sizes[0] = rows;
+    }
+    // Place cells directly in row order. No second index or copies of the
+    // inactive strings. Empty numeric slots read as zero.
+    let count = sizes[0] * sizes[1];
+    let mut bytes = queue::MAX_BYTES - count * (size_of::<String>() + 1);
+    let mut values = vec![String::new(); count];
+    for ([row, column], text, value) in entries(&b.vars, &name) {
+        if !(1..=sizes[0]).contains(&row) || !(1..=sizes[1]).contains(&column) {
+            continue;
+        }
+        let item = if text { json!(value).to_string() } else { value.clone() };
+        let slot = &mut values[(row - 1) * sizes[1] + column - 1];
+        bytes = (bytes + slot.capacity().max(1)).checked_sub(item.capacity().max(1)).ok_or("operand limit")?;
+        *slot = item;
+    }
+    for item in &mut values {
+        if item.is_empty() {
+            *item = "0".to_owned();
+        }
+    }
     Ok(Some(Expanded { size: sizes, values }))
 }
 
@@ -486,6 +525,79 @@ pub(super) fn either(shared: &Shared, test: &str, a: Binding, c: Binding) -> Res
         }
         _ => Err("conditional macro return".into()),
     }
+}
+
+#[test]
+fn open_array_binary_cells_round_trip_through_the_full_parameter_buffer() {
+    let rows = source::MAX_ARRAY_CELLS / 4;
+    let mut table = vec![0u8; 88];
+    table[0] = 1;
+    table[18] = 1;
+    table[20..24].copy_from_slice(&(rows as u32).to_le_bytes());
+    table[24] = 4;
+    table[40..45].copy_from_slice(b"Panel");
+    table[72] = 88;
+    table[76..80].copy_from_slice(&((rows * 16) as u32).to_le_bytes());
+    table.extend((1..=source::MAX_ARRAY_CELLS as i32).flat_map(i32::to_le_bytes));
+    let mut scripts = source::Scripts::default();
+    binary::placed(&table, &mut Part::default(), &mut scripts).unwrap();
+    let (mut b, mut buffer) = (Builder::new(), queue::Buffer::default());
+    b.vars.values = scripts.constants;
+    let batch = operands(&mut b, "panel", &mut buffer).unwrap();
+    buffer.put(&mut b, batch).unwrap();
+    let all = operands(&mut b, &format!("get({})", source::MAX_ARRAY_CELLS), &mut buffer).unwrap();
+    assert_eq!(all.len(), source::MAX_ARRAY_CELLS);
+    assert!(all.iter().enumerate().all(|(i, v)| *v == (i + 1).to_string()));
+    assert_eq!(buffer.count(&b.shared, &None).unwrap(), "0");
+
+    // A placed array must also fit together with untouched library defaults.
+    let mut combined = source::Scripts::default();
+    combined.constant("other[1]".into(), "7".into()).unwrap();
+    assert_eq!(binary::placed(&table, &mut Part::default(), &mut combined).unwrap_err(), "parameter array limit");
+    table[20..24].copy_from_slice(&(rows as u32 + 1).to_le_bytes());
+    assert_eq!(binary::placed(&table, &mut Part::default(), &mut source::Scripts::default()).unwrap_err(), "parameter array limit");
+}
+
+#[test]
+fn open_array_operands_still_bound_escaped_bytes_and_retain_inactive_strings() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.vars.insert("array:words".into(), "0".into());
+    b.vars.insert("open:words".into(), "if(Flag,1,200)".into());
+    b.vars.insert("string:words[1]".into(), "part".into());
+    for row in 2..=200 {
+        b.vars.insert(format!("string:words[{row}]"), "\u{1}".repeat(4096));
+    }
+    b.guard = Some("Flag".into());
+    assert_eq!(spread(&mut b, "words").unwrap().unwrap(), ["\"part\""]);
+    b.guard = Some("not(Flag)".into());
+    assert_eq!(spread(&mut b, "words").unwrap_err(), "operand limit");
+}
+
+#[test]
+fn open_array_spread_uses_only_proven_rows_and_charges_the_full_storage() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.vars.insert("array:table".into(), "0,2".into());
+    b.vars.insert("open:table".into(), "if(Flag,1,2)".into());
+    b.vars.insert("table[1][1]".into(), "3".into());
+    b.vars.insert("table[2][2]".into(), "9".into());
+    assert_eq!(spread(&mut b, "table").unwrap_err(), "dynamic array size");
+    b.guard = Some("Flag".into());
+    let before = b.steps;
+    let short = spread_with_size(&mut b, "table").unwrap().unwrap();
+    assert_eq!(short.size, [1, 2]);
+    assert_eq!(short.values, ["3", "0"]);
+    assert_eq!(b.steps - before, 5);
+    b.guard = Some("not(Flag)".into());
+    let full = spread_with_size(&mut b, "table").unwrap().unwrap();
+    assert_eq!(full.size, [2, 2]);
+    assert_eq!(full.values, ["3", "0", "0", "9"]);
+    b.vars.insert("open:table".into(), "if(Flag,1,3)".into());
+    assert_eq!(spread(&mut b, "table").unwrap_err(), "array length exceeds written rows");
+    b.guard = Some("Flag".into());
+    b.vars.insert(format!("table[{}][1]", source::MAX_ARRAY_CELLS / 2 + 1), "2".into());
+    assert_eq!(spread(&mut b, "table").unwrap_err(), "operand limit");
 }
 
 #[test]

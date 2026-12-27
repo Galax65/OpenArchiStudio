@@ -2,6 +2,7 @@
 //! translation. Each value a script reads that is no input of it is the same in all that share it.
 use super::*;
 use serde_json::{Value, json};
+use std::rc::Rc;
 
 /// A part's GUID and revision.
 type Key = (String, String);
@@ -12,33 +13,27 @@ pub type Placed = (Value, BTreeMap<u128, BTreeMap<String, Value>>);
 
 /// A number a script reads by name, and the cells of its constants under that name.
 type Read<'a> = (Option<&'a (&'static str, f64)>, Vec<(&'a String, &'a String)>);
+/// The parameter table and wall context of each instance of one revision.
+type TablesById = BTreeMap<u128, (Vec<u8>, Value)>;
 
 /// How many translations one part may need.
 const MOST: usize = 64;
 
 /// What the object calls the part's own dimensions.
-fn sizes(entry: &Entry) -> [(&'static str, &'static str); 3] {
-    if entry.part.as_ref().is_some_and(Part::is_opening) {
-        [("Width", "a"), ("Height", "b"), ("ObjectZ", "zzyzx")]
-    } else {
-        [("Width", "a"), ("Depth", "b"), ("Height", "zzyzx")]
-    }
+fn sizes(opening: bool) -> [(&'static str, &'static str); 3] {
+    if opening { [("Width", "a"), ("Height", "b"), ("ObjectZ", "zzyzx")] } else { [("Width", "a"), ("Depth", "b"), ("Height", "zzyzx")] }
 }
 
 struct Placement {
     ids: Vec<u128>,
-    entry: Entry,
-    scripts: source::Scripts,
+    opening: Option<Opening>,
+    is_opening: bool,
 }
 
 impl Placement {
-    fn opening(&self) -> Option<&Opening> {
-        self.entry.part.as_ref()?.opening.as_ref()
-    }
-
     /// What scripts that read `words` make of the wall, apart from the object's own `inputs`.
-    fn wall(&self, words: &BTreeSet<String>, live: bool, inputs: &BTreeMap<String, String>) -> Vec<Option<f64>> {
-        let Some(o) = self.opening() else { return Vec::new() };
+    fn wall(&self, scripts: &source::Scripts, words: &BTreeSet<String>, live: bool, inputs: &BTreeMap<String, String>) -> Vec<Option<f64>> {
+        let Some(o) = &self.opening else { return Vec::new() };
         let read = |names: &[&str], value: Option<f64>| value.filter(|_| names.iter().any(|name| words.contains(*name)));
         let number = |n: Option<u32>| n.map(f64::from);
         let mut values = vec![
@@ -47,7 +42,7 @@ impl Placement {
             o.reveal_side.map(|side| f64::from(u8::from(side))),
             read(convert::WALL_THICKNESS, o.wall_thickness_mm.filter(|_| !live)),
             read(convert::WALL_REVEAL, o.reveal_mm.filter(|_| !inputs.contains_key(convert::REVEAL))),
-            convert::frame_depth(o, &self.scripts),
+            convert::frame_depth(o, scripts),
             read(&["wall_height"], o.wall_height_mm),
             read(&["wido_sill_height"], o.sill_mm),
             read(&["symb_mirrored"], o.flip_hand.map(|hand| f64::from(u8::from(hand)))),
@@ -59,27 +54,27 @@ impl Placement {
     }
 
     /// What a script reads for `name`, in all its cells.
-    fn value(&self, name: &str) -> Read<'_> {
-        let cells = |start: String| self.scripts.constants.range(start.clone()..).take_while(move |(key, _)| key.starts_with(&start));
+    fn value<'a>(scripts: &'a source::Scripts, name: &str) -> Read<'a> {
+        let cells = |start: String| scripts.constants.range(start.clone()..).take_while(move |(key, _)| key.starts_with(&start));
         let mut found: Vec<_> = [name.to_owned(), format!("string:{name}"), format!("array:{name}")]
             .iter()
-            .filter_map(|key| self.scripts.constants.get_key_value(key))
+            .filter_map(|key| scripts.constants.get_key_value(key))
             .collect();
         found.extend(cells(format!("{name}[")).chain(cells(format!("string:{name}["))));
-        (self.scripts.fields.get(name), found)
+        (scripts.fields.get(name), found)
     }
 
     /// The value of input `name` of `kind`, as the object takes it. A material, a line style or a pattern is its number in the project.
-    fn input(&self, name: &str, kind: &str) -> Option<Value> {
+    fn input(&self, scripts: &source::Scripts, name: &str, kind: &str) -> Option<Value> {
         if name == convert::REVEAL
-            && let Some(opening) = self.opening()
+            && let Some(opening) = &self.opening
         {
             return Some(json!(opening.reveal_mm.unwrap_or(0.)));
         }
         let own =
-            sizes(&self.entry).iter().find(|(input, _)| *input == name).map(|(_, own)| *own).or_else(|| name.strip_prefix("Input_"))?;
+            sizes(self.is_opening).iter().find(|(input, _)| *input == name).map(|(_, own)| *own).or_else(|| name.strip_prefix("Input_"))?;
         if kind == "text" {
-            return self.scripts.constants.get(&format!("string:{own}")).map(|s| json!(s));
+            return scripts.constants.get(&format!("string:{own}")).map(|s| json!(s));
         }
         if [source::MATERIAL, source::LINE_STYLE, source::FILL_PATTERN].contains(&kind) {
             if kind == source::MATERIAL {
@@ -92,15 +87,15 @@ impl Placement {
                     let column = parts.next()?.parse::<usize>().ok()?;
                     let base = parts.next()?;
                     let key = if column == 0 { format!("{base}[{row}]") } else { format!("{base}[{row}][{column}]") };
-                    return self.scripts.constants.get(&key)?.parse::<u32>().ok().map(Value::from);
+                    return scripts.constants.get(&key)?.parse::<u32>().ok().map(Value::from);
                 }
             }
-            return self.scripts.constants.get(own)?.parse::<u32>().ok().map(Value::from);
+            return scripts.constants.get(own)?.parse::<u32>().ok().map(Value::from);
         }
-        if self.scripts.pens.contains(own) {
-            return self.scripts.constants.get(own)?.parse::<i64>().ok().map(Value::from);
+        if scripts.pens.contains(own) {
+            return scripts.constants.get(own)?.parse::<i64>().ok().map(Value::from);
         }
-        let x = self.scripts.fields.get(own)?.1;
+        let x = scripts.fields.get(own)?.1;
         Some(match kind {
             "yesno" => json!(x != 0.),
             "integer" => json!(x as i64),
@@ -287,43 +282,134 @@ fn shape(definition: Option<&Value>, placed: &BTreeMap<u128, BTreeMap<String, Va
     Some(shape)
 }
 
-fn versions(
+/// Per worker, only for keeping decoded tables between comparisons. A table
+/// above this estimate still translates under the ordinary parser limits.
+const KEEP_TABLES: usize = 16 << 20;
+
+struct Table<'a> {
+    bytes: &'a [u8],
+    walls: Vec<Placement>,
+    kept: Option<Rc<source::Scripts>>,
+    sizes_mm: BTreeMap<String, f64>,
+    charge: usize,
+}
+
+/// Only parameter maps are duplicated. Account for the strings themselves
+/// and allow for vacant B-tree slots and allocation overhead per record.
+fn retained(data: &source::Scripts) -> usize {
+    let keys = data.fields.keys().chain(data.named.keys()).chain(&data.pens).chain(&data.names);
+    size_of::<source::Scripts>()
+        + keys.map(|name| 128 + name.capacity()).sum::<usize>()
+        + data.constants.iter().map(|(key, value)| 160 + key.capacity() + value.capacity()).sum::<usize>()
+}
+
+impl Table<'_> {
+    fn read(&mut self, part: &Part, defaults: &source::Scripts, room: &mut usize) -> Option<Rc<source::Scripts>> {
+        if let Some(data) = &self.kept {
+            return Some(data.clone());
+        }
+        // The table supplies only the part's dimensions and the parameter
+        // maps. Do not copy the full dependency index on each comparison.
+        let mut part = Part { sizes_mm: part.sizes_mm.clone(), ..Part::default() };
+        let mut data = defaults.clone();
+        binary::placed(self.bytes, &mut part, &mut data).ok()?;
+        self.sizes_mm = part.sizes_mm;
+        let data = Rc::new(data);
+        if self.charge == 0 {
+            self.charge = retained(&data);
+        }
+        if let Some(remaining) = room.checked_sub(self.charge) {
+            *room = remaining;
+            self.kept = Some(data.clone());
+        }
+        Some(data)
+    }
+}
+
+fn versions(catalog: &Catalog, entry: &Entry, tables: &TablesById, stop: &std::sync::atomic::AtomicBool) -> Vec<Placed> {
+    let Ok(scripts) = source::load(entry) else { return Vec::new() };
+    variants(catalog, entry, tables, stop, scripts, KEEP_TABLES)
+}
+
+fn variants(
     catalog: &Catalog,
     entry: &Entry,
-    tables: &BTreeMap<u128, (Vec<u8>, Value)>,
+    tables: &TablesById,
     stop: &std::sync::atomic::AtomicBool,
+    mut defaults: source::Scripts,
+    mut room: usize,
 ) -> Vec<Placed> {
-    let mut same = BTreeMap::<(&[u8], String), Vec<u128>>::new();
+    let stopped = || stop.load(std::sync::atomic::Ordering::Relaxed);
+    let Some(mut part) = entry.part.clone() else { return Vec::new() };
+    let sizes = sizes(part.is_opening());
+    let mut same = BTreeMap::<&[u8], BTreeMap<String, Vec<u128>>>::new();
     for (id, (table, wall)) in tables {
-        same.entry((table, wall.to_string())).or_default().push(*id);
+        same.entry(table).or_default().entry(wall.to_string()).or_default().push(*id);
     }
-    let Ok(scripts) = source::load(entry) else { return Vec::new() };
-    let mut left: Vec<_> = same
-        .into_iter()
-        .filter_map(|((table, wall), ids)| {
-            let mut own = Placement { ids, entry: entry.clone(), scripts: scripts.clone() };
-            let part = own.entry.part.as_mut()?;
-            binary::placed(table, part, &mut own.scripts).ok()?;
-            part.opening = serde_json::from_str(&wall).ok()?;
-            if let Some(opening) = &mut part.opening {
-                opening.assigned = !own.ids.is_empty() && own.ids.iter().all(|id| *id != 0);
-                for (name, size) in [("A", opening.width_mm), ("B", opening.height_mm)] {
-                    part.sizes_mm.extend(size.filter(|mm| mm.is_finite() && *mm > 0.).map(|mm| (name.to_owned(), mm)));
+    // These are independent of project tables. Attach them only to the
+    // script actually passed to the translator, not every wall or variant.
+    let by_role = std::mem::take(&mut defaults.by_role);
+    let native = defaults.native.take();
+    let titles = std::mem::take(&mut defaults.titles);
+    let mut left = Vec::new();
+    let mut valid = 0;
+    for (bytes, walls) in same {
+        if stopped() {
+            return Vec::new();
+        }
+        let mut walls: Vec<_> = walls
+            .into_iter()
+            .filter_map(|(wall, ids)| {
+                part.opening = serde_json::from_str(&wall).ok()?;
+                if let Some(opening) = &mut part.opening {
+                    opening.assigned = !ids.is_empty() && ids.iter().all(|id| *id != 0);
                 }
+                Some(Placement { ids, is_opening: part.is_opening(), opening: part.opening.take() })
+            })
+            .collect();
+        if walls.is_empty() {
+            continue;
+        }
+        walls.sort_by_key(|own| std::cmp::Reverse(own.ids.len()));
+        let mut table = Table { bytes, walls, kept: None, sizes_mm: BTreeMap::new(), charge: 0 };
+        // The script cache needs to know only whether more than one
+        // valid placement exists. Leave the other tables for their pass.
+        if valid < 2 {
+            if table.read(&part, &defaults, &mut room).is_none() {
+                continue;
             }
-            Some(own)
-        })
-        .collect();
-    // The commonest first, for its values are the object's own.
-    left.sort_by_key(|own| std::cmp::Reverse(own.ids.len()));
+            valid += table.walls.len();
+        }
+        left.push(table);
+    }
     let mut made: Vec<Placed> = Vec::new();
     let mut shapes = Vec::new();
     let mut like = None;
-    let mut sections = convert::Sections::for_variants(left.len());
-    while !left.is_empty() && made.len() < MOST && !stop.load(std::sync::atomic::Ordering::Relaxed) {
-        let first = left.remove(0);
-        let given = Some((first.scripts.clone(), like.as_ref()));
-        let (result, words, held) = convert::read_on_worker(catalog, &first.entry, given, &mut sections);
+    let mut sections = convert::Sections::for_variants(valid);
+    while made.len() < MOST && !stopped() {
+        // Same stable order as sorting all (table, wall) pairs by count.
+        // max_by_key takes the last tie, so visit table keys in reverse.
+        let Some((index, table)) = left.iter_mut().enumerate().rev().max_by_key(|(_, table)| table.walls[0].ids.len()) else { break };
+        let Some(data) = table.read(&part, &defaults, &mut room) else {
+            left.remove(index);
+            continue;
+        };
+        let first = table.walls.remove(0);
+        let mut leader = entry.clone();
+        let Some(host) = leader.part.as_mut() else { return Vec::new() };
+        host.sizes_mm.clone_from(&table.sizes_mm);
+        host.opening.clone_from(&first.opening);
+        if let Some(opening) = &host.opening {
+            for (name, size) in [("A", opening.width_mm), ("B", opening.height_mm)] {
+                host.sizes_mm.extend(size.filter(|mm| mm.is_finite() && *mm > 0.).map(|mm| (name.to_owned(), mm)));
+            }
+        }
+        let mut script = (*data).clone();
+        script.by_role.clone_from(&by_role);
+        script.native.clone_from(&native);
+        script.titles.clone_from(&titles);
+        let given = Some((script, like.as_ref()));
+        let (result, words, held) = convert::read_on_worker(catalog, &leader, given, &mut sections);
         let inputs: BTreeMap<String, String> = result
             .definition
             .iter()
@@ -331,7 +417,6 @@ fn versions(
             .filter(|p| p["formula"].is_null())
             .filter_map(|p| Some((p["name"].as_str()?.to_owned(), p["kind"].as_str().unwrap_or("length").to_owned())))
             .collect();
-        let sizes = sizes(entry);
         let given = |name: &str| {
             sizes
                 .iter()
@@ -340,33 +425,64 @@ fn versions(
         };
         // A displayed string may also have selected a macro or a branch. Keep those
         // placements distinct even though the label itself now reads an input.
-        let fixed: Vec<_> = first
-            .scripts
+        let fixed: Vec<_> = data
             .names
             .iter()
             .filter(|name| {
                 words.contains(*name) && (!given(name) || inputs.get(&format!("Input_{name}")).is_some_and(|kind| kind == "text"))
             })
-            .cloned()
+            .map(|name| (name, std::cell::OnceCell::new()))
             .collect();
         // The wall's thickness goes on into the object's formulas, or the scripts needed it.
         let live = result.definition.as_ref().is_some_and(|d| d["locals"][0]["formula"] == "Wall Thickness");
-        let wall = first.wall(&words, live, &inputs);
+        let wall = first.wall(&data, &words, live, &inputs);
         // A script may draw nothing where a pen is none.
-        let none = |own: &Placement, name: &String| own.scripts.constants.get(name).is_none_or(|pen| pen == "0");
-        let pens: Vec<_> = first.scripts.pens.iter().filter(|name| words.contains(*name) && given(name)).cloned().collect();
-        let alike = |own: &Placement| {
-            fixed.iter().all(|name| own.value(name) == first.value(name))
-                && pens.iter().all(|name| none(own, name) == none(&first, name))
-                && own.wall(&words, live, &inputs) == wall
-        };
-        let (same, others) = left.into_iter().partition::<Vec<_>, _>(alike);
-        left = others;
+        let none = |s: &source::Scripts, name: &String| s.constants.get(name).is_none_or(|pen| pen == "0");
+        let pens: Vec<_> = data.pens.iter().filter(|name| words.contains(*name) && given(name)).collect();
         let mut placed = BTreeMap::new();
-        for own in std::iter::once(&first).chain(&same) {
-            let values: BTreeMap<_, _> = inputs.iter().filter_map(|(name, kind)| Some((name.clone(), own.input(name, kind)?))).collect();
+        let mut record = |own: &Placement, scripts: &source::Scripts| {
+            let values: BTreeMap<_, _> =
+                inputs.iter().filter_map(|(name, kind)| Some((name.clone(), own.input(scripts, name, kind)?))).collect();
             placed.extend(own.ids.iter().map(|id| (*id, values.clone())));
+        };
+        record(&first, &data);
+        // Compare each decoded table once, then its distinct walls. Do not
+        // hold on to the scripts of matched placements until the pass ends.
+        for (i, table) in left.iter_mut().enumerate() {
+            if stopped() {
+                return Vec::new();
+            }
+            if table.walls.is_empty() {
+                continue;
+            }
+            let other = if i == index {
+                data.clone()
+            } else {
+                let Some(other) = table.read(&part, &defaults, &mut room) else {
+                    table.walls.clear();
+                    continue;
+                };
+                if !fixed.iter().all(|(name, value)| Placement::value(&other, name) == *value.get_or_init(|| Placement::value(&data, name)))
+                    || !pens.iter().all(|name| none(&other, name) == none(&data, name))
+                {
+                    continue;
+                }
+                other
+            };
+            table.walls.retain(|own| {
+                if own.wall(&other, &words, live, &inputs) != wall {
+                    return true;
+                }
+                record(own, &other);
+                false
+            });
         }
+        left.retain(|table| {
+            if table.walls.is_empty() && table.kept.is_some() {
+                room += table.charge;
+            }
+            !table.walls.is_empty()
+        });
         // Whether all of its scripts is in it, or a part of them only.
         let whole = result.definition.is_some()
             && result.features["plan"]["omitted"].is_null()
@@ -407,13 +523,93 @@ mod tests {
                 "enabled":enabled, "head_mm":60, "sill_mm":0, "left_mm":width, "right_mm":30
             }}))
             .unwrap();
-            let entry = Entry { part: Some(Part { opening, ..Part::default() }), ..Entry::default() };
-            let own = Placement { ids: vec![1], entry, scripts: source::Scripts::default() };
-            own.wall(&[word.into()].into(), true, &BTreeMap::new())
+            let own = Placement { ids: vec![1], opening, is_opening: true };
+            own.wall(&source::Scripts::default(), &[word.into()].into(), true, &BTreeMap::new())
         };
         assert_ne!(key(false, 30, "wido_reveal_on"), key(true, 30, "wido_reveal_on"));
         assert_ne!(key(true, 25, "wido_left_jamb"), key(true, 30, "wido_left_jamb"));
-        assert_eq!(key(false, 25, "wido_right_jamb"), key(true, 30, "wido_right_jamb"));
+        assert_eq!(key(true, 25, "wido_right_jamb"), key(true, 30, "wido_right_jamb"));
+        assert_ne!(key(false, 25, "wido_right_jamb"), key(true, 30, "wido_right_jamb"));
+        assert_eq!(key(false, 25, "wido_left_jamb"), key(false, 30, "wido_left_jamb"));
+    }
+
+    #[test]
+    fn placement_table_cache_accounts_for_payloads_and_never_weakens_validation() {
+        let part = Part::default();
+        let mut defaults = source::Scripts::default();
+        defaults.constant("array:labels".into(), "1".into()).unwrap();
+        defaults.constant("string:labels[1]".into(), "x".repeat(4096)).unwrap();
+        let mut room = retained(&defaults);
+        assert!(room >= 4096);
+        let empty = [0; 16];
+        let new = || Table { bytes: &empty, walls: Vec::new(), kept: None, sizes_mm: BTreeMap::new(), charge: 0 };
+        let mut saved = new();
+        let first = saved.read(&part, &defaults, &mut room).unwrap();
+        assert_eq!(room, 0);
+        assert!(Rc::ptr_eq(&first, &saved.read(&part, &defaults, &mut room).unwrap()));
+        let mut streamed = new();
+        let other = streamed.read(&part, &defaults, &mut room).unwrap();
+        assert_eq!(first.constants, other.constants);
+        assert!(streamed.kept.is_none());
+        let mut bad = Table { bytes: &[1; 16], ..new() };
+        assert!(bad.read(&part, &defaults, &mut room).is_none());
+        assert!(bad.kept.is_none());
+    }
+
+    #[test]
+    fn placement_tables_preserve_the_most_common_defaults_without_a_cache() {
+        convert::worker()
+            .spawn(|| {
+                let entry = Entry {
+                    path: "Panel.gsm".into(),
+                    part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+                    ..Entry::default()
+                };
+                let table = |length: f64| {
+                    let mut bytes = vec![0; 16 + 72];
+                    bytes[0] = 1;
+                    let record = &mut bytes[16..];
+                    record[0] = 2;
+                    record[16..24].copy_from_slice(&length.to_le_bytes());
+                    record[24..29].copy_from_slice(b"reach");
+                    (bytes, Value::Null)
+                };
+                let tables = TablesById::from([
+                    (1, table(0.9)),
+                    (2, table(1.3)),
+                    (3, table(1.3)),
+                    (4, table(1.7)),
+                    (5, (vec![1], Value::Null)),
+                    (6, (table(0.9).0, json!({"unexpected":1}))),
+                ]);
+                let mut defaults = source::Scripts::default();
+                defaults.scalar("reach", "length", 500.).unwrap();
+                defaults.by_role.insert("3DSC".into(), "block reach,1,1".into());
+                defaults.by_role.insert("2DSC".into(), "line2 0,0,reach,0".into());
+                let stop = std::sync::atomic::AtomicBool::new(false);
+                let read = |room| variants(&Catalog::default(), &entry, &tables, &stop, defaults.clone(), room);
+                let kept = read(KEEP_TABLES);
+                assert_eq!(kept, read(0));
+                assert_eq!(kept, read(retained(&defaults)));
+                assert_eq!(kept.len(), 1);
+                let (row, placed) = &kept[0];
+                assert_eq!(placed.len(), 4);
+                for (id, mm) in [(1u128, 900.), (2, 1300.), (3, 1300.), (4, 1700.)] {
+                    assert_eq!(placed[&id]["Input_reach"].as_f64(), Some(mm));
+                }
+                let parameters = row["definition"]["parameters"].as_array().unwrap();
+                assert!(parameters.iter().any(|p| p["name"] == "Input_reach" && p["value"].as_f64() == Some(1300.)));
+                let tied = TablesById::from([(1, table(0.9)), (2, table(1.3))]);
+                let expected = if tied[&1].0 < tied[&2].0 { 900. } else { 1300. };
+                let result = variants(&Catalog::default(), &entry, &tied, &stop, defaults.clone(), 0);
+                let parameters = result[0].0["definition"]["parameters"].as_array().unwrap();
+                assert!(parameters.iter().any(|p| p["name"] == "Input_reach" && p["value"].as_f64() == Some(expected)));
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                assert!(read(0).is_empty());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]
@@ -453,11 +649,12 @@ mod tests {
 
     #[test]
     fn part_material_placed_indices_follow_their_own_table_and_not_a_matching_value() {
-        let mut own = Placement { ids: vec![1], entry: Entry::default(), scripts: source::Scripts::default() };
-        own.scripts.constants.insert("panel[4][3]".into(), "17".into());
-        own.scripts.constants.insert("panel[4]".into(), "12".into());
-        own.scripts.constants.insert("ac_coat".into(), "61".into());
-        let index = |name| own.input(name, source::MATERIAL).unwrap();
+        let own = Placement { ids: vec![1], opening: None, is_opening: false };
+        let mut scripts = source::Scripts::default();
+        scripts.constants.insert("panel[4][3]".into(), "17".into());
+        scripts.constants.insert("panel[4]".into(), "12".into());
+        scripts.constants.insert("ac_coat".into(), "61".into());
+        let index = |name| own.input(&scripts, name, source::MATERIAL).unwrap();
         assert_eq!(index("Input_Surface_12"), json!(12));
         assert_eq!(index("Input_Cell_4_3_panel"), json!(17));
         assert_eq!(index("Input_Cell_4_0_panel"), json!(12));

@@ -10,6 +10,9 @@ mod cells;
 mod contour;
 mod cut;
 mod queue;
+// Scalar parameters can occupy both names. Keep space for a full table,
+// its copy and the script's local variables, without reserving any of it.
+const MAX_VARIABLES: usize = 2 * (source::MAX_SOURCE_FIELDS + source::MAX_ARRAY_CELLS) + 8192;
 pub(super) use algebra::Comparisons;
 pub(super) use array::LoopNames;
 pub(super) use cases::{Questions, settled};
@@ -252,9 +255,7 @@ impl Binding {
                 }
             }
         }
-        // A scalar may occupy both its script name and its native input name.
-        // Leave the script its own working space even with a full parameter table.
-        if vars.len() > 2 * source::MAX_SOURCE_FIELDS + 8192 {
+        if vars.len() > MAX_VARIABLES {
             return Err("variable limit".into());
         }
         Ok(())

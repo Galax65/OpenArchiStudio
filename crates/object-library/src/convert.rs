@@ -1322,7 +1322,9 @@ impl Builder {
             guard: None,
             steps: 0,
             input_limit: MAX_INPUTS,
-            limit: 98_304,
+            // A full array can pass through PUT and GET, each charged in full,
+            // with room left for the script that prepares and consumes it.
+            limit: 3 * source::MAX_ARRAY_CELLS,
             size: 0,
             #[cfg(feature = "archicad")]
             texture_issue: false,
