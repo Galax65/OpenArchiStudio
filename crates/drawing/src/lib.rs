@@ -5,11 +5,11 @@
 pub use openarchistudio_model::curve_struct;
 pub use openarchistudio_model::{
     adaptive, align, assets, background_grid, bath, bcf, bounds, browser, building_demand, cad, carrier_fill, chain, classification,
-    clipboard, cloud, codes, commands, component_geometry, conduit, constraints, coordinates, crs, csg, curtain, curves, demand, derived,
-    dims, display_order, doors, dps, dr, drainage, draw, drawing_plane, dxf, electrical, elevation, elevation_types, entrance, export,
-    falls, favorites, files, fills, fixtures, font, framing, geo, geom, glue, grids, groups, headings, hosting, hydrant, ids, import,
-    imported, inquiry, language, lenient, library, loads, map, massing, materials, memory, mesh_in, model, nbr5410, network, ods, odt,
-    oracles, osm, paint, panel_schedule, parameters, pat, pdf_in, pen, phasing, places, plumbing, printset, profiles, progress,
+    clipboard, cloud, codes, commands, component_geometry, conduit, constraints, contour, coordinates, crs, csg, curtain, curves, demand,
+    derived, dims, display_order, doors, dps, dr, drainage, draw, drawing_plane, dxf, electrical, elevation, elevation_types, entrance,
+    export, falls, favorites, files, fills, fixtures, font, framing, geo, geom, glue, grids, groups, headings, hosting, hydrant, ids,
+    import, imported, inquiry, language, lenient, library, loads, map, massing, materials, memory, mesh_in, model, nbr5410, network, ods,
+    odt, oracles, osm, paint, panel_schedule, parameters, pat, pdf_in, pen, phasing, places, plumbing, printset, profiles, progress,
     project_file, project_info, project_layers, publish, quantities, railings, ral, ramps, rebar, rebar_detail, reinforce, renovation,
     reservoir, roof_joints, rooms, runs, scale, schedule, scope_box, selection, selection_groups, shared, shared_parameters, shell, shells,
     shortcuts, site, skeleton, sketch, snap, solid_cuts, solid_operations, spots, stairs, standard_colors, standards, steel, step, storm,

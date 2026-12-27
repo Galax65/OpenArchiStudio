@@ -560,3 +560,111 @@ pub(super) fn explode(s: &mut Session, p: &Value) -> R {
     }
     Ok(json!({"ids": ids}))
 }
+
+/// A contour edited where it stands: what `action` makes of it at a node or an edge ([`crate::contour`]), kept as its kind is.
+pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
+    use crate::contour::{Action, Contour, Edit, Kind, Part};
+    let c = "edit_contour";
+    only(c, p, &["id", "node", "edge", "action", "to", "value", "all"])?;
+    let m = &s.model;
+    let key = id_opt(c, p, "id")?.ok_or_else(|| bad(c, "`id`, the element whose contour is edited, is required"))?;
+    let e = m.elements.get(key).ok_or_else(|| bad(c, format!("no element {key}")))?;
+    let id = m.elements.id(key).unwrap_or_default();
+    let contour = Contour::of(m, id).ok_or_else(|| {
+        bad(
+            c,
+            format!(
+                "{id} is a {}: it takes a floor, a ceiling, a roof's footprint, a shaft, a shell, a filled region, a detail line or a wall",
+                e.category()
+            ),
+        )
+    })?;
+    let names = |part: Part| contour.actions(part).into_iter().map(Action::name).collect::<Vec<_>>();
+    let nodes = contour.nodes();
+    let part = match (point_opt(c, p, "node")?, point_opt(c, p, "edge")?) {
+        (None, None) => {
+            let nodes: Vec<Value> = nodes.iter().map(|n| json!({"at": n, "actions": names(Part::Node(*n))})).collect();
+            let edges = contour.lines.iter().map(|l| l.middle());
+            let edges: Vec<Value> = edges.map(|q| json!({"at": q, "actions": names(Part::Edge(q))})).collect();
+            return Ok(json!({"id": id, "nodes": nodes, "edges": edges}));
+        }
+        (Some(q), None) => nodes
+            .iter()
+            .copied()
+            .filter(|n| n.dist(q) <= 100.0)
+            .min_by(|a, b| a.dist(q).total_cmp(&b.dist(q)))
+            .map(Part::Node)
+            .ok_or_else(|| bad(c, format!("no node of {id} is within 100 mm of [{}, {}]: without `node` it lists them", q.0, q.1)))?,
+        (None, Some(q)) => contour
+            .edge_near(q, 100.0)
+            .map(|(_, at)| Part::Edge(at))
+            .ok_or_else(|| bad(c, format!("no edge of {id} is within 100 mm of [{}, {}]", q.0, q.1)))?,
+        _ => return Err(bad(c, "give `node` or `edge`, not both")),
+    };
+    let Some(name) = p.get("action").filter(|v| !absent(Some(v))) else {
+        return Ok(json!({"id": id, "at": part.at(), "actions": names(part)}));
+    };
+    let action = Action::ALL.iter().find(|(n, _)| name.as_str() == Some(n)).map(|(_, a)| *a).filter(|a| contour.actions(part).contains(a));
+    let action = action.ok_or_else(|| bad(c, format!("`action` is {name}; there it is one of {}", names(part).join(", "))))?;
+    refuse_pinned(c, m, &[id], "edit")?;
+    let to = match point_opt(c, p, "to")? {
+        Some(to) => to,
+        None if action.at_once() => part.at(),
+        None => return Err(bad(c, "`to` [x, y], where the pointer is, is required: `value` says how far on that side")),
+    };
+    let edit = Edit { part, action, to, value: num(c, p, "value")?, all: flag(c, p, "all")? };
+    let made = contour.edited(&edit).map_err(|e| bad(c, e))?;
+    let lines: Vec<SketchLine> = made.lines.iter().map(|l| l.map(micron)).collect();
+    let mut reply = match (contour.kind, action, e) {
+        (Kind::Sketch, ..) => edit_boundary(s, &json!({"id": id, "sketch": lines}))?,
+        (Kind::Line, _, Element::DetailLine(l)) => {
+            let curve = Contour::joined(&lines).ok_or_else(|| bad(c, "its segments no longer join into one line"))?;
+            let l = DetailLine { curve, ..l.clone() };
+            s.model_mut().elements.insert(id, Element::DetailLine(l));
+            json!({"id": id})
+        }
+        (_, Action::MoveNode, Element::Wall(w)) => {
+            let end = if part.at().dist(w.start) <= part.at().dist(w.end) { "start" } else { "end" };
+            if ![w.start, w.end].iter().any(|q| q.dist(part.at()) <= TOL) {
+                // The middle of a curved one, which bends it.
+                let arc = lines.first().map_or(w.arc, |l| turn(&l.curve));
+                return modify(s, &json!({"id": id, "arc": arc}));
+            }
+            move_elements(s, &json!({"ids": [id], "by": to - part.at(), "end": end}))?
+        }
+        (_, Action::Fillet, Element::Wall(_)) => {
+            let other = contour.corner_with(part.at()).ok_or_else(|| bad(c, "one straight wall has to meet it there"))?;
+            fillet(s, &json!({"ids": [id, other], "radius": made.value}))?
+        }
+        (_, Action::AddNode, Element::Wall(_)) => {
+            let made = split(s, &json!({"id": id, "at": part.at()}))?;
+            let node = s.model.wall(id).map_or(part.at(), |w| w.end);
+            if node.dist(to) > TOL {
+                move_elements(s, &json!({"ids": [id], "by": to - node, "end": "end"}))?;
+            }
+            made
+        }
+        (_, Action::CurveEdge | Action::StraightenEdge, Element::Wall(_)) => {
+            let arc = lines.first().map_or(0.0, |l| turn(&l.curve));
+            modify(s, &json!({"id": id, "arc": arc}))?
+        }
+        (_, Action::OffsetEdge, Element::Wall(w)) => match lines.first().map(|l| (l.start(), l.end())) {
+            Some((a, _)) if w.arc == 0.0 => move_elements(s, &json!({"ids": [id], "by": a - w.start}))?,
+            Some((a, b)) => modify(s, &json!({"id": id, "start": a, "end": b}))?,
+            None => return Err(bad(c, "the wall has no line")),
+        },
+        _ => return Err(bad(c, format!("`{}` isn't done to a {}", action.name(), e.category()))),
+    };
+    if let Some(o) = reply.as_object_mut() {
+        o.insert("value".into(), json!(hundredth(made.value)));
+    }
+    Ok(reply)
+}
+
+/// How far a wall's line turns, degrees.
+fn turn(c: &crate::curves::Curve) -> f64 {
+    match c {
+        crate::curves::Curve::Poly { arcs, .. } => arcs.first().copied().map_or(0.0, degrees),
+        _ => 0.0,
+    }
+}

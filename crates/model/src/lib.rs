@@ -25,6 +25,7 @@ pub mod commands;
 pub mod component_geometry;
 pub mod conduit;
 pub mod constraints;
+pub mod contour;
 pub mod coordinates;
 pub mod curtain;
 mod cut_bodies;

@@ -1637,6 +1637,10 @@ msgstr ""
 msgid "All categories"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "All corners"
+msgstr ""
+
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "All element types"
 msgstr ""
@@ -4576,6 +4580,7 @@ msgstr "Borrar archivos recientes"
 msgid "Clear formatting"
 msgstr ""
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/objects/import.rs
 msgid "Clear selection"
 msgstr ""
@@ -6011,6 +6016,7 @@ msgstr ""
 msgid "Conflicts with opening"
 msgstr ""
 
+#: crates/ui-egui/src/context/plan.rs
 #: crates/ui-egui/src/context.rs
 msgid "Connect"
 msgstr ""
@@ -6801,6 +6807,7 @@ msgstr "Crear boceto de patinillo"
 msgid "Create Shell"
 msgstr ""
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-rune/src/keys.rs
 msgid "Create Similar"
 msgstr "Crear similar"
@@ -7047,6 +7054,10 @@ msgstr ""
 msgid "Curtain Walls"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Curve edge"
+msgstr ""
+
 #: crates/ui-egui/src/linestyles/creator.rs
 msgid "Curve preview"
 msgstr "Vista previa en curva"
@@ -7240,6 +7251,10 @@ msgstr ""
 
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "Cut surfaces"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Cut the corner"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -8161,6 +8176,8 @@ msgstr "Disociar: solo un plano de trabajo sobre un plano de referencia lo sigue
 msgid "Dissociate: the work plane left where its reference plane is now, no longer following it"
 msgstr "Disociar: el plano de trabajo se queda donde está ahora su plano de referencia y deja de seguirlo"
 
+#: crates/ui-egui/src/canvas/contours.rs
+#: crates/ui-egui/src/canvas/tracker.rs
 #: crates/ui-egui/src/canvas.rs
 msgid "Distance"
 msgstr ""
@@ -8955,12 +8972,16 @@ msgid "Edit Blend: sketch its base and its top again"
 msgstr "Editar fundido: vuelve a dibujar su base y su parte superior"
 
 #: crates/core/src/commands.rs
-#: crates/ui-egui/src/canvas/slab.rs
+#: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/sketch.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
 msgid "Edit Boundary"
 msgstr "Editar contorno"
+
+#: crates/core/src/commands.rs
+msgid "Edit Contour"
+msgstr ""
 
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/lib.rs
@@ -11891,6 +11912,7 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/context/plan.rs
 msgid "Grouping"
 msgstr ""
 
@@ -12277,6 +12299,7 @@ msgstr ""
 msgid "Home"
 msgstr "Inicio"
 
+#: crates/ui-egui/src/context/plan.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/info_box.rs
 #: crates/ui-egui/src/stairsettings.rs
@@ -13085,12 +13108,12 @@ msgstr ""
 msgid "Insert Section"
 msgstr ""
 
-#: crates/ui-egui/src/canvas/slab.rs
-msgid "Insert boundary node"
-msgstr ""
-
 #: crates/core/src/commands.rs
 msgid "Insert from File"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Insert node"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -13916,11 +13939,13 @@ msgstr ""
 msgid "Layer Combinations"
 msgstr ""
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/project_layers.rs
 msgid "Layer Settings…"
 msgstr ""
 
 #: crates/ui-egui/src/attributes.rs
+#: crates/ui-egui/src/context.rs
 msgid "Layer assignment"
 msgstr ""
 
@@ -13939,6 +13964,7 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/context/plan.rs
 #: crates/ui-egui/src/project_layers.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/shortcuts.rs
@@ -15706,6 +15732,7 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad/transform.rs
+#: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/editor/modify.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 #: crates/ui-rune/src/object/tools/edit.rs
@@ -16192,6 +16219,7 @@ msgstr "Altura de montaje"
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad/transform.rs
+#: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/clouds.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -16242,6 +16270,10 @@ msgstr "Bajar"
 #: crates/ui-egui/src/site/map.rs
 msgid "Move map"
 msgstr "Mover mapa"
+
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Move node"
+msgstr ""
 
 #: crates/ui-egui/src/editor/extrusion.rs
 msgid "Move the form to a different work plane"
@@ -16388,6 +16420,7 @@ msgstr ""
 #: crates/ui-egui/src/archicad/multiply/dialog.rs
 #: crates/ui-egui/src/archicad/multiply.rs
 #: crates/ui-egui/src/archicad/transform.rs
+#: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Multiply selection"
@@ -17310,6 +17343,10 @@ msgstr ""
 msgid "Not a key: \"{}\""
 msgstr ""
 
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Not a length:"
+msgstr ""
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Not a shortcuts file"
 msgstr ""
@@ -17752,6 +17789,7 @@ msgstr ""
 msgid "Object Parameters"
 msgstr ""
 
+#: crates/ui-egui/src/context/plan.rs
 #: crates/ui-egui/src/info_box.rs
 #: crates/ui-egui/src/objects.rs
 msgid "Object Settings"
@@ -17898,9 +17936,17 @@ msgstr "Desactivado: ningún agente puede acceder a esta ventana"
 msgid "Offset"
 msgstr "Desfase"
 
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Offset all edges"
+msgstr ""
+
 #: crates/ui-egui/src/editor/modify.rs
 #: crates/ui-egui/src/editor/views.rs
 msgid "Offset an object reference plane. The datum stays fixed."
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Offset edge"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -21202,6 +21248,7 @@ msgstr "Cota radial: elija un pilar redondo, un muro curvo, un círculo o un arc
 msgid "Radial gradient"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/draw.rs
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-egui/src/editor.rs
@@ -22008,6 +22055,10 @@ msgstr ""
 
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Remove matches from selection"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Remove node"
 msgstr ""
 
 #: crates/ui-egui/src/browser_org.rs
@@ -22851,6 +22902,7 @@ msgstr ""
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad/multiply/dialog.rs
 #: crates/ui-egui/src/archicad/transform.rs
+#: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/underlay.rs
@@ -23003,6 +23055,10 @@ msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 msgid "Round before summing"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Round the corner"
 msgstr ""
 
 #: crates/ui-egui/src/stairtype.rs
@@ -24088,6 +24144,7 @@ msgstr ""
 #: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/find_select/palette.rs
+#: crates/ui-egui/src/select_title_block.rs
 msgid "Selected"
 msgstr ""
 
@@ -26058,6 +26115,10 @@ msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Straight: the next stretch of the stair runs in a straight line"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Straighten edge"
 msgstr ""
 
 #: crates/ui-egui/src/background.rs
@@ -30145,6 +30206,7 @@ msgid "Vertical mullions"
 msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/context/plan.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/underlay.rs
@@ -31265,6 +31327,7 @@ msgstr ""
 msgid "X axis"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/tracker.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "X coordinate"
 msgstr ""
@@ -31288,6 +31351,7 @@ msgstr ""
 msgid "Y axis"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/tracker.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Y coordinate"
 msgstr ""
@@ -36531,4 +36595,7 @@ msgstr "Superior"
 #~ msgstr ""
 #: crates/ui-egui/src/drawing_manager/panel.rs
 #~ msgid "Drawing Name"
+#~ msgstr ""
+#: crates/ui-egui/src/canvas/slab.rs
+#~ msgid "Insert boundary node"
 #~ msgstr ""

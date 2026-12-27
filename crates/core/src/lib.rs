@@ -5,9 +5,9 @@
 pub use openarchistudio_exchange::curve_struct;
 pub use openarchistudio_exchange::{
     adaptive, align, alignment, assets, background_grid, bath, bounds, building_demand, cad, chain, cloud, component_geometry, conduit,
-    coordinates, crosscheck, crs, curtain, curves, demand, derived, dims, dims3d, dps, dr, drainage, draw, drawing_plane, dxf, electrical,
-    elevation_types, entrance, export, falls, favorites, fills, fixtures, font, geom, gltf, glue, graphic_overrides, graphics, grids,
-    handles, headings, hosting, hydrant, ids, ifc, imported, insert, language, lenient, library, lines, link, loads, map, massing,
+    contour, coordinates, crosscheck, crs, curtain, curves, demand, derived, dims, dims3d, dps, dr, drainage, draw, drawing_plane, dxf,
+    electrical, elevation_types, entrance, export, falls, favorites, fills, fixtures, font, geom, gltf, glue, graphic_overrides, graphics,
+    grids, handles, headings, hosting, hydrant, ids, ifc, imported, insert, language, lenient, library, lines, link, loads, map, massing,
     materials, memory, mesh_in, model, nbr5410, network, ods, oracles, orient, osm, paint, panel_schedule, pat, pdf, pdf_in, pen, pen_sets,
     phasing, places, plumbing, printset, profiles, progress, project_file, quantities, railings, ral, ramps, rebar, rebar_detail,
     reinforce, render, renovation, reservoir, runs, scale, schedule, selection, shared, shared_parameters, sheet, shell, shells, shortcuts,

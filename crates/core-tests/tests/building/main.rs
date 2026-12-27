@@ -16,6 +16,7 @@ mod codes_matrix_tests;
 mod codes_tests;
 mod conduit_tests;
 mod constraints_tests;
+mod contour_tests;
 mod coordinates_io_tests;
 mod coordinates_tests;
 mod demand_tests;
