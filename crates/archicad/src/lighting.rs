@@ -10,6 +10,47 @@ use std::collections::BTreeMap;
 
 type Colour = [u8; 3];
 
+#[derive(Default)]
+struct Tones {
+    measured: BTreeMap<Colour, f64>,
+    base_fill: bool,
+}
+
+impl Tones {
+    fn add(&mut self, v: Data<'_>, component: bool, base: Colour, tone: Colour, area: f64) {
+        // A projected object can repeat its unlit material on every face.
+        // Check the full 16-bit channels. A lit face may happen to have
+        // the same high bytes as the material. Many copies of a flat object
+        // must not outweigh a measured response at this incidence.
+        if component && tone == base && v.0.get(37..43) == Some(&[base[0], base[0], base[1], base[1], base[2], base[2]]) {
+            self.base_fill = true;
+        } else {
+            *self.measured.entry(tone).or_default() += area;
+        }
+    }
+
+    fn response(&self, base: Colour) -> Option<f64> {
+        // Prefer the darker sample for two superimposed rings of equal area.
+        self.measured
+            .iter()
+            .rev()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .and_then(|(&tone, _)| gain(base, tone))
+            .or_else(|| if self.base_fill { gain(base, base) } else { None })
+    }
+}
+
+// Ignore clipped channels and avoid coloured graphic overrides.
+fn gain(base: Colour, tone: Colour) -> Option<f64> {
+    let mut gains = base
+        .into_iter()
+        .zip(tone)
+        .filter(|(b, c)| *b > 40 && *c < 254)
+        .map(|(b, c)| f64::from(c) / (255. * (f64::from(b) / 255.).powf(0.8)));
+    let gain = gains.next()?;
+    ((0.43..=1.45).contains(&gain) && gains.all(|v| (v - gain).abs() <= 0.05)).then_some(gain)
+}
+
 /// A flat face whose edges project along exactly two model axes. Reject
 /// oblique contours, holes, ambiguous projections and degenerate rings.
 fn face(data: Data<'_>, n: usize, axes: [P2; 3]) -> Option<(usize, f64)> {
@@ -103,7 +144,7 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
     let back = unit(cross(r, u));
     // Resolve each surface in its own frame. A cabinet and the pieces
     // inside it can have slightly different rotations in the same view.
-    let mut weights = BTreeMap::<(Colour, i32, bool), BTreeMap<Colour, f64>>::new();
+    let mut weights = BTreeMap::<(Colour, i32, bool), Tones>::new();
     for key in db.many(owner, "document-element") {
         let record = db.get(key);
         let Some(element) = super::views::linked_model(db, record).and_then(|g| m.elements.get(g)) else { continue };
@@ -120,7 +161,7 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
                     return;
                 }
                 let incidence = (facing.signum() * dot(normal, sun) * 100_000.).round() as i32;
-                *weights.entry((mat.color, incidence, false)).or_default().entry(target).or_default() += area;
+                weights.entry((mat.color, incidence, false)).or_default().add(v, false, mat.color, target, area);
             });
             continue;
         }
@@ -193,24 +234,54 @@ pub(super) fn samples(db: &Records, owner: Data<'_>, m: &Model, [r, u]: [P3; 2],
             };
             let Some(color) = color else { return };
             let incidence = (facing.signum() * dot(basis[j], sun) * 100_000.).round() as i32;
-            *weights.entry((color, incidence, up)).or_default().entry(target).or_default() += area;
+            weights.entry((color, incidence, up)).or_default().add(v, matches!(element, Element::Component(_)), color, target, area);
         });
     }
     let mut out = Vec::new();
     for ((base, incidence, up), tones) in weights {
-        // Prefer the darker sample for two superimposed rings of equal
-        // area. Ignore clipped channels and avoid coloured graphic overrides.
-        let Some((&tone, _)) = tones.iter().rev().max_by(|a, b| a.1.total_cmp(b.1)) else { continue };
-        let mut gains = base
-            .into_iter()
-            .zip(tone)
-            .filter(|(b, c)| *b > 40 && *c < 254)
-            .map(|(b, c)| f64::from(c) / (255. * (f64::from(b) / 255.).powf(0.8)));
-        let Some(gain) = gains.next() else { continue };
-        if !(0.43..=1.45).contains(&gain) || gains.any(|v| (v - gain).abs() > 0.05) {
-            continue;
-        }
+        let Some(gain) = tones.response(base) else { continue };
         out.push(LightSample { base, incidence: f64::from(incidence) / 100_000., up, gain });
     }
     out
+}
+
+#[test]
+fn lighting_tones_repeated_object_fills_do_not_displace_a_directional_sample() {
+    let base = [172, 168, 160];
+    let dark = [136, 133, 129];
+    let mut v = [0; 43];
+    v[37..].copy_from_slice(&[172, 172, 168, 168, 160, 160]);
+    let mut tones = Tones::default();
+    tones.add(Data(&v), true, base, base, 100.);
+    assert_eq!(tones.response(base), gain(base, base));
+    v[37..].copy_from_slice(&[15, 136, 19, 133, 28, 129]);
+    tones.add(Data(&v), false, base, dark, 2.);
+    let response = tones.response(base).unwrap();
+    assert_eq!(Some(response), gain(base, dark));
+    assert!(response < 0.8);
+}
+
+#[test]
+fn lighting_tones_preserve_real_samples_with_the_same_high_bytes_and_equal_area_order() {
+    let base = [164; 3];
+    let mut v = [164; 43];
+    let mut tones = Tones::default();
+    tones.add(Data(&v), false, base, base, 2.);
+    v[39] -= 1;
+    tones.add(Data(&v), true, base, base, 2.);
+    tones.add(Data(&v), false, base, [139; 3], 3.);
+    assert_eq!(tones.response(base), gain(base, base));
+    tones.add(Data(&v), false, base, [139; 3], 1.);
+    assert_eq!(tones.response(base), gain(base, [139; 3]));
+}
+
+#[test]
+fn lighting_tones_ignore_tinted_overrides_and_never_resurrect_a_clipped_sample() {
+    let mut tones = Tones::default();
+    tones.add(Data(&[160; 43]), true, [160; 3], [160; 3], 30.);
+    tones.add(Data(&[]), false, [160; 3], [50, 180, 90], 1.);
+    assert_eq!(tones.response([160; 3]), gain([160; 3], [160; 3]));
+    let mut clipped = Tones::default();
+    clipped.add(Data(&[255; 43]), true, [255; 3], [255; 3], 1.);
+    assert!(clipped.response([255; 3]).is_none());
 }

@@ -42,6 +42,23 @@ fn plan_text_curved_frame_keeps_dynamic_arc_ends_within_the_formula_limit() {
     assert!(b.shared.list.borrow().iter().any(|(_, v)| v.contains("Width")));
 }
 
+#[test]
+fn tangent_step_keeps_both_variable_axes_without_expanding_their_squares() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let x = ["Width/8"; 35].join("+");
+    let y = ["Height/8"; 35].join("+");
+    let path = Path { place: Some(["0".into(), "0".into()]), heading: Some([x.clone(), y.clone()]), ..Default::default() };
+    let end = path.onward(300, &["Depth".into(), "0".into()], &b).unwrap().unwrap();
+    let names = b.shared.list.borrow();
+    assert_eq!(names[0].1, x);
+    assert_eq!(names[1].1, y);
+    for value in &end {
+        assert!(value.len() <= 900 && value.contains("Depth") && value.contains("sqrt("));
+        assert!(value.contains(&names[0].0) && value.contains(&names[1].0));
+    }
+}
+
 fn delta(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
 }
@@ -176,7 +193,19 @@ impl Path {
             _ => match (&self.heading, self.tangent) {
                 (_, Some(way)) => unit(way)?.map(|part| product(&p[0], &part.to_string())),
                 (Some(way), None) => {
-                    let size = b.shared.keep(format!("sqrt({})", dot(way, way)))?;
+                    // A tangent after successive arcs may fit on each axis,
+                    // while squaring both inline would exceed the formula limit.
+                    let norm = |v: &Place| format!("sqrt({})", dot(v, v));
+                    let mut size = norm(way);
+                    let short;
+                    let way = if b.shared.on && size.len() > 900 {
+                        short = [b.shared.keep(way[0].clone())?, b.shared.keep(way[1].clone())?];
+                        size = norm(&short);
+                        &short
+                    } else {
+                        way
+                    };
+                    let size = b.shared.keep(size)?;
                     way.each_ref().map(|part| format!("({})/({size})", product(part, &p[0])))
                 }
                 _ => return Err("missing polygon tangent".into()),

@@ -9731,8 +9731,10 @@ impl Model {
                 let ((v, _, f), (whole, _, face)) = (measured(body, 0., Some(&edges)), measured(&cut_body(&[]), 0., Some(&edges)));
                 ((whole - v) - (face.abs() - f.abs()) * thickness).abs() > 1e-6 * whole
             });
+        let gross = walls::body_prisms(self, id, None, false, true, purpose);
+        let stepped = stepped || (matches!(purpose, walls::Purpose::Model) && walls::rebated_top(self, w, &gross));
         let exterior = walls::exterior_segments(self, w, purpose, stepped);
-        let gross = walls::body_prisms(self, id, None, false, true, purpose)
+        let gross = gross
             .into_iter()
             .map(|prism| {
                 if let Some(edges) = &exterior {

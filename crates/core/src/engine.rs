@@ -380,6 +380,12 @@ pub fn touches_files(cmd: &Command, params: &Value) -> Option<Files> {
         Files::Read => Some(Files::Read),
         Files::Write => Some(Files::Write),
         Files::Conditional => {
+            // Listing checks linked images on disk. Refreshing can reuse a saved
+            // link even without a path. An internal view never follows a link.
+            if cmd.id == "drawing_update" {
+                let action = params.get("action").and_then(Value::as_str);
+                return (given("path") || action == Some("list") || (action == Some("update") && !given("view"))).then_some(Files::Read);
+            }
             // A texture's picture is a file of its own, nested in the material's parameters.
             let texture = params.get("texture").is_some_and(|t| t.get("path").is_some_and(|p| !p.is_null()));
             // The favorites are a file of their own: saving, loading or deleting one writes it, listing only reads it.

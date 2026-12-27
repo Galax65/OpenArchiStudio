@@ -1008,6 +1008,56 @@ pub(crate) fn stepped_cut(m: &Model, w: &Wall, voids: &[Vec<[crate::view3d::P3; 
         })
 }
 
+/// A slab can sit partway into a wall across its entire length. One
+/// side still has its whole upper edge, the other ends lower. Inspect
+/// the gross prisms after the priority cuts, before removing openings.
+pub(crate) fn rebated_top(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
+    if w.takeoff_order.is_none()
+        || w.arc != 0.
+        || w.slant != 0.
+        || w.panel_of.is_some()
+        || w.attach_top.is_some()
+        || w.attach_base.is_some()
+        || !w.profile.is_empty()
+        || !w.plan_profile.is_empty()
+        || !w.contacts.is_empty()
+        || !w.solid_cuts.is_empty()
+        || parts.len() < 2
+    {
+        return false;
+    }
+    const EPS: f64 = 0.001;
+    let (outer, inner) = faces(m, w);
+    let top = m.own_top(w);
+    let axis = w.axis();
+    let length = axis.length();
+    let mut upper = [0.; 2];
+    let mut lower = [false; 2];
+    for p in parts {
+        if p.section_skin.is_some() || p.top.g != P2(0., 0.) {
+            return false;
+        }
+        let high = (p.top.at(w.start) - top).abs() <= EPS;
+        for (a, b) in geom::ring_edges(&p.ring) {
+            let (s, u) = axis.station(a);
+            let (t, v) = axis.station(b);
+            if s.min(t) < -EPS || s.max(t) > length + EPS {
+                return false;
+            }
+            for (i, face) in [outer, inner].into_iter().enumerate() {
+                if (u - face).abs() <= EPS && (v - face).abs() <= EPS {
+                    if high {
+                        upper[i] += (t - s).abs();
+                    } else {
+                        lower[i] = true;
+                    }
+                }
+            }
+        }
+    }
+    [0, 1].into_iter().any(|i| (upper[i] - length).abs() <= EPS && upper[1 - i] <= EPS && lower[1 - i])
+}
+
 pub(crate) fn exterior_segments(m: &Model, w: &Wall, purpose: Purpose, stepped: bool) -> Option<Vec<Finish>> {
     let d = w.end - w.start;
     let axis = d.unit();
@@ -2577,13 +2627,9 @@ fn measured_step(m: &Model, id: Id, end: bool, at: &[Arm], plain: impl Fn(&Wall)
 /// The continuation covers the interior part of the end face and the
 /// transverse wall covers the rest. The hub of the three centre lines
 /// lies behind the shared plane and must not extend the takeoff there.
-fn flush_turn(m: &Model, me: &Arm, run: &Arm, arms: &[Arm]) -> bool {
+fn flush_turn(m: &Model, me: &Arm, run: &Arm, turn: &Arm) -> bool {
     const EPS: f64 = 0.001;
-    if arms.len() != 3 || run.thick + TOL >= me.thick || me.at_end == run.at_end {
-        return false;
-    }
-    let Some(turn) = arms.iter().find(|a| !a.mine && a.id != run.id) else { return false };
-    if (turn.thick - run.thick).abs() > EPS || turn.way.dot(me.way).abs() > 1e-6 {
+    if run.thick + TOL >= me.thick || me.at_end == run.at_end || turn.way.dot(me.way).abs() > 1e-6 {
         return false;
     }
     let (Some(w), Some(r), Some(t)) = (m.wall(me.id), m.wall(run.id), m.wall(turn.id)) else { return false };
@@ -2600,6 +2646,35 @@ fn flush_turn(m: &Model, me: &Arm, run: &Arm, arms: &[Arm]) -> bool {
     inner.dist(inside) <= EPS
         && seam.dist(if turn.at_end { t.end } else { t.start }) <= EPS
         && geom::dist_to_segment(outer, t.start, t.end) <= EPS
+}
+
+/// Two runs start at the seam in the face of a short, broad return.
+/// The return sits entirely behind their joint. It has no share of
+/// their corner, which follows the ordinary thickness and order rules.
+fn flush_starts(m: &Model, arms: &[Arm], plain: impl Fn(&Wall) -> bool) -> bool {
+    let Some(broad) = arms.iter().find(|a| a.at_end && !a.mine) else { return false };
+    let mut starts = arms.iter().filter(|a| !a.at_end);
+    let (Some(a), Some(b)) = (starts.next(), starts.next()) else { return false };
+    let (run, turn) = if broad.way.dot(a.way) < broad.way.dot(b.way) { (a, b) } else { (b, a) };
+    if run.way.dot(broad.way) >= 0. || run.way.cross(broad.way).abs() > 1e-6 || run.way.cross(turn.way) <= 0. {
+        return false;
+    }
+    let Some(w) = m.wall(broad.id) else { return false };
+    let [skin] = m.type_layers("wall", &w.type_name) else { return false };
+    let reach = run.thick.max(turn.thick);
+    arms.iter().all(|a| {
+        m.wall(a.id).is_some_and(|o| {
+            let len = o.start.dist(o.end);
+            plain(o)
+                && !a.through
+                && !a.butts
+                && o.takeoff_order.is_some()
+                && o.contacts.iter().all(|&g| m.elements.get(g).is_some_and(|e| e.column().is_some()))
+                && o.solid_cuts.is_empty()
+                && matches!(m.type_layers("wall", &o.type_name), [layer] if layer.material == skin.material)
+                && if a.at_end { len <= a.thick + TOL } else { len > reach + TOL }
+        })
+    }) && flush_turn(m, broad, run, turn)
 }
 
 fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
@@ -2665,6 +2740,9 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     if let Some(position) = merge_linked_arm(m, &mut arms, plain) {
         rank = position;
     }
+    if !end && arms.len() == 3 && flush_starts(m, &arms, plain) {
+        arms.retain(|a| !a.at_end);
+    }
     let me = arms.iter().find(|a| a.mine)?;
     let mut thickness = me.thick;
     if arms.len() == 4
@@ -2714,8 +2792,11 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
                 cross = true;
             } else if me.way.dot(a.way) < 0. && me.way.cross(a.way).abs() < 1e-6 {
                 let other = m.wall(a.id)?;
-                if other.start.dist(other.end) > a.thick + TOL && !flush_turn(m, me, a, &arms) {
-                    return None;
+                if other.start.dist(other.end) > a.thick + TOL {
+                    let turn = arms.iter().find(|b| !b.mine && b.id != a.id)?;
+                    if arms.len() != 3 || (turn.thick - a.thick).abs() > 0.001 || !flush_turn(m, me, a, turn) {
+                        return None;
+                    }
                 }
                 continuation = true;
             } else {

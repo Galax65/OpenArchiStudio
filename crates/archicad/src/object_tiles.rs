@@ -282,102 +282,107 @@ pub(super) fn prepare(
     Ok(pending)
 }
 
-#[test]
-fn part_picture_choice_requires_all_images_and_remains_editable_after_reload() {
-    use openarchistudio_core::object::ObjectDefinition;
-    let mut model = Model::new("Studio");
-    let mut row = json!({
-        "whole":true,"definition":{"category":"generic","library_id":"gsm.panel","types":{"Standard":{}},
-        "parameters":[{"name":"Shade","kind":"integer","value":2,"input":{"id":"shade","choices":[2,5]}}],
-        "forms":[{"profile":[[0,0],[40,0],[40,30],[0,30]],"from":0,"to":4,
-                "material":"","tint":{"rgb":[0.2,0.2,0.2]}}]},
-        "surface_tiles":[{"input":"Shade","forms":[0],"tiles":[
-            {"file":"navy","size":[800,900],"color":[51,51,51],"index":2},
-            {"file":"linen","size":[1200,1100],"color":[51,51,51],"index":5}]}]
-    });
-    let mut images = Images::default();
-    let sample = |name: &str, red| {
-        let mut map = tiny_skia::Pixmap::new(2, 2).unwrap();
-        map.fill(tiny_skia::Color::from_rgba8(red, 30, 40, 255));
-        Picture::import(name, &map.encode_png().unwrap()).unwrap()
-    };
-    images.add(&model, "navy".into(), sample("navy", 10));
-    let before = row.clone();
-    let count = model.materials.len();
-    let mut pending = Pending { capacity: 2, ..Default::default() };
-    assert!(apply(&mut pending, &model, &mut row, &images, false).is_some());
-    assert_eq!(row, before);
-    assert_eq!(model.materials.len(), count);
-    images.add(&model, "linen".into(), sample("linen", 210));
-    row["definition"]["parameters"][0]["input"]["choices"] = json!([2, 5, 7]);
-    let incomplete = row.clone();
-    assert!(apply(&mut pending, &model, &mut row, &images, false).is_some());
-    assert_eq!(row, incomplete);
-    row = before;
-    let issue = apply(&mut pending, &model, &mut row, &images, false);
-    assert!(issue.is_none(), "{issue:?}");
-    let mut selected = ObjectDefinitions::default();
-    selected.place(None, (0, &row["definition"]), BTreeMap::new(), &[40., 30., 4.], ("component", 1, json!({})));
-    pending.install(&mut model, &selected);
-    assert_eq!(model.materials.len(), count + 2);
-    let def: ObjectDefinition = serde_json::from_slice(&serde_json::to_vec(&row["definition"]).unwrap()).unwrap();
-    def.check(&|name| model.materials.contains_key(name)).unwrap();
-    let piece = |shade| {
-        let values = def.values("Standard", &BTreeMap::from([("Shade".into(), json!(shade))])).unwrap();
-        def.pieces(&values).unwrap().remove(0)
-    };
-    let (a, b) = (piece(2), piece(5));
-    assert_eq!(a.tris, b.tris);
-    assert_ne!(a.material, b.material);
-    for (name, file, mm) in [(&a.material, "navy", [800., 900.]), (&b.material, "linen", [1200., 1100.])] {
-        let texture = model.materials[name].texture.as_ref().unwrap();
-        texture.check(&model.images).unwrap();
-        assert_eq!(texture.image, images.names[file]);
-        assert_eq!(texture.size, mm);
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[test]
-fn part_picture_reserves_sheet_slots_and_only_publishes_accepted_placements() {
-    use library_objects::{Attributes, LibraryObjects, Stand};
-    let jpeg = include_bytes!("../../formats/testdata/gradient.jpg");
-    let original = json!({
-        "whole":true,"definition":{"name":"Screen","category":"generic","library_id":"gsm.screen","types":{},
-        "parameters":[],"forms":[{"profile":[[0,0],[40,0],[40,30],[0,30]],"from":0,"to":4,
-                     "material":"","tint":{"rgb":[0.2,0.2,0.2]}}]},
-        "surface_tiles":[{"input":"","forms":[0],"tiles":[{"file":"cloth","size":[800,900],"color":[51,51,51]}]}]
-    });
-    let none = HashMap::new();
-    let attributes = Attributes { surfaces: &none, lines: &none, fills: &none };
-    let size = [40., 30., 4.];
-    let mut model = Model::new("Studio");
-    let counts = (model.images.len(), model.materials.len());
-    for (free, fits) in [(0, true), (1, false), (1, true)] {
-        let mut parts =
-            PlacedParts::from([(("guid".into(), "revision".into()), vec![(original.clone(), BTreeMap::from([(1, BTreeMap::new())]))])]);
-        let mut report = Compatibility::default();
-        let files = Pictures::from([("cloth".into(), jpeg.to_vec())]);
-        let reserved = MAX_IMAGES - counts.0 - free;
-        let pending = prepare(&model, &mut parts, files, reserved, &mut report, |_| None, || Ok(())).unwrap();
-        if free == 0 {
-            assert_eq!(parts.values().next().unwrap()[0].0, original);
-            assert!(!report.partial.is_empty());
-        } else {
-            assert!(report.partial.is_empty());
-        }
-        let mut library = LibraryObjects::new(parts, |_| None);
+    #[test]
+    fn part_picture_choice_requires_all_images_and_remains_editable_after_reload() {
+        use openarchistudio_core::object::ObjectDefinition;
+        let mut model = Model::new("Studio");
+        let mut row = json!({
+            "whole":true,"definition":{"category":"generic","library_id":"gsm.panel","types":{"Standard":{}},
+            "parameters":[{"name":"Shade","kind":"integer","value":2,"input":{"id":"shade","choices":[2,5]}}],
+            "forms":[{"profile":[[0,0],[40,0],[40,30],[0,30]],"from":0,"to":4,
+                    "material":"","tint":{"rgb":[0.2,0.2,0.2]}}]},
+            "surface_tiles":[{"input":"Shade","forms":[0],"tiles":[
+                {"file":"navy","size":[800,900],"color":[51,51,51],"index":2},
+                {"file":"linen","size":[1200,1100],"color":[51,51,51],"index":5}]}]
+        });
+        let mut images = Images::default();
+        let sample = |name: &str, red| {
+            let mut map = tiny_skia::Pixmap::new(2, 2).unwrap();
+            map.fill(tiny_skia::Color::from_rgba8(red, 30, 40, 255));
+            Picture::import(name, &map.encode_png().unwrap()).unwrap()
+        };
+        images.add(&model, "navy".into(), sample("navy", 10));
+        let before = row.clone();
+        let count = model.materials.len();
+        let mut pending = Pending { capacity: 2, ..Default::default() };
+        assert!(apply(&mut pending, &model, &mut row, &images, false).is_some());
+        assert_eq!(row, before);
+        assert_eq!(model.materials.len(), count);
+        images.add(&model, "linen".into(), sample("linen", 210));
+        row["definition"]["parameters"][0]["input"]["choices"] = json!([2, 5, 7]);
+        let incomplete = row.clone();
+        assert!(apply(&mut pending, &model, &mut row, &images, false).is_some());
+        assert_eq!(row, incomplete);
+        row = before;
+        let issue = apply(&mut pending, &model, &mut row, &images, false);
+        assert!(issue.is_none(), "{issue:?}");
         let mut selected = ObjectDefinitions::default();
-        let bounds = (!fits).then_some([10., 50., 0., 30.]);
-        let stand = Stand { at: [0.; 2], angle: 0., mirrored: false, size, bounds };
-        let taken = library.take(1, &stand, None, &attributes);
-        assert_eq!(taken.is_some(), fits);
-        if let Some(taken) = taken {
-            let def = library.definition(taken.definition);
-            selected.place(None, (taken.definition, def), taken.values, &size, ("component", 1, json!({})));
-        }
+        selected.place(None, (0, &row["definition"]), BTreeMap::new(), &[40., 30., 4.], ("component", 1, json!({})));
         pending.install(&mut model, &selected);
-        let extra = usize::from(free > 0 && fits);
-        assert_eq!((model.images.len(), model.materials.len()), (counts.0 + extra, counts.1 + extra));
+        assert_eq!(model.materials.len(), count + 2);
+        let def: ObjectDefinition = serde_json::from_slice(&serde_json::to_vec(&row["definition"]).unwrap()).unwrap();
+        def.check(&|name| model.materials.contains_key(name)).unwrap();
+        let piece = |shade| {
+            let values = def.values("Standard", &BTreeMap::from([("Shade".into(), json!(shade))])).unwrap();
+            def.pieces(&values).unwrap().remove(0)
+        };
+        let (a, b) = (piece(2), piece(5));
+        assert_eq!(a.tris, b.tris);
+        assert_ne!(a.material, b.material);
+        for (name, file, mm) in [(&a.material, "navy", [800., 900.]), (&b.material, "linen", [1200., 1100.])] {
+            let texture = model.materials[name].texture.as_ref().unwrap();
+            texture.check(&model.images).unwrap();
+            assert_eq!(texture.image, images.names[file]);
+            assert_eq!(texture.size, mm);
+        }
     }
-    assert!(model.images.values().any(|picture| picture.file() == jpeg));
+
+    #[test]
+    fn part_picture_reserves_sheet_slots_and_only_publishes_accepted_placements() {
+        use library_objects::{Attributes, LibraryObjects, Stand};
+        let jpeg = include_bytes!("../../formats/testdata/gradient.jpg");
+        let original = json!({
+            "whole":true,"definition":{"name":"Screen","category":"generic","library_id":"gsm.screen","types":{},
+            "parameters":[],"forms":[{"profile":[[0,0],[40,0],[40,30],[0,30]],"from":0,"to":4,
+                         "material":"","tint":{"rgb":[0.2,0.2,0.2]}}]},
+            "surface_tiles":[{"input":"","forms":[0],"tiles":[{"file":"cloth","size":[800,900],"color":[51,51,51]}]}]
+        });
+        let none = HashMap::new();
+        let attributes = Attributes { surfaces: &none, lines: &none, fills: &none };
+        let size = [40., 30., 4.];
+        let mut model = Model::new("Studio");
+        let counts = (model.images.len(), model.materials.len());
+        for (free, fits) in [(0, true), (1, false), (1, true)] {
+            let mut parts =
+                PlacedParts::from([(("guid".into(), "revision".into()), vec![(original.clone(), BTreeMap::from([(1, BTreeMap::new())]))])]);
+            let mut report = Compatibility::default();
+            let files = Pictures::from([("cloth".into(), jpeg.to_vec())]);
+            let reserved = MAX_IMAGES - counts.0 - free;
+            let pending = prepare(&model, &mut parts, files, reserved, &mut report, |_| None, || Ok(())).unwrap();
+            if free == 0 {
+                assert_eq!(parts.values().next().unwrap()[0].0, original);
+                assert!(!report.partial.is_empty());
+            } else {
+                assert!(report.partial.is_empty());
+            }
+            let mut library = LibraryObjects::new(parts, |_| None);
+            let mut selected = ObjectDefinitions::default();
+            let bounds = (!fits).then_some([10., 50., 0., 30.]);
+            let stand = Stand { at: [0.; 2], angle: 0., mirrored: false, size, bounds };
+            let taken = library.take(1, &stand, None, &attributes);
+            assert_eq!(taken.is_some(), fits);
+            if let Some(taken) = taken {
+                let def = library.definition(taken.definition);
+                selected.place(None, (taken.definition, def), taken.values, &size, ("component", 1, json!({})));
+            }
+            pending.install(&mut model, &selected);
+            let extra = usize::from(free > 0 && fits);
+            assert_eq!((model.images.len(), model.materials.len()), (counts.0 + extra, counts.1 + extra));
+        }
+        assert!(model.images.values().any(|picture| picture.file() == jpeg));
+    }
 }

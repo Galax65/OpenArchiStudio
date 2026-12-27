@@ -234,9 +234,9 @@ fn nested_tool(form: &Value) -> bool {
     form.get("void").is_some() && form.get("group").is_some()
 }
 
-/// Can these tools keep their original clipping planes and their addresses?
-/// All members of each group must precede every plane that names it.
-fn plane_tools(others: &[Value]) -> bool {
+/// Can these tools keep their own trims without introducing another nesting level?
+/// All members of each group must precede every trimmer that names it.
+fn trimmable(others: &[Value], allow_finite: bool) -> bool {
     let mut groups = BTreeSet::new();
     let mut trimmed = BTreeSet::new();
     for form in others {
@@ -249,14 +249,17 @@ fn plane_tools(others: &[Value]) -> bool {
             continue;
         }
         let Some(targets) = form["cut_groups"].as_array() else { return false };
-        if targets.is_empty()
-            || form["cuts"] != "forms"
-            || !matches!(form["reach"].as_str(), Some("above" | "below"))
-            || !form.as_object().is_some_and(|o| {
-                o.keys().all(|k| {
-                    matches!(k.as_str(), "void" | "cuts" | "cut_groups" | "plane" | "from" | "to" | "reach" | "transforms" | "visible")
-                })
-            })
+        if targets.is_empty() || form["cuts"] != "forms" || form.get("inside").is_some() {
+            return false;
+        }
+        let finite = allow_finite && form.get("reach").is_none();
+        if !finite
+            && (!matches!(form["reach"].as_str(), Some("above" | "below"))
+                || !form.as_object().is_some_and(|o| {
+                    o.keys().all(|k| {
+                        matches!(k.as_str(), "void" | "cuts" | "cut_groups" | "plane" | "from" | "to" | "reach" | "transforms" | "visible")
+                    })
+                }))
         {
             return false;
         }
@@ -272,9 +275,8 @@ fn plane_tools(others: &[Value]) -> bool {
     groups == trimmed
 }
 
-/// A minus the union of clipped bodies. Intersect each blade with its own
-/// half-spaces in the kernel instead of copying A for every combination of
-/// portions outside the blades. A shared plane remains a single editable form.
+/// A minus the union of clipped bodies. Trim the blades in the kernel
+/// before subtracting them from A. Each shared void remains editable.
 fn bounded(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>) -> Result<Vec<Value>> {
     if forms.len() + others.len() > MAX_FORMS {
         return Err("group limit".into());
@@ -305,10 +307,19 @@ pub(super) fn difference(b: &mut Builder, forms: Vec<Value>, others: Vec<Value>)
     }
     // Keep the existing limit on the number of solid/void pairs.
     let (whole, cut): (Vec<_>, Vec<_>) = parted(&others)?;
-    // The branch probe counts individual combinations of trimming planes
-    // to estimate the cost of each switch. Share them in the final model.
-    if cut.len() > 1 && whole.is_empty() && plane_tools(&others) && !b.testing_branches() {
-        return bounded(b, forms, others);
+    if cut.len() > 1 && whole.is_empty() {
+        // Subtracting a body with n holes the long way copies the input
+        // n+1 times, adding one subtraction and two intersections per hole.
+        // On repeated differences the product can exceed the form budget
+        // even for a handful of tools. Keep their original voids instead.
+        let mut count = forms.len();
+        let overflow = cut.iter().any(|body| {
+            count = count * body.len() + 2 * body.len() - 1;
+            count > MAX_FORMS
+        });
+        if (overflow || !b.testing_branches()) && trimmable(&others, overflow) {
+            return bounded(b, forms, others);
+        }
     }
     if cut.len() > 1 {
         let mut made = if whole.is_empty() { forms } else { difference(b, forms, whole)? };

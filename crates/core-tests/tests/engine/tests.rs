@@ -147,6 +147,14 @@ fn a_conditional_command_says_which_parameters_reach_the_disk() {
     assert!(given("object", json!({"save": "door.oas"})), "an object written to a file");
     assert!(given("object", json!({"path": "door.oas"})), "an object read from a file");
     assert!(!given("object", json!({"category": "door"})), "an object made in the project");
+    let drawing = openarchistudio_core::engine::find("drawing_update").unwrap();
+    for params in [json!({"action":"list"}), json!({"action":"update","ids":[1]}), json!({"action":"update","path":"plan.pdf"})] {
+        assert_eq!(openarchistudio_core::engine::touches_files(drawing, &params), Some(openarchistudio_core::engine::Files::Read));
+    }
+    assert!(!given("drawing_update", json!({"action":"update","view":2,"ids":[1]})));
+    for action in ["store", "auto", "manual", "unlink"] {
+        assert!(!given("drawing_update", json!({"action":action,"ids":[1]})));
+    }
     // The binary writers: any path they take is a file they write.
     for id in ["schedule", "export_fill_patterns", "export_crosscheck"] {
         assert!(given(id, json!({"path": "out.bin"})), "`{id}` writes a file");

@@ -1939,7 +1939,7 @@ pub struct Form {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cuts: Option<Cuts>,
     /// A solid's group, or the distinct group of a bounded cutter trimmed
-    /// by subsequent planes. A plane names either solids or cutters.
+    /// by subsequent voids. A void names either solids or cutters.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
     /// The groups a void cuts, of the forms listed before it: none, all of them.
@@ -3867,7 +3867,7 @@ impl ObjectDefinition {
                 }
             }
         }
-        let trims = cutting::ToolPlanes::read(&self.forms)?;
+        let trims = cutting::ToolTrims::read(&self.forms)?;
         for (i, form) in self.forms.iter().enumerate() {
             let who = format!("form {}", i + 1);
             let ways = usize::from(form.boundary().next().is_some())
@@ -4645,9 +4645,10 @@ impl ObjectDefinition {
         // Each solid with the form it is of, and each void with how many solids precede it.
         let (mut solids, mut of, mut voids) = (Vec::new(), Vec::new(), Vec::new());
         let mut arrays = array::Budget::default();
-        let trims = cutting::ToolPlanes::read(&self.forms)?;
+        let mut finite = BTreeMap::new();
+        let trims = cutting::ToolTrims::read(&self.forms)?;
         for (i, form) in self.forms.iter().enumerate() {
-            if trims.planes.contains(&i) {
+            if trims.trimmers.contains(&i) {
                 continue;
             }
             if form.void && form.reach.is_some() {
@@ -4666,13 +4667,27 @@ impl ObjectDefinition {
                 }
                 of.resize(solids.len(), form);
             } else if form.cuts().forms() {
-                if let Some(planes) = trims.tools.get(&i) {
-                    for &j in planes {
-                        let plane = &self.forms[j];
-                        let reach = plane.reach.ok_or("missing clipping plane")?;
+                if let Some(indices) = trims.tools.get(&i) {
+                    for &j in indices {
+                        let trim = &self.forms[j];
                         let why = |e| format!("form {} trimming cutter {}: {e}", j + 1, i + 1);
-                        if let Some(mut half) = kernel.endless(self, plane, reach, &[&mut solid], values, read).map_err(why)? {
-                            kernel.cut(&mut solid, &mut half, cuts).map_err(why)?;
+                        // Half-spaces depend on the target's bounds. A finite
+                        // trimmer has the same shape for every target.
+                        if let Some(reach) = trim.reach {
+                            if let Some(mut half) = kernel.endless(self, trim, reach, &[&mut solid], values, read).map_err(why)? {
+                                kernel.cut(&mut solid, &mut half, cuts).map_err(why)?;
+                            }
+                        } else {
+                            let tool = match finite.entry(j) {
+                                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                                std::collections::btree_map::Entry::Vacant(entry) => {
+                                    let shape = kernel.form(self, trim, values, read).map_err(why)?;
+                                    entry.insert(shape.map(|s| kernel.cutter(s, false)))
+                                }
+                            };
+                            if let Some(tool) = tool {
+                                kernel.cut(&mut solid, tool, cuts).map_err(why)?;
+                            }
                         }
                     }
                 }

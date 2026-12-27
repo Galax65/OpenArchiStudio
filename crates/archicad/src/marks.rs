@@ -624,6 +624,104 @@ mod tests {
         }
     }
 
+    fn flush_starts(width: i32, shift: i32) -> (Session, [u64; 3]) {
+        let mut s = Session::new();
+        let ids = [
+            ("Run", 500, [[0, 0], [3200, 0]], [3, 3]),
+            ("Bend", width, [[0, 0], [0, 4300]], [1, 1]),
+            ("Wide", 1600, [[-250, 1100 + shift], [0, 1100 + shift]], [2, 2]),
+        ]
+        .map(|(name, width, points, order)| {
+            s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+            let args = json!({"type":name,"points":points,"height":2800,"location":"exterior-finish","takeoff_order":order});
+            s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap()
+        });
+        (s, ids)
+    }
+
+    #[test]
+    fn ordered_flush_starts_measure_a_common_seam_without_a_spur_or_notch() {
+        let (mut s, [run, bend, _]) = flush_starts(200, 0);
+        for (id, length, width) in [(run, 3200., 500.), (bend, 4300., 200.)] {
+            let q = s.model.quantities(id).unwrap();
+            assert!((q.areas.net - length * 2800.).abs() < 0.01);
+            assert!((q.volume - length * 2800. * width).abs() < 0.01);
+        }
+        s.execute("type", &json!({"category":"window","name":"Panel","width":800,"height":1000})).unwrap();
+        s.execute("window", &json!({"type":"Panel","wall":bend,"offset":2000})).unwrap();
+        let q = s.model.quantities(bend).unwrap();
+        assert!((q.areas.net - (4300. * 2800. - 800_000.)).abs() < 0.01);
+        assert!((q.volume - q.areas.net * 200.).abs() < 0.01);
+    }
+
+    #[test]
+    fn ordered_flush_starts_assign_equal_widths_by_order_only_once() {
+        let (s, [run, bend, _]) = flush_starts(500, 0);
+        for (id, length) in [(run, 2700.), (bend, 4800.)] {
+            let q = s.model.quantities(id).unwrap();
+            assert!((q.areas.net - length * 2800.).abs() < 0.01);
+            assert!((q.volume - length * 2800. * 500.).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn ordered_flush_starts_require_a_complete_end_face() {
+        for width in [200, 500] {
+            let (mut s, [run, bend, _]) = flush_starts(width, 10);
+            let before = [run, bend].map(|id| (id, s.model.quantities(id).unwrap()));
+            for (id, q) in before {
+                let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(id) else { panic!() };
+                w.takeoff_order = None;
+                s.model_mut().resolve();
+                let ordinary = s.model.quantities(id).unwrap();
+                assert_eq!((q.areas.net, q.volume), (ordinary.areas.net, ordinary.volume));
+            }
+        }
+    }
+
+    fn rebated_wall(y0: i32, y1: i32) -> (Session, u64) {
+        let mut s = Session::new();
+        s.execute("material", &json!({"name":"Stone finish","color":"#887766"})).unwrap();
+        for (category, name, t) in [("wall", "Masonry", 320), ("floor", "Deck", 200)] {
+            s.execute("material", &json!({"name":name,"building":{"finish":"Stone finish","priority":420,"foreground":1}})).unwrap();
+            let layers = json!([{"function":"structure","thickness":t,"material":name}]);
+            s.execute("type", &json!({"category":category,"name":name,"layers":layers})).unwrap();
+        }
+        let wall = json!({"type":"Masonry","points":[[0,0],[4200,0]],"height":2800,"location":"exterior-finish","takeoff_order":[2,1]});
+        let id = s.execute("wall", &wall).unwrap()["ids"][0].as_u64().unwrap();
+        s.execute("type", &json!({"category":"window","name":"Panel","width":1000,"height":1300,"sill":500})).unwrap();
+        s.execute("window", &json!({"type":"Panel","wall":id,"offset":2100})).unwrap();
+        let slab = json!({"type":"Deck","boundary":[[-100,y0],[4300,y0],[4300,y1],[-100,y1]],"offset":2900});
+        s.execute("floor", &slab).unwrap();
+        (s, id)
+    }
+
+    #[test]
+    fn ordered_rebate_takeoff_measures_the_outer_face_on_either_side_of_a_seat() {
+        for (y0, y1, depth, outer_height) in [(-80, 500, 80., 2700.), (-500, -80, 240., 2800.), (-500, 500, 320., 2700.)] {
+            let (s, id) = rebated_wall(y0, y1);
+            let q = s.model.quantities(id).unwrap();
+            assert!((q.areas.net - (4200. * outer_height - 1_300_000.)).abs() < 0.01);
+            assert!((q.areas.openings - 1_300_000.).abs() < 0.01);
+            assert!((q.volume - ((4200. * 2800. - 1_300_000.) * 320. - 4200. * depth * 100.)).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn ordered_rebate_takeoff_follows_live_construction_priority() {
+        let (mut s, id) = rebated_wall(-80, 500);
+        let area = |s: &Session| s.model.quantities(id).unwrap().areas.net;
+        let full = 4200. * 2800. - 1_300_000.;
+        let cut = full - 4200. * 100.;
+        assert!((area(&s) - cut).abs() < 0.01);
+        s.execute("material", &json!({"name":"Deck","building":{"finish":"Stone finish","priority":419,"foreground":1}})).unwrap();
+        assert!((area(&s) - full).abs() < 0.01);
+        s.execute("undo", &json!({})).unwrap();
+        assert!((area(&s) - cut).abs() < 0.01);
+        s.execute("redo", &json!({})).unwrap();
+        assert!((area(&s) - full).abs() < 0.01);
+    }
+
     fn overlapping_walls() -> (Session, [u64; 5]) {
         let mut s = Session::new();
         for (name, width) in [("Stem", 300), ("Deep", 1600), ("Across", 500), ("Above", 400)] {

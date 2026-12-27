@@ -1679,6 +1679,26 @@ fn the_inputs_choose_how_often_a_loop_goes_round() {
 }
 
 #[test]
+fn bounded_group_difference_reuses_a_finite_trim_instead_of_expanding_all_holes() {
+    let mut setup = String::from("group \"frame\"\nblock 3, 2, 2\nendgroup\ngroup \"blades\"\n");
+    for i in 0..12 {
+        setup.push_str(&format!("addx {i} * 0.2\nblock 0.1,1,1\ndel 1\n"));
+    }
+    setup.push_str("endgroup\ngroup \"slot\"\naddz 0.2\nblock 3,2,0.3\ndel 1\nendgroup\n");
+    setup.push_str("placegroup subgroup(\"frame\",subgroup(\"blades\",\"slot\"))");
+    let mut forms = model(&setup);
+    cut::settle(&mut forms);
+    assert_eq!(forms.len(), 14);
+    let slot = &forms[13];
+    assert!(slot.get("reach").is_none());
+    assert_eq!(slot["void"], true);
+    for blade in &forms[1..13] {
+        assert_eq!(blade["cut_groups"][0], forms[0]["group"]);
+        assert!(slot["cut_groups"].as_array().unwrap().contains(&blade["group"]));
+    }
+}
+
+#[test]
 fn bounded_group_difference_keeps_each_body_and_its_original_cutting_planes_once() {
     let mut setup = String::from("group \"frame\"\nblock 3, 2, 2\nendgroup\ngroup \"openings\"\ncutplane 1,1,1,0\n");
     for i in 0..12 {

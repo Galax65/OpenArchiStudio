@@ -28,16 +28,16 @@ impl Reach {
     }
 }
 
-/// A bounded subtraction may have its own cutting planes. Resolve those
+/// A bounded subtraction may itself be cut by planes or finite voids. Resolve those
 /// names once, before visibility removes individual members of a group.
-/// Only one level is valid: plane -> finite cutter -> solid.
+/// Only one level is valid: trimmer -> finite cutter -> solid.
 #[derive(Default)]
-pub(super) struct ToolPlanes {
+pub(super) struct ToolTrims {
     pub(super) tools: BTreeMap<usize, Vec<usize>>,
-    pub(super) planes: BTreeSet<usize>,
+    pub(super) trimmers: BTreeSet<usize>,
 }
 
-impl ToolPlanes {
+impl ToolTrims {
     pub(super) fn read(forms: &[Form]) -> Result<Self, String> {
         let mut plan = Self::default();
         if !forms.iter().any(|f| f.void && !f.group.is_empty()) {
@@ -57,34 +57,32 @@ impl ToolPlanes {
             if !f.cut_groups.iter().any(|g| names.contains_key(g.as_str())) {
                 continue;
             }
-            if !f.void
-                || f.cuts() != Cuts::Forms
-                || !f.group.is_empty()
-                || f.inside
-                || !matches!(f.reach, Some(Reach::Above | Reach::Below))
-                || f.boundary().next().is_some()
-                || !f.mesh.is_empty()
-                || f.polyhedron.is_some()
-            {
-                return Err(format!("form {}: only an unbounded plane can trim a named cutter", i + 1));
+            // A finite trimmer is an ordinary subtractive void, with no
+            // group of its own. Endless trimmers must be pure half-spaces.
+            let half_space = matches!(f.reach, Some(Reach::Above | Reach::Below))
+                && f.boundary().next().is_none()
+                && f.mesh.is_empty()
+                && f.polyhedron.is_none();
+            if !f.void || f.cuts() != Cuts::Forms || !f.group.is_empty() || f.inside || f.reach.is_some() && !half_space {
+                return Err(format!("form {}: trim a named cutter with an unnamed finite void or a half-space", i + 1));
             }
             let mut seen = BTreeSet::new();
             for name in &f.cut_groups {
                 let Some(tools) = names.get(name.as_str()) else {
-                    return Err(format!("form {}: a plane trimming cutters cannot also target group `{name}`", i + 1));
+                    return Err(format!("form {}: a void trimming cutters cannot also target group `{name}`", i + 1));
                 };
                 if !seen.insert(name) || tools.last().is_none_or(|&k| k >= i) {
                     return Err(format!("form {}: name each preceding cutter group just once", i + 1));
                 }
-                remaining = remaining.checked_sub(tools.len()).ok_or("too many cutter-plane pairs")?;
+                remaining = remaining.checked_sub(tools.len()).ok_or("too many cutter-trimmer pairs")?;
                 for k in tools {
                     plan.tools.entry(*k).or_default().push(i);
                 }
             }
-            plan.planes.insert(i);
+            plan.trimmers.insert(i);
         }
-        if let Some((i, _)) = plan.tools.iter().find(|(_, planes)| planes.is_empty()) {
-            return Err(format!("form {}: `group` names a solid form's group or a cutter trimmed by a later plane", i + 1));
+        if let Some((i, _)) = plan.tools.iter().find(|(_, trims)| trims.is_empty()) {
+            return Err(format!("form {}: `group` names a solid form's group or a cutter trimmed by a later void", i + 1));
         }
         Ok(plan)
     }
@@ -92,12 +90,13 @@ impl ToolPlanes {
 
 impl Form {
     /// Untargeted cuts apply to solids alone. A cutter may be named only by
-    /// the clipping planes checked above.
+    /// the trimmers checked above.
     pub(super) fn takes(&self, solid: &Form) -> bool {
         if solid.void {
-            // Preview may inspect an invalid draft before validation. A plane
-            // can only refer to finite tools, never recurse into another plane.
-            solid.reach.is_none()
+            // Preview may inspect an invalid draft before validation. A trimmer
+            // must point to a finite cutter and cannot be a named cutter itself.
+            self.group.is_empty()
+                && solid.reach.is_none()
                 && solid.cuts() == Cuts::Forms
                 && !solid.inside
                 && !solid.group.is_empty()
@@ -108,7 +107,7 @@ impl Form {
     }
 
     /// Its groups and its reach; `before`, the forms listed before it.
-    pub(super) fn check_cutting(&self, before: &[Form], plan: &ToolPlanes) -> Result<(), String> {
+    pub(super) fn check_cutting(&self, before: &[Form], plan: &ToolTrims) -> Result<(), String> {
         let named = |name: &String| !name.trim().is_empty() && name.chars().count() <= MAX_TEXT;
         if !self.group.is_empty() && (self.void && !plan.tools.contains_key(&before.len()) || !named(&self.group)) {
             return Err(format!("`group` names a solid form's group for the voids that cut it, up to {MAX_TEXT} characters"));
@@ -120,7 +119,7 @@ impl Form {
             if self.cut_groups.len() > MAX_FORMS {
                 return Err(format!("it cuts {} groups, more than {MAX_FORMS}", self.cut_groups.len()));
             }
-            if !plan.planes.contains(&before.len())
+            if !plan.trimmers.contains(&before.len())
                 && let Some(name) = self.cut_groups.iter().find(|name| !before.iter().any(|f| !f.void && f.group == **name))
             {
                 return Err(format!("it cuts group `{name}`, which no solid form listed before it is in"));
@@ -387,6 +386,27 @@ mod tests {
         }
         let one = f.copies(&copy(vec![2])).unwrap();
         assert_eq!(one.forms[0].cut_groups, ["blade"]);
+    }
+
+    #[test]
+    fn bounded_group_difference_one_finite_void_trims_two_tools_only_once() {
+        let cutter = |x: i32, name: &str| {
+            json!({
+                "profile":[[x,25],[x+20,25],[x+20,75],[x,75]],"from":-20,"to":220,
+                "void":true,"cuts":"forms","group":name,"cut_groups":["base"]
+            })
+        };
+        let forms = json!([block(0., "base"),block(150., "untouched"),cutter(10, "left"),cutter(70, "right"),
+            {"void":true,"cuts":"forms","cut_groups":["left","right"],"from":30,"to":"H","visible":"T > 0",
+             "profile":[[-10,10],[110,10],[110,90],[-10,90]]}
+        ]);
+        let data = serde_json::to_value(object(forms)).unwrap()["forms"].clone();
+        for (height, enabled, restored) in [(90., 0., 0.), (90., 1., 60.), (170., 1., 140.)] {
+            let pieces = built(data.clone(), json!({"H":height,"T":enabled})).unwrap();
+            assert_eq!(pieces.len(), 2);
+            near(&pieces[0], 1. - 2. * 20. * 50. * (200. - restored) / 2_000_000., [0., 0., 0.], [100., 100., 200.]);
+            near(&pieces[1], 1., [150., 0., 0.], [250., 100., 200.]);
+        }
     }
 
     #[test]

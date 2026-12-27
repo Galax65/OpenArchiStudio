@@ -2795,7 +2795,7 @@ pub static ALL: &[Command] = &[
          {hand, facing}}}",
         flip,
     ),
-    edit(
+    edit_files(
         "drawing_update",
         ui_msg!("Update Drawings"),
         "{action: list | update | auto | manual | store | unlink, ids?: [id or GUID,…], stored?: bool, path?: string, view?: id} \
@@ -2803,6 +2803,7 @@ pub static ALL: &[Command] = &[
          update can relink one placement to a file or view. Manual mode stores a drawing in the project. \
          store chooses whether to embed it. unlink embeds a linked image and removes its file link",
         drawing_update::drawing_update,
+        Files::Conditional,
     ),
     edit(
         "solid_operation",

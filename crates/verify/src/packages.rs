@@ -521,8 +521,12 @@ mod tests {
             assert!(w.root.join(file).exists(), "{file}");
             labels(&w.reached([file]))
         };
-        // Read by a module's own tests, by the core's and by the window's.
-        assert_eq!(of("crates/formats/testdata/gradient.jpg"), ["core-tests-building", "formats-lib", "ui-egui-lib"]);
+        // The two library readers also use this picture in unit tests.
+        // The objects package runs the unit tests of both its library and its oas binary.
+        assert_eq!(
+            of("crates/formats/testdata/gradient.jpg"),
+            ["archicad-lib", "core-tests-building", "formats-lib", "objects-lib", "objects-oas", "ui-egui-lib"]
+        );
         assert_eq!(of("crates/update/testdata/latest-v0.4.0.json"), ["update-lib"]);
         assert_eq!(of("crates/core-tests/testdata/object_profiles.golden.json").len(), 4);
         // Built into a crate, and so into all over it.

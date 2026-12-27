@@ -903,6 +903,118 @@ fn give_back(
 /// Run with these inputs held, and whether there is work left to do so again.
 type Again<'a> = &'a mut dyn FnMut(&BTreeSet<String>) -> Result<(Found, bool)>;
 
+/// A longer model can shift the local result numbers of the entire plan.
+/// Match complete identifiers and only rename results proved equal in order.
+fn renumber(text: &str, names: &std::collections::BTreeMap<&str, &str>) -> String {
+    let end = |c: char| !c.is_alphanumeric() && c != '_';
+    let mut out = String::with_capacity(text.len());
+    for token in text.split_inclusive(end) {
+        let word = token.trim_end_matches(end);
+        out.push_str(names.get(word).copied().unwrap_or(word));
+        out.push_str(&token[word.len()..]);
+    }
+    out
+}
+
+/// Longer local names can take an inlined operand past Shared::keep's
+/// threshold. Only fold a complete parenthesized expression to a local
+/// with that exact definition. Preserve both parentheses and all operators.
+fn matching_local<'a>(formula: &str, answers: &'a std::collections::BTreeMap<String, String>) -> Option<&'a str> {
+    if let Some(name) = answers.get(formula) {
+        return Some(name);
+    }
+    if !formula.contains("Value_") || formula.contains(['"', '\'', '`']) {
+        return None;
+    }
+    let mut folded = String::with_capacity(formula.len());
+    let mut groups = Vec::new();
+    for c in formula.chars() {
+        match c {
+            '(' => groups.push(Some(folded.len() + 1)),
+            ',' => *groups.last_mut()? = None,
+            ')' => {
+                if let Some(start) = groups.pop()?
+                    && folded[start..].contains("Value_")
+                    && let Some(local) = answers.get(&folded[start..])
+                {
+                    folded.truncate(start);
+                    folded.push_str(local);
+                }
+            }
+            _ => {}
+        }
+        folded.push(c);
+    }
+    groups.is_empty().then_some(())?;
+    answers.get(&folded).map(String::as_str)
+}
+
+/// When the first count is not an existing control, holding it may draw
+/// more bodies before the next, independent stop. Require an exact prefix
+/// and an unchanged, independently drawn plan, without spending a new trial.
+fn longer_model(found: &Found, next: &Found) -> bool {
+    use serde_json::Value;
+    fn same(a: &Value, b: &Value, names: &std::collections::BTreeMap<&str, &str>) -> bool {
+        match (a, b) {
+            (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, names)),
+            (Value::Object(a), Value::Object(b)) => {
+                a.len() == b.len() && a.iter().all(|(k, a)| b.get(k).is_some_and(|b| same(a, b, names)))
+            }
+            (Value::String(a), Value::String(b)) if a.contains("Value_") => renumber(a, names) == *b,
+            _ => a == b,
+        }
+    }
+    let (a, b) = (&found.builder, &next.builder);
+    let (Some(old), Some(new)) = (a.data["forms"].as_array(), b.data["forms"].as_array()) else { return false };
+    if found.attempt.stopped != [true, false]
+        || next.attempt.stopped != found.attempt.stopped
+        || next.held.len() != found.held.len() + 1
+        || !next.held.is_superset(&found.held)
+        || found.attempt.dialog != next.attempt.dialog
+        || found.attempt.stored != next.attempt.stored
+        || old.is_empty()
+        || new.len() <= old.len()
+        // Only a scoped cutter can follow a plain, ungrouped prefix.
+        // It names the new groups and cannot cut any of the old bodies.
+        || old.iter().any(|f| f.get("void").is_some() || f.get("group").is_some())
+        || new.iter().any(|f| f["cuts"] == "host" || f.get("void").is_some()
+            && f["cut_groups"].as_array().is_none_or(|ids| ids.is_empty() || ids.iter().any(|v| !v.is_string())))
+        || new[old.len()..].iter().all(|f| f.get("void").is_some())
+        || a.data["plan_forms"] != 0
+        || b.data["plan_forms"] != 0
+        || a.data["symbols"].as_array().is_none_or(|marks| marks.is_empty() || marks.iter().any(|m| !m["text"].is_null()))
+        || !a.shared.measures.borrow().is_empty()
+        || !b.shared.measures.borrow().is_empty()
+        || a.size_sources != b.size_sources
+        || a.plan_points.len() != b.plan_points.len()
+        || !b.unset.borrow().is_subset(&a.unset.borrow())
+        || exceeds_model(b)
+        || !b.used().is_superset(&a.used())
+    {
+        return false;
+    }
+    let mut extra = vec![found.attempt.depth.as_str()];
+    for p in &a.plan_points {
+        super::texts(p, &mut extra);
+    }
+    let mut read = a.read();
+    read.extend(a.shared.reads(extra));
+    if !next.held.is_disjoint(&read) || a.named.iter().any(|(key, value)| read.contains(key) && b.named.get(key) != Some(value)) {
+        return false;
+    }
+    let locals = a.shared.list.borrow();
+    let answers = b.shared.names.borrow();
+    let mut names = std::collections::BTreeMap::new();
+    for (name, formula) in locals.iter().filter(|(name, _)| read.contains(name)) {
+        let Some(other) = matching_local(&renumber(formula, &names), &answers) else { return false };
+        names.insert(name.as_str(), other);
+    }
+    renumber(&found.attempt.depth, &names) == next.attempt.depth
+        && old.iter().zip(new).all(|(x, y)| same(x, y, &names))
+        && same(&a.data["symbols"], &b.data["symbols"], &names)
+        && a.plan_points.iter().zip(&b.plan_points).all(|(x, y)| same(x, y, &names))
+}
+
 /// Hold as few more inputs as let both scripts run to their end. Each round
 /// adds those of one formula, and only a gain is kept.
 fn narrow(run: Run, initial: BTreeSet<String>) -> Result<Found> {
@@ -938,7 +1050,7 @@ fn narrow(run: Run, initial: BTreeSet<String>) -> Result<Found> {
         }
         let (next, left) = again(&tried)?;
         (needs, asked, more) = (next.builder.structural(), next.builder.switches(), left);
-        if next.lacks() < found.lacks() {
+        if next.lacks() < found.lacks() || round == 0 && longer_model(&found, &next) {
             found = next;
         }
     }
@@ -1024,6 +1136,101 @@ fn narrow(run: Run, initial: BTreeSet<String>) -> Result<Found> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn interrupted(held: BTreeSet<String>) -> Result<Found> {
+        let mut builder = Builder::new();
+        builder.shared.on = true;
+        builder.input("Width", "length", json!(800))?;
+        if held.is_empty() {
+            builder.input("Steps", "integer", json!(6))?;
+            builder.need("Steps");
+        } else {
+            builder.shared.named("Width / 3".into(), 0)?;
+        }
+        let half = builder.shared.named("Width / 2".into(), 0)?;
+        let corner = builder.shared.named(format!("({half})+10"), 0)?;
+        builder.data["forms"] = json!([{"to":"Width"}]);
+        if !held.is_empty() {
+            builder.data["forms"].as_array_mut().unwrap().push(json!({"to":half}));
+        }
+        builder.data["plan_forms"] = json!(0);
+        builder.data["symbols"] = json!([{"line":[["0","0"],[corner,"Width"]]}]);
+        builder.plan_points.push(json!({"x":half,"y":"Width"}));
+        Ok(Found {
+            builder,
+            attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [true, false] },
+            notes: vec![if held.is_empty() { "dynamic loop bound" } else { "dynamic vertex count" }.into()],
+            held,
+        })
+    }
+
+    #[test]
+    fn branch_search_interrupted_model_keeps_a_proven_prefix_and_the_real_stop() {
+        let runs = std::cell::Cell::new(0);
+        let result = narrow(
+            &|held| {
+                runs.set(runs.get() + 1);
+                interrupted(held)
+            },
+            BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(runs.get(), 2);
+        assert!(result.held.contains("Steps"));
+        assert_eq!(result.builder.data["forms"].as_array().unwrap().len(), 2);
+        assert_eq!(result.builder.used(), BTreeSet::from(["Width".into()]));
+        assert_eq!(result.attempt.stopped, [true, false]);
+        assert_eq!(result.notes, ["dynamic vertex count"]);
+    }
+
+    #[test]
+    fn branch_search_interrupted_model_proves_only_identical_extracted_operands() {
+        let mut first = interrupted(BTreeSet::new()).unwrap();
+        let mut next = interrupted(BTreeSet::from(["Steps".into()])).unwrap();
+        let corner = |b: &Builder, extra: bool, op: &str| {
+            if extra {
+                for i in 1..=6 {
+                    b.shared.named(format!("Width + {i}"), 0).unwrap();
+                }
+            }
+            let value = b.shared.named("Width / 7".into(), 0).unwrap();
+            // 159 bytes with one-digit local numbers, 175 with two.
+            let part = b.shared.keep(vec![format!("({value})"); 16].join("+")).unwrap();
+            assert_eq!(part.starts_with("Value_"), extra);
+            b.shared.named(format!("(Width){op}({part})"), 0).unwrap()
+        };
+        first.builder.data["symbols"][0]["line"][1][0] = json!(corner(&first.builder, false, "-"));
+        next.builder.data["symbols"][0]["line"][1][0] = json!(corner(&next.builder, true, "-"));
+        assert!(longer_model(&first, &next));
+        next.builder.data["symbols"][0]["line"][1][0] = json!(corner(&next.builder, true, "+"));
+        assert!(!longer_model(&first, &next));
+    }
+
+    #[test]
+    fn branch_search_interrupted_model_refuses_changed_controls_and_shifted_plan_formulas() {
+        let mut first = interrupted(BTreeSet::new()).unwrap();
+        let later = || interrupted(BTreeSet::from(["Steps".into()])).unwrap();
+        let mut next = later();
+        next.builder.data["symbols"][0]["line"][1][0] = json!("Value_2");
+        assert!(!longer_model(&first, &next));
+        let mut next = later();
+        next.builder.plan_points[0]["x"] = json!("Value_1");
+        assert!(!longer_model(&first, &next));
+        let mut next = later();
+        next.builder.data["forms"][0]["to"] = json!("Width + 1");
+        assert!(!longer_model(&first, &next));
+        let mut next = later();
+        next.builder.data["forms"][1]["void"] = json!(true);
+        assert!(!longer_model(&first, &next));
+        let mut next = later();
+        next.builder.data["forms"][1]["group"] = json!("trim");
+        next.builder.data["forms"].as_array_mut().unwrap().push(json!({"void":true}));
+        assert!(!longer_model(&first, &next));
+        next.builder.data["forms"][2]["cut_groups"] = json!(["trim"]);
+        assert!(longer_model(&first, &next));
+        first.builder.data["forms"][0]["visible"] = json!("Steps");
+        assert!(!longer_model(&first, &later()));
+    }
 
     #[test]
     fn branch_search_retains_a_finish_when_releasing_offsets_would_lose_a_body() {
