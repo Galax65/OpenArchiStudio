@@ -3,6 +3,7 @@ use super::*;
 use expr::{expr, key};
 use faces::Faces;
 use queue::Buffer;
+mod counted;
 mod prune;
 
 pub(super) type Lines = [(usize, String)];
@@ -79,6 +80,7 @@ pub(super) struct State {
 #[derive(Default)]
 struct Locations {
     targets: BTreeMap<String, usize>,
+    loops: BTreeMap<String, counted::Header>,
     bounds: std::cell::RefCell<BTreeMap<usize, (usize, Bounds)>>,
 }
 
@@ -153,10 +155,17 @@ impl Program {
                 return Err("duplicate script label".into());
             }
         }
+        // Keep invalid headers on the ordinary reached-statement error path.
+        let loops = lines
+            .iter()
+            .filter(|(_, s)| token(s).eq_ignore_ascii_case("for"))
+            .take(4096)
+            .filter_map(|(_, code)| Some((code.clone(), counted::Header::parse(code).ok()?)))
+            .collect();
         let counters = lines.iter().filter_map(|(_, code)| counter(code)).collect::<BTreeSet<_>>();
         Ok(Self {
             lines,
-            labels: std::rc::Rc::new(Locations { targets: labels, ..Default::default() }),
+            labels: std::rc::Rc::new(Locations { targets: labels, loops, ..Default::default() }),
             counters: counters.into(),
             counted: words(source).any(|word| word.eq_ignore_ascii_case("ntr")),
         })
@@ -1856,14 +1865,23 @@ impl Context<'_> {
                     lines = after;
                 }
                 "for" => {
-                    let header = code[3..].trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
-                    let (var, bounds) = header.split_once('=').ok_or("FOR assignment")?;
-                    let var = key(b, var)?;
+                    let labels = scope.labels.clone();
+                    let fresh;
+                    let header = match labels.loops.get(code) {
+                        Some(cached) => cached,
+                        None => {
+                            fresh = counted::Header::parse(code)?;
+                            &fresh
+                        }
+                    };
+                    let var = key(b, &header.variable)?;
+                    if roles::is_global(&var) {
+                        return Err("global loop counter".into());
+                    }
                     if rest[i].1[4..].trim().to_lowercase() != var {
                         return Err("NEXT variable mismatch".into());
                     }
-                    let (start, stop) = bounds.split_once(" to ").ok_or("FOR range")?;
-                    let (stop, step) = stop.split_once(" step ").unwrap_or((stop, "1"));
+                    let (start, stop, step) = (header.start.as_str(), header.stop.as_str(), header.step.as_str());
                     let num = |b: &Builder, s: &str| b.fixed::<f64>(&expr(b, s)?, "dynamic loop bound").and_then(finite);
                     let step = match num(b, step) {
                         Err(why)
@@ -2024,8 +2042,20 @@ impl Context<'_> {
                         lines = &rest[i + 1..];
                         continue;
                     }
-                    let mut current = num(b, start)?;
-                    let (stop, conditional) = match num(b, stop) {
+                    // Prefer a closed form or an array when one was proved.
+                    if number(&last).is_err()
+                        && matches!(scope.role, "2DSC" | "3DSC")
+                        && scope.paths.is_empty()
+                        && scope.open.is_none()
+                        && depth < 39
+                        && self.deep < 200
+                        && counted::accumulate(b, &rest[..i], &scope.parameters, &var, stop, (&first, &last, step))?
+                    {
+                        lines = &rest[i + 1..];
+                        continue;
+                    }
+                    let mut current = b.fixed::<f64>(&first, "dynamic loop bound").and_then(finite)?;
+                    let (stop, conditional) = match b.fixed::<f64>(&last, "dynamic loop bound").and_then(finite) {
                         Err(why) if why == "dynamic loop bound" && scope.role == "3DSC" && step == 1. => {
                             (loop_case(b, current, &last).ok_or(why)?, true)
                         }

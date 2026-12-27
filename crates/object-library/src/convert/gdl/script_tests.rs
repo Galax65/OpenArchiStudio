@@ -1183,6 +1183,70 @@ fn advancing_array_needs_a_matching_reset_and_a_constant_step() {
 }
 
 #[test]
+fn deferred_for_keeps_control_inputs_in_both_views_and_returns_the_exit_counter() {
+    let source = r#"total=0.1
+    i=99
+    for i=1 to a step 1
+        if i<=2 then
+            total=total+0.1
+        else
+            TOTAL=total+0.2
+        endif
+    next I"#;
+    for (role, draw) in [("2DSC", "line2 0,0,total,i"), ("3DSC", "block total,i,0.2")] {
+        let v = run_in("GSYM", role, &format!("{source}\n{draw}")).unwrap();
+        let folds: Vec<_> = v.locals.iter().filter(|(_, f)| f.starts_with("fold(")).collect();
+        assert_eq!(folds.len(), 1, "{:?}", v.locals);
+        let (key, f) = folds[0];
+        assert!(f.contains("iteration()") && f.contains("carry()") && f.contains("Width") && f.contains("if("), "{f}");
+        let geometry = json!([v.forms, v.symbols]).to_string();
+        assert!(geometry.contains(key) && geometry.contains("rounddown") && !geometry.contains("carry("), "{geometry}");
+        assert!(v.needs.is_empty(), "{:?}", v.needs);
+    }
+}
+
+#[test]
+fn deferred_for_counts_both_directions_and_keeps_constant_increments_cheap() {
+    for (first, step) in [(0, 2), (7, -2)] {
+        let source = format!("total=1\nfor j={first} to a step {step}\ntotal=2*total+j\nnext j\nblock total,j+10,1");
+        let v = run_in("GSYM", "3DSC", &source).unwrap();
+        let formula = v.locals.iter().find(|(_, f)| f.starts_with("fold(")).unwrap().1.as_str();
+        assert!(formula.contains(&format!("(iteration()-1)*({step})")), "{formula}");
+        assert!(formula.contains(&format!("-({first}))/({step})")), "{formula}");
+        assert!(v.needs.is_empty(), "{:?}", v.needs);
+    }
+    assert!(stop("for i=1 to a step 0\nblock i,1,1\nnext i").contains("loop"));
+}
+
+#[test]
+fn deferred_for_never_consumes_an_unproved_loop_or_writes_into_an_input() {
+    for (bound, step) in [
+        ("a", "total=total+i\nput i"),
+        ("total", "total=total+i"),
+        ("a", "a=a+i"),
+        ("a", "total=total+get(1)"),
+        ("a", "i=i+1"),
+        ("a", "total=total+2\nblock total,1,1"),
+    ] {
+        let script = format!("total=a\nfor i=1 to {bound}\n{step}\nnext i\nblock total,1,1");
+        assert!(run_in("GSYM", "3DSC", &script).is_err(), "{script}");
+    }
+    for addend in ["missing", "1"] {
+        let script = format!("total=a\nfor i=1 to a\ntotal=total+{addend}\nnext i\nblock total,1,1");
+        let v = run_in("GSYM", "3DSC", &script).unwrap();
+        assert!(v.locals.iter().all(|(_, f)| !f.starts_with("fold(")));
+        if addend == "missing" {
+            assert_eq!(v.forms, model("block a,1,1"));
+        } else {
+            assert_ne!(v.forms, model("block a,1,1"));
+        }
+    }
+    assert!(stop("for glob_scale=1 to 3\nblock 1,1,1\nnext glob_scale").ends_with("global loop counter"));
+    let script = "total=1\nfor i=1 to 3\ntotal=2*total+i\nnext i\nblock total,i,1";
+    assert_eq!(model(script), model("block 19,4,1"));
+}
+
+#[test]
 fn every_kind_of_loop_draws_as_often_as_it_says() {
     for (script, count) in [
         ("i = 0\nwhile i < 3 do\nblock 1, 1, 1\ni = i + 1\nendwhile", 3),
