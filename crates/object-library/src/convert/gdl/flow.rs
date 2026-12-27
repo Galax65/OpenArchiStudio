@@ -400,6 +400,16 @@ fn counted(before: &str) -> bool {
 }
 
 const RETURNS: &str = "returned_parameters";
+const EXTRA: &str = "additional_data";
+
+/// A renderer's optional data follows the standard attribute fields, with
+/// or without a comma. Keep the payload opaque, including any expressions.
+pub(super) fn attribute_fields(source: &str) -> (&str, bool) {
+    let lower = source.to_ascii_lowercase();
+    let Some(i) = lower.contains(EXTRA).then(|| word(&lower, EXTRA)).flatten() else { return (source, false) };
+    let fields = source[..i].trim_end();
+    (fields.strip_suffix(',').unwrap_or(fields), true)
+}
 
 /// A macro may receive the keyword as text or as part of a name.
 /// Only a separate, unquoted word starts the output list.
@@ -414,6 +424,20 @@ pub(super) fn call_lists(source: &str) -> (&str, &str) {
     }
 }
 
+/// UI_TOOLTIP is an inline suffix, not part of the last numeric
+/// argument. Like a macro's output list it can follow a quoted string.
+pub(super) fn tooltip(source: &str) -> (&str, Option<&str>) {
+    const KEY: &str = "ui_tooltip";
+    let lower = source.to_ascii_lowercase();
+    if lower.contains(KEY)
+        && let Some(i) = word(&lower, KEY)
+    {
+        (source[..i].trim_end(), Some(source[i + KEY.len()..].trim_start()))
+    } else {
+        (source, None)
+    }
+}
+
 fn word(lower: &str, keyword: &str) -> Option<usize> {
     let mut quote = None;
     for (i, c) in lower.char_indices() {
@@ -424,7 +448,7 @@ fn word(lower: &str, keyword: &str) -> Option<usize> {
                 quote = Some(c)
             } else if lower[i..].starts_with(keyword)
                 && (lower[..i].ends_with(|c: char| c.is_whitespace() || c == ')')
-                    || keyword == RETURNS && (i == 0 || lower[..i].ends_with(','))
+                    || matches!(keyword, RETURNS | EXTRA) && (i == 0 || lower[..i].ends_with(','))
                     || keyword == "then" && counted(&lower[..i]))
                 && (i + keyword.len() == lower.len() || lower[i + keyword.len()..].starts_with(char::is_whitespace))
             {

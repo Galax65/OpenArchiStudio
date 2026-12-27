@@ -55,12 +55,36 @@ fn plan_points_transform_like_lines_and_keep_identity_without_ink() {
 }
 
 #[test]
+fn plan_points_accept_arithmetic_without_changing_the_drawing_or_its_inputs() {
+    let lines = "id = 20\nline2 -a/2, 0, (a + a)/4, 0.125";
+    let snaps = "hotspot2 -A/2, 0, id+1\nhotspot2 (a+a)/4, 1/8, id+2";
+    let plain = run_in("GSYM", "2DSC", lines).unwrap();
+    let drawn = run_in("GSYM", "2DSC", &format!("{lines}\n{snaps}")).unwrap();
+    assert_eq!(drawn.symbols, plain.symbols);
+    assert_eq!(drawn.locals, plain.locals);
+    assert_eq!(drawn.needs, plain.needs);
+    assert_eq!(drawn.issues, plain.issues);
+    assert_eq!(drawn.points.len(), 2);
+    for (i, p) in drawn.points.iter().enumerate() {
+        assert_eq!(p["source_id"], 21 + i);
+        assert_eq!(p["at"], drawn.symbols[0]["line"][i]);
+    }
+}
+
+#[test]
 fn plan_points_exclude_unresolved_conditional_duplicate_and_editing_handles() {
     for code in [
         "hotspot2 0,0,5\nhotspot2 1,0,5",
         "hotspot2 0,0,1,a,1+128",
         "hotspot2 0,1,1,a,3",
         "hotspot2 unknown,0,3",
+        "hotspot2 unknown+1,0,3",
+        "hotspot2 0/a,0,3",
+        "hotspot2 1/0,0,3",
+        "hotspot2 1=1,0,3",
+        "hotspot2 1,0,1.5+2",
+        "hotspot2 0,0,3\nhotspot2 (1+1)/2,0,1+2",
+        "hotspot2 1+get(1),0,3",
         "hotspot2 0,0,flag",
         "hotspot2 a,0,1",
         "if flag then\nhotspot2 0,0,1\nendif",
@@ -1944,6 +1968,25 @@ fn part_material_local_rgb_and_transparency_follow_the_selected_definition() {
 }
 
 #[test]
+fn part_material_additional_data_keeps_base_colour_and_transparency_without_evaluating_vendor_settings() {
+    for separator in [",", ", ", " "] {
+        let payload = "vendor_gain=unavailable(1,2),".repeat(360);
+        let (definition, issues) = painted(&format!(
+            "define material \"Test ADDITIONAL_DATA name\" 1, 0.1, 0.2, 0.3, 0, 0, 0, 0.4, 0, 0{separator}Additional_Data {payload}tail=0\n\
+             material \"Test ADDITIONAL_DATA name\"\nblock 1,1,1"
+        ));
+        let tint = &definition["forms"][0]["tint"];
+        assert_eq!(tint["rgb"], json!([0.1, 0.2, 0.3]), "{issues:?}");
+        assert_eq!(tint["transparency"], 0.4);
+        assert!(issues.iter().any(|issue| issue == "local surface lighting, fill or texture requires review"));
+        assert!(!definition.to_string().contains("vendor_gain"));
+    }
+    let mut b = Builder::new();
+    assert!(materials::define(&mut b, "\"Short\" 2,1,0, additional_data v=1").is_err());
+    assert!(materials::define(&mut b, "\"Extra\" 2,1,0,0, additional_data_more=1").is_err());
+}
+
+#[test]
 fn part_material_zero_uses_the_active_pen_but_not_for_the_next_named_material() {
     let (definition, issues) = painted("pen 13\nmaterial 0\nblock 1,1,1\npen 17\nblock 1,1,1\nmaterial metal\nblock 1,1,1");
     let forms = &definition["forms"];
@@ -1963,6 +2006,41 @@ fn part_material_local_colour_can_alternate_with_a_real_surface_input() {
     assert!(form["visible"].is_null());
     assert!(form["tint"]["enabled"].as_str().is_some_and(|s| s.contains("Flag")), "{form}");
     assert!(!definition.to_string().contains("inline:"));
+}
+
+#[test]
+fn part_material_long_runs_keep_their_project_inputs_and_current_pen() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let mut name = "Input_wood".to_owned();
+    for i in 0..400 {
+        name = b.shared.tint(&format!("Height>{i}"), "Input_metal".into(), name);
+    }
+    b.vars.insert(PEN.into(), "12".into());
+    let mut form = json!({"material":name});
+    materials::finish(&b, &mut form).unwrap();
+    assert_eq!(form, json!({"material":name}));
+    let mut mixed = materials::read(&mut b, Binding::Number("0".into())).unwrap();
+    for i in 0..45 {
+        mixed = b.shared.tint(&format!("Width>{i}"), name.clone(), mixed);
+    }
+    for pen in [12, 17] {
+        b.vars.insert(PEN.into(), pen.to_string());
+        let mut form = json!({"material":mixed});
+        materials::finish(&b, &mut form).unwrap();
+        assert_eq!(form["tint"]["pen"], f64::from(pen));
+        assert!(form["tint"]["enabled"].is_string());
+        assert!(!form.to_string().contains("inline:"));
+    }
+}
+
+#[test]
+fn part_material_rgb_alternative_still_disables_the_pen() {
+    let (definition, _) =
+        painted("define material \"Tint\" 2, 0.2, 0, 0.5\npen 17\nmaterial 0\nif flag then material \"Tint\"\nblock 1,1,1");
+    let tint = &definition["forms"][0]["tint"];
+    assert_eq!(tint["pen"], "if(Flag,0,17)");
+    assert_eq!(tint["rgb"], json!([0.2, 0.0, 0.5]));
 }
 
 #[test]
@@ -3026,6 +3104,32 @@ fn arch_hole(bottom_x: &str, spring: &str, crown: &str) -> Value {
 }
 
 #[test]
+fn opening_arc_divisions_require_a_current_resolution_directive() {
+    let cut = |settings: &str| {
+        let script = format!(
+            "{settings}\nwallhole 8, 1, 0.6,0,15, 0.6,0.2,15, 0,0.2,900, 0,0.8,3015, \
+             0,0.2,900, -0.6,0.2,3015, -0.6,0,15, 0.6,0,-1"
+        );
+        let door = hosted("DSYM", [&script, ""], Value::Null);
+        door["forms"].as_array().unwrap().iter().find(|f| f["cuts"] == "host" && !f["sketch"].is_null()).unwrap().clone()
+    };
+    let explicit = cut("resol 27 / 3");
+    assert_eq!(explicit["circle_segments"], json!(9.));
+    assert_eq!(explicit["nearest_arc_segments"], json!(1.));
+    for mode in ["", "resol 0", "resol 9\ntoler 0.01"] {
+        assert!(cut(mode).get("nearest_arc_segments").is_none(), "{mode}");
+    }
+    assert_eq!(cut("toler 0.01\nresol 11")["nearest_arc_segments"], json!(1.));
+    // Both branches keep nine segments, but only one still has a current
+    // RESOL. Only the indicator, not the segment count, can tell them apart.
+    let one_arm = cut("resol 9\nif a > 0.8 then toler 0.01");
+    assert_eq!(one_arm["circle_segments"], json!(9.));
+    assert!(one_arm["nearest_arc_segments"].as_str().is_some_and(|rule| rule.contains("if(")), "{one_arm}");
+    let conditional = cut("if a > 0.8 then resol 9");
+    assert!(conditional["nearest_arc_segments"].is_string(), "{conditional}");
+}
+
+#[test]
 fn an_arched_wall_hole_keeps_its_curve_when_the_sill_crosses_it() {
     let hole = arch_hole("0.6", "-0.2", "0.4");
     let lines = &hole["sketch"];
@@ -3363,6 +3467,28 @@ fn part_uv_compound_axes_stop_at_body_and_do_not_create_geometry() {
     assert_eq!(second["align"], json!([true, false, true]));
     assert_eq!(second["points"][1][0], "1000");
     assert!(out.forms[2]["texture_map"].is_null());
+}
+
+#[test]
+fn part_uv_retention_keeps_body_boundaries_and_translates_a_texture_with_its_array() {
+    let source = "for i=1 to int(a/0.1)\naddx 0.1*i\nblock 0.02,0.02,0.2\n\
+                  roty 90\nvert 0,0,0\nvert 1,0,0\nvert 0,1,0\nvert 0,0,1\ndel 1\n\
+                  coor 2,-1,-2,-3,-4\nbase\nbody -1\ndel 1\nnext i\n\
+                  block 1,1,1\ncoor{3} 6,0, 0,0,0, 1,0,0, 0,1,0, 0,0,1\nbody 1";
+    let out = run_in("GSYM", "3DSC", source).unwrap();
+    assert_eq!(out.forms.len(), 2);
+    assert_eq!(out.forms[0]["texture_map"]["projection"], "box");
+    assert_eq!(out.forms[1]["texture_map"]["projection"], "plane");
+    assert!(out.forms[0]["repeat"][0][0].as_str().is_some_and(|x| x.contains("Width")));
+    assert!(!out.forms[0].to_string().contains("Loop_Counter"));
+    assert!(out.issues.iter().all(|i| !i.contains("texture")));
+}
+
+#[test]
+fn part_uv_retention_does_not_repeat_an_independently_moving_projection() {
+    let source = "for i=1 to int(a/0.1)\naddx 0.1*i\nblock 0.02,0.02,0.2\n\
+                  addx 0.1*i\ncoor{3} 6,0, 0,0,0, 1,0,0, 0,1,0, 0,0,1\nbody 1\ndel 2\nnext i";
+    assert!(run_in("GSYM", "3DSC", source).is_err_and(|e| e.contains("dynamic loop bound")));
 }
 
 #[test]

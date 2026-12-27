@@ -2384,6 +2384,10 @@ msgstr "Powiązany poziom"
 msgid "At a right angle the thicker wall takes the corner. For equal thickness, the lower group then the lower position takes it. Clear to use the drawn join."
 msgstr ""
 
+#: crates/ui-egui/src/railingtype.rs
+msgid "At each path node"
+msgstr "W każdym węźle ścieżki"
+
 #: crates/ui-egui/src/background.rs
 msgid "At elevation 0 and below the view shows one colour, its edge following the camera as it turns"
 msgstr "Na wysokości 0 i poniżej widok ma jeden kolor, a jego krawędź podąża za obracającą się kamerą"

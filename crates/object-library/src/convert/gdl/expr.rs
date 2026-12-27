@@ -6,6 +6,9 @@ struct Parser<'a> {
     b: &'a Builder,
     vars: &'a BTreeMap<String, String>,
     fuel: usize,
+    /// Optional snaps can use arithmetic on known scalar names without
+    /// registering formulas or changing the translation of the drawing.
+    snap: bool,
     /// An index may be left to the inputs in a name ([`cells`]).
     open: bool,
     /// STR{2} can also write the extra digits to a second variable.
@@ -38,7 +41,14 @@ fn parser<'a>(b: &'a Builder, s: &'a str) -> Result<Parser<'a>> {
     if s.len() > 8192 {
         return Err("expression limit".into());
     }
-    Ok(Parser { tail: s, b, vars: &b.vars, fuel: 1024, open: false, outputs: Vec::new() })
+    Ok(Parser { tail: s, b, vars: &b.vars, fuel: 1024, snap: false, open: false, outputs: Vec::new() })
+}
+
+pub(super) fn snap_scalar(b: &Builder, s: &str) -> Option<String> {
+    let mut p = parser(b, s).ok()?;
+    p.snap = true;
+    p.fuel = 64;
+    p.complete().ok()
 }
 
 /// A definition may have a name made with string addition and no comma before its first argument.
@@ -70,7 +80,7 @@ fn named(b: &Builder, s: &str, open: bool) -> Result<String> {
         return Ok(s.trim().to_ascii_lowercase());
     }
     let s = s.to_lowercase();
-    let mut p = Parser { tail: &s, b, vars: &b.vars, fuel: 128, open, outputs: Vec::new() };
+    let mut p = Parser { tail: &s, b, vars: &b.vars, fuel: 128, snap: false, open, outputs: Vec::new() };
     let k = p.variable(0, false)?;
     if !p.tail.trim().is_empty() {
         return Err("invalid assignment".into());
@@ -565,7 +575,7 @@ impl<'a> Parser<'a> {
     }
 
     fn keep(&self, formula: String) -> Result<String> {
-        self.b.shared.keep(formula)
+        if self.snap { limited(formula) } else { self.b.shared.keep(formula) }
     }
 
     /// A name, with the index or the field it is read by. A field of what is no dictionary only when `any`.
@@ -659,6 +669,9 @@ impl<'a> Parser<'a> {
     fn atom(&mut self, depth: u8) -> Result<String> {
         self.tail = self.tail.trim_start();
         if let Some(quote @ ('"' | '\'' | '\u{60}')) = self.tail.chars().next() {
+            if self.snap {
+                return Err("text in snap".into());
+            }
             let (inner, tail) = self.tail[1..].split_once(quote).ok_or("unclosed text")?;
             self.tail = tail;
             return limited(json!(inner).to_string());
@@ -713,6 +726,20 @@ impl<'a> Parser<'a> {
                 return checked(x * 0.3048);
             }
             return checked(x);
+        }
+        if self.snap {
+            let name = self.tail.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or_default();
+            if !identifier(name) {
+                return Err("invalid snap variable".into());
+            }
+            self.tail = &self.tail[name.len()..];
+            let name = name.to_ascii_lowercase();
+            if tagged(self.vars, "string:", &name).is_none()
+                && let Some(value) = self.vars.get(&name)
+            {
+                return Ok(value.clone());
+            }
+            return Err("unresolved snap variable".into());
         }
         let loose = {
             let head = self.tail.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
@@ -1038,7 +1065,8 @@ impl<'a> Parser<'a> {
             return Err("expression complexity limit".into());
         }
         self.fuel -= 1;
-        let mut a = if self.b.vars.assigned
+        let mut a = if !self.snap
+            && self.b.vars.assigned
             && minimum <= 3
             && let Some(test) = self.assigned_test()
         {
@@ -1078,6 +1106,9 @@ impl<'a> Parser<'a> {
             if level < minimum {
                 break;
             }
+            if self.snap && !matches!(op, "+" | "-" | "*" | "/") {
+                return Err("invalid snap operator".into());
+            }
             self.tail = &tail[op.len()..];
             let op = match op {
                 "**" => "^",
@@ -1088,6 +1119,9 @@ impl<'a> Parser<'a> {
                 _ => op,
             };
             let b = self.parse(level + 1, depth + 1)?;
+            if self.snap && op == "/" && numeric(&b).is_none_or(|divisor| divisor == 0.) {
+                return Err("snap needs a constant nonzero divisor".into());
+            }
             if let Some(test) = compare(self.b, &a, op, &b) {
                 a = test;
             } else {

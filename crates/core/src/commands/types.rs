@@ -410,7 +410,7 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
                 p,
                 "posts",
                 old.posts,
-                "[{name, kind?: post|baluster, shape?, width, depth?, spacing, steps?, skip_ends?, skip_landings?, flight_ends?, justify?, shift?, single?, bottom?: rail, bottom_offset?, top?: rail, top_offset?, offset?, material?, params?}, …]",
+                "[{name, kind?: post|baluster, shape?, width, depth?, spacing, steps?, skip_ends?, at_nodes?, skip_landings?, flight_ends?, justify?, shift?, single?, bottom?: rail, bottom_offset?, top?: rail, top_offset?, offset?, material?, params?}, …]",
             )?;
             let panel =
                 part(c, p, "panel", old.panel, "{thickness, offset?, bottom?, top?: rail, top_gap?, side_gap?, material?, params?}")?;

@@ -3,9 +3,12 @@
 //! Read only the two observed layouts and keep unsupported railings editable.
 use super::{Data, Id, Result, Session, construct, json, require};
 
+mod components;
+pub(super) use components::component_type;
+
 const LIST: Id = 0x0d60448f1720d848aa573802cf7e9cc0;
 
-fn height(v: Data<'_>) -> Result<f64> {
+fn segment_fields(v: Data<'_>) -> Result<usize> {
     require(v.short(55)? == 3 && v.id(59)? == v.id(0)? && v.short(75)? == 7, "railing segment version table")?;
     // The optional component has its own directory. An unfamiliar revision
     // should leave the owner and its node elevations available.
@@ -17,7 +20,11 @@ fn height(v: Data<'_>) -> Result<f64> {
     v.text(name)?;
     let end = name + 4 + v.int(name)? * 2;
     require(v.bytes(end, 5)? == [0; 5], "unknown segment fields")?;
-    let height = v.mm(end + 5)?;
+    Ok(end + 5)
+}
+
+fn height(v: Data<'_>) -> Result<f64> {
+    let height = v.mm(segment_fields(v)?)?;
     require(height > 0. && height <= openarchistudio_core::model::MAX_COORD, "railing height")?;
     Ok(height)
 }

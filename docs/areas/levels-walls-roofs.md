@@ -428,7 +428,10 @@ stands at the railing's start and end (unless `skip_ends`), at corners of 30 deg
 pieces), where each landing starts, turns and ends (unless `skip_landings`; one only on a landing too short for both, at
 its corner), on each flight's first and last step with `flight_ends`, and with `steps` on every so many steps, the count
 starting again after each post; between, off the steps it lines up with, at most `spacing` apart. A panel's bottom follows
-the nosing line, not the rail's (which runs higher where it joins two heights). A type has one kind of post; balusters are
+the nosing line, not the rail's (which runs higher where it joins two heights). On an unhosted path, `at_nodes`
+also places posts at straight intermediate nodes. At a vertical step a single post uses the outgoing height.
+The offset post row follows mitred corners and controls the actual spacing of balusters.
+A type has one kind of post; balusters are
 spread evenly in each bay, or their spacing apart from its start, centre or end (`justify`), moved by `shift`, or one only
 (`single`). A railing's `flip` mirrors every offset. In plan each part is drawn as it covers the floor, those under the cut
 plane in the type's visible line style; over it only the rails, in its hidden one, and each rail filled white over what

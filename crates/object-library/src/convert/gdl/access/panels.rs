@@ -39,6 +39,7 @@ struct Note {
     rect: Rect,
     group: bool,
     text: String,
+    tooltip: Option<String>,
 }
 
 #[derive(Default)]
@@ -46,7 +47,7 @@ pub(super) struct Layout {
     pages: BTreeMap<u32, (usize, Page)>,
     dialog: String,
     notes: Vec<Note>,
-    lists: BTreeMap<(u32, u32), Rect>,
+    lists: BTreeMap<(u32, u32), (Rect, Option<String>)>,
 }
 
 fn list_id(b: &Builder, raw: &str) -> Result<u32> {
@@ -55,6 +56,27 @@ fn list_id(b: &Builder, raw: &str) -> Result<u32> {
         return Err("invalid control list".into());
     }
     Ok(n as u32)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Row {
+    pub(super) list: u32,
+    item: Option<u32>,
+    child: bool,
+}
+
+impl Row {
+    pub(super) fn read(b: &Builder, list: &str, item: &str, child: Option<&str>) -> Result<Self> {
+        // A dynamic item ID must not invalidate the known rectangle of the
+        // list and hence the ordering of unrelated fields on this page.
+        let item = list_id(b, item).ok();
+        let (item, child) = match child.map(|arg| list_id(b, arg)).transpose() {
+            Ok(None | Some(0)) => (item, false),
+            Ok(Some(1)) => (item, true),
+            _ => (None, false),
+        };
+        Ok(Self { list: list_id(b, list)?, item, child })
+    }
 }
 
 impl Layout {
@@ -76,7 +98,7 @@ impl Layout {
         Ok(())
     }
 
-    pub(super) fn note(&mut self, b: &Builder, op: &str, raw: &str, page: u32) -> Result<()> {
+    pub(super) fn note(&mut self, b: &Builder, op: &str, raw: &str, page: u32, tooltip: Option<String>) -> Result<()> {
         if self.notes.len() + self.lists.len() >= 1024 {
             return Err("input layout limit".into());
         }
@@ -102,16 +124,15 @@ impl Layout {
             if b.guard.is_some() {
                 return Err("conditional control list".into());
             }
-            self.lists.insert((page, list_id(b, first)?), rect);
+            self.lists.insert((page, list_id(b, first)?), (rect, tooltip));
         } else {
-            self.notes.push(Note { page, guard: b.guard.clone(), rect, group: op == "ui_groupbox", text: text(first)? });
+            self.notes.push(Note { page, guard: b.guard.clone(), rect, group: op == "ui_groupbox", text: text(first)?, tooltip });
         }
         Ok(())
     }
 
-    pub(super) fn list(&self, b: &Builder, page: u32, name: &str) -> Result<Option<Rect>> {
-        let id = list_id(b, name)?;
-        Ok(self.lists.get(&(page, id)).copied())
+    pub(super) fn list(&self, page: u32, id: u32) -> Option<&(Rect, Option<String>)> {
+        self.lists.get(&(page, id))
     }
 
     fn title(&self, page: &Page) -> Option<String> {
@@ -138,11 +159,25 @@ impl Layout {
     pub(super) fn arrange(&self, fields: &mut [Field]) -> bool {
         let mut partial = false;
         let unsorted: BTreeSet<_> = fields.iter().filter(|f| f.rect.is_none()).map(|f| f.page.id).collect();
+        let mut ids = BTreeSet::new();
+        let mut unresolved = BTreeSet::new();
+        for field in fields.iter() {
+            if let Some(row) = field.row
+                && row.item.is_none_or(|item| !ids.insert((field.page.id, row.list, item)))
+            {
+                unresolved.insert((field.page.id, row.list));
+                partial = true;
+            }
+        }
+        // A list can be declared out of order. Its ID, and not the
+        // position of the command, determines the order within the box.
         fields.sort_by_key(|f| {
             let order = self.pages.get(&f.page.id).map(|p| p.0);
             let xy = f.rect.filter(|_| !unsorted.contains(&f.page.id)).map(|r| (r.y, r.x));
-            (order, xy)
+            let item = f.row.filter(|r| xy.is_some() && !unresolved.contains(&(f.page.id, r.list))).map(|r| (r.list, r.item));
+            (order, xy, item)
         });
+        let mut headers = BTreeMap::new();
         for i in 0..fields.len() {
             let id = fields[i].page.id;
             let Some((_, page)) = self.pages.get(&id) else { continue };
@@ -156,6 +191,21 @@ impl Layout {
                 })
             };
             let Some(rect) = fields[i].rect else { continue };
+            if let Some(row) = fields[i].row {
+                let key = (id, row.list);
+                if !unsorted.contains(&id) && !unresolved.contains(&key) {
+                    if !row.child {
+                        headers.insert(key, i);
+                    } else if let Some(&j) = headers.get(&key)
+                        && (fields[j].guard.is_none() || fields[j].guard == fields[i].guard)
+                        && !fields[j].caption.is_empty()
+                    {
+                        fields[i].group = fields[j].caption.clone();
+                    } else {
+                        partial = true;
+                    }
+                }
+            }
             let mut group: Option<&Note> = None;
             let mut label: Option<&Note> = None;
             let mut ambiguous = false;
@@ -170,7 +220,7 @@ impl Layout {
                     } else {
                         group = Some(note);
                     }
-                } else if !note.group && note.rect.labels(rect) {
+                } else if !note.group && fields[i].row.is_none() && fields[i].caption.is_empty() && note.rect.labels(rect) {
                     if label.is_some() {
                         ambiguous = true;
                     }
@@ -182,7 +232,17 @@ impl Layout {
                 continue;
             }
             if let Some(note) = group {
-                fields[i].group.clone_from(&note.text);
+                let title = &mut fields[i].group;
+                if title.is_empty() {
+                    title.clone_from(&note.text);
+                } else if *title != note.text {
+                    let nested = format!("{} / {}", note.text, title);
+                    if nested.len() <= 1024 {
+                        *title = nested;
+                    } else {
+                        partial = true;
+                    }
+                }
             }
             if let Some(note) = label
                 && !unsorted.contains(&id)
@@ -190,6 +250,9 @@ impl Layout {
                 let mut candidates = fields.iter().filter(|f| f.page.id == id && f.rect.is_some_and(|r| note.rect.labels(r)));
                 if candidates.nth(1).is_none() {
                     fields[i].caption.clone_from(&note.text);
+                    if fields[i].tooltip.is_none() {
+                        fields[i].tooltip.clone_from(&note.tooltip);
+                    }
                 } else {
                     partial = true;
                 }

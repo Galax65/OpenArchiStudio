@@ -10,7 +10,8 @@ mod cells;
 mod contour;
 mod cut;
 mod queue;
-pub(super) use cases::settled;
+pub(super) use algebra::Comparisons;
+pub(super) use cases::{Questions, settled};
 pub(super) use cut::{Cut, settle};
 pub(super) use flow::Loaded;
 mod expr;
@@ -521,6 +522,9 @@ const SHADOW_CAST: &str = "\u{2}shadowCast";
 const NO_RECEIVE: &str = "\u{2}noReceive";
 /// How many sides a round body has.
 const RESOL: &str = "\u{2}resol";
+// The numeric indicator for a current resolution directive. Branch joins
+// preserve it as a 0/1 expression independently of the segment count.
+const EXPLICIT_RESOL: &str = "\u{2}explicitResol";
 /// The index of the fill that areas of a plan are drawn with.
 const FILL: &str = "\u{2}fill";
 /// The input that names that fill, and the one that names the line type a plan draws with, as a surface has its own.
@@ -1383,7 +1387,7 @@ impl Context<'_> {
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
-        for setting in [WIRE, SHADOW_CAST, NO_RECEIVE, RESOL, FILL, HATCH, LINE, STYLE, labels::FACE, PEN] {
+        for setting in [WIRE, SHADOW_CAST, NO_RECEIVE, RESOL, EXPLICIT_RESOL, FILL, HATCH, LINE, STYLE, labels::FACE, PEN] {
             if let Some(value) = b.vars.get(setting) {
                 params.insert(setting.into(), value.clone());
             }
@@ -1975,13 +1979,21 @@ impl Context<'_> {
         }
         if op == "resol" {
             // It only says how fine a round body is, so no reason to stop.
-            match operands(b, rest, &mut scope.buffer).ok().and_then(|sides| sides.into_iter().next()) {
+            let sides = operands(b, rest, &mut scope.buffer).ok();
+            let explicit = sides.as_deref().is_some_and(
+                |values| matches!(values, [value] if number(value).ok().is_none_or(|n| (3.0..=256.).contains(&n) && n.fract() == 0.)),
+            );
+            b.vars.insert(EXPLICIT_RESOL.into(), if explicit { "1" } else { "0" }.into());
+            match sides.and_then(|sides| sides.into_iter().next()) {
                 Some(sides) => b.vars.insert(RESOL.into(), sides),
                 None => {
                     b.vars.remove(RESOL);
                 }
             };
             return Ok(());
+        }
+        if matches!(op.as_str(), "radius" | "toler") {
+            b.vars.remove(EXPLICIT_RESOL);
         }
         if op == "print" {
             return Ok(());
@@ -2907,16 +2919,7 @@ impl Context<'_> {
 fn plan_point(b: &Builder, frame: &Frame, rest: &str) -> Option<Value> {
     let args = arguments(rest).ok()?;
     let [x, y, id @ ..] = args.as_slice() else { return None };
-    let scalar = |arg: &str| {
-        let name = arg.trim().to_ascii_lowercase();
-        if let Some(value) = numeric(&name) {
-            Some(value.to_string())
-        } else if expr::identifier(&name) && tagged(&b.vars, "string:", &name).is_none() {
-            b.vars.get(&name).cloned()
-        } else {
-            None
-        }
-    };
+    let scalar = |arg: &str| expr::snap_scalar(b, arg);
     let id = match id {
         [] => None,
         [id] => {

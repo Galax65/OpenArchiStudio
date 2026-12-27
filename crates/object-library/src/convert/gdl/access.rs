@@ -2,7 +2,7 @@
 //! script pass as VALUES, then attach them once geometry and its input budget are known.
 use super::*;
 mod panels;
-use panels::{Layout, Rect};
+use panels::{Layout, Rect, Row};
 
 struct Rule {
     names: BTreeSet<String>,
@@ -24,6 +24,8 @@ struct Field {
     page: Page,
     guard: Option<String>,
     rect: Option<Rect>,
+    row: Option<Row>,
+    tooltip: Option<String>,
     caption: String,
     group: String,
 }
@@ -45,6 +47,25 @@ fn name(b: &Builder, raw: &str, variable: bool) -> Result<String> {
         return Err("unsupported input name".into());
     }
     Ok(own.to_lowercase())
+}
+
+/// A state-dependent or computed text must not be stored as a permanent label.
+fn caption(raw: &str) -> Option<String> {
+    let (text, rest) = expr::quoted(raw)?;
+    (rest.trim().is_empty() && text.len() <= 1024 && !text.chars().any(char::is_control)).then(|| text.to_owned())
+}
+
+/// A checkbox has two cells. The first forms associate them by order,
+/// the later forms by value. Only a single, common caption fits a native row.
+fn checkbox(op: &str, args: &[&str]) -> Option<String> {
+    let cells = args.get(13..)?;
+    let (a, b) = match (op, cells) {
+        ("ui_infield" | "ui_infield{2}", [_, a, _, b]) => (a, b),
+        ("ui_infield{3}" | "ui_infield{4}", [_, a, x, _, b, y]) if matches!((*x, *y), ("0", "1") | ("1", "0")) => (a, b),
+        _ => return None,
+    };
+    let label = caption(a)?;
+    (label == caption(b)?).then_some(label)
 }
 
 fn page(b: &Builder, raw: &str) -> Result<Page> {
@@ -74,6 +95,19 @@ impl Access {
         if self.rules.len() + self.fields.len() >= 1024 {
             return Err("input rule limit".into());
         }
+        let (raw, tip) = if op.starts_with("ui_infield") || op.starts_with("ui_listitem") || matches!(op, "ui_listfield" | "ui_outfield") {
+            flow::tooltip(raw)
+        } else {
+            (raw, None)
+        };
+        // An unresolved override is different from an absent tooltip.
+        // Never replace an expression with the list's default or the label.
+        let mut tooltip = tip.map(|text| {
+            caption(text).unwrap_or_else(|| {
+                self.partial = true;
+                String::new()
+            })
+        });
         match op {
             "lock" | "unlock" | "hideparameter" => {
                 let raw = raw.trim_start();
@@ -105,28 +139,59 @@ impl Access {
             }
             "ui_dialog" | "ui_outfield" | "ui_groupbox" | "ui_listfield" => {
                 if !self.unknown_page {
-                    self.layout.note(b, op, raw, self.page.id.max(1))?;
+                    self.layout.note(b, op, raw, self.page.id.max(1), tooltip)?;
                 }
             }
             "ui_infield" | "ui_infield{2}" | "ui_infield{3}" | "ui_infield{4}" | "ui_listitem" | "ui_listitem{2}" => {
                 let args = arguments_up_to(raw, 1024)?;
                 let mut page = self.page.clone();
                 page.id = page.id.max(1);
+                let mut row = None;
+                let mut label = String::new();
                 let (field, rect) = match args[..] {
-                    [_, list, field, _, ..] if op.starts_with("ui_listitem") => {
-                        (field, self.layout.list(b, page.id, list).unwrap_or_default())
+                    [item, list, field, ..] if op.starts_with("ui_listitem") => {
+                        self.partial |= args.len() > 6;
+                        if let Some(raw) = args.get(5) {
+                            if let Some(text) = caption(raw) {
+                                label = text;
+                            } else {
+                                self.partial = true;
+                            }
+                        }
+                        row = Row::read(b, list, item, args.get(3).copied()).ok();
+                        self.partial |= row.is_none();
+                        let list = row.and_then(|r| self.layout.list(page.id, r.list));
+                        if tooltip.is_none() {
+                            tooltip = list.and_then(|(_, tip)| tip.clone());
+                        }
+                        (field, list.map(|(rect, _)| *rect))
                     }
-                    [field, x, y, w, h, ..] => (field, Rect::read(b, [x, y, w, h])),
+                    [field, x, y, w, h, ..] if op.starts_with("ui_infield") => {
+                        if args.get(5) == Some(&"7") {
+                            if let Some(text) = checkbox(op, &args) {
+                                label = text;
+                            } else {
+                                self.partial = true;
+                            }
+                        }
+                        (field, Rect::read(b, [x, y, w, h]))
+                    }
                     _ => return Err("invalid input control".into()),
                 };
-                let name = name(b, field, matches!(op, "ui_infield{2}" | "ui_infield{3}" | "ui_listitem{2}"))?;
+                let name = if op.starts_with("ui_listitem")
+                    && expr::quoted(field).is_some_and(|(text, rest)| text.is_empty() && rest.trim().is_empty())
+                {
+                    String::new()
+                } else {
+                    name(b, field, matches!(op, "ui_infield{2}" | "ui_infield{3}" | "ui_listitem{2}"))?
+                };
                 if self.unknown_page {
                     page = Page::default();
                 } else {
                     self.layout.visit(&page)?;
                 }
                 self.partial |= rect.is_none();
-                self.fields.push(Field { name, page, guard: b.guard.clone(), rect, caption: String::new(), group: String::new() });
+                self.fields.push(Field { name, page, guard: b.guard.clone(), rect, row, tooltip, caption: label, group: String::new() });
             }
             _ if op.starts_with("ui_") => self.partial = true,
             _ => {}
@@ -164,6 +229,8 @@ impl Access {
         }
         let Some(params) = def.get_mut("parameters").and_then(Value::as_array_mut) else { return Vec::new() };
         self.partial |= self.layout.arrange(&mut self.fields);
+        // Empty names are list headings and separators, never missing inputs.
+        self.fields.retain(|f| !f.name.is_empty());
         let mut fields = Inputs {
             // The wall thickness already became a local when the opening was hosted.
             available: b.data["parameters"]
@@ -208,6 +275,9 @@ impl Access {
                 if !field.caption.is_empty() {
                     control["caption"] = json!(field.caption);
                 }
+                if let Some(tip) = field.tooltip.as_ref().filter(|tip| !tip.is_empty()) {
+                    control["tooltip"] = json!(tip);
+                }
                 if !field.group.is_empty() {
                     control["group"] = json!(field.group);
                 }
@@ -218,10 +288,9 @@ impl Access {
                     };
                     control["show"] = json!(test);
                 }
-                if !controls
-                    .iter()
-                    .any(|old: &Value| ["page", "parent", "title", "caption", "group", "show"].iter().all(|&key| old[key] == control[key]))
-                {
+                if !controls.iter().any(|old: &Value| {
+                    ["page", "parent", "title", "caption", "group", "tooltip", "show"].iter().all(|&key| old[key] == control[key])
+                }) {
                     if controls.len() >= 32 {
                         self.partial = true;
                         break;
@@ -338,6 +407,95 @@ mod tests {
         scripts.by_role.insert("VLSC".into(), "hideparameter 'reach'\nif fixed then lock 'reach'".into());
         scripts.by_role.insert("UISC".into(), ui.into());
         crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0
+    }
+
+    #[test]
+    fn input_panels_split_inline_tooltips_before_layout_and_keep_list_item_precedence() {
+        let ui = "ui_page 1,0,'Plan'\nui_outfield 'Reach',0,50,45,20\n\
+                ui_infield 'reach',50,50,90,20 UI_TOOLTIP `Set the depth, or width`\n\
+                ui_outfield 'Lift ui_tooltip here',0,20,45,20 ui_tooltip 'Altitude'\nui_infield{2} lift,50,20,90,20\n\
+                ui_page 2,0,'List'\nui_listfield 4,0,0,240,100 ui_tooltip 'Default'\n\
+                ui_listitem 1,4,'reach' ui_tooltip 'Custom'\nui_listitem 2,4,'gap'\nui_listitem 3,4,'lift' ui_tooltip userTip";
+        let result = panels(ui);
+        let def = result.definition.unwrap();
+        let controls = |key: &str| &def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == key).unwrap()["input"]["controls"];
+        let reach = controls("Input_reach");
+        assert_eq!(reach[0]["caption"], "Reach");
+        assert_eq!(reach[0]["order"], 1);
+        assert_eq!(reach[0]["tooltip"], "Set the depth, or width");
+        assert_eq!(reach[1]["tooltip"], "Custom");
+        let lift = controls("Input_lift");
+        assert_eq!(lift[0]["caption"], "Lift ui_tooltip here");
+        assert_eq!(lift[0]["tooltip"], "Altitude");
+        assert!(lift[1]["tooltip"].is_null());
+        assert_eq!(controls("Input_gap")[0]["tooltip"], "Default");
+        assert!(result.issues.iter().any(|issue| issue.contains("custom controls")));
+    }
+
+    #[test]
+    fn input_panels_use_the_caption_common_to_both_checkbox_states() {
+        let ui = "ui_page 1,0,'Sizes'\nui_outfield 'Other',0,0,50,18\n\
+                  ui_infield{3} 'fixed',50,0,100,18,\n7,'',0,0,0,0,0,0,\n'',`Preserve width`,0,\n'',`Preserve width`,1\n\
+                  ui_page 2,0,'Advanced'\nui_infield{4} 'fixed',50,0,100,18,7,'',2,1,16,16,0,0,0,'Up',1,1,'Down',0";
+        let result = panels(ui);
+        let def = result.definition.unwrap();
+        let field = &def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Input_fixed").unwrap()["input"];
+        assert_eq!(field["controls"][0]["caption"], "Preserve width");
+        assert!(field["controls"][1]["caption"].is_null());
+        assert!(result.issues.iter().any(|issue| issue.contains("custom controls")));
+    }
+
+    #[test]
+    fn input_panels_list_items_follow_ids_and_keep_group_captions_and_rules() {
+        let ui = "ui_page 1,0,'Panel'\nui_listfield 4,0,0,240,100\n\
+                ui_listitem 7,4,'lift'\nui_listitem 4,4,'reach',1,'','Length'\n\
+                ui_listitem 2,4,'',0,'','Dimensions'\nui_listitem{2} 3,4,gap,1,'','Interval'\n\
+                ui_listitem 5,4,''";
+        let result = panels(ui);
+        let def = result.definition.unwrap();
+        let field = |key: &str| &def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == key).unwrap()["input"];
+        let reach = field("Input_reach");
+        assert_eq!(reach["locked"], "Input_fixed");
+        assert_eq!(reach["hidden"], "1");
+        assert_eq!(reach["controls"][0]["caption"], "Length");
+        assert_eq!(reach["controls"][0]["group"], "Dimensions");
+        assert_eq!(reach["controls"][0]["order"], 1);
+        let gap = &field("Input_gap")["controls"][0];
+        assert_eq!(gap["group"], "Dimensions");
+        assert_eq!(gap["caption"], "Interval");
+        assert_eq!(gap["order"], 0);
+        let lift = &field("Input_lift")["controls"][0];
+        assert!(lift["group"].is_null());
+        assert_eq!(lift["order"], 2);
+        assert!(!result.issues.iter().any(|issue| issue.contains("controls refer") || issue.contains("custom controls")));
+    }
+
+    #[test]
+    fn input_panels_dynamic_item_order_does_not_drop_unrelated_captions() {
+        let result = panels(
+            "ui_page 1,0,'Plan'\nui_listfield 4,0,0,240,100\nui_listitem gap,4,'lift'\n\
+                          ui_outfield 'Depth',0,120,45,20\nui_infield 'reach',50,120,100,20 ui_tooltip 'Depth in plan'",
+        );
+        let def = result.definition.unwrap();
+        let reach = def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Input_reach").unwrap();
+        assert_eq!(reach["input"]["controls"][0]["caption"], "Depth");
+        assert!(result.issues.iter().any(|issue| issue.contains("custom controls")));
+    }
+
+    #[test]
+    fn input_panels_duplicate_list_ids_and_conditional_headers_cannot_change_a_label() {
+        let ui = "ui_page 1,0,'Panel'\nui_listfield 4,0,0,240,100\n\
+                ui_listitem 2,4,'',0,'','Dimensions'\nui_listitem 2,4,'',0,'','Other'\n\
+                ui_listitem 3,4,'lift',1\nui_listfield 5,0,130,240,100\n\
+                if fixed then ui_listitem 1,5,'',0,'','Conditional'\nui_listitem 3,5,'gap',1";
+        let result = panels(ui);
+        let def = result.definition.unwrap();
+        for key in ["Input_lift", "Input_gap"] {
+            let row = &def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == key).unwrap()["input"]["controls"][0];
+            assert_eq!(row["title"], "Panel");
+            assert!(row["group"].is_null());
+        }
+        assert!(result.issues.iter().any(|issue| issue.contains("custom controls")));
     }
 
     #[test]

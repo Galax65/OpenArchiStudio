@@ -142,9 +142,42 @@ pub(super) fn fraction(start: &str, end: &str, point: &str) -> Option<f64> {
 }
 
 /// Either the difference is fixed, or it depends on an input crossing a level.
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Difference {
     Fixed(f64),
     Level(String, f64, bool),
+}
+
+/// Scripts ask many different questions about the same two operands.
+/// Keep the exact, ordered pair. Neither the operator nor the conditions
+/// around it participate in the expansion of a difference.
+#[derive(Default)]
+pub(in crate::convert) struct Comparisons {
+    entries: BTreeMap<(String, String), Option<Difference>>,
+    bytes: usize,
+}
+
+impl Comparisons {
+    pub(super) fn get(&mut self, a: &str, b: &str) -> Option<Difference> {
+        const PAIRS: usize = 2048;
+        const BYTES: usize = 256 << 10;
+        let key = (a.to_owned(), b.to_owned());
+        if let Some(found) = self.entries.get(&key) {
+            return found.clone();
+        }
+        let answer = against(a, b);
+        let bytes = a.len()
+            + b.len()
+            + match &answer {
+                Some(Difference::Level(name, ..)) => name.len(),
+                _ => 0,
+            };
+        if self.entries.len() < PAIRS && bytes <= BYTES - self.bytes {
+            self.bytes += bytes;
+            self.entries.insert(key, answer.clone());
+        }
+        answer
+    }
 }
 
 /// Normalise both sides only once, including when a term cancels.
@@ -163,6 +196,27 @@ pub(super) fn against(a: &str, b: &str) -> Option<Difference> {
     let part: Vec<_> = sum.parts.iter().map(|(part, by)| format!("{}*{part}", by / lead)).collect();
     let level = -sum.constant / lead;
     level.is_finite().then(|| Difference::Level(part.join("+"), level, lead < 0.))
+}
+
+#[test]
+fn branch_search_reuses_ordered_differences_and_falls_back_when_full() {
+    let mut pairs = Comparisons::default();
+    let a = "(Width)+(4)";
+    for _ in 0..2 {
+        for (left, right) in [(a, "Height"), ("Height", a), (a, "Width"), ("Length", "2")] {
+            assert_eq!(pairs.get(left, right), against(left, right));
+        }
+    }
+    assert_eq!(pairs.entries.len(), 4);
+    let bytes = pairs.bytes;
+    let too_large = "x".repeat(256 << 10);
+    assert_eq!(pairs.get(&too_large, &too_large), Some(Difference::Fixed(0.)));
+    assert_eq!((pairs.bytes, pairs.entries.len()), (bytes, 4));
+    let deep = format!("{}Height{}", "(".repeat(60), ")".repeat(60));
+    for _ in 0..2 {
+        assert_eq!(pairs.get(&deep, a), None);
+    }
+    assert_eq!(pairs.entries.len(), 5);
 }
 
 /// Whether a formula is already 1 or 0.

@@ -726,12 +726,15 @@ fn sheet_index(
     // column. The template's gutter is 2 mm, limited by available space.
     let gap = ((width - (a + b) * across as f32) / across.saturating_sub(1).max(1) as f32).clamp(0., 2. * k);
     let ink = crate::render::Rgb(0, 0, 0);
-    let style = crate::text::TextType { font: index.font.clone(), size: index.size, ..Default::default() };
+    let (cap, baseline) = index.metrics.as_ref().map_or((1., 0.5), |m| (m.cap, m.baseline));
+    let style = crate::text::TextType { font: index.font.clone(), size: index.size * cap, ..Default::default() };
     let write = |d: &mut Drawing, text: &str, cx: f32, cy: f32, room: f32| {
         let layout = crate::text::layout(&style, text, &[]);
         let k = k.min((room - 2.).max(1.) / (layout.width as f32).max(0.01));
-        // Centre capital letters in the cell, excluding the descender space.
-        let at = (cx - k * layout.width as f32 * 0.5, cy - k * (layout.height - 0.3 * layout.size) as f32 * 0.5);
+        // A cell can use the font's ascent and descent for centring. Keep
+        // the interval between baselines when the heading spans lines.
+        let offset = index.size * baseline - layout.size - 0.5 * (layout.height - 1.3 * layout.size);
+        let at = (cx - k * layout.width as f32 * 0.5, cy + k * offset as f32);
         render::lettering(d, &layout, render::NoteFrame { at, k, angle: 0. }, ink);
     };
     if t.rows.len() > across.saturating_mul(per_column) {

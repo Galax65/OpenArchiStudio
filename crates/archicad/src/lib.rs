@@ -30,6 +30,7 @@ mod selection_groups;
 mod shells;
 mod solids;
 mod source_parameters;
+mod stair_components;
 mod stored;
 mod views;
 mod wall_cuts;
@@ -105,7 +106,7 @@ mod tests {
             .unwrap();
             ids.push(m.insert(Element::Dimension3D(dimension)));
         }
-        let report = Compatibility::dimensions(&m);
+        let report = Compatibility::dimensions(&Records::default(), &m);
         assert_eq!(report["segments"], 3);
         assert_eq!(report["detached_segments"], 2);
         assert_eq!(
@@ -121,7 +122,7 @@ mod tests {
         // Two different IDs in the source records are not a confirmed match.
         let Some(Element::Dimension3D(d)) = m.elements.get_mut(ids[1]) else { panic!("missing dimension") };
         d.chain.as_mut().unwrap().witness_sources[0] = Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 18 });
-        let report = Compatibility::dimensions(&m);
+        let report = Compatibility::dimensions(&Records::default(), &m);
         assert_eq!(report["witnesses"]["unresolved"], 2);
         assert!(report["missing"].get(keys[1].to_string()).is_none());
     }
@@ -356,9 +357,10 @@ impl Compatibility {
     fn partial(&mut self, id: Id, why: &str) {
         self.partial.entry(why.to_owned()).or_default().push(native_guid(id).to_string());
     }
-    /// Use the same evidence a reopened project has. The two segments
-    /// that share a witness must agree before it can be classified.
-    fn dimensions(m: &Model) -> Value {
+    /// Use the same classifications a reopened project has. The two segments
+    /// that share a witness must agree. Add any recorded source ID to this
+    /// import report only, leaving the detached chain untouched.
+    fn dimensions(db: &Records, m: &Model) -> Value {
         use openarchistudio_core::model::{DimensionWitnessSource, Element, WitnessAttachment};
         let mut witnesses = BTreeMap::new();
         let mut missing = BTreeMap::new();
@@ -390,7 +392,7 @@ impl Compatibility {
                     *previous = ("unresolved", None);
                     missing.remove(&key);
                 } else if let Some(record) = match source {
-                    Some(DimensionWitnessSource::MissingElement { reference }) => Some(json!({"document_element":reference})),
+                    Some(DimensionWitnessSource::MissingElement { reference }) => Some(views::missing_source(db, reference)),
                     Some(DimensionWitnessSource::MissingVertex { element, vertex }) => Some(json!({"element":element,"vertex":vertex})),
                     _ => None,
                 } {
@@ -411,7 +413,7 @@ impl Compatibility {
             classes.insert(native_guid(class).to_string(), json!({"records":count, "role":rof::role(class)}));
         }
         json!({"records":db.classes.values().sum::<usize>(), "classes":classes,
-            "dimensions": Self::dimensions(m),
+            "dimensions": Self::dimensions(db, m),
             "skipped":self.skipped,"partial":self.partial,"missing_fonts":self.missing_fonts,
             "unresolved": ["library scripts and dependencies", "view settings and layers", "dimensions and annotations", "layout graphics and external files"]})
     }
@@ -1195,16 +1197,28 @@ impl<'a> Project<'a> {
         )?;
         let start = [x + u * xx + w * yx, y + u * xy + w * yy];
         let angle = yy.atan2(yx).to_degrees();
-        let reply = construct(
-            &mut self.session,
-            "stair",
-            &json!({
-                "level":native_guid(self.levels[&floor].source),"base_offset":-z,"height":rise,"width":width,
-                "riser":rise/n as f64,"tread":tread,"start":start,"angle":angle,"railings":false
-            }),
-        )?;
+        let level = &self.levels[&floor];
+        let flight = stair_components::Flight {
+            count: n,
+            width,
+            going: tread,
+            each: rise / n as f64,
+            start: [start[0], start[1], level.elevation + z],
+            axis: [yx, yy],
+        };
+        let mut params = json!({
+            "level":native_guid(level.source),"base_offset":-z,"height":rise,"width":width,
+            "riser":flight.each,"tread":tread,"start":start,"angle":angle,"railings":false
+        });
+        let reason = if let Some(name) = stair_components::type_for(self, id, flight)? {
+            params["type"] = json!(name);
+            "straight flight with paired stringers, terminal tread and simplified nosings, joints, profiles and finishes"
+        } else {
+            "straight flight, standard supports and nosings"
+        };
+        let reply = construct(&mut self.session, "stair", &params)?;
         identify(&mut self.session, &reply, id)?;
-        self.report.partial(id, "straight flight, standard supports and nosings");
+        self.report.partial(id, reason);
         Ok(())
     }
 
@@ -1228,8 +1242,13 @@ impl<'a> Project<'a> {
         let ids = self.db.many(v, "railing-segment");
         let reason = match railing::uniform_height(v, path.len(), &ids, |key| self.db.get(key)) {
             Ok(h) => {
-                params["type"] = json!(railing::type_for(&mut self.session, h)?);
-                "original reference line and segment height with standard posts and handrails"
+                if let Some(name) = railing::component_type(self, list, &ids[1..], &path, &offsets, h)? {
+                    params["type"] = json!(name);
+                    "original reference line, segment height, rail sections and upright pattern; simplified joints, finishes and vertical connections"
+                } else {
+                    params["type"] = json!(railing::type_for(&mut self.session, h)?);
+                    "original reference line and segment height with standard posts and handrails"
+                }
             }
             Err(_) => "original reference line with standard height, posts and handrails",
         };

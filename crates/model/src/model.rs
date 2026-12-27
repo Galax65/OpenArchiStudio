@@ -5186,6 +5186,9 @@ pub struct PostPart {
     /// No post at the railing's start and end (a post only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip_ends: bool,
+    /// Also stand at intermediate nodes of a free path, including straight joints.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_nodes: bool,
     /// No post where a landing starts, turns and ends (a post only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip_landings: bool,
@@ -15185,6 +15188,9 @@ impl Model {
                     return Err(format!("{who}: its path has no length"));
                 }
                 crate::railings::check_count(&who, t, length)?;
+                if rl.host.is_none() && rl.hosts.is_empty() {
+                    crate::railings::check_node_row(&who, t, &line, rl.flip)?;
+                }
                 crate::railings::check_edits(self, &who, rl)?;
             }
             Element::Roof(r) => {

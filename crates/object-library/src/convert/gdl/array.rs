@@ -214,6 +214,33 @@ impl Pass<'_> {
         Some(by.unwrap_or_else(|| ["0".into(), "0".into()]))
     }
 
+    /// An array translates each copy's texture axes along with the solid.
+    /// Accept a projection only if every defining point undergoes exactly
+    /// that same translation after the texture's own coordinate transforms.
+    fn projection(&self, map: &mut Value) -> Option<[String; 3]> {
+        let points = map.get_mut("points")?.as_array_mut()?;
+        let [first, rest @ ..] = points.as_mut_slice() else { return None };
+        let mut by = self.place(first)?;
+        for point in rest {
+            let step = self.place(point)?;
+            if !same_shift(&by, &step) {
+                return None;
+            }
+        }
+        for (key, node) in map.as_object_mut()? {
+            match key.as_str() {
+                "points" => {}
+                "transforms" => {
+                    for step in node.as_array_mut()?.iter_mut().rev() {
+                        by = self.stepped(step, by)?;
+                    }
+                }
+                _ => self.still(node)?,
+            }
+        }
+        Some(by)
+    }
+
     /// Make `form` the one of the first pass, and tell how far the next stands from it along x, y and z.
     fn travel(&self, form: &mut Value) -> Option<[String; 3]> {
         let [u, v, w] = match form["plane"].as_str() {
@@ -223,6 +250,7 @@ impl Pass<'_> {
             _ => return None,
         };
         let turned = form.get("axis").is_some();
+        let mut projection = None;
         let (mut points, mut limits, mut steps) = (None, [None, None], None::<&mut Vec<Value>>);
         for (key, node) in form.as_object_mut()? {
             match key.as_str() {
@@ -230,6 +258,7 @@ impl Pass<'_> {
                 "from" if !turned => limits[0] = Some(self.settle(node)?),
                 "to" if !turned => limits[1] = Some(self.settle(node)?),
                 "transforms" => steps = node.as_array_mut(),
+                "texture_map" if node.get("points").is_some() => projection = Some(self.projection(node)?),
                 _ => self.still(node)?,
             }
         }
@@ -242,6 +271,9 @@ impl Pass<'_> {
         (by[u], by[v], by[w]) = (across, up, along);
         for step in steps.into_iter().flatten().rev() {
             by = self.stepped(step, by)?;
+        }
+        if projection.is_some_and(|step| !same_shift(&step, &by)) {
+            return None;
         }
         Some(by)
     }
@@ -289,6 +321,10 @@ impl Pass<'_> {
     }
 }
 
+fn same_shift(a: &[String; 3], b: &[String; 3]) -> bool {
+    a.iter().zip(b).all(|(x, y)| x == y || algebra::together(x, -1., y) == Some(0.))
+}
+
 /// Where a script stands before it tries something.
 struct Start {
     state: flow::State,
@@ -330,6 +366,7 @@ impl Start {
 /// What one pass of a loop leaves.
 struct Left {
     changes: flow::Changes,
+    closed: bool,
     /// Forms first.
     drawn: [Vec<Value>; 2],
 }
@@ -363,6 +400,7 @@ impl Context<'_> {
         (depth, n): (u8, &mut usize),
     ) -> Result<Option<Left>> {
         let (start, kept) = (Start::of(b, scope), scope.kept());
+        let clean = scope.first_form == start.counts[0];
         b.vars.branches.push(flow::Changes::new());
         for (name, value) in seeds {
             b.vars.insert(name, value);
@@ -375,12 +413,22 @@ impl Context<'_> {
         let ended = exit.as_ref().is_ok_and(flow::Exit::runs) && scope.kept() == kept && b.vars.branches.len() == start.layers.len() + 1;
         let changes = if ended { b.vars.finish_branch()? } else { flow::Changes::new() };
         // Back at its variables, a pass that ends stands where it began.
+        // BODY advances the boundary after which a COOR may reach back.
+        // A pass starting and ending at such a boundary leaves no open
+        // forms in either state, even when the absolute counts differ.
+        // A structural preview must still ask for the loop count. Folding
+        // BODY here can hide that control until a later condition fixes
+        // many unrelated dimensions. Accept the repetition on full replay.
+        let closed = b.shape.is_none() && clean && scope.first_form > start.counts[0] && scope.first_form == mapping::count(b);
+        if closed {
+            scope.first_form = start.counts[0];
+        }
         let same = ended && scope.state(b) == start.state;
         if scope.kept() != kept {
             return Err("loop state change".into());
         }
         let drawn = start.back(b, scope);
-        Ok(same.then_some(Left { changes, drawn }))
+        Ok(same.then_some(Left { changes, drawn, closed }))
     }
 
     /// Draw a loop that begins with one of a few numbers, `first`, and goes on up to what the inputs make of `last`. False where no
@@ -539,6 +587,9 @@ impl Context<'_> {
             once
         } else {
             let Some(again) = self.pass(b, scope, body, seeds.clone(), (depth, n))? else { return Ok(false) };
+            if again.closed != once.closed {
+                return Ok(false);
+            }
             again
         };
         let left = marked(&b.shared, LEFT);
@@ -602,6 +653,9 @@ impl Context<'_> {
         let outer = b.guard.take();
         let result = made.into_iter().try_for_each(|(key, item)| b.step().and_then(|()| b.push(key, item)));
         b.guard = outer;
+        if result.is_ok() && drawn.closed {
+            scope.first_form = mapping::count(b);
+        }
         result.map(|()| true)
     }
 }

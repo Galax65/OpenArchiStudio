@@ -1142,6 +1142,11 @@ pub fn lazy_solids(m: &Model, id: Id, e: &Element, components: &mut crate::compo
 pub(crate) fn construction_faces(m: &Model, id: Id, e: &Element) -> Vec<(&'static str, [P3; 3])> {
     let mut tris = Vec::new();
     for solid in solids_in(m, &[(id, e)], None) {
+        // The clearance drawn over a stair checks headroom. It has no
+        // construction volume or surfaces to paint, even in a view showing it.
+        if matches!(e, Element::Stair(_)) && solid.part() as u8 == stairs::PartKind::Headroom.tag() {
+            continue;
+        }
         solid.tris(&mut tris);
     }
     if matches!(e, Element::Floor(_)) {

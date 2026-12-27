@@ -1780,7 +1780,12 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                     )
                     .truncate(),
                 )
-                .on_hover_text(key);
+                .on_hover_ui(|ui| {
+                    if let Some(help) = control(key).and_then(Control::help) {
+                        ui.label(help);
+                    }
+                    ui.label(key.as_str());
+                });
                 if overridden {
                     let base = set.get(key).unwrap_or(&p.value);
                     let value = base.as_str().map_or_else(|| base.to_string(), str::to_owned);

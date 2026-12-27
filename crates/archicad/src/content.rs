@@ -222,24 +222,67 @@ fn paragraphs(v: Data<'_>, raw: &str) -> Result<Paragraphs> {
     Ok(Paragraphs { text, justify, bold, spans, valid, line_widths })
 }
 
-impl TextBox {
-    /// Match the source line height against the font's integer metrics.
-    /// Use the measured ascent only on agreement: font substitution,
-    /// mixed sizes and custom leading can all invalidate that assumption.
-    fn master_baseline(&self) -> Option<f64> {
-        let face = openarchistudio_core::text::resolve(&self.font, self.bold, false);
-        if !face.family().eq_ignore_ascii_case(&self.font) {
+/// Paper text is measured in integer steps at 48 units per em. Glyph
+/// outlines in the editor use the actual cap height in font units.
+struct PaperMetrics {
+    cap: f64,
+    asc: f64,
+    desc: f64,
+    actual_cap: f64,
+}
+
+impl PaperMetrics {
+    fn read(family: &str, bold: bool) -> Option<Self> {
+        let face = openarchistudio_core::text::resolve(family, bold, false);
+        if !face.family().eq_ignore_ascii_case(family) {
             return None;
         }
         let openarchistudio_core::text::Source::File { path, index, .. } = &face.source else { return None };
         let bytes = openarchistudio_core::text::system::load(path)?;
         let font = ttf_parser::Face::parse(&bytes, *index).ok()?;
-        let metric = |v: i16| (48. * f64::from(v) / f64::from(font.units_per_em())).round();
-        let cap = metric(font.capital_height()?);
-        let (asc, desc) = (metric(font.ascender()), metric(font.descender()).abs());
+        Self::from_units(font.units_per_em(), font.capital_height()?, font.ascender(), font.descender())
+    }
+
+    fn from_units(em: u16, height: i16, ascent: i16, descent: i16) -> Option<Self> {
+        if em == 0 {
+            return None;
+        }
+        let metric = |v: i16| 48. * f64::from(v) / f64::from(em);
+        let actual_cap = metric(height);
+        let (cap, asc, desc) = (actual_cap.round(), metric(ascent).round(), metric(descent).round().abs());
         if cap <= 0. || asc < cap || desc > cap {
             return None;
         }
+        Some(Self { cap, asc, desc, actual_cap })
+    }
+
+    fn cell(&self) -> Option<openarchistudio_core::schedule::CellMetrics> {
+        let cap = self.actual_cap / self.cap;
+        let baseline = (self.asc - self.desc) * 0.5 / self.cap;
+        ((0.9..=1.1).contains(&cap) && (0.0..=1.5).contains(&baseline))
+            .then_some(openarchistudio_core::schedule::CellMetrics { cap, baseline })
+    }
+}
+
+pub(super) fn cell_metrics(family: &str) -> Option<openarchistudio_core::schedule::CellMetrics> {
+    PaperMetrics::read(family, false)?.cell()
+}
+
+#[test]
+fn sheet_index_lettering_uses_rounded_line_metrics_and_unrounded_glyphs() {
+    let m = PaperMetrics::from_units(1000, 702, 910, -236).unwrap().cell().unwrap();
+    assert!((m.cap - 33.696 / 34.).abs() < 1e-10);
+    assert!((m.baseline - 16.5 / 34.).abs() < 1e-10);
+    assert!(PaperMetrics::from_units(0, 0, 0, 0).is_none());
+    assert!(PaperMetrics::from_units(1024, 600, 580, -250).is_none());
+}
+
+impl TextBox {
+    /// Match the source line height against the font's integer metrics.
+    /// Use the measured ascent only on agreement: font substitution,
+    /// mixed sizes and custom leading can all invalidate that assumption.
+    fn master_baseline(&self) -> Option<f64> {
+        let PaperMetrics { cap, asc, desc, .. } = PaperMetrics::read(&self.font, self.bold)?;
         let unit = self.size / cap;
         let pitch = self.height / self.text.split('\n').count() as f64;
         ((pitch - (asc + desc) * unit).abs() <= 0.001).then_some((asc - desc) * 0.5 * unit)

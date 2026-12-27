@@ -6,6 +6,34 @@ use openarchistudio_core::{
     model::{DimensionWitnessSource, Element, PlanView, Viewport},
 };
 
+/// Some index drawings include a 0.01 mm clipping allowance around
+/// the table. Use the actual upper left corner for the live grid when
+/// the source origin or the full column width identifies it exactly.
+/// Keep the original frame untouched in the source placement.
+fn index_frame(mut frame: [P2; 2], origin: P2, widths: [f64; 2]) -> [P2; 2] {
+    const PAD: f64 = 0.01;
+    let close = |v: f64| (v - PAD).abs() < 1e-6;
+    let width = frame[1].0 - frame[0].0;
+    let step = widths[0] + widths[1] + 2.;
+    let n = ((width + 2.) / step).round();
+    if width > 2. * PAD && (close(origin.0 - frame[0].0) || (n >= 1. && close((width + 2. - n * step) * 0.5))) {
+        frame[0].0 += PAD;
+    }
+    if frame[1].1 - frame[0].1 > 2. * PAD && close(frame[1].1 - origin.1) {
+        frame[1].1 -= PAD;
+    }
+    frame
+}
+
+#[test]
+fn sheet_index_frame_recognises_only_measured_clipping_allowances() {
+    let a = [P2(10., 20.), P2(112.02, 120.)];
+    assert_eq!(index_frame(a, P2(61.01, 70.), [10., 40.]), [P2(10.01, 20.), a[1]]);
+    let b = [P2(-0.01, -50.), P2(88., 0.01)];
+    assert_eq!(index_frame(b, P2(0., 0.), [10., 40.]), [P2(0., -50.), P2(88., 0.)]);
+    assert_eq!(index_frame(b, P2(2., 3.), [10., 40.]), b);
+}
+
 fn saved_projection<'a>(db: &'a Records, id: Id) -> Result<Data<'a>> {
     let source = db.one(db.get(id), "view-source")?;
     let options = db.one(source, "view-options")?;
@@ -263,6 +291,40 @@ fn vertex_key(w: Data<'_>) -> Option<usize> {
 // Only the short point record with its independent flag set is explicit.
 fn independent_point(data: Data<'_>) -> bool {
     data.0.len() == 304 && data.short(163) == Ok(7) && data.byte(165) == Ok(1)
+}
+
+// A section may still remember a source element after losing its model
+// link. Only the simple object and slab layouts have been verified.
+// These fields describe the old projection and never supply a live snap.
+pub(super) fn missing_source(db: &Records, reference: openarchistudio_core::ids::Guid) -> Value {
+    let source = || {
+        let id = native_guid(reference.as_u128()).as_u128();
+        if !db.is(id, "document-element") {
+            return None;
+        }
+        let r = db.get(id);
+        if !matches!(r.short(47).ok()?, 130 | 131)
+            || r.short(49).ok()? != 3
+            || r.id(53).ok()? != r.id(0).ok()?
+            || r.short(69).ok()? != 6
+            || r.bytes(104, 4).ok()? != [1, 0, 9, 1]
+        {
+            return None;
+        }
+        // The reader has already removed the AC30 section directory.
+        let at = 112_usize.checked_add(r.int(108).ok()?)?;
+        if at <= 112 || at.checked_add(48 + 116)? > r.0.len() || r.id(at + 16).ok()? != 0 {
+            return None;
+        }
+        let kind @ ("floor" | "object") = rof::role(r.id(at).ok()?)? else { return None };
+        let owner = r.id(at + 32).ok()?;
+        let guid = native_guid(owner);
+        (guid.pending().is_none() && !db.contains_record(owner)).then_some((guid, kind))
+    };
+    match source() {
+        Some((guid, kind)) => json!({"document_element":reference,"recorded_element":guid,"recorded_type":kind}),
+        None => json!({"document_element":reference}),
+    }
 }
 
 fn snap(db: &Records, w: Id) -> Snap {
@@ -956,7 +1018,8 @@ impl Project<'_> {
             Field { name: "Number".into(), heading: Some(heading(number)?), ..Default::default() },
             Field { name: "Name".into(), heading: Some(heading(name)?), ..Default::default() },
         ];
-        let index = SheetIndex { title, font, size, row, widths, sheets, folder: None };
+        let metrics = content::cell_metrics(&font);
+        let index = SheetIndex { title, font, size, metrics, row, widths, sheets, folder: None };
         let sc = openarchistudio_core::model::Schedule {
             name: source.name.clone(),
             of: "sheet".into(),
@@ -1188,6 +1251,12 @@ impl Project<'_> {
             polygon = openarchistudio_core::sheet::ellipse_frame();
         }
         require(angle == 0., "rotated plan frame")?;
+        let frame = match m.elements.get(source) {
+            Some(Element::Schedule(sc)) if scale == 1. && polygon.is_empty() => {
+                sc.sheet_index.as_ref().map_or(frame, |index| index_frame(frame, origin, index.widths))
+            }
+            _ => frame,
+        };
         let at = (frame[0] + frame[1]) * 0.5;
         let crop = frame.map(|p| (p - origin) * scale);
         let vp = Viewport {

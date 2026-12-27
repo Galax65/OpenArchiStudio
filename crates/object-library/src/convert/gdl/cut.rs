@@ -706,6 +706,24 @@ impl Context<'_> {
         }
         let op = if niche { "cutform" } else { "cutpolya" };
         for mut void in self.cut_shapes(b, frame, op, values, true)? {
+            if let (Some(active), Some(raw)) = (b.vars.get(EXPLICIT_RESOL), b.vars.get(RESOL))
+                && active != "0"
+                && let Some(sides) = void.get("circle_segments")
+                && void.get("top").is_none()
+                && void.get("sketch").and_then(Value::as_array).is_some_and(|lines| lines.iter().any(|line| !line["turn"].is_null()))
+            {
+                // A conditional directive can leave a joined expression for
+                // each field. Never infer the active branch from the count.
+                // A clamped or fractional count is not an explicit resolution.
+                let choice = if let Some(bounded) = sides.as_str() {
+                    json!(b.shared.keep(format!("if(({raw})=({bounded}),{active},0)"))?)
+                } else if active == "1" {
+                    json!(1.)
+                } else {
+                    json!(active)
+                };
+                void["nearest_arc_segments"] = choice;
+            }
             // Recesses in the two faces can have the same curved top
             // as a through opening. Bound each before applying its guard.
             arch_sill(b, &mut void)?;

@@ -268,6 +268,21 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xd5d14bf595714e4e8833f307fef2e569 => "railing-node",
         0x9995f52972f9f744af1d1f24770725c3 => "railing-segment",
         0x14178fd9926df640b37cc63ba2c145b1 => "railing-point",
+        0x1fe1c6a6774fb147a328f7ac3fa37a5f => "post",
+        0x62125bbd6c31d24f8eff64f58d76308f => "panel",
+        0x1d37e110f0976141abd15c890f6cfe14 => "pattern",
+        0x9933f3121b116241ad9934ccf0713f46 => "inner-post",
+        0x9a13a3f44455cf4fb9d4bd231992da4b => "baluster",
+        0x04e7aa5246d7984482fb073339d44f38 => "baluster-set",
+        0x9756eb59ba837848bdd460e7a3ffc9f5 => "toprail",
+        0x9e6a18376e8a0044b0efc0545e4ac3bf => "handrail",
+        0xf9501618bec1cc4f8581f4f4f756d906 => "rail",
+        0x9d98dc1d6d8d8642ad6bcf46e9d7cb3a => "toprail-end",
+        0xd1d5ae0cec97134d85a3bc42ec49c354 => "handrail-end",
+        0x529622de07a5084ca81e536f20ad1660 => "rail-end",
+        0x793053542b888547b6b247054ed0b0ff => "rail-link",
+        0xed10259d1b36774fbadff6af6008b907 => "toprail-link",
+        0xd4c915efc6a0c04b868eeb4b2625f50d => "handrail-link",
         0xe5385d96ad0ce44bb5024f5e907815dc => "dimension",
         0xcbee9357e232dd4fb216739ff6c806c4 => "witness",
         0x631df7a4b4c2e44bb7bd8b0a57651b73 => "witness-position",
@@ -386,6 +401,7 @@ impl Group {
     }
 }
 
+#[derive(Default)]
 pub(super) struct Records {
     objects: HashMap<Id, (&'static str, Vec<u8>)>,
     groups: HashMap<&'static str, Group>,
@@ -427,6 +443,61 @@ impl Records {
     }
     pub fn one(&self, v: Data<'_>, kind: &str) -> Result<Data<'_>> {
         Ok(self.get(self.link(v, kind)?))
+    }
+}
+
+#[test]
+fn dimension_sources_keep_the_recorded_owner_of_detached_projections() {
+    // The projected drawing in these two records has different lengths.
+    // The newer record has a field directory before it as well.
+    let reference = 0x78346592a2a19f48b5bc670118901122_u128;
+    let document = 0x15b15de369db4e4dac7f88062efde491_u128;
+    let owner = 0x112233445566778899aabbccddeeff00_u128;
+    let cases =
+        [(130_u16, 15_usize, 0xc3ceefdbbf1b6748b8b3c4f7c859df61_u128, "object"), (131, 73, 0x75125c944879d44187449d22d72ca486, "floor")];
+    for (revision, length, class, kind) in cases {
+        let start = 112 + if revision == 131 { 24 } else { 0 };
+        let mut bytes = vec![0; start + length + 256];
+        bytes[..16].copy_from_slice(&document.to_be_bytes());
+        bytes[47..49].copy_from_slice(&revision.to_le_bytes());
+        bytes[49] = 3;
+        bytes[53..69].copy_from_slice(&document.to_be_bytes());
+        bytes[69] = 6;
+        bytes[start - 8..start - 4].copy_from_slice(&[1, 0, 9, 1]);
+        bytes[start - 4..start].copy_from_slice(&(length as u32).to_le_bytes());
+        let at = start + length;
+        bytes[at..at + 16].copy_from_slice(&class.to_be_bytes());
+        bytes[at + 32..at + 48].copy_from_slice(&owner.to_be_bytes());
+        element_fields("document-element", &mut bytes).unwrap();
+
+        let mut db = Records::default();
+        db.objects.insert(reference, ("document-element", bytes.clone()));
+        let witness = super::native_guid(reference);
+        let source = |records: &Records| super::views::missing_source(records, witness);
+        let unresolved = serde_json::json!({"document_element":witness});
+        assert_eq!(
+            source(&db),
+            serde_json::json!({
+                "document_element":witness, "recorded_element":"44332211-6655-8877-99aa-bbccddeeff00", "recorded_type":kind
+            })
+        );
+        // A live element, an extra component, an anonymous owner or a
+        // corrupt section size must not be reported as a historical ID.
+        db.objects.insert(owner, (kind, Vec::new()));
+        assert_eq!(source(&db), unresolved);
+        db.objects.remove(&owner);
+        let at = 112 + length;
+        let mut extra = bytes.clone();
+        extra[at + 16] = 1;
+        let mut blank = bytes.clone();
+        blank[at + 32..at + 48].fill(0);
+        let mut corrupt = bytes.clone();
+        corrupt[108..112].copy_from_slice(&u32::MAX.to_le_bytes());
+        bytes.truncate(at + 47);
+        for bad in [extra, blank, corrupt, bytes] {
+            db.objects.insert(reference, ("document-element", bad));
+            assert_eq!(source(&db), unresolved);
+        }
     }
 }
 

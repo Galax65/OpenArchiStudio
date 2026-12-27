@@ -397,6 +397,7 @@ impl Form {
             .flat_map(FormLine::exprs)
             .chain(self.lattice.iter().flatten())
             .chain(&self.circle_segments)
+            .chain(&self.nearest_arc_segments)
             .chain(&self.end_radius)
             .chain(self.profile_bounds.as_deref().into_iter().flatten())
             .chain(self.bounds_array.as_deref().into_iter().flatten())
@@ -434,6 +435,11 @@ impl Form {
             return Err("its sketch has more than one axis: a revolve turns about one".into());
         }
         let sides = self.sides(num)?;
+        let nearest = match self.nearest_arc_segments.as_ref().map(&mut *num).transpose()? {
+            None | Some(0.) => false,
+            Some(1.) => true,
+            _ => return Err("nearest_arc_segments must give 0 or 1".into()),
+        };
         // A circle or a single untrimmed polygon can be meshed directly.
         if let Some(circle) = self.circle_ref() {
             return Ok(vec![Region { outer: circle_ring(circle, sides, num)?, holes: Vec::new() }]);
@@ -482,7 +488,7 @@ impl Form {
             let panels = self.extrusion_panels(&drawn)?;
             crate::sketch::solve_contours(&panels)
         } else {
-            solve_profile(&drawn, sides)
+            solve_profile_with(&drawn, sides, nearest)
         };
         let solved = solution.map_err(|problems| {
             let named: Vec<SketchLine> =
@@ -615,6 +621,10 @@ fn panelled(line: &SketchLine, count: u16) -> SketchLine {
 }
 
 fn solve_profile(lines: &[SketchLine], sides: usize) -> Result<crate::sketch::Profile, Vec<Problem>> {
+    solve_profile_with(lines, sides, false)
+}
+
+fn solve_profile_with(lines: &[SketchLine], sides: usize, nearest: bool) -> Result<crate::sketch::Profile, Vec<Problem>> {
     use crate::curves::Curve;
     let curved = lines.iter().any(|l| match &l.curve {
         Curve::Poly { arcs, .. } => arcs.iter().any(|a| *a != 0.),
@@ -630,8 +640,84 @@ fn solve_profile(lines: &[SketchLine], sides: usize) -> Result<crate::sketch::Pr
             crate::sketch::solve_contours(lines)
         };
     }
-    let drawn: Vec<_> = lines.iter().map(|line| chorded(line, sides)).collect();
+    let drawn: Vec<_> = lines.iter().map(|line| chorded_with(line, sides, nearest)).collect();
     crate::sketch::solve_contours(&drawn)
+}
+
+#[test]
+fn opening_arc_divisions_preserve_native_rounding_and_follow_an_edited_count() {
+    let mut form: super::Form = serde_json::from_value(serde_json::json!({
+        "circle_segments":9, "from":0, "to":10,
+        "sketch":[
+            {"id":1,"start":[1000,0],"end":[0,1000],"turn":90},
+            {"id":2,"start":[0,1000],"end":[0,0]},
+            {"id":3,"start":[0,0],"end":[1000,0]}
+        ]
+    }))
+    .unwrap();
+    let profile = |form: &super::Form| {
+        let regions = form
+            .drawn_loops(&mut |n| match n {
+                Expr::Number(x) => Ok(*x),
+                _ => Err("expected a constant".into()),
+            })
+            .unwrap();
+        regions.into_iter().next().unwrap().outer
+    };
+    // Two radial sides and 9/4 chords, normally rounded up.
+    assert_eq!(profile(&form).len(), 5);
+    assert!(serde_json::to_value(&form).unwrap().get("nearest_arc_segments").is_none());
+    form.nearest_arc_segments = Some(Expr::Number(1.));
+    let mut opened: super::Form = serde_json::from_value(serde_json::to_value(&form).unwrap()).unwrap();
+    assert_eq!(profile(&opened).len(), 4);
+    // Clip the first chord at y = 100. Re-segmenting a shorter arc
+    // after the cut would change the width at the sill.
+    opened.profile_bounds = Some(Box::new([-2000., 100., 2000., 2000.].map(Expr::Number)));
+    let x = 1000. - 100. * (2_f64.sqrt() - 1.);
+    assert!(profile(&opened).iter().any(|p| p.dist(P2(x, 100.)) < 1e-6));
+    opened.profile_bounds = None;
+    opened.circle_segments = Some(Expr::Number(11.));
+    assert_eq!(profile(&opened).len(), 5);
+}
+
+#[test]
+fn opening_arc_divisions_follow_the_resolution_branch_after_reopen() {
+    let source = serde_json::json!({
+        "circle_segments":9, "from":0, "to":10,
+        "nearest_arc_segments":"if(Setting>3,1,0)",
+        "sketch":[
+            {"id":1,"start":[100,0],"end":[0,100],"turn":90},
+            {"id":2,"start":[0,100],"end":[0,0]},
+            {"id":3,"start":[0,0],"end":[100,0]}
+        ]
+    });
+    let mut form: super::Form = serde_json::from_value(source.clone()).unwrap();
+    form = serde_json::from_value(serde_json::to_value(form).unwrap()).unwrap();
+    let count = |form: &super::Form, setting: f64| {
+        let values = [("Setting".into(), super::Val::Number(setting))].into();
+        let mut read = std::collections::HashMap::new();
+        form.drawn_loops(&mut |n| super::number(n, &values, &mut read)).map(|regions| regions[0].outer.len())
+    };
+    assert_eq!(count(&form, 3.).unwrap(), 5);
+    assert_eq!(count(&form, 8.).unwrap(), 4);
+    assert_eq!(count(&form, 0.).unwrap(), 5);
+    form.nearest_arc_segments = Some(Expr::Formula("Setting".into()));
+    assert!(count(&form, 2.).is_err());
+    let mut invalid = source;
+    invalid["nearest_arc_segments"] = serde_json::json!(true);
+    assert!(serde_json::from_value::<super::Form>(invalid).is_err());
+}
+
+#[test]
+fn opening_arc_divisions_round_each_sweep_in_either_direction() {
+    for (degrees, nearest, up) in [(1., 1, 1), (70., 2, 3), (75., 3, 3), (90., 3, 3)] {
+        for turn in [degrees, -degrees] {
+            let line =
+                SketchLine::from(crate::curves::Curve::Poly { points: vec![P2(0., 0.), P2(1200., 0.)], arcs: vec![turn], closed: false });
+            assert_eq!(chorded_with(&line, 12, true).curve.points().len(), nearest + 1);
+            assert_eq!(chorded(&line, 12).curve.points().len(), up + 1);
+        }
+    }
 }
 
 #[test]
@@ -744,8 +830,16 @@ pub(super) fn corners<'a>(lines: &[&'a FormLine]) -> Option<Vec<&'a [Expr; 2]>> 
 /// A line or an arc as straight pieces, an arc's `sides` to a whole turn (at least one), a circle's all round: what a
 /// form is built of, and what its loops are found from. It keeps its id and GUID.
 pub(crate) fn chorded(l: &SketchLine, sides: usize) -> SketchLine {
+    chorded_with(l, sides, false)
+}
+
+fn chorded_with(l: &SketchLine, sides: usize, nearest: bool) -> SketchLine {
     use crate::curves::Curve;
-    let steps = |turn: f64| ((turn.abs() / 360.0 * sides as f64) - 1e-9).ceil().max(1.0) as usize;
+    let steps = |turn: f64| {
+        let count = turn.abs() / 360.0 * sides as f64;
+        let n = if nearest { count.round() } else { (count - 1e-9).ceil() };
+        n.max(1.) as usize
+    };
     let curve = match &l.curve {
         Curve::Poly { points, arcs, closed: false } if points.len() == 2 && arcs.first().is_some_and(|t| *t != 0.0) => {
             let ax = Axis::new(points[0], points[1], arcs[0]);

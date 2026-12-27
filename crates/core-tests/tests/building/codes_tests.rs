@@ -542,6 +542,81 @@ fn a_spiral_stair_winds_about_its_centre() {
 }
 
 #[test]
+fn stair_inventory_counts_closed_parts_and_excludes_headroom() {
+    use openarchistudio_core::stairs::PartKind;
+    use openarchistudio_core::view3d::{Solid, cross, dot, solids, sub};
+    use std::collections::HashSet;
+
+    // Eight rises of 150 and a final tread. The inclined stringers start
+    // 200 above the floor, so the deeper pair loses a wedge at the foot.
+    for (depth, angle) in [(180., 0.), (250., 37.)] {
+        let mut s = Session::new();
+        run(
+            &mut s,
+            "type",
+            json!({
+                "category":"stair","name":"Side supports","construction":"stringers","stringer_width":100,
+                "stringer_depth":depth,"tread_thickness":30,"riser_thickness":20,"nosing":10,"end_tread":true
+            }),
+        );
+        let id = run(
+            &mut s,
+            "stair",
+            json!({
+                "type":"Side supports","start":[31000,-22000],"angle":angle,"height":1200,"width":1200,
+                "riser":150,"tread":300,"railings":false
+            }),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let steps = (7. * 310. * 1000. + 300. * 1200.) * 30.;
+        let risers = 8. * (150. - 30.) * 1000. * 20.;
+        let cut = (depth - 200_f64).max(0.);
+        let supports = 2. * 100. * (depth * 2100. - cut * (cut / 0.5) / 2.);
+        for clearance in [2000, 2200] {
+            run(&mut s, "building_code", json!({"stairs":{"headroom":clearance}}));
+            let mut volumes = [0.; 4];
+            for solid in solids(&s.model).into_iter().filter(|x| x.owner() == id) {
+                let Solid::Prism { part, .. } = &solid else { panic!("expected a stair prism") };
+                let index = match PartKind::of_tag(*part as u8).unwrap() {
+                    PartKind::Runs => 0,
+                    PartKind::Risers => 1,
+                    PartKind::Supports => 2,
+                    PartKind::Headroom => 3,
+                    other => panic!("unexpected stair part {other:?}"),
+                };
+                let tris = solid.triangles();
+                let origin = tris[0][0];
+                let mut edges = HashSet::new();
+                let mut signed = 0.;
+                for [a, b, c] in tris {
+                    signed += dot(sub(a, origin), cross(sub(b, a), sub(c, a))) / 6.;
+                    for (from, to) in [(a, b), (b, c), (c, a)] {
+                        assert!(edges.insert((from.map(f64::to_bits), to.map(f64::to_bits))));
+                    }
+                }
+                assert!(signed > 0. && edges.iter().all(|&(a, b)| edges.contains(&(b, a))), "open or inverted stair prism");
+                volumes[index] += signed;
+            }
+            let required = 8. * 1200. * 300. * f64::from(clearance);
+            for (actual, expected) in volumes.into_iter().zip([steps, risers, supports, required]) {
+                assert!((actual - expected).abs() < 0.01, "measured {actual} instead of {expected} mm³");
+            }
+            let list = run(
+                &mut s,
+                "schedule",
+                json!({
+                    "name":format!("Parts {clearance}"),"category":"inventory","fields":["Category","Surface Area","Net Volume"]
+                }),
+            );
+            let row = list["rows"].as_array().unwrap().iter().find(|row| row[0] == "Stair").unwrap();
+            assert!(row[1].is_null());
+            assert!((row[2].as_f64().unwrap() - (steps + risers + supports) / 1e9).abs() < 1e-9, "{list}");
+        }
+    }
+}
+
+#[test]
 fn a_stair_is_built_as_its_type_says() {
     let mut s = Session::new();
     let names = s.model.type_names("stair").join(", ");

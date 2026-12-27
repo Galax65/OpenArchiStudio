@@ -4731,9 +4731,17 @@ impl BimApp {
                 continue;
             }
             let val = shared(&p.name);
-            let title = access.controls.get(&p.name).and_then(|c| c.label()).unwrap_or_else(|| parameter_title(p));
+            let control = access.controls.get(&p.name);
+            let title = control.and_then(|c| c.label()).unwrap_or_else(|| parameter_title(p));
             let name = ui.label(title);
-            if title != p.name {
+            if let Some(help) = control.and_then(|c| c.help()) {
+                name.clone().on_hover_ui(|ui| {
+                    ui.label(help);
+                    if title != p.name {
+                        ui.label(&p.name);
+                    }
+                });
+            } else if title != p.name {
                 name.clone().on_hover_text(&p.name);
             }
             let kind = match p.kind {

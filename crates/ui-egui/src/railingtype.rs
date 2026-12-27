@@ -403,6 +403,9 @@ impl RailingEditor {
                                 q.skip_ends = !ends;
                             }
                         });
+                        row(ui, msg!("At each path node"), |ui| {
+                            ui.checkbox(&mut q.at_nodes, "");
+                        });
                         let mut landings = !q.skip_landings;
                         row(ui, msg!("Where landings start, turn and end"), |ui| {
                             if ui.checkbox(&mut landings, "").changed() {

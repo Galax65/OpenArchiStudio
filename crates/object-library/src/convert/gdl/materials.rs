@@ -19,6 +19,7 @@ pub(super) fn key(name: &str) -> String {
 /// The RGB components and the transparency coefficient of DEFINE MATERIAL.
 /// Return whether its surface model has additional effects that need review.
 pub(super) fn define(b: &mut Builder, source: &str) -> Result<bool> {
+    let (source, additional) = flow::attribute_fields(source);
     let (name, tail) = expr::prefix(b, source.trim(), 4)?;
     let name = string(&name)?;
     if name.trim().is_empty() || name.len() > 256 || b.colours.len() >= 1024 {
@@ -51,7 +52,7 @@ pub(super) fn define(b: &mut Builder, source: &str) -> Result<bool> {
     let colour = [read(1)?, read(2)?, read(3)?, if base >= 9 { read(7)? } else { "0".into() }];
     b.colours.push(colour);
     b.vars.insert(key(&name), format!("-{}", b.colours.len()));
-    Ok(kind != 2)
+    Ok(kind != 2 || additional)
 }
 
 /// A straight-line placement in a stored binary assembly keeps either the
@@ -117,16 +118,16 @@ impl Paint {
         };
         let pen = match (self.pen, no.pen) {
             (None, None) => None,
+            // A disabled tint never reads the pen. Only a choice with
+            // another active tint (e.g. RGB) needs a zero in that arm.
+            (a, c) if self.enabled == "0" || no.enabled == "0" => a.or(c),
             (a, c) => Some(choose(a.as_deref().unwrap_or("0"), c.as_deref().unwrap_or("0"))?),
         };
         Ok(Self { material: b.shared.tint(test, self.material, no.material), enabled: choose(&self.enabled, &no.enabled)?, pen, rgb })
     }
 }
 
-fn resolve(b: &Builder, name: &str, seen: &mut BTreeMap<String, Paint>, depth: u8) -> Result<Paint> {
-    if depth > 32 || seen.len() > 256 {
-        return Err("local surface choice limit".into());
-    }
+fn coat(b: &Builder, name: &str, mixed: &BTreeMap<String, Paint>) -> Result<Paint> {
     if name == MATTE {
         return Ok(Paint { enabled: "1".into(), pen: b.vars.get(PEN).cloned(), ..Paint::default() });
     }
@@ -134,22 +135,47 @@ fn resolve(b: &Builder, name: &str, seen: &mut BTreeMap<String, Paint>, depth: u
         let rgb = id.parse::<usize>().ok().and_then(|n| b.colours.get(n.checked_sub(1)?)).ok_or("unknown local surface")?;
         return Ok(Paint { enabled: "1".into(), rgb: Some(rgb.clone()), ..Paint::default() });
     }
-    let Some(id) = name.strip_prefix("Value_") else { return Ok(Paint::plain(name)) };
-    if let Some(known) = seen.get(name) {
-        return Ok(known.clone());
+    Ok(mixed.get(name).cloned().unwrap_or_else(|| Paint::plain(name)))
+}
+
+/// Follow only the two material arms of a choice, never the number in its
+/// condition. Named results refer to earlier results. Visit each once and
+/// combine them in definition order, without recursion on long trusses.
+fn resolve(b: &Builder, name: &str) -> Result<Paint> {
+    let mut plain = b.shared.plain_surfaces.borrow_mut();
+    let mut pending = BTreeSet::new();
+    let mut choices = BTreeMap::new();
+    let mut mixed = BTreeMap::new();
+    let index = |s: &str| s.strip_prefix("Value_").and_then(|i| i.parse::<usize>().ok());
+    if let Some(id) = index(name) {
+        pending.insert((id, name.to_owned()));
     }
-    let formula = id
-        .parse::<usize>()
-        .ok()
-        .and_then(|n| b.shared.list.borrow().get(n.checked_sub(1)?).map(|(_, f)| f.clone()))
-        .ok_or("missing surface choice")?;
-    let Some(arms) = formula.strip_prefix("if(").and_then(|v| v.strip_suffix(')')) else { return Ok(Paint::plain(name)) };
-    let [test, yes, no] = arguments(arms)?[..] else { return Err("invalid surface choice".into()) };
-    let yes = resolve(b, yes, seen, depth + 1)?;
-    let no = resolve(b, no, seen, depth + 1)?;
-    let result = if yes.enabled == "0" && no.enabled == "0" { Paint::plain(name) } else { yes.join(b, test, no)? };
-    seen.insert(name.to_owned(), result.clone());
-    Ok(result)
+    while let Some((id, key)) = pending.pop_last() {
+        if plain.contains(&key) {
+            continue;
+        }
+        let formula = b.shared.formula(&key).ok_or("missing surface choice")?;
+        let Some(arms) = formula.strip_prefix("if(").and_then(|s| s.strip_suffix(')')) else { continue };
+        let [test, yes, no] = arguments(arms)?[..] else { return Err("invalid surface choice".into()) };
+        for arm in [yes, no] {
+            if let Some(child) = index(arm) {
+                if child >= id {
+                    return Err("invalid surface dependency".into());
+                }
+                pending.insert((child, arm.to_owned()));
+            }
+        }
+        choices.insert(id, (key, test.to_owned(), yes.to_owned(), no.to_owned()));
+    }
+    for (key, test, yes, no) in choices.into_values() {
+        if [yes.as_str(), no.as_str()].iter().all(|s| !s.starts_with(INLINE) && !mixed.contains_key(*s)) {
+            plain.insert(key);
+        } else {
+            let paint = coat(b, &yes, &mixed)?.join(b, &test, coat(b, &no, &mixed)?)?;
+            mixed.insert(key, paint);
+        }
+    }
+    coat(b, name, &mixed)
 }
 
 pub(in crate::convert) fn finish(b: &Builder, form: &mut Value) -> Result<()> {
@@ -157,7 +183,7 @@ pub(in crate::convert) fn finish(b: &Builder, form: &mut Value) -> Result<()> {
     if !raw.starts_with(INLINE) && (!raw.starts_with("Value_") || (b.colours.is_empty() && !b.vars.contains_key(PEN))) {
         return Ok(());
     }
-    let paint = resolve(b, raw, &mut BTreeMap::new(), 0)?;
+    let paint = resolve(b, raw)?;
     if paint.enabled == "0" {
         return Ok(());
     }

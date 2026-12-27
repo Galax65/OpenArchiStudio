@@ -149,13 +149,30 @@ impl Line {
 
     /// The point `s` along, its height, and the way the line goes there.
     fn point(&self, s: f64) -> Option<(P2, f64, P2)> {
+        self.after_steps(s, &[])
+    }
+
+    // At a step the outgoing span starts at the last height in this station.
+    // Its preceding span still ends at the first one.
+    fn after_steps(&self, s: f64, jumps: &[(usize, f64)]) -> Option<(P2, f64, P2)> {
         let n = self.pts.len();
         if n < 2 {
             return None;
         }
         let i = self.at.partition_point(|a| *a <= s).clamp(1, n - 1);
-        let (&(a, za), &(b, zb)) = (self.pts.get(i - 1)?, self.pts.get(i)?);
+        let (&(a, mut za), &(b, zb)) = (self.pts.get(i - 1)?, self.pts.get(i)?);
         let (sa, sb) = (*self.at.get(i - 1)?, *self.at.get(i)?);
+        if !jumps.is_empty() {
+            let last = jumps.partition_point(|(j, _)| *j < i || (*j == i && s >= sb));
+            if let Some(&(station, h)) = jumps.get(..last)?.last() {
+                if station == i {
+                    return Some((b, h, (b - a).unit()));
+                }
+                if station == i - 1 {
+                    za = h;
+                }
+            }
+        }
         let k = if sb - sa > 1e-9 { ((s - sa) / (sb - sa)).clamp(0.0, 1.0) } else { 0.0 };
         Some((a + (b - a) * k, za + (zb - za) * k, (b - a).unit()))
     }
@@ -473,9 +490,25 @@ pub fn build(t: &RailingType, line: Vec<(P2, f64)>, ground: &Ground, flip: bool)
         }
     }
     let rail = |name: &Option<String>| name.as_ref().and_then(|n| rails.iter().find(|r| &r.name == n));
+    // On a free path, a node post stands on the mitre of its own axis. Measure
+    // the bays there too: shifting the post along just one normal misses corners.
+    let node_axis = ground.hosts.is_empty().then(|| node_offset(&posts)).flatten();
+    let mut line = line;
+    if let Some(d) = node_axis.filter(|d| *d != 0.0) {
+        let shifted = Line::new(crate::stairs::offset(&line.pts, d));
+        if shifted.pts.len() == line.pts.len() {
+            line = shifted;
+            for p in &mut posts {
+                p.offset -= d;
+            }
+            if let Some(p) = &mut panel {
+                p.offset -= d;
+            }
+        }
+    }
     let plan: Vec<P2> = line.pts.iter().map(|(p, _)| *p).collect();
     let stretches = ground.stretches(&plan);
-    let stations = line.stations();
+    let stations = if node_axis.is_some() { line.at.clone() } else { line.stations() };
     let mut uprights: Vec<(usize, &PostPart, f64)> = Vec::new();
     for (pi, p) in posts.iter().enumerate().filter(|(_, p)| p.kind == PostKind::Post) {
         let depth = section(p.shape, p.width, p.depth);
@@ -509,7 +542,7 @@ pub fn build(t: &RailingType, line: Vec<(P2, f64)>, ground: &Ground, flip: bool)
     uprights.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)));
     let mut counted: Vec<usize> = vec![0; posts.len()];
     for (pi, p, s) in uprights {
-        let Some((at, z, u)) = line.point(s) else { continue };
+        let Some((at, z, u)) = line.after_steps(s, if node_axis.is_some() { &jumps } else { &[] }) else { continue };
         let index = counted.get(pi).copied().unwrap_or(0);
         if let Some(c) = counted.get_mut(pi) {
             *c += 1;
@@ -524,8 +557,15 @@ pub fn build(t: &RailingType, line: Vec<(P2, f64)>, ground: &Ground, flip: bool)
             _ if p.bottom_offset > 0.0 => z + p.bottom_offset,
             _ => ground.at(c).or_else(|| ground.at(at)).unwrap_or(z) + p.bottom_offset,
         };
+        // A separate rail ends at the incoming level. The post still starts
+        // at the outgoing datum when the path ends with a vertical step.
+        let rail_z = if node_axis.is_some() && p.at_nodes && t.transition == Transition::Separate && s == line.length() {
+            line.pts.last().map(|q| q.1).filter(|&h| (z - h).abs() > 1.).unwrap_or(z)
+        } else {
+            z
+        };
         let up = match rail(&p.top) {
-            Some(r) => z + r.height - rail_depth(r) + p.top_offset,
+            Some(r) => rail_z + r.height - rail_depth(r) + p.top_offset,
             None => z + top + p.top_offset,
         };
         if up - bottom < 1.0 {
@@ -1198,6 +1238,7 @@ pub fn check_type(m: &Model, n: &str, t: &RailingType) -> Result<(), String> {
             number(&format!("{what} {k}"), v)?;
         }
         match p.kind {
+            PostKind::Baluster if p.at_nodes => return Err(format!("{what}: at_nodes is only for posts")),
             PostKind::Post if !(p.spacing == 0.0 || (50.0..=crate::model::MAX_COORD).contains(&p.spacing)) => {
                 return Err(format!("{what}: spacing {} mm; posts stand 50 mm apart or more, or 0 for ends and corners only", p.spacing));
             }
@@ -1462,6 +1503,26 @@ pub fn named(at: &PartAt) -> String {
     if at.name.is_empty() { format!("{kind} {}", at.index) } else { format!("{kind} `{}` {}", at.name, at.index) }
 }
 
+fn node_offset(posts: &[PostPart]) -> Option<f64> {
+    posts.iter().find(|p| p.kind == PostKind::Post && p.at_nodes).map(|p| p.offset)
+}
+
+/// A shifted row may be longer than its reference line. Include fixed nodes in
+/// the budget even when posts have zero repeat spacing.
+pub fn check_node_row(who: &str, t: &RailingType, line: &[(P2, f64)], flip: bool) -> Result<(), String> {
+    let Some(offset) = node_offset(&t.posts) else { return Ok(()) };
+    let original = Line::new(line.to_vec());
+    let moved = Line::new(crate::stairs::offset(&original.pts, if flip { -offset } else { offset }));
+    if moved.pts.len() != original.pts.len() {
+        return Err(format!("{who}: the post offset collapses a bay"));
+    }
+    let n: f64 = t.posts.iter().filter(|p| p.spacing > 0.0).map(|p| moved.length() / p.spacing).sum();
+    if n + moved.pts.len() as f64 > MAX_BALUSTERS {
+        return Err(format!("{who}: the post path needs more than {MAX_BALUSTERS} uprights"));
+    }
+    Ok(())
+}
+
 /// How many uprights railing `rl` of type `t` has about, along `length` mm: an error past [`MAX_BALUSTERS`].
 pub fn check_count(who: &str, t: &RailingType, length: f64) -> Result<(), String> {
     let (_, posts, _) = stack(t);
@@ -1475,6 +1536,89 @@ pub fn check_count(who: &str, t: &RailingType, length: f64) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn by_node(offset: f64, at_nodes: bool) -> RailingType {
+        let post = PostPart { name: "Upright".into(), offset, at_nodes, width: 30., shape: PartShape::Circle, ..PostPart::default() };
+        let bars = PostPart {
+            name: "Infill".into(),
+            kind: PostKind::Baluster,
+            offset,
+            spacing: 270.,
+            width: 16.,
+            shape: PartShape::Circle,
+            ..PostPart::default()
+        };
+        RailingType { height: 900., posts: vec![post, bars], ..RailingType::default() }
+    }
+
+    #[test]
+    fn railing_node_row_terminal_post_stays_on_its_base_as_the_rail_connection_changes() {
+        let mut t = by_node(0., true);
+        t.rails.push(RailPart { name: "Cap".into(), width: 30., depth: 30., height: 900., ..RailPart::default() });
+        t.posts[0].top = Some("Cap".into());
+        let end = |t: &RailingType, dz: f64| {
+            let line = vec![(P2(0., 0.), 10.), (P2(680., 0.), 10.), (P2(680., 0.), 10. + dz)];
+            let mut last = None;
+            let mut posts = 0;
+            for part in build(t, line, &Ground::none(), false) {
+                if part.which == Which::Post(0)
+                    && let Piece::Tube(g) = part.piece
+                {
+                    posts += 1;
+                    last = Some((g.a[2], g.b[2]));
+                }
+            }
+            assert_eq!(posts, 2);
+            last.unwrap()
+        };
+        assert_eq!(end(&t, -120.), (-110., 760.));
+        t.transition = Transition::Separate;
+        assert_eq!(end(&t, -120.), (-110., 880.));
+        assert_eq!(end(&t, 90.), (100., 880.));
+        assert_eq!(end(&t, 0.5), (10.5, 880.5));
+        t.transition = Transition::Gooseneck;
+        assert_eq!(end(&t, 90.), (100., 970.));
+    }
+
+    fn feet(t: &RailingType, line: Vec<(P2, f64)>, flip: bool) -> Vec<P3> {
+        build(t, line, &Ground::none(), flip)
+            .into_iter()
+            .filter_map(|p| match p.piece {
+                Piece::Tube(g) => Some(g.a),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn railing_node_row_keeps_one_post_after_a_vertical_jump_and_the_level_joint() {
+        let line = vec![
+            (P2(0., 0.), 0.),
+            (P2(400., 0.), 0.),
+            (P2(400., 0.), 90.),
+            (P2(400., 0.), 120.),
+            (P2(800., 0.), 320.),
+            (P2(1200., 0.), 320.),
+            (P2(1200., 0.), 300.),
+        ];
+        let points = feet(&by_node(0., true), line.clone(), false);
+        assert_eq!(
+            points,
+            [[0., 0., 0.], [400., 0., 120.], [800., 0., 320.], [1200., 0., 300.], [200., 0., 0.], [600., 0., 220.], [1000., 0., 320.]]
+        );
+        let other = feet(&by_node(0., false), line, false);
+        assert_eq!(other.len(), 6);
+        assert_eq!(other[1], [1200., 0., 320.]);
+    }
+
+    #[test]
+    fn railing_node_row_measures_bays_on_the_shifted_axis_and_flips_the_mitre() {
+        let line = vec![(P2(0., 0.), 0.), (P2(300., 0.), 0.), (P2(300., 300.), 0.)];
+        let t = by_node(50., true);
+        assert!(check_node_row("free", &by_node(300., true), &line, false).is_err());
+        assert_eq!(feet(&t, line.clone(), false), [[0., 50., 0.], [250., 50., 0.], [250., 300., 0.]]);
+        assert_eq!(feet(&t, line, true), [[0., -50., 0.], [350., -50., 0.], [350., 300., 0.], [175., -50., 0.], [350., 125., 0.]]);
+    }
 
     #[test]
     fn a_rail_is_one_sweep_mitred_at_its_corners() {

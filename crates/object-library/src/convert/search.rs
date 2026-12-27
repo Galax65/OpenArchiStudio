@@ -53,11 +53,43 @@ pub(super) struct Structure {
     spare: std::rc::Rc<std::cell::Cell<bool>>,
     plan: std::rc::Rc<std::cell::RefCell<Option<BTreeSet<String>>>>,
     oversized: std::rc::Rc<std::cell::Cell<Option<BTreeSet<String>>>>,
+    richer: std::rc::Rc<std::cell::Cell<Option<BTreeSet<String>>>>,
 }
 
 impl Structure {
     pub(super) fn record(&self, b: &Builder, formula: &str) {
         self.defer(b, formula);
+    }
+
+    /// Remember only names from a rejected branch with a completed view
+    /// containing more geometry. The other script may stop before the
+    /// controlling dimensions have been isolated.
+    fn remember_view(&self, found: &Found, next: &Found, needs: &[String]) {
+        let key = if next.attempt.stopped[0] { "symbols" } else { "forms" };
+        let count = |b: &Builder| b.data[key].as_array().map_or(0, Vec::len);
+        if count(&next.builder) > count(&found.builder) {
+            let mut used = next.builder.used();
+            used.retain(|name| found.held.contains(name) && (!next.attempt.stopped[1] || !needs.contains(name)));
+            if used.len() > 1 {
+                self.richer.set(Some(used));
+            }
+        }
+    }
+
+    fn recheck_view(&self, replay: Run, restored: Found) -> Found {
+        if self.spare.get()
+            && let Some(mut group) = self.richer.take()
+        {
+            group.retain(|name| restored.held.contains(name));
+            if group.len() > 1
+                && let Ok(next) = replay(restored.held.difference(&group).cloned().collect())
+                && keeps_opening(&restored, &next)
+                && preserves(&restored.builder, &next.builder, &group)
+            {
+                return next;
+            }
+        }
+        restored
     }
 
     pub(super) fn defer(&self, b: &Builder, formula: &str) -> bool {
@@ -72,7 +104,7 @@ impl Structure {
 
     /// Structural previews can duplicate a whole body at each conditional
     /// face. The ordinary pass can express the same choices as coordinates.
-    /// Keep only the input names from one complete preview, never its bodies.
+    /// Keep only the input names from an oversized preview, never its bodies.
     fn recheck_row(&self, run: Run, found: Found) -> Found {
         let Some(held) = self.oversized.take() else { return found };
         if host_cuts(&found.builder) != 0 || !held.is_disjoint(&found.builder.used()) {
@@ -161,19 +193,28 @@ pub(super) fn solve(
         Ok(next)
     };
     let actual = expand(&observe, actual, restore);
-    let actual = shape.recheck_row(&replay, actual);
+    let spare = |held| {
+        shape.spare.set(false);
+        replay(held)
+    };
+    let actual = shape.recheck_row(&spare, actual);
     // A sill or reveal can be impossible in a fixed-topology preview even
     // though its complete script can vary the cut. Only retry inputs read
     // by the opening, with the full views and all their controls required.
     let opening = actual.held.intersection(&shape.opening.borrow()).cloned().collect();
     let mut lengths = lengths.take().unwrap_or_default();
     lengths.retain(|name| actual.held.contains(name));
-    Ok(restore_cut(&replay, actual, opening, lengths, |held| {
+    let restored = restore_cut(&replay, actual, opening, lengths, |held| {
         let Some(mut plan) = shape.plan.take() else { return BTreeSet::new() };
         let (decisions, cuts) = (shape.decisions.borrow(), shape.opening.borrow());
         plan.retain(|name| held.contains(name) && !decisions.contains(name) && !cuts.contains(name));
-        loaded.plan_switches(plan)
-    }))
+        let switches = loaded.plan_switches(plan);
+        if !switches.is_empty() {
+            shape.spare.set(false);
+        }
+        switches
+    });
+    Ok(shape.recheck_view(&spare, restored))
 }
 
 /// The first failed group includes all proposed controls. Later attempts
@@ -493,12 +534,17 @@ fn expand(run: Run, mut found: Found, names: Vec<String>) -> Found {
             groups.extend([group, tail]);
         } else if let Some(shape) = &next.builder.shape
             && shape.spare.get()
-            && next.attempt.stopped == [false; 2]
-            && next.builder.data["forms"].as_array().is_some_and(|forms| forms.len() > MAX_FORMS)
             && next.held.is_subset(&found.held)
             && next.builder.unset.borrow().is_subset(&found.builder.unset.borrow())
         {
-            shape.oversized.set(Some(next.held));
+            if next.attempt.stopped == [false; 2] && next.builder.data["forms"].as_array().is_some_and(|forms| forms.len() > MAX_FORMS) {
+                shape.oversized.set(Some(next.held));
+            } else if next.builder.require_both && next.attempt.stopped[0] && next.builder.size > super::MAX_DEFINITION {
+                // A duplicated mesh can spend the byte budget before the preview
+                // even reaches its plan. The one full replay has its own limits
+                // and must still preserve every control and both views.
+                shape.oversized.set(shape.oversized.take().or(Some(next.held)));
+            }
         }
         if left == 0 {
             break;
@@ -712,6 +758,9 @@ fn give_back(
 ) -> Result<Found> {
     let mut groups = std::collections::VecDeque::from([late]);
     let (mut switches, mut deferred) = (Vec::new(), Vec::new());
+    let mut guards = Vec::<String>::new();
+    let mut pair: Option<[String; 2]> = None;
+    let mut split = false;
     let mut retry = false;
     for _ in 0..tries {
         let mut group = match groups.pop_front() {
@@ -720,10 +769,40 @@ fn give_back(
                 retry = true;
                 std::mem::take(&mut deferred)
             }
+            None if !retry && pair.is_some() && found.attempt.stopped == [false; 2] && host_cuts(&found.builder) == 0 => {
+                // A late pair was requested together with an earlier,
+                // already editable control. Either member can be enough
+                // on its own. Use only the trials remaining in this search.
+                retry = true;
+                let Some([a, b]) = pair.take() else { break };
+                split = true;
+                groups.push_back(vec![a]);
+                vec![b]
+            }
+            None if !retry && !guards.is_empty() && found.attempt.stopped == [false; 2] => {
+                // A broad release can stop on an outer condition while counts
+                // deeper in the script are still free. Once they are settled,
+                // use at most one remaining trial on the guards. No splitting
+                // or further attempts, and no loss of controls or lettering.
+                guards.retain(|key| found.held.contains(key));
+                if !guards.is_empty()
+                    && host_cuts(&found.builder) == 0
+                    && let Ok((next, _)) = again(&found.held.iter().filter(|name| !guards.contains(name)).cloned().collect())
+                    && host_cuts(&next.builder) == 0
+                    && retains(&found, &next, true, &guards)
+                {
+                    found = next;
+                }
+                break;
+            }
             None => break,
         };
-        let (next, more) = again(&found.held.iter().filter(|name| !group.contains(name)).cloned().collect())?;
-        if retains(&found, &next, retry, &group) {
+        let attempt = again(&found.held.iter().filter(|name| !group.contains(name)).cloned().collect());
+        if split && attempt.is_err() {
+            break;
+        }
+        let (next, more) = attempt?;
+        if (!split || host_cuts(&next.builder) == 0) && retains(&found, &next, retry, &group) {
             found = next;
             switches.clear();
             if !more {
@@ -737,6 +816,13 @@ fn give_back(
             break;
         }
         let known = group.len();
+        if let Some(shape) = &next.builder.shape
+            && (tries == ROUNDS || shape.spare.get())
+            && needs.len() > 1
+            && next.attempt.stopped[0] != next.attempt.stopped[1]
+        {
+            shape.remember_view(&found, &next, &needs);
+        }
         if !retry && next.attempt.stopped.contains(&true) && group.iter().any(|name| needs.contains(name)) {
             // A guarded operation asks for its switches before dimensions.
             // If holding the switches still left a dimension to fix, revisit
@@ -753,6 +839,30 @@ fn give_back(
                 }
             } else {
                 switches = group.iter().filter(|name| needs.contains(name)).cloned().collect();
+                if tries == TRIES
+                    && next.builder.shape.is_some()
+                    && next.attempt.stopped == [true; 2]
+                    && needs.len() > 2
+                    && let [a, b] = switches.as_slice()
+                {
+                    pair = Some([a.clone(), b.clone()]);
+                }
+                if tries == ROUNDS && switches.len() > 1 {
+                    // Revisit the first compound decision together with flags
+                    // that guarded subsequent decisions, not their row counts.
+                    if guards.is_empty() {
+                        guards.clone_from(&switches);
+                    } else {
+                        for p in next.builder.data["parameters"].as_array().into_iter().flatten() {
+                            if p["kind"] == "yesno"
+                                && let Some(key) = p["name"].as_str()
+                                && switches.iter().any(|name| name == key)
+                            {
+                                guards.push(key.to_owned());
+                            }
+                        }
+                    }
+                }
             }
         }
         group.retain(|name| !needs.contains(name));
@@ -995,6 +1105,214 @@ mod tests {
         assert!(found.held.contains("Facets") && !found.held.contains("Handle"));
         assert_eq!(found.builder.used(), BTreeSet::from(["Diameter", "Handle", "Width"].map(str::to_owned)));
         assert!(calls.get() <= 1 + PATIENCE + 1 + PATIENCE + 3);
+    }
+
+    #[test]
+    fn branch_search_retention_late_pair_keeps_earlier_control_and_rejects_bad_replays() {
+        for fault in ["", "error", "missing", "cut"] {
+            let shape = Structure::default();
+            let draw = |held: BTreeSet<String>| -> Result<Found> {
+                let mut builder = Builder::new();
+                builder.shape = Some(shape.clone());
+                for key in ["Depth", "Count", "Mode"] {
+                    if !held.contains(key) {
+                        builder.input(key, "integer", json!(1))?;
+                    }
+                }
+                let stopped = !held.contains("Count");
+                if stopped {
+                    builder.need("Depth + Mode + Count");
+                }
+                let released = !held.contains("Mode") && !stopped;
+                if released && fault == "error" {
+                    return Err("invalid form".into());
+                }
+                builder.data["forms"] = if released { json!([{"visible":"Mode","to":"Depth"}]) } else { json!([{"to":"Depth"}]) };
+                builder.data["symbols"] =
+                    if released && fault == "missing" { json!([{"line":[]}]) } else { json!([{"text":{"value":"A"}}]) };
+                if released && fault == "cut" {
+                    builder.data["forms"][0]["cuts"] = json!("host");
+                }
+                Ok(Found {
+                    builder,
+                    attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [stopped; 2] },
+                    notes: vec![],
+                    held,
+                })
+            };
+            let keys = ["Count", "Mode"].map(str::to_owned);
+            let first = draw(BTreeSet::from(keys.clone())).unwrap();
+            let mut calls = 0;
+            let selected = give_back(
+                &mut |held| {
+                    calls += 1;
+                    Ok((draw(held.clone())?, true))
+                },
+                first,
+                keys.to_vec(),
+                TRIES,
+                |_, _| {},
+            )
+            .unwrap();
+            assert!(calls <= 3);
+            assert_eq!(selected.builder.used().contains("Mode"), fault.is_empty());
+            assert!(selected.builder.used().contains("Depth"));
+            assert!(selected.builder.data["symbols"][0]["text"].is_object());
+        }
+    }
+
+    #[test]
+    fn branch_search_retention_whole_view_rechecks_only_live_controls_in_a_spare_round() {
+        for fault in ["", "spent", "cut", "text", "stop"] {
+            let shape = Structure::default();
+            shape.spare.set(fault != "spent");
+            let draw = |held: BTreeSet<String>, preview: bool| -> Result<Found> {
+                let mut builder = Builder::new();
+                let released = !held.contains("Swing");
+                for name in ["Swing", "Rail", "Count", "Depth"] {
+                    if !held.contains(name) {
+                        builder.input(name, "integer", json!(1))?;
+                    }
+                }
+                builder.data["forms"] =
+                    if released { json!([{"to":"Depth"},{"visible":"Swing"},{"visible":"Rail"}]) } else { json!([{"to":"Depth"}]) };
+                if released && fault == "cut" {
+                    builder.data["forms"][0]["cuts"] = json!("host");
+                }
+                builder.data["symbols"] =
+                    if released && fault == "text" { json!([{"to":"Count"}]) } else { json!([{"text":{"value":"Tag"}}]) };
+                Ok(Found {
+                    builder,
+                    attempt: gdl::Attempt {
+                        dialog: false,
+                        depth: "0".into(),
+                        stored: false,
+                        stopped: [false, preview || released && fault == "stop"],
+                    },
+                    notes: vec![],
+                    held,
+                })
+            };
+            let first = draw(BTreeSet::from(["Swing", "Rail", "Count"].map(str::to_owned)), false).unwrap();
+            let next = draw(BTreeSet::new(), true).unwrap();
+            shape.remember_view(&first, &next, &["Count".to_owned()]);
+            let called = std::cell::Cell::new(false);
+            let selected = shape.recheck_view(
+                &|held| {
+                    called.set(true);
+                    draw(held, false)
+                },
+                first,
+            );
+            assert_eq!(called.get(), fault != "spent");
+            assert_eq!(selected.builder.used().contains("Rail"), fault.is_empty());
+            assert!(selected.held.contains("Count"));
+            assert!(selected.builder.used().contains("Depth"));
+        }
+    }
+
+    #[test]
+    fn branch_search_retention_replays_only_the_names_of_a_byte_limited_mesh() {
+        for fault in ["", "other_stop", "missing_text", "spent"] {
+            let shape = Structure::default();
+            shape.spare.set(fault != "spent");
+            let draw = |held: BTreeSet<String>, preview: bool| {
+                let mut builder = Builder::new();
+                builder.require_both = true;
+                let interrupted = preview && !held.contains("Detail");
+                if preview {
+                    builder.shape = Some(shape.clone());
+                }
+                for name in ["Storage", "Detail"].into_iter().filter(|name| !held.contains(*name)) {
+                    builder.input(name, "yesno", json!(true))?;
+                    builder.data["forms"].as_array_mut().unwrap().push(json!({"visible":name,"to":10}));
+                }
+                if interrupted && fault != "other_stop" {
+                    builder.size = super::super::MAX_DEFINITION + 1;
+                }
+                let label = !interrupted && (fault != "missing_text" || held.contains("Storage"));
+                builder.data["symbols"] = if label { json!([{"text":{"value":"A"}}]) } else { json!([{"line":[] }]) };
+                Ok(Found {
+                    builder,
+                    attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [interrupted; 2] },
+                    notes: vec![],
+                    held,
+                })
+            };
+            let broad = draw(BTreeSet::from(["Detail".to_owned()]), true).unwrap();
+            let _ = expand(&|held| draw(held, true), broad, vec!["Detail".to_owned()]);
+            let compact = draw(BTreeSet::from(["Storage".to_owned()]), false).unwrap();
+            let calls = std::cell::Cell::new(0);
+            let selected = shape.recheck_row(
+                &|held| {
+                    calls.set(calls.get() + 1);
+                    draw(held, false)
+                },
+                compact,
+            );
+            assert_eq!(calls.get(), usize::from(matches!(fault, "" | "missing_text")));
+            assert_eq!(selected.builder.used().contains("Storage"), fault.is_empty());
+            assert!(selected.builder.used().contains("Detail"));
+            assert!(selected.builder.data["symbols"][0]["text"].is_object());
+        }
+    }
+
+    #[test]
+    fn branch_search_retention_retries_combined_guards_after_counts_without_losing_text() {
+        for fault in ["", "text", "cut", "failed"] {
+            let draw = |held: BTreeSet<String>| -> Result<Found> {
+                let mut builder = Builder::new();
+                for (key, kind) in [("Mode", "integer"), ("Base", "yesno"), ("Trim", "yesno"), ("Rows", "integer"), ("Count", "integer")] {
+                    if !held.contains(key) {
+                        builder.input(key, kind, json!(1))?;
+                    }
+                }
+                let stopped = !held.contains("Count");
+                if stopped {
+                    builder.need(if !held.contains("Mode") {
+                        "Mode + Base"
+                    } else if !held.contains("Trim") {
+                        "Trim + Rows"
+                    } else {
+                        "Count"
+                    });
+                }
+                let released = !held.contains("Mode") && !held.contains("Base") && !held.contains("Trim");
+                builder.data["forms"] = if released { json!([{"visible":"Mode + Base + Trim"}]) } else { json!([{"to":1}]) };
+                builder.data["symbols"] = if released && fault == "text" { json!([{"line":[]}]) } else { json!([{"text":{"value":"A"}}]) };
+                if released && !stopped && fault == "cut" {
+                    builder.data["forms"][0]["cuts"] = json!("host");
+                }
+                if released && !stopped && fault == "failed" {
+                    return Err("invalid form".into());
+                }
+                Ok(Found {
+                    builder,
+                    attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [stopped, false] },
+                    notes: vec![],
+                    held,
+                })
+            };
+            let mut keys = ["Mode", "Base", "Trim", "Rows", "Count"].map(str::to_owned).to_vec();
+            keys.extend((0..ROUNDS / 2).map(|i| format!("Extra_{i}")));
+            let first = draw(keys.iter().cloned().collect()).unwrap();
+            let mut calls = 0;
+            let found = give_back(
+                &mut |held| {
+                    calls += 1;
+                    Ok((draw(held.clone())?, true))
+                },
+                first,
+                keys,
+                ROUNDS,
+                |_, _| {},
+            )
+            .unwrap();
+            assert_eq!(calls, 5);
+            assert_eq!(found.builder.used().len(), if fault.is_empty() { 3 } else { 0 });
+            assert!(found.held.contains("Rows") && found.held.contains("Count"));
+            assert!(found.builder.data["symbols"][0]["text"].is_object());
+        }
     }
 
     #[test]

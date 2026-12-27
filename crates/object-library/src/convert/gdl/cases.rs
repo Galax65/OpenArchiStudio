@@ -70,8 +70,99 @@ fn bare(mut text: &str) -> &str {
     text
 }
 
-struct Cases<'a> {
+type Local = (String, String);
+type Question = (String, String);
+
+/// The complete list of named formulas the proof actually inspected,
+/// including operands seen only through a bound or a surrounding guard.
+#[derive(Default)]
+struct Terms<'a> {
+    list: &'a [Local],
+    read: Vec<&'a Local>,
+    incomplete: bool,
+}
+
+impl<'a> Terms<'a> {
+    fn lookup(&mut self, name: &str) -> Option<&'a str> {
+        if !name.starts_with("Value_") {
+            return None;
+        }
+        let Some(pair) = Shared::local(self.list, name) else {
+            // A missing local can turn up in a later pass.
+            self.incomplete = true;
+            return None;
+        };
+        if !self.incomplete {
+            if self.read.len() < PARTS && !pair.1.trim().is_empty() {
+                self.read.push(pair);
+            } else {
+                self.incomplete = true;
+            }
+        }
+        Some(&pair.1)
+    }
+}
+
+struct Proof {
+    result: Option<f64>,
+    terms: Vec<std::rc::Rc<Local>>,
+}
+
+/// Only for repeated passes over one part. A local number is meaningful
+/// solely with its exact definition in this pass.
+#[derive(Default)]
+pub(in crate::convert) struct Questions {
+    asked: BTreeMap<Question, Proof>,
+    texts: BTreeSet<std::rc::Rc<Local>>,
+    bytes: usize,
+}
+
+impl Questions {
+    fn get(&self, key: &Question, list: &[Local]) -> Option<Option<f64>> {
+        let saved = self.asked.get(key)?;
+        saved.terms.iter().all(|term| Shared::lookup(list, &term.0) == Some(term.1.as_str())).then_some(saved.result)
+    }
+
+    fn keep(&mut self, key: &Question, result: Option<f64>, mut source: Terms<'_>) {
+        const LIMIT: usize = 2 << 20;
+        if source.incomplete
+            || key.0.trim().is_empty()
+            || key.1.trim().is_empty()
+            || self.asked.len() >= 8192
+            || self.bytes >= LIMIT
+            || self.asked.contains_key(key)
+        {
+            return;
+        }
+        source.read.sort_unstable_by_key(|pair| &pair.0);
+        source.read.dedup();
+        let size = size_of::<(Question, Proof)>() + key.0.len() + key.1.len() + source.read.len() * size_of::<std::rc::Rc<Local>>();
+        if size > LIMIT - self.bytes {
+            return;
+        }
+        let mut terms = Vec::with_capacity(source.read.len());
+        for pair in source.read {
+            if let Some(text) = self.texts.get(pair) {
+                terms.push(text.clone());
+            } else {
+                let extra = size_of::<Local>() + pair.0.len() + pair.1.len();
+                if extra + size > LIMIT - self.bytes {
+                    return;
+                }
+                self.bytes += extra;
+                let text = std::rc::Rc::new(pair.clone());
+                self.texts.insert(text.clone());
+                terms.push(text);
+            }
+        }
+        self.bytes += size;
+        self.asked.insert(key.clone(), Proof { result, terms });
+    }
+}
+
+struct Cases<'a, 'b> {
     shared: &'a Shared,
+    terms: &'a mut Terms<'b>,
     nodes: Vec<Node>,
     /// Whether each comes to a number however the inputs stand, and which of them it asks.
     tells: Vec<(bool, u64)>,
@@ -101,7 +192,7 @@ fn compared(op: &str, over: bool) -> Option<fn(f64, f64) -> f64> {
     })
 }
 
-impl Cases<'_> {
+impl Cases<'_, '_> {
     fn push(&mut self, node: Node) -> Option<usize> {
         let tells = match &node {
             Node::Number(_) => (true, 0),
@@ -131,8 +222,8 @@ impl Cases<'_> {
 
     /// What `arm` can be where `test` holds, or where it does not. A choice that keeps something in bounds asks of the thing itself.
     fn bound(&mut self, test: &str, arm: &str, holds: bool, depth: usize) -> Option<Span> {
-        let formula = self.shared.formula(bare(test));
-        let (a, op, b) = algebra::sides(bare(formula.as_deref().unwrap_or(test)))?;
+        let formula = self.terms.lookup(bare(test));
+        let (a, op, b) = algebra::sides(bare(formula.unwrap_or(test)))?;
         let (own, other) = [(a, b), (b, a)].into_iter().find(|(own, _)| bare(own) == bare(arm) && numeric(own).is_none())?;
         let other = self.node(other, depth + 1)?;
         let (least, most) = self.spans[other];
@@ -143,7 +234,7 @@ impl Cases<'_> {
 
     /// `a op b`, where the inputs have a say in it.
     fn compare(&mut self, a: &str, op: &str, b: &str) -> Option<usize> {
-        let (part, level, over) = match algebra::against(a, b)? {
+        let (part, level, over) = match self.shared.comparisons.borrow_mut().get(a, b)? {
             algebra::Difference::Fixed(value) => return self.push(Node::Number(compared(op, false)?(value, 0.))),
             algebra::Difference::Level(part, level, over) => (part, level, over),
         };
@@ -258,8 +349,7 @@ impl Cases<'_> {
         if let Some(node) = self.named.get(text) {
             return Some(*node);
         }
-        let list = self.shared.list.borrow();
-        let node = match Shared::lookup(&list, text) {
+        let node = match self.terms.lookup(text) {
             Some(formula) => self.node(formula, depth + 1)?,
             None => self.push(Node::Open)?,
         };
@@ -268,7 +358,7 @@ impl Cases<'_> {
     }
 
     /// What `test` is all of.
-    fn all_of(&self, test: &str, depth: usize, found: &mut Vec<String>, left: &mut usize) -> Option<()> {
+    fn all_of(&mut self, test: &str, depth: usize, found: &mut Vec<String>, left: &mut usize) -> Option<()> {
         // A named conjunction can share both children with a previous one.
         // Bound its expansion before allocating another copy of a clause.
         *left = left.checked_sub(1)?;
@@ -277,8 +367,7 @@ impl Cases<'_> {
         {
             return parts.iter().try_for_each(|part| self.all_of(part, depth, found, left));
         }
-        let list = self.shared.list.borrow();
-        match Shared::lookup(&list, test) {
+        match self.terms.lookup(test) {
             Some(formula) if depth < 128 && formula.starts_with("and(") => self.all_of(formula, depth + 1, found, left),
             _ => {
                 found.push(test.to_owned());
@@ -366,8 +455,8 @@ impl Cases<'_> {
     }
 }
 
-fn ask(shared: &Shared, test: &str, formula: &str) -> Option<f64> {
-    let mut cases = Cases { shared, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
+fn ask(shared: &Shared, terms: &mut Terms<'_>, test: &str, formula: &str) -> Option<f64> {
+    let mut cases = Cases { shared, terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
     let asked = cases.node(formula, 0)?;
     let mut inputs = cases.tells[asked].1;
     if inputs == 0 {
@@ -433,7 +522,9 @@ fn branch_search_keeps_only_reachable_terms_and_limits_repeated_guards() {
 #[test]
 fn branch_search_counts_levels_gaps_and_outside_regions_before_evaluation() {
     let shared = Shared::default();
-    let mut cases = Cases { shared: &shared, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
+    let mut terms = Terms::default();
+    let mut cases =
+        Cases { shared: &shared, terms: &mut terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
     for name in ["A", "B", "C", "D", "E"] {
         cases.compare(name, ">", "1").unwrap();
     }
@@ -448,6 +539,85 @@ fn branch_search_counts_levels_gaps_and_outside_regions_before_evaluation() {
     assert_eq!(settled(&shared, &test, "(A)>(0)"), Some(1.));
 }
 
+#[test]
+fn branch_search_rechecks_the_operator_and_the_guard_for_each_comparison() {
+    let shared = Shared::default();
+    let low = Some("(Width)<(Height)".into());
+    let high = Some("(Width)>(Height)".into());
+    for (guard, ordering, opposite) in [(low, 1., 0.), (high, 0., 1.)] {
+        assert_eq!(settled(&shared, &guard, "(Width)<(Height)"), Some(ordering));
+        assert_eq!(settled(&shared, &guard, "(Width)>(Height)"), Some(opposite));
+        assert_eq!(settled(&shared, &guard, "(Height)>(Width)"), Some(ordering));
+    }
+    assert_eq!(settled(&shared, &None, "(Width)<(Height)"), None);
+}
+
+#[test]
+fn branch_search_shadowing_keeps_an_unresolved_formula_in_its_original_scope() {
+    let repeated = std::rc::Rc::new(std::cell::RefCell::new(Questions::default()));
+    let pass = |name: &str, expression: &str| {
+        let shared = Shared { questions: Some(repeated.clone()), ..Shared::default() };
+        shared.list.borrow_mut().push((name.into(), expression.into()));
+        settled(&shared, &None, "Value_1")
+    };
+    assert_eq!(pass("Value_1", "Input_height"), None);
+    assert_eq!(repeated.borrow().asked.len(), 1);
+    assert_eq!(pass("Value_1", "12"), Some(12.));
+    assert_eq!(pass("Value_01", "12"), None);
+    assert_eq!(pass("Value_1", "Input_height"), None);
+}
+
+#[test]
+fn branch_search_declines_to_share_incomplete_questions() {
+    let shared = Shared { questions: Some(Default::default()), ..Shared::default() };
+    shared.list.borrow_mut().push(("Value_1".into(), String::new()));
+    for (guard, expression) in [(None, ""), (Some(" ".into()), "(X)>(2)"), (None, "Value_1"), (None, "Value_2")] {
+        let _ = settled(&shared, &guard, expression);
+    }
+    assert!(shared.questions.as_ref().unwrap().borrow().asked.is_empty());
+}
+
+#[test]
+fn branch_search_rechecks_nested_locals_before_reusing_a_proof() {
+    let repeated = std::rc::Rc::new(std::cell::RefCell::new(Questions::default()));
+    let pass = |test: &str, spare: &str| {
+        let shared = Shared { on: true, questions: Some(repeated.clone()), ..Shared::default() };
+        assert_eq!(shared.named(test.into(), 0).unwrap(), "Value_1");
+        assert_eq!(shared.named("if(Value_1,7,9)".into(), 0).unwrap(), "Value_2");
+        assert_eq!(shared.named(spare.into(), 0).unwrap(), "Value_3");
+        shared
+    };
+    let key = ("(Width)>(Height)".to_owned(), "Value_2".to_owned());
+    let guard = Some(key.0.clone());
+    let first = pass("(Width)>(Height)", "2");
+    assert_eq!(settled(&first, &guard, "Value_2"), Some(7.));
+    let same = pass("(Width)>(Height)", "4");
+    assert_eq!(repeated.borrow().get(&key, &same.list.borrow()), Some(Some(7.)));
+    assert_eq!(settled(&same, &guard, "Value_2"), Some(7.));
+    let other = pass("(Width)<(Height)", "4");
+    assert_eq!(repeated.borrow().get(&key, &other.list.borrow()), None);
+    assert_eq!(settled(&other, &guard, "Value_2"), Some(9.));
+}
+
+#[test]
+fn branch_search_tracks_the_guard_and_leaves_missing_locals_open() {
+    let repeated = std::rc::Rc::new(std::cell::RefCell::new(Questions::default()));
+    let pass = || Shared { on: true, questions: Some(repeated.clone()), ..Shared::default() };
+    assert_eq!(settled(&pass(), &None, "Value_1"), None);
+    assert!(repeated.borrow().asked.is_empty());
+    let guard = Some("Value_1".into());
+    for (sign, expected) in [(">", 1.), ("<", 0.)] {
+        let current = pass();
+        current.named(format!("and((Height)>(0),(Width){sign}(Height))"), 0).unwrap();
+        assert_eq!(settled(&current, &guard, "(Width)>(Height)"), Some(expected));
+    }
+    let full = pass();
+    repeated.borrow_mut().bytes = 2 << 20;
+    full.named("17".into(), 0).unwrap();
+    assert_eq!(settled(&full, &None, "Value_1"), Some(17.));
+    assert_eq!(repeated.borrow().asked.len(), 1);
+}
+
 /// The number `formula` is wherever `test` holds, or however the inputs stand.
 pub(in crate::convert) fn settled(shared: &Shared, test: &Option<String>, formula: &str) -> Option<f64> {
     if let Some(value) = numeric(formula) {
@@ -458,7 +628,17 @@ pub(in crate::convert) fn settled(shared: &Shared, test: &Option<String>, formul
     if let Some(answer) = shared.settled.borrow().get(&question) {
         return *answer;
     }
-    let answer = ask(shared, test, formula);
+    let list = shared.list.borrow();
+    let answer = if let Some(saved) = shared.questions.as_ref().and_then(|q| q.borrow().get(&question, &list)) {
+        saved
+    } else {
+        let mut terms = Terms { list: &list, incomplete: shared.questions.is_none(), ..Default::default() };
+        let answer = ask(shared, &mut terms, test, formula);
+        if let Some(q) = &shared.questions {
+            q.borrow_mut().keep(&question, answer, terms);
+        }
+        answer
+    };
     shared.settled.borrow_mut().insert(question, answer);
     answer
 }

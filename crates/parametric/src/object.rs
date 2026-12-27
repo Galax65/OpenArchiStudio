@@ -1851,6 +1851,10 @@ pub struct Form {
     /// How many sides a whole turn of its circles and arcs has, and of a revolve about its axis, when its designer says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub circle_segments: Option<Expr>,
+    /// Round each profile arc's share of an explicit full turn to the
+    /// nearest chord count (1), or up as usual (0 or absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nearest_arc_segments: Option<Expr>,
     /// Tangent panels per full turn for a bent sheet with a circular generator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tangent_segments: Option<u16>,
@@ -2023,6 +2027,8 @@ struct FormIn {
     #[serde(default)]
     circle_segments: Option<Expr>,
     #[serde(default)]
+    nearest_arc_segments: Option<Expr>,
+    #[serde(default)]
     tangent_segments: Option<u16>,
     #[serde(default)]
     tangent_arcs: bool,
@@ -2130,6 +2136,7 @@ impl TryFrom<FormIn> for Form {
             sketch: lines,
             lattice: f.lattice,
             circle_segments: f.circle_segments,
+            nearest_arc_segments: f.nearest_arc_segments,
             tangent_segments: f.tangent_segments,
             tangent_arcs: f.tangent_arcs,
             profile_bounds: f.profile_bounds,
@@ -3221,6 +3228,7 @@ impl ObjectDefinition {
             }
             form.lattice.iter_mut().flatten().for_each(&mut expr);
             form.circle_segments.iter_mut().for_each(&mut expr);
+            form.nearest_arc_segments.iter_mut().for_each(&mut expr);
             form.end_radius.iter_mut().for_each(&mut expr);
             if let Some(transform) = &mut form.mesh_transform {
                 transform.iter_mut().flatten().for_each(&mut expr);
@@ -3908,6 +3916,15 @@ impl ObjectDefinition {
             }
             if form.tangent_arcs && form.tangent_segments.is_some() {
                 return Err(format!("{who}: choose either automatic or fixed tangent divisions"));
+            }
+            if form.nearest_arc_segments.is_some()
+                && (form.circle_segments.is_none()
+                    || form.kind() != forms::FormKind::Extrusion
+                    || form.tangent_arcs
+                    || form.tangent_segments.is_some()
+                    || form.circle_ref().is_some())
+            {
+                return Err(format!("{who}: rounding arc divisions needs a sketched extrusion and an explicit circle resolution"));
             }
             if form.tangent_segments.is_some_and(|n| !(12..=256).contains(&n))
                 || form.tangent_segments.is_some() && (form.kind() != forms::FormKind::Extrusion || form.circle_segments.is_some())

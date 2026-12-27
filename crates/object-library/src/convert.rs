@@ -63,17 +63,19 @@ pub(super) fn on_worker(catalog: &Catalog, entry: &Entry) -> Conversion {
     read_on_worker(catalog, entry, None, &mut Sections::default()).0
 }
 
-/// Immutable script data for successive variants of a single part on one worker.
+/// Script data and symbolic proofs for successive variants of a single part on one worker.
 #[derive(Default)]
 pub(super) struct Sections {
     #[cfg(feature = "archicad")]
     previous: Option<gdl::Reviews>,
+    #[cfg(feature = "archicad")]
+    questions: Option<std::rc::Rc<std::cell::RefCell<gdl::Questions>>>,
 }
 
 #[cfg(feature = "archicad")]
 impl Sections {
     pub(super) fn for_variants(count: usize) -> Self {
-        Self { previous: (count > 1).then(gdl::Reviews::default) }
+        Self { previous: (count > 1).then(gdl::Reviews::default), questions: (count > 1).then(Default::default) }
     }
 }
 
@@ -169,6 +171,11 @@ fn read(
             // An input a script needs the value of is held at its own instead.
             let draft = |held: &BTreeSet<String>| -> Result<Builder> {
                 let mut builder = Builder::new();
+                // Only attempts with the previous complete placement's controls
+                // benefit from this cache. Keep speculative passes out of it.
+                if like == Some(held) {
+                    builder.shared.questions.clone_from(&_sections.questions);
+                }
                 builder.input_limit -= reserve;
                 builder.shared.on = true;
                 builder.limit *= 4;
@@ -805,6 +812,10 @@ struct Shared {
     /// A zero span suppresses degenerate geometry. It does not choose which
     /// part of the script runs or require fixing either dimension in advance.
     span_checks: std::cell::RefCell<BTreeSet<String>>,
+    /// Condition proofs from earlier attempts, rechecked against the current local definitions.
+    questions: Option<std::rc::Rc<std::cell::RefCell<gdl::Questions>>>,
+    /// Named project surfaces that never select a local pigment or the current pen.
+    plain_surfaces: std::cell::RefCell<BTreeSet<String>>,
     /// Every test a script branched on.
     tests: std::cell::RefCell<BTreeSet<String>>,
     /// Those with an answer of their own in the case being run.
@@ -813,15 +824,21 @@ struct Shared {
     choice: std::cell::RefCell<Option<Replay>>,
     /// What formulas came to where a test holds.
     settled: std::cell::RefCell<BTreeMap<(String, String), Option<f64>>>,
+    /// Normalisation of a pair of operands is independent of the surrounding guards.
+    comparisons: std::cell::RefCell<gdl::Comparisons>,
 }
 
 #[cfg(feature = "archicad")]
 impl Shared {
     /// Local results are numbered consecutively as they are appended. Verify
     /// the spelling too, so a similarly named input never aliases a result.
-    fn lookup<'a>(list: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    fn local<'a>(list: &'a [(String, String)], name: &str) -> Option<&'a (String, String)> {
         let n: usize = name.strip_prefix("Value_")?.parse().ok()?;
-        list.get(n.checked_sub(1)?).filter(|(own, _)| own == name).map(|(_, formula)| formula.as_str())
+        list.get(n.checked_sub(1)?).filter(|(own, _)| own == name)
+    }
+
+    fn lookup<'a>(list: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        Self::local(list, name).map(|(_, formula)| formula.as_str())
     }
 
     fn formula(&self, name: &str) -> Option<String> {
@@ -1595,7 +1612,7 @@ impl Coats {
             if self.choices.contains_key(&name) {
                 continue;
             }
-            let formula = list.iter().find(|(known, _)| *known == name).map(|(_, formula)| formula).ok_or("missing choice of a surface")?;
+            let formula = Shared::lookup(list, &name).ok_or("missing choice of a surface")?;
             let own = self.choice(formula, kind, &mut next, 0)?;
             self.choices.insert(name, (kind, own));
         }

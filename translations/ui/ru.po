@@ -2384,6 +2384,10 @@ msgstr "Связанный уровень"
 msgid "At a right angle the thicker wall takes the corner. For equal thickness, the lower group then the lower position takes it. Clear to use the drawn join."
 msgstr "Прямой угол учитывается у более толстой стены. При равной толщине сначала сравниваются номера групп, затем позиции. Меньший номер имеет приоритет. Очистите поле для обмера по видимому стыку."
 
+#: crates/ui-egui/src/railingtype.rs
+msgid "At each path node"
+msgstr "В каждом узле траектории"
+
 #: crates/ui-egui/src/background.rs
 msgid "At elevation 0 and below the view shows one colour, its edge following the camera as it turns"
 msgstr "На отметке 0 и ниже фон однотонный. Граница цвета поворачивается вместе с камерой."

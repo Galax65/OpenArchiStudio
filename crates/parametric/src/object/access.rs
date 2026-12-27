@@ -18,6 +18,8 @@ pub struct Control {
     pub group: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub caption: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<Expr>,
 }
@@ -62,6 +64,10 @@ impl Control {
     pub fn label(&self) -> Option<&str> {
         (!self.caption.is_empty()).then_some(self.caption.as_str())
     }
+
+    pub fn help(&self) -> Option<&str> {
+        (!self.tooltip.is_empty()).then_some(self.tooltip.as_str())
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -91,7 +97,7 @@ impl Input {
 
     pub(super) fn check_access(&self, known: impl Fn(&str) -> bool) -> Result<(), String> {
         let invalid = |s: &String| s.len() > 1024 || s.chars().any(char::is_control);
-        if self.controls.len() > 32 || self.controls.iter().any(|c| [&c.title, &c.group, &c.caption].into_iter().any(invalid)) {
+        if self.controls.len() > 32 || self.controls.iter().any(|c| [&c.title, &c.group, &c.caption, &c.tooltip].into_iter().any(invalid)) {
             return Err("invalid input controls".into());
         }
         let conditions = self.locked.iter().chain(&self.hidden).chain(self.controls.iter().filter_map(|c| c.show.as_ref()));
@@ -192,6 +198,21 @@ impl ObjectDefinition {
         }
         Ok(())
     }
+}
+
+#[test]
+fn input_panels_validate_help_after_round_trip_without_changing_the_label() {
+    let mut control: Control =
+        serde_json::from_value(serde_json::json!({"page":1,"caption":"Width","tooltip":"Across the frame"})).unwrap();
+    control = serde_json::from_value(serde_json::to_value(control).unwrap()).unwrap();
+    assert_eq!(control.label(), Some("Width"));
+    assert_eq!(control.help(), Some("Across the frame"));
+    let mut input: Input = serde_json::from_value(serde_json::json!({"id":"width","controls":[control]})).unwrap();
+    assert!(input.check_access(|_| true).is_ok());
+    input.controls[0].tooltip = "a".repeat(1025);
+    assert!(input.check_access(|_| true).is_err());
+    input.controls[0].tooltip = "Bad\nhelp".into();
+    assert!(input.check_access(|_| true).is_err());
 }
 
 #[test]

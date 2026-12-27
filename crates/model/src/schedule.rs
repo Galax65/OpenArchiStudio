@@ -146,10 +146,21 @@ pub struct Column {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct CellMetrics {
+    /// Glyph cap height and baseline below the cell centre, both in units
+    /// of the nominal size. Omit these when using centred capitals.
+    pub cap: f64,
+    pub baseline: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SheetIndex {
     pub title: String,
     pub font: String,
     pub size: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<CellMetrics>,
     pub row: f64,
     pub widths: [f64; 2],
     pub sheets: Vec<crate::ids::Guid>,
@@ -1238,6 +1249,7 @@ pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
             || index.font.chars().count() > MAX_TEXT
             || !(0.1..=100.).contains(&index.size)
             || !(index.size..=500.).contains(&index.row)
+            || index.metrics.as_ref().is_some_and(|m| !(0.9..=1.1).contains(&m.cap) || !(0.0..=1.5).contains(&m.baseline))
             || index.widths.iter().any(|w| !(1.0..=5000.).contains(w))
             || index.sheets.len() > 100_000)
     {
