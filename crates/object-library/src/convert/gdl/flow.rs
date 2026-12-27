@@ -696,6 +696,39 @@ fn next_cut(b: &Builder, after: &Lines) -> Option<String> {
     (number(&value).is_err() && cases::settled(&b.shared, &b.guard, &value).is_none()).then_some(value)
 }
 
+/// CUTEND followed by a second, invariant IF ... THEN CUTEND. Examine
+/// only scalar flags and comparisons between scalars or literals. The
+/// loop counter, calls, subscripts, buffer reads and assignments are out.
+fn repeated_cut(b: &Builder, body: &Lines, counter: &str) -> Option<String> {
+    let [(_, first), (_, header), (_, close), (_, end)] = body else { return None };
+    if !first.eq_ignore_ascii_case("cutend")
+        || op(header) != "if"
+        || !close.eq_ignore_ascii_case("cutend")
+        || !end.eq_ignore_ascii_case("endif")
+        || !expr::identifier(counter)
+        || header.len() > 900
+    {
+        return None;
+    }
+    let lower = header[2..].to_ascii_lowercase();
+    let test = lower.strip_suffix("then")?.trim();
+    let scalar = |name: &str| {
+        expr::identifier(name)
+            && name != counter
+            && !matches!(name, "nsp" | "ntr" | "glob_preview_mode")
+            && b.vars.contains_key(name)
+            && tagged(&b.vars, "string:", name).is_none()
+    };
+    let operand = |s: &str| scalar(s.trim()) || numeric(s.trim()).is_some();
+    if !test.split(" and ").all(|term| match term.split_once('=') {
+        Some((a, c)) => operand(a) && operand(c),
+        None => scalar(term.trim()),
+    }) {
+        return None;
+    }
+    Some(b.shared.answered(expr(b, test).ok()?))
+}
+
 /// Two adjacent IFs can populate the same record under complementary
 /// flags. Joining after either IF alone would discard fields missing from
 /// its other arm. Only fold simple stores, which cannot change the next
@@ -1875,10 +1908,22 @@ impl Context<'_> {
                             continue;
                         }
                         // Keep the normal final value of the counter below.
-                        let closed = first == "1"
-                            && step == 1.
-                            && matches!(&rest[..i], [(_, line)] if line.eq_ignore_ascii_case("cutend"))
-                            && cut::close_counted(b, scope.inherited_cuts, &last)?;
+                        let closed = if first != "1" || step != 1. {
+                            false
+                        } else if matches!(&rest[..i], [(_, line)] if line.eq_ignore_ascii_case("cutend")) {
+                            cut::close_counted(b, scope.inherited_cuts, &last, None)?
+                        } else if depth <= 38
+                            && self.deep <= 199
+                            && *low >= 0
+                            && *high <= 64
+                            && let Some(test) = repeated_cut(b, &rest[..i], &var)
+                            && cut::close_counted(b, scope.inherited_cuts, &last, Some((&test, &ends)))?
+                        {
+                            b.shared.tests.borrow_mut().insert(positive(&test).0.to_owned());
+                            true
+                        } else {
+                            false
+                        };
                         let mut passes: Vec<i64> = if closed { Vec::new() } else { (*low..=*high).collect() };
                         if step < 0. {
                             passes.reverse();
@@ -2749,6 +2794,22 @@ fn coordinate_ranges_repeated_offsets_keep_only_reachable_stack_depths() {
     for name in ["Position", "Shift_0", "Shift_12", "Shift_24", "Shift_36"] {
         assert!(read.contains(name), "{read:?}");
     }
+}
+
+#[test]
+fn branch_cut_pair_repeated_closures_need_a_pure_invariant_condition() {
+    let mut b = Builder::new();
+    for (name, value) in [("i", "1"), ("n", "Count"), ("style", "Style"), ("straight", "2"), ("nsp", "3")] {
+        b.vars.insert(name.into(), value.into());
+    }
+    let body = |test: &str| [(1, "cutend".into()), (2, format!("IF {test} THEN")), (3, "cutend".into()), (4, "endif".into())];
+    assert!(repeated_cut(&b, &body("n = 3 AND style=straight"), "i").is_some());
+    for test in ["i=1", "n=3 and I=1", "style=i", "nsp=3", "get(1)", "style[1]=2", "unknown", "n=3 or i=1"] {
+        assert!(repeated_cut(&b, &body(test), "i").is_none(), "{test}");
+    }
+    let mut other = body("n=3");
+    other[2].1 = "block 1,1,1".into();
+    assert!(repeated_cut(&b, &other, "i").is_none());
 }
 
 #[test]

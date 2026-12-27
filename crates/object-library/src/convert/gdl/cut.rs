@@ -467,12 +467,37 @@ pub(super) fn close_pair(b: &mut Builder, inherited: usize, first: &str, second:
 /// A loop that does nothing but close every cut opened by this section.
 /// Individual passes need not test the same input as any single plane. Prove
 /// the total on every reachable path before popping anything, in stack order.
-pub(super) fn close_counted(b: &mut Builder, inherited: usize, count: &str) -> Result<bool> {
+pub(super) fn close_counted(b: &mut Builder, inherited: usize, count: &str, extra: Option<(&str, &BTreeSet<i64>)>) -> Result<bool> {
     let Some(own) = b.cuts.get(inherited..) else { return Ok(false) };
     if own.len() > 64 || !own.iter().any(|cut| cut.only.is_some()) {
         return Ok(false);
     }
     let mut left = format!("({count})");
+    let mut charge = 0;
+    if let Some((test, ends)) = extra {
+        let (Some(&min), Some(&max)) = (ends.first(), ends.last()) else { return Ok(false) };
+        if min < 0 || max > 64 {
+            return Ok(false);
+        }
+        // A loop retry may know only a finite set of positive counts,
+        // already guarded on the added geometry. Use the same thresholds
+        // as the unrolled loop, not an unconstrained numeric input.
+        if let Some(&known) = b.loop_cases.as_ref().and_then(|trial| trial.active.get(count)) {
+            if min == 0 || ends.iter().fold(0_u64, |mask, n| mask | (1_u64 << (n - 1))) != known {
+                return Ok(false);
+            }
+            left = min.to_string();
+            for pass in min + 1..=max {
+                let Ok(next) = limited(format!("({left})+(if(({pass})<=({count}),1,0))")) else { return Ok(false) };
+                left = next;
+            }
+        }
+        let Ok(total) = limited(format!("({left})*(if({test},2,1))")) else { return Ok(false) };
+        left = total;
+        // Each possible pass costs a loop step, CUTEND, IF and another
+        // CUTEND. Tool processing below remains charged independently.
+        charge = (2 * own.len()).max(4 * max as usize);
+    }
     for cut in own {
         let term = cut.only.as_ref().map_or_else(|| "1".into(), |test| format!("if({test},1,0)"));
         let Ok(next) = limited(format!("({left})-({term})")) else { return Ok(false) };
@@ -481,9 +506,14 @@ pub(super) fn close_counted(b: &mut Builder, inherited: usize, count: &str) -> R
     if cases::settled(&b.shared, &b.guard, &left) != Some(0.) {
         return Ok(false);
     }
+    for _ in 0..charge {
+        b.step()?;
+    }
     while b.cuts.len() > inherited {
-        b.step()?;
-        b.step()?;
+        if extra.is_none() {
+            b.step()?;
+            b.step()?;
+        }
         b.cuts.pop().ok_or("missing cut")?.close(b)?;
     }
     Ok(true)
@@ -497,10 +527,53 @@ fn branch_cut_pair_leaves_an_unproven_count_and_the_callers_planes_alone() {
     let mut local = Cut::new(&mut b, Vec::new()).unwrap();
     local.only = Some("Inside".to_owned());
     b.cuts = vec![inherited, local];
-    assert!(!close_counted(&mut b, 1, "if(Other,1,0)").unwrap());
+    assert!(!close_counted(&mut b, 1, "if(Other,1,0)", None).unwrap());
     assert_eq!(b.cuts.len(), 2);
-    assert!(close_counted(&mut b, 1, "if(Inside,1,0)").unwrap());
+    assert!(close_counted(&mut b, 1, "if(Inside,1,0)", None).unwrap());
     assert_eq!(b.cuts.len(), 1);
+}
+
+#[test]
+fn branch_cut_pair_repeated_closures_use_only_already_guarded_counts() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    for pass in 1..=3 {
+        let reached = (pass > 1).then(|| format!("({pass})<=(Count)"));
+        let extra = reached.as_ref().map_or_else(|| "Extra".to_owned(), |test| format!("and({test},Extra)"));
+        for condition in [reached, Some(extra)] {
+            let mut cut = Cut::new(&mut b, Vec::new()).unwrap();
+            cut.only = condition;
+            b.cuts.push(cut);
+        }
+    }
+    let ends = BTreeSet::from([1, 3]);
+    assert!(!close_counted(&mut b, 0, "Count", Some(("Extra", &ends))).unwrap());
+    assert_eq!(b.cuts.len(), 6);
+    b.loop_cases.get_or_insert_with(Default::default).active.insert("Count".into(), 0b101);
+    assert!(close_counted(&mut b, 0, "Count", Some(("Extra", &ends))).unwrap());
+    assert_eq!((b.cuts.len(), b.steps), (0, 12));
+}
+
+#[test]
+fn branch_cut_pair_repeated_closures_balance_each_path_before_popping() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    for condition in [None, None, Some("Double"), Some("Second"), Some("and(Second,Double)")] {
+        let mut cut = Cut::new(&mut b, Vec::new()).unwrap();
+        cut.only = condition.map(str::to_owned);
+        b.cuts.push(cut);
+    }
+    let ends = BTreeSet::from([1, 2]);
+    let total = "if(Second,2,1)";
+    assert!(!close_counted(&mut b, 1, total, Some(("Unrelated", &ends))).unwrap());
+    assert!(!close_counted(&mut b, 0, total, Some(("Double", &ends))).unwrap());
+    assert_eq!((b.cuts.len(), b.steps), (5, 0));
+    b.limit = 7;
+    assert!(close_counted(&mut b, 1, total, Some(("Double", &ends))).is_err());
+    assert_eq!(b.cuts.len(), 5);
+    b.limit = 16;
+    assert!(close_counted(&mut b, 1, total, Some(("Double", &ends))).unwrap());
+    assert_eq!((b.cuts.len(), b.steps), (1, 16));
 }
 
 /// What two ways through a script left open, where those opened since `known`

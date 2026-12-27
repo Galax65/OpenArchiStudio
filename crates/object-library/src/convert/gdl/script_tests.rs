@@ -2478,6 +2478,44 @@ fn branch_cut_pair_closes_the_proven_count_of_nested_planes() {
 }
 
 #[test]
+fn branch_cut_pair_repeated_closures_end_before_the_next_body() {
+    let script = "n = 1
+        if flag then n = 2
+        edgekind = 1
+        if a > 0.5 then edgekind = 2
+        straight = 2
+        block 1,1,1
+        for i = 1 to n
+            cutplane 1,0
+            if n = 2 and edgekind = straight then cutplane 0,1
+        next i
+        block 2,2,2
+        for j = 1 to n
+            cutend
+            if n = 2 and edgekind = straight then cutend
+        next j
+        block j,3,3";
+    let drawn = run_in("GSYM", "3DSC", script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let forms = drawn.forms;
+    assert_eq!(forms.len(), 7);
+    assert!(forms[0]["group"].is_null() && forms[6]["group"].is_null());
+    for void in &forms[2..6] {
+        assert_eq!(void["cut_groups"], json!([forms[1]["group"]]));
+    }
+    let shared = Shared::default();
+    shared.list.borrow_mut().extend(drawn.locals);
+    for (guard, expected) in [("not(Flag)", 1.), ("and(Flag,((Width / 1000))>(0.5))", 4.), ("and(Flag,not(((Width / 1000))>(0.5)))", 2.)] {
+        let under = Some(guard.to_string());
+        let count = forms[2..6].iter().map(|void| settled(&shared, &under, void["visible"].as_str().unwrap_or("1")).unwrap());
+        assert_eq!(count.sum::<f64>(), expected, "{guard}");
+    }
+    let mut last = Vec::new();
+    texts(&forms[6], &mut last);
+    assert!(shared.reads(last).contains("Flag"));
+}
+
+#[test]
 fn branch_cut_pair_keeps_only_the_solids_between_matching_guards() {
     let script = "block 1,1,1
         if a > 0.3 then
