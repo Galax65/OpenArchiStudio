@@ -5,13 +5,19 @@ use serde_json::{Value, json};
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::time::Duration;
 
-/// Each worker owns a single position in a sliding window over the catalog.
-/// The caller alone polls for cancellation and consumes rows. Do not start the
-/// next translation on that worker until the visitor releases its current row:
-/// even a slow first part cannot accumulate a backlog of ready definitions.
-pub(super) fn ordered<T: Send>(
+pub(super) enum Delivery {
+    /// Stream one row at a time in source order. Never retain more than one per worker.
+    Catalog,
+    /// Previews already retain every row. Fill each slot as soon as its result arrives.
+    Ready,
+}
+
+/// The caller alone polls for cancellation and consumes rows. A worker gets
+/// another index only when its previous row has been accepted by the caller.
+pub(super) fn dispatch<T: Send>(
     count: usize,
     threads: usize,
+    delivery: Delivery,
     cancelled: &dyn Fn() -> bool,
     make: impl Fn(usize) -> T + Sync,
     mut consume: impl FnMut(usize, T) -> Result<()>,
@@ -23,50 +29,57 @@ pub(super) fn ordered<T: Send>(
         return Err("cancelled".into());
     }
     std::thread::scope(|scope| {
-        // Dropping both ends held by the caller releases workers waiting either
-        // to send a result or for the next index, before the scope joins them.
+        // On early return dropping the receiver and job senders unblocks both
+        // possible waits before the scope joins the workers.
+        let (send, ready) = sync_channel(0);
         let mut workers = Vec::new();
         for first in 0..threads.min(count) {
-            let (send, ready) = sync_channel(0);
             let (resume, next) = sync_channel(1);
             let make = &make;
-            if convert::worker()
-                .spawn_scoped(scope, move || {
-                    let mut i = first;
-                    while send.send(make(i)).is_ok() {
-                        let Ok(index) = next.recv() else { break };
-                        i = index;
-                    }
-                })
-                .is_err()
-            {
+            let tx = send.clone();
+            let Ok(handle) = convert::worker().spawn_scoped(scope, move || {
+                let mut i = first;
+                while tx.send((first, i, make(i))).is_ok() {
+                    let Ok(index) = next.recv() else { break };
+                    i = index;
+                }
+            }) else {
                 break;
-            }
-            workers.push((ready, resume));
+            };
+            workers.push((resume, handle));
         }
+        drop(send);
         let width = workers.len();
         if width == 0 {
             return Err("not enough memory to read the library".into());
         }
-        for i in 0..count {
-            let (ready, resume) = &workers[i % width];
-            let row = loop {
-                match ready.recv_timeout(Duration::from_millis(50)) {
-                    Ok(row) => break row,
-                    Err(RecvTimeoutError::Timeout) if cancelled() => return Err("cancelled".into()),
-                    Err(RecvTimeoutError::Timeout) => continue,
-                    Err(RecvTimeoutError::Disconnected) => return Err("library worker stopped".into()),
-                }
+        let mut pending = BTreeMap::new();
+        let mut delivered = 0;
+        while delivered < count {
+            let (worker, index, row) = match ready.recv_timeout(Duration::from_millis(50)) {
+                Ok(result) => result,
+                Err(RecvTimeoutError::Timeout) if cancelled() => return Err("cancelled".into()),
+                Err(RecvTimeoutError::Timeout) if workers.iter().all(|(_, handle)| !handle.is_finished()) => continue,
+                Err(_) => return Err("library worker stopped".into()),
             };
-            if cancelled() {
-                return Err("cancelled".into());
-            }
-            consume(i, row)?;
-            if i + width < count {
+            let position = match delivery {
+                Delivery::Catalog => index,
+                Delivery::Ready => delivered,
+            };
+            pending.insert(position, (worker, index, row));
+            while let Some((worker, index, row)) = pending.remove(&delivered) {
                 if cancelled() {
                     return Err("cancelled".into());
                 }
-                resume.send(i + width).map_err(|_| "library worker stopped")?;
+                consume(index, row)?;
+                let next = delivered + width;
+                delivered += 1;
+                if next < count {
+                    if cancelled() {
+                        return Err("cancelled".into());
+                    }
+                    workers[worker].0.send(next).map_err(|_| "library worker stopped")?;
+                }
             }
         }
         Ok(())
@@ -197,9 +210,10 @@ fn visit_catalog(
         Value::Null
     };
     let selected = preview::selected_parts(catalog, cancelled)?;
-    ordered(
+    dispatch(
         selected.len(),
         threads,
+        Delivery::Catalog,
         cancelled,
         |i| package_row(catalog, selected[i]),
         |i, row| {
@@ -219,9 +233,10 @@ mod tests {
     fn library_workers_bound_unconsumed_rows_and_preserve_the_first_error() {
         let started = AtomicUsize::new(0);
         let mut delivered = Vec::new();
-        let result = ordered(
+        let result = dispatch(
             1_000,
             3,
+            Delivery::Catalog,
             &|| false,
             |i| {
                 started.fetch_add(1, Ordering::SeqCst);
@@ -245,9 +260,10 @@ mod tests {
         let stop = Cell::new(true);
         let mut count = 0;
         for expected in [0, 1] {
-            let result = ordered(
+            let result = dispatch(
                 300,
                 3,
+                Delivery::Catalog,
                 &|| stop.get(),
                 |i| i,
                 |i, row| {

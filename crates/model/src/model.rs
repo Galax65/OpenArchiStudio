@@ -1612,6 +1612,15 @@ pub struct DimensionChain3D {
     pub lettering: Option<Box<crate::dims::NumberStyle>>,
 }
 
+/// The class and original ID recorded by a projection whose model link no longer exists.
+/// These IDs are historical evidence. They are never dependencies of a copied dimension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "element", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DimensionSourceOwner {
+    Object(Guid),
+    Floor(Guid),
+}
+
 /// A point explicitly fixed in space or a broken reference in the source
 /// document. The identifiers describe the original records and never act
 /// as links to a nearby element, even if its geometry coincides.
@@ -1619,14 +1628,19 @@ pub struct DimensionChain3D {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DimensionWitnessSource {
     Independent,
-    /// The reference record in the document. The element it referred to is unknown.
+    /// The reference record in the document. Its original owner may still be identifiable.
     MissingElement {
         reference: Guid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recorded: Option<DimensionSourceOwner>,
     },
     /// The source host is known, but its list of vertex IDs no longer contains this key.
     MissingVertex {
         element: Guid,
         vertex: u32,
+        /// Projection confirmed by the witness and the projection's list of witnesses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<Guid>,
     },
 }
 
@@ -1638,8 +1652,16 @@ impl DimensionWitnessSource {
     fn valid(self, detached: bool) -> bool {
         match self {
             Self::Independent => true,
-            Self::MissingElement { reference } => detached && reference.pending().is_none(),
-            Self::MissingVertex { element, vertex } => detached && element.pending().is_none() && vertex != 0,
+            Self::MissingElement { reference, recorded } => {
+                detached
+                    && reference.pending().is_none()
+                    && recorded.is_none_or(|owner| match owner {
+                        DimensionSourceOwner::Object(g) | DimensionSourceOwner::Floor(g) => g != reference && g.pending().is_none(),
+                    })
+            }
+            Self::MissingVertex { element, vertex, reference } => {
+                detached && element.pending().is_none() && vertex != 0 && reference.is_none_or(|g| g != element && g.pending().is_none())
+            }
         }
     }
 }
@@ -16600,7 +16622,7 @@ mod tests {
     fn dimension_sources_round_trip_without_turning_a_missing_vertex_into_an_anchor() {
         use serde_json::json;
         let mut m = Model::new("Dimension sources");
-        let vertex = DimensionWitnessSource::MissingVertex { element: Guid::new(), vertex: 87 };
+        let vertex = DimensionWitnessSource::MissingVertex { element: Guid::new(), vertex: 87, reference: Some(Guid::new()) };
         let fixed = DimensionWitnessSource::Independent;
         let dimension = serde_json::from_value(json!({
             "view":m.guid(100000), "type":m.dimension_type_for_new(DimKind::Aligned),
@@ -16628,10 +16650,23 @@ mod tests {
     #[test]
     fn dimension_sources_reject_an_empty_reference_and_zero_vertex_number() {
         let empty = Guid::from_u128(0);
-        assert!(!DimensionWitnessSource::MissingElement { reference: empty }.valid(true));
-        assert!(!DimensionWitnessSource::MissingElement { reference: Guid::of_id(100000) }.valid(true));
-        assert!(!DimensionWitnessSource::MissingVertex { element: Guid::new(), vertex: 0 }.valid(true));
+        assert!(!DimensionWitnessSource::MissingElement { reference: empty, recorded: None }.valid(true));
+        assert!(!DimensionWitnessSource::MissingElement { reference: Guid::of_id(100000), recorded: None }.valid(true));
+        assert!(!DimensionWitnessSource::MissingVertex { element: Guid::new(), vertex: 0, reference: None }.valid(true));
         assert!(DimensionWitnessSource::Independent.valid(false));
+    }
+
+    #[test]
+    fn dimension_sources_reject_local_ids_and_self_references_in_projection_records() {
+        let id = Guid::new();
+        for g in [Guid::from_u128(0), Guid::of_id(100000), id] {
+            for owner in [DimensionSourceOwner::Object(g), DimensionSourceOwner::Floor(g)] {
+                assert!(!DimensionWitnessSource::MissingElement { reference: id, recorded: Some(owner) }.valid(true));
+            }
+            assert!(!DimensionWitnessSource::MissingVertex { element: id, vertex: 1, reference: Some(g) }.valid(true));
+        }
+        let wrong_class = serde_json::json!({"kind":"unknown","element":id});
+        assert!(serde_json::from_value::<DimensionSourceOwner>(wrong_class).is_err());
     }
 
     #[test]

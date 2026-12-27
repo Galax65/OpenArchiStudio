@@ -473,7 +473,7 @@ fn dimension_sources_keep_the_recorded_owner_of_detached_projections() {
         let mut db = Records::default();
         db.objects.insert(reference, ("document-element", bytes.clone()));
         let witness = super::native_guid(reference);
-        let source = |records: &Records| super::views::missing_source(records, witness);
+        let source = |records: &Records| super::Compatibility::source_record(super::views::missing_source(records, witness)).unwrap();
         let unresolved = serde_json::json!({"document_element":witness});
         assert_eq!(
             source(&db),
@@ -558,7 +558,10 @@ fn dimension_sources_keep_the_projection_for_a_missing_vertex_only_with_both_lin
             db.groups.entry(kind).or_default().push(id);
             db.objects.insert(id, (kind, data));
         }
-        let source = |records: &Records| super::views::missing_vertex(records, super::native_guid(witness), super::native_guid(owner), 17);
+        let source = |records: &Records| {
+            let evidence = super::views::missing_vertex(records, super::native_guid(witness), super::native_guid(owner), 17);
+            super::Compatibility::source_record(evidence).unwrap()
+        };
         let minimal = serde_json::json!({"element":super::native_guid(owner),"vertex":17});
         let mut detailed = minimal.clone();
         detailed["document_element"] = serde_json::json!(super::native_guid(doc));

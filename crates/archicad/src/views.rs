@@ -3,7 +3,7 @@ use super::*;
 use openarchistudio_core::{
     browser::{Folder, Item, SourcePlacement, SourceView},
     geom::P2,
-    model::{DimensionWitnessSource, Element, PlanView, Viewport},
+    model::{DimensionSourceOwner, DimensionWitnessSource, Element, PlanView, Viewport},
 };
 
 /// Some index drawings include a 0.01 mm clipping allowance around
@@ -138,7 +138,7 @@ impl Snap {
             Self::Fixed => Some(DimensionWitnessSource::Independent),
             // A local ID is not a permanent source reference. The span
             // stays detached and the report calls the point unresolved.
-            Self::Lost(DimensionWitnessSource::MissingElement { reference }) if reference.pending().is_some() => None,
+            Self::Lost(DimensionWitnessSource::MissingElement { reference, .. }) if reference.pending().is_some() => None,
             Self::Lost(DimensionWitnessSource::MissingVertex { element, .. }) if element.pending().is_some() => None,
             Self::Lost(source) => Some(source),
             Self::Model(_) | Self::Unknown => None,
@@ -356,7 +356,7 @@ fn recorded_parent(r: Data<'_>) -> Option<(&'static str, Id)> {
     Some((kind, r.id(at + 32).ok()?))
 }
 
-pub(super) fn missing_source(db: &Records, reference: openarchistudio_core::ids::Guid) -> Value {
+pub(super) fn missing_source(db: &Records, reference: openarchistudio_core::ids::Guid) -> DimensionWitnessSource {
     let source = || {
         let id = native_guid(reference.as_u128()).as_u128();
         if !db.is(id, "document-element") {
@@ -364,12 +364,16 @@ pub(super) fn missing_source(db: &Records, reference: openarchistudio_core::ids:
         }
         let (kind, owner) = recorded_parent(db.get(id))?;
         let guid = native_guid(owner);
-        (guid.pending().is_none() && !db.contains_record(owner)).then_some((guid, kind))
+        if guid.pending().is_some() || db.contains_record(owner) {
+            return None;
+        }
+        match kind {
+            "object" => Some(DimensionSourceOwner::Object(guid)),
+            "floor" => Some(DimensionSourceOwner::Floor(guid)),
+            _ => None,
+        }
     };
-    match source() {
-        Some((guid, kind)) => json!({"document_element":reference,"recorded_element":guid,"recorded_type":kind}),
-        None => json!({"document_element":reference}),
-    }
+    DimensionWitnessSource::MissingElement { reference, recorded: source() }
 }
 
 // Relation tag shared by the witness and the list in its projection.
@@ -406,14 +410,14 @@ fn lists_witness(db: &Records, r: Data<'_>, witness: Id) -> Option<bool> {
     None
 }
 
-/// Preserve a missing vertex's exact projection in the import report only.
+/// Preserve a missing vertex's exact projection as evidence on a detached dimension.
 /// Never substitute an ordinal, an edge ID, or a nearby vertex.
 pub(super) fn missing_vertex(
     db: &Records,
     witness: openarchistudio_core::ids::Guid,
     element: openarchistudio_core::ids::Guid,
     vertex: u32,
-) -> Value {
+) -> DimensionWitnessSource {
     let projection = || {
         let key = native_guid(witness.as_u128()).as_u128();
         let owner = native_guid(element.as_u128()).as_u128();
@@ -441,11 +445,7 @@ pub(super) fn missing_vertex(
             && lists_witness(db, r, key)?)
         .then_some(guid)
     };
-    let mut source = json!({"element":element, "vertex":vertex});
-    if let Some(id) = projection() {
-        source["document_element"] = json!(id);
-    }
-    source
+    DimensionWitnessSource::MissingVertex { element, vertex, reference: projection() }
 }
 
 fn snap(db: &Records, w: Id) -> Snap {
@@ -470,7 +470,7 @@ fn snap(db: &Records, w: Id) -> Snap {
             r.id(r.0.len() - back).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
         })
     {
-        Snap::Lost(DimensionWitnessSource::MissingElement { reference: native_guid(reference) })
+        Snap::Lost(missing_source(db, native_guid(reference)))
     } else {
         Snap::Unknown
     }
@@ -815,7 +815,7 @@ impl Project<'_> {
                         vertices.insert(w, point);
                     } else {
                         // Vertex IDs are unsigned 32-bit fields in the source.
-                        reference = Snap::Lost(DimensionWitnessSource::MissingVertex { element: g, vertex: index as u32 });
+                        reference = Snap::Lost(missing_vertex(db, native_guid(w), g, index as u32));
                     }
                 }
                 snaps.insert(w, reference);

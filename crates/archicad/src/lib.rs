@@ -96,8 +96,8 @@ mod tests {
         let (source, record, slab) = (Guid::new(), Guid::new(), Guid::new());
         let keys = [Guid::new(), Guid::new(), Guid::new(), Guid::new()];
         let evidence = [
-            Some(DimensionWitnessSource::MissingElement { reference: record }),
-            Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 17 }),
+            Some(DimensionWitnessSource::MissingElement { reference: record, recorded: None }),
+            Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 17, reference: None }),
             Some(DimensionWitnessSource::Independent),
             None,
         ];
@@ -115,7 +115,7 @@ mod tests {
             .unwrap();
             ids.push(m.insert(Element::Dimension3D(dimension)));
         }
-        let report = Compatibility::dimensions(&Records::default(), &m);
+        let report = Compatibility::dimensions(&m);
         assert_eq!(report["segments"], 3);
         assert_eq!(report["detached_segments"], 2);
         assert_eq!(
@@ -130,10 +130,72 @@ mod tests {
         assert_eq!(missing[keys[1].to_string()]["source"], json!({"element":slab,"vertex":17}));
         // Two different IDs in the source records are not a confirmed match.
         let Some(Element::Dimension3D(d)) = m.elements.get_mut(ids[1]) else { panic!("missing dimension") };
-        d.chain.as_mut().unwrap().witness_sources[0] = Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 18 });
-        let report = Compatibility::dimensions(&Records::default(), &m);
+        d.chain.as_mut().unwrap().witness_sources[0] =
+            Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 18, reference: None });
+        let report = Compatibility::dimensions(&m);
         assert_eq!(report["witnesses"]["unresolved"], 2);
         assert!(report["missing"].get(keys[1].to_string()).is_none());
+    }
+
+    #[test]
+    fn dimension_sources_reopen_the_complete_report_without_the_source_project() {
+        use openarchistudio_core::ids::Guid;
+        use openarchistudio_core::model::{DimKind, DimensionSourceOwner, DimensionWitnessSource, Element};
+        let mut m = Model::new("Detached sources");
+        let (chain, owner, floor, a, b) = (Guid::new(), Guid::new(), Guid::new(), Guid::new(), Guid::new());
+        let keys = [Guid::new(), Guid::new(), Guid::new()];
+        let sources = [
+            DimensionWitnessSource::MissingElement { reference: a, recorded: Some(DimensionSourceOwner::Object(owner)) },
+            DimensionWitnessSource::MissingVertex { element: floor, vertex: 42, reference: Some(b) },
+            DimensionWitnessSource::Independent,
+        ];
+        let mut ids = Vec::new();
+        for i in 0..2 {
+            let points = [[i * 200, 0, 0], [(i + 1) * 200, 0, 0]];
+            let d = serde_json::from_value(json!({
+                "view":m.guid(100000), "type":m.dimension_type_for_new(DimKind::Aligned),
+                "refs":[{"at":points[0]}, {"at":points[1]}], "at":[0,200,0],
+                "chain":{
+                    "source":chain, "witnesses":[keys[i],keys[i+1]], "origins":points,
+                    "detached":true, "witness_sources":[sources[i],sources[i+1]]
+                }
+            }))
+            .unwrap();
+            ids.push(m.insert(Element::Dimension3D(d)));
+        }
+        let report = Compatibility::dimensions(&m);
+        let (reopened, warnings) = Model::read(&m.to_json().unwrap()).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(report, Compatibility::dimensions(&reopened));
+        assert_eq!(report["detached_segments"], 2);
+        assert_eq!(report["witnesses"]["missing_slab_vertex"], 1);
+        assert_eq!(
+            report["missing"][keys[0].to_string()]["source"],
+            json!({
+                "document_element":a,"recorded_element":owner,"recorded_type":"object"
+            })
+        );
+        assert_eq!(
+            report["missing"][keys[1].to_string()]["source"],
+            json!({
+                "document_element":b,"element":floor,"vertex":42
+            })
+        );
+        for &id in &ids {
+            let element = reopened.elements.get(id).unwrap();
+            assert!(element.refs().iter().all(|g| ![a, b, owner, floor].contains(g)));
+            let Element::Dimension3D(d) = element else { panic!("no dimension") };
+            let data = d.chain.as_ref().unwrap();
+            assert!(data.detached);
+            assert_eq!(data.anchors, [None, None]);
+        }
+        // Even when the owner and vertex agree, two projections are not proof of one source.
+        let Some(Element::Dimension3D(d)) = m.elements.get_mut(ids[1]) else { panic!("no dimension") };
+        d.chain.as_mut().unwrap().witness_sources[0] =
+            Some(DimensionWitnessSource::MissingVertex { element: floor, vertex: 42, reference: Some(Guid::new()) });
+        let inconsistent = Compatibility::dimensions(&m);
+        assert_eq!(inconsistent["witnesses"]["unresolved"], 1);
+        assert!(inconsistent["missing"].get(keys[1].to_string()).is_none());
     }
 
     #[test]
@@ -366,10 +428,35 @@ impl Compatibility {
     fn partial(&mut self, id: Id, why: &str) {
         self.partial.entry(why.to_owned()).or_default().push(native_guid(id).to_string());
     }
-    /// Use the same classifications a reopened project has. The two segments
-    /// that share a witness must agree. Add any recorded source ID to this
-    /// import report only, leaving the detached chain untouched.
-    fn dimensions(db: &Records, m: &Model) -> Value {
+    /// The report describes evidence in the native project, including after a save and reload.
+    fn source_record(source: openarchistudio_core::model::DimensionWitnessSource) -> Option<Value> {
+        use openarchistudio_core::model::{DimensionSourceOwner, DimensionWitnessSource};
+        match source {
+            DimensionWitnessSource::MissingElement { reference, recorded } => {
+                let mut record = json!({"document_element":reference});
+                if let Some(owner) = recorded {
+                    let (kind, id) = match owner {
+                        DimensionSourceOwner::Object(g) => ("object", g),
+                        DimensionSourceOwner::Floor(g) => ("floor", g),
+                    };
+                    record["recorded_element"] = json!(id);
+                    record["recorded_type"] = json!(kind);
+                }
+                Some(record)
+            }
+            DimensionWitnessSource::MissingVertex { element, vertex, reference } => {
+                let mut record = json!({"element":element, "vertex":vertex});
+                if let Some(g) = reference {
+                    record["document_element"] = json!(g);
+                }
+                Some(record)
+            }
+            DimensionWitnessSource::Independent => None,
+        }
+    }
+
+    /// Adjacent segments must agree on every part of a shared witness's source.
+    fn dimensions(m: &Model) -> Value {
         use openarchistudio_core::model::{DimensionWitnessSource, Element, WitnessAttachment};
         let mut witnesses = BTreeMap::new();
         let mut missing = BTreeMap::new();
@@ -400,13 +487,7 @@ impl Compatibility {
                 if *previous != evidence {
                     *previous = ("unresolved", None);
                     missing.remove(&key);
-                } else if let Some(record) = match source {
-                    Some(DimensionWitnessSource::MissingElement { reference }) => Some(views::missing_source(db, reference)),
-                    Some(DimensionWitnessSource::MissingVertex { element, vertex }) => {
-                        Some(views::missing_vertex(db, key, element, vertex))
-                    }
-                    _ => None,
-                } {
+                } else if let Some(record) = source.and_then(Self::source_record) {
                     missing.insert(key, json!({"reason":link, "view":d.view, "chain":chain.source, "source":record}));
                 }
             }
@@ -424,7 +505,7 @@ impl Compatibility {
             classes.insert(native_guid(class).to_string(), json!({"records":count, "role":rof::role(class)}));
         }
         json!({"records":db.classes.values().sum::<usize>(), "classes":classes,
-            "dimensions": Self::dimensions(db, m),
+            "dimensions": Self::dimensions(m),
             "skipped":self.skipped,"partial":self.partial,"missing_fonts":self.missing_fonts,
             "unresolved": ["library scripts and dependencies", "view settings and layers", "dimensions and annotations", "layout graphics and external files"]})
     }

@@ -39,16 +39,17 @@ fn collect(
     threads: usize,
     mut remaining: usize,
 ) -> Result<Vec<Value>> {
-    let mut rows = Vec::with_capacity(selected.len());
-    super::visit::ordered(
+    let mut rows = vec![Value::Null; selected.len()];
+    super::visit::dispatch(
         selected.len(),
         threads,
+        super::visit::Delivery::Ready,
         cancelled,
         |i| row(catalog, selected[i]),
-        |_, (status, row, size)| {
+        |i, (status, row, size)| {
             remaining = remaining.checked_sub(size).ok_or("preview too large, select fewer sources")?;
             *totals.entry(status).or_default() += 1;
-            rows.push(row);
+            rows[i] = row;
             Ok(())
         },
     )?;
