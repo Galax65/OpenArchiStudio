@@ -4081,6 +4081,10 @@ msgstr "Alterações em grupos são feitas em Editar grupo. Esta alteração dei
 msgid "Changing a combination updates all views and drawings that use it."
 msgstr ""
 
+#: crates/ui-egui/src/properties.rs
+msgid "Changing the reference keeps the opening at its current height."
+msgstr ""
+
 #: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Changing the source view resets the crop."
 msgstr ""
@@ -24656,6 +24660,10 @@ msgstr "Altura do peitoril"
 msgid "Sill Material"
 msgstr ""
 
+#: crates/ui-egui/src/properties.rs
+msgid "Sill Offset (mm)"
+msgstr ""
+
 #: crates/ui-egui/src/framing_diagram.rs
 #: crates/ui-egui/src/properties.rs
 msgid "Sill Plates"
@@ -24663,6 +24671,10 @@ msgstr "Peitoris"
 
 #: crates/parametric/src/object.rs
 msgid "Sill Projection"
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
+msgid "Sill Reference"
 msgstr ""
 
 #: crates/parametric/src/object.rs
@@ -30316,6 +30328,10 @@ msgstr ""
 #: crates/ui-rune/src/discipline/framing_system.rs
 msgid "Wall"
 msgstr "Parede"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Wall Base"
+msgstr ""
 
 #: crates/ui-egui/src/sketch.rs
 msgid "Wall Centre Line"

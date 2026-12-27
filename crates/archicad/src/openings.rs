@@ -98,6 +98,35 @@ pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
     }
 }
 
+/// The database link identifies the reference storey. A wall may begin on a different one.
+fn place_sill(item: &mut Value, v: Data<'_>, datum: &Level, base: f64) -> Result<f64> {
+    let relative = sill(v, datum.elevation, base)?;
+    item["sill"] = json!(relative);
+    if v.byte(336)? == 2 {
+        item["sill_anchor"] = json!({"level":native_guid(datum.source),"offset":v.mm(287)?});
+    }
+    Ok(relative)
+}
+
+#[test]
+fn sill_anchor_uses_the_linked_storey_even_at_zero_offset() {
+    let mut bytes = [0u8; 337];
+    let datum = Level { source: 43, name: "Mezzanine".into(), elevation: 4600. };
+    let mut item = json!({});
+    bytes[336] = 2;
+    assert_eq!(place_sill(&mut item, Data(&bytes), &datum, 5100.).unwrap(), -500.);
+    assert_eq!(item["sill_anchor"], json!({"level":native_guid(43),"offset":0.0}));
+    bytes[287..295].copy_from_slice(&0.375f64.to_le_bytes());
+    assert_eq!(place_sill(&mut item, Data(&bytes), &datum, 5100.).unwrap(), -125.);
+    assert_eq!(item["sill_anchor"]["offset"], 375.);
+    let mut relative = json!({});
+    bytes[336] = 0;
+    assert_eq!(place_sill(&mut relative, Data(&bytes), &datum, 5100.).unwrap(), 375.);
+    assert!(relative.get("sill_anchor").is_none());
+    bytes[336] = 1;
+    assert!(place_sill(&mut relative, Data(&bytes), &datum, 5100.).is_err());
+}
+
 /// Whether the part says how thick its frame is. One measured from the face opposite to the one it opens to is set
 /// back by that. A niche and a bare hole have no frame: they stay at the face they open to.
 pub(super) fn framed(v: Data<'_>) -> Result<bool> {
@@ -123,8 +152,7 @@ impl Project<'_> {
         let level = &self.levels[&host.level];
         let mut item = json!({"wall":host.id,"offset":offset,"level":native_guid(level.source)});
         let mut dims = json!({"Width":width,"Height":height});
-        let z = sill(v, self.levels[&floor].elevation, level.elevation + host.base_offset)?;
-        item["sill"] = json!(z);
+        let z = place_sill(&mut item, v, &self.levels[&floor], level.elevation + host.base_offset)?;
         if window {
             dims["Sill Height"] = json!(z);
         } else if v.byte(118)? != 0 {

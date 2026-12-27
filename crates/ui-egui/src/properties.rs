@@ -63,6 +63,9 @@ enum Kind {
     Level,
     /// A level, shown by name; read only.
     LevelName,
+    /// An opening's bottom measured from the wall base or one of the project's levels.
+    SillReference,
+    SillOffset,
     /// A view, shown by name; read only.
     ViewName,
     /// A level, or none for a wall of unconnected height.
@@ -148,6 +151,9 @@ type Row = (&'static str, &'static str, &'static str, Kind);
 /// out at 0 (a floor's offset), so a length or a number it hasn't got is 0; a `null` it has is
 /// none (a section's far clip, which sees all there is).
 fn field_of(e: &Value, key: &str, kind: Kind) -> Value {
+    if kind == SillOffset && e["sill_anchor"].is_null() {
+        return e["sill"].clone();
+    }
     match key.split('.').try_fold(e, |v, k| v.get(k)) {
         Some(v) => v.clone(),
         None if matches!(kind, Length | Number | Angle | RoofPitch | Slope) => json!(0.0),
@@ -221,6 +227,8 @@ fn rows(category: &str) -> &'static [Row] {
         ],
         "door" => &[
             ("Constraints", "level", "Level", LevelName),
+            ("Constraints", "sill_anchor.level", msg!("Sill Reference"), SillReference),
+            ("Constraints", "sill_anchor.offset", msg!("Sill Offset (mm)"), SillOffset),
             ("Dimensions", "width", "Width", LengthShown),
             ("Dimensions", "height", "Height", LengthShown),
             ("Dimensions", "values.Opening Area", msg!("Opening Area"), Mm2Shown),
@@ -234,7 +242,8 @@ fn rows(category: &str) -> &'static [Row] {
         ],
         "window" => &[
             ("Constraints", "level", "Level", LevelName),
-            ("Constraints", "sill", "Sill Height", Length),
+            ("Constraints", "sill_anchor.level", msg!("Sill Reference"), SillReference),
+            ("Constraints", "sill_anchor.offset", msg!("Sill Offset (mm)"), SillOffset),
             ("Dimensions", "width", "Width", LengthShown),
             ("Dimensions", "height", "Height", LengthShown),
             ("Dimensions", "values.Opening Area", msg!("Opening Area"), Mm2Shown),
@@ -3715,6 +3724,42 @@ impl BimApp {
                         LevelName => {
                             ui.label(RichText::new(level_name(val)).color(pal().muted));
                         }
+                        SillReference => {
+                            let selected = id_of(val);
+                            let mixed = selected.is_none() && all.iter().any(|e| !e["sill_anchor"].is_null());
+                            let base = t(msg!("Wall Base"));
+                            let now = if mixed {
+                                t("Multiple").to_owned()
+                            } else if selected.is_none() {
+                                base.to_owned()
+                            } else {
+                                level_name(val)
+                            };
+                            let list = ComboBox::from_id_salt((id, key)).selected_text(now).width(ui.available_width()).truncate().show_ui(
+                                ui,
+                                |ui| {
+                                    let relative = !mixed && selected.is_none();
+                                    if ui.selectable_label(relative, base).clicked() && !relative {
+                                        change = Some(("sill_anchor", Ok(Value::Null)));
+                                    }
+                                    for (level, story) in model.levels() {
+                                        let current = selected == Some(level);
+                                        if ui.selectable_label(current, &story.name).clicked() && !current {
+                                            change = Some(("sill_anchor", Ok(json!({"level":level}))));
+                                        }
+                                    }
+                                },
+                            );
+                            list.response
+                                .labelled_by(name.id)
+                                .on_hover_text(t(msg!("Changing the reference keeps the opening at its current height.")));
+                        }
+                        SillOffset => {
+                            let shown = val.as_f64().map_or_else(String::new, |mm| Units::Millimetres.field(mm));
+                            if let Some(typed) = self.field(ui, id, key, shown, name.id, "") {
+                                change = Some((key, parse(Length, &typed.replace(',', "."), Units::Millimetres)));
+                            }
+                        }
                         ViewName => {
                             let name = id_of(val).and_then(|v| model.view_name(v)).unwrap_or_default();
                             ui.label(RichText::new(name).color(pal().muted));
@@ -4156,6 +4201,7 @@ impl BimApp {
                 }
                 self.run("modify", p);
             }
+            Some(("sill_anchor.offset", Err(e))) => self.status = Status { text: e, error: true },
             Some((key, Err(e))) => self.status = Status { text: format!("{key}: {e}"), error: true },
             None => {}
         }

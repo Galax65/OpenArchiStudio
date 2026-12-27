@@ -170,6 +170,93 @@ fn apply(pending: &mut Pending, model: &Model, row: &mut Value, images: &Images,
     skipped
 }
 
+fn decode(model: &Model, files: Pictures, check: &impl Fn() -> Result<()>) -> Result<Images> {
+    let mut images = Images::default();
+    let side = ((4 << 20) / files.len().max(1)).isqrt().min(MAX_SIDE);
+    for (name, bytes) in files {
+        check()?;
+        if let Ok(picture) = embedded::picture(&name, &bytes, side)
+            && picture.is_jpeg()
+        {
+            images.add(model, name, picture);
+        }
+    }
+    Ok(images)
+}
+
+/// Package the same source pictures when a user brings in a part directly
+/// from an LCF. The preview and the import both check the ordinary native
+/// material entries, including their pictures, against the destination.
+#[cfg(feature = "archicad")]
+pub(super) fn read_sources(paths: &[std::path::PathBuf], settings: &Value, cancelled: &dyn Fn() -> bool) -> Result<Value> {
+    let mut files = Pictures::new();
+    let mut report = openarchistudio_objects::read_pictured_sources(paths, settings, cancelled, &mut files)?;
+    if !files.is_empty() {
+        let mut materials = report["materials"].take();
+        let rows = report["entries"].as_array_mut().ok_or("missing object inventory")?;
+        illustrate(rows, &mut materials, files, cancelled)?;
+        report["materials"] = materials;
+    }
+    Ok(report)
+}
+
+#[cfg(feature = "archicad")]
+pub(super) fn visit_sources(
+    paths: &[std::path::PathBuf],
+    settings: &Value,
+    cancelled: &dyn Fn() -> bool,
+    visit: &mut dyn FnMut(Value, &Value) -> Result<()>,
+) -> Result<Value> {
+    openarchistudio_objects::visit_pictured_sources(paths, settings, cancelled, |mut row, palette, files| {
+        if files.is_empty() {
+            return visit(row, palette);
+        }
+        let mut materials = palette.clone();
+        illustrate(std::slice::from_mut(&mut row), &mut materials, files, cancelled)?;
+        visit(row, &materials)
+    })
+}
+
+#[cfg(feature = "archicad")]
+fn illustrate(rows: &mut [Value], materials: &mut Value, files: Pictures, cancelled: &dyn Fn() -> bool) -> Result<()> {
+    use openarchistudio_core::favorites::MaterialEntry;
+    let check = || if cancelled() { Err("cancelled".into()) } else { Ok(()) };
+    let model = Model::new("Library");
+    let images = decode(&model, files, &check)?;
+    let mut pending = Pending { capacity: MAX_IMAGES, ..Default::default() };
+    for row in rows {
+        check()?;
+        let features = &mut row["features"];
+        if features["surface_tiles"].is_null()
+            || !features["plan"]["omitted"].is_null()
+            || ["plan", "model"].iter().any(|key| !features[key]["interrupted"].is_null())
+        {
+            continue;
+        }
+        let tiles = features.as_object_mut().and_then(|f| f.remove("surface_tiles"));
+        let mut candidate = json!({"surface_tiles":tiles,"whole":true});
+        candidate["definition"] = row["definition"].take();
+        if let Some(issue) = apply(&mut pending, &model, &mut candidate, &images, false)
+            && let Some(issues) = row["issues"].as_array_mut()
+        {
+            issues.push(json!(issue));
+        }
+        row["definition"] = candidate["definition"].take();
+    }
+    for (name, material) in pending.surfaces {
+        check()?;
+        let id = &material.texture.as_ref().ok_or("missing surface texture")?.image;
+        let picture = pending.images.get(id).ok_or("missing surface picture")?;
+        let entry = MaterialEntry { images: BTreeMap::from([(id.clone(), picture.clone())]), material, fill_patterns: Default::default() };
+        let saved = serde_json::to_value(entry).map_err(|e| e.to_string())?;
+        if materials.get(&name).is_some_and(|present| present != &saved) {
+            return Err("conflicting picture material".into());
+        }
+        materials[&name] = saved;
+    }
+    Ok(())
+}
+
 pub(super) fn prepare(
     model: &Model,
     parts: &mut PlacedParts,
@@ -181,16 +268,7 @@ pub(super) fn prepare(
 ) -> Result<Pending> {
     let capacity = MAX_IMAGES.saturating_sub(model.images.len()).saturating_sub(reserved);
     let mut pending = Pending { capacity, ..Default::default() };
-    let mut images = Images::default();
-    let side = ((4 << 20) / files.len().max(1)).isqrt().min(MAX_SIDE);
-    for (name, bytes) in files {
-        check()?;
-        if let Ok(picture) = embedded::picture(&name, &bytes, side)
-            && picture.is_jpeg()
-        {
-            images.add(model, name, picture);
-        }
-    }
+    let images = decode(model, files, &check)?;
     for (row, placed) in parts.values_mut().flatten() {
         if !row["surface_tiles"].is_null() {
             check()?;

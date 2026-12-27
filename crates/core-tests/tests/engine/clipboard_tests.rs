@@ -40,6 +40,216 @@ fn walls_on(s: &Session, level: u64) -> Vec<openarchistudio_core::model::Wall> {
         .collect()
 }
 
+fn anchored_wall(s: &mut Session, base: i64) -> u64 {
+    ids(&run(s, "wall", json!({"points":[[0,0],[9000,0]],"base_offset":base,"height":7000})))[0]
+}
+
+fn anchored_door(s: &mut Session, wall: u64, level: u64, offset: i64) -> u64 {
+    run(s, "door", json!({"wall":wall,"offset":1600,"sill_anchor":{"level":level,"offset":offset}}))["id"].as_u64().unwrap()
+}
+
+fn placement(s: &Session, id: u64) -> (f64, f64, Option<(u64, f64)>) {
+    let m = &s.model;
+    let Some(Element::Door(o) | Element::Window(o)) = m.elements.get(id) else { panic!("no opening {id}") };
+    let wall = m.wall(o.host).unwrap();
+    let anchor = o.sill_anchor.map(|a| (m.elements.id(a.level).unwrap(), a.offset));
+    (o.sill, m.own_base(wall) + o.sill, anchor)
+}
+
+#[test]
+fn sill_anchor_and_wall_relative_openings_react_differently_to_a_raised_wall() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 2600);
+    let door = anchored_door(&mut s, wall, 100000, 0);
+    let window = run(&mut s, "window", json!({"wall":wall,"offset":5500,"sill":800}))["id"].as_u64().unwrap();
+    assert_eq!(placement(&s, door), (-2600., 0., Some((100000, 0.))));
+    run(&mut s, "modify", json!({"id":wall,"base_offset":2900}));
+    assert_eq!(placement(&s, door), (-2900., 0., Some((100000, 0.))));
+    assert_eq!(placement(&s, window), (800., 3700., None));
+    run(&mut s, "undo", json!({}));
+    assert_eq!(placement(&s, door), (-2600., 0., Some((100000, 0.))));
+    assert_eq!(placement(&s, window), (800., 3400., None));
+    run(&mut s, "redo", json!({}));
+    assert_eq!(placement(&s, door), (-2900., 0., Some((100000, 0.))));
+    run(&mut s, "modify", json!({"id":100000,"elevation":150}));
+    assert_eq!(placement(&s, door), (-2900., 150., Some((100000, 0.))));
+    assert_eq!(placement(&s, window), (800., 3850., None));
+    s.model.check().unwrap();
+}
+
+#[test]
+fn sill_anchor_manual_edit_updates_the_offset_and_survives_reopening() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 400);
+    let window = run(&mut s, "window", json!({"wall":wall,"offset":5000,"sill":2900}))["id"].as_u64().unwrap();
+    run(&mut s, "modify", json!({"id":window,"sill_anchor":{"level":"Level 2"}}));
+    assert_eq!(placement(&s, window), (2900., 3300., Some((100001, 300.))));
+    run(&mut s, "modify", json!({"id":window,"sill":3100}));
+    assert_eq!(placement(&s, window), (3100., 3500., Some((100001, 500.))));
+    run(&mut s, "undo", json!({}));
+    assert_eq!(placement(&s, window), (2900., 3300., Some((100001, 300.))));
+    run(&mut s, "redo", json!({}));
+    run(&mut s, "modify", json!({"id":100001,"elevation":3300}));
+    assert_eq!(placement(&s, window), (3400., 3800., Some((100001, 500.))));
+    let path = std::env::temp_dir().join(format!("openarchistudio-sill-{}.arch", openarchistudio_core::ids::Guid::new()));
+    run(&mut s, "save", json!({"path":path}));
+    let mut opened = Session::new();
+    run(&mut opened, "open", json!({"path":path}));
+    let _ = std::fs::remove_file(path);
+    assert_eq!(placement(&opened, window), placement(&s, window));
+    run(&mut opened, "modify", json!({"id":100000,"elevation":100}));
+    assert_eq!(placement(&opened, window), (3300., 3800., Some((100001, 500.))));
+    run(&mut opened, "modify", json!({"id":100001,"elevation":3450}));
+    assert_eq!(placement(&opened, window), (3450., 3950., Some((100001, 500.))));
+}
+
+#[test]
+fn sill_anchor_detaches_at_the_same_height_when_only_the_datum_is_deleted() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 200);
+    let level = run(&mut s, "level", json!({"elevation":4600}))["id"].as_u64().unwrap();
+    let door = anchored_door(&mut s, wall, level, -100);
+    run(&mut s, "delete", json!({"id":level}));
+    assert_eq!(placement(&s, door), (4300., 4500., None));
+    run(&mut s, "undo", json!({}));
+    assert_eq!(placement(&s, door), (4300., 4500., Some((level, -100.))));
+    run(&mut s, "redo", json!({}));
+    run(&mut s, "modify", json!({"id":wall,"base_offset":250}));
+    assert_eq!(placement(&s, door), (4300., 4550., None));
+    run(&mut s, "delete", json!({"id":wall}));
+    assert!(!s.model.elements.contains_key(door));
+}
+
+#[test]
+fn sill_anchor_moves_once_when_the_datum_or_host_is_selected_too() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 300);
+    let door = anchored_door(&mut s, wall, 100001, 50);
+    run(&mut s, "move", json!({"ids":[door,100001],"by":[0,0,120]}));
+    assert_eq!(placement(&s, door), (2870., 3170., Some((100001, 50.))));
+    run(&mut s, "move", json!({"ids":[wall,door],"by":[0,0,90]}));
+    assert_eq!(placement(&s, door), (2870., 3260., Some((100001, 140.))));
+    let copy = run(&mut s, "copy", json!({"ids":[wall],"by":[0,5000,200]}));
+    let id = ids(&copy).into_iter().find(|&id| matches!(s.model.elements.get(id), Some(Element::Door(_)))).unwrap();
+    assert_eq!(placement(&s, id), (2870., 3460., Some((100001, 340.))));
+    assert_eq!(placement(&s, door), (2870., 3260., Some((100001, 140.))));
+}
+
+#[test]
+fn sill_anchor_paste_maps_the_level_and_refuses_a_missing_datum() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 200);
+    let door = anchored_door(&mut s, wall, 100000, 100);
+    run(&mut s, "copy_to_clipboard", json!({"ids":[wall,door],"view":100000}));
+    let paste = run(&mut s, "paste", json!({"mode":"levels","levels":["Level 2"]}));
+    let id = ids(&paste).into_iter().find(|&id| matches!(s.model.elements.get(id), Some(Element::Door(_)))).unwrap();
+    assert_eq!(placement(&s, id), (-100., 3100., Some((100001, 100.))));
+    run(&mut s, "modify", json!({"id":100001,"elevation":3200}));
+    assert_eq!(placement(&s, id), (-100., 3300., Some((100001, 100.))));
+    assert_eq!(placement(&s, door), (-100., 100., Some((100000, 100.))));
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 0);
+    let door = anchored_door(&mut s, wall, 100001, 0);
+    run(&mut s, "copy_to_clipboard", json!({"ids":[wall,door],"view":100000}));
+    let paste = run(&mut s, "paste", json!({"mode":"levels","levels":["Level 2"]}));
+    assert!(paste["left_out"].to_string().contains("sill reference level"), "{paste}");
+    assert_eq!(doors(&s).len(), 1);
+}
+
+#[test]
+fn sill_anchor_is_remapped_in_a_group_and_follows_an_option_wall() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 500);
+    let door = anchored_door(&mut s, wall, 100000, 700);
+    run(&mut s, "create_group", json!({"ids":[wall,door]}));
+    let group = run(&mut s, "model_group", json!({"type":"Model Group 1","level":"Level 2","at":[0,6000]}));
+    let mut made = group["members"].as_array().unwrap().iter().filter_map(Value::as_u64);
+    let id = made.find(|&id| matches!(s.model.elements.get(id), Some(Element::Door(_)))).unwrap();
+    assert_eq!(placement(&s, id), (200., 3700., Some((100001, 700.))));
+    assert_eq!(placement(&s, door), (200., 700., Some((100000, 700.))));
+    let mut s = Session::new();
+    run(&mut s, "option", json!({"set":"Facade","options":["Brick","Glass"]}));
+    run(&mut s, "option", json!({"now":"Facade: Glass"}));
+    let wall = anchored_wall(&mut s, 100);
+    let door = anchored_door(&mut s, wall, 100001, 100);
+    run(&mut s, "option", json!({"now":"Facade: Brick"}));
+    run(&mut s, "modify", json!({"id":100001,"elevation":3100}));
+    let e = s.model.elements.get(door).unwrap();
+    use openarchistudio_core::phasing;
+    assert_eq!(phasing::value(&s.model, e, phasing::OPTION), Some("Facade: Glass"));
+    assert_eq!(placement(&s, door), (3100., 3200., Some((100001, 100.))));
+}
+
+#[test]
+fn sill_anchor_modify_changes_the_reference_without_moving_the_selection() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 450);
+    let door = anchored_door(&mut s, wall, 100000, 0);
+    let window = run(&mut s, "window", json!({"wall":wall,"offset":5500,"sill":800}))["id"].as_u64().unwrap();
+    run(&mut s, "modify", json!({"ids":[door,window],"sill_anchor":{"level":"Level 2"}}));
+    assert_eq!(placement(&s, door), (-450., 0., Some((100001, -3000.))));
+    assert_eq!(placement(&s, window), (800., 1250., Some((100001, -1750.))));
+    run(&mut s, "undo", json!({}));
+    assert_eq!(placement(&s, door), (-450., 0., Some((100000, 0.))));
+    assert_eq!(placement(&s, window), (800., 1250., None));
+    run(&mut s, "redo", json!({}));
+    run(&mut s, "modify", json!({"id":door,"sill_anchor":{"offset":-2900}}));
+    assert_eq!(placement(&s, door), (-350., 100., Some((100001, -2900.))));
+    let datum = s.model.guid(100000);
+    run(&mut s, "modify", json!({"id":window,"sill_anchor":{"level":datum,"offset":1320}}));
+    assert_eq!(placement(&s, window), (870., 1320., Some((100000, 1320.))));
+    run(&mut s, "modify", json!({"ids":[door,window],"sill_anchor":null}));
+    assert_eq!(placement(&s, door), (-350., 100., None));
+    assert_eq!(placement(&s, window), (870., 1320., None));
+    run(&mut s, "modify", json!({"id":door,"sill_anchor":{"offset":50.5}}));
+    run(&mut s, "modify", json!({"id":wall,"base_offset":500}));
+    assert_eq!(placement(&s, door), (50.5, 550.5, None));
+    assert_eq!(placement(&s, window), (870., 1370., None));
+}
+
+#[test]
+fn sill_anchor_modify_rejects_bad_inputs_atomically_and_respects_pinning() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 350);
+    let door = anchored_door(&mut s, wall, 100000, 50);
+    let start = s.model.to_json().unwrap();
+    for datum in [
+        json!({}),
+        json!(false),
+        json!({"level":null}),
+        json!({"offset":null}),
+        json!({"level":"Absent"}),
+        json!({"offset":"no"}),
+        json!({"level":100000,"value":10}),
+    ] {
+        err(&mut s, "modify", json!({"id":door,"sill_anchor":datum}));
+    }
+    err(&mut s, "modify", json!({"id":door,"sill":50,"sill_anchor":null}));
+    err(&mut s, "modify", json!({"id":door,"host":wall,"sill_anchor":null}));
+    err(&mut s, "modify", json!({"ids":[door,wall],"sill_anchor":{"level":100001}}));
+    assert_eq!(s.model.to_json().unwrap(), start);
+    run(&mut s, "pin", json!({"ids":[door]}));
+    assert!(err(&mut s, "modify", json!({"id":door,"sill_anchor":null})).contains("pinned"));
+    assert!(err(&mut s, "modify", json!({"id":door,"sill":123})).contains("pinned"));
+    assert_eq!(placement(&s, door), (-300., 50., Some((100000, 50.))));
+}
+
+#[test]
+fn sill_anchor_does_not_guess_a_missing_level_or_mask_inconsistent_data() {
+    let mut s = Session::new();
+    let wall = anchored_wall(&mut s, 450);
+    for datum in [json!({"offset":10}), json!({"level":"Absent","offset":10}), json!({"level":100000})] {
+        err(&mut s, "door", json!({"wall":wall,"offset":1200,"sill_anchor":datum}));
+    }
+    err(&mut s, "door", json!({"wall":wall,"offset":1200,"sill":5,"sill_anchor":{"level":100000,"offset":0}}));
+    let door = anchored_door(&mut s, wall, 100000, 0);
+    let mut inconsistent = (*s.model).clone();
+    let Some(Element::Door(o)) = inconsistent.elements.get_mut(door) else { panic!("no door") };
+    o.sill += 100.;
+    inconsistent.settle_hosts(None);
+    assert!(inconsistent.check().unwrap_err().contains("sill"));
+}
+
 fn doors(s: &Session) -> Vec<openarchistudio_core::model::Opening> {
     s.model
         .elements

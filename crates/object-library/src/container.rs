@@ -71,8 +71,26 @@ pub fn library_assets(
 ) -> Result<(Pictures, BTreeMap<Key, Vec<placed::Placed>>)> {
     let mut found = pictures(paths, names, false, cancelled)?;
     let placed = placed::placed_parts(paths, tables, project, partial, cancelled)?;
+    for (name, data) in tile_pictures(paths, placed.values().flatten().map(|(row, _)| row), cancelled)? {
+        // NUL is excluded from a library path. Do not mix these with
+        // page fills or surfaces resolved by the original reader.
+        found.insert(format!("\0tile:{name}"), data);
+    }
+    Ok((found, placed))
+}
+
+pub(super) fn tile_pictures<'a>(
+    paths: &[PathBuf],
+    rows: impl Iterator<Item = &'a serde_json::Value>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Pictures> {
+    let wanted = tile_names(rows);
+    if (1..=64).contains(&wanted.len()) { pictures(paths, &wanted, true, cancelled) } else { Ok(Pictures::new()) }
+}
+
+fn tile_names<'a>(rows: impl Iterator<Item = &'a serde_json::Value>) -> BTreeSet<String> {
     let mut wanted = BTreeSet::new();
-    'rows: for (row, _) in placed.values().flatten() {
+    'rows: for row in rows {
         for group in row["surface_tiles"].as_array().into_iter().flatten() {
             for tile in group["tiles"].as_array().into_iter().flatten() {
                 if let Some(name) = tile["file"].as_str() {
@@ -84,14 +102,37 @@ pub fn library_assets(
             }
         }
     }
-    if (1..=64).contains(&wanted.len()) {
-        for (name, data) in pictures(paths, &wanted, true, cancelled)? {
-            // NUL is excluded from a library path. Do not mix these with
-            // page fills or surfaces resolved by the original reader.
-            found.insert(format!("\0tile:{name}"), data);
+    wanted
+}
+
+/// A streaming library build cannot retain thousands of definitions while it
+/// waits for picture names. Remember both hits and misses across batches.
+#[derive(Default)]
+pub(super) struct StreamPictures {
+    checked: BTreeSet<String>,
+    found: Pictures,
+    bytes: usize,
+}
+
+impl StreamPictures {
+    pub(super) fn for_part(&mut self, paths: &[PathBuf], features: &serde_json::Value, cancelled: &dyn Fn() -> bool) -> Result<Pictures> {
+        let wanted = tile_names(std::iter::once(features));
+        if wanted.is_empty() || wanted.len() > 64 {
+            return Ok(Pictures::new());
         }
+        let missing: BTreeSet<_> = wanted.difference(&self.checked).cloned().collect();
+        if !missing.is_empty() && self.checked.len() + missing.len() <= 64 && self.bytes < 16 << 20 {
+            let tiles = pictures(paths, &missing, true, cancelled)?;
+            self.checked.extend(missing);
+            for (name, data) in tiles {
+                if self.bytes + data.len() <= 16 << 20 {
+                    self.bytes += data.len();
+                    self.found.insert(name, data);
+                }
+            }
+        }
+        Ok(wanted.into_iter().filter_map(|name| Some((name.clone(), self.found.get(&name)?.clone()))).collect())
     }
-    Ok((found, placed))
 }
 
 fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, unique_jpeg: bool, cancelled: &dyn Fn() -> bool) -> Result<Pictures> {

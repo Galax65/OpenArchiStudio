@@ -132,7 +132,7 @@ pub(crate) fn lifted(m: &Model, e: &Element, dz: f64) -> Option<Element> {
     match e {
         Element::Door(o) | Element::Window(o) => {
             let mut o = o.clone();
-            o.sill += dz;
+            o.move_sill(dz);
             Some(if matches!(e, Element::Door(_)) { Element::Door(o) } else { Element::Window(o) })
         }
         Element::Rebar(r) => {

@@ -789,20 +789,24 @@ fn dimension_placed(mut e: Element, f: &Frame) -> Element {
 /// turned and mirrored into place.
 pub fn place(m: &Model, t: &GroupType, x: &Member, f: &Frame) -> Result<Element, String> {
     let p = f.placement.unwrap_or(Placement::NONE);
-    // A door's wall in the type: its length is its length placed.
-    let host_len = |g: Guid| -> Option<f64> {
-        t.members.iter().find(|y| y.guid == g).and_then(|y| match &y.element {
-            Element::Wall(w) => Some(w.axis().length()),
-            _ => None,
-        })
-    };
     // Its own hosts in the type are named by member GUIDs: look at them before they're swapped.
     let host = match &x.element {
-        Element::Door(o) | Element::Window(o) => Some(o.host),
+        Element::Door(o) | Element::Window(o) => t.members.iter().find(|y| y.guid == o.host).map(|y| &y.element),
         _ => None,
     };
-    let len = host.and_then(host_len);
-    let e = swapped(x.element.clone(), &f.map);
+    let len = match host {
+        Some(Element::Wall(w)) => Some(w.axis().length()),
+        _ => None,
+    };
+    let mut e = swapped(x.element.clone(), &f.map);
+    // Both the host level and sill datum are instance levels. The placed wall may not exist yet.
+    if let Element::Door(o) | Element::Window(o) = &mut e
+        && let Some(a) = o.sill_anchor
+        && let Some(member) = host
+        && let Element::Wall(w) = swapped(member.clone(), &f.map)
+    {
+        o.sill = a.relative(m, &w);
+    }
     let e = dimension_placed(e, f);
     let fwd = p.forward();
     let e = moved(m, e, &fwd, (p.mirrored, p.angle), &|_| len)?;

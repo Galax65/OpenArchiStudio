@@ -334,7 +334,7 @@ pub static ALL: &[Command] = &[
     other_files(
         "library_package",
         ui_msg!("Export Objects"),
-        "{paths:[file or folder,...], directory, settings?:{scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, allow_partial?, allow_static?, max_objects?, max_bytes?, origin?, license?} convert a whole library to standalone .oaslib files in a new folder under directory. Limits apply to each expanded package. See report.jsonl for every source, skipped object and alternate revision. No project changes",
+        "{paths:[file or folder,...], directory, settings?:{guids?:[GUIDs], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, allow_partial?, allow_static?, max_objects?, max_bytes?, origin?, license?} convert a library or selected object GUIDs to standalone .oaslib files in a new folder under directory. Limits apply to each expanded package. See report.jsonl for every source, skipped object and alternate revision. No project changes",
         objects::packages::run,
         Files::Write,
     ),
@@ -353,7 +353,7 @@ pub static ALL: &[Command] = &[
     edit(
         "object_place",
         ui_msg!("Place Object"),
-        "{object, variant?, values?: {input: value}, at?: [x,y], level?, angle?, offset?, mirrored?, wall?, sill?, frame_offset?, flip_hand?, flip_facing?, sheet?, view?, fit?, adaptive?} place by permanent ID or name. A hosted object takes a wall and offset or a point on a wall. An annotation takes a sheet or view. A title block takes a sheet and optional fit. Adaptive frames use project coordinates. Values apply to this placement only",
+        "{object, variant?, values?: {input: value}, at?: [x,y], level?, angle?, offset?, mirrored?, wall?, sill?, sill_anchor?: {level, offset}, frame_offset?, flip_hand?, flip_facing?, sheet?, view?, fit?, adaptive?} place by permanent ID or name. A hosted object takes a wall and offset or a point on a wall. An annotation takes a sheet or view. A title block takes a sheet and optional fit. Adaptive frames use project coordinates. Values apply to this placement only",
         objects::place,
     ),
     edit(
@@ -863,11 +863,11 @@ pub static ALL: &[Command] = &[
     edit(
         "door",
         ui_msg!("Door"),
-        "{at: [x,y] | wall: id, offset?, sill?, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?, merge_cut?} in the wall under `at`, \
+        "{at: [x,y] | wall: id, offset?, sill?, sill_anchor?: {level, offset}, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?, merge_cut?} in the wall under `at`, \
          or in `wall` centred `offset` mm from its start; without `level`, prefer the lowest level at or above elevation 0 \
          whose plan cuts a wall there, then the highest below 0; with `object`, choose its `variant` (the first by default), \
          which sizes the opening and draws the door; an explicit `level` different from the wall's places it at that \
-         level's elevation, otherwise at the wall's base. `sill` raises its threshold from there. Extended inserts only cut the part that intersects this wall. In a slanted \
+         level's elevation, otherwise at the wall's base. `sill` raises its threshold from there. `sill_anchor` fixes the threshold relative to a level in mm. Extended inserts only cut the part that intersects this wall. In a slanted \
          wall it stands upright unless `slanted`, when it leans with the wall. `merge_cut` permits an overlapping cut in the same wall",
         door,
     )
@@ -875,7 +875,7 @@ pub static ALL: &[Command] = &[
     edit(
         "window",
         ui_msg!("Window"),
-        "{at: [x,y] | wall: id, offset?, sill?, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?, merge_cut?} like door; `sill` defaults to the \
+        "{at: [x,y] | wall: id, offset?, sill?, sill_anchor?: {level, offset}, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?, merge_cut?} like door; `sill` defaults to the \
          type's (an object's `Sill Height`) and must be under the wall's top. The head may rise above it \
          (the wall is cut up to its top)",
         window,
@@ -2818,6 +2818,7 @@ pub static ALL: &[Command] = &[
         "modify",
         ui_msg!("Modify"),
         "{id | ids: [id,…], …fields} change fields as `elements` shows them, of one element or several; `level` and `top_level` may be names. \
+         For a door or window, change `sill_anchor` with {level}, {offset}, {level, offset} or null for the wall base. A reference change alone keeps its height. \
          `join: false` on a wall or a run turns off its joins: its ends stay square and it neither stretches with its neighbours nor pulls \
          them. A wall given another `location` keeps that line where it is and moves across it; with \
          `keep: body` it stays where it is and its line moves across it instead. \

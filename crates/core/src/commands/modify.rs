@@ -10,6 +10,8 @@ pub(super) const PLACED_BY: &[&str] = &[
     "at",
     "point",
     "offset",
+    "sill",
+    "sill_anchor",
     "elevation",
     "extent",
     "location",
@@ -148,6 +150,46 @@ pub(super) fn pick_new_host(s: &mut Session, p: &Value) -> R {
     modify(s, &json!({"id": id, "host": host, "offset": offset}))
 }
 
+/// A change of reference alone preserves the insertion height, separately for each selected opening.
+/// A supplied offset is measured from the new reference, or from the current one if it stays.
+fn edit_sill_anchor(m: &Model, o: &mut Opening, value: &Value) -> Result<(), String> {
+    let c = "modify";
+    if value.is_null() {
+        o.sill_anchor = None;
+        return Ok(());
+    }
+    if !value.is_object() {
+        return Err(bad(c, "sill_anchor takes a level, an offset, or null for the wall base"));
+    }
+    only(c, value, &["level", "offset"])?;
+    let level = match value.get("level") {
+        Some(Value::Null) => return Err(bad(c, "use sill_anchor: null to measure from the wall base")),
+        Some(_) => Some(level_param(c, m, value, "level")?),
+        None => o.sill_anchor.map(|a| a.level),
+    };
+    let offset = num(c, value, "offset")?;
+    if offset.is_none() && (value.get("offset").is_some() || value.get("level").is_none()) {
+        return Err(bad(c, "sill_anchor requires a level or a numeric offset in mm"));
+    }
+    let Some(level) = level else {
+        // An existing wall-relative insert edited by offset only.
+        if let Some(offset) = offset {
+            o.sill = offset;
+        }
+        return Ok(());
+    };
+    let wall = m.wall(o.host).ok_or_else(|| bad(c, "missing opening host"))?;
+    if offset.is_none() && o.sill_anchor.is_some_and(|a| a.level == level) {
+        return Ok(());
+    }
+    let anchor = crate::model::SillAnchor { level, offset: offset.unwrap_or_else(|| m.own_base(wall) + o.sill - m.elevation(level)) };
+    if offset.is_some() {
+        o.sill = anchor.relative(m, wall);
+    }
+    o.sill_anchor = Some(anchor);
+    Ok(())
+}
+
 pub(super) fn modify(s: &mut Session, p: &Value) -> R {
     let c = "modify";
     let fields = p.as_object().ok_or_else(|| bad(c, "params must be {id | ids, …fields}"))?;
@@ -204,6 +246,14 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
         {
             return Err(bad(c, format!("{} {id}: its `{k}` follow its type; change them in Edit Group (`edit_group`)", e.category())));
         }
+        if fields.contains_key("sill_anchor") {
+            if !matches!(e, Element::Door(_) | Element::Window(_)) {
+                return Err(bad(c, "sill_anchor applies only to doors and windows"));
+            }
+            if fields.contains_key("sill") || fields.contains_key("host") {
+                return Err(bad(c, "change sill_anchor separately from sill or host"));
+            }
+        }
         // Published content and file permissions are changed only by the
         // corresponding drawing commands. Ordinary edits keep the same source.
         let protected: &[&str] = match e {
@@ -218,7 +268,7 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
         let obj = v.as_object_mut().ok_or_else(|| bad(c, format!("element {id} can't be edited")))?;
         for (k, val) in fields {
             let val = match k.as_str() {
-                "id" | "ids" | "roof_slope_mode" | "allow_eave_change" => continue,
+                "id" | "ids" | "roof_slope_mode" | "allow_eave_change" | "sill_anchor" => continue,
                 "contacts" if matches!(e, Element::Beam(_)) => {
                     let beams = val.as_array().ok_or_else(|| bad(c, "contacts requires a list of through beams"))?;
                     let references = beams.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
@@ -325,6 +375,18 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
             }
         }
         let mut e2 = serde_json::from_value::<Element>(v).map_err(|e| bad(c, format!("element {id}: {e}")))?;
+        if let Some(anchor) = fields.get("sill_anchor")
+            && let Element::Door(o) | Element::Window(o) = &mut e2
+        {
+            edit_sill_anchor(m, o, anchor)?;
+        }
+        if fields.contains_key("sill")
+            && let Element::Door(o) | Element::Window(o) = &mut e2
+            && let Some(a) = &mut o.sill_anchor
+            && let Some(w) = m.wall(o.host)
+        {
+            a.offset = m.own_base(w) + o.sill - m.elevation(a.level);
+        }
         if let Some(edits) = fields.get("values").or_else(|| fields.get("params")).and_then(Value::as_object)
             && let Some((key, variant)) = e2.object_ref()
             && let Some(object) = m.objects.get(key).filter(|f| f.has_input_rules())

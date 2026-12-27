@@ -594,6 +594,160 @@ mod tests {
     }
 
     #[test]
+    fn ordered_step_takeoff_counts_a_backed_finish_bend_once() {
+        for backing in [[[0, 1200], [0, -1800]], [[1600, 0], [-1000, 0]]] {
+            let mut s = Session::new();
+            for (name, width) in [("Facing", 60), ("Backing", 240)] {
+                s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+            }
+            let [a, b, host] = [
+                ("Facing", [[0, -800], [0, 0]], 1000, [1, 1]),
+                ("Facing", [[0, 0], [1200, 0]], 1000, [1, 2]),
+                ("Backing", backing, 3000, [2, 1]),
+            ]
+            .map(|(name, points, height, order)| {
+                let args = json!({"type":name,"points":points,"height":height,"location":"exterior-finish","takeoff_order":order});
+                s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap()
+            });
+            let check = |s: &Session, first: f64, second: f64| {
+                for (id, len) in [(a, first), (b, second)] {
+                    let q = s.model.quantities(id).unwrap();
+                    assert!((q.areas.net - len * 1000.).abs() < 0.01);
+                    assert!((q.volume - len * 60. * 1000.).abs() < 0.01);
+                }
+            };
+            check(&s, 740., 1200.);
+            s.execute("modify", &json!({"id":host,"join":false})).unwrap();
+            check(&s, 800., 1140.);
+            s.execute("undo", &json!({})).unwrap();
+            check(&s, 740., 1200.);
+        }
+    }
+
+    fn step_walls(reverse: bool, offset: i32, group: u32) -> (Session, [u64; 3]) {
+        let mut s = Session::new();
+        let (a, b) = if reverse { (400, 500) } else { (500, 400) };
+        let ids = [
+            ("First", a, [[a, 1100], [a, 0]], 1, 1),
+            ("Return", 160, [[a, 0], [b + offset, 0]], 2, 1),
+            ("Last", b, [[b + offset, 0], [b + offset, -450]], 3, group),
+        ]
+        .map(|(name, width, points, order, group)| {
+            s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+            let points = points.map(|[x, y]| if reverse { [2400 - y, x - 100] } else { [x, y] });
+            let args = json!({"type":name,"points":points,"height":3000,"location":"exterior-finish","takeoff_order":[group,order]});
+            let wall = s.execute("wall", &args).unwrap();
+            wall["ids"][0].as_u64().unwrap()
+        });
+        (s, ids)
+    }
+
+    #[test]
+    fn ordered_step_takeoff_shares_one_inner_corner_across_three_walls() {
+        for reverse in [false, true] {
+            let (mut s, ids) = step_walls(reverse, 0, 1);
+            let area = [1100., 100., 450.];
+            // The broad run gives up half the return depth. The narrow
+            // run gains it. Only the difference belongs to the triangle.
+            let plan = if reverse { [400. * 1180., 8000., 500. * 370.] } else { [500. * 1020., 8000., 400. * 530.] };
+            for (i, id) in ids.into_iter().enumerate() {
+                let q = s.model.quantities(id).unwrap();
+                assert!((q.areas.net - area[i] * 3000.).abs() < 0.01);
+                assert!((q.volume - plan[i] * 3000.).abs() < 0.01);
+            }
+            s.execute("modify", &json!({"id":ids[1],"join":false})).unwrap();
+            assert!((s.model.volume(ids[1]).unwrap() - 48_000_000.).abs() < 0.01);
+            s.execute("undo", &json!({})).unwrap();
+            assert!((s.model.volume(ids[1]).unwrap() - 24_000_000.).abs() < 0.01);
+            s.execute("redo", &json!({})).unwrap();
+            assert!((s.model.volume(ids[1]).unwrap() - 48_000_000.).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn ordered_step_takeoff_stops_at_a_flush_turn_on_the_opposite_end() {
+        let (mut s, [_, _, wall]) = step_walls(true, 0, 1);
+        for (points, rank) in [([[2850, 60], [3600, 60]], 1), ([[2850, 60], [2850, 1200]], 2)] {
+            let args = json!({"type":"Return","points":points,"height":3000,"location":"exterior-finish","takeoff_order":[2,rank]});
+            s.execute("wall", &args).unwrap();
+        }
+        let q = s.model.quantities(wall).unwrap();
+        assert!((q.areas.net - 450. * 3000.).abs() < 0.01);
+        assert!((q.volume - 500. * (450. - 80.) * 3000.).abs() < 0.01);
+    }
+
+    #[test]
+    fn ordered_step_takeoff_clips_a_jamb_inside_the_mitre() {
+        let (mut s, [wall, _, _]) = step_walls(false, 0, 1);
+        s.execute("type", &json!({"category":"window","name":"Slot","width":80,"height":600})).unwrap();
+        s.execute("window", &json!({"type":"Slot","wall":wall,"offset":1020})).unwrap();
+        let q = s.model.quantities(wall).unwrap();
+        // Between 40 and 120 from the tip the 500-wide wall tapers from
+        // 375 to 125. The opening cuts 250 on average, not 500.
+        assert!((q.areas.net - (1100. * 3000. - 80. * 600.)).abs() < 0.01);
+        assert!((q.volume - (500. * 1020. * 3000. - 250. * 80. * 600.)).abs() < 0.01);
+    }
+
+    #[test]
+    fn ordered_step_takeoff_accepts_the_continuous_finish_but_not_an_extra_crossing() {
+        let (mut s, [_, step, _]) = step_walls(false, 0, 1);
+        s.execute("type", &json!({"category":"wall","name":"Strip","layers":[{"function":"structure","thickness":100}]})).unwrap();
+        let args = json!({"type":"Strip","points":[[500,0],[500,-450]],"height":3000,"location":"exterior-finish","takeoff_order":[1,4]});
+        s.execute("wall", &args).unwrap();
+        assert!((s.model.volume(step).unwrap() - 24_000_000.).abs() < 0.01);
+        let args = json!({"type":"Strip","points":[[500,-200],[500,250]],"height":900,"location":"exterior-finish","takeoff_order":[2,1]});
+        s.execute("wall", &args).unwrap();
+        let q = s.model.quantities(step).unwrap();
+        let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(step) else { panic!() };
+        w.takeoff_order = None;
+        s.model_mut().resolve();
+        assert_eq!(q.volume, s.model.volume(step).unwrap());
+    }
+
+    #[test]
+    fn ordered_step_takeoff_measures_only_above_a_proven_square_lower_cap() {
+        let (mut s, [_, step, narrow]) = step_walls(false, 0, 1);
+        // Imported axes can differ by a fraction of a micron. Their
+        // reference ends still coincide, but the end faces are not parallel.
+        let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(narrow) else { panic!() };
+        w.start.0 -= 0.0001;
+        w.start.1 += 0.0002;
+        s.model_mut().resolve();
+        for (name, width) in [("Facing", 100), ("Skirt", 20)] {
+            s.execute("type", &json!({"category":"wall","name":name,"layers":[{"function":"structure","thickness":width}]})).unwrap();
+        }
+        let facing =
+            json!({"type":"Facing","points":[[500,0],[500,-450]],"height":3000,"location":"exterior-finish","takeoff_order":[1,4]});
+        s.execute("wall", &facing).unwrap();
+        let skirt = json!({"type":"Skirt","points":[[500,-200],[500,250]],"height":900,"location":"exterior-finish","takeoff_order":[2,1]});
+        let id = s.execute("wall", &skirt).unwrap()["ids"][0].as_u64().unwrap();
+        let check = |s: &Session, height: f64| {
+            let q = s.model.quantities(step).unwrap();
+            assert!((q.areas.net - 100. * (3000. - height)).abs() < 0.01);
+            assert!((q.volume - 8000. * (3000. - height)).abs() < 0.01);
+        };
+        check(&s, 900.);
+        s.execute("modify", &json!({"id":id,"height":1200})).unwrap();
+        check(&s, 1200.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 900.);
+    }
+
+    #[test]
+    fn ordered_step_takeoff_requires_exact_interior_alignment_and_one_group() {
+        for (offset, group) in [(1, 1), (0, 2)] {
+            let (mut s, [_, step, _]) = step_walls(false, offset, group);
+            let q = s.model.quantities(step).unwrap();
+            let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(step) else { panic!() };
+            w.takeoff_order = None;
+            s.model_mut().resolve();
+            let ordinary = s.model.quantities(step).unwrap();
+            assert_eq!(q.areas.net, ordinary.areas.net);
+            assert_eq!(q.volume, ordinary.volume);
+        }
+    }
+
+    #[test]
     fn ordered_corner_takeoff_does_not_guess_an_ambiguous_crossing() {
         let mut s = Session::new();
         s.execute("type", &json!({"category":"wall","name":"Panel","layers":[{"function":"structure","thickness":200}]})).unwrap();

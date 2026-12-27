@@ -70,21 +70,25 @@ fn checkbox(op: &str, args: &[&str]) -> Option<String> {
 
 fn page(b: &Builder, raw: &str) -> Result<Page> {
     let args = arguments(raw)?;
-    let id = |s: &str| {
+    let id = |s: &str, allow_root: bool| {
         let n = number(&expr::expr(b, s)?)?;
+        // GDL UI_PAGE uses -1 only in the parent slot to denote a top-level page.
+        if allow_root && n == -1. {
+            return Ok(0);
+        }
         if !(0. ..=65535.).contains(&n) || n.fract() != 0. {
             return Err("invalid page number".to_owned());
         }
         Ok(n as u32)
     };
     match args[..] {
-        [one] => Ok(Page { id: id(one)?, ..Default::default() }),
+        [one] => Ok(Page { id: id(one, false)?, ..Default::default() }),
         [one, parent, title, ..] => {
             let title = string(&expr::rhs(b, title)?)?;
             if title.chars().any(char::is_control) {
                 return Err("unresolved page name".into());
             }
-            Ok(Page { id: id(one)?, parent: id(parent)?, title: source::line(&title) })
+            Ok(Page { id: id(one, false)?, parent: id(parent, true)?, title: source::line(&title) })
         }
         _ => Err("unsupported page".into()),
     }
@@ -496,6 +500,38 @@ mod tests {
             assert!(row["group"].is_null());
         }
         assert!(result.issues.iter().any(|issue| issue.contains("custom controls")));
+    }
+
+    #[test]
+    fn input_panels_root_parent_keeps_hierarchy_and_access_rules() {
+        let result = panels(
+            "root = -1\nui_page 10,root,'Dimensions'\nui_infield 'reach',100,20,80,18\n\
+             ui_page 11,10,'Limits'\nui_infield 'lift',100,60,80,18\n\
+             ui_page 12,-1,'More'\nui_infield 'gap',100,40,90,18",
+        );
+        let def = result.definition.unwrap();
+        let field = |key: &str| &def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == key).unwrap()["input"];
+        let reach = field("Input_reach");
+        assert_eq!(reach["hidden"], "1");
+        assert_eq!(reach["locked"], "Input_fixed");
+        assert_eq!(reach["controls"][0]["page"], 10, "{:?}", result.issues);
+        assert_eq!(reach["controls"][0]["parent"], 0);
+        assert_eq!(reach["controls"][0]["title"], "Dimensions");
+        let child = &field("Input_lift")["controls"][0];
+        assert_eq!(child["parent"], 10);
+        assert_eq!(child["title"], "Dimensions / Limits");
+        assert_eq!(field("Input_gap")["controls"][0]["title"], "More");
+    }
+
+    #[test]
+    fn input_panels_root_does_not_accept_invalid_page_numbers_or_parents() {
+        for pair in ["-1,0", "7,-2", "7,-1.5", "7,65536"] {
+            let result = panels(&format!("ui_page {pair},'Unknown'\nui_infield 'lift',100,20,80,18"));
+            let def = result.definition.unwrap();
+            let lift = def["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Input_lift").unwrap();
+            assert_ne!(lift["input"]["controls"][0]["title"], "Unknown", "{pair}");
+            assert!(result.issues.iter().any(|issue| issue.contains("custom controls")), "{pair}");
+        }
     }
 
     #[test]

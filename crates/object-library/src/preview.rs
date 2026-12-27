@@ -10,7 +10,7 @@ fn row(catalog: &Catalog, entry: &Entry) -> (&'static str, Value, usize) {
     (status, row, size)
 }
 
-pub(super) fn parts(catalog: &Catalog, cancelled: &dyn Fn() -> bool, totals: &mut BTreeMap<&'static str, usize>) -> Result<Vec<Value>> {
+pub(super) fn selected_parts<'a>(catalog: &'a Catalog, cancelled: &dyn Fn() -> bool) -> Result<Vec<&'a Entry>> {
     let mut selected = Vec::new();
     for entry in &catalog.entries {
         if cancelled() {
@@ -23,6 +23,11 @@ pub(super) fn parts(catalog: &Catalog, cancelled: &dyn Fn() -> bool, totals: &mu
         }
         selected.push(entry);
     }
+    Ok(selected)
+}
+
+pub(super) fn parts(catalog: &Catalog, cancelled: &dyn Fn() -> bool, totals: &mut BTreeMap<&'static str, usize>) -> Result<Vec<Value>> {
+    let selected = selected_parts(catalog, cancelled)?;
     collect(catalog, &selected, cancelled, totals, openarchistudio_oas::library_parallelism(), openarchistudio_oas::MAX_PACKAGE)
 }
 

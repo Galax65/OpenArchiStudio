@@ -4081,6 +4081,10 @@ msgstr "Группа станет отличаться от других экз�
 msgid "Changing a combination updates all views and drawings that use it."
 msgstr "Изменения комбинации применяются ко всем связанным видам и чертежам."
 
+#: crates/ui-egui/src/properties.rs
+msgid "Changing the reference keeps the opening at its current height."
+msgstr "При смене привязки высота низа проёма не изменится."
+
 #: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Changing the source view resets the crop."
 msgstr "При смене исходного вида рамка обрезки будет сброшена."
@@ -24656,6 +24660,10 @@ msgstr "Высота подоконника"
 msgid "Sill Material"
 msgstr "Материал доски"
 
+#: crates/ui-egui/src/properties.rs
+msgid "Sill Offset (mm)"
+msgstr "Смещение низа, мм"
+
 #: crates/ui-egui/src/framing_diagram.rs
 #: crates/ui-egui/src/properties.rs
 msgid "Sill Plates"
@@ -24664,6 +24672,10 @@ msgstr "Нижняя обвязка"
 #: crates/parametric/src/object.rs
 msgid "Sill Projection"
 msgstr "Выступ доски"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Sill Reference"
+msgstr "Привязка низа проёма"
 
 #: crates/parametric/src/object.rs
 msgid "Sill Thickness"
@@ -30316,6 +30328,10 @@ msgstr "Линия хода и стрелка"
 #: crates/ui-rune/src/discipline/framing_system.rs
 msgid "Wall"
 msgstr "Стена"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Wall Base"
+msgstr "Основание стены"
 
 #: crates/ui-egui/src/sketch.rs
 msgid "Wall Centre Line"

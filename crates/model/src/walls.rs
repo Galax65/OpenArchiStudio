@@ -2182,6 +2182,7 @@ impl EndBand {
 pub(crate) enum MeasuredEnd {
     Inset { primary: EndBand, alternate: Option<EndBand> },
     Lining { strip: EndBand, depth: f64, add: bool },
+    Step { inner: P2, above: Option<f64> },
 }
 
 impl MeasuredEnd {
@@ -2195,6 +2196,53 @@ impl MeasuredEnd {
         let within = |b: &EndBand| b.bottom <= z && z < b.top;
         if within(primary) { primary.shared } else { alternate.filter(within).map_or(0., |b| b.shared) }
     }
+}
+
+/// At an outside bend against a taller wall the two finish strips
+/// share a square. The arriving strip stops at the inner face of
+/// the departing one. Neither strip takes any of the backing wall.
+fn backed_bend(m: &Model, arms: &[Arm], plain: impl Fn(&Wall) -> bool) -> Option<MeasuredEnd> {
+    const EPS: f64 = 0.001;
+    let mut through = arms.iter().filter(|a| a.through);
+    let back = through.next()?;
+    if through.next()?.id != back.id || through.next().is_some() {
+        return None;
+    }
+    let incoming = arms.iter().find(|a| !a.through && a.at_end)?;
+    let outgoing = arms.iter().find(|a| !a.through && !a.at_end)?;
+    let (a, b, wall) = (m.wall(incoming.id)?, m.wall(outgoing.id)?, m.wall(back.id)?);
+    let width = incoming.thick;
+    if !(incoming.mine || outgoing.mine)
+        || [a, b, wall].iter().any(|w| !plain(w) || w.location != Location::ExteriorFinish || w.level != wall.level)
+        || a.type_name != b.type_name
+        || m.type_layers("wall", &a.type_name).len() != 1
+        || a.takeoff_order?[0] != b.takeoff_order?[0]
+        || a.takeoff_order == b.takeoff_order
+        || a.end.dist(b.start) > EPS
+        || incoming.way.dot(outgoing.way).abs() > 1e-6
+        || incoming.way.cross(outgoing.way) <= 0.
+        || back.thick <= width + TOL
+        || (m.base_z(a) - m.base_z(wall)).abs() > EPS
+        || (m.base_z(b) - m.base_z(wall)).abs() > EPS
+        || (m.top_z(a) - m.top_z(b)).abs() > EPS
+        || m.top_z(wall) <= m.top_z(a) + TOL
+        || [a, b].iter().any(|w| w.start.dist(w.end) <= width + TOL || !w.contacts.is_empty() || !w.solid_cuts.is_empty())
+        || [incoming, outgoing].iter().any(|arm| openings_of(m, arm.id, None).next().is_some())
+    {
+        return None;
+    }
+    // One arm must run along the outside face, the other away from it.
+    // A thick body merely reaching this line from elsewhere is insufficient.
+    let axis = wall.axis();
+    let (station, offset) = axis.station(a.end);
+    let (x, y) = (axis.station(a.start).1, axis.station(b.end).1);
+    if offset.abs() > EPS
+        || station.min(axis.length() - station) <= width + TOL
+        || !(x.abs() <= EPS && y > width + TOL || y.abs() <= EPS && x > width + TOL)
+    {
+        return None;
+    }
+    Some(MeasuredEnd::new(m, b, if incoming.mine { width } else { 0. }))
 }
 
 /// A finish that continues over a buried return owns the outer strip
@@ -2346,6 +2394,203 @@ fn merge_linked_arm(m: &Model, arms: &mut Vec<Arm>, plain: impl Fn(&Wall) -> boo
     mine.then_some(first.min(second))
 }
 
+/// A low strip can keep the broad run square where the return would
+/// otherwise be measured. Only transfer the upper triangle when the
+/// run's own two caps prove both boundaries of the shared region.
+fn step_above_strip(m: &Model, step: Id, broad: Id, at_end: bool, strip: &Wall, apex: P2) -> Option<f64> {
+    const EPS: f64 = 0.001;
+    let (w, s) = (m.wall(broad)?, m.wall(step)?);
+    let (lo, hi, top) = (m.base_z(w), m.top_z(w), m.top_z(strip));
+    if strip.level != w.level
+        || strip.location != Location::ExteriorFinish
+        || (m.base_z(strip) - lo).abs() > EPS
+        || top <= lo + TOL
+        || top >= hi - TOL
+        || m.thickness(strip) + TOL >= s.start.dist(s.end)
+        || (strip.end - strip.start).dot(w.end - w.start) >= 0.
+        || openings_of(m, broad, None).next().is_some()
+    {
+        return None;
+    }
+    let (inside, outside) = end_across(m, w, at_end);
+    let axis = strip.axis();
+    for p in [outside, outside + (apex - inside)] {
+        let (along, offset) = axis.station(p);
+        if offset.abs() > EPS || along <= TOL || along >= axis.length() - TOL {
+            return None;
+        }
+    }
+    for wall in [broad, step] {
+        if !matches!(cap_heights(m, wall, None).as_slice(), [height] if (height-top).abs() <= EPS) {
+            return None;
+        }
+    }
+    let follows = |z, corner: P2| {
+        let cap = cap_at(m, broad, at_end, z);
+        cap.iter().any(|p| p.dist(outside) <= EPS)
+            && cap.iter().any(|p| p.dist(corner) <= EPS)
+            && cap.iter().all(|&p| geom::dist_to_segment(p, outside, corner) <= EPS)
+    };
+    (follows((lo + top) / 2., inside) && follows((top + hi) / 2., apex)).then_some(top)
+}
+
+/// Three ordered exterior faces make a step when the two runs share an
+/// interior plane. The return then has a triangular footprint. All three
+/// walls must use the same apex, including after an edit or a rotation.
+fn measured_step(m: &Model, id: Id, end: bool, at: &[Arm], plain: impl Fn(&Wall) -> bool) -> Option<MeasuredEnd> {
+    // Location lines merely within the join tolerance are not evidence of
+    // a common face. Allow only the precision of source coordinates.
+    const EPS: f64 = 0.001;
+    let w = m.wall(id)?;
+    let node = if end { w.end } else { w.start };
+    let width = m.thickness(w);
+    let mut candidates = at.iter().filter(|a| {
+        !a.mine
+            && !a.through
+            && m.wall(a.id).is_some_and(|s| {
+                let len = s.start.dist(s.end);
+                s.location == Location::ExteriorFinish
+                    && len > TOL
+                    && len + TOL < a.thick
+                    && a.thick + TOL < width
+                    && node.dist(if end { s.start } else { s.end }) <= EPS
+            })
+    });
+    let step = candidates.next().map_or(id, |a| a.id);
+    if candidates.next().is_some() {
+        return None;
+    }
+    let s = m.wall(step)?;
+    let depth = m.thickness(s);
+    if s.start.dist(s.end) <= TOL || s.start.dist(s.end) + TOL >= depth {
+        return None;
+    }
+    let rank = s.takeoff_order?;
+    let [skin] = m.type_layers("wall", &s.type_name) else { return None };
+    let (lo, hi) = (m.base_z(s), m.top_z(s));
+    let valid = |wall: &Wall| {
+        wall.join
+            && plain(wall)
+            && wall.location == Location::ExteriorFinish
+            && wall.level == s.level
+            && wall.contacts.is_empty()
+            && wall.solid_cuts.is_empty()
+            && wall.takeoff_order.is_some_and(|r| r[0] == rank[0])
+            && (m.base_z(wall) - lo).abs() <= EPS
+            && (m.top_z(wall) - hi).abs() <= EPS
+            && matches!(m.type_layers("wall", &wall.type_name), [layer] if layer.material == skin.material)
+    };
+    if !valid(s) || openings_of(m, step, None).next().is_some() {
+        return None;
+    }
+    let along = (s.end - s.start).unit();
+    let mut runs = [None, None];
+    let mut cover = None;
+    let mut low = None;
+    // Inspect both reference nodes, not just the physical arms at this end.
+    // A thick body can touch both ends of a short return.
+    for other in m.lookup().walls_near_at(&[(crate::derived::axis_box(s), lo, hi)], TOL) {
+        let o = m.wall(other)?;
+        if other == step || !o.join || !m.layers_join(0, step, other) || !reference_segments_meet(s, o) || !stacked(m, s, o) {
+            continue;
+        }
+        let d = o.end - o.start;
+        if d.unit().dot(along).abs() > 1e-6 {
+            return None;
+        }
+        if !valid(o) {
+            // The broad and narrow runs must retain their own banded
+            // geometry. Only the return can be missing at the bottom.
+            if id != step
+                || !plain(o)
+                || o.takeoff_order.is_none()
+                || !o.contacts.is_empty()
+                || !o.solid_cuts.is_empty()
+                || openings_of(m, other, None).next().is_some()
+                || low.replace(o).is_some()
+            {
+                return None;
+            }
+            continue;
+        }
+        let side = if o.end.dist(s.start) <= EPS {
+            0
+        } else if o.start.dist(s.end) <= EPS {
+            1
+        } else {
+            // A finish can continue flush with the thicker run over the
+            // thinner one. Its own rectangular takeoff must stay unchanged.
+            if cover.replace(o).is_some() {
+                return None;
+            }
+            continue;
+        };
+        if m.thickness(o) <= depth + TOL || o.start.dist(o.end) <= depth + TOL || runs[side].replace((other, o)).is_some() {
+            return None;
+        }
+    }
+    let [Some((a, first)), Some((b, last))] = runs else { return None };
+    if (id != step && id != if end { a } else { b })
+        || first.takeoff_order == last.takeoff_order
+        || first.takeoff_order == Some(rank)
+        || last.takeoff_order == Some(rank)
+        || (first.end - first.start).unit().dot((last.end - last.start).unit()) <= 0.
+    {
+        return None;
+    }
+    let inner = end_across(m, first, true).0;
+    if inner.dist(end_across(m, last, false).0) > EPS {
+        return None;
+    }
+    if let Some(strip) = cover {
+        let narrow = if m.thickness(first) < m.thickness(last) { first } else { last };
+        if (m.thickness(strip) - s.start.dist(s.end)).abs() > EPS
+            || end_across(m, strip, false).0.dist(narrow.start) > EPS
+            || end_across(m, strip, true).0.dist(narrow.end) > EPS
+        {
+            return None;
+        }
+    }
+    let inner = inner - along.perp() * depth;
+    let above = if let Some(strip) = low {
+        cover?;
+        let before = m.thickness(first) > m.thickness(last);
+        Some(step_above_strip(m, step, if before { a } else { b }, before, strip, inner)?)
+    } else {
+        None
+    };
+    Some(MeasuredEnd::Step { inner, above })
+}
+
+/// Two narrower arms turn a corner immediately beyond a broad end.
+/// The continuation covers the interior part of the end face and the
+/// transverse wall covers the rest. The hub of the three centre lines
+/// lies behind the shared plane and must not extend the takeoff there.
+fn flush_turn(m: &Model, me: &Arm, run: &Arm, arms: &[Arm]) -> bool {
+    const EPS: f64 = 0.001;
+    if arms.len() != 3 || run.thick + TOL >= me.thick || me.at_end == run.at_end {
+        return false;
+    }
+    let Some(turn) = arms.iter().find(|a| !a.mine && a.id != run.id) else { return false };
+    if (turn.thick - run.thick).abs() > EPS || turn.way.dot(me.way).abs() > 1e-6 {
+        return false;
+    }
+    let (Some(w), Some(r), Some(t)) = (m.wall(me.id), m.wall(run.id), m.wall(turn.id)) else { return false };
+    if [w, r, t].iter().any(|o| {
+        o.location != Location::ExteriorFinish
+            || o.level != w.level
+            || (m.base_z(o) - m.base_z(w)).abs() > EPS
+            || (m.top_z(o) - m.top_z(w)).abs() > EPS
+    }) {
+        return false;
+    }
+    let (inner, outer) = end_across(m, w, me.at_end);
+    let (inside, seam) = end_across(m, r, run.at_end);
+    inner.dist(inside) <= EPS
+        && seam.dist(if turn.at_end { t.end } else { t.start }) <= EPS
+        && geom::dist_to_segment(outer, t.start, t.end) <= EPS
+}
+
 fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     let w = m.wall(id)?;
     let mut rank = w.takeoff_order?;
@@ -2363,6 +2608,12 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     let node = |w: &Wall, end| if end { w.end } else { w.start };
     if !plain(w) {
         return None;
+    }
+    if w.location == Location::ExteriorFinish
+        && arms.len() > 1
+        && let Some(step) = measured_step(m, id, end, &arms, plain)
+    {
+        return Some(step);
     }
     let layers = |w: &Wall| m.type_layers("wall", &w.type_name);
     // At a centred ordered end the bodies can touch well beyond
@@ -2405,6 +2656,11 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     }
     let me = arms.iter().find(|a| a.mine)?;
     let mut thickness = me.thick;
+    if arms.len() == 4
+        && let Some(cap) = backed_bend(m, &arms, plain)
+    {
+        return Some(cap);
+    }
     if arms.len() >= 3
         && let Some(cap) = measured_lining(m, &arms, node(w, end))
     {
@@ -2447,7 +2703,7 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
                 cross = true;
             } else if me.way.dot(a.way) < 0. && me.way.cross(a.way).abs() < 1e-6 {
                 let other = m.wall(a.id)?;
-                if other.start.dist(other.end) > a.thick + TOL {
+                if other.start.dist(other.end) > a.thick + TOL && !flush_turn(m, me, a, &arms) {
                     return None;
                 }
                 continuation = true;
@@ -2599,15 +2855,42 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
                 Some(z) if !bands.is_empty() => cap_at_in(m, id, at_end, index, z),
                 _ => whole.clone(),
             };
+            // A jamb can fall inside a diagonal cap. Clip the complete
+            // footprint to the interval instead of extending each slice
+            // back to the apex (also used for a rectangular fallback).
+            let step = matches!(first, Some(MeasuredEnd::Step { .. })) || matches!(last, Some(MeasuredEnd::Step { .. }));
+            let (left, right) = if step { (0., len) } else { (a, b) };
             // A station inside a return (e.g. a door jamb) cannot
             // reintroduce a piece already allocated to the neighbour.
-            let from = first.as_ref().map_or(a, |e| if a <= 0. { e.inset(z) } else { a.max(e.inset(z)) });
-            let to = last.as_ref().map_or(b, |e| if b >= len { len - e.inset(z) } else { b.min(len - e.inset(z)) });
+            let from = first.as_ref().map_or(left, |e| if left <= 0. { e.inset(z) } else { left.max(e.inset(z)) });
+            let to = last.as_ref().map_or(right, |e| if right >= len { len - e.inset(z) } else { right.min(len - e.inset(z)) });
             if from >= to {
                 return Vec::new();
             }
-            let mut ring = if a <= 0. && first.is_none() { cap(false, &start) } else { vec![axis.at(from, int), axis.at(from, ext)] };
-            ring.extend(if b >= len && last.is_none() { cap(true, &end) } else { vec![axis.at(to, ext), axis.at(to, int)] });
+            let mut ring = if left <= 0. && first.is_none() { cap(false, &start) } else { vec![axis.at(from, int), axis.at(from, ext)] };
+            ring.extend(if right >= len && last.is_none() { cap(true, &end) } else { vec![axis.at(to, ext), axis.at(to, int)] });
+            if let Some(MeasuredEnd::Step { inner, above }) = first {
+                if above.zip(z).is_some_and(|(bottom, z)| z < bottom) {
+                    return Vec::new();
+                }
+                ring[0] = inner;
+            }
+            if let Some(MeasuredEnd::Step { inner, .. }) = last {
+                if matches!(first, Some(MeasuredEnd::Step { .. })) && ring[0] == inner {
+                    ring.pop();
+                } else if let Some(p) = ring.last_mut() {
+                    *p = inner;
+                }
+            }
+            if step && (a > 0. || b < len) {
+                let direction = (w.end - w.start).unit();
+                if a > 0. {
+                    ring = geom::clip(&ring, |p| (p - w.start).dot(direction) - a);
+                }
+                if b < len {
+                    ring = geom::clip(&ring, |p| b - (p - w.start).dot(direction));
+                }
+            }
             ring
         };
         // Projected roof trims stop at the bearing lines. A wall from

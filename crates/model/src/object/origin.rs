@@ -138,5 +138,7 @@ impl Model {
 /// the wall its middle fixes where it is.
 fn opening_origin_moved(o: &crate::model::Opening, by: P3) -> crate::model::Opening {
     let fx = if o.flip_hand { -1.0 } else { 1.0 };
-    crate::model::Opening { offset: o.offset + fx * by[0], sill: o.sill + by[2], ..o.clone() }
+    let mut moved = crate::model::Opening { offset: o.offset + fx * by[0], ..o.clone() };
+    moved.move_sill(by[2]);
+    moved
 }

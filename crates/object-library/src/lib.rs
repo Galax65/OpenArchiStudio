@@ -23,6 +23,8 @@ pub use package::package_preview_bytes;
 mod solid;
 mod source;
 mod visit;
+#[cfg(feature = "archicad")]
+pub use visit::visit_pictured_sources;
 pub use visit::visit_sources;
 #[cfg(feature = "archicad")]
 mod sources;
@@ -145,6 +147,12 @@ pub struct Entry {
 
 #[derive(Debug, Default, Serialize)]
 pub struct Catalog {
+    #[cfg(feature = "archicad")]
+    #[serde(skip)]
+    picture_sources: BTreeSet<PathBuf>,
+    #[cfg(feature = "archicad")]
+    #[serde(skip)]
+    trace_pictures: bool,
     /// View scale denominator for scripts which explicitly depend on the view.
     #[serde(skip)]
     pub drawing_scale: Option<std::num::NonZeroU32>,
@@ -414,6 +422,10 @@ fn scan(path: &Path, relative: &Path, index: &mut Catalog, budget: &mut Budget, 
     let extension = path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
     let name = relative.to_string_lossy().replace('\\', "/");
     #[cfg(feature = "archicad")]
+    if matches!(extension.as_str(), "lcf" | "libpack") {
+        index.picture_sources.insert(path.to_path_buf());
+    }
+    #[cfg(feature = "archicad")]
     if extension == "libpack" {
         return libpack::index(path, relative, false, index, budget, cancelled);
     }
@@ -492,14 +504,23 @@ fn inspect_budgeted(paths: &[&Path], cancelled: &dyn Fn() -> bool, mut catalog: 
 /// Common read-only import preview for desktop, command line and MCP.
 /// Selection and the final transaction are the project engine's responsibility.
 pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: &dyn Fn() -> bool) -> Result<serde_json::Value> {
-    use serde_json::json;
-    if paths.is_empty() || paths.len() > 256 {
-        return Err("select 1 to 256 source files or folders".into());
-    }
-    // Restrict conversion, not the index. A placed object may call a macro
-    // from any of the selected containers, including one absent from the PLN.
-    let mut options = settings.clone();
-    let selection = options
+    read_catalog(paths, settings, cancelled, None)
+}
+
+/// Resolve local surface illustrations only from the same user-selected
+/// containers. Binary data stays out of the inspection report.
+#[cfg(feature = "archicad")]
+pub fn read_pictured_sources(
+    paths: &[PathBuf],
+    settings: &serde_json::Value,
+    cancelled: &dyn Fn() -> bool,
+    pictures: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<serde_json::Value> {
+    read_catalog(paths, settings, cancelled, Some(pictures))
+}
+
+fn selected_guids(options: &mut serde_json::Value) -> Result<Option<BTreeSet<String>>> {
+    options
         .as_object_mut()
         .and_then(|m| m.remove("guids"))
         .map(|v| {
@@ -515,7 +536,24 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
             }
             Ok(ids)
         })
-        .transpose()?;
+        .transpose()
+        .map_err(String::from)
+}
+
+fn read_catalog(
+    paths: &[PathBuf],
+    settings: &serde_json::Value,
+    cancelled: &dyn Fn() -> bool,
+    _pictures: Option<&mut BTreeMap<String, Vec<u8>>>,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    if paths.is_empty() || paths.len() > 256 {
+        return Err("select 1 to 256 source files or folders".into());
+    }
+    // Restrict conversion, not the index. A placed object may call a macro
+    // from any of the selected containers, including one absent from the PLN.
+    let mut options = settings.clone();
+    let selection = selected_guids(&mut options)?;
     // A list of what may be placed reads no script and no table of parameters, so it holds a library of any size.
     let index = match options.as_object_mut().and_then(|m| m.remove("index")) {
         None => false,
@@ -559,7 +597,18 @@ pub fn read_sources(paths: &[PathBuf], settings: &serde_json::Value, cancelled: 
             "kind":part.map(|p| &p.signature),"source_version":part.map(|p| p.version)}));
     }
     if !index {
+        #[cfg(feature = "archicad")]
+        {
+            catalog.trace_pictures = _pictures.is_some() && !catalog.picture_sources.is_empty();
+        }
         entries = preview::parts(&catalog, cancelled, &mut totals)?;
+        #[cfg(feature = "archicad")]
+        if catalog.trace_pictures
+            && let Some(pictures) = _pictures
+        {
+            let sources = Vec::from_iter(catalog.picture_sources.iter().cloned());
+            *pictures = container::tile_pictures(&sources, entries.iter().filter_map(|row| row.get("features")), cancelled)?;
+        }
     }
     let mut report = json!({"summary":catalog.summary(),"totals":totals});
     if !catalog.materials.is_empty() {

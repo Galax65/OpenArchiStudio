@@ -247,6 +247,19 @@ fn tilted(v: P3, n: P3) -> P3 {
     std::array::from_fn(|i| v[i] * c + kv[i] * s + k[i] * along)
 }
 
+/// Placements to change in the current transaction. Collect first, before taking a mutable snapshot.
+#[derive(Default)]
+pub struct HostChanges {
+    components: Vec<(Id, Component)>,
+    sills: Vec<(Id, f64)>,
+}
+
+impl HostChanges {
+    pub fn is_empty(&self) -> bool {
+        self.components.is_empty() && self.sills.is_empty()
+    }
+}
+
 impl Model {
     /// The plane host `h` names, in the model's axes; none where it names no reference plane.
     pub fn host_frame(&self, h: &HostRef) -> Option<Frame> {
@@ -582,18 +595,23 @@ impl Model {
         self.settle(found);
     }
 
-    /// Each component of `found` put in place.
-    pub fn settle(&mut self, found: Vec<(Id, Component)>) {
-        for (id, c) in found {
+    /// Moving a datum changes the wall-relative sill, leaving the datum offset itself alone.
+    pub fn settle(&mut self, found: HostChanges) {
+        for (id, sill) in found.sills {
+            if let Some(Element::Door(o) | Element::Window(o)) = self.elements.get_mut(id) {
+                o.sill = sill;
+            }
+        }
+        for (id, c) in found.components {
             if let Some(Element::Component(old)) = self.elements.get_mut(id) {
                 *old = c;
             }
         }
     }
 
-    /// What [`Model::settle_hosts`] changes: each component, as it is to be. What a command changed is looked into, what
+    /// What [`Model::settle_hosts`] changes: each component and anchored sill, as it is to be. What a command changed is looked into, what
     /// points at it, and what a wall, a floor, a ceiling or a roof among those hosts (a level moved moves its walls' faces).
-    pub fn unsettled(&self, before: Option<&Model>) -> Vec<(Id, Component)> {
+    pub fn unsettled(&self, before: Option<&Model>) -> HostChanges {
         let lookup = self.lookup();
         let candidates: Vec<Id> = match before.map(|b| self.changed_since(b)) {
             Some(crate::ids::Changed::Ids(ids)) => {
@@ -612,11 +630,35 @@ impl Model {
                 }
                 out.into_iter().collect()
             }
-            _ => self.elements.iter().filter(|(_, e)| matches!(e, Element::Component(c) if c.host.is_some())).map(|(id, _)| *id).collect(),
+            _ => self
+                .elements
+                .iter()
+                .filter_map(|(&id, e)| match e {
+                    Element::Component(c) if c.host.is_some() => Some(id),
+                    // A stored project must pass the sill consistency check as written.
+                    Element::Door(o) | Element::Window(o) if before.is_some() && o.sill_anchor.is_some() => Some(id),
+                    _ => None,
+                })
+                .collect(),
         };
-        let mut out = Vec::new();
+        let mut out = HostChanges::default();
         for id in candidates {
-            let Some(Element::Component(c)) = self.elements.get(id) else { continue };
+            let c = match self.elements.get(id) {
+                Some(Element::Door(o) | Element::Window(o)) => {
+                    if let Some(a) = o.sill_anchor
+                        && self.level(a.level).is_some()
+                        && let Some(w) = self.wall(o.host)
+                    {
+                        let relative = a.relative(self, w);
+                        if (o.sill - relative).abs() > SAME {
+                            out.sills.push((id, relative));
+                        }
+                    }
+                    continue;
+                }
+                Some(Element::Component(c)) => c,
+                _ => continue,
+            };
             let Some(h) = c.host else { continue };
             // An adaptive component is where its points put it: no host moves it.
             if self.placed_by_points(c) || self.host_at(&h).is_none() {
@@ -668,7 +710,7 @@ impl Model {
                 || moved(next.at.1, c.at.1)
                 || moved(next.offset, c.offset)
             {
-                out.push((id, next));
+                out.components.push((id, next));
             }
         }
         out

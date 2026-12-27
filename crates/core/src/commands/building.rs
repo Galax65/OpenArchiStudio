@@ -466,10 +466,27 @@ pub(super) fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Openi
         Some(_) => 900.0,
         None => types.get(&type_name).map_or(0.0, |t| t.sill),
     });
-    let sill = num(c, p, "sill")?.unwrap_or(if is_door { 0.0 } else { default_sill });
+    let sill_anchor = match p.get("sill_anchor") {
+        v if absent(v) => None,
+        Some(v) if v.is_object() && !absent(v.get("level")) => {
+            only(c, v, &["level", "offset"])?;
+            let level = level_param(c, m, v, "level")?;
+            let offset = num(c, v, "offset")?.ok_or_else(|| bad(c, "sill_anchor requires an offset in mm"))?;
+            Some(crate::model::SillAnchor { level, offset })
+        }
+        _ => return Err(bad(c, "sill_anchor requires a level and an offset in mm")),
+    };
+    let explicit = num(c, p, "sill")?;
+    let sill = explicit.unwrap_or(if is_door { 0.0 } else { default_sill });
     // Files and all geometry keep the sill relative to the host's own base. Only an explicitly requested different
     // level changes the placement datum; same-level raised walls keep their host-relative placement.
-    let sill = if let Some(level) = requested_level
+    let sill = if let (Some(a), Some(w)) = (sill_anchor, m.wall(host)) {
+        let relative = a.relative(m, w);
+        if explicit.is_some_and(|s| (relative - s).abs() > 1e-7) {
+            return Err(bad(c, "sill must agree with the level and offset of sill_anchor"));
+        }
+        explicit.unwrap_or(relative)
+    } else if let Some(level) = requested_level
         && let Some(w) = m.wall(host)
         && level != w.level
     {
@@ -492,6 +509,7 @@ pub(super) fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Openi
         host,
         offset,
         sill,
+        sill_anchor,
         mark,
         frame_offset: num(c, p, "frame_offset")?.unwrap_or_default(),
         flip_facing: flag(c, p, "flip_facing")?,

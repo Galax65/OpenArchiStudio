@@ -176,7 +176,7 @@ fn read(
             // An input a script needs the value of is held at its own instead.
             let draft = |held: &BTreeSet<String>| -> Result<Builder> {
                 let mut builder = Builder::new();
-                builder.saw_textures = (placed && !part.is_opening()).then_some(false);
+                builder.saw_textures = ((placed || catalog.trace_pictures) && !part.is_opening()).then_some(false);
                 // Only attempts with the previous complete placement's controls
                 // benefit from this cache. Keep speculative passes out of it.
                 if like == Some(held) {
@@ -356,7 +356,7 @@ fn read(
                 }
             }
             // Optional pictures must not cost any geometry or editable controls.
-            // Trace the selected surfaces only on a complete placed object.
+            // Trace the selected surfaces only on a complete object.
             if selected.builder.saw_textures == Some(true)
                 && !selected.attempt.stopped.contains(&true)
                 && !exceeds_model(&selected.builder)

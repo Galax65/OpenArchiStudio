@@ -56,9 +56,17 @@ type Result<T> = std::result::Result<T, String>;
 /// project places. The core knows neither.
 pub fn attach(session: &mut Session) {
     session.project_reader = Some(read);
-    session.object_reader =
-        Some(|paths, settings, cancelled| source_report(openarchistudio_objects::read_sources, paths, settings, cancelled));
+    session.object_reader = Some(|paths, settings, cancelled| {
+        #[cfg(feature = "archicad")]
+        let reader = object_tiles::read_sources;
+        #[cfg(not(feature = "archicad"))]
+        let reader = openarchistudio_objects::read_sources;
+        source_report(reader, paths, settings, cancelled)
+    });
     session.object_stream = Some(openarchistudio_core::engine::ObjectStream {
+        #[cfg(feature = "archicad")]
+        visit: object_tiles::visit_sources,
+        #[cfg(not(feature = "archicad"))]
         visit: openarchistudio_objects::visit_sources,
         preview_bytes: openarchistudio_objects::package_preview_bytes,
     });

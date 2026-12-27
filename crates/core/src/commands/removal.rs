@@ -186,6 +186,7 @@ pub(super) fn delete_indexed(s: &mut Session, p: &Value) -> R {
             Some(Element::Floor(f)) => f.solid_cuts.iter().chain(&f.contacts).chain(&f.upward_cuts).any(|g| gone.contains(g)),
             // A railing loses the hosts that go, beyond the one it is made along.
             Some(Element::Railing(r)) => r.hosts.iter().any(|g| gone.contains(g)),
+            Some(Element::Door(o) | Element::Window(o)) => o.sill_anchor.is_some_and(|a| gone.contains(&a.level)),
             // A 3D view whose work plane's level goes sketches on the lowest level again.
             Some(Element::View3D(v)) => v.work_plane.as_ref().is_some_and(|wp| wp.level.is_some_and(|l| gone.contains(&l))),
             // A board supplied by one that goes is left without a supply.
@@ -256,6 +257,8 @@ pub(super) fn delete_indexed(s: &mut Session, p: &Value) -> R {
     }
     for id in ties {
         match m.elements.get_mut(id) {
+            // The last host-relative sill already represents the same world height.
+            Some(Element::Door(o) | Element::Window(o)) => o.sill_anchor = None,
             Some(Element::Beam(r)) => {
                 r.solid_cuts.retain(|g| !gone.contains(g));
                 r.contacts.retain(|g| !gone.contains(g));
@@ -424,6 +427,11 @@ pub(super) fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
     crate::solid_operations::retain(m, |g| !gone.contains(g));
     // A 3D view whose work plane's level goes sketches on the lowest level again.
     for e in m.elements.values_mut() {
+        if let Element::Door(o) | Element::Window(o) = e
+            && o.sill_anchor.is_some_and(|a| gone.contains(&a.level))
+        {
+            o.sill_anchor = None;
+        }
         if let Element::View3D(v) = e
             && v.work_plane.as_ref().is_some_and(|wp| wp.level.is_some_and(|l| gone.contains(&l)))
         {

@@ -7,6 +7,37 @@ window {"wall": "@a.ids.0", "offset": 2000, "mark": "KEEP", "flip_facing": true}
 "#;
 
 #[test]
+fn sill_anchor_palette_sets_the_reference_and_edits_millimetres() {
+    let mut h = app(MODEL);
+    let id = ids(&h, "window")[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    let before = field(&h, id, "sill");
+    list_field(&h, "Sill Reference").click_accesskit();
+    h.run();
+    h.get_all_by_label("Level 2").last().unwrap().click_accesskit();
+    h.run();
+    if egui::Popup::is_any_open(&h.ctx) {
+        list_field(&h, "Sill Reference").click_accesskit();
+        h.run();
+    }
+    assert_eq!(field(&h, id, "sill"), before);
+    assert_eq!(field(&h, id, "sill_anchor")["level"], json!(h.state().session.model.guid(100001)));
+    type_into(&mut h, "Sill Offset (mm)", "-1950,5");
+    key(&mut h, Key::Enter);
+    assert_eq!(field(&h, id, "sill"), json!(1049.5));
+    type_into(&mut h, "Sill Offset (mm)", "bad");
+    key(&mut h, Key::Enter);
+    assert!(h.state().status.error);
+    assert_eq!(field(&h, id, "sill"), json!(1049.5));
+    choose(&mut h, "Sill Reference", "Wall Base");
+    assert!(field(&h, id, "sill_anchor").is_null());
+    assert_eq!(field(&h, id, "sill"), json!(1049.5));
+    h.state_mut().exec("undo", &json!({})).unwrap();
+    assert_eq!(field(&h, id, "sill_anchor")["offset"], json!(-1950.5));
+}
+
+#[test]
 fn pick_new_host_is_a_contextual_action_and_one_undo() {
     let mut h = app(MODEL);
     let id = ids(&h, "window")[0];

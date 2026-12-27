@@ -1101,6 +1101,21 @@ impl Mass {
     }
 }
 
+/// A sill measured from a particular level, which need not be the level of the wall or of the plan showing the insert.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SillAnchor {
+    pub level: Guid,
+    pub offset: f64,
+}
+
+impl SillAnchor {
+    /// What geometry, properties and schedules use: millimetres from the host wall's own base.
+    pub fn relative(self, m: &Model, wall: &Wall) -> f64 {
+        m.elevation(self.level) + self.offset - m.own_base(wall)
+    }
+}
+
 /// A door or window in a host wall, centred `offset` mm along it from the wall's start. Of a `object`
 /// (a door's or a window's own, its `type` one of that object's) or, with none, of one of the project's
 /// door or window types.
@@ -1124,6 +1139,9 @@ pub struct Opening {
     /// Height of its bottom above the wall's base.
     #[serde(default)]
     pub sill: f64,
+    /// With a level datum this drives `sill`; without one the insert follows the wall base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sill_anchor: Option<SillAnchor>,
     #[serde(default)]
     pub mark: String,
     /// Swing (doors) or face (windows) to the wall's other side.
@@ -1140,6 +1158,16 @@ pub struct Opening {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(rename = "values")]
     pub params: BTreeMap<String, serde_json::Value>,
+}
+
+impl Opening {
+    /// A vertical edit of the insert itself also moves its offset from the datum.
+    pub fn move_sill(&mut self, dz: f64) {
+        self.sill += dz;
+        if let Some(a) = &mut self.sill_anchor {
+            a.offset += dz;
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -3466,7 +3494,10 @@ macro_rules! visit_refs {
                 if let Some(g) = & $($m)? c.attach_top { f(g) }
                 if let Some(g) = & $($m)? c.attach_base { f(g) }
             }
-            Element::Door(o) | Element::Window(o) => f(& $($m)? o.host),
+            Element::Door(o) | Element::Window(o) => {
+                f(& $($m)? o.host);
+                if let Some(a) = & $($m)? o.sill_anchor { f(& $($m)? a.level) }
+            }
             Element::Dimension(d) => {
                 f(& $($m)? d.level);
                 if let Some(g) = & $($m)? d.view { f(g) }
@@ -14114,6 +14145,13 @@ impl Model {
                 }
                 coord(&format!("{who} offset"), o.offset)?;
                 coord(&format!("{who} sill"), o.sill)?;
+                if let Some(a) = o.sill_anchor {
+                    level_ok(a.level)?;
+                    coord(&format!("{who} sill anchor offset"), a.offset)?;
+                    if (a.relative(self, w) - o.sill).abs() > 1e-7 {
+                        return Err(format!("{who}: the sill and its offset from the reference level disagree"));
+                    }
+                }
                 text(&who, "mark", &o.mark)?;
                 // Its opening, its object's datums' middle and bottom (`opening_middle`), in the wall.
                 let (middle, sill) = self.opening_middle(o);
@@ -16668,6 +16706,7 @@ mod tests {
             merge_cut: false,
             frame_offset: 0.,
             sill: 0.0,
+            sill_anchor: None,
             mark: String::new(),
             flip_facing: false,
             flip_hand: false,

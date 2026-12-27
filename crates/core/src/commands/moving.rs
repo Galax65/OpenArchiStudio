@@ -1261,6 +1261,7 @@ pub(super) fn move_in_view(s: &mut Session, view: Id, ids: &[Id], by: P2) -> R {
     let plane = crate::drawing_plane::DrawingPlane::of(m, view).ok_or_else(|| bad(c, "no drawing plane"))?;
     let delta = plane.vector(by);
     let xy = P2(delta[0], delta[1]);
+    let datums: BTreeSet<Guid> = ids.iter().filter(|&&id| m.level(id).is_some()).map(|&id| m.guid(id)).collect();
     let mut edits = Vec::new();
     let mut annotations = Vec::new();
     let mut groups = Vec::new();
@@ -1283,7 +1284,11 @@ pub(super) fn move_in_view(s: &mut Session, view: Id, ids: &[Id], by: P2) -> R {
                 if xy.cross(u).abs() > TOL {
                     return Err(bad(c, "the opening cannot move off its host plane; use a view parallel to the wall"));
                 }
-                edits.push(json!({"id":id,"offset":o.offset+xy.dot(u),"sill":o.sill+delta[2]}));
+                let mut edit = json!({"id":id,"offset":o.offset+xy.dot(u)});
+                if o.sill_anchor.is_none_or(|a| !datums.contains(&a.level)) {
+                    edit["sill"] = json!(o.sill + delta[2]);
+                }
+                edits.push(edit);
             }
             Element::Component(cmp) if cmp.host.is_none() && !m.placed_by_points(cmp) => {
                 edits.push(json!({"id":id,"at":[cmp.at.0+xy.0,cmp.at.1+xy.1],"offset":cmp.offset+delta[2]}));
@@ -1355,14 +1360,14 @@ pub(super) fn levels_apart(m: &Model, ids: &[Id]) -> (Vec<Id>, Vec<Id>) {
     ids.iter().partition(|id| matches!(m.elements.get(**id), Some(Element::Level(_))))
 }
 
-/// Each of `ids` raised by `dz` (`relevel::lifted`); a door or a window whose wall goes up with it stays on it as it is, and what
+/// Each of `ids` raised by `dz` (`relevel::lifted`); a door or a window whose datum goes up with it stays on it as it is, and what
 /// has no height of its own stays. A group is refused: its members are its type's.
-pub(super) fn lift(c: &str, s: &mut Session, ids: &[Id], dz: f64) -> Result<(), String> {
+fn lift(c: &str, s: &mut Session, ids: &[Id], levels: &[Id], dz: f64) -> Result<(), String> {
     if dz == 0.0 {
         return Ok(());
     }
     let m = &s.model;
-    let raised: BTreeSet<Guid> = ids.iter().map(|id| m.guid(*id)).collect();
+    let raised: BTreeSet<Guid> = ids.iter().chain(levels).map(|id| m.guid(*id)).collect();
     let mut changed = Vec::new();
     for &id in ids {
         let e = m.elements.get(id).ok_or_else(|| bad(c, format!("no element {id}")))?;
@@ -1370,7 +1375,7 @@ pub(super) fn lift(c: &str, s: &mut Session, ids: &[Id], dz: f64) -> Result<(), 
             return Err(bad(c, format!("{} {id} is a group: it moves in plan; raise its members in Edit Group", e.category())));
         }
         if let Element::Door(o) | Element::Window(o) = e
-            && raised.contains(&o.host)
+            && raised.contains(&o.sill_anchor.map_or(o.host, |a| a.level))
         {
             continue;
         }
@@ -1443,7 +1448,7 @@ pub(super) fn move_elements(s: &mut Session, p: &Value) -> R {
         let taken = if end.is_none() { crate::groups::with_members(&s.model, &ids_rest) } else { ids_rest.clone() };
         relocate(c, s, &taken, &Motion { map: &|q| q + by, slide: Some(by), mirror: false }, end)?;
     }
-    lift(c, s, &ids_rest, dz)?;
+    lift(c, s, &ids_rest, &levels, dz)?;
     for l in levels {
         if let Some(Element::Level(level)) = s.model_mut().elements.get_mut(l) {
             level.elevation += dz;
@@ -1474,7 +1479,7 @@ pub(super) fn copy(s: &mut Session, p: &Value) -> R {
     }
     let mut out = duplicate(c, s, &ids, &Motion { map: &|q| q + by, slide: Some(by), mirror: false })?;
     let copies: Vec<Id> = out["ids"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
-    lift(c, s, &copies, dz)?;
+    lift(c, s, &copies, &[], dz)?;
     if !made.is_empty()
         && let Some(a) = out["ids"].as_array_mut()
     {

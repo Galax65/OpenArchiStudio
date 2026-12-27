@@ -4860,6 +4860,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             merge_cut: false,
             frame_offset: 0.,
             sill,
+            sill_anchor: None,
             mark,
             flip_facing,
             flip_hand,

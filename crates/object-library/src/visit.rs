@@ -133,16 +133,43 @@ pub fn visit_sources(
     cancelled: &dyn Fn() -> bool,
     visit: &mut dyn FnMut(Value, &Value) -> Result<()>,
 ) -> Result<Value> {
+    let mut catalog = stream_catalog(paths, settings, cancelled)?;
+    let summary = json!(catalog.summary());
+    let palettes = catalog.palettes.take().unwrap_or_default();
+    visit_catalog(&catalog, &palettes, openarchistudio_oas::library_parallelism(), cancelled, visit)?;
+    Ok(summary)
+}
+
+fn stream_catalog(paths: &[PathBuf], settings: &Value, cancelled: &dyn Fn() -> bool) -> Result<Catalog> {
     if paths.is_empty() || paths.len() > 256 {
         return Err("select 1 to 256 source files or folders".into());
     }
     let inputs = paths.iter().map(|p| p.as_path()).collect::<Vec<_>>();
     let start = Catalog { selection: Some(BTreeSet::new()), palettes: Some(BTreeMap::new()), ..Default::default() };
     let mut catalog = inspect_into(&inputs, cancelled, start)?;
-    catalog.configure(settings)?;
+    let mut options = settings.clone();
+    catalog.selection = selected_guids(&mut options)?;
+    catalog.configure(&options)?;
+    Ok(catalog)
+}
+
+#[cfg(feature = "archicad")]
+pub fn visit_pictured_sources(
+    paths: &[PathBuf],
+    settings: &Value,
+    cancelled: &dyn Fn() -> bool,
+    mut visit: impl FnMut(Value, &Value, BTreeMap<String, Vec<u8>>) -> Result<()>,
+) -> Result<Value> {
+    let mut catalog = stream_catalog(paths, settings, cancelled)?;
+    let sources = Vec::from_iter(std::mem::take(&mut catalog.picture_sources));
+    catalog.trace_pictures = !sources.is_empty();
     let summary = json!(catalog.summary());
     let palettes = catalog.palettes.take().unwrap_or_default();
-    visit_catalog(&catalog, &palettes, openarchistudio_oas::library_parallelism(), cancelled, visit)?;
+    let mut cache = container::StreamPictures::default();
+    visit_catalog(&catalog, &palettes, openarchistudio_oas::library_parallelism(), cancelled, &mut |row, palette| {
+        let files = cache.for_part(&sources, &row["features"], cancelled)?;
+        visit(row, palette, files)
+    })?;
     Ok(summary)
 }
 
@@ -169,13 +196,14 @@ fn visit_catalog(
     } else {
         Value::Null
     };
+    let selected = preview::selected_parts(catalog, cancelled)?;
     ordered(
-        catalog.entries.len(),
+        selected.len(),
         threads,
         cancelled,
-        |i| package_row(catalog, &catalog.entries[i]),
+        |i| package_row(catalog, selected[i]),
         |i, row| {
-            let own = catalog.entries[i].path.rsplit_once('/').and_then(|(label, _)| palettes.get(label));
+            let own = selected[i].path.rsplit_once('/').and_then(|(label, _)| palettes.get(label));
             visit(row, own.unwrap_or(&common))
         },
     )

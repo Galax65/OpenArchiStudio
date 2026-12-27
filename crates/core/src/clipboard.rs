@@ -925,6 +925,10 @@ fn relevel(e: &mut Element, from: &Model, to: &Model, levels: &BTreeMap<Guid, Op
     let lost = |g: &Option<Guid>| g.is_some_and(|g| levels.get(&g).is_some_and(Option::is_none));
     // A top this project hasn't, as a height.
     match e {
+        // Moving the datum to an unrelated nearest level could displace the opening alone.
+        Element::Door(o) | Element::Window(o) if o.sill_anchor.is_some_and(|a| lost(&Some(a.level))) => {
+            return Err("its sill reference level has no corresponding level here".into());
+        }
         Element::Wall(w) if lost(&w.top_level) => {
             let top = w.top_level.map_or(0.0, |t| from.elevation(t)) + w.top_offset;
             w.height = (top - from.own_base(w)).max(1.0);
