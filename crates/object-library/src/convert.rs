@@ -646,6 +646,8 @@ fn read(
         }
     })();
     #[cfg(feature = "archicad")]
+    loaded.report_role_defaults(&mut issues);
+    #[cfg(feature = "archicad")]
     let truncated = omitted > 0;
     #[cfg(not(feature = "archicad"))]
     let truncated = false;

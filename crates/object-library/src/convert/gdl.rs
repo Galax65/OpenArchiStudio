@@ -35,6 +35,7 @@ mod polyops;
 mod prism;
 mod profiles;
 mod reckon;
+mod roles;
 #[cfg(test)]
 mod script_tests;
 mod section;
@@ -566,6 +567,7 @@ pub(super) const OUTLINED: &str = "outlined";
 struct SourceFacts {
     words: BTreeMap<&'static str, bool>,
     ind: Option<bool>,
+    role_reads: Option<roles::Reads>,
     // Only shared by placements. Record the names of this section alone:
     // another variant may call a different set of macros.
     parsed: Option<(std::rc::Rc<flow::Program>, BTreeSet<String>)>,
@@ -578,6 +580,7 @@ struct SourceFacts {
 pub(super) struct Reviews {
     scripts: BTreeMap<Box<str>, SourceFacts>,
     bytes: usize,
+    defaults: roles::Defaults,
 }
 
 impl Reviews {
@@ -600,7 +603,7 @@ struct Context<'a> {
     remaining: usize,
     loaded: &'a Loaded,
     /// The scripts gone over for what they ask of the place.
-    seen: BTreeSet<(String, String)>,
+    seen: BTreeMap<(String, String), roles::Seen>,
     dialog: bool,
     view_options_missing: bool,
     uses_preview: bool,
@@ -635,7 +638,7 @@ impl<'a> Context<'a> {
             stack: Vec::new(),
             remaining: 32 << 20,
             loaded,
-            seen: BTreeSet::new(),
+            seen: BTreeMap::new(),
             straight_wall: false,
             hosted: false,
             frame_depth: None,
@@ -1165,6 +1168,7 @@ impl Context<'_> {
     }
 
     fn run(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, role: &str, origin: Frame) -> Result<Vec<Binding>> {
+        let script = roles::Script::read(role)?;
         if self.stack.len() > 12 || self.stack.contains(&entry.path) {
             return Err("macro cycle or nesting limit".into());
         }
@@ -1178,7 +1182,7 @@ impl Context<'_> {
         self.stack.push(entry.path.clone());
         b.vars.known = scripts.names.iter().cloned().collect();
         b.vars.hosted = self.hosted;
-        b.vars.assigned = role == "VLSC" && self.opening.is_some_and(|o| o.assigned);
+        b.vars.assigned = script == roles::Script::Parameters && self.opening.is_some_and(|o| o.assigned);
         if !scripts.constants.is_empty() && !self.issues.iter().any(|s| s == "text, array or attribute parameters kept at defaults") {
             self.issues.push("text, array or attribute parameters kept at defaults".into());
         }
@@ -1192,10 +1196,9 @@ impl Context<'_> {
         // This is the library preview of an opening. Nested calls inherit
         // the same host, irrespective of the signature of the helper part.
         if self.straight_wall {
-            b.vars.insert("wido_orig_dist".into(), "0".into());
-            b.vars.insert("wall_incl".into(), "0".into());
-            b.vars.insert("wall_flipped".into(), "0".into());
-            b.vars.insert("wall_skins_number".into(), "0".into());
+            for &key in roles::STRAIGHT_WALL {
+                b.vars.insert(key.into(), "0".into());
+            }
             if let Some(depth) = &self.frame_depth {
                 b.vars.insert("wido_frame_thickness".into(), depth.clone());
             }
@@ -1251,23 +1254,8 @@ impl Context<'_> {
                 }
             }
         }
-        let kind = match role {
-            "2DSC" => "2",
-            "VLSC" => "5",
-            "UISC" => "4",
-            _ => "3",
-        };
-        b.vars.insert("glob_script_type".into(), kind.into());
-        b.vars.insert("glob_structure_display".into(), "0".into());
-        b.vars.insert("glob_seo_tool_mode".into(), "0".into());
-        b.vars.insert("glob_preview_mode".into(), u8::from(self.dialog).to_string());
-        b.vars.insert("glob_context".into(), if role == "2DSC" { "2".into() } else { "3".into() });
-        b.vars.insert("glob_feedback_mode".into(), "0".into());
-        b.vars.insert("glob_view_type".into(), if role == "2DSC" { "2".into() } else { "3".into() });
-        b.vars.insert("string:glob_modpar_name".into(), String::new());
-        b.vars.insert("glob_ui_button_id".into(), "0".into());
         let scale = self.catalog.drawing_scale.map_or(100, |s| s.get());
-        b.vars.insert("glob_scale".into(), scale.to_string());
+        script.install(&mut b.vars, scale, self.dialog);
         for (k, v) in &scripts.by_role {
             if !matches!(k.as_str(), "1DSC" | "3DSC" | "2DSC") && !v.trim().is_empty() {
                 let warning = format!("{k} requires review");
@@ -1279,9 +1267,17 @@ impl Context<'_> {
         let result = (|| {
             for (section, source) in [("1DSC", master), (role, body)] {
                 let Some(source) = source else { continue };
-                if self.seen.insert((entry.path.clone(), section.to_owned())) {
+                let seen = self.seen.entry((entry.path.clone(), section.to_owned())).or_default();
+                if seen.first() {
                     self.remaining = self.remaining.checked_sub(source.len()).ok_or("macro source limit")?;
-                    self.review(source, scale);
+                }
+                // The master is shared, but its context is the caller's.
+                if seen.enter(script) {
+                    if script.settings() {
+                        self.loaded.reviews.borrow_mut().note_defaults(script, source);
+                    } else {
+                        self.review(source, scale);
+                    }
                 }
                 scope.in_master = section == "1DSC";
                 let program = self.loaded.program(&entry.path, section, source)?;
@@ -1330,15 +1326,7 @@ impl Context<'_> {
                 self.issues.push(warning);
             }
         }
-        for key in [
-            "glob_context",
-            "glob_seo_tool_mode",
-            "glob_feedback_mode",
-            "glob_preview_mode",
-            "glob_view_type",
-            "glob_modpar_name",
-            "glob_ui_button_id",
-        ] {
+        for &key in roles::VIEW_GLOBALS {
             if has(key) {
                 let warning = format!("{key} evaluated for the placed object");
                 if !self.issues.contains(&warning) {
@@ -1375,7 +1363,7 @@ impl Context<'_> {
                 self.warn("nominal frame depth estimated from gs_frame_thk");
             }
         }
-        if self.straight_wall && ["wido_orig_dist", "wall_incl", "wall_skins_number", "wall_flipped"].iter().any(|name| has(name)) {
+        if self.straight_wall && roles::STRAIGHT_WALL.iter().any(|name| has(name)) {
             self.warn("opening evaluated on a straight unflipped single-layer wall");
         }
     }
