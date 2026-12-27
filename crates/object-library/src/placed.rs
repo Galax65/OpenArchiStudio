@@ -266,11 +266,14 @@ fn loosen(definition: &mut Value, placed: &BTreeMap<u128, BTreeMap<String, Value
     }
 }
 
-/// A translation without the defaults its placements all have values for, nor what holds them to some values.
-fn shape(definition: Option<&Value>, placed: &BTreeMap<u128, BTreeMap<String, Value>>) -> Option<Value> {
+/// Ignore defaults supplied by every instance. Keep the range and menu
+/// for recovered structural inputs: they are part of the proof for this variant.
+fn shape(definition: Option<&Value>, placed: &BTreeMap<u128, BTreeMap<String, Value>>, held: &BTreeSet<String>) -> Option<Value> {
     let mut shape = definition?.clone();
     for input in shape["parameters"].as_array_mut().into_iter().flatten() {
-        if let Some(about) = input.get_mut("input").and_then(Value::as_object_mut) {
+        if !input["name"].as_str().is_some_and(|key| held.contains(key))
+            && let Some(about) = input.get_mut("input").and_then(Value::as_object_mut)
+        {
             LIMITS.iter().for_each(|key| drop(about.remove(*key)));
         }
         if let Some(name) = input["name"].as_str()
@@ -429,7 +432,13 @@ fn variants(
             .names
             .iter()
             .filter(|name| {
-                words.contains(*name) && (!given(name) || inputs.get(&format!("Input_{name}")).is_some_and(|kind| kind == "text"))
+                // A recovered cut offset is proved only at this table's value.
+                // Keep comparing it when deciding which variants can be joined.
+                if !words.contains(*name) {
+                    return false;
+                }
+                let key = format!("Input_{name}");
+                !given(name) || inputs.get(&key).is_some_and(|kind| kind == "text" || held.contains(&key))
             })
             .map(|name| (name, std::cell::OnceCell::new()))
             .collect();
@@ -487,12 +496,12 @@ fn variants(
         let whole = result.definition.is_some()
             && result.features["plan"]["omitted"].is_null()
             && ["plan", "model"].iter().all(|part| result.features[part]["interrupted"].is_null());
+        // The scripts may come another way to what is drawn already.
+        let tiles = &result.features["surface_tiles"];
+        let shape = (whole, shape(result.definition.as_ref(), &placed, &held), tiles.clone());
         if whole {
             like = Some(held);
         }
-        // The scripts may come another way to what is drawn already.
-        let tiles = &result.features["surface_tiles"];
-        let shape = (whole, shape(result.definition.as_ref(), &placed), tiles.clone());
         if let Some(i) = shapes.iter().position(|known| *known == shape) {
             made[i].1.extend(placed);
             continue;

@@ -201,7 +201,7 @@ impl Session {
             if *contour != 1 {
                 return Err("invalid polygon contour index".into());
             }
-            vec![source(object)?.resize_rectangle(b, distance)?]
+            source(object)?.resize(b, distance)?
         } else if let Some((a, c)) = function.split_once('/')
             && object.is_empty()
         {

@@ -214,6 +214,44 @@ impl Loaded {
         names
     }
 
+    /// A direct sum or difference from the wall datum in a cutting
+    /// section is a hint for one replay, never a dependency by itself.
+    pub(in crate::convert) fn cut_offset(&self, held: &BTreeSet<String>) -> Option<String> {
+        if held.is_empty() || !WALL_REVEAL.iter().any(|&v| self.words.borrow().contains(v)) {
+            return None;
+        }
+        let mut candidate = None;
+        for ((_, role), program) in self.programs.borrow().iter() {
+            if role != "3DSC" || !program.lines.iter().any(|(_, line)| matches!(&*op(line), "wallhole" | "wallniche")) {
+                continue;
+            }
+            for (_, line) in program.lines.iter() {
+                let Some((lhs, rhs)) = line.split_once('=') else { continue };
+                let Some((a, b)) = rhs.split_once(['+', '-']) else { continue };
+                let datum = |s: &str| WALL_REVEAL.iter().any(|v| v.eq_ignore_ascii_case(s.trim()));
+                let offset = if datum(a) {
+                    b
+                } else if datum(b) {
+                    a
+                } else {
+                    continue;
+                }
+                .trim();
+                if words(lhs).next() != Some(lhs.trim()) || words(offset).next() != Some(offset) {
+                    continue;
+                }
+                let name = format!("Input_{}", offset.to_lowercase());
+                if held.contains(&name) {
+                    if candidate.as_ref().is_some_and(|earlier| earlier != &name) {
+                        return None;
+                    }
+                    candidate = Some(name);
+                }
+            }
+        }
+        candidate
+    }
+
     pub(super) fn program(&self, path: &str, section: &str, source: &str) -> Result<std::rc::Rc<Program>> {
         let key = (path.to_owned(), section.to_owned());
         if let Some(known) = self.programs.borrow().get(&key) {
@@ -236,6 +274,47 @@ impl Loaded {
         };
         self.programs.borrow_mut().insert(key, program.clone());
         Ok(program)
+    }
+}
+
+impl Builder {
+    /// Only endpoints of existing host sketches may change. Fold the
+    /// recovered length at its source value using the bounded expression
+    /// reader. Keep Face symbolic so matching one wall depth cannot pass.
+    pub(in crate::convert) fn same_profile_geometry(&self, before: &Self, name: &str, mm: f64) -> bool {
+        fn same(a: &Value, b: &Value, check: &Builder, name: &str) -> bool {
+            if a == b {
+                return true;
+            }
+            match (a, b) {
+                (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y, check, name)),
+                (Value::Object(a), Value::Object(b)) => {
+                    a.len() == b.len()
+                        && a.iter().all(|(key, x)| {
+                            b.get(key).is_some_and(|y| {
+                                x == y || matches!(key.as_str(), "profile" | "sketch" | "start" | "end") && same(x, y, check, name)
+                            })
+                        })
+                }
+                (Value::String(x), Value::String(y)) if words(y).any(|s| s == name) => {
+                    let allowed = |s: &str| s == name || matches!(s, "Face" | "max" | "min" | "abs");
+                    words(x).chain(words(y)).all(allowed)
+                        && expr(check, x).is_ok_and(|v| expr(check, y).is_ok_and(|w| v == w))
+                        && check.unset.borrow().is_empty()
+                }
+                _ => false,
+            }
+        }
+        if ["symbols", "plan_forms", "plan_points"].iter().any(|&key| self.data[key] != before.data[key])
+            || before.formulas().iter().any(|key| self.shared.formula(key) != before.shared.formula(key))
+        {
+            return false;
+        }
+        let mut check = Self::new();
+        check.vars.insert("face".into(), "Face".into());
+        check.vars.insert(name.to_lowercase(), mm.to_string());
+        let (Some(a), Some(b)) = (before.data["forms"].as_array(), self.data["forms"].as_array()) else { return false };
+        a.len() == b.len() && a != b && a.iter().zip(b).all(|(x, y)| x == y || x["cuts"] == "host" && same(x, y, &check, name))
     }
 }
 
@@ -2684,6 +2763,67 @@ fn coordinate_ranges_keep_overlapping_or_independent_offsets() {
         }
         let (_, paths) = join_stacks(&shared, test, (vec![], yes), (vec![], prior())).unwrap();
         assert!(paths.iter().any(|(_, stack)| stack.len() == 3), "{test}");
+    }
+}
+
+#[test]
+fn placed_reveal_offset_needs_one_candidate_in_a_cutting_section() {
+    let loaded = Loaded::default();
+    let held = ["Input_lip", "Input_lining"].map(str::to_owned).into();
+    loaded.program("plan", "2DSC", "gap = WIDO_SILL - Lip\nwallhole 3, 1").unwrap();
+    loaded.program("body", "3DSC", "offset = WIDO_SILL - Lining").unwrap();
+    assert_eq!(loaded.cut_offset(&held), None);
+    loaded.program("cut", "3DSC", "gap = WIDO_SILL - Lip\nwallniche 3, 1").unwrap();
+    assert_eq!(loaded.cut_offset(&held).as_deref(), Some("Input_lip"));
+    loaded.program("more", "3DSC", "gap = Lining + WIDO_SILL\nwallhole 3, 1").unwrap();
+    assert_eq!(loaded.cut_offset(&held), None);
+}
+
+#[test]
+fn placed_reveal_offset_keeps_the_other_cut_and_source_geometry() {
+    use crate::convert::search::{Found, restore_offset};
+    let loaded = Loaded::default();
+    loaded.program("cut", "3DSC", "depth = WIDO_SILL - Lip\nwallniche 3, 1").unwrap();
+    let draw = |held: BTreeSet<String>| -> Result<Found> {
+        let mut builder = Builder::new();
+        builder.input("Width", "length", json!(900))?;
+        let end = if held.contains("Input_lip") {
+            "((Face)+(20))+(180)"
+        } else {
+            builder.input("Input_lip", "length", json!(40))?;
+            "((Face)+(20))+((max(0.001,(0.22)-((Input_lip / 1000))))*1000)"
+        };
+        builder.data["forms"] = json!([
+            {"cuts":"host","void":true,"to":"Width","visible":"Width > 700"},
+            {"cuts":"host","void":true,"sketch":[{"start":["0","Face"],"end":["0",end]}]}
+        ]);
+        builder.data["symbols"] = json!([{"text":"Panel"}]);
+        Ok(Found {
+            builder,
+            attempt: Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [false; 2] },
+            notes: Vec::new(),
+            held,
+        })
+    };
+    for fault in 0..8 {
+        let mut found = draw(["Input_lip".to_string()].into()).unwrap();
+        let run = |held| {
+            let mut next = draw(held)?;
+            match fault {
+                1 => next.builder.data["forms"][0]["visible"] = json!("Width > 800"),
+                2 => next.builder.data["forms"][1]["sketch"][0]["end"][1] = json!("Face + 245 - Input_lip"),
+                3 => next.builder.data["symbols"][0]["text"] = json!("Changed"),
+                4 => next.attempt.stopped[1] = true,
+                5 => next.attempt.stored = true,
+                6 => next.attempt.dialog = true,
+                7 => next.builder.data["parameters"][0]["value"] = json!(800),
+                _ => {}
+            }
+            Ok(next)
+        };
+        assert_eq!(restore_offset(&run, &mut found, &loaded).is_some(), fault == 0);
+        assert_eq!(found.builder.used().contains("Input_lip"), fault == 0);
+        assert!(found.builder.used().contains("Width"));
     }
 }
 

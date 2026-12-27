@@ -176,7 +176,10 @@ impl<'a> Facts<'a> {
 /// One bit per existing coordinate path, or bit zero for a single stack.
 pub(super) fn paths(b: &mut Builder, scope: &Scope<'_>, test: &str) -> Option<[u8; 2]> {
     let trial = b.loop_cases.as_mut()?;
-    if scope.role != "3DSC" || trial.active.is_empty() || scope.paths.len() > 8 || trial.questions >= 1 << 19 {
+    // A resized polygon may need four passes (two vertex counts,
+    // with and without a hole). Charge every repeated comparison.
+    let budget = if trial.try_contours { 1 << 21 } else { 1 << 19 };
+    if scope.role != "3DSC" || trial.active.is_empty() || scope.paths.len() > 8 || trial.questions >= budget {
         return None;
     }
     let facts = Facts { counts: trial.active.iter().map(|(key, bits)| (key.as_str(), *bits)).collect(), ..Facts::default() };

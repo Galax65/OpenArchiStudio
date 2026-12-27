@@ -55,6 +55,11 @@ impl Cut {
             && !(implies(&b.shared, &b.guard, &self.only) && implies(&b.shared, &self.only, &b.guard))
         {
             b.choose_cut(test);
+            // No level was closed. A probe that retains a partial
+            // model must still close this plane at the end of the scope.
+            if b.loop_cases.as_ref().is_some_and(|trial| trial.try_contours) {
+                b.cuts.push(self);
+            }
             return Err("conditional cutting plane".into());
         }
         self.close(b)

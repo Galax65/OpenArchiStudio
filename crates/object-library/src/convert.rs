@@ -26,7 +26,9 @@ const MAIN_SIZES: [&str; 4] = ["Width", "Depth", "Height", "ObjectZ"];
 #[cfg(feature = "archicad")]
 const MAX_NAMES: usize = 32_768;
 #[cfg(feature = "archicad")]
-const MAX_DEFINITION: usize = 8 << 20;
+// Count the output from all model branches, including discarded replays.
+// No buffer is reserved. The package, opcode and live form limits still apply.
+const MAX_DEFINITION: usize = 32 << 20;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
 #[derive(Debug, Serialize)]
@@ -202,6 +204,7 @@ fn read(
                 for (var, key) in dimensions(part) {
                     if let Some(mm) = part.sizes_mm.get(var) {
                         if held.contains(key) {
+                            builder.fixed_size = true;
                             builder.vars.insert(var.to_lowercase(), (mm / 1000.).to_string());
                             continue;
                         }
@@ -376,7 +379,7 @@ fn read(
                 && !selected.builder.is_empty("forms")
                 && (selected.builder.data["plan_forms"] == 0 || selected.builder.data["plan_forms"].is_string())
                 && selected.notes.iter().any(|note| note.starts_with("3DSC:") && note.ends_with("dynamic loop bound"))
-                && let (Ok(mut next), Ok(mut probe)) = (draft(&selected.held), draft(&selected.held))
+                && let (Ok(next), Ok(mut probe)) = (draft(&selected.held), draft(&selected.held))
             {
                 let mut cases = gdl::lists::loop_cases(catalog, &loaded, entry, &scripts, &mut probe);
                 let used = selected.builder.used();
@@ -389,16 +392,31 @@ fn read(
                         cases.inactive.insert(key.to_owned());
                     }
                 }
-                next.loop_cases = Some(Box::new(cases));
-                next.lettering.compact = selected.builder.lettering.compact;
-                next.size_trial = selected.builder.size_trial;
-                next.deferred_projection = Some(false);
-                let mut notes = Vec::new();
-                if let Ok(attempt) = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut notes, false)
-                    && let Some(candidate) =
-                        search::loop_extension(&selected, search::Found { builder: next, attempt, notes, held: selected.held.clone() })
-                {
-                    selected = candidate;
+                let attempt = |mut next: Builder, cases: gdl::lists::LoopCases| -> Option<search::Found> {
+                    next.loop_cases = Some(Box::new(cases));
+                    next.lettering.compact = selected.builder.lettering.compact;
+                    next.size_trial = selected.builder.size_trial;
+                    next.deferred_projection = Some(false);
+                    let mut notes = Vec::new();
+                    let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut notes, false).ok()?;
+                    Some(search::Found { builder: next, attempt, notes, held: selected.held.clone() })
+                };
+                if let Some(first) = attempt(next, cases.clone()) {
+                    let retry = first.builder.loop_cases.as_ref().is_some_and(|trial| trial.needs_contours);
+                    let mut best = search::loop_extension(&selected, first);
+                    // A conditional contour may improve the tail of a loop.
+                    // It may not restrict bodies already available without it.
+                    cases.try_contours = true;
+                    if retry
+                        && let Ok(next) = draft(&selected.held)
+                        && let Some(next) = attempt(next, cases)
+                        && let Some(extra) = search::contour_extension(&selected, best.as_ref().unwrap_or(&selected), next)
+                    {
+                        best = Some(extra);
+                    }
+                    if let Some(candidate) = best {
+                        selected = candidate;
+                    }
                 }
             }
             // Extra axes must never compete with a shape for the size budget
@@ -450,6 +468,28 @@ fn read(
                     surface_tiles = gdl::tiles::plan(&selected.builder, next);
                 }
             }
+            let offset = if placed && part.is_opening() {
+                let prior = &selected.builder;
+                let compact = prior.lettering.compact;
+                let size_trial = prior.size_trial;
+                let projection = prior.deferred_projection.map(|_| false);
+                let limits = prior.shared.limits.clone();
+                let intersections = prior.defer_intersections;
+                let retry = |held: BTreeSet<String>| {
+                    let (mut builder, mut notes) = (draft(&held)?, Vec::new());
+                    builder.size_trial = size_trial;
+                    builder.deferred_projection = projection;
+                    builder.shared.use_limits(limits.clone());
+                    builder.defer_intersections = intersections;
+                    builder.require_both = true;
+                    builder.lettering.compact = compact;
+                    let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
+                    Ok(search::Found { builder, attempt, notes, held })
+                };
+                search::restore_offset(&retry, &mut selected, &loaded)
+            } else {
+                None
+            };
             let search::Found { mut builder, attempt, notes, held } = selected;
             for note in notes {
                 if !issues.contains(&note) {
@@ -575,6 +615,9 @@ fn read(
                 host::stand(&mut def, part, &attempt.depth, &held, size_sources)?;
             }
             let mut plain = draft(&kept)?;
+            // Lists and access follow this placement. The next one must start
+            // with the original branch selection, not the extra profile input.
+            kept.extend(offset);
             let (lists, access) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain);
             let restored = access.apply(&plain, &mut def, dimensions(part), &mut issues);
             if let Some(usage) = &mut links {
@@ -1239,6 +1282,8 @@ fn reads<'a>(formulas: Vec<&'a str>, shared: impl DoubleEndedIterator<Item = (&'
 struct Builder {
     /// The cuts open where the script is.
     cuts: Vec<gdl::Cut>,
+    /// A principal dimension was replaced with its initial value during selection.
+    fixed_size: bool,
     lettering: gdl::labels::Definitions,
     /// Optional snap references. They cannot decide which geometry or inputs fit.
     plan_points: Vec<Value>,
@@ -1302,6 +1347,7 @@ impl Builder {
     fn new() -> Self {
         Self {
             cuts: vec![],
+            fixed_size: false,
             lettering: Default::default(),
             plan_points: Vec::new(),
             projected_points: Vec::new(),

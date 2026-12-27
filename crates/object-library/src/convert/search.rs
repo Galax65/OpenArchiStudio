@@ -352,6 +352,43 @@ fn follow_wall(run: Run, found: Found) -> Found {
     expand(&retry, found, vec![host::WALL.to_owned()])
 }
 
+/// A placed part can inherit a large block of fixed inputs. Try one
+/// independent wall offset only after the complete views were selected.
+/// A source hint alone never makes a placement editable.
+pub(super) fn restore_offset(run: Run, found: &mut Found, loaded: &gdl::Loaded) -> Option<String> {
+    if found.attempt.stopped.contains(&true) || host_cuts(&found.builder) == 0 {
+        return None;
+    }
+    let name = loaded.cut_offset(&found.held)?;
+    let mut held = found.held.clone();
+    held.remove(&name);
+    let mut next = run(held).ok()?;
+    let a = &found.builder;
+    let b = &next.builder;
+    let input = b.data["parameters"].as_array()?.iter().find(|p| p["name"] == name && p["kind"] == "length")?;
+    let mm = input["value"].as_f64()?;
+    if next.held.len() + 1 != found.held.len()
+        || next.held.contains(&name)
+        || found.attempt.depth != next.attempt.depth
+        || found.attempt.dialog != next.attempt.dialog
+        || found.attempt.stored != next.attempt.stored
+        || a.size_sources != b.size_sources
+        || !a.data["parameters"].as_array()?.iter().eq(b.data["parameters"].as_array()?.iter().filter(|p| p["name"] != name))
+        || !keeps_opening(found, &next)
+        || !preserves(a, b, &BTreeSet::from([name.clone()]))
+        || !b.same_profile_geometry(a, &name, mm)
+    {
+        return None;
+    }
+    for note in &found.notes {
+        if !next.notes.contains(note) {
+            next.notes.push(note.clone());
+        }
+    }
+    *found = next;
+    Some(name)
+}
+
 fn host_cuts(b: &Builder) -> usize {
     b.data["forms"].as_array().into_iter().flatten().filter(|f| f["cuts"] == "host").count()
 }
@@ -963,20 +1000,64 @@ fn longer_model(found: &Found, next: &Found) -> bool {
         && extends(found, next)
 }
 
+fn groups(forms: &[serde_json::Value]) -> BTreeSet<&str> {
+    forms
+        .iter()
+        .flat_map(|form| {
+            form["group"].as_str().into_iter().chain(form["cut_groups"].as_array().into_iter().flatten().filter_map(|v| v.as_str()))
+        })
+        .collect()
+}
+
+/// Allow extra geometry only on the part of its parameter domain where
+/// the source contour is defined. The ordinary loop pass, including all
+/// its conditional bodies, must remain usable outside that domain.
+pub(super) fn contour_extension(base: &Found, previous: &Found, mut next: Found) -> Option<Found> {
+    let trial = next.builder.loop_cases.as_mut()?;
+    let domains = std::mem::take(&mut trial.domains);
+    if domains.is_empty() || trial.before_contour? != previous.builder.data["forms"].as_array()?.len() {
+        return None;
+    }
+    let mut next = loop_extension(base, next)?;
+    if next.held != previous.held || next.builder.data["parameters"] != previous.builder.data["parameters"] {
+        return None;
+    }
+    let first = previous.builder.data["forms"].as_array()?.len();
+    let b = &mut next.builder;
+    let forms = b.data["forms"].as_array_mut()?;
+    if forms.len() <= first {
+        return None;
+    }
+    let (old, new) = forms.split_at_mut(first);
+    if !groups(old).is_disjoint(&groups(new)) {
+        return None;
+    }
+    let mut limits = domains.into_iter();
+    let mut valid = b.shared.keep(limits.next()?).ok()?;
+    for domain in limits {
+        valid = b.shared.keep(format!("and({valid},{domain})")).ok()?;
+    }
+    for form in new {
+        let size = form.to_string().len();
+        let prior = form["visible"].as_str()?;
+        form["visible"] = b.shared.keep(format!("and({valid},{prior})")).ok()?.into();
+        b.size += form.to_string().len().saturating_sub(size);
+    }
+    if b.size > super::MAX_DEFINITION || !extends(previous, &next) {
+        return None;
+    }
+    next.notes.push("additional model forms only for nondegenerate contours".into());
+    Some(next)
+}
+
 /// Keep the entire old view outside the matching counts, and add only
 /// independent bodies under those counts. The script remains partial
 /// even if this one case reached its end.
 pub(super) fn loop_extension(found: &Found, mut next: Found) -> Option<Found> {
-    fn groups(forms: &[serde_json::Value]) -> BTreeSet<&str> {
-        forms
-            .iter()
-            .flat_map(|form| {
-                form["group"].as_str().into_iter().chain(form["cut_groups"].as_array().into_iter().flatten().filter_map(|v| v.as_str()))
-            })
-            .collect()
-    }
-
     let trial = next.builder.loop_cases.take()?;
+    if !trial.domains.is_empty() {
+        return None;
+    }
     let tests = trial.tests;
     if tests.is_empty() || found.held != next.held || next.builder.data["parameters"] != found.builder.data["parameters"] {
         return None;
@@ -1238,6 +1319,10 @@ mod tests {
     use serde_json::json;
 
     fn angular_row(settings: &str, count: i64, model: &str, trial: bool) -> Found {
+        row_with_contour(settings, count, model, trial, false)
+    }
+
+    fn row_with_contour(settings: &str, count: i64, model: &str, trial: bool, contour: bool) -> Found {
         use crate::{Catalog, Entry, Part, source::Scripts};
         let part = Part { signature: "GSYM".into(), ..Part::default() };
         let entry = Entry { path: "Row.gsm".into(), part: Some(part), ..Entry::default() };
@@ -1261,6 +1346,7 @@ mod tests {
         let (mut builder, mut notes) = (draft(), Vec::new());
         if trial {
             let mut cases = gdl::lists::loop_cases(&catalog, &loaded, &entry, &scripts, &mut draft());
+            cases.try_contours = contour;
             cases.inactive.insert("Input_accessory".into());
             builder.loop_cases = Some(Box::new(cases));
         }
@@ -1338,6 +1424,112 @@ mod tests {
         assert!(loop_extension(&draw(false, ""), retained).is_some());
         let bad = "addx missingbefore";
         assert!(loop_extension(&draw(false, bad), draw(true, bad)).is_none());
+    }
+
+    fn triangle_row(trial: bool, contour: bool, offset: &str, tail: &str) -> Found {
+        row_with_contour(
+            "if mode=1 then\nvalues \"sides\" 1,3,4\nendif",
+            4,
+            &format!(
+                r#"for i=1 to sides
+                addx i*i
+                block 1,1,1
+                del 1
+            next i
+            h=initaddonscope("PolyOperations","","")
+            preparefunction h,"CreateContainer","in",""
+            preparefunction h,"CreateContainer","out",""
+            preparefunction h,"SetSourceContainer","in",""
+            preparefunction h,"SetDestinationContainer","out",""
+            dim tri[][3],pend[],names[]
+            put 0,0,4*mode,0,0,3*mode,0,0
+            for j=1 to 4
+                tri[j][1]=get(1)
+                tri[j][2]=get(1)
+                tri[j][3]=0
+            next j
+            pend[1]=4
+            preparefunction h,"Store","item",4,1,tri,pend
+            preparefunction h,"OffsetParams","",1,{offset}
+            n=callfunction(h,"ResizeContour","item",names)
+            closeaddonscope h
+            block 8,9,1+n
+            {tail}"#
+            ),
+            trial,
+            contour,
+        )
+    }
+
+    #[test]
+    fn polygon_scope_triangle_preserves_both_resize_counts_before_a_common_stop() {
+        let run = |trial, contour, tail: &str| triangle_row(trial, contour, "mode-2", tail);
+        let stop = "prism sides,1, 0,0, 1,0, 1,1, 0,1";
+        let initial = run(false, false, stop);
+        let prior = loop_extension(&initial, run(true, false, stop)).unwrap();
+        let added = run(true, true, stop);
+        assert!(added.notes.iter().any(|note| note.ends_with("dynamic vertex count")), "{:?}", added.notes);
+        let merged = contour_extension(&initial, &prior, added).unwrap();
+        let before = prior.builder.data["forms"].as_array().unwrap();
+        let after = merged.builder.data["forms"].as_array().unwrap();
+        assert_eq!(&after[..before.len()], before.as_slice());
+        assert_eq!(after.len(), before.len() + 2);
+        // Only one arm reaching the later stop cannot justify a partial merge.
+        let other = run(true, true, &format!("if n=1 then\n{stop}\nendif"));
+        assert!(other.notes.iter().any(|note| note.ends_with("dynamic polygon resize count")), "{:?}", other.notes);
+        assert!(contour_extension(&initial, &prior, other).is_none());
+    }
+
+    #[test]
+    fn polygon_scope_inner_ring_retains_the_conditional_early_end() {
+        let run = |trial, contour| {
+            triangle_row(
+                trial,
+                contour,
+                "1",
+                r#"if sides=3 then
+                edgeFlag=-1
+            else
+                edgeFlag=15
+            endif
+            prism_ 9,1, 0,0,15, 5,0,15, 5,5,15, 0,5,15, 0,0,-1, 1,1,15, 1,2,edgeFlag, 2,1,15, 1,1,-1"#,
+            )
+        };
+        let base = run(false, false);
+        let ordinary = loop_extension(&base, run(true, false)).unwrap();
+        let added = run(true, true);
+        assert_eq!(added.attempt.stopped, [false, false], "{:?}", added.notes);
+        let extended = contour_extension(&base, &ordinary, added).unwrap();
+        let forms = extended.builder.data["forms"].as_array().unwrap();
+        let old = ordinary.builder.data["forms"].as_array().unwrap();
+        assert_eq!(&forms[..old.len()], old.as_slice());
+        let visible = forms.last().unwrap()["visible"].as_str().unwrap();
+        assert!(
+            visible.contains("not((Input_sides)=(3))")
+                || extended.builder.shared.list.borrow().iter().any(|(_, formula)| formula.contains("not((Input_sides)=(3))")),
+            "{visible}"
+        );
+    }
+
+    #[test]
+    fn polygon_scope_triangle_guards_only_the_extra_tail_of_a_counted_row() {
+        let run = |trial, contour| triangle_row(trial, contour, "1", "");
+        let initial = run(false, false);
+        let first = run(true, false);
+        assert!(first.builder.loop_cases.as_ref().unwrap().needs_contours, "{:?}", first.notes);
+        let prior = loop_extension(&initial, first).unwrap();
+        let added = run(true, true);
+        assert_eq!(added.attempt.stopped, [false, false], "{:?}", added.notes);
+        assert!(loop_extension(&initial, run(true, true)).is_none());
+        let extended = contour_extension(&initial, &prior, added).unwrap();
+        let prefix = prior.builder.data["forms"].as_array().unwrap();
+        let all = extended.builder.data["forms"].as_array().unwrap();
+        assert_eq!(all.len(), prefix.len() + 1);
+        assert_eq!(&all[..prefix.len()], prefix.as_slice());
+        assert_eq!(extended.builder.data["parameters"], prior.builder.data["parameters"]);
+        let last = all.last().unwrap()["visible"].as_str().unwrap();
+        assert!(extended.builder.shared.reads(vec![last]).contains("Input_mode"));
+        assert!(extended.notes.iter().any(|note| note.ends_with("nondegenerate contours")));
     }
 
     #[test]

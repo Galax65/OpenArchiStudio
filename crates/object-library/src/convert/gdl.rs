@@ -660,6 +660,48 @@ impl<'a> Context<'a> {
 /// What a view drew: its forms, its marks and where it projects the model.
 type Drawn = ([Vec<Value>; 2], Projection);
 
+/// A restricted contour can only contribute new bodies. Retain the
+/// exact source predicate, including its calling branch. Other branches
+/// do not have to satisfy it, even when they share the same source array.
+fn contour_domain(b: &mut Builder, condition: String) -> Result<()> {
+    let trial = b.loop_cases.as_mut().filter(|t| t.try_contours && !t.active.is_empty()).ok_or("dynamic polygon edge")?;
+    trial.before_contour.get_or_insert(b.data["forms"].as_array().ok_or("missing forms")?.len());
+    let mut guard = b.guard.clone();
+    for (test, yes) in &b.shared.answers {
+        let when = if *yes { test.clone() } else { flow::negated(test) };
+        guard = flow::guard(&b.shared, &guard, &when)?;
+    }
+    let domain = match guard {
+        Some(test) => b.shared.keep(format!("or(not({test}),{condition})"))?,
+        None => condition,
+    };
+    if trial.domains.len() >= 64 && !trial.domains.contains(&domain) {
+        return Err("polygon domain limit".into());
+    }
+    trial.domains.insert(domain);
+    Ok(())
+}
+
+/// A loop can test for an early return to the start at each vertex
+/// of an inner ring. Keep its explicit closing row. Draw the additional
+/// body only when the script walks the intervening edges without a break.
+fn inner_edge(b: &mut Builder, status: &str) -> Result<i32> {
+    let why = "dynamic polygon edge";
+    let args = arguments(status.strip_prefix("if").and_then(algebra::inner).ok_or(why)?)?;
+    let [test, yes, no] = args.as_slice() else { return Err(why.into()) };
+    let (other, condition) = match (*yes, *no) {
+        ("-1", other) => (other, flow::negated(test)),
+        (other, "-1") => (other, test.to_string()),
+        _ => return Err(why.into()),
+    };
+    let flag = other.parse::<i32>().map_err(|_| why)?;
+    if !(0..=79).contains(&flag) || flag & 8 == 0 {
+        return Err(why.into());
+    }
+    contour_domain(b, condition)?;
+    Ok(flag)
+}
+
 /// Both cases of a replayed view. An item without a guard belongs to its whole arm.
 fn merge(b: &Builder, test: &str, yes: Vec<Value>, no: Vec<Value>) -> Result<Vec<Value>> {
     merge_arms(&b.shared, Some(test), b.lettering.compact, yes, no)
@@ -912,13 +954,21 @@ impl Context<'_> {
         let origin = self.origins[usize::from(role == "2DSC")].clone();
         let prior = b.needs.borrow().len();
         let Err(why) = self.run(b, entry, scripts, role, origin) else { return Ok(()) };
-        let Some(Replay { test, cut }) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on) else { return Err(why) };
-        let stopped = self.drawn(b, marks);
+        // A probe to complete a contour does not also need to resolve
+        // later structural choices in every branch of the script.
+        let polygon = why.ends_with("dynamic polygon resize count") || why.ends_with("conditional polygon operation");
+        let boundary = b.loop_cases.as_ref().and_then(|trial| trial.before_contour);
+        let probing = boundary.is_some();
+        let Some(Replay { test, cut }) = b.shared.choice.take().filter(|_| depth < 4 && b.shared.on && (!probing || polygon)) else {
+            return Err(why);
+        };
+        let mut stopped = self.drawn(b, marks);
         // A replay can reach a new loop or read an unassigned variable far
         // beyond the stopped model. If we keep the earlier bodies, only
         // their own assumptions apply. Work and exploration stay charged.
-        let assumptions =
-            b.loop_cases.as_ref().map(|trial| (trial.tests.clone(), trial.active.clone(), trial.omitted.clone(), b.unset.borrow().clone()));
+        let assumptions = b.loop_cases.as_ref().map(|trial| {
+            (trial.tests.clone(), trial.active.clone(), trial.omitted.clone(), b.unset.borrow().clone(), trial.domains.clone())
+        });
         // A plan retry replaces the discarded marks. Charge model exploration cumulatively:
         // the bodies produced while resolving a model choice still count against its work limit.
         let plan = role == "2DSC";
@@ -935,11 +985,13 @@ impl Context<'_> {
         }
         let mut sides = Vec::new();
         let mut common_stop = None;
+        let mut ends = [None; 2];
         for answer in [true, false] {
             // A view replay starts before its first FOR. Counts learned
             // later may not select a different path in the old prefix.
             if let Some(trial) = &mut b.loop_cases {
                 trial.active.clear();
+                trial.before_contour = None;
             }
             self.projection = before.clone();
             b.shared.answers.push((test.clone(), answer));
@@ -947,15 +999,16 @@ impl Context<'_> {
             let result = self.cases(b, entry, scripts, role, inputs, depth + 1);
             b.shared.answers.pop();
             let own = self.drawn(b, marks);
-            // Both answers to a coordinate split can reach the same
-            // unsupported statement beyond the loop. Merge their earlier
-            // work only if both progressed. The caller still verifies
-            // that all original forms and the independent plan survived.
+            ends[usize::from(answer)] = b.loop_cases.as_ref().and_then(|trial| trial.before_contour);
+            // A contour retry can sit inside the initial coordinate split.
+            // Both polygon counts must reach the same later stop and draw
+            // more before it. The caller still checks both old prefixes.
+            let turn = depth == 0 && why.ends_with("conditional coordinate limit");
+            let contour = probing && polygon;
             if let Err(problem) = &result
-                && depth == 0
+                && (turn || contour)
                 && !plan
-                && assumptions.as_ref().is_some_and(|(_, active, _, unset)| !active.is_empty() && b.unset.borrow().is_subset(unset))
-                && why.ends_with("conditional coordinate limit")
+                && assumptions.as_ref().is_some_and(|(_, active, _, unset, _)| !active.is_empty() && b.unset.borrow().is_subset(unset))
                 && problem != &why
                 && own.0[0].len() > stopped.0[0].len()
                 && (answer || common_stop.is_some())
@@ -978,7 +1031,9 @@ impl Context<'_> {
                 if plan {
                     b.size = stopped_size;
                 }
-                if let (Some(trial), Some((tests, active, omitted, unset))) = (&mut b.loop_cases, assumptions) {
+                if let (Some(trial), Some((tests, active, omitted, unset, domains))) = (&mut b.loop_cases, assumptions) {
+                    trial.before_contour = boundary;
+                    trial.domains = domains;
                     trial.tests = tests;
                     trial.active = active;
                     trial.omitted = omitted;
@@ -990,9 +1045,35 @@ impl Context<'_> {
             sides.push(own);
         }
         let (Some((no, off)), Some((yes, on))) = (sides.pop(), sides.pop()) else { return Err(why) };
-        let [forms, symbols] = yes;
-        let [other_forms, other_symbols] = no;
-        let lists = [merge(b, &test, forms, other_forms)?, merge(b, &test, symbols, other_symbols)?];
+        let [mut forms, symbols] = yes;
+        let [mut other_forms, other_symbols] = no;
+        // A replay can simplify earlier expressions under its answer.
+        // Keep the unconditional prefix from before the polygon choice.
+        // Merge a surrounding split in the original order, then append
+        // the additional bodies. The caller verifies both prefixes.
+        let joined = if !plan && ends != [None, None] {
+            let at = |end: Option<usize>, len: usize| match end {
+                None if !probing => Ok(len),
+                _ => end.and_then(|n| n.checked_sub(marks[0])).filter(|&n| n <= len).ok_or("inconsistent polygon prefix"),
+            };
+            let tail = forms.split_off(at(ends[1], forms.len())?);
+            let other_tail = other_forms.split_off(at(ends[0], other_forms.len())?);
+            let mut prefix = if let Some(end) = boundary {
+                let mut prefix = std::mem::take(&mut stopped.0[0]);
+                prefix.truncate(at(Some(end), prefix.len())?);
+                prefix
+            } else {
+                merge(b, &test, forms, other_forms)?
+            };
+            if let Some(trial) = &mut b.loop_cases {
+                trial.before_contour = Some(marks[0] + prefix.len());
+            }
+            prefix.extend(merge(b, &test, tail, other_tail)?);
+            prefix
+        } else {
+            merge(b, &test, forms, other_forms)?
+        };
+        let lists = [joined, merge(b, &test, symbols, other_symbols)?];
         let projection = on.or(b, &test, off)?;
         if plan {
             // Include the new visibility conditions in the same mark budget.
@@ -1704,7 +1785,19 @@ impl Context<'_> {
                 return Err("inclined prism face".into());
             }
             let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
-            let flag = b.whole(status, "dynamic polygon edge")?;
+            let flag = match b.whole(status, "dynamic polygon edge") {
+                Ok(flag) => flag,
+                Err(_)
+                    if !plan
+                        && !rings.is_empty()
+                        && !profile.is_empty()
+                        && index + 1 < n
+                        && b.loop_cases.as_ref().is_some_and(|t| t.try_contours) =>
+                {
+                    inner_edge(b, status)?
+                }
+                Err(reason) => return Err(reason),
+            };
             // The low visibility bits and bit 6 are independent of the
             // additional geometry code. Preserve complete circles as
             // native sketch rings, including concentric holes.

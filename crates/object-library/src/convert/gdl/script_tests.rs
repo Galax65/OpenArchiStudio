@@ -680,6 +680,73 @@ closeaddonscope h"#
 }
 
 #[test]
+fn polygon_scope_triangle_offset_preserves_tags_and_clears_the_collapsed_result() {
+    let ring = store_ring("item", "0,0, 0,3, 4,0, 0,0", "11,12,13,14", 4, 4);
+    let resize = |distance: &str| {
+        format!(
+            r#"{CHANNEL}{ring}
+preparefunction h, "OffsetParams", "", 1, {distance}
+n=callfunction(h,"ResizeContour","item",result)
+m=callfunction(h,"GetDestinationPolygons","",names)"#
+        )
+    };
+    for (distance, expected) in [("-0.5", [500, 2500, 2000]), ("0", [0, 4000, 3000]), ("1", [-1000, 7000, 5000])] {
+        let script = format!(
+            r#"{}
+k=callfunction(h,"GetVertices",result[1],vertices)
+c=callfunction(h,"GetContourEnds",names[1],ends)
+t=callfunction(h,"GetInhEdgeInfos",names[1],labels)
+closeaddonscope h
+if n=1 & m=1 & k=12 & c=1 & ends[1]=4 & t=4 then
+    for i=1 to t
+        line2 vertices[3*i-2],vertices[3*i-1],labels[i],-1
+    next i
+endif"#,
+            resize(distance)
+        );
+        let drawn = plan(&script);
+        let [a, x, y] = expected;
+        assert_eq!(drawn.len(), 4);
+        for (mark, (u, v, id)) in drawn.iter().zip([(a, a, 13), (x, a, 12), (a, y, 11), (a, a, 14)]) {
+            assert_eq!(mark["line"], json!([[u.to_string(), v.to_string()], [(id * 1000).to_string(), "-1000"]]));
+        }
+    }
+    for d in ["-1", "-2"] {
+        assert_eq!(size(&format!("{}\ncloseaddonscope h", resize(d)), "1+n+m"), 1000.);
+    }
+    let skew = resize("1").replace("0,0, 0,3, 4,0, 0,0", "0,0, 0,3, 0,2, 0,0");
+    assert!(stop(&skew).contains("degenerate polygon triangle"));
+    let edge = resize("1").replace("ResizeContour", "OffsetEdge");
+    assert!(stop(&edge).contains("orthogonal polygon"));
+}
+
+#[test]
+fn polygon_scope_triangle_two_result_counts_replay_the_same_live_offset() {
+    let ring = store_ring("item", "0,0, 4,0, 0,3, 0,0", "1,2,3,4", 4, 4);
+    let script = format!(
+        r#"{CHANNEL}{ring}
+preparefunction h,"OffsetParams","",1,-a
+n=callfunction(h,"ResizeContour","item",result)
+if n=1 then
+    k=callfunction(h,"GetVertices",result[1],vertices)
+    line2 vertices[1],vertices[2],vertices[4],vertices[5]
+else
+    line2 0,0,1,1
+endif
+closeaddonscope h"#
+    );
+    let drawn = run_in("GSYM", "2DSC", &script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    assert_eq!(drawn.symbols.len(), 2);
+    let gates: Vec<_> = drawn.symbols.iter().map(|mark| mark["visible"].as_str().unwrap()).collect();
+    assert!(gates.iter().all(|gate| gate.contains("Width")));
+    assert_eq!(gates.iter().filter(|gate| gate.starts_with("not(")).count(), 1);
+    assert!(drawn.symbols.iter().any(|mark| mark["line"].to_string().contains("Width")));
+    let missing = script.replace("line2 0,0,1,1", "k=callfunction(h,\"GetVertices\",result[1],vertices)");
+    assert!(run_in("GSYM", "2DSC", &missing).is_err());
+}
+
+#[test]
 fn polygon_scope_resize_contour_requires_one_rectangle_and_strictly_positive_spans() {
     let rect = store_ring("item", "0,0, 4,0, 4,2, 0,2", "1,2,3,4", 4, 5);
     let resize = "n = callfunction(h, \"ResizeContour\", \"item\", result)";

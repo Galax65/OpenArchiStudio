@@ -1,7 +1,9 @@
-//! Single straight-sided contours with axis-aligned edges. Only an ordering of
-//! coordinates is needed. Keep the actual coordinate formulas for the result.
+//! Straight-sided contours. Axis-aligned cuts work on the ordering of
+//! the coordinates. Triangles and squares may use a common scale.
 use super::*;
 use std::cmp::Ordering;
+
+mod triangle;
 
 type Point = [usize; 2];
 type Position = [String; 2];
@@ -125,6 +127,12 @@ impl Polygon {
             }
             points.push(p);
         }
+        let closed = end == points.len();
+        if closed && (end == 4 || end == 5 && b.loop_cases.as_ref().is_some_and(|c| c.try_contours)) {
+            for point in points.iter_mut().flatten() {
+                *point = triangle::arm(b, std::mem::take(point))?;
+            }
+        }
         let closing = if end == points.len() && points.first() == points.last() {
             points.pop();
             marks.pop()
@@ -134,6 +142,10 @@ impl Polygon {
             return Err("invalid polygon contour end".into());
         };
         let mut polygon = Self { points, marks, closing, default, hole: None };
+        if closed && end == 4 {
+            polygon.orient_scaled::<3>(b)?;
+            return Ok(polygon);
+        }
         let prior = b.needs.borrow().len();
         let grid = match Grid::new(b, &[&polygon]) {
             Ok(grid) => grid,
@@ -145,9 +157,28 @@ impl Polygon {
                 b.needs.borrow_mut().truncate(prior);
                 return Ok(polygon);
             }
+            Err(reason) if closed && end == 5 && reason == "dynamic polygon vertex order" => {
+                if let Err(problem) = polygon.orient_scaled::<4>(b) {
+                    return Err(if problem == "dynamic polygon scale" { problem } else { reason });
+                }
+                b.needs.borrow_mut().truncate(prior);
+                return Ok(polygon);
+            }
             Err(reason) => return Err(reason),
         };
-        if winding(&grid.ring(b, &polygon)?)? < 0 {
+        let direction = match winding(&grid.ring(b, &polygon)?) {
+            Ok(sign) => sign,
+            Err(reason) => {
+                // A fixed snapshot can look square only because the
+                // search froze its dimensions. Never use that shortcut
+                // to displace an editable contour.
+                if closed && end == 5 && !b.fixed_size && polygon.orient_scaled::<4>(b).is_ok() {
+                    return Ok(polygon);
+                }
+                return Err(reason);
+            }
+        };
+        if direction < 0 {
             // Keep the first corner. The tag belongs to the edge, not its starting vertex.
             polygon.points[1..].reverse();
             polygon.marks.reverse();
@@ -232,8 +263,14 @@ impl Polygon {
     /// ResizeContour displaces all sides simultaneously. A positive offset
     /// grows the outer ring. Keep the starting corner, edge data and closure
     /// exactly as stored. No vertex may vanish or cross its opposite side.
-    pub(super) fn resize_rectangle(&self, b: &mut Builder, distance: &str) -> Result<Self> {
+    pub(super) fn resize(&self, b: &mut Builder, distance: &str) -> Result<Vec<Self>> {
+        if self.points.len() == 3 {
+            return self.resize_scaled::<3>(b, distance);
+        }
         if !self.is_box(b) {
+            if self.points.len() == 4 && self.closing.is_some() {
+                return self.resize_scaled::<4>(b, distance);
+            }
             return Err("expected rectangular polygon contour".into());
         }
         charge(b, 16)?;
@@ -265,10 +302,13 @@ impl Polygon {
                 side.clone_from(if side == lo { &low } else { &high });
             }
         }
-        Ok(moved)
+        Ok(vec![moved])
     }
 
     pub(super) fn offset(&self, b: &mut Builder, edge: usize, distance: f64) -> Result<Self> {
+        if self.points.len() == 3 {
+            return Err("expected orthogonal polygon".into());
+        }
         let n = self.points.len();
         if !(1..=n).contains(&edge) {
             return Err("invalid polygon edge index".into());
@@ -292,6 +332,9 @@ impl Polygon {
     }
 
     pub(super) fn clip(&self, b: &mut Builder, other: &Self, subtract: bool) -> Result<Vec<Self>> {
+        if self.points.len() == 3 || other.points.len() == 3 {
+            return Err("expected orthogonal polygon".into());
+        }
         let grid = Grid::new(b, &[self, other])?;
         let (a, c) = (grid.ring(b, self)?, grid.ring(b, other)?);
         let (width, height) = (grid.0[0].len(), grid.0[1].len());

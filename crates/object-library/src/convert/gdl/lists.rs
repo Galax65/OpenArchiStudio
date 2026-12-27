@@ -22,9 +22,16 @@ pub(super) struct Lists(BTreeMap<String, Vec<Told>>);
 
 /// Conditional VALUES need not cover all inputs. Only use them as cases
 /// to draw, never as limits on editing. This includes lists in macros.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::convert) struct LoopCases {
     pub(in crate::convert) tests: BTreeSet<String>,
+    /// Explore a conditional polygon separately, after preserving the
+    /// entire unrestricted loop prefix. A domain can only guard added bodies.
+    pub(in crate::convert) try_contours: bool,
+    pub(in crate::convert) needs_contours: bool,
+    pub(in crate::convert) domains: BTreeSet<String>,
+    /// Forms before the first operation that needs a restricted domain.
+    pub(in crate::convert) before_contour: Option<usize>,
     choices: BTreeMap<String, BTreeSet<i64>>,
     /// Only counts already required by a visibility test on the added forms.
     pub(super) active: BTreeMap<String, u64>,
