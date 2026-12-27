@@ -130,6 +130,92 @@ impl Context<'_> {
         set.finish(b, vars)
     }
 
+    /// The stored horizontal length can be a private projection of a
+    /// dimension. Dividing by the projection factor is valid only when the
+    /// short length drives the edit. Prove the reverse assignment from the
+    /// script itself for both dimension and angle edits.
+    fn projected_dimension(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        inputs: &Variables,
+        dimension: &str,
+        formula: &str,
+    ) -> Option<(String, String, String)> {
+        let size = dimension.to_ascii_lowercase();
+        let own = inputs.get(&size)?;
+        let expression = b.shared.formula(formula).unwrap_or_else(|| formula.to_owned());
+        let quotient = if let Some(test) = expression.strip_prefix("if").and_then(algebra::inner) {
+            let parts = arguments(test).ok()?;
+            let [when, yes, no] = parts.as_slice() else {
+                return None;
+            };
+            // A private mode flag can leave the true dimension unchanged.
+            // Never ignore a user choice or a different alternative.
+            let flag = when.strip_prefix("not").and_then(algebra::inner).unwrap_or(when).strip_prefix("Input_")?;
+            if !scripts.titles.get(flag)?.hidden || scripts.fields.get(flag)?.0 != "yesno" {
+                return None;
+            }
+            if *no == own {
+                *yes
+            } else if *yes == own {
+                *no
+            } else {
+                return None;
+            }
+        } else {
+            expression.as_str()
+        };
+        let (source, "/", factor) = algebra::sides(quotient)? else {
+            return None;
+        };
+        let projected = algebra::inner(source)?.strip_prefix("Input_")?.strip_suffix(" / 1000")?;
+        let &("length", stored) = scripts.fields.get(projected)? else {
+            return None;
+        };
+        if !scripts.titles.get(projected)?.hidden || inputs.get(projected)? != source {
+            return None;
+        }
+        let trig = factor.strip_prefix("cos").or_else(|| factor.strip_prefix("sin")).and_then(algebra::inner)?;
+        let names = b.shared.reads(vec![trig]);
+        let mut fields = names.iter().filter_map(|s| s.strip_prefix("Input_"));
+        let angle = fields.next()?;
+        if fields.next().is_some() || scripts.fields.get(angle)?.0 != "angle" {
+            return None;
+        }
+        let mut edit = |mut vars: Variables, name: &str| {
+            vars.insert(EDITING.into(), name.to_owned());
+            let mut changed = self.settings(b, entry, scripts, &vars);
+            if changed.contains_key(&size) {
+                return None;
+            }
+            changed.remove(projected)
+        };
+        let forward = edit(inputs.clone(), dimension)?;
+        let (length, "*", by) = algebra::sides(&forward)? else {
+            return None;
+        };
+        if length != own || by != factor || edit(inputs.clone(), angle)? != forward {
+            return None;
+        }
+        let mut fixed = inputs.clone();
+        let part = entry.part.as_ref()?;
+        fixed.values.insert(size.clone(), (*part.sizes_mm.get(dimension)? / 1000.).to_string());
+        fixed.values.insert(angle.into(), scripts.fields.get(angle)?.1.to_string());
+        let default = number_of(&edit(fixed, dimension)?)?;
+        if (default - stored / 1000.).abs() >= 1e-6 {
+            return None;
+        }
+        // Preserve the driver's original expression for explicit overrides
+        // of the projected length. For edits to the true dimension or the
+        // angle alone, the projection still carries its stored value.
+        let follows = format!("(Input_{projected})=({stored})");
+        let length = limited(format!("if({follows},{own},{formula})")).ok()?;
+        let derived = limited(format!("if({follows},{forward},{source})")).ok()?;
+        Some((projected.into(), length, derived))
+    }
+
     /// The `inputs` of a part, those its parameter script works out from others as their formulas. Each has to come to the value
     /// the part has.
     pub(super) fn settle(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, inputs: &mut Variables) -> bool {
@@ -233,6 +319,18 @@ impl Context<'_> {
             }
             true
         });
+        if !delegated && !set.is_empty() {
+            for (dimension, _) in dimensions(part) {
+                let key = dimension.to_ascii_lowercase();
+                if let Some(value) = set.get(&key)
+                    && let Some((hidden, length, projection)) = self.projected_dimension(b, entry, scripts, inputs, dimension, value)
+                    && !set.contains_key(&hidden)
+                {
+                    set.insert(key, length);
+                    set.insert(hidden, projection);
+                }
+            }
+        }
         let changed = !set.is_empty();
         inputs.values.extend(set);
         changed
@@ -411,4 +509,33 @@ fn plan_text_controls_a_movable_reference_keeps_its_absolute_and_relative_coordi
     let line = &def["symbols"][0]["line"];
     assert!(line[0][0].as_str().unwrap().contains("Input_tipx"));
     assert!(line[1][1].as_str().unwrap().contains("Input_originx"));
+}
+#[test]
+fn plan_points_a_projected_length_follows_the_edited_dimension_and_angle() {
+    let entry = Entry {
+        path: "Brace.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, sizes_mm: [("A".into(), 1200.)].into(), ..Part::default() }),
+        ..Entry::default()
+    };
+    let convert = |hidden: bool, mm: f64, angle: &str| {
+        let mut own = source::Scripts::default();
+        for (name, kind, value) in [("a", "length", 1200.), ("run", "length", mm), ("pitch", "angle", 0.), ("retain", "yesno", 0.)] {
+            own.scalar(name, kind, value).unwrap();
+        }
+        for name in ["run", "retain"] {
+            own.titles.insert(name.into(), source::Title { hidden, ..Default::default() });
+        }
+        own.by_role.insert("VLSC".into(),format!("if glob_modpar_name='A' or glob_modpar_name='{angle}' or glob_modpar_name='tilt' then\nparameters run=a*cos(pitch)\nelse\nif not(retain) then parameters a=run/cos(pitch)\nendif"));
+        own.by_role.insert("2DSC".into(), "line2 0,0,a,run".into());
+        let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+        result.definition.unwrap()
+    };
+    let def = convert(true, 1200., "pitch");
+    let end = &def["symbols"][0]["line"][1];
+    assert!(end[0].as_str().unwrap().contains("if((Input_run)=(1200),(Width / 1000),"), "{end}");
+    assert!(end[1].as_str().unwrap().contains("cos(Input_pitch)"));
+    for def in [convert(false, 1200., "pitch"), convert(true, 1200., "other"), convert(true, 800., "pitch")] {
+        let raw = &def["symbols"][0]["line"][1][1];
+        assert!(!raw.as_str().unwrap().contains("cos(Input_pitch)"), "{raw}");
+    }
 }
