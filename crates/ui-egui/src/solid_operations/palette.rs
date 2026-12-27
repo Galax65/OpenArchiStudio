@@ -140,6 +140,27 @@ impl Palette {
 
     fn maintain(&mut self, app: &mut BimApp, ui: &mut Ui, links: &[Link]) {
         let r = Related::of(app, links);
+        let mut cutters = r.operators.clone();
+        cutters.extend(&r.add_operators);
+        if cutters.is_empty() && app.selection.is_empty() {
+            let stored: BTreeSet<_> = remembered(&app.session.model, &self.operators).into_iter().collect();
+            cutters.extend(links.iter().map(|link| link.operator).filter(|id| stored.contains(id)));
+        }
+        let hidden = app.temporary().map(|temp| &temp.operators);
+        let can_hide = cutters.iter().any(|id| hidden.is_none_or(|h| !h.contains(id)));
+        let can_show = hidden.is_some_and(|h| !h.is_empty());
+        ui.horizontal(|ui| {
+            if ui.add_enabled(can_hide, Button::new(t(msg!("Hide operators")))).clicked() {
+                app.temporary.entry(app.sheet).or_default().operators.extend(&cutters);
+                app.selection.retain(|id| !cutters.contains(id));
+            }
+            if ui.add_enabled(can_show, Button::new(t(msg!("Show operators")))).clicked()
+                && let Some(temp) = app.temporary.get_mut(&app.sheet)
+            {
+                temp.operators.clear();
+            }
+        });
+        ui.separator();
         ui.label(t(msg!("Add to selection")));
         if button(ui, msg!("Targets of selected elements"), !r.add_targets.is_empty()) {
             select(app, r.add_targets.into_iter().collect(), true);

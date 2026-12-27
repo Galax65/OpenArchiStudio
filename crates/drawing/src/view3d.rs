@@ -1354,6 +1354,13 @@ pub struct Span {
     bounds: [P3; 2],
 }
 
+impl Span {
+    /// A quick rejection before testing the triangles against a section box.
+    pub fn bounds_overlap(&self, (lo, hi): (P3, P3)) -> bool {
+        (0..3).all(|k| self.bounds[0][k] <= hi[k] && self.bounds[1][k] >= lo[k])
+    }
+}
+
 /// What a shape of a scene is the shape of: an object's variant, mirrored or not, with the values its object evaluates; or the
 /// tube the round runs of a material are.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -115,6 +115,15 @@ impl BimApp {
 pub(crate) enum Action {
     /// Esc: the tool's points, else the tool, else the selection.
     Cancel,
+    ElementSettings,
+    Position,
+    Move(bool),
+    Rotate(bool),
+    Mirror(bool),
+    Multiply,
+    SelectionIn3D,
+    AllIn3D,
+    FitSelection,
     /// Enter: a spline or a polyline made of the points clicked so far.
     Finish,
     /// Enter: the detail lines selected are a custom fill pattern's (Fill Patterns' New Pattern > Custom).
@@ -188,6 +197,18 @@ impl Action {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Action::Cancel => "Cancel",
+            Action::ElementSettings => msg!("Element Settings"),
+            Action::Position => msg!("Change position"),
+            Action::Move(false) => msg!("Move"),
+            Action::Move(true) => msg!("Move a Copy"),
+            Action::Rotate(false) => msg!("Rotate"),
+            Action::Rotate(true) => msg!("Rotate a Copy"),
+            Action::Mirror(false) => msg!("Mirror About Line"),
+            Action::Mirror(true) => msg!("Mirror a Copy"),
+            Action::Multiply => msg!("Multiply selection"),
+            Action::SelectionIn3D => msg!("Show selection in 3D"),
+            Action::AllIn3D => msg!("Show all in 3D"),
+            Action::FitSelection => msg!("Zoom to selection"),
             Action::Finish => msg!("Finish Drawing"),
             Action::FinishPick => "Finish",
             Action::ZoomToFit => "Zoom to Fit",
@@ -282,6 +303,35 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
                 ui.separator();
             }
             for item in group {
+                if item.action == Action::Position {
+                    ui.menu_button(t(item.action.label()), |ui| {
+                        for copy in [false, true] {
+                            for (action, id) in [
+                                (Action::Move(copy), if copy { "cmd.copy" } else { "cmd.move" }),
+                                (Action::Rotate(copy), if copy { "ui.edit.rotate_copy" } else { "cmd.rotate" }),
+                                (Action::Mirror(copy), if copy { "ui.edit.mirror_copy" } else { "ui.edit.mirror" }),
+                            ] {
+                                let key = crate::shortcuts::hint_for_action(id);
+                                if ui.add(Button::new(t(action.label())).shortcut_text(key)).clicked() {
+                                    *chosen = Some(action);
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                        }
+                        if ui
+                            .add(
+                                Button::new(t(Action::Multiply.label()))
+                                    .shortcut_text(crate::shortcuts::hint_for_action("ui.edit.multiply")),
+                            )
+                            .clicked()
+                        {
+                            *chosen = Some(Action::Multiply);
+                            ui.close();
+                        }
+                    });
+                    continue;
+                }
                 if item.action == Action::Order(None) {
                     ui.add_enabled_ui(item.enabled, |ui| {
                         ui.menu_button(t(item.action.label()), |ui| {
@@ -365,6 +415,20 @@ impl BimApp {
             if camera {
                 groups.push(vec![Item::new(Action::OpenView, true), Item::new(Action::Delete, true)]);
             } else {
+                if self.shortcuts.profile == crate::shortcuts::Profile::Archicad
+                    && self.sketch.is_none()
+                    && matches!(self.sheet, Sheet::Plan(_) | Sheet::Ceiling(_) | Sheet::View3D)
+                {
+                    let mut common = vec![
+                        Item::new(Action::ElementSettings, true),
+                        Item::new(Action::Position, true),
+                        Item::new(Action::FitSelection, true),
+                    ];
+                    if self.sheet != Sheet::View3D {
+                        common.extend([Item::new(Action::SelectionIn3D, true), Item::new(Action::AllIn3D, true)]);
+                    }
+                    groups.insert(0, common);
+                }
                 // An object instance selected: its object, as Revit offers it.
                 let object = self.selection.iter().any(|id| m.elements.get(id).is_some_and(|e| e.object_ref().is_some()));
                 let mut edits = Vec::new();
@@ -530,6 +594,21 @@ impl BimApp {
     pub(crate) fn act(&mut self, action: Action) {
         match action {
             Action::Cancel => self.escape(),
+            Action::ElementSettings => self.open_element_settings(),
+            Action::Position => {}
+            Action::Move(copy) => self.set_tool(if copy { Tool::Copy(None) } else { Tool::Move(None) }),
+            Action::Rotate(copy) => {
+                self.rotate_copy = copy;
+                self.execute_shortcut_action("Rotate");
+            }
+            Action::Mirror(copy) => {
+                self.mirror_copy = copy;
+                self.execute_shortcut_action("Mirror Draw Axis");
+            }
+            Action::Multiply => self.ac_distribute(true),
+            Action::SelectionIn3D => self.selection_in_3d(Some(true)),
+            Action::AllIn3D => self.selection_in_3d(None),
+            Action::FitSelection => self.ac_fit_selection(),
             Action::Cut => self.clip_request = Some(crate::clipboard::Request::Cut),
             Action::CopyToClipboard => self.clip_request = Some(crate::clipboard::Request::Copy),
             Action::Paste => self.clip_request = Some(crate::clipboard::Request::Paste),

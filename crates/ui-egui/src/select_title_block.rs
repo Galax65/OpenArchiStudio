@@ -41,6 +41,7 @@ pub(crate) struct SelectTitleBlock {
     pictures: std::collections::BTreeMap<Id, picture::Picture>,
     placements: std::collections::BTreeMap<Id, drawing::Placement>,
     updates: std::collections::BTreeMap<Id, Update>,
+    drawing_status: crate::drawing_manager::Readout,
     source_combos: std::collections::BTreeMap<Id, u32>,
     graphic_sets: std::collections::BTreeMap<Id, Option<u32>>,
     renovation_sets: std::collections::BTreeMap<Id, Option<String>>,
@@ -67,22 +68,15 @@ impl BimApp {
         &self,
         ui: &mut egui::Ui,
         updates: &mut std::collections::BTreeMap<Id, Update>,
+        status: &mut crate::drawing_manager::Readout,
         id: Id,
         current: Update,
         linked: bool,
     ) -> bool {
-        let mut draft = updates.get(&id).copied().unwrap_or(current);
-        ui.add_enabled_ui(self.drawing_settings_enabled() && linked, |ui| {
-            ui.horizontal(|ui| {
-                caption(ui, 144., t(msg!("Update Type")));
-                ui.radio_value(&mut draft.manual, false, t(msg!("Automatic")));
-                ui.radio_value(&mut draft.manual, true, t(msg!("Manual")));
-            });
-            let mut stored = draft.manual || draft.stored;
-            if ui.add_enabled(!draft.manual, egui::Checkbox::new(&mut stored, t(msg!("Store Drawing in Project file")))).changed() {
-                draft.stored = stored;
-            }
-        });
+        let prior = updates.get(&id).copied().unwrap_or(current);
+        let mut fields = crate::drawing_manager::UpdateDraft { manual: Some(prior.manual), stored: Some(prior.stored) };
+        fields.fields(ui, self.drawing_settings_enabled() && linked, Some((status, self, id)));
+        let draft = Update { manual: fields.manual.unwrap_or(prior.manual), stored: fields.stored.unwrap_or(prior.stored) };
         if current.manual == draft.manual && (draft.manual || current.stored == draft.stored) {
             updates.remove(&id);
         } else {
@@ -93,7 +87,7 @@ impl BimApp {
 }
 
 /// Each type of each of the project's title block objects, as `Object: Type`, in the order they are listed.
-fn caption(ui: &mut egui::Ui, width: f32, text: &str) -> egui::Rect {
+pub(crate) fn caption(ui: &mut egui::Ui, width: f32, text: &str) -> egui::Rect {
     let (r, response) = ui.allocate_exact_size(egui::vec2(width, 22.), egui::Sense::hover());
     ui.painter_at(r).text(
         r.left_center() + egui::vec2(2., 0.),
@@ -238,6 +232,7 @@ impl BimApp {
             pictures: Default::default(),
             placements: Default::default(),
             updates: Default::default(),
+            drawing_status: Default::default(),
             layout_combo: m.project_layers.layout,
             source_combos: Default::default(),
             graphic_sets: Default::default(),
@@ -268,6 +263,10 @@ impl BimApp {
 
     pub(crate) fn select_title_block_window(&mut self, ctx: &Context) {
         let Some(mut d) = self.select_title_block.take() else { return };
+        if !d.drawing_status.current(self) {
+            self.status = crate::Status { text: t(msg!("The project changed. Check the drawings and try again.")).to_owned(), error: true };
+            return;
+        }
         let m = self.session.model.clone();
         for item in d.placements.values_mut() {
             item.poll_frame(ctx);
@@ -659,7 +658,7 @@ impl BimApp {
                 if !d.only_drawing && m.sheet(id).and_then(|s| s.info.as_deref()).cloned().unwrap_or_default() != d.info {
                     cmds.push(("layout_settings", json!({"sheet":id,"info":d.info})));
                 }
-                if d.layout_combo != m.layer_combination(id) {
+                if !d.only_drawing && d.layout_combo != m.layer_combination(id) {
                     cmds.push(("layers", json!({"view":id,"combination":d.layout_combo})));
                 }
                 if !d.updates.is_empty() {

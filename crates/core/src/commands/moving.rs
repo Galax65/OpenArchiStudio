@@ -1379,7 +1379,19 @@ fn lift(c: &str, s: &mut Session, ids: &[Id], levels: &[Id], dz: f64) -> Result<
         {
             continue;
         }
-        if let Some(up) = crate::relevel::lifted(m, e, dz) {
+        if let Some(mut up) = crate::relevel::lifted(m, e, dz) {
+            // A vertical copy keeps its full height, including when its top
+            // follows a story. Do not edit the source or its constraints.
+            if c == "copy"
+                && let Element::Wall(w) = &mut up
+            {
+                if w.base_unlinked {
+                    w.base_offset += dz;
+                }
+                if w.top_level.is_some() {
+                    w.top_offset += dz;
+                }
+            }
             changed.push((id, up));
         }
     }

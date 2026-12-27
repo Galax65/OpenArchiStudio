@@ -2836,6 +2836,7 @@ impl BimApp {
                 );
             }
         } else {
+            self.transform_keys(&ctx);
             self.keys(&ctx);
             self.object_keys(&ctx);
         }
@@ -3109,6 +3110,7 @@ impl BimApp {
         }
         self.temp_frame(ui);
         self.edit_group_frame(ui);
+        self.transform_palette(ui);
     }
 
     /// Properties: shown, or hidden.
@@ -4017,8 +4019,8 @@ impl BimApp {
     }
 
     /// What the open view shows: what a plan draws, in its view range and crop region; what a
-    /// section or an elevation cuts and what its picture shows past its line; in 3D, the whole
-    /// model but for what is hidden. Nothing on a sheet or in a schedule has a type to select.
+    /// section or an elevation cuts and what its picture shows past its line; in 3D, the
+    /// visible geometry within the cut. Nothing on a sheet or in a schedule has a type to select.
     fn select_shown_instances(&mut self, params: Value) {
         let m = self.view_model();
         let owners = |d: render::Drawing| d.owners.into_iter().flatten().collect::<BTreeSet<Id>>();
@@ -4035,11 +4037,7 @@ impl BimApp {
                 let seen = render::section_picture(&m, id, view, &[]).map(|i| i.shows()).unwrap_or_default();
                 owners(render::section(&m, id, view)).into_iter().chain(seen).collect()
             }
-            // The whole model, but for what the 3D view open hides.
-            Sheet::View3D => {
-                let look = openarchistudio_core::graphics::Look::of_3d_view(&m, self.active_3d());
-                m.elements.keys().copied().filter(|id| look.shows(*id)).collect()
-            }
+            Sheet::View3D => return self.scene_instances(m, params),
             Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => BTreeSet::new(),
         };
         self.apply_instances(params, Some(&within));
@@ -4217,6 +4215,8 @@ impl BimApp {
         if tool != Tool::Modify && self.sketch.is_none() {
             self.ac.last_tool = Some(tool.clone());
         }
+        self.begin_transform();
+        self.ac.multiply = None;
         self.tool = tool;
         // Floor, Ceiling, Roof and Shaft sketch their outline at once, as Revit's do (Walls' Outline puts the walls' in a
         // floor's sketch); Properties does not take the place of the contour.
@@ -4620,6 +4620,11 @@ impl BimApp {
     /// Escape: dismiss the error, drop the chain being drawn, else leave the tool, else clear the
     /// selection.
     fn escape(&mut self) {
+        if self.ac.multiply.take().is_some() {
+            self.set_tool(Tool::Modify);
+            self.status = Status::default();
+            return;
+        }
         if self.ac.orbit {
             self.ac.orbit = false;
             return;
@@ -6916,8 +6921,12 @@ impl BimApp {
                 (
                     Icon::Rotate,
                     "Rotate",
-                    msg!("Rotate: click the angle's start, then its end"),
-                    Some(Tool::Rotate { centre: P2(0.0, 0.0), start: None, place: false }),
+                    if self.pick_rotation_centre() {
+                        msg!("Click the centre of rotation.")
+                    } else {
+                        msg!("Rotate: click the angle's start, then its end")
+                    },
+                    Some(Tool::Rotate { centre: P2(0.0, 0.0), start: None, place: self.pick_rotation_centre() }),
                     some,
                 ),
                 (
@@ -7605,7 +7614,11 @@ impl BimApp {
                 }
                 Tool::Copy(_) => {
                     ui.checkbox(&mut self.constrain, t("Constrain"));
-                    ui.checkbox(&mut self.multiple, t("Multiple"));
+                    if let Some(placing) = &self.ac.multiply {
+                        ui.label(t(placing.prompt()));
+                    } else {
+                        ui.checkbox(&mut self.multiple, t("Multiple"));
+                    }
                 }
                 Tool::Rotate { .. } => self.rotate_options(ui),
                 Tool::RotateNorth { .. } => self.rotate_north_options(ui),
@@ -7828,7 +7841,7 @@ impl BimApp {
         let r = ui.add(TextEdit::singleline(&mut self.angle).desired_width(60.0).hint_text("°")).labelled_by(l.id);
         if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             match (self.angle.trim().parse::<f64>(), &self.tool) {
-                (Ok(a), &Tool::Rotate { centre, .. }) if a.is_finite() => self.turn(centre, a),
+                (Ok(a), &Tool::Rotate { centre, place: false, .. }) if a.is_finite() => self.turn(centre, a),
                 _ => self.status = Status { text: tf("rotate: `{}` is not an angle in degrees", &[&self.angle]), error: true },
             }
         }
@@ -7894,6 +7907,9 @@ impl BimApp {
 
     /// What the tool wants next, in the status bar as Revit puts it.
     fn prompt(&self) -> &'static str {
+        if let Some(placing) = &self.ac.multiply {
+            return placing.prompt();
+        }
         if self.roof_edge_edit.is_some() {
             return msg!("Edit roof pitches: click an eave; Ctrl/Command-click toggles edges. Apply pitches commits; Escape cancels.");
         }
@@ -7988,6 +8004,7 @@ impl BimApp {
             (Sheet::View3D, Tool::Move(Some(_)) | Tool::Copy(Some(_))) => {
                 return msg!("Click where the base point goes: the selection shows where it would stand.");
             }
+            (Sheet::View3D, Tool::Rotate { place: true, .. }) => return msg!("Click the centre of rotation."),
             (Sheet::View3D, Tool::Rotate { start: None, .. }) => {
                 return msg!("Click the start of the angle on the model, about the centre shown.");
             }

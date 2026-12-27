@@ -13,7 +13,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 mod panel;
+mod updates;
 use panel::{Panel, Row};
+pub(crate) use updates::{Readout, UpdateDraft};
 
 const STORE: &str = msg!("Store Drawing in Project file");
 const CHECK: &str = msg!("Check Status");
@@ -125,7 +127,7 @@ fn settings(m: &Model, id: Id) -> Option<Settings> {
     }
 }
 
-/// Shared controls in Properties and the manager. For mixed states, choosing a
+/// Quick controls in Properties. For mixed states, choosing a
 /// mode or clicking the indeterminate box sets that value on every placement.
 fn options(ui: &mut Ui, states: &[Settings], ids: &[Id]) -> Option<Value> {
     let first = states.first()?;
@@ -383,11 +385,18 @@ impl BimApp {
             self.drawing_manager.panel.clear_rows();
             self.request_drawings(json!({"action":"list"}));
         }
-        let sheet = match self.sheet {
+        let active = match self.sheet {
             Sheet::Paper(id) => Some(id),
-            _ => None,
+            _ => self.annotation_view(),
         };
-        let next = self.drawing_manager.show(ctx, &self.session.model, sheet, current);
+        let access = if self.session.read_only.is_some() {
+            panel::Access::Read
+        } else if self.session.editing_group().is_some() {
+            panel::Access::Group
+        } else {
+            panel::Access::Write
+        };
+        let next = self.drawing_manager.show(ctx, &self.session.model, active, current, access);
         if !self.drawing_manager.visible {
             let d = &mut self.drawing_manager;
             d.panel.clear_rows();
@@ -405,12 +414,12 @@ impl BimApp {
             panel::Action::View(id) => {
                 self.open_project_view(id);
             }
-            panel::Action::Show { on, id, settings } => {
+            panel::Action::Settings { sheet, id } => {
+                self.edit_drawing_on(sheet, id);
+            }
+            panel::Action::Show { on, id } => {
                 if self.open_project_view(on) && (self.session.model.sheet(on).is_none() || self.sheet == Sheet::Paper(on)) {
                     self.selection = vec![id];
-                    if settings {
-                        self.edit_drawing();
-                    }
                 }
             }
         }

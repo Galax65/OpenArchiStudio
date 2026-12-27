@@ -1,6 +1,7 @@
 //! The list is local to the palette. Selection survives refresh and Undo by
 //! GUID, not by the displayed row number or a possibly reused element ID.
-use super::{CHECK, Id, Manager, Model, Settings, TITLE, UPDATE, Value, json, msg, options, t};
+use super::updates::Batch;
+use super::{CHECK, Id, Manager, Model, Settings, TITLE, UPDATE, Value, json, msg, t};
 use egui::{Button, Context, RichText, ScrollArea, Sense, Ui, vec2};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::Element;
@@ -9,7 +10,7 @@ use std::collections::BTreeSet;
 
 #[derive(Deserialize)]
 pub(super) struct Row {
-    id: Id,
+    pub(super) id: Id,
     sheet: Option<Id>,
     view: Option<Id>,
     name: String,
@@ -24,24 +25,66 @@ pub(super) enum Action {
     Request(Value),
     Delete(Vec<Id>),
     View(Id),
-    Show { on: Id, id: Id, settings: bool },
+    Show { on: Id, id: Id },
+    Settings { sheet: Id, id: Id },
     Relink(Id),
 }
 
-const LAYOUT: usize = 3;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Access {
+    Read,
+    Group,
+    Write,
+}
+
+const ID: usize = 1;
+const NAME: usize = 2;
+const STATUS: usize = 3;
+const LAYOUT: usize = 5;
 const COLUMNS: [&str; 10] = [
-    msg!("Drawing ID"),
-    msg!("Drawing Name"),
-    msg!("Status"),
-    msg!("Placed on"),
-    msg!("Update Type"),
     msg!("Type"),
-    msg!("Source View"),
-    msg!("Path"),
+    msg!("ID"),
+    msg!("Name"),
+    msg!("Status"),
     msg!("Cropped"),
+    msg!("Placed on"),
+    msg!("Source View"),
+    msg!("Source path"),
+    msg!("Update Type"),
     super::STORE,
 ];
-const WIDTHS: [f32; COLUMNS.len()] = [132., 202., 128., 212., 148., 108., 159., 176., 100., 240.];
+const WIDTHS: [f32; COLUMNS.len()] = [122., 84., 194., 126., 94., 187., 178., 192., 148., 268.];
+const VISIBLE: [bool; COLUMNS.len()] = [true, true, true, true, true, true, true, true, false, false];
+
+impl Row {
+    pub(super) fn status_label(&self) -> &'static str {
+        match self.status.as_str() {
+            "current" if self.kind == "image" && self.path.is_empty() => msg!("Embedded"),
+            "current" => msg!("Up to date"),
+            "modified" => msg!("Modified"),
+            "unloaded" => msg!("Not Loaded"),
+            "damaged" => msg!("Error"),
+            "embedded" => msg!("Embedded"),
+            "missing" => msg!("Missing"),
+            _ => msg!("Unknown"),
+        }
+    }
+}
+
+fn view_type(source: Option<&Element>) -> &'static str {
+    match source {
+        Some(Element::PlanView(plan)) if plan.ceiling => msg!("Ceiling Plan"),
+        Some(Element::Level(_) | Element::PlanView(_)) => msg!("Floor Plan"),
+        Some(Element::Elevation(_)) => msg!("Elevation"),
+        Some(Element::Section(_)) => msg!("Section"),
+        Some(Element::View3D(view)) if view.document.is_some() => msg!("3D Document"),
+        Some(Element::View3D(_)) => msg!("3D View"),
+        Some(Element::Schedule(_)) => msg!("Schedule"),
+        Some(Element::PanelSchedule(_)) => msg!("Panel Schedule"),
+        Some(Element::DetailView(_) | Element::RebarDetail(_)) => msg!("Detail"),
+        _ => msg!("Drawing"),
+    }
+}
 
 struct Line {
     row: Row,
@@ -55,30 +98,37 @@ struct Line {
 impl Line {
     fn new(model: &Model, row: Row) -> Option<Self> {
         let yes = |flag: bool| t(if flag { "Yes" } else { "No" }).to_owned();
-        let status = match row.status.as_str() {
-            "current" => msg!("Up to date"),
-            "modified" => msg!("Modified"),
-            "unloaded" => msg!("Not Loaded"),
-            "damaged" => msg!("Error"),
-            "embedded" => msg!("Embedded"),
-            "missing" => msg!("Missing"),
-            _ => msg!("Unknown"),
-        };
-        let (kind, number, crop, host, source) = match model.elements.get(row.id)? {
+        let mut name = row.name.clone();
+        let (kind, number, crop, host, source, view) = match model.elements.get(row.id)? {
             Element::Viewport(v) => (
-                msg!("Drawing"),
+                view_type(model.elements.get(v.view)),
                 v.detail_number.map(|n| n.to_string()),
                 v.crop.is_some() || !v.polygon.is_empty(),
                 row.sheet,
                 row.view.filter(|id| model.elements.get(*id).is_some()),
+                model.view_name(v.view).unwrap_or_default().to_owned(),
             ),
-            Element::Image(v) => (
-                if v.page.is_some() { "PDF" } else { msg!("Image") },
-                None,
-                v.crop.is_some(),
-                row.sheet.filter(|id| model.sheet(*id).is_some()).or_else(|| model.elements.id(v.view.unwrap_or(v.level))),
-                None,
-            ),
+            Element::Image(v) => {
+                // Both separators occur in projects moved between platforms.
+                // Extract metadata from the model. Never open a path here.
+                if let Some(file) = row.path.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()) {
+                    name = file.to_owned();
+                } else if let Some(image) = v.source_picture(model) {
+                    name = image.name().to_owned();
+                }
+                let view = match v.page {
+                    Some(page) => format!("{name} · {} {page}", t(msg!("Page"))),
+                    None => name.clone(),
+                };
+                (
+                    if v.page.is_some() { "PDF" } else { msg!("Image") },
+                    None,
+                    v.crop.is_some(),
+                    row.sheet.filter(|id| model.sheet(*id).is_some()).or_else(|| model.elements.id(v.view.unwrap_or(v.level))),
+                    None,
+                    view,
+                )
+            }
             _ => return None,
         };
         let place = host
@@ -93,24 +143,23 @@ impl Line {
         } else {
             row.path.clone()
         };
-        let view = source.and_then(|id| model.view_name(id)).unwrap_or_default();
         let cells = [
-            number.unwrap_or_else(|| row.id.to_string()),
-            row.name.clone(),
-            t(status).to_owned(),
-            place,
-            t(if settings.manual { msg!("Manual") } else { msg!("Automatic") }).to_owned(),
             t(kind).to_owned(),
-            view.to_owned(),
-            path,
+            number.unwrap_or_else(|| row.id.to_string()),
+            name,
+            t(row.status_label()).to_owned(),
             yes(crop),
+            place,
+            view,
+            path,
+            t(if settings.manual { msg!("Manual") } else { msg!("Automatic") }).to_owned(),
             yes(row.stored),
         ];
         Some(Self { guid: model.guid(row.id), row, host, source, settings, cells })
     }
 
-    fn show(&self, settings: bool) -> Option<Action> {
-        Some(Action::Show { on: self.host?, id: self.row.id, settings })
+    fn show(&self) -> Option<Action> {
+        Some(Action::Show { on: self.host?, id: self.row.id })
     }
 }
 
@@ -124,6 +173,7 @@ pub(super) struct Panel {
     widths: [f32; COLUMNS.len()],
     show: [bool; COLUMNS.len()],
     removing: Vec<Id>,
+    batch: Option<Batch>,
 }
 
 impl Default for Panel {
@@ -134,16 +184,28 @@ impl Default for Panel {
             anchor: None,
             reveal: false,
             primary: (LAYOUT, false),
-            secondary: Some((0, false)),
+            secondary: Some((ID, false)),
             widths: WIDTHS,
-            show: [true; COLUMNS.len()],
+            show: VISIBLE,
+            batch: None,
             removing: Vec::new(),
         }
     }
 }
 
 impl Panel {
+    pub(super) fn status(&self, id: Id) -> Option<&'static str> {
+        self.rows.iter().find(|line| line.row.id == id).map(|line| line.row.status_label())
+    }
+
+    pub(super) fn dialog_open(&self) -> bool {
+        self.batch.is_some() || !self.removing.is_empty()
+    }
+
     pub(super) fn selection_command(&mut self, select_all: bool) {
+        if self.dialog_open() {
+            return;
+        }
         if select_all {
             self.selected = self.rows.iter().map(|r| r.guid).collect();
             self.anchor = None;
@@ -153,6 +215,8 @@ impl Panel {
     }
 
     pub(super) fn select(&mut self, model: &Model, ids: &[Id]) {
+        self.batch = None;
+        self.removing.clear();
         self.selected = ids.iter().filter_map(|&id| model.elements.guid(id)).collect();
         self.reveal = true;
         self.anchor = None;
@@ -160,6 +224,7 @@ impl Panel {
 
     pub(super) fn clear_rows(&mut self) {
         self.rows.clear();
+        self.batch = None;
         self.removing.clear();
     }
 
@@ -180,7 +245,7 @@ impl Panel {
         self.rows.sort_by(|a, b| {
             let compare = |(column, descending): (usize, bool)| {
                 let (x, y) = (&a.cells[column], &b.cells[column]);
-                let order = if matches!(column, 0 | LAYOUT) {
+                let order = if matches!(column, ID | LAYOUT) {
                     let number = |s: &str| s.split_once(" · ").map_or(s, |(n, _)| n).parse::<u64>().ok();
                     number(x).cmp(&number(y)).then_with(|| x.cmp(y))
                 } else {
@@ -190,6 +255,45 @@ impl Panel {
             };
             compare(self.primary).then_with(|| self.secondary.map_or(std::cmp::Ordering::Equal, compare)).then(a.row.id.cmp(&b.row.id))
         });
+    }
+
+    /// A preview can finish after the list worker without changing the model.
+    /// Only acknowledge an actual cache hit for this revision and placement.
+    /// Manual copies still need the source comparison performed by the worker.
+    fn preview_ready(&mut self, model: &Model, sheet: Id) {
+        let mut changed = false;
+        for line in &mut self.rows {
+            if line.host == Some(sheet)
+                && !line.settings.manual
+                && line.source.is_some()
+                && matches!(line.row.status.as_str(), "unloaded" | "modified" | "damaged")
+                && model.derived.drawings.get(model, line.row.id).is_some()
+            {
+                line.row.status = "current".into();
+                line.cells[STATUS] = t(line.row.status_label()).to_owned();
+                changed = true;
+            }
+        }
+        if changed && (self.primary.0 == STATUS || self.secondary.is_some_and(|(column, _)| column == STATUS)) {
+            self.sort();
+        }
+    }
+
+    fn columns(&mut self, ui: &mut Ui) {
+        for (j, label) in COLUMNS.iter().enumerate() {
+            let enabled = self.show.iter().filter(|v| **v).count() > 1 || !self.show[j];
+            ui.add_enabled(enabled, egui::Checkbox::new(&mut self.show[j], t(label)));
+        }
+        ui.separator();
+        if ui.button(t(msg!("Reset"))).clicked() {
+            self.show = VISIBLE;
+            self.widths = WIDTHS;
+            self.primary = (LAYOUT, false);
+            self.secondary = Some((ID, false));
+            self.sort();
+            self.reveal = true;
+            ui.close();
+        }
     }
 
     fn headings(&mut self, ui: &mut Ui) {
@@ -221,12 +325,7 @@ impl Panel {
                     }
                     self.sort();
                 }
-                response.context_menu(|ui| {
-                    for (j, label) in COLUMNS.iter().enumerate() {
-                        let enabled = self.show.iter().filter(|v| **v).count() > 1 || !self.show[j];
-                        ui.add_enabled(enabled, egui::Checkbox::new(&mut self.show[j], t(label)));
-                    }
-                });
+                response.context_menu(|ui| self.columns(ui));
                 let grip = ui.allocate_response(vec2(5., 25.), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
                 if grip.dragged() {
                     self.widths[i] = (self.widths[i] + grip.drag_delta().x).clamp(48., 800.);
@@ -252,7 +351,7 @@ impl Panel {
         }
     }
 
-    fn table(&mut self, ui: &mut Ui, model: &Model, sheet: Option<Id>, action: &mut Option<Action>) {
+    fn table(&mut self, ui: &mut Ui, model: &Model, sheet: Option<Id>, access: Access, action: &mut Option<Action>) {
         ScrollArea::horizontal().id_salt("drawing columns").show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0., 0.);
             ui.set_min_width(self.widths.iter().zip(self.show).filter(|(_, show)| *show).map(|(width, _)| *width).sum());
@@ -280,8 +379,15 @@ impl Panel {
                                 .filter(|(j, _)| self.show[*j])
                                 .map(|(j, text)| {
                                     let mut label = RichText::new(text);
-                                    if active {
+                                    if active && j == NAME {
                                         label = label.strong();
+                                    }
+                                    if j == STATUS && !selected {
+                                        label = match line.row.status.as_str() {
+                                            "damaged" | "missing" => label.color(ui.visuals().error_fg_color),
+                                            "modified" => label.color(ui.visuals().warn_fg_color),
+                                            _ => label,
+                                        };
                                     }
                                     let cell = Button::selectable(selected, label).truncate();
                                     ui.add_sized([self.widths[j], 24.], cell).on_hover_text(text)
@@ -291,14 +397,14 @@ impl Panel {
                         .inner;
                     let Some(response) = response else { continue };
                     if response.double_clicked() {
-                        *action = line.show(false);
+                        *action = line.show();
                     }
                     if response.clicked() || (response.secondary_clicked() && !selected) {
                         self.pick(i, ui.input(|k| k.modifiers));
                     }
                     response.context_menu(|ui| {
-                        self.commands(ui, model, action);
-                        if action.is_some() {
+                        self.commands(ui, model, access, true, action);
+                        if action.is_some() || self.batch.is_some() {
                             ui.close();
                         }
                     });
@@ -307,69 +413,93 @@ impl Panel {
         });
     }
 
-    fn commands(&self, ui: &mut Ui, model: &Model, action: &mut Option<Action>) {
+    fn commands(&mut self, ui: &mut Ui, model: &Model, access: Access, menu: bool, action: &mut Option<Action>) {
+        use crate::icons::Icon;
         let picked: Vec<_> = self.rows.iter().filter(|r| self.selected.contains(&r.guid)).collect();
-        let ids: Vec<_> = picked.iter().map(|r| r.row.id).collect();
         let single = match picked.as_slice() {
             [line] => Some(*line),
             _ => None,
         };
-        let enabled = !ids.is_empty() && picked.iter().all(|r| r.settings.linked);
-        if ui.add_enabled(enabled, Button::new(t(UPDATE))).clicked() {
-            *action = Some(Action::Request(json!({"action":"update", "ids":ids})));
-        }
-        if ui.button(t(CHECK)).clicked() {
-            let mut args = json!({"action":"list"});
-            if !ids.is_empty() {
-                args["ids"] = json!(ids);
+        let ids = || picked.iter().map(|r| r.row.id).collect::<Vec<_>>();
+        let writable = access != Access::Read;
+        let linked = !picked.is_empty() && picked.iter().all(|r| r.settings.linked);
+        let button = |ui: &mut Ui, enabled: bool, icon: Icon, label: &str| {
+            if menu {
+                ui.add_enabled(enabled, Button::new(t(label))).clicked()
+            } else {
+                ui.add_enabled_ui(enabled, |ui| crate::icon_button(ui, icon, label)).inner.clicked()
             }
-            *action = Some(Action::Request(args));
-        }
-        if let Some(args) = options(ui, &picked.iter().map(|r| r.settings).collect::<Vec<_>>(), &ids) {
-            *action = Some(Action::Request(args));
-        }
-        if let Some(r) = single {
-            if let Some(id) = r.source
-                && ui.button(t(msg!("Open Source View"))).clicked()
-            {
-                *action = Some(Action::View(id));
-            }
-            let on_sheet = r.host.is_some_and(|id| model.sheet(id).is_some());
-            if r.host.is_some() && ui.button(t(if on_sheet { msg!("Show on Layout") } else { msg!("Show Drawing") })).clicked() {
-                *action = r.show(false);
-            }
-            if on_sheet && ui.button(t(msg!("Drawing Settings"))).clicked() {
-                *action = r.show(true);
-            }
-            if r.row.kind == "image" && ui.button(t(msg!("Link to File…"))).clicked() {
-                *action = Some(Action::Relink(r.row.id));
-            }
-            if r.row.kind == "viewport" {
+        };
+        if let Some(line) = single.filter(|line| line.row.kind == "viewport") {
+            ui.add_enabled_ui(writable, |ui| {
                 ui.menu_button(t(msg!("Link to View")), |ui| {
                     ui.weak(t(msg!("Changing the source view resets the crop.")));
                     ScrollArea::vertical().max_height(280.).show(ui, |ui| {
                         for view in model.views() {
                             let Some(name) = model.view_name(view) else { continue };
-                            let selected = Some(view) == r.source;
+                            let selected = Some(view) == line.source;
                             if ui.selectable_label(selected, format!("{name} · {view}")).clicked() && !selected {
-                                *action = Some(Action::Request(json!({"action":"update", "ids":ids, "view":view})));
+                                *action = Some(Action::Request(json!({"action":"update", "ids":[line.row.id], "view":view})));
                                 ui.close();
                             }
                         }
                     });
                 });
+            });
+        } else if button(ui, writable && single.is_some(), Icon::Link, msg!("Link to File…"))
+            && let Some(line) = single
+        {
+            *action = Some(Action::Relink(line.row.id));
+        }
+        let unlink = writable && linked && picked.iter().all(|r| r.row.kind == "image");
+        if button(ui, unlink, Icon::Detach, msg!("Break Drawing Link")) {
+            *action = Some(Action::Request(json!({"action":"unlink","ids":ids()})));
+        }
+        if button(ui, writable && linked, Icon::Reload, UPDATE) {
+            *action = Some(Action::Request(json!({"action":"update", "ids":ids()})));
+        }
+        if button(ui, writable && !picked.is_empty(), Icon::Delete, "Delete") {
+            *action = Some(Action::Delete(ids()));
+        }
+        ui.separator();
+        if ui.button(t(CHECK)).clicked() {
+            let mut args = json!({"action":"list"});
+            if !picked.is_empty() {
+                args["ids"] = json!(ids());
             }
+            *action = Some(Action::Request(args));
         }
-        if enabled && picked.iter().all(|r| r.row.kind == "image") && ui.button(t(msg!("Break Drawing Link"))).clicked() {
-            *action = Some(Action::Request(json!({"action":"unlink","ids":ids})));
+        let source = single.and_then(|r| r.source);
+        if ui.add_enabled(source.is_some(), Button::new(t(msg!("Open Source View")))).clicked()
+            && let Some(id) = source
+        {
+            *action = Some(Action::View(id));
         }
-        if !ids.is_empty() && ui.button(t("Delete")).clicked() {
-            *action = Some(Action::Delete(ids));
+        let host = single.and_then(|r| r.host);
+        let sheet = host.filter(|id| model.sheet(*id).is_some());
+        let target = if sheet.is_some() || host.is_none() { msg!("Show on Layout") } else { msg!("Show Drawing") };
+        if ui.add_enabled(host.is_some(), Button::new(t(target))).clicked() {
+            *action = single.and_then(Line::show);
+        }
+        let editable = access == Access::Write && (sheet.is_some() || linked);
+        if ui.add_enabled(editable, Button::new(t(msg!("Drawing Settings")))).clicked() {
+            if let (Some(line), Some(sheet)) = (single, sheet) {
+                *action = Some(Action::Settings { sheet, id: line.row.id });
+            } else {
+                self.batch = Batch::new(picked.iter().map(|r| (r.row.id, r.settings)).collect());
+            }
         }
     }
 
-    fn contents(&mut self, ui: &mut Ui, model: &Model, sheet: Option<Id>) -> Option<Action> {
+    fn contents(&mut self, ui: &mut Ui, model: &Model, active: Option<Id>, access: Access) -> Option<Action> {
         let mut action = None;
+        let sheet = active.filter(|id| model.sheet(*id).is_some());
+        if let Some(id) = sheet
+            && ui.is_enabled()
+        {
+            self.preview_ready(model, id);
+        }
+        ui.horizontal_wrapped(|ui| self.commands(ui, model, access, false, &mut action));
         ui.horizontal_wrapped(|ui| {
             if ui.button(t("Select All")).clicked() {
                 self.selection_command(true);
@@ -388,14 +518,14 @@ impl Panel {
                 self.selected.clear();
                 self.anchor = None;
             }
-            ui.label(format!("{} / {}", self.selected.len(), self.rows.len()));
+            ui.label(format!("{}  {} / {}", t(msg!("Selected")), self.selected.len(), self.rows.len()));
+            ui.menu_button(format!("{} ▼", t(msg!("Columns"))), |ui| self.columns(ui));
         });
-        ui.horizontal_wrapped(|ui| self.commands(ui, model, &mut action));
         ui.separator();
         if self.rows.is_empty() {
             ui.weak(t(msg!("No drawings found.")));
         } else {
-            self.table(ui, model, sheet, &mut action);
+            self.table(ui, model, active, access, &mut action);
         }
         if let Some(Action::Delete(ids)) = action {
             self.removing = ids;
@@ -429,8 +559,14 @@ impl Panel {
 }
 
 impl Manager {
-    pub(super) fn show(&mut self, ctx: &Context, model: &Model, sheet: Option<Id>, current: bool) -> Option<Action> {
+    pub(super) fn show(&mut self, ctx: &Context, model: &Model, sheet: Option<Id>, current: bool, access: Access) -> Option<Action> {
         let mut action = None;
+        if access != Access::Write {
+            self.panel.batch = None;
+        }
+        if access == Access::Read {
+            self.panel.removing.clear();
+        }
         let window = egui::Window::new(t(TITLE))
             .id(egui::Id::new("drawing-manager"))
             .open(&mut self.visible)
@@ -445,16 +581,25 @@ impl Manager {
                     pending.progress(ui);
                 }
                 if current {
-                    ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                        action = self.panel.contents(ui, model, sheet);
+                    ui.add_enabled_ui(self.pending.is_none() && !self.panel.dialog_open(), |ui| {
+                        action = self.panel.contents(ui, model, sheet, access);
                     });
                 }
             });
         if ctx.input(|i| i.pointer.any_click()) {
             self.focused = window.is_some_and(|w| w.response.contains_pointer());
         }
-        if !self.panel.removing.is_empty() && current && self.pending.is_none() && self.visible {
-            return self.panel.confirm_delete(ctx);
+        if current && self.pending.is_none() && self.visible {
+            if !self.panel.removing.is_empty() {
+                return self.panel.confirm_delete(ctx);
+            }
+            if let Some(batch) = &mut self.panel.batch {
+                let (close, args) = batch.show(ctx);
+                if close {
+                    self.panel.batch = None;
+                }
+                return args.map(Action::Request);
+            }
         }
         action
     }

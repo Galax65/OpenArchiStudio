@@ -8,6 +8,7 @@ pub(crate) mod guides;
 mod object_grips;
 mod owners;
 mod slab;
+mod tracker;
 pub(crate) use guides::Guides;
 pub(crate) use openarchistudio_core::inquiry::PlanContents as Owners;
 pub(crate) use owners::PlanQueries;
@@ -4668,7 +4669,9 @@ impl BimApp {
                     (false, None) => Tool::Rotate { centre, start: Some(self.snap_point(m, level, v, at, &[centre], false)), place: false },
                     (false, Some(from)) => {
                         let to = self.snap_point(m, level, v, at, &[centre], false);
-                        return self.turn(centre, angle_between(centre, from, to, 0.0));
+                        let angle = self.typed_angle().unwrap_or_else(|| angle_between(centre, from, to, 0.0));
+                        self.clear_typed();
+                        return self.turn(centre, angle);
                     }
                 };
             }
@@ -5828,6 +5831,12 @@ impl BimApp {
     /// After Rotate or Mirror: back to Modify, with the copies selected when there are copies.
     fn edited(&mut self, made: Option<Value>, copied: bool) {
         let Some(made) = made else { return };
+        if copied && self.repeat_transform() {
+            if let Tool::Mirror { start, .. } = &mut self.tool {
+                *start = None;
+            }
+            return;
+        }
         if copied {
             self.selection = made["ids"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
         }
@@ -5884,6 +5893,9 @@ impl BimApp {
     /// The tool's next point: of a wall chain, a grid's ends, a move's or a copy's base point and
     /// destination.
     pub(crate) fn place(&mut self, level: Id, p: P2) {
+        if self.multiply_point([p.0, p.1, 0.]) {
+            return;
+        }
         // A shape other than a line: its points, then the walls along what they make.
         if matches!(self.tool, Tool::Wall(_)) && self.shape() != draw::Shape::Line {
             if matches!(self.shape(), draw::Shape::PickLines | draw::Shape::PickFaces) {
@@ -7667,19 +7679,50 @@ impl BimApp {
                 // The ray a click would take, snapped, with its marker; or the angle typed.
                 let to = self.found(sc, q, &[centre], false);
                 let typed = self.typed_angle();
-                match (start, typed) {
-                    (_, Some(angle)) => {
-                        ghost(&turned(c, angle));
-                        label(cursor, format!("{}° (Enter)", self.typed_length.trim()));
+                let angle = typed.or_else(|| start.map(|from| angle_between(centre, from, to, 0.)));
+                if let Some(from) = start {
+                    let end = typed.map_or_else(|| sc.screen(to), |a| turned(c, a)(sc.screen(from)));
+                    p.line_segment([c, sc.screen(from)], thin);
+                    p.line_segment([c, end], stroke);
+                    let radius = (c.distance(end).min(c.distance(sc.screen(from))) * 0.4).min(74.);
+                    if radius > 4.
+                        && let Some(a) = angle
+                    {
+                        let base = c + (sc.screen(from) - c).normalized() * radius;
+                        p.add(Shape::line((0..=48).map(|k| turned(c, a * f64::from(k) / 48.)(base)).collect(), thin));
                     }
-                    (Some(from), None) => {
-                        let angle = angle_between(centre, from, to, 0.0);
-                        p.line_segment([c, sc.screen(from)], thin);
-                        p.line_segment([c, sc.screen(to)], stroke);
-                        ghost(&turned(c, angle));
-                        label(cursor, format!("{}°", (angle * 100.0).round() / 100.0));
-                    }
-                    (None, None) => {}
+                } else {
+                    p.line_segment([c, sc.screen(to)], stroke);
+                }
+                if let Some(a) = angle {
+                    ghost(&turned(c, a));
+                }
+                if self.shortcuts.profile == crate::shortcuts::Profile::Archicad {
+                    let value = if !self.typed_length.is_empty() {
+                        self.typed_length.clone()
+                    } else {
+                        degrees(angle.unwrap_or_else(|| snap::ruler(centre, to).angle))
+                    };
+                    let title = if start.is_none() && typed.is_none() {
+                        openarchistudio_i18n::msg!("Direction")
+                    } else {
+                        openarchistudio_i18n::msg!("Angle")
+                    };
+                    let distance = m.with_unit(centre.dist(to));
+                    let fields = [
+                        (t(openarchistudio_i18n::msg!("Distance")), distance.as_str(), false),
+                        (t(title), value.as_str(), typed.is_some()),
+                    ];
+                    tracker::draw(
+                        p,
+                        cursor,
+                        &fields,
+                        (!self.typed_length.is_empty() || start.is_some()).then_some(1),
+                        !self.typed_length.is_empty(),
+                        [self.transform_bounds(), self.canvas.badge.get()],
+                    );
+                } else if let Some(a) = angle {
+                    label(cursor, degrees(a));
                 }
                 return;
             }
@@ -8105,8 +8148,28 @@ impl BimApp {
             return;
         }
         if let Tool::Move(Some(base)) | Tool::Copy(Some(base)) = &self.tool {
-            let delta = sc.screen(next) - sc.screen(*base);
-            ghost(&|pt| pt + delta);
+            if let Some(placement) = &self.ac.multiply {
+                let showing = placement.preview([next.0, next.1, 0.]);
+                if let Some(first) = showing.first() {
+                    if let Some(start) = placement.radius() {
+                        p.line_segment([sc.screen(*base), sc.screen(start)], thin);
+                    }
+                    let anchor = sc.screen(first.anchor);
+                    let stride = showing.len().div_ceil((64 / moving.len().max(1)).max(1));
+                    for (i, copy) in showing.iter().enumerate() {
+                        let at = sc.screen(copy.target());
+                        if i % stride == 0 || i + 1 == showing.len() {
+                            let turn = turned(anchor, copy.angle);
+                            ghost(&|pt| turn(pt) + (at - anchor));
+                        }
+                        p.circle_filled(at, 2., pal().accent);
+                    }
+                    label(cursor, format!("{} ×", showing.len()));
+                }
+            } else {
+                let delta = sc.screen(next) - sc.screen(*base);
+                ghost(&|pt| pt + delta);
+            }
         }
         // A line's walls are built as it goes: only the next one is to come.
         // Walls, detail lines and sketch lines a click are made as they go: only the next one is still a preview, and
@@ -8170,7 +8233,20 @@ impl BimApp {
         // One reading in every state: `line_reading` is its numbers and the field that takes the digits, so Idle, armed,
         // typing and locked are the same pill in the same place.
         if let Some(reading) = self.line_reading(m, chain, next) {
-            if refined {
+            if self.shortcuts.profile == crate::shortcuts::Profile::Archicad {
+                let (one, two) = if self.ac.xy {
+                    (
+                        ("X", reading.len.strip_prefix("X  ").unwrap_or(&reading.len), reading.len_locked),
+                        ("Y", reading.ang.strip_prefix("Y  ").unwrap_or(&reading.ang), reading.ang_locked),
+                    )
+                } else {
+                    (
+                        (t(openarchistudio_i18n::msg!("Distance")), reading.len.as_str(), reading.len_locked),
+                        (t(openarchistudio_i18n::msg!("Angle")), reading.ang.as_str(), reading.ang_locked),
+                    )
+                };
+                tracker::draw(p, cursor, &[one, two], reading.focus, reading.caret, [self.transform_bounds(), self.canvas.badge.get()]);
+            } else if refined {
                 // Beside the segment's middle, on the outside of the corner it turns at, and clear of the line by the pill's
                 // own width so a wide pill never crosses back over a steep segment; the badge it must keep off is known.
                 let last = chain.last().copied().unwrap_or(next);

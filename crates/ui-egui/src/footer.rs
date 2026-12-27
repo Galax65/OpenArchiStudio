@@ -31,6 +31,9 @@ pub(crate) const FRAME: Color32 = Color32::from_rgb(0, 190, 220);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Temp {
     elements: BTreeSet<Id>,
+    // Independent of ordinary hide/isolate. Showing cutters must not
+    // unhide anything the architect had already hidden.
+    pub(crate) operators: BTreeSet<Id>,
     categories: BTreeSet<String>,
     /// What the view hides for good is drawn instead, in magenta.
     reveal: bool,
@@ -40,7 +43,7 @@ pub(crate) struct Temp {
 
 impl Temp {
     pub(crate) fn hides(&self) -> bool {
-        !self.elements.is_empty() || !self.categories.is_empty()
+        !self.elements.is_empty() || !self.operators.is_empty() || !self.categories.is_empty()
     }
 }
 
@@ -106,7 +109,7 @@ fn shadowed(base: &Arc<Model>, session: &Session, sheet: Sheet, three_d: Option<
     let drawn = |id: &Id| base.elements.get(id).is_some_and(|e| graphics::draws(base, e));
     let mut p = json!({
         "view": view,
-        "hide_elements": temp.elements.iter().copied().filter(drawn).collect::<Vec<_>>(),
+        "hide_elements": temp.elements.union(&temp.operators).copied().filter(drawn).collect::<Vec<_>>(),
     });
     // An empty list is still asking for categories, which a view template that controls them refuses.
     if !temp.categories.is_empty() {
@@ -247,7 +250,7 @@ impl BimApp {
     /// Apply Hide/Isolate to View: what the view hides for now, hidden in it for good.
     fn temp_apply(&mut self) {
         let (Some(view), Some(t)) = (self.graphic_view(), self.temporary().cloned()) else { return };
-        let mut p: Value = json!({"view": view, "hide_elements": t.elements.iter().copied().collect::<Vec<_>>()});
+        let mut p: Value = json!({"view": view, "hide_elements": t.elements.union(&t.operators).copied().collect::<Vec<_>>()});
         if !t.categories.is_empty() {
             p["hide"] = json!(t.categories);
         }

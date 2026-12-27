@@ -37,6 +37,7 @@ impl BimApp {
             self.drawing_update_fields(
                 ui,
                 &mut d.updates,
+                &mut d.drawing_status,
                 id,
                 Update { manual: source.manual_update, stored: !source.external_only },
                 source.path.is_some() && asset.is_some(),
@@ -69,7 +70,7 @@ impl BimApp {
                 ui.checkbox(&mut im.front, t(msg!("In front of drawings")));
             });
         });
-        section(ui, msg!("Frame"), true, |ui| {
+        section(ui, msg!("Drawing frame"), true, |ui| {
             let mut custom = im.crop.is_some();
             if ui.checkbox(&mut custom, t(msg!("Crop drawing to frame"))).changed() {
                 im.crop = custom.then_some([0., 0., 1., 1.]);

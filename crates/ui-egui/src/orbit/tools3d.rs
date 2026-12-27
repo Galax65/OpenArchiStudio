@@ -60,6 +60,14 @@ impl BimApp {
         }
         let o = &self.orbit;
         let (cam, at) = (o.camera?, at?);
+        // After the anchor a vertical array, or an optional Z increment between
+        // rows of copies, is measured on its own axis, not the level's plane.
+        if let Some(base) = self.ac.multiply.as_ref().and_then(|placing| placing.vertical_axis()) {
+            let (x, y, _) = cam.project(base);
+            let dz = cam.along(2, base, (x, y), at)?;
+            let z = ((base[2] + dz) * 1e3).round() / 1e3;
+            return z.is_finite().then_some(EditPoint { at: [base[0], base[1], z], plane: None, snap: None });
+        }
         let square = shift || (self.constrain && matches!(self.tool, Tool::Move(_) | Tool::Copy(_)));
         if let Some((origin, normal, _)) = self.facing_now() {
             return self.facing_point(base, &cam, at, (origin, normal), square);
@@ -156,6 +164,10 @@ impl BimApp {
     /// bottom and its top, moved, turned or mirrored as the command would. None while the tool has no first point.
     pub(crate) fn edit_ghosts(&self, q: P3) -> Vec<Prism> {
         let to = P2(q[0], q[1]);
+        let copies = self.ac.multiply.as_ref().map(|placing| placing.preview(q));
+        if copies.as_ref().is_some_and(Vec::is_empty) {
+            return Vec::new();
+        }
         // Where a point goes.
         let map: Box<dyn Fn(P3) -> P3> = match self.tool {
             Tool::Move(Some(from)) | Tool::Copy(Some(from)) => {
@@ -202,7 +214,16 @@ impl BimApp {
             if ring.len() < 2 || !(top - bottom).is_finite() {
                 continue;
             }
-            out.push(Prism { ring: ring.iter().map(|q| map([q.0, q.1, bottom])).collect(), height: top - bottom });
+            if let Some(copies) = &copies {
+                let stride = copies.len().div_ceil((64 / moving.len().max(1)).max(1));
+                for (i, c) in copies.iter().enumerate() {
+                    if i % stride == 0 || i + 1 == copies.len() {
+                        out.push(Prism { ring: ring.iter().map(|q| c.transform([q.0, q.1, bottom])).collect(), height: top - bottom });
+                    }
+                }
+            } else {
+                out.push(Prism { ring: ring.iter().map(|q| map([q.0, q.1, bottom])).collect(), height: top - bottom });
+            }
         }
         out
     }
@@ -236,6 +257,14 @@ impl BimApp {
             tool => {
                 let Some((q, plane)) = point else { return need(self) };
                 let at = P2(q[0], q[1]);
+                let first = matches!(tool, Tool::Copy(None));
+                if self.multiply_point(q) {
+                    if first && self.ac.multiply.is_some() {
+                        self.orbit.base3 = Some(q);
+                        self.orbit.plane = plane.map(|plane| (at, plane));
+                    }
+                    return;
+                }
                 if self.selection.is_empty() {
                     self.status = Status { text: t("Select what to change first.").into(), error: true };
                     return;
@@ -350,7 +379,9 @@ impl BimApp {
             crate::canvas::tag(p, at + vec2(12.0, 14.0), egui::Align2::LEFT_TOP, t(kind));
         }
         let from = match self.tool {
-            Tool::Move(Some(_)) | Tool::Copy(Some(_)) => self.orbit.base3,
+            Tool::Move(Some(_)) | Tool::Copy(Some(_)) => {
+                self.ac.multiply.as_ref().and_then(|placing| placing.vertical_axis()).or(self.orbit.base3)
+            }
             Tool::Rotate { centre, start: Some(_), place: false } => Some([centre.0, centre.1, q[2]]),
             Tool::Mirror { draw: true, start: Some(a) } => Some([a.0, a.1, q[2]]),
             _ => None,
@@ -365,6 +396,7 @@ impl BimApp {
             Tool::Rotate { centre, start: Some(s), .. } => {
                 format!("{:.1}°", crate::canvas::angle_between(centre, s, P2(q[0], q[1]), 0.0))
             }
+            _ if self.ac.multiply.as_ref().is_some_and(|placing| placing.vertical_axis().is_some()) => m.with_unit(q[2] - b[2]),
             _ if self.facing_now().is_some() => {
                 let across = P2(q[0] - b[0], q[1] - b[1]).length();
                 tf("{} across, {} up", &[&m.with_unit(across), &m.with_unit(q[2] - b[2])])

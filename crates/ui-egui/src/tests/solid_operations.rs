@@ -36,6 +36,13 @@ fn solid_operations_palette_stores_both_sets_replaces_them_and_executes_one_undo
     press(&mut h, "Execute");
     let expected = vec![Link { target: walls[0], operator: walls[2], operation: Kind::Subtract, surface: Surface::Target }];
     assert_eq!(relations(&h), expected);
+    press(&mut h, "Hide operators");
+    assert!(h.state().temporary().unwrap().operators.contains(&walls[2]));
+    assert_eq!(links(&h.state_mut().view_model()), expected);
+    assert_eq!(relations(&h), expected);
+    press(&mut h, "Show operators");
+    assert!(!h.state().temporary().is_some_and(|t| t.hides()));
+    pick(&mut h, &walls[2..]);
     h.state_mut().exec("undo", &json!({})).unwrap();
     assert!(relations(&h).is_empty());
     h.state_mut().exec("redo", &json!({})).unwrap();

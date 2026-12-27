@@ -70,17 +70,27 @@ impl Placement {
 impl BimApp {
     pub(crate) fn edit_drawing(&mut self) -> bool {
         let (Sheet::Paper(sheet), [id]) = (self.sheet, self.selection.as_slice()) else { return false };
-        let id = *id;
+        self.edit_drawing_on(sheet, *id)
+    }
+
+    // The manager owns a separate selection. Opening settings must not
+    // navigate to another layout or replace the selection on the canvas.
+    pub(crate) fn edit_drawing_on(&mut self, sheet: Id, id: Id) -> bool {
         let m = &self.session.model;
+        if m.sheet(sheet).is_none() {
+            return false;
+        }
         if !matches!(m.elements.get(id),Some(Element::Viewport(v)) if v.sheet==m.guid(sheet))
             && !matches!(m.elements.get(id),Some(Element::Image(v)) if v.level==m.guid(sheet))
         {
             return false;
         }
         self.open_select_title_block(Some(sheet));
+        let status = crate::drawing_manager::Readout::for_placement(self);
         if let Some(d) = &mut self.select_title_block {
             d.drawing = Some(id);
             d.only_drawing = true;
+            d.drawing_status = status;
         }
         true
     }
@@ -115,6 +125,7 @@ impl BimApp {
         let mut manual = v.manual_update;
         section(ui, msg!("Identification"), true, |ui| {
             field(ui, msg!("Drawing ID"), &v.detail_number.map_or_else(|| format!("#{id}"), |n| n.to_string()));
+            field(ui, msg!("Source path"), t(msg!("Internal")));
             ui.horizontal(|ui| {
                 caption(ui, 144., t(msg!("Source view")));
                 let name = m.view_name(v.view).unwrap_or("—");
@@ -126,7 +137,14 @@ impl BimApp {
             if let Some(layout) = m.elements.id(v.sheet).and_then(|id| m.sheet(id)) {
                 field(ui, msg!("Layout ID"), &format!("{} · {}", layout.number, layout.name));
             }
-            manual = self.drawing_update_fields(ui, &mut d.updates, id, Update { manual: v.manual_update, stored: !v.external_only }, true);
+            manual = self.drawing_update_fields(
+                ui,
+                &mut d.updates,
+                &mut d.drawing_status,
+                id,
+                Update { manual: v.manual_update, stored: !v.external_only },
+                true,
+            );
             if manual {
                 ui.weak(t(msg!("Switch to Automatic to edit the drawing scale or frame.")));
             }
@@ -293,7 +311,7 @@ impl BimApp {
                 item.at = anchor - item.delta(size);
             }
         });
-        section(ui, msg!("Frame"), v.crop.is_some(), |ui| {
+        section(ui, msg!("Drawing frame"), v.crop.is_some(), |ui| {
             ui.add_enabled_ui(!manual && item.size.is_some(), |ui| {
                 if matches!(
                     m.elements.get(v.view),

@@ -5,6 +5,8 @@ use super::*;
 /// A tool's icon, its label and what it starts.
 type ToolButton = (Icon, &'static str, Tool);
 mod actions;
+mod multiply;
+mod transform;
 
 #[derive(Default)]
 pub(crate) struct Workspace {
@@ -21,6 +23,8 @@ pub(crate) struct Workspace {
     pub orbit: bool,
     pub story_dialog: bool,
     pub action: Option<actions::Dialog>,
+    pub multiply: Option<multiply::Placement>,
+    pub multiply_options: multiply::Options,
     pub projection_dialog: bool,
     pub last_tool: Option<Tool>,
     pub selection_corner: Option<(f32, f32)>,
@@ -28,6 +32,7 @@ pub(crate) struct Workspace {
     pub multiple_loops: bool,
     pub book: Option<crate::layouts::Dialog>,
     pub guides: crate::canvas::Guides,
+    pub gesture: transform::Gesture,
     pub objects: crate::objects::Library,
     pub layers: crate::project_layers::Palette,
     pub stair: Option<crate::stairsettings::Dialog>,

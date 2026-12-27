@@ -283,7 +283,17 @@ impl BimApp {
             order: self.selection.first().and_then(|id| m.project_layers.display_order.get(&m.guid(*id)).copied()),
             plan,
             view,
-            mode: if self.sheet == Sheet::View3D || category == "window" || category == "door" { 2 } else { 0 },
+            // Keep plan anchors available for placement. Inspect an existing
+            // object in 3D, even when its settings were opened on a floor plan.
+            mode: if self.sheet == Sheet::View3D
+                || category == "window"
+                || category == "door"
+                || (category == "component" && !self.selection.is_empty() && self.shortcuts.profile == crate::shortcuts::Profile::Archicad)
+            {
+                2
+            } else {
+                0
+            },
             orbit: 0.,
             list: false,
             name_lang: crate::lang::get(),
@@ -692,13 +702,16 @@ impl BimApp {
                                         draft.values_in(&d.variant, &params, wall).and_then(|v| Ok((draft.pieces(&v)?, draft.marks(&v)?)));
                                     match geometry {
                                         Ok((pieces, marks)) => {
+                                            if d.mode != 0 && !marks.is_empty() && pieces.iter().all(|p| p.tris.is_empty()) {
+                                                d.mode = 0;
+                                            }
                                             let a = Preview {
                                                 swings: openings::swing_lines(&m, f, &d),
                                                 model: d.mode != 0,
                                                 front: matches!(d.mode, 1 | 3),
                                                 angle: (if d.category == "component" { d.angle } else { 0. })
                                                     + match d.mode {
-                                                        2 => d.orbit,
+                                                        0 | 2 => d.orbit,
                                                         3 => 90.,
                                                         _ => 0.,
                                                     },
@@ -708,7 +721,23 @@ impl BimApp {
                                             };
                                             let pick =
                                                 (d.mode == 0 && d.ids.is_empty() && d.category == "component").then_some(&mut d.anchor);
-                                            preview(ui, &m, &a, &pieces, &marks, if f.category.hosted() { 208. } else { 181. }, pick);
+                                            // Clicking an insertion cross still sets the anchor.
+                                            // Turning a preview never rotates the placed element.
+                                            let can_turn = pick.is_none() && matches!(d.mode, 0 | 2);
+                                            let area = ui.scope(|ui| {
+                                                preview(ui, &m, &a, &pieces, &marks, if f.category.hosted() { 208. } else { 181. }, pick)
+                                            });
+                                            if can_turn
+                                                && area
+                                                    .response
+                                                    .interact(Sense::click())
+                                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                    .on_hover_text(t(msg!("Rotate preview")))
+                                                    .clicked()
+                                            {
+                                                let angle = if ui.input(|i| i.modifiers.shift) { -90. } else { 90. };
+                                                d.orbit = (d.orbit + angle).rem_euclid(360.);
+                                            }
                                             if d.mode == 2 {
                                                 ui.horizontal(|ui| {
                                                     ui.spacing_mut().item_spacing.x = 3.;

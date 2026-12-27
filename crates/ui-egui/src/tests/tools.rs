@@ -653,3 +653,118 @@ fn backspace_deletes_the_selection_as_delete_does_for_a_mac_keyboard() {
     assert_eq!(h.state().typed_length, "1");
     assert_eq!(ids(&h, "wall").len(), walls.len(), "nothing deleted while a number is typed");
 }
+
+#[test]
+fn ac_multiply_ctrl_u_previews_a_series_and_commits_it_as_one_undo() {
+    let mut h = openarchistudio(r#"wall {"points":[[0,0],[3000,0]]}"#);
+    let wall = ids(&h, "wall")[0];
+    let level = h.state().plan_level().unwrap();
+    h.state_mut().selection = vec![wall];
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::U);
+    h.run();
+    assert!(h.state().ac.action.is_some());
+    press(&mut h, "OK");
+    let p = |y| P2(1000., y);
+    let app = h.state_mut();
+    assert!(app.ac.multiply.is_some());
+    app.place(level, p(0.));
+    app.place(level, p(1000.));
+    let shown = app.ac.multiply.as_ref().unwrap().preview([1000., 3500., 0.]);
+    assert_eq!(shown.iter().map(|copy| copy.target()).collect::<Vec<_>>(), [p(1000.), p(2000.), p(3000.)]);
+    assert_eq!(walls(&h).len(), 1);
+    h.state_mut().place(level, p(3500.));
+    assert_eq!(walls(&h).len(), 4, "{}", h.state().status.text);
+    assert_eq!(h.state().selection, [wall]);
+    assert!(h.state().ac.multiply.is_none());
+    h.state_mut().run("undo", json!({})).unwrap();
+    assert_eq!(walls(&h).len(), 1);
+    h.state_mut().run("redo", json!({})).unwrap();
+    assert_eq!(walls(&h).len(), 4);
+}
+
+#[test]
+fn ac_multiply_cancel_and_invalid_step_never_leave_an_ordinary_copy_armed() {
+    let mut h = app(r#"wall {"points":[[0,0],[3000,0]]}"#);
+    let wall = ids(&h, "wall")[0];
+    let level = h.state().plan_level().unwrap();
+    h.state_mut().selection = vec![wall];
+    h.state_mut().ac_distribute(true);
+    h.run();
+    press(&mut h, "Cancel");
+    assert!(h.state().ac.action.is_none());
+    h.state_mut().ac_distribute(true);
+    h.run();
+    press(&mut h, "OK");
+    h.state_mut().place(level, P2(0., 0.));
+    h.state_mut().place(level, P2(0., 0.));
+    assert!(h.state().status.error);
+    h.state_mut().escape();
+    assert_eq!(h.state().tool, Tool::Modify);
+    assert!(h.state().ac.multiply.is_none());
+    assert_eq!(walls(&h).len(), 1);
+}
+
+#[test]
+fn ac_multiply_matrix_uses_both_diagonal_increments_without_an_extra_copy_at_the_origin() {
+    let mut h = app(r#"wall {"points":[[0,0],[3000,0]]}"#);
+    let wall = ids(&h, "wall")[0];
+    let level = h.state().plan_level().unwrap();
+    h.state_mut().selection = vec![wall];
+    h.state_mut().ac_distribute(true);
+    h.run();
+    press(&mut h, "Matrix");
+    press(&mut h, "OK");
+    let app = h.state_mut();
+    app.place(level, P2(0., 0.));
+    app.place(level, P2(-4000., 1000.));
+    app.place(level, P2(-8000., 3000.));
+    assert_eq!(walls(&h).len(), 12, "{}", h.state().status.text);
+    for y in 0..=3 {
+        for x in 0..=2 {
+            let start = P2(-4000. * x as f64, 1000. * y as f64);
+            assert!(walls(&h).contains(&(start, start + P2(3000., 0.))));
+        }
+    }
+}
+
+#[test]
+fn ac_transform_ctrl_tap_keeps_the_base_and_digits_and_ctrl_e_asks_for_a_pivot() {
+    let mut h = openarchistudio(r#"wall {"points":[[0,0],[3000,0]]}"#);
+    let id = ids(&h, "wall")[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::D);
+    h.run();
+    assert!(matches!(h.state().tool, Tool::Move(None)));
+    let level = h.state().plan_level().unwrap();
+    let base = P2(0., 0.);
+    h.state_mut().put(level, base);
+    h.state_mut().typed_length = "1800".into();
+    let tap = |h: &mut Harness<BimApp>, alt| {
+        let ctrl = Modifiers { ctrl: true, command: true, alt, ..Modifiers::NONE };
+        h.input_mut().events.extend([egui::Event::ModifiersChanged(ctrl), egui::Event::ModifiersChanged(Modifiers::NONE)]);
+        h.run();
+    };
+    tap(&mut h, false);
+    assert_eq!(h.state().tool, Tool::Copy(Some(base)));
+    assert_eq!(h.state().typed_length, "1800");
+    assert!(!h.state().multiple);
+    tap(&mut h, true);
+    assert!(h.state().multiple);
+    tap(&mut h, true);
+    assert_eq!(h.state().tool, Tool::Move(Some(base)));
+    tap(&mut h, false);
+    h.state_mut().put(level, P2(0., 1800.));
+    assert_eq!(ids(&h, "wall").len(), 2);
+    assert_eq!(h.state().tool, Tool::Modify);
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    h.run();
+    assert!(matches!(h.state().tool, Tool::Rotate { place: true, start: None, .. }));
+    assert!(!h.state().rotate_copy);
+    tap(&mut h, false);
+    assert!(h.state().rotate_copy);
+    tap(&mut h, false);
+    assert!(!h.state().rotate_copy);
+}

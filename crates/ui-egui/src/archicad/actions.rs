@@ -2,7 +2,8 @@
 use super::*;
 
 pub(crate) enum Dialog {
-    Offset { ids: Vec<Id>, step: [f64; 3], copies: Option<usize> },
+    Offset { ids: Vec<Id>, step: f64 },
+    Multiply(Box<multiply::Settings>),
     Stories(Vec<(Id, String, f64)>),
     Place(Value),
     Elevation { id: Id, top: Option<bool>, original: f64, z: f64 },
@@ -11,8 +12,8 @@ pub(crate) enum Dialog {
 impl Dialog {
     fn title(&self) -> &'static str {
         match self {
-            Self::Offset { copies: None, .. } => msg!("Elevate selection"),
-            Self::Offset { .. } => msg!("Multiply selection"),
+            Self::Offset { .. } => msg!("Elevate selection"),
+            Self::Multiply(_) => msg!("Multiply selection"),
             Self::Stories(_) => msg!("Story settings"),
             Self::Elevation { top: Some(true), .. } => msg!("Top elevation"),
             Self::Elevation { top: Some(false), .. } => msg!("Bottom elevation"),
@@ -66,7 +67,12 @@ impl BimApp {
             self.status = Status { text: t(msg!("Select elements first")).into(), error: true };
             return;
         }
-        self.ac.action = Some(Dialog::Offset { ids: self.selection.clone(), step: [0.; 3], copies: multiply.then_some(1) });
+        self.ac.action = Some(if multiply {
+            self.status = Status::default();
+            Dialog::Multiply(Box::new(multiply::Settings::new(self)))
+        } else {
+            Dialog::Offset { ids: self.selection.clone(), step: 0. }
+        });
     }
 
     pub(crate) fn ac_stories(&mut self) {
@@ -94,8 +100,15 @@ impl BimApp {
     }
 
     pub(super) fn ac_action_dialog(&mut self, ctx: &Context) {
+        self.check_multiply();
         let Some(mut action) = self.ac.action.take() else { return };
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            return;
+        }
+        if let Dialog::Multiply(settings) = &mut action {
+            if !self.multiply_dialog(ctx, settings) {
+                self.ac.action = Some(action);
+            }
             return;
         }
         let mut open = true;
@@ -105,25 +118,15 @@ impl BimApp {
         let shown = egui::Window::new(t(title)).collapsible(false).open(&mut open).show(ctx, |ui| {
             let mut commands = Vec::new();
             match &mut action {
-                Dialog::Offset { ids, step, copies } => {
-                    if let Some(count) = copies {
-                        ui.horizontal(|ui| {
-                            ui.label(t(msg!("Copies")));
-                            ui.add(egui::DragValue::new(count).range(1..=1000));
-                        });
-                    }
+                Dialog::Multiply(_) => return, // Drawn in its own modal above.
+                Dialog::Offset { ids, step } => {
                     ui.label(t(msg!("Step (mm)")));
                     ui.horizontal(|ui| {
-                        for (axis, d) in ["X", "Y", "Z"].into_iter().zip(step.iter_mut()).skip(if copies.is_some() { 0 } else { 2 }) {
-                            ui.label(axis);
-                            ui.add(egui::DragValue::new(d).speed(10.).max_decimals(3));
-                        }
+                        ui.label("Z");
+                        ui.add(egui::DragValue::new(step).speed(10.).max_decimals(3));
                     });
-                    if ui.add_enabled(step.iter().any(|d| d.abs() > 1e-6), egui::Button::new(t("Apply"))).clicked() {
-                        for i in 1..=copies.unwrap_or(1) {
-                            let by = step.map(|d| d * i as f64);
-                            commands.push((if copies.is_some() { "copy" } else { "move" }, json!({"ids":ids,"by":by})));
-                        }
+                    if ui.add_enabled(step.abs() > 1e-6, egui::Button::new(t("Apply"))).clicked() {
+                        commands.push(("move", json!({"ids":ids,"by":[0.,0.,*step]})));
                     }
                 }
                 Dialog::Stories(rows) => {

@@ -208,6 +208,8 @@ fn move_rotate_and_mirror_work_in_the_3d_view_with_the_result_shown_before_the_c
     h.state_mut().selection = vec![front];
     shortcut(&mut h, "RO");
     let Tool::Rotate { centre, .. } = h.state().tool else { panic!("{:?}", h.state().tool) };
+    assert!(matches!(h.state().tool, Tool::Rotate { place: true, .. }));
+    click3(&mut h, [centre.0, centre.1, 0.0]);
     click3(&mut h, [centre.0 + 2000.0, centre.1, 0.0]);
     click3(&mut h, [centre.0, centre.1 + 2000.0, 0.0]);
     let (a, b) = wall_line(&h, front);

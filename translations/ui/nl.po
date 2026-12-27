@@ -149,6 +149,7 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/document_3d.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/paper.rs
 msgid "3D Document"
 msgstr "3D-document"
@@ -174,6 +175,7 @@ msgid "3D Projection"
 msgstr ""
 
 #: crates/ui-egui/src/browser.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/paper.rs
 #: crates/ui-egui/src/properties.rs
@@ -1945,6 +1947,8 @@ msgstr "En:"
 
 #: crates/model/src/snap.rs
 #: crates/ui-egui/src/adaptive_editor.rs
+#: crates/ui-egui/src/canvas/tracker.rs
+#: crates/ui-egui/src/canvas.rs
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/editor/nested.rs
 #: crates/ui-egui/src/fillpatterns.rs
@@ -2006,6 +2010,10 @@ msgstr "Hoekmaatlijn: kies twee lijnen die samenkomen en klik waar de boog komt"
 #: crates/ui-rune/src/object/sketch/dims.rs
 msgid "Angular dimensions are not offered while sketching yet."
 msgstr "Hoekmaatlijnen zijn nog niet beschikbaar tijdens het schetsen."
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Angular spacing"
+msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-rune/src/messages.rs
@@ -2104,6 +2112,7 @@ msgid "Applies to all views; snaps to the active view's enabled main grid or sub
 msgstr "Geldt voor alle weergaven; snapt op het ingeschakelde hoofdraster of subraster van de actieve weergave, ook als het verborgen is"
 
 #: crates/ui-egui/src/archicad/actions.rs
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
 #: crates/ui-egui/src/background.rs
 #: crates/ui-egui/src/background_grid.rs
 #: crates/ui-egui/src/classification.rs
@@ -2414,6 +2423,10 @@ msgstr "Assetbeheer: de materialen, vultypes en patronen, lijnpatronen en -stijl
 msgid "Assign View Template"
 msgstr "Weergavesjabloon toewijzen"
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Assign home story by elevation"
+msgstr ""
+
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Assign pen to selection"
 msgstr "Pen aan selectie toewijzen"
@@ -2463,6 +2476,10 @@ msgstr "Op hoogte 0 en lager toont de weergave één kleur, met de rand die de c
 #: crates/ui-rune/src/ui/assistant/page.rs
 msgid "At least {} characters"
 msgstr "Minstens {} tekens"
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "At most 1000 copies are allowed."
+msgstr ""
 
 #: crates/model/src/codes/checks.rs
 msgid "At the finish faces"
@@ -2569,6 +2586,7 @@ msgstr ""
 
 #: crates/ui-egui/src/attributes.rs
 #: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/pen_sets.rs
@@ -2625,6 +2643,10 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 msgid "Available fields:"
 msgstr "Beschikbare velden:"
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Available for vertically displaced elements with a common base elevation."
+msgstr ""
 
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Available pen sets"
@@ -3565,6 +3587,7 @@ msgid "Camera: click where its eye stands, then what it looks at: a 3D view in p
 msgstr "Camera: klik waar het oog staat en dan waar het naar kijkt: een 3D-weergave in perspectief van daaruit"
 
 #: crates/ui-egui/src/adaptive_editor.rs
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
 #: crates/ui-egui/src/background.rs
 #: crates/ui-egui/src/background_grid.rs
 #: crates/ui-egui/src/browser_org.rs
@@ -3582,6 +3605,7 @@ msgstr "Camera: klik waar het oog staat en dan waar het naar kijkt: een 3D-weerg
 #: crates/ui-egui/src/display.rs
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/editor/clipboard.rs
 #: crates/ui-egui/src/editor/dimensions.rs
@@ -3887,6 +3911,7 @@ msgid "Ceiling Luminaire"
 msgstr "Plafondarmatuur"
 
 #: crates/ui-egui/src/canvas.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/views.rs
 msgid "Ceiling Plan"
@@ -4034,6 +4059,10 @@ msgstr "Map wijzigen…"
 
 #: crates/ui-egui/src/layouts.rs
 msgid "Change numbering"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Change position"
 msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
@@ -4243,6 +4272,7 @@ msgstr "Controle: fyk"
 msgid "Checked by"
 msgstr "Gecontroleerd door"
 
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/drawing_manager.rs
 msgid "Checking drawings…"
 msgstr ""
@@ -4304,6 +4334,10 @@ msgstr ""
 #: crates/ui-egui/src/coordinates.rs
 msgid "Choose a map system"
 msgstr "Kies een kaartsysteem"
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Choose a nonzero increment."
+msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Choose a surface"
@@ -4555,6 +4589,7 @@ msgstr "Zoekopdracht wissen"
 msgid "Clearance"
 msgstr "Vrije ruimte"
 
+#: crates/ui-egui/src/archicad/multiply.rs
 #: crates/ui-egui/src/lib.rs
 msgid "Click a base point to measure from."
 msgstr "Klik op een basispunt om vanaf te meten."
@@ -4965,6 +5000,7 @@ msgstr "Klik op het tweede punt van de as, weg van het eerste."
 msgid "Click the base point on the model. Turned to a side with the triad, points go up and down as well as along."
 msgstr "Klik op het basispunt op het model. Naar een zijkant gedraaid met de triade gaan punten ook op en neer, niet alleen langs."
 
+#: crates/ui-egui/src/archicad/multiply.rs
 #: crates/ui-egui/src/lib.rs
 msgid "Click the centre of rotation."
 msgstr "Klik op het draaipunt."
@@ -5023,6 +5059,10 @@ msgstr "Klik op het einde van de spiegelas."
 
 #: crates/ui-egui/src/lib.rs
 msgid "Click the end of the profile's line. Esc cancels."
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Click the end of the range."
 msgstr ""
 
 #: crates/ui-egui/src/structure.rs
@@ -5824,6 +5864,7 @@ msgstr "Kolomkoppen, gescheiden door |:"
 msgid "Column: click where it stands"
 msgstr "Kolom: klik waar ze staat"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Columns"
 msgstr ""
@@ -6278,7 +6319,7 @@ msgstr "{} rijen gekopieerd, gescheiden door tabs."
 msgid "Copied."
 msgstr ""
 
-#: crates/ui-egui/src/archicad/actions.rs
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
 #: crates/ui-egui/src/export/mod.rs
 msgid "Copies"
 msgstr "Exemplaren"
@@ -6292,6 +6333,7 @@ msgid "Copper"
 msgstr "Koper"
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad/transform.rs
 #: crates/ui-egui/src/clouds.rs
 #: crates/ui-egui/src/codes/tree.rs
 #: crates/ui-egui/src/coordinates.rs
@@ -7789,6 +7831,7 @@ msgstr "Boven-/onderkant loskoppelen: de boven- en onderkanten van de wanden en 
 
 #: crates/core/src/commands/drawings.rs
 #: crates/ui-egui/src/draw.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/structure.rs
 msgid "Detail"
@@ -8011,6 +8054,7 @@ msgstr "Maatlijnen die op zichzelf gekopieerd zijn, worden in weergaven geplakt:
 msgid "Dimensions: {}"
 msgstr "Maatlijnen: {}"
 
+#: crates/ui-egui/src/canvas.rs
 #: crates/ui-egui/src/editor/connectors.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
@@ -8117,12 +8161,20 @@ msgstr "Ontkoppelen: alleen een werkvlak op een referentievlak volgt dat vlak; d
 msgid "Dissociate: the work plane left where its reference plane is now, no longer following it"
 msgstr "Ontkoppelen: het werkvlak blijft waar zijn referentievlak nu is en volgt het niet meer"
 
+#: crates/ui-egui/src/canvas.rs
+msgid "Distance"
+msgstr ""
+
 #: crates/ui-egui/src/roof_edges.rs
 msgid "Distance from the eave"
 msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Distance or radius"
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Distribute"
 msgstr ""
 
 #: crates/parametric/src/fixtures.rs
@@ -8363,6 +8415,10 @@ msgstr ""
 msgid "Drafting fills"
 msgstr ""
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Drag"
+msgstr ""
+
 #: crates/ui-egui/src/editor/document.rs
 msgid "Drag Elements on Selection"
 msgstr "Elementen slepen bij selectie"
@@ -8553,7 +8609,6 @@ msgstr "Tekening"
 msgid "Drawing Area"
 msgstr ""
 
-#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 msgid "Drawing ID"
@@ -8572,16 +8627,18 @@ msgid "Drawing Manager"
 msgstr ""
 
 #: crates/ui-egui/src/drawing_manager/panel.rs
-msgid "Drawing Name"
-msgstr ""
-
-#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Drawing Settings"
 msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Drawing background"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/drawing.rs
+#: crates/ui-egui/src/select_title_block/picture.rs
+msgid "Drawing frame"
 msgstr ""
 
 #: crates/ui-egui/src/select_title_block/view.rs
@@ -9322,6 +9379,7 @@ msgstr ""
 msgid "Element Inventory"
 msgstr "Elementenoverzicht"
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Element Settings"
 msgstr ""
@@ -9370,6 +9428,10 @@ msgstr ""
 msgid "Elev"
 msgstr "Hoogte"
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Elevate"
+msgstr ""
+
 #: crates/ui-egui/src/archicad/actions.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Elevate selection"
@@ -9379,6 +9441,7 @@ msgstr ""
 #: crates/ui-egui/src/canvas.rs
 #: crates/ui-egui/src/clouds.rs
 #: crates/ui-egui/src/coordinates.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/underlay.rs
 #: crates/ui-rune/src/views.rs
@@ -9698,6 +9761,7 @@ msgid "Equipment Working Space"
 msgstr "Werkruimte rond uitrusting"
 
 #: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/paper.rs
 #: crates/ui-egui/src/plugins.rs
@@ -9760,6 +9824,10 @@ msgstr "Alles waarvoor deze tabel dient, heeft een code."
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Exact frame axes"
 msgstr "Exacte assen van het assenstelsel"
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Exact translation vector"
+msgstr ""
 
 #: crates/ui-egui/src/parameters.rs
 msgid "Excel workbook"
@@ -10803,6 +10871,7 @@ msgstr "Vloerput"
 msgid "Floor Offset"
 msgstr "Vloerverschuiving"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/underlay.rs
 #: crates/ui-rune/src/discipline/underlayset.rs
@@ -11014,6 +11083,10 @@ msgstr "Voor een agent zonder opdrachtregel (een chatvenster): kopieer de instru
 msgid "For example: {}"
 msgstr "Bijvoorbeeld: {}"
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "For graphical placement, open a plan or 3D view."
+msgstr ""
+
 #: crates/ui-egui/src/stairtype.rs
 msgid "For spiral stairs: the post at the centre. Leave it at 0 for none."
 msgstr "Voor wenteltrappen: de spil in het midden. Laat op 0 voor geen."
@@ -11093,8 +11166,6 @@ msgstr "Fundering"
 msgid "Four-Point Panel"
 msgstr "Vierpuntspaneel"
 
-#: crates/ui-egui/src/select_title_block/drawing.rs
-#: crates/ui-egui/src/select_title_block/picture.rs
 #: crates/ui-egui/src/structure.rs
 #: crates/ui-rune/src/discipline/frame_rule.rs
 #: crates/ui-rune/src/messages.rs
@@ -11607,6 +11678,10 @@ msgstr "Grafische overschrijvingen"
 #: crates/ui-rune/src/ui/object/tools.rs
 msgid "Graphical"
 msgstr "Grafisch"
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Graphical input method"
+msgstr ""
 
 #: crates/parametric/src/object.rs
 #: crates/ui-egui/src/adaptive_editor.rs
@@ -12141,6 +12216,10 @@ msgstr ""
 msgid "Hide opening dimension markers"
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Hide operators"
+msgstr ""
+
 #: crates/ui-egui/src/editor/view_graphics.rs
 msgid "Hide reference planes one at a time with Hide Element"
 msgstr ""
@@ -12472,6 +12551,7 @@ msgid "I will fix it myself"
 msgstr "Ik los het zelf op"
 
 #: crates/ui-egui/src/coordinates.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/selection.rs
 #: crates/ui-egui/src/inquiry.rs
 #: crates/ui-rune/src/object/dialogs/selection.rs
@@ -12536,6 +12616,7 @@ msgstr "IFC-GlobalId"
 msgid "IFC Survey"
 msgstr "IFC-opmeting"
 
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
@@ -12900,6 +12981,14 @@ msgstr "De staallijst opnemen"
 msgid "Included"
 msgstr "Opgenomen"
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Increment"
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Increment and Spread"
+msgstr ""
+
 #: crates/ui-egui/src/spots.rs
 msgid "Indicator as Prefix / Suffix"
 msgstr "Indicator als voorvoegsel / achtervoegsel"
@@ -13159,6 +13248,7 @@ msgstr ""
 #: crates/model/src/coordinates.rs
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Internal"
 msgstr "Intern"
 
@@ -13981,6 +14071,10 @@ msgstr "Leeg laten om dit item weg te laten."
 #: crates/ui-egui/src/parameters.rs
 msgid "Leave the file's parameter out."
 msgstr "De parameter van het bestand weglaten."
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Leave the last position empty."
+msgstr ""
 
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
@@ -15079,9 +15173,9 @@ msgstr ""
 
 #: crates/ui-egui/src/curtain.rs
 #: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/sectiontypes.rs
-#: crates/ui-egui/src/select_title_block.rs
 msgid "Manual"
 msgstr "Handmatig"
 
@@ -15355,6 +15449,10 @@ msgstr "Materialen: de bibliotheek van het project, de kleur van elk materiaal i
 msgid "Materials: what the beams, columns, footings and floors come to in concrete, formwork and steel, by level"
 msgstr "Materialen: wat de liggers, kolommen, funderingen en vloeren opleveren aan beton, bekisting en staal, per niveau"
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Matrix"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 msgid "Max #1 Pole Breakers"
 msgstr "Max. aantal 1-polige automaten"
@@ -15607,6 +15705,7 @@ msgid "Minutes"
 msgstr "Minuten"
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad/transform.rs
 #: crates/ui-egui/src/editor/modify.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 #: crates/ui-rune/src/object/tools/edit.rs
@@ -15652,6 +15751,7 @@ msgstr "Spiegelen - as kiezen: klik op een referentievlak, een referentielijn of
 msgid "Mirror - Pick Axis: what is selected, mirrored across a line or a plane clicked; Copy keeps the original"
 msgstr "Spiegelen - as kiezen: de selectie, gespiegeld over een aangeklikte lijn of vlak; Kopie behoudt het origineel"
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Mirror About Line"
 msgstr ""
@@ -15664,6 +15764,7 @@ msgstr "Spiegelas tekenen"
 msgid "Mirror Pick Axis"
 msgstr "Spiegelas kiezen"
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Mirror a Copy"
 msgstr ""
@@ -15707,6 +15808,10 @@ msgstr "Verstek"
 #: crates/ui-egui/src/phasing.rs
 msgid "Mixed"
 msgstr "Gemengd"
+
+#: crates/ui-egui/src/drawing_manager/updates.rs
+msgid "Mixed values are kept unless you change them."
+msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/nested.rs
@@ -16086,7 +16191,9 @@ msgid "Mounting Height"
 msgstr "Montagehoogte"
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad/transform.rs
 #: crates/ui-egui/src/clouds.rs
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/underlay.rs
 msgid "Move"
@@ -16123,6 +16230,10 @@ msgstr "Onderlegger verplaatsen: klik waar dat punt heen gaat"
 #: crates/ui-rune/src/ui/object/panel/browser.rs
 msgid "Move Up"
 msgstr "Omhoog verplaatsen"
+
+#: crates/ui-egui/src/context.rs
+msgid "Move a Copy"
+msgstr ""
 
 #: crates/ui-egui/src/codes.rs
 msgid "Move down"
@@ -16274,6 +16385,10 @@ msgid "Multiple contours"
 msgstr ""
 
 #: crates/ui-egui/src/archicad/actions.rs
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+#: crates/ui-egui/src/archicad/multiply.rs
+#: crates/ui-egui/src/archicad/transform.rs
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Multiply selection"
 msgstr ""
@@ -16314,6 +16429,7 @@ msgstr "NIET OMSLOTEN"
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/document_3d.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/connectors.rs
 #: crates/ui-egui/src/editor/dimensions.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -17056,6 +17172,7 @@ msgid "Non-Normalized Curve Parameter"
 msgstr "Niet-genormaliseerde krommeparameter"
 
 #: crates/ui-egui/src/adaptive_editor.rs
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
 #: crates/ui-egui/src/background.rs
 #: crates/ui-egui/src/browser.rs
 #: crates/ui-egui/src/curtain.rs
@@ -17202,6 +17319,7 @@ msgstr "Geen sneltoetsenbestand"
 msgid "Not allowed"
 msgstr "Niet toegestaan"
 
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Not checked yet"
 msgstr "Nog niet gecontroleerd"
@@ -17473,6 +17591,7 @@ msgid "Numerical"
 msgstr "Numeriek"
 
 #: crates/ui-egui/src/adaptive_editor.rs
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
 #: crates/ui-egui/src/background.rs
 #: crates/ui-egui/src/background_grid.rs
 #: crates/ui-egui/src/browser_org.rs
@@ -17486,6 +17605,7 @@ msgstr "Numeriek"
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/display.rs
 #: crates/ui-egui/src/document_3d.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/editor/clipboard.rs
 #: crates/ui-egui/src/editor/dimensions.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -18610,6 +18730,7 @@ msgid "PVC"
 msgstr "PVC"
 
 #: crates/drawing/src/title_starters.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
@@ -18674,6 +18795,7 @@ msgid "Panel Height"
 msgstr ""
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/mep.rs
 #: crates/ui-rune/src/views.rs
 msgid "Panel Schedule"
@@ -18986,7 +19108,6 @@ msgstr "Patchpaneel: een paneel op de wand, waar je klikt; met de spatiebalk dra
 msgid "Patch Panels"
 msgstr "Patchpanelen"
 
-#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor/types_dialog.rs
 #: crates/ui-rune/src/discipline/linkset.rs
@@ -19565,6 +19686,10 @@ msgstr "Kies tekstbestanden of afbeeldingen, of sleep ze hierheen"
 msgid "Pick the element's highlighted edge to move and turn onto the reference."
 msgstr "Kies de gemarkeerde rand van het element om op de referentie te verplaatsen en te draaien."
 
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Pick the end of the arc."
+msgstr ""
+
 #: crates/ui-egui/src/draw.rs
 msgid "Pick the first line to round."
 msgstr "Kies de eerste lijn om af te ronden."
@@ -19585,6 +19710,10 @@ msgstr "Kies de eerste wand of lijn, op het deel dat blijft."
 msgid "Pick the highlighted sketch line to move and turn onto the reference; joined ends follow."
 msgstr "Kies de gemarkeerde schetslijn om op de referentie te verplaatsen en te draaien; verbonden uiteinden volgen."
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Pick the increment and number of copies graphically."
+msgstr ""
+
 #: crates/ui-egui/src/editor/modify.rs
 msgid "Pick the line to trim or extend to it, on the part to keep."
 msgstr "Kies de lijn die tot daar bijgesneden of verlengd moet worden, op het deel dat moet blijven."
@@ -19600,6 +19729,10 @@ msgstr "Kies de lijnen en de hoeken van de tegel opnieuw: het patroon behoudt zi
 #: crates/ui-egui/src/lib.rs
 msgid "Pick the next reference or endpoint."
 msgstr "Kies de volgende referentie of het volgende eindpunt."
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Pick the opposite corner of the matrix."
+msgstr ""
 
 #: crates/ui-egui/src/editor/sketch.rs
 msgid "Pick the second line, on the part to keep."
@@ -19621,6 +19754,10 @@ msgstr "Kies de tweede schetslijn, op het deel dat blijft."
 msgid "Pick the second wall or line, on the part to keep."
 msgstr "Kies de tweede wand of lijn, op het deel dat blijft."
 
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Pick the starting point of the arc."
+msgstr ""
+
 #: crates/ui-egui/src/workplane.rs
 msgid "Pick three points"
 msgstr "Drie punten kiezen"
@@ -19641,6 +19778,10 @@ msgstr "Kies twee of meer referenties en klik daarna waar de maatlijn komt."
 
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Pick up criteria with Alt+click"
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Pick vertical displacement in 3D"
 msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
@@ -21169,6 +21310,10 @@ msgstr "{} regels uitgevoerd als één stap om ongedaan te maken. {}"
 msgid "Ran {} lines in {} parts: {}."
 msgstr "{} regels uitgevoerd in {} delen: {}."
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Random"
+msgstr ""
+
 #: crates/ui-egui/src/export/mod.rs
 msgid "Raster"
 msgstr "Raster"
@@ -22144,6 +22289,8 @@ msgstr "Wateropslag"
 
 #: crates/ui-egui/src/codes.rs
 #: crates/ui-egui/src/coordinates.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/framing_members.rs
 #: crates/ui-egui/src/graphics.rs
 #: crates/ui-egui/src/lineweights.rs
@@ -22702,6 +22849,9 @@ msgid "RotZ (degrees)"
 msgstr "RotZ (graden)"
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+#: crates/ui-egui/src/archicad/transform.rs
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/underlay.rs
 #: crates/ui-rune/src/object/tools/edit.rs
@@ -22729,6 +22879,7 @@ msgstr "Onderlegger roteren: klik op een punt van de lijn waarnaartoe gedraaid w
 msgid "Rotate Underlay: click the centre of rotation (Esc to stop)"
 msgstr "Onderlegger roteren: klik op het rotatiemiddelpunt (Esc om te stoppen)"
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Rotate a Copy"
 msgstr ""
@@ -22736,6 +22887,10 @@ msgstr ""
 #: crates/ui-egui/src/lib.rs
 msgid "Rotate after placement"
 msgstr "Roteren na plaatsing"
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Rotate along path"
+msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Rotate local X / Y / Z (degrees)"
@@ -22833,6 +22988,10 @@ msgstr "Rotatie Y"
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Rotation Z"
 msgstr "Rotatie Z"
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Rotation of copies"
+msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 msgid "Round"
@@ -23301,6 +23460,7 @@ msgid "Scan points are unavailable in object views"
 msgstr ""
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/publisher.rs
 #: crates/ui-rune/src/views.rs
 msgid "Schedule"
@@ -23516,6 +23676,7 @@ msgstr "Seconden"
 
 #: crates/core/src/commands.rs
 #: crates/model/src/schedule.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/underlay.rs
@@ -23924,6 +24085,8 @@ msgstr "Selecteer eerst wat er gekopieerd moet worden."
 msgid "Select what {} takes first."
 msgstr "Selecteer eerst waarop {} werkt."
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Selected"
 msgstr ""
@@ -24077,8 +24240,32 @@ msgstr "Instellen voor dit project"
 msgid "Set it too"
 msgstr "Ook instellen"
 
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Set the angular increment."
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Set the diagonal of one grid cell."
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Set the distance between copies."
+msgstr ""
+
 #: crates/ui-egui/src/editor/connectors.rs
 msgid "Set the pipe connection, flow and diameter"
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Set the total height."
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Set the vertical increment."
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "Set the vertical offset between copies."
 msgstr ""
 
 #: crates/ui-egui/src/editor/sketch.rs
@@ -24459,6 +24646,7 @@ msgstr ""
 msgid "Show all"
 msgstr ""
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Show all in 3D"
 msgstr ""
@@ -24532,10 +24720,15 @@ msgstr ""
 msgid "Show one object view at a time"
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Show operators"
+msgstr ""
+
 #: crates/ui-egui/src/lib.rs
 msgid "Show or hide the palettes, and pick the interface's language"
 msgstr "De paletten tonen of verbergen, en de taal van de interface kiezen"
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Show selection in 3D"
 msgstr ""
@@ -25194,6 +25387,11 @@ msgstr ""
 msgid "Source definition only. Calculation rules are unavailable."
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
+msgid "Source path"
+msgstr ""
+
 #: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Source scale"
 msgstr ""
@@ -25409,6 +25607,10 @@ msgstr "Naam van het hoogtepeiltype"
 #: crates/ui-egui/src/standards.rs
 msgid "Spot elevations owned by this standard"
 msgstr "Hoogtepeilen die bij deze norm horen"
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Spread"
+msgstr ""
 
 #: crates/ui-egui/src/railingtype.rs
 msgid "Spread evenly"
@@ -25716,6 +25918,7 @@ msgid "Step"
 msgstr "Stap"
 
 #: crates/ui-egui/src/archicad/actions.rs
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
 msgid "Step (mm)"
 msgstr ""
 
@@ -25800,7 +26003,6 @@ msgid "Stop the script running"
 msgstr "Het lopende script stoppen"
 
 #: crates/ui-egui/src/drawing_manager.rs
-#: crates/ui-egui/src/select_title_block.rs
 msgid "Store Drawing in Project file"
 msgstr ""
 
@@ -27248,6 +27450,10 @@ msgstr "De hoogte wordt gemeten vanaf de trapneus of de vloer. Een zijdelingse v
 msgid "The interface's lettering, made darker or lighter where it would not read at 4.5:1 on the panels"
 msgstr "De letters van de interface, donkerder of lichter gemaakt waar ze niet leesbaar zouden zijn bij 4,5:1 op de panelen"
 
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "The interval does not fit. Extend the range."
+msgstr ""
+
 #: crates/ui-egui/src/cowork/chat.rs
 msgid "The key stays on this computer: the request is made from here. The answer holds for this session; File > Settings > Co-Work keeps a standing one."
 msgstr "De sleutel blijft op deze computer: het verzoek wordt vanaf hier gedaan. Het antwoord geldt voor deze sessie; onder Bestand > Instellingen > Co-Work kun je een blijvend antwoord instellen."
@@ -27517,6 +27723,7 @@ msgid "The project changed while this window was open: Cancel, and open it again
 msgstr "Het project is gewijzigd terwijl dit venster open stond: annuleer en open het opnieuw."
 
 #: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/select_title_block.rs
 msgid "The project changed. Check the drawings and try again."
 msgstr ""
 
@@ -27930,6 +28137,11 @@ msgstr "De weergave ziet het werkvlak op de kant: schets in een weergave die het
 #: crates/ui-egui/src/phasing.rs
 msgid "The view shows"
 msgstr "De weergave toont"
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+#: crates/ui-egui/src/archicad/multiply.rs
+msgid "The view, selection or project changed. Start Multiply again."
+msgstr ""
 
 #: crates/ui-egui/src/electrical.rs
 #: crates/ui-rune/src/discipline/electrical.rs
@@ -28804,6 +29016,10 @@ msgstr "Totaal"
 msgid "Total Length"
 msgstr "Totale lengte"
 
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Total height"
+msgstr ""
+
 #: crates/ui-egui/src/filter.rs
 #: crates/ui-rune/src/discipline/subset.rs
 msgid "Total selected items: {}"
@@ -29610,8 +29826,8 @@ msgid "Update Parent and Close"
 msgstr ""
 
 #: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/drawing_manager.rs
-#: crates/ui-egui/src/select_title_block.rs
 msgid "Update Type"
 msgstr ""
 
@@ -29636,6 +29852,10 @@ msgstr "Nu bijwerken"
 #: crates/ui-egui/src/plugins.rs
 msgid "Update settings"
 msgstr "Update-instellingen"
+
+#: crates/ui-egui/src/drawing_manager/updates.rs
+msgid "Update status"
+msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
 msgid "Update the detail in its parent and keep editing"
@@ -29734,6 +29954,10 @@ msgstr ""
 
 #: crates/ui-egui/src/codes.rs
 msgid "Use the Code's Measurement"
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Use the longer arc"
 msgstr ""
 
 #: crates/ui-egui/src/editor/exists.rs
@@ -29907,6 +30131,14 @@ msgstr "Verticale stijl"
 #: crates/ui-rune/src/messages.rs
 msgid "Vertical Mullions"
 msgstr "Verticale stijlen"
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Vertical displacement"
+msgstr ""
+
+#: crates/ui-egui/src/archicad/multiply/dialog.rs
+msgid "Vertical increment"
+msgstr ""
 
 #: crates/ui-rune/src/discipline/curtain.rs
 msgid "Vertical mullions"
@@ -30304,6 +30536,7 @@ msgstr "WC"
 msgid "Waist thickness"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/owners.rs
 #: crates/ui-egui/src/find_select/query.rs
 msgid "Wait for the view to finish drawing"
 msgstr ""
@@ -31237,6 +31470,7 @@ msgstr "Uitzoomen"
 msgid "Zoom to Fit"
 msgstr "Passend zoomen"
 
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Zoom to selection"
 msgstr ""
@@ -36491,4 +36725,7 @@ msgstr "Boven"
 #~ msgstr "Selectie van wand aftrekken"
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #~ msgid "Update"
+#~ msgstr ""
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#~ msgid "Drawing Name"
 #~ msgstr ""

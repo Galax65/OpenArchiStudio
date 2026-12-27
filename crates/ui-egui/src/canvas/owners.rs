@@ -7,6 +7,8 @@ use crate::{BimApp, Sheet, Status};
 use egui::Context;
 use openarchistudio_core::inquiry;
 use openarchistudio_core::model::{Id, Model};
+use openarchistudio_core::view3d::{Caps, Scene};
+use openarchistudio_core::{graphics::Look, render::Drawing};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
@@ -74,23 +76,123 @@ fn draw((m, level, ceiling): Draw, cancel: &Cancel) -> Option<Owners> {
     (!cancel.cancelled()).then_some(owners)
 }
 
+#[derive(Clone)]
+enum Source {
+    Scene(Arc<Scene>, Option<Arc<Caps>>),
+    Document(Arc<Drawing>),
+}
+
+#[derive(Clone)]
+struct Spatial {
+    model: Arc<Model>,
+    view: Option<Id>,
+    source: Source,
+}
+
+impl Spatial {
+    fn new(app: &BimApp, model: Arc<Model>) -> Option<Self> {
+        let view = app.layer_id();
+        let source = if let Some(id) = app.vector_document() {
+            Source::Document(app.paper.owners(&app.session.model, id)?)
+        } else {
+            let (scene, caps) = app.orbit.selection_scene(&model, view)?;
+            Source::Scene(scene, caps)
+        };
+        Some(Self { model, view, source })
+    }
+
+    fn ids(self, cancel: &Cancel) -> Option<BTreeSet<Id>> {
+        let ids = match self.source {
+            Source::Document(page) => page.owners.iter().flatten().copied().collect(),
+            Source::Scene(scene, caps) => {
+                let look = Look::of_3d_view(&self.model, self.view);
+                crate::find_select::scene_ids(&scene, caps.as_deref(), &look, cancel)
+            }
+        };
+        let ids = ids.into_iter().filter(|&id| self.view.is_none_or(|v| self.model.layer_visible(v, id))).collect();
+        (!cancel.cancelled()).then_some(ids)
+    }
+
+    // Panning and changing the zoom alone keep the same scene.
+    fn current(&self, app: &mut BimApp) -> bool {
+        if app.sheet != Sheet::View3D || app.layer_id() != self.view || !Arc::ptr_eq(&self.model, &app.view_model()) {
+            return false;
+        }
+        match (&self.source, app.vector_document()) {
+            (Source::Document(page), Some(id)) => app.paper.owners(&app.session.model, id).is_some_and(|p| Arc::ptr_eq(&p, page)),
+            (Source::Scene(scene, caps), None) => app
+                .orbit
+                .selection_scene(&self.model, self.view)
+                .is_some_and(|(s, c)| Arc::ptr_eq(scene, &s) && caps.as_ref().map(Arc::as_ptr) == c.as_ref().map(Arc::as_ptr)),
+            _ => false,
+        }
+    }
+}
+
+struct Instances {
+    params: Value,
+    selection: Vec<Id>,
+    input: Spatial,
+    worker: Option<Latest<Spatial, BTreeSet<Id>>>,
+}
+
 #[derive(Default)]
 pub(crate) struct PlanQueries {
     pending: Option<Pending>,
     worker: Option<Latest<Draw, Owners>>,
+    instances: Option<Instances>,
 }
 
 impl PlanQueries {
     pub(crate) fn unsent(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| !p.sent)
+        self.pending.as_ref().is_some_and(|p| !p.sent) || self.instances.as_ref().is_some_and(|p| p.worker.is_none())
     }
 
     pub(crate) fn busy(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.instances.is_some()
     }
 }
 
 impl BimApp {
+    pub(crate) fn scene_instances(&mut self, model: Arc<Model>, params: Value) {
+        self.plan_queries = Default::default();
+        let Some(input) = Spatial::new(self, model) else {
+            self.status = Status { text: t("Wait for the view to finish drawing").into(), error: true };
+            return;
+        };
+        if cfg!(test) {
+            if let Some(ids) = input.ids(&Cancel::default()) {
+                self.apply_instances(params, Some(&ids));
+            }
+        } else {
+            self.plan_queries.instances = Some(Instances { params, selection: self.selection.clone(), input, worker: None });
+        }
+    }
+
+    fn poll_instances(&mut self, ctx: &Context, mut pending: Instances) {
+        if self.opening_busy()
+            || self.selection != pending.selection
+            || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            || !pending.input.current(self)
+        {
+            return;
+        }
+        let worker = pending.worker.get_or_insert_with(|| {
+            let wake = ctx.clone();
+            let work = Latest::new(Spatial::ids, move || wake.request_repaint());
+            work.request(pending.input.clone());
+            work
+        });
+        if let Some(error) = worker.start().err().or_else(|| worker.take_error()) {
+            self.status = Status { text: error, error: true };
+        } else if let Some(ids) = worker.take() {
+            self.apply_instances(pending.params, Some(&ids));
+        } else {
+            self.plan_queries.instances = Some(pending);
+            ctx.request_repaint_after(std::time::Duration::from_millis(32));
+        }
+    }
+
     pub(crate) fn plan_instances(&mut self, model: Arc<Model>, level: Id, ceiling: bool, params: Value) {
         self.query_plan(model, level, ceiling, Action::Instances(params));
     }
@@ -111,6 +213,7 @@ impl BimApp {
     }
 
     fn query_plan(&mut self, model: Arc<Model>, level: Id, ceiling: bool, action: Action) {
+        self.plan_queries.instances = None;
         if let Some(owners) = self.canvas.drawing.complete_plan(&model, level, ceiling).cloned() {
             self.finish_query(level, action, &owners);
             return;
@@ -171,6 +274,10 @@ impl BimApp {
     }
 
     pub(crate) fn poll_plan_query(&mut self, ctx: &Context) {
+        if let Some(pending) = self.plan_queries.instances.take() {
+            self.poll_instances(ctx, pending);
+            return;
+        }
         let Some(mut pending) = self.plan_queries.pending.take() else { return };
         // No late result may change selection or zoom after the user edits,
         // hides an item temporarily, switches tabs or picks something else.

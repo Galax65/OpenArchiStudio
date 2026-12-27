@@ -146,6 +146,83 @@ fn apply_palette(h: &mut Harness<'static, BimApp>, button: &str) {
     panic!("still finding elements");
 }
 
+// Only the first two walls belong to the tested view. The others are on a
+// hidden layer, suppressed by a filter, beyond the crop or one story up.
+fn dispersed_walls(three: bool) -> (Harness<'static, BimApp>, Vec<Id>) {
+    let mut h = app(r#"wall {"points":[[0,0],[1500,0]]}
+wall {"points":[[75000,0],[77000,0]]}
+wall {"points":[[15000,0],[17000,0]]}
+wall {"points":[[30000,0],[32000,0]],"type":"Interior - 100mm"}
+wall {"points":[[110000,0],[112000,0]]}
+wall {"points":[[45000,0],[47000,0]],"level":"Level 2"}"#);
+    let walls = ids(&h, "wall");
+    let s = &mut h.state_mut().session;
+    let level = s.model.levels()[0].0;
+    let view = if three { json!("{3D}") } else { json!(level) };
+    s.execute("layers", &json!({"view":view,"combination":1,"layer":10,"ids":[walls[2]]})).unwrap();
+    s.execute("filter", &json!({"name":"Thin","categories":["walls"],"rules":[{"field":"Type","op":"equals","value":"Interior - 100mm"}]}))
+        .unwrap();
+    s.execute("graphics", &json!({"view":view,"filters":[{"filter":"Thin","hidden":true}]})).unwrap();
+    if three {
+        s.execute("section_box", &json!({"min":[-500,-500,-50],"max":[82000,500,1300]})).unwrap();
+        h.state_mut().open_3d(None);
+    } else {
+        s.execute("crop", &json!({"view":level,"region":[[-500,-2000],[82000,2000]]})).unwrap();
+    }
+    h.run();
+    (h, walls)
+}
+
+#[test]
+fn find_select_plan_keeps_offscreen_walls_but_respects_the_floor_crop_layers_and_filters() {
+    let (mut h, walls) = dispersed_walls(false);
+    let undo = h.state().session.undo_len();
+    let level = h.state().plan_level().unwrap();
+    h.state_mut().canvas.show(level, P2(0., -500.), P2(1500., 500.));
+    h.state_mut().open_find_select();
+    h.run();
+    assert!(h.state().screen(P2(75000., 0.)).x > 1280.);
+    apply_palette(&mut h, "+");
+    assert_eq!(h.state().selection, walls[..2]);
+    h.state_mut().canvas.show(level, P2(73000., -1000.), P2(79000., 1000.));
+    h.run();
+    assert!(h.state().screen(P2(1500., 0.)).x < 0.);
+    apply_palette(&mut h, "−");
+    assert!(h.state().selection.is_empty());
+    h.state_mut().selection = vec![walls[1]];
+    h.state_mut().select_all_instances();
+    assert_eq!(h.state().selection, walls[..2]);
+    assert_eq!(h.state().session.undo_len(), undo);
+}
+
+#[test]
+fn find_select_3d_and_instances_share_the_entire_cut_while_panned_and_isolated() {
+    let (mut h, walls) = dispersed_walls(true);
+    let undo = h.state().session.undo_len();
+    let camera = h.state().orbit.camera.unwrap().pan((0., 0.), (10000., 0.)).zoom(2., (0., 0.));
+    h.state_mut().orbit.camera = Some(camera);
+    h.run();
+    let camera = h.state().orbit.camera.unwrap();
+    assert!(camera.project([75000., 0., 500.]).0 > f64::from(camera.width));
+    h.state_mut().selection = vec![walls[0]];
+    h.state_mut().select_all_instances();
+    assert_eq!(h.state().selection, walls[..2]);
+    h.state_mut().selection.clear();
+    h.state_mut().open_find_select();
+    h.run();
+    apply_palette(&mut h, "+");
+    assert_eq!(h.state().selection, walls[..2]);
+    h.state_mut().selection = vec![walls[1]];
+    h.state_mut().temp_isolate(false);
+    h.state_mut().selection.clear();
+    h.run();
+    apply_palette(&mut h, "+");
+    assert_eq!(h.state().selection, [walls[1]]);
+    apply_palette(&mut h, "−");
+    assert!(h.state().selection.is_empty());
+    assert_eq!(h.state().session.undo_len(), undo);
+}
+
 // The same palette is left open while the active view and its temporary visibility change.
 #[test]
 fn find_select_adds_and_subtracts_only_visible_elements_on_plan_and_in_3d() {

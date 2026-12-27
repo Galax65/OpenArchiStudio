@@ -87,6 +87,7 @@ pub enum Step {
     },
     /// A key pressed and let go, with its modifiers.
     Key(egui::Key, Modifiers),
+    Tap(Modifiers),
     Text(String),
     /// The primary button pressed and let go where the pointer is.
     Click,
@@ -173,6 +174,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 let v = numbers(3)?;
                 Step::Hover { dx: v[0] as f32, dy: v[1] as f32, frames: count(v[2])? }
             }
+            "key" if matches!(rest, "Ctrl" | "Ctrl+Alt") => Step::Tap(Modifiers { ctrl:true, command:true, alt:rest=="Ctrl+Alt", ..Modifiers::NONE }),
             "key" if !rest.is_empty() => {
                 let Ok(c) = crate::shortcuts::parse_binding(rest) else {
                     return Err(bad("a key such as Escape, W or Ctrl+G expected"));
@@ -450,6 +452,10 @@ impl Bench {
                     self.pointer = Some(pointer + vec2(dx, dy));
                     self.finish(None);
                 }
+            }
+            Step::Tap(modifiers) => {
+                self.events.extend([Event::ModifiersChanged(modifiers), Event::ModifiersChanged(Modifiers::NONE)]);
+                self.finish(None);
             }
             Step::Key(key, modifiers) => {
                 if self.progress > 0 {

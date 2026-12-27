@@ -1843,6 +1843,10 @@ pub fn hint_for_label(label: &str) -> Vec<String> {
     live().read().ok().and_then(|live| live.as_ref().map(|s| s.hints(&def.id, 2))).unwrap_or_default()
 }
 
+pub(crate) fn hint_for_action(id: &str) -> String {
+    live().read().ok().and_then(|live| live.as_ref().map(|s| s.hints(id, 2))).unwrap_or_default().join(", ")
+}
+
 // ---------------------------------------------------------------------------------------------
 // Files
 
@@ -3082,7 +3086,7 @@ impl BimApp {
             "Paint" => self.set_tool(Tool::Paint),
             "Move" => self.set_tool(Tool::Move(None)),
             "Copy" => self.set_tool(Tool::Copy(None)),
-            "Rotate" => self.set_tool(Tool::Rotate { centre: P2(0.0, 0.0), start: None, place: false }),
+            "Rotate" => self.set_tool(Tool::Rotate { centre: P2(0.0, 0.0), start: None, place: self.pick_rotation_centre() }),
             "Scale" => self.set_tool(Tool::Scale(crate::scale::Step::Choose)),
             "Mirror Pick Axis" => self.set_tool(Tool::Mirror { draw: false, start: None }),
             "Mirror Draw Axis" => self.set_tool(Tool::Mirror { draw: true, start: None }),

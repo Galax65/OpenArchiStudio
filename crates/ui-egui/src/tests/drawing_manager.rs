@@ -20,7 +20,7 @@ fn plans() -> Harness<'static, BimApp> {
 fn wait(h: &mut Harness<BimApp>) {
     h.step();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while h.state().drawing_manager.busy() {
+    while h.state().drawing_manager.busy() || h.query_all_by_label("Checking drawings…").next().is_some() {
         assert!(std::time::Instant::now() < until, "the drawing request didn't finish");
         std::thread::sleep(std::time::Duration::from_millis(3));
         h.step();
@@ -47,6 +47,12 @@ fn manager(h: &mut Harness<BimApp>, id: Id) {
     h.state_mut().act(Action::DrawingManager);
     h.state_mut().selection.clear();
     wait(h);
+}
+
+fn manager_change(h: &mut Harness<BimApp>, label: &str) {
+    choose(h, "Drawing Settings");
+    choose(h, label);
+    choose(h, "OK");
 }
 
 fn settings(h: &mut Harness<BimApp>, id: Id) {
@@ -98,6 +104,22 @@ fn drawing_manager_dialog_defers_edits_and_saves_scale_with_mode_in_one_step() {
 }
 
 #[test]
+fn drawing_manager_dialog_checks_the_placement_without_an_edit() {
+    let mut h = plans();
+    let v = ids(&h, "viewport");
+    let history = h.state().session.history().len();
+    settings(&mut h, v[0]);
+    assert!(h.query_all_by_label("Not checked yet").next().is_some());
+    choose(&mut h, "Check Status");
+    assert!(h.query_all_by_label("Up to date").next().is_some() || h.query_all_by_label("Not Loaded").next().is_some());
+    choose(&mut h, "Manual");
+    choose(&mut h, "Automatic");
+    choose(&mut h, "OK");
+    assert_eq!(h.state().session.history().len(), history);
+    assert_eq!(stored(&h, v[0]), (false, false));
+}
+
+#[test]
 fn drawing_manager_dialog_for_a_sheet_image_can_embed_an_external_picture() {
     let path = std::env::temp_dir().join(format!("openarchistudio-ui-sheet-picture-{}.png", std::process::id()));
     let view = openarchistudio_core::render::View { angle: 0.0, scale: 1.0, cx: 0.0, cy: 0.0, width: 9, height: 7 };
@@ -132,14 +154,21 @@ fn drawing_manager_selected_copy_and_group_have_separate_undo_steps() {
     manager(&mut h, v[0]);
     choose(&mut h, "Check Status");
     assert_eq!(h.state().session.history().len(), history);
-    choose(&mut h, "Manual");
+    manager_change(&mut h, "Manual");
     assert_eq!(stored(&h, v[0]), (true, true));
     assert_eq!(stored(&h, v[1]), (false, false));
     assert_eq!(h.state().session.history().len(), history + 1);
     choose(&mut h, "Select layout drawings");
-    choose(&mut h, "Store Drawing in Project file");
-    assert_eq!(stored(&h, v[1]), (false, true));
+    choose(&mut h, "Drawing Settings");
     choose(&mut h, "Manual");
+    choose(&mut h, "Cancel");
+    assert_eq!(h.state().session.history().len(), history + 1);
+    assert_eq!(stored(&h, v[1]), (false, false));
+    manager_change(&mut h, "Store Drawing in Project file");
+    assert_eq!(stored(&h, v[1]), (false, true));
+    assert_eq!(stored(&h, v[0]), (true, true));
+    assert_eq!(h.state().session.history().len(), history + 2);
+    manager_change(&mut h, "Manual");
     assert_eq!(stored(&h, v[1]), (true, true));
     h.state_mut().exec("undo", &json!({})).unwrap();
     wait(&mut h);
@@ -148,8 +177,79 @@ fn drawing_manager_selected_copy_and_group_have_separate_undo_steps() {
     h.state_mut().exec("redo", &json!({})).unwrap();
     wait(&mut h);
     assert_eq!(stored(&h, v[1]), (true, true));
-    choose(&mut h, "Automatic");
+    manager_change(&mut h, "Automatic");
     assert!(!stored(&h, v[0]).0 && !stored(&h, v[1]).0);
+}
+
+#[test]
+fn drawing_manager_batch_applies_only_explicit_settings_and_preserves_a_manual_snapshot() {
+    let mut h = plans();
+    let v = ids(&h, "viewport");
+    manager(&mut h, v[0]);
+    manager_change(&mut h, "Manual");
+    let before = stored(&h, v[0]);
+    assert_eq!(before, (true, true));
+    let snapshot = |h: &Harness<BimApp>| {
+        let Some(Element::Viewport(v)) = h.state().session.model.elements.get(v[0]) else { panic!("no viewport") };
+        v.drawing.as_ref().unwrap().data().to_owned()
+    };
+    let frozen = snapshot(&h);
+    h.state_mut().exec("wall", &json!({"points":[[2300,0],[2300,2100]]})).unwrap();
+    wait(&mut h);
+    let history = h.state().session.history().len();
+    choose(&mut h, "Select layout drawings");
+    choose(&mut h, "Drawing Settings");
+    choose(&mut h, "Automatic");
+    choose(&mut h, "Reset");
+    choose(&mut h, "OK");
+    assert_eq!(h.state().session.history().len(), history);
+    manager_change(&mut h, "Store Drawing in Project file");
+    assert_eq!(snapshot(&h), frozen);
+    assert_eq!(stored(&h, v[0]), before);
+    assert_eq!(stored(&h, v[1]), (false, true));
+    choose(&mut h, "Drawing Settings");
+    choose(&mut h, "Automatic");
+    choose(&mut h, "Store Drawing in Project file");
+    choose(&mut h, "OK");
+    assert_eq!(h.state().session.history().len(), history + 2);
+    for id in &v {
+        assert_eq!(stored(&h, *id), (false, false));
+    }
+    h.state_mut().exec("undo", &json!({})).unwrap();
+    wait(&mut h);
+    assert_eq!(snapshot(&h), frozen);
+    assert_eq!(stored(&h, v[0]), before);
+    assert_eq!(stored(&h, v[1]), (false, true));
+}
+
+#[test]
+fn drawing_manager_settings_leave_the_open_view_and_canvas_selection_in_place() {
+    let mut h = plans();
+    let v = ids(&h, "viewport");
+    let wall = ids(&h, "wall")[0];
+    let level = ids(&h, "level")[0];
+    h.state_mut().open_sheet(Sheet::Plan(level));
+    manager(&mut h, v[0]);
+    h.state_mut().selection = vec![wall];
+    choose(&mut h, "Drawing Settings");
+    assert_eq!(h.state().sheet, Sheet::Plan(level));
+    assert_eq!(h.state().selection, [wall]);
+    choose(&mut h, "Cancel");
+    assert_eq!(h.state().selection, [wall]);
+}
+
+#[test]
+fn drawing_manager_stale_settings_never_apply_to_a_new_revision() {
+    let mut h = plans();
+    let v = ids(&h, "viewport");
+    manager(&mut h, v[0]);
+    choose(&mut h, "Drawing Settings");
+    choose(&mut h, "Manual");
+    h.state_mut().exec("modify", &json!({"id":v[0], "angle":90})).unwrap();
+    h.step();
+    assert!(h.state().select_title_block.is_none());
+    assert!(h.state().status.error);
+    assert_eq!(stored(&h, v[0]), (false, false));
 }
 
 #[test]
@@ -158,7 +258,7 @@ fn drawing_manager_updates_only_the_selected_placement_of_a_changed_view() {
     let v = ids(&h, "viewport");
     manager(&mut h, v[0]);
     choose(&mut h, "Select layout drawings");
-    choose(&mut h, "Manual");
+    manager_change(&mut h, "Manual");
     let ink = |h: &Harness<BimApp>, id| {
         let Some(Element::Viewport(v)) = h.state().session.model.elements.get(id) else { panic!("no viewport") };
         v.drawing.as_ref().unwrap().data().to_owned()
@@ -205,9 +305,9 @@ fn drawing_manager_linked_picture_can_use_only_the_file_and_be_stored_again() {
     h.state_mut().image_path(&path, true);
     let id = ids(&h, "image")[0];
     manager(&mut h, id);
-    choose(&mut h, "Store Drawing in Project file");
+    manager_change(&mut h, "Store Drawing in Project file");
     assert_eq!(stored(&h, id), (false, false));
-    choose(&mut h, "Store Drawing in Project file");
+    manager_change(&mut h, "Store Drawing in Project file");
     assert_eq!(stored(&h, id), (false, true));
     choose(&mut h, "Update Drawings");
     assert_eq!(stored(&h, id), (false, true));

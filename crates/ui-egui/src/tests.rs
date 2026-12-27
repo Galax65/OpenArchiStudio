@@ -2648,7 +2648,10 @@ fn rotate_turns_the_selection_about_its_middle() {
     let mut h = wide(r#"wall {"points": [[0, 0], [4000, 0]]}"#);
     click(&mut h, P2(3000.0, 0.0));
     press(&mut h, "Rotate");
-    // From the middle of the wall: the angle's start along it, its end a quarter turn round.
+    // Pick the middle, then a point along the wall and a point a quarter turn round.
+    assert!(matches!(h.state().tool, Tool::Rotate { place: true, .. }), "{:?}", h.state().tool);
+    click(&mut h, P2(2000.0, 0.0));
+    assert!(matches!(h.state().tool, Tool::Rotate { centre: P2(2000., 0.), place: false, start: None }), "{:?}", h.state().tool);
     click(&mut h, P2(4000.0, 0.0));
     click(&mut h, P2(2000.0, 1000.0));
     assert_eq!(walls(&h), [(P2(2000.0, -2000.0), P2(2000.0, 2000.0))]);
@@ -4634,6 +4637,7 @@ fn rotating_a_camera_about_its_eye_keeps_the_eye_and_turns_the_target() {
     let camera = ids(&h, "view3d")[0];
     click(&mut h, P2(5000.0, 5000.0));
     press(&mut h, "Rotate");
+    click(&mut h, P2(5000.0, 5000.0));
     click(&mut h, P2(6000.0, 5000.0));
     click(&mut h, P2(5000.0, 6000.0));
     let cam = field(&h, camera, "camera");
@@ -4664,6 +4668,7 @@ fn rotate_snaps_the_angle_s_start_and_end_to_what_is_drawn() {
     click(&mut h, P2(2000.0, 3000.0));
     press(&mut h, "Rotate");
     // About the wall's middle, from near one of the box's corners to near another: the rays run to the corners themselves.
+    click(&mut h, P2(2000.0, 3000.0));
     click(&mut h, P2(8030.0, 25.0));
     click(&mut h, P2(8030.0, 5975.0));
     let w = h.state().session.model.wall(wall).cloned().unwrap();
@@ -4678,7 +4683,8 @@ fn rotate_takes_an_angle_typed_over_the_view() {
     let wall = ids(&h, "wall").into_iter().find(|id| h.state().session.model.wall(*id).is_some_and(|w| w.start == P2(0.0, 0.0))).unwrap();
     click(&mut h, P2(4000.0, 0.0));
     press(&mut h, "Rotate");
-    // As Revit takes it: typed straight away (or after the start's click), Enter turns by it.
+    // A numeric angle can be given immediately after the pivot.
+    click(&mut h, P2(4000.0, 0.0));
     h.event(Event::Text("-90".into()));
     h.run();
     assert!(matches!(h.state().tool, Tool::Rotate { .. }), "typing is no shortcut here: {:?}", h.state().tool);

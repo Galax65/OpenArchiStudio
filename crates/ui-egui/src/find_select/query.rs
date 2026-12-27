@@ -69,22 +69,36 @@ pub(crate) fn reaches(p: [P3; 3], (lo, hi): (P3, P3)) -> bool {
 
 /// Search the entire view, irrespective of zoom and occlusion, just as
 /// a plan query does. Hidden parts and geometry outside its cut do not count.
-fn scene_ids(scene: &Scene, caps: Option<&Caps>, look: &graphics::Look, cancel: &crate::view_worker::Cancel) -> Vec<Id> {
+pub(crate) fn scene_ids(scene: &Scene, caps: Option<&Caps>, look: &graphics::Look, cancel: &crate::view_worker::Cancel) -> Vec<Id> {
     let cut = look.section_box();
     let mut ids = Vec::new();
     for span in &scene.spans {
         if cancel.cancelled() {
-            break;
+            return vec![];
         }
-        if look.shows(span.id)
-            && span.at.clone().any(|i| scene.tris.get(i).is_some_and(|t| t.seen_in(look) && cut.is_none_or(|b| reaches(t.p, b))))
-        {
-            ids.push(span.id);
+        if !look.shows(span.id) || cut.is_some_and(|b| !span.bounds_overlap(b)) {
+            continue;
+        }
+        for i in span.at.clone() {
+            if i.is_multiple_of(512) && cancel.cancelled() {
+                return vec![];
+            }
+            if scene.tris.get(i).is_some_and(|t| t.seen_in(look) && cut.is_none_or(|b| reaches(t.p, b))) {
+                ids.push(span.id);
+                break;
+            }
         }
     }
     // A cut can lie entirely inside a solid, showing only its cap.
     if let Some(caps) = caps.filter(|_| cut.is_some()) {
-        ids.extend(caps.tris.iter().filter(|t| look.shows(t.owner)).map(|t| t.owner));
+        for tri in &caps.tris {
+            if cancel.cancelled() {
+                return vec![];
+            }
+            if ids.last() != Some(&tri.owner) && look.shows(tri.owner) {
+                ids.push(tri.owner);
+            }
+        }
     }
     ids
 }
