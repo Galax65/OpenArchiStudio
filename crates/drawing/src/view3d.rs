@@ -1738,8 +1738,6 @@ struct Projected {
 }
 
 impl Scene {
-    /// The box each of `ids` takes in the scene, from its triangles: another person's selection, outlined in a Co-Work session's
-    /// 3D view. An element the scene doesn't draw has none.
     /// The box round every triangle of the scene: what the 3D view draws its work plane over, without making the model's solids
     /// again ([`Model::model_box`]). None for a scene of nothing.
     pub fn bounds(&self) -> Option<(P3, P3)> {
@@ -1755,20 +1753,28 @@ impl Scene {
         self.spans.iter().map(|s| s.id)
     }
 
+    /// The box each of `ids` takes in the scene, round its triangles: what moves in a tool's preview, another person's selection
+    /// outlined in a Co-Work session's 3D view. An element the scene doesn't draw has none. Read from the elements' spans, which
+    /// hold those boxes in the order of ids: a preview asks on every frame, and a big scene has millions of triangles.
     pub fn boxes(&self, ids: &HashSet<Id>) -> BTreeMap<Id, (P3, P3)> {
-        let mut out: BTreeMap<Id, (P3, P3)> = BTreeMap::new();
-        if ids.is_empty() {
-            return out;
-        }
-        for t in self.tris.iter().filter(|t| ids.contains(&t.owner)) {
-            let (lo, hi) = out.entry(t.owner).or_insert(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]));
-            for p in &t.p {
-                for i in 0..3 {
-                    (lo[i], hi[i]) = (lo[i].min(p[i]), hi[i].max(p[i]));
+        let found = |id: &Id| {
+            let span = self.spans.get(self.spans.binary_search_by_key(id, |s| s.id).ok()?)?;
+            (!span.at.is_empty()).then_some((*id, (span.bounds[0], span.bounds[1])))
+        };
+        let boxes: BTreeMap<Id, (P3, P3)> = ids.iter().filter_map(found).collect();
+        // Their twin, which tests hold them to: the boxes of the triangles.
+        #[cfg(any(test, feature = "oracles"))]
+        if crate::oracles::held() {
+            let mut walked: BTreeMap<Id, (P3, P3)> = BTreeMap::new();
+            for t in self.tris.iter().filter(|t| ids.contains(&t.owner)) {
+                let (lo, hi) = walked.entry(t.owner).or_insert(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]));
+                for (k, v) in t.p.iter().flat_map(|p| p.iter().enumerate()) {
+                    (lo[k], hi[k]) = (lo[k].min(*v), hi[k].max(*v));
                 }
             }
+            assert_eq!(boxes, walked, "the spans' boxes aren't those round their elements' triangles");
         }
-        out
+        boxes
     }
 
     // The scene is shared by views. Only split its construction planes

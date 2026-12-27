@@ -4,13 +4,16 @@ use openarchistudio_core::testing::random::Dice;
 use openarchistudio_core::testing::random::edit;
 use openarchistudio_core::view3d::AZIMUTH;
 use openarchistudio_core::view3d::ELEVATION;
+use openarchistudio_core::view3d::P3;
 use openarchistudio_core::view3d::Scene;
 use openarchistudio_core::view3d::Tri;
 use openarchistudio_core::view3d::update::*;
 use serde_json::Value;
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// That `a`, a scene brought up to date, is `b`, the whole scene made again: the same triangles, faces, normals, textures'
@@ -43,6 +46,11 @@ fn same(a: &Scene, b: &Scene, what: &str) {
     assert!(a.faces == b.faces, "{what}: faces");
     assert!(a.smooth == b.smooth, "{what}: smooth normals");
     assert_eq!(a.spans, b.spans, "{what}: spans");
+    let all: HashSet<Id> = a.spans.iter().map(|s| s.id).chain([999_999]).collect();
+    let boxes = a.boxes(&all);
+    assert_eq!(boxes, boxed_by_triangles(a, &all), "{what}: the boxes read from the spans");
+    assert_eq!(boxes, b.boxes(&all), "{what}: boxes");
+    assert!(!boxes.contains_key(&999_999), "{what}: a box of nothing the scene draws");
     assert_eq!((&a.masses, &a.levels), (&b.masses, &b.levels), "{what}: masses and levels");
     let (mut there, mut back) = (HashMap::new(), HashMap::new());
     for (k, (p, q)) in a.planes.iter().zip(&b.planes).enumerate() {
@@ -60,6 +68,21 @@ fn same(a: &Scene, b: &Scene, what: &str) {
     }
     let cam = b.fit(AZIMUTH, ELEVATION, 240, 180);
     assert!(a.render(&cam, &[]).png() == b.render(&cam, &[]).png(), "{what}: the picture");
+}
+
+/// The box round each of `ids`' triangles, found from the triangles themselves (after BIMCraft's test, MIT, commit 53731480ee5f):
+/// what [`Scene::boxes`] reads from the elements' spans, for a tool's preview to ask on every frame.
+fn boxed_by_triangles(scene: &Scene, ids: &HashSet<Id>) -> BTreeMap<Id, (P3, P3)> {
+    let mut out: BTreeMap<Id, (P3, P3)> = BTreeMap::new();
+    for t in scene.tris.iter().filter(|t| ids.contains(&t.owner)) {
+        let (lo, hi) = out.entry(t.owner).or_insert(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]));
+        for p in &t.p {
+            for i in 0..3 {
+                (lo[i], hi[i]) = (lo[i].min(p[i]), hi[i].max(p[i]));
+            }
+        }
+    }
+    out
 }
 
 /// Runs `cmd` and holds the scene brought up to date to the whole one: the scene after.
