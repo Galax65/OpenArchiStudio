@@ -1110,7 +1110,7 @@ const MAX_PDF_EDGES: usize = 4_000;
 fn pdf_scene(s: &mut Scene, m: &Model, im: &crate::model::PlacedImage, p: P2, window: f64, id: Id) {
     use crate::pdf_in::Item;
     let of = Some(id);
-    let (Some(doc), Some(h)) = (m.pdfs.get(&im.picture), im.height(m)) else { return };
+    let (Some(doc), Some(h)) = (im.source_page(m), im.height(m)) else { return };
     let page = doc.drawing();
     let [pw, ph] = page.size;
     if !(pw > 0.0 && ph > 0.0 && im.width > 0.0 && h > 0.0) {

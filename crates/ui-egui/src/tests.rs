@@ -16,7 +16,9 @@ use openarchistudio_core::sample::SAMPLE;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod drawing_manager;
 mod parameter_precision;
+mod solid_operations;
 
 use crate::context::Action;
 use crate::{BimApp, Sheet, Tab, Tool};

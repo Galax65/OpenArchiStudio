@@ -143,6 +143,9 @@ pub fn take(m: &Model, ix: &Index, bars: &Bars, id: Id, e: &Element) -> Option<T
         Element::Floor(f) => Some(floor_take(m, ix, id, f)),
         _ => None,
     }?;
+    if let Some(result) = crate::solid_results::measures(m, id) {
+        t.volume_m3 = result.volume / 1e9;
+    }
     t.rebar_kg = bars.weight(m, m.guid(id));
     (t.volume_m3.is_finite() && t.formwork_m2.is_finite() && t.rebar_kg.is_finite()).then_some(t)
 }

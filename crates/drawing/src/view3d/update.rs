@@ -232,6 +232,15 @@ pub fn made_again<K: Kept>(kept: &K, before: &Model, after: &Model, cancelled: &
                 let Some(e) = m.elements.get(id) else { continue };
                 if let Some(g) = m.elements.guid(id) {
                     wanted.extend(lookup.referrers(&g));
+                    // A hidden operator can move outside the old extent and still
+                    // change its targets. Follow links even when boxes do not meet.
+                    for (target, links) in m.solid_operations.iter() {
+                        if links.iter().any(|op| op.operator == g)
+                            && let Some(t) = m.elements.id(*target)
+                        {
+                            wanted.insert(t);
+                        }
+                    }
                 }
                 wanted.extend(e.refs().iter().filter_map(|g| after.elements.id(*g)));
             }
@@ -455,6 +464,9 @@ fn copies_of(
     keys: &mut HashMap<ShapeKey, usize>,
     shapes: &mut Vec<Vec<[P3; 3]>>,
 ) -> Vec<(usize, ComponentInstance)> {
+    if m.solid_target(id) {
+        return Vec::new();
+    }
     if let Element::Wall(w) = e {
         return if crate::curtain::pattern(m, w).is_some() { super::curtain_copies(m, id, w, keys, shapes) } else { Vec::new() };
     }

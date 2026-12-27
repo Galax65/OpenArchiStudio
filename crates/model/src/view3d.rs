@@ -157,7 +157,7 @@ impl Default for Tri {
 }
 
 /// The bits of a skin that select the material and its optional texture.
-const TEXTURE: u32 = 0x003f_ffff;
+pub(crate) const TEXTURE: u32 = 0x003f_ffff;
 
 /// The bits of a skin that say which part of a curtain wall it is on, so a view hides and paints panels and mullions apart
 /// though the triangle's owner is their wall, at no cost to a triangle's size.
@@ -247,7 +247,9 @@ impl Frame {
             at(a.1, c.1, z.1),
             at(a.0, c.1, z.1),
         ];
-        for [i, j, k, l] in [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] {
+        // The lower face points down. Its winding determines where an
+        // upward sweep first meets the solid.
+        for [i, j, k, l] in [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] {
             out.push(Tri { p: [v[i], v[j], v[k]], owner, color, tex, curve: None, face: None, vis: 0, part: 0 });
             out.push(Tri { p: [v[i], v[k], v[l]], owner, color, tex, curve: None, face: None, vis: 0, part: 0 });
         }
@@ -1099,7 +1101,14 @@ pub fn solids_and_extremes_among(
                 return None;
             }
             match e {
-                Element::Component(c) => placed.push((id, components.extremes(c))),
+                Element::Component(c) => {
+                    let points = if m.solid_target(id) {
+                        extremes(lazy_solids(m, id, e, &mut components).iter().flat_map(Solid::corners))
+                    } else {
+                        components.extremes(c)
+                    };
+                    placed.push((id, points));
+                }
                 _ => {
                     let own = solids_in_with(m, &[(id, e)], Some(&index), &mut components);
                     if !own.is_empty() {
@@ -1815,8 +1824,31 @@ pub fn solids_in_with(
     index: Option<&walls::Index>,
     components: &mut crate::component_geometry::Components,
 ) -> Vec<Solid> {
+    make_solids(m, elements, index, components, true)
+}
+
+/// Original shape before associative operations. Visibility filters are a
+/// property of the drawing, not of the operands in this construction.
+pub(crate) fn native_solids(m: &Model, id: Id, e: &Element) -> Vec<Solid> {
+    make_solids(m, &[(id, e)], None, &mut crate::component_geometry::Components::new(m), false)
+}
+
+fn make_solids(
+    m: &Model,
+    elements: &[(Id, &Element)],
+    index: Option<&walls::Index>,
+    components: &mut crate::component_geometry::Components,
+    finished: bool,
+) -> Vec<Solid> {
     let mut out = Vec::new();
     for &(id, e) in elements {
+        if finished
+            && m.solid_target(id)
+            && let Ok(result) = crate::solid_operations::evaluate(m, id)
+        {
+            out.extend(result);
+            continue;
+        }
         // Drawn as another program drew it, while it is the element it was drawn for.
         if e.imported().is_some()
             && let Some(solids) = imported_solids(m, id, imported_color(e))

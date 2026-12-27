@@ -4,7 +4,8 @@ use egui::{Color32, DragValue, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use openarchistudio_core::model::Viewport;
 use openarchistudio_core::{graphics, sheet};
 
-#[derive(Clone, Debug, PartialEq)]
+mod frame;
+
 pub(super) struct Placement {
     pub(super) scale: f64,
     pub(super) angle: f64,
@@ -17,41 +18,51 @@ pub(super) struct Placement {
     title: bool,
     follow: bool,
     pub(super) layer: Option<u32>,
-    // Sheet framing can be expensive on a large plan. Recompute only when its denominator changes.
-    size: Option<(f64, P2)>,
+    size: Option<P2>,
+    bounds: Option<[P2; 2]>,
+    pending: Option<frame::Pending>,
+    failed: Option<String>,
+    frozen: bool,
 }
 impl Placement {
-    fn dimensions(&mut self, m: &Model, v: &Viewport) -> P2 {
-        if let Some((scale, p)) = self.size
-            && scale == self.scale
-        {
-            return p;
-        }
-        let p = sheet::placed_size(m, &Viewport { crop: self.crop, ..v.clone() }, self.scale).unwrap_or(P2(0., 0.));
-        self.size = Some((self.scale, p));
-        p
-    }
     fn delta(&self, size: P2) -> P2 {
         sheet::anchor_offset(self.anchor, self.angle, size)
     }
     pub(super) fn commands(&self, id: Id, app: &BimApp, out: &mut Vec<(&str, serde_json::Value)>) {
         let Some(Element::Viewport(v)) = app.session.model.elements.get(id) else { return };
-        if self.at != v.at
-            || self.scale != v.scale
-            || self.follow != v.follow_scale
-            || self.angle != v.angle
-            || self.anchor != v.anchor
-            || self.crop != v.crop
-            || self.polygon != v.polygon
-            || self.transparent != v.transparent
-            || self.border != v.border
-            || self.title == v.hide_title
-        {
-            out.push((
-                "modify",
-                json!({"id":id,"scale":self.scale,"follow_scale":self.follow,"angle":self.angle,"at":self.at,
-                    "anchor":self.anchor,"crop":self.crop,"polygon":self.polygon,"transparent":self.transparent,"border":self.border,"hide_title":!self.title}),
-            ));
+        // A position or pen edit must not resend a frozen scale or crop. In
+        // particular the core may be restoring a source scale in this same OK.
+        let mut p = json!({"id":id});
+        if self.at != v.at {
+            p["at"] = json!(self.at);
+        }
+        if self.scale != v.scale || self.follow != v.follow_scale {
+            p["scale"] = json!(self.scale);
+            p["follow_scale"] = json!(self.follow);
+        }
+        if self.angle != v.angle {
+            p["angle"] = json!(self.angle);
+        }
+        if self.anchor != v.anchor {
+            p["anchor"] = json!(self.anchor);
+        }
+        if self.crop != v.crop {
+            p["crop"] = json!(self.crop);
+        }
+        if self.polygon != v.polygon {
+            p["polygon"] = json!(self.polygon);
+        }
+        if self.transparent != v.transparent {
+            p["transparent"] = json!(self.transparent);
+        }
+        if self.border != v.border {
+            p["border"] = json!(self.border);
+        }
+        if self.title == v.hide_title {
+            p["hide_title"] = json!(!self.title);
+        }
+        if p.as_object().is_some_and(|fields| fields.len() > 1) {
+            out.push(("modify", p));
         }
         app.push_layer_change(id, self.layer, out);
     }
@@ -96,7 +107,12 @@ impl BimApp {
             follow: v.follow_scale,
             layer: Some(m.project_layer(id)),
             size: None,
+            bounds: None,
+            pending: None,
+            failed: None,
+            frozen: v.manual_update,
         });
+        let mut manual = v.manual_update;
         section(ui, msg!("Identification"), true, |ui| {
             field(ui, msg!("Drawing ID"), &v.detail_number.map_or_else(|| format!("#{id}"), |n| n.to_string()));
             ui.horizontal(|ui| {
@@ -110,7 +126,10 @@ impl BimApp {
             if let Some(layout) = m.elements.id(v.sheet).and_then(|id| m.sheet(id)) {
                 field(ui, msg!("Layout ID"), &format!("{} · {}", layout.number, layout.name));
             }
-            field(ui, msg!("Update"), t("Automatic"));
+            manual = self.drawing_update_fields(ui, &mut d.updates, id, Update { manual: v.manual_update, stored: !v.external_only }, true);
+            if manual {
+                ui.weak(t(msg!("Switch to Automatic to edit the drawing scale or frame.")));
+            }
             if let Some(src) = src
                 && graphical
             {
@@ -121,14 +140,26 @@ impl BimApp {
                 });
             }
         });
+        item.ensure_frame(ui.ctx(), m, id, v, manual, source_scale);
         section(ui, msg!("Size and appearance"), true, |ui| {
-            let size = item.dimensions(m, v);
+            if let Some(error) = &item.failed {
+                ui.colored_label(crate::pal().error, error);
+            }
+            let Some(size) = item.size else {
+                if item.pending.is_some() {
+                    ui.weak(t(msg!("Measuring drawing…")));
+                }
+                return;
+            };
             let delta = item.delta(size);
             let anchor = P2(item.at.0 + delta.0, item.at.1 + delta.1);
-            let old = (item.scale, item.angle);
-            let mut resize = None;
+            let old = (item.scale, item.angle, item.follow);
+            let mut target = None;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
+                    if manual {
+                        ui.disable();
+                    }
                     ui.set_width(228.);
                     for (vertical, label, mut length) in [(false, "Width", size.0), (true, "Height", size.1)] {
                         ui.horizontal(|ui| {
@@ -150,14 +181,7 @@ impl BimApp {
                                 .inner
                                 .changed()
                             {
-                                // Printed margins remain fixed. Measure the scalable span at twice the magnification.
-                                if let Some(double) = sheet::placed_size(m, &Viewport { crop: item.crop, ..v.clone() }, item.scale / 2.) {
-                                    let span = (if vertical { double.1 } else { double.0 }) - before;
-                                    if span > 0. {
-                                        let factor = 1. + (length - before) / span;
-                                        resize = Some(if factor > 0. { item.scale / factor } else { 10000. });
-                                    }
-                                }
+                                target = Some(frame::Resize { vertical, before, length });
                             }
                         });
                     }
@@ -168,11 +192,17 @@ impl BimApp {
                             if ui
                                 .add_sized(
                                     [100., 22.],
-                                    DragValue::new(&mut percent).speed(0.5).max_decimals(2).range(0.01..=1000000.).suffix(" %"),
+                                    DragValue::new(&mut percent)
+                                        .speed(0.5)
+                                        .max_decimals(2)
+                                        .range(0.01..=1000000.)
+                                        .clamp_existing_to_range(false)
+                                        .suffix(" %"),
                                 )
                                 .changed()
                             {
-                                resize = Some(source_scale * 100. / percent);
+                                item.scale = (source_scale * 100. / percent).clamp(1., 10000.);
+                                item.follow = false;
                             }
                         });
                     }
@@ -198,28 +228,32 @@ impl BimApp {
                     });
                 });
             });
-            if let Some(scale) = resize {
-                item.follow = false;
-                item.scale = scale.clamp(1., 10000.);
-            }
             if graphical {
-                ui.separator();
-                field(ui, msg!("Source scale"), &format!("1:{source_scale:.0}"));
-                ui.horizontal(|ui| {
-                    caption(ui, 144., t(msg!("Drawing scale")));
-                    if ui.add_sized([81., 22.], DragValue::new(&mut item.scale).range(1.0..=10000.).speed(1.).prefix("1:")).changed() {
-                        item.follow = false;
-                    }
-                    for n in [20, 50, 100] {
-                        if ui.small_button(format!("1:{n}")).clicked() {
-                            item.scale = n as f64;
+                ui.add_enabled_ui(!manual, |ui| {
+                    ui.separator();
+                    field(ui, msg!("Source scale"), &format!("1:{source_scale:.0}"));
+                    ui.horizontal(|ui| {
+                        caption(ui, 144., t(msg!("Drawing scale")));
+                        if ui
+                            .add_sized(
+                                [81., 22.],
+                                DragValue::new(&mut item.scale).range(1.0..=10000.).clamp_existing_to_range(false).speed(1.).prefix("1:"),
+                            )
+                            .changed()
+                        {
                             item.follow = false;
                         }
+                        for n in [20, 50, 100] {
+                            if ui.small_button(format!("1:{n}")).clicked() {
+                                item.scale = n as f64;
+                                item.follow = false;
+                            }
+                        }
+                    });
+                    if ui.checkbox(&mut item.follow, t(msg!("Use source view scale"))).changed() && item.follow {
+                        item.scale = source_scale;
                     }
                 });
-                if ui.checkbox(&mut item.follow, t(msg!("Use source view scale"))).changed() && item.follow {
-                    item.scale = source_scale;
-                }
             }
             ui.separator();
             ui.horizontal(|ui| {
@@ -250,56 +284,61 @@ impl BimApp {
                 });
             }
             ui.checkbox(&mut item.transparent, t(msg!("Transparent background")));
-            if old != (item.scale, item.angle) {
-                let size = item.dimensions(m, v);
-                let offset = item.delta(size);
-                item.at = P2(anchor.0 - offset.0, anchor.1 - offset.1);
+            if target.is_some() || old.0 != item.scale {
+                if target.is_some() {
+                    item.follow = false;
+                }
+                item.resize(ui.ctx(), m, id, target, anchor, (old.0, old.2));
+            } else if old.1 != item.angle {
+                item.at = anchor - item.delta(size);
             }
         });
         section(ui, msg!("Frame"), v.crop.is_some(), |ui| {
-            if matches!(
-                m.elements.get(v.view),
-                Some(Element::Level(_) | Element::PlanView(_) | Element::Section(_) | Element::Elevation(_))
-            ) || matches!(m.elements.get(v.view),Some(Element::View3D(d)) if d.document.is_some())
-            {
-                if matches!(m.elements.get(v.view), Some(Element::View3D(_))) {
-                    ui.horizontal(|ui| {
-                        let ellipse = sheet::ellipse_frame();
-                        ui.radio_value(&mut item.polygon, Vec::new(), t("Rectangle"));
-                        ui.radio_value(&mut item.polygon, ellipse, t("Ellipse"));
-                    });
-                }
-                let old = item.crop;
-                let mut manual = old.is_some();
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut manual, false, t(msg!("Fit frame to drawing")));
-                    ui.radio_value(&mut manual, true, t(msg!("Manual frame")));
-                });
-                if manual != old.is_some() {
-                    item.crop =
-                        if manual { sheet::source_frame(m, &Viewport { crop: None, scale: item.scale, ..v.clone() }) } else { None };
-                }
-                if let Some([a, b]) = &mut item.crop {
-                    for ((x, y), labels) in [((&mut a.0, &mut b.0), ["Left", "Right"]), ((&mut a.1, &mut b.1), ["Bottom", "Top"])] {
+            ui.add_enabled_ui(!manual && item.size.is_some(), |ui| {
+                if matches!(
+                    m.elements.get(v.view),
+                    Some(Element::Level(_) | Element::PlanView(_) | Element::Section(_) | Element::Elevation(_))
+                ) || matches!(m.elements.get(v.view),Some(Element::View3D(d)) if d.document.is_some())
+                {
+                    if matches!(m.elements.get(v.view), Some(Element::View3D(_))) {
                         ui.horizontal(|ui| {
-                            for (v, key) in [x, y].into_iter().zip(labels) {
-                                caption(ui, 72., t(key));
-                                ui.add_sized([128., 22.], DragValue::new(v).speed(item.scale * 0.1).max_decimals(3).suffix(" mm"));
-                            }
+                            let ellipse = sheet::ellipse_frame();
+                            ui.radio_value(&mut item.polygon, Vec::new(), t("Rectangle"));
+                            ui.radio_value(&mut item.polygon, ellipse, t("Ellipse"));
                         });
                     }
-                    ui.weak(t(msg!("Frame coordinates in the source view")));
-                }
-                if item.crop != old {
-                    if let (Some([a, b]), Some([c, d])) = (old, item.crop) {
-                        // Moving an edge clips in place. Keep the model origin stationary.
-                        let P2(x, y) = (c + d - a - b) * (0.5 / item.scale);
-                        let (s, k) = item.angle.to_radians().sin_cos();
-                        item.at = item.at + P2(x * k - y * s, x * s + y * k);
+                    let old = item.crop;
+                    let mut manual = old.is_some();
+                    ui.horizontal(|ui| {
+                        ui.radio_value(&mut manual, false, t(msg!("Fit frame to drawing")));
+                        ui.radio_value(&mut manual, true, t(msg!("Manual frame")));
+                    });
+                    if manual != old.is_some() {
+                        item.crop = if manual { item.bounds } else { None };
                     }
-                    item.size = None;
+                    if let Some([a, b]) = &mut item.crop {
+                        for ((x, y), labels) in [((&mut a.0, &mut b.0), ["Left", "Right"]), ((&mut a.1, &mut b.1), ["Bottom", "Top"])] {
+                            ui.horizontal(|ui| {
+                                for (v, key) in [x, y].into_iter().zip(labels) {
+                                    caption(ui, 72., t(key));
+                                    ui.add_sized([128., 22.], DragValue::new(v).speed(item.scale * 0.1).max_decimals(3).suffix(" mm"));
+                                }
+                            });
+                        }
+                        ui.weak(t(msg!("Frame coordinates in the source view")));
+                    }
+                    if item.crop != old {
+                        if let (Some([a, b]), Some([c, d])) = (old, item.crop) {
+                            // Moving an edge clips in place. Keep the model origin stationary.
+                            let P2(x, y) = (c + d - a - b) * (0.5 / item.scale);
+                            let (s, k) = item.angle.to_radians().sin_cos();
+                            item.at = item.at + P2(x * k - y * s, x * s + y * k);
+                        }
+                        item.size = None;
+                        item.ensure_frame(ui.ctx(), m, id, v, false, source_scale);
+                    }
                 }
-            }
+            });
             ui.checkbox(&mut item.border, t(msg!("Print border")));
         });
         if graphical {
@@ -308,10 +347,10 @@ impl BimApp {
             });
         }
         section(ui, msg!("Placement on layout"), true, |ui| {
+            let Some(size) = item.size else { return };
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(213.);
-                    let size = item.dimensions(m, v);
                     let offset = item.delta(size);
                     let mut anchor = P2(item.at.0 + offset.0, item.at.1 + offset.1);
                     let old_anchor = anchor;
@@ -326,9 +365,7 @@ impl BimApp {
                     }
                     ui.label(format!("{:.1} × {:.1} mm", size.0, size.1));
                 });
-                if let Some((_, size)) = item.size
-                    && let Some(P2(w, h)) = m.sheet_paper(v.sheet)
-                {
+                if let Some(P2(w, h)) = m.sheet_paper(v.sheet) {
                     let (r, _) = ui.allocate_exact_size(vec2(206., 120.), Sense::hover());
                     let p = ui.painter_at(r);
                     let k = (170. / w).min(95. / h) as f32;

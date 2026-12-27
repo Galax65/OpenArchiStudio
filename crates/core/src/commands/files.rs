@@ -356,6 +356,11 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
     m.settle_hosts(None);
     m.settle_work_planes();
     m.check_with_progress(budget.progress()).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
+    let image_warnings = if s.no_files || s.central_root.is_some() {
+        Vec::new()
+    } else {
+        m.load_linked_images(&path, &budget).map_err(|e| bad(c, format!("{}: {e}", path.display())))?
+    };
     budget.check().map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
     if let Some(p) = &progress {
         p.phase(ui_msg!("Finalizing the project"), 0, 99, 99);
@@ -371,6 +376,7 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
     }
     // A formula saying a name its object lacks, which this OpenArchiStudio refuses a command making: the file opens, saying so.
     let mut warnings: Vec<String> = repairs;
+    warnings.extend(image_warnings);
     warnings.extend(s.model.objects.iter().flat_map(|(n, f)| f.unknown_names().into_iter().map(move |w| format!("object `{n}`: {w}"))));
     if !warnings.is_empty() {
         reply["warnings"] = json!(warnings);
@@ -605,6 +611,8 @@ pub(super) fn read_for(s: &mut Session, full: PathBuf) -> Result<Arc<Model>, Str
 /// in [`Session::ready`].
 pub fn read_project(path: &Path, progress: Option<Arc<crate::progress::Progress>>) -> Result<Arc<Model>, String> {
     let mut other = Session::new();
+    // Permission to open a linked project does not extend to its own sources.
+    other.no_files = true;
     other.progress = progress;
     open_file(&mut other, &json!({"path": path})).map_err(|e| e.trim_start_matches("open: ").to_string())?;
     Ok(other.model)
@@ -1003,6 +1011,7 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
 
 /// Write a project atomically and report whether it was compressed.
 pub(super) fn write_project(model: &Model, c: &str, p: &Value, path: &Path) -> Result<bool, String> {
+    let model = crate::sheet::with_displayed_drawings(model).map_err(|why| bad(c, why))?;
     let compress = match p.get("compress") {
         None | Some(Value::Null) => ext(path) == crate::files::PROJECT,
         Some(Value::Bool(b)) => *b,
@@ -1015,6 +1024,9 @@ pub(super) fn write_project(model: &Model, c: &str, p: &Value, path: &Path) -> R
         let text = model.to_json().map_err(|e| bad(c, e))?;
         crate::autosave::atomic_write(path, &text).map_err(|e| bad(c, e))?;
     }
+    if let Err(why) = model.remember_image_files(path) {
+        eprintln!("{}: could not remember local image permissions: {why}", path.display());
+    }
     Ok(compress)
 }
 
@@ -1024,6 +1036,10 @@ pub(super) fn ifc_origin(c: &str, p: &Value) -> Result<crate::ifc::Origin, Strin
         None => Ok(crate::ifc::Origin::Internal),
         Some(o) => crate::ifc::Origin::parse(&o).ok_or_else(|| bad(c, format!("`ifc_origin` is {}, not `{o}`", crate::ifc::Origin::NAMES))),
     }
+}
+
+pub(super) fn output_images(s: &Session, views: impl IntoIterator<Item = Guid>) -> Arc<Model> {
+    if s.can_prepare_drawings() { s.model.drawing_images(views, s.path.as_deref(), &|| false).0 } else { Arc::clone(&s.model) }
 }
 
 /// `ids` (none: the project) written as the registry's `format` to the one file at `path`, as `save` writes its exports: the
@@ -1037,10 +1053,11 @@ pub(super) fn save_through(
     path: &Path,
 ) -> Result<usize, String> {
     let f = s.exports.find(format).map_err(|e| bad(c, e))?.clone();
-    let seen = s.seen();
+    let model = output_images(s, ids.iter().flatten().map(|id| s.model.guid(*id)));
+    let seen = if Arc::ptr_eq(&model, &s.model) { s.seen() } else { crate::link::seen(&model) };
     let prepared = ids
         .iter()
-        .map(|id| crate::export::prepare_for(&s.model, &seen, *id, f.as_ref()))
+        .map(|id| crate::export::prepare_for(&model, &seen, *id, f.as_ref()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| bad(c, e))?;
     let out = f.write(&prepared, options, &crate::export::Ctx::quiet()).map_err(|e| bad(c, e))?;
@@ -1168,7 +1185,8 @@ pub(super) fn export(s: &mut Session, p: &Value) -> R {
         },
         (None, None) => return Err(bad(c, "`path` (one file) or `folder` (a file each) is required")),
     };
-    let report = crate::export::run(&s.model, &s.exports, &job, &crate::export::Ctx::quiet()).map_err(|e| bad(c, e))?;
+    let model = output_images(s, job.items.iter().filter_map(|item| item.view));
+    let report = crate::export::run(&model, &s.exports, &job, &crate::export::Ctx::quiet()).map_err(|e| bad(c, e))?;
     if report.written.is_empty() {
         let why: Vec<String> = report.failed.iter().map(|f| format!("{}: {}", f.of, f.error)).collect();
         return Err(bad(c, format!("nothing was written; {}", why.join("; "))));

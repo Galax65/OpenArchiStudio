@@ -269,7 +269,7 @@ impl Built for Shell {
         let supports = self.supports(m);
         if !self.solid_cuts.is_empty() || !supports.is_empty() {
             use std::fmt::Write;
-            let _ = write!(own, "|{:?}|{:?}|{:?}|{supports:?}", m.elements.state(), self.solid_cuts, self.placement(m));
+            let _ = write!(own, "|{:?}|{:?}|{:?}|{supports:?}", m.cut_state(), self.solid_cuts, self.placement(m));
         }
         ("\0shell".to_string(), self.type_name.clone(), self.flip, own)
     }

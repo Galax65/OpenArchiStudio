@@ -42,6 +42,7 @@ mod dimtypes;
 mod display;
 mod dock;
 mod draw;
+mod drawing_manager;
 mod editor;
 mod electrical;
 mod export;
@@ -66,6 +67,7 @@ mod profile;
 mod publisher;
 mod railingtype;
 mod rehost;
+mod solid_operations;
 mod stairdisplay;
 mod stairgrips;
 mod stairsettings;
@@ -781,6 +783,8 @@ pub struct BimApp {
     /// Find (Ctrl+F), while it's open: what is typed in it.
     find: Option<String>,
     find_select: Option<find_select::Palette>,
+    solids: solid_operations::Controls,
+    drawing_manager: drawing_manager::Manager,
     find_region: Option<find_select::Region>,
     /// The project's scale, the tools and panels the user took out, whether Edit Tools is on, and the kept presets
     /// (`presets.rs`); with what Settings' preset name field holds and why the last save was refused.
@@ -2039,6 +2043,8 @@ impl BimApp {
             settings_page: None,
             find: None,
             find_select: None,
+            solids: solid_operations::Controls::default(),
+            drawing_manager: drawing_manager::Manager::default(),
             find_region: None,
             scale: presets::Scale::default(),
             tools_hidden: BTreeSet::new(),
@@ -2997,6 +3003,8 @@ impl BimApp {
         self.drag_and_drop(&ctx);
         self.warning(&ctx);
         self.find_select_window(&ctx);
+        self.solid_operations_window(&ctx);
+        self.drawing_manager_window(&ctx);
         self.dialogs(&ctx);
         self.find_window(&ctx);
         // What Edit Tools ticked or cleared, on the ribbon or in the Tools palette.
@@ -3317,6 +3325,9 @@ impl BimApp {
         }
         // A dialog takes the keys while it's open, and an object document's tab has its own (`object_keys`).
         if self.keys_taken(ctx) || self.active_object().is_some() || self.orbit.fly.is_some() {
+            return;
+        }
+        if self.drawing_manager_keys(ctx) {
             return;
         }
         let pressed = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
@@ -4875,6 +4886,7 @@ impl BimApp {
     /// Whether nothing is being made for what the window shows: no plan or 3D scene on a worker, nothing waited for.
     pub(crate) fn settled(&mut self) -> bool {
         if self.find_select.as_ref().is_some_and(find_select::Palette::busy)
+            || self.drawing_manager.busy()
             || self.plan_queries.busy()
             || self.opening_busy()
             || self.cloud_reading.is_some()
@@ -4983,6 +4995,11 @@ impl BimApp {
         }
         if !self.views.contains(&sheet) && !self.floats(sheet) {
             self.views.push(sheet);
+        }
+        if self.sheet != sheet
+            && let Sheet::Paper(id) = sheet
+        {
+            self.paper.activate_page(id);
         }
         self.sheet = sheet;
         if !self.floats(sheet) {
@@ -5730,6 +5747,9 @@ impl BimApp {
             }
         });
         self.recent_menu(ui, ctx);
+        if !self.object_doc() {
+            SubMenuButton::new(t(msg!("External Data"))).ui(ui, |ui| self.drawing_manager_menu(ui));
+        }
         if !self.object_doc() && item(ui, msg!("Import PLN into Project…"), None) {
             self.import_pln_dialog(ctx);
         }
@@ -6473,6 +6493,12 @@ impl BimApp {
             );
             if big_button(ui, Icon::Link, "Manage Links", self.manage_links.is_some(), tip).clicked() {
                 self.open_manage_links();
+            }
+            if self.drawings_available() {
+                let title = msg!("Drawing Manager");
+                if big_button(ui, Icon::DetailList, title, self.drawing_manager.visible, title).clicked() {
+                    self.open_drawing_manager();
+                }
             }
         });
         panel(ui, msg!("Import"), |ui| {

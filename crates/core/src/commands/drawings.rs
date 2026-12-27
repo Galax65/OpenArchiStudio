@@ -1250,6 +1250,9 @@ pub(super) fn place(s: &mut Session, p: &Value) -> R {
         .transpose()?;
     let anchor = u8::try_from(count_opt(c, p, "anchor", 4)?).map_err(|_| bad(c, "invalid anchor"))?;
     let mut placement = Viewport {
+        manual_update: false,
+        external_only: true,
+        drawing: None,
         polygon: p
             .get("polygon")
             .map(|v| serde_json::from_value(v.clone()).map_err(|e| bad(c, e.to_string())))

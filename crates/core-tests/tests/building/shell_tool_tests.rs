@@ -242,6 +242,104 @@ fn walls_columns_floors_and_roofs_cut_it_and_it_cuts_an_object() {
 }
 
 #[test]
+fn solid_operation_keeps_free_moves_out_of_the_cut_cache_but_follows_an_operator() {
+    use openarchistudio_core::component_geometry::Built;
+    use std::sync::Arc;
+    let mut s = Session::new();
+    let slab = deck(&mut s, json!({"offset":1000}));
+    run(
+        &mut s,
+        "object",
+        json!({"name":"Post","types":{"A":{}},"forms":[{"profile":[[-250,-250],[250,-250],[250,250],[-250,250]],"to":3000}]}),
+    );
+    let operator = id(&run(&mut s, "component", json!({"object":"Post","variant":"A","at":[1250,1250]})));
+    let free = id(&run(&mut s, "component", json!({"object":"Post","variant":"A","at":[5000,5000]})));
+    run(&mut s, "modify", json!({"id":slab,"solid_cuts":[operator]}));
+    let body = |s: &Session| {
+        let Some(Element::Shell(sh)) = s.model.elements.get(slab) else { panic!("missing shell") };
+        Built::body(sh, &s.model, &sh.shape_key(&s.model)).unwrap()
+    };
+    let initial = body(&s);
+    for _ in 0..3 {
+        run(&mut s, "move", json!({"ids":[free],"by":[125,0]}));
+        assert!(Arc::ptr_eq(&initial, &body(&s)));
+    }
+    let cut = s.model.volume(slab).unwrap();
+    run(&mut s, "move", json!({"ids":[operator],"by":[6000,0]}));
+    assert!(!Arc::ptr_eq(&initial, &body(&s)));
+    assert!(s.model.volume(slab).unwrap() > cut);
+    run(&mut s, "undo", json!({}));
+    assert!((s.model.volume(slab).unwrap() - cut).abs() < 0.01);
+    run(&mut s, "redo", json!({}));
+    assert!(s.model.volume(slab).unwrap() > cut);
+}
+
+#[test]
+fn solid_operation_five_modes_keep_the_plan_and_update_visible_volume_without_the_operator() {
+    use openarchistudio_core::view3d;
+    let mut s = Session::new();
+    let mut block = |name: &str, half: i32, from: i32, to: i32, x: i32| {
+        run(
+            &mut s,
+            "object",
+            json!({"name":name,"types":{"A":{}},"forms":[{"profile":[[-half,-half],[half,-half],[half,half],[-half,half]],"from":from,"to":to}]}),
+        );
+        id(&run(&mut s, "component", json!({"object":name,"variant":"A","at":[x,0]})))
+    };
+    let target = block("Base", 500, 0, 1000, 0);
+    let cutter = block("Tool", 250, 200, 700, 500);
+    let level = s.model.levels()[0].0;
+    let plan = |s: &Session| render::rgba(&render::plan(&s.model, level, 600, 400), None).unwrap();
+    let original = plan(&s);
+    for (op, volume) in [("subtract", 0.9375), ("subtract_up", 0.9), ("subtract_down", 0.9125), ("intersect", 0.0625), ("union", 1.0625)] {
+        run(
+            &mut s,
+            "solid_operation",
+            json!({"action":"apply","targets":[target],"operators":[cutter],"operation":op,"surface":"operator"}),
+        );
+        let solids = view3d::solids_among_cancellable(&s.model, Some(&[target].into_iter().collect()), 0, &|| false).unwrap();
+        assert!(solids.iter().all(|body| body.owner() == target));
+        let tris: Vec<_> = solids.iter().flat_map(|body| body.triangles()).collect();
+        let net = view3d::shell_measures(&tris, None).1 / 1e9;
+        assert!((net - volume).abs() < 1e-6, "{op}: {net}");
+        assert!((s.model.volume(target).unwrap() / 1e9 - volume).abs() < 1e-6);
+        assert!(plan(&s) == original, "{op} changed the plan");
+        run(&mut s, "solid_operation", json!({"action":"remove","targets":[target],"operators":[cutter]}));
+    }
+}
+
+#[test]
+fn solid_operation_floor_over_a_stair_has_an_opening_above_the_flight_in_the_scene() {
+    use openarchistudio_core::view3d::{self, Scene};
+    let mut s = Session::new();
+    let floor = id(&run(&mut s, "floor", json!({"boundary":[[0,0],[6800,0],[6800,5100],[0,5100]],"offset":2700})));
+    let stair = id(&run(&mut s, "stair", json!({"start":[1200,2400],"angle":0,"height":2700,"width":1200,"landings":[]})));
+    let gross = s.model.volume(floor).unwrap();
+    let before = s.model.clone();
+    run(&mut s, "solid_operation", json!({"action":"apply","targets":[floor],"operators":[stair],"operation":"subtract_up"}));
+    let faces = |id| crate_result(&s.model, id);
+    fn crate_result(m: &openarchistudio_core::model::Model, id: Id) -> Vec<[view3d::P3; 3]> {
+        openarchistudio_core::solid_operations::evaluate(m, id).unwrap().iter().flat_map(|x| x.triangles()).collect()
+    }
+    let net = s.model.volume(floor).unwrap();
+    let (a, b) = (faces(floor), faces(stair));
+    assert!(
+        net < gross - 0.75e9 && net > gross - 1.1e9,
+        "net {net} gross {gross}, {:?} {:?} stair volume {}, n={} {}",
+        view3d::tri_box(&a),
+        view3d::tri_box(&b),
+        view3d::shell_measures(&b, None).1,
+        a.len(),
+        b.len()
+    );
+    let scene = Scene::new(&before).update(&before, &s.model);
+    let tris = scene.tris_list().into_iter().filter(|t| t.owner == floor).map(|t| t.p).collect::<Vec<_>>();
+    assert!((view3d::shell_measures(&tris, None).1 - net).abs() < 0.1);
+    run(&mut s, "move", json!({"ids":[stair],"by":[9000,0]}));
+    assert!((s.model.volume(floor).unwrap() - gross).abs() < 0.1);
+}
+
+#[test]
 fn a_wall_goes_up_to_the_shell_over_it() {
     let mut s = Session::new();
     let w = run(&mut s, "wall", json!({"points": [[-1500, 2500], [1500, 2500]], "height": 4000}));

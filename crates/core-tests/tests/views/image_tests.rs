@@ -49,6 +49,156 @@ const BLUE: [u8; 3] = [20, 20, 220];
 const GREEN: [u8; 3] = [20, 200, 20];
 
 #[test]
+fn external_image_reopens_from_the_source_and_keeps_its_frame_until_reload() {
+    use openarchistudio_core::model::Element;
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("mark.png");
+    let project = dir.path().join("sign.arch");
+    picture(&png, 40, 20, RED, RED);
+    let mut s = Session::new();
+    let image = run(&mut s, "image", json!({"path":png,"link":true,"width":2000,"crop":[0.,0.,0.75,1.]}));
+    let id = image["id"].as_u64().unwrap();
+    let key = image["picture"].as_str().unwrap();
+    s.model_mut().set_image_update(id, Some(true), None).unwrap();
+    run(&mut s, "modify", json!({"id":id,"width":1500}));
+    let Some(Element::Image(resized)) = s.model.elements.get(id) else { panic!() };
+    assert_eq!(resized.source_picture(&s.model).unwrap().size(), (40, 20));
+    assert_eq!(resized.width, 1500.);
+    run(&mut s, "modify", json!({"id":id,"width":2000}));
+    assert!(!s.model.images.contains_key(key));
+    assert_eq!(colour_at(&s, P2(0., 0.)), Rgb(220, 20, 20));
+    run(&mut s, "save", json!({"path":project}));
+
+    picture(&png, 40, 20, GREEN, GREEN);
+    let mut fresh = Session::new();
+    run(&mut fresh, "open", json!({"path":project}));
+    assert_eq!(colour_at(&fresh, P2(0., 0.)), Rgb(20, 200, 20));
+    assert!(!fresh.model.images.contains_key(key));
+    // Archive with the source unavailable. No pixels, still a pickable frame.
+    let Some(Element::Image(im)) = fresh.model_mut().elements.get_mut(id) else { panic!() };
+    im.path = Some("unavailable.png".into());
+    run(&mut fresh, "save", json!({"path":project,"compress":false}));
+    let mut missing = Session::new();
+    let opened = run(&mut missing, "open", json!({"path":project}));
+    assert!(opened["warnings"].as_array().is_some_and(|v| !v.is_empty()));
+    let Some(Element::Image(im)) = missing.model.elements.get(id) else { panic!() };
+    assert!(im.missing(&missing.model));
+    assert_eq!(im.bounds(&missing.model), Some([P2(-1000., -500.), P2(500., 500.)]));
+    let view = View { angle: 0., scale: 0.1, cx: 0., cy: 0., width: 800, height: 800 };
+    let drawing = render::draw(&missing.model, LEVEL, view);
+    assert!(drawing.prims.iter().any(|p| matches!(p, render::Prim::Line { .. })));
+    assert!(!drawing.prims.iter().any(|p| matches!(p, render::Prim::Image { .. })));
+    assert!(missing.model_mut().set_image_update(id, None, Some(true)).is_err());
+    run(&mut missing, "reload_image", json!({"id":id,"path":png}));
+    assert_eq!(colour_at(&missing, P2(0., 0.)), Rgb(20, 200, 20));
+    missing.model_mut().set_image_update(id, None, Some(true)).unwrap();
+    let Some(Element::Image(im)) = missing.model.elements.get(id) else { panic!() };
+    assert!(im.manual_update && !im.external_only && missing.model.images.contains_key(&im.picture));
+}
+
+#[test]
+fn external_image_does_not_replace_an_embedded_copy_or_trust_arbitrary_paths() {
+    use openarchistudio_core::model::{Element, Model};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mark.png");
+    picture(&path, 12, 12, RED, RED);
+    let mut s = Session::new();
+    let image = run(&mut s, "image", json!({"path":path,"link":true,"width":1000}));
+    let id = image["id"].as_u64().unwrap();
+    let key = image["picture"].as_str().unwrap();
+    run(&mut s, "image", json!({"path":path,"link":true,"width":1000,"at":[3000,0]}));
+    assert!(s.model_mut().set_image_update(id, Some(true), Some(true)).is_err());
+    s.model_mut().set_image_update(id, Some(true), None).unwrap();
+    assert!(s.model.images.contains_key(key));
+    picture(&path, 12, 12, BLUE, BLUE);
+    let reply = run(&mut s, "reload_image", json!({"id":id,"path":path}));
+    assert_eq!(reply["images"], json!([id]));
+    assert_eq!(colour_at(&s, P2(0., 0.)), Rgb(20, 20, 220));
+    assert_eq!(colour_at(&s, P2(3000., 0.)), Rgb(220, 20, 20));
+
+    let project = dir.path().join("other").join("copy.arch");
+    let Some(Element::Image(im)) = s.model.elements.get(id) else { panic!() };
+    assert_eq!(s.model.image_path(im, Some(&project)).unwrap(), path);
+    let copy = Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    let Some(Element::Image(im)) = copy.elements.get(id) else { panic!() };
+    assert!(copy.image_path(im, Some(&project)).is_err(), "permissions never travel with a document");
+    let mut foreign = im.clone();
+    for path in ["../mark.png", r"\\server\share\mark.png", "NUL.png", "file.png:hidden.png", "file.exe"] {
+        foreign.path = Some(path.to_owned());
+        assert!(copy.image_path(&foreign, Some(&project)).is_err());
+    }
+}
+
+#[test]
+fn external_image_automatic_copy_refreshes_on_open_and_keeps_a_manual_revision() {
+    use openarchistudio_core::model::Element;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mark.png");
+    let project = dir.path().join("plans.arch");
+    picture(&file, 12, 12, RED, RED);
+    let mut s = Session::new();
+    let auto = run(&mut s, "image", json!({"path":file,"width":1000,"link":true}))["id"].as_u64().unwrap();
+    let manual = run(&mut s, "image", json!({"path":file,"width":1000,"link":true,"at":[3000,0]}))["id"].as_u64().unwrap();
+    run(&mut s, "drawing_update", json!({"action":"manual","ids":[manual]}));
+    run(&mut s, "save", json!({"path":project}));
+    picture(&file, 12, 12, GREEN, GREEN);
+    let mut fresh = Session::new();
+    run(&mut fresh, "open", json!({"path":project}));
+    assert_eq!(colour_at(&fresh, P2(0., 0.)), Rgb(20, 200, 20));
+    assert_eq!(colour_at(&fresh, P2(3000., 0.)), Rgb(220, 20, 20));
+    let Some(Element::Image(im)) = fresh.model.elements.get(auto) else { panic!() };
+    assert!(!im.external_only && fresh.model.images.contains_key(&im.picture));
+    let mut unavailable = im.clone();
+    unavailable.path = Some("missing.png".into());
+    assert_eq!(fresh.model.image_path_status(&unavailable, Some(&project)).unwrap(), None);
+    unavailable.path = Some("missing/../mark.png".into());
+    assert!(fresh.model.image_path_status(&unavailable, Some(&project)).is_err());
+    run(&mut fresh, "save", json!({"path":project}));
+
+    // Neither a corrupt replacement nor a missing source may discard a stored copy.
+    std::fs::write(&file, b"broken").unwrap();
+    let mut fallback = Session::new();
+    run(&mut fallback, "open", json!({"path":project}));
+    assert_eq!(colour_at(&fallback, P2(0., 0.)), Rgb(20, 200, 20));
+    let Some(Element::Image(im)) = fallback.model_mut().elements.get_mut(auto) else { panic!() };
+    im.path = Some("gone.png".into());
+    run(&mut fallback, "save", json!({"path":project}));
+    let mut missing = Session::new();
+    run(&mut missing, "open", json!({"path":project}));
+    assert_eq!(colour_at(&missing, P2(0., 0.)), Rgb(20, 200, 20));
+    assert_eq!(colour_at(&missing, P2(3000., 0.)), Rgb(220, 20, 20));
+}
+
+#[test]
+fn external_image_sheet_export_refreshes_automatic_sources_without_editing_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("logo.png");
+    let output = dir.path().join("page.png");
+    picture(&file, 20, 10, RED, RED);
+    let mut s = Session::new();
+    let sheet = run(&mut s, "sheet", json!({}))["id"].as_u64().unwrap();
+    let place = |s: &mut Session, x| {
+        run(s, "image", json!({"path":file,"sheet":sheet,"at":[x,100],"width":40,"link":true,"front":true}))["id"].as_u64().unwrap()
+    };
+    let auto = place(&mut s, 80);
+    let manual = place(&mut s, 160);
+    run(&mut s, "drawing_update", json!({"action":"manual","ids":[manual]}));
+    picture(&file, 20, 10, GREEN, GREEN);
+    let source = std::sync::Arc::clone(&s.model);
+    let history = s.history().len();
+    run(&mut s, "export", json!({"format":"png","view":sheet,"path":output}));
+    let pm = tiny_skia::Pixmap::decode_png(&std::fs::read(output).unwrap()).unwrap();
+    let ink = |rgb| pm.pixels().iter().filter(|p| [p.red(), p.green(), p.blue()] == rgb).count();
+    assert!(ink(GREEN) > 50 && ink(RED) > 50, "both revisions are on the page");
+    assert!(std::sync::Arc::ptr_eq(&source, &s.model));
+    assert_eq!(s.history().len(), history);
+    let Some(openarchistudio_core::model::Element::Image(im)) = s.model.elements.get(auto) else { panic!() };
+    assert_eq!(&im.source_picture(&s.model).unwrap().pixels().2[..3], &RED);
+    let (unchanged, _) = source.drawing_images([source.guid(sheet)], None, &|| true);
+    assert!(std::sync::Arc::ptr_eq(&unchanged, &source));
+}
+
+#[test]
 fn pictures_on_paper_survive_reopening_without_the_source() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mark.png");
@@ -358,6 +508,31 @@ fn a_pdf_is_drawn_as_its_lines_not_a_picture_and_its_pages_are_listed() {
     let mut t = Session::new();
     run(&mut t, "open", json!({"path": path}));
     assert_eq!(t.model.pdfs[&im.picture].drawing().items.len(), items);
+}
+
+#[test]
+fn external_image_pdf_keeps_the_page_and_vectors_without_storing_either_payload() {
+    use openarchistudio_core::model::Element;
+    let dir = tempfile::tempdir().unwrap();
+    let file = two_sheets(dir.path());
+    let project = dir.path().join("plans.arch");
+    let mut s = Session::new();
+    let placed = run(&mut s, "image", json!({"path":file,"link":true,"page":2,"snaps":true}));
+    let id = placed["id"].as_u64().unwrap();
+    let key = placed["picture"].as_str().unwrap();
+    let paper = s.model.pdfs[key].paper();
+    let items = s.model.pdfs[key].drawing().items.len();
+    s.model_mut().set_image_update(id, Some(true), None).unwrap();
+    assert!(!s.model.images.contains_key(key) && !s.model.pdfs.contains_key(key));
+    run(&mut s, "save", json!({"path":project}));
+    let mut fresh = Session::new();
+    run(&mut fresh, "open", json!({"path":project}));
+    assert!(!fresh.model.images.contains_key(key) && !fresh.model.pdfs.contains_key(key));
+    let Some(Element::Image(im)) = fresh.model.elements.get(id) else { panic!() };
+    assert!(im.snaps && im.external_only);
+    assert_eq!(im.paper(&fresh.model), Some(paper));
+    let page = im.source_page(&fresh.model).unwrap();
+    assert_eq!((page.page(), page.drawing().items.len()), (2, items));
 }
 
 #[test]

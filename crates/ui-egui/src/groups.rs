@@ -177,6 +177,7 @@ impl BimApp {
     pub(crate) fn lit_selection(&self) -> Vec<Id> {
         let mut lit = core_groups::with_members(&self.session.model, &self.selection);
         lit.extend(self.railing_hosts_lit());
+        lit.extend_from_slice(self.solids.highlight(&self.session.model, self.sheet, &self.selection));
         lit
     }
 

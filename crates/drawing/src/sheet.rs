@@ -32,7 +32,10 @@ use std::borrow::Cow;
 
 pub mod detail;
 
+mod ink;
 pub mod panel;
+mod update;
+pub use update::{drawing_status, prepare_drawings, with_displayed_drawings};
 mod reuse;
 pub use reuse::{PlacedPlans, preview};
 
@@ -181,7 +184,9 @@ pub fn title_corners(m: &Model, sheet: impl Key) -> Vec<P2> {
 /// changes the model, so a scale a view already has leaves it as it was, with no undo step of its own.
 pub fn follows_scale(m: &Model, view: impl Key, scale: f64) -> bool {
     let view = m.guid(view);
-    m.elements.values().any(|e| matches!(e, Element::Viewport(vp) if vp.view == view && vp.follow_scale && vp.scale != scale))
+    m.elements
+        .values()
+        .any(|e| matches!(e, Element::Viewport(vp) if vp.view == view && !vp.manual_update && vp.follow_scale && vp.scale != scale))
 }
 
 /// Every viewport of `view` that takes its view's scale takes `scale`: a viewport placed at its view's own scale
@@ -192,7 +197,7 @@ pub fn follow_scale(m: &mut Model, view: impl Key, scale: f64) {
     let placed: Vec<Id> = m
         .elements
         .iter()
-        .filter(|(_, e)| matches!(e, Element::Viewport(vp) if vp.view == view && vp.follow_scale && vp.scale != scale))
+        .filter(|(_, e)| matches!(e, Element::Viewport(vp) if vp.view == view && !vp.manual_update && vp.follow_scale && vp.scale != scale))
         .map(|(id, _)| *id)
         .collect();
     for id in placed {
@@ -239,6 +244,13 @@ pub fn default_scale(m: &Model, sheet: impl Key, view: impl Key, angle: f64) -> 
 /// Viewport `id`'s view frame, and where that frame's top left corner sits in its sheet's drawing,
 /// px: a point `p` of the view is at `frame.px(p)` plus that corner.
 pub fn frame(m: &Model, id: impl Key) -> Option<(View, (f32, f32))> {
+    let Some(Element::Viewport(v)) = m.elements.get(id) else { return None };
+    if v.manual_update {
+        return frame_at(m, v, update::frozen(v)?);
+    }
+    if let Some(content) = m.derived.drawings.get(m, m.elements.id(id)?) {
+        return frame_at(m, v, content.view);
+    }
     frame_in(m, &Work::new(), id)
 }
 
@@ -256,6 +268,10 @@ pub fn corners(m: &Model, id: impl Key) -> Option<[P2; 4]> {
 
 /// Paper size in mm of this placement at a given scale, including its own clipping frame.
 pub fn placed_size(m: &Model, vp: &Viewport, scale: f64) -> Option<P2> {
+    if vp.manual_update {
+        let view = update::frozen(vp)?;
+        return Some(P2(f64::from(view.width) / DENSITY, f64::from(view.height) / DENSITY));
+    }
     match vp.crop {
         Some([a, b]) => Some((b - a) * (1. / scale)),
         None => size(m, vp.view, scale),
@@ -273,10 +289,13 @@ pub fn ellipse_frame() -> Vec<P2> {
 }
 
 pub fn source_frame(m: &Model, vp: &Viewport) -> Option<[P2; 2]> {
-    if let Some(bounds) = vp.crop {
+    let v = if vp.manual_update {
+        update::frozen(vp)?
+    } else if let Some(bounds) = vp.crop {
         return Some(bounds);
-    }
-    let v = framing(m, vp.view, vp.scale)?;
+    } else {
+        framing(m, vp.view, vp.scale)?
+    };
     let c = P2(v.cx, v.cy);
     let half = P2(v.width as f64, v.height as f64) * (0.5 / v.scale);
     Some([c - half, c + half])
@@ -292,6 +311,10 @@ fn frame_in(m: &Model, work: &Work, id: impl Key) -> Option<(View, (f32, f32))> 
     } else {
         framing_in(m, work, vp.view, vp.scale)?
     };
+    frame_at(m, vp, view)
+}
+
+fn frame_at(m: &Model, vp: &Viewport, view: View) -> Option<(View, (f32, f32))> {
     let (x, y) = page(m.sheet_paper(vp.sheet)?).px(vp.at);
     Some((view, (x - view.width as f32 / 2.0, y - view.height as f32 / 2.0)))
 }
@@ -1101,7 +1124,23 @@ fn compose(m: &Model, id: impl Key, mut reuse: Option<&mut reuse::Update>) -> Op
     let offset = if sheet.info.is_some() { crate::browser::layouts::drawing_offset(m, m.elements.id(id)?) } else { 0 };
     for (index, (vid, vp)) in views.into_iter().enumerate() {
         let cached = reuse.as_ref().and_then(|r| r.get(vid, &d));
-        let Some((view, (ox, oy))) = cached.as_ref().map(|(slot, _)| slot.frame).or_else(|| frame_in(m, &work, vid)) else { continue };
+        let ink = if cached.is_some() {
+            None
+        } else {
+            match update::cached(m, vid, vp) {
+                Ok(found) => found,
+                Err(_) if vp.manual_update => return None,
+                Err(_) => None,
+            }
+        };
+        let Some((view, (ox, oy))) = cached
+            .as_ref()
+            .map(|(slot, _)| slot.frame)
+            .or_else(|| ink.as_ref().and_then(|i| frame_at(m, vp, i.view)))
+            .or_else(|| frame_in(m, &work, vid))
+        else {
+            continue;
+        };
         d.own(Some(vid));
         // Paper under it, its own: a click anywhere over a view picks it.
         let (w, h) = (view.width as f32, view.height as f32);
@@ -1127,7 +1166,31 @@ fn compose(m: &Model, id: impl Key, mut reuse: Option<&mut reuse::Update>) -> Op
                 d.push(Prim::Fill { alpha: 255, rings: vec![frame()], color: PAPER });
             }
             // A schedule's title is its first row; it has no view title under it.
-            let titled = view_into(&mut d, m, &work, &mut scene, vp.view, view, (ox, oy), &mut drawn, Some((vid, vp)));
+            let titled = if let Some(content) = ink {
+                update::append(&mut d, &mut drawn, &content, vid, (ox, oy));
+                Some(content.titled)
+            } else {
+                let first = d.prims.len();
+                let traced = drawn.len();
+                let note = d.notes.len();
+                let made = view_into(&mut d, m, &work, &mut scene, vp.view, view, (ox, oy), &mut drawn, Some((vid, vp)));
+                if (reuse.is_some() || !vp.external_only)
+                    && let Some(titled) = made
+                {
+                    let content = std::sync::Arc::new(Ink {
+                        view,
+                        origin: (ox, oy),
+                        titled,
+                        prims: d.prims[first..].to_vec(),
+                        parts: d.parts[first..].to_vec(),
+                        pens: d.pens[first..].to_vec(),
+                        trace: drawn[traced..].iter().map(|&(i, k)| (i - first, k)).collect(),
+                        notes: d.notes[note..].to_vec(),
+                    });
+                    m.derived.drawings.remember(m, vid, &content);
+                }
+                made
+            };
             if vp.border {
                 d.part(Part::Projection);
                 d.push(Prim::Line { pts: frame(), width: 0.18 * DENSITY as f32, color: INK, dash: None, closed: true });

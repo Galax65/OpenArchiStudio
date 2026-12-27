@@ -137,37 +137,6 @@ const SCOPE_BOX_DASH: [f32; 4] = [12.0, 3.0, 2.0, 3.0];
 /// Room for grid bubbles and the view title around the drawing, px.
 pub const MARGIN: f64 = 70.0;
 
-/// What a primitive draws of its element, for the view's overrides: lines and fills in projection
-/// (what lies below the cut plane, beyond a section's line, annotation) or where the view cuts
-/// it; lettering, which takes a line colour and no weight; and hatching, which takes neither.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Part {
-    #[default]
-    Projection,
-    Cut,
-    Text,
-    Pattern,
-    /// Stroke-like pattern graphics: filled dots and font outlines take line colour overrides.
-    LinePattern,
-    /// A marker or projection stroke with its own index, including on a placed drawing.
-    IndexedPen(u8),
-    /// Opaque paper under a label, independent of the pen used for its glyphs.
-    Paper,
-    /// What hides, as paper does, in the colour of a pen of its own. An override of the lines' pen leaves it.
-    PaperPen(u8),
-    /// What a placed image or PDF draws: its fills by the non-zero rule (a letter's counters and a frame's opening stay open),
-    /// and kept in their own colours when it is selected or hovered, which a front end shows over the whole of it.
-    Picture,
-}
-
-impl Part {
-    /// Whether this part's lines turn their corners mitred, square as a cut wall's corner: all but lettering, whose strokes
-    /// turn round, so a V's point doesn't stick out.
-    pub(crate) fn mitred(self) -> bool {
-        self != Part::Text
-    }
-}
-
 impl Drawing {
     /// Whether primitive `i`'s corners are mitred ([`Part::mitred`]).
     pub(crate) fn mitred(&self, i: usize) -> bool {
@@ -5060,11 +5029,19 @@ pub(crate) fn placed_picture(d: &mut Drawing, m: &Model, im: &crate::model::Plac
     let Some(h) = im.height(m) else { return };
     let start = d.prims.len();
     let part = std::mem::replace(&mut d.part, Part::Picture);
-    let paint = |dest: &mut Drawing| match m.pdfs.get(&im.picture) {
+    let paint = |dest: &mut Drawing| match im.source_page(m) {
         Some(doc) if !doc.drawing().items.is_empty() => pdf_page(dest, im, h, doc.drawing()),
         _ => picture_image(dest, m, im, h),
     };
-    if let Some([a, b]) = im.content_bounds(m) {
+    if im.missing(m) {
+        if let Some([a, b]) = im.bounds(m) {
+            let (c, e) = (P2(a.0, b.1), P2(b.0, a.1));
+            let color = Rgb(176, 54, 35);
+            d.line(&[a, c, b, e], Pen::MEDIUM, color, true);
+            d.line(&[a, b], Pen::MEDIUM, color, false);
+            d.line(&[c, e], Pen::MEDIUM, color, false);
+        }
+    } else if let Some([a, b]) = im.content_bounds(m) {
         let lo = d.view.px(P2(a.0, b.1));
         let hi = d.view.px(P2(b.0, a.1));
         let mut full = Drawing::new(d.view);
@@ -5093,7 +5070,7 @@ fn image_px(view: View, im: &crate::model::PlacedImage, h: f64) -> impl Fn(f64, 
 
 /// A placed image's picture, its pixels nearest to each of the view's.
 fn picture_image(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage, h: f64) {
-    let Some(picture) = m.images.get(&im.picture) else { return };
+    let Some(picture) = im.source_picture(m) else { return };
     let (pw, ph, rgb) = picture.pixels();
     let (vw, vh) = (f64::from(d.view.width), f64::from(d.view.height));
     let (cx, cy) = d.view.px(im.at);

@@ -327,7 +327,7 @@ pub(crate) fn element_solids(m: &Model, elements: &[(Id, &Element)], index: &wal
         let mut out = Vec::with_capacity(chunk.len());
         for &(id, e) in chunk {
             match e {
-                Element::Component(c) => out.push((id, (Vec::new(), Some(components.extremes(c))))),
+                Element::Component(_) => out.push((id, (Vec::new(), Some(lazy_points(m, id, e, &mut components))))),
                 _ => {
                     let own = solids_in_with(m, &[(id, e)], Some(index), &mut components);
                     let points = (!own.is_empty()).then(|| extremes(own.iter().flat_map(Solid::corners)));
@@ -375,17 +375,21 @@ pub(crate) fn solids_and_extremes_deferred(m: &Model, cancelled: &(dyn Fn() -> b
                 return None;
             }
             if let Element::Component(c) = e {
-                if let Some(envelope) = components.envelope(c, &plain) {
+                if !m.solid_target(id)
+                    && let Some(envelope) = components.envelope(c, &plain)
+                {
                     placed.push((id, Vec::new()));
                     boxes.push(Some(envelope));
                     deferred.push(true);
                 } else {
-                    let points = components.extremes(c);
+                    let points = lazy_points(m, id, e, &mut components);
                     boxes.push(bounds(points.iter().copied()));
                     placed.push((id, points));
                     deferred.push(false);
                 }
-            } else if let Some(reach) = lazy_run_box(m, id, e) {
+            } else if !m.solid_target(id)
+                && let Some(reach) = lazy_run_box(m, id, e)
+            {
                 placed.push((id, Vec::new()));
                 boxes.push(Some(reach));
                 deferred.push(true);
@@ -444,7 +448,7 @@ fn lazy_run_box(m: &Model, id: Id, e: &Element) -> Option<[P3; 2]> {
 /// The points that may be farthest of an element whose preparation was deferred, as preparing it would have found them.
 pub(crate) fn lazy_points(m: &Model, id: Id, e: &Element, components: &mut crate::component_geometry::Components) -> Vec<P3> {
     match e {
-        Element::Component(c) => components.extremes(c),
+        Element::Component(c) if !m.solid_target(id) => components.extremes(c),
         _ => extremes(lazy_solids(m, id, e, components).iter().flat_map(Solid::corners)),
     }
 }
@@ -791,6 +795,12 @@ pub fn layered_with(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
 }
 
 fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
+    // The final boundary is already split by finish. Clipping each open
+    // face group against the native layers can restore a removed surface.
+    if m.solid_target(s.owner()) {
+        let layer = s.layer();
+        return vec![(s, layer)];
+    }
     if let Some(k) = s.layer() {
         return vec![(s, Some(k))];
     }

@@ -768,6 +768,10 @@ msgstr "Simge yalnızca planda çizilir: yalnızca detay düzeyleri değişir"
 msgid "A table of your own: code, name, #rrggbb"
 msgstr "Kendinize ait bir tablo: kod, ad, #rrggbb"
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "A target is locked or pinned."
+msgstr ""
+
 #: crates/ui-egui/src/notes.rs
 msgid "A text type needs a name"
 msgstr ""
@@ -1292,6 +1296,10 @@ msgstr "Gruba Ekle: gri bir elemana tıklayın veya kutu çizin; grubuna eklenir
 msgid "Add to Project"
 msgstr "Projeye Ekle"
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Add to selection"
+msgstr ""
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Add to the current set"
 msgstr "Geçerli kümeye ekle"
@@ -1347,6 +1355,10 @@ msgstr ""
 #: crates/ui-egui/src/groups.rs
 msgid "Adding: click greyed elements to add them"
 msgstr "Ekleniyor: eklemek için gri elemanlara tıklayın"
+
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Addition"
+msgstr ""
 
 #: crates/ui-egui/src/renovation.rs
 msgid "Additional filter options"
@@ -1649,6 +1661,10 @@ msgstr ""
 msgid "All layers"
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "All operators"
+msgstr ""
+
 #: crates/ui-rune/src/object/dialogs/purge.rs
 msgid "All parts of this object are in use."
 msgstr ""
@@ -1672,6 +1688,10 @@ msgstr "Tüm paftalar ({}), tek dosyada"
 
 #: crates/ui-egui/src/objects.rs
 msgid "All stories"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "All targets"
 msgstr ""
 
 #: crates/ui-egui/src/find_select/palette.rs
@@ -1866,6 +1886,10 @@ msgstr "Bir yayın eksenleri boyunca noktaları: doğu, kuzey, batı ve güney"
 #: crates/ui-egui/src/export/mod.rs
 msgid "An archive has its standard's version"
 msgstr "Bir arşivin standardının sürümü vardır"
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "An element cannot be both a target and an operator."
+msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "An empty binding"
@@ -2544,11 +2568,12 @@ msgid "Autogroup"
 msgstr ""
 
 #: crates/ui-egui/src/attributes.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/sectiontypes.rs
-#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/settings.rs
@@ -3170,6 +3195,10 @@ msgstr "Tali Pano"
 msgid "Break"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Break Drawing Link"
+msgstr ""
+
 #: crates/model/src/model.rs
 msgid "Brick"
 msgstr "Tuğla"
@@ -3552,6 +3581,8 @@ msgstr "Kamera: gözün duracağı yere, sonra baktığı yere tıklayın; orada
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/display.rs
 #: crates/ui-egui/src/document_3d.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/editor/clipboard.rs
 #: crates/ui-egui/src/editor/dimensions.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -3682,6 +3713,10 @@ msgstr ""
 #: crates/ui-egui/src/linestyles/creator.rs
 msgid "Cancel Pattern"
 msgstr "Deseni İptal Et"
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Cancel operations of selected elements with"
+msgstr ""
 
 #: crates/ui-egui/src/roof_edges.rs
 msgid "Cancel pitch edit"
@@ -4046,6 +4081,10 @@ msgstr "Gruplardaki değişiklikler Grubu Düzenle'de yapılır. Bu değişiklik
 msgid "Changing a combination updates all views and drawings that use it."
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Changing the source view resets the crop."
+msgstr ""
+
 #: crates/ui-egui/src/plugins.rs
 msgid "Channel: {}"
 msgstr "Kanal: {}"
@@ -4108,6 +4147,10 @@ msgstr "Kaçak Akım Korumasını Denetle"
 #: crates/core/src/commands.rs
 msgid "Check Stairs"
 msgstr "Merdivenleri Denetle"
+
+#: crates/ui-egui/src/drawing_manager.rs
+msgid "Check Status"
+msgstr ""
 
 #: crates/core/src/commands.rs
 msgid "Check Surge Protection"
@@ -4195,6 +4238,10 @@ msgstr "Denetim: fyk"
 #: crates/ui-egui/src/layouts.rs
 msgid "Checked by"
 msgstr "Kontrol eden"
+
+#: crates/ui-egui/src/drawing_manager.rs
+msgid "Checking drawings…"
+msgstr ""
 
 #: crates/ui-egui/src/start.rs
 msgid "Checking for updates…"
@@ -4296,6 +4343,10 @@ msgstr ""
 
 #: crates/ui-egui/src/find_select/sets.rs
 msgid "Choose one of your criteria sets."
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Choose operation"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -4467,6 +4518,7 @@ msgstr "Claude Code ve Codex, OpenArchiStudio'ın becerisiyle sizin için PyAddi
 
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/objects/controls.rs
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-egui/src/publisher.rs
@@ -5914,6 +5966,10 @@ msgstr "Güven Düzeyi"
 msgid "Conflicts with opening"
 msgstr ""
 
+#: crates/ui-egui/src/context.rs
+msgid "Connect"
+msgstr ""
+
 #: crates/ui-egui/src/lib.rs
 msgid "Connect Levels"
 msgstr "Katları Bağla"
@@ -5943,6 +5999,7 @@ msgid "Connected to"
 msgstr "Bağlı olduğu"
 
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/solid_operations/connections.rs
 msgid "Connections"
 msgstr "Bağlantılar"
 
@@ -6839,6 +6896,10 @@ msgstr "Görünümü Kırp: yalnızca kırpma bölgesini gösterin; kenarların�
 msgid "Crop drawing to frame"
 msgstr "Çizimi çerçeveye kırp"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Cropped"
+msgstr ""
+
 #: crates/ui-egui/src/spots.rs
 msgid "Cross"
 msgstr "Çapraz"
@@ -7373,6 +7434,7 @@ msgstr "Derece, 6:12 veya %50. Enter'a, sonra Uygula'ya basın. Boş/0 varsayıl
 #: crates/ui-egui/src/codes.rs
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/coordinates.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/nested.rs
 #: crates/ui-egui/src/editor/sketch.rs
@@ -7537,6 +7599,10 @@ msgstr "Kaydedilmiş sohbetleri sil"
 #: crates/ui-egui/src/pyaddins.rs
 msgid "Delete the selected button from the PyAddins tab"
 msgstr "Seçili düğmeyi PyAddins sekmesinden sil"
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Delete the selected placements? Their source views and files will be kept."
+msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Delete the selection"
@@ -8472,6 +8538,7 @@ msgstr "Önce bölgeyi çizin"
 msgid "Draw the top, on the plane at the blend's Second End; then Finish Edit Mode."
 msgstr "Üstü, karışımın İkinci Uç düzleminde çizin; sonra Düzenleme Kipini Bitir."
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/settings.rs
 #: crates/ui-rune/src/props/table.rs
@@ -8482,6 +8549,7 @@ msgstr "Çizim"
 msgid "Drawing Area"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 msgid "Drawing ID"
@@ -8491,6 +8559,19 @@ msgstr ""
 msgid "Drawing IDs on this layout"
 msgstr ""
 
+#: crates/ui-egui/src/browser.rs
+#: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Drawing Manager"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Drawing Name"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Drawing Settings"
 msgstr ""
@@ -9374,6 +9455,10 @@ msgstr "Elips"
 msgid "Ellipse: click its centre, the end of one axis, then how far the other reaches"
 msgstr "Elips: merkezine, bir ekseninin ucuna, sonra diğerinin ne kadar uzandığına tıklayın"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Embedded"
+msgstr ""
+
 #: crates/ui-egui/src/constructions.rs
 msgid "Embodied carbon"
 msgstr ""
@@ -9608,6 +9693,7 @@ msgstr ""
 msgid "Equipment Working Space"
 msgstr "Ekipman Çalışma Alanı"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/paper.rs
 #: crates/ui-egui/src/plugins.rs
@@ -9708,6 +9794,10 @@ msgstr "Hariç tutulan"
 #: crates/ui-rune/src/props/table.rs
 msgid "Excluded Members"
 msgstr "Hariç Tutulan Elemanlar"
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Execute"
+msgstr ""
 
 #: crates/model/src/phasing.rs
 msgid "Existing"
@@ -9902,6 +9992,10 @@ msgstr ""
 msgid "Exterior face"
 msgstr ""
 
+#: crates/ui-egui/src/lib.rs
+msgid "External Data"
+msgstr ""
+
 #: crates/model/src/shells/tool.rs
 msgid "Extruded"
 msgstr ""
@@ -10066,6 +10160,7 @@ msgstr "Dosya adı"
 msgid "Files"
 msgstr "Dosyalar"
 
+#: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/manage_links.rs
 #: crates/ui-rune/src/ui/discipline.rs
 msgid "Files of this kind"
@@ -11347,6 +11442,14 @@ msgstr ""
 msgid "Geometry and properties"
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Get Operator Elements"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Get Target Elements"
+msgstr ""
+
 #: crates/ui-rune/src/app/assistant.rs
 #: crates/ui-rune/src/assistant.rs
 msgid "Give a model id: letters, digits, dots and dashes only."
@@ -12469,6 +12572,7 @@ msgstr "Kaydetmezseniz, son kayıttan beri yapılan değişiklikler kaybolur."
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/background.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/fillpatterns.rs
 #: crates/ui-egui/src/lib.rs
@@ -12804,6 +12908,10 @@ msgstr ""
 msgid "Indoor temperatures and humidity for heating and cooling."
 msgstr "Isıtma ve soğutma için iç ortam sıcaklıkları ve nem."
 
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Inherit attributes of operator"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Inherit pen"
 msgstr ""
@@ -13046,6 +13154,7 @@ msgstr ""
 
 #: crates/model/src/coordinates.rs
 #: crates/ui-egui/src/coordinates.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Internal"
 msgstr "İç"
 
@@ -13069,6 +13178,7 @@ msgstr "İç başlangıç noktası"
 
 #: crates/model/src/snap.rs
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/solid_operations.rs
 msgid "Intersection"
 msgstr "Kesişim"
 
@@ -14351,6 +14461,14 @@ msgstr ""
 msgid "Link PDF…"
 msgstr "PDF Bağla…"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Link to File…"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Link to View"
+msgstr ""
+
 #: crates/ui-egui/src/info_box.rs
 msgid "Link to upper story"
 msgstr ""
@@ -14811,6 +14929,10 @@ msgstr "Ana aralık Y"
 msgid "Mains"
 msgstr "Şebeke"
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Maintain operations"
+msgstr ""
+
 #: crates/model/src/codes.rs
 msgid "Maintained illuminance by room or task, and emergency lighting."
 msgstr "Mahal veya göreve göre bakım aydınlık düzeyi ve acil durum aydınlatması."
@@ -14952,7 +15074,10 @@ msgid "Manage Rules…"
 msgstr ""
 
 #: crates/ui-egui/src/curtain.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/sectiontypes.rs
+#: crates/ui-egui/src/select_title_block.rs
 msgid "Manual"
 msgstr "Elle"
 
@@ -15295,6 +15420,10 @@ msgstr "Her planın katından ölçülür: İlişkili Kat kendisininkidir. Üst 
 msgid "Measured value"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/drawing.rs
+msgid "Measuring drawing…"
+msgstr ""
+
 #: crates/formats/src/cloud/index.rs
 #: crates/formats/src/cloud.rs
 msgid "Measuring the scan"
@@ -15558,8 +15687,11 @@ msgid "Mirrored"
 msgstr "Aynalanmış"
 
 #: crates/ui-egui/src/coordination.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/find_select.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/publisher.rs
+#: crates/ui-egui/src/select_title_block/picture.rs
 msgid "Missing"
 msgstr "Eksik"
 
@@ -15653,6 +15785,10 @@ msgstr "Model: çizilen çizgiler model çizgileridir"
 #: crates/ui-egui/src/start.rs
 msgid "Models"
 msgstr "Modeller"
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Modified"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -16539,6 +16675,10 @@ msgstr ""
 msgid "New name"
 msgstr "Yeni ad"
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "New operation"
+msgstr ""
+
 #: crates/ui-egui/src/editor/selection.rs
 #: crates/ui-rune/src/object/dialogs/selection.rs
 msgid "New parts receive an ID when the object is loaded into a project."
@@ -16564,6 +16704,10 @@ msgstr ""
 #: crates/ui-egui/src/browser_org.rs
 #: crates/ui-egui/src/layouts.rs
 msgid "New subset"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "New surfaces of target"
 msgstr ""
 
 #: crates/ui-egui/src/typeprops.rs
@@ -16659,6 +16803,10 @@ msgstr "Henüz tasarım seçeneği kümesi yok: Yeni Küme bir tane oluşturur."
 #: crates/ui-egui/src/parameters.rs
 msgid "No dictionary is loaded yet."
 msgstr "Henüz hiçbir sözlük yüklenmedi."
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "No drawings found."
+msgstr ""
 
 #: crates/ui-egui/src/graphics.rs
 msgid "No element is hidden or overridden here: select some and Add Selected."
@@ -17027,6 +17175,7 @@ msgstr "Gösterilmez"
 msgid "Not Found"
 msgstr "Bulunamadı"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/manage_links.rs
 #: crates/ui-rune/src/discipline/linkset.rs
 msgid "Not Loaded"
@@ -17801,6 +17950,10 @@ msgstr "Her bölmede yalnızca bir"
 msgid "Only shown when cut"
 msgstr "Yalnızca kesildiğinde gösterilir"
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Only solid elements can be stored."
+msgstr ""
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Only the first boxes are shown: the rest of the rule is kept as it is."
 msgstr "Yalnızca ilk kutular gösteriliyor: kuralın geri kalanı olduğu gibi korunur."
@@ -17863,6 +18016,10 @@ msgstr ""
 #: crates/ui-egui/src/recent.rs
 msgid "Open Recent"
 msgstr "Son Kullanılanları Aç"
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Open Source View"
+msgstr ""
 
 #: crates/ui-egui/src/editor/work_plane.rs
 #: crates/ui-egui/src/profile.rs
@@ -18077,6 +18234,14 @@ msgstr "Aç…"
 msgid "Operation"
 msgstr "İşlem"
 
+#: crates/ui-egui/src/solid_operations/connections.rs
+msgid "Operator"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Operators of selected elements"
+msgstr ""
+
 #: crates/ui-egui/src/phasing.rs
 msgid "Option"
 msgstr "Seçenek"
@@ -18197,6 +18362,10 @@ msgstr "Diğer Sekmeler"
 #: crates/ui-egui/src/standards.rs
 msgid "Other level types stay with the project and are not edited here."
 msgstr "Diğer kat tipleri projede kalır ve burada düzenlenmez."
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Other selected elements"
+msgstr ""
 
 #: crates/ui-egui/src/standards.rs
 msgid "Other spot elevation types stay with the project and are not edited here."
@@ -18813,6 +18982,7 @@ msgstr "Patch Panel: duvarda tıkladığınız yere bir panel; Boşluk tuşu onu
 msgid "Patch Panels"
 msgstr "Patch Paneller"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor/types_dialog.rs
 #: crates/ui-rune/src/discipline/linkset.rs
@@ -19846,6 +20016,10 @@ msgstr "Yerleştirilecek yer:"
 #: crates/ui-egui/src/lib.rs
 msgid "Place:"
 msgstr "Yerleştir:"
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Placed on"
+msgstr ""
 
 #: crates/ui-egui/src/paper.rs
 msgid "Placed {} on {}"
@@ -21633,6 +21807,10 @@ msgstr "Satırı Kaldır"
 msgid "Remove Underlay"
 msgstr "Altlığı Kaldır"
 
+#: crates/ui-egui/src/context.rs
+msgid "Remove all connections"
+msgstr ""
+
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/renovation.rs
 msgid "Remove assignments before deleting"
@@ -21642,21 +21820,13 @@ msgstr ""
 msgid "Remove categories the file doesn't list"
 msgstr "Dosyanın listelemediği kategorileri kaldır"
 
-#: crates/ui-egui/src/context.rs
-msgid "Remove cuts from beam"
-msgstr "Kirişteki kesimleri kaldır"
-
-#: crates/ui-egui/src/context.rs
-msgid "Remove cuts from object"
-msgstr "Nesnedeki kesimleri kaldır"
-
-#: crates/ui-egui/src/context.rs
-msgid "Remove cuts from slab"
+#: crates/ui-egui/src/solid_operations/connections.rs
+msgid "Remove connection"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Remove cuts from wall"
-msgstr "Duvardaki kesimleri kaldır"
+#: crates/ui-egui/src/solid_operations/connections.rs
+msgid "Remove connections"
+msgstr ""
 
 #: crates/core/src/commands.rs
 msgid "Remove from Group"
@@ -21717,10 +21887,6 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
 msgid "Remove unused parameters and details from the object"
-msgstr ""
-
-#: crates/ui-egui/src/context.rs
-msgid "Remove upward cuts from slab"
 msgstr ""
 
 #: crates/ui-egui/src/railingtype.rs
@@ -23476,6 +23642,7 @@ msgid "Select"
 msgstr "Seç"
 
 #: crates/ui-egui/src/classification.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Select All"
@@ -23610,10 +23777,18 @@ msgstr "Tarama deseni çizgilerini seçin, sonra Enter'a basın"
 msgid "Select its elements"
 msgstr "Elemanlarını seç"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Select layout drawings"
+msgstr ""
+
 #: crates/ui-egui/src/curtain.rs
 #: crates/ui-rune/src/discipline/curtain.rs
 msgid "Select members in the preview panel to edit them."
 msgstr "Düzenlemek için önizleme panelinde elemanları seçin."
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Select modified drawings"
+msgstr ""
 
 #: crates/ui-egui/src/editor/selection.rs
 msgid "Select object elements by ID or GUID"
@@ -23671,6 +23846,14 @@ msgstr "Filtrelemek için bir şey seçin."
 #: crates/ui-rune/src/object/dialogs/selection.rs
 msgid "Select something to see its IDs."
 msgstr "Kimliklerini görmek için bir şey seçin."
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Select stored operators"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Select stored targets"
+msgstr ""
 
 #: crates/ui-egui/src/site/shell.rs
 msgid "Select the buildings (masses) first."
@@ -24131,6 +24314,10 @@ msgstr "Her konumu kaydır"
 msgid "Shift {}"
 msgstr "{} Kaydır"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Shift-click a second column to sort within groups."
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Short intervals"
 msgstr ""
@@ -24187,6 +24374,10 @@ msgstr "Tamamını Göster"
 #: crates/ui-egui/src/phasing.rs
 msgid "Show Demolition"
 msgstr "Yıkımı Göster"
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Show Drawing"
+msgstr ""
 
 #: crates/ui-egui/src/display.rs
 #: crates/ui-egui/src/select_title_block/view.rs
@@ -24318,6 +24509,10 @@ msgstr "Kat adını göster"
 
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Show master"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Show on Layout"
 msgstr ""
 
 #: crates/ui-egui/src/phasing.rs
@@ -24889,6 +25084,15 @@ msgstr "Dolu Siyah"
 msgid "Solid Color"
 msgstr "Düz Renk"
 
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/shortcuts.rs
+#: crates/ui-egui/src/solid_operations/connections.rs
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Solid Element Operations"
+msgstr ""
+
 #: crates/ui-egui/src/fillpatterns.rs
 #: crates/ui-egui/src/materials.rs
 msgid "Solid Fill"
@@ -24969,6 +25173,10 @@ msgstr "Sıralama/Gruplama"
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Source"
 msgstr "Kaynak"
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Source View"
+msgstr ""
 
 #: crates/ui-egui/src/browser.rs
 msgid "Source definition only. Calculation rules are unavailable."
@@ -25444,6 +25652,7 @@ msgstr "İstasyonlar"
 msgid "Stations are where the sections are cut, along a beam or a column; blank is the middle of each zone of stirrups of a beam, and the foot, middle and head of a column. A footing and a floor take none."
 msgstr "İstasyonlar, bir kiriş veya kolon boyunca kesitlerin alındığı yerlerdir; boş bırakılırsa bir kirişin her etriye bölgesinin ortası ile bir kolonun alt ucu, ortası ve üst ucu alınır. Temel ve döşeme istasyon almaz."
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/layouts.rs
 #: crates/ui-egui/src/manage_links.rs
 #: crates/ui-rune/src/discipline/linkset.rs
@@ -25577,6 +25786,15 @@ msgstr "Durdur"
 #: crates/ui-egui/src/pyaddins.rs
 msgid "Stop the script running"
 msgstr "Çalışan betiği durdur"
+
+#: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Store Drawing in Project file"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Stored elements are missing. Get the affected selection again."
+msgstr ""
 
 #: crates/ui-egui/src/select_title_block/picture.rs
 msgid "Stored in project"
@@ -25767,25 +25985,17 @@ msgstr "Alt Zemin"
 msgid "Subtotals by this field"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Subtract from slab with upward extrusion"
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Subtraction"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Subtract selection from beam"
-msgstr "Seçimi kirişten çıkar"
-
-#: crates/ui-egui/src/context.rs
-msgid "Subtract selection from object"
-msgstr "Seçimi nesneden çıkar"
-
-#: crates/ui-egui/src/context.rs
-msgid "Subtract selection from slab"
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Subtraction with downward extrusion"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Subtract selection from wall"
-msgstr "Seçimi duvardan çıkar"
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Subtraction with upward extrusion"
+msgstr ""
 
 #: crates/ui-egui/src/editor/edit_label.rs
 #: crates/ui-egui/src/parameters.rs
@@ -26027,6 +26237,10 @@ msgstr "Anahtar Bağlayıcısı"
 #: crates/ui-egui/src/editor/connectors.rs
 msgid "Switch Connector: what a switch controls"
 msgstr "Anahtar Bağlayıcısı: bir anahtarın kumanda ettiği"
+
+#: crates/ui-egui/src/select_title_block/drawing.rs
+msgid "Switch to Automatic to edit the drawing scale or frame."
+msgstr ""
 
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-rune/src/messages.rs
@@ -26330,6 +26544,7 @@ msgid "Tangent faces along arcs"
 msgstr ""
 
 #: crates/ui-egui/src/camera.rs
+#: crates/ui-egui/src/solid_operations/connections.rs
 #: crates/ui-egui/src/spots.rs
 msgid "Target"
 msgstr "Hedef"
@@ -26337,6 +26552,14 @@ msgstr "Hedef"
 #: crates/ui-egui/src/lib.rs
 msgid "Target Height:"
 msgstr "Hedef Yüksekliği:"
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Targets are on different stories."
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Targets of selected elements"
+msgstr ""
 
 #: crates/ui-egui/src/presets.rs
 msgid "Team"
@@ -27280,6 +27503,10 @@ msgstr ""
 #: crates/ui-egui/src/linestyles.rs
 msgid "The project changed while this window was open: Cancel, and open it again."
 msgstr "Bu pencere açıkken proje değişti: İptal'e tıklayın ve yeniden açın."
+
+#: crates/ui-egui/src/drawing_manager.rs
+msgid "The project changed. Check the drawings and try again."
+msgstr ""
 
 #: crates/ui-egui/src/coordination.rs
 msgid "The project changed. Run the check again to locate results."
@@ -28858,6 +29085,7 @@ msgstr "İki ve üç tuşlu kısayollar düz yazılır, Duvar için W sonra A. B
 #: crates/model/src/model.rs
 #: crates/model/src/takeoff.rs
 #: crates/ui-egui/src/adaptive_editor.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/dimensions.rs
 #: crates/ui-egui/src/editor/edit_label.rs
 #: crates/ui-egui/src/editor/nested.rs
@@ -29031,6 +29259,10 @@ msgstr "WGS 84 üzerinde UTM dilimi"
 #: crates/formats/src/places.rs
 msgid "UTM zone on the national datum"
 msgstr "Ulusal datum üzerinde UTM dilimi"
+
+#: crates/ui-egui/src/select_title_block/drawing/frame.rs
+msgid "Unable to measure the drawing."
+msgstr ""
 
 #: crates/model/src/schedule.rs
 #: crates/ui-egui/src/properties.rs
@@ -29223,6 +29455,10 @@ msgstr "Birimler"
 msgid "Units Format"
 msgstr "Birim Biçimi"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Unknown"
+msgstr ""
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Unknown action: \"{}\""
 msgstr "Bilinmeyen eylem: \"{}\""
@@ -29330,6 +29566,10 @@ msgstr "Üst Sınır"
 msgid "Up to a rail means up to the bottom of that rail. Plus offsets move up, minus offsets move down."
 msgstr "Bir küpeşteye kadar, o küpeştenin altına kadar demektir. Artı ötelemeler yukarı, eksi ötelemeler aşağı taşır."
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Up to date"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Up, then Left"
@@ -29340,8 +29580,12 @@ msgstr "Yukarı, sonra Sol"
 msgid "Up, then Right"
 msgstr "Yukarı, sonra Sağ"
 
-#: crates/ui-egui/src/select_title_block/drawing.rs
-msgid "Update"
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/browser.rs
+#: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Update Drawings"
 msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
@@ -29351,6 +29595,12 @@ msgstr ""
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/tabs.rs
 msgid "Update Parent and Close"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Update Type"
 msgstr ""
 
 #: crates/ui-egui/src/objects/import.rs
@@ -29403,6 +29653,10 @@ msgstr "Yüzeye Güncelle: seçili kütlelerden yüzeyle yapılan duvar, döşem
 #: crates/ui-egui/src/updates.rs
 msgid "Updates"
 msgstr "Güncellemeler"
+
+#: crates/ui-egui/src/drawing_manager.rs
+msgid "Updating drawings…"
+msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
@@ -29457,6 +29711,10 @@ msgstr "Basamak gruplama kullan"
 #: crates/ui-egui/src/section/tools.rs
 msgid "Use drawn detail shapes in this view; Pick Lines and Fillet are not supported yet."
 msgstr "Bu görünümde çizilen detay biçimlerini kullanın; Çizgileri Seç ve Yuvarlatma henüz desteklenmiyor."
+
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Use own attributes"
+msgstr ""
 
 #: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Use source view scale"
@@ -35462,4 +35720,37 @@ msgstr "Üst"
 #~ msgstr "{}: projede yerleştirilecek aile yok; önce bir tane yükleyin."
 #: crates/ui-egui/src/find_select/palette.rs
 #~ msgid "Selection"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove cuts from beam"
+#~ msgstr "Kirişteki kesimleri kaldır"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove cuts from object"
+#~ msgstr "Nesnedeki kesimleri kaldır"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove cuts from slab"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove cuts from wall"
+#~ msgstr "Duvardaki kesimleri kaldır"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove upward cuts from slab"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract from slab with upward extrusion"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract selection from beam"
+#~ msgstr "Seçimi kirişten çıkar"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract selection from object"
+#~ msgstr "Seçimi nesneden çıkar"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract selection from slab"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract selection from wall"
+#~ msgstr "Seçimi duvardan çıkar"
+#: crates/ui-egui/src/select_title_block/drawing.rs
+#~ msgid "Update"
 #~ msgstr ""

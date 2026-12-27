@@ -1674,6 +1674,16 @@ impl Faces {
             }
             _ => {}
         }
+        if let Some(q) = crate::solid_results::measures(m, id) {
+            out.values.extend([
+                ("Surface Area", (q.top + q.bottom + q.edge) / 1e6),
+                ("Top Surface Area", q.top / 1e6),
+                ("Bottom Surface Area", q.bottom / 1e6),
+                ("Edge Surface Area", q.edge / 1e6),
+                ("Net Volume", q.volume / 1e9),
+            ]);
+            out.names = m.materials.keys().enumerate().filter(|(i, _)| q.finishes.contains(i)).map(|(_, n)| n.clone()).collect();
+        }
         out.names.retain(|n| !n.trim().is_empty());
         out
     }

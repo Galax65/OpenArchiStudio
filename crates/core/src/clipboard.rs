@@ -286,6 +286,7 @@ pub fn copy(m: &Model, ids: &[Id], view: Option<Id>) -> Result<Copied, String> {
     // What they point at goes too, so a paste knows where a door was in its wall, and the levels, so it knows their heights.
     let mut keep: BTreeSet<Id> = take.clone();
     for id in &take {
+        keep.extend(crate::solid_operations::assigned(m, *id).into_iter().map(|op| op.operator));
         for g in m.elements.get(*id).map(Element::refs).unwrap_or_default() {
             if let Some(r) = m.elements.id(g) {
                 keep.insert(r);
@@ -325,6 +326,7 @@ pub fn copy(m: &Model, ids: &[Id], view: Option<Id>) -> Result<Copied, String> {
     };
     let mut clip = m.clone();
     clip.elements.retain(|id, _| keep.contains(id));
+    crate::solid_operations::retain(&mut clip, |g| m.elements.id(*g).is_some_and(|id| keep.contains(&id)));
     clip.trim_source_inputs();
     clip.trim_selection_groups();
     clip.pinned.clear();
@@ -795,6 +797,7 @@ fn paste_one(to: &mut Model, clip: &Clip, t: &Target, models: bool) -> Result<Pa
                 r.solid_cuts.retain(|g| copied(g) || here(g));
                 r.contacts.retain(|g| copied(g) || here(g));
             }
+            Element::Shell(sh) => sh.solid_cuts.retain(|g| copied(g) || here(g)),
             Element::Floor(f) => {
                 f.solid_cuts.retain(|g| copied(g) || here(g));
                 f.contacts.retain(|g| copied(g) || here(g));
@@ -857,6 +860,22 @@ fn paste_one(to: &mut Model, clip: &Clip, t: &Target, models: bool) -> Result<Pa
     // Brought in as Insert from File brings elements: what they point at among themselves follows them.
     let mut src = from.clone();
     let ids: Vec<Id> = kept.iter().map(|(id, _)| *id).collect();
+    if !src.solid_operations.is_empty() {
+        let included: BTreeSet<_> = ids.iter().map(|&id| from.guid(id)).collect();
+        src.solid_operations.retain(|target, ops| {
+            if !included.contains(target) {
+                return false;
+            }
+            ops.retain(|op| {
+                if included.contains(&op.operator) || t.in_place && to.elements.contains_key(op.operator) {
+                    return true;
+                }
+                left_out.push(format!("solid operation on {target}: operator {} was not pasted", op.operator));
+                false
+            });
+            !ops.is_empty()
+        });
+    }
     for (id, e) in kept {
         src.elements.insert(id, e);
     }

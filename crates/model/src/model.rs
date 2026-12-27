@@ -1897,7 +1897,7 @@ pub struct CadImport {
 /// Insert > PDF: the project's `picture` (one of
 /// `Model::images`) with its middle on `at` on `level`, `width` mm across and as tall as its pixels say. With a `view`, only
 /// that plan shows it; without, every plan of its level does. It is drawn under the model, as a CAD import is. Linked, it
-/// keeps the file it came from, which `reload_image` reads again; the project holds the picture, so it opens without it.
+/// keeps the file it came from, which `reload_image` reads again. By default a copy is kept in the project as well.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacedImage {
@@ -1917,6 +1917,18 @@ pub struct PlacedImage {
     pub view: Option<Guid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Keep only the linked source and its size in the project.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub external_only: bool,
+    /// Preserve the last approved revision until explicitly updated. Requires storage in the project.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual_update: bool,
+    /// Pixels, or paper millimetres for PDF, retained when the source is missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_size: Option<[f64; 2]>,
+    /// Outside the project library. Copies of the placement share the decoded data.
+    #[serde(skip)]
+    pub linked_image: Option<std::sync::Arc<crate::linked_images::LinkedImage>>,
     /// The page of the PDF it is, from 1, when it's one: `reload_image` draws that page again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<u32>,
@@ -1955,12 +1967,16 @@ impl PlacedImage {
 
     /// Its PDF page's size on paper, mm, when it is one the project holds as a drawing.
     pub fn paper(&self, m: &Model) -> Option<[f64; 2]> {
-        Some(m.pdfs.get(&self.picture)?.paper())
+        self.source_page(m).map(|p| p.paper()).or_else(|| self.page.and(self.source_size))
     }
 
     /// How tall it stands, mm: its width over its paper's aspect when it's a PDF's page (exact, so a drawing to scale lies
     /// true), else its picture's; none where the project doesn't hold its picture.
     pub fn height(&self, m: &Model) -> Option<f64> {
+        if self.external_only {
+            let [w, h] = self.source_size?;
+            return (w > 0.).then(|| self.width * h / w);
+        }
         let (w, h) = m.images.get(&self.picture)?.size();
         if let Some([pw, ph]) = m.pdfs.get(&self.picture).map(|d| d.drawing().size)
             && pw > 0.0
@@ -3280,6 +3296,14 @@ impl Sheet {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Viewport {
+    /// Manual placements keep their last published ink until explicitly updated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual_update: bool,
+    /// An automatic placement may use its source alone between sessions.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub external_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<std::sync::Arc<crate::sheet::StoredDrawing>>,
     /// Convex clip in fractions of the frame, from its bottom left.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub polygon: Vec<P2>,
@@ -5850,6 +5874,9 @@ pub struct Model {
     /// older version, leaving this out of a file, shows instead.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pdfs: BTreeMap<String, crate::pdf_in::PdfDoc>,
+    /// Rights acquired by choosing files on this machine. Never accepted from a document.
+    #[serde(skip)]
+    pub image_permissions: crate::linked_images::Permissions,
     /// The scans its point clouds place, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "crate::cloud::deserialize_scans")]
     pub clouds: BTreeMap<String, Cloud>,
@@ -5995,6 +6022,9 @@ pub struct Model {
     pub spatial_guids: crate::ifc::SpatialGuids,
     #[serde(default, skip_serializing_if = "crate::project_layers::Book::is_default")]
     pub project_layers: crate::project_layers::Book,
+    /// Ordered solid operations per target. Both ends are persistent element GUIDs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub solid_operations: Shared<BTreeMap<Guid, Vec<crate::solid_operations::Operation>>>,
     #[serde(default, skip_serializing_if = "crate::object::source::Source::is_empty")]
     pub source_inputs: Arc<crate::object::source::Source>,
     #[serde(default, skip_serializing_if = "crate::pen_sets::Book::is_default")]
@@ -6592,6 +6622,7 @@ impl Model {
             materials: BTreeMap::new().into(),
             images: BTreeMap::new(),
             pdfs: BTreeMap::new(),
+            image_permissions: Default::default(),
             clouds: BTreeMap::new(),
             cads: BTreeMap::new(),
             objects: BTreeMap::new().into(),
@@ -6629,6 +6660,7 @@ impl Model {
             title_blocks: BTreeMap::new(),
             title_values: BTreeMap::new(),
             project_layers: Default::default(),
+            solid_operations: Default::default(),
             source_inputs: Default::default(),
             pen_sets: crate::pen_sets::Book::starter(language),
             pinned: BTreeSet::new(),
@@ -7222,9 +7254,9 @@ impl Model {
         let mut key = self.uncut_shape_key(c);
         if !c.solid_cuts.is_empty() {
             // Operands can depend on neighbours, openings, levels and joins.
-            // Never share a result across placements or different element states.
+            // An unrelated edit may preserve the operators, never the placement.
             use std::fmt::Write;
-            let _ = write!(key.3, "|{:?}|{:?}|{:?}", self.elements.state(), c.solid_cuts, self.component_placement(c));
+            let _ = write!(key.3, "|{:?}|{:?}|{:?}", self.cut_state(), c.solid_cuts, self.component_placement(c));
         }
         key
     }
@@ -9575,14 +9607,31 @@ impl Model {
     /// can't be found.
     pub fn quantities(&self, id: impl Key) -> Option<Quantities> {
         let id = self.elements.id(id)?;
-        match self.elements.get(id)? {
+        let original = match self.elements.get(id)? {
             Element::Wall(w) => self.wall_quantities(id, w),
             Element::Floor(f) => Some(self.floor_quantities(id, f)),
             Element::Ceiling(c) => Some(self.ceiling_quantities(c)),
             Element::Roof(r) => self.roof_quantities(id, r),
             Element::Shell(s) => s.quantities(self),
             _ => None,
+        };
+        let Some(result) = crate::solid_results::measures(self, id) else { return original };
+        let mut q = original.unwrap_or_default();
+        let gross = q.areas.net + q.areas.openings;
+        q.volume = result.volume;
+        if let Some(w) = self.wall(id) {
+            let t = self.thickness(w);
+            if t > 0. {
+                q.areas.net = result.volume / t;
+            }
+        } else {
+            q.areas.net = result.top;
+            if q.plan.is_some() {
+                q.plan = Some(result.plan);
+            }
         }
+        q.areas.openings = (gross - q.areas.net).max(0.);
+        Some(q)
     }
 
     /// [`Quantities::areas`].
@@ -12564,6 +12613,7 @@ impl Model {
         if let Some(p) = progress {
             p.check()?;
         }
+        crate::solid_operations::check_graph(self)?;
         self.pen_sets.validate()?;
         self.source_inputs.check()?;
         if let Some(g) = self.pinned.iter().find(|g| self.elements.id(**g).is_none()) {
@@ -13237,7 +13287,8 @@ impl Model {
         }
         self.check_shared(&t)?;
         // Last, so what a rule above says of a reference comes first.
-        self.check_ids()
+        self.check_ids()?;
+        crate::solid_operations::check_bodies(self)
     }
 
     /// The elements' tally as [`Model::check`] goes through them, made on every core: each part of the elements checked on its
@@ -13385,6 +13436,7 @@ impl Model {
     /// checked with the whole drawing set.
     pub fn check_changed(&self, before: &Model) -> Result<(), String> {
         let Changed::Ids(changed) = self.changed_since(before) else { return self.check_all(before) };
+        crate::solid_operations::check_graph(self)?;
         // Circuits are held to each other, their boards and their devices, so all of them are checked, as `check` does before
         // the elements.
         crate::electrical::check_circuits(self)?;
@@ -13514,7 +13566,9 @@ impl Model {
             self.check_element(id, e, &mut t)?;
         }
         self.check_shared(&t)?;
-        self.check_ids_of(affected.iter().filter_map(|id| Some((*id, self.elements.get(*id)?))), self.library_in_step_since(before))
+        self.check_ids_of(affected.iter().filter_map(|id| Some((*id, self.elements.get(*id)?))), self.library_in_step_since(before))?;
+        self.keep_unchanged_cuts(before, &changed);
+        crate::solid_operations::check_bodies(self)
     }
 
     /// Validate one newly imported element before accepting dependent records.
@@ -14434,7 +14488,10 @@ impl Model {
                 }
             }
             Element::Image(im) => {
-                if !self.images.contains_key(&im.picture) {
+                if !im.valid_link(self) {
+                    return Err(format!("{who}: invalid linked picture settings or size"));
+                }
+                if !im.external_only && !self.images.contains_key(&im.picture) {
                     return Err(format!("{who}: the project holds no picture `{}`", im.picture));
                 }
                 if self.sheet(im.level).is_none() {
@@ -15325,6 +15382,12 @@ impl Model {
                 };
             }
             Element::Viewport(v) => {
+                if v.manual_update && (v.external_only || v.drawing.is_none()) || v.external_only && v.drawing.is_some() {
+                    return Err(format!("{who}: inconsistent drawing update mode"));
+                }
+                if let Some(record) = &v.drawing {
+                    record.check()?;
+                }
                 let Some(sheet) = self.sheet(v.sheet) else {
                     return Err(format!("{who}: {} {} isn't a sheet", self.cat(v.sheet), self.shown(v.sheet)));
                 };
@@ -15687,6 +15750,7 @@ impl Model {
             materials,
             images,
             pdfs,
+            image_permissions: _,
             clouds,
             cads,
             objects,
@@ -15734,6 +15798,7 @@ impl Model {
             spatial_guids,
             pinned,
             project_layers,
+            solid_operations,
             source_inputs,
             pen_sets,
             demand_factors,
@@ -15809,6 +15874,7 @@ impl Model {
             && *spatial_guids == o.spatial_guids
             && *pinned == o.pinned
             && *project_layers == o.project_layers
+            && *solid_operations == o.solid_operations
             && (Arc::ptr_eq(source_inputs, &o.source_inputs) || *source_inputs == o.source_inputs)
             && *pen_sets == o.pen_sets
             && *demand_factors == o.demand_factors

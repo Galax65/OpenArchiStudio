@@ -37,6 +37,8 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fmt::Write;
 
+mod solids;
+use solids::Shape;
 pub mod v2x3;
 
 // What a GlobalId is for, so each one stays the same from export to export.
@@ -470,9 +472,18 @@ fn curtain_wall(w: &mut Step, m: &Model, id: Id, wl: &crate::model::Wall, storey
     use crate::curtain::{self, PartKind};
     let u = wl.axis().tangent(0.0);
     let at = w.place(Some(storey), (wl.start.0, wl.start.1, wl.base_offset), Some(u));
-    let ent =
-        w.add(format!("IFCCURTAINWALL({},$,{},$,{},#{at},$,'{id}',.NOTDEFINED.)", w.guid(ELEMENT, id), s(&wl.type_name), s(&wl.type_name)));
+    let shape = w.finished(m, id, at, &[], None);
+    let body = shape.unwrap_or_default();
+    let ent = w.add(format!(
+        "IFCCURTAINWALL({},$,{},$,{},#{at},{body},'{id}',.NOTDEFINED.)",
+        w.guid(ELEMENT, id),
+        s(&wl.type_name),
+        s(&wl.type_name)
+    ));
     w.typed("IFCCURTAINWALLTYPE", ".NOTDEFINED.", &wl.type_name, ent);
+    if shape.is_some() {
+        return ent;
+    }
     let l = curtain::layout(m, wl);
     let plane = curtain::grid_plane(m, wl);
     let mut shapes: Vec<Option<u64>> = vec![None; l.shapes.len()];
@@ -611,6 +622,8 @@ struct Step {
     z: u64,
     context: u64,
     body: u64,
+    /// Product frames in model coordinates, only when exporting solid operations.
+    frames: BTreeMap<u64, solids::Frame>,
     /// Each material written: it, and the surface style its colour shades with.
     materials: BTreeMap<String, (u64, Option<u64>)>,
     /// What goes in each element's `Pset_*Common`: its entity, the set's name and its properties, written once at the end.
@@ -1054,7 +1067,10 @@ impl Step {
 
     /// IFC2x3 requires a single representation type for the body.
     /// A surface model can hold both closed and open shells.
-    fn object_shape(&mut self, model: &Model, pieces: &[crate::object::Piece], materials: &mut Vec<u64>) -> u64 {
+    fn object_shape(&mut self, model: &Model, id: Id, at: u64, pieces: &[crate::object::Piece], materials: &mut Vec<u64>) -> Shape {
+        if let Some(result) = self.finished(model, id, at, &[], Some(materials)) {
+            return result;
+        }
         let surface_model = self.schema == Schema::Ifc2x3 && pieces.iter().any(|p| p.surface);
         let mut items = Vec::new();
         for piece in pieces {
@@ -1078,22 +1094,28 @@ impl Step {
             items.push(set);
         }
         if !surface_model {
-            return self.tessellated(&items);
+            return Shape(Some(self.tessellated(&items)));
         }
         let rep = self.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','SurfaceModel',({}))", self.body, refs(&items)));
-        self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))
+        Shape(Some(self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))))
     }
 
     /// An indexed surface of triangles, each corner written once.
     fn mesh_item(&mut self, tris: &[[P3; 3]], kind: MeshKind) -> u64 {
+        self.coloured_mesh(tris, kind, &[])
+    }
+
+    fn coloured_mesh(&mut self, tris: &[[P3; 3]], kind: MeshKind, paint: &[[u8; 3]]) -> u64 {
         let mut index: BTreeMap<[i64; 3], usize> = BTreeMap::new();
         let mut pts: Vec<P3> = Vec::new();
         let mut faces = Vec::new();
-        for t in tris {
+        let mut colours = Vec::new();
+        let scale = if paint.is_empty() { 1e3 } else { 1e6 };
+        for (i, t) in tris.iter().enumerate() {
             let corners: Vec<usize> = t
                 .iter()
                 .map(|p| {
-                    *index.entry(p.map(|x| (x * 1e3).round() as i64)).or_insert_with(|| {
+                    *index.entry(p.map(|x| (x * scale).round() as i64)).or_insert_with(|| {
                         pts.push(*p);
                         pts.len()
                     })
@@ -1105,6 +1127,9 @@ impl Step {
                 && a != c
             {
                 faces.push([a, b, c]);
+                if let Some(&colour) = paint.get(i) {
+                    colours.push(colour);
+                }
             }
         }
         // IFC2x3 has no triangulated face sets. Share the vertices of each shell.
@@ -1120,6 +1145,7 @@ impl Step {
                     self.add(format!("IFCFACE((#{bound}))"))
                 })
                 .collect();
+            self.face_styles(&faces, &colours);
             let class = if matches!(kind, MeshKind::Open) { "IFCOPENSHELL" } else { "IFCCLOSEDSHELL" };
             let shell = self.add(format!("{class}(({}))", refs(&faces)));
             return if matches!(kind, MeshKind::Solid) {
@@ -1134,7 +1160,9 @@ impl Step {
         let tags = if self.schema == Schema::Ifc4x3 { ",$" } else { "" };
         let list = self.add(format!("IFCCARTESIANPOINTLIST3D(({}){tags})", coords.join(",")));
         let closed = if matches!(kind, MeshKind::Open) { ".F." } else { ".T." };
-        self.add(format!("IFCTRIANGULATEDFACESET(#{list},$,{closed},({}),$)", faces.join(",")))
+        let set = self.add(format!("IFCTRIANGULATEDFACESET(#{list},$,{closed},({}),$)", faces.join(",")));
+        self.face_colours(set, &colours);
+        set
     }
 
     /// What a representation of `faceset`s is: a tessellation, or IFC2x3's B-reps.
@@ -1181,14 +1209,23 @@ impl Step {
         let axis = self.add(format!("IFCDIRECTION(({},{},{}))", ratio(z[0]), ratio(z[1]), ratio(z[2])));
         let along = self.add(format!("IFCDIRECTION(({},{},{}))", ratio(x[0]), ratio(x[1]), ratio(x[2])));
         let a = self.add(format!("IFCAXIS2PLACEMENT3D(#{o},#{axis},#{along})"));
-        self.add(format!("IFCLOCALPLACEMENT(#{to},#{a})"))
+        let at = self.add(format!("IFCLOCALPLACEMENT(#{to},#{a})"));
+        self.frame(at, to, [x0, y0, z0], x, z);
+        at
     }
 
     /// A placement at `xyz` with its x axis along `dir`, relative to `to` (none = the world).
     fn place(&mut self, to: Option<u64>, xyz: (f64, f64, f64), dir: Option<P2>) -> u64 {
         let a = self.axes(xyz, dir);
-        let to = to.map_or_else(|| "$".to_string(), |t| format!("#{t}"));
-        self.add(format!("IFCLOCALPLACEMENT({to},#{a})"))
+        let parent = to.map_or_else(|| "$".to_string(), |t| format!("#{t}"));
+        let at = self.add(format!("IFCLOCALPLACEMENT({parent},#{a})"));
+        if let Some(to) = to
+            && !self.frames.is_empty()
+        {
+            let P2(x, y) = dir.unwrap_or(P2(1., 0.));
+            self.frame(at, to, [xyz.0, xyz.1, xyz.2], [x, y, 0.], [0., 0., 1.]);
+        }
+        at
     }
 
     /// A closed polyline through `ring`.
@@ -1289,6 +1326,10 @@ impl Step {
     /// A body of solids, each a profile swept `depth` up from `bottom` and styled in `style` when there's one, plus any
     /// extra representations.
     fn bodies(&mut self, solids: &[(u64, f64, f64)], extra: &[u64], style: Option<u64>) -> u64 {
+        self.extrusions(solids, extra, style, "Body")
+    }
+
+    fn extrusions(&mut self, solids: &[(u64, f64, f64)], extra: &[u64], style: Option<u64>, role: &str) -> u64 {
         let items: Vec<u64> = solids
             .iter()
             .map(|&(profile, bottom, depth)| {
@@ -1300,7 +1341,7 @@ impl Step {
                 solid
             })
             .collect();
-        let rep = self.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',({}))", self.body, refs(&items)));
+        let rep = self.add(format!("IFCSHAPEREPRESENTATION(#{},'{role}','SweptSolid',({}))", self.body, refs(&items)));
         // Body first: readers that take the first representation get the solid.
         let reps: Vec<u64> = std::iter::once(rep).chain(extra.iter().copied()).collect();
         self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,({}))", refs(&reps)))
@@ -1422,10 +1463,13 @@ impl Step {
             .collect();
         let line = self.add(format!("IFCPOLYLINE(({}))", refs(&pts)));
         let axis_rep = self.add(format!("IFCSHAPEREPRESENTATION(#{axis},'Axis','Curve3D',(#{line}))"));
-        let shape = self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{axis_rep}))"));
         let rat = self.place(Some(at), (0.0, 0.0, 0.0), None);
         let name = s(&rl.type_name);
-        let whole = self.add(format!("IFCRAILING({},$,{name},$,{name},#{rat},#{shape},'{id}',.GUARDRAIL.)", self.guid(ELEMENT, id)));
+        let shape = self.shape_or(m, id, rat, &[axis_rep], |w| w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{axis_rep}))")));
+        let whole = self.add(format!("IFCRAILING({},$,{name},$,{name},#{rat},{shape},'{id}',.GUARDRAIL.)", self.guid(ELEMENT, id)));
+        if m.solid_target(id) {
+            return whole;
+        }
         // Its parts, the pieces of one part (a panel's along a bend) one product.
         let mut parts: Vec<(crate::model::PartAt, String, Vec<u64>)> = Vec::new();
         for part in crate::railings::parts(m, rl) {
@@ -1602,7 +1646,8 @@ pub fn wall_quantities(m: &Model, id: Id, wl: &crate::model::Wall) -> Vec<(&'sta
         values.push(("Height", "LENGTH", m.top_z(wl) - m.base_z(wl)));
     }
     let volume = |openings| walls::prisms(m, id, openings).iter().map(walls::prism_volume).sum::<f64>();
-    let (gross, net) = (volume(false), volume(true));
+    let gross = volume(false);
+    let net = if m.solid_target(id) { m.volume(id).unwrap_or_else(|| volume(true)) } else { volume(true) };
     // Of a type the project doesn't have, it is 0 thick: no side is known from its volume.
     if width > 0.0 {
         values.extend([("GrossSideArea", "AREA", gross / width / 1e6), ("NetSideArea", "AREA", net / width / 1e6)]);
@@ -1687,6 +1732,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
         z: 0,
         context: 0,
         body: 0,
+        frames: BTreeMap::new(),
         materials: BTreeMap::new(),
         common: BTreeMap::new(),
         sets: BTreeMap::new(),
@@ -1883,6 +1929,9 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
     let mut storeys: BTreeMap<Guid, (u64, u64)> = BTreeMap::new();
     for (id, l) in m.levels() {
         let at = w.place(Some(building_at), (0.0, 0.0, l.elevation), None);
+        if !m.solid_operations.is_empty() {
+            w.frames.insert(at, solids::Frame::storey(l.elevation));
+        }
         let st = w.add(format!("IFCBUILDINGSTOREY({},$,{},$,$,#{at},$,$,.ELEMENT.,{})", w.guid(STOREY, id), s(&l.name), real(l.elevation)));
         storeys.insert(m.guid(id), (st, at));
     }
@@ -1917,7 +1966,12 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
     // The boards on each distribution system, by its name, for the IfcDistributionSystem they are assigned to.
     let mut distribution: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
     // A member's net volume by the rules of `quantities`, which the schedule's Volume follows too.
-    let net_of = |id, e: &Element| quantities::take(m, rooms.quantities(), rooms.takeoff(), id, e).map(|t| t.volume_m3);
+    let net_of = |id, e: &Element| {
+        if m.solid_target(id) {
+            return m.volume(id).map(|v| v / 1e9);
+        }
+        quantities::take(m, rooms.quantities(), rooms.takeoff(), id, e).map(|t| t.volume_m3)
+    };
     for (&id, e) in &m.elements {
         match e {
             Element::Wall(wl) if crate::curtain::pattern(m, wl).is_some() => {
@@ -1938,54 +1992,56 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let axis_rep = w.add(format!("IFCSHAPEREPRESENTATION(#{axis},'Axis','Curve2D',(#{line}))"));
                 // Its outline swept up, mitred where it joins others as the plan's is; attached to a roof or a floor, with an
                 // edited profile, or taller than what it joins, a closed shell for each of its prisms.
-                let shape = if walls::slant::lofted(m, id, None) {
-                    // Slanted, or joined to a slanted wall: the pieces it is lofted from, each a closed face set in its frame.
-                    let sets: Vec<u64> = walls::slant::pieces(m, id, false, None)
-                        .iter()
-                        .map(|piece| {
-                            let tris: Vec<[P3; 3]> = piece
-                                .iter()
-                                .map(|t| {
-                                    t.map(|p| {
-                                        let l = local(P2(p[0], p[1]));
-                                        [l.0, l.1, p[2] - base]
+                let shape = w.shape_or(m, id, at, &[axis_rep], |w| {
+                    if walls::slant::lofted(m, id, None) {
+                        // Slanted, or joined to a slanted wall: the pieces it is lofted from, each a closed face set in its frame.
+                        let sets: Vec<u64> = walls::slant::pieces(m, id, false, None)
+                            .iter()
+                            .map(|piece| {
+                                let tris: Vec<[P3; 3]> = piece
+                                    .iter()
+                                    .map(|t| {
+                                        t.map(|p| {
+                                            let l = local(P2(p[0], p[1]));
+                                            [l.0, l.1, p[2] - base]
+                                        })
                                     })
-                                })
-                                .collect();
-                            w.faceset(&tris)
-                        })
-                        .collect();
-                    let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body',{},({}))", w.body, w.meshed(), refs(&sets)));
-                    w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep},#{axis_rep}))"))
-                } else if wl.attach_top.is_none()
-                    && wl.attach_base.is_none()
-                    && wl.profile.is_empty()
-                    && walls::cap_heights(m, id, None).is_empty()
-                {
-                    let outline: Vec<P2> = walls::outline(m, id).into_iter().map(local).collect();
-                    let profile = w.profile(&outline, &[]);
-                    w.body(profile, 0.0, m.own_top(wl) - base, &[axis_rep])
-                } else {
-                    let breps: Vec<u64> = walls::prisms(m, id, false)
-                        .iter()
-                        .map(|p| {
-                            let mut ring = p.ring.clone();
-                            if geom::area(&ring) < 0.0 {
-                                ring.reverse();
-                            }
-                            let up = |q: &P2, plane: &walls::Plane| {
-                                let l = local(*q);
-                                [l.0, l.1, plane.at(*q) - base]
-                            };
-                            let (bottom, top): (Vec<_>, Vec<_>) = ring.iter().map(|q| (up(q, &p.bottom), up(q, &p.top))).unzip();
-                            w.shell(&bottom, &top)
-                        })
-                        .collect();
-                    let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','Brep',({}))", w.body, refs(&breps)));
-                    w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep},#{axis_rep}))"))
-                };
+                                    .collect();
+                                w.faceset(&tris)
+                            })
+                            .collect();
+                        let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body',{},({}))", w.body, w.meshed(), refs(&sets)));
+                        w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep},#{axis_rep}))"))
+                    } else if wl.attach_top.is_none()
+                        && wl.attach_base.is_none()
+                        && wl.profile.is_empty()
+                        && walls::cap_heights(m, id, None).is_empty()
+                    {
+                        let outline: Vec<P2> = walls::outline(m, id).into_iter().map(local).collect();
+                        let profile = w.profile(&outline, &[]);
+                        w.body(profile, 0.0, m.own_top(wl) - base, &[axis_rep])
+                    } else {
+                        let breps: Vec<u64> = walls::prisms(m, id, false)
+                            .iter()
+                            .map(|p| {
+                                let mut ring = p.ring.clone();
+                                if geom::area(&ring) < 0.0 {
+                                    ring.reverse();
+                                }
+                                let up = |q: &P2, plane: &walls::Plane| {
+                                    let l = local(*q);
+                                    [l.0, l.1, plane.at(*q) - base]
+                                };
+                                let (bottom, top): (Vec<_>, Vec<_>) = ring.iter().map(|q| (up(q, &p.bottom), up(q, &p.top))).unzip();
+                                w.shell(&bottom, &top)
+                            })
+                            .collect();
+                        let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','Brep',({}))", w.body, refs(&breps)));
+                        w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep},#{axis_rep}))"))
+                    }
+                });
                 let ent = w.add(format!(
-                    "IFCWALL({},$,{},$,{},#{at},#{shape},'{id}',.STANDARD.)",
+                    "IFCWALL({},$,{},$,{},#{at},{shape},'{id}',.STANDARD.)",
                     w.guid(ELEMENT, id),
                     s(&wl.type_name),
                     s(&wl.type_name)
@@ -2005,7 +2061,8 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let values = wall_quantities(m, id, wl);
                 w.quantities(ent, "Qto_WallBaseQuantities", &values, id);
                 // Framed, its members are its parts; it keeps its own body, the whole wall, as an assembly's does.
-                if m.wall_framing(wl).is_some()
+                if !m.solid_target(id)
+                    && m.wall_framing(wl).is_some()
                     && let Ok(Some(f)) = crate::framing::wall(m, id)
                 {
                     framed.push((id, w.members(m, id, &f, at, base)));
@@ -2019,18 +2076,20 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let depth = m.floor_depth(f);
                 let level = m.floor_top(f).g == P2(0.0, 0.0) && f.shape.is_empty();
                 let solid = m.shape_solid(f);
-                let shape = if level {
-                    let profile = w.profile(&f.boundary, &f.openings);
-                    w.body(profile, f.offset - depth, depth, &[])
-                } else if let Some(solid) = &solid {
-                    let brep = w.polyhedron(solid, m.elevation(f.level));
-                    w.solid(&[brep], &[])
-                } else {
-                    let faces: Vec<Vec<P3>> = m.floor_slabs(f).into_iter().map(|(face, _)| face).collect();
-                    w.breps(&faces, m.elevation(f.level), depth)
-                };
+                let shape = w.shape_or(m, id, at, &[], |w| {
+                    if level {
+                        let profile = w.profile(&f.boundary, &f.openings);
+                        w.body(profile, f.offset - depth, depth, &[])
+                    } else if let Some(solid) = &solid {
+                        let brep = w.polyhedron(solid, m.elevation(f.level));
+                        w.solid(&[brep], &[])
+                    } else {
+                        let faces: Vec<Vec<P3>> = m.floor_slabs(f).into_iter().map(|(face, _)| face).collect();
+                        w.breps(&faces, m.elevation(f.level), depth)
+                    }
+                });
                 let ent = w.add(format!(
-                    "IFCSLAB({},$,{},$,{},#{at},#{shape},'{id}',.FLOOR.)",
+                    "IFCSLAB({},$,{},$,{},#{at},{shape},'{id}',.FLOOR.)",
                     w.guid(ELEMENT, id),
                     s(&f.type_name),
                     s(&f.type_name)
@@ -2071,7 +2130,8 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 };
                 w.quantities(ent, "Qto_SlabBaseQuantities", &values, id);
                 // Framed, its members are its parts, placed in its own placement; it keeps its own body, the whole slab.
-                if m.floor_framing(f).is_some()
+                if !m.solid_target(id)
+                    && m.floor_framing(f).is_some()
                     && let Ok(Some(framing)) = crate::framing::floor::floor(m, id)
                 {
                     framed.push((id, w.members(m, id, &framing, at, m.elevation(f.level))));
@@ -2082,7 +2142,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
                 let thickness = m.toposolid_thickness(t);
                 // Its top's planes and the solid under them: a closed Brep, as Revit writes a terrain slab.
-                let shape = match m.toposolid_solid(t) {
+                let shape = w.shape_or(m, id, at, &[], |w| match m.toposolid_solid(t) {
                     Some(solid) => {
                         let brep = w.polyhedron(&solid, m.elevation(t.level));
                         w.solid(&[brep], &[])
@@ -2091,9 +2151,9 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                         let faces: Vec<Vec<P3>> = m.toposolid_slabs(t).into_iter().map(|(face, _)| face).collect();
                         w.breps(&faces, m.elevation(t.level), thickness)
                     }
-                };
+                });
                 let ent = w.add(format!(
-                    "IFCSLAB({},$,{},$,{},#{at},#{shape},'{id}',.BASESLAB.)",
+                    "IFCSLAB({},$,{},$,{},#{at},{shape},'{id}',.BASESLAB.)",
                     w.guid(ELEMENT, id),
                     s(&t.name),
                     s("Toposolid")
@@ -2103,13 +2163,14 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 hosts.insert(id, (ent, at, m.elevation(t.level)));
                 let gross = geom::area(&t.boundary).abs();
                 let volume = m.toposolid_volume(t);
+                let take = m.solid_target(id).then(|| m.quantities(id)).flatten();
                 let values = [
                     ("Width", "LENGTH", thickness),
                     ("Perimeter", "LENGTH", perimeter(&t.boundary)),
                     ("GrossArea", "AREA", gross / 1e6),
-                    ("NetArea", "AREA", gross / 1e6),
+                    ("NetArea", "AREA", take.as_ref().map_or(gross, |q| q.areas.net) / 1e6),
                     ("GrossVolume", "VOLUME", volume / 1e9),
-                    ("NetVolume", "VOLUME", volume / 1e9),
+                    ("NetVolume", "VOLUME", take.map_or(volume, |q| q.volume) / 1e9),
                 ];
                 w.quantities(ent, "Qto_SlabBaseQuantities", &values, id);
             }
@@ -2117,10 +2178,12 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let Some(&(_, storey)) = storeys.get(&c.level) else { continue };
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
                 // Its outline less its openings swept up through its thickness.
-                let profile = w.profile(&c.boundary, &c.openings);
-                let shape = w.body(profile, c.offset, m.types.ceiling.get(&c.type_name).map_or(0.0, |t| t.thickness), &[]);
+                let shape = w.shape_or(m, id, at, &[], |w| {
+                    let profile = w.profile(&c.boundary, &c.openings);
+                    w.body(profile, c.offset, m.types.ceiling.get(&c.type_name).map_or(0.0, |t| t.thickness), &[])
+                });
                 let ent = w.add(format!(
-                    "IFCCOVERING({},$,{},$,{},#{at},#{shape},'{id}',.CEILING.)",
+                    "IFCCOVERING({},$,{},$,{},#{at},{shape},'{id}',.CEILING.)",
                     w.guid(ELEMENT, id),
                     s(&c.type_name),
                     s(&c.type_name)
@@ -2129,8 +2192,11 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 products.insert(id, ent);
                 w.typed("IFCCOVERINGTYPE", ".CEILING.", &c.type_name, ent);
                 hosts.insert(id, (ent, at, m.elevation(c.level)));
-                let net: f64 =
-                    m.ceiling_slabs(c).iter().flat_map(|(face, rise)| m.less_shafts(face, *rise).0).map(|r| geom::area(&r).abs()).sum();
+                let net = if m.solid_target(id) {
+                    m.quantities(id).map_or(0., |q| q.areas.net)
+                } else {
+                    m.ceiling_slabs(c).iter().flat_map(|(face, rise)| m.less_shafts(face, *rise).0).map(|r| geom::area(&r).abs()).sum()
+                };
                 let values = [
                     ("Width", "LENGTH", m.types.ceiling.get(&c.type_name).map_or(0.0, |t| t.thickness)),
                     ("GrossArea", "AREA", geom::area(&c.boundary).abs() / 1e6),
@@ -2180,16 +2246,18 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let Some(&(_, storey)) = storeys.get(&ms.level) else { continue };
                 let (bottom, top) = m.span(ms.level, ms.base_offset, ms.top_level, ms.height);
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
-                let shape = if ms.lofted() {
-                    let skin = crate::massing::tris(&ms.footprint(), &ms.top_ring(), (ms.base_offset, ms.base_offset + top - bottom));
-                    let set = w.faceset(&skin);
-                    w.tessellated(&[set])
-                } else {
-                    let profile = w.profile(&ms.footprint(), &[]);
-                    w.body(profile, ms.base_offset, top - bottom, &[])
-                };
+                let shape = w.shape_or(m, id, at, &[], |w| {
+                    if ms.lofted() {
+                        let skin = crate::massing::tris(&ms.footprint(), &ms.top_ring(), (ms.base_offset, ms.base_offset + top - bottom));
+                        let set = w.faceset(&skin);
+                        w.tessellated(&[set])
+                    } else {
+                        let profile = w.profile(&ms.footprint(), &[]);
+                        w.body(profile, ms.base_offset, top - bottom, &[])
+                    }
+                });
                 let ent = w.add(format!(
-                    "IFCBUILDINGELEMENTPROXY({},$,{},$,'Mass',#{at},#{shape},'{id}',.USERDEFINED.)",
+                    "IFCBUILDINGELEMENTPROXY({},$,{},$,'Mass',#{at},{shape},'{id}',.USERDEFINED.)",
                     w.guid(ELEMENT, id),
                     s(&ms.name)
                 ));
@@ -2209,12 +2277,14 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let at = w.place(Some(storey), (col.at.0, col.at.1, col.base_offset), Some(heading(col.angle)));
                 // Its section is its type's, which the type's material profile set holds too.
                 let section = Section::new(t.width, t.depth, t.round).with_profile(t.profile.as_ref());
-                let profile = w.section_profile(section.clone());
-                let shape = w.body(profile, 0.0, top - bottom, &[]);
+                let shape = w.shape_or(m, id, at, &[], |w| {
+                    let profile = w.section_profile(section.clone());
+                    w.body(profile, 0.0, top - bottom, &[])
+                });
                 let (class, kind) =
                     if matches!(e, Element::Footing(_)) { ("IFCFOOTING", ".PAD_FOOTING.") } else { ("IFCCOLUMN", ".COLUMN.") };
                 let ent = w.add(format!(
-                    "{class}({},$,{},$,{},#{at},#{shape},'{id}',{kind})",
+                    "{class}({},$,{},$,{},#{at},{shape},'{id}',{kind})",
                     w.guid(ELEMENT, id),
                     s(&col.type_name),
                     s(&col.type_name)
@@ -2254,9 +2324,11 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let elevation = m.elevation(level);
                 let at = w.place(Some(storey), (mb.start[0], mb.start[1], mb.start[2] - elevation), None);
                 let (wide, deep) = (mb.full_width(), mb.full_depth());
-                let profile = w.rectangle(P2(-wide / 2.0, -deep / 2.0), P2(wide, deep));
-                let along = w.aim(axis, mb.width_axis);
-                let shape = w.body_along(profile, along, mb.length());
+                let shape = w.shape_or(m, id, at, &[], |w| {
+                    let profile = w.rectangle(P2(-wide / 2.0, -deep / 2.0), P2(wide, deep));
+                    let along = w.aim(axis, mb.width_axis);
+                    w.body_along(profile, along, mb.length())
+                });
                 let (class, kind, object) = match mb.role {
                     Role::Joist | Role::Rim | Role::Trimmer => ("IFCBEAM", ".JOIST.", None),
                     Role::Rafter => ("IFCBEAM", ".BEAM.", Some("Rafter")),
@@ -2281,7 +2353,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let base =
                     owner.and_then(|g| m.elements.id(g)).map_or_else(|| fold(m.guid(id)), |hid| w.own.get(&hid).map_or(hid, |g| fold(*g)));
                 let ent = w.add(format!(
-                    "{class}({},$,{role},$,{object},#{at},#{shape},{},{kind})",
+                    "{class}({},$,{role},$,{object},#{at},{shape},{},{kind})",
                     w.guid(FRAMING_MEMBER, mix(base ^ key)),
                     s(&mb.key)
                 ));
@@ -2291,7 +2363,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                     ("Length", "LENGTH", mb.length()),
                     ("Width", "LENGTH", wide),
                     ("Depth", "LENGTH", deep),
-                    ("Volume", "VOLUME", mb.volume() / 1e9),
+                    ("Volume", "VOLUME", net_of(id, e).unwrap_or_else(|| mb.volume() / 1e9)),
                 ];
                 if let Some(mass) = mb.mass() {
                     values.push(("GrossWeight", "WEIGHT", mass));
@@ -2316,21 +2388,23 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let at = w.place(Some(storey), (g.a[0], g.a[1], g.a[2] - m.elevation(r.level)), None);
                 // A beam's section is its type's, which the type's material profile set holds too.
                 let section = Section::new(g.width, g.depth, g.round).with_profile(t.profile.as_ref());
-                let profile = if matches!(e, Element::Beam(_)) {
-                    w.section_profile(section.clone())
-                } else if g.round {
-                    let c = w.point(P2(0.0, 0.0));
-                    let centre = w.add(format!("IFCAXIS2PLACEMENT2D(#{c},$)"));
-                    w.add(format!("IFCCIRCLEPROFILEDEF(.AREA.,$,#{centre},{})", real(g.width / 2.0)))
-                } else {
-                    w.rectangle(P2(0.0, 0.0), P2(g.width, g.depth))
-                };
-                let axis = crate::view3d::unit(crate::view3d::sub(g.b, g.a));
-                let across = if g.vertical() { [1.0, 0.0, 0.0] } else { crate::view3d::unit([-axis[1], axis[0], 0.0]) };
-                let along = w.aim(axis, across);
-                let shape = w.body_along(profile, along, g.length());
+                let shape = w.shape_or(m, id, at, &[], |w| {
+                    let profile = if matches!(e, Element::Beam(_)) {
+                        w.section_profile(section.clone())
+                    } else if g.round {
+                        let c = w.point(P2(0.0, 0.0));
+                        let centre = w.add(format!("IFCAXIS2PLACEMENT2D(#{c},$)"));
+                        w.add(format!("IFCCIRCLEPROFILEDEF(.AREA.,$,#{centre},{})", real(g.width / 2.0)))
+                    } else {
+                        w.rectangle(P2(0.0, 0.0), P2(g.width, g.depth))
+                    };
+                    let axis = crate::view3d::unit(crate::view3d::sub(g.b, g.a));
+                    let across = if g.vertical() { [1.0, 0.0, 0.0] } else { crate::view3d::unit([-axis[1], axis[0], 0.0]) };
+                    let along = w.aim(axis, across);
+                    w.body_along(profile, along, g.length())
+                });
                 let ent = w.add(format!(
-                    "{class}({},$,{},$,{},#{at},#{shape},'{id}',{kind})",
+                    "{class}({},$,{},$,{},#{at},{shape},'{id}',{kind})",
                     w.guid(ELEMENT, id),
                     s(&r.type_name),
                     s(&r.type_name)
@@ -2379,14 +2453,14 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             Element::Shell(sh) => {
                 let Some(&(_, storey)) = storeys.get(&sh.level) else { continue };
                 let pieces = sh.local_solids(m);
-                if pieces.is_empty() {
+                if pieces.is_empty() && !m.solid_target(id) {
                     continue;
                 }
                 let at = w.place(Some(storey), (sh.at.0, sh.at.1, sh.offset), Some(heading(sh.angle)));
                 let mut made_of = Vec::new();
-                let shape = w.object_shape(m, &pieces, &mut made_of);
+                let shape = w.object_shape(m, id, at, &pieces, &mut made_of);
                 let (guid, name) = (w.guid(ELEMENT, id), s(&sh.type_name));
-                let ent = w.add(format!("IFCBUILDINGELEMENTPROXY({guid},$,{name},$,'Shell',#{at},#{shape},'{id}',.NOTDEFINED.)"));
+                let ent = w.add(format!("IFCBUILDINGELEMENTPROXY({guid},$,{name},$,'Shell',#{at},{shape},'{id}',.NOTDEFINED.)"));
                 contained.entry(sh.level).or_default().push(ent);
                 products.insert(id, ent);
                 w.typed("IFCBUILDINGELEMENTPROXYTYPE", ".NOTDEFINED.", &sh.type_name, ent);
@@ -2398,14 +2472,17 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 if let Some(r) = relating {
                     w.add(format!("IFCRELASSOCIATESMATERIAL({},$,$,$,(#{ent}),#{r})", w.guid(COMPONENT_MATERIALS, id)));
                 }
-                let values = [("NetSurfaceArea", "AREA", sh.surface_area(m) / 1e6), ("NetVolume", "VOLUME", sh.volume(m) / 1e9)];
+                let values = [
+                    ("NetSurfaceArea", "AREA", sh.surface_area(m) / 1e6),
+                    ("NetVolume", "VOLUME", net_of(id, e).unwrap_or_else(|| sh.volume(m) / 1e9)),
+                ];
                 w.quantities(ent, "Qto_BuildingElementProxyQuantities", &values, id);
             }
             // Use the object's category, variant and material for each form.
             Element::Component(cp) => {
                 let (Some(&(_, storey)), Some(f)) = (storeys.get(&cp.level), m.objects.get(&cp.object)) else { continue };
                 let pieces = m.component_local_pieces(cp);
-                if pieces.is_empty() {
+                if pieces.is_empty() && !m.solid_target(id) {
                     continue;
                 }
                 // Upright, turned about z; tilted with its work plane, its own axes. Its pieces are in its object's axes, so it
@@ -2419,7 +2496,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                     w.place_tilted(storey, xyz, placed.axes[2], placed.axes[0])
                 };
                 let mut made_of = Vec::new();
-                let shape = w.object_shape(m, &pieces, &mut made_of);
+                let shape = w.object_shape(m, id, at, &pieces, &mut made_of);
                 // A door's or a window's object is placed in a wall, never as a component.
                 let (entity, kind, object_type) = f.ifc();
                 let label = format!("{}:{}", cp.object, cp.type_name);
@@ -2428,7 +2505,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 // What follows its tag, as IFC4 has its class: its predefined type, and what comes round it.
                 let class = classes::class(&entity);
                 let tail = class.map_or_else(|| format!(",{kind}"), |c| classes::fill(c.1, &kind));
-                let ent = w.add(format!("{entity}({},$,{name},$,{object},#{at},#{shape},'{id}'{tail})", w.guid(ELEMENT, id)));
+                let ent = w.add(format!("{entity}({},$,{name},$,{object},#{at},{shape},'{id}'{tail})", w.guid(ELEMENT, id)));
                 contained.entry(cp.level).or_default().push(ent);
                 // Also in the room its object's room calculation point (else its insertion point) is in.
                 if let Some(room) = rooms.component(cp) {
@@ -2491,7 +2568,8 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let Some(&(_, storey)) = storeys.get(&st.level) else { continue };
                 let (base, l) = (m.elevation(st.level), stairs::stair(m, st));
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
-                let ent = w.add(format!("IFCSTAIR({},$,'Stair',$,$,#{at},$,'{id}',{})", w.guid(ELEMENT, id), stair_shape(st)));
+                let shape = w.finished(m, id, at, &[], None).unwrap_or_default();
+                let ent = w.add(format!("IFCSTAIR({},$,'Stair',$,$,#{at},{shape},'{id}',{})", w.guid(ELEMENT, id), stair_shape(st)));
                 contained.entry(st.level).or_default().push(ent);
                 products.insert(id, ent);
                 let (risers, riser, _) = m.flight(st);
@@ -2508,9 +2586,12 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 };
                 let mut parts = Vec::new();
                 let mut flights = Vec::new();
-                match stairs::parts_tagged(m, st) {
+                // A modified stair carries the finished body as one occurrence.
+                // Its original flights and finishes would draw it a second time.
+                match (!m.solid_target(id)).then(|| stairs::parts_tagged(m, st)) {
+                    None => {}
                     // Built as its type builds it: each solid in the flight, the landing or the stringers it is part of.
-                    Some(solids) => {
+                    Some(Some(solids)) => {
                         use stairs::PartKind as K;
                         let inside = |ring: &[P2], q: P2| geom::contains(ring, q);
                         let mut of_run: Vec<Vec<u64>> = vec![Vec::new(); l.runs.len()];
@@ -2578,7 +2659,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                         }
                     }
                     // A stair of no type: each tread a block from the floor up to it, as in 3D; its landings.
-                    None => {
+                    Some(None) => {
                         for (i, run) in l.runs.iter().enumerate() {
                             let each = if run.risers > 0 { (run.z.1 - run.z.0) / f64::from(run.risers) } else { 0.0 };
                             let fat = w.place(Some(at), (run.start.0, run.start.1, run.z.0 - base), Some(run.u));
@@ -2610,7 +2691,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                     }
                 }
                 // The finishes its type lays over its treads, risers and landings: a covering, one of its parts.
-                let covers = stairs::covers(m, st);
+                let covers = if m.solid_target(id) { Vec::new() } else { stairs::covers(m, st) };
                 if !covers.is_empty() {
                     let breps: Vec<u64> = covers.iter().map(|(ring, bottom, top)| w.prism(ring, bottom, top, base)).collect();
                     let shape = w.solid(&breps, &[]);
@@ -2693,11 +2774,17 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let Some(&(_, storey)) = storeys.get(&r.level) else { continue };
                 let (base, l) = (m.elevation(r.level), stairs::ramp(m, r));
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
-                let ent = w.add(format!("IFCRAMP({},$,'Ramp',$,$,#{at},$,'{id}',{})", w.guid(ELEMENT, id), shape_of(&r.landings, "RAMP")));
+                let shape = w.finished(m, id, at, &[], None).unwrap_or_default();
+                let ent =
+                    w.add(format!("IFCRAMP({},$,'Ramp',$,$,#{at},{shape},'{id}',{})", w.guid(ELEMENT, id), shape_of(&r.landings, "RAMP")));
                 contained.entry(r.level).or_default().push(ent);
                 products.insert(id, ent);
                 // Its flights, each solid from the floor up to its slope, as in 3D; its landings.
                 let mut parts = Vec::new();
+                if m.solid_target(id) {
+                    wholes.insert(id, (ent, at, base, parts));
+                    continue;
+                }
                 for (i, run) in l.runs.iter().enumerate() {
                     let g = run.u * ((run.z.1 - run.z.0) / run.length.max(1e-9));
                     let top = walls::Plane { z: run.z.0 - g.dot(run.start), g };
@@ -2734,25 +2821,30 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             Element::Rebar(rb) => {
                 let Some(&(_, storey)) = storeys.get(&rb.level) else { continue };
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
-                let pts: Vec<u64> =
-                    rb.path.iter().map(|q| w.add(format!("IFCCARTESIANPOINT(({},{},{}))", real(q[0]), real(q[1]), real(q[2])))).collect();
-                let radius = real(rb.diameter / 2.0);
-                let mut disks = Vec::new();
-                for (piece, ends) in pts.windows(2).zip(rb.path.windows(2)) {
-                    if let ([a, b], [p, q]) = (piece, ends)
-                        && crate::rebar::length(&[*p, *q]) > crate::model::TOL
-                    {
-                        let line = w.add(format!("IFCPOLYLINE((#{a},#{b}))"));
-                        // IFC2x3 requires where the sweep starts and ends: the whole of its one segment, 0 to 1.
-                        let ends = if w.schema == Schema::Ifc2x3 { "0.,1." } else { "$,$" };
-                        disks.push(w.add(format!("IFCSWEPTDISKSOLID(#{line},{radius},$,{ends})")));
+                let shape = w.shape_or(m, id, at, &[], |w| {
+                    let pts: Vec<u64> = rb
+                        .path
+                        .iter()
+                        .map(|q| w.add(format!("IFCCARTESIANPOINT(({},{},{}))", real(q[0]), real(q[1]), real(q[2]))))
+                        .collect();
+                    let radius = real(rb.diameter / 2.0);
+                    let mut disks = Vec::new();
+                    for (piece, ends) in pts.windows(2).zip(rb.path.windows(2)) {
+                        if let ([a, b], [p, q]) = (piece, ends)
+                            && crate::rebar::length(&[*p, *q]) > crate::model::TOL
+                        {
+                            let line = w.add(format!("IFCPOLYLINE((#{a},#{b}))"));
+                            // IFC2x3 requires where the sweep starts and ends: the whole of its one segment, 0 to 1.
+                            let ends = if w.schema == Schema::Ifc2x3 { "0.,1." } else { "$,$" };
+                            disks.push(w.add(format!("IFCSWEPTDISKSOLID(#{line},{radius},$,{ends})")));
+                        }
                     }
-                }
-                let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','AdvancedSweptSolid',({}))", w.body, refs(&disks)));
-                let shape = w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"));
+                    let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','AdvancedSweptSolid',({}))", w.body, refs(&disks)));
+                    w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))
+                });
                 let area = std::f64::consts::PI * rb.diameter * rb.diameter / 4.0;
                 let ent = w.add(format!(
-                    "IFCREINFORCINGBAR({},$,{},$,$,#{at},#{shape},'{id}',{},{},{},{},.NOTDEFINED.,.PLAIN.)",
+                    "IFCREINFORCINGBAR({},$,{},$,$,#{at},{shape},'{id}',{},{},{},{},.NOTDEFINED.,.PLAIN.)",
                     w.guid(ELEMENT, id),
                     s(&format!("Bar {}", rb.diameter)),
                     s(&rb.grade),
@@ -2774,16 +2866,18 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let Some(&(_, storey)) = storeys.get(&r.level) else { continue };
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
                 // A shaped one is one closed faceted Brep, as a shaped floor is; any other a shell round each piece.
-                let breps: Vec<u64> = match m.roof_solid(r) {
-                    Some(solid) => vec![w.polyhedron(&solid, m.elevation(r.level))],
-                    None if !r.pivot_offsets.is_empty() => m
-                        .roof_body(id, r)
-                        .into_iter()
-                        .map(|(ring, bottom, top)| w.prism(&ring, &bottom, &top, m.elevation(r.level)))
-                        .collect(),
-                    None => m.roof_slabs(r).iter().map(|(face, rise)| w.brep(face, m.elevation(r.level), *rise)).collect(),
-                };
-                let shape = w.solid(&breps, &[]);
+                let shape = w.shape_or(m, id, at, &[], |w| {
+                    let breps: Vec<u64> = match m.roof_solid(r) {
+                        Some(solid) => vec![w.polyhedron(&solid, m.elevation(r.level))],
+                        None if !r.pivot_offsets.is_empty() => m
+                            .roof_body(id, r)
+                            .into_iter()
+                            .map(|(ring, bottom, top)| w.prism(&ring, &bottom, &top, m.elevation(r.level)))
+                            .collect(),
+                        None => m.roof_slabs(r).iter().map(|(face, rise)| w.brep(face, m.elevation(r.level), *rise)).collect(),
+                    };
+                    w.solid(&breps, &[])
+                });
                 let kind = match (&r.extrusion, r.slope == 0.0, r.gable || !r.gables.is_empty()) {
                     (Some(x), ..) => [".SHED_ROOF.", ".GABLE_ROOF."].get(x.profile.len().saturating_sub(2)).unwrap_or(&".FREEFORM."),
                     (None, true, _) => ".FLAT_ROOF.",
@@ -2791,7 +2885,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                     (None, false, false) => ".HIP_ROOF.",
                 };
                 let ent = w.add(format!(
-                    "IFCROOF({},$,{},$,{},#{at},#{shape},'{id}',{kind})",
+                    "IFCROOF({},$,{},$,{},#{at},{shape},'{id}',{kind})",
                     w.guid(ELEMENT, id),
                     s(&r.type_name),
                     s(&r.type_name)
@@ -2806,7 +2900,8 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 // origin and axes), none in a placement of its own that would place no product (IFC2x3 holds each to one); it
                 // keeps its own body, the whole roof. IFC2x3's IfcRoof may be decomposed only when it has no body of its own,
                 // so there they stand in its storey instead.
-                if m.roof_framing(r).is_some()
+                if !m.solid_target(id)
+                    && m.roof_framing(r).is_some()
                     && let Ok(Some(framing)) = crate::framing::roof::roof(m, id)
                 {
                     let members = w.members(m, id, &framing, at, m.elevation(r.level));
@@ -2851,12 +2946,19 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
         {
             let ent = w.railing(m, id, rl, at, base, axis);
             products.insert(id, ent);
-            if let Some((_, _, _, parts)) = rl.host.and_then(|h| wholes.get_mut(&m.elements.id(h)?)) {
-                parts.push(ent);
+            if let Some(host) = rl.host.and_then(|h| m.elements.id(h)) {
+                if m.solid_target(host) {
+                    contained.entry(rl.level).or_default().push(ent);
+                } else if let Some((_, _, _, parts)) = wholes.get_mut(&host) {
+                    parts.push(ent);
+                }
             }
         }
     }
     for (id, (ent, _, _, parts)) in &wholes {
+        if parts.is_empty() {
+            continue;
+        }
         w.add(format!("IFCRELAGGREGATES({},$,$,$,#{ent},({}))", w.guid(PARTS, *id), refs(parts)));
     }
     // A bar is a part of the element it reinforces; one with none, or whose host isn't written, is in its level. A framed
@@ -2899,7 +3001,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             let key = mix(id) ^ host;
             let o_at = w.place(Some(at), (0.0, 0.0, bottom - z), None);
             let profile = w.profile(&sh.boundary, &[]);
-            let shape = w.body(profile, 0.0, top - bottom, &[]);
+            let shape = w.extrusions(&[(profile, 0., top - bottom)], &[], None, solids::opening_role(m, host));
             let opening = w.add(format!("IFCOPENINGELEMENT({},$,'Shaft',$,$,#{o_at},#{shape},'{id}',.OPENING.)", w.guid(SHAFT, key)));
             w.add(format!("IFCRELVOIDSELEMENT({},$,$,$,#{ent},#{opening})", w.guid(SHAFT_VOIDS, key)));
         }
@@ -2924,7 +3026,8 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
         let Some((ent, at)) = hosts.get(&host).map(|h| (h.0, h.1)).or_else(|| placed.get(&host).copied()) else { continue };
         for (by, voids) in crate::view3d::reaching_voids(m, host) {
             let items: Vec<u64> = voids.iter().map(|v| w.faceset(&v.iter().map(|t| t.map(&frame)).collect::<Vec<_>>())).collect();
-            let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','Tessellation',({}))", w.body, refs(&items)));
+            let role = solids::opening_role(m, host);
+            let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'{role}',{},({}))", w.body, w.meshed(), refs(&items)));
             let shape = w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"));
             let o_at = w.place(Some(at), (0.0, 0.0, 0.0), None);
             let key = mix(by) ^ host;
@@ -2966,12 +3069,13 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
         let lean = rate.abs() * (2.0 * (o.sill.abs() + t.height));
         let (thick, _) = walls::faces_at(m, wl, Some(m.own_base(wl)));
         let thick = (thick - walls::faces_at(m, wl, Some(m.own_base(wl))).1).max(m.thickness(wl));
+        let role = m.elements.id(o.host).map_or("Body", |host| solids::opening_role(m, host));
         let (opening_at, shape) = if voids.is_empty() {
             let profile = w.rectangle(P2(t.width / 2.0, 0.0), P2(t.width, thick + 20.0 + 2.0 * bow + 2.0 * lean));
-            (at, w.body(profile, 0.0, t.height, &[]))
+            (at, w.extrusions(&[(profile, 0., t.height)], &[], None, role))
         } else {
             let items: Vec<u64> = voids.iter().map(|v| w.faceset(v)).collect();
-            let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','Tessellation',({}))", w.body, refs(&items)));
+            let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'{role}',{},({}))", w.body, w.meshed(), refs(&items)));
             (w.place(Some(at), (t.width / 2.0, across, 0.0), None), w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")))
         };
         let opening = w.add(format!("IFCOPENINGELEMENT({},$,'Opening',$,$,#{opening_at},#{shape},$,.OPENING.)", w.guid(OPENING, id)));
@@ -2989,19 +3093,24 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 for p in pieces.iter_mut().flat_map(|piece| piece.tris.iter_mut().flatten()) {
                     *p = leaning(*p);
                 }
-                let shape = w.object_shape(m, &pieces, &mut made_of);
-                (w.place(Some(at), (t.width / 2.0, across, 0.0), None), shape)
-            }
-            None if rate != 0.0 => {
-                let ring =
-                    |z: f64| [[0.0, -25.0], [t.width, -25.0], [t.width, 25.0], [0.0, 25.0]].map(|[x, y]| leaning([x, y, z])).to_vec();
-                let set = w.faceset(&walls::slant::closed(ring(0.0), ring(t.height)));
-                let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','Tessellation',(#{set}))", w.body));
-                (w.place(Some(at), (0.0, o.frame_offset, 0.0), None), w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")))
+                let fill_at = w.place(Some(at), (t.width / 2.0, across, 0.0), None);
+                (fill_at, w.object_shape(m, id, fill_at, &pieces, &mut made_of))
             }
             None => {
-                let profile = w.rectangle(P2(t.width / 2.0, 0.0), P2(t.width, 50.0));
-                (w.place(Some(at), (0.0, o.frame_offset, 0.0), None), w.body(profile, 0.0, t.height, &[]))
+                let fill_at = w.place(Some(at), (0.0, o.frame_offset, 0.0), None);
+                let shape = w.shape_or(m, id, fill_at, &[], |w| {
+                    if rate != 0.0 {
+                        let ring = |z: f64| {
+                            [[0.0, -25.0], [t.width, -25.0], [t.width, 25.0], [0.0, 25.0]].map(|[x, y]| leaning([x, y, z])).to_vec()
+                        };
+                        let set = w.faceset(&walls::slant::closed(ring(0.0), ring(t.height)));
+                        w.tessellated(&[set])
+                    } else {
+                        let profile = w.rectangle(P2(t.width / 2.0, 0.0), P2(t.width, 50.0));
+                        w.body(profile, 0.0, t.height, &[])
+                    }
+                });
+                (fill_at, shape)
             }
         };
         let (h, wd) = (real(t.height), real(t.width));
@@ -3013,14 +3122,14 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
         let ent = if matches!(e, Element::Door(_)) {
             let operation = Operation::ifc_door(t.operation, o.flip_hand);
             w.add(format!(
-                "IFCDOOR({},$,{name},$,{name},#{fill_at},#{shape},{},{h},{wd},.DOOR.,{operation},{user_operation})",
+                "IFCDOOR({},$,{name},$,{name},#{fill_at},{shape},{},{h},{wd},.DOOR.,{operation},{user_operation})",
                 w.guid(ELEMENT, id),
                 s(&o.mark)
             ))
         } else {
             let partitioning = Operation::ifc_window_partitioning(t.operation);
             w.add(format!(
-                "IFCWINDOW({},$,{name},$,{name},#{fill_at},#{shape},{},{h},{wd},.WINDOW.,{partitioning},$)",
+                "IFCWINDOW({},$,{name},$,{name},#{fill_at},{shape},{},{h},{wd},.WINDOW.,{partitioning},$)",
                 w.guid(ELEMENT, id),
                 s(&o.mark)
             ))

@@ -223,6 +223,7 @@ pub(super) fn delete_indexed(s: &mut Session, p: &Value) -> R {
     let rebased = crate::view_range::rebased(&s.model, &gone);
     let m = s.model_mut();
     m.pinned.retain(|g| !gone.contains(g));
+    crate::solid_operations::retain(m, |g| !gone.contains(g));
     for id in &gone {
         m.elements.remove(id);
     }
@@ -420,6 +421,7 @@ pub(super) fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
     let rebased = crate::view_range::rebased(&s.model, &gone);
     let m = s.model_mut();
     m.pinned.retain(|g| !gone.contains(g));
+    crate::solid_operations::retain(m, |g| !gone.contains(g));
     // A 3D view whose work plane's level goes sketches on the lowest level again.
     for e in m.elements.values_mut() {
         if let Element::View3D(v) = e

@@ -47,7 +47,7 @@ pub(super) struct Worker {
 /// The triangle and the section box must overlap on each separating
 /// axis: face normals and the cross products of their edges. A triangle
 /// can pass through a small box without a single vertex inside it.
-fn reaches(p: [P3; 3], (lo, hi): (P3, P3)) -> bool {
+pub(crate) fn reaches(p: [P3; 3], (lo, hi): (P3, P3)) -> bool {
     if p.iter().any(|q| (0..3).all(|i| (lo[i]..=hi[i]).contains(&q[i]))) {
         return true;
     }

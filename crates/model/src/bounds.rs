@@ -141,6 +141,11 @@ impl BoundsCache {
     }
 
     pub fn get(&mut self, m: &Model, id: Id) -> Bounds {
+        // A union can extend beyond the unmodified element's envelope.
+        if m.solid_target(id) {
+            return crate::solid_operations::evaluate(m, id)
+                .map_or(Bounds::Unknown, |solids| padded(solids.iter().flat_map(|s| s.corners())));
+        }
         let key = Key::of(m, id);
         let component = matches!(m.elements.get(id), Some(crate::model::Element::Component(_)));
         // Avoid generation aliasing even on an exhausted usage counter.

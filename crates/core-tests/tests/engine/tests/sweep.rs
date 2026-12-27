@@ -14,6 +14,11 @@ pub(super) fn check() {
     // A shared parameters file's actions, on files of the sweep's own (`shared_parameter_tests::sweep_payloads`).
     targeted.extend(crate::shared_parameter_tests::sweep_payloads());
     targeted.extend([
+        ("drawing_update", json!({"action":"list"})),
+        ("drawing_update", json!({"action":"manual","ids":[100002]})),
+        ("solid_operation", json!({"action":"list"})),
+        ("solid_operation", json!({"action":"remove","ids":[]})),
+        ("solid_operation", json!({"action":"apply","targets":[100000],"operators":[100001],"operation":"subtract"})),
         ("find_select", json!({"criteria":{"rules":[{"field":"Category","value":"wall"}]},"fields":true})),
         ("find_select", json!({"criteria":{"rules":[{"field":"Height","op":"greater","value":"NaN"}]}})),
         ("find_select", json!({"within":[{}],"sample":"invalid"})),

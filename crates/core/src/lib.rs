@@ -11,9 +11,9 @@ pub use openarchistudio_exchange::{
     materials, memory, mesh_in, model, nbr5410, network, ods, oracles, orient, osm, paint, panel_schedule, pat, pdf, pdf_in, pen, pen_sets,
     phasing, places, plumbing, printset, profiles, progress, project_file, quantities, railings, ral, ramps, rebar, rebar_detail,
     reinforce, render, renovation, reservoir, runs, scale, schedule, selection, shared, shared_parameters, sheet, shell, shells, shortcuts,
-    site, skeleton, sketch, solid_cuts, spots, stairs, standards, steel, step, storm, styles, survey, symbol_set, table, takeoff, text,
-    texture, title_starters, titleblock, triad, triangulation, underlay, units, view_range, wall_section, walls, water, workplane, world,
-    xlsx,
+    site, skeleton, sketch, solid_cuts, solid_operations, spots, stairs, standards, steel, step, storm, styles, survey, symbol_set, table,
+    takeoff, text, texture, title_starters, titleblock, triad, triangulation, underlay, units, view_range, wall_section, walls, water,
+    workplane, world, xlsx,
 };
 use openarchistudio_exchange::{carrier_fill, csg, odt};
 pub mod assets_file;

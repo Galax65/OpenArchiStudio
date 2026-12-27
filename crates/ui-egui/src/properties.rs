@@ -2906,6 +2906,7 @@ impl BimApp {
             ui.add_enabled_ui(held.is_none(), |ui| {
                 self.sheet_title_block(ui, &model, &ids);
                 self.viewport_rotation(ui, &model, &ids);
+                self.drawing_properties(ui, &ids);
                 self.element_phasing(ui, &model, &ids);
             });
         }

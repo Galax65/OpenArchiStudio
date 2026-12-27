@@ -194,7 +194,7 @@ impl SectionCache {
                 if cancelled() {
                     return None;
                 }
-                if e.column().is_some() || e.run().is_some() {
+                if !m.solid_target(id) && (e.column().is_some() || e.run().is_some()) {
                     let key = Key::of(m, id);
                     let (fragment, hit) = match entries.get(&id).filter(|entry| entry.key == key) {
                         Some(entry) => (Arc::clone(&entry.fragment), true),
@@ -206,9 +206,9 @@ impl SectionCache {
                         boxes.push(fragment.bounds);
                     }
                     used.push((id, key, fragment, hit));
-                } else if let Element::Component(c) = e {
+                } else if let Element::Component(_) = e {
                     uncached += 1;
-                    let points = components.extremes(c);
+                    let points = lazy_points(m, id, e, &mut components);
                     boxes.push(super::bounds(points.iter().copied()));
                     placed.push((id, points));
                 } else {

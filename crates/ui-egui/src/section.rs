@@ -85,6 +85,17 @@ impl Default for Mode {
 }
 
 impl Cut {
+    /// Matched drawing and picture of the active section, with the same
+    /// placement used by picking. Stale geometry cannot host an interactive grip.
+    pub(crate) fn solid_frame(&self, m: &Arc<Model>, section: Id) -> Option<(&Arc<render::Drawing>, Place, Option<&Image>)> {
+        let (generation, source, id, _, drawing) = self.drawn.as_ref()?;
+        let (visible, active, ..) = self.shown.as_ref()?;
+        if *generation != self.generation || *id != section || *active != section || !Arc::ptr_eq(m, source) || !Arc::ptr_eq(m, visible) {
+            return None;
+        }
+        Some((drawing, self.placed?.0, self.image.as_deref()))
+    }
+
     /// The elements this frame showed moving (Move or Copy, once its base point is picked), from the picture or the drawing
     /// over it.
     #[cfg(test)]

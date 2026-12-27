@@ -93,6 +93,7 @@ impl BimApp {
                 }
                 menu("Window").ui(ui, |ui| {
                     self.palette_switches(ui);
+                    self.drawing_manager_menu(ui);
                     ui.separator();
                     for sheet in self.views.clone() {
                         if ui.selectable_label(sheet == self.front, self.view_title(sheet)).clicked() {
@@ -476,6 +477,13 @@ impl BimApp {
 
     fn ac_menu(&mut self, ui: &mut Ui, tab: Tab) {
         ui.set_width(245.0);
+        if tab == Tab::Architecture {
+            if ui.add_enabled(self.solid_view(), egui::Button::new(t(msg!("Solid Element Operations")))).clicked() {
+                self.open_solid_operations();
+                ui.close();
+            }
+            ui.separator();
+        }
         if tab == Tab::Modify {
             if ui.button(t(msg!("Find and Select"))).clicked() {
                 self.open_find_select();

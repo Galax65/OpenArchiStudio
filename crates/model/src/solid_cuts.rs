@@ -27,6 +27,7 @@ type Placed = std::sync::Arc<Vec<Mesh>>;
 // including type edits whose effects do not touch an element directly.
 #[derive(Default)]
 pub(crate) struct Operators {
+    operations: Option<crate::solid_operations::Identity>,
     state: (u64, u64),
     materials: Option<crate::shared::Identity<BTreeMap<String, crate::model::Material>>>,
     types: Option<crate::shared::Identity<crate::model::Types>>,
@@ -37,7 +38,8 @@ pub(crate) struct Operators {
 
 impl Operators {
     fn current(&self, m: &Model) -> bool {
-        self.state == m.elements.state()
+        self.state == m.cut_state()
+            && self.operations.as_ref().is_some_and(|key| key.is_of(&m.solid_operations))
             && self.materials.as_ref().is_some_and(|key| key.is_of(&m.materials))
             && self.types.as_ref().is_some_and(|key| key.is_of(&m.types))
             && self.objects.as_ref().is_some_and(|key| key.is_of(&m.objects))
@@ -46,7 +48,8 @@ impl Operators {
     fn keep(&mut self, m: &Model, id: Id, meshes: &Placed) {
         if !self.current(m) {
             *self = Self {
-                state: m.elements.state(),
+                state: m.cut_state(),
+                operations: Some(m.solid_operations.identity()),
                 materials: Some(m.materials.identity()),
                 types: Some(m.types.identity()),
                 objects: Some(m.objects.identity()),
@@ -202,6 +205,10 @@ impl Cuts {
                 let Some(e) = m.elements.get(id) else { continue };
                 self.placed.insert(id, Placed::default());
                 let meshes = match e {
+                    _ if m.solid_target(id) => {
+                        let triangles = crate::solid_results::cutter(m, id)?;
+                        if triangles.is_empty() { Vec::new() } else { vec![triangles] }
+                    }
                     Element::Component(other) => self.placed_body(m, other, depth)?,
                     Element::Shell(other) => self.placed_body(m, other, depth)?,
                     _ if operator(e) => {

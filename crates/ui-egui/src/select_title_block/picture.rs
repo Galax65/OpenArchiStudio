@@ -20,18 +20,27 @@ fn number(ui: &mut Ui, label: &str, n: &mut f64, range: std::ops::RangeInclusive
 impl BimApp {
     pub(super) fn picture_panel(&self, ui: &mut Ui, d: &mut SelectTitleBlock, id: Id, source: &PlacedImage) {
         let m = &self.session.model;
-        let Some(asset) = m.images.get(&source.picture) else { return };
+        let asset = source.source_picture(m);
         let item = d.pictures.entry(id).or_insert_with(|| Picture { image: source.clone(), layer: Some(m.project_layer(id)) });
         let im = &mut item.image;
-        let (w, h) = asset.size();
+        let pixels = asset.map(|a| a.size());
         section(ui, msg!("Identification"), true, |ui| {
             field(ui, msg!("Drawing ID"), &format!("#{id}"));
-            field(ui, "Source", asset.name());
+            field(ui, "Source", asset.map_or(t(msg!("Missing")), |a| a.name()));
             field(ui, "File", im.path.as_deref().unwrap_or(t(msg!("Stored in project"))));
             if let Some(page) = im.page {
                 field(ui, "PDF", &page.to_string());
             }
-            field(ui, "Image", &format!("{w} × {h} px"));
+            if let Some((w, h)) = pixels {
+                field(ui, "Image", &format!("{w} × {h} px"));
+            }
+            self.drawing_update_fields(
+                ui,
+                &mut d.updates,
+                id,
+                Update { manual: source.manual_update, stored: !source.external_only },
+                source.path.is_some() && asset.is_some(),
+            );
         });
         section(ui, msg!("Size and appearance"), true, |ui| {
             number(ui, "Width", &mut im.width, 0.01..=10000000., " mm");
@@ -46,7 +55,7 @@ impl BimApp {
                 if number(ui, msg!("Drawing scale"), &mut scale, 0.001..=100000., "") {
                     im.width = pw / scale;
                 }
-            } else {
+            } else if let Some((w, _)) = pixels {
                 let mut dpi = w as f64 * 25.4 / im.width;
                 if number(ui, msg!("Resolution"), &mut dpi, 0.01..=100000., " dpi") {
                     im.width = w as f64 * 25.4 / dpi;

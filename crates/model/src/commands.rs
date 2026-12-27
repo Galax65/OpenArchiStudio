@@ -323,7 +323,7 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
     }
     match e {
         Element::Image(im) => {
-            if let Some(p) = m.images.get(&im.picture) {
+            if let Some(p) = im.source_picture(m) {
                 let (w, h) = p.size();
                 extra.insert("source".into(), json!(p.name()));
                 extra.insert("size".into(), json!([w, h]));
@@ -333,8 +333,11 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
                 extra.insert("paper".into(), json!(format!("{} × {} mm", w.round(), h.round())));
                 extra.insert("scale".into(), json!((im.width / w * 100.0).round() / 100.0));
             }
-            if let Some(missing) = m.pdfs.get(&im.picture).map(|d| d.missing_fonts()).filter(|f| !f.is_empty()) {
+            if let Some(missing) = im.source_page(m).map(|d| d.missing_fonts()).filter(|f| !f.is_empty()) {
                 extra.insert("missing_fonts".into(), json!(missing.join(", ")));
+            }
+            if im.external_only {
+                extra.insert("missing".into(), json!(im.missing(m)));
             }
             if let Some(path) = &im.path {
                 extra.insert("linked".into(), json!(path));
@@ -926,6 +929,12 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
     }
     // What a member comes to in concrete and in formwork, where it has them (`quantities`).
     extra.extend(crate::quantities::fields(m, rooms, id, e).into_iter().map(|(k, v)| (k.to_string(), v)));
+    if m.solid_target(id)
+        && let Some(q) = m.quantities(id)
+    {
+        put_quantities(&q, &mut extra);
+        extra.insert("net_volume_m3".into(), json!(q.volume / 1e9));
+    }
     let mut v = serde_json::to_value(e).unwrap_or_default();
     if let Some(o) = v.as_object_mut() {
         // Local overrides and evaluated values are different data. System

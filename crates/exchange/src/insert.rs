@@ -97,7 +97,10 @@ pub(crate) fn insert_as(to: &mut Model, from: &Model, ids: &[Id], linked: bool, 
     let mut take: BTreeSet<Id> = asked.iter().copied().collect();
     let mut todo = asked.clone();
     while let Some(id) = todo.pop() {
-        for g in from.elements.get(id).map(needs).unwrap_or_default() {
+        let operations = crate::solid_operations::assigned(from, id);
+        for g in
+            from.elements.get(id).map(needs).unwrap_or_default().into_iter().chain(operations.into_iter().map(|op| from.guid(op.operator)))
+        {
             let Some(rid) = from.elements.id(g) else { continue };
             if take.contains(&rid) || to.elements.contains_key(g) || instead.contains_key(&g) {
                 continue;
@@ -207,6 +210,7 @@ pub(crate) fn insert_as(to: &mut Model, from: &Model, ids: &[Id], linked: bool, 
         }
     }
     to.put_selection_groups(from, &out.ids);
+    crate::solid_operations::transfer(to, from, &out.ids);
     tidy_graphics(to);
     Ok(out)
 }

@@ -295,6 +295,7 @@ pub struct Session {
     pub ready: Option<(PathBuf, Arc<Model>)>,
     /// A scan read ahead, for the next `point_cloud` to take when it's for the same files and options ([`Session::give_scan`]).
     pub(crate) scan_read: Option<crate::cloud::ScanRead>,
+    pub(crate) prepared_drawings: Option<PreparedDrawings>,
     /// Whether `point_cloud` keeps the scan it read in `scan_read`: a session reading one ahead ([`Session::read_scan_ahead`]).
     pub(crate) keep_scan: bool,
     /// A scan's index built again ahead, for the next `point_cloud_index` rebuilding it to take ([`Session::give_index`]).
@@ -327,6 +328,17 @@ pub struct Session {
     pub(crate) group_edit: Option<Box<crate::groups::commands::GroupEdit>>,
     /// What the views draw of the model, with what its links build ([`Session::seen`]), kept from one model to the next.
     pub views: crate::link::Views,
+}
+
+/// A completed worker result belongs to a single immutable session revision.
+#[derive(Clone)]
+pub struct PreparedDrawings {
+    pub(crate) source: Arc<Model>,
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) params: serde_json::Value,
+    pub(crate) result: Arc<Model>,
+    pub(crate) ink: Vec<(crate::model::Id, Arc<crate::sheet::Ink>)>,
+    pub(crate) ids: Vec<crate::model::Id>,
 }
 
 impl Default for Session {
@@ -536,6 +548,7 @@ impl Session {
             progress: None,
             ready: None,
             scan_read: None,
+            prepared_drawings: None,
             keep_scan: false,
             index_dir: None,
             index_built: None,

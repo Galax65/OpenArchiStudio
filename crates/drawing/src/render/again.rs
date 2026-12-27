@@ -310,21 +310,8 @@ fn boxes_of(m: &Model, raw: &Raw, only: Option<&HashSet<Id>>) -> BTreeMap<Id, [f
 /// may refer to it: the latter is resolved anew after replacing its witness.
 /// Regions keeping model ink and names avoiding outlines need the usual pass.
 fn independent_moves(m: &Model, before: &Model, old: &Raw, changed: &BTreeSet<Id>) -> bool {
-    let lookup = before.lookup();
-    for &id in changed {
-        let (Some(Element::Component(a)), Some(Element::Component(b))) = (before.elements.get(id), m.elements.get(id)) else {
-            return false;
-        };
-        if a.host.is_some() || a.adaptive.is_some() || a.panel.is_some() || !a.solid_cuts.is_empty() || m.guid(id) != before.guid(id) {
-            return false;
-        }
-        let mut moved = a.clone();
-        moved.at = b.at;
-        if moved != *b
-            || !lookup.referrers(&m.guid(id)).all(|r| matches!(m.elements.get(r), Some(Element::Dimension3D(_) | Element::View3D(_))))
-        {
-            return false;
-        }
+    if !changed.iter().all(|&id| m.independent_move(before, id)) {
+        return false;
     }
     !old.elements.iter().any(|id| match m.elements.get(*id) {
         Some(Element::FilledRegion(r)) => !r.overlay,

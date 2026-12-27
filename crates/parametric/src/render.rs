@@ -23,6 +23,37 @@ impl PictureSource {
     }
 }
 
+/// What a primitive draws of its element, for the view's overrides: lines and fills in projection
+/// (what lies below the cut plane, beyond a section's line, annotation) or where the view cuts
+/// it; lettering, which takes a line colour and no weight; and hatching, which takes neither.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Part {
+    #[default]
+    Projection,
+    Cut,
+    Text,
+    Pattern,
+    /// Stroke-like pattern graphics: filled dots and font outlines take line colour overrides.
+    LinePattern,
+    /// A marker or projection stroke with its own index, including on a placed drawing.
+    IndexedPen(u8),
+    /// Opaque paper under a label, independent of the pen used for its glyphs.
+    Paper,
+    /// What hides, as paper does, in the colour of a pen of its own. An override of the lines' pen leaves it.
+    PaperPen(u8),
+    /// What a placed image or PDF draws: its fills by the non-zero rule (a letter's counters and a frame's opening stay open),
+    /// and kept in their own colours when it is selected or hovered, which a front end shows over the whole of it.
+    Picture,
+}
+
+impl Part {
+    /// Whether this part's lines turn their corners mitred, square as a cut wall's corner: all but lettering, whose strokes
+    /// turn round, so a V's point doesn't stick out.
+    pub fn mitred(self) -> bool {
+        self != Part::Text
+    }
+}
+
 #[derive(Clone)]
 pub enum Prim {
     /// Notes and title-block lettering: layout in paper mm, placement in pixels, and the exact paint it replaces.

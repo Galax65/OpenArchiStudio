@@ -218,7 +218,8 @@ pub(super) fn publish(s: &mut Session, p: &Value) -> R {
     let set = s.model.publish_sets.get(&name).ok_or_else(|| bad(c, format!("there's no publishing set `{name}`")))?;
     let given = string(c, p, "folder")?.map(PathBuf::from);
     let root = set.root(s.path.as_deref(), given.as_deref()).map_err(|e| bad(c, e))?;
-    let report = crate::publish::run(&s.model, &s.exports, &name, &root, &crate::export::Ctx::quiet()).map_err(|e| bad(c, e))?;
+    let model = super::files::output_images(s, s.model.published_image_views(&name));
+    let report = crate::publish::run(&model, &s.exports, &name, &root, &crate::export::Ctx::quiet()).map_err(|e| bad(c, e))?;
     if report.written.is_empty() {
         let why: Vec<String> = report.failed.iter().map(|f| format!("{}: {}", f.of, f.error)).collect();
         return Err(bad(c, format!("nothing was written; {}", why.join("; "))));

@@ -23,6 +23,7 @@ rayon = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 tiny-skia = { workspace = true }
+zstd.workspace = true
 
 [dev-dependencies]
 # What the crates below hold their shortcuts to in tests (crates/geometry/src/oracles.rs).

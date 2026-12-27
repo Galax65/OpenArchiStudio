@@ -98,77 +98,6 @@ impl BimApp {
                     && !m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id)))
             })
     }
-    // With several objects the first selected one is the target. Name its ID
-    // in the menu so the direction of subtraction is visible before applying.
-    fn solid_cut(&self, upwards: bool) -> Option<(u64, Vec<u64>, bool, CutTarget)> {
-        use openarchistudio_core::model::Element;
-        let m = &self.session.model;
-        // A beam can be cut by a component or wall, a component by a
-        // wall. Give the least ambiguous target priority in a mixed selection.
-        let (&id, target, kind) = if upwards {
-            self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-                Element::Floor(f) if f.imported.is_none() && f.shape.is_empty() => Some((id, &f.upward_cuts, CutTarget::Upward)),
-                _ => None,
-            })
-        } else {
-            self.selection
-                .iter()
-                .find_map(|id| match m.elements.get(*id)? {
-                    Element::Beam(r) if r.imported.is_none() => Some((id, &r.solid_cuts, CutTarget::Beam)),
-                    _ => None,
-                })
-                .or_else(|| {
-                    self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-                        Element::Component(c) => Some((id, &c.solid_cuts, CutTarget::Object)),
-                        _ => None,
-                    })
-                })
-                .or_else(|| {
-                    self.selection.iter().find_map(|id| match m.elements.get(*id)? {
-                        Element::Floor(f) if f.imported.is_none() && f.shape.is_empty() => Some((id, &f.solid_cuts, CutTarget::Slab)),
-                        _ => None,
-                    })
-                })
-                .or_else(|| self.selection.iter().find_map(|id| Some((id, &m.wall(*id)?.solid_cuts, CutTarget::Wall))))
-        }?;
-        if m.is_pinned(id)
-            || self.layer_id().is_some_and(|view| m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id))))
-        {
-            return None;
-        }
-        let mut cuts: Vec<_> = target.iter().filter_map(|&g| m.elements.id(g)).collect();
-        if self.selection.len() == 1 {
-            return (!cuts.is_empty()).then_some((id, Vec::new(), false, kind));
-        }
-        let mut add = false;
-        for &other in &self.selection {
-            if other == id {
-                continue;
-            }
-            if !cuts.contains(&other) {
-                let allowed = match kind {
-                    CutTarget::Wall => m.can_cut_wall(m.guid(other)),
-                    CutTarget::Upward => {
-                        matches!(m.elements.get(other)?, Element::Component(c) if c.host.is_none() && c.adaptive.is_none())
-                    }
-                    CutTarget::Slab => matches!(
-                        m.elements.get(other)?,
-                        Element::Floor(_) | Element::Wall(_) | Element::Column(_) | Element::StructuralColumn(_)
-                    ),
-                    _ => m.elements.get(other)?.can_cut_object(),
-                };
-                if !allowed {
-                    return None;
-                }
-                cuts.push(other);
-                add = true;
-            }
-        }
-        if !add {
-            cuts.retain(|other| !self.selection.contains(other));
-        }
-        Some((id, cuts, add, kind))
-    }
 
     pub(crate) fn order_action(&mut self, operation: &str) {
         if !self.order_available() {
@@ -179,15 +108,6 @@ impl BimApp {
             serde_json::json!({"view":self.layer_id(),"ids":self.selection,"display_order":(operation!="reset").then_some(operation)}),
         );
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CutTarget {
-    Object,
-    Wall,
-    Beam,
-    Slab,
-    Upward,
 }
 
 /// What an item of the menu does.
@@ -223,7 +143,10 @@ pub(crate) enum Action {
     OverrideGraphics,
     CreateGroup,
     Order(Option<&'static str>),
-    SolidCut(u64, bool, CutTarget),
+    SolidOperations,
+    DrawingManager,
+    UpdateDrawings,
+    RemoveConnections,
     GroupSelection,
     UngroupSelection,
     SuspendGroups,
@@ -287,16 +210,10 @@ impl Action {
             Action::HideCategory => "Hide Category",
             Action::OverrideGraphics => "Override Graphics",
             Action::Order(_) => msg!("Display order"),
-            Action::SolidCut(_, true, CutTarget::Beam) => msg!("Subtract selection from beam"),
-            Action::SolidCut(_, false, CutTarget::Beam) => msg!("Remove cuts from beam"),
-            Action::SolidCut(_, true, CutTarget::Wall) => msg!("Subtract selection from wall"),
-            Action::SolidCut(_, false, CutTarget::Wall) => msg!("Remove cuts from wall"),
-            Action::SolidCut(_, true, CutTarget::Object) => msg!("Subtract selection from object"),
-            Action::SolidCut(_, false, CutTarget::Object) => msg!("Remove cuts from object"),
-            Action::SolidCut(_, true, CutTarget::Slab) => msg!("Subtract selection from slab"),
-            Action::SolidCut(_, false, CutTarget::Slab) => msg!("Remove cuts from slab"),
-            Action::SolidCut(_, true, CutTarget::Upward) => msg!("Subtract from slab with upward extrusion"),
-            Action::SolidCut(_, false, CutTarget::Upward) => msg!("Remove upward cuts from slab"),
+            Action::SolidOperations => msg!("Solid Element Operations"),
+            Action::DrawingManager => msg!("Drawing Manager"),
+            Action::UpdateDrawings => msg!("Update Drawings"),
+            Action::RemoveConnections => msg!("Remove all connections"),
             Action::GroupSelection => msg!("Group selection"),
             Action::UngroupSelection => msg!("Ungroup selection"),
             Action::SuspendGroups => msg!("Suspend groups"),
@@ -396,8 +313,16 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
                     continue;
                 }
                 let label = t(item.action.label());
-                let mut button =
-                    if let Action::SolidCut(id, ..) = item.action { Button::new(format!("{label}  #{id}")) } else { Button::new(label) };
+                if item.action == Action::RemoveConnections {
+                    ui.menu_button(t(msg!("Connect")), |ui| {
+                        if ui.add_enabled(item.enabled, Button::new(label)).clicked() {
+                            *chosen = Some(item.action);
+                            ui.close();
+                        }
+                    });
+                    continue;
+                }
+                let mut button = Button::new(label);
                 let live = crate::shortcuts::hint_for_label(match item.action {
                     Action::CreateGroup => "Create Group",
                     Action::Ungroup => "Ungroup",
@@ -479,10 +404,11 @@ impl BimApp {
                     !split.model.is_empty() || !split.detail.is_empty()
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
-                for upwards in [false, true] {
-                    if let Some((id, _, add, kind)) = self.solid_cut(upwards) {
-                        groups.push(vec![Item::new(Action::SolidCut(id, add, kind), true)]);
-                    }
+                if self.solid_view() && self.has_solid_selection() {
+                    groups.push(vec![
+                        Item::new(Action::SolidOperations, true),
+                        Item::new(Action::RemoveConnections, self.can_disconnect_solids()),
+                    ]);
                 }
                 if self.order_available() {
                     groups.push(vec![Item::new(Action::Order(None), true)]);
@@ -555,6 +481,22 @@ impl BimApp {
                 groups.push(vec![Item::new(Action::EditDimensionReferences, true)]);
             }
         }
+        if self.drawings_available() {
+            let drawings = some
+                && self.selection.iter().all(|id| {
+                    matches!(
+                        self.session.model.elements.get(*id),
+                        Some(openarchistudio_core::model::Element::Viewport(_) | openarchistudio_core::model::Element::Image(_))
+                    )
+                });
+            if matches!(self.sheet, Sheet::Paper(_)) || drawings {
+                let mut actions = vec![Item::new(Action::DrawingManager, true)];
+                if drawings {
+                    actions.push(Item::new(Action::UpdateDrawings, self.can_update_drawings(&self.selection)));
+                }
+                groups.push(actions);
+            }
+        }
         // The clipboard: the selection to it, and it pasted here (by hand, else to the same place).
         if matches!(self.sheet, Sheet::Plan(_) | Sheet::Ceiling(_) | Sheet::Section(_) | Sheet::Paper(_) | Sheet::View3D) {
             groups.push(vec![
@@ -617,15 +559,13 @@ impl BimApp {
             Action::HideElement => self.hide_selection(false),
             Action::HideCategory => self.hide_selection(true),
             Action::OverrideGraphics => self.override_selection(),
-            Action::SolidCut(target, add, kind) => {
-                let upwards = matches!(kind, CutTarget::Upward);
-                if let Some((id, cuts, active, _)) = self.solid_cut(upwards)
-                    && target == id
-                    && add == active
-                {
-                    let field = if upwards { "upward_cuts" } else { "solid_cuts" };
-                    self.run("modify", serde_json::json!({"id": id, (field): cuts}));
-                }
+            Action::SolidOperations => {
+                self.open_solid_operations();
+            }
+            Action::RemoveConnections => self.disconnect_solids(),
+            Action::DrawingManager => self.open_drawing_selection(&self.selection.clone()),
+            Action::UpdateDrawings => {
+                self.update_selected_drawings();
             }
             Action::Order(op) => {
                 if let Some(op) = op {

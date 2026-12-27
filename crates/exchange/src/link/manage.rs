@@ -189,11 +189,15 @@ fn images(m: &Model, project: Option<&Path>, pdf: bool) -> Vec<Value> {
         .into_iter()
         .map(|(im, Placements { ids, masters })| {
             let (picture, path) = (&im.picture, &im.path);
-            let label = m.images.get(picture).map_or_else(|| picture.clone(), |p| p.name().to_string());
+            let label = im.source_picture(m).map_or_else(|| picture.clone(), |p| p.name().to_string());
             let mut row = json!({"name": label, "picture": picture, "instances": ids.len() + masters.len(),
                 "ids": ids, "masters": masters, "path": null});
             let status = match path {
                 None => "imported",
+                Some(path) if im.external_only => {
+                    located(&mut row, project, path);
+                    if im.missing(m) { "not found" } else { "loaded" }
+                }
                 Some(path) if located(&mut row, project, path).is_file() => "loaded",
                 Some(_) => "not found",
             };

@@ -302,6 +302,9 @@ fn report_fields(ctx: &egui::Context, report: &org::SourceReport, live: bool) ->
 enum Act {
     BookSettings(Option<openarchistudio_core::ids::Guid>),
     LayoutSettings(Id),
+    DrawingManager(Vec<Id>),
+    UpdateDrawings(Vec<Id>),
+    ShowDrawing(Id, Id),
     ViewSettings(openarchistudio_core::ids::Guid),
     ReportInfo(openarchistudio_core::ids::Guid),
     AssignMaster(Id, String),
@@ -731,6 +734,9 @@ impl BimApp {
                     }
                 });
             }
+            if self.drawings_available() && action(ui, Icon::Schedule, msg!("Drawing Manager")).clicked() {
+                self.open_drawing_manager();
+            }
             if ui.add_enabled_ui(self.browser_ren.is_some(), |ui| action(ui, Icon::Edit, "Rename")).inner.clicked() {
                 self.begin_browser_rename(None);
             }
@@ -769,6 +775,29 @@ impl BimApp {
         let Some(Ren::Sheet(id)) = node.rename.as_ref() else { return };
         let m = &self.session.model;
         let current = m.sheet(*id).and_then(|s| s.master.as_ref());
+        if self.drawings_available() {
+            let mut sheets: Vec<_> = self
+                .browser_picked
+                .iter()
+                .filter_map(|p| match p {
+                    Pick::View(Sheet::Paper(sheet)) => Some(*sheet),
+                    _ => None,
+                })
+                .collect();
+            if !sheets.contains(id) {
+                sheets = vec![*id];
+            }
+            let ids = self.on_layout_drawings(&sheets);
+            if ui.add_enabled(self.can_update_drawings(&ids), Button::new(t(msg!("Update Drawings")))).clicked() {
+                *act = Some(Act::UpdateDrawings(ids.clone()));
+                ui.close();
+            }
+            if ui.button(t(msg!("Drawing Manager"))).clicked() {
+                *act = Some(Act::DrawingManager(ids));
+                ui.close();
+            }
+            ui.separator();
+        }
         if ui.button(t(msg!("Layout Settings"))).clicked() {
             *act = Some(Act::LayoutSettings(*id));
             ui.close();
@@ -1054,6 +1083,14 @@ impl BimApp {
         match act {
             Some(Act::BookSettings(folder)) => self.layout_organization(folder, false),
             Some(Act::LayoutSettings(id)) => self.open_select_title_block(Some(id)),
+            Some(Act::DrawingManager(ids)) => self.open_drawing_selection(&ids),
+            Some(Act::UpdateDrawings(ids)) => self.update_drawings(&ids),
+            Some(Act::ShowDrawing(sheet, id)) => {
+                self.open_sheet(Sheet::Paper(sheet));
+                if self.sheet == Sheet::Paper(sheet) {
+                    self.selection = vec![id];
+                }
+            }
             Some(Act::ViewSettings(source)) => self.edit_source_view(source),
             Some(Act::ReportInfo(id)) => {
                 if let Some(r) = self.session.model.browser.source_reports.iter().find(|r| r.id == id) {
@@ -2260,7 +2297,30 @@ impl BimApp {
             (_, Opens::Sheet(id)) => {
                 let mut node = self.view_leaf(&r.name, Sheet::Paper(id)).renamed(Ren::Sheet(id));
                 node.sheet = true;
-                node.kids = org::placed(m, id).into_iter().filter_map(|v| self.placed_leaf(v)).collect();
+                node.kids = m
+                    .on_sheet(id)
+                    .into_iter()
+                    .filter_map(|placement| {
+                        let mut leaf = match m.elements.get(placement)? {
+                            Element::Viewport(v) if v.sheet == m.guid(id) => self.placed_leaf(m.elements.id(v.view)?)?,
+                            Element::Image(v) if v.level == m.guid(id) => {
+                                let name = v.path.as_deref().and_then(|s| s.rsplit(['/', '\\']).next()).unwrap_or(&v.picture);
+                                let mut image =
+                                    Node::leaf(name, Act::ShowDrawing(id, placement), self.selection == [placement]).not_deletable();
+                                image.icon = Some((Icon::Image, true));
+                                image
+                            }
+                            _ => return None,
+                        };
+                        if self.drawings_available() {
+                            if self.can_update_drawings(&[placement]) {
+                                leaf.menu.push((msg!("Update Drawings"), Act::UpdateDrawings(vec![placement])));
+                            }
+                            leaf.menu.push((msg!("Drawing Manager"), Act::DrawingManager(vec![placement])));
+                        }
+                        Some(leaf)
+                    })
+                    .collect();
                 node
             }
         };

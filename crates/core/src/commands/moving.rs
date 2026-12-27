@@ -703,6 +703,7 @@ pub(super) fn duplicate(c: &str, s: &mut Session, ids: &[Id], mo: &Motion) -> R 
             m.project_layers.display_order.insert(*to, v);
         }
     }
+    crate::solid_operations::duplicate(m, &hosts);
     m.copy_selection_groups(&hosts);
     Ok(json!({"ids": made}))
 }

@@ -3218,6 +3218,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tiny-skia",
+ "zstd",
 ]
 
 [[package]]

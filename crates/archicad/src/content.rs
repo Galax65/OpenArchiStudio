@@ -585,6 +585,10 @@ impl Project<'_> {
             name
         };
         let im = PlacedImage {
+            external_only: false,
+            manual_update: false,
+            source_size: None,
+            linked_image: None,
             angle: 0.,
             crop: None,
             picture,

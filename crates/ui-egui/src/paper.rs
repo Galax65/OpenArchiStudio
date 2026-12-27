@@ -31,6 +31,8 @@ mod rename;
 #[derive(Default)]
 pub struct Papers {
     drawn: Option<(Arc<Model>, Id, Arc<Drawing>)>,
+    sources: Sources,
+    linked: Option<Id>,
     plans: Option<Arc<sheet::PlacedPlans>>,
     worker: Option<crate::view_worker::Latest<PaperJob, PaperOutput>>,
     previous: Option<Previous>,
@@ -47,9 +49,22 @@ pub struct Papers {
 
 type PaperKey = (Arc<Model>, Id);
 type Plans = Option<Arc<sheet::PlacedPlans>>;
-type PaperJob = (PaperKey, Option<ink::Request>, Plans);
-type PaperOutput = (Arc<Model>, Id, Option<Arc<Drawing>>, Plans, Option<ink::Frame>, bool);
-fn render_paper(((m, id), request, previous): PaperJob, cancel: &crate::view_worker::Cancel) -> Option<PaperOutput> {
+#[derive(Clone, Default, PartialEq)]
+enum Sources {
+    #[default]
+    Disabled,
+    Local(Option<std::path::PathBuf>),
+}
+type PaperJob = (PaperKey, Option<ink::Request>, Plans, Sources);
+type PaperOutput = (Arc<Model>, Id, Option<Arc<Drawing>>, Plans, Option<ink::Frame>, bool, bool);
+fn render_paper(((m, id), request, previous, sources): PaperJob, cancel: &crate::view_worker::Cancel) -> Option<PaperOutput> {
+    if cancel.cancelled() {
+        return None;
+    }
+    let (page, linked) = match sources {
+        Sources::Local(project) if m.sheet(id).is_some() => m.drawing_images([m.guid(id)], project.as_deref(), &|| cancel.cancelled()),
+        _ => (Arc::clone(&m), false),
+    };
     if cancel.cancelled() {
         return None;
     }
@@ -57,7 +72,7 @@ fn render_paper(((m, id), request, previous): PaperJob, cancel: &crate::view_wor
         Some(Element::View3D(v)) if v.document.is_some() => {
             (sheet::draw_view(&m, id, v.graphics.scale.unwrap_or(100.)).map(Arc::new), None)
         }
-        _ => match sheet::preview(&m, id, previous) {
+        _ => match sheet::preview(&page, id, if linked { None } else { previous }) {
             Some((drawing, plans)) => (Some(drawing), Some(plans)),
             None => (None, None),
         },
@@ -67,9 +82,49 @@ fn render_paper(((m, id), request, previous): PaperJob, cancel: &crate::view_wor
         _ => None,
     };
     (!cancel.cancelled()).then(|| {
-        let reusable = drawing.as_deref().is_some_and(worth_keeping);
-        (m, id, drawing, plans, ink, reusable)
+        let reusable = !linked && drawing.as_deref().is_some_and(worth_keeping);
+        (m, id, drawing, plans, ink, reusable, linked)
     })
+}
+
+#[test]
+fn external_image_paper_refreshes_on_activation_but_not_without_file_access() {
+    use openarchistudio_core::engine::Session;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("photo.png");
+    let write = |width, height| {
+        let view = View { angle: 0., scale: 1., cx: 0., cy: 0., width, height };
+        std::fs::write(&file, openarchistudio_core::render::png(&Drawing::new(view)).unwrap()).unwrap();
+    };
+    write(20, 10);
+    let mut s = Session::new();
+    let sheet = s.execute("sheet", &json!({})).unwrap()["id"].as_u64().unwrap();
+    s.execute("image", &json!({"sheet":sheet,"path":file,"at":[100,100],"width":40,"link":true})).unwrap();
+    let model = Arc::clone(&s.model);
+    let render = |sources| {
+        let (_, _, drawing, _, _, _, linked) =
+            render_paper(((Arc::clone(&model), sheet), None, None, sources), &Default::default()).unwrap();
+        let drawing = drawing.unwrap();
+        let sizes: Vec<_> = drawing
+            .prims
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Image { width, height, .. } => Some((*width, *height)),
+                _ => None,
+            })
+            .collect();
+        assert!(!sizes.is_empty());
+        (drawing, sizes, linked)
+    };
+    let (page, initial, linked) = render(Sources::Local(None));
+    assert!(linked);
+    let mut papers = Papers { drawn: Some((Arc::clone(&model), sheet, page)), linked: Some(sheet), ..Default::default() };
+    write(10, 20);
+    assert!(papers.shows(&model, sheet));
+    papers.activate_page(sheet);
+    assert!(!papers.shows(&model, sheet));
+    assert_ne!(render(Sources::Local(None)).1, initial);
+    assert_eq!(render(Sources::Disabled).1, initial);
 }
 
 /// Architects often alternate two layouts. Keep one previous drawing and its
@@ -106,6 +161,36 @@ fn worth_keeping(d: &Drawing) -> bool {
 }
 
 impl Papers {
+    /// Only a new activation invalidates a finished linked page. Zoom and
+    /// hover keep the same drawing, and no refresh changes the undo history.
+    pub(crate) fn activate_page(&mut self, id: Id) {
+        if self.linked == Some(id) && self.drawn.as_ref().is_some_and(|(_, shown, _)| *shown == id) {
+            self.drawn = None;
+            self.plans = None;
+            self.ink = None;
+            self.pictures.clear();
+            self.linked = None;
+        }
+        if self.pending.as_ref().is_some_and(|(_, waiting)| *waiting == id) {
+            self.pending = None;
+        }
+    }
+
+    fn image_sources(&mut self, sources: Sources) {
+        if self.sources != sources {
+            // Save As can rebase a relative link even without a model edit.
+            self.sources = sources;
+            self.drawn = None;
+            self.previous = None;
+            self.plans = None;
+            self.ink = None;
+            self.pictures.clear();
+            self.linked = None;
+            self.pending = None;
+            self.worker = None;
+        }
+    }
+
     fn replace_page(
         &mut self,
         model: &Arc<Model>,
@@ -169,21 +254,21 @@ impl Papers {
             return self.drawn.as_ref().map(|(_, _, d)| Arc::clone(d));
         }
         let done = if cfg!(test) {
-            render_paper(((Arc::clone(model), id), capture(), self.plans.clone()), &Default::default())
+            render_paper(((Arc::clone(model), id), capture(), self.plans.clone(), self.sources.clone()), &Default::default())
         } else {
             let wake = ui.ctx().clone();
             let worker = self.worker.get_or_insert_with(|| crate::view_worker::Latest::new(render_paper, move || wake.request_repaint()));
             if !self.pending.as_ref().is_some_and(|(m, key)| *key == id && Arc::ptr_eq(m, model)) {
                 self.error = None;
                 self.pending = Some((Arc::clone(model), id));
-                worker.request(((Arc::clone(model), id), capture(), self.plans.clone()));
+                worker.request(((Arc::clone(model), id), capture(), self.plans.clone(), self.sources.clone()));
             }
             if let Some(error) = worker.start().err().or_else(|| worker.take_error()) {
                 self.error = Some(error);
             }
             worker.take()
         };
-        if let Some((m, key, drawing, plans, ink, reusable)) = done
+        if let Some((m, key, drawing, plans, ink, reusable, linked)) = done
             && key == id
             && Arc::ptr_eq(&m, model)
         {
@@ -202,6 +287,7 @@ impl Papers {
                     .collect();
                 let ink = ink.and_then(|frame| frame.bind(&pictures));
                 self.replace_page(&m, key, (Arc::clone(&d), plans), ink, pictures, reusable);
+                self.linked = linked.then_some(key);
                 return Some(d);
             }
             self.error = Some(crate::lang::t("Error").into());
@@ -352,7 +438,9 @@ impl BimApp {
         // The worker has finished this drawing. Hover, drag and click can
         // share its spatial index for the lifetime of the immutable page.
         let modify = self.tool == Tool::Modify;
+        let sources = if self.drawings_available() { Sources::Local(self.session.path.clone()) } else { Sources::Disabled };
         let papers = &mut self.paper;
+        papers.image_sources(sources);
         let mouse = local.map(|(x, y)| rect.min + vec2(x, y)).filter(|_| modify && papers.drag.is_none());
         let p = ui.painter_at(rect);
         let screen = ink::Screen::new(ui.ctx(), &p, at, self.thin);

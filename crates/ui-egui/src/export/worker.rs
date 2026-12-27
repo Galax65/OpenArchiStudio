@@ -118,6 +118,7 @@ impl BimApp {
             return false;
         }
         let model = Arc::clone(&self.session.model);
+        let sources = self.drawings_available().then(|| self.session.path.clone());
         let registry = self.session.exports.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let steps = match &work {
@@ -145,9 +146,20 @@ impl BimApp {
             };
             let ctx = Ctx { cancelled: &cancelled, progress: &progress };
             // The writers read a project that may be anyone's: whatever they do, the window gets an answer.
-            let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &work {
-                Work::Job(job) => export::run(&model, &registry, job, &ctx),
-                Work::Publish { set, root } => openarchistudio_core::publish::run(&model, &registry, set, root, &ctx),
+            let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let ready = match (&work, &sources) {
+                    (_, None) => Arc::clone(&model),
+                    (Work::Job(job), Some(path)) => {
+                        model.drawing_images(job.items.iter().filter_map(|i| i.view), path.as_deref(), &cancelled).0
+                    }
+                    (Work::Publish { set, .. }, Some(path)) => {
+                        model.drawing_images(model.published_image_views(set), path.as_deref(), &cancelled).0
+                    }
+                };
+                match &work {
+                    Work::Job(job) => export::run(&ready, &registry, job, &ctx),
+                    Work::Publish { set, root } => openarchistudio_core::publish::run(&ready, &registry, set, root, &ctx),
+                }
             }))
             .unwrap_or_else(|p| Err(stopped(&*p)));
             let answer = report.map(|report| {

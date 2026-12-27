@@ -217,21 +217,29 @@ impl Clone for PlanWork {
 type PlanShot = (Weak<Model>, Id, View, bool, usize, Arc<Drawing>);
 
 /// The camera and projected scale stay fixed when a dock divider moves.
-/// The plan worker includes a full canvas of margin. The GPU keeps half a
-/// canvas on either side. Use the middle range so even a mesh rebuilt at its
-/// smallest size (e.g. on a theme change) covers the largest accepted clip.
 fn same_camera(a: View, b: View) -> bool {
     (a.cx, a.cy, a.angle, a.scale) == (b.cx, b.cy, b.angle, b.scale)
 }
 
 fn fits_drawing(d: &Drawing, view: View) -> bool {
     let source = d.view;
-    let fits = |old: u32, new: u32| {
-        let n = 3 * u64::from(new);
-        2 * u64::from(old) <= n && n <= 4 * u64::from(old)
+    if source == view {
+        return true;
+    }
+    if source.scale != view.scale || source.angle != view.angle || d.plan_depends_on_window() {
+        return false;
+    }
+    // A plan has a full screen of margin, a mesh half a screen each way.
+    // Every accepted clip stays inside a fixed box centred on the original
+    // drawing. Even the smallest replacement mesh must cover that same box.
+    // Always compare to the original, so a series of small pans cannot drift.
+    let fits = |old: u32, new: u32, delta: f64| {
+        let reach = f64::from(old) * (2. / 3.);
+        let width = f64::from(new);
+        width * 0.5 + delta.abs() <= reach && reach + delta.abs() <= width
     };
-    source == view
-        || (same_camera(source, view) && !d.plan_depends_on_window() && fits(source.width, view.width) && fits(source.height, view.height))
+    let (dx, dy) = view.along(P2(source.cx - view.cx, source.cy - view.cy));
+    fits(source.width, view.width, dx) && fits(source.height, view.height, dy)
 }
 
 impl PlanCache {
@@ -441,8 +449,8 @@ impl PlanCache {
             let (selected, hovered) = self.retained.tints();
             worker.request(PlanJob {
                 model: Arc::clone(model),
+                entire: self.framing.whole_at(level, ceiling, before.as_ref().map_or(view, |(v, _)| *v)),
                 before,
-                entire: self.framing.whole_at(level, ceiling, view),
                 level,
                 view,
                 ceiling,
@@ -539,13 +547,14 @@ pub(crate) struct Shown {
 }
 
 fn resize_offset(source: View, view: View) -> Vec2 {
-    let delta = |a: u32, b: u32| (a as f32 - b as f32) * 0.5;
-    vec2(delta(view.width, source.width), delta(view.height, source.height))
+    let delta = |a: u32, b: u32| (f64::from(a) - f64::from(b)) * 0.5;
+    let (dx, dy) = view.along(P2(source.cx - view.cx, source.cy - view.cy));
+    vec2((dx + delta(view.width, source.width)) as f32, (dy + delta(view.height, source.height)) as f32)
 }
 
 impl Shown {
     pub(crate) fn new(drawing: Arc<Drawing>, view: View, origin: Pos2) -> Shown {
-        let (k, offset) = if same_camera(drawing.view, view) {
+        let (k, offset) = if drawing.view.scale == view.scale && drawing.view.angle == view.angle {
             (1.0, resize_offset(drawing.view, view))
         } else {
             let (x, y) = view.px(drawing.view.mm((0.0, 0.0)));
@@ -3613,6 +3622,7 @@ impl BimApp {
                 .collect();
         // A railing's hosts, while they are edited.
         marked.extend(self.railing_hosts_lit());
+        marked.extend_from_slice(self.solids.highlight(&self.session.model, self.sheet, &self.selection));
         // Walls picked for Walls' Outline are lit as the selection is.
         if self.outline_pending {
             marked.extend(self.outline_walls.iter().copied());

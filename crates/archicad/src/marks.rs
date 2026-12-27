@@ -3,7 +3,10 @@
 use super::{Project, Result, native_guid};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::{Element, Location, MAX_TEXT, Model, ProjectParameter, Wall};
+use openarchistudio_core::solid_operations::Kind;
 use std::collections::BTreeSet;
+
+mod solid;
 
 pub(super) const ELEMENT_ID: &str = "Element ID";
 
@@ -372,20 +375,18 @@ impl Project<'_> {
         let m = self.session.model_mut();
         let mut targets = std::collections::BTreeMap::new();
         let mut beams = std::collections::BTreeMap::new();
+        let mut operations = solid::Pending::default();
         for &id in db.ids("solid-operation") {
             self.progress.check()?;
-            let link = db.get(id);
-            let mode = link.int(52).ok();
-            if !matches!(mode, Some(1 | 3)) || link.int(56).ok() != Some(1) {
-                self.report.partial(id, "unsupported solid operation mode");
-                continue;
-            }
-            let (Ok(a), Ok(b)) = (link.id(111), link.id(127)) else {
-                self.report.partial(id, "incomplete solid operation");
-                continue;
+            let (target, op) = match solid::read(db.get(id)) {
+                Ok(link) => link,
+                Err(why) => {
+                    self.report.partial(id, &why);
+                    continue;
+                }
             };
-            let (target, operator) = (native_guid(a), native_guid(b));
-            if mode == Some(3) {
+            let operator = op.operator;
+            if op.operation == Kind::SubtractUp {
                 if matches!(m.elements.get(operator), Some(Element::Component(c)) if c.host.is_none() && c.adaptive.is_none())
                     && let Some(Element::Floor(f)) = m.elements.get_mut(target)
                     && f.imported.is_none()
@@ -395,10 +396,11 @@ impl Project<'_> {
                         f.upward_cuts.push(operator)
                     }
                 } else {
-                    self.report.partial(id, "unsupported upward extrusion");
+                    operations.add(id, target, op);
                 }
-            } else if target != operator
-                && m.can_cut_wall(operator)
+            } else if op.operation != Kind::Subtract {
+                operations.add(id, target, op);
+            } else if m.can_cut_wall(operator)
                 && let Some(key) = m.elements.id(target)
                 && let Some(Element::Wall(w)) = m.elements.get_mut(target)
             {
@@ -412,12 +414,10 @@ impl Project<'_> {
                         self.report.partial(id, &why);
                     }
                 }
-            } else if target != operator
-                && matches!(
-                    m.elements.get(operator),
-                    Some(Element::Wall(_) | Element::Floor(_) | Element::Column(_) | Element::StructuralColumn(_))
-                )
-                && let Some(key) = m.elements.id(target)
+            } else if matches!(
+                m.elements.get(operator),
+                Some(Element::Wall(_) | Element::Floor(_) | Element::Column(_) | Element::StructuralColumn(_))
+            ) && let Some(key) = m.elements.id(target)
                 && let Some(Element::Floor(f)) = m.elements.get_mut(key)
             {
                 if !f.solid_cuts.contains(&operator) {
@@ -432,8 +432,7 @@ impl Project<'_> {
                         self.report.partial(id, &why);
                     }
                 }
-            } else if target != operator
-                && m.elements.get(operator).is_some_and(openarchistudio_core::solid_cuts::operator)
+            } else if m.elements.get(operator).is_some_and(openarchistudio_core::solid_cuts::operator)
                 && let Some(key) = m.elements.id(target)
                 && let Some(Element::Beam(r)) = m.elements.get_mut(key)
             {
@@ -442,7 +441,6 @@ impl Project<'_> {
                     beams.entry(key).or_insert_with(Vec::new).push(id);
                 }
             } else if let Some(key) = m.elements.id(target)
-                && target != operator
                 && m.elements.get(operator).is_some_and(openarchistudio_core::solid_cuts::operator)
                 && let Some(cuts) = m.elements.get_mut(target).and_then(body_cuts)
             {
@@ -451,7 +449,7 @@ impl Project<'_> {
                     targets.entry(key).or_insert_with(Vec::new).push(id);
                 }
             } else {
-                self.report.partial(id, "unsupported target or operator for subtraction");
+                operations.add(id, target, op);
             }
         }
         // Segment junctions refer to editable parent members. Explicit
@@ -540,7 +538,8 @@ impl Project<'_> {
                 }
             }
         }
-        Ok(())
+        // Check the remaining operations against the finished native bodies.
+        operations.install(m, self.progress, &mut self.report)
     }
 
     pub(super) fn column_joins(&mut self) -> Result<()> {

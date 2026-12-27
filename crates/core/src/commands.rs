@@ -234,6 +234,9 @@ mod shaping;
 
 mod sizing;
 
+mod drawing_update;
+mod solids;
+
 mod stairways;
 
 mod standards;
@@ -2791,6 +2794,25 @@ pub static ALL: &[Command] = &[
          window's face); a sliding or fixed door flips nothing. One call is one Undo step. Returns {flipped: [id,…], states: {id: \
          {hand, facing}}}",
         flip,
+    ),
+    edit(
+        "drawing_update",
+        ui_msg!("Update Drawings"),
+        "{action: list | update | auto | manual | store | unlink, ids?: [id or GUID,…], stored?: bool, path?: string, view?: id} \
+         list shows placement status and update mode. Other actions require selected placements. \
+         update can relink one placement to a file or view. Manual mode stores a drawing in the project. \
+         store chooses whether to embed it. unlink embeds a linked image and removes its file link",
+        drawing_update::drawing_update,
+    ),
+    edit(
+        "solid_operation",
+        ui_msg!("Solid Element Operations"),
+        "{action: apply | list | remove, targets?: [id or GUID, …], operators?: [id or GUID, …], ids?: [id or GUID, …], \
+         operation?: subtract | subtract_up | subtract_down | intersect | union, surface?: operator | target} \
+         apply adds an operation for every target and operator in order. Surface defaults to operator. \
+         list and remove filter by operation and by target and operator together, or by either end with ids. \
+         Only list may omit all filters. Returns count and links with target and operator IDs",
+        solids::solid_operation,
     ),
     edit(
         "modify",

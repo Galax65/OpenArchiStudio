@@ -11,6 +11,9 @@ use crate::view3d::mul;
 use crate::view3d::sub;
 use std::borrow::Cow;
 
+mod operation;
+pub use operation::{Facets, Operation, operate};
+
 /// A cutter accepts a solid up to the native mesh size. Building and walking
 /// its partition must still fit the shared work and split budgets.
 pub const MAX_TRIANGLES: usize = 100_000;
@@ -60,6 +63,8 @@ struct Poly {
     v: Vec<P3>,
     n: P3,
     w: f64,
+    /// Index in the originating mesh, preserved through every partition and reversal.
+    source: usize,
 }
 
 impl Poly {
@@ -69,7 +74,7 @@ impl Poly {
         let len = dot(n, n).sqrt();
         (len > 2.0 * SLIVER).then(|| {
             let n = mul(n, 1.0 / len);
-            Poly { v: t.to_vec(), n, w: dot(n, t[0]) }
+            Poly { v: t.to_vec(), n, w: dot(n, t[0]), source: 0 }
         })
     }
 
@@ -142,7 +147,7 @@ fn divide(n: P3, w: f64, p: Poly) -> Side {
                     back.push(c);
                 }
             }
-            let part = |v: Vec<P3>| (v.len() >= 3).then_some(Poly { v, n: p.n, w: p.w });
+            let part = |v: Vec<P3>| (v.len() >= 3).then_some(Poly { v, n: p.n, w: p.w, source: p.source });
             Side::Across(part(front), part(back))
         }
     }
@@ -534,6 +539,118 @@ mod tests {
 
     fn cut(solid: &[[P3; 3]], void: &[[P3; 3]]) -> Vec<[P3; 3]> {
         subtract(solid, void, &mut Meter::default()).unwrap()
+    }
+
+    fn check_result(result: &Facets, expected: f64, target: f64, operator: f64) {
+        assert_eq!(result.target.len(), result.target_sources.len());
+        assert_eq!(result.operator.len(), result.operator_sources.len());
+        let actual = volume(&result.target) + volume(&result.operator);
+        assert!((actual - expected).abs() < 1e-6, "volume {actual}, expected {expected}");
+        for (triangles, expected) in [(&result.target, target), (&result.operator, operator)] {
+            let actual = area(triangles);
+            assert!((actual - expected).abs() < 1e-6, "surface {actual}, expected {expected}");
+        }
+        let balance = result.target.iter().chain(&result.operator).fold([0.; 3], |sum, &[a, b, c]| add(sum, cross(sub(b, a), sub(c, a))));
+        assert!(dot(balance, balance) < 1e-10, "open boundary {balance:?}");
+    }
+
+    #[test]
+    fn solid_operation_keeps_source_faces_and_target_finish_on_shared_patches() {
+        use Operation::*;
+        let a = cuboid([0.; 3], [10.; 3]);
+        let b = cuboid([5., 0., 0.], [15., 10., 10.]);
+        let normal = |[a, b, c]: [P3; 3]| cross(sub(b, a), sub(c, a));
+        for (op, size, target, tool, sense) in
+            [(Subtract, 500., 300., 100., -1.), (Intersect, 500., 300., 100., 1.), (Union, 1500., 500., 300., 1.)]
+        {
+            let result = operate(&a, &b, op, &mut Meter::default()).unwrap();
+            check_result(&result, size, target, tool);
+            for (faces, indices, source, sign) in
+                [(&result.target, &result.target_sources, &a, 1.), (&result.operator, &result.operator_sources, &b, sense)]
+            {
+                for (&triangle, &i) in faces.iter().zip(indices) {
+                    let n = normal(source[i]);
+                    assert!(sign * dot(n, normal(triangle)) > 0.);
+                    assert!(triangle.iter().all(|&p| dot(sub(p, source[i][0]), n).abs() < EPS));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn solid_operation_resolves_coincidence_contacts_empty_and_disjoint_operands() {
+        use Operation::*;
+        let a = cuboid([0.; 3], [10.; 3]);
+        let beside = cuboid([10., 0., 0.], [20., 10., 10.]);
+        let away = cuboid([12.; 3], [22.; 3]);
+        let apply = |b: &[[P3; 3]], op| operate(&a, b, op, &mut Meter::default()).unwrap();
+        for op in [Intersect, Union] {
+            check_result(&apply(&a, op), 1000., 600., 0.);
+        }
+        check_result(&apply(&a, Subtract), 0., 0., 0.);
+        check_result(&apply(&beside, Subtract), 1000., 600., 0.);
+        check_result(&apply(&beside, Intersect), 0., 0., 0.);
+        check_result(&apply(&beside, Union), 2000., 500., 500.);
+        check_result(&apply(&away, Union), 2000., 600., 600.);
+        check_result(&apply(&[], Intersect), 0., 0., 0.);
+        check_result(&operate(&[], &a, Union, &mut Meter::default()).unwrap(), 1000., 0., 600.);
+        for op in [Subtract, SubtractUp, SubtractDown] {
+            assert_eq!(apply(&away, op).target, a);
+        }
+    }
+
+    #[test]
+    fn solid_operation_sweeps_from_sloping_faces_in_both_directions() {
+        let a = cuboid([0.; 3], [10.; 3]);
+        let mut ramp = cuboid([0., 0., 2.], [10., 10., 3.]);
+        for v in ramp.iter_mut().flatten() {
+            v[2] += v[0] * 0.4;
+        }
+        for (op, size, surface, start) in [(Operation::SubtractUp, 400., 260., 2.), (Operation::SubtractDown, 500., 300., 3.)] {
+            let result = operate(&a, &ramp, op, &mut Meter::default()).unwrap();
+            check_result(&result, size, surface, 10. * 116f64.sqrt());
+            for &i in &result.operator_sources {
+                assert!(ramp[i].iter().all(|v| (v[2] - 0.4 * v[0] - start).abs() < EPS));
+            }
+        }
+    }
+
+    #[test]
+    fn solid_operation_sweep_preserves_treads_risers_overhangs_and_shafts() {
+        let target = cuboid([0.; 3], [10.; 3]);
+        let stairs = [cuboid([1., 1., 2.], [5., 9., 3.]), cuboid([5., 1., 5.], [9., 9., 6.])].concat();
+        let overlapping = [cuboid([2., 2., 2.], [6., 6., 3.]), cuboid([4., 2., 5.], [8., 6., 6.])].concat();
+        let ring = cut(&cuboid([1., 1., 2.], [9., 9., 3.]), &cuboid([4., 4., 0.], [6., 6., 6.]));
+        let below = cuboid([2., 2., -3.], [8., 8., -2.]);
+        let mut meter = Meter::default();
+        let mut run = |op, tool: &[[P3; 3]]| operate(&target, tool, op, &mut meter).unwrap();
+        use Operation::*;
+        check_result(&run(SubtractUp, &stairs), 584., 536., 296.);
+        check_result(&run(SubtractDown, &stairs), 712., 536., 232.);
+        check_result(&run(SubtractUp, &overlapping), 832., 576., 172.);
+        check_result(&run(SubtractDown, &overlapping), 880., 576., 132.);
+        check_result(&run(SubtractUp, &ring), 520., 540., 380.);
+        check_result(&run(SubtractDown, &ring), 820., 540., 180.);
+        check_result(&run(SubtractUp, &below), 640., 528., 240.);
+        check_result(&run(SubtractDown, &below), 1000., 600., 0.);
+    }
+
+    #[test]
+    fn solid_operation_flight_below_a_slab_uses_model_coordinates() {
+        let slab = cuboid([0., 0., 2500.], [6800., 5100., 2700.]);
+        let step = cuboid([1200., 1800., 0.], [1480., 3000., 180.]);
+        let r = operate(&slab, &step, Operation::SubtractUp, &mut Meter::default()).unwrap();
+        let boundary = [r.target, r.operator].concat();
+        assert!((volume(&boundary) - (6800. * 5100. - 280. * 1200.) * 200.).abs() < 0.1, "{}", volume(&boundary));
+    }
+
+    #[test]
+    fn solid_operation_charges_the_shared_meter_and_rejects_nonfinite_geometry() {
+        let a = cuboid([0.; 3], [10.; 3]);
+        let b = cuboid([2.; 3], [8.; 3]);
+        let mut meter = Meter { work: 100, splits: 100 };
+        assert!(operate(&a, &b, Operation::SubtractDown, &mut meter).is_err());
+        assert!(operate(&a, &[[[f64::NAN; 3]; 3]], Operation::Union, &mut Meter::default()).is_err());
     }
 
     #[test]

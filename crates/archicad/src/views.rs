@@ -1389,6 +1389,9 @@ impl Project<'_> {
         let at = (frame[0] + frame[1]) * 0.5;
         let crop = frame.map(|p| (p - origin) * scale);
         let vp = Viewport {
+            manual_update: false,
+            external_only: true,
+            drawing: None,
             polygon,
             sheet,
             view: source,

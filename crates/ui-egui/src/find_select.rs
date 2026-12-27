@@ -10,6 +10,7 @@ use std::sync::{Arc, Weak};
 
 mod palette;
 mod query;
+pub(crate) use query::reaches;
 mod sets;
 
 pub(super) struct Region {

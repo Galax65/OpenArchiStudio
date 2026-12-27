@@ -69,6 +69,7 @@ mod scope_box_tests;
 mod shell_tests;
 mod shell_tool_tests;
 mod snap_tests;
+mod solid_operation_tests;
 mod spot_coordinate_tests;
 mod storm_tests;
 mod structure_tests;

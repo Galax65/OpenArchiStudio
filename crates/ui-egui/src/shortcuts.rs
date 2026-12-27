@@ -590,6 +590,7 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.settings.shortcuts", "Keyboard Shortcuts", Category::File, ActionKind::Dialog, "Keyboard Shortcuts"),
     ("ui.find", "Find", Category::Edit, ActionKind::Dialog, "Find"),
     ("ui.find_select", msg!("Find and Select"), Category::Edit, ActionKind::Dialog, "Find and Select"),
+    ("ui.solid_operations", msg!("Solid Element Operations"), Category::Architecture, ActionKind::Dialog, "Solid Element Operations"),
     ("ui.edit.modify", "Modify", Category::Edit, ActionKind::Tool, "Modify"),
     ("ui.edit.select_all_instances", "Select All Instances", Category::Edit, ActionKind::Immediate, "Select All Instances"),
     ("ui.tool.floor_structural", "Floor: Structural", Category::Structure, ActionKind::Tool, "Floor: Structural"),
@@ -612,6 +613,8 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.edit.mirror", msg!("Mirror About Line"), Category::Edit, ActionKind::Tool, "Mirror About Line"),
     ("ui.edit.mirror_copy", msg!("Mirror a Copy"), Category::Edit, ActionKind::Tool, "Mirror a Copy"),
     ("ui.view.layers", msg!("Layers"), Category::View, ActionKind::Dialog, "Layers"),
+    ("ui.drawing_manager", msg!("Drawing Manager"), Category::View, ActionKind::Dialog, "Drawing Manager"),
+    ("ui.drawing_update", msg!("Update Drawings"), Category::View, ActionKind::Immediate, "Update Drawings"),
     ("ui.edit.element_settings", msg!("Element Settings"), Category::Edit, ActionKind::Dialog, "Element Settings"),
     ("ui.view.home", "Home", Category::View, ActionKind::Immediate, "Home"),
     ("ui.view.zoom_fit", "Zoom to Fit", Category::View, ActionKind::Immediate, "Zoom to Fit"),
@@ -2844,6 +2847,12 @@ impl BimApp {
                 self.open_find_select();
                 true
             }
+            "ui.solid_operations" => self.open_solid_operations(),
+            "ui.drawing_manager" => {
+                self.open_drawing_manager();
+                self.drawing_manager.visible
+            }
+            "ui.drawing_update" => self.update_selected_drawings(),
             "ui.find" => {
                 self.find = Some(String::new());
                 true

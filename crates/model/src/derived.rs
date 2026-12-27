@@ -709,6 +709,7 @@ impl Lookup {
 /// types too: a `&mut Model` change to any of those, outside a command, must reset `Derived` or replace the model.
 #[derive(Default)]
 pub struct Derived {
+    pub drawings: crate::sheet::Cache,
     /// The lookup, with the elements' token and version it is of.
     now: Mutex<Option<(u64, u64, Arc<Lookup>)>>,
     /// The lookup of the model this was copied from, with the token and version of the elements it is of.
@@ -748,6 +749,8 @@ pub struct Derived {
     /// plan drawn again (a pan, an edit) makes no object's geometry again.
     shapes: Arc<Mutex<KeptShapes>>,
     pub(crate) operators: Mutex<crate::solid_cuts::Operators>,
+    /// Geometry proven identical for the purpose of solid operations only.
+    pub(crate) cuts: crate::solid_results::Cache,
     /// Each framed wall's members ([`crate::framing::wall`]), with the token and version of the elements and the types they were
     /// worked out from: a plan redrawn as it pans asks every framed wall on its level again.
     framing: Mutex<Option<KeptFraming>>,
@@ -756,6 +759,7 @@ pub struct Derived {
 /// Component shapes' pieces kept ([`Derived::shape`]), of one state of the objects, within [`SHAPES_BYTES`].
 #[derive(Default)]
 struct KeptShapes {
+    operations: Option<crate::solid_operations::Identity>,
     materials: Option<crate::shared::Identity<BTreeMap<String, crate::model::Material>>>,
     types: Option<crate::shared::Identity<crate::model::Types>>,
     objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
@@ -1127,6 +1131,7 @@ impl Derived {
 
     /// Let go of the kept plans, tables, anchors, tags and framing: what a model on its way into the undo history need not carry.
     pub fn forget(&self) {
+        self.drawings.clear();
         if let Ok(mut plans) = self.plans.lock() {
             *plans = None;
         }
@@ -1155,7 +1160,8 @@ impl Derived {
         make: impl FnOnce() -> Result<Vec<crate::object::Piece>, String>,
     ) -> Result<Arc<Vec<crate::object::Piece>>, String> {
         let current = |state: &KeptShapes| {
-            state.materials.as_ref().is_some_and(|f| f.is_of(&model.materials))
+            state.operations.as_ref().is_some_and(|f| f.is_of(&model.solid_operations))
+                && state.materials.as_ref().is_some_and(|f| f.is_of(&model.materials))
                 && state.objects.as_ref().is_some_and(|f| f.is_of(&model.objects))
                 && state.types.as_ref().is_some_and(|f| f.is_of(&model.types))
         };
@@ -1169,6 +1175,7 @@ impl Derived {
         if let Ok(mut kept) = self.shapes.lock() {
             if !current(&kept) {
                 *kept = KeptShapes {
+                    operations: Some(model.solid_operations.identity()),
                     materials: Some(model.materials.identity()),
                     objects: Some(model.objects.identity()),
                     types: Some(model.types.identity()),
@@ -1251,6 +1258,7 @@ impl Clone for Derived {
     /// were cloned from the elements this lookup is of, as they were then.
     fn clone(&self) -> Derived {
         Derived {
+            drawings: Default::default(),
             now: Mutex::new(None),
             parent: self.current(),
             shafts: Mutex::new(None),
@@ -1268,6 +1276,7 @@ impl Clone for Derived {
             parent_looks: self.looks.lock().map(|l| l.clone()).unwrap_or_default(),
             shapes: Arc::clone(&self.shapes),
             operators: Mutex::default(),
+            cuts: self.cuts.clone(),
             framing: Mutex::new(None),
         }
     }

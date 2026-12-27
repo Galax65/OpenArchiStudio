@@ -283,7 +283,24 @@ mod tests {
         });
         out.textures_delta.clear();
         assert!(!fits_drawing(&first, View { width: 2600, ..initial }));
-        assert!(!fits_drawing(&first, View { cx: initial.cx + 10., ..initial }));
+        for angle in [0., 35., 90.] {
+            let frame = View { angle, ..initial };
+            let source = cache.drawing(&model, level, frame, false);
+            let mut last = frame;
+            for step in 1..=4 {
+                let centre = frame.mm((604. + step as f32 * 40., 374.5 - step as f32 * 20.));
+                last = View { cx: centre.0, cy: centre.1, ..frame };
+                let d = cache.drawing(&model, level, last, false);
+                assert!(Arc::ptr_eq(&d, &source));
+                let shown = Shown::new(d, last, egui::Pos2::ZERO);
+                assert_eq!(shown.pick_all(last.px(middle), 6.), first_hits);
+                assert!(shown.place.pos(frame.px(middle)).distance(egui::Pos2::from(last.px(middle))) < 0.001);
+            }
+            let centre = last.mm((684., 374.5));
+            let beyond = View { cx: centre.0, cy: centre.1, ..last };
+            assert!(!fits_drawing(&source, beyond));
+            assert!(!Arc::ptr_eq(&source, &cache.drawing(&model, level, beyond, false)));
+        }
         assert!(!fits_drawing(&first, View { angle: 90., ..initial }));
         assert!(!fits_drawing(&first, View { scale: initial.scale * 1.2, ..initial }));
     }
@@ -338,18 +355,20 @@ mod tests {
     }
 
     #[test]
-    fn plan_frame_reuses_only_complete_unchanged_framing_for_an_edit() {
+    fn plan_frame_reuses_only_complete_coverage_for_an_edit() {
         let (model, level) = walls();
         let mut cache = PlanCache::default();
         let view = render::plan_fit(&model, level, 800, 420, false);
         cache.drawing(&model, level, view, false);
         assert!(cache.before(level, view, true, 0).is_none());
-        assert!(cache.before(level, View { cx: view.cx + 1., ..view }, false, 0).is_none());
+        let outside = View { cx: view.mm((534., 210.)).0, ..view };
+        assert!(cache.before(level, outside, false, 0).is_none());
         assert!(cache.before(level, view, false, 1).is_none());
         cache.partial = true;
         assert!(cache.before(level, view, false, 0).is_none());
         cache.partial = false;
-        assert!(cache.before(level, view, false, 0).is_some());
+        let shifted = View { cx: view.cx + 1., ..view };
+        assert_eq!(cache.before(level, shifted, false, 0).unwrap().0, view);
         assert!(cache.before(level, view, false, 0).is_none());
     }
 

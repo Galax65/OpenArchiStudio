@@ -7,6 +7,104 @@ use openarchistudio_core::render::POCHE;
 use openarchistudio_core::render::png;
 use openarchistudio_core::sheet::*;
 
+#[test]
+fn drawing_update_freezes_only_the_chosen_copy_on_reopen_and_print() {
+    use openarchistudio_core::model::Model;
+    use serde_json::json;
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points":[[0,0],[2000,0]]}
+sheet {"name":"Plan","title_block":"none"}
+place {"sheet":"A101","view":"Level 1","crop":[[-1000,-1000],[3000,3000]],"at":[100,100],"hide_title":true}
+place {"sheet":"A101","view":"Level 1","crop":[[-1000,-1000],[3000,3000]],"at":[220,100],"hide_title":true}"#,
+    )
+    .unwrap();
+    let ids = s.model.elements.iter().filter_map(|(&k, e)| matches!(e, Element::Viewport(_)).then_some(k)).collect::<Vec<_>>();
+    let (a, b) = (ids[0], ids[1]);
+    let sheet = s.model.sheets()[0];
+    let print = |m: &Model| png(&draw(m, sheet).unwrap()).unwrap();
+    let base = print(&s.model);
+    s.execute("drawing_update", &json!({"action":"manual","ids":[a]})).unwrap();
+    s.execute("drawing_update", &json!({"action":"store","ids":[b],"stored":true})).unwrap();
+    let reloaded = Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    assert!(base == print(&reloaded));
+    for id in [a, b] {
+        assert_eq!(drawing_status(&reloaded, id).unwrap(), "current");
+    }
+    assert!(s.execute("drawing_update", &json!({"action":"store","stored":false,"ids":[a]})).is_err());
+    s.execute("move", &json!({"ids":[100002],"by":[0,1000]})).unwrap();
+    let changed = Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    assert_eq!(drawing_status(&changed, a).unwrap(), "modified");
+    let snapshots = print(&changed);
+    let at = |v| {
+        let (f, (x, y)) = frame(&changed, v).unwrap();
+        let (px, py) = f.px(P2(1000., 0.));
+        (x + px, y + py)
+    };
+    assert_eq!(pixel(&base, at(a)), pixel(&snapshots, at(a)));
+    assert_ne!(pixel(&base, at(b)), pixel(&snapshots, at(b)));
+    s.execute("drawing_update", &json!({"action":"update","ids":[a]})).unwrap();
+    assert_ne!(pixel(&snapshots, at(a)), pixel(&print(&s.model), at(a)));
+    s.execute("undo", &json!({})).unwrap();
+    assert!(snapshots == print(&s.model));
+    s.execute("redo", &json!({})).unwrap();
+    assert_eq!(drawing_status(&s.model, a).unwrap(), "current");
+
+    // A view following the source scale freezes both ink and legend on
+    // manual update. Its other placement still follows immediately.
+    let scale = |s: &Session, id| match s.model.elements.get(id).unwrap() {
+        Element::Viewport(v) => v.scale,
+        _ => unreachable!(),
+    };
+    s.execute("scale", &json!({"view":"Level 1","scale":50})).unwrap();
+    assert_eq!((scale(&s, a), scale(&s, b)), (100., 50.));
+    assert!(s.execute("modify", &json!({"id":a,"scale":20})).is_err());
+    assert!(s.execute("modify", &json!({"id":a,"crop":null})).is_err());
+    assert!(s.execute("modify", &json!({"id":a,"manual_update":false})).is_err());
+    s.execute("drawing_update", &json!({"action":"update","ids":[a]})).unwrap();
+    assert_eq!(scale(&s, a), 50.);
+    let args = json!({"action":"settings","settings":[{"id":a,"mode":"auto","stored":false},{"id":b,"mode":"manual","stored":true}],
+        "changes":[["modify",{"id":a,"scale":25}]]});
+    assert!(s.execute("drawing_update", &args).is_err());
+    let prepared = Session::prepare_drawings(s.model.clone(), &args, None).unwrap();
+    s.give_drawings(prepared);
+    s.execute("drawing_update", &args).unwrap();
+    assert_eq!(scale(&s, a), 25.);
+    assert!(matches!(s.model.elements.get(a), Some(Element::Viewport(v)) if !v.manual_update && v.external_only && v.drawing.is_none()));
+    assert!(matches!(s.model.elements.get(b), Some(Element::Viewport(v)) if v.manual_update && v.drawing.is_some()));
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(scale(&s, a), 50.);
+    assert!(matches!(s.model.elements.get(a), Some(Element::Viewport(v)) if v.manual_update));
+    assert!(matches!(s.model.elements.get(b), Some(Element::Viewport(v)) if !v.manual_update));
+}
+
+#[test]
+fn drawing_update_reuses_preview_for_print_with_identical_owner_trace() {
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points":[[0,0],[8000,0],[8000,6000],[0,6000]],"closed":true}
+sheet {"name":"Plans"}
+place {"sheet":"A101","view":100000}"#,
+    )
+    .unwrap();
+    let sheet = s.model.sheets()[0];
+    let (first, owners) = draw_traced(&s.model, sheet).unwrap();
+    assert!(!owners.is_empty());
+    let vid = s.model.elements.iter().find(|(_, e)| matches!(e, Element::Viewport(_))).map(|(id, _)| *id).unwrap();
+    assert!(s.model.derived.drawings.get(&s.model, vid).is_none());
+    let (preview, _) = preview(&s.model, sheet, None).unwrap();
+    let held = s.model.derived.drawings.get(&s.model, vid).unwrap();
+    let (repeat, again) = draw_traced(&s.model, sheet).unwrap();
+    assert_eq!(owners, again);
+    assert_eq!(first.parts, repeat.parts);
+    assert_eq!(first.pens, repeat.pens);
+    assert_eq!(first.owners, repeat.owners);
+    assert_eq!(first.prims.len(), repeat.prims.len());
+    assert!(std::sync::Arc::ptr_eq(&held, &s.model.derived.drawings.get(&s.model, vid).unwrap()));
+    assert!(first.prims.iter().zip(&repeat.prims).all(|(a, b)| a.same_as(b)));
+    assert!(png(&preview).unwrap() == png(&repeat).unwrap());
+}
+
 fn pixel(png: &[u8], (x, y): (f32, f32)) -> (u8, u8, u8) {
     let pm = tiny_skia::Pixmap::decode_png(png).unwrap();
     let c = pm.pixel(x as u32, y as u32).unwrap();

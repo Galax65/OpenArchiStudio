@@ -204,6 +204,16 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
         {
             return Err(bad(c, format!("{} {id}: its `{k}` follow its type; change them in Edit Group (`edit_group`)", e.category())));
         }
+        // Published content and file permissions are changed only by the
+        // corresponding drawing commands. Ordinary edits keep the same source.
+        let protected: &[&str] = match e {
+            Element::Viewport(_) => &["drawing", "external_only", "manual_update", "view"],
+            Element::Image(_) => &["external_only", "manual_update", "source_size", "path", "picture", "page"],
+            _ => &[],
+        };
+        if let Some(key) = protected.iter().find(|k| fields.contains_key(**k)) {
+            return Err(bad(c, format!("use drawing_update to change {key}")));
+        }
         let mut v = serde_json::to_value(e).map_err(|e| bad(c, e))?;
         let obj = v.as_object_mut().ok_or_else(|| bad(c, format!("element {id} can't be edited")))?;
         for (k, val) in fields {
@@ -408,9 +418,17 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
         {
             n.runs = crate::text::remap(&old.text, &n.text, &old.runs);
         }
+        if let (Element::Image(old), Element::Image(new)) = (e, &mut e2) {
+            new.linked_image.clone_from(&old.linked_image);
+        }
         if let (Element::Viewport(old), Element::Viewport(new)) = (e, &mut e2) {
+            if old.manual_update
+                && (new.scale != old.scale || new.follow_scale != old.follow_scale || new.crop != old.crop || new.polygon != old.polygon)
+            {
+                return Err(bad(c, "switch to automatic updates before changing the scale or crop of a stored drawing"));
+            }
             new.angle = crate::model::normalize_angle(new.angle);
-            if new.follow_scale && (!old.follow_scale || fields.get("follow_scale") == Some(&Value::Bool(true))) {
+            if !old.manual_update && new.follow_scale && (!old.follow_scale || fields.get("follow_scale") == Some(&Value::Bool(true))) {
                 // Told to follow (again), it takes its view's scale now, not at the view's next change, whatever `scale` is
                 // given with it.
                 new.scale = graphics::scale_of(m, new.view);

@@ -107,7 +107,7 @@ type Shown = Result<(Arc<Paged>, Option<Arc<Drawing>>), String>;
 #[derive(Default)]
 struct Preview {
     /// The source and the project it was made of.
-    of: Option<(Option<Id>, usize)>,
+    of: Option<(Option<Id>, usize, bool, Option<PathBuf>)>,
     answer: Option<Receiver<Result<Paged, String>>>,
     made: Option<Result<Arc<Paged>, String>>,
     /// The drawing cut to the region and in the colours and lines of the setup, for that region, colour and hairlines.
@@ -323,7 +323,7 @@ impl BimApp {
             None => given,
         };
         if format.paged() {
-            d.preview.ask(ctx, &model, shown);
+            d.preview.ask(ctx, &model, shown, self.drawings_available(), self.session.path.as_deref());
         }
         let printing = matches!(d.destination, Destination::Printer(_));
         let waiting = d.custom && d.options.page.region.is_none() && has_region(kind) && !all_sheets;
@@ -1049,9 +1049,10 @@ impl Printers {
 
 impl Preview {
     /// Asks for the drawing of `source` of the project `m`, when it isn't the one made or being made.
-    fn ask(&mut self, ctx: &Context, m: &Arc<Model>, source: Option<Id>) {
-        let of = (source, Arc::as_ptr(m) as usize);
-        if self.of != Some(of) {
+    fn ask(&mut self, ctx: &Context, m: &Arc<Model>, source: Option<Id>, images: bool, project: Option<&std::path::Path>) {
+        let project = project.map(std::path::Path::to_path_buf);
+        let of = (source, Arc::as_ptr(m) as usize, images, project.clone());
+        if self.of.as_ref() != Some(&of) {
             self.of = Some(of);
             self.made = None;
             self.shown = None;
@@ -1059,6 +1060,8 @@ impl Preview {
             let (m, repaint) = (Arc::clone(m), ctx.clone());
             let spawned = std::thread::Builder::new().name("export-preview".into()).spawn(move || {
                 let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let m =
+                        if images && let Some(id) = source { m.drawing_images([m.guid(id)], project.as_deref(), &|| false).0 } else { m };
                     let seen = openarchistudio_core::link::seen(&m);
                     match export::prepare(&m, &seen, source, Takes::Drawing)?.content {
                         Content::Drawing(paged) => Ok(*paged),

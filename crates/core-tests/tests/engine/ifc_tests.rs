@@ -76,6 +76,83 @@ component {"object":"Stand","at":[0,0]}"#,
 }
 
 #[test]
+fn solid_operation_ifc_writes_the_finished_volume_in_the_products_own_axes() {
+    use openarchistudio_core::view3d::{cross, dot};
+
+    fn triples<T: std::str::FromStr>(list: &str) -> Vec<[T; 3]> {
+        list.trim_matches(['(', ')'])
+            .split("),(")
+            .map(|row| {
+                let mut fields = row.split(',');
+                let xyz = std::array::from_fn(|_| fields.next().unwrap().parse().ok().unwrap());
+                assert!(fields.next().is_none());
+                xyz
+            })
+            .collect()
+    }
+
+    for (operation, expected) in
+        [("subtract", 820e6), ("subtract_up", 520e6), ("subtract_down", 700e6), ("intersect", 180e6), ("union", 1120e6)]
+    {
+        let mut s = Session::new();
+        s.script(
+            r#"object {"name":"Block","types":{"A":{}},"forms":[{"profile":[[0,0],[1000,0],[1000,1000],[0,1000]],"to":1000}]}
+object {"name":"Tool","types":{"A":{}},"forms":[{"profile":[[400,0],[1400,0],[1400,1000],[400,1000]],"to":300}]}
+component {"object":"Block","at":[8000,4000],"angle":90,"offset":100}
+component {"object":"Tool","at":[8000,4000],"angle":90,"offset":300}"#,
+        )
+        .unwrap();
+        let ids: Vec<_> = s.model.elements.iter().filter_map(|(&id, e)| matches!(e, Element::Component(_)).then_some(id)).collect();
+        let before = attributes_of(&export(&s.model), "IFCFURNITURE");
+        s.execute("solid_operation", &json!({"action":"apply","targets":[ids[0]],"operators":[ids[1]],"operation":operation})).unwrap();
+        for schema in [Schema::Ifc4, Schema::Ifc4x3, Schema::Ifc2x3] {
+            let f = export_as(&s.model, Origin::Internal, schema);
+            dangling(&f);
+            if schema == Schema::Ifc2x3 {
+                assert_eq!(of_kind(&f, "IFCCLOSEDSHELL").len(), 2);
+                assert!(!f.contains("IFCINDEXEDCOLOURMAP"));
+                continue;
+            }
+            let after = attributes_of(&f, "IFCFURNITURE");
+            assert_eq!(after.len(), 2);
+            assert_eq!(&after[0].1[..5], &before[0].1[..5]);
+            assert_eq!(after[0].1[7], before[0].1[7]);
+            let colours = attributes_of(&f, "IFCINDEXEDCOLOURMAP");
+            assert_eq!(colours.len(), 1);
+            let set = number(&colours[0].1[0]);
+            let (_, mesh) = attributes_of(&f, "IFCTRIANGULATEDFACESET").into_iter().find(|(n, _)| *n == set).unwrap();
+            let (_, list) = attributes_of(&f, "IFCCARTESIANPOINTLIST3D").into_iter().find(|(n, _)| *n == number(&mesh[0])).unwrap();
+            let pts = triples::<f64>(&list[0]);
+            assert!(pts.iter().flatten().all(|v| (0.0..=1400.0).contains(v)), "{operation} must be in local mm");
+            let faces = triples::<usize>(&mesh[3]);
+            assert_eq!(colours[0].1[3].split(',').count(), faces.len());
+            let volume = faces.iter().map(|[a, b, c]| dot(pts[a - 1], cross(pts[b - 1], pts[c - 1]))).sum::<f64>() / 6.;
+            assert!((volume - expected).abs() < 1., "{operation} gave {volume} mm³");
+        }
+    }
+}
+
+#[test]
+fn solid_operation_ifc_keeps_the_identity_but_no_body_for_an_empty_result() {
+    let mut s = Session::new();
+    s.script(
+        r#"object {"name":"Block","types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}
+component {"object":"Block","at":[0,0]}
+component {"object":"Block","at":[0,0]}"#,
+    )
+    .unwrap();
+    let ids: Vec<_> = s.model.elements.iter().filter_map(|(&id, e)| matches!(e, Element::Component(_)).then_some(id)).collect();
+    let before = attributes_of(&export(&s.model), "IFCFURNITURE");
+    s.execute("solid_operation", &json!({"action":"apply","targets":[ids[0]],"operators":[ids[1]],"operation":"subtract"})).unwrap();
+    let f = export(&s.model);
+    dangling(&f);
+    let after = attributes_of(&f, "IFCFURNITURE");
+    assert_eq!(after[0].1[0], before[0].1[0]);
+    assert_eq!(after[0].1[6], "$");
+    assert_eq!(of_kind(&f, "IFCTRIANGULATEDFACESET").len(), 1);
+}
+
+#[test]
 fn object_doors_and_windows_export_their_forms_as_face_sets_in_their_materials() {
     let mut s = Session::new();
     s.script(

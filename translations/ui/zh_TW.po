@@ -768,6 +768,10 @@ msgstr "符號只在平面中繪製：只能更改其詳細程度"
 msgid "A table of your own: code, name, #rrggbb"
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "A target is locked or pinned."
+msgstr ""
+
 #: crates/ui-egui/src/notes.rs
 msgid "A text type needs a name"
 msgstr ""
@@ -1292,6 +1296,10 @@ msgstr ""
 msgid "Add to Project"
 msgstr "添加到項目"
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Add to selection"
+msgstr ""
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Add to the current set"
 msgstr ""
@@ -1346,6 +1354,10 @@ msgstr ""
 
 #: crates/ui-egui/src/groups.rs
 msgid "Adding: click greyed elements to add them"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Addition"
 msgstr ""
 
 #: crates/ui-egui/src/renovation.rs
@@ -1649,6 +1661,10 @@ msgstr ""
 msgid "All layers"
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "All operators"
+msgstr ""
+
 #: crates/ui-rune/src/object/dialogs/purge.rs
 msgid "All parts of this object are in use."
 msgstr ""
@@ -1672,6 +1688,10 @@ msgstr ""
 
 #: crates/ui-egui/src/objects.rs
 msgid "All stories"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "All targets"
 msgstr ""
 
 #: crates/ui-egui/src/find_select/palette.rs
@@ -1865,6 +1885,10 @@ msgstr ""
 
 #: crates/ui-egui/src/export/mod.rs
 msgid "An archive has its standard's version"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "An element cannot be both a target and an operator."
 msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
@@ -2544,11 +2568,12 @@ msgid "Autogroup"
 msgstr ""
 
 #: crates/ui-egui/src/attributes.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/sectiontypes.rs
-#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/settings.rs
@@ -3170,6 +3195,10 @@ msgstr ""
 msgid "Break"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Break Drawing Link"
+msgstr ""
+
 #: crates/model/src/model.rs
 msgid "Brick"
 msgstr "磚"
@@ -3552,6 +3581,8 @@ msgstr "相機：單擊視點所在位置，再單擊其注視的目標：由該
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/display.rs
 #: crates/ui-egui/src/document_3d.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/editor/clipboard.rs
 #: crates/ui-egui/src/editor/dimensions.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -3682,6 +3713,10 @@ msgstr ""
 #: crates/ui-egui/src/linestyles/creator.rs
 msgid "Cancel Pattern"
 msgstr "取消線型圖案"
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Cancel operations of selected elements with"
+msgstr ""
 
 #: crates/ui-egui/src/roof_edges.rs
 msgid "Cancel pitch edit"
@@ -4046,6 +4081,10 @@ msgstr ""
 msgid "Changing a combination updates all views and drawings that use it."
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Changing the source view resets the crop."
+msgstr ""
+
 #: crates/ui-egui/src/plugins.rs
 msgid "Channel: {}"
 msgstr ""
@@ -4107,6 +4146,10 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 msgid "Check Stairs"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager.rs
+msgid "Check Status"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -4194,6 +4237,10 @@ msgstr ""
 #: crates/drawing/src/title_starters.rs
 #: crates/ui-egui/src/layouts.rs
 msgid "Checked by"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager.rs
+msgid "Checking drawings…"
 msgstr ""
 
 #: crates/ui-egui/src/start.rs
@@ -4296,6 +4343,10 @@ msgstr ""
 
 #: crates/ui-egui/src/find_select/sets.rs
 msgid "Choose one of your criteria sets."
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Choose operation"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -4467,6 +4518,7 @@ msgstr ""
 
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/dimtypes.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/objects/controls.rs
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-egui/src/publisher.rs
@@ -5914,6 +5966,10 @@ msgstr ""
 msgid "Conflicts with opening"
 msgstr ""
 
+#: crates/ui-egui/src/context.rs
+msgid "Connect"
+msgstr ""
+
 #: crates/ui-egui/src/lib.rs
 msgid "Connect Levels"
 msgstr ""
@@ -5943,6 +5999,7 @@ msgid "Connected to"
 msgstr ""
 
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/solid_operations/connections.rs
 msgid "Connections"
 msgstr ""
 
@@ -6839,6 +6896,10 @@ msgstr "裁剪視圖：僅顯示裁剪區域；拖動其夾點調整邊緣"
 msgid "Crop drawing to frame"
 msgstr "依邊框裁剪圖面"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Cropped"
+msgstr ""
+
 #: crates/ui-egui/src/spots.rs
 msgid "Cross"
 msgstr ""
@@ -7373,6 +7434,7 @@ msgstr ""
 #: crates/ui-egui/src/codes.rs
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/coordinates.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/nested.rs
 #: crates/ui-egui/src/editor/sketch.rs
@@ -7536,6 +7598,10 @@ msgstr ""
 
 #: crates/ui-egui/src/pyaddins.rs
 msgid "Delete the selected button from the PyAddins tab"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Delete the selected placements? Their source views and files will be kept."
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -8472,6 +8538,7 @@ msgstr ""
 msgid "Draw the top, on the plane at the blend's Second End; then Finish Edit Mode."
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/settings.rs
 #: crates/ui-rune/src/props/table.rs
@@ -8482,6 +8549,7 @@ msgstr "圖紙"
 msgid "Drawing Area"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 msgid "Drawing ID"
@@ -8491,6 +8559,19 @@ msgstr ""
 msgid "Drawing IDs on this layout"
 msgstr ""
 
+#: crates/ui-egui/src/browser.rs
+#: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Drawing Manager"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Drawing Name"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Drawing Settings"
 msgstr ""
@@ -9374,6 +9455,10 @@ msgstr "橢圓"
 msgid "Ellipse: click its centre, the end of one axis, then how far the other reaches"
 msgstr "橢圓：單擊中心、一條軸的端點，然後單擊另一條軸到達的位置"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Embedded"
+msgstr ""
+
 #: crates/ui-egui/src/constructions.rs
 msgid "Embodied carbon"
 msgstr ""
@@ -9608,6 +9693,7 @@ msgstr ""
 msgid "Equipment Working Space"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/paper.rs
 #: crates/ui-egui/src/plugins.rs
@@ -9707,6 +9793,10 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Excluded Members"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Execute"
 msgstr ""
 
 #: crates/model/src/phasing.rs
@@ -9902,6 +9992,10 @@ msgstr ""
 msgid "Exterior face"
 msgstr ""
 
+#: crates/ui-egui/src/lib.rs
+msgid "External Data"
+msgstr ""
+
 #: crates/model/src/shells/tool.rs
 msgid "Extruded"
 msgstr ""
@@ -10066,6 +10160,7 @@ msgstr ""
 msgid "Files"
 msgstr "檔案管理"
 
+#: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/manage_links.rs
 #: crates/ui-rune/src/ui/discipline.rs
 msgid "Files of this kind"
@@ -11347,6 +11442,14 @@ msgstr ""
 msgid "Geometry and properties"
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Get Operator Elements"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Get Target Elements"
+msgstr ""
+
 #: crates/ui-rune/src/app/assistant.rs
 #: crates/ui-rune/src/assistant.rs
 msgid "Give a model id: letters, digits, dots and dashes only."
@@ -12469,6 +12572,7 @@ msgstr "如果不儲存，自上次儲存以來的更改將會丟失。"
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/background.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/fillpatterns.rs
 #: crates/ui-egui/src/lib.rs
@@ -12804,6 +12908,10 @@ msgstr ""
 msgid "Indoor temperatures and humidity for heating and cooling."
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Inherit attributes of operator"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Inherit pen"
 msgstr ""
@@ -13046,6 +13154,7 @@ msgstr ""
 
 #: crates/model/src/coordinates.rs
 #: crates/ui-egui/src/coordinates.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Internal"
 msgstr ""
 
@@ -13069,6 +13178,7 @@ msgstr ""
 
 #: crates/model/src/snap.rs
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/solid_operations.rs
 msgid "Intersection"
 msgstr "交點"
 
@@ -14351,6 +14461,14 @@ msgstr ""
 msgid "Link PDF…"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Link to File…"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Link to View"
+msgstr ""
+
 #: crates/ui-egui/src/info_box.rs
 msgid "Link to upper story"
 msgstr ""
@@ -14811,6 +14929,10 @@ msgstr "主間距 Y"
 msgid "Mains"
 msgstr ""
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Maintain operations"
+msgstr ""
+
 #: crates/model/src/codes.rs
 msgid "Maintained illuminance by room or task, and emergency lighting."
 msgstr ""
@@ -14952,7 +15074,10 @@ msgid "Manage Rules…"
 msgstr ""
 
 #: crates/ui-egui/src/curtain.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager.rs
 #: crates/ui-egui/src/sectiontypes.rs
+#: crates/ui-egui/src/select_title_block.rs
 msgid "Manual"
 msgstr ""
 
@@ -15295,6 +15420,10 @@ msgstr ""
 msgid "Measured value"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/drawing.rs
+msgid "Measuring drawing…"
+msgstr ""
+
 #: crates/formats/src/cloud/index.rs
 #: crates/formats/src/cloud.rs
 msgid "Measuring the scan"
@@ -15558,8 +15687,11 @@ msgid "Mirrored"
 msgstr "已鏡像"
 
 #: crates/ui-egui/src/coordination.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/find_select.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/publisher.rs
+#: crates/ui-egui/src/select_title_block/picture.rs
 msgid "Missing"
 msgstr ""
 
@@ -15653,6 +15785,10 @@ msgstr ""
 #: crates/ui-egui/src/start.rs
 msgid "Models"
 msgstr "模型"
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Modified"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -16539,6 +16675,10 @@ msgstr ""
 msgid "New name"
 msgstr "新名稱"
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "New operation"
+msgstr ""
+
 #: crates/ui-egui/src/editor/selection.rs
 #: crates/ui-rune/src/object/dialogs/selection.rs
 msgid "New parts receive an ID when the object is loaded into a project."
@@ -16564,6 +16704,10 @@ msgstr ""
 #: crates/ui-egui/src/browser_org.rs
 #: crates/ui-egui/src/layouts.rs
 msgid "New subset"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "New surfaces of target"
 msgstr ""
 
 #: crates/ui-egui/src/typeprops.rs
@@ -16658,6 +16802,10 @@ msgstr "尚無設計選項集：點擊“新建選項集”創建一個。"
 
 #: crates/ui-egui/src/parameters.rs
 msgid "No dictionary is loaded yet."
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "No drawings found."
 msgstr ""
 
 #: crates/ui-egui/src/graphics.rs
@@ -17027,6 +17175,7 @@ msgstr "不顯示"
 msgid "Not Found"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/manage_links.rs
 #: crates/ui-rune/src/discipline/linkset.rs
 msgid "Not Loaded"
@@ -17801,6 +17950,10 @@ msgstr ""
 msgid "Only shown when cut"
 msgstr "僅當被剖切時顯示"
 
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Only solid elements can be stored."
+msgstr ""
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Only the first boxes are shown: the rest of the rule is kept as it is."
 msgstr ""
@@ -17863,6 +18016,10 @@ msgstr ""
 #: crates/ui-egui/src/recent.rs
 msgid "Open Recent"
 msgstr "最近開啟"
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Open Source View"
+msgstr ""
 
 #: crates/ui-egui/src/editor/work_plane.rs
 #: crates/ui-egui/src/profile.rs
@@ -18077,6 +18234,14 @@ msgstr "開啟…"
 msgid "Operation"
 msgstr "開啟方式"
 
+#: crates/ui-egui/src/solid_operations/connections.rs
+msgid "Operator"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Operators of selected elements"
+msgstr ""
+
 #: crates/ui-egui/src/phasing.rs
 msgid "Option"
 msgstr "選項"
@@ -18196,6 +18361,10 @@ msgstr ""
 
 #: crates/ui-egui/src/standards.rs
 msgid "Other level types stay with the project and are not edited here."
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Other selected elements"
 msgstr ""
 
 #: crates/ui-egui/src/standards.rs
@@ -18813,6 +18982,7 @@ msgstr "配線架：在單擊處放置牆上的配線架；按空格鍵旋轉"
 msgid "Patch Panels"
 msgstr "配線架"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor/types_dialog.rs
 #: crates/ui-rune/src/discipline/linkset.rs
@@ -19846,6 +20016,10 @@ msgstr ""
 #: crates/ui-egui/src/lib.rs
 msgid "Place:"
 msgstr "放置："
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Placed on"
+msgstr ""
 
 #: crates/ui-egui/src/paper.rs
 msgid "Placed {} on {}"
@@ -21633,6 +21807,10 @@ msgstr ""
 msgid "Remove Underlay"
 msgstr ""
 
+#: crates/ui-egui/src/context.rs
+msgid "Remove all connections"
+msgstr ""
+
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/renovation.rs
 msgid "Remove assignments before deleting"
@@ -21642,21 +21820,13 @@ msgstr ""
 msgid "Remove categories the file doesn't list"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Remove cuts from beam"
-msgstr "移除樑的切口"
-
-#: crates/ui-egui/src/context.rs
-msgid "Remove cuts from object"
-msgstr "移除物件中的切口"
-
-#: crates/ui-egui/src/context.rs
-msgid "Remove cuts from slab"
+#: crates/ui-egui/src/solid_operations/connections.rs
+msgid "Remove connection"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Remove cuts from wall"
-msgstr "移除牆體切口"
+#: crates/ui-egui/src/solid_operations/connections.rs
+msgid "Remove connections"
+msgstr ""
 
 #: crates/core/src/commands.rs
 msgid "Remove from Group"
@@ -21717,10 +21887,6 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
 msgid "Remove unused parameters and details from the object"
-msgstr ""
-
-#: crates/ui-egui/src/context.rs
-msgid "Remove upward cuts from slab"
 msgstr ""
 
 #: crates/ui-egui/src/railingtype.rs
@@ -23476,6 +23642,7 @@ msgid "Select"
 msgstr "選擇"
 
 #: crates/ui-egui/src/classification.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Select All"
@@ -23610,9 +23777,17 @@ msgstr "選擇填充圖案的線，然後按 Enter"
 msgid "Select its elements"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Select layout drawings"
+msgstr ""
+
 #: crates/ui-egui/src/curtain.rs
 #: crates/ui-rune/src/discipline/curtain.rs
 msgid "Select members in the preview panel to edit them."
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Select modified drawings"
 msgstr ""
 
 #: crates/ui-egui/src/editor/selection.rs
@@ -23670,6 +23845,14 @@ msgstr ""
 
 #: crates/ui-rune/src/object/dialogs/selection.rs
 msgid "Select something to see its IDs."
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Select stored operators"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Select stored targets"
 msgstr ""
 
 #: crates/ui-egui/src/site/shell.rs
@@ -24131,6 +24314,10 @@ msgstr ""
 msgid "Shift {}"
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Shift-click a second column to sort within groups."
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Short intervals"
 msgstr ""
@@ -24186,6 +24373,10 @@ msgstr "顯示已完成"
 
 #: crates/ui-egui/src/phasing.rs
 msgid "Show Demolition"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Show Drawing"
 msgstr ""
 
 #: crates/ui-egui/src/display.rs
@@ -24318,6 +24509,10 @@ msgstr ""
 
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Show master"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Show on Layout"
 msgstr ""
 
 #: crates/ui-egui/src/phasing.rs
@@ -24889,6 +25084,15 @@ msgstr "純黑色"
 msgid "Solid Color"
 msgstr ""
 
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/shortcuts.rs
+#: crates/ui-egui/src/solid_operations/connections.rs
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Solid Element Operations"
+msgstr ""
+
 #: crates/ui-egui/src/fillpatterns.rs
 #: crates/ui-egui/src/materials.rs
 msgid "Solid Fill"
@@ -24968,6 +25172,10 @@ msgstr "排序/成組"
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Source"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Source View"
 msgstr ""
 
 #: crates/ui-egui/src/browser.rs
@@ -25444,6 +25652,7 @@ msgstr ""
 msgid "Stations are where the sections are cut, along a beam or a column; blank is the middle of each zone of stirrups of a beam, and the foot, middle and head of a column. A footing and a floor take none."
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/layouts.rs
 #: crates/ui-egui/src/manage_links.rs
 #: crates/ui-rune/src/discipline/linkset.rs
@@ -25576,6 +25785,15 @@ msgstr ""
 
 #: crates/ui-egui/src/pyaddins.rs
 msgid "Stop the script running"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Store Drawing in Project file"
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Stored elements are missing. Get the affected selection again."
 msgstr ""
 
 #: crates/ui-egui/src/select_title_block/picture.rs
@@ -25767,25 +25985,17 @@ msgstr "基層"
 msgid "Subtotals by this field"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Subtract from slab with upward extrusion"
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Subtraction"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Subtract selection from beam"
-msgstr "從樑中減去所選項目"
-
-#: crates/ui-egui/src/context.rs
-msgid "Subtract selection from object"
-msgstr "從物件中減去選取的元素"
-
-#: crates/ui-egui/src/context.rs
-msgid "Subtract selection from slab"
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Subtraction with downward extrusion"
 msgstr ""
 
-#: crates/ui-egui/src/context.rs
-msgid "Subtract selection from wall"
-msgstr "從牆中減去選取項目"
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Subtraction with upward extrusion"
+msgstr ""
 
 #: crates/ui-egui/src/editor/edit_label.rs
 #: crates/ui-egui/src/parameters.rs
@@ -26027,6 +26237,10 @@ msgstr "開關連接件"
 #: crates/ui-egui/src/editor/connectors.rs
 msgid "Switch Connector: what a switch controls"
 msgstr "開關連接件：開關所控制的對象"
+
+#: crates/ui-egui/src/select_title_block/drawing.rs
+msgid "Switch to Automatic to edit the drawing scale or frame."
+msgstr ""
 
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-rune/src/messages.rs
@@ -26330,6 +26544,7 @@ msgid "Tangent faces along arcs"
 msgstr ""
 
 #: crates/ui-egui/src/camera.rs
+#: crates/ui-egui/src/solid_operations/connections.rs
 #: crates/ui-egui/src/spots.rs
 msgid "Target"
 msgstr "目標點"
@@ -26337,6 +26552,14 @@ msgstr "目標點"
 #: crates/ui-egui/src/lib.rs
 msgid "Target Height:"
 msgstr "目標高度："
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Targets are on different stories."
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations/palette.rs
+msgid "Targets of selected elements"
+msgstr ""
 
 #: crates/ui-egui/src/presets.rs
 msgid "Team"
@@ -27280,6 +27503,10 @@ msgstr ""
 #: crates/ui-egui/src/linestyles.rs
 msgid "The project changed while this window was open: Cancel, and open it again."
 msgstr "此視窗開啟期間項目已更改：請取消並重新開啟。"
+
+#: crates/ui-egui/src/drawing_manager.rs
+msgid "The project changed. Check the drawings and try again."
+msgstr ""
 
 #: crates/ui-egui/src/coordination.rs
 msgid "The project changed. Run the check again to locate results."
@@ -28858,6 +29085,7 @@ msgstr ""
 #: crates/model/src/model.rs
 #: crates/model/src/takeoff.rs
 #: crates/ui-egui/src/adaptive_editor.rs
+#: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/dimensions.rs
 #: crates/ui-egui/src/editor/edit_label.rs
 #: crates/ui-egui/src/editor/nested.rs
@@ -29030,6 +29258,10 @@ msgstr ""
 
 #: crates/formats/src/places.rs
 msgid "UTM zone on the national datum"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/drawing/frame.rs
+msgid "Unable to measure the drawing."
 msgstr ""
 
 #: crates/model/src/schedule.rs
@@ -29223,6 +29455,10 @@ msgstr "單位"
 msgid "Units Format"
 msgstr "單位格式"
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Unknown"
+msgstr ""
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Unknown action: \"{}\""
 msgstr ""
@@ -29330,6 +29566,10 @@ msgstr ""
 msgid "Up to a rail means up to the bottom of that rail. Plus offsets move up, minus offsets move down."
 msgstr ""
 
+#: crates/ui-egui/src/drawing_manager/panel.rs
+msgid "Up to date"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Up, then Left"
@@ -29340,8 +29580,12 @@ msgstr "向上，然後向左"
 msgid "Up, then Right"
 msgstr "向上，然後向右"
 
-#: crates/ui-egui/src/select_title_block/drawing.rs
-msgid "Update"
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/browser.rs
+#: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Update Drawings"
 msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
@@ -29351,6 +29595,12 @@ msgstr ""
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/tabs.rs
 msgid "Update Parent and Close"
+msgstr ""
+
+#: crates/ui-egui/src/drawing_manager/panel.rs
+#: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Update Type"
 msgstr ""
 
 #: crates/ui-egui/src/objects/import.rs
@@ -29404,6 +29654,10 @@ msgstr "更新到面：由所選體量按面生成的牆、樓板和屋頂重新
 msgid "Updates"
 msgstr "更新"
 
+#: crates/ui-egui/src/drawing_manager.rs
+msgid "Updating drawings…"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Upper Limit"
@@ -29456,6 +29710,10 @@ msgstr ""
 
 #: crates/ui-egui/src/section/tools.rs
 msgid "Use drawn detail shapes in this view; Pick Lines and Fillet are not supported yet."
+msgstr ""
+
+#: crates/ui-egui/src/solid_operations.rs
+msgid "Use own attributes"
 msgstr ""
 
 #: crates/ui-egui/src/select_title_block/drawing.rs
@@ -35987,4 +36245,37 @@ msgstr "上"
 #~ msgstr "• 粗線 (0.50 mm — 0.70 mm)：被剖切的牆體與結構剖面。"
 #: crates/ui-egui/src/find_select/palette.rs
 #~ msgid "Selection"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove cuts from beam"
+#~ msgstr "移除樑的切口"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove cuts from object"
+#~ msgstr "移除物件中的切口"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove cuts from slab"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove cuts from wall"
+#~ msgstr "移除牆體切口"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Remove upward cuts from slab"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract from slab with upward extrusion"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract selection from beam"
+#~ msgstr "從樑中減去所選項目"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract selection from object"
+#~ msgstr "從物件中減去選取的元素"
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract selection from slab"
+#~ msgstr ""
+#: crates/ui-egui/src/context.rs
+#~ msgid "Subtract selection from wall"
+#~ msgstr "從牆中減去選取項目"
+#: crates/ui-egui/src/select_title_block/drawing.rs
+#~ msgid "Update"
 #~ msgstr ""

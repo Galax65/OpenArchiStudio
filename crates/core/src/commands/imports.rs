@@ -890,13 +890,7 @@ pub(super) fn read_picture(
         None => full.file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned()),
     };
     let at = |e: String| bad(c, format!("{}: {e}", full.display()));
-    if pdf {
-        let n = usize::try_from(page.unwrap_or(1)).unwrap_or(usize::MAX);
-        let (picture, _, _) = crate::pdf_in::page(&name, bytes.clone(), n).map_err(at)?;
-        let doc = crate::pdf_in::PdfDoc::new(&name, bytes, page.unwrap_or(1)).map_err(at)?;
-        return Ok((picture, Some(doc)));
-    }
-    Ok((Picture::import_at(&name, &bytes, texture::MAX_PLACED_SIDE).map_err(at)?, None))
+    crate::model::PlacedImage::decode_picture(&name, bytes, pdf.then(|| page.unwrap_or(1))).map_err(at)
 }
 
 /// `page`, a PDF's page from 1, if given.
@@ -965,12 +959,19 @@ pub(super) fn image(s: &mut Session, p: &Value) -> R {
     let front = flag(c, p, "front")?;
     let snaps = flag(c, p, "snaps")?;
     let m = s.model_mut();
+    if let Some(path) = &path {
+        m.allow_image_file(path, page);
+    }
     m.images.entry(id.clone()).or_insert(picture);
     if let Some(doc) = pdf {
         m.pdfs.entry(id.clone()).or_insert(doc);
     }
     let crop = serde_json::from_value(p["crop"].clone()).map_err(|e| bad(c, e.to_string()))?;
     let placed = crate::model::PlacedImage {
+        external_only: false,
+        manual_update: false,
+        source_size: None,
+        linked_image: None,
         angle: angle_param(c, p, "angle")?.map_or(0., crate::model::normalize_angle),
         crop,
         picture: id.clone(),
@@ -1032,6 +1033,10 @@ pub(super) fn reload_image(s: &mut Session, p: &Value) -> R {
     let original = im.clone();
     let path = match (string(c, p, "path")?, &original.path) {
         (Some(path), _) => path,
+        (None, Some(path)) if original.external_only => {
+            s.model.image_path(&original, s.path.as_deref()).map_err(|e| bad(c, e))?;
+            path.clone()
+        }
         (None, Some(path)) => path.clone(),
         (None, None) => return Err(bad(c, format!("{label} isn't linked; give `path`, a file to reload it from"))),
     };
@@ -1041,6 +1046,24 @@ pub(super) fn reload_image(s: &mut Session, p: &Value) -> R {
     let (picture, pdf) = read_picture(c, s, &path, page, None)?;
     let new = pdf.as_ref().map_or_else(|| picture.id(), crate::pdf_in::PdfDoc::picture_id);
     let m = s.model_mut();
+    if p["path"].is_string() {
+        m.allow_image_file(&path, page);
+    }
+    if original.external_only {
+        let ids: Vec<_> = m
+            .elements
+            .iter()
+            .filter_map(|(&id, e)| matches!(e, Element::Image(x) if original.same_image_source(x)).then_some(id))
+            .collect();
+        for &id in &ids {
+            m.replace_image(id, path.clone(), page, picture.clone(), pdf.clone()).map_err(|e| bad(c, e))?;
+        }
+        let mut out = json!({"picture": new, "images": ids, "masters": []});
+        if let Some(missing) = pdf.as_ref().map(|d| d.missing_fonts()).filter(|f| !f.is_empty()) {
+            out["missing_fonts"] = json!(missing);
+        }
+        return Ok(out);
+    }
     m.images.entry(new.clone()).or_insert(picture);
     if let Some(doc) = pdf {
         m.pdfs.entry(new.clone()).or_insert(doc);

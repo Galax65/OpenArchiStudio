@@ -548,6 +548,8 @@ impl Organization {
                         || !im.at.is_finite()
                         || !(im.width > 0. && im.width <= crate::model::MAX_IMAGE_WIDTH)
                         || im.path.as_ref().is_some_and(|p| p.len() > crate::model::MAX_TEXT)
+                        || im.external_only
+                        || !im.valid_link(m)
                         || im.view.is_some()
                         || !m.images.contains_key(&im.picture)
                 })
