@@ -470,6 +470,54 @@ fn op(code: &str) -> std::borrow::Cow<'_, str> {
     if name.bytes().any(|c| c.is_ascii_uppercase()) { name.to_ascii_lowercase().into() } else { name.into() }
 }
 
+/// A polygon command acts on local coordinates, not on the active frame.
+/// Replay it under every guard, without giving it access to the coordinate
+/// stack or parameter buffer. Commit one transition only if both its state
+/// and all of its writes (including output arrays) agree on every path.
+fn common_polygon_operation(b: &mut Builder, scope: &mut Scope<'_>, name: &str, code: &str) -> Result<bool> {
+    let call = if matches!(name, "preparefunction" | "closeaddonscope") {
+        None
+    } else {
+        let Some((key, rhs)) = code.split_once('=') else { return Ok(false) };
+        let Some((verb, inner)) = polyops::call(rhs) else { return Ok(false) };
+        if !expr::identifier(key.trim()) {
+            return Ok(false);
+        }
+        Some((key, verb, inner))
+    };
+    if words(code).any(|word| ["ntr", "nsp", "put", "get", "use"].iter().any(|name| word.eq_ignore_ascii_case(name))) {
+        return Ok(false);
+    }
+
+    let parent = b.guard.clone();
+    let mut opened = None;
+    let mut common = None;
+    for (test, _) in &scope.paths {
+        let mut channel = scope.polygons.clone();
+        let start = b.steps;
+        b.guard = guard(&b.shared, &parent, test)?;
+        b.vars.open_branch();
+        let result = if let Some((key, verb, inner)) = call {
+            expr::target(b, key).and_then(|key| channel.assign(b, key, verb, inner, &mut opened))
+        } else {
+            arguments(code[name.len()..].trim()).and_then(|args| channel.command(b, name, &args))
+        };
+        b.guard.clone_from(&parent);
+        let changes = b.vars.finish_branch()?;
+        result?;
+        let next = (channel, changes, b.steps - start);
+        if common.as_ref().is_some_and(|first| first != &next) {
+            b.choose(test);
+            return Err("conditional polygon operation".into());
+        }
+        common = Some(next);
+    }
+    let Some((channel, changes, _)) = common else { return Ok(false) };
+    scope.polygons = channel;
+    b.vars.apply(changes);
+    Ok(true)
+}
+
 /// Where in `after`, outside anything it opens, the label is that `code` jumps to.
 fn forward(after: &Lines, code: &str) -> Option<usize> {
     let target = label(code.get(4..).filter(|_| token(code).eq_ignore_ascii_case("goto"))?).ok()?;
@@ -2051,6 +2099,7 @@ impl Context<'_> {
                 {
                     self.statement(b, scope, code)?;
                 }
+                _ if !scope.paths.is_empty() && common_polygon_operation(b, scope, &name, code)? => {}
                 _ => self.each_way(b, scope, code, |context, b, scope| context.statement(b, scope, code))?,
             }
         }
@@ -2482,6 +2531,49 @@ fn coordinate_ranges_stack_each_exact_choice_at_most_once() {
     for side in 1..=5 {
         assert!(names.contains(&format!("Offset_{side}")), "{names:?}");
     }
+}
+
+#[test]
+fn polygon_scope_coordinate_paths_require_identical_state_and_a_fresh_handle_per_opening() {
+    let entry = Entry::default();
+    let mut scope = Scope::new(&entry, "3DSC", Frame::default());
+    scope.paths = vec![("Flag".into(), vec![Frame::default(); 2]), ("not(Flag)".into(), vec![Frame::default()])];
+    let stacks = scope.paths.clone();
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.vars.insert("distance".into(), "if(Flag,1,2)".into());
+    let run = |b: &mut Builder, scope: &mut Scope<'_>, code: &str| common_polygon_operation(b, scope, &op(code), code);
+    let open = r#"ch = initaddonscope("PolyOperations", "", "")"#;
+    assert!(run(&mut b, &mut scope, open).unwrap());
+    let first = b.vars["ch"].clone();
+    let before = scope.polygons.clone();
+    let prepare = |value: &str| format!(r#"preparefunction ch, "OffsetParams", "", 1, {value}"#);
+    for arg in ["nTr()", "NSP", "Get(1)", "use(1)"] {
+        assert!(!run(&mut b, &mut scope, &prepare(arg)).unwrap());
+    }
+    let error = run(&mut b, &mut scope, &prepare("distance")).unwrap_err();
+    assert!(error.contains("conditional polygon operation"), "{error}");
+    assert!(scope.polygons == before && scope.paths == stacks);
+    assert_eq!(b.vars["ch"], first);
+    assert_eq!(b.guard, None);
+    assert!(run(&mut b, &mut scope, "closeaddonscope ch").unwrap());
+    assert!(run(&mut b, &mut scope, open).unwrap());
+    assert_ne!(b.vars["ch"], first);
+}
+
+#[test]
+fn polygon_scope_coordinate_paths_charge_all_attempts_before_publishing_the_handle() {
+    let entry = Entry::default();
+    let mut scope = Scope::new(&entry, "2DSC", Frame::default());
+    scope.paths = ["Flag", "not(Flag)"].map(|s| (s.to_owned(), vec![Frame::default()])).into();
+    let mut b = Builder::new();
+    b.limit = 1;
+    let code = r#"ch = initaddonscope("PolyOperations", "", "")"#;
+    let error = common_polygon_operation(&mut b, &mut scope, &op(code), code).unwrap_err();
+    assert!(error.contains("operation limit"), "{error}");
+    assert!(!b.vars.contains_key("ch"));
+    assert!(scope.polygons == polyops::Channel::default());
+    assert_eq!(b.guard, None);
 }
 
 #[test]

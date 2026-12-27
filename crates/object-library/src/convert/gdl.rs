@@ -436,9 +436,6 @@ const WALL_ATTRIBUTES: &[&str] = &[
     "wall_mat_b",
     "wall_mat_edge",
 ];
-/// Straight opening with no built-in reveal or additional jambs.
-const PREVIEW_REVEAL: &[&str] =
-    &["wido_reveal_side", "wido_reveal_on", "wido_right_jamb", "wido_left_jamb", "wido_thres_depth", "wido_head_depth"];
 /// What a script reads the thickness of a straight wall by, and how deep in it a door or a window sits.
 pub(crate) const WALL_THICKNESS: &[&str] = &["wall_thickness", "wall_start_thickness", "wall_end_thickness"];
 pub(crate) const WALL_REVEAL: &[&str] = &["wido_sill"];
@@ -1123,11 +1120,10 @@ impl Context<'_> {
             for (name, value) in &self.wall {
                 b.vars.insert(name.clone(), value.clone());
             }
-            for &name in PREVIEW_REVEAL {
-                b.vars.insert(name.into(), "0".into());
-            }
-            if self.opening.is_some_and(|o| o.reveal_side == Some(true)) {
-                b.vars.insert("wido_reveal_side".into(), "1".into());
+            let side = self.opening.is_some_and(|o| o.reveal_side == Some(true));
+            b.vars.insert("wido_reveal_side".into(), u8::from(side).to_string());
+            for (name, value) in crate::Opening::reveal_globals(self.opening) {
+                b.vars.insert(name.into(), value.unwrap_or_default().to_string());
             }
         }
         for &name in PREVIEW_PLACEMENT {
@@ -1268,7 +1264,10 @@ impl Context<'_> {
                 }
             }
         }
-        if self.straight_wall && PREVIEW_REVEAL.iter().any(|name| has(name)) {
+        if self.straight_wall
+            && (self.opening.and_then(|o| o.reveal_side).is_none() && has("wido_reveal_side")
+                || crate::Opening::reveal_globals(self.opening).into_iter().any(|(name, v)| v.is_none() && has(name)))
+        {
             self.warn("jambs and thresholds of the wall itself read as none");
         }
         let known = |name: &&&str| self.opening.is_some_and(|o| o.base_surface.is_some()) && name.starts_with("wall_mat_");
@@ -2367,12 +2366,8 @@ impl Context<'_> {
                 return Err("undeclared array".into());
             }
             let trimmed = value.trim();
-            if let Some((verb, inner)) = trimmed.strip_suffix(')').and_then(|s| s.split_once('('))
-                && let verb = verb.trim()
-                && (verb.eq_ignore_ascii_case("initaddonscope") || verb.eq_ignore_ascii_case("callfunction"))
-            {
-                let result = scope.polygons.function(b, verb, &arguments(inner)?)?;
-                return Binding::Number(result.to_string()).set(&mut b.vars, key);
+            if let Some((verb, inner)) = polyops::call(trimmed) {
+                return scope.polygons.assign(b, key, verb, inner, &mut None);
             }
             if flow::group_call(trimmed).is_some() {
                 let name = scope.keep_group(b, trimmed)?;

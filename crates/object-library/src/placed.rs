@@ -41,7 +41,7 @@ impl Placement {
         let Some(o) = self.opening() else { return Vec::new() };
         let read = |names: &[&str], value: Option<f64>| value.filter(|_| names.iter().any(|name| words.contains(*name)));
         let number = |n: Option<u32>| n.map(f64::from);
-        vec![
+        let mut values = vec![
             Some(f64::from(u8::from(o.assigned))),
             o.kind.as_ref().map(|kind| f64::from(u8::from(matches!(kind, OpeningKind::Window)))),
             o.reveal_side.map(|side| f64::from(u8::from(side))),
@@ -53,7 +53,9 @@ impl Placement {
             read(&["symb_mirrored"], o.flip_hand.map(|hand| f64::from(u8::from(hand)))),
             read(&["wall_bmat"], number(o.building_material)),
             read(&["wall_mat_a", "wall_mat_b", "wall_mat_edge"], number(o.base_surface)),
-        ]
+        ];
+        values.extend(Opening::reveal_globals(Some(o)).map(|(name, value)| read(&[name], value)));
+        values
     }
 
     /// What a script reads for `name`, in all its cells.
@@ -397,6 +399,22 @@ fn versions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_groups_distinguish_the_jambs_and_switch_only_when_read() {
+        let key = |enabled, width, word: &str| {
+            let opening = serde_json::from_value(json!({"kind":"window","built_in_reveal":{
+                "enabled":enabled, "head_mm":60, "sill_mm":0, "left_mm":width, "right_mm":30
+            }}))
+            .unwrap();
+            let entry = Entry { part: Some(Part { opening, ..Part::default() }), ..Entry::default() };
+            let own = Placement { ids: vec![1], entry, scripts: source::Scripts::default() };
+            own.wall(&[word.into()].into(), true, &BTreeMap::new())
+        };
+        assert_ne!(key(false, 30, "wido_reveal_on"), key(true, 30, "wido_reveal_on"));
+        assert_ne!(key(true, 25, "wido_left_jamb"), key(true, 30, "wido_left_jamb"));
+        assert_eq!(key(false, 25, "wido_right_jamb"), key(true, 30, "wido_right_jamb"));
+    }
 
     #[test]
     fn placement_programs_preserve_values_issues_and_the_chosen_controls() {

@@ -77,9 +77,37 @@ struct Opening {
     /// How deep it sits, from the face it opens to or, with `reveal_side`, from the other.
     reveal_mm: Option<f64>,
     reveal_side: Option<bool>,
+    built_in_reveal: Option<BuiltInReveal>,
     flip_hand: Option<bool>,
     building_material: Option<u32>,
     base_surface: Option<u32>,
+}
+
+#[cfg(feature = "archicad")]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BuiltInReveal {
+    enabled: bool,
+    head_mm: f64,
+    sill_mm: f64,
+    left_mm: f64,
+    right_mm: f64,
+}
+
+#[cfg(feature = "archicad")]
+impl Opening {
+    /// Globals in script units. The same values distinguish translations
+    /// when a program reads them, even for equal widths and wall depths.
+    fn reveal_globals(host: Option<&Self>) -> [(&'static str, Option<f64>); 5] {
+        let r = host.and_then(|o| o.built_in_reveal.as_ref());
+        [
+            ("wido_reveal_on", r.map(|x| f64::from(u8::from(x.enabled)))),
+            ("wido_head_depth", r.map(|x| x.head_mm / 1000.)),
+            ("wido_thres_depth", r.map(|x| x.sill_mm / 1000.)),
+            ("wido_left_jamb", r.map(|x| x.left_mm / 1000.)),
+            ("wido_right_jamb", r.map(|x| x.right_mm / 1000.)),
+        ]
+    }
 }
 
 #[cfg(feature = "archicad")]

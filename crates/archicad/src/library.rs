@@ -127,6 +127,14 @@ impl HostIndex {
     fn opening(&mut self, db: &Records, insert: Id, part: Id, kind: &str) -> Value {
         let owner = db.get(insert);
         let mut data = json!({"kind":kind});
+        // The built-in reveal is distinct from the frame inset at 295
+        // and from the library part's own scripted cut. Preserve dormant
+        // dimensions too: only the explicit switch selects this feature.
+        if let (Ok([head, sill, left, right]), Ok(on @ 0..=1)) = (owner.point(303), owner.byte(335)) {
+            data["built_in_reveal"] = json!({
+                "enabled": on != 0, "head_mm": head, "sill_mm": sill, "left_mm": left, "right_mm": right,
+            });
+        }
         if let Ok([width, height]) = owner.point(123)
             && width > 0.
             && height > 0.

@@ -587,6 +587,145 @@ closeaddonscope h"#
     assert!(stop(&touching).contains("hole touches"));
     let invalid = script.replace("finish[2] = 10", "finish[2] = 9");
     assert!(stop(&invalid).contains("invalid polygon contour ends"));
+    let resize = script.replace(
+        "closeaddonscope h",
+        "preparefunction h, \"OffsetParams\", \"\", 1, 0.1\nn = callfunction(h, \"ResizeContour\", \"frame\", result)",
+    );
+    assert!(stop(&resize).contains("polygon with holes"));
+}
+
+#[test]
+fn polygon_scope_coordinate_paths_keep_the_buffer_and_place_a_shared_resize_twice() {
+    let panel = store_ring("panel", "0,0, 6,0, 6,4, 0,4", "1,2,3,4", 4, 5);
+    let script = format!(
+        r#"if flag then add2 7,0
+{CHANNEL}{panel}
+put 26,27
+preparefunction h, "OffsetParams", "", 1, -1
+n = callfunction(h, "ResizeContour", "panel", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+closeaddonscope h
+line2 vertices[1], vertices[2], vertices[7], vertices[8]
+del top
+line2 0,0,get(2)"#
+    );
+    let drawn = run_in("GSYM", "2DSC", &script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    assert_eq!(drawn.symbols.len(), 3);
+    assert_eq!(drawn.symbols, plan("if flag then add2 7,0\nline2 1,1,5,3\ndel top\nline2 0,0,26,27"));
+}
+
+#[test]
+fn polygon_scope_resize_contour_retains_each_side_and_both_closing_conventions() {
+    // Store turns the clockwise ring round, retaining its starting corner.
+    let ring = store_ring("item", "1,2, 1,8, 9,8, 9,2, 1,2", "11,12,13,14,15", 5, 5);
+    for (distance, x, y, u, v) in [(-1, 2, 3, 8, 7), (0, 1, 2, 9, 8), (2, -1, 0, 11, 10)] {
+        let script = format!(
+            r#"{CHANNEL}{ring}
+preparefunction h, "OffsetParams", "", 1, {distance}
+n = callfunction(h, "ResizeContour", "item", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+c = callfunction(h, "GetContourEnds", result[1], ends)
+m = callfunction(h, "GetInhEdgeInfos", result[1], labels)
+closeaddonscope h
+if n=1 & k=15 & c=1 & ends[1]=5 & m=5 then
+    for i = 1 to m
+        line2 vertices[3*i-2], vertices[3*i-1], labels[i], -1
+    next i
+endif"#
+        );
+        let drawn = plan(&script);
+        let expected = [(x, y, 14), (u, y, 13), (u, v, 12), (x, v, 11), (x, y, 15)];
+        assert_eq!(drawn.len(), expected.len());
+        for (mark, (x, y, label)) in drawn.iter().zip(expected) {
+            let mm = |v: i32| (v * 1000).to_string();
+            assert_eq!(mark["line"], json!([[mm(x), mm(y)], [mm(label), "-1000"]]));
+        }
+    }
+
+    let open = store_ring("cover", "9,8, 1,8, 1,2, 9,2", "4,5,6,7", 4, 5);
+    let setup = format!(
+        r#"{CHANNEL}{open}
+preparefunction h, "OffsetParams", "", 1, -1
+n = callfunction(h, "resizecontour", "cover", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+m = callfunction(h, "GetInhEdgeInfos", result[1], labels)
+closeaddonscope h"#
+    );
+    assert_eq!(size(&setup, "k+m+vertices[1]+vertices[2]+labels[1]"), 35_000.);
+}
+
+#[test]
+fn polygon_scope_resize_contour_requires_one_rectangle_and_strictly_positive_spans() {
+    let rect = store_ring("item", "0,0, 4,0, 4,2, 0,2", "1,2,3,4", 4, 5);
+    let resize = "n = callfunction(h, \"ResizeContour\", \"item\", result)";
+    let attempt = |ring: &str, item: usize, delta: &str| {
+        stop(&format!("{CHANNEL}{ring}preparefunction h, \"OffsetParams\", \"\", {item}, {delta}\n{resize}"))
+    };
+    assert!(stop(&format!("{CHANNEL}{rect}{resize}")).contains("missing polygon offset parameters"));
+    for index in [0, 2] {
+        assert!(attempt(&rect, index, "1").contains("contour index"));
+    }
+    for distance in ["-1", "-1.1", "-3", "-a"] {
+        assert!(attempt(&rect, 1, distance).contains("topology"), "{distance}");
+    }
+    let elbow = store_ring("item", "0,0, 4,0, 4,1, 1,1, 1,2, 0,2", "1,2,3,4,5,6", 6, 7);
+    assert!(attempt(&elbow, 1, "1").contains("rectangular"));
+}
+
+#[test]
+fn polygon_scope_resize_contour_keeps_a_proven_variable_inset_live() {
+    let rect = store_ring("item", "0,0, 4,0, 4,4, 0,4", "1,2,3,4", 4, 5);
+    let script = format!(
+        r#"if a < 2 then
+{CHANNEL}{rect}
+inset = -a
+preparefunction h, "OffsetParams", "", 1, inset
+inset = 0
+n = callfunction(h, "ResizeContour", "item", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+closeaddonscope h
+line2 vertices[1], vertices[2], vertices[7], vertices[8]
+endif"#
+    );
+    let drawn = run_in("GSYM", "2DSC", &script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    assert_eq!(drawn.symbols.len(), 1);
+    for (corner, point) in drawn.symbols[0]["line"].as_array().unwrap().iter().enumerate() {
+        for coordinate in point.as_array().unwrap() {
+            let mut formula = coordinate.as_str().unwrap().to_owned();
+            for (name, value) in drawn.locals.iter().rev() {
+                formula = formula.replace(name, &format!("({value})"));
+            }
+            for width in [500, 1250] {
+                let expected = if corner == 0 { width } else { 4000 - width };
+                // Use the arithmetic reader on the resulting coordinate;
+                // the branch prover recognises only a subset of formulas.
+                let mm = formula.replace("Width", &width.to_string());
+                assert_eq!(size("", &format!("({mm}) / 1000")), f64::from(expected), "{formula}");
+            }
+        }
+    }
+}
+
+#[test]
+fn polygon_scope_resize_contour_keeps_the_source_dimension_and_rejects_an_unproven_span() {
+    let rect = store_ring("item", "0,0, a,0, a,2, 0,2", "1,2,3,4", 4, 5);
+    let operation = format!(
+        r#"{CHANNEL}{rect}
+preparefunction h, "OffsetParams", "", 1, -0.25
+n = callfunction(h, "ResizeContour", "item", result)
+k = callfunction(h, "GetVertices", result[1], vertices)
+closeaddonscope h"#
+    );
+    assert!(stop(&operation).contains("polygon"));
+    let script = format!("if a > 0.5 then\n{operation}\nline2 vertices[1], vertices[2], vertices[7], vertices[8]\nendif");
+    let drawn = run_in("GSYM", "2DSC", &script).unwrap();
+    assert!(drawn.needs.is_empty(), "{:?}", drawn.needs);
+    let line = &drawn.symbols[0]["line"];
+    assert_eq!(line[0], json!(["250", "250"]));
+    assert!(line[1][0].as_str().unwrap().contains("Width"), "{line}");
+    assert_eq!(line[1][1], "1750");
 }
 
 #[test]
@@ -3839,6 +3978,28 @@ fn a_door_stands_in_its_wall() {
     assert!(face.starts_with("Reveal + (") && face.contains("Input_gs_frame_thk") && face.ends_with("- Wall Thickness / 2"), "{face}");
     let reveal = turned["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Reveal").unwrap();
     assert_eq!(reveal["value"], 40.);
+}
+
+#[test]
+fn a_door_reads_its_builtin_reveal_separately_from_the_frame_inset() {
+    let draw = |enabled| {
+        let place = json!({"kind":"door","wall_thickness_mm":300,"reveal_mm":140,
+            "built_in_reveal":{"enabled":enabled,"head_mm":60,"sill_mm":12,"left_mm":30,"right_mm":50}});
+        let script = "block a,b,gs_frame_thk\nif wido_reveal_on then\nblock wido_left_jamb,wido_right_jamb,wido_head_depth\nendif";
+        hosted("DSYM", [script, "line2 wido_left_jamb,wido_thres_depth,wido_right_jamb,wido_head_depth"], place)
+    };
+    let off = draw(false);
+    let on = draw(true);
+    assert_eq!(off["forms"].as_array().unwrap().len(), 1);
+    assert_eq!(on["forms"].as_array().unwrap().len(), 2);
+    assert_eq!(on["forms"][0], off["forms"][0]);
+    assert_eq!(on["symbols"], off["symbols"]);
+    let line = &on["symbols"][0]["line"];
+    assert_eq!(line[0][0], "30");
+    assert_eq!(line[1][0], "50");
+    assert!(line[0][1].as_str().unwrap().contains("12"), "{line}");
+    assert!(line[1][1].as_str().unwrap().contains("60"), "{line}");
+    assert_eq!(on["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Reveal").unwrap()["value"], 140.);
 }
 
 #[test]

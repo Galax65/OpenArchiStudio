@@ -141,8 +141,7 @@ impl Polygon {
                 // Storage followed by direct retrieval needs no relative
                 // order of the two x (or y) formulas. Keep the four corners
                 // and their edge tags together even when the axes reverse.
-                // Offset, clipping and containment still require their own
-                // ordered grid and fail before using an unresolved rank.
+                // Subsequent operations must prove their own ordering.
                 b.needs.borrow_mut().truncate(prior);
                 return Ok(polygon);
             }
@@ -228,6 +227,45 @@ impl Polygon {
 
     pub(super) fn infos(&self) -> Vec<String> {
         self.marks.iter().chain(&self.closing).cloned().collect()
+    }
+
+    /// ResizeContour displaces all sides simultaneously. A positive offset
+    /// grows the outer ring. Keep the starting corner, edge data and closure
+    /// exactly as stored. No vertex may vanish or cross its opposite side.
+    pub(super) fn resize_rectangle(&self, b: &mut Builder, distance: &str) -> Result<Self> {
+        if !self.is_box(b) {
+            return Err("expected rectangular polygon contour".into());
+        }
+        charge(b, 16)?;
+        let less = |a: &str, c: &str| {
+            if let (Ok(x), Ok(y)) = (number(a), number(c)) {
+                return x < y;
+            }
+            cases::settled(&b.shared, &b.guard, &format!("({a})<({c})")) == Some(1.)
+        };
+        let calc = reckon::Reckon(&b.shared);
+        let mut moved = self.clone();
+        for axis in 0..2 {
+            // Opposite corners span each axis, whatever the first side.
+            let (a, c) = (&self.points[0][axis], &self.points[2][axis]);
+            let (lo, hi) = if less(a, c) {
+                (a, c)
+            } else if less(c, a) {
+                (c, a)
+            } else {
+                return Err("dynamic polygon vertex order".into());
+            };
+            let low = calc.less(lo, distance)?;
+            let high = calc.sum(hi, distance)?;
+            if !less(&low, &high) {
+                return Err("polygon resize may change topology".into());
+            }
+            for point in &mut moved.points {
+                let side = &mut point[axis];
+                side.clone_from(if side == lo { &low } else { &high });
+            }
+        }
+        Ok(moved)
     }
 
     pub(super) fn offset(&self, b: &mut Builder, edge: usize, distance: f64) -> Result<Self> {

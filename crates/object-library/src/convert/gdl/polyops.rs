@@ -22,7 +22,9 @@ struct Session {
     containers: BTreeMap<String, Container>,
     source: String,
     destination: String,
-    offset: Option<(usize, f64)>,
+    // OffsetParams serves both single edges and complete contours. Keep the
+    // distance at the time it is assigned, including any live input formula.
+    offset: Option<(usize, String)>,
     generated: usize,
 }
 
@@ -36,6 +38,12 @@ fn text(b: &Builder, raw: &str) -> Result<String> {
 
 fn count(b: &Builder, raw: &str) -> Result<usize> {
     b.fixed(&expr::rhs(b, raw)?, "dynamic polygon index")
+}
+
+pub(super) fn call(value: &str) -> Option<(&str, &str)> {
+    let (verb, inner) = value.trim().strip_suffix(')')?.split_once('(')?;
+    let verb = verb.trim();
+    (verb.eq_ignore_ascii_case("initaddonscope") || verb.eq_ignore_ascii_case("callfunction")).then_some((verb, inner))
 }
 
 impl Channel {
@@ -58,7 +66,12 @@ impl Channel {
         Rc::make_mut(session).prepare(b, &function, object, params)
     }
 
-    pub(super) fn function(&mut self, b: &mut Builder, verb: &str, args: &[&str]) -> Result<usize> {
+    pub(super) fn assign(&mut self, b: &mut Builder, key: String, verb: &str, inner: &str, opened: &mut Option<usize>) -> Result<()> {
+        let value = self.function(b, verb, &arguments(inner)?, opened)?;
+        Binding::Number(value.to_string()).set(&mut b.vars, key)
+    }
+
+    fn function(&mut self, b: &mut Builder, verb: &str, args: &[&str], opened: &mut Option<usize>) -> Result<usize> {
         if verb.eq_ignore_ascii_case("initaddonscope") {
             let [extension, name, params] = args else { return Err("unsupported function initaddonscope".into()) };
             if self.0.is_some()
@@ -69,8 +82,11 @@ impl Channel {
                 return Err("unsupported function initaddonscope".into());
             }
             b.step()?;
-            self.0 = Some(Rc::new(Session { handle: b.steps, ..Session::default() }));
-            return Ok(b.steps);
+            // Replaying the same opening on another coordinate path must
+            // charge the step again, but still identify the same session.
+            let handle = *opened.get_or_insert(b.steps);
+            self.0 = Some(Rc::new(Session { handle, ..Session::default() }));
+            return Ok(handle);
         }
         let [channel, function, object, out] = args else { return Err("unsupported polygon function".into()) };
         let session = self.session(b, channel)?;
@@ -135,12 +151,12 @@ impl Session {
                 list.remove(index);
                 Ok(())
             }
-            ("offsetparams", [edge, distance]) if name.is_empty() => {
-                let distance = b.fixed::<f64>(&expr::rhs(b, distance)?, "dynamic polygon offset")?;
-                if !distance.is_finite() {
+            ("offsetparams", [item, distance]) if name.is_empty() => {
+                let distance = reckon::known(b, &expr::rhs(b, distance)?);
+                if distance.starts_with('"') || distance.parse::<f64>().is_ok_and(|x| !x.is_finite()) {
                     return Err("invalid polygon offset".into());
                 }
-                self.offset = Some((count(b, edge)?, distance));
+                self.offset = Some((count(b, item)?, distance));
                 Ok(())
             }
             (_, [empty]) if !name.is_empty() && text(b, empty)?.is_empty() => {
@@ -177,8 +193,15 @@ impl Session {
         self.container(&self.destination)?;
         let source = |name| self.polygon(&self.source, name)?.single();
         let output = if function.eq_ignore_ascii_case("OffsetEdge") {
-            let (edge, distance) = self.offset.ok_or("missing polygon offset parameters")?;
-            vec![source(object)?.offset(b, edge, distance)?]
+            let (edge, distance) = self.offset.as_ref().ok_or("missing polygon offset parameters")?;
+            let distance = b.fixed::<f64>(distance, "dynamic polygon offset")?;
+            vec![source(object)?.offset(b, *edge, distance)?]
+        } else if function.eq_ignore_ascii_case("ResizeContour") {
+            let (contour, distance) = self.offset.as_ref().ok_or("missing polygon offset parameters")?;
+            if *contour != 1 {
+                return Err("invalid polygon contour index".into());
+            }
+            vec![source(object)?.resize_rectangle(b, distance)?]
         } else if let Some((a, c)) = function.split_once('/')
             && object.is_empty()
         {

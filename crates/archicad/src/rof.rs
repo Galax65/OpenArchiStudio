@@ -654,11 +654,13 @@ fn polygonal_opening_context_measures_each_insert_independently_of_link_order() 
     db.groups.entry("wall").or_default().push(wall);
     db.objects.insert(part, ("part", Vec::new()));
     for (id, x) in [(first, 1.), (second, 3.)] {
-        let mut door = vec![0; 320];
+        let mut door = vec![0; 340];
         door[..16].copy_from_slice(&wall.to_be_bytes());
-        for (field, value) in [(123, 1.), (131, 2.), (255, x), (279, 1.)] {
+        for (field, value) in [(123, 1.), (131, 2.), (255, x), (279, 1.), (295, 0.14), (303, 0.06), (311, 0.012), (319, 0.03), (327, 0.05)]
+        {
             put(&mut door, field, value);
         }
+        door[335] = u8::from(id == first);
         db.groups.entry("door").or_default().push(id);
         db.objects.insert(id, ("door", door));
     }
@@ -670,8 +672,20 @@ fn polygonal_opening_context_measures_each_insert_independently_of_link_order() 
         for (id, depth) in [(second, 500.), (first, 300.)] {
             let data = hosts.placed(&db, id, part, "door");
             assert_eq!(data["wall_thickness_mm"], depth);
+            assert_eq!(data["reveal_mm"], 140.);
+            assert_eq!(
+                data["built_in_reveal"],
+                serde_json::json!({
+                    "enabled":id==first, "head_mm":60., "sill_mm":12., "left_mm":30., "right_mm":50.
+                })
+            );
         }
     }
+    let mut hosts = super::library::HostIndex::read(&db, &|| false).unwrap();
+    db.objects.get_mut(&first).unwrap().1[335] = 2;
+    assert!(hosts.placed(&db, first, part, "door").get("built_in_reveal").is_none());
+    db.objects.get_mut(&second).unwrap().1.truncate(332);
+    assert!(hosts.placed(&db, second, part, "door").get("built_in_reveal").is_none());
 }
 
 // The file signature is identical in AC27 and AC30. In revision 131 the
