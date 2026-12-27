@@ -1014,8 +1014,9 @@ pub(crate) fn stepped_cut(m: &Model, w: &Wall, voids: &[Vec<[crate::view3d::P3; 
         })
 }
 
-/// A slab can sit partway into the top or side of a wall. Inspect
-/// the gross prisms after priority cuts, before removing openings.
+/// A slab can sit partway into the top or side of a wall, or a column
+/// inside it. Inspect the gross prisms after priority cuts, before
+/// removing openings.
 pub(crate) fn rebated_face(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
     if w.takeoff_order.is_none()
         || w.arc != 0.
@@ -1025,10 +1026,13 @@ pub(crate) fn rebated_face(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
         || w.attach_base.is_some()
         || !w.profile.is_empty()
         || !w.plan_profile.is_empty()
-        || !w.contacts.is_empty()
         || !w.solid_cuts.is_empty()
         || parts.len() < 2
     {
+        return false;
+    }
+    let columns = !w.contacts.is_empty();
+    if columns && !w.contacts.iter().all(|&g| m.elements.get(g).and_then(Element::column).is_some()) {
         return false;
     }
     const EPS: f64 = 0.001;
@@ -1039,12 +1043,16 @@ pub(crate) fn rebated_face(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
     let length = axis.length();
     let mut upper = [0.; 2];
     let mut lower = [false; 2];
+    let mut ends = [0.; 2];
     let mut lifted = true;
     for p in parts {
         if p.section_skin.is_some() || p.top.g != P2(0., 0.) {
             return false;
         }
         let high = (p.top.at(w.start) - top).abs() <= EPS;
+        if columns && (!high || p.bottom.g != P2(0., 0.) || (p.bottom.at(w.start) - base).abs() > EPS) {
+            return false;
+        }
         if high && p.ring.iter().any(|&v| p.bottom.at(v) <= base + EPS) {
             lifted = false;
         }
@@ -1053,6 +1061,16 @@ pub(crate) fn rebated_face(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
             let (t, v) = axis.station(b);
             if s.min(t) < -EPS || s.max(t) > length + EPS {
                 return false;
+            }
+            if columns {
+                if u.min(v) < inner - EPS || u.max(v) > outer + EPS {
+                    return false;
+                }
+                for (i, end) in [0., length].into_iter().enumerate() {
+                    if (s - end).abs() <= EPS && (t - end).abs() <= EPS {
+                        ends[i] += (v - u).abs();
+                    }
+                }
             }
             for (i, face) in [outer, inner].into_iter().enumerate() {
                 if (u - face).abs() <= EPS && (v - face).abs() <= EPS {
@@ -1066,6 +1084,12 @@ pub(crate) fn rebated_face(m: &Model, w: &Wall, parts: &[Prism]) -> bool {
         }
     }
     let intact = |i: usize| (upper[i] - length).abs() <= EPS;
+    if columns {
+        // The disjoint full-height pieces still cover both faces and
+        // both ends. Interior holes remove volume but no finish. Keep
+        // the existing end allocation at mitres and open notches.
+        return intact(0) && intact(1) && ends.iter().all(|&d| (d - (outer - inner)).abs() <= EPS);
+    }
     [0, 1].into_iter().any(|i| {
         // A seat at the head drops the opposite edge along its entire
         // length. A groove below leaves both top edges intact, but

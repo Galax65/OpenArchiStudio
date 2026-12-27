@@ -903,6 +903,43 @@ mod tests {
     }
 
     #[test]
+    fn ordered_rebate_takeoff_excludes_enclosed_columns_from_volume_only() {
+        let mut s = Session::new();
+        let layers = json!([{"function":"structure","thickness":1000}]);
+        s.execute("type", &json!({"category":"wall","name":"Panel","layers":layers})).unwrap();
+        s.execute("type", &json!({"category":"column","name":"Pier","width":160,"depth":120})).unwrap();
+        let wall = json!({"type":"Panel","points":[[300,600],[3500,3000]],"height":1200,"takeoff_order":[3,4]});
+        let id = s.execute("wall", &wall).unwrap()["ids"][0].as_u64().unwrap();
+        let piers = [[1100, 1200], [2700, 2400]].map(|at| {
+            let args = json!({"type":"Pier","at":at,"height":2400});
+            s.execute("column", &args).unwrap()["id"].as_u64().unwrap()
+        });
+        let contacts = piers.map(|k| s.model.guid(k));
+        let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(id) else { panic!() };
+        w.contacts.extend(contacts);
+        s.model_mut().resolve();
+        s.model.check().unwrap();
+        let check = |s: &Session, count: f64, net: f64| {
+            let q = s.model.quantities(id).unwrap();
+            let volume = (4000. * 1000. - count * 160. * 120.) * 1200.;
+            assert!((q.volume - volume).abs() < 0.01);
+            assert!((q.areas.net - net).abs() < 0.01);
+            assert!(q.areas.openings.abs() < 0.01);
+        };
+        let face = 4000. * 1200.;
+        check(&s, 2., face);
+        // The first pier now straddles the end. Only half its footprint
+        // cuts the wall. Keep the existing equivalent length in this case.
+        s.execute("move", &json!({"ids":[piers[0]],"by":[-800,-600,0]})).unwrap();
+        let notched = face - 1.5 * 160. * 120. * 1200. / 1000.;
+        check(&s, 1.5, notched);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 2., face);
+        s.execute("redo", &json!({})).unwrap();
+        check(&s, 1.5, notched);
+    }
+
+    #[test]
     fn ordered_rebate_takeoff_measures_a_groove_below_an_intact_head() {
         let full = 4200. * 2800. - 1_300_000.;
         for (lo, hi, depth, missing) in [(-80, 500, 80., 200.), (-500, -80, 240., 0.), (-500, 500, 320., 200.)] {
