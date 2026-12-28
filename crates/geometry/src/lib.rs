@@ -20,6 +20,7 @@ pub mod language;
 pub mod memory;
 pub mod model;
 pub mod oracles;
+pub mod polyhedron;
 pub mod progress;
 pub mod render;
 pub mod shared;
