@@ -578,7 +578,7 @@ impl Reader<'_> {
     /// The profile of swept area solid `e`, in convex pieces where it has holes.
     fn pieces(&self, e: &Entity, depth: usize) -> Vec<Vec<P2>> {
         let Some(outer) = self.profile(reference(e.args.first()), depth + 1).filter(|r| r.len() >= 3) else { return Vec::new() };
-        self.voids(reference(e.args.first()), depth + 1).iter().fold(vec![outer], |parts, v| walls::minus(&parts, v))
+        walls::minus_each(vec![outer], &self.voids(reference(e.args.first()), depth + 1))
     }
 
     /// A profile turned about an axis in its plane through its angle (`IfcRevolvedAreaSolid`): a ring a step, a whole turn

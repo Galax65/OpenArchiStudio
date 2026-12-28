@@ -1526,26 +1526,64 @@ pub fn minus(rings: &[Vec<P2>], hole: &[P2]) -> Vec<Vec<P2>> {
     subtract_hole(rings, hole, false)
 }
 
+/// What [`minus`] of `holes` one after another leaves of `rings`: each piece is made convex once, and only the pieces a hole's box
+/// meets are looked at again for it. A mask of an imported site's grid has a third of a thousand holes, and going over every piece
+/// anew for each took most of the time its plan was drawn in.
+pub fn minus_each<'a>(rings: Vec<Vec<P2>>, holes: impl IntoIterator<Item = &'a Vec<P2>>) -> Vec<Vec<P2>> {
+    let mut holes = holes.into_iter().peekable();
+    if holes.peek().is_none() {
+        return rings;
+    }
+    type Boxed = ([P2; 2], Vec<P2>);
+    let boxed = |ring: Vec<P2>| -> Boxed { (extent(&ring), ring) };
+    let mut left: Vec<Boxed> = rings.iter().flat_map(|r| convex_pieces(r)).map(boxed).collect();
+    for hole in holes {
+        let cuts: Vec<Boxed> = convex_pieces(hole).into_iter().map(boxed).collect();
+        if !left.iter().any(|(b, _)| cuts.iter().any(|(c, _)| meet(b, c))) {
+            continue;
+        }
+        left = left
+            .into_iter()
+            .flat_map(|(b, piece)| {
+                if !cuts.iter().any(|(c, _)| meet(&b, c)) {
+                    return vec![(b, piece)];
+                }
+                let parts = cuts.iter().fold(vec![(b, piece)], |parts, (c, cut)| {
+                    let outside = |(b, p): Boxed| if meet(&b, c) { split(p, cut).1.into_iter().map(boxed).collect() } else { vec![(b, p)] };
+                    parts.into_iter().flat_map(outside).collect()
+                });
+                parts.into_iter().flat_map(|(_, p)| convex_pieces(&p)).map(boxed).collect()
+            })
+            .collect();
+    }
+    left.into_iter().map(|(_, p)| p).filter(|p| p.len() >= 3 && geom::area(p).abs() > 1.0).collect()
+}
+
+/// The box round a ring: its least and its greatest corner.
+fn extent(ring: &[P2]) -> [P2; 2] {
+    ring.iter().fold([P2(f64::INFINITY, f64::INFINITY), P2(f64::NEG_INFINITY, f64::NEG_INFINITY)], |[lo, hi], q| {
+        [P2(lo.0.min(q.0), lo.1.min(q.1)), P2(hi.0.max(q.0), hi.1.max(q.1))]
+    })
+}
+
+fn meet([a, b]: &[P2; 2], [lo, hi]: &[P2; 2]) -> bool {
+    !(b.0 < lo.0 || a.0 > hi.0 || b.1 < lo.1 || a.1 > hi.1)
+}
+
 /// Detail fills can be only a few millimetres wide. Discarding a square
 /// millimetre of every clipped triangle can remove entire corners.
 pub fn subtract_hole(rings: &[Vec<P2>], hole: &[P2], paper: bool) -> Vec<Vec<P2>> {
-    // The box round a ring: a piece clear of the hole's piece's box is left whole, without cutting it (a big concave ring and
-    // a big concave hole make hundreds of pieces each, and cutting each by each is cubic).
-    let extent = |ring: &[P2]| {
-        ring.iter().fold((P2(f64::INFINITY, f64::INFINITY), P2(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), q| {
-            (P2(lo.0.min(q.0), lo.1.min(q.1)), P2(hi.0.max(q.0), hi.1.max(q.1)))
-        })
-    };
+    // A piece clear of the hole's piece's box is left whole, without cutting it (a big concave ring and a big concave hole make
+    // hundreds of pieces each, and cutting each by each is cubic).
     let holes: Vec<_> = convex_pieces(hole).into_iter().map(|p| (extent(&p), p)).collect();
     rings
         .iter()
         .flat_map(|r| {
-            holes.iter().fold(convex_pieces(r), |parts, ((lo, hi), piece)| {
+            holes.iter().fold(convex_pieces(r), |parts, (reach, piece)| {
                 parts
                     .into_iter()
                     .flat_map(|p| {
-                        let (a, b) = extent(&p);
-                        if b.0 < lo.0 || a.0 > hi.0 || b.1 < lo.1 || a.1 > hi.1 {
+                        if !meet(&extent(&p), reach) {
                             Some(p).filter(|p| p.len() >= 3 && (paper || geom::area(p).abs() > 1.0)).into_iter().collect::<Vec<_>>()
                         } else if paper {
                             geom::subtract_convex(&p, piece)

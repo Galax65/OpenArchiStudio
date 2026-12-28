@@ -1274,7 +1274,7 @@ impl<'a> Reader<'a> {
                 if ring.len() >= 3 {
                     // Round holes in its profile, in convex pieces.
                     let voids = self.voids(reference(a(0)), depth + 1);
-                    for piece in voids.iter().fold(vec![ring], |parts, v| walls::minus(&parts, v)) {
+                    for piece in walls::minus_each(vec![ring], &voids) {
                         prism(out, piece.iter().map(|p| pos.at([p.0, p.1, 0.0])).collect(), up);
                     }
                 }

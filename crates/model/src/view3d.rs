@@ -734,7 +734,7 @@ pub fn regions(loops: &[Vec<P2>]) -> Vec<Vec<P2>> {
     let mut out = Vec::new();
     for (i, outer) in loops.iter().enumerate().filter(|(i, _)| depth[*i].is_multiple_of(2)) {
         let holes = loops.iter().enumerate().filter(|(j, h)| depth[*j] == depth[i] + 1 && geom::contains(outer, h[0]));
-        let pieces = holes.fold(vec![outer.clone()], |pieces, (_, h)| walls::minus(&pieces, h));
+        let pieces = walls::minus_each(vec![outer.clone()], holes.map(|(_, h)| h));
         out.extend(pieces.into_iter().filter(|piece| piece.len() >= 3 && geom::area(piece).abs() > 1e-6));
     }
     out

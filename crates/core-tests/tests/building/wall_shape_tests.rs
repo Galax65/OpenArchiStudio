@@ -748,3 +748,34 @@ fn a_section_draws_a_slanted_walls_layers_where_it_cuts_only_its_top_or_a_curved
     let curved = r#"wall {"points": [[9000, 0], [15000, 0]], "arc": 120, "height": 3000, "slant": 15, "type": "Exterior - 300mm"}"#;
     assert_eq!(section_layers(curved, [5000.0, 8000.0], [12000.0, -3000.0]), (true, true), "curved, aslant");
 }
+
+/// A mask of an imported site's grid is a sheet with hundreds of holes, and a slab's shafts and a wall's voids are cut out alike:
+/// all of them together leave the very pieces they leave one after another, for as many cuts.
+#[test]
+fn holes_cut_out_together_leave_what_they_leave_one_after_another() {
+    use openarchistudio_core::geom::P2;
+    use openarchistudio_core::walls::{SPLITS, minus, minus_each};
+    let sheet = |w: f64, d: f64| vec![P2(0.0, 0.0), P2(w, 0.0), P2(w, d), P2(0.0, d)];
+    let ell = vec![P2(0.0, 0.0), P2(9000.0, 0.0), P2(9000.0, 4000.0), P2(4000.0, 4000.0), P2(4000.0, 9000.0), P2(0.0, 9000.0)];
+    let turned = |at: P2, r: f64, sides: usize, by: f64| -> Vec<P2> {
+        let corner = |i: usize| (by + std::f64::consts::TAU * i as f64 / sides as f64).sin_cos();
+        (0..sides).map(corner).map(|(s, c)| P2(at.0 + r * c, at.1 + r * s)).collect()
+    };
+    // Quads in a grid, some running over the next one and over the sheet's edge; a star, which is concave; one of nothing.
+    let mut holes: Vec<Vec<P2>> = (0..225)
+        .map(|i| {
+            let (x, y) = ((i % 15) as f64, (i / 15) as f64);
+            turned(P2(x * 640.0 + 200.0, y * 610.0 + 180.0), 200.0 + 23.0 * (i % 9) as f64, 3 + i % 5, 0.37 * i as f64)
+        })
+        .collect();
+    let star = (0..10).map(|i| turned(P2(5000.0, 2000.0), if i % 2 == 0 { 900.0 } else { 300.0 }, 10, 0.1)[i]).collect();
+    holes.extend([star, vec![P2(10.0, 10.0)], turned(P2(40_000.0, 40_000.0), 500.0, 4, 0.0)]);
+    for rings in [vec![sheet(9600.0, 9200.0)], vec![ell.clone()], vec![ell.iter().rev().copied().collect(), sheet(200.0, 90.0)], vec![]] {
+        SPLITS.with(|n| n.set(0));
+        let after = holes.iter().fold(rings.clone(), |left, hole| minus(&left, hole));
+        let one_by_one = SPLITS.with(|n| n.replace(0));
+        assert_eq!(minus_each(rings.clone(), &holes), after);
+        assert_eq!(SPLITS.with(std::cell::Cell::get), one_by_one);
+        assert_eq!(minus_each(rings.clone(), []), rings, "no holes");
+    }
+}

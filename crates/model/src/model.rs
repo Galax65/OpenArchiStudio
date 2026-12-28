@@ -16474,7 +16474,7 @@ pub(crate) fn solid(loops: &[Vec<P2>], holes: &[Vec<P2>]) -> Vec<Vec<P2>> {
             return tris;
         }
     }
-    cuts.iter().fold(vec![outline.clone()], |parts, hole| walls::minus(&parts, hole))
+    walls::minus_each(vec![outline.clone()], &cuts)
 }
 
 /// A floor's shape: no more points and lines than it may have, each point finite and in range, inside the outline and in

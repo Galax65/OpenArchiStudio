@@ -5775,7 +5775,7 @@ pub(crate) fn plan_raw(
                     let saved = d.part;
                     d.part = Part::IndexedPen(pen);
                     for piece in &pieces {
-                        let rings = piece.holes.iter().fold(vec![piece.outline.clone()], |rings, h| walls::minus(&rings, h));
+                        let rings = walls::minus_each(vec![piece.outline.clone()], &piece.holes);
                         d.fill(&rings, PAPER);
                     }
                     d.part = saved;
@@ -6032,7 +6032,7 @@ pub(crate) fn plan_raw(
     // erase the floor, any drafting below the wall and their colours.
     let floor = m.elevation(level);
     let gaps = outline_gaps(m, &elements, &look, range.cut, floor, 0.01, &absent, &mut d.apertures);
-    let clipped = |id: Id, o: &Vec<P2>| gaps.get(&id).into_iter().flatten().fold(vec![o.clone()], |v, h| walls::minus(&v, h));
+    let clipped = |id: Id, o: &Vec<P2>| walls::minus_each(vec![o.clone()], gaps.get(&id).into_iter().flatten());
     d.stage(stage::UNION);
     // Poché first, then the outlines over it, but for where walls meet at their joins: only the edge
     // of their union is inked (`cut_edges`). The union is filled first, as one for each colour the
@@ -6059,7 +6059,7 @@ pub(crate) fn plan_raw(
         let rings: Vec<_> = std::iter::once(o.clone()).chain(m.elements.get(*id).map(|e| m.column_holes(e)).unwrap_or_default()).collect();
         // `fill` unions same-winding pieces. Subtract holes before filling so the
         // visible material and the pickable material remain the same.
-        let pieces = rings.iter().skip(1).fold(clipped(*id, o), |pieces, hole| walls::minus(&pieces, hole));
+        let pieces = walls::minus_each(clipped(*id, o), rings.iter().skip(1));
         if pattern_style(&d, true).is_some() {
             d.fill(&pieces, PAPER);
             let pattern_rings = if gaps.contains_key(id) { &pieces } else { &rings };
@@ -6986,7 +6986,7 @@ fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, crate::objec
 fn hide(d: &mut Drawing, regions: &[geom::Region], under: Part) {
     let saved = std::mem::replace(&mut d.part, under);
     for region in regions {
-        let pieces = region.holes.iter().fold(vec![region.outer.clone()], |pieces, hole| walls::minus(&pieces, hole));
+        let pieces = walls::minus_each(vec![region.outer.clone()], &region.holes);
         d.fill(&pieces, PAPER);
     }
     d.part = saved;
@@ -7057,7 +7057,7 @@ fn fill_mark(d: &mut Drawing, m: &Model, regions: &[geom::Region], pattern: Opti
     let part = std::mem::replace(&mut d.part, Part::Projection);
     for region in regions {
         let rings: Vec<Vec<P2>> = std::iter::once(region.outer.clone()).chain(region.holes.iter().cloned()).collect();
-        let pieces = region.holes.iter().fold(vec![region.outer.clone()], |ps, hole| walls::minus(&ps, hole));
+        let pieces = walls::minus_each(vec![region.outer.clone()], &region.holes);
         if p.is_solid() && p.coverage.is_none() {
             d.fill(&pieces, color);
         } else {
@@ -7099,8 +7099,8 @@ fn plan_draws(p: &crate::object::Piece, detail: Detail, cut: f64) -> bool {
 fn component(d: &mut Drawing, m: &Model, pieces: &[crate::object::Piece], no_fill: bool) {
     if !no_fill && pattern_style(d, false).is_some() {
         for p in pieces {
-            let own = p.holes.iter().fold(vec![p.outline.clone()], |rings, h| walls::minus(&rings, h));
-            let visible = pieces.iter().filter(|q| q.top > p.top + 1e-6).fold(own, |rings, q| walls::minus(&rings, &q.outline));
+            let own = walls::minus_each(vec![p.outline.clone()], &p.holes);
+            let visible = walls::minus_each(own, pieces.iter().filter(|q| q.top > p.top + 1e-6).map(|q| &q.outline));
             override_patterns(d, m, &visible, false, (P2(0.0, 0.0), 0.0));
         }
     }
@@ -7147,7 +7147,7 @@ fn slab_holes(m: &Model, id: Id, seen: crate::hosting::FaceRole) -> Vec<Vec<P2>>
 
 /// `pieces` less each of `holes`: convex pieces where there are any, else as they are.
 fn less_holes(pieces: Vec<Vec<P2>>, holes: &[Vec<P2>]) -> Vec<Vec<P2>> {
-    holes.iter().fold(pieces, |left, hole| walls::minus(&left, hole))
+    walls::minus_each(pieces, holes)
 }
 
 /// Draw the remaining surface as each slab is cut. Even without a fill, keep the shafts that
