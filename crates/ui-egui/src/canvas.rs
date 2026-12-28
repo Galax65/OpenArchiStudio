@@ -30,7 +30,6 @@ use openarchistudio_core::model::{
 };
 use openarchistudio_core::render::{self, Drawing, Prim, Rgb, View};
 use openarchistudio_core::snap::{self, Found, Kind, Reach, Snaps};
-use openarchistudio_core::view3d::shape_snap_plan;
 use openarchistudio_core::walls::{self};
 use openarchistudio_core::{floor_outline_faces, opening_of};
 use serde_json::{Value, json};
@@ -2697,15 +2696,16 @@ impl BimApp {
     /// What a pick at pixel `q` would land on, shown: its marker and what it is, and the guide it
     /// follows. The point.
     /// Where Add Point or Add Split Line lands at `q` on the selected floor or roof: a point or corner of its shape within
-    /// reach, else the nearest point on an edge within reach (`shape_snap_plan`), else where the ordinary snaps put it.
+    /// reach, else the nearest point on an edge within reach (`ShapePicks::snap_in_plan`), else where the ordinary snaps put it.
     pub(crate) fn shape_landing(&self, m: &Model, level: Id, v: &View, q: (f32, f32), from: &[P2], square: bool) -> (P2, Option<(P2, P2)>) {
-        let shaped = self.floor_selected().and_then(|(_, f)| shape_snap_plan(m, &f, v.mm(q), f64::from(PICK) / v.scale));
+        let shaped = self.floor_selected().and_then(|(_, f)| self.kept_shape(m, &f).picks.snap_in_plan(v.mm(q), f64::from(PICK) / v.scale));
         shaped.map_or_else(|| (self.snap(m, level, v, q, from, square).at, None), |(p, edge, _)| (p, edge))
     }
 
     /// [`shape_landing`](Self::shape_landing) as a tool's preview shows it: the edge it snaps to lit, and its marker.
     fn shape_found(&self, sc: &Scene, q: (f32, f32), from: &[P2], square: bool) -> P2 {
-        let shaped = self.floor_selected().and_then(|(_, f)| shape_snap_plan(sc.m, &f, sc.v.mm(q), f64::from(PICK) / sc.v.scale));
+        let shaped =
+            self.floor_selected().and_then(|(_, f)| self.kept_shape(sc.m, &f).picks.snap_in_plan(sc.v.mm(q), f64::from(PICK) / sc.v.scale));
         let Some((p, edge, kind)) = shaped else { return self.found(sc, q, from, square) };
         if let Some((a, b)) = edge {
             sc.p.line_segment([sc.screen(a), sc.screen(b)], Stroke::new(3.0, pal().accent));
@@ -5324,7 +5324,8 @@ impl BimApp {
             // opening's): selected, or with Shift or Ctrl added to the selection; the Options Bar's Elevation then reads it.
             Tool::ModifySubElements => {
                 let (q, reach) = (v.mm(at), 2.0 * f64::from(PICK) / v.scale);
-                self.shape_select(|f| openarchistudio_core::view3d::shape_pick_plan(m, f, q, reach), mods.shift || mods.command);
+                let picked = self.floor_selected().map(|(_, f)| self.kept_shape(m, &f).picks.in_plan(q, reach)).unwrap_or_default();
+                self.shape_select(|_| picked, mods.shift || mods.command);
             }
             // A split line across the selected floor's top, from one click to the next; then ready for another.
             &Tool::AddSplitLine(start) => {
@@ -8566,13 +8567,14 @@ impl BimApp {
             .map(|q| self.snap(m, level, view, (q.x - rect.min.x, q.y - rect.min.y), &[], false).at);
         // Its points, edges, split lines and creases as edit mode colours them; the grip under the cursor lit, the selection
         // thick.
-        let marks = crate::shape::marks(m, f);
+        let kept = self.kept_shape(m, f);
+        let marks = &kept.marks;
         let hover = ui.input(|i| i.pointer.hover_pos()).filter(|h| rect.contains(*h));
         // Under Modify Sub Elements, what a click there would pick, a point or an edge; under the others, the point.
         let lit = hover.filter(|_| self.shape_grip.is_none()).and_then(|h| {
             if self.tool == Tool::ModifySubElements {
                 let q = view.mm((h.x - rect.min.x, h.y - rect.min.y));
-                crate::shape::Sub::of(&openarchistudio_core::view3d::shape_pick_plan(m, f, q, 2.0 * f64::from(PICK) / view.scale))
+                crate::shape::Sub::of(&kept.picks.in_plan(q, 2.0 * f64::from(PICK) / view.scale))
             } else {
                 let near = marks.points.iter().map(|(q, ..)| (*q, at(*q).distance(h))).filter(|(_, d)| *d <= 8.0);
                 near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(q, _)| crate::shape::Sub::Point(q))
@@ -8580,21 +8582,18 @@ impl BimApp {
         });
         // Modify Sub Elements' selection, shown only while it's on.
         let picked = if self.tool == Tool::ModifySubElements { self.shape_picked.clone() } else { Vec::new() };
-        crate::shape::draw_marks(&p, &marks, |a| at(P2(a[0], a[1])), &picked, lit);
+        crate::shape::draw_marks(&p, marks, |a| at(P2(a[0], a[1])), &picked, lit);
         // The creases the drag would leave, dashed over the ones there are.
         for [a, b] in self.shape_preview.as_ref().map(|f| m.shape_creases(f)).unwrap_or_default() {
             p.extend(egui::Shape::dashed_line(&[at(P2(a[0], a[1])), at(P2(b[0], b[1]))], Stroke::new(1.5, pal().accent), 6.0, 4.0));
         }
-        // Each point's height beside it, and the selection's (an edge's at its middle): a click on one types it. A point held
-        // follows the cursor.
-        let mut labels: Vec<(P2, Vec<P2>)> = f.shape.points.iter().map(|x| (x.at, vec![x.at])).collect();
-        for s in picked {
-            if !labels.iter().any(|(q, _)| q.dist(s.at()) <= TOL) {
-                labels.push((s.at(), s.ends()));
-            }
-        }
+        // Each point's height beside it, where it is in sight, and the selection's (an edge's at its middle): a click on one
+        // types it. A point held follows the cursor.
+        let sight = rect.expand(40.0);
+        let labels = crate::shape::labelled(f, &picked, |q| sight.contains(at(q)) || self.shape_grip.is_some_and(|g| g.dist(q) <= TOL));
+        let top = m.shape_tops(f);
         for (q, ends) in labels {
-            let text = self.heights_text(f, &ends);
+            let text = crate::shape::heights_text(m, f, &top, &ends, self.shape_base, 0.0);
             let held = self.shape_grip.is_some_and(|g| g.dist(q) <= TOL);
             if held {
                 let c = at(cursor.unwrap_or(q));

@@ -752,6 +752,8 @@ pub struct Derived {
     /// Each component shape's pieces in its own axes, with the objects they were made of: shared by the model's copies, so a
     /// plan drawn again (a pan, an edit) makes no object's geometry again.
     shapes: Arc<Mutex<KeptShapes>>,
+    /// Shaped tops ([`crate::shaped`]), by what they are made of: the model's copies share them.
+    pub(crate) tops: Arc<crate::shaped::Kept>,
     /// Bodies with something cut from them, by what they were cut from.
     pub(crate) cut_bodies: crate::cut_bodies::CutBodies,
     /// Dimensions, holes, plan and 3D all ask for the same variant.
@@ -1377,6 +1379,7 @@ impl Clone for Derived {
             looks: Mutex::new(Vec::new()),
             parent_looks: self.looks.lock().map(|l| l.clone()).unwrap_or_default(),
             shapes: Arc::clone(&self.shapes),
+            tops: Arc::clone(&self.tops),
             cut_bodies: self.cut_bodies.clone(),
             values: Arc::clone(&self.values),
             operators: Mutex::default(),

@@ -108,6 +108,7 @@ pub mod schedule;
 pub mod scope_box;
 pub mod selection;
 pub mod selection_groups;
+pub mod shaped;
 pub mod shared_parameters;
 pub mod sheet;
 pub mod shell;

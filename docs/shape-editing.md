@@ -30,7 +30,7 @@ Status, on the branch `mod-16-shape-editing` (raised upstream as upstream#183):
   Absolute is above the floor's level for every tool (`absolute_elevations_are_above_the_floors_level_on_any_level`).
   The 3D view edits it too (`orbit.rs`, `shape.rs`): with a Shape Editing tool, each point and corner of the selected
   floor has a grip where its top is, and a drag raises or lowers it to the millimetre (`Camera::along`); a click picks as
-  in plan, in pixels (`view3d::shape_pick_3d`), and Add Point and Add Split Line land on the top under the cursor
+  in plan, in pixels (`view3d::ShapePicks::in_3d`), and Add Point and Add Split Line land on the top under the cursor
   (`Camera::on_slope`, `view3d::on_floor_top`), or on a point or corner within reach (tests in
   `crates/ui-egui/src/tests/shape3d.rs`). While a grip is held, in plan or in 3D, the creases the release will leave are
   drawn over the floor (`BimApp::shape_preview`, `Model::shape_creases`, `Shape::raised`; tests
@@ -39,7 +39,7 @@ Status, on the branch `mod-16-shape-editing` (raised upstream as upstream#183):
   cursor, a point's height label is a button that turns into a field to type its height in (`BimApp::shape_label`;
   Enter sets it as the Options Bar's Elevation reads it, Esc keeps it, and a click on a label is never the tool's), and
   Add Point and Add Split Line snap onto the shape's points and corners, else onto the nearest edge (outline, openings,
-  split lines, creases), the edge lit (`view3d::shape_snap_plan`, `shape_snap_3d`; tests
+  split lines, creases), the edge lit (`ShapePicks::snap_in_plan`, `snap_in_3d`; tests
   `a_points_height_label_clicked_*`, `in_plan_add_point_snaps_*`, `in_3d_add_point_snaps_*`). Modify Sub Elements works
   as Revit's: a click selects a point, a corner or an edge (Shift or Ctrl adds; `shape::Sub`), the Options Bar's
   Elevation then reads its height (blank for none or mixed) and Enter sets it, an edge's both ends; the selection's label
@@ -58,7 +58,7 @@ Status, on the branch `mod-16-shape-editing` (raised upstream as upstream#183):
   views: an intersection is always one of its points, its edges being one triangulation's. In 3D a selected point is
   dimensioned plumb from where the top would be without the shape (`in_3d_a_selected_point_is_dimensioned_*`).
   Modify Sub Elements picks folding lines too, Revit's name for the creases no split line makes (`Model::shape_folds`,
-  `view3d::shape_pick_plan`, `shape_pick_3d`), and Convert Lines makes the selected ones split lines, one way, as Revit's
+  `view3d::ShapePicks::in_plan`, `in_3d`), and Convert Lines makes the selected ones split lines, one way, as Revit's
   does (`SlabShapeEditor.CreateCreasesFromFoldingLines` in its API); tests `a_shapes_folding_lines_*`,
   `convert_lines_makes_a_selected_folding_line_a_split_line`.
 - **Phase 4**, flat roofs, is built: a flat roof by footprint takes a shape through the same commands and tools

@@ -528,7 +528,7 @@ fn camera(s: &Session) -> openarchistudio_core::view3d::Camera {
 
 #[test]
 fn in_3d_a_click_lands_on_the_shaped_top_and_picks_points_corners_and_edges() {
-    use openarchistudio_core::view3d::{on_floor_top, shape_handles, shape_pick_3d};
+    use openarchistudio_core::view3d::{ShapePicks, on_floor_top};
     let mut s = Session::new();
     let f = slab(&mut s);
     run(
@@ -539,7 +539,8 @@ fn in_3d_a_click_lands_on_the_shaped_top_and_picks_points_corners_and_edges() {
     let cam = camera(&s);
     let Some(openarchistudio_core::model::Element::Floor(fl)) = s.model.elements.get(f) else { panic!("no floor") };
     // Each point and corner where the top is: the drain 300 mm down, the corners at the top.
-    let (handles, edges) = shape_handles(&s.model, fl);
+    let picks = ShapePicks::of(&s.model, fl);
+    let (handles, edges) = (&picks.handles, &picks.edges);
     assert_eq!(handles.len(), 5);
     assert_eq!(handles[0], (P2(4000.0, 3000.0), [4000.0, 3000.0, -300.0]));
     assert!(handles.contains(&(P2(8000.0, 6000.0), [8000.0, 6000.0, 0.0])));
@@ -554,12 +555,12 @@ fn in_3d_a_click_lands_on_the_shaped_top_and_picks_points_corners_and_edges() {
     assert!(hit.dist(P2(2000.0, 3000.0)) < 0.5, "{hit:?}");
     // Picks as in plan, in pixels: the drain, a corner, the split line's two ends, nothing.
     let (dx, dy) = px([4000.0, 3000.0, -300.0]);
-    assert_eq!(shape_pick_3d(&s.model, fl, &cam, (dx + 3.0, dy - 2.0), 8.0), [P2(4000.0, 3000.0)]);
-    assert_eq!(shape_pick_3d(&s.model, fl, &cam, px([8000.0, 0.0, 0.0]), 8.0), [P2(8000.0, 0.0)]);
-    assert_eq!(shape_pick_3d(&s.model, fl, &cam, px([2000.0, 4500.0, -150.0]), 8.0), [P2(0.0, 6000.0), P2(4000.0, 3000.0)]);
+    assert_eq!(picks.in_3d(&cam, (dx + 3.0, dy - 2.0), 8.0), [P2(4000.0, 3000.0)]);
+    assert_eq!(picks.in_3d(&cam, px([8000.0, 0.0, 0.0]), 8.0), [P2(8000.0, 0.0)]);
+    assert_eq!(picks.in_3d(&cam, px([2000.0, 4500.0, -150.0]), 8.0), [P2(0.0, 6000.0), P2(4000.0, 3000.0)]);
     // On a folding line, its ends; out in a plane, nothing.
-    assert_eq!(shape_pick_3d(&s.model, fl, &cam, px([6000.0, 1500.0, -150.0]), 2.0).len(), 2);
-    assert!(shape_pick_3d(&s.model, fl, &cam, px([7000.0, 3000.0, -75.0]), 2.0).is_empty());
+    assert_eq!(picks.in_3d(&cam, px([6000.0, 1500.0, -150.0]), 2.0).len(), 2);
+    assert!(picks.in_3d(&cam, px([7000.0, 3000.0, -75.0]), 2.0).is_empty());
     // Off the floor, no hit.
     assert_eq!(on_floor_top(&s.model, fl, &cam, px([12000.0, 3000.0, 0.0])), None);
     // In perspective too, from the eye.
@@ -1122,61 +1123,175 @@ fn a_shaped_flat_roof_comes_back_from_ifc_shaped_and_a_pitched_one_pitched() {
 
 #[test]
 fn in_3d_a_cursor_near_an_edge_snaps_onto_it_and_names_the_edge() {
-    use openarchistudio_core::view3d::{ShapeSnap, shape_snap_3d};
+    use openarchistudio_core::view3d::{ShapePicks, ShapeSnap};
     let mut s = Session::new();
     let f = slab(&mut s);
     run(&mut s, "edit_shape", json!({"id": f, "points": [{"at": [4000, 3000], "z": -300}]}));
     for lens in [None, Some(35.0)] {
         let mut cam = camera(&s);
         cam.lens = lens;
-        let fl = s.model.shapeable(f).unwrap();
+        let picks = ShapePicks::of(&s.model, &s.model.shapeable(f).unwrap());
         let screen = |p: [f64; 3]| {
             let (x, y, _) = cam.project(p);
             (x, y)
         };
         // A few pixels off the south edge, a quarter of the way along: on it, there.
         let (x, y) = screen([2000.0, 0.0, 0.0]);
-        let (q, edge, _) = shape_snap_3d(&s.model, &fl, &cam, (x + 2.0, y + 3.0), 8.0).expect("the edge");
+        let (q, edge, _) = picks.snap_in_3d(&cam, (x + 2.0, y + 3.0), 8.0).expect("the edge");
         assert!((q.1).abs() < 1.0 && (q.0 - 2000.0).abs() < 150.0, "{q:?} ({lens:?})");
         let [a, b] = edge.expect("an edge, to light up");
         assert!(a[1].abs() < 1e-6 && b[1].abs() < 1e-6, "{a:?} {b:?}");
         // Off a crease from a corner to the drain: on it, at its height.
         let mid = [2000.0, 1500.0, -150.0];
         let (x, y) = screen(mid);
-        let (q, edge, _) = shape_snap_3d(&s.model, &fl, &cam, (x + 1.0, y - 2.0), 8.0).expect("the crease");
+        let (q, edge, _) = picks.snap_in_3d(&cam, (x + 1.0, y - 2.0), 8.0).expect("the crease");
         assert!(q.dist(P2(2000.0, 1500.0)) < 150.0 && edge.is_some(), "{q:?}");
         // Near the drain: the drain itself, no edge.
         let (x, y) = screen([4000.0, 3000.0, -300.0]);
-        assert_eq!(shape_snap_3d(&s.model, &fl, &cam, (x + 3.0, y), 8.0), Some((P2(4000.0, 3000.0), None, ShapeSnap::Endpoint)));
+        assert_eq!(picks.snap_in_3d(&cam, (x + 3.0, y), 8.0), Some((P2(4000.0, 3000.0), None, ShapeSnap::Endpoint)));
         // By the south edge's middle: the middle.
         let (x, y) = screen([4000.0, 0.0, 0.0]);
-        let (q, _, kind) = shape_snap_3d(&s.model, &fl, &cam, (x + 3.0, y + 2.0), 8.0).expect("the middle");
+        let (q, _, kind) = picks.snap_in_3d(&cam, (x + 3.0, y + 2.0), 8.0).expect("the middle");
         assert_eq!((q, kind), (P2(4000.0, 0.0), ShapeSnap::Midpoint));
         // Out in the middle of a plane: nothing to snap to.
         let (x, y) = screen([2500.0, 2800.0, -150.0]);
-        assert_eq!(shape_snap_3d(&s.model, &fl, &cam, (x, y), 8.0), None);
+        assert_eq!(picks.snap_in_3d(&cam, (x, y), 8.0), None);
     }
+}
+
+/// A ground of `n` by `n` survey points, unevenly spread and high. Its id.
+fn survey(s: &mut Session, n: usize) -> u64 {
+    let far = n as f64 * 1000.0;
+    let mut points = vec![];
+    for i in 0..n {
+        for j in 0..n {
+            let (x, y) = (i as f64 * 1000.0 + 300.0 + (j * 7 % 5) as f64 * 40.0, j as f64 * 1000.0 + 350.0 + (i * 11 % 7) as f64 * 30.0);
+            points.push(json!([x, y, ((i * 13 + j * 29) % 17) as f64 * 55.0]));
+        }
+    }
+    run(s, "toposolid", json!({"level": 100000, "boundary": [[0, 0], [far, 0], [far, far], [0, far]], "points": points}))["id"]
+        .as_u64()
+        .unwrap()
+}
+
+#[test]
+fn a_survey_picks_the_same_point_or_edge_as_looking_in_every_one() {
+    use openarchistudio_core::geom::dist_to_segment;
+    use openarchistudio_core::view3d::ShapePicks;
+    let mut s = Session::new();
+    let id = survey(&mut s, 12);
+    let f = s.model.shapeable(id).unwrap();
+    let picks = ShapePicks::of(&s.model, &f);
+    let corners: Vec<P2> = f.shape.points.iter().map(|p| p.at).chain(f.boundary.iter().copied()).collect();
+    assert_eq!(picks.handles.len(), corners.len());
+    let folds = s.model.shape_folds(&f);
+    assert!(folds.len() > 300, "a survey of 144 points folds along {} lines", folds.len());
+    assert_eq!(picks.folds.iter().map(|(e, _)| *e).collect::<Vec<_>>(), folds);
+    // The folding lines are the creases on neither the outline nor a split line, each asked of every one of those.
+    let kept: Vec<(P2, P2)> = openarchistudio_core::geom::ring_edges(&f.boundary).chain(f.shape.lines.iter().map(|l| (l.a, l.b))).collect();
+    let creases = s.model.shape_creases(&f);
+    let slow: Vec<(P2, P2)> = creases
+        .iter()
+        .map(|[a, b]| (P2(a[0], a[1]), P2(b[0], b[1])))
+        .filter(|&(a, b)| !kept.iter().any(|&(c, d)| dist_to_segment((a + b) * 0.5, c, d) <= 1.0))
+        .collect();
+    assert_eq!(folds, slow);
+    let cam = camera(&s);
+    let shown = |p: [f64; 3]| {
+        let (x, y, _) = cam.project(p);
+        P2(x, y)
+    };
+    let top = s.model.shape_tops(&f);
+    let lift = |q: P2| shown([q.0, q.1, top(q)]);
+    let nearest = |to_point: &dyn Fn(P2) -> f64, to_edge: &dyn Fn(P2, P2) -> f64, reach: f64| -> Vec<P2> {
+        let point = corners.iter().map(|&q| (q, to_point(q))).filter(|x| x.1 <= reach).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((q, _)) = point {
+            return vec![q];
+        }
+        let edges =
+            f.shape.lines.iter().map(|l| (l.a, l.b)).chain(openarchistudio_core::geom::ring_edges(&f.boundary)).chain(folds.clone());
+        let edge = edges.map(|(a, b)| ((a, b), to_edge(a, b))).filter(|x| x.1 <= reach).min_by(|a, b| a.1.total_cmp(&b.1));
+        edge.map_or_else(Vec::new, |((a, b), _)| vec![a, b])
+    };
+    let mut found = [0; 3];
+    for i in 0..400 {
+        let q = P2((i * 6151 % 12_400) as f64 - 200.0, (i * 3571 % 12_400) as f64 - 200.0);
+        let plan = picks.in_plan(q, 90.0);
+        assert_eq!(plan, nearest(&|c| c.dist(q), &|a, b| dist_to_segment(q, a, b), 90.0), "in a plan at {q:?}");
+        let at = lift(q);
+        let space = picks.in_3d(&cam, (at.0, at.1), 5.0);
+        assert_eq!(space, nearest(&|c| lift(c).dist(at), &|a, b| dist_to_segment(at, lift(a), lift(b)), 5.0), "in 3D at {q:?}");
+        found[plan.len()] += 1;
+    }
+    assert!(found.iter().all(|n| *n > 10), "nothing, a point and an edge are each picked: {found:?}");
+}
+
+#[test]
+fn a_top_kept_is_the_top_made_anew_after_every_edit_and_undo() {
+    let mut s = Session::new();
+    let id = survey(&mut s, 9);
+    let same = |s: &Session, what: &str| {
+        // The same project read from its file has kept nothing.
+        let (fresh, _) = openarchistudio_core::model::Model::read(&serde_json::to_string(&s.model).unwrap()).unwrap();
+        let (f, g) = (s.model.shapeable(id).unwrap(), fresh.shapeable(id).unwrap());
+        assert_eq!(s.model.shape_planes(&f), fresh.shape_planes(&g), "{what}");
+        assert_eq!(s.model.floor_faces(&f), fresh.floor_faces(&g), "{what}");
+        assert_eq!(s.model.shape_creases(&f), fresh.shape_creases(&g), "{what}");
+        let (top, faces) = (s.model.shape_tops(&f), fresh.floor_faces(&g));
+        for i in 0..200 {
+            let q = P2((i * 977 % 9_000) as f64, (i * 1601 % 9_000) as f64);
+            // Over the first piece that holds the place, as if each were looked at.
+            let on = |r: &[P2]| {
+                openarchistudio_core::geom::contains(r, q)
+                    || openarchistudio_core::geom::ring_edges(r).any(|(a, b)| openarchistudio_core::geom::dist_to_segment(q, a, b) <= 1.0)
+            };
+            let slow = faces.iter().find(|(r, _)| on(r)).map(|(_, plane)| plane.at(q)).unwrap();
+            assert_eq!(top(q), slow, "{what} at {q:?}");
+            assert!((s.model.floor_top(&f).at(q) + s.model.shape_height(&f, q) - slow).abs() < 1e-9, "{what} at {q:?}");
+        }
+        s.model.shape_planes(&f).unwrap()
+    };
+    let before = same(&s, "as made");
+    let shape = |s: &Session| s.model.shapeable(id).unwrap().shape;
+    let mut points: Vec<serde_json::Value> = shape(&s).points.iter().map(|p| json!({"id": p.id, "at": p.at, "z": p.z})).collect();
+    // Raised, moved, taken away, folded along a line; then all of it undone.
+    points[40]["z"] = json!(1234.0);
+    run(&mut s, "edit_shape", json!({"id": id, "points": points}));
+    let raised = same(&s, "a point raised");
+    assert_ne!(raised, before);
+    points[41]["at"] = json!([4444.0, 5555.0]);
+    run(&mut s, "edit_shape", json!({"id": id, "points": points}));
+    same(&s, "a point moved");
+    points.remove(10);
+    run(&mut s, "edit_shape", json!({"id": id, "points": points, "lines": [{"a": [0, 0], "b": points[40]["at"].clone()}]}));
+    same(&s, "a point gone, a split line");
+    for _ in 0..3 {
+        run(&mut s, "undo", json!({}));
+    }
+    assert_eq!(same(&s, "undone"), before);
+    run(&mut s, "redo", json!({}));
+    assert_eq!(same(&s, "done again"), raised);
 }
 
 #[test]
 fn in_plan_a_cursor_near_an_edge_snaps_onto_it_and_names_the_edge() {
-    use openarchistudio_core::view3d::{ShapeSnap, shape_snap_plan};
+    use openarchistudio_core::view3d::{ShapePicks, ShapeSnap};
     let mut s = Session::new();
     let f = slab(&mut s);
     run(&mut s, "edit_shape", json!({"id": f, "points": [{"at": [4000, 3000], "z": -300}]}));
-    let fl = s.model.shapeable(f).unwrap();
+    let picks = ShapePicks::of(&s.model, &s.model.shapeable(f).unwrap());
     // Off the south edge: onto it, the edge named.
-    let (q, edge, kind) = shape_snap_plan(&s.model, &fl, P2(2000.0, 40.0), 100.0).expect("the edge");
+    let (q, edge, kind) = picks.snap_in_plan(P2(2000.0, 40.0), 100.0).expect("the edge");
     assert_eq!((q, edge, kind), (P2(2000.0, 0.0), Some((P2(0.0, 0.0), P2(8000.0, 0.0))), ShapeSnap::Nearest));
     // By its middle: the middle, first.
-    let (q, _, kind) = shape_snap_plan(&s.model, &fl, P2(4030.0, 50.0), 100.0).expect("the middle");
+    let (q, _, kind) = picks.snap_in_plan(P2(4030.0, 50.0), 100.0).expect("the middle");
     assert_eq!((q, kind), (P2(4000.0, 0.0), ShapeSnap::Midpoint));
     // Off a crease to the drain: onto it.
-    let (q, edge, _) = shape_snap_plan(&s.model, &fl, P2(2030.0, 1460.0), 100.0).expect("the crease");
+    let (q, edge, _) = picks.snap_in_plan(P2(2030.0, 1460.0), 100.0).expect("the crease");
     assert!(q.dist(P2(2030.0, 1460.0)) < 60.0 && (q.1 - 0.75 * q.0).abs() < 1e-6 && edge.is_some(), "{q:?}");
     // By the drain: the drain.
-    assert_eq!(shape_snap_plan(&s.model, &fl, P2(4050.0, 2960.0), 100.0), Some((P2(4000.0, 3000.0), None, ShapeSnap::Endpoint)));
-    assert_eq!(shape_snap_plan(&s.model, &fl, P2(2500.0, 2800.0), 100.0), None);
+    assert_eq!(picks.snap_in_plan(P2(4050.0, 2960.0), 100.0), Some((P2(4000.0, 3000.0), None, ShapeSnap::Endpoint)));
+    assert_eq!(picks.snap_in_plan(P2(2500.0, 2800.0), 100.0), None);
 }
 
 #[test]
@@ -1194,24 +1309,25 @@ fn add_point_with_an_offset_lands_that_far_over_the_top_as_it_is_there() {
 
 #[test]
 fn a_shapes_folding_lines_are_its_creases_no_split_line_makes_and_they_can_be_picked() {
-    use openarchistudio_core::view3d::{shape_pick_3d, shape_pick_plan};
+    use openarchistudio_core::view3d::ShapePicks;
     let mut s = Session::new();
     let f = slab(&mut s);
     run(&mut s, "edit_shape", json!({"id": f, "points": [{"at": [4000, 3000], "z": -300}], "lines": [{"a": [0, 0], "b": [4000, 3000]}]}));
     let fl = s.model.shapeable(f).unwrap();
     // A drain with a split line to one corner: the creases to the other three fold of themselves.
     let folds = s.model.shape_folds(&fl);
+    let picks = ShapePicks::of(&s.model, &fl);
     assert_eq!(folds.len(), 3, "{folds:?}");
     assert!(!folds.iter().any(|(a, b)| [a, b].contains(&&P2(0.0, 0.0))), "the split line isn't one");
     // Picked in plan off one's middle, its ends; a split line and an outline edge as before.
-    let mut ends = shape_pick_plan(&s.model, &fl, P2(6030.0, 1480.0), 100.0);
+    let mut ends = picks.in_plan(P2(6030.0, 1480.0), 100.0);
     ends.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(ends, [P2(4000.0, 3000.0), P2(8000.0, 0.0)]);
-    assert_eq!(shape_pick_plan(&s.model, &fl, P2(4000.0, 40.0), 100.0).len(), 2);
+    assert_eq!(picks.in_plan(P2(4000.0, 40.0), 100.0).len(), 2);
     // And in 3D.
     let cam = camera(&s);
     let (x, y, _) = cam.project([6000.0, 1500.0, -150.0]);
-    let mut ends = shape_pick_3d(&s.model, &fl, &cam, (x + 1.0, y + 1.0), 8.0);
+    let mut ends = picks.in_3d(&cam, (x + 1.0, y + 1.0), 8.0);
     ends.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(ends, [P2(4000.0, 3000.0), P2(8000.0, 0.0)]);
 }

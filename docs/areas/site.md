@@ -53,6 +53,23 @@ grips) do too. `reset_shape` leaves it flat at its offset, its perimeter kept.
 
 The triangulation is the floor shape editor's (`triangulation::constrained`), not a second TIN engine.
 
+## What is kept of a top
+
+A command, its check, the 3D scene, the plan, a schedule and the cursor over it all ask for one top, and a survey of 2,000 points
+is tens of milliseconds to triangulate. So a shaped top is made once (`shaped::Top`: the triangulation, its corners where they lie,
+each triangle's plane, the planes merged and their convex pieces, the last two when first asked for) and kept in
+`Derived::tops` by everything it is made of, bit for bit: the triangulation by outline, openings, points' places and split lines,
+the top by those, the heights and the plane under it. There is nothing to forget: another shape is another key, a point raised finds its
+triangulation, and Undo finds both. A model's copies share them, up to `CORNERS_KEPT` corners in all, the one asked for longest ago
+going first. `Top::over` finds the piece over a place through a grid, in the order `floor_faces` lists them, so it answers as looking at each does.
+Ask through `Model::shaped_top`, or `Model::shape_tops` for many heights in a row.
+
+The views make what there is to pick, to snap to and to mark (`view3d::ShapePicks`, `shape::Marks`) once for the floor as it is
+(`BimApp::kept_shape`), and each move of the cursor only measures distances to it. A height is written beside the points in sight, when
+there are at most `shape::LABELS` of those, and always beside the selected ones. After BIMCraft's 9c7a047a3172 and its open PR #1226
+(25541067f042, 3171ead92); `cargo run -p openarchistudio-core --example terrain -- 1900` measures it (use `cargo verify`'s
+configuration files, as it says in [building](../build-architecture.md)).
+
 ## Where it shows
 
 - **Plans**, on its own level: its boundary, its contour lines at `interval`, and its type's top material's surface pattern —

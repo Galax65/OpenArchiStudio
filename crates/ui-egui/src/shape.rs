@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use egui::{Align, Align2, FontId, Key, Painter, Pos2, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, WidgetType, vec2};
 use openarchistudio_core::geom;
-use openarchistudio_core::view3d::{P3, shape_handles};
+use openarchistudio_core::view3d::{P3, ShapePicks};
 
 use crate::lang::{t, tf};
 use crate::style::pal;
@@ -114,9 +114,10 @@ impl Base {
 }
 
 /// How high `ends` lie on floor `f`'s top, raised `by` mm, as the Options Bar's Elevation reads them, over `base`: one
-/// height, or the lowest and the highest, `-30…-10`.
-pub(crate) fn heights_text(m: &Model, f: &Floor, ends: &[P2], base: Base, by: f64) -> String {
-    let read = |q: P2| m.floor_top(f).at(q) + m.shape_height(f, q) + by - base.at(m, f, q);
+/// height, or the lowest and the highest, `-30…-10`. `top` is how high that is (`Model::shape_tops`), made once for all a
+/// view writes.
+pub(crate) fn heights_text(m: &Model, f: &Floor, top: &impl Fn(P2) -> f64, ends: &[P2], base: Base, by: f64) -> String {
+    let read = |q: P2| top(q) + by - base.at(m, f, q);
     let zs: Vec<f64> = ends.iter().map(|q| read(*q)).collect();
     let (lo, hi) = zs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(*z), hi.max(*z)));
     if hi - lo < 0.5 { m.length(lo) } else { format!("{}…{}", m.length(lo), m.length(hi)) }
@@ -131,26 +132,46 @@ pub(crate) struct Marks {
     pub creases: Vec<[P3; 2]>,
 }
 
-/// Floor `f`'s marks, each where its top is.
-pub(crate) fn marks(m: &Model, f: &Floor) -> Marks {
-    let height = |q: P2| m.floor_top(f).at(q) + m.shape_height(f, q);
+/// What a view of a floor being shaped asks at every frame and at every move of the cursor: made once for the floor as it
+/// is, and kept until it is otherwise ([`BimApp::kept_shape`]).
+pub(crate) struct Shaped {
+    /// The floor it is of, and the plane its top would lie in without its shape.
+    of: (Floor, openarchistudio_core::walls::Plane),
+    pub picks: ShapePicks,
+    pub marks: Marks,
+}
+
+/// The most points a view writes the heights of: more would hide one another, and the ground under them. Those selected are
+/// always written.
+pub(crate) const LABELS: usize = 400;
+
+/// The points of `f`'s shape a view writes the heights of, each with where it stands and the points it is the height of:
+/// those `seen`, unless they are too many to read, and the selection's (an edge's at its middle).
+pub(crate) fn labelled(f: &Floor, picked: &[Sub], seen: impl Fn(P2) -> bool) -> Vec<(P2, Vec<P2>)> {
+    let mut out: Vec<(P2, Vec<P2>)> = f.shape.points.iter().filter(|x| seen(x.at)).map(|x| (x.at, vec![x.at])).collect();
+    if out.len() > LABELS {
+        out.clear();
+    }
+    for s in picked {
+        if !out.iter().any(|(q, _)| q.dist(s.at()) <= TOL) {
+            out.push((s.at(), s.ends()));
+        }
+    }
+    out
+}
+
+/// Floor `f`'s marks, each where its top is, `picks` being what can be picked of it.
+fn marks(m: &Model, f: &Floor, picks: &ShapePicks) -> Marks {
+    let height = m.shape_tops(f);
     let lift = |q: P2| [q.0, q.1, height(q)];
     let rings: Vec<(P2, P2)> = std::iter::once(&f.boundary).chain(&f.openings).flat_map(|r| geom::ring_edges(r)).collect();
     let on = |segs: &[(P2, P2)], q: P2| segs.iter().any(|&(a, b)| geom::dist_to_segment(q, a, b) <= TOL);
     let splits: Vec<(P2, P2)> = f.shape.lines.iter().map(|l| (l.a, l.b)).collect();
-    let (handles, _) = shape_handles(m, f);
     Marks {
-        points: handles.into_iter().map(|(q, p)| (q, p, on(&rings, q))).collect(),
+        points: picks.handles.iter().map(|&(q, p)| (q, p, on(&rings, q))).collect(),
         rims: rings.iter().map(|&(a, b)| [lift(a), lift(b)]).collect(),
         splits: splits.iter().map(|&(a, b)| [lift(a), lift(b)]).collect(),
-        creases: m
-            .shape_creases(f)
-            .into_iter()
-            .filter(|[a, b]| {
-                let mid = P2((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
-                !on(&rings, mid) && !on(&splits, mid)
-            })
-            .collect(),
+        creases: picks.folds.iter().map(|(_, e)| *e).collect(),
     }
 }
 
@@ -235,6 +256,22 @@ pub(crate) fn arrows(p: &Painter, c: Pos2) -> [Pos2; 2] {
 }
 
 impl BimApp {
+    /// What there is to pick, to snap to and to mark on floor `f`, made once while it stays as it is.
+    pub(crate) fn kept_shape(&self, m: &Model, f: &Floor) -> std::sync::Arc<Shaped> {
+        let top = m.floor_top(f);
+        if let Ok(kept) = self.shape_kept.try_borrow()
+            && let Some(kept) = kept.as_ref().filter(|k| k.of.1 == top && k.of.0 == *f)
+        {
+            return std::sync::Arc::clone(kept);
+        }
+        let picks = ShapePicks::of(m, f);
+        let made = std::sync::Arc::new(Shaped { marks: marks(m, f, &picks), picks, of: (f.clone(), top) });
+        if let Ok(mut kept) = self.shape_kept.try_borrow_mut() {
+            *kept = Some(std::sync::Arc::clone(&made));
+        }
+        made
+    }
+
     /// The floor or flat roof being shaped: the one selected, while a Shape Editing tool is on.
     pub(crate) fn shaping(&self) -> Option<Id> {
         self.selected_shapeable().filter(|_| matches!(self.tool, Tool::ModifySubElements | Tool::AddPoint | Tool::AddSplitLine(_)))
@@ -417,12 +454,6 @@ impl BimApp {
         zs.iter().all(|z| (z - first).abs() < 0.5).then_some(first)
     }
 
-    /// How high `ends` lie on floor `f`'s top, as the Options Bar's Elevation reads them: one height, or the lowest and the
-    /// highest, `-30…-10`.
-    pub(crate) fn heights_text(&self, f: &Floor, ends: &[P2]) -> String {
-        heights_text(&self.session.model, f, ends, self.shape_base, 0.0)
-    }
-
     /// The Options Bar's Elevation as the selection reads it now.
     pub(crate) fn shape_refresh(&mut self) {
         if self.tool == Tool::ModifySubElements {
@@ -444,12 +475,16 @@ impl BimApp {
 
     /// The selected edges that are folding lines (`Model::shape_folds`): what Convert Lines would make split lines.
     pub(crate) fn shape_picked_folds(&self) -> Vec<(P2, P2)> {
+        // Asked at each frame, for a button: with no edge picked there is nothing to look for.
+        if !self.shape_picked.iter().any(|s| matches!(s, Sub::Edge(..))) {
+            return Vec::new();
+        }
         let Some((_, f)) = self.floor_selected() else { return Vec::new() };
-        let folds = self.session.model.shape_folds(&f);
+        let kept = self.kept_shape(&self.session.model, &f);
         self.shape_picked
             .iter()
             .filter_map(|s| match *s {
-                Sub::Edge(a, b) if folds.iter().any(|&(c, d)| Sub::Edge(c, d).same(Sub::Edge(a, b))) => Some((a, b)),
+                Sub::Edge(a, b) if kept.picks.folds.iter().any(|&((c, d), _)| Sub::Edge(c, d).same(Sub::Edge(a, b))) => Some((a, b)),
                 _ => None,
             })
             .collect()

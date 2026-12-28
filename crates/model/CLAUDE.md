@@ -12,7 +12,7 @@ no model, lower.
 
 - `model.rs`: elements, types, `Model::check` and the queries on it. `ids/revisions.rs`: runtime revision columns. `library.rs`: types, materials and
   objects as entries with ids and GUIDs. `lenient.rs`: what a file holds that this version doesn't know, left out. `derived.rs`, `rooms.rs`,
-  `bounds.rs`: what is worked out and kept.
+  `bounds.rs`: what is worked out and kept. `shaped.rs`: a shaped top (its triangulation, planes and pieces), kept by what it is made of.
 - `commands.rs`: what commands and rules share: an element as JSON (`element_json`, `element_fields`), numbering, motion.
 - `parameters.rs`, `shared_parameters.rs`: project parameters' kinds, scopes and values ([parameters](../../docs/areas/parameters.md)).
   `project_info.rs`: the project's information. `classification.rs`: classification tables ([classification](../../docs/areas/classification.md)).

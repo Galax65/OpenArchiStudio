@@ -942,6 +942,8 @@ pub struct BimApp {
     pub(crate) shape_label_edit: Option<(P2, String)>,
     /// Where the plan drew the shape's height labels, last frame: a click there is the label's, not the tool's.
     pub(crate) shape_label_rects: Vec<egui::Rect>,
+    /// What the floor being shaped has to pick and to mark ([`BimApp::kept_shape`]).
+    pub(crate) shape_kept: std::cell::RefCell<Option<Arc<shape::Shaped>>>,
     shaft_top: Option<Option<Id>>,
     shaft_height: String,
     /// The Mass tool's top, as the Shaft tool's.
@@ -2152,6 +2154,7 @@ impl BimApp {
             shape_label_edit: None,
             shape_picked: Vec::new(),
             shape_label_rects: Vec::new(),
+            shape_kept: std::cell::RefCell::default(),
             shaft_top: None,
             shaft_height: units.length(3000.0),
             mass_top: None,
