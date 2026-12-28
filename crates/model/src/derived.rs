@@ -731,6 +731,8 @@ pub struct Derived {
     plans: Mutex<Option<KeptPlans>>,
     /// Each schedule's table, with the token and version of the elements it is of.
     tables: Mutex<Option<KeptTables>>,
+    /// The schedules' rows, brought up to date by what an edit reaches ([`crate::schedule::rows`]): the model's copies share them.
+    schedules: Arc<crate::schedule::rows::Store>,
     pierced: Mutex<PiercedSlabs>,
     /// Each dimension's direction and where its references stand along it ([`crate::model::Model::stations`]), with what they
     /// were found from: a snap asks every dimension of the view at each move of the pointer.
@@ -987,6 +989,11 @@ impl Derived {
             *now = Some((token, version, m.types.identity(), m.objects.identity(), m.materials.identity(), made));
         }
         made
+    }
+
+    /// The schedules' rows kept, the model's copies' too.
+    pub(crate) fn schedules(&self) -> Arc<crate::schedule::rows::Store> {
+        Arc::clone(&self.schedules)
     }
 
     /// What `make` finds of the table of `key`'s schedule, kept until the elements change.
@@ -1296,6 +1303,13 @@ impl Derived {
     }
 }
 
+impl Derived {
+    /// A copy's, sharing no schedules' rows: for a model kept among them, to compare later ones with.
+    pub(crate) fn apart(&self) -> Derived {
+        Derived { schedules: Default::default(), snap_far: Default::default(), parent_looks: Vec::new(), ..self.clone() }
+    }
+}
+
 impl Clone for Derived {
     /// For the model's copy: what it starts from, this one's lookup. It is the copy's to bring up to date, if its elements
     /// were cloned from the elements this lookup is of, as they were then.
@@ -1311,6 +1325,7 @@ impl Clone for Derived {
             model_box: Mutex::new(None),
             plans: Mutex::new(None),
             tables: Mutex::new(None),
+            schedules: Arc::clone(&self.schedules),
             pierced: Mutex::default(),
             anchors: Mutex::new(None),
             level_tags: Mutex::new(None),

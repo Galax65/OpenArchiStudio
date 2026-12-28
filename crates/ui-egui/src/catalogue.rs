@@ -10,7 +10,7 @@ use openarchistudio_core::{
 use serde_json::Value;
 use std::sync::{Arc, Weak};
 
-type Input = (Arc<Model>, Schedule);
+type Input = (Arc<Model>, Option<Id>, Schedule);
 type Output = Result<Arc<Table>, String>;
 
 /// Keep a single interactive result for the active snapshot. A change to a
@@ -20,6 +20,10 @@ pub(super) struct Calculation {
     key: Option<(Weak<Model>, crate::Sheet)>,
     worker: Option<crate::view_worker::Latest<Input, Output>>,
     result: Option<Output>,
+    /// The schedule that `result` is of.
+    of: Option<Schedule>,
+    /// The table before an edit, shown until the next is made, and the schedule it is of.
+    before: Option<(Schedule, Arc<Table>)>,
 }
 
 impl Calculation {
@@ -31,6 +35,7 @@ impl Calculation {
         self.key.as_ref().is_some_and(|(active, view)| *view == sheet && active.ptr_eq(&Arc::downgrade(m)))
     }
 
+    /// The table to show; while it is made ([`Calculation::pending`]), the one before the edit, or none.
     pub(super) fn table(&mut self, ui: &Ui, m: &Arc<Model>, sheet: crate::Sheet, id: Option<Id>, sc: &Schedule) -> Option<Output> {
         if cfg!(target_arch = "wasm32") || m.elements.len() < 256 {
             return Some(schedule::table_kept(m, id, sc));
@@ -42,25 +47,32 @@ impl Calculation {
         let worker = self.worker.get_or_insert_with(|| {
             let ctx = ui.ctx().clone();
             crate::view_worker::Latest::new(
-                |(model, spec): Input, cancel| {
+                |(model, id, spec): Input, cancel| {
                     if cancel.cancelled() {
                         return None;
                     }
-                    let result = schedule::table(&model, &spec).map(Arc::new);
+                    let result = schedule::table_kept(&model, id, &spec);
                     (!cancel.cancelled()).then_some(result)
                 },
                 move || ctx.request_repaint(),
             )
         });
         if changed {
-            self.result = None;
+            let same = self.key.as_ref().is_some_and(|(_, view)| *view == sheet);
+            if let Some(Ok(table)) = self.result.take() {
+                self.before = Some((self.of.take().unwrap_or_default(), table));
+            }
+            self.before.take_if(|(of, _)| !same || of != sc);
+            self.of = Some(sc.clone());
             self.key = Some((Arc::downgrade(m), sheet));
-            worker.request((Arc::clone(m), sc.clone()));
+            worker.request((Arc::clone(m), id, sc.clone()));
         }
         self.result = if let Some(error) = worker.start().err().or_else(|| worker.take_error()) { Some(Err(error)) } else { worker.take() };
         if self.result.is_none() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(75));
+            return self.before.as_ref().map(|(_, table)| Ok(Arc::clone(table)));
         }
+        self.before = None;
         self.result.clone()
     }
 }

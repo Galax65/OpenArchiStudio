@@ -8687,9 +8687,15 @@ impl BimApp {
             let ground = ui.interact(ui.max_rect(), ui.id().with("schedule menu"), egui::Sense::click());
             context::menu(&ground, &groups, &levels, &mut chosen);
             let name = self.view_name(self.sheet);
-            ui.label(RichText::new(&name).heading());
+            let result = self.calculation.table(ui, &self.session.model, self.sheet, id, &sc);
+            let heading = ui.label(RichText::new(&name).heading()).rect;
+            // The table of before the last edit stays while the next is made.
+            if result.is_some() && self.calculation.pending(&self.session.model, self.sheet) {
+                let at = Rect::from_center_size(pos2(heading.right() + 18.0, heading.center().y), vec2(16.0, 16.0));
+                ui.place(at, egui::Spinner::new());
+            }
             ui.add_space(8.0);
-            let Some(result) = self.calculation.table(ui, &self.session.model, self.sheet, id, &sc) else {
+            let Some(result) = result else {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(t("Working…"));
@@ -8731,7 +8737,9 @@ impl BimApp {
                         Some(true) => Some(style.visuals.selection.bg_fill.gamma_multiply(0.5)),
                         _ => (row % 2 == 1).then_some(style.visuals.faint_bg_color),
                     };
-                    let mut pick = |ui: &mut Ui, index: usize, rect: Rect, ids: Vec<Id>| {
+                    let mut pick = |ui: &mut Ui, index: usize, rect: Rect, mut ids: Vec<Id>| {
+                        // The table of before an edit may list what it deleted.
+                        ids.retain(|id| self.session.model.elements.contains_key(*id));
                         let row = ui.interact(rect, ui.id().with(("schedule row", index)), Sense::click());
                         if row.hovered() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

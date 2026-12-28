@@ -608,7 +608,8 @@ says whether it drew the exact picture, and the 3D view asks for frames until it
 (`past_a_frame_s_budget_the_view_stands_in_while_moving_and_settles_on_the_exact_picture`).
 After an edit the 3D view's worker brings the last scene up to date (`Scene::update`, `view3d/update.rs`) instead of making it whole: the
 triangles of what the edit touched are made again, with what points at it either way, what touches it (its box grown a little) and, for a
-wall, the walls whose location lines come within the thickest wall of it, round after round from each element that came out otherwise;
+wall, the walls whose location lines come within the thickest wall of it, round after round from each element that came out otherwise
+(`view3d/again.rs`, which the sections and the schedules ask too);
 every other element's run of triangles (`Scene::spans`), planes, faces and normals is kept. A plane is numbered against the planes the
 scene found before (`PlaneTable`), a curve by its element alone (`local_curves`), a copy by the shape its key names (`ShapeKey`). An edit
 of the library or the project's settings, or one that touches a quarter of the elements, is the whole scene again. `Scene::new` stays the

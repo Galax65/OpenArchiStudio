@@ -4,10 +4,10 @@ use openarchistudio_core::testing::random::Dice;
 use openarchistudio_core::testing::random::edit;
 use openarchistudio_core::view3d::AZIMUTH;
 use openarchistudio_core::view3d::ELEVATION;
+use openarchistudio_core::view3d::MadeAgain;
 use openarchistudio_core::view3d::P3;
 use openarchistudio_core::view3d::Scene;
 use openarchistudio_core::view3d::Tri;
-use openarchistudio_core::view3d::update::*;
 use serde_json::Value;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -386,7 +386,7 @@ fn an_edit_makes_again_what_it_touched_not_the_model() {
     let scene = Scene::new(&s.model);
     let before = Arc::clone(&s.model);
     let wall = of(&s, "wall").into_iter().find(|w| s.execute("move", &json!({"ids": [w], "by": [0, 200]})).is_ok()).unwrap();
-    let Made::Some(made) = scene.made_again(&before, &s.model, &|| false) else { panic!("the whole scene made again") };
+    let MadeAgain::Some(made) = scene.made_again(&before, &s.model, &|| false) else { panic!("the whole scene made again") };
     let all = s.model.elements.len();
     assert!(made.contains_key(&wall));
     assert!(made.len() * 20 < all, "{} of {all} made again", made.len());
@@ -421,7 +421,7 @@ fn update_speed() {
         s.model.lookup();
         let t = Instant::now();
         let made = match scene.made_again(&before, &s.model, &|| false) {
-            Made::Some(m) => m.len(),
+            MadeAgain::Some(m) => m.len(),
             _ => usize::MAX,
         };
         let found = t.elapsed().as_secs_f64();

@@ -7881,6 +7881,7 @@ mod ribbon_fit;
 mod rooms;
 mod run_script_shortcut;
 mod scale;
+mod schedules;
 mod scope_boxes;
 mod section_box;
 mod shape3d;

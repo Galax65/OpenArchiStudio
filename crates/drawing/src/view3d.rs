@@ -35,11 +35,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::OnceLock;
-pub use update::Kept;
-pub use update::Made as MadeAgain;
-pub use update::Reach;
-pub use update::draws;
-pub use update::made_again;
 
 pub mod background;
 

@@ -46,8 +46,9 @@ no model, lower.
   `elevation.rs`, `elevation_types.rs`, `headings.rs`, `grids.rs`, `view_range.rs`, `underlay.rs`, `background_grid.rs`, `drawing_plane.rs`.
   Area: [views and graphics](../../docs/areas/views-and-graphics.md).
 - `snap.rs`: where a picked point lands. `align.rs`: pickable alignment edges. `chain.rs`: tangent chains. `draw.rs`: the Draw panel's shapes. `scale.rs`: Scale.
-- `schedule.rs`: [schedules](../../docs/areas/schedules.md); `table.rs`: tables, legends and note blocks. `titleblock.rs`: title blocks. `symbol_set.rs`: plan symbols
+- `schedule.rs`: [schedules](../../docs/areas/schedules.md); `schedule/rows.rs`: their rows, kept between edits; `schedule/edits.rs`: what an edit reaches as they
+  read it. `table.rs`: tables, legends and note blocks. `titleblock.rs`: title blocks. `symbol_set.rs`: plan symbols
   loaded on demand (`data/iec-60617-symbols.json`). `browser.rs`, `printset.rs`: the browser's organization, print sets. `cad.rs`: the drawings a
-  project holds. `link.rs`: what a link is. `view3d.rs`: elements' solids. `favorites.rs`, `shortcuts.rs`.
+  project holds. `link.rs`: what a link is. `view3d.rs`: elements' solids; `view3d/again.rs`: which of them an edit reaches. `favorites.rs`, `shortcuts.rs`.
 
 Test: `cargo verify model`, with part of a module's name to filter.

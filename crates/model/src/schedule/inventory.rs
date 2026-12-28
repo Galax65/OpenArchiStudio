@@ -406,14 +406,13 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
     }
 }
 
-pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, Value)> {
+pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule, among: Option<&super::rows::Among>) -> Vec<(Id, &'a Element, Value)> {
     let names = sc.fields.iter().map(|f| &f.name).chain(sc.filters.iter().map(|f| &f.field)).chain(sc.sort.iter().map(|s| &s.field));
     let measure = sc.fields.iter().any(|f| f.formula.is_some())
         || names
             .into_iter()
             .any(|n| FIELDS.iter().any(|(name, _, from)| n == name && matches!(from, From::Inventory(_, "area" | "volume"))));
-    let mut out = Vec::new();
-    for (&id, e) in m.elements.iter() {
+    let one = |(id, e): (Id, &'a Element)| {
         if !matches!(
             e,
             Element::Wall(_)
@@ -435,26 +434,15 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
                 | Element::Toposolid(_)
                 | Element::Room(_)
         ) {
-            continue;
+            return None;
         }
         let mut j = json!({"id": id, "mark": mark(e), "level": m.level_of(e), "category": m.language.word(category(e)),
             "material": material(m, e)});
         dimensions(m, id, e, &mut j);
-        out.push((id, e, j));
-    }
-    if measure {
-        // Preserve row and reduction order. Only independent geometry
-        // queries run concurrently on the bounded modelling workers.
-        if out.len() >= 128
-            && let Some(pool) = crate::view3d::render_pool()
-        {
-            use rayon::prelude::*;
-            pool.install(|| out.par_iter_mut().for_each(|(id, e, j)| measures(m, *id, e, j)));
-        } else {
-            for (id, e, j) in &mut out {
-                measures(m, *id, e, j);
-            }
+        if measure {
+            measures(m, id, e, &mut j);
         }
-    }
-    out
+        Some((id, e, j))
+    };
+    super::rows::each(super::rows::elements(m, among.map(|a| &a.ids)), one).into_iter().flatten().collect()
 }

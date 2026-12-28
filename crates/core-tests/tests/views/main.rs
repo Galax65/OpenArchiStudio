@@ -51,6 +51,7 @@ mod render_section_again_card_tests;
 mod render_tests;
 mod scale_tests;
 mod scene_memory_tests;
+mod schedule_rows_tests;
 mod schedule_tests;
 mod section_box_tests;
 mod section_dimension_tests;

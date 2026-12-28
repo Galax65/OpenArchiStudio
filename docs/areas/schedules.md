@@ -57,7 +57,21 @@ ending `.xlsx`, as a workbook of one sheet (`schedule::to_xlsx` over `xlsx.rs`, 
 A **material takeoff** is a schedule of `of: "takeoff"` with its own `Takeoff` spec (`takeoff.rs`): it lists not elements but
 the layers of their types, as materials with an area, a volume and a mass, with waste, grouped by material, layer or type
 ([quantities](quantities.md#material-takeoff)). It is no schedule's fields, filters or sort (`schedule::check` refuses them),
-and it is worked out from the model each time it is drawn, never kept.
+and it is kept only while nothing built and no setting of the project changes.
+
+A table's rows are kept between edits (`schedule/rows.rs`, after BIMCraft's, MIT, commits 6d0a16ba7932, 780067904, 8e0ddff99
+and 2d796ef4d): an edit makes again the rows it reaches, puts them back in their order, and sums and groups again.
+`schedule/edits.rs` keeps a step for each edit, an undo too, shared by the model's copies: what it changed, what points at that,
+through others too, and what that points at. A field says what else it reads (`edits::reads`): the rooms round it, or solids, which
+reach as far as they do for the 3D view (`view3d/again.rs`), each body told from the one before by its faces. **A field not known to read
+less reads everything built**: after an edit of anything built its schedule is made whole. So is every schedule after an edit of a
+type, a material, an object, a level's height or a setting of the project; what is only drawn (a view, a note, a dimension)
+reaches no row but its own. A new field needs its line in `edits::field` or `edits::key` only to be quick. Rows are made on every
+core. Where tests hold the twins, `table_kept` compares each table it brings up to date with the one made whole, and
+`schedule_rows_tests.rs` edits a tower at random under a schedule for each field of each category.
+
+The desktop makes a big project's table on a worker (`catalogue.rs`) and leaves the one before on screen, with a spinner by its name, until
+the next is made.
 
 A click anywhere on a row picks every element the row lists (a grouped row lists several); the selection is the model's, so
 every open view — plan, section, elevation, 3D, in tabs, split, tile or floating — shows it, and in tile one click both

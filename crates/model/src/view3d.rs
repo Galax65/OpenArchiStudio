@@ -19,6 +19,14 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
+pub mod again;
+pub use again::Kept;
+pub use again::Made as MadeAgain;
+pub use again::Reach;
+pub use again::draws;
+pub use again::made_again;
+pub use again::made_again_of;
+
 pub mod background;
 
 pub mod document;
@@ -1155,8 +1163,13 @@ pub fn lazy_solids(m: &Model, id: Id, e: &Element, components: &mut crate::compo
 /// Surface quantities share the visible model's face names. Suppress the
 /// two sides of a slab tessellation seam before assigning any paint.
 pub(crate) fn construction_faces(m: &Model, id: Id, e: &Element) -> Vec<(&'static str, [P3; 3])> {
+    construction_faces_in(m, id, e, None)
+}
+
+/// [`construction_faces`], the walls round it found through `index`.
+pub(crate) fn construction_faces_in(m: &Model, id: Id, e: &Element, index: Option<&walls::Index>) -> Vec<(&'static str, [P3; 3])> {
     let mut tris = Vec::new();
-    for solid in solids_in(m, &[(id, e)], None) {
+    for solid in solids_in(m, &[(id, e)], index) {
         // The clearance drawn over a stair checks headroom. It has no
         // construction volume or surfaces to paint, even in a view showing it.
         if matches!(e, Element::Stair(_)) && solid.part() as u8 == stairs::PartKind::Headroom.tag() {
