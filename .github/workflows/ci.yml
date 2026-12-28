@@ -54,7 +54,8 @@ jobs:
           - { name: Windows, runner: windows-latest, timeout: 150,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
           # 150 for macOS: on 2026-12-14 a green run took 119 minutes 45 seconds, and the next, on a runner that took 76 minutes to
           # compile, was cut off at 120 in the desktop's tests with none failing.
-          - { name: macOS, runner: macos-15, timeout: 150,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
+          # 180: the first run on a new cache key compiles all the dependencies, optimised.
+          - { name: macOS, runner: macos-15, timeout: 180,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
     steps:
       - uses: actions/checkout@v4
 
@@ -89,6 +90,8 @@ jobs:
       # branch runs reuse it without filling the repository's 10 GB of caches with a copy each.
       - uses: Swatinem/rust-cache@v2
         with:
+          # The settings of ci/fast-build.toml, which the key doesn't read: another word for another build of the dependencies.
+          key: fast
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Format

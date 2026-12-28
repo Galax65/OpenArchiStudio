@@ -1,11 +1,37 @@
-# Read by the Windows and macOS jobs' `cargo test` (`--config ci/fast-build.toml`, in ci.yml). The workspace's own crates are built
-# without debug info: openarchistudio-core is optimised even in a debug build, and on those runners its debug info made the compile the
-# longest part of the job (macOS: 3 cores and 7 GB).
+# Read by the test job's `cargo test` on all three systems (`--config ci/fast-build.toml`, in ci.yml), and by every local build
+# (crates/verify), which reads ci/local-tests.toml after it.
 #
-# Only the workspace's crates are named, one by one. A `[profile.dev.package."*"]` entry, or a `[profile.dev]` one, also changes the
-# debug info of the build scripts and proc macros, and with it the fingerprint of nearly every dependency, so the build cache main
-# saves would no longer fit and all of them would compile again (163 crates did, on Windows). The Scripts job checks that every
-# crate of the workspace is named here.
+# - No debug info. openarchistudio-core is optimised even in a debug build, and on the runners its debug info made the compile the
+#   longest part of the job (macOS: 3 cores and 7 GB).
+# - Every dependency optimised, as local tests have had them: they are built once and then restored from the cache, and the window's
+#   thousands of tests lay out and draw through them. After BIMCraft's 49d4ccf3a, which measured it on its own Linux runner: the
+#   window's tests 31.6 minutes before and 7.7 after, the core's 15.5 and 11, the cache entry 2.5 GB and 0.85. Not measured on ours.
+#
+# Both change the fingerprint of nearly every dependency, of the build scripts and of the procedural macros, so a cache saved before
+# them doesn't fit and all of them compile once. The cache's key is made of the lockfile and the toolchain, not of this file: change
+# ci.yml's `key` with a change of these two. The workspace's crates are named one by one all the same, which the Scripts job checks: a
+# new one can't slip in with debug info should the entries above ever be taken out.
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# But for the plugins' interpreter. BIMCraft's Windows job (d750b44badc1, wasmi 2.0.5, the MSVC toolchain) died of STATUS_ACCESS_VIOLATION
+# as soon as a plugin ran with it at opt-level 2, and never at 0. With the GNU toolchain neither 2.0.5 nor our 2.0.6 does, at
+# opt-level 2 with debug assertions or without, nor in the build that ships (docs/areas/plugins.md); the runners use MSVC. The tests run
+# tiny modules, so it costs them nothing.
+[profile.dev.package.wasmi]
+opt-level = 0
+
+[profile.dev.package.wasmi_collections]
+opt-level = 0
+
+[profile.dev.package.wasmi_core]
+opt-level = 0
+
+[profile.dev.package.wasmi_ir]
+opt-level = 0
 
 [profile.dev.package.openarchistudio]
 debug = 0
