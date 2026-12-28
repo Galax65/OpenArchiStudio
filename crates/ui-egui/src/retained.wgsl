@@ -82,15 +82,23 @@ fn fs_main_gamma_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
     return out_color_gamma;
 }
 
-// While a view zooms (motion.rs): a line's quad placed by its centre line, as wide as its pen at that zoom and at least as wide as
-// it says, its last pixel each side faded on screen, so it stays sharp at any scale. A fill's corners are only placed.
+// While a view zooms (motion.rs): a line's strip placed by its centre line, as wide as its pen at that zoom and at least as wide as
+// it says, its last pixel each side and past each end faded on screen, so it stays sharp at any scale. A fill's corners are only
+// placed.
 struct MotionOutput {
     @location(0) color: vec4<f32>,
     // How far across its line, and half how wide it is drawn, points; 0 and 0 for a fill.
     @location(1) across: f32,
     @location(2) half: f32,
+    // 1 along the line, falling to 0 a pixel past its ends.
+    @location(3) along: f32,
     @builtin(position) position: vec4<f32>,
 };
+
+// motion.rs's marks of a vertex.
+const FADES: u32 = 1u;
+const BEFORE: u32 = 2u;
+const PAST: u32 = 4u;
 
 @vertex
 fn vs_motion(
@@ -98,29 +106,38 @@ fn vs_motion(
     @location(1) a_out: vec2<f32>,
     @location(2) a_half: f32,
     @location(3) a_least: f32,
-    @location(4) a_fades: f32,
+    @location(4) a_how: u32,
     @location(5) a_color: u32,
 ) -> MotionOutput {
     var out: MotionOutput;
-    // A pattern's lines brought together lose as much of their ink (premultiplied, so all of the colour).
-    out.color = unpack_color(a_color) * mix(1.0, min(1.0, r_locals.k), a_fades);
+    // A pattern's lines brought more than twice as near each other lose as much of their ink (premultiplied, so all of the
+    // colour): the exact drawing leaves out those less than a pixel apart.
+    out.color = unpack_color(a_color) * select(1.0, min(1.0, 2.0 * r_locals.k), (a_how & FADES) != 0u);
     let fade = 1.0 / r_locals.pixels_per_point;
     let half = max(a_half * r_locals.k, abs(a_least));
     let reach = select(half + fade, 0.0, a_least == 0.0);
-    let at = a_pos * r_locals.k + r_locals.moved + a_out * reach;
+    // Past an end: along the line, which is square to the way across it.
+    let past = select(0.0, 1.0, (a_how & BEFORE) != 0u) - select(0.0, 1.0, (a_how & PAST) != 0u);
+    let across = a_out * sign(a_least);
+    let at = a_pos * r_locals.k + r_locals.moved + a_out * reach + vec2<f32>(across.y, -across.x) * past * fade;
+    out.along = 1.0 - abs(past);
     out.across = reach * sign(a_least);
     out.half = select(half, -1.0, a_least == 0.0);
     out.position = vec4<f32>(2.0 * at.x / r_locals.screen_size.x - 1.0, 1.0 - 2.0 * at.y / r_locals.screen_size.y, 0.0, 1.0);
     return out;
 }
 
-// How much of the pixel the line covers: all within its half width, fading to none a pixel past it. A fill covers all of it.
+// How much of the pixel the line covers: all within its half width, fading to none a pixel past it. One thinner than a pixel is a
+// ridge a pixel each side, as faint as it is thin, as egui draws it. A fill covers all of it.
 fn motion_cover(in: MotionOutput) -> f32 {
     if in.half < 0.0 {
         return 1.0;
     }
     let ppp = r_locals.pixels_per_point;
-    return clamp((in.half - abs(in.across)) * ppp + 0.5, 0.0, 1.0);
+    let wide = in.half * 2.0 * ppp;
+    let across = abs(in.across) * ppp;
+    let cover = select(clamp(wide * 0.5 - across + 0.5, 0.0, 1.0), wide * max(0.0, 1.0 - across), wide < 1.0);
+    return cover * in.along;
 }
 
 @fragment

@@ -63,8 +63,8 @@ startup, tags) is [the desktop](../../docs/areas/desktop.md).
 
 ## The 2D canvas on the card
 
-While a view zooms, `retained.rs` draws the kept drawing's motion mesh (`motion.rs`: each line a quad round its centre line, as
-wide as the exact drawing at that zoom would make it, its last pixel faded on screen) rather than egui's triangles scaled, which blurred; a pan alone, and a view once still, draw egui's own triangles, exact. The motion mesh is made from the same shapes as the
+While a view zooms, `retained.rs` draws the kept drawing's motion mesh (`motion.rs`: each line a strip round its centre line, its corners joined as egui joins them, as
+wide as the exact drawing at that zoom would make it, its last pixel faded on screen; a test holds its ink to the exact drawing's) rather than egui's triangles scaled, which blurred; a pan alone, and a view once still, draw egui's own triangles, exact. The motion mesh is made from the same shapes as the
 triangles, so its colours and tints are theirs.
 
 A plan's triangles are egui's own, made once from `canvas::paint_to`'s shapes and kept on the card (`retained.rs`), so a frame that

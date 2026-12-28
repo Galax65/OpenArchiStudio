@@ -60,7 +60,7 @@ impl Pipeline {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 8, shader_location: 1 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 16, shader_location: 2 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 20, shader_location: 3 },
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 24, shader_location: 4 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 24, shader_location: 4 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 28, shader_location: 5 },
         ];
         let linear = format.is_srgb();
@@ -1223,6 +1223,43 @@ mod tests {
             });
             assert_eq!(home, back);
             assert_eq!(kept.built, 1);
+        }
+    }
+
+    /// While a view zooms its lines are as dark as egui draws them at that zoom: each segment of a letter or of an arc drawn past
+    /// both its ends, one over another, made dimensions blots until the exact drawing came.
+    #[test]
+    fn a_drawing_zoomed_has_the_ink_of_the_exact_drawing_there() {
+        let Some(card) = card() else { return };
+        let (m, level, view, _) = drawing();
+        let d = Arc::new(render::draw(&m, level, view));
+        let clip = Rect::from_min_max(pos2(0.0, 0.0), pos2(600.0, 420.0));
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let pipeline = Arc::new(Pipeline::new(&card.0, &card.1, format));
+        for ppp in [1.0, 1.5] {
+            let mut kept = Retained::default();
+            let start = Place::at(clip.min);
+            frame(&card, format, ppp, clip, |p, ctx| {
+                kept.paint(ctx, &pipeline, p, start, start.origin, &d, &[], None, false);
+            });
+            for k in [0.5, 0.8, 1.3, 2.0] {
+                // About its middle, as the wheel does there.
+                let at = Place { k, ..Place::at(start.origin + vec2(SIDE[0] as f32, SIDE[1] as f32) / 2.0 * (1.0 - k)) };
+                let moving = frame(&card, format, ppp, clip, |p, ctx| {
+                    assert!(kept.paint(ctx, &pipeline, p, at, start.origin, &d, &[], None, false));
+                });
+                let there = render::draw(&m, level, View { scale: view.scale * f64::from(k), ..view });
+                let exact = frame(&card, format, ppp, clip, |p, _| canvas::paint(p, start, &there, &[], None, false, &[]));
+                let ink = |pixels: &[u8]| pixels.chunks(4).map(|c| 255.0 - f64::from(c[1])).sum::<f64>();
+                let paper = frame(&card, format, ppp, clip, |_, _| ());
+                let (blank, moving_ink, exact_ink) = (ink(&paper), ink(&moving), ink(&exact));
+                let ratio = (moving_ink - blank) / (exact_ink - blank);
+                let off = moving.chunks(4).zip(exact.chunks(4)).filter(|(a, b)| a[1].abs_diff(b[1]) > 48).count();
+                let inked = exact.chunks(4).zip(paper.chunks(4)).filter(|(a, b)| a[1].abs_diff(b[1]) > 48).count();
+                assert!((0.97..1.03).contains(&ratio), "at {ppp} pixels a point, zoomed {k}: {ratio:.3} of the exact drawing's ink");
+                // What is left lies half a pixel off: a dash that begins elsewhere, a line egui rounds to a pixel.
+                assert!(off * 6 < inked, "at {ppp} pixels a point, zoomed {k}: {off} of {inked} pixels are far off");
+            }
         }
     }
 

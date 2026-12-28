@@ -1356,11 +1356,20 @@ pub(crate) fn paint_with_pens(
         // An indexed pen can replace the part tag. The glyphs still have counters.
         let part = if part == render::Part::Picture { part } else { render::Part::Text };
         for p in fallback {
-            paint_with_pens(put, clip, at, (p, owner, part), selected, hovered, thin, pictures);
+            // Its strokes grow with it. One finer than a pixel comes held to a pixel, so how much finer isn't known: it stays one,
+            // as it does in the exact drawing until its letters are far larger. Widened, small print zoomed in was bold.
+            let width = match p {
+                Prim::Line { width, .. } if !thin && *width > 1.0 => Some(width * at.k),
+                _ => None,
+            };
+            let pen = crate::motion::Pen { width, pattern: false };
+            paint_with_pens(&mut |shape, _| put(shape, pen), clip, at, (p, owner, part), selected, hovered, thin, pictures);
         }
         return;
     }
     let width = match prim {
+        // A tag's and a room's lettering is as wide on screen at any zoom.
+        Prim::Line { .. } if part == render::Part::Text => None,
         Prim::Line { width, .. } => Some(if thin { 0.0 } else { width * at.k }),
         _ => None,
     };

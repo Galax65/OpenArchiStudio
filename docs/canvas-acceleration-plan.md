@@ -123,14 +123,17 @@ the plan makes its triangles again on the interface's thread. Without a card, fr
 Zooming showed the last triangles scaled until a worker's drawing came: egui bakes a line's width and its one-pixel fade into
 its triangles, so at four times a hairline was four pixels wide and blurred four more each side, for as long as the wheel turned
 on a big plan. The research is in [sharp zoom](sharp-zoom-research.md). Now `retained.rs` keeps a second mesh of the same shapes
-(`motion.rs`): each line a quad round its centre line, its one-pixel fade worked out in the shader on screen. A frame that zooms
+(`motion.rs`): each line a strip round its centre line, joined at its corners as egui joins them, its one-pixel fade worked out in the shader on
+screen. (A quad to each segment, drawn past both its ends, laid a letter's strokes one over another: a zoomed plan's dimensions were
+blots.) A frame that zooms
 draws it; a frame that only pans, and the view once still, draw egui's own triangles as before, so what this plan holds the pixels
 to is unchanged.
 
 At first every line kept the width it was drawn with, and a plan zoomed out was a blot of bold lines until its exact drawing
 came. Since 2026-12-28 a line is as wide as the exact drawing at that zoom would make it: its pen's width on paper by the zoom, at
-least a pixel, both by `canvas::on_screen`. The edges of lettering keep a width of their own, and a pattern's lines, which a zoom out
-brings together, lose as much of their ink, so a hatch keeps its tone.
+least a pixel, both by `canvas::on_screen`. A tag's lettering is as wide at any zoom, a note's strokes widen with it once they are
+past a pixel, and a pattern's lines lose ink only once a zoom out has brought them more than twice as near.
+`a_drawing_zoomed_has_the_ink_of_the_exact_drawing_there` compares the two, at half to twice the size: within 3% of the ink.
 
 ## Status
 
