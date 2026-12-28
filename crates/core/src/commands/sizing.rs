@@ -1491,8 +1491,15 @@ pub(super) fn network(s: &mut Session, p: &Value) -> R {
         Joint::RunSide { run } => json!({"pipe": run, "along": true}),
         Joint::Connector { element, index, domain } => json!({"component": element, "connector": index, "domain": domain}),
     };
-    let nodes: Vec<Value> =
-        n.nodes.iter().map(|x| json!({"at": round(x.at), "joins": x.joints.iter().map(joint).collect::<Vec<_>>()})).collect();
+    let nodes: Vec<Value> = n
+        .nodes
+        .iter()
+        .map(|x| {
+            let mut node = json!({"at": round(x.at)});
+            node["joins"] = Value::Array(x.joints.iter().map(joint).collect());
+            node
+        })
+        .collect();
     let edges: Vec<Value> = n
         .edges
         .iter()
@@ -1504,7 +1511,15 @@ pub(super) fn network(s: &mut Session, p: &Value) -> R {
     let groups: Vec<Value> = n.groups.iter().map(|g| json!({"elements": g.elements, "systems": g.systems, "domains": g.domains})).collect();
     let warnings: Vec<Value> =
         n.warnings.iter().map(|w| json!({"kind": w.kind, "at": w.at.map(round), "elements": w.elements, "message": w.message})).collect();
-    Ok(json!({"nodes": nodes, "edges": edges, "groups": groups, "open": n.open, "warnings": warnings}))
+    // Move the already encoded arrays into the reply. Serializing them again
+    // held two copies of every pipe, node and connector at query size.
+    let mut reply = json!({});
+    reply["nodes"] = Value::Array(nodes);
+    reply["edges"] = Value::Array(edges);
+    reply["groups"] = Value::Array(groups);
+    reply["open"] = json!(n.open);
+    reply["warnings"] = Value::Array(warnings);
+    Ok(reply)
 }
 
 pub(super) fn load_points(s: &mut Session, p: &Value) -> R {

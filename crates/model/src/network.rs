@@ -15,7 +15,6 @@ use crate::model::Model;
 use crate::object::Category;
 use crate::object::ConnectorKind;
 use crate::object::Domain;
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 
@@ -219,6 +218,13 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
     let mut grid: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::new();
     for (i, (p, _)) in points.iter().enumerate() {
         let (x, y, z) = cell(*p, tol);
+        // Consecutive runs usually share an endpoint. Its representative has
+        // already joined every neighbour and stays in the grid for future ones.
+        // Only exact coincidence can skip the search: tolerance is transitive.
+        if let Some(&j) = grid.get(&(x, y, z)).and_then(|cell| cell.iter().find(|&&j| points[j].0 == *p)) {
+            sets.join(i, j);
+            continue;
+        }
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
@@ -234,18 +240,21 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
         }
         grid.entry((x, y, z)).or_default().push(i);
     }
-    let mut node_of: BTreeMap<usize, usize> = BTreeMap::new();
+    drop(grid);
     let mut nodes: Vec<Node> = Vec::new();
     let mut at_point = vec![0; points.len()];
     for (i, (p, j)) in points.iter().enumerate() {
         let root = sets.find(i);
-        let n = *node_of.entry(root).or_insert_with(|| {
+        // Sets::join keeps the least index. The representative is visited first.
+        if i == root {
+            at_point[i] = nodes.len();
             nodes.push(Node { at: *p, joints: Vec::new() });
-            nodes.len() - 1
-        });
-        nodes[n].joints.push(j.clone());
-        at_point[i] = n;
+        } else {
+            at_point[i] = at_point[root];
+        }
+        nodes[at_point[i]].joints.push(j.clone());
     }
+    drop(sets);
     // A node on a pipe's length, away from its ends, splits it: found through a coarse grid of the pipes in plan. The squares
     // are counted before any is filled, so pipes that would fill too many are refused before they take the memory.
     let spans: Vec<Option<[i64; 4]>> = runs.iter().map(|(_, a, b, _, _, _)| squares(*a, *b, tol)).collect();
@@ -291,10 +300,10 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
         }
     }
     // Each pipe from its start through the nodes on it to its end; each fitting from its first connector to the others.
-    let mut edges = Vec::new();
+    let mut edges = Vec::with_capacity(runs.len());
     for (k, (id, a, b, _, _, ends)) in runs.iter().enumerate() {
         let (first, last) = (at_point[*ends], at_point[*ends + 1]);
-        let mut stops: Vec<(f64, usize)> = sides[k].clone();
+        let mut stops = std::mem::take(&mut sides[k]);
         stops.sort_by(|x, y| x.0.total_cmp(&y.0));
         let len = dist(*a, *b);
         let mut prev = (0.0, first);
@@ -313,16 +322,18 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
     for e in &edges {
         joined.join(e.from, e.to);
     }
-    let mut group_of: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut group_of = vec![0; nodes.len()];
     let mut members: Vec<Gathered> = Vec::new();
     let system_of: HashMap<Id, &str> = runs.iter().map(|(id, _, _, _, s, _)| (*id, s.as_str())).collect();
     for (n, node) in nodes.iter().enumerate() {
         let root = joined.find(n);
-        let g = *group_of.entry(root).or_insert_with(|| {
+        if n == root {
+            group_of[n] = members.len();
             members.push(Default::default());
-            members.len() - 1
-        });
-        let entry = &mut members[g];
+        } else {
+            group_of[n] = group_of[root];
+        }
+        let entry = &mut members[group_of[n]];
         entry.3.push(n);
         for j in &node.joints {
             entry.0.insert(j.element());
@@ -365,7 +376,7 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
         }
     }
     for (n, node) in nodes.iter().enumerate() {
-        if !keep[group_of[&joined.find(n)]] {
+        if !keep[group_of[n]] {
             continue;
         }
         let on: Vec<Id> = node.joints.iter().filter_map(|j| if let Joint::RunSide { run } = j { Some(*run) } else { None }).collect();
@@ -394,7 +405,7 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
     }
     let mut seen_drop = BTreeSet::new();
     for (n, node) in nodes.iter().enumerate() {
-        let g = group_of[&joined.find(n)];
+        let g = group_of[n];
         if !keep[g] || !members[g].2.contains(&Domain::Waste) {
             continue;
         }
@@ -424,7 +435,7 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
             }
         }
     }
-    let open = (0..nodes.len()).filter(|&n| keep[group_of[&joined.find(n)]] && nodes[n].joints.len() == 1).collect();
+    let open = (0..nodes.len()).filter(|&n| keep[group_of[n]] && nodes[n].joints.len() == 1).collect();
     let groups = members
         .into_iter()
         .zip(keep)
