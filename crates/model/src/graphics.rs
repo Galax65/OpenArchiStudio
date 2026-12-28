@@ -33,7 +33,7 @@ mod category_tests;
 /// The categories a plan, a section or a 3D view draws, and so may hide and override: those of the
 /// model, then those of the annotation. An object component is of its object's category (see [`COMPONENTS`]); `component`, which
 /// names them all, is no row of its own (see [`COMPONENT`]).
-pub const MODEL: [&str; 51] = [
+pub const MODEL: [&str; 52] = [
     "wall",
     "floor",
     "ceiling",
@@ -84,6 +84,7 @@ pub const MODEL: [&str; 51] = [
     "railing",
     "roof",
     "shell",
+    "morph",
     "site",
 ];
 

@@ -39,6 +39,7 @@ mod lifecycle_tests;
 mod loads_tests;
 mod material_tests;
 mod mep_tests;
+mod morph_tests;
 mod nbr5410_tests;
 mod network_tests;
 mod openings_past_top_tests;

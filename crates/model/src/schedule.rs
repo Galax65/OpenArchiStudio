@@ -687,6 +687,27 @@ const OWN: &[(&str, usize, &[Own])] = &[
         ],
     ),
     (
+        "morph",
+        5,
+        &[
+            ID,
+            LEVEL,
+            AREA,
+            VOLUME,
+            OFFSET,
+            (msg!("Material"), Kind::Text, From::Material),
+            COUNT,
+            (msg!("Faces"), Kind::Number, From::Key("faces")),
+            (msg!("Edges"), Kind::Number, From::Key("edges")),
+            (msg!("All Surfaces"), Kind::Text, From::Faces),
+            (msg!("Surface Area"), Kind::Area, From::Faces),
+            (msg!("Net Volume"), Kind::Volume, From::Faces),
+            PHASE_CREATED,
+            PHASE_DEMOLISHED,
+            DESIGN_OPTION,
+        ],
+    ),
+    (
         "roof",
         4,
         &[
@@ -1638,6 +1659,10 @@ impl Faces {
                     }
                 }
             }
+            Element::Morph(s) => {
+                out.names.extend(s.solids(m).into_iter().map(|p| p.material));
+                out.values.extend([("Surface Area", s.surface_area(m) / 1e6), ("Net Volume", s.volume(m) / 1e9)]);
+            }
             Element::Shell(s) => {
                 out.names.extend(s.solids(m).into_iter().map(|p| p.material));
                 out.values.extend([("Surface Area", s.surface_area(m) / 1e6), ("Net Volume", s.volume(m) / 1e9)]);
@@ -1881,6 +1906,9 @@ impl Row<'_> {
             "shell" => m.types.shell.get(ty).map(|t| &t.layers),
             _ => None,
         };
+        if let Element::Morph(s) = e {
+            return if s.material.is_empty() { Value::Null } else { Value::String(s.material.clone()) };
+        }
         let named = |l: &&crate::model::Layer| !l.material.trim().is_empty();
         let name = match layers {
             Some(ls) => ls

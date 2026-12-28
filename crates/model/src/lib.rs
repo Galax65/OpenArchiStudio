@@ -6,7 +6,7 @@
 pub use openarchistudio_parametric::curve_struct;
 pub use openarchistudio_parametric::{
     bcf, clipboard, cloud, crs, csg, curves, dxf, fixtures, font, geo, geom, inquiry, language, map, memory, mesh_in, odt, oracles, osm,
-    pat, pdf_in, pen, places, progress, shared, skeleton, step, survey, text, texture, triangulation, units, world, xlsx,
+    pat, pdf_in, pen, places, polyhedron, progress, shared, skeleton, step, survey, text, texture, triangulation, units, world, xlsx,
 };
 pub mod adaptive;
 pub mod align;
@@ -72,6 +72,7 @@ pub mod loads;
 pub mod massing;
 pub mod materials;
 pub mod model;
+pub mod morphs;
 pub mod nbr5410;
 pub mod network;
 pub mod object;

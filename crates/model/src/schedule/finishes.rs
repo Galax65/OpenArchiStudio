@@ -47,6 +47,7 @@ fn construction(e: &Element) -> bool {
         Element::Wall(_)
             | Element::Roof(_)
             | Element::Shell(_)
+            | Element::Morph(_)
             | Element::Floor(_)
             | Element::Column(_)
             | Element::StructuralColumn(_)
@@ -62,6 +63,13 @@ fn surfaces(m: &Model, id: Id, e: &Element, mut push: impl FnMut(&str, bool, [P3
             for t in part.tris {
                 push(name, name != part.material, t.map(|p| placement.place(p)));
             }
+        }
+        return;
+    }
+    if let Element::Morph(s) = e {
+        for part in s.solids(m) {
+            let name = paint(e, "all", &part.material);
+            part.tris.into_iter().for_each(|t| push(name, name != part.material, t));
         }
         return;
     }

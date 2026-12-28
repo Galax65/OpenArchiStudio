@@ -394,6 +394,7 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
             extra.insert("segments".into(), json!(segments));
         }
         Element::Shell(sh) => extra.extend(shell_measured(m, sh)),
+        Element::Morph(s) => extra.extend(morph_measured(m, s)),
         Element::Toposolid(t) => {
             let (lo, hi) = m.toposolid_range(t);
             let thickness = m.toposolid_thickness(t);
@@ -935,7 +936,17 @@ pub fn element_fields(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Value {
         put_quantities(&q, &mut extra);
         extra.insert("net_volume_m3".into(), json!(q.volume / 1e9));
     }
-    let mut v = serde_json::to_value(e).unwrap_or_default();
+    // A morph's body is what `morph_body` says, not a field to list.
+    let mut v = match e {
+        Element::Morph(s) => serde_json::to_value(Element::Morph(crate::morphs::Morph { body: Default::default(), ..s.clone() })),
+        e => serde_json::to_value(e),
+    }
+    .unwrap_or_default();
+    if matches!(e, Element::Morph(_))
+        && let Some(o) = v.as_object_mut()
+    {
+        o.remove("body");
+    }
     if let Some(o) = v.as_object_mut() {
         // Local overrides and evaluated values are different data. System
         // openings have a category type and no object or variant.
@@ -966,6 +977,24 @@ pub fn shell_measured(m: &Model, sh: &crate::shells::Shell) -> Map<String, Value
         out.insert("length".into(), json!(hundredth(crate::view3d::dot(*along, *along).sqrt())));
     }
     if let Some((bottom, top)) = sh.span(m) {
+        out.insert("bottom".into(), json!(hundredth(bottom)));
+        out.insert("top".into(), json!(hundredth(top)));
+    }
+    out
+}
+
+/// What a morph's command and its description say of it: how many faces, edges and corners it has, whether it is a solid, what it
+/// measures.
+pub fn morph_measured(m: &Model, s: &crate::morphs::Morph) -> Map<String, Value> {
+    let mut out = Map::new();
+    if let Some(q) = s.quantities(m) {
+        put_quantities(&q, &mut out);
+    }
+    out.insert("faces".into(), json!(s.body.faces.len()));
+    out.insert("edges".into(), json!(s.body.joins().len()));
+    out.insert("points".into(), json!(s.body.points.len()));
+    out.insert("solid".into(), json!(s.body.closed()));
+    if let Some((bottom, top)) = s.span(m) {
         out.insert("bottom".into(), json!(hundredth(bottom)));
         out.insert("top".into(), json!(hundredth(top)));
     }
@@ -1300,6 +1329,10 @@ pub fn transform(c: &str, m: &Model, mut e: Element, id: Id, mo: &Motion, with: 
         Element::Shell(sh) => {
             let (at, angle) = turned(f, sh.at, sh.angle);
             sh.stand(at, angle, mo.mirror);
+        }
+        Element::Morph(s) => {
+            let (at, angle) = turned(f, s.at, s.angle);
+            s.stand(at, angle, mo.mirror);
         }
         // A mirror image is the object's, flipped. A tilt is taken before `angle`, which the mirror reflects across its own
         // line, so what is left of it is a reflection across the object's x and z: its directions' y the other way.

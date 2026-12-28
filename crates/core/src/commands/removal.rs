@@ -182,6 +182,7 @@ pub(super) fn delete_indexed(s: &mut Session, p: &Value) -> R {
             }
             Some(Element::Roof(r)) => r.join.is_some_and(|g| gone.contains(&g)),
             Some(Element::Shell(x)) => x.solid_cuts.iter().any(|g| gone.contains(g)),
+            Some(Element::Morph(x)) => x.solid_cuts.iter().any(|g| gone.contains(g)),
             Some(Element::Beam(r)) => r.solid_cuts.iter().chain(&r.contacts).any(|g| gone.contains(g)),
             Some(Element::Floor(f)) => f.solid_cuts.iter().chain(&f.contacts).chain(&f.upward_cuts).any(|g| gone.contains(g)),
             // A railing loses the hosts that go, beyond the one it is made along.
@@ -289,6 +290,7 @@ pub(super) fn delete_indexed(s: &mut Session, p: &Value) -> R {
             }
             Some(Element::Roof(r)) if r.join.is_some_and(|g| gone.contains(&g)) => r.join = None,
             Some(Element::Shell(x)) => x.solid_cuts.retain(|g| !gone.contains(g)),
+            Some(Element::Morph(x)) => x.solid_cuts.retain(|g| !gone.contains(g)),
             Some(Element::View3D(v)) if v.work_plane.as_ref().is_some_and(|wp| wp.level.is_some_and(|l| gone.contains(&l))) => {
                 v.work_plane = None
             }
@@ -488,6 +490,10 @@ pub(super) fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
             Element::Column(col) | Element::StructuralColumn(col) => vec![&mut col.attach_top, &mut col.attach_base],
             Element::Roof(r) => vec![&mut r.join],
             Element::Shell(x) => {
+                x.solid_cuts.retain(|g| !gone.contains(g));
+                Vec::new()
+            }
+            Element::Morph(x) => {
                 x.solid_cuts.retain(|g| !gone.contains(g));
                 Vec::new()
             }

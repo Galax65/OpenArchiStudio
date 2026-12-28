@@ -272,12 +272,22 @@ pub(super) fn railing_hosts(s: &mut Session, p: &Value) -> R {
         if let Some(e) = m.elements.get(g)
             && !matches!(
                 e,
-                Element::Stair(_) | Element::Ramp(_) | Element::Floor(_) | Element::Roof(_) | Element::Shell(_) | Element::Toposolid(_)
+                Element::Stair(_)
+                    | Element::Ramp(_)
+                    | Element::Floor(_)
+                    | Element::Roof(_)
+                    | Element::Shell(_)
+                    | Element::Morph(_)
+                    | Element::Toposolid(_)
             )
         {
             return Err(bad(
                 c,
-                format!("{} is a {}; a railing follows stairs, ramps, floors, roofs, shells and toposolids", m.shown(g), e.category()),
+                format!(
+                    "{} is a {}; a railing follows stairs, ramps, floors, roofs, shells, morphs and toposolids",
+                    m.shown(g),
+                    e.category()
+                ),
             ));
         }
         if rl.host != Some(g) && !rl.hosts.contains(&g) {

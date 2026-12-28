@@ -35,6 +35,7 @@ use crate::lines;
 pub use crate::lines::DetailLine;
 use crate::lines::LinePattern;
 use crate::lines::LineStyle;
+pub use crate::morphs::Morph;
 use crate::object::ObjectDefinition;
 use crate::object::Piece;
 use crate::phasing;
@@ -3667,6 +3668,10 @@ macro_rules! visit_refs {
                 f(& $($m)? sh.level);
                 for g in & $($m)? sh.solid_cuts { f(g); }
             }
+            Element::Morph(s) => {
+                f(& $($m)? s.level);
+                for g in & $($m)? s.solid_cuts { f(g); }
+            }
             Element::Circuit(c) => {
                 f(& $($m)? c.panel);
                 for g in & $($m)? c.devices {
@@ -4024,6 +4029,8 @@ pub enum Element {
     Toposolid(Toposolid),
     /// A surface that a profile sweeps, and the layers laid on it (`shells.rs`).
     Shell(Shell),
+    /// A body of any shape, edited face by face (`morphs.rs`).
+    Morph(Morph),
     Door(Opening),
     Window(Opening),
     Room(Room),
@@ -4128,6 +4135,7 @@ impl Element {
             | Element::Mass(Mass { params, .. })
             | Element::Toposolid(Toposolid { params, .. })
             | Element::Shell(Shell { params, .. })
+            | Element::Morph(Morph { params, .. })
             | Element::Door(Opening { params, .. })
             | Element::Window(Opening { params, .. })
             | Element::Room(Room { params, .. })
@@ -4157,6 +4165,7 @@ impl Element {
             | Element::Mass(Mass { params, .. })
             | Element::Toposolid(Toposolid { params, .. })
             | Element::Shell(Shell { params, .. })
+            | Element::Morph(Morph { params, .. })
             | Element::Door(Opening { params, .. })
             | Element::Window(Opening { params, .. })
             | Element::Room(Room { params, .. })
@@ -4357,6 +4366,7 @@ impl Element {
             Element::Mass(_) => "mass",
             Element::Toposolid(_) => "toposolid",
             Element::Shell(_) => "shell",
+            Element::Morph(_) => "morph",
             Element::Door(_) => "door",
             Element::Window(_) => "window",
             Element::Room(_) => "room",
@@ -5645,12 +5655,13 @@ pub struct Classification {
 pub const MAX_PROJECT_PARAMETERS: usize = 4096;
 
 /// The categories project parameters are for.
-pub const PARAMETER_CATEGORIES: [&str; 35] = [
+pub const PARAMETER_CATEGORIES: [&str; 36] = [
     "wall",
     "floor",
     "ceiling",
     "roof",
     "shell",
+    "morph",
     "toposolid",
     "door",
     "window",
@@ -9250,6 +9261,7 @@ impl Model {
             Element::Mass(ms) => Some(ms.level),
             Element::Toposolid(t) => Some(t.level),
             Element::Shell(sh) => Some(sh.level),
+            Element::Morph(s) => Some(s.level),
             Element::Room(r) => Some(r.level),
             Element::RoomSeparator(rs) => Some(rs.level),
             Element::PropertyLine(pl) => Some(pl.level),
@@ -9771,6 +9783,7 @@ impl Model {
             Element::Ceiling(c) => Some(self.ceiling_quantities(c)),
             Element::Roof(r) => self.roof_quantities(id, r),
             Element::Shell(s) => s.quantities(self),
+            Element::Morph(s) => s.quantities(self),
             _ => None,
         };
         let Some(result) = crate::solid_results::measures(self, id) else { return original };
@@ -10257,6 +10270,7 @@ impl Model {
                     (Built::body(c, self, &self.shape_key(c)), self.component_placement(c))
                 }
                 Some(Element::Shell(s)) => (Built::body(s, self, &s.shape_key(self)), s.placement(self)),
+                Some(Element::Morph(s)) => (Built::body(s, self, &s.shape_key(self)), s.placement(self)),
                 _ => continue,
             };
             let Ok(forms) = forms else { continue };
@@ -11135,6 +11149,7 @@ impl Model {
             Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => Some(c.at),
             Element::Component(c) => Some(c.at),
             Element::Shell(sh) => crate::shells::middle(self, sh),
+            Element::Morph(s) => s.middle(self),
             Element::Room(r) => Some(r.point),
             Element::NorthArrow(n) => Some(n.at),
             Element::PropertyLine(pl) => Some(geom::centroid(&pl.points)),
@@ -13475,6 +13490,7 @@ impl Model {
             Element::Component(c) if c.solid_cuts.is_empty() => 1,
             Element::Component(_) => 4,
             Element::Shell(sh) if !sh.solid_cuts.is_empty() => 4,
+            Element::Morph(s) if !s.solid_cuts.is_empty() => 4,
             _ => 0,
         };
         let many_shapes = self.elements.len() >= 32 && self.elements.iter().filter(|(_, e)| weight(e) > 0).nth(31).is_some();
@@ -14014,6 +14030,18 @@ impl Model {
                 crate::solid_cuts::check_target(self, id, &sh.solid_cuts)?;
                 Built::body(sh, self, &sh.shape_key(self)).map_err(|why| format!("{who}: {why}"))?;
             }
+            Element::Morph(s) => {
+                level_ok(s.level)?;
+                s.check(&who)?;
+                let finishes = s.body.faces.iter().filter_map(|f| f.finish.as_ref());
+                for name in std::iter::once(&s.material).chain(&s.surface).chain(finishes).filter(|n| !n.is_empty()) {
+                    if !self.materials.contains_key(name) {
+                        return Err(format!("{who}: there is no material `{name}`; add it with `material`"));
+                    }
+                }
+                crate::solid_cuts::check_target(self, id, &s.solid_cuts)?;
+                Built::body(s, self, &s.shape_key(self)).map_err(|why| format!("{who}: {why}"))?;
+            }
             Element::RoomSeparator(rs) => {
                 level_ok(rs.level)?;
                 line(&who, rs.start, rs.end)?;
@@ -14193,7 +14221,7 @@ impl Model {
                         || f.imported.is_some()
                         || !f.upward_cuts.iter().all(|&g| match self.elements.get(g) {
                             Some(Element::Component(c)) => c.host.is_none() && c.adaptive.is_none(),
-                            e => matches!(e, Some(Element::Shell(_))),
+                            e => matches!(e, Some(Element::Shell(_) | Element::Morph(_))),
                         })
                     {
                         return Err(format!("{who}: upward cuts need a plain slab and independent objects"));
@@ -15452,11 +15480,12 @@ impl Model {
                                 | Element::Floor(_)
                                 | Element::Roof(_)
                                 | Element::Shell(_)
+                                | Element::Morph(_)
                                 | Element::Toposolid(_)
                         )
                     ) {
                         return Err(format!(
-                            "{who}: host {} isn't a stair, a ramp, a floor, a roof, a shell or a toposolid",
+                            "{who}: host {} isn't a stair, a ramp, a floor, a roof, a shell, a morph or a toposolid",
                             self.shown(*h)
                         ));
                     }

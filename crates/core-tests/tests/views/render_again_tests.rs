@@ -175,7 +175,9 @@ fn shells_among_components_framed_walls_and_regions_are_drawn_again_in_their_pla
         r#"shell {"profile": {"points": [[0, 0], [3000, 0]]}, "sweep": {"kind": "extruded", "along": [0, 2000, 0]}, "at": [0, 0]}
             component {"object": "Table", "variant": "1600 x 900", "at": [1500, 6000]}
             shell {"profile": {"points": [[0, 0], [3000, 0]]}, "sweep": {"kind": "extruded", "along": [0, 2000, 0]}, "at": [5000, 0]}
+            morph {"boundary": [[9000, 0], [10000, 0], [10000, 1000], [9000, 1000]], "height": 500}
             component {"object": "Table", "variant": "1600 x 900", "at": [6500, 6000]}
+            morph {"boundary": [[11000, 0], [12000, 0], [12000, 1000], [11000, 1000]], "height": 2500}
             wall {"points": [[0, 9000], [8000, 9000]], "type": "Exterior - 300mm"}
             wall {"points": [[0, 12000], [8000, 12000]], "type": "Interior - 100mm"}
             filled_region {"type": "Diagonal Up", "sketch": [[[500, 4900], [2500, 4900]], [[2500, 4900], [2500, 5600]], [[2500, 5600], [500, 5600]], [[500, 5600], [500, 4900]]]}"#,
@@ -184,11 +186,14 @@ fn shells_among_components_framed_walls_and_regions_are_drawn_again_in_their_pla
     let level = s.model.levels()[0].0;
     let view = plan_fit(&s.model, level, 700, 700, false);
     let (walls, tables, shells) = (of_kind(&s, "wall"), of_kind(&s, "component"), of_kind(&s, "shell"));
+    let morphs = of_kind(&s, "morph");
     let region = of_kind(&s, "region")[0];
     let list = [
         ("move", json!({"ids": [walls[0]], "by": [100, 0]})),
         ("move", json!({"ids": [tables[0]], "by": [0, 100]})),
         ("move", json!({"ids": [shells[1]], "by": [100, 0]})),
+        ("move", json!({"ids": [morphs[0]], "by": [100, 0]})),
+        ("edit_morph", json!({"id": morphs[1], "action": "stretch", "at": [11000, 0, 0], "scale": [1, 2, 1]})),
         ("move", json!({"ids": [walls[1]], "by": [0, 100]})),
         ("move", json!({"ids": [region], "by": [200, 0]})),
         ("undo", json!({})),

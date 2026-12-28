@@ -6,7 +6,8 @@
 pub use openarchistudio_formats::curve_struct;
 pub use openarchistudio_formats::{
     bcf, chain, cloud, crs, csg, curves, dims, dxf, export, font, geo, geom, ids, language, map, memory, mesh_in, ods, odt, oracles, osm,
-    pdf_in, pen, places, progress, project_file, shared, skeleton, step, survey, text, texture, triangulation, units, world, xlsx,
+    pdf_in, pen, places, polyhedron, progress, project_file, shared, skeleton, step, survey, text, texture, triangulation, units, world,
+    xlsx,
 };
 pub mod adaptive;
 pub mod align;

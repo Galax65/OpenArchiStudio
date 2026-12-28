@@ -511,7 +511,8 @@ pub(super) fn project_layers(s: &mut Session, p: &Value) -> R {
     if let Some(v) = p.get("symbol") {
         for id in ids_param(c, &s.model, p)? {
             let e = s.model.elements.get(id).ok_or_else(|| bad(c, "missing element"))?;
-            let object = matches!(e, Element::Component(_) | Element::Door(_) | Element::Window(_));
+            let morph = matches!(e, Element::Morph(_));
+            let object = morph || matches!(e, Element::Component(_) | Element::Door(_) | Element::Window(_));
             let shell = matches!(e, Element::Shell(_));
             let home = s.model.plan_home(id, view);
             if !object
@@ -521,10 +522,21 @@ pub(super) fn project_layers(s: &mut Session, p: &Value) -> R {
             {
                 return Err(bad(c, "choose an element on a story and set its stories, or a shell and set its display too"));
             }
-            if let Some(display) = v.get("display").filter(|d| **d == "outlines" || shell)
-                && !(shell && (*display == "outlines" || *display == "projected"))
+            if let Some(display) = v.get("display").and_then(Value::as_str)
+                && let Some(why) = match display {
+                    "projected" => None,
+                    "outlines" if shell || morph => None,
+                    "cut" if morph => None,
+                    _ if shell => Some("a shell displays `projected` or by its `outlines`"),
+                    "outlines" => Some("only a shell or a morph displays by its `outlines`"),
+                    "cut" => Some("only a morph displays what is `cut` of it alone"),
+                    "symbolic" if morph => {
+                        Some("a morph has no symbol: it displays `projected`, `projected_overhead`, `cut`, `outlines` or `overhead`")
+                    }
+                    _ => None,
+                }
             {
-                return Err(bad(c, "a shell displays `projected` or by its `outlines`, which no other element does"));
+                return Err(bad(c, why));
             }
             let global = s.model.level_of(e).is_none() && !matches!(e, Element::Dimension3D(_));
             if view.and_then(|k| s.model.layer_state(k)).is_some_and(|x| x.locked.contains(&s.model.project_layer(id))) {

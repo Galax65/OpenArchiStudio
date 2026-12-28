@@ -175,7 +175,7 @@ impl Frame {
 }
 
 /// The axes turned `roll` degrees about their y, then `tilt` about their x, then `angle` about the vertical.
-fn turned(angle: f64, tilt: f64, roll: f64) -> [P3; 3] {
+pub(crate) fn turned(angle: f64, tilt: f64, roll: f64) -> [P3; 3] {
     // A right angle leaves no dust behind.
     let turn = |degrees: f64| {
         let (s, c) = degrees.to_radians().sin_cos();

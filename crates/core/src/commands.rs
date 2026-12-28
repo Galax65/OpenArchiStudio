@@ -202,6 +202,8 @@ mod materials;
 
 mod modify;
 
+mod morphs;
+
 mod moving;
 
 mod naming;
@@ -259,6 +261,7 @@ pub(crate) use looks::*;
 use masses::*;
 use materials::*;
 use modify::*;
+use morphs::*;
 pub(crate) use moving::*;
 pub(crate) use naming::*;
 use note_types::*;
@@ -1251,6 +1254,61 @@ pub static ALL: &[Command] = &[
          passing through it square to that plane. `solid_cuts` are elements cut out of it. `modify` takes the same fields, \
          each whole. Returns id, sweep, area_m2 (its reference surface), volume_m3, thickness, bottom and top",
         shell,
+    ),
+    edit(
+        "morph",
+        ui_msg!("Morph"),
+        "{boundary?: [[x,y],…], holes?: [[[x,y],…],…], height?, profile?: [[x,z],…], turn?, segments?, closed?, body?, triangles?, \
+         at?: [x,y], angle?, level?, offset?, material?, surface?, shadow?, solid_cuts?} a morph: a body of any shape, made of \
+         flat faces, that `edit_morph` then edits by its faces, edges and points. Give one of: `boundary`, an outline in plan \
+         less `holes`, raised by `height` mm (below zero, down; 0, a flat face); `profile`, points [how far from the axis, how \
+         high] turned `turn` degrees (360) about the upright axis at `at`, in `segments` panels a whole turn (36), `closed` for \
+         a ring; `body`, {points: [[x,y,z],…], faces: [{ring: [point numbers, counter-clockwise from outside], holes?, \
+         finish?}], edges?: [{ends: [a,b], kind: soft | hidden}]} in its own axes; or `triangles`, [[[x,y,z],[x,y,z],[x,y,z]],…], \
+         those in one plane made one face. Its own axes start `at` (a boundary's first point, else 0,0), turned `angle` \
+         degrees, `offset` mm over the level. `material` is its building material, which a cut shows; `surface` a material \
+         all its faces show in place of its material's, but for a face with a `finish` of its own; `shadow` {cast, receive}. \
+         A body that closes is a solid; one that doesn't is a skin, with an area and no volume. `modify` changes `at`, \
+         `angle`, `offset`, `level`, `material`, `surface`, `shadow` and `solid_cuts`. Returns id, faces, edges, points (how \
+         many), solid, area_m2, volume_m3, bottom and top",
+        morph,
+    )
+    .menu("Design > Morph"),
+    edit(
+        "morph_from",
+        ui_msg!("Convert Selection to Morph"),
+        "{ids, keep?} makes a morph of each element `ids` names (walls, slabs, roofs, columns, beams, objects, …): its body as \
+         it is, cut by its openings, its pieces joined into one solid, each face in the material it shows. The elements \
+         go, unless `keep`; what stood in or on one goes with it. Returns the morphs' `ids`",
+        morph_from,
+    )
+    .menu("Design > Morph"),
+    edit(
+        "edit_morph",
+        ui_msg!("Edit Morph"),
+        "{id, action, …} edits a morph's body. Faces, edges ([a,b], the two points they join) and points are numbered as \
+         `morph_body` lists them, which an edit may change: read it again after each. Places are [x,y,z] in the model, mm. \
+         `action` is one of: push {face, by} (out along its normal, or in below 0, through to the other side leaves an \
+         opening); tube {face, path: [places]} (the face carried along a line that starts on it); bulge {face, by, segments?} \
+         (a dome); offset {face, by} (all its edges out in its plane); divide {face, line: [places], closed?} (parted along a \
+         line from edge to edge, or by a closed one inside it); finish {faces, material} (their own surface; null for the \
+         morph's); move {faces?, edges?, points?, by: [dx,dy,dz]}; add_node {edge, at}; curve {edge, at, segments?} (an arc \
+         through `at`); fillet {edges?, by, segments?} (rounded to a radius `by`; `segments` 1 for a chamfer; all edges \
+         unless said); edges {edges?, kind: hard | soft | hidden}; smooth {angle?} (every edge that turns less, 20° unless \
+         said, soft); stretch {at, scale: [x,y,z]} (along its own axes about a place); remove {faces?, points?}; cover (a face \
+         over each opening); solidify (its faces turned out, its openings covered); merge (faces in one plane made one); \
+         combine {with: ids, operation: union | subtract | intersect, keep?} (with other elements, which go unless `keep`); \
+         replace {body}. Returns what `morph` does",
+        edit_morph,
+    )
+    .menu("Design > Modify Morph"),
+    other(
+        "morph_body",
+        ui_msg!("Morph Body"),
+        "{id} a morph's `points` [x,y,z] in the model, its `faces` {points, holes, normal, area_m2, finish}, each ring \
+         counter-clockwise from outside, and its `edges` {points: [a,b], faces, kind}, numbered in their order as `edit_morph` \
+         takes them; and whether it is `solid`",
+        morph_body,
     ),
     edit(
         "toposolid",
@@ -3071,7 +3129,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Edit Contour"),
         "{id, node?: [x, y] | edge?: [x, y], action?, to?: [x, y], value?, all?} edits a contour where it stands, as the plan's action \
          panel does: a floor's, a ceiling's, a roof's footprint's, a shaft's, a shell's or a filled region's outline and holes, a detail line, \
-         or a wall's location line. `node` is a point within 100 mm of a corner (or of an arc's middle or a circle's centre), `edge` one \
+         a wall's location line, or a morph's hard edges as the plan has them (what stands over a node or an edge goes with it). `node` is a point within 100 mm of a corner (or of an arc's middle or a circle's centre), `edge` one \
          within 100 mm of an edge; without either it lists the nodes and the edges, each with its `actions`, and without `action` those of \
          that one. At a node: `move_node` to `to`; `fillet` (rounds the corner) and `chamfer` (cuts it as far back along both edges), \
          through `to` or by `value` mm, `all` for every corner of the outline; `remove_node`. At an edge: `offset_edge`, moved \

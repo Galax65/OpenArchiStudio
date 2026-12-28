@@ -277,7 +277,10 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
                 "solid_cuts" | "upward_cuts"
                     if matches!(e, Element::Floor(_))
                         || (k == "solid_cuts"
-                            && matches!(e, Element::Component(_) | Element::Wall(_) | Element::Beam(_) | Element::Shell(_))) =>
+                            && matches!(
+                                e,
+                                Element::Component(_) | Element::Wall(_) | Element::Beam(_) | Element::Shell(_) | Element::Morph(_)
+                            )) =>
                 {
                     let cuts = val.as_array().ok_or_else(|| bad(c, format!("{k} requires a list of cutting elements")))?;
                     let references = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
@@ -320,6 +323,10 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
                     };
                     let width = width.ok_or_else(|| bad(c, format!("image {id} is no PDF's page: give its `width`")))?;
                     obj.insert("width".into(), json!(width));
+                    continue;
+                }
+                "body" if matches!(e, Element::Morph(_)) => {
+                    obj.insert(k.clone(), val.clone());
                     continue;
                 }
                 // A shell's lines are said whole, not laid over what they were; how it is swept too, where that is another way.

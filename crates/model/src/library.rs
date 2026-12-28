@@ -1421,6 +1421,15 @@ impl crate::model::Element {
             }
             Element::Toposolid(x) => f(&Kind::Type(category), &mut x.type_name),
             Element::Shell(x) => f(&Kind::Type(category), &mut x.type_name),
+            Element::Morph(x) => {
+                for name in std::iter::once(&mut x.material).chain(&mut x.surface).filter(|n| !n.is_empty()) {
+                    f(&Kind::Material, name);
+                }
+                // Only a body that has finishes is taken apart from those it is shared with.
+                if x.body.faces.iter().any(|f| f.finish.is_some()) {
+                    x.body.faces.iter_mut().filter_map(|f| f.finish.as_mut()).for_each(|name| f(&Kind::Material, name));
+                }
+            }
             Element::Railing(x) => {
                 f(&Kind::Type(category), &mut x.type_name);
                 for material in x.parts.iter_mut().filter_map(|p| p.material.as_mut()).filter(|m| !m.is_empty()) {

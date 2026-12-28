@@ -99,6 +99,7 @@ pub fn operator(e: &Element) -> bool {
             | Element::Roof(_)
             | Element::Component(_)
             | Element::Shell(_)
+            | Element::Morph(_)
     )
 }
 
@@ -126,7 +127,10 @@ pub fn check_target(m: &Model, id: Id, operators: &[Guid]) -> Result<(), String>
             }
             if seen.insert(id) {
                 let e = m.elements.get(id).filter(|e| operator(e)).ok_or_else(|| format!("invalid cutting element {id}"))?;
-                if let Element::Component(Component { solid_cuts, .. }) | Element::Shell(crate::shells::Shell { solid_cuts, .. }) = e {
+                if let Element::Component(Component { solid_cuts, .. })
+                | Element::Shell(crate::shells::Shell { solid_cuts, .. })
+                | Element::Morph(crate::morphs::Morph { solid_cuts, .. }) = e
+                {
                     visit(m, solid_cuts, path, seen)?;
                 } else if let Element::Floor(f) = e {
                     visit(m, &f.solid_cuts, path, seen)?;
@@ -239,6 +243,7 @@ impl Cuts {
                 }
                 Element::Component(other) => self.placed_body(m, other, depth)?,
                 Element::Shell(other) => self.placed_body(m, other, depth)?,
+                Element::Morph(other) => self.placed_body(m, other, depth)?,
                 _ if operator(e) => {
                     let mut parts = crate::component_geometry::Components::new(m);
                     crate::view3d::lazy_solids(m, id, e, &mut parts).iter().map(|s| s.triangles()).collect()

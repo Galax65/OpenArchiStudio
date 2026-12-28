@@ -392,9 +392,9 @@ fn a_wrapped_note_breaks_at_its_width_and_its_anchor_stays_where_it_was_put() {
     assert!(s.execute("modify", &json!({"id": id, "alignment_width": null})).is_err(), "a note that wraps needs a width");
     // Another anchor point leaves the block where it is, however it is turned.
     run(&mut s, "modify", json!({"id": id, "angle": 30}));
-    let was = plan(&s).text_points_of(id)[0].clone();
+    let was = plan(&s).text_points_of(id)[0];
     run(&mut s, "modify", json!({"id": id, "anchor": "bottom_right"}));
-    let now = plan(&s).text_points_of(id)[0].clone();
+    let now = plan(&s).text_points_of(id)[0];
     assert!(was.iter().zip(&now).all(|(a, b)| (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05), "{was:?} {now:?}");
     assert_ne!(note(&s, id).at, P2(3000.0, 2000.0));
 }

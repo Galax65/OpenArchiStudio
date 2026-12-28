@@ -64,6 +64,10 @@ pub(super) fn sources(m: &Model) -> Vec<(Id, &Element, Value)> {
                 let (a, _) = section(g.width, g.depth, g.round, t.profile.as_ref());
                 push(&t.material, g.width, a, a * g.length());
             }
+            Element::Morph(s) => {
+                let Some(q) = m.quantities(id) else { continue };
+                push(&s.material, 0., q.areas.net, q.volume);
+            }
             _ => {
                 let Some((_, _, layers)) = crate::takeoff::layers_of(m, e) else { continue };
                 if layers.is_empty() {

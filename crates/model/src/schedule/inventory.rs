@@ -271,6 +271,10 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
             }
             j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
         }
+        Element::Morph(s) => {
+            j["volume"] = json!(s.volume(m) / 1e9);
+            j["area"] = json!(s.surface_area(m) / 1e6);
+        }
         Element::Shell(s) => {
             j["volume"] = json!(s.volume(m) / 1e9);
             j["area"] = json!(s.reference_area(m).map(|a| a / 1e6));
@@ -338,6 +342,7 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
         }
         Element::Floor(f) => j["thickness"] = json!(m.floor_depth(f)),
         Element::Shell(s) => j["thickness"] = json!(m.shell_thickness(s)),
+        Element::Morph(s) => j["height"] = json!(s.span(m).map(|(lo, hi)| hi - lo)),
         Element::Roof(r) => {
             j["inclination"] = json!(r.slope);
             if let Some(t) = m.types.roof.get(&r.type_name) {
@@ -418,6 +423,7 @@ pub(super) fn sources<'a>(m: &'a Model, sc: &Schedule) -> Vec<(Id, &'a Element, 
                 | Element::Floor(_)
                 | Element::Roof(_)
                 | Element::Shell(_)
+                | Element::Morph(_)
                 | Element::Component(_)
                 | Element::Window(_)
                 | Element::Door(_)

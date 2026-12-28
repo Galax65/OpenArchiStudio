@@ -170,7 +170,9 @@ impl CapSource {
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Option<CapSource> {
         let mut pieces = Vec::new();
-        for solid in solids_among_cancellable(m, members, joins, cancelled)? {
+        let bodies = m.elements.iter().filter(|(id, e)| matches!(e, Element::Morph(_)) && members.is_none_or(|of| of.contains(id)));
+        let bodies: Vec<Solid> = bodies.flat_map(|(id, _)| crate::view3d::morph_bodies(m, *id)).collect();
+        for solid in solids_among_cancellable(m, members, joins, cancelled)?.into_iter().chain(bodies) {
             if cancelled() {
                 return None;
             }
@@ -289,7 +291,8 @@ impl CapSource {
                     // A framing member's in the framing type's material, where it has one of its own.
                     let framing = member.filter(|m| *m).and(layer).zip(crate::framing::material_of(m, owner));
                     let own = framing.map(|(l, material)| Layer { material: material.to_string(), ..l.clone() });
-                    let layer = own.as_ref().or(layer);
+                    let shaped = m.morph(owner).map(crate::render::morphs::layer);
+                    let layer = shaped.as_ref().or(own.as_ref()).or(layer);
                     let u = if axis == 2 { p.along } else { P2(1.0, 0.0) };
                     let (base, strokes) = crate::render::cap_fill(m, look, (owner, layer), &ring, u, (n, detail));
                     let color = base.unwrap_or_else(|| if plain { p.solid_color() } else { look.cut_fill(owner, p.solid_color()) });

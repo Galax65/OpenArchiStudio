@@ -1688,7 +1688,11 @@ pub(crate) fn top_solids(m: &Model, id: Id, (lo, hi): (P2, P2)) -> Vec<Solid> {
         });
         a.0 <= hi.0 + pad && b.0 >= lo.0 - pad && a.1 <= hi.1 + pad && b.1 >= lo.1 - pad
     };
-    let solids = if let Element::Shell(s) = e { shell_solids(m, id, s) } else { host_slab_solids(m, id, e, None) };
+    let solids = match e {
+        Element::Shell(s) => shell_solids(m, id, s),
+        Element::Morph(s) => morph_solids(m, id, s),
+        _ => host_slab_solids(m, id, e, None),
+    };
     solids
         .into_iter()
         .filter_map(|s| match s {
@@ -1715,6 +1719,28 @@ fn shell_solids(m: &Model, id: Id, shell: &crate::shells::Shell) -> Vec<Solid> {
         part: piece.layer.map_or(0, |k| (k as u32 + 1) << 24),
     };
     shell.solids(m).into_iter().map(solid).collect()
+}
+
+/// A morph's solids, each in what its faces show.
+fn morph_solids(m: &Model, id: Id, s: &crate::morphs::Morph) -> Vec<Solid> {
+    let parts = s.solids(m);
+    // Its bodies whole are cut where they are; its skin in parts is cut by `morph_bodies`.
+    let whole = parts.iter().all(|p| !p.surface);
+    parts.into_iter().map(|p| morph_solid(m, id, p, whole)).collect()
+}
+
+fn morph_solid(m: &Model, id: Id, piece: crate::object::Piece, cut: bool) -> Solid {
+    let (color, tex) = object_finish(m, id, &piece, COMPONENT);
+    let vis = piece.shadow.packed(piece.vis, P2(1., 0.));
+    let (caps, tris, round) = (piece.caps, piece.tris, piece.round);
+    Solid::Mesh { owner: id, color, tex, caps, tris, round, shared: false, cut, vis, part: 0 }
+}
+
+/// The closed bodies a section cuts of morph `id` where what it shows is its skin in parts, which no cut is made of; none of any
+/// other element, whose solids are cut as they are.
+pub fn morph_bodies(m: &Model, id: Id) -> Vec<Solid> {
+    let Some(s) = m.morph(id).filter(|s| s.solids(m).iter().any(|p| p.surface)) else { return Vec::new() };
+    s.bodies(m).into_iter().filter(|p| !p.surface).map(|p| morph_solid(m, id, p, true)).collect()
 }
 
 fn host_slab_solids(m: &Model, id: Id, e: &Element, index: Option<&walls::Index>) -> Vec<Solid> {
@@ -2091,6 +2117,7 @@ fn make_solids(
             }
             // Each layer on its own, in its material's colour.
             Element::Shell(sh) => out.extend(shell_solids(m, id, sh)),
+            Element::Morph(s) => out.extend(morph_solids(m, id, s)),
             // Each tread a block from the floor up to it, each landing a slab up to its top; the last
             // riser of a run climbs onto a landing, or the floor above.
             // A stair of a type, built as the type says.
@@ -2408,6 +2435,12 @@ pub fn skin(m: &Model, name: &str) -> u32 {
     // equal RGB values must never erase the boundary between two finishes.
     let surface = i as u32 + 1;
     (surface & TEXTURE) | u32::from(x.transparency.min(100)) << 24
+}
+
+/// The material a skin ([`skin`]) shows; none for a colour of its own.
+pub fn finish_of(m: &Model, tex: u32) -> Option<&str> {
+    let at = (tex & TEXTURE).checked_sub(1)?;
+    m.materials.keys().nth(at as usize).map(String::as_str)
 }
 
 /// A slab with openings is built of closed prisms for measurement and

@@ -304,7 +304,7 @@ pub fn kind_word(k: ParameterKind) -> &'static str {
 }
 
 /// Categories that are ours under another program's name, Revit's above all.
-const NAMED_CATEGORIES: [(&str, &str); 25] = [
+const NAMED_CATEGORIES: [(&str, &str); 26] = [
     ("projectinformation", "project"),
     ("materials", "material"),
     ("walls", "wall"),
@@ -312,6 +312,7 @@ const NAMED_CATEGORIES: [(&str, &str); 25] = [
     ("ceilings", "ceiling"),
     ("roofs", "roof"),
     ("shells", "shell"),
+    ("morphs", "morph"),
     ("doors", "door"),
     ("windows", "window"),
     ("rooms", "room"),

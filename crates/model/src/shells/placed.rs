@@ -329,7 +329,7 @@ impl Plate {
 }
 
 /// The outline of closed solids seen from above, then its holes and what stands apart from it.
-fn silhouette<'a>(tris: impl Iterator<Item = &'a [P3; 3]> + Clone) -> Vec<Vec<P2>> {
+pub(crate) fn silhouette<'a>(tris: impl Iterator<Item = &'a [P3; 3]> + Clone) -> Vec<Vec<P2>> {
     let flat = |p: &P3| P2(p[0], p[1]);
     // What faces up covers it all; its rim is where one such face has no other beside it.
     let up: Vec<[P2; 3]> = tris

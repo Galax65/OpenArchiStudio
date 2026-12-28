@@ -29,6 +29,7 @@ fn construction<'a>(m: &'a Model, look: &Look, pens: u32, owner: Id, layer: Opti
         Some(Element::Floor(f)) => (skin("floor", &f.type_name), 2),
         Some(Element::Ceiling(c)) => (skin("ceiling", &c.type_name), 2),
         Some(Element::Shell(s)) => (skin("shell", &s.type_name), 2),
+        Some(Element::Morph(s)) => (Some(s.material.as_str()), 2),
         Some(e @ Element::Beam(_)) => (m.run_type(e).map(|t| t.material.as_str()), 3),
         Some(e @ (Element::Column(_) | Element::StructuralColumn(_))) => (m.column_type(e).map(|t| t.material.as_str()), 4),
         _ => (None, 0),

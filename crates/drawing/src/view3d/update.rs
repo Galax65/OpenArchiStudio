@@ -407,6 +407,7 @@ pub fn draws(e: &Element) -> bool {
                 | Element::Mass(_)
                 | Element::Toposolid(_)
                 | Element::Shell(_)
+                | Element::Morph(_)
                 | Element::Component(_)
                 | Element::Stair(_)
                 | Element::Ramp(_)

@@ -574,7 +574,7 @@ pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
         bad(
             c,
             format!(
-                "{id} is a {}: it takes a floor, a ceiling, a roof's footprint, a shaft, a shell, a filled region, a detail line or a wall",
+                "{id} is a {}: it takes a floor, a ceiling, a roof's footprint, a shaft, a shell, a morph, a filled region, a detail line or a wall",
                 e.category()
             ),
         )
@@ -613,6 +613,13 @@ pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
         None => return Err(bad(c, "`to` [x, y], where the pointer is, is required: `value` says how far on that side")),
     };
     let edit = Edit { part, action, to, value: num(c, p, "value")?, all: flag(c, p, "all")? };
+    if let (Some(flat), Element::Morph(old)) = (&contour.body, e) {
+        let (body, _, value) = flat.edited(&edit).map_err(|e| bad(c, e))?;
+        let new = crate::model::Morph { body: body.into(), ..old.clone() };
+        new.check(&m.shown(id).to_string())?;
+        s.model_mut().elements.insert(id, Element::Morph(new));
+        return Ok(json!({"id": id, "value": hundredth(value)}));
+    }
     let made = contour.edited(&edit).map_err(|e| bad(c, e))?;
     let lines: Vec<SketchLine> = made.lines.iter().map(|l| l.map(micron)).collect();
     let mut reply = match (contour.kind, action, e) {

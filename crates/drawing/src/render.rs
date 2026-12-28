@@ -100,6 +100,8 @@ pub mod dimensions;
 
 pub mod junctions;
 
+pub mod morphs;
+
 pub mod pick;
 
 pub mod regions;
@@ -2253,6 +2255,7 @@ fn plan_shows_among(m: &Model, key: Guid, n: f64, among: bool) -> (Vec<P2>, Vec<
             Element::Room(r) if r.level == level => extent.push(r.point),
             Element::Mass(ms) if m.mass_cut_by(ms, r.cut) => extent.extend(m.mass_outline(ms, r.cut)),
             Element::Shell(s) if s.level == level => extent.extend(s.outlines(m).into_iter().flatten()),
+            Element::Morph(s) if s.level == level => extent.extend(s.outlines(m).into_iter().flatten()),
             Element::Component(c) if c.level == level => {
                 extent.extend(components.outlines(c));
                 for (mark, _) in components.marks(c, None) {
@@ -2360,6 +2363,11 @@ pub fn sketch(m: &Model, view: View, id: Id, e: &Element) -> Drawing {
         Element::Shell(s) => {
             for ring in s.outlines(m) {
                 d.line(&ring, BY_CATEGORY, INK, true);
+            }
+        }
+        Element::Morph(s) => {
+            for (a, b) in s.seen(m, f64::NEG_INFINITY, f64::INFINITY) {
+                d.line(&[a, b], BY_CATEGORY, INK, false);
             }
         }
         Element::Component(c) => {
@@ -3747,6 +3755,15 @@ fn section_base_cancellable(
         }
         near.extend(work.ranges.get(id).into_iter().flat_map(|r| work.solids.in_range(r.clone())).filter(|s| s.seen_in(&look)));
     }
+    // What a morph shows may be its skin in parts: its bodies are cut in its place.
+    let bodies: Vec<view3d::Solid> = work
+        .placed
+        .iter()
+        .enumerate()
+        .filter(|(at, (id, _))| m.morph(*id).is_some() && crossed(*at) && look.shows(*id))
+        .flat_map(|(_, (id, _))| view3d::morph_bodies(m, *id))
+        .collect();
+    near.extend(&bodies);
     // A wall with layers of a function the view hides (Walls > Finish) is cut as its other layers: its solids split into theirs.
     let split: Vec<view3d::Solid> = near
         .iter()
@@ -3994,6 +4011,12 @@ fn section_base_cancellable(
         if let Some(Element::Shell(s)) = m.elements.get(*owner) {
             d.owner = Some(*owner);
             shells::layers(&mut d, m, s, rings);
+        }
+    }
+    for (owner, rings) in cuts.iter().filter(|_| !coarse) {
+        if let Some(s) = m.morph(*owner) {
+            d.owner = Some(*owner);
+            morphs::material(&mut d, m, s, rings);
         }
     }
     // Each layer of a compound floor, roof or ceiling it cuts: its material's cut pattern, a thin
@@ -5415,48 +5438,51 @@ pub mod stage {
     /// The shells, over every component: a pass of their own, since they are drawn after them all.
     pub(crate) const SHELL: u16 = 6;
 
-    pub(crate) const SEEN: u16 = 7;
+    /// The morphs, over the shells.
+    pub(crate) const MORPH: u16 = 7;
 
-    pub(crate) const SLANT: u16 = 8;
+    pub(crate) const SEEN: u16 = 8;
 
-    pub(crate) const RUN_LINE: u16 = 9;
+    pub(crate) const SLANT: u16 = 9;
 
-    pub(crate) const OVERHEAD: u16 = 10;
+    pub(crate) const RUN_LINE: u16 = 10;
 
-    pub(crate) const CURTAIN_SEEN: u16 = 11;
+    pub(crate) const OVERHEAD: u16 = 11;
+
+    pub(crate) const CURTAIN_SEEN: u16 = 12;
 
     /// The walls' and columns' poché as one: of them all.
-    pub(crate) const UNION: u16 = 12;
+    pub(crate) const UNION: u16 = 13;
 
-    pub(crate) const CUT_FILL: u16 = 13;
+    pub(crate) const CUT_FILL: u16 = 14;
 
-    pub(crate) const CUT_EDGE: u16 = 14;
+    pub(crate) const CUT_EDGE: u16 = 15;
 
-    pub(crate) const HOLE: u16 = 15;
+    pub(crate) const HOLE: u16 = 16;
 
-    pub(crate) const CURTAIN_CUT: u16 = 16;
+    pub(crate) const CURTAIN_CUT: u16 = 17;
 
-    pub(crate) const LAYER: u16 = 17;
+    pub(crate) const LAYER: u16 = 18;
 
     /// The framed walls' members, over every wall's layers.
-    pub(crate) const MEMBERS: u16 = 18;
+    pub(crate) const MEMBERS: u16 = 19;
 
-    pub(crate) const OPENING: u16 = 19;
+    pub(crate) const OPENING: u16 = 20;
 
-    pub(crate) const PROJECTION: u16 = 20;
+    pub(crate) const PROJECTION: u16 = 21;
 
-    pub(crate) const PROPERTY: u16 = 21;
+    pub(crate) const PROPERTY: u16 = 22;
 
     /// Pictures in front of the model.
-    pub(crate) const FRONT: u16 = 22;
+    pub(crate) const FRONT: u16 = 23;
 
     /// The first pass over the model's layer ([`super::Drawing::model_under_regions`]).
-    pub(crate) const REGION: u16 = 23;
+    pub(crate) const REGION: u16 = 24;
 
     /// Site's origins: of no element a pass draws for.
-    pub(crate) const ORIGIN: u16 = 24;
+    pub(crate) const ORIGIN: u16 = 25;
 
-    pub(crate) const ANNOTATION: u16 = 25;
+    pub(crate) const ANNOTATION: u16 = 26;
 }
 
 /// What a plan's draw makes before it is finished ([`plan_finish`]): its primitives, each of its pass and the element that pass
@@ -5810,6 +5836,23 @@ pub(crate) fn plan_raw(
         }
         shells::plan(&mut d, m, s, range.cut, &look);
     }
+    // Morphs, by their own displays.
+    d.stage(stage::MORPH);
+    let shaped: Vec<(Id, &crate::morphs::Morph)> = all()
+        .filter(|(id, _)| !up && shown(**id))
+        .filter_map(|(id, e)| if let Element::Morph(s) = e { Some((*id, s)) } else { None })
+        .collect();
+    let under_it = apart::each(
+        &mut d,
+        &shaped,
+        || (),
+        |d, (), &(id, s)| {
+            d.drawing(Some(id));
+            d.owner = Some(id);
+            morphs::plan(d, m, s, &range, &look).filter(|under| *under).map(|_| id)
+        },
+    );
+    underlay.extend(under_it.into_iter().flatten());
     // Walls and columns below the cut plane, as seen from it; past the bottom, faint.
     d.stage(stage::SEEN);
     let join_tops = !up

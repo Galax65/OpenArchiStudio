@@ -5,8 +5,8 @@
 
 pub use openarchistudio_geometry::curve_struct;
 pub use openarchistudio_geometry::{
-    bcf, chain, commands, csg, curves, dims, font, geom, ids, language, oracles, progress, render, shared, skeleton, sketch, triangulation,
-    units, view3d, walls,
+    bcf, chain, commands, csg, curves, dims, font, geom, ids, language, oracles, polyhedron, progress, render, shared, skeleton, sketch,
+    triangulation, units, view3d, walls,
 };
 pub mod cloud;
 pub mod crs;

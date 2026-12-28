@@ -100,6 +100,7 @@ pub fn in_plan(e: &Element) -> Option<Plan> {
         | Element::Footing(_)
         | Element::Component(_)
         | Element::Shell(_)
+        | Element::Morph(_)
         | Element::Door(_)
         | Element::Window(_)
         | crate::model::run_arm!(_) => Some(Plan::Scaled),

@@ -64,6 +64,7 @@ pub fn eligible(element: &Element) -> bool {
             | Element::Mass(_)
             | Element::Component(_)
             | Element::Shell(_)
+            | Element::Morph(_)
             | Element::Stair(_)
             | Element::Ramp(_)
             | Element::Railing(_)
@@ -78,6 +79,7 @@ fn cuts(e: &Element) -> (&[Guid], &[Guid]) {
         Element::Floor(f) => (&f.solid_cuts, &f.upward_cuts),
         Element::Component(c) => (&c.solid_cuts, &[]),
         Element::Shell(s) => (&s.solid_cuts, &[]),
+        Element::Morph(s) => (&s.solid_cuts, &[]),
         crate::model::run_arm!(r) => (&r.solid_cuts, &[]),
         _ => (&[], &[]),
     }
@@ -92,6 +94,7 @@ fn edit_cuts(e: &mut Element, mut edit: impl FnMut(Kind, &mut Vec<Guid>)) {
         }
         Element::Component(c) => edit(Kind::Subtract, &mut c.solid_cuts),
         Element::Shell(s) => edit(Kind::Subtract, &mut s.solid_cuts),
+        Element::Morph(s) => edit(Kind::Subtract, &mut s.solid_cuts),
         crate::model::run_arm!(r) => edit(Kind::Subtract, &mut r.solid_cuts),
         _ => {}
     }

@@ -260,6 +260,8 @@ fn every_kind_of_element_is_edited_at_random_or_named_as_not() {
         "room",
         // By `shell_tool_tests`.
         "shell",
+        // By `morph_tests`.
+        "morph",
         "line",
         "text",
         "region",

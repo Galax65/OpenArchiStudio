@@ -172,8 +172,10 @@ pub enum Representation {
     ProjectedOverhead,
     Symbolic,
     Overhead,
-    /// Of a shell: the lines of its outline alone, without what the plan's plane cuts of it.
+    /// Of a shell or a morph: the lines of its outline alone, without what the plan's plane cuts of it.
     Outlines,
+    /// Of a morph: what the plan's plane cuts of it alone.
+    Cut,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,7 +262,7 @@ pub fn automatic(e: &Element) -> u32 {
         "roof" | "shell" => 3,
         "stair" | "railing" | "ramp" => 4,
         "column" | "beam" | "foundation" | "rebar" | "framing" => 5,
-        "component" | "furniture" => 6,
+        "component" | "furniture" | "morph" => 6,
         "pipe" | "duct" | "conduit" | "equipment" | "wire" => 7,
         "text" | "note" | "dimension" | "tag" | "line" | "detail" | "region" | "annotation" | "grid" | "spot" | "leader" => 8,
         "viewport" | "image" => 9,

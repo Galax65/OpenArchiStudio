@@ -76,6 +76,7 @@ pub(super) fn object_styles() -> BTreeMap<&'static str, ObjectStyle> {
         ("floor", style(0.50, 0.18)),
         ("roof", style(0.50, 0.18)),
         ("shell", style(0.50, 0.18)),
+        ("morph", style(0.50, 0.18)),
         ("ceiling", style(0.35, 0.18)),
         ("door", style(0.25, 0.25)),
         ("window", style(0.25, 0.25)),

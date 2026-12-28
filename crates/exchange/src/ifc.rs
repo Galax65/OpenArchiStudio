@@ -1581,7 +1581,7 @@ fn common_pset(e: &Element) -> Option<&'static str> {
         Element::Stair(_) => "Pset_StairCommon",
         Element::Ramp(_) => "Pset_RampCommon",
         Element::Railing(_) => "Pset_RailingCommon",
-        Element::Shell(_) => "Pset_BuildingElementProxyCommon",
+        Element::Shell(_) | Element::Morph(_) => "Pset_BuildingElementProxyCommon",
         _ => return None,
     })
 }
@@ -2475,6 +2475,29 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let values = [
                     ("NetSurfaceArea", "AREA", sh.surface_area(m) / 1e6),
                     ("NetVolume", "VOLUME", net_of(id, e).unwrap_or_else(|| sh.volume(m) / 1e9)),
+                ];
+                w.quantities(ent, "Qto_BuildingElementProxyQuantities", &values, id);
+            }
+            // A body of any shape: a proxy that says it is a morph, its faces in what they show.
+            Element::Morph(shaped) => {
+                let Some(&(_, storey)) = storeys.get(&shaped.level) else { continue };
+                let pieces = shaped.local_pieces(m);
+                if pieces.is_empty() && !m.solid_target(id) {
+                    continue;
+                }
+                let at = w.place(Some(storey), (shaped.at.0, shaped.at.1, shaped.offset), Some(heading(shaped.angle)));
+                let shape = w.object_shape(m, id, at, &pieces, &mut Vec::new());
+                let (guid, name) = (w.guid(ELEMENT, id), s(m.language.word("Morph")));
+                let ent = w.add(format!("IFCBUILDINGELEMENTPROXY({guid},$,{name},$,'Morph',#{at},{shape},'{id}',.NOTDEFINED.)"));
+                contained.entry(shaped.level).or_default().push(ent);
+                products.insert(id, ent);
+                if !shaped.material.is_empty() {
+                    let material = w.material(m, &shaped.material);
+                    w.add(format!("IFCRELASSOCIATESMATERIAL({},$,$,$,(#{ent}),#{material})", w.guid(COMPONENT_MATERIALS, id)));
+                }
+                let values = [
+                    ("NetSurfaceArea", "AREA", shaped.surface_area(m) / 1e6),
+                    ("NetVolume", "VOLUME", net_of(id, e).unwrap_or_else(|| shaped.volume(m) / 1e9)),
                 ];
                 w.quantities(ent, "Qto_BuildingElementProxyQuantities", &values, id);
             }

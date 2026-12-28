@@ -798,6 +798,7 @@ fn paste_one(to: &mut Model, clip: &Clip, t: &Target, models: bool) -> Result<Pa
                 r.contacts.retain(|g| copied(g) || here(g));
             }
             Element::Shell(sh) => sh.solid_cuts.retain(|g| copied(g) || here(g)),
+            Element::Morph(s) => s.solid_cuts.retain(|g| copied(g) || here(g)),
             Element::Floor(f) => {
                 f.solid_cuts.retain(|g| copied(g) || here(g));
                 f.contacts.retain(|g| copied(g) || here(g));

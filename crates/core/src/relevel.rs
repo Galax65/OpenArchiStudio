@@ -30,6 +30,7 @@ pub fn why_not(m: &Model, id: Id, e: &Element) -> Option<String> {
         | Element::Mass(_)
         | Element::Toposolid(_)
         | Element::Shell(_)
+        | Element::Morph(_)
         | Element::Room(_)
         | Element::Column(_)
         | Element::StructuralColumn(_)
@@ -72,6 +73,7 @@ fn moved(e: &Element, to: crate::ids::Guid, by: f64) -> Element {
         Element::Toposolid(t) => (t.level, t.offset) = (to, t.offset + by),
         Element::Roof(r) => (r.level, r.offset) = (to, r.offset + by),
         Element::Shell(s) => (s.level, s.offset) = (to, s.offset + by),
+        Element::Morph(s) => (s.level, s.offset) = (to, s.offset + by),
         Element::Component(c) => (c.level, c.offset) = (to, c.offset + by),
         Element::PointCloud(pc) => (pc.level, pc.offset) = (to, pc.offset + by),
         Element::Railing(r) => (r.level, r.base_offset) = (to, r.base_offset + by),
@@ -153,6 +155,7 @@ pub(crate) fn lifted(m: &Model, e: &Element, dz: f64) -> Option<Element> {
         | Element::Mass(_)
         | Element::Toposolid(_)
         | Element::Shell(_)
+        | Element::Morph(_)
         | Element::Room(_)
         | Element::Column(_)
         | Element::StructuralColumn(_)

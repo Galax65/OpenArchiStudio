@@ -1605,7 +1605,7 @@ fn a_pick_sticks_to_a_line_over_a_region_and_takes_a_text_by_its_box() {
     let d = draw(&s.model, level, plan_fit(&s.model, level, 1000, 800, false));
     let (x, y) = d.view.px(P2(5000., 4000.));
     let line = d.pick_all_kept((x, y + 6.0), 8.0);
-    assert!(matches!(s.model.elements.get(&line[0]), Some(Element::DetailLine(_))), "{line:?}");
+    assert!(matches!(s.model.elements.get(line[0]), Some(Element::DetailLine(_))), "{line:?}");
     let region = *s.model.elements.iter().find(|(_, e)| matches!(e, Element::FilledRegion(_))).unwrap().0;
     assert!(line.contains(&region), "Tab goes on to the region");
     let middle = d.view.px(P2(5000., 2000.));

@@ -7,6 +7,7 @@ use crate::draw;
 use crate::geom::P2;
 use crate::ids::Id;
 use crate::model::{Element, MAX_COORD, Model, TOL};
+use crate::morphs::plan::Flat;
 use crate::sketch::{self, SketchLine};
 use serde::{Deserialize, Serialize};
 
@@ -100,6 +101,8 @@ pub enum Kind {
     Line,
     /// A wall's location line.
     Wall,
+    /// A morph's edges, as the plan has them.
+    Morph,
 }
 
 /// The lines of an element's contour, in plan.
@@ -109,6 +112,8 @@ pub struct Contour {
     pub lines: Vec<SketchLine>,
     /// The straight walls that meet a wall at one of its ends, whose lines follow its own: a corner is rounded with one.
     pub joined: Vec<(Id, SketchLine)>,
+    /// A morph's body.
+    pub body: Option<Flat>,
 }
 
 impl Contour {
@@ -117,6 +122,11 @@ impl Contour {
         let outline = |sketch: &[SketchLine], ring: &[P2], holes: &[Vec<P2>]| {
             if !sketch.is_empty() && sketch::draws(sketch, ring, holes) { sketch.to_vec() } else { sketch::lines_of(ring, holes) }
         };
+        if let Some(Element::Morph(s)) = m.elements.get(id) {
+            let body = Flat::of(s)?;
+            let lines: Vec<SketchLine> = body.lines().into_iter().map(|(a, b)| Curve::line(a, b).into()).collect();
+            return (!lines.is_empty()).then_some(Contour { kind: Kind::Morph, lines, joined: Vec::new(), body: Some(body) });
+        }
         let (kind, lines) = match m.elements.get(id)? {
             Element::Floor(f) => (Kind::Sketch, outline(&f.sketch, &f.boundary, &f.openings)),
             Element::Ceiling(c) => (Kind::Sketch, outline(&c.sketch, &c.boundary, &c.openings)),
@@ -141,13 +151,13 @@ impl Contour {
                 .collect(),
             _ => Vec::new(),
         };
-        (!lines.is_empty()).then_some(Contour { kind, lines, joined })
+        (!lines.is_empty()).then_some(Contour { kind, lines, joined, body: None })
     }
 
     /// A wall's line with those that meet it, among which its corners are rounded.
     fn with_joined(&self) -> Contour {
         let lines = self.lines.iter().cloned().chain(self.joined.iter().map(|(_, l)| l.clone())).collect();
-        Contour { kind: self.kind, lines, joined: Vec::new() }
+        Contour { kind: self.kind, lines, joined: Vec::new(), body: None }
     }
 
     /// The wall a wall's corner at `p` is rounded with, where one straight wall meets it there.
@@ -179,6 +189,9 @@ impl Contour {
 
     /// What can be done at `part`, what a click there does first.
     pub fn actions(&self, part: Part) -> Vec<Action> {
+        if let Some(body) = &self.body {
+            return body.actions(part);
+        }
         let pieces = self.pieces();
         let mut out = Vec::new();
         match part {
@@ -233,6 +246,11 @@ impl Contour {
         let fine = |p: P2| p.is_finite() && p.0.abs() <= MAX_COORD && p.1.abs() <= MAX_COORD;
         if !fine(to) || !fine(part.at()) || value.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= MAX_COORD)) {
             return Err(format!("a point's numbers and `value` are within {MAX_COORD} mm, and `value` is more than 0"));
+        }
+        if let Some(body) = &self.body {
+            let (_, lines, value) = body.edited(edit)?;
+            let lines = lines.into_iter().map(|(a, b)| Curve::line(a, b).into()).collect();
+            return Ok(Edited { lines, value });
         }
         if self.kind == Kind::Wall && action == Action::Fillet && !self.joined.is_empty() {
             return self.with_joined().edited(edit);
