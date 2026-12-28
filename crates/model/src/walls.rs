@@ -1319,6 +1319,11 @@ pub fn layer_lines(m: &Model, id: Id) -> Vec<Vec<P2>> {
     layer_lines_in(m, id, None)
 }
 
+/// [`layer_lines`], kept with the model.
+pub fn layer_lines_kept(m: &Model, id: Id) -> std::sync::Arc<Vec<Vec<P2>>> {
+    m.derived.layer_lines(m, id, || layer_lines(m, id))
+}
+
 pub fn layer_lines_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<P2>> {
     layer_geometry(m, id, index).lines
 }
@@ -2346,18 +2351,24 @@ pub fn wall_operations(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[cra
         return Vec::new();
     }
     let Ok(order) = wall_cut_order(m, id) else { return Vec::new() };
-    let mut bodies = std::collections::BTreeMap::<Guid, Vec<Vec<[crate::view3d::P3; 3]>>>::new();
+    let joins = index.map_or(0, |i| i.combination);
+    let mut bodies = std::collections::BTreeMap::<Guid, std::sync::Arc<Vec<Vec<[crate::view3d::P3; 3]>>>>::new();
     for key in order {
         let Some(w) = m.wall(key) else { continue };
-        let mut cuts: Vec<_> =
-            active_cuts(m, key, &w.solid_cuts, &w.contacts, index).filter_map(|g| bodies.get(&g)).flatten().cloned().collect();
+        let cuts = || -> Vec<_> {
+            active_cuts(m, key, &w.solid_cuts, &w.contacts, index).filter_map(|g| bodies.get(&g)).flat_map(|b| b.iter()).cloned().collect()
+        };
         if key == id {
-            return cuts;
+            return cuts();
         }
         if shaped_cutter(m, m.guid(key)) {
-            cuts.extend(opening_cuts(m, key, index));
-            let parts = crate::view3d::cut_wall_body(m, key, index, &cuts, &beam_seats(m, key, index), Purpose::Model);
-            bodies.insert(m.guid(key), parts.iter().map(|s| s.triangles()).filter(|t| !t.is_empty()).collect());
+            let body = crate::solid_cuts::wall_body(m, key, joins, || {
+                let mut cuts = cuts();
+                cuts.extend(opening_cuts(m, key, index));
+                let parts = crate::view3d::cut_wall_body(m, key, index, &cuts, &beam_seats(m, key, index), Purpose::Model);
+                parts.iter().map(|s| s.triangles()).filter(|t| !t.is_empty()).collect()
+            });
+            bodies.insert(m.guid(key), body);
         }
     }
     Vec::new()

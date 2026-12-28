@@ -762,6 +762,8 @@ pub struct Derived {
     /// Each framed wall's members ([`crate::framing::wall`]), with the token and version of the elements and the types they were
     /// worked out from: a plan redrawn as it pans asks every framed wall on its level again.
     framing: Mutex<Option<KeptFraming>>,
+    /// Walls' layer lines ([`crate::walls::layer_lines_kept`]): each of a wall's pieces a window's voids cut asks for them.
+    layer_lines: Mutex<Option<KeptLines>>,
 }
 
 /// Component shapes' pieces kept ([`Derived::shape`]), of one state of the objects, within [`SHAPES_BYTES`].
@@ -863,6 +865,18 @@ type KeptFar = (
 
 /// A wall's framing as [`crate::framing::wall`] answers it.
 type Framed = Result<Option<Arc<crate::framing::Framing>>, String>;
+
+/// The elements' token and version, the types and materials, and each wall's lines.
+type KeptLines = (
+    u64,
+    u64,
+    crate::shared::Identity<crate::model::Types>,
+    crate::shared::Identity<BTreeMap<String, crate::model::Material>>,
+    HashMap<crate::model::Id, LayerLines>,
+);
+
+/// The lines of a wall's faces and between its layers ([`crate::walls::layer_lines`]).
+pub(crate) type LayerLines = Arc<Vec<Vec<crate::geom::P2>>>;
 
 type KeptFraming = (u64, u64, crate::shared::Identity<crate::model::Types>, HashMap<crate::model::Id, Framed>);
 
@@ -1165,6 +1179,33 @@ impl Derived {
         made
     }
 
+    /// Wall `id`'s layer lines in `m`, worked out by `make` and kept until the elements, the types or the materials change.
+    pub(crate) fn layer_lines(
+        &self,
+        m: &crate::model::Model,
+        id: crate::model::Id,
+        make: impl FnOnce() -> Vec<Vec<crate::geom::P2>>,
+    ) -> LayerLines {
+        let state = m.elements.state();
+        let of = |k: &KeptLines| (k.0, k.1) == state && k.2.is_of(&m.types) && k.3.is_of(&m.materials);
+        if let Ok(now) = self.layer_lines.lock()
+            && let Some(kept) = now.as_ref().filter(|k| of(k))
+            && let Some(lines) = kept.4.get(&id)
+        {
+            return Arc::clone(lines);
+        }
+        let made = Arc::new(make());
+        if let Ok(mut now) = self.layer_lines.lock() {
+            if !now.as_ref().is_some_and(of) {
+                *now = Some((state.0, state.1, m.types.identity(), m.materials.identity(), HashMap::new()));
+            }
+            if let Some(kept) = now.as_mut() {
+                kept.4.insert(id, Arc::clone(&made));
+            }
+        }
+        made
+    }
+
     /// Let go of the kept plans, tables, anchors, tags and framing: what a model on its way into the undo history need not carry.
     pub fn forget(&self) {
         self.drawings.clear();
@@ -1182,6 +1223,9 @@ impl Derived {
         }
         if let Ok(mut looks) = self.looks.lock() {
             looks.clear();
+        }
+        if let Ok(mut lines) = self.layer_lines.lock() {
+            *lines = None;
         }
         if let Ok(mut framing) = self.framing.lock() {
             *framing = None;
@@ -1338,6 +1382,7 @@ impl Clone for Derived {
             operators: Mutex::default(),
             cuts: self.cuts.clone(),
             framing: Mutex::new(None),
+            layer_lines: Mutex::new(None),
         }
     }
 }

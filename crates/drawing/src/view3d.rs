@@ -922,8 +922,15 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
         Solid::Mesh { owner, color, tex, tris, caps, round, shared, cut, vis, part }
             if matches!(m.elements.get(owner), Some(Element::Wall(_))) =>
         {
+            // The one layer of a wall is all of it.
+            let mut thick = layers.iter().enumerate().filter(|(_, l)| l.thickness > 1e-9);
+            if let (Some((k, l)), None) = (thick.next(), thick.next()) {
+                let (color, tex) = (colour(l, color), over(skin(m, &l.material), tex));
+                let layer = Solid::Mesh { owner, color, tex, tris, caps: 0, round: false, shared: false, cut, vis, part };
+                return vec![(if shared { shared_faces(m, layer) } else { layer }, Some(k))];
+            }
             let lofted = walls::slant::lofted(m, owner, None);
-            let lines = if lofted { Vec::new() } else { walls::layer_lines(m, owner) };
+            let lines = if lofted { Default::default() } else { walls::layer_lines_kept(m, owner) };
             let (lo, hi) = tri_box(&tris);
             let mut meter = crate::csg::Meter::default();
             let mut out = Vec::new();

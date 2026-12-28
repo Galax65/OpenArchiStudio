@@ -51,6 +51,8 @@ pub(crate) struct Operators {
     types: Option<crate::shared::Identity<crate::model::Types>>,
     objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
     meshes: HashMap<Id, Placed>,
+    /// Walls' finished bodies as other walls are cut by them ([`wall_body`]), by the layer combination their joins are of.
+    walls: HashMap<(Id, u32), Arc<Vec<Mesh>>>,
     triangles: usize,
 }
 
@@ -63,7 +65,8 @@ impl Operators {
             && self.objects.as_ref().is_some_and(|key| key.is_of(&m.objects))
     }
 
-    fn keep(&mut self, m: &Model, id: Id, meshes: &Placed) {
+    /// Emptied, unless what it holds is of `m` as it is.
+    fn bring_to(&mut self, m: &Model) {
         if !self.current(m) {
             *self = Self {
                 state: m.cut_state(),
@@ -74,12 +77,38 @@ impl Operators {
                 ..Default::default()
             };
         }
+    }
+
+    fn keep(&mut self, m: &Model, id: Id, meshes: &Placed) {
+        self.bring_to(m);
         let count = meshes.0.iter().map(Vec::len).sum::<usize>();
         if count + self.triangles <= 400_000 && !self.meshes.contains_key(&id) {
             self.triangles += count;
             self.meshes.insert(id, meshes.clone());
         }
     }
+}
+
+/// Wall `id`'s finished body, which other walls are cut by, its joins of layer combination `joins`: as `make` makes it, once for
+/// a state of the model. A façade full of windows cuts each wall that meets it.
+pub(crate) fn wall_body(m: &Model, id: Id, joins: u32, make: impl FnOnce() -> Vec<Mesh>) -> Arc<Vec<Mesh>> {
+    let key = (id, joins);
+    if let Ok(cache) = m.derived.operators.lock()
+        && cache.current(m)
+        && let Some(kept) = cache.walls.get(&key)
+    {
+        return Arc::clone(kept);
+    }
+    let made = Arc::new(make());
+    if let Ok(mut cache) = m.derived.operators.lock() {
+        cache.bring_to(m);
+        let count = made.iter().map(Vec::len).sum::<usize>();
+        if count + cache.triangles <= 400_000 && !cache.walls.contains_key(&key) {
+            cache.triangles += count;
+            cache.walls.insert(key, Arc::clone(&made));
+        }
+    }
+    made
 }
 
 impl Element {

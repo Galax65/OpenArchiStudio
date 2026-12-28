@@ -205,11 +205,12 @@ fn element_tris(m: &Model, elements: &[(Id, &Element)], index: &crate::walls::In
         }
         tris
     };
-    // Many, on the render threads as the whole scene makes them.
-    let tris: Vec<Tri> = match (elements.len() >= 1000).then(super::render_pool).flatten() {
+    // On the render threads as the whole scene makes them, a few apart: one wall among them may take as long as all the rest.
+    let tris: Vec<Tri> = match (elements.len() > 1).then(super::render_pool).flatten() {
         Some(pool) => {
             use rayon::prelude::*;
-            pool.install(|| elements.par_chunks(128).map(made).collect::<Vec<_>>()).into_iter().flatten().collect()
+            let run = (elements.len() / 64).clamp(1, 128);
+            pool.install(|| elements.par_chunks(run).with_max_len(1).map(made).collect::<Vec<_>>()).into_iter().flatten().collect()
         }
         None => made(elements),
     };
@@ -218,8 +219,15 @@ fn element_tris(m: &Model, elements: &[(Id, &Element)], index: &crate::walls::In
     for t in tris {
         out.entry(t.owner).or_default().push(t);
     }
-    for (&id, own) in &mut out {
+    let prepare = |(&id, own): (&Id, &mut Vec<Tri>)| {
         prepare_triangles(m, &rules, id, own);
+    };
+    match (out.len() > 1).then(super::render_pool).flatten() {
+        Some(pool) => {
+            use rayon::prelude::*;
+            pool.install(|| out.par_iter_mut().for_each(prepare));
+        }
+        None => out.iter_mut().for_each(prepare),
     }
     out
 }
