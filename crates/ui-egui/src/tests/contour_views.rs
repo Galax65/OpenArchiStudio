@@ -363,3 +363,28 @@ fn a_note_in_the_corner_lies_under_the_action_panel() {
     let place = |name: &str| order.iter().position(|id| *id == egui::Id::new(name)).unwrap();
     assert!(place("contour-panel") > place("warning"), "a click on the panel would go to the note");
 }
+
+#[test]
+fn in_3d_the_corner_of_two_walls_is_rounded() {
+    let (mut h, id) = in_space(r#"wall {"points": [[0,0],[6000,0],[6000,5000]], "height": 3000, "location": "centre"}"#, "wall");
+    let half = {
+        let m = &h.state().session.model;
+        m.thickness(m.wall(id).unwrap()) / 2.0
+    };
+    // The outer corner, halfway up the edge the two walls share.
+    let corner = h.state().screen3([6000.0 + half, -half, 1500.0]);
+    rest_at(&mut h, corner);
+    named(&h, &["Move node", "Round the corner"]);
+    let panel = h.state().contour_bounds().unwrap();
+    let button = h.query_all_by_label("Round the corner").map(|n| n.rect().center()).find(|q| panel.contains(*q)).unwrap();
+    click_at(&mut h, button);
+    let to = h.state().screen3([5000.0, 1000.0, 1500.0]);
+    h.hover_at(to);
+    h.run_steps(3);
+    assert_eq!(ids(&h, "wall").len(), 2, "nothing changes until the second click");
+    click_at(&mut h, to);
+    let m = &h.state().session.model;
+    let walls: Vec<_> = ids(&h, "wall").into_iter().filter_map(|id| m.wall(id)).collect();
+    assert_eq!(walls.len(), 3, "{}", h.state().status.text);
+    assert_eq!(walls.iter().filter(|w| w.arc != 0.0).count(), 1, "a curved wall between the two");
+}
